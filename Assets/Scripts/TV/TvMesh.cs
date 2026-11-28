@@ -120,7 +120,7 @@ public class TvMesh
     // lifeX, lifeZ: where the tree's own life (TreeLife) is drawn from, when not where it stands (the run-yourself
     // world's ready-made tree variants, RunTrees)
     public void Add(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw, float tint = 1f, float tiltX = 0f, float tiltZ = 0f,
-                    float lifeX = float.NaN, float lifeZ = float.NaN)
+                    float lifeX = float.NaN, float lifeZ = float.NaN, float slopeX = 0f, float slopeZ = 0f)
     {
         int first = VertexCount;
         float cos = (float)Math.Cos(yaw), sin = (float)Math.Sin(yaw);
@@ -135,9 +135,12 @@ public class TvMesh
         {
             float px = p[i] * sx, py = p[i + 1] * sy, pz = p[i + 2] * sz;
             if (tilt) { px += py * tiltX; pz += py * tiltZ; }
-            positions.Add(x + px * cos + pz * sin);
-            positions.Add(y + py);
-            positions.Add(z - px * sin + pz * cos);
+            float wx = px * cos + pz * sin, wz = -px * sin + pz * cos;
+            positions.Add(x + wx);
+            // slopeX, slopeZ: the ground's rise per metre east and north under the shape, which it is laid along (a
+            // stone on a hillside lies with its bottom along the slope, not level with one side in the air)
+            positions.Add(y + py + wx * slopeX + wz * slopeZ);
+            positions.Add(z + wz);
             // Normals: uneven scaling would need the inverse, but the shapes are scaled almost evenly
             float nx = n[i], ny = n[i + 1], nz = n[i + 2];
             normals.Add(nx * cos + nz * sin);

@@ -459,6 +459,7 @@ public partial class TvWorldBuilder
         var list = new List<(WorldLineKind, float[])>();
         float lo = -R - margin, hi = R + margin;
         stepEnds.Clear();
+        tagSides.Clear();
         Dictionary<WorldLine, (float before, float after)> chains = null;
         foreach (WorldLine line in layer.lines)
         {
@@ -471,6 +472,7 @@ public partial class TvWorldBuilder
                 xz[i + 1] = (float)(line.xy[i + 1] - input.centerN);
             }
             list.Add((line.kind, xz));
+            if (line.tags != 0) tagSides[xz] = line.tags * TagTrust(layer, input.heights);
             if (IsStepLine(line.kind))
             {
                 if (chains == null) chains = CliffChains(layer);
@@ -478,6 +480,43 @@ public partial class TvWorldBuilder
             }
         }
         return list;
+    }
+
+    // The low side of the cliffs and earth banks whose symbol draws tags (WorldLine.tags): +1 right, -1 left
+    readonly Dictionary<float[], int> tagSides = new Dictionary<float[], int>();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<WorldLayer, object> tagTrust =
+        new System.Runtime.CompilerServices.ConditionalWeakTable<WorldLayer, object>();
+
+    // Whether a map's cliff tags point down (+1), or its symbols' tags came out on the other side than drawn (-1: an
+    // unusual symbol set; the tags are then turned round for the whole map), from the high cliffs whose low side the
+    // map's heights show clearly. Once per map.
+    static int TagTrust(WorldLayer layer, TvHeights heights)
+    {
+        if (heights == null) return 1;
+        lock (tagTrust)
+        {
+            if (tagTrust.TryGetValue(layer, out object known)) return (int)known;
+            int agree = 0, disagree = 0;
+            foreach (WorldLine line in layer.lines)
+            {
+                if (line.tags == 0 || line.kind != WorldLineKind.Cliff || line.xy == null) continue;
+                double vote = 0, total = 0;
+                float[] c = line.xy;
+                for (int q = 0; q + 3 < c.Length; q += 2)
+                {
+                    double sx = c[q + 2] - c[q], sz = c[q + 3] - c[q + 1], l = Math.Sqrt(sx * sx + sz * sz);
+                    if (l < 1e-4) continue;
+                    double rx = sz / l, rz = -sx / l, px = (c[q] + c[q + 2]) / 2.0, pz = (c[q + 1] + c[q + 3]) / 2.0;
+                    vote += l * (heights.At(px - rx * 6, pz - rz * 6) - heights.At(px + rx * 6, pz + rz * 6));
+                    total += l;
+                }
+                if (total < 3 || Math.Abs(vote) < 0.6 * total) continue;
+                if ((vote > 0) == (line.tags > 0)) agree++; else disagree++;
+            }
+            int trust = disagree >= 5 && disagree > agree * 2 ? -1 : 1;
+            tagTrust.Add(layer, trust);
+            return trust;
+        }
     }
 
     List<(WorldPointKind kind, float x, float z, float angle)> NearPoints(float margin)
@@ -560,6 +599,7 @@ public partial class TvWorldBuilder
         ForestHouses();
         if (input.town != null) TownStreets();
         else ForestBridges();
+        Railways();
         ControlFlag();
         CameraSpot();
         Trees();
@@ -687,6 +727,7 @@ public partial class TvWorldBuilder
         ForestHouses();
         if (input.town != null) TownStreets();
         else ForestBridges();
+        Railways();
         Flags();
         int treeSolids = world.solids.Count;
         Trees();
@@ -1105,6 +1146,9 @@ public partial class TvWorldBuilder
         }
         if (total < 1e-3f) return;
         float lowSide = vote < -0.02f * total ? -1f : 1f;
+        // The map's own tags say which side is low, whatever the heights say (2026-11-28, Anders: big cliffs with tags
+        // show exactly which side is down)
+        if (tagSides.TryGetValue(c, out int tagged)) lowSide = tagged;
         if (rocky) cliffs.Add((lowSide, c));
 
         // How far along the line each corner is
@@ -1348,6 +1392,7 @@ public partial class TvWorldBuilder
 
     void Tracks()
     {
+        sunkAny = tunnelPlans != null && tunnelPlans.Exists(p => p.sunk);
         foreach (var line in lines)
         {
             float half, strength;
@@ -1374,10 +1419,14 @@ public partial class TvWorldBuilder
             }
             float[] c = line.xz;
             bool tarmac = line.kind == WorldLineKind.WideRoad || line.kind == WorldLineKind.Road;
+            bool rail = line.kind == WorldLineKind.Railway;
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
+                // The railway or road over a sunk tunnel is on its deck, not on the floor under it (TvWorldBuilderSunk)
+                float sx = c[q + 2] - c[q], sz = c[q + 3] - c[q + 1];
                 ForNear(c[q], c[q + 1], c[q + 2], c[q + 3], half + 3f, (k, d, qx, qz) =>
                 {
+                    if (sunkAny && OverSunk(k % N - R, k / N - R, rail, sx, sz)) return;
                     clear[k] = Math.Min(clear[k], d - half);
                     if (tarmac) AsphaltAt(k, half - d);
                     if (strength <= 0f) return;
@@ -2257,9 +2306,29 @@ public partial class TvWorldBuilder
             int b = Base(CellAt(x, z));
             if (b == WorldCell.Paved || b == WorldCell.Water || b == WorldCell.Building) return;
         }
-        rockMesh.Add(RockFor(x, z, s), x, H(x, z) - sink * s, z, s, s * Rr(0.85f, 1.15f), s, Rr(0f, 6.283f), tint < 0f ? Rr(0.9f, 1.08f) : tint);
+        LayRock(RockFor(x, z, s), x, z, s, s * Rr(0.85f, 1.15f), sink * s, Rr(0f, 6.283f), tint < 0f ? Rr(0.9f, 1.08f) : tint);
         world.rocks++;
         if (solid) world.solids.Add(new TvSolid { x = x, z = z, r = s * 0.95f });
+    }
+
+    // A stone laid on the ground (2026-11-28, Anders: flat stones lay level on hillsides, one side in the air and the
+    // ground seen under them): its bottom follows the slope round it, and it sits as low as the ground under its edge
+    // goes, less where the ground bulges (a knoll's top) so it does not sink out of sight
+    void LayRock(TvShape shape, float x, float z, float s, float sy, float sink, float yaw, float tint)
+    {
+        float r = Math.Max(0.3f, s * 0.9f);
+        float hc = H(x, z), he = H(x + r, z), hw = H(x - r, z), hn = H(x, z + r), hs = H(x, z - r);
+        float gx = (he - hw) / (2f * r), gz = (hn - hs) / (2f * r);
+        // A steep slope: the stone leans with it only so far (a stone does not lie on a cliff's face)
+        float g = (float)Math.Sqrt(gx * gx + gz * gz);
+        if (g > 0.7f) { gx *= 0.7f / g; gz *= 0.7f / g; }
+        // Below the plane through the middle where the ground under the stone's edge dips under it (a hollow)
+        float dip = 0f;
+        dip = Math.Max(dip, hc + gx * r - he);
+        dip = Math.Max(dip, hc - gx * r - hw);
+        dip = Math.Max(dip, hc + gz * r - hn);
+        dip = Math.Max(dip, hc - gz * r - hs);
+        rockMesh.Add(shape, x, hc - sink - Math.Min(dip, s * 0.5f), z, s, sy, s, yaw, tint, slopeX: gx, slopeZ: gz);
     }
 
     // Small or far stones get the plain shape: nobody sees the extra facets

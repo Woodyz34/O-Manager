@@ -293,7 +293,17 @@ public class RunPlayer : MonoBehaviour
         RunWorld.TunnelSpot a = world.Tunnel(ae, an), b = world.Tunnel(be, bn);
         if (a.inside && !b.inside) return overTunnel ? !b.between : b.between;
         if (!a.inside && !b.inside && a.between != b.between)
-            return Mathf.Abs(world.GroundY(be, bn) - world.GroundY(ae, an)) > 0.8f;
+        {
+            // The heights a metre either side of where the runner crosses the mouth's line, not just the two ends of
+            // this one small step: the ground drops there over a metre's slope, and with short steps (running slowly)
+            // each step dropped less than the limit, so a runner walked down beside the tags past the fences
+            // (2026-11-28, Anders: on two-level maps)
+            double de = be - ae, dn = bn - an, dl = Math.Sqrt(de * de + dn * dn);
+            if (dl < 1e-6) return false;
+            de /= dl; dn /= dl;
+            float drop = Mathf.Abs(world.GroundY(be + de * 1.0, bn + dn * 1.0) - world.GroundY(ae - de * 1.0, an - dn * 1.0));
+            return drop > 1.6f || Mathf.Abs(world.GroundY(be, bn) - world.GroundY(ae, an)) > 0.8f;
+        }
         return false;
     }
 

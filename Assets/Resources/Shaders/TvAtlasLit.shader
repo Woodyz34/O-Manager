@@ -341,7 +341,13 @@ Shader "O-Manager/TvAtlasLit"
             o.WNormal = n;
             half up = n.y * 0.5 + 0.5;
             o.Emission = c * lerp(TV_GROUND_LIGHT, TV_SKY_LIGHT, up);
-            o.Alpha = tex.a;
+            // Only the plants are cut out by the picture's alpha. A solid tile (rock, cliff, stone, bark, walls) is never:
+            // seen far off or at a slant its picture comes from a small mip level, where the leaf tile next to it in the
+            // atlas (14 above the cliff rock 21, 13 above the granite 20) bleeds in its see-through pixels and holes
+            // showed in the cliffs (2026-11-28, Anders: some cliffs were still see-through)
+            // (moss at a trunk's foot 32 and churned soil 38 keep their cut-out edges)
+            bool opaque = tile < 4.5 || (tile > 19.5 && tile < 31.5) || (tile > 34.5 && tile < 35.5);
+            o.Alpha = opaque ? 1.0 : tex.a;
         }
 
         float3 TvFit (float3 v)

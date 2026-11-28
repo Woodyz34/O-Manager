@@ -421,6 +421,12 @@ public partial class TvWorldBuilder
         public bool underHouse;         // a passage through a house: the house stands over it, no road is raised
         public Causeway wayA, wayB;     // the road over it running on as a causeway over water, each side (or null)
         public RoadRaise raise;         // the road raised along its paving on the sides without a causeway (or null)
+        // Sunk (2026-11-28, Anders: "järnvägen är helt platt ... asfalten kan gå lite under"): a railway or a road goes
+        // over it at its own height, and the way through is dug down under it instead of the way above being raised.
+        // A forest map's underpasses (TvUnderpasses) and a town's tunnels under a railway.
+        public bool sunk, overRail;
+        public float overX, overZ;      // where the way above crosses it
+        public float[] rampA, rampB;    // the way under it out from each mouth, the piece's metres
         public float FloorAt(float t) => fa + (fb - fa) * Math.Max(0f, Math.Min(1f, t / Math.Max(0.1f, len)));
     }
     List<TunnelPlan> tunnelPlans;
@@ -440,6 +446,31 @@ public partial class TvWorldBuilder
             var p = new TunnelPlan { ax = ax, az = az, ux = (bx - ax) / len, uz = (bz - az) / len, len = len, half = TunnelWidth(l.w) / 2f };
             tunnelPlans.Add(p);
         }
+        if (input.town != null) return;
+        // A forest map: its underpasses (TvUnderpasses), all sunk
+        foreach (TvUnderpasses.Underpass u in TvUnderpasses.Forest(layer))
+        {
+            float ax = (float)(u.ax - input.centerE), az = (float)(u.az - input.centerN), bx = (float)(u.bx - input.centerE), bz = (float)(u.bz - input.centerN);
+            if (Math.Max(ax, bx) < -R - 90f || Math.Min(ax, bx) > R + 90f || Math.Max(az, bz) < -R - 90f || Math.Min(az, bz) > R + 90f) continue;
+            float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+            if (len < 1f) continue;
+            tunnelPlans.Add(new TunnelPlan
+            {
+                ax = ax, az = az, ux = (bx - ax) / len, uz = (bz - az) / len, len = len, half = u.half, sunk = true, overRail = u.overRail,
+                overX = (float)(u.overE - input.centerE), overZ = (float)(u.overN - input.centerN), rampA = LocalLine(u.rampA), rampB = LocalLine(u.rampB)
+            });
+        }
+    }
+
+    float[] LocalLine(float[] xy)
+    {
+        var c = new float[xy.Length];
+        for (int i = 0; i + 1 < xy.Length; i += 2)
+        {
+            c[i] = (float)(xy[i] - input.centerE);
+            c[i + 1] = (float)(xy[i + 1] - input.centerN);
+        }
+        return c;
     }
 
     // The floor: a straight line through the map's heights along its middle, at most 1 in 8. Fitted only once the
@@ -449,6 +480,15 @@ public partial class TvWorldBuilder
     {
         foreach (TunnelPlan p in tunnelPlans)
         {
+            if (!p.sunk && input.town != null) RailwayOver(p);
+            if (p.sunk)
+            {
+                // Level under the railway or road above: its height where it crosses, less the roof
+                p.fa = p.fb = Plain(p.overX, p.overZ) - TunnelRoof;
+                p.underHouse = false;
+                p.wayA = p.wayB = null;
+                continue;
+            }
             float ax = p.ax, az = p.az, len = p.len;
             float sw = 0f, st = 0f, sy = 0f, stt = 0f, sty = 0f;
             for (float t = len * 0.15f; t <= len * 0.85f + 0.01f; t += 0.5f)
@@ -468,6 +508,36 @@ public partial class TvWorldBuilder
             p.fb = mid + slope * len;
             p.wayA = FindCauseway(p, -1f);
             p.wayB = FindCauseway(p, 1f);
+        }
+    }
+
+    // A town's tunnel with a railway over its middle (2026-11-28, Anders: the railway rose up a ramp over the tunnel;
+    // a railway is flat): sunk under the railway, its way straight on out of both mouths. From the map's lines, so
+    // every piece agrees.
+    void RailwayOver(TunnelPlan p)
+    {
+        float ex = p.ax + p.ux * p.len, ez = p.az + p.uz * p.len;
+        foreach (WorldLine l in layer.lines)
+        {
+            if (l.kind != WorldLineKind.Railway || l.xy == null) continue;
+            float lx0 = (float)(l.minE - input.centerE), lx1 = (float)(l.maxE - input.centerE), lz0 = (float)(l.minN - input.centerN), lz1 = (float)(l.maxN - input.centerN);
+            if (lx1 < Math.Min(p.ax, ex) - 2f || lx0 > Math.Max(p.ax, ex) + 2f || lz1 < Math.Min(p.az, ez) - 2f || lz0 > Math.Max(p.az, ez) + 2f) continue;
+            for (int q = 0; q + 3 < l.xy.Length; q += 2)
+            {
+                float cx = (float)(l.xy[q] - input.centerE), cz = (float)(l.xy[q + 1] - input.centerN);
+                float dx = (float)(l.xy[q + 2] - input.centerE), dz = (float)(l.xy[q + 3] - input.centerN);
+                float rx = ex - p.ax, rz = ez - p.az, sx = dx - cx, sz = dz - cz, den = rx * sz - rz * sx;
+                if (Math.Abs(den) < 1e-6f) continue;
+                float t = ((cx - p.ax) * sz - (cz - p.az) * sx) / den, u = ((cx - p.ax) * rz - (cz - p.az) * rx) / den;
+                if (t < 0.1f || t > 0.9f || u < 0f || u > 1f) continue;
+                p.sunk = true;
+                p.overRail = true;
+                p.overX = p.ax + rx * t;
+                p.overZ = p.az + rz * t;
+                p.rampA = new[] { p.ax, p.az, p.ax - p.ux * TvUnderpasses.RampReach, p.az - p.uz * TvUnderpasses.RampReach };
+                p.rampB = new[] { ex, ez, ex + p.ux * TvUnderpasses.RampReach, ez + p.uz * TvUnderpasses.RampReach };
+                return;
+            }
         }
     }
 
@@ -640,7 +710,6 @@ public partial class TvWorldBuilder
     // The tunnel whose inside (pad metres more all round) holds this point, or null
     TunnelPlan InTunnel(float x, float z, float pad)
     {
-        if (input.town == null) return null;
         PlanTunnels();
         foreach (TunnelPlan p in tunnelPlans)
         {
@@ -654,9 +723,8 @@ public partial class TvWorldBuilder
     // the inside clean (the map draws the road's walls, fences and banks right across a tunnel's mouths)
     void ClearTunnels()
     {
-        if (input.town == null) return;
         // Nothing of the map's (a fountain's point symbol, a stone) stands in a basin's water (FindPools)
-        points.RemoveAll(q => InPool(q.x, q.z, 0.5f) != null);
+        if (input.town != null) points.RemoveAll(q => InPool(q.x, q.z, 0.5f) != null);
         PlanTunnels();
         if (tunnelPlans.Count == 0) return;
         for (int i = lines.Count - 1; i >= 0; i--)
@@ -728,7 +796,7 @@ public partial class TvWorldBuilder
     void TunnelPortals(float[] c, float W, TvColor concrete)
     {
         TunnelPlan p = InTunnel((c[0] + c[c.Length - 2]) / 2f, (c[1] + c[c.Length - 1]) / 2f, 0f);
-        if (p == null || p.underHouse) return;
+        if (p == null || p.underHouse || p.sunk) return;
         foreach (float tEnd in new[] { 0f, p.len })
         {
             float out0 = tEnd == 0f ? -1f : 1f;
@@ -994,7 +1062,7 @@ public partial class TvWorldBuilder
     {
         foreach (TunnelPlan p in tunnelPlans)
         {
-            if (p.underHouse) continue;
+            if (p.underHouse || p.sunk) continue;
             p.raise = MakeRoadRaise(p);
             RoadRaise rr = p.raise;
             for (int k = 0; k < N * N; k++)
@@ -1016,6 +1084,7 @@ public partial class TvWorldBuilder
                 float a = Math.Abs(across);
                 float floor = p.FloorAt(t);
                 bool under = t >= 0f && t <= p.len;
+                if (p.sunk) { SunkHeight(p, k, t, a, floor); return; }
                 if (under && a <= p.half + 0.6f) { F[k] = floor; return; }
                 if (!under && a <= p.half + 0.5f)
                 {
@@ -1096,6 +1165,7 @@ public partial class TvWorldBuilder
                 F[k] = Math.Max(F[k], Lerp(roof, F[k], Sm(from, from + ramp, a)));
             });
         }
+        foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkRamps(p);
     }
 
     // ---- Walls in a town: a step in the ground, not a slope down to their foot ----
@@ -2271,6 +2341,7 @@ public partial class TvWorldBuilder
             PoolShapes();
             PlanTunnels();
             foreach (TunnelPlan p in tunnelPlans) CausewayWalls(p, concrete);
+            foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkStructures(p, concrete);
         }
         foreach (var l in townLines)
         {
@@ -2295,6 +2366,9 @@ public partial class TvWorldBuilder
                 }
                 else if (l.kind == 2)
                 {
+                    // Under a railway: built with its ramps (SunkStructures)
+                    TunnelPlan sp = InTunnel((c[0] + c[c.Length - 2]) / 2f, (c[1] + c[c.Length - 1]) / 2f, 0f);
+                    if (sp != null && sp.sunk) continue;
                     // A tunnel or an underpass: walls on both sides and a slab over it
                     float W = TunnelWidth(l.w);
                     const float Top = 2.8f;
@@ -2372,6 +2446,9 @@ public partial class TvWorldBuilder
                 BridgePiece(l.w, l.flags, ax, az, bx, bz, len, dx, dz, (float)Math.Atan2(-dz, dx), q == 0, q + 4 >= c.Length);
             }
         }
+        // Its underpasses under the railways and roads (TvUnderpasses)
+        PlanTunnels();
+        foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkStructures(p, TvColor.Hex("#9a9893"));
     }
 
     // One straight stretch of a bridge, in short level pieces that follow the ramp between its ends (TownHeights).
