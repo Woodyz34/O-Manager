@@ -2299,6 +2299,8 @@ public partial class TvWorldBuilder
     void AddRock(float x, float z, float s, float sink, bool solid, float tint = -1f)
     {
         if (!Inside(x, z, 1.5f)) return;
+        // No very small stones (2026-11-28, Anders): the smallest are lifted to 0.3-0.38, the big ones keep their size
+        if (s < 0.38f) s = Math.Max(s, Rr(0.3f, 0.38f));
         if (InTunnel(x, z, 0.6f + s * 0.5f) != null) return;
         // No loose stones on a town's streets or in its water (2026-11-24, Anders: stones on the street by a quay)
         if (!solid && input.town != null)
