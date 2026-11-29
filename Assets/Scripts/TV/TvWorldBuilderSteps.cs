@@ -23,6 +23,7 @@ public partial class TvWorldBuilder
         public sbyte water;                         // the water's side: 1 left, -1 right, 0 none
         public bool step;                           // each side keeps its own height (else: colours only)
         public bool force;                          // a step even where the heights differ little
+        public bool joinA, joinB;                   // the line goes on past its start (A) or end (B): stepped there too
     }
 
     List<StepSeg> stepSegs;
@@ -33,12 +34,12 @@ public partial class TvWorldBuilder
     Dictionary<int, float> cutLevel;                // the paving level of a ground corner made by a cut (KeepTown)
     float[] roadLevel;                              // how far inside the road over a tunnel a corner is (town)
 
-    void AddStep(float ax, float az, float bx, float bz, int id, bool step, sbyte water, bool force = false)
+    void AddStep(float ax, float az, float bx, float bz, int id, bool step, sbyte water, bool force = false, bool joinA = false, bool joinB = false)
     {
         float sx = bx - ax, sz = bz - az, sl = (float)Math.Sqrt(sx * sx + sz * sz);
         if (sl < 0.05f) return;
         if (Math.Max(ax, bx) < -R - 3f || Math.Min(ax, bx) > R + 3f || Math.Max(az, bz) < -R - 3f || Math.Min(az, bz) > R + 3f) return;
-        stepSegs.Add(new StepSeg { ax = ax, az = az, bx = bx, bz = bz, nx = -sz / sl, nz = sx / sl, len = sl, id = id, step = step, water = water, force = force });
+        stepSegs.Add(new StepSeg { ax = ax, az = az, bx = bx, bz = bz, nx = -sz / sl, nz = sx / sl, len = sl, id = id, step = step, water = water, force = force, joinA = joinA, joinB = joinB });
     }
 
     // Which side of a segment the water is on: 1 left, -1 right, 0 neither or both
@@ -100,6 +101,7 @@ public partial class TvWorldBuilder
             if (tunnelPlans != null)
                 foreach (TunnelPlan p in tunnelPlans)
                 {
+                    if (p.sunk) continue;     // its steps are its ramps' walls (below)
                     // The walls across its mouths, holding the raised road (TunnelPortals)
                     if (!p.underHouse)
                         foreach (float tEnd in new[] { 0.6f, p.len - 0.6f })
@@ -172,6 +174,8 @@ public partial class TvWorldBuilder
                     }
                 }
         }
+        // The walls of the tunnels under a railway or road (TvWorldBuilderSunk)
+        SunkSteps(ref id);
         // Each segment in the 4 m cells it passes near
         stepCols = (int)Math.Ceiling((2f * R + 8f) / StepCell);
         stepGrid = new List<int>[stepCols * stepCols];
@@ -377,7 +381,10 @@ public partial class TvWorldBuilder
             // Where the line ends inside the piece, the piece is not stepped: the triangles beyond the line's end are
             // not cut, so a step here would leave a crack to see through (2026-11-25, Anders: a see-through triangle
             // beside a tunnel's mouth). The ground slopes over that one triangle instead.
-            if (step && (Math.Min(c0, c1) < -0.05f || Math.Max(c0, c1) > g.len + 0.05f)) step = false;
+            // (Where the line goes on with its next stretch, that stretch cuts the triangles beyond: the step stays,
+            // so a bending wall has no sloped triangle sticking out at each bend; 2026-11-28, the walls of the ramps
+            // down to a tunnel under a railway)
+            if (step && ((Math.Min(c0, c1) < -0.05f && !g.joinA) || (Math.Max(c0, c1) > g.len + 0.05f && !g.joinB))) step = false;
         }
         var cuts = new PV[2, 2];        // [crossing, side]
         int found = 0;

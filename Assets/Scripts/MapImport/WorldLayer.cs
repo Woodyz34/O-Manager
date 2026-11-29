@@ -57,6 +57,9 @@ namespace MapImport
         public WorldLineKind kind;
         public float[] xy;          // e0, n0, e1, n1, ...
         public float minE, minN, maxE, maxN;
+        // A cliff's or earth bank's tags as its symbol draws them (layers from version 4, 2026-11-28): +1 on the right of
+        // the line as drawn, -1 on the left, 0 none or not known. The tags point down the slope.
+        public sbyte tags;
 
         public void Bounds()
         {
@@ -105,7 +108,8 @@ namespace MapImport
         const int Magic = 0x444C574F;   // "OWLD"
         // 2 (2026-11-20): built with the passability rules of the 2D grid (Impassable cells, Hedge, Barrier, Stairs, Bridge)
         // 3 (2026-11-23): the outlines of gardens and out-of-bounds areas (areas)
-        const int Version = 3;
+        // 4 (2026-11-28): which side a cliff's tags are on (WorldLine.tags), in the line kind's two top bits
+        const int Version = 4;
         public int version = Version;
         const long MaxCells = 120000000;
 
@@ -204,7 +208,7 @@ namespace MapImport
                         foreach (double[] p in pieces)
                         {
                             if (p.Length < 4) continue;
-                            var line = new WorldLine { kind = kind, xy = new float[p.Length] };
+                            var line = new WorldLine { kind = kind, xy = new float[p.Length], tags = TagSide(o.symbol, kind) };
                             for (int i = 0; i + 1 < p.Length; i += 2)
                             {
                                 line.xy[i] = (float)(p[i] * mpm + offE);
@@ -334,6 +338,25 @@ namespace MapImport
             return WorldPointKind.None;
         }
 
+        // Which side of a cliff's or earth bank's line its symbol draws the tags (+1 right of the line as drawn, -1 left,
+        // 0 none): the symbol's own elements along the line, x along it and y to its left (as MapPainter draws them).
+        // 2026-11-28, Anders: always know which way a cliff faces from its tags.
+        static sbyte TagSide(MapSymbol s, WorldLineKind kind)
+        {
+            if (kind != WorldLineKind.Cliff && kind != WorldLineKind.SmallCliff && kind != WorldLineKind.EarthBank) return 0;
+            double sum = 0;
+            void Add(LineStyle l)
+            {
+                if (l == null || l.midElements == null) return;
+                foreach (SymbolElement e in l.midElements)
+                    if (e.y != null)
+                        foreach (double y in e.y) sum += y;
+            }
+            Add(s.line);
+            if (s.parts != null) foreach (MapSymbol part in s.parts) Add(part.line);
+            return sum < -0.05 ? (sbyte)1 : sum > 0.05 ? (sbyte)-1 : (sbyte)0;
+        }
+
         static WorldLineKind LineKind(MapSymbol s, bool sprint)
         {
             string name = (s.name ?? "").ToLowerInvariant();
@@ -412,7 +435,7 @@ namespace MapImport
                     w.Write(lines.Count);
                     foreach (WorldLine line in lines)
                     {
-                        w.Write((byte)line.kind);
+                        w.Write((byte)((byte)line.kind | (line.tags > 0 ? 0x40 : line.tags < 0 ? 0x80 : 0)));
                         w.Write(line.xy.Length);
                         var raw = new byte[line.xy.Length * 4];
                         Buffer.BlockCopy(line.xy, 0, raw, 0, raw.Length);
@@ -457,7 +480,9 @@ namespace MapImport
                     if (lineCount < 0 || lineCount > 5000000) return null;
                     for (int i = 0; i < lineCount; i++)
                     {
-                        var line = new WorldLine { kind = (WorldLineKind)r.ReadByte() };
+                        byte kindByte = r.ReadByte();
+                        var line = new WorldLine { kind = (WorldLineKind)(fileVersion >= 4 ? kindByte & 0x3F : kindByte) };
+                        if (fileVersion >= 4) line.tags = (sbyte)((kindByte & 0x40) != 0 ? 1 : (kindByte & 0x80) != 0 ? -1 : 0);
                         int n = r.ReadInt32();
                         if (n < 0 || n > 4000000) return null;
                         byte[] raw = ReadAll(r, n * 4);

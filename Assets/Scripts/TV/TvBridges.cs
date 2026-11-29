@@ -300,6 +300,8 @@ public static class TvBridges
             case WorldLineKind.SmallPath: return 1.1f;
             case WorldLineKind.FaintPath: return 0.9f;
             case WorldLineKind.Ride: return 1.4f;
+            // A railway over a lake or a stream crosses on a bridge of its own (2026-11-28: rails are drawn now)
+            case WorldLineKind.Railway: return 4.4f;
             default: return 0f;
         }
     }
@@ -324,7 +326,7 @@ public static class TvBridges
         {
             float w = PathWidth(l.kind);
             if (w <= 0f || l.xy.Length < 4) continue;
-            paths.Add(new PathLine { xy = l.xy, width = w, paved = l.kind == WorldLineKind.WideRoad || l.kind == WorldLineKind.Road });
+            paths.Add(new PathLine { xy = l.xy, width = w, paved = l.kind == WorldLineKind.WideRoad || l.kind == WorldLineKind.Road || l.kind == WorldLineKind.Railway });
             lineOf.Add(l);
         }
         var known = new List<float[]>(drawn);
