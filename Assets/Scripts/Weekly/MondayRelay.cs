@@ -9,8 +9,8 @@ using UnityEngine;
 // (a fixed name for the week), the first one in is the host without knowing it (Photon's master client, which moves
 // to another player when it leaves), and everything a host does is done on the clock (MondayRelayLobby, RelayRace).
 //
-// The relay: three random relays made by the players (published in the course builder) that have at least 3 legs,
-// every leg longer than 3 km. Everyone in the lobby votes, and the one with the most votes is run. Every leg gets a
+// The relay: three random relays made by the players (published in the course builder) that have at least 2 legs,
+// every leg longer than 3 km (filled up with other relays when there are not three such). Everyone in the lobby votes, and the one with the most votes is run. Every leg gets a
 // random class rule (D18, H18, D20, H20, D21, H21): only runners of that class may run it. The pool is Your runners
 // (Anders 2026-11-25): a player without a runner of a leg's class gets one on loan (RunnerRules.YourRunnersPool).
 //
@@ -24,14 +24,15 @@ public static class MondayRelay
     public const int StartHour = 21;                         // Swedish time
     public const int StartMinute = 0;
     public static readonly TimeSpan OpensBefore = TimeSpan.FromMinutes(5);
-    public static readonly TimeSpan VoteClosesBefore = TimeSpan.FromSeconds(25);
+    // The votes are counted at 21:00 itself (2026-11-29, Anders: voting should be open to the very last second)
+    public static readonly TimeSpan VoteClosesBefore = TimeSpan.Zero;
     // A lobby that has not started by then (nobody was in it at 21:00) still starts when someone comes
     public static readonly TimeSpan LateStart = TimeSpan.FromMinutes(15);
     // The lobby belongs to this week's relay this long after the start (watching, the results, the way out)
     public static readonly TimeSpan LastsFor = TimeSpan.FromHours(3);
 
     // The rules for the relays that can come up
-    public const int MinLegs = 3;
+    public const int MinLegs = 2;                              // 2026-11-29, Anders: at least 2 legs
     public const float MinLegMeters = 3000f;                  // every leg longer than 3 km (along branch A)
     public const int Candidates = 3;
 
@@ -152,29 +153,10 @@ public static class MondayRelay
 
     // ---- Names ----
 
-    // A new fun name every week, the same for everyone (picked by the date)
-    static readonly string[] FunNames =
-    {
-        "The Monday Night Relay",
-        "The Headlamp Relay",
-        "Monday Mass Start",
-        "The Changeover Club",
-        "The Blueberry Relay",
-        "The Last Control Relay",
-        "Monday Map Madness",
-        "The Compass Cup",
-        "The Mossy Monday Relay",
-        "The Punch Card Relay",
-        "The Spruce Forest Relay",
-        "The Dog Leg Derby",
-        "The Night Mila Light",
-        "The Contour Line Relay",
-    };
+    // Always the same name (2026-11-29, Anders: "it should just be called Lobby Relay")
+    public const string Name = "Lobby Relay";
 
-    public static string FunName(string key)
-    {
-        return FunNames[(int)(Hash("name|" + key) % (uint)FunNames.Length)];
-    }
+    public static string FunName(string key) => Name;
 
     // The lobby's name in Photon. One per week, so everyone who joins this week's relay ends up in the same lobby.
     public static string SessionName(string key)
@@ -231,6 +213,7 @@ public static class MondayRelay
         AutoJoin = false;
         cachedKey = null;
         seenChoices = "";
+        seenExtra = "";
         seenState = 0;
         seenPick = 0;
     }
@@ -239,35 +222,40 @@ public static class MondayRelay
 
     static string cachedKey;
     static string seenChoices = "";
+    static string seenExtra = "";
     static int seenState;
     static int seenPick;
 
     public const int StateNone = 0, StateVoting = 1, StateChosen = 2, StateStarted = 3;
 
-    public static void Remember(string key, string choices, int state, int pick)
+    public static void Remember(string key, string choices, string extra, int state, int pick)
     {
         if (cachedKey != key)
         {
             cachedKey = key;
             seenChoices = "";
+            seenExtra = "";
             seenState = 0;
             seenPick = 0;
         }
         if (!string.IsNullOrEmpty(choices)) seenChoices = choices;
+        if (!string.IsNullOrEmpty(extra)) seenExtra = extra;
         seenState = Mathf.Max(seenState, state);
         if (pick > 0) seenPick = pick;
     }
 
-    public static void Recall(string key, out string choices, out int state, out int pick)
+    public static void Recall(string key, out string choices, out string extra, out int state, out int pick)
     {
         if (cachedKey != key)
         {
             choices = "";
+            extra = "";
             state = 0;
             pick = 0;
             return;
         }
         choices = seenChoices;
+        extra = seenExtra;
         state = seenState;
         pick = seenPick;
     }
@@ -302,7 +290,7 @@ public static class MondayRelay
 
     // Three relays at random among the ones that may come up. The same list gives the same three for everyone in the
     // same week (the order of the list does not matter: they are sorted by id first).
-    public static List<CourseData> PickCandidates(List<CourseData> all, string key, bool strict)
+    public static List<CourseData> PickCandidates(List<CourseData> all, string key, bool strict, int count = Candidates)
     {
         List<CourseData> eligible = new List<CourseData>();
         HashSet<string> ids = new HashSet<string>();
@@ -317,7 +305,7 @@ public static class MondayRelay
         eligible.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
         System.Random random = new System.Random((int)Hash("candidates|" + key));
         List<CourseData> picked = new List<CourseData>();
-        while (picked.Count < Candidates && eligible.Count > 0)
+        while (picked.Count < count && eligible.Count > 0)
         {
             int index = random.Next(eligible.Count);
             picked.Add(eligible[index]);

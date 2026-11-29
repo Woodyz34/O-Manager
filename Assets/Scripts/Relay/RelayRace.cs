@@ -112,15 +112,74 @@ public class RelayRace : MonoBehaviour, IRaceStats
 
     // ---- Picking the runners ----
 
+    // The team while it is being picked: one runner per leg (null = not picked yet), and the leg picked now. Any leg
+    // can be picked again from the leg buttons at the bottom (2026-11-29, Anders: "I picked the wrong one on leg 1"),
+    // and "Change runner" on the waiting page comes back here with the team kept.
+    CardData[] team;
+    int editing;
+
     // Called when the choose-runner panel opens at the start of the competition. The cards for leg 1 are made here
     // too, so the leg's women/men rule and the max average overall count from the first pick.
-    public void BeginPicking()
+    // keepTeam: back from the waiting page, the team picked so far stays (and so do the runners on loan).
+    public void BeginPicking(bool keepTeam = false)
     {
+        if (!keepTeam || team == null || team.Length != course.legs)
+        {
+            team = new CardData[course.legs];
+            pool = null;
+        }
         picks.Clear();
-        pool = null;
+        editing = FirstEmptyLeg();
+        if (editing < 0) editing = 0;
         // The Monday relay has no host to wait for the slowest: the picks are made for you when the time is up
         if (pickDeadline < 0f) pickDeadline = Time.unscaledTime + MondayRelay.PickSeconds;
-        ShowCardsForNextPick();
+        ShowCardsForLeg(editing);
+    }
+
+    int FirstEmptyLeg()
+    {
+        if (team == null) return -1;
+        for (int i = 0; i < team.Length; i++) if (team[i] == null) return i;
+        return -1;
+    }
+
+    LegSex SexOf(int legIndex) => LegSexes[Mathf.Clamp(legIndex, 0, LegSexes.Count - 1)];
+
+    // The runners picked for the other legs, and the leg rules in the order RunnerRules wants them: those legs first,
+    // then the leg picked now, then the legs still empty
+    List<CardData> OthersPicked(int legIndex, out List<LegSex> order)
+    {
+        List<CardData> others = new List<CardData>();
+        order = new List<LegSex>();
+        for (int i = 0; i < team.Length; i++)
+        {
+            if (i == legIndex || team[i] == null) continue;
+            others.Add(team[i]);
+            order.Add(SexOf(i));
+        }
+        order.Add(SexOf(legIndex));
+        for (int i = 0; i < team.Length; i++) if (i != legIndex && team[i] == null) order.Add(SexOf(i));
+        return others;
+    }
+
+    // Runners that may run this leg (its class or women/men rule, not on another leg, and with a max average overall
+    // the legs still empty must still be possible)
+    List<CardData> AllowedFor(int legIndex)
+    {
+        List<CardData> others = OthersPicked(legIndex, out List<LegSex> order);
+        return RunnerRules.AllowedList(Pool(), others, order, RunnerRules.Cap);
+    }
+
+    // The team is complete: the legs are run in this order
+    void TeamDone()
+    {
+        picks.Clear();
+        picks.AddRange(team);
+        CardManager cards = FindObjectOfType<CardManager>();
+        if (cards != null) cards.ClearOffered();
+        RunnerFilterBar.ClearRules();
+        if (pickHeader != null) pickHeader.transform.parent.gameObject.SetActive(false);
+        if (legTabs != null) legTabs.gameObject.SetActive(false);
     }
 
     // ---- The Monday relay: nobody is the host, so time limits keep the relay going (MondayRelay) ----
@@ -158,7 +217,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
     bool PickingNow()
     {
         NetworkPlayer local = NetworkPlayer.Local;
-        if (local == null || local.HasChoosenRunner || picks.Count >= course.legs) return false;
+        if (local == null || local.HasChoosenRunner || team == null) return false;
         GameObject panel = pathfinding != null ? pathfinding.ChooseRunnerPanel : null;
         return panel != null && panel.activeInHierarchy;
     }
@@ -166,20 +225,18 @@ public class RelayRace : MonoBehaviour, IRaceStats
     // Time is up: a random allowed runner for every leg not picked yet
     void AutoPickRest()
     {
-        CardManager cards = FindObjectOfType<CardManager>();
         System.Random random = new System.Random();
-        while (picks.Count < course.legs)
+        for (int legIndex = FirstEmptyLeg(); legIndex >= 0; legIndex = FirstEmptyLeg())
         {
-            List<CardData> left = RunnerRules.AllowedList(Pool(), picks, LegSexes, RunnerRules.Cap);
-            if (left.Count == 0) left = Pool().FindAll(c => RunnerRules.Fits(c, LegSexes[picks.Count]));
+            List<CardData> left = AllowedFor(legIndex);
+            if (left.Count == 0) left = Pool().FindAll(c => RunnerRules.Fits(c, SexOf(legIndex)));
             if (left.Count == 0) left = new List<CardData>(Pool());
-            left = GameModes.WithSameStats(left, picks.Count);
+            left = GameModes.WithSameStats(left, legIndex);
             if (left.Count == 0) break;
-            picks.Add(left[random.Next(left.Count)]);
+            team[legIndex] = left[random.Next(left.Count)];
         }
-        if (cards != null) cards.ClearOffered();
-        RunnerFilterBar.ClearRules();
-        if (pickHeader != null) pickHeader.transform.parent.gameObject.SetActive(false);
+        if (FirstEmptyLeg() >= 0) return;   // no runners at all: nothing can be done here
+        TeamDone();
         if (pathfinding.ChooseRunnerPanel != null) pathfinding.ChooseRunnerPanel.SetActive(false);
         if (NetworkPlayer.Local != null) NetworkPlayer.Local.SetHasChoosenRunner();
         UIToast.Show("Time is up: the rest of your team was picked for you.", 4f);
@@ -234,22 +291,41 @@ public class RelayRace : MonoBehaviour, IRaceStats
     public bool PickRunner(CardDisplay card)
     {
         CardData data = card.CardData ?? RunnerCards.Find(card.runnerName);
-        if (data == null || picks.Count >= course.legs) return false;
+        if (data == null || team == null || editing < 0 || editing >= team.Length) return false;
         // Only cards shown for this leg can be clicked, but check again: the leg's rule and what is left of the max
-        if (!RunnerRules.Allowed(data, Pool(), picks, LegSexes, RunnerRules.Cap) && AnyAllowed())
+        List<CardData> allowed = AllowedFor(editing);
+        if (!allowed.Exists(c => c.RunnerName == data.RunnerName) && allowed.Count > 0)
         {
-            UIToast.Show(data.RunnerName + " can't run leg " + (picks.Count + 1) + ".", 3f);
+            UIToast.Show(data.RunnerName + " can't run leg " + (editing + 1) + ".", 3f);
             return false;
         }
-        picks.Add(data);
-        if (picks.Count < course.legs)
+        team[editing] = data;
+        int next = FirstEmptyLeg();
+        if (next >= 0)
         {
-            ShowCardsForNextPick();
+            editing = next;
+            ShowCardsForLeg(editing);
             return false;
         }
-        RunnerFilterBar.ClearRules();
-        if (pickHeader != null) pickHeader.transform.parent.gameObject.SetActive(false);
+        TeamDone();
         return true;
+    }
+
+    // A leg button at the bottom: pick that leg (again)
+    void EditLeg(int legIndex)
+    {
+        if (team == null || legIndex < 0 || legIndex >= team.Length || !PickingNow()) return;
+        editing = legIndex;
+        ShowCardsForLeg(editing);
+    }
+
+    // "Ready" on the leg buttons: every leg has a runner, back to waiting for the others
+    void FinishPicking()
+    {
+        if (team == null || FirstEmptyLeg() >= 0 || !PickingNow()) return;
+        TeamDone();
+        if (pathfinding.ChooseRunnerPanel != null) pathfinding.ChooseRunnerPanel.SetActive(false);
+        if (NetworkPlayer.Local != null) NetworkPlayer.Local.SetHasChoosenRunner();
     }
 
     // "Same stats": no picking. The team runs every leg as the player, with that leg's values; a women's leg gets a
@@ -262,8 +338,10 @@ public class RelayRace : MonoBehaviour, IRaceStats
             LegSex sex = LegSexes[Mathf.Clamp(legIndex, 0, LegSexes.Count - 1)];
             picks.Add(GameModes.SameStatsRunner(playerName, legIndex, !RunnerRules.IsWomen(sex)));
         }
+        team = picks.ToArray();
         RunnerFilterBar.ClearRules();
         if (pickHeader != null) pickHeader.transform.parent.gameObject.SetActive(false);
+        if (legTabs != null) legTabs.gameObject.SetActive(false);
     }
 
     // The runners the team picks from (without "Same stats" values): the player's own (and lent) runners in
@@ -282,29 +360,24 @@ public class RelayRace : MonoBehaviour, IRaceStats
     List<LegSex> legSexes;
     List<LegSex> LegSexes => legSexes ?? (legSexes = RunnerRules.LegSexes(course));
 
-    bool AnyAllowed()
-    {
-        return RunnerRules.AllowedList(Pool(), picks, LegSexes, RunnerRules.Cap).Count > 0;
-    }
-
-    void ShowCardsForNextPick()
+    void ShowCardsForLeg(int legIndex)
     {
         CardManager cards = FindObjectOfType<CardManager>();
         if (cards == null) return;
         cards.ClearOffered();
 
-        // Runners not picked yet that may run this leg (women's/men's leg, and with a max average overall the legs
-        // after it must still be possible), or everyone again when there are more legs than runners.
+        // Runners not on another leg that may run this leg (women's/men's leg or class, and with a max average overall
+        // the empty legs must still be possible), or everyone again when there are more legs than runners.
         List<CardData> all = Pool();
-        List<CardData> left = RunnerRules.AllowedList(all, picks, LegSexes, RunnerRules.Cap);
+        List<CardData> left = AllowedFor(legIndex);
         // Nothing fits (should not happen: loans fill up "Your runners"): the leg's rule still counts if it can
-        if (left.Count == 0) left = all.FindAll(c => RunnerRules.Fits(c, LegSexes[picks.Count]));
+        if (left.Count == 0) left = all.FindAll(c => RunnerRules.Fits(c, SexOf(legIndex)));
         if (left.Count == 0) left = new List<CardData>(all);
         // "Same stats": this leg's values (a relay can have other values on each leg)
-        left = GameModes.WithSameStats(left, picks.Count);
+        left = GameModes.WithSameStats(left, legIndex);
 
         // A women's or men's leg shows only them; an open leg in "Open packs" shows both
-        LegSex sex = LegSexes[picks.Count];
+        LegSex sex = SexOf(legIndex);
         RunnerFilterBar.SexRule = RunnerRules.IsWomen(sex) ? true : RunnerRules.IsMen(sex) ? false : (bool?)null;
         RunnerFilterBar.BothSexes = sex == LegSex.Any && RunnerRules.OpenPacksRound;
 
@@ -327,13 +400,13 @@ public class RelayRace : MonoBehaviour, IRaceStats
     void RefreshPickHeader()
     {
         GameObject panel = pathfinding.ChooseRunnerPanel;
-        if (panel == null) return;
+        if (panel == null || team == null) return;
         // The screen's own title says which leg we are picking for
         foreach (TextMeshProUGUI text in panel.GetComponentsInChildren<TextMeshProUGUI>(true))
         {
             if (text.name == "Chose a runner text")
             {
-                text.text = "CHOOSE THE RUNNER FOR LEG " + (picks.Count + 1) + " OF " + course.legs;
+                text.text = "CHOOSE THE RUNNER FOR LEG " + (editing + 1) + " OF " + course.legs;
                 text.enableWordWrapping = false;
                 text.enableAutoSizing = true;
                 text.fontSizeMin = 20;
@@ -350,27 +423,76 @@ public class RelayRace : MonoBehaviour, IRaceStats
             back.raycastTarget = false;
         }
         pickHeader.transform.parent.gameObject.SetActive(true);
-        string team = picks.Count > 0 ? "\n<size=90%><color=#5B7563>Team so far:  " + PickedList() + "</color></size>" : "\n<size=90%><color=#5B7563>Speed decides how long a runner can hang on to someone faster.</color></size>";
-        // Women's or men's leg, and the max average overall
-        LegSex sex = LegSexes[Mathf.Clamp(picks.Count, 0, LegSexes.Count - 1)];
+        RefreshLegTabs(panel);
+        List<CardData> others = OthersPicked(editing, out _);
+        string hint = others.Count > 0 ? "\n<size=90%><color=#5B7563>Click a leg below to change its runner.</color></size>" : "\n<size=90%><color=#5B7563>Speed decides how long a runner can hang on to someone faster.</color></size>";
+        // Women's or men's leg (or class), and the max average overall
+        LegSex sex = SexOf(editing);
         string rules = sex != LegSex.Any ? "   <color=#E8742A>" + RunnerRules.RuleText(sex) + "</color>" : "";
         // The Monday relay: the time left to pick
         if (Monday && pickDeadline >= 0f) rules += "   <color=#C0392B>Time left: " + MondayRelay.SecondsText(pickDeadline - Time.unscaledTime) + "</color>";
-        string cap = RunnerRules.CapText(picks, course.legs);
+        string cap = RunnerRules.CapText(others, course.legs);
         if (cap.Length > 0) rules += "   <color=#E8742A>" + cap + "</color>";
         // "Same stats": the values every runner gets on this leg
-        Vector2Int? values = GameModes.SameStatsForLeg(picks.Count);
-        float sprint = GameModes.SameStatsSpeedForLeg(picks.Count);
+        Vector2Int? values = GameModes.SameStatsForLeg(editing);
+        float sprint = GameModes.SameStatsSpeedForLeg(editing);
         string stats = values != null ? "   <color=#E8742A>Physics " + values.Value.x + ", speed " + (sprint >= 0f ? Mathf.RoundToInt(sprint) : values.Value.x)
             + ", technique " + values.Value.y + "</color>" : "";
-        pickHeader.text = "<b><size=120%>" + LegDescription(picks.Count) + "</size></b>" + stats + rules + team;
+        pickHeader.text = "<b><size=120%>" + LegDescription(editing) + "</size></b>" + stats + rules + hint;
     }
 
-    string PickedList()
+    // ---- The leg buttons under the cards: one per leg, and "Ready" when every leg has a runner ----
+
+    RectTransform legTabs;
+    readonly List<Button> legButtons = new List<Button>();
+    Button readyButton;
+
+    void RefreshLegTabs(GameObject panel)
     {
-        List<string> names = new List<string>();
-        for (int k = 0; k < picks.Count; k++) names.Add((k + 1) + ": " + picks[k].RunnerName);
-        return string.Join("   ", names);
+        if (legTabs == null)
+        {
+            legTabs = CourseUI.Rect("Relay legs", panel.transform);
+            CourseUI.Place(legTabs, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 104), new Vector2(1240, 64));
+            HorizontalLayoutGroup row = CourseUI.Row(legTabs.gameObject, 8, new RectOffset(0, 0, 0, 0));
+            row.childAlignment = TextAnchor.MiddleCenter;
+            row.childForceExpandWidth = false;
+            for (int i = 0; i < course.legs; i++)
+            {
+                int index = i;
+                Button b = CourseUI.Button("Leg " + (i + 1), legTabs, "", CourseUI.ButtonKind.Light, () => EditLeg(index), 18);
+                CourseUI.Size(b, 64, Mathf.Min(170f, (1240f - 150f) / course.legs - 8f), 0);
+                TextMeshProUGUI label = b.GetComponentInChildren<TextMeshProUGUI>();
+                if (label != null)
+                {
+                    label.richText = true;
+                    label.enableWordWrapping = false;
+                    label.overflowMode = TextOverflowModes.Ellipsis;
+                    label.margin = new Vector4(6, 0, 6, 0);
+                }
+                legButtons.Add(b);
+            }
+            readyButton = CourseUI.Button("Ready", legTabs, "Ready", CourseUI.ButtonKind.Primary, FinishPicking, 22);
+            CourseUI.Size(readyButton, 64, 140, 0);
+            HoverTip.Add(readyButton, "Every leg has a runner: you are ready.");
+        }
+        legTabs.gameObject.SetActive(true);
+        for (int i = 0; i < legButtons.Count && i < team.Length; i++)
+        {
+            CardData runner = team[i];
+            string who = runner != null ? ShortName(runner.RunnerName) : RunnerRules.IsClass(SexOf(i)) || SexOf(i) != LegSex.Any ? RunnerRules.SexName(SexOf(i)) : "Pick";
+            CourseUI.SetButtonText(legButtons[i], "<b>Leg " + (i + 1) + "</b>\n<size=80%>" + who + "</size>");
+            CourseUI.SetButtonColor(legButtons[i], i == editing ? CourseUI.ButtonKind.Primary : runner != null ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light);
+        }
+        bool complete = FirstEmptyLeg() < 0;
+        if (readyButton.gameObject.activeSelf != complete) readyButton.gameObject.SetActive(complete);
+    }
+
+    // "Tove Alexandersson" -> "T. Alexandersson"
+    static string ShortName(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return "";
+        int space = name.IndexOf(' ');
+        return space > 0 && name.Length > 14 ? name.Substring(0, 1) + ". " + name.Substring(space + 1) : name;
     }
 
     public string RunnerOfLeg(int legIndex)

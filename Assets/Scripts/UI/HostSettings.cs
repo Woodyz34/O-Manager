@@ -83,10 +83,21 @@ public static class HostSettings
         {
             if (cachedFrame == Time.frameCount) return cached;
             cachedFrame = Time.frameCount;
-            // The Monday relay has no real host: the normal values for everyone
+            // The Monday relay has no real host: what the lobby has voted for (MondayRelayChanges), published by the
+            // game that acts as host. Kept by everyone, so whoever takes over goes on with the same.
             if (MondayRelay.Active)
             {
-                cached = Defaults;
+                cached = MondayRelayChanges.Agreed;
+                if (CompetitionFlow.LocalIsHost()) return cached;
+                foreach (NetworkPlayer player in NetworkPlayer.All())
+                {
+                    if (player == null || player.Object == null || !player.Object.IsValid) continue;
+                    string text = player.hostOptions.ToString();
+                    if (string.IsNullOrEmpty(text)) continue;
+                    cached = Decode(text);
+                    MondayRelayChanges.Seen(cached);
+                    break;
+                }
                 return cached;
             }
             cached = Mine;
@@ -105,7 +116,7 @@ public static class HostSettings
     }
 
     // What the local player publishes: its values when it is the host, nothing otherwise
-    public static string ToPublish => CompetitionFlow.LocalIsHost() ? Encode(Mine) : "";
+    public static string ToPublish => !CompetitionFlow.LocalIsHost() ? "" : MondayRelay.Active ? Encode(MondayRelayChanges.Agreed) : Encode(Mine);
 
     // ---- Shortcuts used in the game ----
 

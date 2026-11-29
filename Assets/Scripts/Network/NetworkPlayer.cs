@@ -232,6 +232,16 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public int mondayState { get; set; }
     [Networked] public int mondayPick { get; set; }
     [Networked] public int mondayVote { get; set; }
+    // On the host's player, beside mondayChoices: every relay's map id, TV controls and part of the map (MondayRelayLobby.EncodeExtra)
+    [Networked] public NetworkString<_512> mondayChoiceExtra { get; set; }
+    // Voted lobby changes in the Monday relay (MondayRelayChanges). On the player who suggests a change: the settings
+    // (HostSettings.Encode) and a number. On every player: its answer (+key yes, -key no). On the host's player: the
+    // last change decided (+key made, -key not) and its votes (yes * 1000 + no).
+    [Networked] public NetworkString<_64> changeSuggest { get; set; }
+    [Networked] public int changeSuggestId { get; set; }
+    [Networked] public int changeAnswer { get; set; }
+    [Networked] public int changeResult { get; set; }
+    [Networked] public int changeResultVotes { get; set; }
 
     // A lobby chat message (LobbyChat), sent from the writer's own player to everyone
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]

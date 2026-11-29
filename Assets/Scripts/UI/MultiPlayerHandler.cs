@@ -61,7 +61,7 @@ public class MultiPlayerHandler : MonoBehaviour
         NetworkRunnerHandler handler = FindObjectOfType<NetworkRunnerHandler>();
         if (handler == null)
         {
-            UIToast.Show("Could not join the Monday relay. Try again from the main menu.");
+            UIToast.Show("Could not join the Lobby Relay. Try again from the main menu.");
             yield break;
         }
         handler.JoinMondayRelay(e.SessionName);
