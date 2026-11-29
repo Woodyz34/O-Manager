@@ -25,7 +25,7 @@ public class PerfOverlay : MonoBehaviour
 
     void Update()
     {
-        if (Input.GetKeyDown(KeyCode.F3))
+        if (KeyBinds.Down(KeyBinds.Act.FpsCounter))
         {
             if (panel == null) Build();
             panel.SetActive(!panel.activeSelf);

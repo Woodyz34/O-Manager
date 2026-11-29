@@ -315,24 +315,24 @@ public class RunMap : MonoBehaviour
     {
         if (input)
         {
-            if (Input.GetMouseButtonDown(0)) SetUp(!Up);
+            if (KeyBinds.Down(KeyBinds.Act.MapUpDown)) SetUp(!Up);
             if (Up)
             {
                 float scroll = Input.mouseScrollDelta.y;
                 if (Mathf.Abs(scroll) > 0.01f) sizeTarget = Mathf.Clamp(sizeTarget * Mathf.Pow(0.87f, scroll), minSize, maxSize);
                 // Q / E turn the map (to lay it along the compass when going on a bearing); Shift / Ctrl show the
                 // next / previous leg (2026-11-19, Anders)
-                float spin = (Input.GetKey(KeyCode.E) ? 1f : 0f) - (Input.GetKey(KeyCode.Q) ? 1f : 0f);
+                float spin = (KeyBinds.Held(KeyBinds.Act.MapTurnRight) ? 1f : 0f) - (KeyBinds.Held(KeyBinds.Act.MapTurnLeft) ? 1f : 0f);
                 if (spin != 0f)
                 {
                     turnTarget += spin * 110f * Time.unscaledDeltaTime;
                     turn = turnTarget;
                 }
-                if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift)) FrameLeg(Leg + 1);
-                if (Input.GetKeyDown(KeyCode.LeftControl) || Input.GetKeyDown(KeyCode.RightControl)) FrameLeg(Leg - 1);
+                if (KeyBinds.Down(KeyBinds.Act.MapNextLeg)) FrameLeg(Leg + 1);
+                if (KeyBinds.Down(KeyBinds.Act.MapPreviousLeg)) FrameLeg(Leg - 1);
             }
         }
-        bool drag = input && Up && Input.GetMouseButton(1);
+        bool drag = input && Up && KeyBinds.Held(KeyBinds.Act.MapMove);
         player.lookHeld = drag;
         if (drag)
         {

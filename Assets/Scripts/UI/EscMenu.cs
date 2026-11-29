@@ -39,48 +39,81 @@ public class EscMenu : MonoBehaviour
     // 2026-11-19, the user: one "Settings" button; it leads to Lobby settings or Your settings
     GameObject settingsCard;   // the choice
     GameObject personalCard;   // volume, display, statistics, key bindings
+    GameObject keysReturn;     // the page Back goes to from the key bindings
     readonly System.Collections.Generic.List<KeyRow> keyRows = new System.Collections.Generic.List<KeyRow>();
     KeyRow rebinding; // the row waiting for a new key, or null
 
-    // One changeable key: what it does, the key now and how to change it
+    // One changeable key: the key now and how to change it
     class KeyRow
     {
-        public string label;
-        public Color? colour;
         public System.Func<KeyCode> get;
         public System.Action<KeyCode> set;
-        public bool allowMouse; // a mouse button other than the left one may be chosen too
+        public bool allowMouse;    // a mouse button other than the left one may be chosen too
+        public bool leftMouse;     // ... and the left one
+        public bool second;        // a second key: Backspace takes it away
         public Button button;
     }
 
-    // The groups on the Key bindings page. A new game mode with its own keys gets a group here.
-    static System.Collections.Generic.List<(string title, System.Collections.Generic.List<KeyRow> rows)> KeyGroups()
+    // One line on the page: what it does, and either its changeable keys or the fixed keys as text
+    class KeyLine
     {
-        var groups = new System.Collections.Generic.List<(string, System.Collections.Generic.List<KeyRow>)>();
-        var routeChoice = new System.Collections.Generic.List<KeyRow>();
-        foreach (int colour in RouteChoiceGame.LeftToRight)
+        public string label;
+        public string tip;
+        public Color? colour;
+        public string fixedKeys;
+        public readonly System.Collections.Generic.List<KeyRow> keys = new System.Collections.Generic.List<KeyRow>();
+    }
+
+    // The groups on the Key bindings page (2026-11-29: every key in the game, KeyBinds; the ones that cannot be
+    // changed are shown as text). A new game mode with its own keys gets its keys in KeyBinds.
+    static System.Collections.Generic.List<(string title, System.Collections.Generic.List<KeyLine> lines)> KeyGroups()
+    {
+        var groups = new System.Collections.Generic.List<(string, System.Collections.Generic.List<KeyLine>)>();
+        foreach (string group in KeyBinds.Groups)
         {
-            int c = colour;
-            routeChoice.Add(new KeyRow
+            var lines = new System.Collections.Generic.List<KeyLine>();
+            if (group == KeyBinds.RouteChoice)
             {
-                label = RouteChoiceGame.ColourNames[c] + " route",
-                colour = RouteChoiceGame.Colours[c],
-                get = () => RouteChoiceGame.Key(c),
-                set = key => RouteChoiceGame.SetKey(c, key),
-            });
-        }
-        for (int which = 0; which < 2; which++)
-        {
-            int w = which;
-            routeChoice.Add(new KeyRow
+                foreach (int colour in RouteChoiceGame.LeftToRight)
+                {
+                    int c = colour;
+                    var line = new KeyLine { label = RouteChoiceGame.ColourNames[c] + " route", colour = RouteChoiceGame.Colours[c] };
+                    line.keys.Add(new KeyRow { get = () => RouteChoiceGame.Key(c), set = key => RouteChoiceGame.SetKey(c, key) });
+                    lines.Add(line);
+                }
+                var hide = new KeyLine { label = "Hide the routes (hold)", tip = "Hold to see the clean map without the route lines." };
+                for (int which = 0; which < 2; which++)
+                {
+                    int w = which;
+                    hide.keys.Add(new KeyRow { get = () => RouteChoiceGame.HideKey(w), set = key => RouteChoiceGame.SetHideKey(w, key), allowMouse = true, second = w == 1 });
+                }
+                lines.Add(hide);
+            }
+            foreach (KeyBinds.Bind bind in KeyBinds.All)
             {
-                label = which == 0 ? "Hide routes (hold)" : "Hide routes, other key",
-                get = () => RouteChoiceGame.HideKey(w),
-                set = key => RouteChoiceGame.SetHideKey(w, key),
-                allowMouse = true,
-            });
+                if (bind.group != group) continue;
+                KeyBinds.Act act = bind.act;
+                var line = new KeyLine { label = bind.label, tip = bind.tip };
+                for (int slot = 0; slot < 2; slot++)
+                {
+                    int s = slot;
+                    line.keys.Add(new KeyRow
+                    {
+                        get = () => KeyBinds.Get(act, s),
+                        set = key => KeyBinds.Set(act, s, key),
+                        allowMouse = bind.allowMouse,
+                        leftMouse = bind.leftMouse,
+                        second = s == 1,
+                    });
+                }
+                lines.Add(line);
+            }
+            foreach (var f in KeyBinds.Fixed)
+            {
+                if (f.group == group) lines.Add(new KeyLine { label = f.label, fixedKeys = f.keys, tip = "This key cannot be changed." });
+            }
+            if (lines.Count > 0) groups.Add((group, lines));
         }
-        groups.Add(("Route choice game", routeChoice));
         return groups;
     }
 
@@ -401,7 +434,11 @@ public class EscMenu : MonoBehaviour
             return;
         }
         rebinding = null;
-        ShowPage(show ? keysCard : personalCard);
+        if (show && keysCard != null && !keysCard.activeSelf)
+        {
+            keysReturn = settingsCard != null && settingsCard.activeSelf ? settingsCard : personalCard;
+        }
+        ShowPage(show ? keysCard : keysReturn != null ? keysReturn : personalCard);
         if (show)
         {
             ShowKeys();
@@ -412,7 +449,8 @@ public class EscMenu : MonoBehaviour
     {
         foreach (KeyRow row in keyRows)
         {
-            CourseUI.SetButtonText(row.button, row == rebinding ? "Press a key..." : RouteChoiceGame.KeyName(row.get()));
+            KeyCode key = row.get();
+            CourseUI.SetButtonText(row.button, row == rebinding ? "Press a key..." : KeyBinds.Name(key));
             CourseUI.SetButtonColor(row.button, row == rebinding ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
         }
     }
@@ -425,20 +463,32 @@ public class EscMenu : MonoBehaviour
             UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
         }
         rebinding = row;
+        rebindFrame = Time.frameCount;
         ShowKeys();
     }
 
-    // Waiting for the new key: the first key pressed is it (Escape keeps the old one, see Update)
+    int rebindFrame;
+
+    // Waiting for the new key: the first key pressed is it (Escape keeps the old one, see Update; Backspace takes a
+    // second key away)
     void ListenForKey()
     {
-        if (!Input.anyKeyDown || Input.GetKeyDown(KeyCode.Escape))
+        if (!Input.anyKeyDown || Input.GetKeyDown(KeyCode.Escape) || Time.frameCount == rebindFrame)
         {
+            return;
+        }
+        if (rebinding.second && Input.GetKeyDown(KeyCode.Backspace))
+        {
+            rebinding.set(KeyCode.None);
+            rebinding = null;
+            ShowKeys();
             return;
         }
         foreach (KeyCode key in System.Enum.GetValues(typeof(KeyCode)))
         {
             // No joystick buttons; the left mouse button clicks the menu, other mouse buttons only where allowed
             bool mouse = key >= KeyCode.Mouse1 && key <= KeyCode.Mouse6 && rebinding.allowMouse;
+            if (key == KeyCode.Mouse0 && rebinding.leftMouse) mouse = true;
             if (key == KeyCode.None || key == KeyCode.Escape || (key >= KeyCode.Mouse0 && !mouse))
             {
                 continue;
@@ -479,27 +529,33 @@ public class EscMenu : MonoBehaviour
     {
         Image card = CourseUI.CardPanel("Key bindings", root.transform);
         keysCard = card.gameObject;
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(620, 0));
-        CourseUI.Column(card.gameObject, 12, new RectOffset(48, 48, 40, 40));
-        ContentSizeFitter fitter = card.gameObject.AddComponent<ContentSizeFitter>();
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 940));
+        CourseUI.Column(card.gameObject, 10, new RectOffset(40, 40, 30, 30));
 
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "Key bindings", 44, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Size(title, 56);
-        TextMeshProUGUI help = CourseUI.Text("Help", card.transform, "Click a key, then press the new one. Esc keeps the old key.", 20, CourseUI.InkMuted, FontStyles.Italic, TextAlignmentOptions.Center);
-        CourseUI.Size(help, 28);
+        TextMeshProUGUI help = CourseUI.Text("Help", card.transform,
+            "Click a key, then press the new one. Esc keeps the old key, Backspace takes a second key away. Grey keys cannot be changed.",
+            19, CourseUI.InkMuted, FontStyles.Italic, TextAlignmentOptions.Center);
+        CourseUI.Size(help, 52);
+
+        RectTransform list = CourseUI.ScrollList("Keys list", card.transform, out ScrollRect scroll);
+        LayoutElement listSize = list.parent.gameObject.AddComponent<LayoutElement>();
+        listSize.flexibleHeight = 1;
+        listSize.minHeight = 200;
+        FastScroll.Add(scroll)?.OnLightCard();
+        CourseUI.Column(list.gameObject, 4, new RectOffset(0, 16, 0, 8));
 
         keyRows.Clear();
         foreach (var group in KeyGroups())
         {
-            TextMeshProUGUI heading = CourseUI.Text("Group " + group.title, card.transform, group.title, 28, CourseUI.Ink, FontStyles.Bold);
-            CourseUI.Size(heading, 48);
-            foreach (KeyRow row in group.rows)
+            TextMeshProUGUI heading = CourseUI.Text("Group " + group.title, list, group.title, 28, CourseUI.Ink, FontStyles.Bold);
+            CourseUI.Size(heading, 50);
+            foreach (KeyLine row in group.lines)
             {
-                KeyRow r = row;
-                RectTransform line = CourseUI.Rect("Key " + row.label, card.transform);
-                CourseUI.Row(line.gameObject, 14, new RectOffset(4, 0, 0, 0)).childAlignment = TextAnchor.MiddleLeft;
-                CourseUI.Size(line, 52);
+                RectTransform line = CourseUI.Rect("Key " + row.label, list);
+                CourseUI.Row(line.gameObject, 10, new RectOffset(4, 0, 0, 0)).childAlignment = TextAnchor.MiddleLeft;
+                CourseUI.Size(line, 48);
                 if (row.colour.HasValue)
                 {
                     // The colour swatch sits in a holder, so the row's layout does not stretch it to full height
@@ -508,18 +564,40 @@ public class EscMenu : MonoBehaviour
                     Image swatch = CourseUI.Panel("Colour", holder, row.colour.Value);
                     CourseUI.Place(swatch.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(44, 20));
                 }
-                TextMeshProUGUI name = CourseUI.Text("Name", line, row.label, 24, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+                TextMeshProUGUI name = CourseUI.Text("Name", line, row.label, 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
                 CourseUI.Size(name, -1, -1, 1);
-                row.button = CourseUI.Button("Key", line, "", CourseUI.ButtonKind.Light, () => StartRebind(r), 22);
-                CourseUI.Size(row.button, -1, 200);
-                keyRows.Add(row);
+                if (row.fixedKeys != null)
+                {
+                    TextMeshProUGUI keysText = CourseUI.Text("Keys", line, row.fixedKeys, 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineRight);
+                    CourseUI.Size(keysText, -1, 390);
+                }
+                else
+                {
+                    foreach (KeyRow key in row.keys)
+                    {
+                        KeyRow k = key;
+                        key.button = CourseUI.Button("Key", line, "", CourseUI.ButtonKind.Light, () => StartRebind(k), 20);
+                        CourseUI.Size(key.button, 44, row.keys.Count > 1 ? 190 : 390);
+                        keyRows.Add(key);
+                    }
+                }
+                if (!string.IsNullOrEmpty(row.tip)) HoverTip.Add(line, row.tip);
             }
         }
 
-        RectTransform gap = CourseUI.Rect("Gap", card.transform);
-        CourseUI.Size(gap, 8);
-        Button back = CourseUI.Button("Back", card.transform, "Back", CourseUI.ButtonKind.Primary, () => ShowKeysPage(false), 26);
-        CourseUI.Size(back, 64);
+        RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
+        CourseUI.Row(buttons.gameObject, 14, new RectOffset(0, 0, 6, 0)).childForceExpandWidth = true;
+        CourseUI.Size(buttons, 70);
+        Button reset = CourseUI.Button("Reset", buttons, "Reset all keys", CourseUI.ButtonKind.Light, () =>
+        {
+            rebinding = null;
+            KeyBinds.ResetAll();
+            ShowKeys();
+        }, 24);
+        CourseUI.Size(reset, 64, -1, 1);
+        HoverTip.Add(reset, "Every key back to how it was from the start.");
+        Button back = CourseUI.Button("Back", buttons, "Back", CourseUI.ButtonKind.Primary, () => ShowKeysPage(false), 26);
+        CourseUI.Size(back, 64, -1, 1);
 
         keysCard.SetActive(false);
     }
@@ -639,7 +717,10 @@ public class EscMenu : MonoBehaviour
             RunSettings.Open();
         }, 28);
         CourseUI.Size(threeD, 76);
-        HoverTip.Add(threeD, "For \"Run it yourself\" (3D): graphics, game speed, man or woman, and the hand that holds the map.");
+        HoverTip.Add(threeD, "For \"Run it yourself\" (3D): graphics, man or woman, and the hand that holds the map.");
+        Button keysToo = CourseUI.Button("Key bindings", choice.transform, "Key bindings", CourseUI.ButtonKind.Light, () => ShowKeysPage(true), 28);
+        CourseUI.Size(keysToo, 76);
+        HoverTip.Add(keysToo, "Every key and mouse button in the game, also the hidden ones, and change them.");
         Button yours = CourseUI.Button("Your settings", choice.transform, "Your settings", CourseUI.ButtonKind.Light, () => ShowPage(personalCard), 28);
         CourseUI.Size(yours, 76);
         HoverTip.Add(yours, "Sound, mouse look, fullscreen or window, usage statistics and key bindings.");
@@ -647,15 +728,15 @@ public class EscMenu : MonoBehaviour
         CourseUI.Size(choiceBack, 68);
 
         HoverTip.Add(volumeSlider, "The volume of all sounds in the game.");
-        HoverTip.Add(fullscreenButton, "Fill the whole screen. F11 also switches.");
-        HoverTip.Add(windowButton, "Play in a window you can resize. F11 also switches.");
+        HoverTip.Add(fullscreenButton, "Fill the whole screen. " + KeyBinds.Text(KeyBinds.Act.Fullscreen) + " also switches.");
+        HoverTip.Add(windowButton, "Play in a window you can resize. " + KeyBinds.Text(KeyBinds.Act.Fullscreen) + " also switches.");
         HoverTip.Add(resume, "Close this menu and go on playing.");
-        HoverTip.Add(keys, "See which keys do what, and change them.");
+        HoverTip.Add(keys, "Every key and mouse button in the game, also the hidden ones, and change them.");
         HoverTip.Add(endButton, "Stops the competition for all players and takes everyone back to the lobby. Only the host can do it, and you have to confirm.");
         HoverTip.Add(mainMenuButton, "Leave the competition and go back to the main menu. The others carry on without you.");
         HoverTip.Add(quit, "Close the game.");
 
-        TextMeshProUGUI hint = CourseUI.Text("Hint", card.transform, "Esc closes the menu  ·  F11 switches fullscreen", 18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
+        TextMeshProUGUI hint = CourseUI.Text("Hint", card.transform, "Esc closes the menu  ·  " + KeyBinds.Text(KeyBinds.Act.Fullscreen) + " switches fullscreen", 18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
         CourseUI.Size(hint, 24);
 
         BuildKeysCard();

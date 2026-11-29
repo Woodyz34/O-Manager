@@ -5,6 +5,7 @@ using UnityEngine.SceneManagement;
 // during the race. The whole game runs faster or slower through Time.timeScale, so the runners, the clocks and the
 // mistakes all keep in step. A relay with TV controls sets the pace itself (TvDirector), with the same setting
 // while nothing is on TV. While a route is drawn the pace is normal, so the drawing time costs the same as before.
+// The 3D "Run it yourself" modes always run at the normal pace here (they have their own fixed 4 x).
 public static class RacePace
 {
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -24,6 +25,10 @@ public static class RacePace
     public static float MapPace(AgentMovement agent)
     {
         if (ActiveScene.Name == "Lobby" || CompetitionFlow.ResultsShown) return 1f;
+        // "Run it yourself" (3D) has its own fixed pace (4 x real life, RunPlayer.gameSpeed): the host's race speed is
+        // only for the 2D runners on the map (2026-11-29, Anders: a sped-up 2D race made the next 3D run and its clock
+        // faster too)
+        if (RunSession.Active != null || RunSession.On) return 1f;
         if (agent == null || agent.manualPathDrawer == null || agent.manualPathDrawer.timeToDraw) return 1f;
         return HostSettings.RaceSpeed;
     }

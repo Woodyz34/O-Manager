@@ -57,7 +57,7 @@ public class HostSettingsPopup : MonoBehaviour
         FastScroll.Add(scroll)?.OnLightCard();
 
         AddHeading(list, "Speed");
-        AddSlider(list, "Race speed on the map", "How fast the race runs while you follow it on the map.",
+        AddSlider(list, "Race speed on the map", "How fast the 2D runners run while you follow them on the map. \"Run it yourself\" (3D) always runs at its own pace.",
             HostSettings.MinRaceSpeed, HostSettings.MaxRaceSpeed, () => values.raceSpeedTenths, v => values.raceSpeedTenths = v, Times);
         AddSlider(list, "Running speed on TV", "How fast the runners run while a TV control is on, times real running pace.",
             HostSettings.MinTvSpeed, HostSettings.MaxTvSpeed, () => values.tvSpeedTenths, v => values.tvSpeedTenths = v, Times);

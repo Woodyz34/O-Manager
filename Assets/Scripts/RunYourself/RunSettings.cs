@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // The player's own settings for the run-yourself game mode, kept between games on this computer: how good the 3D
-// world looks (and so how quick it is on a weak computer), how fast the game runs compared with real life, whether
+// world looks (and so how quick it is on a weak computer), whether
 // the runner is a woman or a man (the breathing and the sounds), and how quick the mouse turns the head.
 public static class RunSettings
 {
@@ -11,7 +11,7 @@ public static class RunSettings
     // detailed trees, the longest view and the sharpest shadows
     public enum Quality { Low = 0, Medium = 1, High = 2, Ultra = 3 }
 
-    const string QualityKey = "RunYourself.Quality", SpeedKey = "RunYourself.Speed", WomanKey = "RunYourself.Woman",
+    const string QualityKey = "RunYourself.Quality", WomanKey = "RunYourself.Woman",
         MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand";
 
     public static Quality Level
@@ -21,14 +21,9 @@ public static class RunSettings
     }
 
     // How many times quicker than real life the runner moves and the race clock runs. The race time shown is still
-    // the real-life time. 2026-11-19, after the first test: 3 times was too slow; 3, 4 and 5, with 4 to start with.
-    public static readonly float[] Speeds = { 3f, 4f, 5f };
-
-    public static float GameSpeed
-    {
-        get => Mathf.Clamp(PlayerPrefs.GetFloat(LocalPrefs.Key(SpeedKey), 4f), 1f, 6f);
-        set => PlayerPrefs.SetFloat(LocalPrefs.Key(SpeedKey), value);
-    }
+    // the real-life time. 2026-11-19, after the first test: 3 times was too slow; 3, 4 and 5 to choose from, with 4 to
+    // start with. 2026-11-29, Anders: always 4 x, no choice any more (4 x was good).
+    public const float GameSpeed = 4f;
 
     public static bool Woman
     {
@@ -188,7 +183,7 @@ public static class RunSettings
         Image dim = CourseUI.Panel("Dim", open.transform, new Color(0f, 0f, 0f, 0.45f), false);
         CourseUI.Stretch(dim.rectTransform);
         Image card = CourseUI.CardPanel("Card", open.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 790));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 690));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "3D settings", 40, CourseUI.Ink, FontStyles.Bold);
@@ -203,10 +198,6 @@ public static class RunSettings
             "Low: shorter view, no shadows, little undergrowth, flat bark. For weak computers. Medium: hard shadows, relief on bark and stones close by. "
             + "High: long view, soft shadows and sharp bark pictures twice the size. "
             + "Ultra: for strong computers: the most detailed trees, thick bilberry and litter everywhere, the longest view, the sharpest shadows and relief furthest out.");
-        int speedIndex = 1;   // 4 x
-        for (int i = 0; i < Speeds.Length; i++) if (Mathf.Approximately(Speeds[i], GameSpeed)) speedIndex = i;
-        Chips(left, "Game speed", new[] { "3 x real life", "4 x real life", "5 x real life" }, speedIndex, i => { GameSpeed = Speeds[i]; changed?.Invoke(); },
-            "How much quicker than real life you run when you play alone (online everyone runs at 4 x). The race time shown is still the real-life time.");
         Chips(left, "Your runner", new[] { "Man", "Woman" }, Woman ? 1 : 0, i => { Woman = i == 1; changed?.Invoke(); },
             "Your groans when you fall.");
         Chips(left, "Map hand", new[] { "Left hand", "Right hand" }, RightHand ? 1 : 0, i => { RightHand = i == 1; changed?.Invoke(); },

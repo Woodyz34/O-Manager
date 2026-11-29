@@ -82,6 +82,15 @@ public static class RouteChoiceGame
         KeysChanged?.Invoke();
     }
 
+    // Every route choice key back to how it was from the start (Key bindings, "Reset all")
+    public static void ResetKeys()
+    {
+        foreach (string name in ColourNames) PlayerPrefs.DeleteKey("RouteChoice.Key." + name);
+        for (int which = 0; which < DefaultHideKeys.Length; which++) PlayerPrefs.DeleteKey("RouteChoice.HideKey." + which);
+        PlayerPrefs.Save();
+        KeysChanged?.Invoke();
+    }
+
     public static bool HideHeld()
     {
         return Input.GetKey(HideKey(0)) || Input.GetKey(HideKey(1));
@@ -437,8 +446,8 @@ public class RouteChoiceView : MonoBehaviour
                 {
                     // Looking at a leg on the map: the arrow keys go to the leg before or after, Enter or
                     // Backspace back to the table (other keys do nothing, so a stray key does not throw you out)
-                    if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.UpArrow)) StepLeg(-1);
-                    else if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.DownArrow)) StepLeg(1);
+                    if (KeyBinds.Down(KeyBinds.Act.PreviousLeg) || Input.GetKeyDown(KeyCode.UpArrow)) StepLeg(-1);
+                    else if (KeyBinds.Down(KeyBinds.Act.NextLeg) || Input.GetKeyDown(KeyCode.DownArrow)) StepLeg(1);
                     else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Backspace)) ShowOverlay(Page.Legs);
                     break;
                 }
