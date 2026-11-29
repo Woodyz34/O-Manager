@@ -98,6 +98,24 @@ public partial class RunSession : MonoBehaviour
     CameraController cameraController;
     readonly List<Canvas> hiddenCanvases = new List<Canvas>();
     readonly List<Renderer> hiddenRenderers = new List<Renderer>();
+    // The 2D map's own objects (GeoJsonSpawner, 68 000 on Fossum) are not simulated while the 3D race is on
+    // (2026-11-26, Anders chose it for Ultra's lag): the 2D runner stands still, nothing there needs them
+    SimulationMode2D savedSim2D = SimulationMode2D.FixedUpdate;
+    bool sim2DPaused;
+    // The 2D map is out of sight under the 3D race: its objects wait to be made until it shows again (GeoJsonSpawner)
+    public static bool TwoDAway => Active != null && Active.sim2DPaused;
+
+    void PauseTwoDPhysics(bool pause)
+    {
+        if (pause == sim2DPaused) return;
+        if (pause)
+        {
+            savedSim2D = Physics2D.simulationMode;
+            Physics2D.simulationMode = SimulationMode2D.Script;
+        }
+        else Physics2D.simulationMode = savedSim2D;
+        sim2DPaused = pause;
+    }
     readonly HashSet<Canvas> own = new HashSet<Canvas>();
     float nextHide;
     bool twoDHidden;
@@ -183,27 +201,12 @@ public partial class RunSession : MonoBehaviour
             Fail("This map has no 3D world. Import it again (OCAD or OOM) to run it yourself.");
             return;
         }
-        data = WithHills(data, RunSettings.Hills);
-        // The knolls and hollows the mapper drew with contours and form lines, which the 10 m height grid rounds away
-        loadingCard.Set("Shaping the ground from the contours (the first time on a map takes a little while)", 0.06f);
-        byte[] linesJson = TvWorldData.LinesJson(mapDef), pointsJson = TvWorldData.PointsJson(mapDef);
-        float interval = TvWorldData.ContourInterval(mapDef);
-        string mapId = mapDef.id;
-        // The ground from the contours is kept on disk; a new version of the map's lines (an import) gets a new file
-        string cacheFile = System.IO.Path.Combine(Application.persistentDataPath, "RunHeights",
-            Safe(mapId) + "-" + (linesJson != null ? linesJson.Length : 0) + "-" + (pointsJson != null ? pointsJson.Length : 0) + "-v4.bytes");
-        TvWorldData.Data plain = data;
-        TvHeights detailed = plain.heights;
-        // The map's edge lines of areas (banks, boundaries, paved edges): the 3D ground follows them up close
-        try { await Task.Run(() => TvEdges.Attach(plain.layer, linesJson)); }
-        catch (Exception e) { Debug.LogWarning("RunSession: edges: " + e); }
+        // The same ground as the TV controls get (RunGround.cs)
+        try { data = await RunGround.LoadAsync(mapDef, data, (text, p) => loadingCard.Set(text, p)); }
+        catch (Exception e) { Debug.LogWarning("RunSession: ground: " + e); }
         if (this == null) return;
-        try { detailed = await Task.Run(() => RunContours.Detailed(mapId, plain.heights, linesJson, pointsJson, interval, m => Debug.Log("RunContours: " + m), cacheFile)); }
-        catch (Exception e) { Debug.LogWarning("RunSession: contours: " + e); }
-        if (this == null) return;
-        data = new TvWorldData.Data { mapId = plain.mapId, layer = plain.layer, heights = detailed, look = plain.look, speeds = plain.speeds, town = plain.town };
         loadingCard.Set("Reading the terrain", 0.08f);
-        passable = Passable(mapDef);
+        passable = RunGround.Passable(mapDef);
         TvPassable gate = passable;
         List<ForbiddenArea> forbidden = course.forbidden;
         try { terrain = await Task.Run(() => new RunTerrain(data.layer, data.heights, data.speeds, data.town, forbidden, gate)); }
@@ -232,21 +235,21 @@ public partial class RunSession : MonoBehaviour
         float waited = 0f;
         while (this != null && waited < 30f)
         {
-            float share = world.Ready(se, sn, Mathf.Min(world.ViewDistance, 120f));
+            float share = world.Ready(se, sn, Mathf.Min(world.ViewDistance, 120f), true);
             loadingCard.Set("Building the forest", 0.1f + 0.9f * share);
             if (share >= 1f && waited > 0.3f) break;
             await Task.Yield();
             waited += Time.unscaledDeltaTime;
         }
         if (this == null) return;
+        await WarmUp(se, sn);
+        if (this == null) return;
         world.Loading = false;
-        loadingCard.Close();
-        loadingCard = null;
-        if (backdrop != null) Destroy(backdrop);
 
         float yaw = Bearing(points[0], points[1]);
         sounds = RunSounds.Create(transform, RunSettings.Woman, UnityEngine.Random.Range(0, int.MaxValue));
         player = RunPlayer.Create(world, terrain, sounds, se, sn, yaw, UnityEngine.Random.Range(0, int.MaxValue));
+        world.viewCamera = player.cam;
         player.transform.SetParent(transform, true);
         player.Moved = CheckPunch;
         // Online everyone runs at the same speed, so the mass start is fair and the replays line up
@@ -254,6 +257,16 @@ public partial class RunSession : MonoBehaviour
         handMap = RunMap.Create(player, mapDef, points, mainMask);
         handMap.transform.SetParent(transform, true);
         EnsureListener();
+        // The loading page goes only after the runner's eyes and the hand map have drawn a few frames behind it: the
+        // first of them read the map picture and stopped for up to half a second (2026-11-26, Anders on Fossum)
+        for (int i = 0; i < 3; i++)
+        {
+            await Task.Yield();
+            if (this == null) return;
+        }
+        loadingCard.Close();
+        loadingCard = null;
+        if (backdrop != null) Destroy(backdrop);
 
         track = new RelayTrack { label = RunnerName, isLocal = true, color = TrackColour(), runnerClock = true };
         if (watchOnly)
@@ -277,22 +290,6 @@ public partial class RunSession : MonoBehaviour
 
     TvPassable passable;
 
-    // The 2D race's grid (with the course's out-of-bounds areas and barriers in it), so the 3D world closes where the
-    // race does (2026-11-20). Null when the scene has no grid for this map.
-    static TvPassable Passable(MapDefinition map)
-    {
-        PathfindingManager manager = FindAnyObjectByType<PathfindingManager>();
-        if (manager == null || manager.speedGrid2D == null || map == null) return null;
-        float[,] speed = manager.speedGrid2D;
-        if (speed.GetLength(0) != map.rows || speed.GetLength(1) != map.cols)
-        {
-            Debug.LogWarning("RunSession: the scene's grid is not this map's (" + speed.GetLength(0) + "x" + speed.GetLength(1) + ")");
-            return null;
-        }
-        byte[] kinds = map.gridName != null && map.gridName.EndsWith("grid")
-            ? MapPackages.LoadBytes(map.gridName.Substring(0, map.gridName.Length - 4) + "kinds", ".bytes") : null;
-        return new TvPassable(speed, ForbiddenAreas.CompetitionCells, map.minx, map.miny, map.maxx, map.maxy, map.IsSprint, kinds);
-    }
 
     // The player's colour for the GPS line, never white or near white (2026-11-19, Anders: white cannot be seen on the map)
     static Color TrackColour()
@@ -303,29 +300,10 @@ public partial class RunSession : MonoBehaviour
         return light > 0.8f || (light > 0.6f && saturation < 0.25f) ? CourseUI.Accent : c;
     }
 
-    static string Safe(string name)
-    {
-        var b = new System.Text.StringBuilder();
-        foreach (char ch in name ?? "map") b.Append(char.IsLetterOrDigit(ch) || ch == '-' || ch == '_' ? ch : '_');
-        return b.ToString();
-    }
 
     static string Hint() => "W A S D: run    Mouse: look    Space: jump    Left mouse: map up/down    F4: speed and ground\n"
                             + "With the map up: scroll to zoom, hold right mouse to move it, Q / E to turn it, Shift / Ctrl for the next / previous leg";
 
-    // The world with the hills made higher (a copy: the TV controls keep the map's own heights). Heights are stretched
-    // round the mean, so the lowest and highest ground move apart and every slope gets steeper by the same share.
-    static TvWorldData.Data WithHills(TvWorldData.Data data, float scale)
-    {
-        TvHeights source = data.heights;
-        if (source == null || source.h == null || source.h.Length == 0 || Mathf.Approximately(scale, 1f)) return data;
-        double sum = 0;
-        foreach (float v in source.h) sum += v;
-        float mean = (float)(sum / source.h.Length);
-        TvHeights higher = new TvHeights { cell = source.cell, minx = source.minx, miny = source.miny, rows = source.rows, cols = source.cols, h = new float[source.h.Length] };
-        for (int i = 0; i < source.h.Length; i++) higher.h[i] = mean + (source.h[i] - mean) * scale;
-        return new TvWorldData.Data { mapId = data.mapId, layer = data.layer, heights = higher, look = data.look, speeds = data.speeds, town = data.town };
-    }
 
     // A spot near the start where the runner can stand
     void FreeSpot(ref double e, ref double n)
@@ -349,10 +327,15 @@ public partial class RunSession : MonoBehaviour
 
     void Update()
     {
-        if (Time.unscaledTime >= nextHide && twoDHidden)
+        if (Time.unscaledTime >= nextHide)
         {
-            nextHide = Time.unscaledTime + 0.5f;
-            HideCanvases();
+            // Looking through the whole scene for windows is slow on a big map (Fossum has 68 000 map objects in the
+            // scene; 2026-11-25): done every 1.5 s, and the windows found are looked at in between
+            nextHide = Time.unscaledTime + 1.5f;
+            long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            FindCanvases();
+            if (twoDHidden) HideCanvases();
+            RunPerf.Add(RunPerf.Part.WindowSearch, System.Diagnostics.Stopwatch.GetTimestamp() - w0);
         }
         if (watchOnly && !atResults && CompetitionFlow.ResultsShown)
         {
@@ -363,14 +346,18 @@ public partial class RunSession : MonoBehaviour
         if (player == null || atResults) return;
         float dt = Time.deltaTime;
         bool playing = phase == Phase.Waiting || phase == Phase.Countdown || phase == Phase.Running;
+        long n0 = System.Diagnostics.Stopwatch.GetTimestamp();
         NetTick(dt);
+        RunPerf.Add(RunPerf.Part.Online, System.Diagnostics.Stopwatch.GetTimestamp() - n0);
 
         // The mouse turns the head while running; any menu or window (Esc menu, settings, a pop-up) frees it and the
         // runner stops taking keys until it is closed
         if (Time.unscaledTime >= nextMenuCheck)
         {
             nextMenuCheck = Time.unscaledTime + 0.15f;
+            long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
             menuOpen = MenuOpen();
+            RunPerf.Add(RunPerf.Part.MenuCheck, System.Diagnostics.Stopwatch.GetTimestamp() - m0);
         }
         player.inputOff = menuOpen;
         bool locked = playing && !menuOpen;
@@ -436,8 +423,15 @@ public partial class RunSession : MonoBehaviour
             WatchTick(dt);
         }
 
+        long p0 = System.Diagnostics.Stopwatch.GetTimestamp();
         player.Tick(dt);
+        // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
+        // only when its piece of forest is built, and a runner already standing there, or not moving, then still punches
+        if (phase == Phase.Running) CheckPunch(player.e, player.n, player.e, player.n);
+        long p1 = System.Diagnostics.Stopwatch.GetTimestamp();
         handMap.Tick(dt, phase == Phase.Running && !menuOpen);
+        RunPerf.Add(RunPerf.Part.Runner, p1 - p0);
+        RunPerf.Add(RunPerf.Part.HandMap, System.Diagnostics.Stopwatch.GetTimestamp() - p1);
         clockText.text = phase == Phase.Countdown || phase == Phase.Waiting ? "0:00"
             : watchOnly && !(Watching && watching.raceFinished) ? "LIVE"
             : Watching ? (watching.raceFinished ? RaceTime(watching.relayTotals[0]) : RaceTime(gameSeconds * player.gameSpeed))
@@ -455,11 +449,11 @@ public partial class RunSession : MonoBehaviour
     bool MenuOpen()
     {
         if (EscMenu.IsOpen || HostSettingsPopup.IsOpen || RunSettings.IsOpen) return true;
-        foreach (GraphicRaycaster r in FindObjectsByType<GraphicRaycaster>(FindObjectsSortMode.None))
+        foreach (Canvas c in canvases)
         {
-            if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
-            Canvas c = r.GetComponent<Canvas>();
-            if (c == null || !c.enabled || own.Contains(c) || c.renderMode == RenderMode.WorldSpace) continue;
+            if (c == null || !c.enabled || !c.gameObject.activeInHierarchy || own.Contains(c) || c.renderMode == RenderMode.WorldSpace) continue;
+            GraphicRaycaster r = c.GetComponent<GraphicRaycaster>();
+            if (r == null || !r.enabled) continue;
             if (c.name == "Toast") continue;   // a short message in the corner, not a window
             // The canvas of a closed window (the Esc menu keeps its canvas and hides only its card) does not count:
             // something must be shown on it
@@ -476,7 +470,8 @@ public partial class RunSession : MonoBehaviour
         return paceText + "   (real life)\n"
                + "Ground: " + player.ground.surface + ", speed " + player.ground.speed.ToString("0.00") + ", rough " + player.ground.rough.ToString("0.0") + "\n"
                + "Slope: " + (player.gradient * 100f).ToString("0") + " %, slope factor " + RunPlayer.SlopeFactor(player.gradient, player.ground.rough).ToString("0.00") + "\n"
-               + "Run so far: " + (player.distance / 1000f).ToString("0.00") + " km   Tired: " + (player.fatigue * 100f).ToString("0") + " %";
+               + "Run so far: " + (player.distance / 1000f).ToString("0.00") + " km   Tired: " + (player.fatigue * 100f).ToString("0") + " %\n"
+               + "Map position: " + player.e.ToString("0") + ", " + player.n.ToString("0");
     }
 
     void ClearBig()
@@ -504,6 +499,13 @@ public partial class RunSession : MonoBehaviour
     void CheckPunch(double ae, double an, double be, double bn)
     {
         if (phase != Phase.Running) return;
+        long c0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { Punch(ae, an, be, bn); }
+        finally { RunPerf.Add(RunPerf.Part.Punch, System.Diagnostics.Stopwatch.GetTimestamp() - c0); }
+    }
+
+    void Punch(double ae, double an, double be, double bn)
+    {
         for (int i = 0; i < world.FlagCount; i++)
         {
             world.Flag(i, out double fe, out double fn);
@@ -524,6 +526,8 @@ public partial class RunSession : MonoBehaviour
                 return;
             }
             sounds.Punch();
+            if (punchGlow != null) punchGlow.Pulse();
+            Debug.Log("[Run] Punched control " + (i + 1) + " at " + RaceTime(player.raceSeconds));
             // The map shows the next leg from the control just punched
             if (handMap != null && i + 1 > handMap.Leg) handMap.FrameLeg(i + 1);
             return;   // one punch per step (two controls of the course can stand close together)
@@ -557,8 +561,8 @@ public partial class RunSession : MonoBehaviour
 
     // The finish: the time and the split times go to the race like a 2D runner's, and the usual statistics screen
     // (results, split times, replay) and the usual results with prize money follow (2026-11-19, Anders: the same
-    // results as every other competition). Missing a control is told at once; the result list has no
-    // disqualification yet, so the time is still listed (comes with multiplayer).
+    // results as every other competition). Missing a control is told at once, and the runner is disqualified in
+    // every result list (DSQ after all finishers, no place, no money; 2026-11-26, the user).
     void Finish()
     {
         phase = Phase.Finished;
@@ -627,6 +631,9 @@ public partial class RunSession : MonoBehaviour
         }
         np.relaySplitLeg = 0;
         np.relaySplitCount = Mathf.Min(np.relaySplits.Length, controls + 2);
+        // A missed control or the wrong order: in, but disqualified (set before raceFinished, so nobody ever sees the
+        // runner as a finisher)
+        np.raceDisqualified = splits == null;
         np.relayLegTimes.Set(0, total);
         np.relayTotals.Set(0, total);
         np.hourCount = total / 3600;
@@ -692,7 +699,8 @@ public partial class RunSession : MonoBehaviour
         {
             foreach (NetworkPlayer p in Players())
             {
-                if (p == NetworkPlayer.Local || p.raceFinished || !remotes.ContainsKey(p)) continue;
+                // Only a runner who is out in the forest (one still loading it has no place yet)
+                if (p == NetworkPlayer.Local || p.raceFinished || !remotes.ContainsKey(p) || (p.run3dFlags & FlagReady) == 0) continue;
                 autoPicked = true;
                 Watch(p);
                 break;
@@ -720,6 +728,60 @@ public partial class RunSession : MonoBehaviour
         if (world != null) world.gameObject.SetActive(!show);
         if (mainCam != null) mainCam.cullingMask = show ? mainMask : 0;
         if (hud != null) hud.enabled = !show;
+        PauseTwoDPhysics(!show);
+    }
+
+    // The forest round the start is drawn once, all the way round, behind the loading page: the graphics card then has
+    // every shader and picture ready, so the first look is the whole forest and not blue placeholders or an empty sky
+    // that fills in (2026-11-26, Anders: "when I start, everything should already be built right next to me").
+    // A small hidden picture, eight looks, about a tenth of a second.
+    async Task WarmUp(double se, double sn)
+    {
+        if (world == null) return;
+        var target = new RenderTexture(320, 180, 24);
+        var go = new GameObject("Warm-up camera");
+        Camera cam = go.AddComponent<Camera>();
+        cam.enabled = false;
+        cam.targetTexture = target;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = RunWorld.SkyColor;
+        cam.nearClipPlane = 0.12f;
+        cam.farClipPlane = world.ViewDistance + 20f;
+        cam.fieldOfView = 62f;
+        cam.allowHDR = false;
+        cam.renderingPath = RenderingPath.Forward;
+        cam.useOcclusionCulling = false;
+        cam.cullingMask = ~(1 << 5);   // not the UI
+        world.viewCamera = cam;
+        Vector3 eye = world.transform.TransformPoint(world.ToScene(se, sn, world.GroundY(se, sn) + 1.7f));
+        try
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                go.transform.SetPositionAndRotation(eye, Quaternion.Euler(4f, i * 45f, 0f));
+                cam.Render();
+                await Task.Yield();
+                if (this == null || world == null) return;
+            }
+#if UNITY_EDITOR
+            // The Editor makes its shaders while playing and draws them light blue until they are ready
+            float waited = 0f;
+            while (UnityEditor.ShaderUtil.anythingCompiling && waited < 4f)
+            {
+                cam.Render();
+                await Task.Yield();
+                if (this == null || world == null) return;
+                waited += Time.unscaledDeltaTime;
+            }
+#endif
+        }
+        finally
+        {
+            if (world != null) world.viewCamera = null;
+            if (go != null) Destroy(go);
+            target.Release();
+            Destroy(target);
+        }
     }
 
     // ---- Hiding the 2D game underneath ----
@@ -740,8 +802,18 @@ public partial class RunSession : MonoBehaviour
         {
             mainMask = ~0;
         }
+        PauseTwoDPhysics(true);
+        // The map's own objects, when they are drawn (GeoJsonSpawner.objectsVisible): out of the 3D camera's culling
+        GameObject features = GameObject.Find("Objects");
+        if (features != null)
+            foreach (Renderer r in features.GetComponentsInChildren<Renderer>())
+            {
+                if (!r.enabled) continue;
+                r.enabled = false;
+                hiddenRenderers.Add(r);
+            }
         // The 2D runners and their route lines would show on the map in the hand
-        foreach (NetworkPlayer p in FindObjectsByType<NetworkPlayer>(FindObjectsSortMode.None))
+        foreach (NetworkPlayer p in NetworkPlayer.All())
         {
             foreach (Renderer r in p.GetComponentsInChildren<Renderer>(true))
             {
@@ -757,13 +829,29 @@ public partial class RunSession : MonoBehaviour
                 hiddenCanvases.Add(c);
             }
         }
+        FindCanvases();
         HideCanvases();
     }
 
     // The 2D race's own screens (clock, leaderboard, buttons). Messages, menus and pop-ups stay.
+    readonly List<Canvas> canvases = new List<Canvas>();
+    bool slowFindLogged;
+
+    void FindCanvases()
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        canvases.Clear();
+        canvases.AddRange(FindObjectsByType<Canvas>(FindObjectsSortMode.None));
+        if (!slowFindLogged && watch.ElapsedMilliseconds > 5)
+        {
+            slowFindLogged = true;
+            Debug.Log("RunPerf: looking through the scene for windows took " + watch.ElapsedMilliseconds + " ms");
+        }
+    }
+
     void HideCanvases()
     {
-        foreach (Canvas c in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+        foreach (Canvas c in canvases)
         {
             if (c == null || !c.enabled || !c.isRootCanvas || own.Contains(c)) continue;
             if (c.sortingOrder >= 200 || c.gameObject.scene.name == "DontDestroyOnLoad") continue;
@@ -772,6 +860,8 @@ public partial class RunSession : MonoBehaviour
             hiddenCanvases.Add(c);
         }
     }
+
+    RunPunchGlow punchGlow;
 
     void BuildHud()
     {
@@ -790,6 +880,9 @@ public partial class RunSession : MonoBehaviour
         CourseUI.Place(loadingTitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 80f), new Vector2(1400f, 240f));
 
         LoadingSpinner.Add(backdrop.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -110f), 40f, 14f, new Color(0.96f, 0.94f, 0.86f));
+
+        // Under the clock and the texts, over the forest: the edges glow at a punch
+        punchGlow = RunPunchGlow.Create(hud.transform);
 
         Image clockBack = CourseUI.Panel("Clock", hud.transform, new Color(0.1f, 0.14f, 0.12f, 0.7f));
         CourseUI.Place(clockBack.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -20f), new Vector2(220f, 64f));
@@ -856,6 +949,7 @@ public partial class RunSession : MonoBehaviour
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
         if (Active == this) Active = null;
+        PauseTwoDPhysics(false);
         RouteAnalysis.RealTimer = null;
         if (loadingCard != null) loadingCard.Close();
         Cursor.lockState = CursorLockMode.None;

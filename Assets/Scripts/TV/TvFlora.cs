@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 
 // The pictures of the forest's texture atlas (Resources/Textures/TvForestAtlas.png, painted by Docs/forest_atlas.py):
-// 6 x 6 tiles of 512 px, each with 16 px padding round its picture. A textured corner carries u, v (0..1 over the
+// 7 x 7 tiles of 512 px, each with 16 px padding round its picture. A textured corner carries u, v (0..1 over the
 // tile's picture; bark and stone repeat past 1) and the tile's number. The shader (TvAtlasLit) cuts the leaves, needles
 // and stems out of their tile by its alpha. Tiles 0-4 are bark, 20-24 stone and wood, 25-31 the town's walls, roofs and windows; 5-19 are leaves and plants.
 public static class TvAtlas
 {
-    public const int PerSide = 6;
+    public const int PerSide = 7;
     public const float Padding = 16f / 512f;
 
     public const int PineBarkLow = 0, PineBarkHigh = 1, SpruceBark = 2, BirchBark = 3, BeechBark = 4,
@@ -15,7 +15,11 @@ public static class TvAtlas
         Heather = 12, Litter = 13, Twig = 14, DeadTwigs = 15, Lingonberry = 16, Sedge = 17, Juniper = 18, Flowers = 19,
         Granite = 20, CliffRock = 21, DeadWood = 22, PathSoil = 23, Moss = 24,
         Plaster = 25, Brick = 26, WoodPanel = 27, RoofTiles = 28, MetalSheet = 29, Concrete = 30, Glass = 31,
-        MossSock = 32, BilberryTop = 33, LichenTop = 34;
+        MossSock = 32, BilberryTop = 33, LichenTop = 34, PineBarkLow2 = 35,
+        // 2026-11-25 (Anders' photos of clear-cuts and heather): logging slash, a heather bush from above, churned soil
+        Slash = 36, HeatherTop = 37, Soil = 38, ReindeerLichen = 39,
+        // 2026-11-25 (Anders: bilberry was still pictures, not 3D): one sprig of a few leaves, set all round 3D stems
+        BilberrySprig = 40;
 
     // Tiles from this one on are leaves and plants: lit softly through, as light comes through a leaf
     public const int FirstFoliage = 5;
@@ -28,7 +32,7 @@ public partial class TvShapeBuilder
     public bool Empty => p.Count == 0;
 
     // A textured corner: its own u, v and tile
-    int VT(float x, float y, float z, float nx, float ny, float nz, TvColor col, float u, float v, int tile)
+    int VT(float x, float y, float z, float nx, float ny, float nz, TvColor col, float u, float v, float tile)
     {
         int index = p.Count / 3;
         while (uv.Count < index * 3) { uv.Add(0f); uv.Add(0f); uv.Add(-1f); }
@@ -45,6 +49,8 @@ public partial class TvShapeBuilder
     // Unevenness of the next limbs (0 = a clean round tube): each corner out or in by up to this share of the radius,
     // the same round the seam, so a trunk's outline is not a perfect cylinder
     public float LimbRough;
+    // Moves the picture along a limb (metres), so trees made from the same picture do not line up
+    public float LimbShift;
 
     public void Limb(float[] pts, float[] radius, int sides, int tile, float around, float along, TvColor[] shade, float twist = 0f)
     {
@@ -84,7 +90,7 @@ public partial class TvShapeBuilder
                 float ca = (float)Math.Cos(ang), sa = (float)Math.Sin(ang);
                 float ox = ux * ca + vx * sa, oy = uy * ca + vy * sa, oz = uz * ca + vz * sa;
                 float rr = LimbRough > 0f ? r * (1f + LimbRough * (TvRandom.Noise((i % sides) * 1.37f + 0.5f, dist * 1.3f + first * 0.11f) - 0.5f) * 2f) : r;
-                VT(px + ox * rr, py + oy * rr, pz + oz * rr, ox, oy, oz, col, i / (float)sides * around, dist / along, tile);
+                VT(px + ox * rr, py + oy * rr, pz + oz * rr, ox, oy, oz, col, i / (float)sides * around, (dist + LimbShift) / along, tile);
             }
         }
         int ring = sides + 1;
@@ -108,7 +114,7 @@ public partial class TvShapeBuilder
     // A flat triangle with a repeating picture laid on it from the side it faces most (a stone's face): `scale` metres
     // per repeat. Faces away from (cx, cy, cz).
     public void FlatTriTex(float ax, float ay, float az, float bx, float by, float bz, float qx, float qy, float qz,
-                           float cx, float cy, float cz, TvColor col, int tile, float scale, float shift = 0f)
+                           float cx, float cy, float cz, TvColor col, float tile, float scale, float shift = 0f)
     {
         float ux = bx - ax, uy = by - ay, uz = bz - az, vx = qx - ax, vy = qy - ay, vz = qz - az;
         float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -187,6 +193,41 @@ public partial class TvShapeBuilder
         t.Add(a1); t.Add(b1); t.Add(b2); t.Add(a1); t.Add(b2); t.Add(a2);
     }
 
+    // A cushion of moss on the forest floor (2026-11-25, Anders' photos of spruce forest: the ground is soft green humps
+    // over old stumps and stones): a low lumpy dome, wide radius rx by rz, h high, its edge sunk a little into the ground.
+    // The moss picture lies flat over it from above (u, v from x, z), every `size` metres.
+    public void Mound(float rx, float rz, float h, int tile, TvColor low, TvColor high, float size, float lumpy = 0f)
+    {
+        int rings = 5, around = 14;
+        int first = p.Count / 3;
+        float ph1 = (float)(random.Value() * 6.283), ph2 = (float)(random.Value() * 6.283);
+        for (int i = 0; i <= rings; i++)
+        {
+            float t = i / (float)rings;                 // 0 at the top, 1 at the edge
+            for (int j = 0; j < (i == 0 ? 1 : around); j++)
+            {
+                float a = j * 6.2832f / around;
+                float wob = 1f + 0.16f * (float)Math.Sin(a * 2f + ph1) + 0.1f * (float)Math.Sin(a * 3f + ph2)
+                          + lumpy * (0.14f * (float)Math.Sin(a * 5f + ph1 * 2f) + 0.09f * (float)Math.Sin(a * 7f + ph2 * 3f));
+                float r = t * wob;
+                float x = (float)Math.Cos(a) * rx * r, z = (float)Math.Sin(a) * rz * r;
+                float y = h * (1f - t * t) * (1f - t * t) * (0.85f + 0.15f * wob) - 0.05f * t * t;   // flat at the edge: no step
+                float nx = (float)Math.Cos(a) * t * 0.9f, nz = (float)Math.Sin(a) * t * 0.9f, ny = 1f;
+                Norm(ref nx, ref ny, ref nz);
+                VT(x, y, z, nx, ny, nz, high.Lerp(low, t * t), x / size, z / size, tile);
+            }
+        }
+        for (int i = 0; i < rings; i++)
+            for (int j = 0; j < around; j++)
+            {
+                int j1 = (j + 1) % around;
+                int b0 = first + 1 + i * around + j, b1 = first + 1 + i * around + j1;
+                if (i == 0) { t.Add(first); t.Add(b1); t.Add(b0); continue; }
+                int a0 = first + 1 + (i - 1) * around + j, a1 = first + 1 + (i - 1) * around + j1;
+                t.Add(a0); t.Add(a1); t.Add(b1); t.Add(a0); t.Add(b1); t.Add(b0);
+            }
+    }
+
     // A plant on the ground as a star of cards leaning out from its middle (a bilberry clump, a tussock, heather):
     // reads as a plant from the side and as a round clump from above. Its light is the ground's (normals up, leaning
     // a little out), so it sits in the ground's colour.
@@ -245,25 +286,35 @@ public partial class TvShapeBuilder
             }
     }
 
-    // A card lying on the ground (litter, a stick): corners at the ground's own heights, normals the ground's
+    // A card lying on the ground (litter, a stick, slash): a small grid that follows the ground's own heights every
+    // half metre or so (2026-11-25, Anders: the litter cards floated over the ground in places and sank into it in
+    // others), normals the ground's
     public void GroundCard(float x, float z, float halfLength, float halfWidth, float yaw, Func<float, float, float> height, int tile,
                            TvColor color, float v0 = 0f, float v1 = 1f, float lift = 0.012f)
     {
         float ca = (float)Math.Cos(yaw), sa = (float)Math.Sin(yaw);
-        float[] cx = { -halfLength, halfLength, halfLength, -halfLength }, cz = { -halfWidth, -halfWidth, halfWidth, halfWidth };
-        float[] u = { 0f, 1f, 1f, 0f }, v = { v0, v0, v1, v1 };
-        int[] k = new int[4];
-        for (int i = 0; i < 4; i++)
-        {
-            float px = x + cx[i] * ca - cz[i] * sa, pz = z + cx[i] * sa + cz[i] * ca;
-            float h = height(px, pz);
-            // The ground's slope here, for the light
-            float gx = height(px + 0.5f, pz) - height(px - 0.5f, pz), gz = height(px, pz + 0.5f) - height(px, pz - 0.5f);
-            float nx = -gx, ny = 1f, nz = -gz;
-            Norm(ref nx, ref ny, ref nz);
-            k[i] = VT(px, h + lift, pz, nx, ny, nz, color, u[i], v[i], tile);
-        }
-        t.Add(k[0]); t.Add(k[2]); t.Add(k[1]);
-        t.Add(k[0]); t.Add(k[3]); t.Add(k[2]);
+        int nu = Math.Max(1, Math.Min(4, (int)Math.Ceiling(halfLength / 0.3f))), nv = Math.Max(1, Math.Min(4, (int)Math.Ceiling(halfWidth / 0.3f)));
+        lift = Math.Max(lift, 0.02f);
+        int first = -1;
+        for (int j = 0; j <= nv; j++)
+            for (int i = 0; i <= nu; i++)
+            {
+                float fu = i / (float)nu, fv = j / (float)nv;
+                float lx = (fu * 2f - 1f) * halfLength, lz = (fv * 2f - 1f) * halfWidth;
+                float px = x + lx * ca - lz * sa, pz = z + lx * sa + lz * ca;
+                float h = height(px, pz);
+                float gx = height(px + 0.5f, pz) - height(px - 0.5f, pz), gz = height(px, pz + 0.5f) - height(px, pz - 0.5f);
+                float nx = -gx, ny = 1f, nz = -gz;
+                Norm(ref nx, ref ny, ref nz);
+                int k = VT(px, h + lift, pz, nx, ny, nz, color, fu, v0 + (v1 - v0) * fv, tile);
+                if (first < 0) first = k;
+            }
+        for (int j = 0; j < nv; j++)
+            for (int i = 0; i < nu; i++)
+            {
+                int a = first + j * (nu + 1) + i, b = a + 1, q = a + nu + 1, d = q + 1;
+                t.Add(a); t.Add(d); t.Add(b);
+                t.Add(a); t.Add(q); t.Add(d);
+            }
     }
 }

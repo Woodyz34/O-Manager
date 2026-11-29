@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -13,7 +15,12 @@ using UnityEngine.Rendering;
 // Nothing is moved further than 70 m from the runner. Each pose is one small shared mesh; a person is one renderer.
 public class RunPeople : MonoBehaviour
 {
-    const float AnimateReach = 70f, TurnReach = 25f, CheerReach = 12f;
+    // 2026-11-26 (Anders: sprint still lagged, fewer or simpler people is fine): half the people, 16 looks instead
+    // of 64 (a quarter of the bodies to make), moving only within 50 m (far ones a third of the frames), and
+    // nobody drawn further than 110 m away.
+    const float AnimateReach = 50f, TurnReach = 25f, CheerReach = 12f, NearEveryFrame = 25f, DrawReach = 110f;
+    const int Looks = 16;
+    int frameNo;
 
     Material material;
     bool shadows;
@@ -28,6 +35,10 @@ public class RunPeople : MonoBehaviour
         public MeshFilter filter;
         public TvWorld world;
         public Vector3 home;            // in the piece's metres
+        public Vector3 at;              // where in the scene (pieces never move)
+        public MeshRenderer renderer;
+        public float ground;            // the ground's height at home
+        public int index;
         public float yaw, len, phase, turned;
         public int kind, look, shown = -1;
     }
@@ -44,16 +55,67 @@ public class RunPeople : MonoBehaviour
         hasPlayer = true;
     }
 
-    // One mesh per person look, animation and frame, made when first needed
+    // One mesh per person look, animation and frame, made when first needed. The body (TvCityShapes.Figure) is put
+    // together on a background thread and only a few are handed to the graphics card a frame (2026-11-26: made on the
+    // main thread, a street full of new people cost 50-150 ms a frame on sprint maps); until a pose is ready the
+    // person keeps the one shown.
+    // (2026-11-26: the corners are also put in Unity's order on the background thread, and the hand-over stops after
+    // 2 ms a frame; up to 139 ms a frame went to people on sprint maps)
+    readonly ConcurrentDictionary<int, TvWorldView.MeshArrays> made = new ConcurrentDictionary<int, TvWorldView.MeshArrays>();
+    readonly System.Diagnostics.Stopwatch uploadWatch = new System.Diagnostics.Stopwatch();
+    readonly HashSet<int> asked = new HashSet<int>();
+    int uploadsLeft;
+    const int UploadsPerFrame = 6;
+
     Mesh MeshFor(TvCityShapes.Act act, int frame, int look, bool child)
     {
-        int key = (((int)act * TvCityShapes.Frames + frame) * 64 + look) * 2 + (child ? 1 : 0);
+        int key = (((int)act * TvCityShapes.Frames + frame) * Looks + look) * 2 + (child ? 1 : 0);
         if (meshes.TryGetValue(key, out Mesh mesh)) return mesh;
-        TvShape shape = TvCityShapes.Figure(new TvRandom(look * 13 + 5), look, child, TvCityShapes.Animate(act, frame, look));
-        mesh = TvWorldView.ToMesh(shape, "Person");
-        mesh.UploadMeshData(true);
-        meshes[key] = mesh;
-        return mesh;
+        if (made.TryGetValue(key, out TvWorldView.MeshArrays shape))
+        {
+            if (uploadsLeft <= 0 || uploadWatch.ElapsedTicks > 2 * System.Diagnostics.Stopwatch.Frequency / 1000) return null;
+            uploadsLeft--;
+            made.TryRemove(key, out _);
+            mesh = TvWorldView.ToMesh(shape);
+            shape.Release();
+            mesh.UploadMeshData(true);
+            meshes[key] = mesh;
+            return mesh;
+        }
+        Ask(act, frame, look, child, key);
+        return null;
+    }
+
+    void Ask(TvCityShapes.Act act, int frame, int look, bool child, int key)
+    {
+        if (!asked.Add(key)) return;
+        Task.Run(() =>
+        {
+            try
+            {
+                TvShape figure = TvCityShapes.Figure(new TvRandom(look * 13 + 5), look, child, TvCityShapes.Animate(act, frame, look));
+                var m = new TvMesh { name = "Person" };
+                m.Add(figure, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+                made[key] = new TvWorldView.MeshArrays(m);
+            }
+            catch (Exception e) { Debug.LogWarning("RunPeople: " + e.Message); }
+        });
+    }
+
+    // All the frames of the poses a person may take, asked for ahead (when the person is put out)
+    void AskAhead(Person p)
+    {
+        bool child = p.kind == 2;
+        var acts = p.kind == 1 ? new[] { TvCityShapes.Act.Walk }
+            : child ? new[] { TvCityShapes.Act.Idle, TvCityShapes.Act.Jump }
+            : new[] { TvCityShapes.Act.Idle, p.look % 4 == 3 ? TvCityShapes.Act.Phone : TvCityShapes.Act.Idle,
+                      p.look % 3 == 0 ? TvCityShapes.Act.Cheer : p.look % 3 == 1 ? TvCityShapes.Act.Clap : TvCityShapes.Act.Wave };
+        foreach (TvCityShapes.Act act in acts)
+            for (int f = 0; f < TvCityShapes.Frames; f++)
+            {
+                int key = (((int)act * TvCityShapes.Frames + f) * Looks + p.look) * 2 + (child ? 1 : 0);
+                if (!meshes.ContainsKey(key)) Ask(act, f, p.look, child, key);
+            }
     }
 
     public void Spawn(long key, Transform root, TvWorld world)
@@ -61,18 +123,22 @@ public class RunPeople : MonoBehaviour
         if (byPiece.ContainsKey(key) || root == null) return;
         var list = new List<Person>();
         List<float> d = world.people;
-        for (int i = 0; i + 5 < d.Count; i += 6)
+        for (int i = 0, n = 0; i + 5 < d.Count; i += 6, n++)
         {
+            if ((n & 1) == 1) continue;   // every second person only
             var person = new Person
             {
                 world = world,
                 home = new Vector3(d[i], 0f, d[i + 1]),
                 yaw = d[i + 2],
                 kind = (int)d[i + 3],
-                look = (int)d[i + 4] % 64,
+                look = (int)d[i + 4] % Looks,
                 len = d[i + 5],
-                phase = (float)((i * 0.61803) % 1.0) * 10f
+                phase = (float)((i * 0.61803) % 1.0) * 10f,
+                index = n
             };
+            person.ground = world.HeightAt(person.home.x, person.home.z);
+            person.at = root.TransformPoint(person.home);
             person.turned = person.yaw;
             var go = new GameObject("Person");
             go.transform.SetParent(root, false);
@@ -85,6 +151,8 @@ public class RunPeople : MonoBehaviour
             r.lightProbeUsage = LightProbeUsage.Off;
             r.reflectionProbeUsage = ReflectionProbeUsage.Off;
             r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+            person.renderer = r;
+            AskAhead(person);
             Show(person, person.kind == 1 ? TvCityShapes.Act.Walk : TvCityShapes.Act.Idle, 0);
             Place(person, person.home, person.yaw, 0f);
             list.Add(person);
@@ -103,33 +171,48 @@ public class RunPeople : MonoBehaviour
     {
         int shown = (int)act * TvCityShapes.Frames + frame;
         if (p.shown == shown) return;
+        Mesh mesh = MeshFor(act, frame, p.look, p.kind == 2);
+        if (mesh == null) return;     // not made yet: the pose shown stays (none at first: not drawn)
         p.shown = shown;
-        p.filter.sharedMesh = MeshFor(act, frame, p.look, p.kind == 2);
+        p.filter.sharedMesh = mesh;
     }
 
     static int Frame(float cycles) => ((int)(cycles * TvCityShapes.Frames) % TvCityShapes.Frames + TvCityShapes.Frames) % TvCityShapes.Frames;
 
     void Place(Person p, Vector3 at, float yaw, float lift)
     {
-        float y = p.world.HeightAt(at.x, at.z) + lift;
+        float y = (p.kind == 1 ? p.world.HeightAt(at.x, at.z) : p.ground) + lift;
         p.t.localPosition = new Vector3(at.x, y, at.z);
         p.t.localRotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
     }
 
     void Update()
     {
+        uploadsLeft = UploadsPerFrame;
+        uploadWatch.Restart();
         if (!hasPlayer) return;
         float time = Time.time, dt = Time.deltaTime;
+        frameNo++;
+        bool drawCheck = frameNo % 10 == 0;
         foreach (List<Person> list in byPiece.Values)
         {
             foreach (Person p in list)
             {
                 if (p.t == null) continue;
-                Vector3 at = p.t.position;
+                Vector3 at = p.at;
                 float dx = player.x - at.x, dz = player.z - at.z, d2 = dx * dx + dz * dz;
+                if (drawCheck)
+                {
+                    bool draw = d2 < DrawReach * DrawReach;
+                    if (p.renderer.enabled != draw) p.renderer.enabled = draw;
+                }
                 if (d2 > AnimateReach * AnimateReach) continue;
+                // Not in the picture (behind the runner, or beside it): nobody sees them move (2026-11-26)
+                if (!p.renderer.isVisible && p.shown >= 0) continue;
+                // Far ones move a third of the frames (each on its own frame, so the work is spread out)
+                if (d2 > NearEveryFrame * NearEveryFrame && (frameNo + p.index) % 3 != 0) continue;
                 if (p.kind == 1) Walk(p, time);
-                else Watch(p, time, dt, dx, dz, d2);
+                else Watch(p, time, dt * (d2 > NearEveryFrame * NearEveryFrame ? 3f : 1f), dx, dz, d2);
             }
         }
     }

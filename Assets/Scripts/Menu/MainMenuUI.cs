@@ -67,7 +67,11 @@ public class MainMenuUI : MonoBehaviour
         if (ContestRun.ReturnToContests)
         {
             ContestRun.ReturnToContests = false;
+            ContestInfo finished = ContestRun.JustFinished;
+            ContestRun.JustFinished = null;
             ContestsPage.Open();
+            // A finished run goes straight to that contest's leaderboard (2026-11-27, the user)
+            if (finished != null) ContestsPage.ShowAfterRun(finished);
         }
     }
 
@@ -232,7 +236,7 @@ public class MainMenuUI : MonoBehaviour
             }
             else
             {
-                noteText.text = "Every pack holds a runner you do not have yet.";
+                noteText.text = "Every pack holds a runner you do not have yet. A tier you have collected pays money instead.";
             }
         }
         if (ownedText != null) ownedText.text = "You have " + owned + " of " + total + " runners";

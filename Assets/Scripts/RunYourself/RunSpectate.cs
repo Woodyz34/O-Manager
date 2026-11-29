@@ -24,6 +24,8 @@ public partial class RunSession
     bool watchOpen = true;
     float watchSlide = 1f;       // 1 = pushed out, 0 = pushed in
     int inOrder;                 // controls punched in order so far (for "Leg 3 of 7" on the others' lists)
+    int watchedPunched;          // the controls the runner watched had punched, to beep when they punch the next
+    bool watchedIn;              // the runner watched was in, to beep once at their finish
 
     bool Watching => watching != null && remotes.ContainsKey(watching);
 
@@ -126,6 +128,9 @@ public partial class RunSession
         }
         watching = p;
         watchedDoneSince = -1f;
+        // Their punches from now on: no beep for those already made
+        watchedPunched = p.run3dPunched;
+        watchedIn = p.raceFinished;
         shownPitch = p.run3dPitch;
         nextWatchRefresh = 0f;
     }
@@ -160,15 +165,24 @@ public partial class RunSession
         }
         if (!Watching)
         {
-            if (watching != null) StopWatching();
+            if (watching != null)
+            {
+                StopWatching();
+                autoPicked = false;
+            }
             return;
         }
         Remote r = remotes[watching];
         if (watching.Object == null || !watching.Object.IsValid || !r.placed)
         {
             StopWatching();
+            // Only watching: on to someone else by itself (it used to stop there, at the start, with nobody moving)
+            autoPicked = false;
             return;
         }
+        // Their beeps, heard as if standing beside them (2026-11-27, Anders): a control punched, and the finish
+        BeepForWatched();
+
         // A runner who is in: stay a moment, then on to someone still running
         if (watching.raceFinished)
         {
@@ -197,6 +211,28 @@ public partial class RunSession
         handMap.Follow(watching.run3dMapLeg, watching.run3dMapTurn, watching.run3dMapAt, watching.run3dMapSize);
     }
 
+    // The runner watched punched a control (run3dPunched went up) or came in (raceFinished): the same beep as their own
+    void BeepForWatched()
+    {
+        if (sounds == null || watching == null) return;
+        if (watching.raceFinished)
+        {
+            if (!watchedIn) sounds.Finish();
+            watchedIn = true;
+            watchedPunched = watching.run3dPunched;
+            return;
+        }
+        int punched = watching.run3dPunched;
+        // The finish counts in run3dPunched too, but its beep comes with raceFinished
+        int controls = world != null ? world.FlagCount - 1 : int.MaxValue;
+        if (punched > watchedPunched && watchedPunched < controls)
+        {
+            sounds.Punch();
+            if (punchGlow != null) punchGlow.Pulse();
+        }
+        watchedPunched = punched;
+    }
+
     // The first runner still out, after the one watched now in the list's order
     NetworkPlayer NextRunner()
     {
@@ -215,10 +251,11 @@ public partial class RunSession
         foreach (Transform child in watchList) Destroy(child.gameObject);
         int legs = world != null ? world.FlagCount : 1;
         List<NetworkPlayer> all = Players();
-        // Those in first, quickest first; then those still out, the furthest first
+        // Those in first, quickest first, the disqualified after them; then those still out, the furthest first
         all.Sort((a, b) =>
         {
             if (a.raceFinished != b.raceFinished) return a.raceFinished ? -1 : 1;
+            if (a.raceFinished && a.raceDisqualified != b.raceDisqualified) return a.raceDisqualified ? 1 : -1;
             if (a.raceFinished) return a.relayTotals[0].CompareTo(b.relayTotals[0]);
             return b.run3dPunched.CompareTo(a.run3dPunched);
         });
@@ -235,7 +272,8 @@ public partial class RunSession
             string name = p.nickName.ToString();
             if (string.IsNullOrWhiteSpace(name)) name = "Player " + p.Object.StateAuthority.PlayerId;
             string state;
-            if (p.raceFinished)
+            if (p.raceFinished && p.raceDisqualified) state = "DSQ  " + RaceTime(p.relayTotals[0]);
+            else if (p.raceFinished)
             {
                 place++;
                 state = place + ".  " + RaceTime(p.relayTotals[0]);

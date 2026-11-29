@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using MapImport;
@@ -17,6 +18,9 @@ using UnityEngine.UI;
 //  - Forest or Sprint can be changed; the map is built again, since the symbols mean different things on a sprint map.
 //  - "Update map file" (2026-11-19) builds the map again from a new version of the map file, with the same id, so the
 //    courses on it stay (before, the map had to be deleted and imported again, and its courses went with it).
+//  - "Uncertain contours" (2026-11-27) asks about the contours whose height the game is unsure of (HeightQuestionPanel):
+//    higher, lower or as high as the contour next to them. The answers are kept with the map (map.json and points.json)
+//    and the 3D ground is made again with them when it is saved, without building the whole map again.
 //  - Delete removes the map from this computer and from the cloud, so no player gets it any more (other players'
 //    copies are deleted the next time they look for shared maps). It asks once more first.
 // Courses on the map stay where they are: the map's coordinates do not depend on the edge (MapPackageBuilder.Build).
@@ -32,6 +36,7 @@ public class MapEditPanel : MonoBehaviour
     bool edgeChanged;
     TerrainSpeeds terrain;
     TerrainLook look;          // ground, trees and undergrowth for the 3D view of a TV control; needs no rebuild
+    double[] heightAnswers;    // answers about uncertain contours (HeightQuestionPanel); only the 3D ground is made again
     bool terrainChanged;
     string mapType;
     float deleteConfirmUntil = -1f;
@@ -43,7 +48,8 @@ public class MapEditPanel : MonoBehaviour
     Button publicButton, privateButton, edgeButton, terrainButton, lookButton, saveButton, cancelButton;
     Button forestButton, sprintButton, deleteButton;
     TextMeshProUGUI typeText;
-    TextMeshProUGUI visibilityText, edgeText, terrainText, lookText, statusText, fileText;
+    TextMeshProUGUI visibilityText, edgeText, terrainText, lookText, statusText, fileText, heightsText;
+    Button heightsButton;
     Button fileButton;
     // A new version of the map file (2026-11-19): the map is built again from it, keeping its id, so the courses on it stay
     string newSourceName;
@@ -70,8 +76,18 @@ public class MapEditPanel : MonoBehaviour
         panel.terrain = info.terrain != null ? info.terrain.Copy() : new TerrainSpeeds();
         panel.look = info.look != null ? info.look.Safe() : new TerrainLook();
         panel.mapType = string.IsNullOrEmpty(info.mapType) ? "forest" : info.mapType;
+        panel.heightAnswers = HeightAnswers.Clean(info.heightAnswers);
         panel.Build(dim.transform);
         IsOpen = true;
+        // Answers given before the game stopped (they are written after every answer): saved now
+        double[] pending = ReadPending(map.folder);
+        if (pending != null && !SameEdge(pending, panel.heightAnswers))
+        {
+            panel.heightAnswers = pending;
+            panel.SaveHeightsNow();
+        }
+        else if (pending != null) DeletePending(map.folder);
+        if (info.hasHeights) panel.CountQuestions();
     }
 
     static MapPackageInfo ReadInfo(string folder)
@@ -97,7 +113,7 @@ public class MapEditPanel : MonoBehaviour
     void Build(Transform root)
     {
         Image card = CourseUI.CardPanel("Card", root);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000, 988));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1000, info.hasHeights ? 1052 : 988));
         CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 30, 30));
 
         CourseUI.Size(CourseUI.Text("Title", card.transform, "Edit map", 36, CourseUI.Ink, FontStyles.Bold), 44);
@@ -183,6 +199,21 @@ public class MapEditPanel : MonoBehaviour
         lookButton = CourseUI.Button("Look button", lookRow, "Terrain look...", CourseUI.ButtonKind.Secondary, OpenLook, 20);
         CourseUI.Size(lookButton, -1, 300);
 
+        // The contours the game is unsure of: higher or lower than the one next to them (only maps with heights)
+        if (info.hasHeights)
+        {
+            RectTransform heightsRow = CourseUI.Rect("Heights row", card.transform);
+            CourseUI.Row(heightsRow.gameObject, 10, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = false;
+            CourseUI.Size(heightsRow, 52);
+            heightsText = CourseUI.Text("Heights", heightsRow, "", 20, CourseUI.Ink);
+            heightsText.alignment = TextAlignmentOptions.MidlineLeft;
+            heightsText.textWrappingMode = TextWrappingModes.Normal;
+            CourseUI.Size(heightsText, -1, -1, 1);
+            heightsButton = CourseUI.Button("Heights button", heightsRow, "Uncertain contours...", CourseUI.ButtonKind.Secondary, OpenHeights, 20);
+            CourseUI.Size(heightsButton, -1, 300);
+            HoverTip.Add(heightsButton, "Go through the contours whose height the game is unsure of, one at a time: which of two contours is higher? This makes the 3D ground right. Skipped ones are not asked again until only skipped ones are left.");
+        }
+
         statusText = CourseUI.Text("Status", card.transform, "", 20, CourseUI.Forest, FontStyles.Bold);
         statusText.textWrappingMode = TextWrappingModes.Normal;
         CourseUI.Size(statusText, 60);
@@ -209,7 +240,64 @@ public class MapEditPanel : MonoBehaviour
         HoverTip.Add(cancelButton, "Closes this window without saving.");
         HoverTip.Add(saveButton, "Saves your changes to the map.");
 
+        busy = BusyOverlay.Add(card.transform);
         Refresh();
+    }
+
+    // ---- How many contours still need an answer, shown in the Heights row (2026-11-27, Anders: make it clear,
+    // in the same colour as "the map needs saving") ----
+
+    int questionsLeft = -1;            // -1: not counted yet (or could not be)
+    int questionsSkipped;              // uncertain contours the player chose to skip (heightskips.txt), not counted as left
+    bool counting;
+    Task<Func<double[], List<RunContourField.HeightQuestion>>> finder;
+
+    Task<Func<double[], List<RunContourField.HeightQuestion>>> Finder()
+    {
+        if (finder == null || finder.IsFaulted)
+        {
+            string folder = map.folder;
+            float interval = info.contourInterval;
+            finder = Task.Run(() => QuestionFinder(folder, interval));
+        }
+        return finder;
+    }
+
+    async void CountQuestions()
+    {
+        if (counting) return;
+        counting = true;
+        questionsLeft = -1;
+        Refresh();
+        try
+        {
+            Func<double[], List<RunContourField.HeightQuestion>> find = await Finder();
+            double[] now = heightAnswers;
+            List<RunContourField.HeightQuestion> found = await Task.Run(() => find(now));
+            if (this == null) return;
+            CountLeft(found);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("MapEditPanel: counting uncertain contours: " + e.Message);
+            if (this == null) return;
+            questionsLeft = -1;
+        }
+        counting = false;
+        Refresh();
+    }
+
+    // Skipped questions are not left: the player has seen them and chose to leave them as the game guessed
+    void CountLeft(List<RunContourField.HeightQuestion> found)
+    {
+        questionsSkipped = 0;
+        if (found == null) { questionsLeft = -1; return; }
+        List<RunContourField.HeightQuestion> skips = HeightQuestionPanel.ReadSkips(map.folder);
+        int left = 0;
+        foreach (RunContourField.HeightQuestion q in found)
+            if (HeightQuestionPanel.IsSkipped(skips, q)) questionsSkipped++;
+            else left++;
+        questionsLeft = left;
     }
 
     static TMP_InputField LabelledInput(Transform parent, string label, string placeholder, int limit, string value)
@@ -256,10 +344,25 @@ public class MapEditPanel : MonoBehaviour
         fileText.color = FileChanged ? CourseUI.Accent : CourseUI.Ink;
         lookText.text = TerrainLookPanel.Describe(look);
         lookText.color = look.SameAs(info.look) ? CourseUI.Ink : CourseUI.Accent;
-        foreach (Selectable s in new Selectable[] { publicButton, privateButton, forestButton, sprintButton, deleteButton, edgeButton, terrainButton, lookButton, fileButton, cancelButton, nameField, clubField, senderField, contactField })
-            s.interactable = !working;
+        if (heightsText != null)
+        {
+            int count = HeightAnswers.Count(heightAnswers);
+            string given = count == 0 ? "" : count == 1 ? " (1 answered)" : " (" + count + " answered)";
+            if (counting) heightsText.text = "Heights: checking the contours ...";
+            else if (questionsLeft > 0)
+                heightsText.text = "Heights: " + (questionsLeft == 1 ? "1 contour needs" : questionsLeft + " contours need") + " an answer: which is higher? (answers can change the count)" + given;
+            else if (questionsLeft == 0)
+                heightsText.text = "Heights: every contour is settled" + (questionsSkipped == 0 ? "." : questionsSkipped == 1 ? " (1 skipped)." : " (" + questionsSkipped + " skipped).") + given;
+            else heightsText.text = "Heights: " + (count == 0 ? "no answers about uncertain contours yet." : count == 1 ? "1 answer about an uncertain contour." : count + " answers about uncertain contours.");
+            if (HeightsChanged) heightsText.text += " The 3D ground is made again when you save.";
+            heightsText.color = HeightsChanged || questionsLeft > 0 ? CourseUI.Accent : CourseUI.Ink;
+        }
+        foreach (Selectable s in new Selectable[] { publicButton, privateButton, forestButton, sprintButton, deleteButton, edgeButton, terrainButton, lookButton, fileButton, heightsButton, cancelButton, nameField, clubField, senderField, contactField })
+            if (s != null) s.interactable = !working;
         saveButton.interactable = !working && (isPrivate || ContactGiven());
     }
+
+    bool HeightsChanged => !SameEdge(heightAnswers, HeightAnswers.Clean(info.heightAnswers));
 
     bool TypeChanged => mapType != (string.IsNullOrEmpty(info.mapType) ? "forest" : info.mapType);
 
@@ -277,9 +380,16 @@ public class MapEditPanel : MonoBehaviour
         statusText.color = error ? CourseUI.Danger : CourseUI.Forest;
     }
 
+    BusyOverlay busy;   // over the card while the map is worked on, so it never looks frozen (2026-11-27, Anders)
+
     void Update()
     {
         if (working && progressStep != null) SetStatus($"{progressStep} ... {Mathf.RoundToInt(progressShare * 100)} %", false);
+        if (busy != null)
+        {
+            if (working) busy.Show(statusText.color == CourseUI.Danger ? "" : statusText.text);
+            else busy.Hide();
+        }
         // The "Sure? Click again" on the delete button goes back after a while
         if (deleteConfirmUntil > 0f && Time.unscaledTime >= deleteConfirmUntil)
         {
@@ -304,6 +414,7 @@ public class MapEditPanel : MonoBehaviour
         deleteConfirmUntil = -1f;
         working = true;
         Refresh();
+        SetStatus("Deleting the map ...", false);
         string cloudNote = "";
         try
         {
@@ -428,6 +539,7 @@ public class MapEditPanel : MonoBehaviour
         if (working) return;
         working = true;
         Refresh();
+        SetStatus("Opening the map edge ...", false);
         try
         {
             if (preview == null)
@@ -491,6 +603,154 @@ public class MapEditPanel : MonoBehaviour
         TerrainLookPanel.Open(transform, look, chosen => { look = chosen; Refresh(); });
     }
 
+    // The contours the game is unsure of, worked out from the map's files with the answers given so far, then asked
+    // about one at a time (HeightQuestionPanel)
+    async void OpenHeights()
+    {
+        if (working || HeightQuestionPanel.IsOpen) return;
+        working = true;
+        Refresh();
+        SetStatus("Looking for contours the game is unsure of ...", false);
+        string folder = map.folder;
+        float interval = info.contourInterval;
+        try
+        {
+            Func<double[], List<RunContourField.HeightQuestion>> find = await Finder();
+            double[] now = heightAnswers;
+            List<RunContourField.HeightQuestion> questions = await Task.Run(() => find(now));
+            if (this == null) return;
+            working = false;
+            Refresh();
+            if (questions == null)
+            {
+                SetStatus("The contours of this map could not be read.", true);
+                return;
+            }
+            CountLeft(questions);
+            Refresh();
+            if (questions.Count == 0)
+            {
+                SetStatus("The game is sure of every contour on this map. Nothing to answer.", false);
+                return;
+            }
+            // Only skipped ones left: asking again means the player wants another look at them
+            if (questionsLeft == 0) HeightQuestionPanel.WriteSkips(folder, null);
+            SetStatus("", false);
+            string pendingFolder = folder;
+            HeightQuestionPanel.Open(transform, map, questions, heightAnswers, find, chosen =>
+            {
+                heightAnswers = HeightAnswers.Clean(chosen);
+                Refresh();
+                if (HeightsChanged) SaveHeightsNow();
+                CountQuestions();
+            }, chosen => WritePending(pendingFolder, chosen));
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("MapEditPanel: uncertain contours: " + e);
+            if (this == null) return;
+            working = false;
+            Refresh();
+            SetStatus("Could not look at the contours: " + e.Message, true);
+        }
+    }
+
+    // ---- Answers kept at once (2026-11-27, Anders: the game crashed before "Stop for now", and the answers were lost) ----
+    // Every answer is written to heightanswers.pending in the map's folder; when the questions close (or Edit map opens
+    // and finds the file) the answers go into the map straight away, without pressing Save. A public map's new answers
+    // are sent to the other players with the next Save.
+
+    const string PendingFile = "heightanswers.pending";
+
+    static void WritePending(string folder, double[] answers)
+    {
+        try
+        {
+            double[] clean = HeightAnswers.Clean(answers);
+            var parts = new List<string>();
+            if (clean != null) foreach (double v in clean) parts.Add(v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+            File.WriteAllText(Path.Combine(folder, PendingFile), string.Join(",", parts));
+        }
+        catch (Exception e) { Debug.LogWarning("MapEditPanel: could not keep the answers: " + e.Message); }
+    }
+
+    static double[] ReadPending(string folder)
+    {
+        try
+        {
+            string file = Path.Combine(folder, PendingFile);
+            if (!File.Exists(file)) return null;
+            var values = new List<double>();
+            foreach (string part in File.ReadAllText(file).Split(','))
+                if (double.TryParse(part, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v)) values.Add(v);
+            return values.Count == 0 ? new double[0] : HeightAnswers.Clean(values.ToArray()) ?? new double[0];
+        }
+        catch (Exception) { return null; }
+    }
+
+    static void DeletePending(string folder)
+    {
+        try { File.Delete(Path.Combine(folder, PendingFile)); } catch (Exception) { }
+    }
+
+    bool heightsToShare;   // answers saved here that a public map has not sent to the other players yet
+
+    // Puts the answers into the map now: points.json and the 3D ground are made again (no Save needed)
+    async void SaveHeightsNow()
+    {
+        if (working) return;
+        working = true;
+        Refresh();
+        SetStatus("Putting your answers into the map and making the 3D ground again ...", false);
+        string folder = map.folder;
+        MapPackageInfo current = info;
+        double[] answers = HeightAnswers.Clean(heightAnswers);
+        try
+        {
+            await Task.Run(() =>
+            {
+                MapPackageBuilder.ApplyHeightAnswers(folder, current, answers, (step, share) => { progressShare = share; progressStep = step; });
+                MapPackageBuilder.WriteInfo(folder, current);
+            });
+            progressStep = null;
+            DeletePending(folder);
+            TvWorldData.Forget();
+            RunContours.Forget();
+            heightsToShare = !info.isPrivate;
+            if (this == null) return;
+            working = false;
+            Refresh();
+            int count = HeightAnswers.Count(answers);
+            SetStatus((count == 1 ? "1 answer" : count + " answers") + " about the contours saved in the map."
+                      + (info.isPrivate ? "" : " Press Save to send them to the other players too."), false);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("MapEditPanel: could not save the answers: " + e);
+            progressStep = null;
+            if (this == null) return;
+            working = false;
+            Refresh();
+            SetStatus("Could not save the answers now (" + e.Message + "). Press Save to try again.", true);
+        }
+    }
+
+    // Reads the map's files once; the function gives the questions left with some answers (slow: background thread)
+    static Func<double[], List<RunContourField.HeightQuestion>> QuestionFinder(string folder, float interval)
+    {
+        byte[] Read(string name)
+        {
+            string file = Path.Combine(folder, name);
+            return File.Exists(file) ? MapPackageBuilder.Plain(File.ReadAllBytes(file)) : null;
+        }
+        byte[] grid = Read("grid.bytes"), lines = Read("lines.json"), points = Read("points.json"), world = Read("world.bytes");
+        if (grid == null || lines == null) return _ => null;
+        TvHeights heights = TvHeights.Read(grid);
+        Func<double, double, bool> lakeAt = WorldLayer.LakeTest(world != null ? WorldLayer.FromBytes(world) : null);
+        Func<double, double, bool> closedAt = RunContourField.ClosedTest(grid);
+        return answers => RunContourField.Questions(heights, lines, points, interval, lakeAt, HeightAnswers.AsList(answers), closedAt);
+    }
+
     static bool SameEdge(double[] a, double[] b)
     {
         if (a == null || b == null) return a == b;
@@ -521,7 +781,8 @@ public class MapEditPanel : MonoBehaviour
         bool goPublic = !isPrivate && info.isPrivate;
         bool rebuild = edgeChanged || terrainChanged || TypeChanged || FileChanged || OldRules;
         bool lookChanged = !look.SameAs(info.look);
-        bool changed = name != info.name || club != (info.ownerClub ?? "") || rebuild || lookChanged
+        bool heightsChanged = HeightsChanged;
+        bool changed = name != info.name || club != (info.ownerClub ?? "") || rebuild || lookChanged || heightsChanged || heightsToShare
                        || (!isPrivate && (sender != (info.sender ?? "") || contact != (info.contact ?? "")));
         if (!changed && !goPrivate && !goPublic)
         {
@@ -530,6 +791,7 @@ public class MapEditPanel : MonoBehaviour
         }
         working = true;
         Refresh();
+        SetStatus("Saving the map ...", false);
         string folder = map.folder;
         MapPackageInfo updated = info;
         string cloudNote = "";
@@ -545,6 +807,7 @@ public class MapEditPanel : MonoBehaviour
                 double[] newEdge = edge;
                 TerrainSpeeds newTerrain = terrain.Copy();
                 TerrainLook newLook = look.Copy();
+                double[] newAnswers = heightAnswers;
                 string newType = mapType;
                 string building = folder + ".rebuild";
                 string sourceCopy = PrivateMaps.SourceFile(folder, info);
@@ -556,6 +819,7 @@ public class MapEditPanel : MonoBehaviour
                     file.boundary = newEdge;
                     file.terrain = newTerrain;
                     file.look = newLook;
+                    file.heightAnswers = newAnswers;
                     MapPackage package = MapImportPanel.BuildPackage(file, name, newType, ownPng,
                         (step, share) => { progressShare = share; progressStep = step; });
                     MapPackageInfo i = package.info;
@@ -588,9 +852,21 @@ public class MapEditPanel : MonoBehaviour
                 Directory.Move(building, folder);
                 MapGrid.Forget(map.gridName);
                 TvWorldData.Forget();
+                RunContours.Forget();
                 MapPlayArea.Forget(map.id);
                 MapPackages.ForgetCached(folder);
             }
+            // New answers about uncertain contours only: points.json and the 3D ground are made again, not the whole map
+            else if (heightsChanged)
+            {
+                MapPackageInfo current = info;
+                double[] newAnswers = heightAnswers;
+                await Task.Run(() => MapPackageBuilder.ApplyHeightAnswers(folder, current, newAnswers, (step, share) => { progressShare = share; progressStep = step; }));
+                progressStep = null;
+                TvWorldData.Forget();
+                RunContours.Forget();
+            }
+            updated.heightAnswers = HeightAnswers.Clean(heightAnswers);
             updated.name = name;
             updated.ownerClub = club;
             // A new version: shared and used instead of the built-in map until this version is built in
@@ -647,6 +923,7 @@ public class MapEditPanel : MonoBehaviour
             MapDefinition saved = MapDefinition.All.Find(m => m.id == updated.id);
             UIToast.Show("Saved " + name + "." + cloudNote, 7f);
             working = false;
+            DeletePending(folder);
             onSaved?.Invoke(saved, rebuild);
             Destroy(gameObject);
         }

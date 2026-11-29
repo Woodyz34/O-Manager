@@ -13,6 +13,28 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     ChangeDetector changeDetector;
     public static NetworkPlayer Local { get; set; }
 
+    // Every player object that exists, kept by Awake / OnDestroy (2026-11-25): searching the scene for them
+    // (FindObjectsByType) looks through every script in it, and a big map has 68 000 map objects with scripts, so the
+    // searches done every frame (AllPlayers, CompetitionFlow ...) took 20-60 ms a frame on Fossum
+    static readonly List<NetworkPlayer> existing = new List<NetworkPlayer>();
+
+    // The players whose objects are active, as the scene search gave them
+    public static NetworkPlayer[] All()
+    {
+        int n = 0;
+        for (int i = existing.Count - 1; i >= 0; i--)
+        {
+            NetworkPlayer p = existing[i];
+            if (p == null) existing.RemoveAt(i);
+            else if (p.gameObject.activeInHierarchy) n++;
+        }
+        var all = new NetworkPlayer[n];
+        int k = 0;
+        foreach (NetworkPlayer p in existing)
+            if (p.gameObject.activeInHierarchy) all[k++] = p;
+        return all;
+    }
+
     [Networked]  public int token {  get; set; }
 
     public TextMeshProUGUI playerNickName;
@@ -76,6 +98,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // True when this player has reached the last control, so everyone can see who has finished
     [Networked] public bool raceFinished { get; set; }
 
+    // True when the player reached the finish but missed a control or took them in the wrong order (run it yourself,
+    // 2026-11-26, the user). raceFinished is still true, so everyone knows the player is in, but the player has no
+    // place: listed as DSQ after every finisher, with no money for the race.
+    [Networked] public bool raceDisqualified { get; set; }
+
     // A player who joined while the lobby was out racing (2026-11-24): only watches this race (Spectator) and races
     // from the next one. Spectators are left out of everything in the race: waiting for everyone, standings,
     // leaderboards, results, relays. Set by the player itself when it arrives in the middle of a race, cleared in the lobby.
@@ -87,13 +114,65 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // True for the local player while it only watches the race
     public static bool LocalWatches => Local != null && Local.Object != null && Local.Object.IsValid && Local.spectator;
 
+    // The players in the race, set by the host on its own player at Start game (PlayerId + 1 each; count 0 = not
+    // known). A player who is not on it only watches (2026-11-26: two players who came in just as a 3D race started
+    // were taken in as runners, stood at the start and held up the results; the spectator saw nobody move).
+    [Networked, Capacity(100)] public NetworkArray<int> raceRoster => default;
+    [Networked] public int raceRosterCount { get; set; }
+
+    // The host's list: known, and whether this player is on it
+    public static bool OnRoster(PlayerRef player, out bool known)
+    {
+        known = false;
+        foreach (NetworkPlayer p in All())
+        {
+            if (p.Object == null || !p.Object.IsValid || p.raceRosterCount <= 0) continue;
+            known = true;
+            int count = Mathf.Min(p.raceRosterCount, p.raceRoster.Length);
+            for (int i = 0; i < count; i++) if (p.raceRoster[i] == player.PlayerId + 1) return true;
+            return false;
+        }
+        return false;
+    }
+
+    // The host, at Start game: everyone in the lobby now races
+    public void SetRaceRoster(NetworkRunner runner)
+    {
+        int n = 0;
+        foreach (PlayerRef player in runner.ActivePlayers)
+        {
+            if (n >= raceRoster.Length) break;
+            raceRoster.Set(n++, player.PlayerId + 1);
+        }
+        raceRosterCount = n;
+    }
+
+    // Not on the host's list but set up as a runner (the list arrived late): watch instead, once
+    bool switchedToWatching;
+    void WatchIfNotOnRoster()
+    {
+        if (switchedToWatching || spectator || Runner == null || Runner.GameMode == GameMode.Single) return;
+        if (ActiveScene.Name != CourseScenes.Competition || CompetitionFlow.ResultsShown) return;
+        if (OnRoster(Object.StateAuthority, out bool known) || !known) return;
+        switchedToWatching = true;
+        Debug.Log("NetworkPlayer: not one of the race's runners (came in as it started), watching it instead");
+        spectator = true;
+        if (RunSession.Active != null) Destroy(RunSession.Active.gameObject);
+        BeginSpectating(GetComponent<CameraController>());
+        ApplySpectatorLook();
+    }
+
     // This player's object has been in the lobby (a late joiner's has not: it arrives straight in the race)
     bool beenInLobby;
+    public bool BeenInLobby => beenInLobby;
 
     // Imposter mode. The host stores who the imposter is on its own player object when the game starts,
     // and every player stores their own guess at the end of the competition.
     [Networked] public PlayerRef imposter { get; set; }
     [Networked] public PlayerRef imposterGuess { get; set; }
+    // Set by the host next to imposter when the first imposter left the race and someone else took over
+    // (2026-11-26, the user: the others are not told while racing; the new imposter gets a pop-up)
+    [Networked] public NetworkBool imposterTookOver { get; set; }
     [Networked] public bool hasGuessedImposter { get; set; }
     // Secret task mode: the task everyone but the imposter has, set by the host (SecretTasks; 0 = none)
     [Networked] public int secretTask { get; set; }
@@ -111,6 +190,13 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // Set by the other players: the id of the host's private map once their copy is ready, and how far they are (0-100)
     [Networked] public NetworkString<_64> privateMapReady { get; set; }
     [Networked] public int privateMapProgress { get; set; }
+    // Set by the other players in the lobby: a number made from the host's course once that course has arrived here
+    // and its map is on this computer (LobbySettingsUI.CourseKey). The host can only start when everyone has it
+    // (2026-11-26, the user). 0 = not yet.
+    [Networked] public int lobbyCourseReady { get; set; }
+    // The control this player's runner is on its way to in an individual race (AgentMovement.currentKontroll), so a
+    // spectator can tell when a moved control is to be shown (MoveControlMode.SpectatorTick)
+    [Networked] public int raceLeg { get; set; }
     // The chosen course in compact text form (CourseData.ToLobbyString), so the others can run it even if it is not on their computer
     [Networked] public NetworkString<_512> lobbyCourse { get; set; }
     // A relay with several courses can be longer, so it continues in these
@@ -325,8 +411,14 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         {
             return;
         }
-        string options = HostSettings.ToPublish;
-        if (hostOptions.ToString() != options) hostOptions = options;
+        // Looked at twice a second, not every tick: both sides are new strings each time (garbage for the memory
+        // clean-up, 2026-11-26)
+        if ((int)Runner.Tick % 30 == 0)
+        {
+            string options = HostSettings.ToPublish;
+            if (hostOptions.ToString() != options) hostOptions = options;
+        }
+        if ((int)Runner.Tick % 30 == 15) WatchIfNotOnRoster();
         if (spectator)
         {
             // Watching: nothing to tell the others about a race of its own
@@ -340,6 +432,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         bool drawingNowValue = ActiveScene.Name != "Lobby" && drawing != null && drawing.timeToDraw
             && !agentMovement.WaitingForAllPlayersToDraw && !agentMovement.WaitingForAllPlayersToChooseRunner && !CompetitionFlow.ResultsShown;
         if (drawingNow != drawingNowValue) drawingNow = drawingNowValue;
+        if (raceLeg != agentMovement.currentKontroll) raceLeg = agentMovement.currentKontroll;
         float raceClock = RelayClock.ToPublish;
         if (relayRaceClock != raceClock)
         {
@@ -419,6 +512,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     void Awake()
     {
+        if (!existing.Contains(this)) existing.Add(this);
         agentMovement = GetComponent<AgentMovement>();
         clock = GetComponent<Clock>();
     }
@@ -448,6 +542,14 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     float nextSpotCheck;
 
     void Update()
+    {
+        // Timed for the 3D mode's slow-frame log (RunPerf, 2026-11-26)
+        long perfStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        UpdateTimed();
+        RunPerf.Add(RunPerf.Part.PlayerUpdate, System.Diagnostics.Stopwatch.GetTimestamp() - perfStart);
+    }
+
+    void UpdateTimed()
     {
         if (Object == null || !Object.IsValid || !Object.HasStateAuthority || Runner == null) return;
         RacePace.Apply(agentMovement);
@@ -514,7 +616,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     private static bool AllPlayers(Func<NetworkPlayer, bool> condition)
     {
-        foreach (var p in FindObjectsOfType<NetworkPlayer>())
+        foreach (var p in NetworkPlayer.All())
         {
             // Spectators are not waited for
             if (!Races(p))
@@ -595,8 +697,9 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
                 beenInLobby = true;
                 if (spectator) spectator = false;
             }
-            else if (!beenInLobby && Runner.GameMode != GameMode.Single && ActiveScene.Name == CourseScenes.Competition
-                && SessionRacing.IsRacing(Runner.SessionInfo))
+            else if (Runner.GameMode != GameMode.Single && ActiveScene.Name == CourseScenes.Competition
+                && ((!beenInLobby && SessionRacing.IsRacing(Runner.SessionInfo))
+                    || (!OnRoster(Object.StateAuthority, out bool rosterKnown) && rosterKnown)))
             {
                 // Joined while the lobby was out racing: watch this race, race the next one. (Playing the competition
                 // scene straight from the editor makes a test lobby that is not marked as racing: that one is raced.)
@@ -766,6 +869,10 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             transform.position = at;
         }
         if (manager != null && manager.ChooseRunnerPanel != null) manager.ChooseRunnerPanel.SetActive(false);
+        // The waiting page (the dimmed map behind "Waiting for the others") is taken away when the race starts, which a
+        // spectator never sees: it stayed over the map and made the whole view dark (2026-11-26, Anders)
+        GameObject waitScreen = GameObject.FindGameObjectWithTag("WaitingForPlayersToConnect");
+        if (waitScreen != null) waitScreen.SetActive(false);
         if (localCamera != null && localCamera.cam != null) localCamera.cam.enabled = true;
         Debug.Log("NetworkPlayer: joined while the lobby is racing, watching this race");
         Spectator.Begin(this);
@@ -866,7 +973,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         {
             return SinglePlayerMenu.ChosenGameMode;
         }
-        foreach (var p in FindObjectsOfType<NetworkPlayer>())
+        foreach (var p in NetworkPlayer.All())
         {
             if (p.Object == null || !p.Object.IsValid)
             {
@@ -1037,6 +1144,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     }
     void OnDestroy()
     {
+        existing.Remove(this);
         PackRegistry.Remove(this);
         CameraController localCamera = GetComponent<CameraController>();
         if (localCamera != null)
@@ -1089,6 +1197,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         {
             // A new competition starts: nobody has finished or guessed yet
             raceFinished = false;
+            raceDisqualified = false;
             run3dFlags = 0;
             run3dPunched = 0;
             ClearRelayResults();
@@ -1115,7 +1224,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
                 hasDrawn = false;
                 hasReachedControl = false;
                 raceFinished = false;
+                raceDisqualified = false;
                 imposter = PlayerRef.None;
+                imposterTookOver = false;
+                raceRosterCount = 0;
+                switchedToWatching = false;
                 imposterGuess = PlayerRef.None;
                 hasGuessedImposter = false;
                 secretTask = 0;
@@ -1321,7 +1434,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     private void CheckAllPlayersReady()
     {
-        var players = FindObjectsOfType<NetworkPlayer>();
+        var players = NetworkPlayer.All();
         bool allReady = true;
         foreach (var p in players)
         {
@@ -1375,7 +1488,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     private void CheckAllPlayersHasBet()
     {
-        var players = FindObjectsOfType<NetworkPlayer>();
+        var players = NetworkPlayer.All();
         bool allReady = true;
         Debug.Log("players  antal " + players.Length);
         foreach (var p in players)
@@ -1398,7 +1511,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     private void StartGameForAllPlayers()
     {
-        var players = FindObjectsOfType<NetworkPlayer>();
+        var players = NetworkPlayer.All();
         Debug.Log("players  antal " + players.Length);
         foreach (var p in players)
         {
@@ -1454,11 +1567,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             drawer.timeToDraw = true;
         }
         Debug.Log($"{name}: Spelet startar nu!");
-        CourseData raced = CourseLibrary.CurrentOrDefault;
-        GameAnalytics.Record("race_started",
-            "mode", RelayRace.Active != null ? "relay" : RouteAnalysis.On ? "route_analysis" : RouteChoiceGame.On ? "route_choice" : "normal",
-            "terrain", raced != null && raced.IsSprint() ? "sprint" : "forest",
-            "players", FindObjectsOfType<NetworkPlayer>().Length);
+        GameAnalytics.RecordRace("race_started", "players", NetworkPlayer.All().Length);
 
     }
 

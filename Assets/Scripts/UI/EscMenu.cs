@@ -215,7 +215,9 @@ public class EscMenu : MonoBehaviour
 
     static NetworkRunner ActiveRunner()
     {
-        foreach (NetworkRunner runner in FindObjectsByType<NetworkRunner>(FindObjectsSortMode.None))
+        // Fusion's own list of runners: a search for the script type looked through every script in the scene, 20 ms
+        // a frame on Fossum (68 000 map objects) while the menu was open (2026-11-26)
+        foreach (NetworkRunner runner in NetworkRunner.Instances)
         {
             if (runner != null && runner.IsRunning)
             {
@@ -350,7 +352,21 @@ public class EscMenu : MonoBehaviour
         }
         Close();
         // Takes every player back to the lobby (single player: back to the single-player page)
-        ReturnToLobby.LoadLobby(runner);
+        if (runner.GameMode == GameMode.Single)
+        {
+            ReturnToLobby.LoadLobby(runner);
+            return;
+        }
+        // The loading page first, drawn before the heavy scene change starts (2026-11-26)
+        SceneLoader.ShowBusy("Back to the lobby");
+        StartCoroutine(EndAfterPage(runner));
+    }
+
+    System.Collections.IEnumerator EndAfterPage(NetworkRunner runner)
+    {
+        yield return null;
+        yield return null;
+        if (runner != null) ReturnToLobby.LoadLobby(runner);
     }
 
     void OnMainMenu()

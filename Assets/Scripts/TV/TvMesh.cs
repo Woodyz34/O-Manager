@@ -12,13 +12,88 @@ public class TvMesh
     // The run-yourself world (RunYourself/RunWorld.cs): drawn always, only near the runner, or only far from them
     public const byte Always = 0, Near = 1, Far = 2;
     public byte group = Always;
-    public readonly List<float> positions = new List<float>();   // x, y, z
-    public readonly List<float> normals = new List<float>();
-    public readonly List<byte> colors = new List<byte>();        // r, g, b (sRGB)
-    public readonly List<int> triangles = new List<int>();
+    public readonly List<float> positions;   // x, y, z
+    public readonly List<float> normals;
+    public readonly List<byte> colors;       // r, g, b (sRGB)
+    public readonly List<int> triangles;
     // Textured meshes only (the bark and the leaves of the trees, the undergrowth, the forest floor's litter;
     // TvAtlas): u, v and which picture of the atlas, for each corner. Empty for the plain coloured meshes.
-    public readonly List<float> uvs = new List<float>();
+    public readonly List<float> uvs;
+
+    public TvMesh() : this(false) { }
+
+    // pooled: the lists come from a pool of lists already grown big (the run-yourself world's pieces, 2026-11-26,
+    // Anders on Fossum Ultra: the garbage of growing lists of a million corners stopped the game now and then); give
+    // them back with Recycle once the mesh is made from them
+    // big: a mesh of very many corners (the undergrowth, thickets, litter, the full trees) gets the biggest lists in the
+    // pool and the others the smallest, so a big mesh does not grow a small list again and again (2026-11-26: up to
+    // 50 MB of garbage in one go on Fossum Ultra)
+    public TvMesh(bool pooled, bool big = false)
+    {
+        positions = pooled ? Pool<float>.Take(big) : new List<float>();
+        normals = pooled ? Pool<float>.Take(big) : new List<float>();
+        colors = pooled ? Pool<byte>.Take(big) : new List<byte>();
+        triangles = pooled ? Pool<int>.Take(big) : new List<int>();
+        uvs = pooled ? Pool<float>.Take(big) : new List<float>();
+    }
+
+    // The lists back to the pool; the mesh is empty and must not be used after this
+    public void Recycle()
+    {
+        Pool<float>.Give(positions);
+        Pool<float>.Give(normals);
+        Pool<byte>.Give(colors);
+        Pool<int>.Give(triangles);
+        Pool<float>.Give(uvs);
+        if (ranks != null) Pool<float>.Give(ranks);
+        ranks = null;
+    }
+
+    public static List<float> PooledFloats(bool big = false) => Pool<float>.Take(big);
+    public static void GiveFloats(List<float> list) => Pool<float>.Give(list);
+
+    static class Pool<T>
+    {
+        static readonly List<List<T>> kept = new List<List<T>>();
+        const int MaxKept = 160;   // a piece has some 15 meshes of 5 lists each, and two are built at once
+
+        public static List<T> Take(bool big)
+        {
+            lock (kept)
+            {
+                if (kept.Count == 0) return new List<T>();
+                int best = 0;
+                for (int i = 1; i < kept.Count; i++)
+                    if (big ? kept[i].Capacity > kept[best].Capacity : kept[i].Capacity < kept[best].Capacity) best = i;
+                List<T> list = kept[best];
+                kept[best] = kept[kept.Count - 1];
+                kept.RemoveAt(kept.Count - 1);
+                return list;
+            }
+        }
+
+        public static void Give(List<T> list)
+        {
+            // Only lists worth keeping: big ones; when the pool is full the smallest goes
+            if (list == null || list.Capacity < 4096) return;
+            list.Clear();
+            lock (kept)
+            {
+                if (kept.Count < MaxKept)
+                {
+                    kept.Add(list);
+                    return;
+                }
+                int smallest = 0;
+                for (int i = 1; i < kept.Count; i++) if (kept[i].Capacity < kept[smallest].Capacity) smallest = i;
+                if (kept[smallest].Capacity < list.Capacity) kept[smallest] = list;
+            }
+        }
+    }
+    // The run-yourself undergrowth (2026-11-26, Anders: Ultra lagged): each shape's own number 0..1 (the same for all
+    // its corners, 0 for a corner added on its own), so further from the runner only the shapes below a share are
+    // drawn (TvAtlasLit thins them by it). null: not kept.
+    public List<float> ranks;
 
     public int VertexCount => positions.Count / 3;
 
@@ -36,18 +111,26 @@ public class TvMesh
         positions.Add(x); positions.Add(y); positions.Add(z);
         normals.Add(nx); normals.Add(ny); normals.Add(nz);
         colors.Add(c.r); colors.Add(c.g); colors.Add(c.b);
+        if (ranks != null) ranks.Add(0f);
         return positions.Count / 3 - 1;
     }
 
     // A copy of a shape, scaled (sx, sy, sz), turned round the y axis, tilted a little and moved to (x, y, z).
     // tint multiplies the colours (1 = as they are).
-    public void Add(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw, float tint = 1f, float tiltX = 0f, float tiltZ = 0f)
+    // lifeX, lifeZ: where the tree's own life (TreeLife) is drawn from, when not where it stands (the run-yourself
+    // world's ready-made tree variants, RunTrees)
+    public void Add(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw, float tint = 1f, float tiltX = 0f, float tiltZ = 0f,
+                    float lifeX = float.NaN, float lifeZ = float.NaN)
     {
         int first = VertexCount;
         float cos = (float)Math.Cos(yaw), sin = (float)Math.Sin(yaw);
         float[] p = shape.positions, n = shape.normals;
         byte[] c = shape.colors;
+        float[] su = shape.uvs;
         bool tilt = tiltX != 0f || tiltZ != 0f;
+        // Every tree its own (2026-11-25, Anders: "no tree like another"): its bark a little warmer or colder,
+        // greyer or greener, its picture moved round and up, and moss and lichen of its own on it (TreeLife)
+        TreeLife life = su != null ? new TreeLife(float.IsNaN(lifeX) ? x : lifeX, float.IsNaN(lifeZ) ? z : lifeZ) : null;
         for (int i = 0; i < p.Length; i += 3)
         {
             float px = p[i] * sx, py = p[i + 1] * sy, pz = p[i + 2] * sz;
@@ -60,14 +143,45 @@ public class TvMesh
             normals.Add(nx * cos + nz * sin);
             normals.Add(ny);
             normals.Add(-nx * sin + nz * cos);
-            colors.Add(Tint(c[i], tint)); colors.Add(Tint(c[i + 1], tint)); colors.Add(Tint(c[i + 2], tint));
+            if (life != null && TreeLife.IsBark(su[i + 2]))
+            {
+                colors.Add(Tint(c[i], tint * life.r)); colors.Add(Tint(c[i + 1], tint * life.g)); colors.Add(Tint(c[i + 2], tint * life.b));
+            }
+            else if (life != null && TreeLife.IsStone(su[i + 2]))
+            {
+                colors.Add(Tint(c[i], tint * life.sr)); colors.Add(Tint(c[i + 1], tint * life.sg)); colors.Add(Tint(c[i + 2], tint * life.sb));
+            }
+            else
+            {
+                colors.Add(Tint(c[i], tint)); colors.Add(Tint(c[i + 1], tint)); colors.Add(Tint(c[i + 2], tint));
+            }
+        }
+        if (ranks != null)
+        {
+            // Where the shape stands decides its number, so it is the same on every computer
+            double h = Math.Sin(x * 12.9898 + z * 78.233) * 43758.5453;
+            float rank = 0.002f + 0.998f * (float)(h - Math.Floor(h));
+            for (int i = 0; i < p.Length; i += 3) ranks.Add(rank);
         }
         int[] t = shape.triangles;
         for (int i = 0; i < t.Length; i++) triangles.Add(first + t[i]);
-        if (shape.uvs != null)
+        if (su != null)
         {
             PadUvs(first);
-            uvs.AddRange(shape.uvs);
+            for (int i = 0; i < su.Length; i += 3)
+            {
+                float tile = su[i + 2];
+                if (TreeLife.IsBark(tile))
+                {
+                    // u goes round a whole number of times, so any shift round is seamless
+                    uvs.Add(su[i] + life.du); uvs.Add(su[i + 1] + life.dv); uvs.Add(life.Code(tile, p[i], p[i + 1], p[i + 2]));
+                }
+                else if (TreeLife.IsStone(tile))
+                {
+                    uvs.Add(su[i] + life.du); uvs.Add(su[i + 1] + life.dv); uvs.Add(life.StoneCode(tile));
+                }
+                else { uvs.Add(su[i]); uvs.Add(su[i + 1]); uvs.Add(tile); }
+            }
         }
         else if (uvs.Count > 0) PadUvs(VertexCount);
     }
@@ -385,12 +499,13 @@ public partial class TvShapeBuilder
             float up = Smooth(0.45f, 0.9f, ny) * Smooth(0.42f, 0.6f, TvRandom.Noise(cx * 1.8f - seed, cz * 1.8f + 3f) + mossShare - 0.5f);
             if (textured)
             {
-                // The picture brings the grain, cracks and lichen; the colour only shades it (damp foot, faces)
+                // The picture brings the grain, cracks and lichen; the colour only shades it (damp foot, faces). The
+                // moss is painted by the shader where the stone faces up, in patches (2026-11-25: no more whole
+                // triangles of moss); how much rides in the tile's fraction (StoneLife, TvMesh.Add)
                 float shade = 0.82f + 0.3f * grain - 0.25f * Smooth(0.15f, -0.3f, cy / Math.Max(0.01f, sy));
-                bool mossy = up > 0.35f;
-                TvColor tint = mossy ? new TvColor(235, 240, 225).Shade(0.85f + 0.2f * grain) : new TvColor(255, 252, 246).Shade(shade);
+                TvColor tint = new TvColor(255, 252, 246).Shade(shade);
                 FlatTriTex(v[a], v[a + 1], v[a + 2], v[b], v[b + 1], v[b + 2], v[q], v[q + 1], v[q + 2], 0f, oy, 0f, tint,
-                           mossy ? TvAtlas.Moss : TvAtlas.Granite, 0.9f, seed);
+                           TvAtlas.Granite + 0.02f + 0.47f * Math.Min(0.999f, mossShare * 1.6f), 0.9f, seed);
                 continue;
             }
             if (up > 0.02f) col = col.Lerp(moss.Shade(0.9f + 0.2f * grain), Math.Min(1f, up * 1.15f));
@@ -561,5 +676,74 @@ public class TvRandom
         h = (h ^ (h >> 13)) * 1274126177u;
         h ^= h >> 16;
         return (h & 0xFFFFFF) / 16777216f;
+    }
+}
+
+// What makes one tree its own (from where it stands, so a tree is the same in every build): the shade of its bark,
+// where its bark picture starts, how much moss grows up its foot and on which side (the damp side), and how much crust
+// lichen it carries. The moss and lichen are drawn by the shader (TvAtlasLit) in patches from the tree's own place in
+// the world; the amounts ride in the spare fraction of the tile number (the tile is the nearest whole number):
+// fraction = 0.02 + 0.47 * (lichen / 4 + moss * 0.24), lichen 0..3, moss 0..1. A plain whole number = none.
+public class TreeLife
+{
+    public float r = 1f, g = 1f, b = 1f, du, dv;
+    readonly float mossTop, mossLevel, wetX, wetZ;
+    readonly int lichen;
+
+    public static bool IsBark(float tile) => (tile > -0.5f && tile < 4.5f) || (tile > 34.5f && tile < 35.5f);
+    public static bool IsStone(float tile) => tile > 19.5f && tile < 20.5f;
+
+    // A stone's own (2026-11-25, Anders: every stone personal): grey, warm pink-red, dark, pale or brownish granite,
+    // and its own share of moss (some bare, some green all over their top)
+    public float sr = 1f, sg = 1f, sb = 1f;
+    readonly float stoneMoss;
+
+    public TreeLife(float x, float z)
+    {
+        uint h = (uint)((int)Math.Floor(x * 7.31f) * 73856093) ^ (uint)((int)Math.Floor(z * 5.17f) * 19349663);
+        float Next() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (h & 0xffffff) / 16777216f; }
+        Next(); Next();
+        float lum = 0.86f + 0.24f * Next(), warm = -0.05f + 0.13f * Next(), green = 0.03f * Next() * Next();
+        r = lum * (1f + warm); g = lum * (1f + green); b = lum * (1f - warm - green * 0.5f);
+        du = Next(); dv = Next() * 3f;
+        // Most trees a little moss at the foot, some a lot and high up, a few none
+        float m = Next();
+        mossLevel = m < 0.12f ? 0f : 0.35f + 0.65f * Next();
+        mossTop = 0.25f + 2.2f * m * m;
+        float a = Next() * 6.2832f;
+        wetX = (float)Math.Sin(a); wetZ = (float)Math.Cos(a);
+        lichen = (int)(Next() * 3.999f);
+        float k = Next(), sl = 0.88f + 0.24f * Next();
+        if (k < 0.35f) { sr = sl; sg = sl; sb = sl * 1.02f; }                          // grey
+        else if (k < 0.55f) { sr = sl * 1.12f; sg = sl * 0.97f; sb = sl * 0.9f; }      // pink-red granite
+        else if (k < 0.7f) { sr = sl * 0.74f; sg = sl * 0.75f; sb = sl * 0.78f; }      // dark
+        else if (k < 0.85f) { sr = sl * 1.14f; sg = sl * 1.12f; sb = sl * 1.06f; }     // pale
+        else { sr = sl * 1.04f; sg = sl * 0.96f; sb = sl * 0.84f; }                    // brownish
+        float m2 = Next();
+        stoneMoss = m2 < 0.2f ? 0f : 0.3f + 1.4f * m2;
+    }
+
+    // A stone's tile with its moss share in the fraction (the shape's share times the stone's own)
+    public float StoneCode(float tile)
+    {
+        float t = (float)Math.Round(tile), shapeMoss = Math.Max(0f, (tile - t - 0.02f) / 0.47f);
+        float moss = Math.Max(0f, Math.Min(0.999f, shapeMoss * stoneMoss));
+        return moss < 0.01f ? t : t + 0.02f + 0.47f * moss;
+    }
+
+    // The tile number with this corner's moss and the tree's lichen in its fraction (shape coordinates, y up from the foot)
+    public float Code(float tile, float x, float y, float z)
+    {
+        float t = (float)Math.Round(tile);
+        float species = t == TvAtlas.SpruceBark ? 1f : t == TvAtlas.BirchBark ? 0.45f : t == TvAtlas.PineBarkHigh ? 0.3f : 0.7f;
+        float rr = (float)Math.Sqrt(x * x + z * z);
+        float side = rr > 1e-4f ? (x * wetX + z * wetZ) / rr : 0f;
+        float k = Math.Max(0f, Math.Min(1f, 1f - (y + 0.2f) / mossTop));
+        float moss = mossLevel * species * k * (0.45f + 0.55f * Math.Max(0f, side)) + mossLevel * species * 0.25f * Math.Max(0f, 1f - y / 0.6f);
+        // A birch: the "moss" is its black, cracked foot instead, up to 0.3-1.8 m (the shader paints it)
+        if (t == TvAtlas.BirchBark) moss = Math.Max(0f, Math.Min(1f, 1.2f - (y + 0.1f) / (0.35f + mossTop * 0.6f)));
+        moss = Math.Max(0f, Math.Min(0.999f, moss));
+        int li = t == TvAtlas.BirchBark ? Math.Min(lichen, 1) : lichen;
+        return t + 0.02f + 0.47f * (li / 4f + moss * 0.24f);
     }
 }

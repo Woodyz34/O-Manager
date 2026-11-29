@@ -160,6 +160,24 @@ public class GeoJsonSpawner : MonoBehaviour
     {
         var totalWatch = System.Diagnostics.Stopwatch.StartNew();
 
+        // "Run it yourself" (3D) has no 2D runners, so the 2D map objects (only there for the 2D runners' paths,
+        // streams and mistakes) are not read or made at all: on Fossum 68 000 objects and some 100 MB of garbage
+        // (2026-11-26, Anders: "why do I need 2D objects when I run in 3D?"). Nor the forest mistakes' index below
+        // (only the 2D runners make mistakes): it reads the whole map file too, 40 MB on Fossum. The map picture is kept.
+        // The modes come from the host a moment after the scene loads.
+        float waitedFor = 0f;
+        while (!ExtraModes.Known && waitedFor < 5f)
+        {
+            waitedFor += Time.unscaledDeltaTime;
+            yield return null;
+        }
+        if (RunSession.On)
+        {
+            MapFeatureIndex.Clear();
+            Debug.Log("GeoJsonSpawner: 3D race, no 2D map objects made");
+            yield break;
+        }
+
         GridMapping mapping = new GridMapping
         {
             rows = pathfindingManager.speedGrid2D.GetLength(0),
@@ -242,6 +260,14 @@ public class GeoJsonSpawner : MonoBehaviour
             frameWatch.Restart();
             foreach (ParsedFeature feature in task.Result)
             {
+                // While the 3D race hides the 2D map, its objects wait: none are made until the map shows again
+                // (2026-11-26, Anders on Fossum: even 1 ms a frame now and then took 30-100 ms, a big line or the
+                // clean-up after it)
+                while (RunSession.TwoDAway)
+                {
+                    yield return null;
+                    frameWatch.Restart();
+                }
                 switch (feature.kind)
                 {
                     case FeatureKind.Point:
@@ -256,7 +282,9 @@ public class GeoJsonSpawner : MonoBehaviour
                 }
                 created++;
 
-                if (frameWatch.Elapsed.TotalMilliseconds >= spawnBudgetMs)
+                // In a 3D race ("Run it yourself") with the 2D map showing: 1 ms a frame, not the whole budget (2026-11-26,
+                // Anders on Fossum: 68 000 objects took 6 ms of every frame for 50 s of the race)
+                if (frameWatch.Elapsed.TotalMilliseconds >= (RunSession.Active != null ? Mathf.Min(1f, spawnBudgetMs) : spawnBudgetMs))
                 {
                     yield return null;
                     frameWatch.Restart();

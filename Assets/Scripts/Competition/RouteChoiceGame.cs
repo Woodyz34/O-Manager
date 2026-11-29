@@ -397,12 +397,6 @@ public class RouteChoiceView : MonoBehaviour
     void Update()
     {
         if (failed) return;
-        // Paused from the Esc menu (alone only): the answer clock waits too (2026-11-24, the user)
-        if (GamePause.Active)
-        {
-            if (step == Step.Asking) askedAt += Time.unscaledDeltaTime;
-            return;
-        }
         ApplyPeek();
         bool keysOpen = EscMenu.IsOpen; // while the Esc menu is open (keys being changed), key presses do not answer
         switch (step)
@@ -686,6 +680,7 @@ public class RouteChoiceView : MonoBehaviour
             asked.Add(leg);
         }
         ContestRun.OnRouteChoiceFinished(score, asked);
+        GameAnalytics.RecordRace("route_choice_finished", "score", score, "legs", asked != null ? asked.Count : 0);
     }
 
     void BuildOverlay()
@@ -937,7 +932,7 @@ public class RouteChoiceView : MonoBehaviour
     List<NetworkPlayer> ReadStandings()
     {
         List<NetworkPlayer> players = new List<NetworkPlayer>();
-        foreach (NetworkPlayer p in FindObjectsByType<NetworkPlayer>(FindObjectsSortMode.None))
+        foreach (NetworkPlayer p in NetworkPlayer.All())
         {
             if (NetworkPlayer.Races(p)) players.Add(p);
         }
@@ -1011,6 +1006,7 @@ public class RouteChoiceView : MonoBehaviour
         {
             balanceBefore = Money.Instance.GetMoney();
             Money.Instance.AddMoney(paidTookPart + paidForPlace);
+            GameAnalytics.RecordRace("money_earned", "source", "route_choice", "kr", paidTookPart + paidForPlace);
         }
     }
 

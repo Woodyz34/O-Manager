@@ -47,7 +47,7 @@ namespace MapImport
         //    edges (hedges, walls, fences) run straight along them instead of the zigzag of the 2 m cells.
         // 7 (2026-11-24): forest maps: a road close beside a cliff, fence or shore it does not cross is no longer cut
         //    off by it (GridBuilder.OpenPathsAlongLines; the road over the water at Delsjön).
-        public const int RulesVersion = 7;
+        public const int RulesVersion = 12;  // 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
 
         // Stairs: up (and on the flat) as quick as a road (Anders, 2026-11-20: running up stairs is quick), down slowly.
         // Which way is down is worked out from the heights when the grid is loaded (StairsSlopes).
@@ -144,6 +144,9 @@ namespace MapImport
             bool area = s.kind == SymbolKind.Area;
             bool line = s.kind == SymbolKind.Line;
             bool point = s.kind == SymbolKind.Point;
+            // A multi-level map's tag line (the edge of a lower level, triangles pointing out of it) is no bridge: as
+            // one it opened a way through every wall under it. Tunnels closes it when the grid is loaded.
+            if (line && MultiLevelTag(name)) return TerrainRule.None;
 
             if (area)
             {
@@ -278,6 +281,15 @@ namespace MapImport
             }
             return TerrainRule.None;
         }
+
+        // Multi-level tags (2026-11-25): ISSprOM 2019-2 has no symbol for the entrance to a lower level, so maps that
+        // show several levels draw their own line of small triangles: "Ingresso multilivello", "Multi-level entrance" ...
+        public static bool MultiLevelTag(string lowerName) =>
+            lowerName != null && (lowerName.Contains("multiliv") || lowerName.Contains("multi-liv") || lowerName.Contains("multi liv")
+            || lowerName.Contains("multi-level") || lowerName.Contains("multilevel") || lowerName.Contains("multi level")
+            || lowerName.Contains("flernivå") || lowerName.Contains("fleirnivå") || lowerName.Contains("flere nivå")
+            || lowerName.Contains("level entrance") || lowerName.Contains("ingresso") || lowerName.Contains("nivåinngang")
+            || lowerName.Contains("nivåingång"));
 
         // "Impassable stone wall", "Oöverstigligt staket", "Opasserbar mur", "Ogenomtränglig vegetation" ...
         static bool ImpassableName(string name) =>

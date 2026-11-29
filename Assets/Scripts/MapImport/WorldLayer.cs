@@ -27,7 +27,10 @@ namespace MapImport
         RockyPit, Cairn, BigTree, Bush, Spring, Well, WaterHole, Tower, SmallTower, FodderRack, Feature, RootStock,
         // Since 2026-11-20 the X of a man-made feature (530, 531) apart from the brown landform X (115); Feature is what
         // older packages have for all three
-        ManMade, Landform
+        ManMade, Landform,
+        // Since 2026-11-26 (RulesVersion 8; Anders on Fossum: two small buildings were missing in 3D): a building or a
+        // ruin too small to draw as an area, which the map draws as a point (521 / 523 "Minimum")
+        SmallBuilding, SmallRuin
     }
 
     public enum WorldLineKind : byte
@@ -72,7 +75,8 @@ namespace MapImport
     // The outline of an area the 3D town needs exactly (2026-11-23, Anders: the gardens were the zigzag of the 2 m
     // cells; on the map they are straight): a garden (olive green, ISSprOM 520) or ground out of bounds (709, 714,
     // a map maker's own forbidden area). One ring per part of the area (holes too), in the game's map metres.
-    public enum WorldAreaKind : byte { None = 0, Garden = 1, OutOfBounds = 2 }
+    // House (2026-11-26): a building's outline on a forest map, so the 3D world builds the house to its shape
+    public enum WorldAreaKind : byte { None = 0, Garden = 1, OutOfBounds = 2, House = 3 }
 
     public class WorldArea
     {
@@ -113,6 +117,14 @@ namespace MapImport
         public List<WorldLine> lines = new List<WorldLine>();
         public List<WorldArea> areas = new List<WorldArea>();   // empty in layers made before version 3
 
+        // Whether a place is open water (a lake, a pond, a wide river), for the run-yourself ground (RunContours); null
+        // without a layer
+        public static Func<double, double, bool> LakeTest(WorldLayer layer)
+        {
+            if (layer == null || layer.cells == null) return null;
+            return (e, n) => (layer.At(e, n) & WorldCell.BaseMask) == WorldCell.Water;
+        }
+
         // What is at a place; outside the layer it is plain forest
         public byte At(double e, double n)
         {
@@ -147,6 +159,10 @@ namespace MapImport
                 if (o.kind != SymbolKind.Area || o.symbol == null) continue;
                 if (!AreaRule(o.symbol, sprint, out byte set, out byte flag, out bool clear)) continue;
                 areas.Add((GridBuilder.TopColor(o.symbol), order++, o, set, flag, clear));
+                // Sprint maps too since RulesVersion 10 (2026-11-26, Anders: some town houses still had zigzag walls): a map
+                // that draws its buildings as areas without separate outline lines (Bergen, Oslo) gave the 3D town only
+                // the 2 m cells to go by, and a slanting wall became a staircase
+                if (set == WorldCell.Building) w.KeepOutline(o, WorldAreaKind.House, mpm, offE, offN);
                 if (set == WorldCell.Plot) w.KeepOutline(o, SymbolRules.Isom2017Major(o.symbol) == 520 ? WorldAreaKind.Garden : WorldAreaKind.OutOfBounds, mpm, offE, offN);
             }
             areas.Sort((a, b) => a.prio != b.prio ? b.prio.CompareTo(a.prio) : a.order.CompareTo(b.order));
@@ -280,7 +296,16 @@ namespace MapImport
         {
             string name = (s.name ?? "").ToLowerInvariant();
             if (name.Contains("rotvälta") || name.Contains("root stock") || name.Contains("rootstock")) return WorldPointKind.RootStock;
-            switch (SymbolRules.Isom2017Major(s))
+            int contourMajor = SymbolRules.Isom2017Major(s);
+            // A knoll or a hollow too small to draw as a ring, drawn as a point of the contour symbols (2026-11-27: Nya
+            // Slogebo has 101.2 "Höjd (minimimått)", 101.3 "Grop (minimimått)", 103.2 "Hjälpkurvehöjd", ...). The slope
+            // ticks are points of the same symbols and are left alone.
+            if (contourMajor >= 101 && contourMajor <= 103 && !(name.Contains("lutning") || name.Contains("streck") || name.Contains("slope") || name.Contains("tick")))
+            {
+                if (name.Contains("grop") || name.Contains("sänk") || name.Contains("depression") || name.Contains("hollow") || name.Contains("pit")) return WorldPointKind.Depression;
+                if (name.Contains("höjd") || name.Contains("kulle") || name.Contains("knoll") || name.Contains("hill")) return WorldPointKind.Knoll;
+            }
+            switch (contourMajor)
             {
                 case 109: return WorldPointKind.Knoll;
                 case 110: return WorldPointKind.LongKnoll;
@@ -303,6 +328,8 @@ namespace MapImport
                 case 527: return WorldPointKind.FodderRack;
                 case 115: return WorldPointKind.Landform;
                 case 530: case 531: return WorldPointKind.ManMade;
+                case 521: return WorldPointKind.SmallBuilding;
+                case 523: return WorldPointKind.SmallRuin;
             }
             return WorldPointKind.None;
         }
@@ -311,6 +338,9 @@ namespace MapImport
         {
             string name = (s.name ?? "").ToLowerInvariant();
             if (name.Contains("vindfäl") || name.Contains("windfall") || name.Contains("fallen tree")) return WorldLineKind.Log;
+            // A multi-level map's tag line (2026-11-25): the edge of a lower level, a wall nobody climbs (TvTown takes
+            // away the ones at a tunnel's mouth)
+            if (SymbolRules.MultiLevelTag(name)) return WorldLineKind.HighWall;
             TerrainRole role = SymbolRules.For(s, sprint).role;
             if (role == TerrainRole.Stairs) return WorldLineKind.Stairs;
             int major = SymbolRules.Isom2017Major(s);

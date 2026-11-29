@@ -1,6 +1,6 @@
 """Paints the forest texture atlas for O-Manager's 3D world (TvAtlas).
 
-6 x 6 tiles of 512 px; each tile has 16 px padding round a 480 px picture (the shader maps a tile's 0..1 to the
+7 x 7 tiles of 512 px; each tile has 16 px padding round a 480 px picture (the shader maps a tile's 0..1 to the
 inner part). Bark tiles repeat (padding wraps), the others are cut-outs (alpha) with colour bled into the clear parts.
 
 usage: python3 tex.py out.png [tile previews dir]
@@ -13,8 +13,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 TILE, PAD = 512, 16
 IN = TILE - 2 * PAD          # 480
+U = 1                        # pixels per pixel of the normal atlas (2 for the sharp bark atlas, --hd)
 SS = 3                       # supersampling when painting
-N = 6
+N = 7
 
 rng = np.random.default_rng(12345)
 
@@ -109,56 +110,64 @@ def relief(h, strength):
     return 1.0 + strength * (-gx * 0.7 - gy * 0.7)
 
 
-def bark_pine_low():
-    """Old Scots pine bark after Anders' photo (about 0.55 m a picture). A height field: long rough ridges up the
-    trunk from stretched noise, broken across into plates now and then, with crusty fine roughness on top. Deep
-    places are warm dark brown, the plates warm pinkish grey-brown with rusty and greyer patches."""
+def bark_pine_low(seed=0):
+    """Old Scots pine bark after Anders' photo (2026-11-25, round 6): a mosaic of uneven, scaly plates (about 4-12 cm,
+    taller than wide) with short cracks round each one, running every way, not long lines up the trunk. Some plates
+    are grey and weathered, some show the warmer red-brown under-bark, some carry pale lichen. A picture is 0.4 m round
+    and 0.8 m up the trunk (fewer repeats); two versions (seed) so the trees differ."""
     s = IN
     from scipy.ndimage import gaussian_filter
-    fine = fft_noise(s, 0.55, 8)
-    wob = fft_noise(s, 1.3, 11)
-    Y, X = np.mgrid[0:s, 0:s] / s
-    # columns of plates up the trunk, wandering sideways, split across into plates of uneven height
-    n_cols, n_rows = 10, 4
-    warp = band_noise(s, 1.6, 1, (1.0, 0.6), 0.5) - 0.5
-    jit = fft_noise(s, 1.7, 21) - 0.5
-    widths = band_noise(s, 4.0, 41, (1.0, 8.0), 0.5) - 0.5
-    rough = fft_noise(s, 1.15, 42) - 0.5
-    u = X * n_cols + warp * 0.35 + widths * 0.6 + jit * 0.45 + rough * 0.16
-    column = np.floor(u)
-    fu = u - column
-    cid = np.mod(column, n_cols)
-    h1 = (np.sin(cid * 12.9898 + 1.3) * 43758.5453) % 1.0
-    v = Y * n_rows + h1 * 3.0 + (fu - 0.5) * (h1 - 0.5) * 0.8 + jit * 0.25 + rough * 0.12
-    row = np.floor(v)
-    fv = v - row
-    cid = cid * 31 + np.mod(row, n_rows)
-    side = np.minimum(fu, 1 - fu) * s / n_cols
-    across = np.minimum(fv, 1 - fv) * s / n_rows
-    width_v = 1.6 + 3.2 * wob
-    width_h = (1.0 + 2.0 * wob) * (((np.sin(cid * 7.13) * 9123.1) % 1.0) > 0.25)
-    side = side * (1.0 + 2.5 * smooth(0.62, 0.8, fft_noise(s, 1.4, 44, (0.6, 1.0))))
-    dist = np.minimum(side / width_v, np.where(width_h > 0, across / np.maximum(width_h, 0.1), 99))
-    crack = 1.0 - smooth(0.6, 1.4, dist)
-    # rounded plates with thin scaly layers on them
-    layer = 1.0 - smooth(0.0, 0.03, np.abs(band_noise(s, 7.0, 31, (0.25, 1.0), 0.5) - 0.5))
-    crust = fft_noise(s, 0.9, 43)
-    height = np.clip(smooth(0.6, 9.0, dist) * (0.8 + 0.2 * crust) - 0.06 * layer * smooth(1.2, 3, dist) + 0.14 * (fine - 0.5), 0, 1)
-    ids = (np.sin(cid * 12.9898) * 43758.5453) % 1.0
-    plate = lerp(col('#a09084'), col('#c8baae'), (ids * 0.45 + fft_noise(s, 1.5, 3) * 0.55)[..., None])
-    plate = lerp(plate, col('#9a7a64'), smooth(0.55, 0.8, fft_noise(s, 1.4, 2))[..., None] * 0.45)
-    plate = lerp(plate, col('#b8b4ae'), smooth(0.55, 0.8, fft_noise(s, 1.6, 4))[..., None] * 0.35)
-    deep = lerp(col('#5e4636'), col('#866650'), fft_noise(s, 1.3, 6)[..., None])
-    rgb = lerp(deep, plate, (1.0 - crack)[..., None]) * (0.8 + 0.2 * height)[..., None]
-    rgb *= (1.0 - 0.5 * (1.0 - smooth(0.15, 0.6, dist)))[..., None]
-    rgb *= (0.86 + 0.24 * fine)[..., None]
-    mott = fft_noise(s, 1.25, 45)
-    rgb = lerp(rgb, col('#c4c2bc'), (smooth(0.58, 0.85, mott) * 0.45 * (1.0 - crack))[..., None])
-    rgb *= (1.0 - 0.18 * smooth(0.62, 0.9, fft_noise(s, 1.1, 46)))[..., None]
-    rgb *= np.clip(relief(height * 9, 0.5), 0.72, 1.25)[..., None]
-    lich = lichen_mask(s, 7, 0.03, 1.4)
-    rgb = lerp(rgb, col('#a0a490'), (lich * smooth(0.4, 0.7, height))[..., None] * 0.4)
+    k = seed * 100
+    fine = fft_noise(s, 1.0, 8 + k)   # (2026-11-25: 0.6 was nearly white noise: specks up close)
+    wob = fft_noise(s, 1.3, 11 + k)
+    # big plates: stretched, warped cells; small plates inside some of them, only partly cut
+    f1, f2, cid = voronoi(s, 220, 9 + k, (1.0, 0.72), warp=30 * U)
+    g1, g2, gid = voronoi(s, 420, 19 + k, (1.0, 1.2), warp=12 * U)
+    f1, f2, g1, g2 = f1 / U, f2 / U, g1 / U, g2 / U
+    jag = (fft_noise(s, 0.9, 25 + k) - 0.5) * 2.2
+    width = 0.7 + 2.6 * wob ** 1.5
+    edge_big = (f2 - f1 + jag) / width
+    keep = smooth(0.55, 0.7, fft_noise(s, 1.2, 13 + k))
+    edge_small = (g2 - g1 + jag * 0.6) / (0.5 + 0.8 * wob) + (1.0 - keep) * 6.0
+    # cracks across a plate are fainter than the ones beside it; some edges hardly show (plates grown together)
+    soft = smooth(0.5, 0.75, fft_noise(s, 1.3, 26 + k))
+    edge_big = edge_big + soft * 2.5 + 1.2 * ((np.sin(cid * 3.71 + 0.2) * 5419.3) % 1.0 > 0.6)
+    # cracks up the trunk (edges standing upright) are wider and deeper than the ones across
+    gy, gx = np.gradient(gaussian_filter(f2 - f1, 2.0 * U, mode='wrap'))
+    upright = np.abs(gx) / (np.sqrt(gx * gx + gy * gy) + 1e-6)
+    edge_big = edge_big / (0.45 + 1.4 * upright ** 2)
+    dist = np.minimum(edge_big, edge_small * 1.3)
+    crack = np.maximum(1.0 - smooth(0.4, 1.4, edge_big), (1.0 - smooth(0.4, 1.2, edge_small)) * 0.55)
+    # each plate is a slightly bulging, crusty scale
+    crust = fft_noise(s, 0.9, 43 + k)
+    height = np.clip(smooth(0.4, 7.0, dist) * (0.75 + 0.25 * crust) + 0.16 * (fine - 0.5), 0, 1)
+    height = gaussian_filter(height, 0.6 * U, mode='wrap')
+    ids = (np.sin(cid * 12.9898 + 0.7 * seed) * 43758.5453) % 1.0
+    sid = (np.sin(gid * 78.233 + 0.3 * seed) * 12543.531) % 1.0
+    tone = ids * 0.5 + sid * 0.3 + fft_noise(s, 1.5, 3 + k) * 0.2
+    plate = lerp(col('#8c7c6e'), col('#bcae9e'), tone[..., None])
+    # red-brown under-bark where a scale has fallen off, grey weathered plates, pale lichen
+    red = smooth(0.66, 0.88, sid * 0.7 + fft_noise(s, 1.0, 2 + k) * 0.3)
+    plate = lerp(plate, col('#a8765a'), red[..., None] * 0.55)
+    grey = smooth(0.55, 0.8, fft_noise(s, 1.6, 4 + k))
+    plate = lerp(plate, col('#aeaaa4'), grey[..., None] * 0.5)
+    deep = lerp(col('#46322a'), col('#6a4e3e'), fft_noise(s, 1.3, 6 + k)[..., None])
+    rgb = lerp(deep, plate, (1.0 - crack)[..., None]) * (0.82 + 0.18 * height)[..., None]
+    rgb *= (0.85 + 0.26 * fine)[..., None]
+    # small dark pits and crumbs on the plates
+    rgb *= (1.0 - 0.35 * smooth(0.72, 0.9, fft_noise(s, 0.4, 28 + k)))[..., None]
+    # bigger patches across the trunk: some greyer and lighter, some darker brown
+    patch = fft_noise(s, 2.0, 27 + k)
+    rgb = lerp(rgb, rgb * np.array([1.08, 1.08, 1.1]), smooth(0.55, 0.75, patch)[..., None])
+    rgb *= (1.0 - 0.18 * smooth(0.55, 0.25, patch))[..., None]
+    rgb *= np.clip(relief(height * 9 * U, 0.5), 0.72, 1.25)[..., None]
+    lich = lichen_mask(s, 7 + k, 0.035, 1.4)
+    rgb = lerp(rgb, col('#a8ac98'), (lich * smooth(0.3, 0.6, height))[..., None] * 0.45)
     return to_img(rgb)
+
+
+def bark_pine_low2():
+    return bark_pine_low(1)
 
 
 def bark_pine_high():
@@ -171,36 +180,60 @@ def bark_pine_high():
     g = np.random.default_rng(15)
     for _ in range(900):
         x, y = g.random() * s, g.random() * s
-        w, h = 8 + g.random() * 40, 2 + g.random() * 6
+        w, h = (8 + g.random() * 40) * U, (2 + g.random() * 6) * U
         t = g.random()
         c = tuple(int(v) for v in lerp(col('#c87a46'), col('#f0c08a'), t)) + (255,)
         dark = tuple(int(v) for v in lerp(col('#7a3e20'), col('#9a5530'), t)) + (255,)
         for ox in (-s, 0, s):
             for oy in (-s, 0, s):
-                d.ellipse([x + ox - w / 2, y + oy - h / 2 + 1.5, x + ox + w / 2, y + oy + h / 2 + 1.5], fill=dark)
+                d.ellipse([x + ox - w / 2, y + oy - h / 2 + 1.5 * U, x + ox + w / 2, y + oy + h / 2 + 1.5 * U], fill=dark)
                 d.ellipse([x + ox - w / 2, y + oy - h / 2, x + ox + w / 2, y + oy + h / 2], fill=c)
-    img = img.filter(ImageFilter.GaussianBlur(0.7))
+    img = img.filter(ImageFilter.GaussianBlur(0.7 * U))
     rgb = np.asarray(img)[..., :3].astype(np.float32)
     rgb *= (0.85 + 0.25 * fft_noise(s, 1.1, 14, (0.5, 1.0)))[..., None]
     return to_img(rgb)
 
 
 def bark_spruce():
-    """Norway spruce bark: fine round grey-brown scales, pale grey-green crust lichen in patches."""
+    """Norway spruce bark (2026-11-25, Anders' photos): small thin rounded scales, 1-3 cm, grey-brown with a few
+    lighter grey and reddish ones, dark gaps between, the lower edge of each scale lifting off (a shadow under it),
+    pale grey-green crust lichen in patches. About 0.4 m round by 0.4 m up a picture."""
     s = IN
-    f1, f2, cid = voronoi(s, 260, 21, (1.0, 0.8), warp=45)
-    edge = f2 - f1 + fft_noise(s, 0.9, 25) * 2.0
-    ids = (np.sin(cid * 39.346) * 43758.5453) % 1.0
-    base = lerp(col('#6e6258'), col('#8c8076'), ids[..., None])
-    base = lerp(base, col('#9a948a'), smooth(0.5, 0.85, fft_noise(s, 1.7, 22))[..., None] * 0.5)
-    scale = smooth(0.0, 2.2, edge)
-    rgb = lerp(col('#4a3c32'), base, scale[..., None])
-    rgb *= np.clip(relief(smooth(0.0, 6.0, edge) * 6, 0.4), 0.75, 1.25)[..., None]
-    rgb *= (0.9 + 0.18 * fft_noise(s, 1.0, 23))[..., None]
-    lich = lichen_mask(s, 24, 0.22, 1.5)
-    rgb = lerp(rgb, col('#a7ad9a'), lich[..., None] * 0.65)
-    lich2 = lichen_mask(s, 26, 0.08, 1.2)
-    rgb = lerp(rgb, col('#c4c8b4'), lich2[..., None] * 0.5)
+    K = 2                                        # painted at twice the size, then made smaller (smooth edges)
+    S2 = s * K
+    g = np.random.default_rng(31)
+    img = Image.new('RGB', (S2 * 3, S2 * 3), tuple(int(v) for v in col('#4f4740')))
+    d = ImageDraw.Draw(img)
+    tone = fft_noise(s, 1.6, 32)
+    shapes = []
+    for k in range(5600):
+        x, y = g.random() * S2, g.random() * S2
+        w = (8 + g.random() * 15) * K * U
+        h = w * (0.5 + g.random() * 0.3)
+        t = tone[int(y / K) % s, int(x / K) % s]
+        base = lerp(col('#6a625a'), col('#8e877e'), 0.4 * g.random() + 0.6 * t)
+        if g.random() < 0.06:
+            base = lerp(base, col('#86604c'), 0.4)          # a fresh reddish scale where an old one fell off
+        if g.random() < 0.2:
+            base = lerp(base, col('#9c978c'), 0.4)          # a weathered pale one
+        n = 9
+        ang0 = g.random() * 6.283
+        rad = [0.75 + 0.25 * g.random() for _ in range(n)]
+        pts = [(math.cos(ang0 + i * 6.283 / n) * w / 2 * rad[i], math.sin(ang0 + i * 6.283 / n) * h / 2 * rad[i]) for i in range(n)]
+        for ox in (0, S2, 2 * S2):
+            for oy in (0, S2, 2 * S2):
+                shapes.append((y + oy, x + ox, pts, base, h))
+    # from the top down over the whole painting: each scale lies over the one above it, and the order repeats
+    shapes.sort(key=lambda q: q[0])
+    for (cy, cx, pts, base, h) in shapes:
+        d.polygon([(cx + px, cy + py + 2.0 * K * U) for px, py in pts], fill=tuple(int(v) for v in base * 0.62))
+        d.polygon([(cx + px, cy + py) for px, py in pts], fill=tuple(int(v) for v in base))
+        d.polygon([(cx + px * 0.75, cy + py * 0.75 + h * 0.12) for px, py in pts], fill=tuple(int(v) for v in np.minimum(base * 1.08, 255)))
+    img = img.crop((S2, S2, 2 * S2, 2 * S2)).filter(ImageFilter.GaussianBlur(0.8 * K * U)).resize((s, s), Image.LANCZOS)
+    rgb = np.asarray(img).astype(np.float32)
+    rgb *= (0.86 + 0.24 * fft_noise(s, 1.2, 33))[..., None]
+    lich = lichen_mask(s, 34, 0.1, 1.3)
+    rgb = lerp(rgb, col('#9a9c90'), lich[..., None] * 0.45)
     return to_img(rgb)
 
 
@@ -221,27 +254,44 @@ def bark_birch():
                 d.polygon([(px + ox, py + oy) for px, py in pts], fill=c)
 
     # lenticels: thin dark horizontal dashes, tapering at both ends
-    for _ in range(260):
+    for _ in range(700):
         x, y = g.random() * s, g.random() * s
-        w, h = 5 + g.random() ** 2 * 60, 0.8 + g.random() * 2.2
+        w, h = (5 + g.random() ** 2 * 60) * U, (0.5 + g.random() * 1.1) * U
         c = tuple(int(v) for v in lerp(col('#1e1b19'), col('#5a524a'), g.random())) + (255,)
         wrap_poly([(x - w / 2, y), (x - w / 4, y - h / 2), (x + w / 4, y - h / 2 + g.random()), (x + w / 2, y), (x + w / 4, y + h / 2), (x - w / 4, y + h / 2)], c)
     # rough black patches below old branches: ragged, wider than tall, from noise
     arr = np.asarray(img).astype(np.float32)
-    blot = lichen_mask(s, 34, 0.045, 1.5)
+    blot = lichen_mask(s, 34, 0.07, 1.5)
     blot = blot * smooth(0.3, 0.6, fft_noise(s, 1.1, 35, (1.0, 0.35)))
     arr[..., :3] = lerp(arr[..., :3], col('#24201c'), blot[..., None] * 0.92)
     img = Image.fromarray(arr.astype(np.uint8), 'RGBA')
     d = ImageDraw.Draw(img)
+    # (2026-11-25, Anders' birch photos) black chevrons where old branches were: an upside-down V, thick in the
+    # middle, ragged, with a dark knot under its point
+    # (the picture is 0.5 m round by 1 m up: everything drawn half as tall as it looks)
+    for _ in range(2):
+        x, y = g.random() * s, g.random() * s
+        w, hh = (80 + g.random() * 70) * U, (15 + g.random() * 15) * U
+        th = (6 + g.random() * 5) * U
+        top, bot = [], []
+        for k in range(13):
+            t = k / 12.0
+            px = x - w / 2 + w * t
+            py = y - hh / 2 + hh * abs(t - 0.5) * 2
+            th_k = th * (1 - 0.75 * abs(t - 0.5) * 2) * (0.7 + 0.6 * g.random())
+            top.append((px, py - th_k * 0.5))
+            bot.append((px, py + th_k * 0.5))
+        wrap_poly(top + bot[::-1], (30, 27, 24, 255))
+        wrap_poly([(x - 8 * U, y - hh / 2 + 5 * U), (x + 8 * U, y - hh / 2 + 5 * U), (x + 5 * U, y - hh / 2 + 13 * U), (x - 5 * U, y - hh / 2 + 13 * U)], (34, 30, 26, 255))
     # peeling paper: pale lines with a grey shadow under them
     for _ in range(50):
         x, y = g.random() * s, g.random() * s
-        w = 10 + g.random() * 40
+        w = (10 + g.random() * 40) * U
         for ox in (-s, 0, s):
             for oy in (-s, 0, s):
-                d.line([(x + ox, y + oy + 1.5), (x + ox + w, y + oy + 1.5)], fill=(170, 165, 155, 255), width=1)
-                d.line([(x + ox, y + oy), (x + ox + w, y + oy)], fill=(252, 250, 244, 255), width=2)
-    return img.filter(ImageFilter.GaussianBlur(0.5))
+                d.line([(x + ox, y + oy + 1.5 * U), (x + ox + w, y + oy + 1.5 * U)], fill=(170, 165, 155, 255), width=U)
+                d.line([(x + ox, y + oy), (x + ox + w, y + oy)], fill=(252, 250, 244, 255), width=2 * U)
+    return img.filter(ImageFilter.GaussianBlur(0.5 * U))
 
 
 def bark_beech():
@@ -392,7 +442,7 @@ def spruce_spray():
             pts.append((x + math.cos(a) * ln * t, y + math.sin(a) * ln * t))
         c.taper(pts, 2.5, 1.2, twig)
         # needles all along, short, pointing forward and out
-        count = int(ln * 900)
+        count = int(ln * 1400)
         for k in range(count):
             t = g.random()
             i = min(6, int(t * 7))
@@ -400,23 +450,23 @@ def spruce_spray():
             py = lerp(pts[i][1], pts[i + 1][1], t * 7 - i)
             side = 1 if g.random() < 0.5 else -1
             a = ang + side * R(0.5, 1.3)
-            nl = R(0.016, 0.026)
+            nl = R(0.02, 0.032)
             tipness = smooth(0.7, 1.0, np.float32(t))
-            c0 = mix('#1e361f', '#2e4b29', g.random())
-            c1 = mix('#3d5f33', '#6b8f45', float(tipness) * 0.8 + g.random() * 0.2)
+            c0 = mix('#233f27', '#34532e', g.random())
+            c1 = mix('#486a38', '#80a04e', float(tipness) * 0.8 + g.random() * 0.2)
             c.taper([(px, py), (px + math.cos(a) * nl, py + math.sin(a) * nl)], 1.8, 1.0, c0, c1)
         if depth == 0:
-            for k in range(3):
-                t = 0.3 + 0.2 * k
+            for k in range(5):
+                t = 0.2 + 0.14 * k
                 i = int(t * 7)
                 side = 1 if k % 2 else -1
                 branchlet(pts[i], ang + side * R(0.6, 0.9), ln * R(0.35, 0.5), 1)
 
-    for k in range(14):
-        t = 0.06 + 0.86 * k / 13
+    for k in range(18):
+        t = 0.05 + 0.88 * k / 17
         i = int(t * (len(axis) - 1))
         side = 1 if k % 2 else -1
-        ln = 0.42 * math.sin(math.pi * (0.15 + 0.8 * t)) * R(0.8, 1.05)
+        ln = 0.47 * math.sin(math.pi * (0.15 + 0.8 * t)) * R(0.85, 1.05)
         ang = math.pi / 2 + side * R(0.75, 1.05)
         branchlet(axis[i], ang, ln, 0)
     # the leading tip
@@ -429,16 +479,18 @@ def birch_leaves():
     c = Canvas()
     g = np.random.default_rng(71)
     twig = rgba('#4a3628')
-    for s in range(5):
-        x0 = 0.15 + 0.17 * s + R(-0.04, 0.04)
-        pts = bezier((x0, 0.98), (x0 + R(-0.15, 0.15), 0.6), (x0 + R(-0.1, 0.1), R(0.05, 0.25)), 14)
-        c.taper(pts, 2.5, 1.0, twig)
+    # (2026-11-25, Anders: far too few leaves in the crowns, he wants about ten times as many): many hanging twigs
+    # side by side, each thick with small leaves, so a card is a curtain of leaves with only small gaps
+    for s in range(11):
+        x0 = 0.06 + 0.088 * s + R(-0.03, 0.03)
+        pts = bezier((x0, 0.98), (x0 + R(-0.12, 0.12), 0.6), (x0 + R(-0.08, 0.08), R(0.03, 0.15)), 22)
+        c.taper(pts, 2.2, 0.9, twig)
         for k, (px, py) in enumerate(pts[1:]):
-            for side in (-1, 1):
-                if g.random() < 0.25:
+            for side in (-1, 1, 0):
+                if side == 0 and g.random() < 0.5:
                     continue
-                a = -math.pi / 2 + side * R(0.5, 1.2) + R(-0.3, 0.3)
-                ln = R(0.06, 0.09)
+                a = -math.pi / 2 + side * R(0.4, 1.3) + R(-0.3, 0.3)
+                ln = R(0.045, 0.07)
                 stalk = 0.012
                 bx, by = px + math.cos(a) * stalk, py + math.sin(a) * stalk
                 shade = g.random()
@@ -456,8 +508,8 @@ def broad_leaves():
     c = Canvas()
     g = np.random.default_rng(81)
     twig = rgba('#4f3d30')
-    for s in range(4):
-        a0 = R(0, 2 * math.pi)
+    for s in range(8):
+        a0 = s * 0.785 + R(-0.3, 0.3)
         p0 = (0.5 + 0.12 * math.cos(a0), 0.5 + 0.12 * math.sin(a0))
         a = a0 + R(-0.4, 0.4)
         p1 = (0.5 + 0.45 * math.cos(a), 0.5 + 0.45 * math.sin(a))
@@ -466,10 +518,10 @@ def broad_leaves():
         for k, (px, py) in enumerate(pts[2:]):
             for side in (-1, 1):
                 aa = a + side * R(0.5, 1.1)
-                ln = R(0.09, 0.13)
+                ln = R(0.075, 0.11)
                 shade = g.random()
                 fill = mix('#3f6a28', '#78a03e', shade)
-                c.poly(leaf_shape(px, py, ln, ln * 0.33, aa, tip=0.2, n=16), fill)
+                c.poly(leaf_shape(px, py, ln, ln * 0.45, aa, tip=0.2, n=16), fill)
                 c.line([(px, py), (px + math.cos(aa) * ln * 0.9, py + math.sin(aa) * ln * 0.9)], 1.2, mix('#3a5a22', '#9ab85a', shade))
                 # side veins
                 for v in range(5):
@@ -478,75 +530,6 @@ def broad_leaves():
                     for sd in (-1, 1):
                         va = aa + sd * 0.9
                         c.line([(vx, vy), (vx + math.cos(va) * ln * 0.12, vy + math.sin(va) * ln * 0.12)], 1, mix('#355a22', '#6a8e3a', shade, 140))
-    return c.done()
-
-
-def bilberry():
-    """Bilberry from the side: a dense mass of thin green angular stems with many small bright leaves, the top
-    of the clump rounded, a few blue berries hidden inside. One even colour family, so a carpet of it looks calm."""
-    c = Canvas()
-    g = np.random.default_rng(91)
-    stems = []
-
-    def stem(x, y, ang, ln, w, depth):
-        pts = [(x, y)]
-        for i in range(6):
-            ang += R(-0.22, 0.22)
-            x += math.cos(ang) * ln / 6
-            y += math.sin(ang) * ln / 6
-            pts.append((x, y))
-        c.taper(pts, w, w * 0.6, mix('#46702a', '#557e2e', g.random()), rgba('#6c9a36'))
-        stems.append(pts)
-        if depth < 2:
-            for k in range(2):
-                i = int(R(2, 5))
-                side = 1 if g.random() < 0.5 else -1
-                stem(pts[i][0], pts[i][1], ang + side * R(0.4, 0.9), ln * R(0.4, 0.6), w * 0.7, depth + 1)
-
-    for k in range(14):
-        x = 0.06 + 0.88 * k / 13 + R(-0.03, 0.03)
-        top = 0.62 + 0.3 * math.sin(math.pi * x)       # a rounded clump
-        stem(x, 0.0, math.pi / 2 + (x - 0.5) * 0.7 + R(-0.2, 0.2), top * R(0.85, 1.05), 4, 0)
-    leaves = []
-    for pts in stems:
-        for i in range(1, len(pts)):
-            px, py = pts[i]
-            for side in (-1, 1):
-                if g.random() < 0.2:
-                    continue
-                a = math.pi / 2 + side * R(0.5, 1.3)
-                ln = R(0.045, 0.07)
-                leaves.append((px, py, a, ln, g.random(), py))
-    leaves.sort(key=lambda l: l[5])
-    for (px, py, a, ln, sh, _) in leaves:
-        # leaves higher up catch more light: lighter and yellower
-        t = min(1.0, sh * 0.5 + py * 0.7)
-        fill = mix('#386020', '#7cab36', t)
-        c.poly(leaf_shape(px, py, ln, ln * 0.45, a, tip=0.15, n=10, serr=0.03), fill)
-    for pts in stems:
-        if g.random() < 0.05:
-            px, py = pts[int(R(1, 4))]
-            r = R(0.014, 0.018)
-            c.ellipse(px, py - 0.02, r, r, rgba('#1e2748'))
-            c.ellipse(px - r * 0.3, py - 0.02 + r * 0.3, r * 0.35, r * 0.3, rgba('#7a8cb4', 200))
-    return c.done()
-
-
-def bilberry_top():
-    """A bilberry carpet seen from above, for the flat cards on top of a clump: small bright leaves packed
-    together, darker gaps between, a ragged round edge (alpha)."""
-    c = Canvas()
-    g = np.random.default_rng(95)
-    for k in range(1400):
-        r = math.sqrt(g.random()) * 0.47
-        a = g.random() * 6.283
-        px, py = 0.5 + math.cos(a) * r, 0.5 + math.sin(a) * r
-        ln = R(0.035, 0.06)
-        t = g.random() * 0.6 + 0.4 * (1 - r / 0.47)
-        c.poly(leaf_shape(px, py, ln, ln * 0.45, g.random() * 6.283, tip=0.15, n=8), mix('#345e1e', '#80ae38', t))
-    for k in range(3):
-        px, py = R(0.25, 0.75), R(0.25, 0.75)
-        c.ellipse(px, py, 0.012, 0.012, rgba('#1e2748'))
     return c.done()
 
 
@@ -596,11 +579,11 @@ def grass():
         lean = (x - 0.5) * 1.2 + R(-0.25, 0.25)
         tip = (x + lean * h * 0.6, h)
         mid = (x + lean * h * 0.15, h * 0.55)
-        dry = g.random() < 0.22
-        c0 = mix('#3e5a24', '#5c7a30', g.random()) if not dry else mix('#7a7040', '#9a8a52', g.random())
-        c1 = mix('#8aa848', '#b8c070', g.random()) if not dry else mix('#c8b878', '#e0d098', g.random())
+        dry = g.random() < 0.07
+        c0 = mix('#3e5a24', '#5a7c2e', g.random()) if not dry else mix('#7a7040', '#9a8a52', g.random())
+        c1 = mix('#6c9636', '#8eb04a', g.random()) if not dry else mix('#c8b878', '#e0d098', g.random())
         c.taper(bezier((x, 0.0), mid, tip, 8), R(4, 6.5), 0.8, c0, c1)
-    for k in range(6):
+    for k in range(3):
         x = R(0.3, 0.7)
         h = R(0.85, 1.0)
         tip = (x + R(-0.12, 0.12), h)
@@ -639,91 +622,85 @@ def fern():
                     c.poly(leaf_shape(qx, qy, ll, ll * 0.38, aa, tip=0.05, n=7), mix('#335f20', '#79a843', shade * 0.6 + 0.4 * lt))
     return c.done()
 
-def heather():
-    """Heather / ling from the side: a low bushy mound of wiry woody stems, tiny scale leaves, purple flower spikes."""
-    c = Canvas()
-    g = np.random.default_rng(121)
+def ragged(img, seed, cy=0.5, ry=0.5):
+    """Thin a cut-out out towards a ragged, roundish edge (the card's square outline must never show,
+    2026-11-25 Anders: the litter lay in rectangles). The part centred at cy with half-height ry."""
+    a = np.asarray(img).astype(np.float32).copy()
+    s = a.shape[0]
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32) / s
+    d = np.sqrt(((xx - 0.5) / 0.5) ** 2 + (((1 - yy) - cy) / ry) ** 2)
+    n = fft_noise(s, 1.6, seed) * 0.6 + fft_noise(s, 0.6, seed + 1) * 0.4
+    keep = smooth(1.0, 0.55, d + (n - 0.5) * 0.7)
+    a[..., 3] *= keep
+    return Image.fromarray(a.astype(np.uint8), 'RGBA')
 
-    def stem(x, y, a, ln, w, depth):
-        pts = [(x, y)]
-        for i in range(7):
-            a += R(-0.2, 0.2)
-            x += math.cos(a) * ln / 7
-            y += math.sin(a) * ln / 7
-            pts.append((x, y))
-        c.taper(pts, w, w * 0.5, rgba('#4e3c2e'), rgba('#6a5a3c'))
-        leafy.append(pts)
-        if depth < 2:
-            for k in range(3):
-                i = int(R(2, 6))
-                stem(pts[i][0], pts[i][1], a + (1 if g.random() < 0.5 else -1) * R(0.3, 0.7), ln * R(0.4, 0.6), w * 0.65, depth + 1)
-
-    leafy = []
-    for k in range(9):
-        x = R(0.15, 0.85)
-        stem(x, 0.0, math.pi / 2 + (x - 0.5) * 1.4 + R(-0.2, 0.2), R(0.55, 0.85), 4, 0)
-    for pts in leafy:
-        flowering = g.random() < 0.55
-        for j in range(1, len(pts)):
-            px, py = pts[j]
-            top = j >= len(pts) - 3
-            for m in range(7):
-                a = math.pi / 2 + R(-1.6, 1.6)
-                ln = R(0.012, 0.022)
-                if flowering and top:
-                    cc = mix('#7a3a6a', '#c27aaa', g.random())
-                    c.ellipse(px + math.cos(a) * ln, py + math.sin(a) * ln, 0.0065, 0.0065, cc)
-                else:
-                    cc = mix('#34482a', '#6e7e3e', g.random())
-                    c.line([(px, py), (px + math.cos(a) * ln, py + math.sin(a) * ln)], 1.6, cc)
-    return c.done()
 
 def litter():
-    """The forest floor from above, cut out: pine needles, small twigs, cones, a few dead leaves."""
+    """The forest floor from above, cut out, in two halves (v 0.5-1: conifer litter of pine and spruce needles,
+    twigs and cones; v 0-0.5: fallen birch and aspen leaves with some needles), each thinning out to a ragged edge so
+    the cards melt into the ground and into each other."""
     c = Canvas()
     g = np.random.default_rng(131)
-    # needles
-    for k in range(1300):
-        x, y = g.random(), g.random()
-        a = g.random() * math.pi
-        ln = R(0.02, 0.04)
-        cc = mix('#6a4a2e', '#b08a58', g.random(), int(R(200, 255)))
-        c.line([(x, y), (x + math.cos(a) * ln, y + math.sin(a) * ln)], 1.4, cc)
-    # dead leaves
-    for k in range(18):
-        x, y = R(0.05, 0.95), R(0.05, 0.95)
-        a = g.random() * 6.28
-        ln = R(0.03, 0.05)
-        c.poly(leaf_shape(x, y, ln, ln * 0.4, a, tip=0.3, n=10, serr=0.06), mix('#8a6a32', '#c09a4a', g.random()))
-    # twigs
-    for k in range(14):
-        x, y = R(0.05, 0.95), R(0.05, 0.95)
-        a = g.random() * 6.28
-        ln = R(0.12, 0.3)
-        pts = []
-        for i in range(8):
-            a += R(-0.15, 0.15)
-            pts.append((x, y))
-            x += math.cos(a) * ln / 7
-            y += math.sin(a) * ln / 7
-        cc = mix('#4a3a2c', '#7a6650', g.random())
-        c.taper(pts, R(2.5, 4.0), 1.2, cc)
-        for i in range(2, 7):
-            if g.random() < 0.5:
-                bx, by = pts[i]
-                ba = a + (1 if g.random() < 0.5 else -1) * R(0.5, 1.0)
-                bl = ln * R(0.15, 0.3)
-                c.taper([(bx, by), (bx + math.cos(ba) * bl, by + math.sin(ba) * bl)], 1.6, 0.8, cc)
-    # cones
-    for k in range(4):
-        x, y = R(0.1, 0.9), R(0.1, 0.9)
-        a = g.random() * 6.28
-        for j in range(16):
-            t = j / 15
-            px, py = x + math.cos(a) * 0.05 * t, y + math.sin(a) * 0.05 * t
-            r = 0.016 * math.sin(math.pi * (0.15 + 0.8 * t)) + 0.004
-            c.ellipse(px, py, r, r, mix('#4a3222', '#8a6038', (j % 3) / 2))
-    return c.done()
+
+    def needles(y0, y1, count):
+        for k in range(count):
+            x, y = R(0.02, 0.98), R(y0, y1)
+            a = g.random() * math.pi
+            ln = R(0.012, 0.035)
+            cc = mix('#5a3e26', '#b48c5a', g.random(), int(R(200, 255))) if g.random() < 0.8 else mix('#6a6a3a', '#8a8a4a', g.random())
+            c.line([(x, y), (x + math.cos(a) * ln, y + math.sin(a) * ln)], R(1.0, 1.6), cc)
+
+    def twigs(y0, y1, count):
+        for k in range(count):
+            x, y = R(0.1, 0.9), R(y0 + 0.05, y1 - 0.05)
+            a = g.random() * 6.28
+            ln = R(0.08, 0.22)
+            pts = []
+            for i in range(8):
+                a += R(-0.15, 0.15)
+                pts.append((x, y))
+                x += math.cos(a) * ln / 7
+                y += math.sin(a) * ln / 7
+            cc = mix('#3e3026', '#7a6650', g.random())
+            c.taper(pts, R(2.0, 3.5), 1.0, cc)
+
+    def cones(y0, y1, count):
+        for k in range(count):
+            x, y = R(0.15, 0.85), R(y0 + 0.08, y1 - 0.08)
+            a = g.random() * 6.28
+            ln = R(0.035, 0.06)
+            for j in range(16):
+                t = j / 15
+                px, py = x + math.cos(a) * ln * t, y + math.sin(a) * ln * t
+                r = ln * 0.3 * math.sin(math.pi * (0.15 + 0.8 * t)) + 0.003
+                c.ellipse(px, py, r, r * 0.8, mix('#3e2a1c', '#7a5634', (j % 3) / 2))
+
+    def leaves(y0, y1, count):
+        for k in range(count):
+            x, y = R(0.05, 0.95), R(y0, y1)
+            a = g.random() * 6.28
+            ln = R(0.022, 0.04)
+            t = g.random()
+            cc = mix('#7a5a28', '#c8a04a', t) if g.random() < 0.7 else mix('#5a3a22', '#8a5a34', t)
+            c.poly(leaf_shape(x, y, ln, ln * 0.62, a, tip=0.1, n=10, serr=0.08), cc)
+
+    # conifer half (top)
+    needles(0.5, 1.0, 1500)
+    twigs(0.5, 1.0, 9)
+    cones(0.5, 1.0, 4)
+    leaves(0.5, 1.0, 6)
+    # leaf half (bottom)
+    needles(0.0, 0.5, 350)
+    leaves(0.0, 0.5, 260)
+    twigs(0.0, 0.5, 5)
+    img = c.done()
+    top = ragged(img, 137, 0.75, 0.25)
+    bot = ragged(img, 139, 0.25, 0.25)
+    a = np.asarray(top).astype(np.float32)
+    b = np.asarray(bot).astype(np.float32)
+    s_ = a.shape[0]
+    out = np.where((np.arange(s_)[:, None, None] < s_ // 2), a, b)
+    return Image.fromarray(out.astype(np.uint8), 'RGBA')
 
 
 def twig():
@@ -908,61 +885,6 @@ def lichen_mask(s, seed, cover, size=1.6):
     return smooth(t, t + 0.03, m)
 
 
-def granite():
-    """Grey granite (boulders, cliff tops): fine grains, a few dark cracks, faint grey-green crust lichen (repeats)."""
-    s = IN
-    base = fft_noise(s, 1.7, 301)
-    g = np.random.default_rng(302)
-    grain = g.random((s, s))
-    rgb = lerp(col('#6c6a65'), col('#8f8c85'), base[..., None])
-    rgb *= (0.84 + 0.26 * grain)[..., None]
-    feld = (g.random((s, s)) > 0.965)
-    rgb = lerp(rgb, col('#b9b2a8'), feld[..., None] * 0.5)
-    mica = (g.random((s, s)) > 0.98)
-    rgb = lerp(rgb, col('#2c2a28'), mica[..., None] * 0.6)
-    pink = smooth(0.65, 0.9, fft_noise(s, 0.8, 303))
-    rgb = lerp(rgb, col('#94827a'), pink[..., None] * 0.25)
-    f1, f2, _ = voronoi(s, 7, 305, warp=70)
-    crack = smooth(2.0, 0.0, f2 - f1)
-    rgb = lerp(rgb, col('#2e2c2a'), crack[..., None] * 0.6)
-    rgb = lerp(rgb, col('#a9ab9a'), lichen_mask(s, 306, 0.07)[..., None] * 0.35)
-    rgb = lerp(rgb, col('#8e8c5c'), lichen_mask(s, 308, 0.04)[..., None] * 0.35)
-    rgb = lerp(rgb, col('#2f302a'), lichen_mask(s, 310, 0.05, 1.3)[..., None] * 0.3)
-    return to_img(rgb)
-
-
-def cliff_rock():
-    """A cliff face: tall blocks split by mostly upright joints and a few ledges, each block lit as a rounded slab,
-    dark water stains running down from the joints, faint crust lichen and a little moss on the ledges (repeats)."""
-    s = IN
-    f1, f2, cid = voronoi(s, 10, 314, (1.0, 0.33), warp=40)
-    edge = f2 - f1
-    joint = smooth(2.2, 0.0, edge)
-    # every block its own shade
-    shade = (np.random.default_rng(317).random(10)[cid] - 0.5) * 0.16
-    height = smooth(0.0, 26.0, edge) + fft_noise(s, 1.9, 318) * 0.35
-    lit = relief(height * 40.0, 0.03)
-    bed = fft_noise(s, 1.8, 311, (0.2, 1.0))
-    rgb = lerp(col('#5f5d59'), col('#86837c'), bed[..., None])
-    rgb *= (1.0 + shade)[..., None]
-    rgb *= (0.88 + 0.2 * np.random.default_rng(312).random((s, s)))[..., None]
-    rgb *= np.clip(lit, 0.7, 1.25)[..., None]
-    # stains: run down from the joints (top of the picture is up), long and thin
-    st = fft_noise(s, 1.5, 313, (0.08, 1.0))
-    stain = smooth(0.58, 0.8, st)
-    rgb = lerp(rgb, col('#2f2e2b'), stain[..., None] * 0.45)
-    rust = smooth(0.72, 0.85, fft_noise(s, 1.4, 319, (0.15, 1.0)))
-    rgb = lerp(rgb, col('#6a5848'), rust[..., None] * 0.3)
-    rgb = lerp(rgb, col('#1e1d1b'), joint[..., None] * 0.75)
-    # ledges: the flat-ish tops of blocks (just under a joint, seen from the side), with moss
-    below = np.roll(joint, -5, 0) * (1 - joint)
-    moss = smooth(0.45, 0.65, fft_noise(s, 1.5, 315))
-    rgb = lerp(rgb, col('#4d6530'), (below * moss)[..., None] * 0.7)
-    rgb = lerp(rgb, col('#a4a796'), lichen_mask(s, 316, 0.06)[..., None] * 0.3)
-    rgb = lerp(rgb, col('#2c2d27'), lichen_mask(s, 320, 0.06, 1.3)[..., None] * 0.3)
-    return to_img(rgb)
-
-
 def dead_wood():
     """Grey weathered wood of a fallen trunk or a stump with the bark gone: long cracks and grain (repeats)."""
     s = IN
@@ -1013,19 +935,40 @@ def path_soil():
 
 
 def moss_tex():
-    """Thick green moss (repeats): soft rounded cushions, each lit from above and dark where they meet, a fine
-    soft weave of tips on top. No hard specks."""
+    """Moss carpet (repeats, about 0.7 m a picture; 2026-11-25, Anders' photos of mossy spruce forest): a dense
+    pile of tiny feathery sprigs, yellow-green on top, dark between, in small soft cushions. No big shapes."""
     s = IN
-    f1, f2, cid = voronoi(s, 26, 341, warp=40)
-    dome = np.sqrt(np.clip(1.0 - (f1 / (f1 + f2 + 1e-3) * 2.0) ** 2, 0, 1))
+    K = 2
+    S2 = s * K
+    g = np.random.default_rng(345)
     from scipy.ndimage import gaussian_filter
-    weave = gaussian_filter(np.random.default_rng(343).random((s, s)), 1.2, mode='wrap')
-    weave = (weave - weave.min()) / (weave.max() - weave.min())
+    f1, f2, cid = voronoi(s, 70, 341, warp=25)
+    dome = np.sqrt(np.clip(1.0 - (f1 / (f1 + f2 + 1e-3) * 2.0) ** 2, 0, 1))
     big = fft_noise(s, 1.8, 342)
-    lum = 0.55 + 0.35 * dome + 0.25 * (weave - 0.5)
-    rgb = lerp(col('#2e4416'), col('#7c9c34'), np.clip(lum * 0.9 + big * 0.15 - 0.1, 0, 1)[..., None])
-    rgb = lerp(rgb, col('#9ab048'), smooth(0.7, 0.9, big)[..., None] * 0.25)
-    rgb *= np.clip(relief(dome * 30, 0.4), 0.8, 1.2)[..., None]
+    img = Image.new('RGB', (S2 * 3, S2 * 3), tuple(int(v) for v in col('#26340f')))
+    d = ImageDraw.Draw(img)
+    for k in range(9000):
+        x, y = g.random() * S2, g.random() * S2
+        lit = dome[int(y / K) % s, int(x / K) % s] * 0.6 + big[int(y / K) % s, int(x / K) % s] * 0.4
+        t = min(1.0, max(0.0, lit * 0.8 + g.random() * 0.4))
+        c = tuple(int(v) for v in lerp(col('#40581a'), col('#9cb446'), t))
+        a = g.random() * 6.283
+        ln = (5 + g.random() * 7) * K
+        ex, ey = math.cos(a) * ln, math.sin(a) * ln
+        for ox in (0, S2, 2 * S2):
+            for oy in (0, S2, 2 * S2):
+                cx, cy = x + ox, y + oy
+                d.line([(cx, cy), (cx + ex, cy + ey)], fill=c, width=K)
+                # little side shoots: a feathery sprig
+                for j in (0.35, 0.6, 0.85):
+                    bx, by = cx + ex * j, cy + ey * j
+                    for sd in (-1, 1):
+                        sa = a + sd * 0.9
+                        d.line([(bx, by), (bx + math.cos(sa) * ln * 0.3, by + math.sin(sa) * ln * 0.3)], fill=c, width=1)
+    img = img.crop((S2, S2, 2 * S2, 2 * S2)).resize((s, s), Image.LANCZOS)
+    rgb = np.asarray(img).astype(np.float32)
+    rgb *= (0.8 + 0.35 * dome)[..., None]
+    rgb = lerp(rgb, col('#a8b850'), smooth(0.75, 0.95, big)[..., None] * 0.2)
     return to_img(rgb)
 
 
@@ -1170,6 +1113,391 @@ def glass():
 
 # ------------------------------------------------------------------ assembling
 
+def berry_leaf(c, g, px, py, ln, a, depth):
+    """One bilberry leaf: an oval with a fine toothed edge, lit on one half, a pale midrib. depth 0 = at the back
+    (dark, shaded), 1 = at the front in the sun."""
+    t = min(1.0, max(0.0, depth * 0.8 + g.random() * 0.35))
+    base = lerp(col('#203a16'), col('#5c8a30'), t)
+    base = base * (0.9 + 0.2 * g.random())
+    w = ln * R(0.42, 0.55)
+    pts = leaf_shape(px, py, ln, w, a, tip=0.05, n=12, serr=0.04)
+    c.poly(pts, tuple(int(max(0, min(255, v))) for v in base) + (255,))
+    # the lit half: a slimmer leaf on top, lighter and yellower
+    ca, sa = math.cos(a), math.sin(a)
+    hi = lerp(base, col('#9cbc58'), 0.2 + 0.2 * t)
+    half = leaf_shape(px + sa * w * 0.18, py - ca * w * 0.18, ln * 0.92, w * 0.55, a, tip=0.05, n=10)
+    c.poly(half, tuple(int(max(0, min(255, v))) for v in hi) + (255,))
+    if ln > 0.04:
+        c.line([(px, py), (px + ca * ln * 0.85, py + sa * ln * 0.85)], 1.1, tuple(int(v) for v in lerp(base, col('#c8dc8c'), 0.45)) + (255,))
+
+
+def bilberry_sprig():
+    """One bilberry sprig (2026-11-25, Anders: bilberry should be 3D, not pictures): a green zigzag twig up the
+    middle with 7-9 oval leaves one by one, filling the tile; the 3D bush sets many of these round its stems."""
+    c = Canvas()
+    g = np.random.default_rng(97)
+    pts = [(0.5, 0.0)]
+    x, y, ang = 0.5, 0.0, math.pi / 2
+    for i in range(8):
+        ang = math.pi / 2 + (0.22 if i % 2 else -0.22) + R(-0.08, 0.08)
+        x += math.cos(ang) * 0.115
+        y += math.sin(ang) * 0.115
+        pts.append((x, y))
+    c.taper(pts, 6, 3, rgba('#4a7026'), rgba('#78a33c'))
+    leaves = []
+    for i in range(1, len(pts)):
+        px, py = pts[i]
+        side = 1 if i % 2 else -1
+        a = math.pi / 2 + side * R(0.6, 1.2)
+        ln = R(0.2, 0.27) * (1.05 - 0.25 * py)
+        leaves.append((px, py, a, ln))
+    leaves.append((pts[-1][0], pts[-1][1], math.pi / 2 + R(-0.2, 0.2), 0.16))
+    for k, (px, py, a, ln) in enumerate(leaves):
+        berry_leaf(c, g, px, py, ln, a, 0.35 + 0.6 * k / len(leaves))
+    return c.done()
+
+
+def bilberry():
+    """Bilberry from the side (2026-11-25, Anders: every bush clear, leaves and not a sea of green): green angular
+    zigzag stems branching up from the moss, small oval leaves set one by one along them, the ones at the back and
+    low down dark in the shade, the front and top ones bright yellow-green in the sun, gaps between them."""
+    c = Canvas()
+    g = np.random.default_rng(91)
+    stems = []
+
+    def stem(x, y, ang, ln, w, depth):
+        pts = [(x, y)]
+        for i in range(7):
+            ang += R(-0.35, 0.35)       # zigzag, angular
+            x += math.cos(ang) * ln / 7
+            y += math.sin(ang) * ln / 7
+            pts.append((x, y))
+        c.taper(pts, w, w * 0.55, mix('#3e6022', '#557a2c', g.random()), rgba('#6e9a38'))
+        stems.append((pts, depth))
+        if depth < 2:
+            for k in range(2 if depth == 0 else 1):
+                i = int(R(2, 6))
+                side = 1 if g.random() < 0.5 else -1
+                stem(pts[i][0], pts[i][1], ang + side * R(0.45, 1.0), ln * R(0.35, 0.55), w * 0.7, depth + 1)
+
+    for k in range(17):
+        x = 0.08 + 0.84 * k / 16 + R(-0.03, 0.03)
+        top = 0.55 + 0.38 * math.sin(math.pi * x) * R(0.8, 1.05)
+        stem(x, 0.0, math.pi / 2 + (x - 0.5) * 0.9 + R(-0.25, 0.25), top, 3.5, 0)
+    leaves = []
+    for pts, depth in stems:
+        for i in range(1, len(pts)):
+            px, py = pts[i]
+            if py < 0.12:
+                continue
+            for side in (-1, 1):
+                if g.random() < 0.3:
+                    continue
+                a = math.pi / 2 + side * R(0.5, 1.5)
+                ln = R(0.04, 0.068) * (0.8 + 0.3 * py)
+                mx = (pts[i - 1][0] + px) * 0.5 if side < 0 else px
+                my = (pts[i - 1][1] + py) * 0.5 if side < 0 else py
+                leaves.append((mx, my, a, ln, g.random()))
+    g.shuffle(leaves)
+    # back to front: half of them drawn first and dark (the far side of the bush), then the rest
+    n = len(leaves)
+    for k, (px, py, a, ln, r) in enumerate(leaves):
+        front = k / n
+        berry_leaf(c, g, px, py, ln, a, front * 0.65 + py * 0.45)
+    for pts, depth in stems:
+        if g.random() < 0.06:
+            px, py = pts[int(R(2, 5))]
+            r = R(0.013, 0.017)
+            c.ellipse(px, py - 0.02, r, r, rgba('#1c2444'))
+            c.ellipse(px - r * 0.3, py - 0.02 + r * 0.3, r * 0.35, r * 0.3, rgba('#8a9cc4', 200))
+    return c.done()
+
+
+def bilberry_top():
+    """A bilberry bush from above: shoots spreading from the middle, each with its leaves one by one along it,
+    lower shoots darker, the tips in the sun; a ragged edge with gaps (alpha), so bushes read one by one."""
+    c = Canvas()
+    g = np.random.default_rng(95)
+    shoots = []
+    for k in range(44):
+        a = g.random() * 6.283
+        r0 = R(0.0, 0.16)
+        x, y = 0.5 + math.cos(a) * r0, 0.5 + math.sin(a) * r0
+        ln = R(0.22, 0.4)
+        pts = [(x, y)]
+        for i in range(6):
+            a += R(-0.3, 0.3)
+            x += math.cos(a) * ln / 6
+            y += math.sin(a) * ln / 6
+            pts.append((x, y))
+        shoots.append((pts, a, g.random()))
+    shoots.sort(key=lambda s: s[2])
+    for pts, a, h in shoots:
+        c.taper(pts, 2.6, 1.4, rgba('#3a5a20'), rgba('#5e8a30'))
+        for i in range(1, len(pts)):
+            px, py = pts[i]
+            for side in (-1, 1):
+                if g.random() < 0.25:
+                    continue
+                d = (px - 0.5) ** 2 + (py - 0.5) ** 2
+                if d > 0.47 ** 2:
+                    continue
+                la = a + side * R(0.7, 1.5)
+                berry_leaf(c, g, px, py, R(0.04, 0.062), la, h * 0.55 + 0.3 * (i / len(pts)))
+    for k in range(3):
+        px, py = R(0.3, 0.7), R(0.3, 0.7)
+        c.ellipse(px, py, 0.012, 0.012, rgba('#1c2444'))
+    return c.done()
+
+
+def heather():
+    """Heather / ling from the side (2026-11-25, Anders' photo): a dense round bush of wiry brown stems, every
+    shoot clad in tiny dark olive scale leaves, the upper third of most shoots a spike of small pink-mauve bells,
+    lighter on top in the sun, darker and browner inside and low down."""
+    c = Canvas()
+    g = np.random.default_rng(121)
+    shoots = []
+
+    def stem(x, y, a, ln, w, depth):
+        pts = [(x, y)]
+        for i in range(8):
+            a += R(-0.15, 0.15)
+            x += math.cos(a) * ln / 8
+            y += math.sin(a) * ln / 8
+            pts.append((x, y))
+        c.taper(pts, w, w * 0.45, rgba('#4a3828'), rgba('#5e4e34'))
+        if depth >= 1:
+            shoots.append(pts)
+        if depth < 2:
+            for k in range(4 if depth == 0 else 3):
+                i = int(R(2, 7))
+                stem(pts[i][0], pts[i][1], math.pi / 2 + (a - math.pi / 2) * 0.6 + (1 if g.random() < 0.5 else -1) * R(0.1, 0.45),
+                     ln * R(0.45, 0.7), w * 0.6, depth + 1)
+
+    for k in range(22):
+        x = R(0.1, 0.9)
+        top = 0.45 + 0.45 * math.sin(math.pi * x)
+        stem(x, 0.0, math.pi / 2 + (x - 0.5) * 1.3 + R(-0.2, 0.2), top * R(0.5, 0.75), 3.0, 0)
+    g.shuffle(shoots)
+    n = len(shoots)
+    for k, pts in enumerate(shoots):
+        front = k / n
+        flowering = g.random() < 0.62
+        m = len(pts)
+        for j in range(1, m):
+            px, py = pts[j]
+            up = j / m
+            light = min(1.0, front * 0.5 + py * 0.6)
+            if flowering and up > 0.62:
+                # a spike of small bells all round the shoot
+                for q in range(5):
+                    a = math.pi / 2 + R(-1.9, 1.9)
+                    d = R(0.004, 0.014)
+                    cc = lerp(col('#6a3a62'), col('#c898bc'), min(1.0, light * 0.75 + g.random() * 0.3))
+                    c.ellipse(px + math.cos(a) * d, py + math.sin(a) * d, R(0.004, 0.0065), R(0.005, 0.008),
+                              tuple(int(v) for v in cc) + (255,))
+            else:
+                for q in range(9):
+                    a = math.pi / 2 + R(-1.5, 1.5)
+                    ln = R(0.01, 0.02)
+                    cc = lerp(col('#1e2614'), col('#68743a'), min(1.0, light * 0.8 + g.random() * 0.3))
+                    c.line([(px, py), (px + math.cos(a) * ln, py + math.sin(a) * ln)], 2.2, tuple(int(v) for v in cc) + (255,))
+    return c.done()
+
+
+def heather_top():
+    """A heather bush from above: a dense round cushion of flower spikes, pink-mauve with dark olive leaves between,
+    ragged edge (alpha)."""
+    c = Canvas()
+    g = np.random.default_rng(127)
+    for k in range(2500):
+        r = math.sqrt(g.random()) * 0.45
+        a = g.random() * 6.283
+        px, py = 0.5 + math.cos(a) * r, 0.5 + math.sin(a) * r
+        la = g.random() * 6.283
+        cc = lerp(col('#1a2212'), col('#56602e'), g.random())
+        c.line([(px, py), (px + math.cos(la) * 0.02, py + math.sin(la) * 0.02)], 2.6, tuple(int(v) for v in cc) + (255,))
+    for k in range(4200):
+        r = math.sqrt(g.random()) * 0.46 * (0.85 + 0.15 * math.sin(g.random() * 6.283))
+        a = g.random() * 6.283
+        px, py = 0.5 + math.cos(a) * r, 0.5 + math.sin(a) * r
+        depth = g.random()
+        if g.random() < 0.5:
+            cc = lerp(col('#5c3456'), col('#c49aba'), min(1.0, depth * 0.85 + (1 - r / 0.46) * 0.2))
+            c.ellipse(px, py, R(0.005, 0.008), R(0.005, 0.008), tuple(int(v) for v in cc) + (255,))
+        else:
+            la = g.random() * 6.283
+            ln = R(0.01, 0.02)
+            cc = lerp(col('#222c16'), col('#66723a'), depth)
+            c.line([(px, py), (px + math.cos(la) * ln, py + math.sin(la) * ln)], 2.0, tuple(int(v) for v in cc) + (255,))
+    return c.done()
+
+
+def slash():
+    """Logging slash (hygge, Anders' photos): cut spruce and pine branches lying criss-cross, grey-brown wood, some
+    with rust-red dead needles still on; for cards lying on the ground and in low heaps."""
+    c = Canvas()
+    g = np.random.default_rng(161)
+
+    def branch(x, y, a, ln, w, depth, needles):
+        pts = [(x, y)]
+        for i in range(7):
+            a += R(-0.15, 0.15)
+            x += math.cos(a) * ln / 7
+            y += math.sin(a) * ln / 7
+            pts.append((x, y))
+        c.taper(pts, w, w * 0.4, mix('#4c4036', '#7a6a58', g.random()), mix('#5a4c40', '#8a7a66', g.random()))
+        # (2026-11-26, Anders: the pale sawn ends showed as white dots on every stick; the ends are the wood's own
+        # colour now)
+        if needles and depth >= 1:
+            for i in range(1, len(pts)):
+                px, py = pts[i]
+                for q in range(9):
+                    na = a + R(-1.6, 1.6)
+                    nl = R(0.008, 0.02)
+                    cc = mix('#6a4a30', '#a2704a', g.random()) if g.random() < 0.5 else mix('#4e4a3a', '#7a705c', g.random()) if g.random() < 0.7 else mix('#4a5a2c', '#6a7a3a', g.random())
+                    c.line([(px, py), (px + math.cos(na) * nl, py + math.sin(na) * nl)], 1.3, cc)
+        if depth < 2:
+            for k in range(4):
+                i = int(R(1, 6))
+                side = 1 if g.random() < 0.5 else -1
+                branch(pts[i][0], pts[i][1], a + side * R(0.5, 1.1), ln * R(0.3, 0.5), w * 0.55, depth + 1, needles)
+
+    for k in range(14):
+        a = g.random() * 6.283
+        x, y = 0.5 - math.cos(a) * 0.42, 0.5 - math.sin(a) * 0.42
+        branch(x, y, a + R(-0.3, 0.3), R(0.55, 0.85), R(9, 16), 0, g.random() < 0.65)
+    return c.done()
+
+
+def soil():
+    """Churned clear-cut ground (scarified strips, wheel ruts): orange-brown mineral soil and black humus turned
+    over, stones, roots and wood chips, ragged edges into the vegetation (alpha across u)."""
+    s = IN
+    n = fft_noise(s, 1.7, 341)
+    hum = smooth(0.45, 0.6, fft_noise(s, 1.5, 342))
+    rgb = lerp(col('#7a5a3a'), col('#a07850'), n[..., None])
+    rgb = lerp(rgb, col('#3a2c22'), hum[..., None] * 0.75)
+    rgb *= (0.82 + 0.3 * np.random.default_rng(343).random((s, s)))[..., None]
+    img = to_img(rgb)
+    d = ImageDraw.Draw(img)
+    g = np.random.default_rng(344)
+    for _ in range(120):
+        x, y, r = g.random() * s, g.random() * s, 2 + g.random() * 7
+        c_ = tuple(int(v) for v in lerp(col('#6a665e'), col('#a8a296'), g.random())) + (255,)
+        for ox in (-s, 0, s):
+            for oy in (-s, 0, s):
+                d.ellipse([x + ox - r, y + oy - r * 0.75, x + ox + r, y + oy + r * 0.75], fill=c_)
+    for _ in range(260):
+        x, y = g.random() * s, g.random() * s
+        a, ln = g.random() * 6.28, 8 + g.random() * 22
+        c_ = tuple(int(v) for v in lerp(col('#4a3a2c'), col('#c8b08a'), g.random())) + (255,)
+        for ox in (-s, 0, s):
+            for oy in (-s, 0, s):
+                d.line([(x + ox, y + oy), (x + ox + math.cos(a) * ln, y + oy + math.sin(a) * ln)], fill=c_, width=1 + int(g.random() * 2))
+    img = img.filter(ImageFilter.GaussianBlur(0.6))
+    rgb = np.asarray(img).astype(np.float32)[..., :3]
+    xs = np.mgrid[0:s, 0:s][1].astype(np.float32)
+    edge = np.minimum(xs, s - 1 - xs) / s
+    rag = fft_noise(s, 1.3, 345) * 0.7 + fft_noise(s, 0.7, 346) * 0.3
+    limit = 0.04 + 0.2 * rag
+    alpha = smooth(limit - 0.015, limit + 0.015, edge) * 255
+    return to_img(rgb, alpha)
+
+
+def reindeer_lichen():
+    """Reindeer lichen cushions seen close (2026-11-25, Anders: the flat white rings looked sick): a mass of tiny
+    pale grey-green branching tips, dark gaps between them, a few yellower and greener spots (repeats; laid on low
+    lumpy mounds)."""
+    s = IN
+    base = fft_noise(s, 1.5, 351)
+    rgb = lerp(col('#5e6454'), col('#7c8270'), base[..., None])
+    img = to_img(rgb)
+    d = ImageDraw.Draw(img)
+    g = np.random.default_rng(352)
+    for _ in range(5200):
+        x, y = g.random() * s, g.random() * s
+        t = g.random()
+        cc = lerp(col('#a8ae9a'), col('#e8eadc'), t)
+        if g.random() < 0.12:
+            cc = lerp(col('#b8b48a'), col('#d8d4a8'), t)
+        c_ = tuple(int(v) for v in cc) + (255,)
+        a = g.random() * 6.28
+        ln = 3 + g.random() * 5
+        for ox in (-s, 0, s):
+            for oy in (-s, 0, s):
+                x0, y0 = x + ox, y + oy
+                for k in range(3):
+                    x1, y1 = x0 + math.cos(a) * ln, y0 + math.sin(a) * ln
+                    d.line([(x0, y0), (x1, y1)], fill=c_, width=2)
+                    x0, y0 = x1, y1
+                    a += (g.random() - 0.5) * 1.6
+                d.ellipse([x0 - 1.5, y0 - 1.5, x0 + 1.5, y0 + 1.5], fill=c_)
+    rgb = np.asarray(img).astype(np.float32)[..., :3]
+    rgb *= (0.85 + 0.25 * fft_noise(s, 1.2, 353))[..., None]
+    return to_img(rgb)
+
+
+def granite():
+    """Granite boulders (2026-11-25, second try after Anders' photos of real boulders: the first was far too dark and
+    cracked): light grey with a fine salt-and-pepper grain, white quartz specks and veins, a faint pink feldspar
+    cast, and big patches of pale grey-white crust lichen; hardly any cracks (repeats; each stone gets its own colour
+    cast and moss, the shader blends two scales so no pattern shows)."""
+    s = IN
+    base = fft_noise(s, 1.8, 301)
+    grain = fft_noise(s, 0.5, 309)
+    rgb = lerp(col('#8c8881'), col('#b8b4aa'), base[..., None])
+    rgb *= (0.8 + 0.4 * grain)[..., None]
+    kind = fft_noise(s, 0.35, 312)
+    kind2 = fft_noise(s, 1.2, 314)
+    rgb = lerp(rgb, col('#e6e2da'), smooth(0.66, 0.78, kind)[..., None] * 0.55)          # quartz, white
+    rgb = lerp(rgb, col('#b09486'), smooth(0.6, 0.8, kind2)[..., None] * 0.2)            # feldspar cast
+    rgb = lerp(rgb, col('#4a4844'), smooth(0.2, 0.12, kind)[..., None] * 0.35)           # mica, small dark
+    # one faint vein of quartz, no dark cracks
+    v = band_noise(s, 2.0, 305)
+    rgb = lerp(rgb, col('#ece8e0'), smooth(0.03, 0.0, np.abs(v - 0.5))[..., None] * 0.5)
+    # crust lichen: big pale grey-white and grey-green patches, a few yellow-green map lichen
+    rgb = lerp(rgb, col('#dcdcd0'), lichen_mask(s, 306, 0.22, 1.9)[..., None] * 0.6)
+    rgb = lerp(rgb, col('#b8c0a8'), lichen_mask(s, 307, 0.12, 1.7)[..., None] * 0.55)
+    rgb = lerp(rgb, col('#b4b46a'), lichen_mask(s, 308, 0.03, 1.2)[..., None] * 0.5)
+    rgb = lerp(rgb, col('#3a3a34'), lichen_mask(s, 310, 0.02, 1.0)[..., None] * 0.35)
+    return to_img(rgb)
+
+
+def cliff_rock():
+    """A cliff face (2026-11-25, second try after Anders' photos of real cliffs: lighter, far fewer cracks, no
+    pattern): light grey gneiss with faint long bands, smooth broad planes, soft darker water streaks running down,
+    a little rust, big patches of pale crust lichen. No joint lines; the shader blends two scales and the world's
+    own patches over it, so no two parts of a cliff look the same."""
+    s = IN
+    yy, xx = np.mgrid[0:s, 0:s].astype(np.float32) / s
+    warp = fft_noise(s, 2.2, 321) * 0.12 + fft_noise(s, 1.4, 322) * 0.03
+    lay = (yy + warp) * 5.0
+    band = np.sin(lay * 6.283) * 0.5 + 0.5
+    big = fft_noise(s, 2.0, 323)
+    rgb = lerp(col('#8a8780'), col('#b8b5ac'), (big * 0.75 + band * 0.25)[..., None])
+    # a fine grain of light and dark minerals, as on the granite
+    rgb *= (0.82 + 0.36 * fft_noise(s, 0.45, 330))[..., None]
+    rgb = lerp(rgb, col('#b2a49c'), smooth(0.6, 0.85, fft_noise(s, 1.8, 324))[..., None] * 0.25)
+    rgb *= (0.92 + 0.14 * fft_noise(s, 0.6, 326))[..., None]
+    # gentle broad planes lit a little differently
+    plane = fft_noise(s, 2.4, 318)
+    rgb *= (0.9 + 0.2 * plane)[..., None]
+    # streaks running down: soft and few
+    stn = fft_noise(s, 1.5, 313, (0.05, 1.0))
+    rgb = lerp(rgb, col('#5e5c57'), smooth(0.62, 0.85, stn)[..., None] * 0.4)
+    rust = smooth(0.75, 0.9, fft_noise(s, 1.4, 319, (0.12, 1.0)))
+    rgb = lerp(rgb, col('#9a7a5e'), rust[..., None] * 0.12)
+    # one or two thin cracks, not a grid
+    v = band_noise(s, 1.5, 314, (0.25, 1.0))
+    crack = smooth(0.012, 0.0, np.abs(v - 0.5)) * smooth(0.45, 0.6, fft_noise(s, 1.8, 328))
+    rgb = lerp(rgb, col('#3c3a36'), crack[..., None] * 0.55)
+    rgb = lerp(rgb, col('#dedfd4'), lichen_mask(s, 316, 0.2, 1.9)[..., None] * 0.55)
+    rgb = lerp(rgb, col('#b4bca4'), lichen_mask(s, 317, 0.1, 1.6)[..., None] * 0.5)
+    rgb = lerp(rgb, col('#a8aa62'), lichen_mask(s, 329, 0.025, 1.2)[..., None] * 0.4)
+    return to_img(rgb)
+
+
 def bleed(img):
     """Fills the clear pixels with the colour of the nearest painted ones, so mipmaps have no dark halos."""
     a = np.asarray(img).astype(np.float32)
@@ -1247,14 +1575,45 @@ TILES = [
     ('moss sock', moss_sock, True),
     ('bilberry top', bilberry_top, False),
     ('lichen top', lichen_top, False),
+    ('pine bark low 2', bark_pine_low2, True),
+    ('slash', slash, False),
+    ('heather top', heather_top, False),
+    ('soil', soil, True),
+    ('reindeer lichen', reindeer_lichen, True),
+    ('bilberry sprig', bilberry_sprig, False),
 ]
 
-if __name__ == '__main__':
+# The sharp bark atlas (2026-11-25, Anders: up close the trees looked pixly): the bark pictures again at twice the
+# size, 3 x 2 tiles of 1024 px (32 px padding), in TvAtlas order pine low, pine high, spruce, birch, beech, pine
+# low 2. Loaded on High and Ultra only (TvAtlasLit _BarkHD); a far tree uses its smaller mip levels.
+HD_TILES = [0, 1, 2, 3, 4, 35]
+
+
+def hd_bark(out):
+    global TILE, PAD, IN, U
+    TILE, PAD, U = 1024, 32, 2
+    IN = TILE - 2 * PAD
+    global N
+    atlas = Image.new('RGBA', (TILE * 3, TILE * 2), (0, 0, 0, 0))
+    for j, i in enumerate(HD_TILES):
+        name, fn, rep = TILES[i]
+        img = fn()
+        N = 3
+        place(atlas, img, j, rep)
+        print(j, name, flush=True)
+    atlas.convert('RGB').save(out)
+
+
+if __name__ == '__main__' and sys.argv[1] == '--hd':
+    hd_bark(sys.argv[2])
+elif __name__ == '__main__':
     out = sys.argv[1]
     prev = sys.argv[2] if len(sys.argv) > 2 else None
     only = set(sys.argv[3].split(',')) if len(sys.argv) > 3 else None
     atlas = Image.new('RGBA', (TILE * N, TILE * N), (0, 0, 0, 0))
     for i, (name, fn, rep) in enumerate(TILES):
+        if only and name not in only:
+            continue
         img = fn()
         place(atlas, img, i, rep)
         if prev:

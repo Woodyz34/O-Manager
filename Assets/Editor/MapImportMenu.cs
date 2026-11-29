@@ -9,7 +9,8 @@ using UnityEngine;
 //    Assets/Resources/MapPackages/<id>/ with a MapDefinition in Resources/MapDefs.
 //  - Build imported maps into the game: does the same for the maps imported in the game on this computer
 //    (<persistent data>/Maps), for instance maps players have sent in.
-// The pictures are imported at full resolution (up to 16384 pixels, the most Unity allows).
+// The pictures are made at full resolution (up to 16384 pixels, the most Unity allows) and moved to
+// MapPictures/<id>/picture.png outside Assets, so Unity never imports them (MapPictureFiles, MapPictureCache).
 public static class MapImportMenu
 {
     const string PackagesFolder = "Assets/Resources/MapPackages";
@@ -186,11 +187,12 @@ public static class MapImportMenu
                 }
                 string folder = PackagesFolder + "/" + info.id;
                 Directory.CreateDirectory(folder);
-                foreach (string name in new[] { "grid.bytes", "kinds.bytes", "world.bytes", "points.json", "lines.json", "picture.png", "thumb.png", "map.json" })
+                foreach (string name in new[] { "grid.bytes", "kinds.bytes", "world.bytes", "runheights.bytes", "points.json", "lines.json", "picture.png", "thumb.png", "map.json" })
                 {
                     string from = Path.Combine(source, name);
                     if (File.Exists(from)) File.Copy(from, Path.Combine(folder, name), true);
                 }
+                EnsureRunHeights(folder, info);
                 Debug.Log(Bake(folder, info));
                 done.Add(info.name);
             }
@@ -200,32 +202,148 @@ public static class MapImportMenu
             "\n\nThe copies on this computer are still there; remove them from " + MapPackages.LocalRoot + " if you like.", "OK");
     }
 
+    // GitHub refuses files over 100 MB (2026-11-25: Oslo's grid.bytes was 123 MB). Binary files over this size are
+    // gzipped in place; MapPackages.LoadBytes unpacks them. A picture that big is saved again with 256 colours.
+    const long PackAbove = 50L * 1024 * 1024;
+    const long GitHubLimit = 100L * 1000 * 1000;
+
+    static string PackBigFiles(string folder)
+    {
+        var log = new System.Text.StringBuilder();
+        foreach (string name in new[] { "grid.bytes", "kinds.bytes", "world.bytes" })
+        {
+            string file = Path.Combine(folder, name);
+            if (!File.Exists(file) || new FileInfo(file).Length <= PackAbove) continue;
+            byte[] raw = File.ReadAllBytes(file);
+            if (raw.Length >= 2 && raw[0] == 0x1f && raw[1] == 0x8b) continue;   // already packed
+            using (var output = new FileStream(file + ".tmp", FileMode.Create))
+            using (var gzip = new System.IO.Compression.GZipStream(output, System.IO.Compression.CompressionLevel.Optimal))
+                gzip.Write(raw, 0, raw.Length);
+            File.Copy(file + ".tmp", file, true);
+            File.Delete(file + ".tmp");
+            log.AppendLine($"Packed {name}: {raw.Length / 1048576} MB -> {new FileInfo(file).Length / 1048576} MB");
+        }
+        string picture = MapPictureFiles.SourcePng(Path.GetFileName(folder));
+        string shrunk = ShrinkPicture(picture);
+        if (shrunk != null) log.AppendLine(shrunk);
+        foreach (string name in new[] { "lines.json", "points.json" })
+        {
+            string file = Path.Combine(folder, name);
+            if (File.Exists(file) && new FileInfo(file).Length > GitHubLimit)
+                Debug.LogWarning($"{file} is {new FileInfo(file).Length / 1000000} MB, over GitHub's 100 MB limit.");
+        }
+        return log.ToString();
+    }
+
+    // A map picture over ShrinkAbove (an RGBA PNG from before 2026-11-26, or one a player gave) saved again with
+    // 256 colours (PngPalette): same size in pixels, looks the same, a quarter of the bytes or less.
+    // Returns what was done, or null when the picture was already small enough.
+    const long ShrinkAbove = 90L * 1000 * 1000;
+
+    static string ShrinkPicture(string png)
+    {
+        if (!File.Exists(png) || new FileInfo(png).Length <= ShrinkAbove) return null;
+        long before = new FileInfo(png).Length;
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+        try
+        {
+            EditorUtility.DisplayProgressBar("Map picture", "Saving " + png + " with 256 colours (under GitHub's 100 MB limit)", 0.5f);
+            if (!texture.LoadImage(File.ReadAllBytes(png), false))
+            {
+                Debug.LogWarning(png + " could not be read, so it was not made smaller.");
+                return null;
+            }
+            int w = texture.width, h = texture.height;
+            Color32[] pixels = texture.GetPixels32();   // rows from the bottom
+            var rgba = new byte[(long)w * h * 4];
+            for (int y = 0; y < h; y++)
+            {
+                int from = (h - 1 - y) * w, to = y * w * 4;
+                for (int x = 0; x < w; x++, to += 4)
+                {
+                    Color32 c = pixels[from + x];
+                    rgba[to] = c.r; rgba[to + 1] = c.g; rgba[to + 2] = c.b; rgba[to + 3] = 255;
+                }
+            }
+            pixels = null;
+            PngPalette.Write(png + ".tmp", rgba, w, h);
+            File.Copy(png + ".tmp", png, true);
+            File.Delete(png + ".tmp");
+            string done = $"Map picture {png}: {before / 1000000} MB -> {new FileInfo(png).Length / 1000000} MB (256 colours)";
+            Debug.Log(done);
+            return done;
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(texture);
+            EditorUtility.ClearProgressBar();
+        }
+    }
+
+    [MenuItem("Tools/O-Manager/Developer (rarely needed)/Shrink map pictures over 90 MB", false, 124)]
+    static void ShrinkAllPictures()
+    {
+        var done = new List<string>();
+        if (Directory.Exists(MapPictureFiles.SourceFolder))
+            foreach (string folder in Directory.GetDirectories(MapPictureFiles.SourceFolder))
+            {
+                string result = ShrinkPicture(Path.Combine(folder, "picture.png"));
+                if (result != null) done.Add(result);
+            }
+        if (done.Count > 0) MapPictureCache.PrepareAll();   // the ready pictures follow the new PNGs
+        EditorUtility.DisplayDialog("Shrink map pictures",
+            done.Count == 0 ? "No map picture is over 90 MB." : string.Join("\n", done) + "\n\nCommit the new picture.png files in GitHub Desktop.", "OK");
+    }
+
+    // The run-yourself 3D ground (runheights.bytes) for a package that has none or an old one (a map imported before
+    // 2026-11-25), so no player has to work it out before their first race on the map
+    static void EnsureRunHeights(string folder, MapPackageInfo info)
+    {
+        try
+        {
+            string file = Path.Combine(folder, "runheights.bytes");
+            byte[] lines = ReadPlain(Path.Combine(folder, "lines.json")), points = ReadPlain(Path.Combine(folder, "points.json"));
+            byte[] grid = ReadPlain(Path.Combine(folder, "grid.bytes"));
+            if (lines == null || grid == null) return;
+            if (File.Exists(file) && RunContours.FromPackage(null, MapPackages.Unpack(File.ReadAllBytes(file)), lines, points) != null) return;
+            EditorUtility.DisplayProgressBar("Build imported maps", "Shaping the 3D ground of " + info.name + " from the contours", 0.5f);
+            byte[] world = ReadPlain(Path.Combine(folder, "world.bytes"));
+            byte[] made = RunContours.Bake(TvHeights.Read(grid), lines, points, info.contourInterval > 0.5f ? info.contourInterval : 5f, null,
+                                           MapImport.WorldLayer.LakeTest(world != null ? MapImport.WorldLayer.FromBytes(world) : null));
+            if (made != null) File.WriteAllBytes(file, made);
+            Debug.Log("Build imported maps: 3D ground of " + info.name + (made != null ? " made (" + made.Length / 1024 + " kB)" : " could not be made from the contours"));
+        }
+        catch (System.Exception e) { Debug.LogWarning("Build imported maps: 3D ground of " + info.name + ": " + e.Message); }
+        finally { EditorUtility.ClearProgressBar(); }
+    }
+
+    static byte[] ReadPlain(string file) => File.Exists(file) ? MapPackages.Unpack(File.ReadAllBytes(file)) : null;
+
+    // The map picture goes to MapPictures/<id>/picture.png, outside Assets: as a Unity texture in Resources it was
+    // imported (a minute for a big map), written into every build uncompressed and made Build release slow.
+    static string MovePictureOut(string folder, string id)
+    {
+        string from = Path.Combine(folder, "picture.png");
+        string to = MapPictureFiles.SourcePng(id);
+        if (!File.Exists(from)) return File.Exists(to) ? to : null;
+        Directory.CreateDirectory(Path.GetDirectoryName(to));
+        File.Copy(from, to, true);
+        File.Delete(from);
+        if (File.Exists(from + ".meta")) File.Delete(from + ".meta");
+        return to;
+    }
+
     // Imports the files in a package folder under Assets/Resources and makes its MapDefinition
     static string Bake(string folder, MapPackageInfo info)
     {
+        if (MovePictureOut(folder, info.id) == null) Debug.LogWarning("Import map: " + info.name + " has no picture.png.");
+        string packed = PackBigFiles(folder);
         AssetDatabase.Refresh();
-        string picture = folder + "/picture.png";
-        var importer = (TextureImporter)AssetImporter.GetAtPath(picture);
-        if (importer != null)
-        {
-            importer.textureType = TextureImporterType.Sprite;
-            importer.spriteImportMode = SpriteImportMode.Single;
-            importer.spritePixelsPerUnit = info.pixelsPerMeter / MapDefinition.WorldUnitsPerMeter;
-            var settings = new TextureImporterSettings();
-            importer.ReadTextureSettings(settings);
-            settings.spriteAlignment = (int)SpriteAlignment.Custom;
-            settings.spriteMeshType = SpriteMeshType.FullRect;
-            importer.SetTextureSettings(settings);
-            importer.spritePivot = new Vector2(info.pivotX / info.pictureWidth, info.pivotY / info.pictureHeight);
-            importer.maxTextureSize = MaxPictureSide;
-            importer.npotScale = TextureImporterNPOTScale.None;
-            importer.mipmapEnabled = true;
-            importer.textureCompression = TextureImporterCompression.Compressed;
-            importer.wrapMode = TextureWrapMode.Clamp;
-            importer.filterMode = FilterMode.Trilinear;
-            importer.anisoLevel = 4;
-            importer.SaveAndReimport();
-        }
+        // The ready (compressed) picture for the game, made now so Play mode and the next build have it
+        string problem = MapPictureCache.Make(info.id);
+        if (problem != null) Debug.LogWarning("Import map: the ready picture of " + info.name + " could not be made now (" + problem +
+                                              "); Build release tries again.");
+        AssetDatabase.Refresh();
         string thumb = folder + "/thumb.png";
         var thumbImporter = (TextureImporter)AssetImporter.GetAtPath(thumb);
         if (thumbImporter != null)
@@ -250,6 +368,6 @@ public static class MapImportMenu
         EditorUtility.SetDirty(map);
         AssetDatabase.SaveAssets();
         MapDefinition.Refresh();
-        return $"Import map: {info.name} ({info.mapType}, {info.cols} x {info.rows} cells of {info.cellSize} m, picture {info.pictureWidth} x {info.pictureHeight}) -> {folder}, {assetPath}";
+        return packed + $"Import map: {info.name} ({info.mapType}, {info.cols} x {info.rows} cells of {info.cellSize} m, picture {info.pictureWidth} x {info.pictureHeight}) -> {folder}, {assetPath}";
     }
 }
