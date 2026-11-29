@@ -618,6 +618,7 @@ public class TvWorldView : MonoBehaviour
         if (drawing) AfterDraw(cam);
         foreach (TvStickFigure f in figures.Values) f.Destroy();
         figures.Clear();
+        figureRunner.Clear();
         if (texture != null)
         {
             texture.Release();
@@ -633,6 +634,7 @@ public class TvWorldView : MonoBehaviour
     {
         public object key;
         public string label;
+        public string runner;   // the runner card on this leg (a new figure, a man or a woman as the card, for every runner)
         public Color color;
         public float x, z;      // metres from the control, east and north
         public bool finishing;  // finished in the race already: runs the last metres to the finish unit on its own
@@ -640,6 +642,7 @@ public class TvWorldView : MonoBehaviour
     }
 
     readonly Dictionary<object, TvStickFigure> figures = new Dictionary<object, TvStickFigure>();
+    readonly Dictionary<object, string> figureRunner = new Dictionary<object, string>();
     readonly HashSet<object> seen = new HashSet<object>();
     readonly List<object> gone = new List<object>();
     bool punching;
@@ -669,10 +672,21 @@ public class TvWorldView : MonoBehaviour
         foreach (RunnerAt r in runners)
         {
             seen.Add(r.key);
-            if (!figures.TryGetValue(r.key, out TvStickFigure figure))
+            // A relay team runs a new runner on every leg: a new figure when the runner changes (2026-11-29, Anders)
+            string who = string.IsNullOrEmpty(r.runner) ? r.label ?? "" : r.runner;
+            if (figures.TryGetValue(r.key, out TvStickFigure figure) && figureRunner.TryGetValue(r.key, out string was) && was != who)
             {
-                figure = new TvStickFigure(transform, r.label, r.color, (r.label ?? "").GetHashCode());
+                figure.Destroy();
+                figures.Remove(r.key);
+                figure = null;
+            }
+            if (figure == null)
+            {
+                CardData card = string.IsNullOrEmpty(r.runner) ? null : RunnerCards.Find(r.runner);
+                bool? female = card != null ? !card.man : (bool?)null;
+                figure = new TvStickFigure(transform, r.label, r.color, (int)MondayRelay.Hash(who), female);
                 figures[r.key] = figure;
+                figureRunner[r.key] = who;
             }
             figure.finishing = r.finishing;
             figure.mayPunch = r.mayPunch || r.finishing;
@@ -725,6 +739,7 @@ public class TvWorldView : MonoBehaviour
         {
             figures[key].Destroy();
             figures.Remove(key);
+            figureRunner.Remove(key);
         }
         return nearest;
     }

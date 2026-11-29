@@ -64,6 +64,8 @@ public static class MondayRelay
     // relay is a few minutes away. Kept in PlayerPrefs without the clone suffix, so editor clones (ParrelSync) on the
     // same computer share it. Never set in a normal game.
     public const string TestOffsetKey = "MondayRelay.TestOffsetSeconds";
+    public static bool TestClock => TestOffset != TimeSpan.Zero;
+
     static TimeSpan TestOffset
     {
         get
@@ -77,6 +79,7 @@ public static class MondayRelay
     public static void TestStartIn(double minutes)
     {
         PlayerPrefs.DeleteKey(TestOffsetKey);
+        PlayerPrefs.DeleteKey(DoneKey);   // a new test run of the same Monday
         DateTime now = DateTime.UtcNow;
         Event next = Next(now + OpensBefore);   // a relay whose lobby is not open yet even with the 5 minutes added
         double offset = (next.startUtc - now).TotalSeconds - minutes * 60.0;
@@ -87,6 +90,7 @@ public static class MondayRelay
     public static void TestReset()
     {
         PlayerPrefs.DeleteKey(TestOffsetKey);
+        PlayerPrefs.DeleteKey(DoneKey);
         PlayerPrefs.Save();
     }
 
@@ -153,8 +157,8 @@ public static class MondayRelay
 
     // ---- Names ----
 
-    // Always the same name (2026-11-29, Anders: "it should just be called Lobby Relay")
-    public const string Name = "Lobby Relay";
+    // Always the same name (2026-11-29, Anders: "the competition should always be called Monday Relay")
+    public const string Name = "Monday Relay";
 
     public static string FunName(string key) => Name;
 
@@ -216,6 +220,9 @@ public static class MondayRelay
         seenExtra = "";
         seenState = 0;
         seenPick = 0;
+        cloudKey = null;
+        asking = false;
+        nextAsk = 0f;
     }
 
     // ---- What the lobby has seen of the host's choices (kept when the host leaves and someone else takes over) ----
@@ -285,6 +292,10 @@ public static class MondayRelay
         MapDefinition map = MapDefinition.FindExact(mapId);
         if (map != null && !map.isLocal) return true;              // built into the game
         if (map != null && map.isSharedCopy) return true;          // a copy of a map another player shares
+        // This player's own imported map, imported as Public: shared with everyone (SharedMaps). The cloud list of
+        // shared maps leaves out the player's own maps, so it has to be seen here (2026-11-29: the host's own relays on
+        // its own maps, like 10Mila, never came up).
+        if (map != null && map.isLocal && !map.isPrivate && !map.isBorrowed) return true;
         return SharedMaps.IsListed(mapId);
     }
 
@@ -301,6 +312,7 @@ public static class MondayRelay
             try { why = NotEligible(course, strict); }
             catch (Exception e) { why = e.Message; }
             if (why == null) eligible.Add(course);
+            else if (strict && course.IsRelay()) Debug.Log("Monday relay: \"" + course.name + "\" can't come up (" + why + ")");
         }
         eligible.Sort((a, b) => string.CompareOrdinal(a.id, b.id));
         System.Random random = new System.Random((int)Hash("candidates|" + key));
@@ -355,6 +367,90 @@ public static class MondayRelay
         List<string> names = new List<string>();
         foreach (LegSex c in classes) names.Add(RunnerRules.SexName(c));
         return string.Join("  ·  ", names);
+    }
+
+    // ---- Before, during and after (the main menu card, 2026-11-29, Anders) ----
+
+    public enum Phase { Later, Open, Running, Completed }
+
+    // A relay that has not been handed in by anyone this long after the start is taken as over (nobody came, or the
+    // cloud script is not up to date)
+    static readonly TimeSpan OverAfter = TimeSpan.FromMinutes(150);
+    // The last team in: the relay is over a few minutes after it (the results screen, then back to the lobby)
+    static readonly TimeSpan OverAfterLastTeam = TimeSpan.FromMinutes(5);
+    const string DoneKey = "MondayRelay.Done";
+
+    public static Phase PhaseOf(Event e, DateTime now)
+    {
+        if (now < e.OpensUtc) return Phase.Later;
+        if (now < e.startUtc) return Phase.Open;
+        if (PlayerPrefs.GetString(DoneKey, "") == e.Key) return Phase.Completed;
+        if (now >= e.startUtc + OverAfter) return Phase.Completed;
+        if (cloudKey == e.Key && cloudFinished > 0 && cloudLastAt > 0
+            && now >= DateTimeOffset.FromUnixTimeMilliseconds(cloudLastAt).UtcDateTime + OverAfterLastTeam + (NowUtc - DateTime.UtcNow))
+            return Phase.Completed;
+        return Phase.Running;
+    }
+
+    // This game has seen the results of this week's relay
+    public static void MarkDone(Event e)
+    {
+        if (!e.IsValid) return;
+        PlayerPrefs.SetString(DoneKey, e.Key);
+        PlayerPrefs.Save();
+    }
+
+    // ---- The world ranking (2026-11-29, Anders: "add this to the world ranking as an event") ----
+
+    // The Monday Relay's id in the cloud script "Contests" (Docs/cloud-code/Contests.js): "m2026-11-30_relay-forest"
+    public static string ContestId(Event e, bool sprint) => "m" + e.Key + "_relay-" + (sprint ? "sprint" : "forest");
+
+    // My team has run the last leg: its total time to the cloud, for the ranking lists "relay", "relay-forest" and
+    // "relay-sprint". Not on the test clock (the date would be a Monday still to come, and tests would fill the ranking).
+    public static async void SubmitResult(CourseData course, int seconds)
+    {
+        Event e = ActiveEvent;
+        if (!e.IsValid || course == null || seconds <= 0) return;
+        if (TestClock)
+        {
+            Debug.Log("Monday relay: test clock, the result (" + seconds + " s) is not sent to the world ranking.");
+            return;
+        }
+        NetworkPlayer local = NetworkPlayer.Local;
+        string name = local != null && local.Object != null && local.Object.IsValid ? local.nickName.ToString() : "";
+        if (string.IsNullOrWhiteSpace(name)) name = "Player";
+        try { await ContestCloud.RelaySubmitAsync(ContestId(e, course.IsSprint()), name, seconds); }
+        catch (Exception ex) { Debug.LogWarning("Monday relay: could not send the result to the world ranking: " + ex.Message); }
+    }
+
+    static string cloudKey;
+    static int cloudFinished;
+    static long cloudLastAt;
+    static bool asking;
+    static float nextAsk;
+
+    // Asks the cloud how many teams have finished this week's relay (forest and sprint), at most once a minute
+    public static async void RefreshStatus(Event e)
+    {
+        if (asking || !e.IsValid || Time.unscaledTime < nextAsk || TestClock) return;
+        asking = true;
+        nextAsk = Time.unscaledTime + 60f;
+        try
+        {
+            int finished = 0;
+            long lastAt = 0;
+            foreach (bool sprint in new[] { false, true })
+            {
+                (int f, long at) = await ContestCloud.RelayStatusAsync(ContestId(e, sprint));
+                finished += f;
+                lastAt = Math.Max(lastAt, at);
+            }
+            cloudKey = e.Key;
+            cloudFinished = finished;
+            cloudLastAt = lastAt;
+        }
+        catch (Exception ex) { Debug.Log("Monday relay: no status from the cloud (" + ex.Message + ")"); }
+        finally { asking = false; }
     }
 
     // ---- Helpers ----

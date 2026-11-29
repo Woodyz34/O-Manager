@@ -18,8 +18,9 @@ public class RankingPage : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { open = null; }
 
-    static readonly string[] Games = { "overall", "rc", "race", "run" };
-    static readonly string[] GameNames = { "Overall", "Route choice game", "Race", "Run it yourself (3D)" };
+    // "relay": the Monday Relay (2026-11-29, Anders), its own lists, not part of Overall
+    static readonly string[] Games = { "overall", "rc", "race", "run", "relay" };
+    static readonly string[] GameNames = { "Overall", "Route choice game", "Race", "Run it yourself (3D)", "Monday Relay" };
     static readonly string[] Maps = { "", "forest", "sprint" };
     static readonly string[] MapNames = { "All maps", "Forest", "Sprint" };
 
@@ -269,7 +270,7 @@ public class RankingPage : MonoBehaviour
     {
         if (data == null) return;
         RankWins my = data.myWins ?? new RankWins();
-        string wins = "\n<size=90%>Your contest wins: " + WinsText(my.Wins(ListKey)[0], my.Wins(ListKey)[1]) + "</size>";
+        string wins = "\n<size=90%>Your contest wins: " + WinsText(my.Wins(ListKey)[0], my.Wins(ListKey)[1], ListKey.StartsWith("relay")) + "</size>";
         int count = data.counts.TryGetValue(ListKey, out int n) ? n : 0;
         if (data.mine.TryGetValue(ListKey, out RankRow mine) && mine != null)
         {
@@ -316,7 +317,7 @@ public class RankingPage : MonoBehaviour
         PlaceInRow(sub.rectTransform, ColName, ColNameWidth, 38, 4);
 
         // Weekly and daily contests won, all time (2026-11-24, the user: "mäktigt att kunna se hur många gånger man har vunnit")
-        TextMeshProUGUI winsText = CourseUI.Text("Wins", row.transform, WinsCell(r.Wins(ListKey)[0], r.Wins(ListKey)[1]), 24, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.Center);
+        TextMeshProUGUI winsText = CourseUI.Text("Wins", row.transform, WinsCell(r.Wins(ListKey)[0], r.Wins(ListKey)[1], ListKey.StartsWith("relay")), 24, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.Center);
         winsText.richText = true;
         winsText.lineSpacing = -12;
         winsText.enableWordWrapping = false;
@@ -338,16 +339,18 @@ public class RankingPage : MonoBehaviour
     }
 
     // "3" big, "1 weekly · 2 daily" small under it; a dash for none
-    static string WinsCell(int weekly, int daily)
+    static string WinsCell(int weekly, int daily, bool relay = false)
     {
         if (weekly + daily == 0) return "<color=#5B7563>-</color>";
+        if (relay) return "<b>" + (weekly + daily) + "</b>";
         return "<b>" + (weekly + daily) + "</b>\n<size=62%><color=#5B7563>" + weekly + " weekly · " + daily + " daily</color></size>";
     }
 
-    static string WinsText(int weekly, int daily)
+    static string WinsText(int weekly, int daily, bool relay = false)
     {
         int total = weekly + daily;
         if (total == 0) return "no wins yet";
+        if (relay) return "<b>" + total + "</b> Monday " + (total == 1 ? "Relay" : "Relays");
         return "<b>" + total + "</b> " + (total == 1 ? "win" : "wins") + " (" + weekly + " weekly, " + daily + " daily)";
     }
 
@@ -397,6 +400,7 @@ public class RankingPage : MonoBehaviour
             "Until you have " + rules.full + " daily contests' worth (or " + (rules.full / Mathf.Max(1, rules.weekly)) + " weekly) the missing ones count as 0, " +
             "so one lucky win is not enough to top the list.\n\n" +
             "<b>Overall</b> is the average of your route choice game, race and 3D points. A game you have not played counts as 0, so the best all-round player is at the top.\n\n" +
+            "<b>Monday Relay</b> has its own lists (forest and sprint): every Monday Relay with at least " + rules.minFinishers + " teams gives <b>100 × the winning team's time / your team's time</b>, and counts like a weekly contest. It is not part of Overall.\n\n" +
             "<b>Updated</b> once a day, when the daily contest is over (3 hours after midnight, Swedish time, when late runs are in). " +
             "<color=#3F7D54>+2</color> / <color=#C0392B>-1</color> is how many places a player moved since the update before.\n\n" +
             "<b>Wins</b> counts every weekly and daily contest a player has won, of all time (contests with at least " + rules.minFinishers + " finishers).\n\n" +
@@ -460,7 +464,7 @@ public class RankingPage : MonoBehaviour
         playerSummary.richText = true;
         CourseUI.Place(playerSummary.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40, -80), new Vector2(1100, 34));
 
-        playerWins = CourseUI.Text("Wins", card, "Wins in " + ListName + ": " + WinsText(r.Wins(ListKey)[0], r.Wins(ListKey)[1]), 22, CourseUI.Ink);
+        playerWins = CourseUI.Text("Wins", card, "Wins in " + ListName + ": " + WinsText(r.Wins(ListKey)[0], r.Wins(ListKey)[1], ListKey.StartsWith("relay")), 22, CourseUI.Ink);
         playerWins.richText = true;
         CourseUI.Place(playerWins.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40, -114), new Vector2(1100, 34));
 
@@ -502,7 +506,7 @@ public class RankingPage : MonoBehaviour
         playerDays = history.days ?? new List<RankDay>();
         RankWins w = history.wins ?? new RankWins();
         if (w.Total > 0)
-            playerWins.text = "Wins in " + ListName + ": " + WinsText(w.Wins(playerList)[0], w.Wins(playerList)[1]) + "   <color=#5B7563>·   All: " + w.Total + "  ·  Route choice " + w.rc + "  ·  Race " + w.race + "  ·  3D " + w.run + "</color>";
+            playerWins.text = "Wins in " + ListName + ": " + WinsText(w.Wins(playerList)[0], w.Wins(playerList)[1], playerList.StartsWith("relay")) + "   <color=#5B7563>·   All: " + w.Total + "  ·  Route choice " + w.rc + "  ·  Race " + w.race + "  ·  3D " + w.run + "</color>";
         chart.EmptyMessage = "No history yet: the chart gets a new point every day the player is in the ranking.";
         ShowChart();
     }

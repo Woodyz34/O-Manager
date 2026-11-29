@@ -647,6 +647,8 @@ public class RelayRace : MonoBehaviour, IRaceStats
         }
         if (leg >= course.legs - 1)
         {
+            // The Monday Relay: the team's time counts in the world ranking (2026-11-29, Anders)
+            if (Monday && np != null && np.Object != null && np.Object.HasStateAuthority) MondayRelay.SubmitResult(course, finishSeconds);
             legMessage = "Finished! Leg " + (leg + 1) + " took " + CompetitionFlow.FormatTime(legSeconds) + ". Waiting for the other teams...";
             RefreshHud();
             agent.FinishRace();

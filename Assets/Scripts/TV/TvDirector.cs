@@ -62,6 +62,13 @@ public class TvDirector : MonoBehaviour
         public bool running;   // not at the control yet: seconds is the team's clock now, ticking until the punch
     }
 
+    // The runner card a team runs now (its name), for the figure on TV
+    static string CardOf(IPackRunner runner)
+    {
+        NetworkPlayer player = runner as NetworkPlayer;
+        return player != null && player.IsValidRunner ? player.relayRunnerName.ToString() : "";
+    }
+
     // A runner who finished the leg while on its way in to the finish camera: it is still shown running the
     // last metres to the finish unit and punching it, and the shot cuts away half a second after
     class Finishing
@@ -69,6 +76,7 @@ public class TvDirector : MonoBehaviour
         public IPackRunner runner;
         public Track track;
         public string label;
+        public string runnerName;
         public Color color;
         public float since;
     }
@@ -420,7 +428,7 @@ public class TvDirector : MonoBehaviour
                     if (!finishSpot.off && runner.IsValidRunner && runner.RelayLeg == race.Leg && Distance(last, finishSpot.point) < 45f
                         && !finishing.ContainsKey(runner) && HeadingTo(finishSpot, runner) && MayFilm(finishSpot, runner))
                     {
-                        finishing[runner] = new Finishing { runner = runner, track = last, label = runner.RunnerLabel, color = ColorOf(runner), since = now };
+                        finishing[runner] = new Finishing { runner = runner, track = last, label = runner.RunnerLabel, runnerName = CardOf(runner), color = ColorOf(runner), since = now };
                         finishSpot.punched.Add(runner);
                     }
                     tracks.Remove(runner);
@@ -511,7 +519,7 @@ public class TvDirector : MonoBehaviour
             }
             runners.Add(new TvWorldView.RunnerAt
             {
-                key = runner, label = runner.RunnerLabel, color = ColorOf(runner),
+                key = runner, label = runner.RunnerLabel, runner = CardOf(runner), color = ColorOf(runner),
                 x = (float)(t.e - current.point.e), z = (float)(t.n - current.point.n),
                 mayPunch = heading
             });
@@ -526,7 +534,7 @@ public class TvDirector : MonoBehaviour
                 nearest = Mathf.Min(nearest, d);
                 runners.Add(new TvWorldView.RunnerAt
                 {
-                    key = pair.Key, label = f.label, color = f.color, finishing = true,
+                    key = pair.Key, label = f.label, runner = f.runnerName, color = f.color, finishing = true,
                     x = (float)(f.track.e - current.point.e), z = (float)(f.track.n - current.point.n)
                 });
             }
