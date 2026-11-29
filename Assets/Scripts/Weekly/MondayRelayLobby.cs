@@ -264,6 +264,12 @@ public class MondayRelayLobby : MonoBehaviour
             hostNote = problem;
             return;
         }
+        string waiting = LobbySettingsUI.CourseStartProblem(ready.Runner);
+        if (waiting != null && !waitedLongEnough)
+        {
+            hostNote = waiting;
+            return;
+        }
         if (ready.StartMondayRelay(course, waitedLongEnough))
         {
             state = MondayRelay.StateStarted;

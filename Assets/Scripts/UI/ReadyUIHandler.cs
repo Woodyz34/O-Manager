@@ -189,11 +189,13 @@ public class ReadyUIHandler : NetworkBehaviour
         // who had not got the course yet was taken into the race anyway). The course is sent again first, in case the
         // host changed it a moment ago.
         PublishCourseNow();
-        string waitProblem = LobbySettingsUI.CourseStartProblem(Runner);
+        // (The Monday relay waits a few minutes at most, then starts without those still missing it: ignoreMaps.
+        // Its lobby shows the wait itself, so no toast twice a second.)
+        string waitProblem = ignoreMaps ? null : LobbySettingsUI.CourseStartProblem(Runner);
         if (waitProblem != null)
         {
-            UIToast.Show(waitProblem);
-            return;
+            if (!MondayRelay.Active) UIToast.Show(waitProblem);
+            return false;
         }
 
         // The lobby stays open while it races: a player who joins now watches the race (SessionRacing, Spectator)
