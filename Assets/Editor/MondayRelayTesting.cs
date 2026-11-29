@@ -5,11 +5,11 @@ using UnityEngine;
 // the lobby is open and the relay starts in a few minutes. Editor clones (ParrelSync) on this computer get the same.
 public static class MondayRelayTesting
 {
-    [MenuItem("Tools/O-Manager/Testing/Monday relay: start in 4 minutes (lobby open now)", false, 70)]
+    [MenuItem("Tools/O-Manager/Testing/Monday relay: start in 1 minute (lobby open now)", false, 70)]
     public static void StartSoon()
     {
-        MondayRelay.TestStartIn(4);
-        Debug.Log("Monday relay: the lobby is open now and the relay starts in 4 minutes (test clock). Join it from the main menu.");
+        MondayRelay.TestStartIn(1);
+        Debug.Log("Monday relay: the lobby is open now and the relay starts in 1 minute (test clock). Join it from the main menu.");
     }
 
     [MenuItem("Tools/O-Manager/Testing/Monday relay: start in 8 minutes (lobby opens in 3)", false, 71)]

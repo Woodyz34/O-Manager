@@ -153,10 +153,12 @@ public class LobbySettingsUI : MonoBehaviour
         bool ready = local != null && local.Object != null && local.Object.IsValid && local.Runner != null;
         bool host = ready && local.Runner.IsSharedModeMasterClient;
 
-        // Everyone gets the button: the host to change the modes, the others to look at them
-        if (imposterToggle.gameObject.activeSelf != ready)
+        // Only the host gets the Game mode button (2026-11-29, Anders: the others only need Change color; the bar at
+        // the top shows the modes). The Monday relay has no host to change them.
+        bool showModes = ready && host && !MondayRelay.Active;
+        if (imposterToggle.gameObject.activeSelf != showModes)
         {
-            imposterToggle.gameObject.SetActive(ready);
+            imposterToggle.gameObject.SetActive(showModes);
         }
         if (!ready)
         {

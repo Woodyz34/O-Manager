@@ -115,6 +115,7 @@ public class WaitingScreen : MonoBehaviour
         bool noPicking = GameModes.SameStatsLegs != null || (ExtraModes.Active & ExtraModes.NoRunners) != 0;
         sub.text = noPicking ? "The race starts when everyone is in." : "The race starts when everyone has chosen a runner.";
         if (changeButton.gameObject.activeSelf == noPicking) changeButton.gameObject.SetActive(!noPicking);
+        CourseUI.SetButtonText(changeButton, RelayRace.Active != null ? "Change runners" : "Change runner");
 
         StringBuilder text = new StringBuilder();
         List<string> ready = new List<string>();
@@ -138,7 +139,8 @@ public class WaitingScreen : MonoBehaviour
         if (local == null || local.manager == null || !local.UnchooseRunner()) return;
         card.SetActive(false);
         local.manager.ChooseRunnerPanel.SetActive(true);
-        if (RelayRace.Active != null) RelayRace.Active.BeginPicking();
+        // A relay keeps the team: click a leg at the bottom to change only that one (2026-11-29, Anders)
+        if (RelayRace.Active != null) RelayRace.Active.BeginPicking(true);
         if (IndividualRace.Active != null) IndividualRace.Active.ShowPickInfo(local.manager.ChooseRunnerPanel);
     }
 }

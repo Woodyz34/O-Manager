@@ -6,12 +6,15 @@ using UnityEngine.UI;
 // The host's "Lobby settings" window (2026-11-19): opened from the gear button in the lobby's top right corner, and
 // during the race from the Esc menu. Every change counts at once for everyone (HostSettings), also during the race.
 // The other players can open it to see the settings, but cannot change them.
+// The Monday relay has no host: there everyone can change them here and suggest the change to the lobby, which votes
+// on it (MondayRelayChanges).
 public class HostSettingsPopup : MonoBehaviour
 {
     static HostSettingsPopup open;
 
     HostSettings.Values values;
     bool canChange;
+    bool suggest;   // the Monday relay: changes are suggested to the lobby, not made
     readonly System.Collections.Generic.List<Action> refreshers = new System.Collections.Generic.List<Action>();
 
     public static bool IsOpen => open != null;
@@ -25,8 +28,9 @@ public class HostSettingsPopup : MonoBehaviour
         canvas.sortingOrder = 260;   // above the Esc menu it can be opened from
         ScreenSettings.Fit(go.GetComponent<CanvasScaler>());
         open = go.AddComponent<HostSettingsPopup>();
-        open.canChange = NetworkPlayer.Local == null || (CompetitionFlow.LocalIsHost() && !MondayRelay.Active);
-        open.values = open.canChange ? HostSettings.Mine : HostSettings.Current;
+        open.suggest = NetworkPlayer.Local != null && MondayRelay.Active;
+        open.canChange = NetworkPlayer.Local == null || open.suggest || CompetitionFlow.LocalIsHost();
+        open.values = open.canChange && !open.suggest ? HostSettings.Mine : HostSettings.Current;
         open.Build();
     }
 
@@ -44,9 +48,13 @@ public class HostSettingsPopup : MonoBehaviour
 
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "Lobby settings", 40, CourseUI.Ink, FontStyles.Bold);
         CourseUI.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -26), new Vector2(820, 52));
-        TextMeshProUGUI hint = CourseUI.Text("Hint", card.transform, canChange
+        if (suggest) title.text = "Lobby changes";
+        TextMeshProUGUI hint = CourseUI.Text("Hint", card.transform, suggest
+            ? "Change something and press Suggest: everyone in the lobby votes on it."
+            : canChange
             ? "Only the host changes these. They count for everyone at once, also during the race."
             : "The host's settings. Only the host can change them.", 21, CourseUI.InkMuted);
+        hint.enableWordWrapping = true;
         CourseUI.Place(hint.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -80), new Vector2(820, 30));
 
         RectTransform list = CourseUI.ScrollList("Settings", card.transform, out ScrollRect scroll);
@@ -77,16 +85,27 @@ public class HostSettingsPopup : MonoBehaviour
             1, HostSettings.MaxShown + 1, () => values.tvFinishShown == 0 ? HostSettings.MaxShown + 1 : values.tvFinishShown,
             v => values.tvFinishShown = v > HostSettings.MaxShown ? 0 : v, v => v > HostSettings.MaxShown ? "All" : "Top " + v);
 
-        AddHeading(list, "Game modes");
-        AddSlider(list, "Bears per player and leg", "Bears mode: how many bears everyone can hide on every leg.",
-            1, HostSettings.MaxPerLeg, () => values.bearsPerLeg, v => values.bearsPerLeg = v, v => v.ToString());
-        AddSlider(list, "Control moves per player and leg", "Move a control mode: how many controls everyone can move on every leg.",
-            1, HostSettings.MaxPerLeg, () => values.movesPerLeg, v => values.movesPerLeg = v, v => v.ToString());
+        // The Monday relay has no game modes
+        if (!suggest) AddGameModes(list);
 
         RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
         CourseUI.Place(buttons, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 26), new Vector2(820, 64));
         CourseUI.Row(buttons.gameObject, 16, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
-        if (canChange)
+        if (suggest)
+        {
+            Button send = CourseUI.Button("Suggest", buttons, "Suggest", CourseUI.ButtonKind.Primary, () =>
+            {
+                string problem = MondayRelayChanges.Suggest(values);
+                if (problem != null)
+                {
+                    UIToast.Show(problem, 3f);
+                    return;
+                }
+                Close();
+            }, 24);
+            CourseUI.Size(send, -1, -1, 1);
+        }
+        else if (canChange)
         {
             Button reset = CourseUI.Button("Defaults", buttons, "Defaults", CourseUI.ButtonKind.Light, () =>
             {
@@ -96,15 +115,24 @@ public class HostSettingsPopup : MonoBehaviour
             }, 24);
             CourseUI.Size(reset, -1, -1, 1);
         }
-        Button close = CourseUI.Button("Close", buttons, "Close", CourseUI.ButtonKind.Primary, Close, 24);
+        Button close = CourseUI.Button("Close", buttons, "Close", suggest ? CourseUI.ButtonKind.Light : CourseUI.ButtonKind.Primary, Close, 24);
         CourseUI.Size(close, -1, -1, 1);
+    }
+
+    void AddGameModes(Transform list)
+    {
+        AddHeading(list, "Game modes");
+        AddSlider(list, "Bears per player and leg", "Bears mode: how many bears everyone can hide on every leg.",
+            1, HostSettings.MaxPerLeg, () => values.bearsPerLeg, v => values.bearsPerLeg = v, v => v.ToString());
+        AddSlider(list, "Control moves per player and leg", "Move a control mode: how many controls everyone can move on every leg.",
+            1, HostSettings.MaxPerLeg, () => values.movesPerLeg, v => values.movesPerLeg = v, v => v.ToString());
     }
 
     static string Times(int tenths) => (tenths / 10f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "x";
 
     void Save()
     {
-        if (!canChange) return;
+        if (!canChange || suggest) return;
         HostSettings.Mine = values;
     }
 

@@ -21,7 +21,7 @@ public class MondayRelayCard : MonoBehaviour
         CourseUI.Place(card.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(48, -48), new Vector2(440, 176));
         MondayRelayCard view = card.gameObject.AddComponent<MondayRelayCard>();
 
-        TextMeshProUGUI caption = CourseUI.Text("Caption", card.transform, "MONDAY RELAY", 16, CourseUI.InkMuted, FontStyles.Bold);
+        TextMeshProUGUI caption = CourseUI.Text("Caption", card.transform, "EVERY MONDAY", 16, CourseUI.InkMuted, FontStyles.Bold);
         caption.characterSpacing = 6f;
         CourseUI.Place(caption.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24, -16), new Vector2(392, 24));
 
@@ -39,7 +39,8 @@ public class MondayRelayCard : MonoBehaviour
         CourseUI.Place((RectTransform)view.button.transform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(24, 18), new Vector2(392, 50));
 
         HoverTip.Add(card, "Every Monday at 21:00 (Swedish time) a big relay for everyone. The lobby opens 5 minutes before. "
-            + "Vote for one of three relays made by the players; every leg has a class (D18, H20 ...) that only runners of that class may run.");
+            + "Vote for one of three relays made by the players; every leg has a class (D18, H20 ...) that only runners of that class may run. "
+            + "Everyone can suggest lobby changes, and the lobby votes on them.");
         view.Refresh();
     }
 
@@ -78,7 +79,7 @@ public class MondayRelayCard : MonoBehaviour
         }
         else
         {
-            whenText.text = "On now. Next: " + MondayRelay.Next(now).FunName;
+            whenText.text = "On now. Next: " + MondayRelay.SwedishTime(MondayRelay.Next(now).startUtc).ToString("ddd d MMM", CultureInfo.InvariantCulture) + " at 21:00";
             label = "Watch";
             canJoin = true;
         }
