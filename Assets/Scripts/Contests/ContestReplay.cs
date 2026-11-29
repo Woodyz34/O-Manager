@@ -970,11 +970,11 @@ public class ContestReplay : MonoBehaviour
         HandleInput();
         if (routeChoice)
         {
-            if (Input.GetKeyDown(KeyCode.RightArrow)) ShowLeg(legIndex + 1);
-            if (Input.GetKeyDown(KeyCode.LeftArrow)) ShowLeg(legIndex - 1);
+            if (KeyBinds.Down(KeyBinds.Act.NextLeg)) ShowLeg(legIndex + 1);
+            if (KeyBinds.Down(KeyBinds.Act.PreviousLeg)) ShowLeg(legIndex - 1);
         }
-        else if (raceLegs > 0 && Input.GetKeyDown(KeyCode.RightArrow)) ShowRaceLeg(raceLeg + 1);
-        else if (raceLegs > 0 && Input.GetKeyDown(KeyCode.LeftArrow)) ShowRaceLeg(raceLeg - 1);
+        else if (raceLegs > 0 && KeyBinds.Down(KeyBinds.Act.NextLeg)) ShowRaceLeg(raceLeg + 1);
+        else if (raceLegs > 0 && KeyBinds.Down(KeyBinds.Act.PreviousLeg)) ShowRaceLeg(raceLeg - 1);
         if (!routeChoice && playing && background != null)
         {
             time += Time.unscaledDeltaTime * PackRunning.GameSecondsPerSecond * speed;

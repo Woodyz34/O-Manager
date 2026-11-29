@@ -253,7 +253,7 @@ public partial class RunSession : MonoBehaviour
         player.transform.SetParent(transform, true);
         player.Moved = CheckPunch;
         // Online everyone runs at the same speed, so the mass start is fair and the replays line up
-        if (Online) player.gameSpeed = 4f;
+        if (Online) player.gameSpeed = RunSettings.GameSpeed;
         handMap = RunMap.Create(player, mapDef, points, mainMask);
         handMap.transform.SetParent(transform, true);
         EnsureListener();
@@ -272,7 +272,7 @@ public partial class RunSession : MonoBehaviour
         if (watchOnly)
         {
             // Nothing to run: the others are already out, so straight to watching them
-            player.gameSpeed = 4f;
+            player.gameSpeed = RunSettings.GameSpeed;
             phase = Phase.Finished;
             player.controlsOn = false;
             bigText.text = "";
@@ -301,8 +301,18 @@ public partial class RunSession : MonoBehaviour
     }
 
 
-    static string Hint() => "W A S D: run    Mouse: look    Space: jump    Left mouse: map up/down    F4: speed and ground\n"
-                            + "With the map up: scroll to zoom, hold right mouse to move it, Q / E to turn it, Shift / Ctrl for the next / previous leg";
+    // The keys as they are set under Esc > Settings > Your settings > Key bindings (KeyBinds)
+    static string Hint()
+    {
+        string run = KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunForward, 0)) + " " + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunLeft, 0)) + " "
+                     + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunBack, 0)) + " " + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunRight, 0));
+        string one(KeyBinds.Act act) => KeyBinds.Name(KeyBinds.Get(act, 0));
+        return run + ": run    Mouse: look    " + one(KeyBinds.Act.Jump) + ": jump    " + one(KeyBinds.Act.MapUpDown) + ": map up/down    "
+               + one(KeyBinds.Act.RunFacts) + ": speed and ground\n"
+               + "With the map up: scroll to zoom, hold " + one(KeyBinds.Act.MapMove) + " to move it, " + one(KeyBinds.Act.MapTurnLeft) + " / "
+               + one(KeyBinds.Act.MapTurnRight) + " to turn it, " + one(KeyBinds.Act.MapNextLeg) + " / " + one(KeyBinds.Act.MapPreviousLeg)
+               + " for the next / previous leg";
+    }
 
 
     // A spot near the start where the runner can stand
@@ -436,7 +446,7 @@ public partial class RunSession : MonoBehaviour
             : watchOnly && !(Watching && watching.raceFinished) ? "LIVE"
             : Watching ? (watching.raceFinished ? RaceTime(watching.relayTotals[0]) : RaceTime(gameSeconds * player.gameSpeed))
             : RaceTime(player.raceSeconds);
-        if (Input.GetKeyDown(KeyCode.F4)) showFacts = !showFacts;
+        if (KeyBinds.Down(KeyBinds.Act.RunFacts)) showFacts = !showFacts;
         factsText.text = showFacts ? Facts() : "";
     }
 

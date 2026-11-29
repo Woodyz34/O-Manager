@@ -139,10 +139,10 @@ public class RunPlayer : MonoBehaviour
         bool keys = controlsOn && !Fallen && !inputOff;
         if (keys)
         {
-            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) fwd++;
-            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) fwd--;
-            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) side++;
-            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) side--;
+            if (KeyBinds.Held(KeyBinds.Act.RunForward)) fwd++;
+            if (KeyBinds.Held(KeyBinds.Act.RunBack)) fwd--;
+            if (KeyBinds.Held(KeyBinds.Act.RunRight)) side++;
+            if (KeyBinds.Held(KeyBinds.Act.RunLeft)) side--;
         }
         bool wish = fwd != 0 || side != 0;
         if (wish)
@@ -339,7 +339,7 @@ public class RunPlayer : MonoBehaviour
 
     void Vertical(float dt)
     {
-        if (controlsOn && !Fallen && !airborne && !inputOff && Input.GetKeyDown(KeyCode.Space))
+        if (controlsOn && !Fallen && !airborne && !inputOff && KeyBinds.Down(KeyBinds.Act.Jump))
         {
             airborne = true;
             manualJump = true;

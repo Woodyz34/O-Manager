@@ -874,8 +874,8 @@ public class RouteCompareView : MonoBehaviour
                 Show(leg);
             }
         }
-        if (Input.GetKeyDown(KeyCode.RightArrow)) Show(leg + 1);
-        if (Input.GetKeyDown(KeyCode.LeftArrow)) Show(leg - 1);
+        if (KeyBinds.Down(KeyBinds.Act.NextLeg)) Show(leg + 1);
+        if (KeyBinds.Down(KeyBinds.Act.PreviousLeg)) Show(leg - 1);
     }
 
     int TimeOf(RouteEntry entry)

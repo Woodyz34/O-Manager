@@ -135,7 +135,7 @@ public class ScreenSettings : MonoBehaviour
     {
         // F11, or Alt+Enter (Unity's own Alt+Enter is turned off in Player settings so the choice is saved here)
         bool alt = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
-        if (Input.GetKeyDown(KeyCode.F11) || (alt && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))))
+        if (KeyBinds.Down(KeyBinds.Act.Fullscreen) || (alt && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))))
         {
             Toggle();
         }

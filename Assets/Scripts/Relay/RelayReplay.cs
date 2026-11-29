@@ -787,8 +787,8 @@ public class RelayReplayView : MonoBehaviour
         HandleMapInput();
         if (HasLegs)
         {
-            if (Input.GetKeyDown(KeyCode.RightArrow)) ShowLeg(shownLeg + 1);
-            if (Input.GetKeyDown(KeyCode.LeftArrow)) ShowLeg(shownLeg - 1);
+            if (KeyBinds.Down(KeyBinds.Act.NextLeg)) ShowLeg(shownLeg + 1);
+            if (KeyBinds.Down(KeyBinds.Act.PreviousLeg)) ShowLeg(shownLeg - 1);
         }
         if (!playing) return;
         time += Time.deltaTime * speed;

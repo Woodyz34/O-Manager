@@ -617,7 +617,7 @@ public class CourseBuilder : MonoBehaviour
             else if (Input.GetKeyDown(KeyCode.Escape)) StopForkDrawing();
         }
         // G: a new fork after the last control
-        else if (relay && !typing && Input.GetKeyDown(KeyCode.G) && tool != Tool.Forbidden && !moveType.HasValue && dragging == null)
+        else if (relay && !typing && KeyBinds.Down(KeyBinds.Act.BuilderFork) && tool != Tool.Forbidden && !moveType.HasValue && dragging == null)
         {
             OpenForkDialog(-1, null);
             return;
@@ -681,7 +681,7 @@ public class CourseBuilder : MonoBehaviour
         }
 
         // Shift: place freely, without grabbing a mark, clicking into place on another leg or adding on a line
-        bool free = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+        bool free = KeyBinds.Held(KeyBinds.Act.BuilderFree);
 
         if (dragging != null)
         {
@@ -702,7 +702,7 @@ public class CourseBuilder : MonoBehaviour
         }
 
         // F over the last control: it becomes the finish
-        if (!typing && hover.kind == HoverKind.Mark && IsLastControl(hover.mark) && Input.GetKeyDown(KeyCode.F))
+        if (!typing && hover.kind == HoverKind.Mark && IsLastControl(hover.mark) && KeyBinds.Down(KeyBinds.Act.BuilderFinish))
         {
             MakeFinish(hover.mark.item);
             return;
@@ -1040,7 +1040,7 @@ public class CourseBuilder : MonoBehaviour
         if (pushUndo) PushUndo();
         // A control only moves on this leg; with Alt held it moves on every leg that has the same control (2026-11-20,
         // the user: working on leg 2 must never change leg 1 by mistake. Before, it moved everywhere unless Alt was held.)
-        bool everywhere = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+        bool everywhere = KeyBinds.Held(KeyBinds.Act.BuilderEverywhere);
         dragLinks.Clear();
         if (everywhere && mark.type != MarkType.BranchControl) dragLinks.AddRange(LinksAt(mark.position));
         // The other legs' controls it can click onto (not the ones that move with it)
@@ -1656,7 +1656,7 @@ public class CourseBuilder : MonoBehaviour
         {
             Vector3 from = moveType == MarkType.Start ? course.start.Value : moveType == MarkType.Finish ? course.finish.Value : course.items[moveItem].point;
             // Only on this leg, unless Alt is held (2026-11-20)
-            bool everywhere = Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+            bool everywhere = KeyBinds.Held(KeyBinds.Act.BuilderEverywhere);
             List<(EditCourse course, int slot)> links = everywhere ? LinksAt(from) : new List<(EditCourse, int)>();
             PushUndo();
             SetMarkPosition(new Mark { type = moveType.Value, item = moveItem }, world);
