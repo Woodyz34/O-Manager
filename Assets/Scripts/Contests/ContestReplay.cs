@@ -46,6 +46,7 @@ public class ContestReplay : MonoBehaviour
         public bool shown = true;
         // drawn
         public UIRouteLine line;
+        public UIRouteLine edge;      // a dark edge under the line, so it shows on every kind of ground
         public RectTransform dot;
         public TextMeshProUGUI dotLabel;
         public TextMeshProUGUI listLabel;
@@ -151,6 +152,20 @@ public class ContestReplay : MonoBehaviour
     bool follow;
     const float FollowZoom = 4f;
     readonly List<(Runner runner, Image image)> runnerButtons = new List<(Runner, Image)>();
+    Button previousLegButton, nextLegButton;
+
+    // The course drawn the same size on the screen however far the map is zoomed (2026-11-29, the user: the rings and
+    // the purple lines grew and shrank with the zoom, and were a bit thin). Sizes in UI units.
+    const float RingRadius = 26f;
+    const float RingWidth = 5f;
+    const float LegLineWidth = 4f;
+    // Route lines as thick as in the route choice game, each with a dark edge (2026-11-29, the user: a bit too thin)
+    const float RouteWidth = 7f, MyRouteWidth = 8f, RouteEdgeWidth = 11f, MyRouteEdgeWidth = 12f;
+    readonly List<Vector2> markCenters = new List<Vector2>();
+    readonly List<UIRouteLine> markRings = new List<UIRouteLine>();
+    readonly List<UIRouteLine> markLegs = new List<UIRouteLine>();
+    UIRouteLine finishInner;
+    Vector2 marksDrawnFor;
 
     // Any number of runners (2026-11-26, the user: no limit of 10): the palette first, then colours spread round the
     // colour wheel so neighbours still differ
@@ -176,7 +191,9 @@ public class ContestReplay : MonoBehaviour
         view.routeChoice = routeChoice;
         view.runners = runners;
         view.onClose = onClose;
-        view.routesOnly = routesOnly;
+        // Races open on the routes, not the replay (2026-11-29, the user: "ingen replay som körde, bara tydligt vilka
+        // vägval de tog"); the Replay button still plays it
+        view.routesOnly = true;
         for (int i = 0; i < runners.Count; i++) runners[i].color = runners[i].me ? Palette[0] : ColourFor(i);
         view.Build();
         return view;
@@ -268,8 +285,10 @@ public class ContestReplay : MonoBehaviour
         Vector2 size = background.pixelSize;
         areaCenterUV = (min + max) / 2f;
         Rect view = viewport.rect;
-        Vector2 extent = Vector2.Scale(max - min, size) * 1.15f + Vector2.one * 40f;
-        fitScale = Mathf.Min(view.width / Mathf.Max(1f, extent.x), view.height / Mathf.Max(1f, extent.y));
+        // Room for the rings, which keep their size on the screen
+        Vector2 extent = Vector2.Scale(max - min, size) * 1.1f;
+        fitScale = Mathf.Min((view.width - 4f * RingRadius) / Mathf.Max(1f, extent.x), (view.height - 4f * RingRadius) / Mathf.Max(1f, extent.y));
+        fitScale = Mathf.Max(0.0001f, fitScale);
         zoom = follow ? FollowZoom : 1f;
         Place(areaCenterUV);
     }
@@ -280,6 +299,7 @@ public class ContestReplay : MonoBehaviour
         Vector2 size = background.pixelSize * fitScale * zoom;
         picture.rectTransform.sizeDelta = size;
         picture.rectTransform.anchoredPosition = -Vector2.Scale(centerUV, size);
+        DrawMarks();
     }
 
     Vector2 CenterUV()
@@ -304,6 +324,7 @@ public class ContestReplay : MonoBehaviour
             picture.rectTransform.sizeDelta = size;
             RectTransformUtility.ScreenPointToLocalPointInRectangle(viewport, mouse, null, out Vector2 mouseInView);
             picture.rectTransform.anchoredPosition = mouseInView - viewport.rect.center - Vector2.Scale(beforeUV, size);
+            DrawMarks();
         }
         if (overMap && !follow && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2)))
         {
@@ -327,45 +348,69 @@ public class ContestReplay : MonoBehaviour
         DrawForbidden();
         Color purple = CourseRenderer.CoursePurple;
         List<CoursePoint> points = course.AllPoints();
-        float size = CourseRenderer.SizeFor(map);
-        float radius = 37f * size * MapDefinition.WorldUnitsPerMeter;
+        markCenters.Clear();
         for (int i = 0; i < points.Count; i++)
         {
-            Vector3 center = map.ToWorld(points[i]);
-            List<Vector2> ring = new List<Vector2>();
-            bool start = i == 0;
-            int corners = start ? 3 : 24;
-            float angle0 = 0f;
-            if (start && points.Count > 1)
-            {
-                Vector3 toward = map.ToWorld(points[1]) - center;
-                angle0 = Mathf.Atan2(toward.y, toward.x);
-            }
+            markCenters.Add(UV(points[i]));
+            if (i > 0) markLegs.Add(UIRouteLine.Make("Leg " + i, overlay, purple, LegLineWidth));
+        }
+        for (int i = 0; i < points.Count; i++) markRings.Add(UIRouteLine.Make(i == 0 ? "Start" : "Control " + i, overlay, purple, RingWidth));
+        if (points.Count > 1) finishInner = UIRouteLine.Make("Finish", overlay, purple, RingWidth);
+        marksDrawnFor = Vector2.zero;
+    }
+
+    // The rings, the start triangle and the purple lines between them, worked out in screen units so they stay the
+    // same size and thickness at every zoom. Called whenever the picture changes size.
+    void DrawMarks()
+    {
+        if (picture == null || markCenters.Count == 0) return;
+        Vector2 size = picture.rectTransform.sizeDelta;
+        if (size.x < 1f || size.y < 1f || size == marksDrawnFor) return;
+        marksDrawnFor = size;
+        Vector2 ToPixels(Vector2 uv) => Vector2.Scale(uv, size);
+        Vector2 ToUV(Vector2 px) => new Vector2(px.x / size.x, px.y / size.y);
+        List<Vector2> Ring(Vector2 centerPx, float radius, int corners, float angle0)
+        {
+            List<Vector2> ring = new List<Vector2>(corners);
             for (int k = 0; k < corners; k++)
             {
                 float a = angle0 + k * Mathf.PI * 2f / corners;
-                ring.Add(UV(center + new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f) * radius * (start ? 1.3f : 1f)));
+                ring.Add(ToUV(centerPx + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius));
             }
-            UIRouteLine.Make("Control " + i, overlay, purple, 3f).Set(ring, true);
-            if (i == points.Count - 1 && i > 0)
+            return ring;
+        }
+        int count = markCenters.Count;
+        float startRadius = RingRadius * 1.3f;
+        for (int i = 0; i < count; i++)
+        {
+            Vector2 c = ToPixels(markCenters[i]);
+            if (i == 0)
             {
-                List<Vector2> inner = new List<Vector2>();
-                for (int k = 0; k < corners; k++)
+                float angle0 = 0f;
+                if (count > 1)
                 {
-                    float a = k * Mathf.PI * 2f / corners;
-                    inner.Add(UV(center + new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f) * radius * 0.7f));
+                    Vector2 toward = ToPixels(markCenters[1]) - c;
+                    if (toward.sqrMagnitude > 1e-6f) angle0 = Mathf.Atan2(toward.y, toward.x);
                 }
-                UIRouteLine.Make("Finish", overlay, purple, 3f).Set(inner, true);
+                markRings[i].Set(Ring(c, startRadius, 3, angle0), true);
             }
+            else markRings[i].Set(Ring(c, RingRadius, 40, 0f), true);
+            if (i == count - 1 && finishInner != null) finishInner.Set(Ring(c, RingRadius * 0.7f, 40, 0f), true);
             if (i > 0)
             {
-                Vector3 from = map.ToWorld(points[i - 1]);
-                Vector3 d = (center - from).normalized;
-                if ((center - from).magnitude > radius * 2.4f)
+                // From the edge of one mark to the edge of the next; nothing when they touch
+                Vector2 from = ToPixels(markCenters[i - 1]);
+                Vector2 d = c - from;
+                float gapFrom = i == 1 ? startRadius * 0.75f : RingRadius;
+                float gapTo = RingRadius;
+                List<Vector2> legLine = new List<Vector2>();
+                if (d.magnitude > gapFrom + gapTo + 4f)
                 {
-                    List<Vector2> legLine = new List<Vector2> { UV(from + d * radius * (i == 1 ? 1.3f : 1f)), UV(center - d * radius) };
-                    UIRouteLine.Make("Leg " + i, overlay, purple, 2.5f).Set(legLine, false);
+                    Vector2 dir = d.normalized;
+                    legLine.Add(ToUV(from + dir * gapFrom));
+                    legLine.Add(ToUV(c - dir * gapTo));
                 }
+                markLegs[i - 1].Set(legLine, false);
             }
         }
     }
@@ -440,13 +485,15 @@ public class ContestReplay : MonoBehaviour
     void BuildRace()
     {
         PrepareLegs();
+        // The dark edges first, so no edge lies over another runner's line
+        foreach (Runner r in runners) r.edge = UIRouteLine.Make("Track edge " + r.name, overlay, new Color(0.08f, 0.08f, 0.08f, 0.55f), r.me ? MyRouteEdgeWidth : RouteEdgeWidth);
         foreach (Runner r in runners)
         {
             r.viewFrom = 0;
             r.viewTo = Mathf.Min(r.times.Count, r.track.Count) - 1;
             r.viewOffset = 0f;
             if (r.times.Count > 0) endTime = Mathf.Max(endTime, r.times[r.times.Count - 1]);
-            r.line = UIRouteLine.Make("Track " + r.name, overlay, r.color, r.me ? 5f : 4f);
+            r.line = UIRouteLine.Make("Track " + r.name, overlay, r.color, r.me ? MyRouteWidth : RouteWidth);
             Image dot = CourseUI.Panel("Runner " + r.name, overlay, r.color);
             if (CourseUI.Skin != null && CourseUI.Skin.pill != null) dot.sprite = CourseUI.Skin.pill;
             dot.raycastTarget = false;
@@ -471,14 +518,18 @@ public class ContestReplay : MonoBehaviour
             RectTransform nav = CourseUI.Rect("Leg buttons", side);
             CourseUI.Place(nav, new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, top), new Vector2(424, 56));
             CourseUI.Row(nav.gameObject, 10, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
+            // From the whole course through the legs to the finish, and no further: no going round again (2026-11-29, the user)
             Button previous = CourseUI.Button("Previous", nav, "<", CourseUI.ButtonKind.Light, () => ShowRaceLeg(raceLeg - 1), 24);
-            Button whole = CourseUI.Button("Leg", nav, "Whole course", CourseUI.ButtonKind.Light, () => ShowRaceLeg(raceLeg + 1), 21);
+            Button whole = CourseUI.Button("Leg", nav, "Whole course", CourseUI.ButtonKind.Light, () => ShowRaceLeg(raceLeg == 0 ? 1 : 0), 21);
             Button next = CourseUI.Button("Next", nav, ">", CourseUI.ButtonKind.Light, () => ShowRaceLeg(raceLeg + 1), 24);
+            previousLegButton = previous;
+            nextLegButton = next;
             CourseUI.Size(previous, 56, 70);
             CourseUI.Size(whole, 56, 264);
             CourseUI.Size(next, 56, 70);
             raceLegTitle = whole.GetComponentInChildren<TextMeshProUGUI>(true);
-            HoverTip.Add(whole, "One leg at a time: everyone starts the leg together, so you can compare the route choices and the leg times. Arrow keys work too.");
+            HoverTip.Add(whole, "Click for one leg at a time, and again for the whole course. The arrows (and arrow keys) go leg by leg from the start to the finish.");
+            ShowLegButtons(raceLeg, 0, raceLegs);
             top -= 70f;
         }
 
@@ -658,6 +709,11 @@ public class ContestReplay : MonoBehaviour
             }
             r.line.gameObject.SetActive(r.shown);
             r.line.Set(shown, false);
+            if (r.edge != null)
+            {
+                r.edge.gameObject.SetActive(r.shown);
+                r.edge.Set(shown, false);
+            }
             r.dot.gameObject.SetActive(r.shown && any && !(routesOnly && time >= endTime));
             r.dot.anchorMin = r.dot.anchorMax = at;
             r.dot.anchoredPosition = Vector2.zero;
@@ -734,7 +790,8 @@ public class ContestReplay : MonoBehaviour
     void ShowRaceLeg(int leg)
     {
         if (raceLegs <= 0) return;
-        raceLeg = ((leg % (raceLegs + 1)) + raceLegs + 1) % (raceLegs + 1);
+        raceLeg = Mathf.Clamp(leg, 0, raceLegs);
+        ShowLegButtons(raceLeg, 0, raceLegs);
         endTime = 0f;
         foreach (Runner r in runners)
         {
@@ -798,6 +855,8 @@ public class ContestReplay : MonoBehaviour
         Button previous = CourseUI.Button("Previous", nav, "<  Leg", CourseUI.ButtonKind.Light, () => ShowLeg(legIndex - 1), 22);
         legTitle = CourseUI.Text("Leg", nav, "", 26, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
         Button next = CourseUI.Button("Next", nav, "Leg  >", CourseUI.ButtonKind.Light, () => ShowLeg(legIndex + 1), 22);
+        previousLegButton = previous;
+        nextLegButton = next;
         CourseUI.Size(previous, 60, 130);
         CourseUI.Size(legTitle, 60, 140);
         CourseUI.Size(next, 60, 130);
@@ -817,7 +876,9 @@ public class ContestReplay : MonoBehaviour
     void ShowLeg(int index)
     {
         if (legNumbers.Count == 0) return;
-        legIndex = (index % legNumbers.Count + legNumbers.Count) % legNumbers.Count;
+        // From the first leg to the last and no further: no going round again (2026-11-29, the user)
+        legIndex = Mathf.Clamp(index, 0, legNumbers.Count - 1);
+        ShowLegButtons(legIndex, 0, legNumbers.Count - 1);
         int number = legNumbers[legIndex];
         legTitle.text = "Leg " + number;
         foreach (UIRouteLine line in legLines) if (line != null) Destroy(line.gameObject);
@@ -842,9 +903,10 @@ public class ContestReplay : MonoBehaviour
             foreach (CoursePoint p in route.points) uv.Add(UV(p));
             if (number < controls.Count) uv.Add(UV(controls[number]));
             Color colour = RouteChoiceGame.Colours[Mathf.Clamp(route.colour, 0, RouteChoiceGame.Colours.Length - 1)];
-            UIRouteLine edge = UIRouteLine.Make("Edge " + i, overlay, new Color(0.08f, 0.08f, 0.08f, 0.6f), fastest ? 10f : 7f);
+            // As thick as in the route choice game, the fastest thickest (2026-11-29, the user: a bit too thin)
+            UIRouteLine edge = UIRouteLine.Make("Edge " + i, overlay, new Color(0.08f, 0.08f, 0.08f, 0.6f), fastest ? 14f : 10.5f);
             edge.Set(uv, false);
-            UIRouteLine line = UIRouteLine.Make("Route " + i, overlay, colour, fastest ? 7f : 4.5f);
+            UIRouteLine line = UIRouteLine.Make("Route " + i, overlay, colour, fastest ? 9f : 6.5f);
             line.Set(uv, false);
             if (fastest) { edge.transform.SetAsLastSibling(); line.transform.SetAsLastSibling(); }
             legLines.Add(edge);
@@ -892,6 +954,13 @@ public class ContestReplay : MonoBehaviour
         text.fontSizeMin = 11;
         text.fontSizeMax = 23;
         CourseUI.Stretch(text.rectTransform, 36, 12, 8, 8);
+    }
+
+    // The < and > buttons only where there is somewhere to go
+    void ShowLegButtons(int at, int first, int last)
+    {
+        if (previousLegButton != null) previousLegButton.interactable = at > first;
+        if (nextLegButton != null) nextLegButton.interactable = at < last;
     }
 
     // ---- Every frame ----

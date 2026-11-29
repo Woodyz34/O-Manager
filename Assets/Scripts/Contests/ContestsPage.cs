@@ -888,7 +888,7 @@ public class ContestsPage : MonoBehaviour
         void ShowWatch()
         {
             if (watch == null) return;
-            string what = c.RouteChoice ? "See route choices" : "Watch GPS replay";
+            string what = "See route choices";
             CourseUI.SetButtonText(watch, !kept ? "GPS routes deleted" : what + " (" + picked.Count + ")");
             watch.interactable = kept && picked.Count > 0;
             if (routes != null) routes.interactable = kept && picked.Count > 0;
@@ -942,7 +942,7 @@ public class ContestsPage : MonoBehaviour
         string keptText = board.replaysUntil <= 0 ? "" : kept
             ? "GPS routes are kept until " + DateTimeOffset.FromUnixTimeMilliseconds(board.replaysUntil).LocalDateTime.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture) + "."
             : "The GPS routes of this contest have been deleted.";
-        TextMeshProUGUI keep = CourseUI.Text("Kept", body, (c.RouteChoice ? "Pick runners on the right, then see their picks leg by leg. " : "Pick runners on the right, then see their routes or watch the replay: the whole course or one leg at a time. ") + keptText,
+        TextMeshProUGUI keep = CourseUI.Text("Kept", body, (c.RouteChoice ? "Pick runners on the right, then see their picks leg by leg. " : "Pick runners on the right, then see their route choices: the whole course or one leg at a time (the replay is there too). ") + keptText,
             18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
         keep.enableAutoSizing = true;
         keep.fontSizeMin = 13;
@@ -966,15 +966,11 @@ public class ContestsPage : MonoBehaviour
             CourseUI.Place((RectTransform)hideAll.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(222, 34), new Vector2(170, 64));
             HoverTip.Add(hideAll, "Pick nobody, then tick the runners you want to see");
         }
-        watch = CourseUI.Button("Watch", body, "", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), false), 24);
+        watch = CourseUI.Button("Watch", body, "", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), true), 24);
         CourseUI.Place((RectTransform)watch.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 34), new Vector2(400, 64));
-        if (!c.RouteChoice && kept)
-        {
-            // Only the route choices: everyone's whole route at once, no replay (2026-11-26, the user)
-            routes = CourseUI.Button("Routes", body, "See route choices", CourseUI.ButtonKind.Secondary, () => OpenReplays(c, board, new List<ContestRow>(picked), true), 22);
-            CourseUI.Place((RectTransform)routes.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-456, 34), new Vector2(300, 64));
-            HoverTip.Add(routes, "The picked runners' whole routes on the map at once, without the replay. One leg at a time with the arrows.");
-        }
+        // Races open on everyone's whole routes, leg by leg, like the route choice game; the replay is a button in there
+        // (2026-11-29, the user: no replay running, just clearly which route choices they took)
+        if (!c.RouteChoice) HoverTip.Add(watch, "The picked runners' whole routes on the map, the whole course or one leg at a time. The Replay button in there plays the race.");
         ShowWatch();
     }
 
