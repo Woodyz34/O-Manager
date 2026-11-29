@@ -21,6 +21,8 @@ public class TvWorldView : MonoBehaviour
     public string mapId;
     public TvWorld world;
     public Camera cam;
+    // About how much the world's meshes take on the graphics card, so TvDirector knows how many it can keep
+    public long GpuBytes { get; private set; }
     Light sun;
     RenderTexture texture;
     readonly List<Material> materials = new List<Material>();
@@ -453,6 +455,9 @@ public class TvWorldView : MonoBehaviour
         view.mapId = map.id;
         view.world = world;
         view.Make();
+        long bytes = 0;
+        foreach (MeshArrays m in arrays) bytes += (long)m.count * (m.HasUvs ? 44 : 28) + (long)m.IndexCount * (m.count <= 65535 ? 2 : 4);
+        view.GpuBytes = bytes;
         // The meshes go to the graphics card a few at a time, a little every frame, so the race never stops for it
         var frame = System.Diagnostics.Stopwatch.StartNew();
         long onMain = 0;
@@ -559,7 +564,8 @@ public class TvWorldView : MonoBehaviour
                 texture.Release();
                 Destroy(texture);
             }
-            texture = new RenderTexture(width, height, 24, RenderTextureFormat.Default) { name = "TV", antiAliasing = 4 };
+            int smoothing = RunSettings.Level <= RunSettings.Quality.Medium ? 2 : 4;
+            texture = new RenderTexture(width, height, 24, RenderTextureFormat.Default) { name = "TV", antiAliasing = smoothing };
             cam.targetTexture = texture;
             cam.aspect = width / (float)height;
         }
@@ -593,8 +599,13 @@ public class TvWorldView : MonoBehaviour
         savedProjection = QualitySettings.shadowProjection;
         QualitySettings.shadowDistance = 130f;
         QualitySettings.shadows = ShadowQuality.All;
-        QualitySettings.shadowCascades = 4;
-        QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+        // On Low and Medium graphics ("Run it yourself" settings) the TV's shadows are drawn in two steps instead of
+        // four and a little coarser: the shadows are most of the TV's drawing, and the map runs beside it (2026-11-29,
+        // Anders: the race lagged a little while the TV was on)
+        bool light = RunSettings.Level <= RunSettings.Quality.Medium;
+        QualitySettings.shadowCascades = light ? 2 : 4;
+        QualitySettings.shadowResolution = light ? ShadowResolution.High : ShadowResolution.VeryHigh;
+        sun.shadowResolution = light ? LightShadowResolution.High : LightShadowResolution.VeryHigh;   // the light's own setting wins over QualitySettings
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         sun.enabled = true;
     }

@@ -849,6 +849,10 @@ public class RelayRace : MonoBehaviour, IRaceStats
         PackRunning pack = local != null && local.agentMovement != null ? local.agentMovement.packRunning : null;
         string text = waitMessage != "" ? waitMessage : legMessage;
         if (legMessage != "" && waitMessage == "") text += DrawTimeLeft();
+        // The TV worlds of the course are built before the start (TvDirector): how far that has come
+        TvDirector tv = TvDirector.Active;
+        if (legMessage != "" && tv != null && tv.Preloading && tv.PreloadTotal > 0)
+            text += "\n<size=80%><color=#5B7563>Getting the TV cameras ready: " + tv.PreloadBuilt + " of " + tv.PreloadTotal + "</color></size>";
         if (text == "" && pack != null) text = pack.Status;
         if (text == "" && pack != null && LegIsStraight)
         {
