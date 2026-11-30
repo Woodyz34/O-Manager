@@ -42,6 +42,12 @@ public class PathfindingManager : MonoBehaviour
 
     public void Awake()
     {
+        // A spectator with no map for the race can come here without points: nothing to set up then
+        if (controlPoints == null || controlPoints.Count == 0 || controlPoints[0] == null)
+        {
+            Debug.LogWarning("PathfindingManager: no course points, the map is not set up");
+            return;
+        }
         startPoint = controlPoints[0].transform.position;
         
         LoadGridData();
