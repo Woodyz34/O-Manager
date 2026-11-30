@@ -40,14 +40,14 @@ public class TvStickFigure
     // The map stays in one hand (the left for most runners); the other hand punches
     public int mapHand { get => gait.mapHand; set => gait.mapHand = value; }
 
-    public TvStickFigure(Transform parent, string name, Color color, int seed)
+    public TvStickFigure(Transform parent, string name, Color color, int seed, bool? female = null)
     {
         MakeShared();
         root = new GameObject("Runner " + name);
         root.transform.SetParent(parent, false);
         var random = new System.Random(seed);
         Color32 c = color;
-        TvHuman.Look look = TvHuman.RunnerLook(random, new TvColor(c.r, c.g, c.b));
+        TvHuman.Look look = TvHuman.RunnerLook(random, new TvColor(c.r, c.g, c.b), 2, female);
         TvHuman.Body body = TvHuman.Make(look);
         gait = new TvRunnerGait(body, random);
 

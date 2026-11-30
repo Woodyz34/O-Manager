@@ -51,6 +51,11 @@
 //   ranking                      the world ranking (2026-11-24): the best players of the last 30 days, overall and
 //                                per game and map type, see "World ranking" below; brings it up to date first
 //   rankHistory { player }       one player's ranking day by day, for the line chart, and their wins of all time
+//   relaySubmit { id, name, seconds }   the Monday Relay (2026-11-29): my team's time when it finished the last leg.
+//                                id "m2026-11-30_relay-forest" or "..._relay-sprint"; from 21:00 that Monday (Swedish
+//                                time) until 3 hours after the day ends; once per player. Counts in the world ranking.
+//   relayStatus { id }           how many teams of that Monday Relay have finished, and when the last one did (the
+//                                main menu shows "Completed" when it is over)
 //
 // The world ranking is kept in:
 //   Private custom data "contests_rank"         key "window": the contests of the last RANK_DAYS days with every
@@ -63,12 +68,13 @@ const { DataApi } = require("@unity-services/cloud-save-1.4");
 
 const KINDS = {
   w: ["rc-forest", "rc-sprint", "race-forest", "race-sprint", "run-forest", "run-sprint"],
-  d: ["rc", "race", "run"]
+  d: ["rc", "race", "run"],
+  m: ["relay-forest", "relay-sprint"]    // the Monday Relay (a lobby race, MondayRelay.cs in the game): only for the ranking
 };
 // Kinds that are no longer run, still known so their prizes are paid and their data cleaned up
 const OLD_KINDS = ["rc-forest", "rc-sprint", "race-forest", "race-sprint"];
 
-function kindsOf(span) { return span === "w" ? KINDS.w : KINDS.d.concat(OLD_KINDS); }
+function kindsOf(span) { return span === "w" ? KINDS.w : span === "m" ? KINDS.m : KINDS.d.concat(OLD_KINDS); }
 
 // A sprint map or a forest map: in the kind, or for the daily contests drawn from the id
 function isSprint(id) {
@@ -87,7 +93,7 @@ const CLEAN_DAYS = 45;             // how far back clean-up looks (in case nobod
 const KEEP_DAYS = 30;              // the leaderboard (names and results) is kept this long for late prize claims
 // How long the replays (GPS routes) and the course are kept after the end (2026-11-24, the user: "radera dem en
 // vecka efter eller en månad efter"): daily contests 7 days, weekly 30 days
-const REPLAY_DAYS = { d: 7, w: 30 };
+const REPLAY_DAYS = { d: 7, w: 30, m: 30 };
 const MAX_REPLAY_PLAYERS = 10;
 
 function replaysUntil(id) { return endOf(id) + REPLAY_DAYS[id[0]] * 86400000; }
@@ -112,7 +118,11 @@ const PRIZES = {
   w: { top: [800, 500, 350], topGrowth: [50, 25, 15], tookPart: 200, everyone: 8, fourth: 80,
        packs: [["weekly"], ["daily", "normal"], ["daily"]], next: [200], growth: 0, share: [0, 0, 0] },
   d: { top: [500, 300, 200], topGrowth: [30, 12, 8], tookPart: 100, everyone: 4, fourth: 80,
-       packs: [["daily"], ["daily"], ["daily"]], next: [100], growth: 0, share: [0, 0, 0] }
+       packs: [["daily"], ["daily"], ["daily"]], next: [100], growth: 0, share: [0, 0, 0] },
+  // The Monday Relay pays no prizes from here (the game pays the race money as in any lobby race); only so standings()
+  // works on its boards
+  m: { top: [0, 0, 0], topGrowth: [0, 0, 0], tookPart: 0, everyone: 0, fourth: 80,
+       packs: [[], [], []], next: [0], growth: 0, share: [0, 0, 0] }
 };
 
 module.exports = async ({ params, context, logger }) => {
@@ -136,6 +146,8 @@ module.exports = async ({ params, context, logger }) => {
     case "recent": return await recent(api, context, me, now, logger);
     case "ranking": return await ranking(api, context, me, now, logger);
     case "rankHistory": return await rankHistory(api, context, payload);
+    case "relaySubmit": return await relaySubmit(api, context, me, payload, now);
+    case "relayStatus": return await relayStatus(api, context, payload);
     default: throw new Error("Unknown action " + action);
   }
 };
@@ -199,7 +211,7 @@ function periods(utcMs) {
 
 // When a contest id ends (UTC ms), worked out from the id itself
 function endOf(id) {
-  let match = /^d(\d{4})-(\d{2})-(\d{2})_/.exec(id);
+  let match = /^[dm](\d{4})-(\d{2})-(\d{2})_/.exec(id);
   if (match) return fromSwedish(+match[1], +match[2] - 1, +match[3] + 1);
   match = /^w(\d{4})-(\d{2})_/.exec(id);
   if (match) {
@@ -214,7 +226,7 @@ function endOf(id) {
 
 function checkId(id) {
   id = String(id || "");
-  const match = /^([wd])[0-9-]{7,10}_([a-z-]+)$/.exec(id);
+  const match = /^([wdm])[0-9-]{7,10}_([a-z-]+)$/.exec(id);
   if (!match || kindsOf(match[1]).indexOf(match[2]) < 0) throw new Error("Bad contest id");
   return id;
 }
@@ -382,6 +394,7 @@ function finishedIds(now, minAge, daysBack) {
     const p = periods(now - k * 86400000);
     add(p.w.id);
     add(p.d.id);
+    if (swedish(p.d.startsAt + 43200000).getUTCDay() === 1) add("m" + p.d.id.substring(1));   // a Monday: its relay
   }
   return ids;
 }
@@ -475,6 +488,7 @@ function mapOf(courseJson) {
 
 async function start(api, context, me, payload, now) {
   const id = checkId(payload.id);
+  if (id[0] === "m") throw new Error("Bad contest id");   // the Monday Relay is not started here
   if (!isCurrent(id, now)) throw new Error("This contest is over");
   const name = String(payload.name || "Runner").replace(/[<>\n\r\t]/g, "").trim().substring(0, MAX_NAME) || "Runner";
   const maps = String(payload.maps || "").split(",").map(x => x.trim()).filter(x => x);
@@ -502,6 +516,7 @@ async function start(api, context, me, payload, now) {
 
 async function submit(api, context, me, payload, now) {
   const id = checkId(payload.id);
+  if (id[0] === "m") throw new Error("Bad contest id");   // the Monday Relay hands in with relaySubmit
   const end = endOf(id);
   if (end > 0 && now > end + LATE_MINUTES * 60000) throw new Error("Too late to hand in");
   const score = Math.max(0, Math.min(1000000, Math.round(Number(payload.score) || 0)));
@@ -604,6 +619,7 @@ async function recent(api, context, me, now, logger) {
   const days = Math.max(REPLAY_DAYS.d, REPLAY_DAYS.w) + 7;
   const ids = finishedIds(now, 0, days).filter(id => {
     if (now > replaysUntil(id)) return false;
+    if (id[0] === "m") return false;   // the Monday Relay is not a contest of the contests page
     const kind = id.substring(id.indexOf("_") + 1);
     return KINDS[id[0]].indexOf(kind) >= 0 || ran.indexOf(id) >= 0;
   });
@@ -658,7 +674,7 @@ async function recent(api, context, me, now, logger) {
 // are then added to their ranking history (kept for years, for the line chart).
 
 const RANK_DAYS = 30;
-const RANK_WEIGHT = { d: 1, w: 2 };
+const RANK_WEIGHT = { d: 1, w: 2, m: 2 };
 const RANK_FULL = 4;
 const RANK_MIN_FINISHERS = 2;
 const RANK_LOADS_PER_CALL = 400;   // contest boards read per call (the first time reads 30 days back, ~250 boards, most of them empty)
@@ -666,13 +682,15 @@ const RANK_TOP = 200;              // rows sent per list (plus my own row)
 const RANK_HIST_SHARDS = 32;
 const RANK_HIST_KEEP = 3650;       // days of history per player
 const RANK_GAMES = ["rc", "race", "run"];
-const RANK_LISTS = ["overall", "rc", "race", "run", "rc-forest", "rc-sprint", "race-forest", "race-sprint", "run-forest", "run-sprint"];
+// "relay": the Monday Relay (2026-11-29, the user), its own lists; it is not part of "overall" (the three contest games)
+const RANK_LISTS = ["overall", "rc", "race", "run", "rc-forest", "rc-sprint", "race-forest", "race-sprint", "run-forest", "run-sprint",
+  "relay", "relay-forest", "relay-sprint"];
 
 function gameOf(id) { return id.substring(id.indexOf("_") + 1).split("-")[0]; }
 // Wins by list (2026-11-26): x.k[list] = [weekly, daily] for "rc", "rc-forest", "rc-sprint", "race", ... "run-sprint"
 function addWin(x, type, game, sprint) {
   if (!x.k) x.k = {};
-  const i = type === "w" ? 0 : 1;
+  const i = type === "d" ? 1 : 0;   // the Monday Relay counts with the weekly wins of its own list
   for (const key of [game, game + "-" + (sprint ? "sprint" : "forest")]) {
     const a = x.k[key] || (x.k[key] = [0, 0]);
     a[i]++;
@@ -907,4 +925,56 @@ async function rankHistory(api, context, payload) {
   const winsItem = await loadRankItem(api, context, "contests_rank", "wins");
   const x = winsItem.value && winsItem.value.players && winsItem.value.players[pid] ? winsItem.value.players[pid] : {};
   return { player: pid, days: list, wins: { ww: x.w || 0, wd: x.d || 0, rc: x.rc || 0, race: x.race || 0, run: x.run || 0, wk: winsOf(x) } };
+}
+
+// ---- The Monday Relay (2026-11-29, the user: "lägg till detta i world ranking som ett event") ----
+//
+// A lobby race every Monday at 21:00 Swedish time (MondayRelay.cs in the game). Each team (one player) hands in its
+// total time when it has run the last leg. A Monday Relay with at least RANK_MIN_FINISHERS teams counts in the world
+// ranking like a weekly contest (weight 2): 100 * winner's time / own time, in the lists "relay", "relay-forest" and
+// "relay-sprint". The board is kept like a contest's and cleaned up the same way.
+
+const RELAY_START_HOUR = 21;
+
+function relayStartOf(id) {
+  const match = /^m(\d{4})-(\d{2})-(\d{2})_/.exec(id);
+  if (!match) return 0;
+  return fromSwedish(+match[1], +match[2] - 1, +match[3]) + RELAY_START_HOUR * 3600000;
+}
+
+function checkRelayId(id) {
+  id = checkId(id);
+  if (id[0] !== "m") throw new Error("Bad contest id");
+  const match = /^m(\d{4})-(\d{2})-(\d{2})_/.exec(id);
+  const local = new Date(Date.UTC(+match[1], +match[2] - 1, +match[3]));
+  if (local.getUTCDay() !== 1) throw new Error("Bad contest id");   // only Mondays
+  return id;
+}
+
+async function relaySubmit(api, context, me, payload, now) {
+  const id = checkRelayId(payload.id);
+  // A little early is allowed (a test clock a few minutes off); a whole day early is not
+  if (now < relayStartOf(id) - 3600000) throw new Error("The relay has not started");
+  if (now > endOf(id) + LATE_MINUTES * 60000) throw new Error("Too late to hand in");
+  const seconds = Math.max(1, Math.min(86400, Math.round(Number(payload.seconds) || 0)));
+  const name = String(payload.name || "Runner").substring(0, MAX_NAME);
+  const { board } = await updateBoard(api, context, id, b => {
+    const e = b.entries[me];
+    if (e && e.state === "done") return { unchanged: true };   // the first time counts
+    b.entries[me] = { name, state: "done", score: 0, seconds, at: now };
+  });
+  return { rows: publicRows(standings(id, board), me) };
+}
+
+async function relayStatus(api, context, payload) {
+  const id = checkRelayId(payload.id);
+  const { board } = await loadBoard(api, context, id);
+  let finished = 0, lastAt = 0;
+  for (const key of Object.keys(board.entries)) {
+    const e = board.entries[key];
+    if (!e || e.state !== "done") continue;
+    finished++;
+    lastAt = Math.max(lastAt, e.at || 0);
+  }
+  return { id, finished, lastAt, startsAt: relayStartOf(id) };
 }

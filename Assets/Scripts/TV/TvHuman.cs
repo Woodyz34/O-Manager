@@ -1051,10 +1051,12 @@ public static class TvHuman
         { TvColor.Hex("#e8742a"), TvColor.Hex("#2b2b2b"), TvColor.Hex("#f2d23a"), TvColor.Hex("#4aa84a"), TvColor.Hex("#e8e6e0") };
 
     // An orienteer in a club's colours: a patterned suit top, long O-trousers (or shorts and long socks), studded shoes
-    public static Look RunnerLook(Random r, TvColor team, int detail = 2)
+    // female: the runner card's sex (2026-11-29, Anders: a man's leg should show a man), or null for a random one
+    public static Look RunnerLook(Random r, TvColor team, int detail = 2, bool? female = null)
     {
         var l = new Look { suit = true, detail = detail };
-        l.female = r.NextDouble() < 0.4;
+        bool randomFemale = r.NextDouble() < 0.4;   // drawn either way, so the rest of the look stays the same
+        l.female = female ?? randomFemale;
         l.height = l.female ? 1.6f + (float)r.NextDouble() * 0.15f : 1.71f + (float)r.NextDouble() * 0.16f;
         l.girth = 0.84f + (float)r.NextDouble() * 0.2f;
         l.skin = RunnerSkins[r.Next(RunnerSkins.Length)];

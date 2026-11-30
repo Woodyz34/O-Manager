@@ -368,6 +368,13 @@ public class MondayRelayLobby : MonoBehaviour
             List<CourseData> all = new List<CourseData>();
             try { all.AddRange(await CloudCourses.FetchCommunityAsync(true)); }
             catch (Exception e) { Debug.LogWarning("Monday relay: could not fetch the players' relays: " + e.Message); }
+            // The relays of this computer's player too, published or not (the course goes to the others in the lobby anyway)
+            try
+            {
+                foreach (CourseData course in CourseLibrary.Mine())
+                    if (course != null && course.IsRelay() && !all.Exists(c => c != null && c.id == course.id)) all.Add(course);
+            }
+            catch (Exception e) { Debug.LogWarning("Monday relay: could not read my own relays: " + e.Message); }
             foreach (CourseData course in all) if (course != null && !string.IsNullOrEmpty(course.id)) found[course.id] = course;
             foreach (CourseData course in CourseLibrary.BuiltIn) if (course != null && !string.IsNullOrEmpty(course.id)) found[course.id] = course;
 

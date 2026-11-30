@@ -255,6 +255,8 @@ public static class CompetitionFlow
             ImposterOverlay.Instance.HideRoleChip();
         }
         GameAnalytics.RecordRace("race_finished", "seconds", Mathf.RoundToInt(PlayedSeconds));
+        // The Monday Relay is over for this week: the main menu says Completed (MondayRelayCard)
+        if (MondayRelay.Active) MondayRelay.MarkDone(MondayRelay.ActiveEvent);
         EndScreenUI.Show();
     }
 

@@ -289,6 +289,20 @@ public static class ContestCloud
         return result;
     }
 
+    // The Monday Relay (2026-11-29): my team's total time, handed in when it has run the last leg. Counts in the world
+    // ranking ("relay" lists). id: MondayRelay.ContestId.
+    public static async Task RelaySubmitAsync(string id, string name, int seconds)
+    {
+        await Call("relaySubmit", new { id, name, seconds });
+    }
+
+    // How many teams have finished this Monday Relay, and when the last one did (unix ms, 0 = none)
+    public static async Task<(int finished, long lastAt)> RelayStatusAsync(string id)
+    {
+        JObject output = await Call("relayStatus", new { id });
+        return ((int?)output["finished"] ?? 0, (long?)output["lastAt"] ?? 0L);
+    }
+
     public static async Task<List<ContestPaid>> ClaimAsync()
     {
         JObject output = await Call("claim", null);
