@@ -181,7 +181,25 @@ public static class MapPictureFiles
     // ---- In the editor only: the PNGs and whether the ready file still matches them ----
 
     public static string ProjectRoot => Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-    public static string SourceFolder => Path.Combine(ProjectRoot, FolderName);
+    // An editor clone (ParrelSync, "O-Manager_clone_0") shares only Assets, Packages and ProjectSettings with the real
+    // project, so its own MapPictures folder is missing: then the real project's folder next to it is used
+    // (2026-11-30: the second player in a Monday relay test got no map picture)
+    public static string SourceFolder
+    {
+        get
+        {
+            string own = Path.Combine(ProjectRoot, FolderName);
+            if (Directory.Exists(own)) return own;
+            string root = ProjectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var clone = System.Text.RegularExpressions.Regex.Match(root, @"^(.*)_clone_\d+$");
+            if (clone.Success)
+            {
+                string original = Path.Combine(clone.Groups[1].Value, FolderName);
+                if (Directory.Exists(original)) return original;
+            }
+            return own;
+        }
+    }
     public static string SourcePng(string id) => Path.Combine(SourceFolder, id, "picture.png");
 
     // A ready file is up to date when it was made from a PNG of the same length and contents. The contents are only

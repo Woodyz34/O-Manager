@@ -135,6 +135,13 @@ public static class MapPackages
             texture = LoadTexture(MapPictureFiles.SourcePng(id), false);
             if (texture != null) { width = texture.width; height = texture.height; }
         }
+        if (texture == null)
+        {
+            // No PNG here, but a ready file (older or not): better than no map at all
+            texture = MapPictureFiles.Load(MapPictureFiles.ReadyFile(id), out MapPictureFiles.Header header);
+            width = header.pictureWidth;
+            height = header.pictureHeight;
+        }
 #else
         texture = MapPictureFiles.Load(MapPictureFiles.ReadyFile(id), out MapPictureFiles.Header header);
         width = header.pictureWidth;
