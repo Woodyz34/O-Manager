@@ -1302,7 +1302,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             // Denna spelare tillhör inte denna peer
             return;
         }
-        Debug.Log("ResetAfterAllReached (lokal spelare)");
         var agent = GetComponent<AgentMovement>();
         
         if (agent == null)
@@ -1333,21 +1332,18 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             agent.WorldToGridPositionCentered(agent.pathfindingManager.controlPoints[agent.currentKontroll].position)
         );
 
-        Debug.Log($"{name}: RPC_ResetAfterAllReached kördes");
     }
 
     [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
     public void RPC_SetHasReachedControl()
     {
         hasReachedControl = true;
-        Debug.Log($"{name} satte hasReachedControl = true på SERVERN");
     }
 
     [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
     public void RPC_SetHasDrawn()
     {
         hasDrawn = true;
-        Debug.Log($"{name} satte hasDrawn = true på SERVERN");
     }
 
     private void RunAfterAllDrawnedLocally()
@@ -1376,7 +1372,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     private void ContinueAfterAllDrawn()
     {
-        Debug.Log("RunAfterdrawned (lokal spelare)");
         var agent = GetComponent<AgentMovement>();
         if (agent == null)
         {
@@ -1397,7 +1392,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             RelayRace.Active.OnAllDrawn(agent);
         }
 
-        Debug.Log($"{name}: RPC_RunAfterAllDrawned kördes");
     }
 
 
@@ -1679,7 +1673,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     public void RPC_SeeResult()
     {
         Clock clock = GetComponent<Clock>();
-        Debug.Log(clock + " clock");
         clock.finishTime.gameObject.SetActive(false);
         clock.EndScreen.SetActive(false);
         clock.HideMultiPlayerEndScreen();

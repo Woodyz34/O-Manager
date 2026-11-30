@@ -429,10 +429,6 @@ public class CameraController : MonoBehaviour
 
     public void FocusOnSegment(Vector2Int start, Vector2Int end)
     {
-        Debug.Log(start);
-        Debug.Log(end);
-        Debug.Log(pathManager);
-        Debug.Log(cam);
         if(pathManager == null)
         {
             pathManager = FindObjectOfType<PathfindingManager>();

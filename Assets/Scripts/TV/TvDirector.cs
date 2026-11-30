@@ -11,7 +11,10 @@ using UnityEngine;
 //  - a runner coming to a TV control: from when the TV camera can see it, through the punch, until it is out of
 //    sight again; then straight back to the map. Nothing is shown while no runner is in the picture.
 //  - the start: the first seconds of every runner that sets off
-// The 3D worlds are built ahead, while the runners are on their way, and only a few are kept at a time.
+// The 3D worlds of the whole course are built before the start, while the teams pick their runners and draw the
+// first leg (2026-11-29, Anders: a world took 3-4 s to build in the middle of the race, the TV showed black meanwhile
+// and the race lagged). As many are kept as the computer has room for (MemoryBudget); the ones that do not fit are
+// built ahead during the race, as before, while the runners are on their way.
 // Lives on the RelayRace's object, so it goes when the race does.
 public class TvDirector : MonoBehaviour
 {
@@ -25,7 +28,8 @@ public class TvDirector : MonoBehaviour
     const float StartOut = 45f;                     // metres from the start: the runners are followed well down the first leg
     const float LongestShot = 25f, Linger = 0.1f;   // real seconds
     const float ShownWithin = 100f;                                             // runners this near are in the 3D world
-    const int WorldsKept = 3;
+    const int WorldsKept = 3;                       // always room for at least this many, whatever MemoryBudget says
+    const long GuessedWorldBytes = 220L << 20;      // a forest world before any is built: about 5 million corners
 
     enum Pass { None, In, Done }
 
@@ -404,6 +408,8 @@ public class TvDirector : MonoBehaviour
             current = null;
             produced = 0;
             SetPace(false);
+            // The teams pick their runners: time to build the course's 3D worlds, so none has to be built mid-race
+            if (race != null && race.Route != null) Preload(race);
             return;
         }
         if (race.Leg != producedLeg) BeginLeg(race);
@@ -735,6 +741,12 @@ public class TvDirector : MonoBehaviour
             Build(current);
             return;
         }
+        // Nobody out running yet: the rest of the course's worlds, before the start
+        if (!preloadDone && running.Count == 0 && RelayRace.Active != null)
+        {
+            Preload(RelayRace.Active);
+            if (building) return;
+        }
         if (now < nextPlan) return;
         nextPlan = now + 0.25f;
         // The start of the leg is always needed; then the TV control the runners reach next
@@ -778,21 +790,188 @@ public class TvDirector : MonoBehaviour
         if (next != null) Build(next);
     }
 
-    async void Build(Spot spot)
+    // ---- How many worlds the computer has room for ----
+
+    // The graphics card memory the TV worlds may take: two fifths of the card, but at most 15 % of the computer's memory
+    // (a card built into the processor shares it), between 600 MB and 3 GB
+    static long budget = -1;
+    static long MemoryBudget
+    {
+        get
+        {
+            if (budget >= 0) return budget;
+            long vram = SystemInfo.graphicsMemorySize, ram = SystemInfo.systemMemorySize;   // MB
+            long mb = vram > 0 ? vram * 2 / 5 : 800;
+            if (ram > 0) mb = System.Math.Min(mb, ram * 3 / 20);
+            mb = System.Math.Max(600, System.Math.Min(3000, mb));
+            budget = mb << 20;
+            Debug.Log($"TvDirector: room for {mb} MB of TV worlds ({vram} MB graphics card, {ram} MB memory)");
+            return budget;
+        }
+    }
+
+    int KeptCount()
+    {
+        int kept = 0;
+        foreach (Spot spot in spots) if (spot.view != null) kept++;
+        return kept;
+    }
+
+    long UsedBytes()
+    {
+        long used = 0;
+        foreach (Spot spot in spots) if (spot.view != null) used += spot.view.GpuBytes;
+        return used;
+    }
+
+    // What the next world will likely take: as much as the biggest one so far
+    long ExpectedBytes()
+    {
+        long most = 0;
+        foreach (Spot spot in spots) if (spot.view != null) most = System.Math.Max(most, spot.view.GpuBytes);
+        return most > 0 ? most : GuessedWorldBytes;
+    }
+
+    bool RoomForOneMore() => KeptCount() < WorldsKept || UsedBytes() + ExpectedBytes() <= MemoryBudget;
+
+    // ---- Before the start: every world of the course ----
+
+    List<Spot> preloadQueue;
+    bool preloadDone;
+    int preloadTotal;
+    float preloadStarted;
+
+    // True until every world that fits has been built before the start
+    public bool Preloading => !preloadDone && preloadQueue != null;
+    public int PreloadTotal => preloadTotal;
+    public int PreloadBuilt => preloadQueue != null ? preloadTotal - preloadQueue.Count : 0;
+
+    // Builds the worlds of the course one after the other: the start, the TV controls in the order the teams come to
+    // them, then the finish. Called while nobody is out running yet.
+    void Preload(RelayRace race)
+    {
+        if (preloadDone || building) return;
+        if (preloadQueue == null && !PlanPreload(race)) return;
+        while (preloadQueue.Count > 0 && (preloadQueue[0].view != null || preloadQueue[0].failed)) preloadQueue.RemoveAt(0);
+        if (preloadQueue.Count == 0)
+        {
+            preloadDone = true;
+            Debug.Log($"TvDirector: all {preloadTotal} TV worlds built before the start in {Time.realtimeSinceStartup - preloadStarted:0.0} s, {UsedBytes() >> 20} MB");
+            return;
+        }
+        if (!RoomForOneMore())
+        {
+            preloadDone = true;
+            Debug.Log($"TvDirector: {KeptCount()} of {preloadTotal} TV worlds built before the start ({UsedBytes() >> 20} MB, room for {MemoryBudget >> 20} MB); "
+                      + "the rest are built during the race");
+            return;
+        }
+        Build(preloadQueue[0], false);
+    }
+
+    // Where every world of the course is and which way its camera looks: worked out from the legs this team runs
+    bool PlanPreload(RelayRace race)
+    {
+        CourseData full = race.Course;
+        if (full == null || full.legs <= 0) return false;
+        var routes = new List<List<CoursePoint>>();
+        try
+        {
+            for (int l = 0; l < full.legs; l++)
+            {
+                LegRoute r = full.Route(l, race.BranchesOfLeg(l));
+                routes.Add(r != null && r.course != null ? r.course.AllPoints() : null);
+            }
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("TvDirector: could not work out the legs ahead: " + e);
+            preloadDone = true;
+            return false;
+        }
+        List<CoursePoint> first = routes.Count > 0 ? routes[0] : null;
+        if (first == null || first.Count == 0) return false;
+        preloadStarted = Time.realtimeSinceStartup;
+        preloadQueue = new List<Spot>();
+        HostSettings.Values settings = HostSettings.Current;
+
+        // The start of the first leg
+        if (startSpot.view == null)
+        {
+            // Before the first leg; later BeginLeg has already put the start of the leg on now
+            if (producedLeg < 0)
+            {
+                startSpot.point = first[0];
+                CameraSide(startSpot, first, 0);
+            }
+            preloadQueue.Add(startSpot);
+        }
+        // The TV controls, in the order of the first leg each is on
+        var order = new List<(int leg, int index, Spot spot)>();
+        foreach (Spot spot in spots)
+        {
+            if (spot.start || spot == finishSpot || spot.view != null) continue;
+            int leg = -1, index = -1;
+            for (int l = 0; l < routes.Count && leg < 0; l++)
+            {
+                List<CoursePoint> points = routes[l];
+                if (points == null) continue;
+                for (int i = 1; i < points.Count; i++)
+                {
+                    if (!Same(points[i], spot.point)) continue;
+                    leg = l;
+                    index = i;
+                    // The camera on the side the runners of that leg come in and go out on (BeginLeg does the same)
+                    if (spot.camE == 0f && spot.camN == 0f) CameraSide(spot, points, i);
+                    break;
+                }
+            }
+            // Not on this team's legs (another fork): last, it may still be shown when another team runs there
+            order.Add((leg < 0 ? int.MaxValue : leg, index, spot));
+        }
+        order.Sort((a, b) => a.leg != b.leg ? a.leg.CompareTo(b.leg) : a.index.CompareTo(b.index));
+        foreach (var o in order) preloadQueue.Add(o.spot);
+        // The finish of the first leg that shows it, unless a TV control stands there already
+        if (finishSpot.view == null)
+        {
+            for (int l = 0; l < routes.Count; l++)
+            {
+                List<CoursePoint> points = routes[l];
+                bool shown = settings.tvFinishEveryLeg || l == full.legs - 1;
+                if (!shown || points == null || points.Count < 2) continue;
+                CoursePoint finish = points[points.Count - 1];
+                bool tv = false;
+                foreach (Spot spot in spots) if (!spot.start && spot != finishSpot && Same(spot.point, finish)) tv = true;
+                if (tv) break;
+                // BeginLeg moves the finish here again on the legs it is shown, so the world is kept then
+                if (producedLeg < 0) finishSpot.point = finish;
+                if (Same(finishSpot.point, finish))
+                {
+                    CameraSide(finishSpot, points, points.Count - 1);
+                    preloadQueue.Add(finishSpot);
+                }
+                break;
+            }
+        }
+        preloadTotal = preloadQueue.Count;
+        Debug.Log($"TvDirector: building {preloadTotal} TV worlds before the start");
+        return true;
+    }
+
+    async void Build(Spot spot, bool makeRoom = true)
     {
         building = true;
         spot.building = true;
-        // Room for the new one: the world shown longest ago goes
-        int kept = 0;
-        Spot oldest = null;
-        foreach (Spot other in spots)
+        // Room for the new one: the worlds shown longest ago go, as many as needed to keep within the computer's room
+        while (makeRoom && KeptCount() >= WorldsKept && !RoomForOneMore())
         {
-            if (other.view == null) continue;
-            kept++;
-            if (other != current && (oldest == null || other.lastUsed < oldest.lastUsed)) oldest = other;
-        }
-        if (kept >= WorldsKept && oldest != null)
-        {
+            Spot oldest = null;
+            foreach (Spot other in spots)
+            {
+                if (other.view == null) continue;
+                if (other != current && (oldest == null || other.lastUsed < oldest.lastUsed)) oldest = other;
+            }
+            if (oldest == null) break;
             Destroy(oldest.view.gameObject);
             oldest.view = null;
         }
