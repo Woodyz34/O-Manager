@@ -796,6 +796,22 @@ public class TvWorldView : MonoBehaviour
             return;
         }
         float ux = world.unitX - x, uz = world.unitZ - z, toUnit = Mathf.Sqrt(ux * ux + uz * uz);
+        // Far behind the real runner on the way to or from the flag: no way of its own to catch up (2026-11-30, Anders:
+        // it came in from the other side and cut across, which does not fit the GPS). The picture jumps to where the
+        // runner really is, even if that means missing the punch.
+        if (f.punch != 0 && !f.finishing)
+        {
+            float bx = x - f.shownX, bz = z - f.shownZ;
+            // (a runner whose route passes some metres off the flag is apart from its figure by that much at the punch)
+            if (bx * bx + bz * bz > PunchGapJump * PunchGapJump)
+            {
+                f.shownX = x;
+                f.shownZ = z;
+                f.punch = 0;
+                f.punched = true;
+                f.nearest = toUnit;
+            }
+        }
         if (f.punch == 0)
         {
             FollowAtRunningPace(f, x, z);
@@ -868,10 +884,12 @@ public class TvWorldView : MonoBehaviour
     // The fastest a figure is shown running on TV, in metres per real second: a fast runner's pace times the TV speed.
     // A runner is moved on its own player's computer; when that game has not slowed down to the TV pace yet (the
     // shot came a moment later there, or the game was busy), the runner raced across the picture (2026-11-30, Anders:
-    // "sometimes the runner runs crazy fast on the TV camera"). The figure keeps to running pace and catches up
-    // when the real runner is ahead; far behind, it jumps.
+    // "sometimes the runner runs crazy fast on the TV camera"). The figure keeps to running pace; when the real runner
+    // gets more than a few metres ahead it jumps to where the runner really is instead of taking a way of its own
+    // to catch up (Anders: jump into the picture where he really is).
     const float FastestRunning = 7.5f;
-    const float JumpWhenBehind = 25f;
+    const float JumpWhenBehind = 4f;
+    const float PunchGapJump = 15f;
     static float MaxStep => FastestRunning * Mathf.Max(0.5f, HostSettings.TvSpeed) * Time.unscaledDeltaTime;
 
     static void FollowAtRunningPace(TvStickFigure f, float x, float z)
