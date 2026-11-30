@@ -596,6 +596,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         float until = Time.time + waitSeconds / PackRunning.GameSecondsPerSecond;
         while (Time.time < until)
         {
+            ChangeoverLeft = until - Time.time;
             int left = Mathf.CeilToInt((until - Time.time) * PackRunning.GameSecondsPerSecond);
             waitMessage = leg == 0
                 ? "Starting in " + CompetitionFlow.FormatTime(left) + " (you took longer to draw)"
@@ -606,8 +607,13 @@ public class RelayRace : MonoBehaviour, IRaceStats
         Go(agent);
     }
 
+    // Seconds of game time (Time.time) until this game's own runner sets off on a chasing start, or -1 (TvDirector
+    // slows the game down just before, so the runner leaves the start at TV pace)
+    public float ChangeoverLeft { get; private set; } = -1f;
+
     void Go(AgentMovement agent)
     {
+        ChangeoverLeft = -1f;
         agent.relayHold = false;
         agent.canRunNextSegment = true;
         // After drawing, the map still shows the last stretch: turn it to the first one
