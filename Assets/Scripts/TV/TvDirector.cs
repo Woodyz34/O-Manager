@@ -505,7 +505,7 @@ public class TvDirector : MonoBehaviour
             if (on != null && on.view != null) on.view.NewShot();
             Subject = null;
         }
-        SetPace(shot != 0);
+        SetPace(shot != 0 || TvComingSoon(race));
 
         Plan(now);
 
@@ -611,6 +611,35 @@ public class TvDirector : MonoBehaviour
         if (current != finishSpot || finishSpot.view == null) return now - f.since > 1.5f;
         float at = finishSpot.view.PunchedAt(f.runner);
         return at > 0f && now - at > FinishHold;
+    }
+
+    // Every game slows down a little before a runner gets to a TV control, not only once the shot is on (2026-11-30,
+    // Anders: the runners behind the leader still ran at map pace on TV, there only for a moment). Each runner is
+    // moved on its own player's computer, and at map pace the last 60 m take well under a second: the shot from the
+    // host came too late for that computer to slow down. Now every game sees the runner coming (the same positions
+    // everywhere) and slows down some 10 s of TV time before it is in the picture; the shot itself comes as before.
+    // At the start, a game slows down just before its own runner sets off on a chasing start.
+    bool TvComingSoon(RelayRace race)
+    {
+        float lead = Mathf.Min(120f, 100f * Mathf.Max(0.25f, HostSettings.RaceSpeed));
+        foreach (Spot spot in spots)
+        {
+            if (spot.off || spot.failed) continue;
+            if (spot.start)
+            {
+                if (race.ChangeoverLeft >= 0f && race.ChangeoverLeft * PackRunning.GameSecondsPerSecond < 20f) return true;
+                continue;
+            }
+            int limit = Limit(spot);
+            foreach (IPackRunner runner in running)
+            {
+                if (spot.passes.TryGetValue(runner, out Pass pass) && pass != Pass.None) continue;
+                if (limit > 0 && spot.order.Count >= limit && !spot.order.Contains(runner)) continue;   // never filmed here
+                if (!HeadingTo(spot, runner) || (spot.controlIndex >= 0 && runner.RelayControl != spot.controlIndex)) continue;
+                if (Distance(tracks[runner], spot.point) < Approach + lead) return true;
+            }
+        }
+        return false;
     }
 
     bool Wants(Spot spot)

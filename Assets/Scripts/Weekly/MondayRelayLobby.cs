@@ -177,24 +177,28 @@ public class MondayRelayLobby : MonoBehaviour
 
     void Update()
     {
-        bool show = ShouldShow();
-        if (show && root == null) Build();
+        // The clock keeps going while a player is in the pack shop, My Runners or the course builder from the lobby
+        // (2026-11-30, Anders: the relay did not start while someone was opening packs, because the host's game only
+        // did its jobs with the lobby on screen). Starting the race takes everyone out of those into the race.
+        bool inLobby = InLobby();
+        bool show = inLobby && SceneManager.GetActiveScene().name == "Lobby" && !LobbyVisit.Active;
+        if (inLobby && root == null) Build();
         if (root != null && root.activeSelf != show) root.SetActive(show);
-        if (!show) return;
+        if (!inLobby) return;
 
         if (Time.unscaledTime >= nextTick)
         {
             nextTick = Time.unscaledTime + 0.5f;
             Tick();
         }
-        Refresh();
+        if (show) Refresh();
     }
 
-    bool ShouldShow()
+    // In the Monday relay's lobby, on screen or away on a visit (LobbyVisit)
+    static bool InLobby()
     {
-        if (SceneManager.GetActiveScene().name != "Lobby") return false;
-        if (LobbyVisit.Active) return false;
-        return MondayRelay.Active;
+        Scene lobby = SceneManager.GetSceneByName("Lobby");
+        return lobby.IsValid() && lobby.isLoaded && MondayRelay.Active;
     }
 
     void Tick()
