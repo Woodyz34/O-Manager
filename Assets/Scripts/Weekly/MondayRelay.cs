@@ -431,6 +431,29 @@ public static class MondayRelay
         return Phase.Running;
     }
 
+    // Leaving the Monday relay's lobby or race (SceneLoader.LeaveSession). The last player out of a relay that has
+    // started ends it (2026-11-30, Anders: when everyone has left, the competition and the lobby are over): the main
+    // menu card then says Completed instead of Running now. Photon closes the empty lobby by itself.
+    public static void NoteLeaving(NetworkRunner runner)
+    {
+        Event e = SessionEvent(runner);
+        if (!e.IsValid || runner == null || !runner.IsRunning) return;
+        Recall(e.Key, out _, out _, out int state, out _);
+        bool started = state >= StateStarted || NowUtc >= e.startUtc;
+        if (!started) return;
+        int players = 0;
+        foreach (PlayerRef _ in runner.ActivePlayers) players++;
+        if (players > 1) return;
+        Debug.Log("Monday relay: the last player left " + e.SessionName + ", the relay is over");
+        MarkDone(e);
+    }
+
+    // MarkDone for code that runs every frame: only writes when it is not marked yet
+    public static void MarkDoneOnce(Event e)
+    {
+        if (e.IsValid && PlayerPrefs.GetString(DoneKey, "") != e.Key) MarkDone(e);
+    }
+
     // This game has seen the results of this week's relay
     public static void MarkDone(Event e)
     {
