@@ -526,7 +526,6 @@ public class AgentMovement : NetworkBehaviour
                             shouldNotMiss = true;
                             int addIndex = (int)(missDistanse / pathfindingManager.cellSize);
                             currentTargetIndex = (currentTargetIndex + addIndex - (int)(addIndex / 4));
-                            Debug.Log(missDistanse / pathfindingManager.cellSize);
                         }
                     }
                 }
@@ -608,7 +607,6 @@ public class AgentMovement : NetworkBehaviour
                 RaycastHit2D[] hits = Physics2D.LinecastAll(lastPos, currentPos, lineLayer);
                 foreach (var hit in hits)
                 {
-                    Debug.Log("Korsade linje: " + hit.collider.name);
                     HandleLineCollision(hit.collider.gameObject);
                 }
 
@@ -694,7 +692,6 @@ public class AgentMovement : NetworkBehaviour
                                     np.RPC_SetHasReachedControl();
                                     np.RPC_UpdateLeaderboardStep1();
                                     WaitingForAllPlayersToReachKontroll = true;
-                                    Debug.Log("Paleyr " + np.name + " har kommit till en kontroll");
                                     if (ActiveScene.Name == "Lobby")
                                         return;
                                     Debug.Log("Scenen är inte Lobby");
@@ -1134,7 +1131,6 @@ public class AgentMovement : NetworkBehaviour
         // Annars: chans att missa
         else if (remainingDistance < 1.5f)
         {
-            Debug.Log("blev en nära bom");
             DrawMiss = true;
         }
         else if (remainingDistance >= 1.5f)
@@ -1143,7 +1139,6 @@ public class AgentMovement : NetworkBehaviour
             {
                 if (!isAngleMissing)
                 {
-                    Debug.Log("Börjar boma Långt");
                     isAngleMissing = true;
                     StartAngleMiss(controlPos);
                 }
@@ -1152,7 +1147,6 @@ public class AgentMovement : NetworkBehaviour
     }
     private IEnumerator HandleMissCloseToControll(int missIndex)
     {
-        Debug.Log("gör en miss nära kontrollen");
         // Vänta tills vi når missIndex
         while (currentTargetIndex < missIndex)
         {
@@ -1189,7 +1183,6 @@ public class AgentMovement : NetworkBehaviour
     private void StartAngleMiss(Vector3 controlPos)
     {
 
-        Debug.Log("Är i start angle bom");
         // Slumpa vinkel 2–10 grader
         //float angle = Random.Range(2f, 8f);
         float angle = Random.Range(20f, 45f);
@@ -1204,7 +1197,6 @@ public class AgentMovement : NetworkBehaviour
     }
     private IEnumerator HandleAngleMiss(Vector3 controlPos)
     {
-        Debug.Log("Startar angle bom");
         isAngleMissing = true;
         findSafeObject = false;
 
@@ -1247,7 +1239,6 @@ public class AgentMovement : NetworkBehaviour
                   || RunnerCollision.cantStigMiss)
             {
                 findSafeObject = false;
-                Debug.Log("Agenten hittar ett tydligt object och startar recover metoden bom");
                 yield return StartCoroutine(RecoverFromMiss(controlPos));
                 yield break;
             }
@@ -1255,7 +1246,6 @@ public class AgentMovement : NetworkBehaviour
             yield return null;
         }
 
-        Debug.Log("agenten sprang så långt så att han nu rör sig mot kontrollen bom");
         isWaiting = true;
         yield return new WaitForSeconds(0.2f);
         isWaiting = false;
@@ -1306,7 +1296,6 @@ public class AgentMovement : NetworkBehaviour
     private IEnumerator RecoverFromMiss(Vector3 controlPos)
     {
         findSafeObject = false;
-        Debug.Log("Hittade något tydligt så att agenten rör sig nu mot kontrollen boma");
 
         // Vänta 0.5 sek innan vi räknar path
         isWaiting = true;
@@ -1353,7 +1342,6 @@ public class AgentMovement : NetworkBehaviour
         Vector3 controlPos = pathfindingManager.controlPoints[currentKontroll].position;
         bool missTowardControl = Random.value < runnerStatTec * 3f; 
 
-        Debug.Log(missTowardControl ? "gör en extra bom mot kontrollen" : "gör en extra bom bort ifrån kontrollen");
 
         // Förbered start- och kontrollceller
         Vector2Int startCell = WorldToGridPositionCentered(transform.position);
@@ -1565,7 +1553,6 @@ public class AgentMovement : NetworkBehaviour
     private void HandleLineCollision(GameObject lineObj)
     {
         // Här skriver du vad som ska hända när agenten korsar en linje
-        Debug.Log("Agenten reagerar på linje: " + lineObj.name);
         if (CheckFeatureName("höjdkurva", lineObj.name))
         {
             MapFeature mf = lineObj.GetComponent<MapFeature>();
@@ -1710,8 +1697,6 @@ public class AgentMovement : NetworkBehaviour
 
     public AgentSnapshot GetSnapshot()
     {
-        Debug.Log("speed" + baseSpeed);
-        Debug.Log("curentkontroll" + currentKontroll);
         return new AgentSnapshot
         {
             position = transform.position,
