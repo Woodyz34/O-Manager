@@ -542,7 +542,21 @@ public static class CompetitionRewards
     public static int ForTime(float seconds)
     {
         if (seconds < MinPlayedSeconds) return 0;
-        return Mathf.Min(MaxForTime, Mathf.FloorToInt(seconds / 30f) * PerHalfMinute);
+        // The Monday relay pays three times as much (2026-11-30, Anders: 30 kr per 30 s, so more players join it);
+        // the cap is three times as high too, or a long relay would reach it after half an hour
+        int times = MondayRelayNow ? MondayTimes : 1;
+        return Mathf.Min(MaxForTime * times, Mathf.FloorToInt(seconds / 30f) * PerHalfMinute * times);
+    }
+
+    public const int MondayTimes = 3;
+
+    static bool MondayRelayNow
+    {
+        get
+        {
+            NetworkPlayer local = NetworkPlayer.Local;
+            return MondayRelay.Active || (local != null && local.Runner != null && MondayRelay.NamedLikeOne(local.Runner));
+        }
     }
 
     // "23 min 10 s"
