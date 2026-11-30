@@ -52,7 +52,8 @@ public static class MondayRelay
         public DateTime LateStartUtc => startUtc + LateStart;
         public DateTime EndsUtc => startUtc + LastsFor;
         // The Swedish date of the relay, e.g. "2026-11-30"
-        public string Key => SwedishTime(startUtc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        // A test run (Tools > Testing) adds its own number, e.g. "2026-11-30-t4821", so every test is a new lobby
+        public string Key => SwedishTime(startUtc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + TestRunSuffix;
         public string FunName => MondayRelay.FunName(Key);
         public string SessionName => MondayRelay.SessionName(Key);
         public bool IsValid => startUtc != default;
@@ -65,6 +66,19 @@ public static class MondayRelay
     // same computer share it. Never set in a normal game.
     public const string TestOffsetKey = "MondayRelay.TestOffsetSeconds";
     public static bool TestClock => TestOffset != TimeSpan.Zero;
+
+    // Every "start in N minutes" is a run of its own (2026-11-30, Anders: test many times on the same day). Without it
+    // the second test of a day got the first test's lobby in Photon and its "started" state: "This week's relay is over".
+    public const string TestRunKey = "MondayRelay.TestRun";
+    static string TestRunSuffix
+    {
+        get
+        {
+            if (!TestClock) return "";
+            string run = PlayerPrefs.GetString(TestRunKey, "");
+            return string.IsNullOrEmpty(run) ? "" : "-t" + run;
+        }
+    }
 
     static TimeSpan TestOffset
     {
@@ -84,12 +98,14 @@ public static class MondayRelay
         Event next = Next(now + OpensBefore);   // a relay whose lobby is not open yet even with the 5 minutes added
         double offset = (next.startUtc - now).TotalSeconds - minutes * 60.0;
         PlayerPrefs.SetString(TestOffsetKey, offset.ToString("R", CultureInfo.InvariantCulture));
+        PlayerPrefs.SetString(TestRunKey, ((DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond) % 100000).ToString(CultureInfo.InvariantCulture));
         PlayerPrefs.Save();
     }
 
     public static void TestReset()
     {
         PlayerPrefs.DeleteKey(TestOffsetKey);
+        PlayerPrefs.DeleteKey(TestRunKey);
         PlayerPrefs.DeleteKey(DoneKey);
         PlayerPrefs.Save();
     }
@@ -166,8 +182,12 @@ public static class MondayRelay
     public static string SessionName(string key)
     {
         DateTime date;
-        string day = DateTime.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
+        string datePart = key != null && key.Length > 10 ? key.Substring(0, 10) : key;
+        string day = DateTime.TryParseExact(datePart, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date)
             ? date.ToString("d MMM", CultureInfo.InvariantCulture) : key;
+        // A test run's lobby: "Monday Relay · 30 Nov · test 4821"
+        int t = key != null ? key.IndexOf("-t", StringComparison.Ordinal) : -1;
+        if (t > 0) day += " · test " + key.Substring(t + 2);
         return FunName(key) + " · " + day;
     }
 

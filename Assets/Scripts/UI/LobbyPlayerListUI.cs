@@ -134,7 +134,8 @@ public class LobbyPlayerListUI : MonoBehaviour
             nameText.text = string.IsNullOrWhiteSpace(playerName) ? "Player " + player.Object.StateAuthority.PlayerId : playerName;
             // Who is still getting the course: the host can't start until everyone has it (2026-11-26)
             bool hasCourse = LobbySettingsUI.HasCourse(player);
-            tagText.text = isLocal ? (localIsHost ? "You (host)" : "You") : "";
+            // The Monday Relay has no host anyone should know about (2026-11-30, Anders)
+            tagText.text = isLocal ? (localIsHost && !MondayRelay.Active ? "You (host)" : "You") : "";
             if (!hasCourse) tagText.text = (isLocal ? tagText.text + ", " : "") + "getting the course...";
             dot.color = isLocal ? localDotColor : otherDotColor;
         }

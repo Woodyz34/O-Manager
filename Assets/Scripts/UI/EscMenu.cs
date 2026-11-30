@@ -296,7 +296,8 @@ public class EscMenu : MonoBehaviour
             string label = single ? "End the race" : "End competition for everyone";
             CourseUI.SetButtonText(endButton, confirming ? "Sure? Click again" : label);
         }
-        hostNote.gameObject.SetActive(inCompetition && !host);
+        // No host to speak of in the Monday relay (2026-11-30, Anders)
+        hostNote.gameObject.SetActive(inCompetition && !host && !MondayRelay.InSession(runner));
 
         mainMenuButton.gameObject.SetActive(ActiveScene.Name != "MainMenu");
 
