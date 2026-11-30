@@ -233,6 +233,8 @@ public class GeoJsonSpawner : MonoBehaviour
             Task.Run(() =>
             {
                 try { MapFeatureIndex.Build(indexFiles, indexMap, metresPerUnit, speedGrid, heightGrid, kinds, indexGeneration); }
+                // Stopping Play mode (or leaving the scene) while the index is built aborts the thread: nothing wrong
+                catch (System.Threading.ThreadAbortException) { }
                 catch (System.Exception e) { Debug.LogError("MapFeatureIndex: " + e); }
             });
         }
