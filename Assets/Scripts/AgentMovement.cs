@@ -329,7 +329,7 @@ public class AgentMovement : NetworkBehaviour
         {
             // Din vanliga A*-kod
             List<Vector2Int> fullPath = new List<Vector2Int>();
-            var pathfinder = new AStarPathfinder(pathfindingManager.speedGrid2D, pathfindingManager.slopeFactors);
+            var pathfinder = new AStarPathfinder(pathfindingManager.speedGrid2D, pathfindingManager.slopeFactors, true);
 
             for (int idx = 0; idx < pathfindingManager.controlPoints.Count - 1; idx++)
             {
@@ -1454,7 +1454,7 @@ public class AgentMovement : NetworkBehaviour
         {
             try
             {
-                var astar = new AStarPathfinder(speedGrid, slopeFactors);
+                var astar = new AStarPathfinder(speedGrid, slopeFactors, true);
 
                 // Path till missPoint
                 pathToMiss = astar.FindPath(startCell, missCell);
@@ -1519,7 +1519,7 @@ public class AgentMovement : NetworkBehaviour
         {
             try
             {
-                var astar = new AStarPathfinder(pathfindingManager.speedGrid2D, pathfindingManager.slopeFactors);
+                var astar = new AStarPathfinder(pathfindingManager.speedGrid2D, pathfindingManager.slopeFactors, true);
                 result = astar.FindPath(start, goal);
             }
             catch (Exception e)

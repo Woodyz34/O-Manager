@@ -955,7 +955,7 @@ public class ManualPathDrawer : MonoBehaviour
             }
         }
         var offset = new Vector2Int(x0, y0);
-        AStarPathfinder search = new AStarPathfinder(speed, slopes);
+        AStarPathfinder search = new AStarPathfinder(speed, slopes, true);   // a cut-out made for this search
         search.UseLevels(TwoLevels.For(rows, cols), offset);
         search.startLevel = boxStartLevel;
         boxStartLevel = -1;
@@ -988,7 +988,7 @@ public class ManualPathDrawer : MonoBehaviour
     // The fastest route over the whole map from where the line starts to where it ends (the control when that fails)
     List<Vector2Int> WayRound(Vector2Int from, Vector2Int to)
     {
-        AStarPathfinder pathfinder = new AStarPathfinder(manager.speedGrid2D, manager.slopeFactors);
+        AStarPathfinder pathfinder = new AStarPathfinder(manager.speedGrid2D, manager.slopeFactors, true);
         List<List<Vector2Int>> paths = pathfinder.GetAllPaths(from, to, 1);
         if (paths.Count == 0 || paths[0] == null || paths[0].Count == 0)
         {

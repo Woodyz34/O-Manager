@@ -237,6 +237,18 @@ public class GeoJsonSpawner : MonoBehaviour
             });
         }
 
+        // The map objects below (a GameObject with a trigger collider for every stone, knoll, path, stream ...) are
+        // only felt by the old mistakes (RunnerCollision, RunnerMapCollision, AgentMovement's draw and angle misses).
+        // Those have been off since 2026-11-22 (MistakeLogic.UseOldMistakes): the forest mistakes use the index
+        // above instead. So the objects are not made at all (2026-11-30, optimizing the 2D race): on a big map that
+        // was tens of thousands of objects, made a few ms per frame for the first minute of the race, and the physics
+        // engine kept following them all race.
+        if (!MistakeLogic.UseOldMistakes)
+        {
+            Debug.Log($"GeoJsonSpawner: old mistakes off, no 2D map objects made (only the forest mistakes' index), {totalWatch.Elapsed.TotalSeconds:F1} s");
+            yield break;
+        }
+
         var tasks = new List<Task<List<ParsedFeature>>>();
         foreach (byte[] file in files)
         {

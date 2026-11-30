@@ -262,7 +262,7 @@ public static class BearMode
             if (rejoin >= 0) goal = path[rejoin];
         }
 
-        AStarPathfinder astar = new AStarPathfinder(grid, slopes);
+        AStarPathfinder astar = new AStarPathfinder(grid, slopes, true);   // grid: this detour's own copy
         List<List<Vector2Int>> paths = astar.GetAllPaths(start, goal, 1);
         if ((paths == null || paths.Count == 0 || paths[0] == null || paths[0].Count == 0) && rejoin >= 0)
         {
