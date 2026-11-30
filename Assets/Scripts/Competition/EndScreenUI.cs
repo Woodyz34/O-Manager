@@ -168,17 +168,19 @@ public class EndScreenUI : MonoBehaviour
     }
 
     // The Monday relay (MondayRelay) has no host to take everyone back: everyone leaves for the main menu when they like
+    // Once known to be the Monday relay it stays so. A "no" is asked again: the first look can come before this
+    // game's player is there (2026-11-30, Anders: the host got "Back to lobby" and the others "Main menu").
     bool monday;
-    bool mondayChecked;
+    float nextMondayCheck;
 
     bool Monday
     {
         get
         {
-            if (!mondayChecked)
+            if (!monday && Time.unscaledTime >= nextMondayCheck)
             {
-                mondayChecked = true;
-                monday = MondayRelay.Active;
+                nextMondayCheck = Time.unscaledTime + 0.5f;
+                monday = MondayRelay.Active || MondayRelay.ActiveEvent.IsValid;
                 if (monday) CourseUI.SetButtonText(lobbyButton, "Main menu");
             }
             return monday;

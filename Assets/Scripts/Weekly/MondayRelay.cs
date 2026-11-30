@@ -85,6 +85,7 @@ public static class MondayRelay
         get
         {
             string text = PlayerPrefs.GetString(TestOffsetKey, "");
+            if (text.Length > 0 && finishedRun != null && finishedRun == PlayerPrefs.GetString(TestRunKey, "")) return TimeSpan.Zero;
             return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) ? TimeSpan.FromSeconds(seconds) : TimeSpan.Zero;
         }
     }
@@ -117,8 +118,13 @@ public static class MondayRelay
         bool done = PlayerPrefs.GetString(DoneKey, "") == test.Key;
         if (!done && NowUtc < test.startUtc + OverAfter) return;
         Debug.Log("Monday relay: the test run " + test.Key + " is over, back to the real clock");
-        TestReset();
+        // Only this game goes back to the real clock: an editor clone on the same computer shares these settings and
+        // may still be in the test relay (2026-11-30: the host got "Back to lobby" once the other player had left)
+        finishedRun = PlayerPrefs.GetString(TestRunKey, "");
     }
+
+    // The test run this game has seen the end of (its clock is the real one again); a new test run has a new number
+    static string finishedRun;
 
     public static void TestReset()
     {
@@ -254,6 +260,7 @@ public static class MondayRelay
     static void ResetStatics()
     {
         AutoJoin = false;
+        finishedRun = null;
         cachedKey = null;
         seenChoices = "";
         seenExtra = "";

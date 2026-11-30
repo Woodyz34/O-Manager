@@ -222,6 +222,9 @@ public class RelayRace : MonoBehaviour, IRaceStats
         return panel != null && panel.activeInHierarchy;
     }
 
+    // The Monday relay's time to pick is over: the team can no longer be changed (it would be picked again at once)
+    public bool CanChangePicks => !(Monday && pickDeadline >= 0f && Time.unscaledTime >= pickDeadline);
+
     // Time is up: a random allowed runner for every leg not picked yet
     void AutoPickRest()
     {
