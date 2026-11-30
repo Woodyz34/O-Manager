@@ -209,7 +209,12 @@ public class RunnerMarker : MonoBehaviour
         Vector3 basePosition = transform.position + cam.transform.up * above;
 
         // Runners close together (at the same control, 2026-11-26, the user: "H( flötis )or") get their tags stacked
-        Canvas tagCanvas = nameCanvas.GetComponent<Canvas>();
+        // (looked up once, not every frame for every runner)
+        if (tagCanvasOf != nameCanvas)
+        {
+            tagCanvasOf = nameCanvas;
+            tagCanvas = nameCanvas.GetComponent<Canvas>();
+        }
         nameShown = nameCanvas.gameObject.activeInHierarchy && (tagCanvas == null || tagCanvas.enabled)
             && nameTag != null && nameTag.gameObject.activeSelf;
         nameBase = basePosition;
@@ -234,6 +239,9 @@ public class RunnerMarker : MonoBehaviour
         }
         nameCanvas.position = basePosition + cam.transform.up * (slot * tagHeight * 1.1f) - cam.transform.forward * 0.3f;
     }
+
+    Canvas tagCanvas;
+    RectTransform tagCanvasOf;
 
     static readonly System.Collections.Generic.List<RunnerMarker> Shown = new System.Collections.Generic.List<RunnerMarker>();
     bool nameShown;

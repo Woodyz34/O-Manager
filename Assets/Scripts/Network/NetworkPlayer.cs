@@ -645,9 +645,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // cliffs round the runner for the mistakes. Only the player's own runner uses them (the scripts on them do nothing
     // for the others), so on the other players' runners they are switched off: the physics engine then does not have
     // to follow what every other runner touches on the map, which is a lot of work on a big map with many players.
+    // Since the old mistakes are off (MistakeLogic.UseOldMistakes) there are no map objects to feel at all
+    // (GeoJsonSpawner makes none), so the sensors are off on every runner (2026-11-30).
     void SenseTheMapOnlyIfOwn()
     {
-        bool own = Object != null && Object.HasStateAuthority;
+        bool own = Object != null && Object.HasStateAuthority && MistakeLogic.UseOldMistakes;
         foreach (Collider2D sensor in GetComponentsInChildren<Collider2D>(true))
         {
             if (sensor.GetComponent<RunnerMapCollision>() == null && sensor.GetComponent<RunnerCollision>() == null) continue;

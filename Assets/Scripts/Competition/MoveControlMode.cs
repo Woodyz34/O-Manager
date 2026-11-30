@@ -466,7 +466,7 @@ public static class MoveControlMode
     static List<Vector2Int> NewRoute(float[,] speed, Dictionary<string, float[,]> slopes, ManualPathDrawer drawer,
                                      List<Vector2Int> drawn, Vector2Int startCell, Vector2Int goal)
     {
-        AStarPathfinder astar = new AStarPathfinder(speed, slopes);
+        AStarPathfinder astar = new AStarPathfinder(speed, slopes, true);
         if (drawn == null || drawn.Count == 0)
         {
             List<List<Vector2Int>> direct = astar.GetAllPaths(startCell, goal, 1);

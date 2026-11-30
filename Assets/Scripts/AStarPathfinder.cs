@@ -11,11 +11,27 @@ public class AStarPathfinder
     private System.Random rng = new System.Random();
     private float[,] originalGrid; // Sparar originalet
 
+    // (2026-11-30, optimizing the 2D race) Every pathfinder used to make two full copies of the map's grid when it was
+    // made (on a big map tens of MB each, for every search while drawing, for a bear, a moved control ...). Now:
+    // - the working copy is only made when a penalty is really used by a later search (copy on write), and the
+    //   penalties are kept as a list until then, so a single search (k = 1) makes no working copy at all;
+    // - a pathfinder made with gridStaysUnchanged = true searches the given grid itself, without any copy. Only for
+    //   grids nobody changes while the pathfinder is in use (the race's own grid once the course is set up, or a grid
+    //   made for this one search). The course tools change their grids between searches and keep the copy.
+    // The results are the same as before: the same penalties in the same order on the same values.
+    private bool ownsWorkingGrid;
+    private readonly List<(Vector2Int[] cells, float factor)> pendingPenalties = new List<(Vector2Int[] cells, float factor)>();
 
     public AStarPathfinder(float[,] speedGrid, Dictionary<string, float[,]> slopeFactors)
+        : this(speedGrid, slopeFactors, false)
     {
-        this.speedGrid = (float[,])speedGrid.Clone();  // jobbar på en egen kopia
-        this.originalGrid = (float[,])speedGrid.Clone(); // sparar originalet
+    }
+
+    public AStarPathfinder(float[,] speedGrid, Dictionary<string, float[,]> slopeFactors, bool gridStaysUnchanged)
+    {
+        this.originalGrid = gridStaysUnchanged ? speedGrid : (float[,])speedGrid.Clone(); // sparar originalet
+        this.speedGrid = this.originalGrid;  // a working copy of its own only once a penalty needs it
+        ownsWorkingGrid = false;
 
         this.height = speedGrid.GetLength(0);
         this.width = speedGrid.GetLength(1);
@@ -158,6 +174,7 @@ public class AStarPathfinder
 
     public float CalculatePathCost(List<Vector2Int> path)
     {
+        ApplyPendingPenalties();
         float cost = 0f;
 
         for (int i = 0; i < path.Count - 1; i++)
@@ -214,16 +231,85 @@ public class AStarPathfinder
     private List<Vector2Int> InternalFindPath(Vector2Int start, Vector2Int goal, float[,] customGrid = null,
                                               List<(Vector2Int, Vector2Int)> blockedEdges = null)
     {
+        if (customGrid == null) ApplyPendingPenalties();
         float[,] grid = customGrid ?? speedGrid;
         if (!IsInsideGrid(start) || !IsInsideGrid(goal)) return null;
-        if (levels != null) return InternalFindPathOnLevels(start, goal, grid, blockedEdges);
-
-        int cellCount = width * height;
-        if (gScore == null)
+        if (levels != null)
         {
-            gScore = new float[cellCount];
-            cameFrom = new int[cellCount];
+            SearchBuffers levelBuffers = TakeBuffers(ref spareLevelBuffers, 2 * width * height);
+            try
+            {
+                levelG = levelBuffers.g;
+                levelFrom = levelBuffers.from;
+                return InternalFindPathOnLevels(start, goal, grid, blockedEdges);
+            }
+            finally
+            {
+                levelG = null;
+                levelFrom = null;
+                GiveBack(ref spareLevelBuffers, levelBuffers);
+            }
         }
+
+        SearchBuffers buffers = TakeBuffers(ref spareBuffers, width * height);
+        try
+        {
+            gScore = buffers.g;
+            cameFrom = buffers.from;
+            return InternalFindPathOnGround(start, goal, grid, blockedEdges);
+        }
+        finally
+        {
+            gScore = null;
+            cameFrom = null;
+            GiveBack(ref spareBuffers, buffers);
+        }
+    }
+
+    // The search tables (a cost and a step back for every cell, 8 bytes a cell: tens of MB on a big map) are lent out
+    // for one search and then kept for the next one, by whichever pathfinder makes it, instead of every pathfinder
+    // making new ones (2026-11-30). One spare set of each kind; a search on another thread at the same time makes
+    // its own.
+    private class SearchBuffers
+    {
+        public float[] g;
+        public int[] from;
+    }
+
+    private static SearchBuffers spareBuffers;
+    private static SearchBuffers spareLevelBuffers;
+
+    private static SearchBuffers TakeBuffers(ref SearchBuffers spare, int length)
+    {
+        SearchBuffers taken = System.Threading.Interlocked.Exchange(ref spare, null);
+        if (taken == null || taken.g.Length != length)
+        {
+            taken = new SearchBuffers { g = new float[length], from = new int[length] };
+        }
+        return taken;
+    }
+
+    private static void GiveBack(ref SearchBuffers spare, SearchBuffers buffers)
+    {
+        System.Threading.Volatile.Write(ref spare, buffers);
+    }
+
+    // A new scene (back to the menu, another map): the spare tables of the last map are let go
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void ForgetSpareBuffersOnNewScene()
+    {
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += (scene, mode) =>
+        {
+            if (mode == UnityEngine.SceneManagement.LoadSceneMode.Additive) return;
+            System.Threading.Volatile.Write(ref spareBuffers, null);
+            System.Threading.Volatile.Write(ref spareLevelBuffers, null);
+        };
+    }
+
+    private List<Vector2Int> InternalFindPathOnGround(Vector2Int start, Vector2Int goal, float[,] grid,
+                                                     List<(Vector2Int, Vector2Int)> blockedEdges)
+    {
+        int cellCount = width * height;
         for (int i = 0; i < cellCount; i++)
         {
             gScore[i] = float.PositiveInfinity;
@@ -303,11 +389,6 @@ public class AStarPathfinder
     private List<Vector2Int> InternalFindPathOnLevels(Vector2Int start, Vector2Int goal, float[,] grid, List<(Vector2Int, Vector2Int)> blockedEdges)
     {
         int cellCount = width * height;
-        if (levelG == null || levelG.Length != 2 * cellCount)
-        {
-            levelG = new float[2 * cellCount];
-            levelFrom = new int[2 * cellCount];
-        }
         for (int i = 0; i < levelG.Length; i++)
         {
             levelG[i] = float.PositiveInfinity;
@@ -450,25 +531,40 @@ public class AStarPathfinder
     /// </summary>
     public void ApplyPenaltyToPath(List<Vector2Int> path, float penaltyFactor = 2f)
     {
-        foreach (var pos in path)
-        {
-            // Minska hastigheten (men inte till 0!)
-            speedGrid[pos.y, pos.x] /= penaltyFactor;
-        }
+        // Minska hastigheten (men inte till 0!). Kept until a search needs it (ApplyPendingPenalties); the cells are
+        // copied, as the caller may change its path list afterwards.
+        pendingPenalties.Add((path.ToArray(), penaltyFactor));
     }
     public void ResetGrid()
     {
-        this.speedGrid = (float[,])originalGrid.Clone();
+        pendingPenalties.Clear();
+        this.speedGrid = originalGrid;
+        ownsWorkingGrid = false;
     }
     public void ApplyPenaltyToMiddleOfPath(List<Vector2Int> path, float penaltyFactor = 2f, int margin = 1)
     {
         if (path == null || path.Count <= 2 * margin) return;
 
-        for (int i = margin; i < path.Count - margin; i++)
+        pendingPenalties.Add((path.GetRange(margin, path.Count - 2 * margin).ToArray(), penaltyFactor));
+    }
+
+    // The penalties given since the last search, onto a working copy of the grid (made now, the first time)
+    private void ApplyPendingPenalties()
+    {
+        if (pendingPenalties.Count == 0) return;
+        if (!ownsWorkingGrid)
         {
-            Vector2Int pos = path[i];
-            speedGrid[pos.y, pos.x] /= penaltyFactor;
+            speedGrid = (float[,])originalGrid.Clone();
+            ownsWorkingGrid = true;
         }
+        foreach (var (cells, factor) in pendingPenalties)
+        {
+            foreach (Vector2Int pos in cells)
+            {
+                speedGrid[pos.y, pos.x] /= factor;
+            }
+        }
+        pendingPenalties.Clear();
     }
     public List<List<Vector2Int>> FindPathsWithMiddlePenalty(Vector2Int start, Vector2Int goal, int iterations = 10, float penaltyFactor = 2f, int margin = 1)
     {

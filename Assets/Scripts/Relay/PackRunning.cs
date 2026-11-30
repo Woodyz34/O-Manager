@@ -119,6 +119,7 @@ public class PackRunning : MonoBehaviour
         CurrentDraft = 0f;
         trails.Clear();
         Status = "";
+        statusKind = -1;
         active = true;
     }
 
@@ -208,11 +209,31 @@ public class PackRunning : MonoBehaviour
 
         if (leader == null && Time.time > statusUntil)
         {
-            Status = CurrentDraft > 0.001f && draftLeader != null
-                ? "Running behind " + draftLeader.RunnerLabel + "  (+" + Mathf.RoundToInt(CurrentDraft * 100f) + " %)"
-                : ReserveShare < 0.95f ? "Tired: " + Mathf.RoundToInt((1f - TiredFactor()) * 100f) + " % slower until rested" : "";
+            // The text is only made again when what it says changes, not as a new string every frame (2026-11-30)
+            bool behind = CurrentDraft > 0.001f && draftLeader != null;
+            int kind = behind ? 1 : ReserveShare < 0.95f ? 2 : 0;
+            int percent = kind == 1 ? Mathf.RoundToInt(CurrentDraft * 100f) : kind == 2 ? Mathf.RoundToInt((1f - TiredFactor()) * 100f) : 0;
+            string label = behind ? draftLeader.RunnerLabel : null;
+            if (kind != statusKind || percent != statusPercent || label != statusLabel || !ReferenceEquals(Status, statusBuilt))
+            {
+                statusKind = kind;
+                statusPercent = percent;
+                statusLabel = label;
+                Status = kind == 1 ? "Running behind " + label + "  (+" + percent + " %)"
+                    : kind == 2 ? "Tired: " + percent + " % slower until rested" : "";
+                statusBuilt = Status;
+            }
+        }
+        else
+        {
+            statusKind = -1;   // another text is shown: the next one is made new
         }
     }
+
+    int statusKind = -1;
+    int statusPercent;
+    string statusLabel;
+    string statusBuilt;   // the text made here last (another text set elsewhere is written over, as before)
 
     bool IsRunning()
     {
