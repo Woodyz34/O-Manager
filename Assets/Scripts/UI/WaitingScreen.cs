@@ -88,6 +88,17 @@ public class WaitingScreen : MonoBehaviour
 
         changeButton = CourseUI.Button("Change runner", card.transform, "Change runner", CourseUI.ButtonKind.Light, ChangeRunner, 26);
         CourseUI.Place((RectTransform)changeButton.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 32), new Vector2(320, 64));
+        // The card on its own layer above the race's HUD (2026-11-30, Anders: "Change runners" could not be pressed;
+        // something on the race's screen lay over it, or the old page let no clicks through). Under the TV (150), the
+        // pop-ups and the Esc menu.
+        Canvas own = card.AddComponent<Canvas>();
+        own.overrideSorting = true;
+        own.sortingOrder = 145;
+        card.AddComponent<GraphicRaycaster>();
+        CanvasGroup group = card.AddComponent<CanvasGroup>();
+        group.ignoreParentGroups = true;
+        group.interactable = true;
+        group.blocksRaycasts = true;
         card.SetActive(false);
     }
 
@@ -114,7 +125,8 @@ public class WaitingScreen : MonoBehaviour
         // Run it yourself, Route analysis and the Route choice game have no runners to pick either
         bool noPicking = GameModes.SameStatsLegs != null || (ExtraModes.Active & ExtraModes.NoRunners) != 0;
         sub.text = noPicking ? "The race starts when everyone is in." : "The race starts when everyone has chosen a runner.";
-        if (changeButton.gameObject.activeSelf == noPicking) changeButton.gameObject.SetActive(!noPicking);
+        bool canChange = !noPicking && (RelayRace.Active == null || RelayRace.Active.CanChangePicks);
+        if (changeButton.gameObject.activeSelf != canChange) changeButton.gameObject.SetActive(canChange);
         CourseUI.SetButtonText(changeButton, RelayRace.Active != null ? "Change runners" : "Change runner");
 
         StringBuilder text = new StringBuilder();

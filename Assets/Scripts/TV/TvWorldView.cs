@@ -792,15 +792,13 @@ public class TvWorldView : MonoBehaviour
         f.realZ = z;
         if (!world.hasUnit)
         {
-            f.shownX = x;
-            f.shownZ = z;
+            FollowAtRunningPace(f, x, z);
             return;
         }
         float ux = world.unitX - x, uz = world.unitZ - z, toUnit = Mathf.Sqrt(ux * ux + uz * uz);
         if (f.punch == 0)
         {
-            f.shownX = x;
-            f.shownZ = z;
+            FollowAtRunningPace(f, x, z);
             if (f.punched)
             {
                 // Gone well away: ready for the next time it comes. Until then it does not punch again,
@@ -830,7 +828,7 @@ public class TvWorldView : MonoBehaviour
             // A runner whose route passes some metres off gets a little quicker, and catches up once it is leaving.
             float toStand = (new Vector2(f.shownX, f.shownZ) - stand).magnitude;
             float keepUp = Mathf.Clamp(toStand / Mathf.Max(toUnit - 0.55f, 0.3f), 0.85f, 1.35f);
-            float step = f.finishing ? Mathf.Max(moved, Time.unscaledDeltaTime * 5f) : moved * (leaving ? 1.9f : keepUp);
+            float step = f.finishing ? Mathf.Max(moved, Time.unscaledDeltaTime * 5f) : Mathf.Min(moved * (leaving ? 1.9f : keepUp), MaxStep * 1.9f);
             Vector2 at = Vector2.MoveTowards(new Vector2(f.shownX, f.shownZ), stand, step);
             f.shownX = at.x;
             f.shownZ = at.y;
@@ -860,11 +858,34 @@ public class TvWorldView : MonoBehaviour
             if (!(leaving && ahead) && since < 4f) return;
             float lead = Mathf.Min(3f, gap);
             Vector2 aim = new Vector2(x + f.headX * lead, z + f.headZ * lead);
-            Vector2 at = Vector2.MoveTowards(new Vector2(f.shownX, f.shownZ), aim, moved * 1.6f + 0.002f);
+            Vector2 at = Vector2.MoveTowards(new Vector2(f.shownX, f.shownZ), aim, Mathf.Min(moved, MaxStep) * 1.6f + 0.002f);
             f.shownX = at.x;
             f.shownZ = at.y;
             if ((at - new Vector2(x, z)).sqrMagnitude < 0.02f) f.punch = 0;
         }
+    }
+
+    // The fastest a figure is shown running on TV, in metres per real second: a fast runner's pace times the TV speed.
+    // A runner is moved on its own player's computer; when that game has not slowed down to the TV pace yet (the
+    // shot came a moment later there, or the game was busy), the runner raced across the picture (2026-11-30, Anders:
+    // "sometimes the runner runs crazy fast on the TV camera"). The figure keeps to running pace and catches up
+    // when the real runner is ahead; far behind, it jumps.
+    const float FastestRunning = 7.5f;
+    const float JumpWhenBehind = 25f;
+    static float MaxStep => FastestRunning * Mathf.Max(0.5f, HostSettings.TvSpeed) * Time.unscaledDeltaTime;
+
+    static void FollowAtRunningPace(TvStickFigure f, float x, float z)
+    {
+        float dx = x - f.shownX, dz = z - f.shownZ, gap = Mathf.Sqrt(dx * dx + dz * dz);
+        float max = MaxStep;
+        if (gap > JumpWhenBehind || gap <= max)
+        {
+            f.shownX = x;
+            f.shownZ = z;
+            return;
+        }
+        f.shownX += dx / gap * max;
+        f.shownZ += dz / gap * max;
     }
 
     // After the finish punch: bent over getting the breath back, then a slow walk sideways and away from the camera,
