@@ -502,6 +502,7 @@ public class ManualPathDrawer : MonoBehaviour
         detourFrom.Clear();
         blockedFrom = -1;
         firstOpen = -1;
+        fenceLine = -1;
         if (line != null) line.positionCount = 0;
     }
 
@@ -513,6 +514,7 @@ public class ManualPathDrawer : MonoBehaviour
         line.SetPosition(smoothPath.Count - 1, point);
         int pointIndex = smoothPath.Count - 1;
         Vector3 from = pointIndex == 0 ? point : smoothPath[pointIndex - 1];
+        if (pointIndex > 0 && !CheckFences(from, point, pointIndex)) return false;
         int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, point) / (manager.cellSize * 0.5f)));
         for (int s = pointIndex == 0 ? 0 : 1; s <= steps; s++)
         {
@@ -676,6 +678,148 @@ public class ManualPathDrawer : MonoBehaviour
         return true;
     }
 
+    // ---- Fences (FenceLines) ----
+    // Forest maps (2026-11-30): a line that clearly crosses a fence and carries on beyond it is stopped at once, with
+    // a message. The grid alone let some of these through (a road beside the fence opens the fence's cells) and quietly
+    // sent others round through a gap up to 100 m away, so zigzags over a fence were accepted in some places and not
+    // in others. Checked against the fence lines themselves, not the cells:
+    //  - a slip over the fence while drawing along it is fine: the line must get more than FenceFarMeters from the
+    //    fence, or run more than FenceAlongMeters on the wrong side, before it is stopped;
+    //  - gates, crossing points, tunnels, bridges, paths through the fence and the ends of a fence are not checked
+    //    (FenceLines.NearOpening), nor the fence right at the control the line starts from or goes to;
+    //  - walls, cliffs, gardens, paved ground and sprint maps are not touched: the grid checks them as before.
+    const float FenceFarMeters = 10f;
+    const float FenceAlongMeters = 50f;
+
+    int fenceLine = -1;        // the fence the line is over on the wrong side of (-1: none)
+    int fenceSide;             // the side of that fence the line came from
+    Vector2 fenceA, fenceB;    // the piece of the fence it went over
+    float fenceAlong;          // and how far along the fence that was (metres)
+    int fenceKeep;             // smoothPath points to keep when the line is stopped (the point before the crossing)
+    float fenceBeyond;         // metres drawn on the wrong side
+    readonly List<FenceLines.Hit> fenceHits = new List<FenceLines.Hit>();
+
+    FenceLines.Fences CurrentFences()
+    {
+        if (RouteAnalysis.On || manager == null || manager.speedGrid2D == null) return null;
+        MapDefinition map = CourseLoader.LoadedMap;
+        if (map == null || map.IsSprint) return null;
+        // Only when the grid on the screen is this map's own (as SoftCell)
+        string gridName = manager.jsonFileName ?? "";
+        if (gridName.EndsWith(".json")) gridName = gridName.Substring(0, gridName.Length - 5);
+        if (gridName != map.gridName) return null;
+        return FenceLines.For(map);
+    }
+
+    // Close to the control the line starts from or goes to: the control may stand by a fence
+    bool NearControl(MapDefinition map, FenceLines.Fences fences, Vector2 at)
+    {
+        float reach = Mathf.Max(15f, 0.5f * CircleRadiusWorld / MapDefinition.WorldUnitsPerMeter);
+        foreach (Transform control in new[] { ThisControll, targetControl })
+        {
+            if (control == null) continue;
+            if (Vector2.Distance(at, fences.Local(map.FromWorld(control.position))) <= reach) return true;
+        }
+        return false;
+    }
+
+    // Checks the drawn piece from-to (to is smoothPath[pointIndex]). Returns false when the line was stopped.
+    bool CheckFences(Vector3 from, Vector3 to, int pointIndex)
+    {
+        FenceLines.Fences fences;
+        try
+        {
+            fences = CurrentFences();
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("Fence check skipped: " + e.Message);
+            return true;
+        }
+        if (fences == null) return true;
+        MapDefinition map = CourseLoader.LoadedMap;
+        Vector2 p0 = fences.Local(map.FromWorld(from)), p1 = fences.Local(map.FromWorld(to));
+        float length = Vector2.Distance(p0, p1);
+        fences.Crossings(p0, p1, fenceHits);
+        float lastT = 0f;
+        foreach (FenceLines.Hit hit in fenceHits)
+        {
+            if (fences.NearOpening(hit.at) || NearControl(map, fences, hit.at)) continue;
+            Vector2[] f = fences.lines[hit.line];
+            if (fenceLine < 0)
+            {
+                // Over a fence: wait and see whether the line comes back (a slip) or carries on
+                fenceLine = hit.line;
+                fenceA = f[hit.piece];
+                fenceB = f[hit.piece + 1];
+                fenceSide = FenceLines.Side(fenceA, fenceB, p0);
+                fenceAlong = fences.Along(hit.line, hit.piece, hit.at);
+                fenceKeep = pointIndex;
+                fenceBeyond = 0f;
+                lastT = hit.t;
+                continue;
+            }
+            // Already on the wrong side of a fence: back over to the side it came from, or over one more fence
+            fenceBeyond += (hit.t - lastT) * length;
+            lastT = hit.t;
+            Vector2 after = Vector2.Lerp(p0, p1, Mathf.Min(1f, hit.t + 0.3f / Mathf.Max(length, 0.001f)));
+            if (BackOverFence(fences, after, hit))
+            {
+                fenceLine = -1;   // back again
+                continue;
+            }
+            StopAtFence();
+            return false;
+        }
+        if (fenceLine >= 0)
+        {
+            fenceBeyond += (1f - lastT) * length;
+            float far = fences.Distance(fenceLine, p1, out _);
+            if (far > 0.5f && BackOverFence(fences, p1, null))
+            {
+                fenceLine = -1;   // round the end of the fence and back on its own side
+            }
+            else if (far > FenceFarMeters || fenceBeyond > FenceAlongMeters)
+            {
+                StopAtFence();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // p (just over the fence at hit, or the end of the line when hit is null) is back on the side the line came from.
+    // Over the same fence: by the piece it went over now, and only near where it went over first (a fence drawn
+    // round a narrow strip is crossed twice the same way on the way right through it). Over another fence, or
+    // round the end of it: by the piece it went over first (not just over a second fence beside the first) and by
+    // the nearest piece.
+    bool BackOverFence(FenceLines.Fences fences, Vector2 p, FenceLines.Hit? hit)
+    {
+        if (hit.HasValue && hit.Value.line == fenceLine)
+        {
+            FenceLines.Hit h = hit.Value;
+            if (fences.AlongGap(h.line, fences.Along(h.line, h.piece, h.at), fenceAlong) > fenceBeyond + 2f * FenceFarMeters) return false;
+            Vector2[] f = fences.lines[h.line];
+            return FenceLines.Side(f[h.piece], f[h.piece + 1], p) == fenceSide;
+        }
+        Vector2 ab = fenceB - fenceA;
+        float l = ab.magnitude;
+        if (l > 1e-4f && ((ab.x * (p.y - fenceA.y) - ab.y * (p.x - fenceA.x)) / l) * fenceSide < -3f) return false;
+        fences.Distance(fenceLine, p, out int side);
+        return side == fenceSide;
+    }
+
+    void StopAtFence()
+    {
+        int keepPoints = Mathf.Clamp(fenceKeep, 1, smoothPath.Count);
+        fenceLine = -1;
+        var removed = smoothPath.GetRange(keepPoints - 1, smoothPath.Count - keepPoints + 1);
+        FlashLine(removed, new Color(0.85f, 0.15f, 0.1f), 1.2f);
+        TrimTo(keepPoints);
+        isDrawing = false;
+        UIToast.ShowSide("You can't cross the fence here. Carry on drawing from the end of your line, round it or through a gate.", 4f);
+    }
+
     // Tunnels and bridges (TwoLevels): the level of each drawn cell, 0 on the ground, 1 in a tunnel or on a bridge
     readonly List<int> cellLevel = new List<int>();
 
@@ -747,6 +891,7 @@ public class ManualPathDrawer : MonoBehaviour
         }
         blockedFrom = -1;
         firstOpen = -1;
+        if (fenceLine >= 0 && fenceKeep >= count) fenceLine = -1;
         for (int i = 0; i < cells && !RouteAnalysis.On; i++)
         {
             if (Passable(gridPath[i])) { firstOpen = i; break; }
