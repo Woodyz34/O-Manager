@@ -626,11 +626,15 @@ public class TvDirector : MonoBehaviour
     // host came too late for that computer to slow down. Now every game sees the runner coming (the same positions
     // everywhere) and slows down a moment before it is in the picture; the shot itself comes as before.
     // At the start, a game slows down just before its own runner sets off on a chasing start.
+    // 2026-11-30 (Anders: even 5 s of slower GPS before the TV control shows; and sometimes a runner still flew past
+    // the whole control): no slowing ahead any more. Each game slows down the very moment ITS OWN runner comes into
+    // the TV picture (the same test the host uses to start the shot, Follow -> Pass.In), without waiting for the
+    // host's shot to come over the network. At map pace that wait was long enough for the runner to run past the
+    // control. The other runners are moved on their own players' computers, which do the same.
+    const float OwnShotWait = 1.5f;   // real seconds: how long a game waits at TV pace for the host's shot to come
     bool TvComingSoon(RelayRace race)
     {
-        // Just ahead of time (2026-11-30, Anders: 20 s of slow motion was far too long, a moment before is enough):
-        // a quarter of a real second at map pace, a couple of seconds at TV pace
-        float lead = Mathf.Min(30f, 25f * Mathf.Max(0.25f, HostSettings.RaceSpeed));
+        float now = Time.unscaledTime;
         foreach (Spot spot in spots)
         {
             if (spot.off || spot.failed) continue;
@@ -639,13 +643,11 @@ public class TvDirector : MonoBehaviour
                 if (race.ChangeoverLeft >= 0f && race.ChangeoverLeft * PackRunning.GameSecondsPerSecond < 4f) return true;
                 continue;
             }
-            int limit = Limit(spot);
             foreach (IPackRunner runner in running)
             {
-                if (spot.passes.TryGetValue(runner, out Pass pass) && pass != Pass.None) continue;
-                if (limit > 0 && spot.order.Count >= limit && !spot.order.Contains(runner)) continue;   // never filmed here
-                if (!HeadingTo(spot, runner) || (spot.controlIndex >= 0 && runner.RelayControl != spot.controlIndex)) continue;
-                if (Distance(tracks[runner], spot.point) < Approach + lead) return true;
+                if (!runner.IsLocalRunner) continue;
+                if (!spot.passes.TryGetValue(runner, out Pass pass) || pass != Pass.In) continue;
+                if (spot.since.TryGetValue(runner, out float since) && now - since < OwnShotWait) return true;
             }
         }
         return false;
