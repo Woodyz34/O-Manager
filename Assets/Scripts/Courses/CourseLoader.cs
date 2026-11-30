@@ -137,16 +137,30 @@ public class CourseLoader : MonoBehaviour
         CourseData course = CourseLibrary.Current;
         if (course == null || MapDefinition.FindExact(course.mapId) == null)
         {
-            course = CourseLibrary.BuiltIn.Count > 0 ? CourseLibrary.BuiltIn[0] : null;
+            course = CourseLibrary.BuiltIn.Find(c => MapDefinition.FindExact(c.mapId) != null);
         }
         MapDefinition map = course != null ? MapDefinition.FindExact(course.mapId) : null;
+        if (pointParent == null) pointParent = new GameObject("Course points").transform;
         if (course == null || map == null)
         {
-            Debug.LogError("CourseLoader: joined a race, and there is no map on this computer to set the scene up with");
+            // No course with a map here (the game has no built-in courses, 2026-11-30: a player who joined the
+            // Monday relay to watch got an error in PathfindingManager). Any map does: one point in its middle.
+            map = MapDefinition.All.Count > 0 ? MapDefinition.All[0] : null;
+            if (map == null)
+            {
+                Debug.LogError("CourseLoader: joined a race, and there is no map on this computer to set the scene up with");
+                return;
+            }
+            LoadedMap = map;
+            Transform middle = new GameObject("Start").transform;
+            middle.SetParent(pointParent, false);
+            middle.position = new Vector3(0f, 0f, -1f);
+            pathfindingManager.controlPoints = new List<Transform> { middle };
+            pathfindingManager.jsonFileName = map.gridName + ".json";
+            Debug.Log("CourseLoader: joined a race that is on, waiting for the race's course before showing a map");
             return;
         }
         LoadedMap = map;   // the grid below is this map's; ShowRaceCourse replaces it with the race's
-        if (pointParent == null) pointParent = new GameObject("Course points").transform;
         if (course.IsRelay()) course.Normalize();
         List<CoursePoint> coursePoints = course.IsRelay()
             ? course.Route(0, course.AssignBranches(new System.Random(0))[0]).course.AllPoints()

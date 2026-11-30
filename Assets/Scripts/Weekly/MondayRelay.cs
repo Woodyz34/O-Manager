@@ -99,13 +99,32 @@ public static class MondayRelay
         double offset = (next.startUtc - now).TotalSeconds - minutes * 60.0;
         PlayerPrefs.SetString(TestOffsetKey, offset.ToString("R", CultureInfo.InvariantCulture));
         PlayerPrefs.SetString(TestRunKey, ((DateTime.UtcNow.Ticks / TimeSpan.TicksPerSecond) % 100000).ToString(CultureInfo.InvariantCulture));
+        PlayerPrefs.SetString(TestStartKey, next.startUtc.Ticks.ToString(CultureInfo.InvariantCulture));
         PlayerPrefs.Save();
+    }
+
+    // The test relay's start on the moved clock
+    const string TestStartKey = "MondayRelay.TestStart";
+
+    // A test relay that is over (its results seen, or 2.5 hours after its start on the moved clock) puts the real
+    // clock back by itself (2026-11-30, Anders: after a test the card said the next relay was 7 December, though the
+    // real one at 21:00 that evening had not been run). Called from the main menu, never during the relay.
+    public static void EndFinishedTest()
+    {
+        if (!TestClock) return;
+        if (!long.TryParse(PlayerPrefs.GetString(TestStartKey, ""), NumberStyles.Integer, CultureInfo.InvariantCulture, out long ticks)) return;
+        Event test = new Event { startUtc = new DateTime(ticks, DateTimeKind.Utc) };
+        bool done = PlayerPrefs.GetString(DoneKey, "") == test.Key;
+        if (!done && NowUtc < test.startUtc + OverAfter) return;
+        Debug.Log("Monday relay: the test run " + test.Key + " is over, back to the real clock");
+        TestReset();
     }
 
     public static void TestReset()
     {
         PlayerPrefs.DeleteKey(TestOffsetKey);
         PlayerPrefs.DeleteKey(TestRunKey);
+        PlayerPrefs.DeleteKey(TestStartKey);
         PlayerPrefs.DeleteKey(DoneKey);
         PlayerPrefs.Save();
     }

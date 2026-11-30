@@ -52,6 +52,7 @@ public class MondayRelayCard : MonoBehaviour
 
     void Refresh()
     {
+        MondayRelay.EndFinishedTest();   // a finished test run shows the real Monday again
         DateTime now = MondayRelay.NowUtc;
         MondayRelay.Event e = MondayRelay.Current(now);
         MondayRelay.Phase phase = MondayRelay.PhaseOf(e, now);
