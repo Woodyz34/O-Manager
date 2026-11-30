@@ -526,6 +526,7 @@ public class MondayRelayLobby : MonoBehaviour
         {
             MondayRelay.Event next = MondayRelay.Next(now);
             clockText = "This week's relay is over";
+            MondayRelay.MarkDoneOnce(ev);   // the main menu card says Completed from now on
             statusText = "Next: " + MondayRelay.SwedishTime(next.startUtc).ToString("dddd d MMMM", System.Globalization.CultureInfo.InvariantCulture)
                 + " at 21:00. Leave the lobby from the top left.";
         }

@@ -94,6 +94,10 @@ public class SceneLoader : MonoBehaviour
         yield return null;   // the page is drawn before anything heavy starts
         yield return null;
 
+        // The last one out of the Monday relay ends it
+        try { MondayRelay.NoteLeaving(networkRunner); }
+        catch (Exception e) { Debug.LogWarning("SceneLoader: " + e.Message); }
+
         // Leaving on purpose: not a lost connection (SessionGuard)
         SessionGuard.Leaving = true;
         Task shutdown = null;
