@@ -394,6 +394,12 @@ public class TvDirector : MonoBehaviour
         return color;
     }
 
+    static float Distance(CoursePoint a, CoursePoint p)
+    {
+        double de = a.e - p.e, dn = a.n - p.n;
+        return (float)System.Math.Sqrt(de * de + dn * dn);
+    }
+
     static float Distance(Track t, CoursePoint p)
     {
         double de = t.e - p.e, dn = t.n - p.n;
@@ -431,8 +437,13 @@ public class TvDirector : MonoBehaviour
                 if (runner != null && tracks.TryGetValue(runner, out Track last))
                 {
                     // Stopped running near the finish: it finished. Keep it for the finish camera.
-                    if (!finishSpot.off && runner.IsValidRunner && runner.RelayLeg == race.Leg && Distance(last, finishSpot.point) < 45f
-                        && !finishing.ContainsKey(runner) && HeadingTo(finishSpot, runner) && MayFilm(finishSpot, runner))
+                    // Not asked which control it is heading to: another player's runner has its control count reset
+                    // by the time its stop gets here, and it vanished right after the punch, never seen getting its
+                    // breath back and walking off (2026-11-30, Anders). Its last position may lag too: the nearer of the two.
+                    float toFinish = Distance(last, finishSpot.point);
+                    if (runner.IsValidRunner) toFinish = Mathf.Min(toFinish, Distance(map.FromWorld(runner.RunnerPosition), finishSpot.point));
+                    if (!finishSpot.off && runner.IsValidRunner && runner.RelayLeg == race.Leg && toFinish < 45f
+                        && !finishing.ContainsKey(runner) && MayFilm(finishSpot, runner))
                     {
                         finishing[runner] = new Finishing { runner = runner, track = last, label = runner.RunnerLabel, runnerName = CardOf(runner), color = ColorOf(runner), since = now };
                         finishSpot.punched.Add(runner);

@@ -799,7 +799,9 @@ public class TvWorldView : MonoBehaviour
         // Far behind the real runner on the way to or from the flag: no way of its own to catch up (2026-11-30, Anders:
         // it came in from the other side and cut across, which does not fit the GPS). The picture jumps to where the
         // runner really is, even if that means missing the punch.
-        if (f.punch != 0 && !f.finishing)
+        // Only once it has punched: on the way in it always goes to the flag and punches (2026-11-30, Anders: other
+        // players' runners sometimes ran past without punching)
+        if (f.punch == 2 && !f.finishing)
         {
             float bx = x - f.shownX, bz = z - f.shownZ;
             // (a runner whose route passes some metres off the flag is apart from its figure by that much at the punch)
@@ -887,8 +889,9 @@ public class TvWorldView : MonoBehaviour
     // "sometimes the runner runs crazy fast on the TV camera"). The figure keeps to running pace; when the real runner
     // gets more than a few metres ahead it jumps to where the runner really is instead of taking a way of its own
     // to catch up (Anders: jump into the picture where he really is).
-    const float FastestRunning = 7.5f;
-    const float JumpWhenBehind = 4f;
+    // 2026-11-30 (Anders: still too fast at the start of a shot; lock it to the TV pace): a fast forest pace
+    const float FastestRunning = 5.5f;
+    const float JumpWhenBehind = 8f;
     const float PunchGapJump = 15f;
     static float MaxStep => FastestRunning * Mathf.Max(0.5f, HostSettings.TvSpeed) * Time.unscaledDeltaTime;
 
