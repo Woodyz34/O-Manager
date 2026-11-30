@@ -434,7 +434,10 @@ public class AgentMovement : NetworkBehaviour
                 transform.position = NetPosition;
                 return;
             }
-            transform.position = Vector3.Lerp(transform.position, NetPosition, 15f * Time.deltaTime);
+            // Real time, not game time (2026-11-30): at TV pace the game runs at a twentieth of its speed, and with
+            // Time.deltaTime the other players' runners fell far behind where they really were, then jumped or raced
+            // to catch up on TV ("the others run crazy fast at the TV controls")
+            transform.position = Vector3.Lerp(transform.position, NetPosition, Mathf.Clamp01(15f * Time.unscaledDeltaTime));
             return;
         }
 

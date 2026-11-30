@@ -251,6 +251,13 @@ public class TvDirector : MonoBehaviour
     // host's race speed). Both can be changed by the host during the race (HostSettings), so it is set every frame.
     void SetPace(bool slow)
     {
+        // One line in the log each time the pace changes, to see on every computer when it slowed down and how much
+        // (2026-11-30: runners still seemed to run too fast at TV controls)
+        if (slow != slowed && isActiveAndEnabled)
+        {
+            Debug.Log($"TvDirector: {(slow ? "TV pace" : "map pace")} (shot {produced}/{(current != null ? current.number : 0)}, TV speed {HostSettings.TvSpeed:0.0}, "
+                      + $"race speed {HostSettings.RaceSpeed:0.0}, time scale was {Time.timeScale:0.000}, producer {IsProducer})");
+        }
         slowed = slow;
         float want;
         if (!slow) want = isActiveAndEnabled && NetworkPlayer.Local != null ? RacePace.MapPace(NetworkPlayer.Local.agentMovement) : 1f;
@@ -617,17 +624,19 @@ public class TvDirector : MonoBehaviour
     // Anders: the runners behind the leader still ran at map pace on TV, there only for a moment). Each runner is
     // moved on its own player's computer, and at map pace the last 60 m take well under a second: the shot from the
     // host came too late for that computer to slow down. Now every game sees the runner coming (the same positions
-    // everywhere) and slows down some 10 s of TV time before it is in the picture; the shot itself comes as before.
+    // everywhere) and slows down a moment before it is in the picture; the shot itself comes as before.
     // At the start, a game slows down just before its own runner sets off on a chasing start.
     bool TvComingSoon(RelayRace race)
     {
-        float lead = Mathf.Min(120f, 100f * Mathf.Max(0.25f, HostSettings.RaceSpeed));
+        // Just ahead of time (2026-11-30, Anders: 20 s of slow motion was far too long, a moment before is enough):
+        // a quarter of a real second at map pace, a couple of seconds at TV pace
+        float lead = Mathf.Min(30f, 25f * Mathf.Max(0.25f, HostSettings.RaceSpeed));
         foreach (Spot spot in spots)
         {
             if (spot.off || spot.failed) continue;
             if (spot.start)
             {
-                if (race.ChangeoverLeft >= 0f && race.ChangeoverLeft * PackRunning.GameSecondsPerSecond < 20f) return true;
+                if (race.ChangeoverLeft >= 0f && race.ChangeoverLeft * PackRunning.GameSecondsPerSecond < 4f) return true;
                 continue;
             }
             int limit = Limit(spot);
