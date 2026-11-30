@@ -180,7 +180,9 @@ public class EndScreenUI : MonoBehaviour
             if (!monday && Time.unscaledTime >= nextMondayCheck)
             {
                 nextMondayCheck = Time.unscaledTime + 0.5f;
-                monday = MondayRelay.Active || MondayRelay.ActiveEvent.IsValid;
+                NetworkPlayer local = NetworkPlayer.Local;
+                monday = MondayRelay.Active || MondayRelay.ActiveEvent.IsValid
+                    || (local != null && local.Runner != null && MondayRelay.NamedLikeOne(local.Runner));
                 if (monday) CourseUI.SetButtonText(lobbyButton, "Main menu");
             }
             return monday;

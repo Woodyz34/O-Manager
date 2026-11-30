@@ -234,6 +234,16 @@ public static class MondayRelay
 
     public static bool InSession(NetworkRunner runner) => SessionEvent(runner).IsValid;
 
+    // A lobby named like a Monday relay ("Monday Relay · 30 Nov", "Monday Relay · 30 Nov · test 4821"), whatever the
+    // clock says. For what must never go wrong at the end, like the button out of the results (2026-11-30, Anders: the
+    // host of a Monday relay test still got "Back to lobby").
+    public static bool NamedLikeOne(NetworkRunner runner)
+    {
+        if (runner == null || runner.SessionInfo == null || !runner.SessionInfo.IsValid) return false;
+        string name = runner.SessionInfo.Name;
+        return !string.IsNullOrEmpty(name) && name.StartsWith(Name + " · ", StringComparison.Ordinal);
+    }
+
     // In the Monday relay's lobby or race now
     public static bool Active
     {
