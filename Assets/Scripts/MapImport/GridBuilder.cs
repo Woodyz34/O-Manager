@@ -216,6 +216,11 @@ namespace MapImport
                     int along = OpenPathsAlongLines(map, sprint, g, ox, oy, scale, lineSpeed, hard, crossers, stairs);
                     log?.Invoke($"Paths beside impassable lines: {along} cells opened (the line moved off the path)");
                 }
+                else if (!drawnLines)
+                {
+                    int along = OpenStairsAlongLines(map, sprint, g, ox, oy, scale, lineSpeed, hard, stairs, path, out int moved);
+                    log?.Invoke($"Stairs between walls: {along} cells opened, {moved} cells beyond the walls closed");
+                }
             }
 
             // 5. Bridges and crossing points
@@ -654,6 +659,156 @@ namespace MapImport
                 {
                     g.speed[n] = 0f;
                     hard[n] = true;
+                }
+                opened++;
+            }
+            return opened;
+        }
+
+        // Sprint maps (2 m cells): stairs that run between two walls, or beside one, are often drawn only 2-3 m wide
+        // (2026-12-01, Bergen: a line could not be drawn up the narrow stairs). The walls share the stairs' cells, so
+        // step 4 closed them and nothing opened them again: only a wall the stairs cross is opened (OpenPathCrossings),
+        // and the narrow-passage pass keeps such a cell shut because the ground on the far side of the wall is open
+        // too and not joined to it.
+        // A stairs cell a wall runs along is opened again, and the wall is moved off the stairs instead: every open
+        // neighbour cell that can only be reached from the stairs by going over a wall is closed (a stairs cell on
+        // the far side is left open: two flights side by side). Where a path lies on the far side the wall has no
+        // room, and the cell stays shut. moved: the cells closed beyond the walls. Returns the cells opened.
+        static int OpenStairsAlongLines(MapFile map, bool sprint, MapGrid2 g, double ox, double oy, double scale,
+                                        Dictionary<int, float> lineSpeed, bool[] hard, bool[] stairs, bool[] path, out int moved)
+        {
+            moved = 0;
+            var todo = new HashSet<int>();
+            foreach (var kv in lineSpeed) if (g.speed[kv.Key] <= 0f && stairs[kv.Key]) todo.Add(kv.Key);
+            if (todo.Count == 0) return 0;
+
+            int cols = g.cols, rows = g.rows;
+            var segs = new List<double[]>();
+            var lineNear = new Dictionary<int, List<int>>();                    // todo cell -> wall segments through its 3 x 3 cells
+            var stairPoints = new Dictionary<int, List<(double x, double y)>>(); // todo cell -> points of the stairs inside it
+            foreach (MapObject o in map.objects)
+            {
+                if (o.kind != SymbolKind.Line) continue;
+                TerrainRule rule = SymbolRules.For(o.symbol, sprint, map.terrain);
+                bool blocking = rule.role == TerrainRole.BlockingLine;
+                bool isStairs = rule.role == TerrainRole.Stairs;
+                if (!blocking && !isStairs) continue;
+                foreach (double[] p in o.parts)
+                {
+                    for (int i = 0; i + 3 < p.Length; i += 2)
+                    {
+                        double[] seg = { (p[i] - ox) * scale, (p[i + 1] - oy) * scale, (p[i + 2] - ox) * scale, (p[i + 3] - oy) * scale };
+                        if (isStairs)
+                        {
+                            double len = Math.Sqrt((seg[2] - seg[0]) * (seg[2] - seg[0]) + (seg[3] - seg[1]) * (seg[3] - seg[1]));
+                            int steps = Math.Max(1, (int)Math.Ceiling(len * 4));
+                            for (int s = 0; s <= steps; s++)
+                            {
+                                double t = (double)s / steps;
+                                double x = seg[0] + (seg[2] - seg[0]) * t, y = seg[1] + (seg[3] - seg[1]) * t;
+                                int c = (int)Math.Floor(x), r = (int)Math.Floor(y);
+                                // Kept for the 3 x 3 cells round it: a stairs drawn wider than a cell also has cells
+                                // its middle line does not go through
+                                for (int dr = -1; dr <= 1; dr++)
+                                    for (int dc = -1; dc <= 1; dc++)
+                                    {
+                                        int rr = r + dr, cc = c + dc;
+                                        if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
+                                        int idx = rr * cols + cc;
+                                        if (!todo.Contains(idx)) continue;
+                                        if (!stairPoints.TryGetValue(idx, out var list)) stairPoints[idx] = list = new List<(double, double)>();
+                                        list.Add((x, y));
+                                    }
+                            }
+                            continue;
+                        }
+                        int k = segs.Count;
+                        segs.Add(seg);
+                        Supercover(seg[0], seg[1], seg[2], seg[3], cols, rows, (c, r) =>
+                        {
+                            for (int dr = -1; dr <= 1; dr++)
+                                for (int dc = -1; dc <= 1; dc++)
+                                {
+                                    int rr = r + dr, cc = c + dc;
+                                    if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
+                                    int idx = rr * cols + cc;
+                                    if (!todo.Contains(idx)) continue;
+                                    if (!lineNear.TryGetValue(idx, out List<int> list)) lineNear[idx] = list = new List<int>();
+                                    if (!list.Contains(k)) list.Add(k);
+                                }
+                        });
+                    }
+                }
+            }
+
+            // Walls the stairs go through (a flight drawn over a wall or out through a gap in it) are not walls
+            // beside the stairs: the stairs cross them, OpenPathCrossings opened them, and the ground beyond is where
+            // the stairs lead
+            var crossed = new bool[segs.Count];
+            foreach (MapObject o in map.objects)
+            {
+                if (o.kind != SymbolKind.Line || SymbolRules.For(o.symbol, sprint, map.terrain).role != TerrainRole.Stairs) continue;
+                foreach (double[] p in o.parts)
+                    for (int i = 0; i + 3 < p.Length; i += 2)
+                    {
+                        double[] seg = { (p[i] - ox) * scale, (p[i + 1] - oy) * scale, (p[i + 2] - ox) * scale, (p[i + 3] - oy) * scale };
+                        double x0 = Math.Min(seg[0], seg[2]), x1 = Math.Max(seg[0], seg[2]), y0 = Math.Min(seg[1], seg[3]), y1 = Math.Max(seg[1], seg[3]);
+                        for (int k = 0; k < segs.Count; k++)
+                        {
+                            double[] w = segs[k];
+                            if (crossed[k] || Math.Max(w[0], w[2]) < x0 || Math.Min(w[0], w[2]) > x1 || Math.Max(w[1], w[3]) < y0 || Math.Min(w[1], w[3]) > y1) continue;
+                            if (Cross(seg, w, out _, out _)) crossed[k] = true;
+                        }
+                    }
+            }
+
+            // Is there a wall between the point (x, y) and the point of the stairs nearest it?
+            bool Beyond(List<(double x, double y)> points, List<int> near, double x, double y)
+            {
+                double best = double.MaxValue, px = 0, py = 0;
+                foreach (var (sx, sy) in points)
+                {
+                    double d = (sx - x) * (sx - x) + (sy - y) * (sy - y);
+                    if (d < best) { best = d; px = sx; py = sy; }
+                }
+                double[] step = { px, py, x, y };
+                foreach (int k in near) if (!crossed[k] && Cross(step, segs[k], out _, out _)) return true;
+                return false;
+            }
+
+            var cells = new List<int>(todo);
+            cells.Sort();
+            var close = new List<int>();
+            int opened = 0;
+            foreach (int idx in cells)
+            {
+                if (!stairPoints.TryGetValue(idx, out var points) || !lineNear.TryGetValue(idx, out List<int> near)) continue;
+                int r = idx / cols, c = idx % cols;
+                // The cell itself must be on the stairs' side of the walls (a cell the stairs only touch with their
+                // drawn width can lie beyond the wall)
+                if (Beyond(points, near, c + 0.5, r + 0.5)) continue;
+                close.Clear();
+                bool ok = true;
+                for (int dr = -1; dr <= 1 && ok; dr++)
+                    for (int dc = -1; dc <= 1 && ok; dc++)
+                    {
+                        if (dr == 0 && dc == 0) continue;
+                        int rr = r + dr, cc = c + dc;
+                        if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
+                        int n = rr * cols + cc;
+                        if (g.speed[n] <= 0f || stairs[n]) continue;
+                        if (!Beyond(points, near, cc + 0.5, rr + 0.5)) continue;
+                        if (path[n]) { ok = false; break; }   // a path on the other side: the wall has no room
+                        close.Add(n);
+                    }
+                if (!ok) continue;
+                g.speed[idx] = lineSpeed[idx];
+                hard[idx] = false;
+                foreach (int n in close)
+                {
+                    g.speed[n] = 0f;
+                    hard[n] = true;
+                    moved++;
                 }
                 opened++;
             }
