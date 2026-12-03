@@ -74,10 +74,12 @@ public static class RunContourField
             anyIndex |= l.index;
         }
         if (contours.Count < 3) return null;
-        // A small closed contour with no slope tick on it is a knoll, always (2026-12-03, Anders: a small ring on
-        // Bondberget with no ticks came out as a hollow; "om det inte är några taggar i, då är det en höjd, det spelar
-        // ingen roll hur höjdkurvorna runt om ser ut"). Every point of the contour symbols counts as a tick here, not
-        // only the real ones, so a hollow whose tick was drawn a little odd is never made a knoll.
+        // A small closed contour with no slope tick on it and no other contour inside it is a top, and so a knoll,
+        // always (2026-12-03, Anders: a small ring on Bondberget with no ticks came out as a hollow; "om det inte är
+        // några taggar i, då är det en höjd, det spelar ingen roll hur höjdkurvorna runt om ser ut", and "det viktigaste
+        // är att det får inte vara någon höjdkurva inuti": a ring with contours inside is part of the slope). Form
+        // lines, spot heights and other brown marks inside are fine. Every point of the contour symbols counts as a
+        // tick here, not only the real ones, so a hollow whose tick was drawn a little odd is never made a knoll.
         var bareKnoll = new bool[contours.Count + 1];
         foreach (Contour c in contours)
         {
@@ -85,7 +87,24 @@ public static class RunContourField
             bool tick = false;
             foreach (double[] t in allTicks)
                 if (NearLine(c.line.xy, t[0], t[1], 3)) { tick = true; break; }
-            bareKnoll[c.id] = !tick;
+            if (tick) continue;
+            double[] r = c.line.xy;
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            for (int i = 0; i + 1 < r.Length; i += 2)
+            {
+                minX = Math.Min(minX, r[i]); maxX = Math.Max(maxX, r[i]);
+                minY = Math.Min(minY, r[i + 1]); maxY = Math.Max(maxY, r[i + 1]);
+            }
+            bool contourInside = false;
+            foreach (Contour o in contours)
+            {
+                if (o == c) continue;
+                double[] q = o.line.xy;
+                for (int i = 0; i + 1 < q.Length && !contourInside; i += 2)
+                    if (q[i] > minX && q[i] < maxX && q[i + 1] > minY && q[i + 1] < maxY && Inside(r, q[i], q[i + 1])) contourInside = true;
+                if (contourInside) break;
+            }
+            bareKnoll[c.id] = !contourInside;
         }
 
         var ids = new int[R * C];
@@ -470,7 +489,7 @@ public static class RunContourField
         return fine;
     }
 
-    const double SmallRing = 400;    // metres round: a closed contour this short with no tick on it is always a knoll
+    const double SmallRing = 400;    // metres round: a closed contour this short with no tick and no contour inside is a knoll
     const double TopVote = 2;        // the hilltop's side: more than the 10 m grid's hint, less than a tick or a ring
     const int TopSteps = 15;         // contours walked at most to find a top
 
