@@ -1288,6 +1288,12 @@ public class AgentMovement : NetworkBehaviour
             {
                 break;
             }
+            // Not over a wall or a fence (GridSteps, maps imported since 2026-12-02)
+            GridSteps walls = GridSteps.For(grid);
+            if (walls != null && cell != cells[cells.Count - 1] && walls.Blocked(cells[cells.Count - 1], cell))
+            {
+                break;
+            }
             if (cell != cells[cells.Count - 1])
             {
                 cells.Add(cell);

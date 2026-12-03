@@ -27,6 +27,8 @@ public static class Passages
     public static void Apply(string gridName, float[,] speed)
     {
         if (speed == null || string.IsNullOrEmpty(gridName) || !gridName.EndsWith("grid")) return;
+        // Maps imported since 2026-12-02 have their walls as lines (GridSteps): no cells to open or close here
+        if (GridSteps.For(speed) != null) return;
         MapDefinition map = null;
         foreach (MapDefinition m in MapDefinition.All)
         {

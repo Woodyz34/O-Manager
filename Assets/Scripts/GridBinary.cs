@@ -151,6 +151,19 @@ public static class GridBinary
         // Kept for the forest mistakes (hills, reading the contours, seeing further from high ground)
         LastHeights = hasHeights ? height : null;
 
+        // The walls as lines (MapImport.StepWalls, 2026-12-02), after the heights on maps imported since; none on older maps
+        GridSteps steps = null;
+        try
+        {
+            reader.BaseStream.Position = offset + count * sizeof(float);
+            steps = GridSteps.Read(reader, rows, cols);
+        }
+        catch (Exception)
+        {
+            steps = null;   // a broken section: the map works as before, without it
+        }
+        GridSteps.Set(rows, cols, steps);
+
         slopeFactors = new Dictionary<string, float[,]>(8);
         for (int d = 0; d < 8; d++)
         {

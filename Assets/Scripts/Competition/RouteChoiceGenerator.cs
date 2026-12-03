@@ -108,6 +108,13 @@ public class RouteChoiceGenerator
     Vector2Int levelOffset;     // where the window starts in the whole grid
     bool[] wayCell;             // the window's cells that belong to a tunnel or a bridge
     int[] viaState;             // Trees: the level each cell is best passed on (its search state), or null
+    // The walls as lines (GridSteps, maps imported since 2026-12-02): a step that crosses one is not taken
+    GridSteps steps;
+    Vector2Int stepOffset;      // where the window starts in the whole grid
+
+    bool WallBetween(int cx, int cy, int nx, int ny) =>
+        steps != null && steps.Blocked(cx + stepOffset.x, cy + stepOffset.y, nx - cx, ny - cy);
+
     public float VariantSlower { get; set; } = Variants;
     const float VariantShare = 0.3f;
 
@@ -129,6 +136,7 @@ public class RouteChoiceGenerator
         this.gameSecondsPerSecond = gameSecondsPerSecond;
         TwoLevels twoLevels = TwoLevels.For(height, width);
         levels = twoLevels != null && twoLevels.Any ? twoLevels : null;
+        steps = GridSteps.For(height, width);
     }
 
     // A copy of a part of the grid
@@ -137,6 +145,8 @@ public class RouteChoiceGenerator
         width = w;
         height = h;
         speed = Cut(full.speed, x0, y0, w, h);
+        steps = full.steps;
+        stepOffset = full.stepOffset + new Vector2Int(x0, y0);
         for (int d = 0; d < 8; d++)
         {
             if (full.slopes[d] == null) continue;
@@ -1253,6 +1263,7 @@ public class RouteChoiceGenerator
                 if (speed[ny, nx] <= 0.01f) continue;
                 // No cutting a corner past a closed cell (a fence drawn diagonally across the grid), as AStarPathfinder
                 if (DirX[d] != 0 && DirY[d] != 0 && (speed[cy, nx] <= 0.01f || speed[ny, cx] <= 0.01f)) continue;
+                if (WallBetween(cx, cy, nx, ny)) continue;
                 float step = (DirX[d] != 0 && DirY[d] != 0) ? 1.414f : 1f;
                 if (!backwards)
                 {
@@ -1315,6 +1326,7 @@ public class RouteChoiceGenerator
                 if (done[other] || speed[ny, nx] <= 0.01f) continue;
                 // No cutting a corner past a closed cell (a fence drawn diagonally across the grid), as AStarPathfinder
                 if (DirX[d] != 0 && DirY[d] != 0 && (speed[cy, nx] <= 0.01f || speed[ny, cx] <= 0.01f)) continue;
+                if (WallBetween(cx, cy, nx, ny)) continue;
                 float step = (DirX[d] != 0 && DirY[d] != 0) ? 1.414f : 1f;
                 float c;
                 if (!backwards)
@@ -1456,6 +1468,7 @@ public class RouteChoiceGenerator
                 if (cellSpeed <= 0.01f) continue;
                 // No cutting a corner past a closed cell (a fence drawn diagonally across the grid), as AStarPathfinder
                 if (DirX[d] != 0 && DirY[d] != 0 && (grid[cy, nx] <= 0.01f || grid[ny, cx] <= 0.01f)) continue;
+                if (WallBetween(cx, cy, nx, ny)) continue;
                 int next = ny * width + nx;
                 if (closed[next] == search) continue;
                 float slope = slopes[d] != null ? slopes[d][cy, cx] : 1f;
@@ -1508,6 +1521,7 @@ public class RouteChoiceGenerator
                 float cellSpeed = grid[ny, nx];
                 if (cellSpeed <= 0.01f) continue;
                 if (DirX[d] != 0 && DirY[d] != 0 && (grid[cy, nx] <= 0.01f || grid[ny, cx] <= 0.01f)) continue;
+                if (WallBetween(cx, cy, nx, ny)) continue;
                 if (!LevelStep(cx, cy, level, nx, ny, out int nextLevel)) continue;
                 int next = ny * width + nx + nextLevel * cellCount;
                 if (closed[next] == search) continue;
@@ -1691,7 +1705,8 @@ public class RouteChoiceGenerator
             if (cellSpeed <= 0.01f) { blocked = true; cellSpeed = BlockedSpeed; }
             // A line that goes from one cell to the next only through their corners slips through a fence drawn
             // diagonally across the grid (its cells only touch at the corners): that counts as going over it
-            else if (px != int.MinValue && x != px && y != py && (speed[py, x] <= 0.01f || speed[y, px] <= 0.01f))
+            else if (px != int.MinValue && ((x != px && y != py && (speed[py, x] <= 0.01f || speed[y, px] <= 0.01f))
+                                            || ((x != px || y != py) && WallBetween(px, py, x, y))))
             {
                 blocked = true;
                 cellSpeed = BlockedSpeed;

@@ -9,13 +9,14 @@ using System.Collections.Generic;
 //   1b. stony ground and boulder fields slow down the ground under them
 //   2. walls and fences that take a moment to cross
 //   3. paths and roads: every cell a path line passes through gets the path's speed, so a path has no slow gaps
-//   4. impassable lines (cliffs, high fences, impassable walls): no way through, except where a path crosses one
-//      on a forest map (there is a gate, even if it is not drawn)
+//   4. impassable lines (cliffs, high fences, impassable walls) do not close cells: they are kept as lines, together
+//      with the edges of the ground nobody can run on (houses, gardens, lakes ...), see StepWalls (2026-12-02)
 //   5. bridges and crossing points open the way again
 //   6. everything outside the map is closed: beyond the edge of what is drawn, under white "mask" areas that
 //      mappers put over the parts that are not part of the map, under symbols named as a club badge or logo, and
 //      under small groups of drawn things out in the white margin (logos, the legend, a sponsor)
-//   7. narrow passages are opened again on sprint maps
+//   7. StepWalls: cells a house, a garden or a lake only partly covers are opened where they have room, and every
+//      step from one cell to the next that crosses an impassable line or edge is marked as blocked
 //   8. small runnable islands nobody can get to from the rest of the map are closed (the legend, a badge)
 namespace MapImport
 {
@@ -28,52 +29,30 @@ namespace MapImport
         public float[] height;          // metres, relative
         public byte[] kind;             // rows * cols, what the ground is (GroundKind): marsh, open land, green ...
         public bool hasHeights;
+        public bool[] outside;          // rows * cols: outside the map (MarkOutside, the map edge), never opened again
+        // StepWalls (2026-12-02): per cell, bit d set = the step in direction d (N, NE, E, SE, S, SW, W, NW, as
+        // AStarPathfinder) crosses an impassable line or edge; null on grids made without it
+        public byte[] steps;
+        // Where in the cell a runner stands, for cells whose middle is not free (a house corner, a narrow passage):
+        // cell index -> offset from the cell's middle, in cells (-0.5 .. 0.5)
+        public Dictionary<int, (float x, float y)> offsets;
 
         public float Speed(int row, int col) => speed[row * cols + col];
     }
 
     public static class GridBuilder
     {
-        // The most cells a map's grid may have (the sprint pass uses cells half the size, so four times as many)
+        // The most cells a map's grid may have
         const double MaxCells = 400e6;
-        // The quarter-size pass for narrow passages is made this many cells square at a time
-        const int QuarterTile = 300;
 
         public static MapGrid2 Build(MapFile map, MapExtent extent, bool sprint, float cellSize, Action<string> log = null)
         {
+            // Impassable lines do not close cells any more: they are lines, like in the 3D world (2026-12-02, Anders:
+            // a stair or a gap between two walls must be drawable and runnable wherever the cells happen to lie)
             MapGrid2 g = BuildSpeed(map, extent, sprint, cellSize, log);
 
-            // 7. Narrow passages: on sprint maps a gap between two walls, or a strip between a building and a fence,
-            //    is often narrower than a cell, so every cell across it touches a wall and the way is shut. A grid
-            //    with cells half the size sees the gap; where it does, the cells of this grid are opened along it.
-            if (sprint)
-            {
-                var passSw = System.Diagnostics.Stopwatch.StartNew();
-                MapGrid2 fine = BuildSpeed(map, extent, sprint, cellSize / 2f, null);
-                int opened = OpenNarrowPassages(g, fine, 2);
-                fine = null;
-                // Then with cells a quarter of the size, the impassable lines (walls, high fences, hedges) as wide as
-                // the map draws them and square at their ends (2026-11-27, Anders: a gap between two walls that shows
-                // on the map was often shut: a 1 m cell is not always free in a 1.4 m gap). Drawn as wide as on the
-                // map, a line that ends against another one leaves no way through, as on the map.
-                // Built a square of the map at a time, so a big town map needs little memory
-                double mpm = map.MetersPerMm;
-                for (int r0 = 0; r0 < g.rows; r0 += QuarterTile)
-                    for (int c0 = 0; c0 < g.cols; c0 += QuarterTile)
-                    {
-                        int r1 = Math.Min(g.rows, r0 + QuarterTile), c1 = Math.Min(g.cols, c0 + QuarterTile);
-                        // A few cells more all round, so the cells at the square's edge see their neighbours
-                        int mr0 = Math.Max(0, r0 - 4), mc0 = Math.Max(0, c0 - 4), mr1 = Math.Min(g.rows, r1 + 4), mc1 = Math.Min(g.cols, c1 + 4);
-                        var part = new MapExtent
-                        {
-                            minX = extent.minX + mc0 * cellSize / mpm, maxX = extent.minX + mc1 * cellSize / mpm,
-                            minY = extent.minY + mr0 * cellSize / mpm, maxY = extent.minY + mr1 * cellSize / mpm
-                        };
-                        MapGrid2 quarter = BuildSpeed(map, part, sprint, cellSize / 4f, null, true);
-                        opened += OpenNarrowPassages(g, quarter, 4, r0, c0, r1, c1, mr0, mc0);
-                    }
-                log?.Invoke($"Narrow passages: {opened} cells opened in {passSw.ElapsedMilliseconds} ms");
-            }
+            // 7. The lines and edges nobody can cross, and the cells a house, a garden or a lake only partly covers
+            StepWalls.Apply(map, extent, sprint, g, log);
 
             // 8. Small islands: runnable bits that can't be reached from the rest of the map (a club badge or the
             //    legend in the white margin, a courtyard shut in by buildings) are closed, so nothing can be put there
@@ -88,8 +67,9 @@ namespace MapImport
         }
 
         // Steps 1 to 6: the speed of every cell
-        // drawnLines: the impassable lines are as wide as the map draws them (the narrow-passage pass), not one cell
-        public static MapGrid2 BuildSpeed(MapFile map, MapExtent extent, bool sprint, float cellSize, Action<string> log, bool drawnLines = false)
+        // markOutside false: the cells outside the map are not worked out (the small cells StepWalls looks at a piece of
+        // the map with; it takes outside from the big grid)
+        public static MapGrid2 BuildSpeed(MapFile map, MapExtent extent, bool sprint, float cellSize, Action<string> log, bool markOutside = true)
         {
             double mpm = map.MetersPerMm;
             var g = new MapGrid2
@@ -113,6 +93,7 @@ namespace MapImport
             int n = g.rows * g.cols;
             g.speed = new float[n];
             g.kind = new byte[n];
+            g.outside = new bool[n];
             var hard = new bool[n];           // buildings, out of bounds, impassable lines: paths don't open them
             var path = new bool[n];
             var building = new bool[n];
@@ -192,31 +173,7 @@ namespace MapImport
                 stairs[idx] = true;
             });
 
-            // 4. Impassable lines. On forest maps a path that crosses the line goes through it (the gate is rarely
-            //    drawn), but only in the cell where the two lines really cross: a path that runs along a fence must not
-            //    open the whole fence. On sprint maps the cells are small enough that a path beside a wall is its own cell.
-            var lineSpeed = new Dictionary<int, float>();
-            //    Stairs go through the line they cross on every map: a stairway is drawn exactly to take the runner up
-            //    or down a cliff, a retaining wall or an impassable wall (ISOM 2017-2, 532).
-            ForLines(map, sprint, TerrainRole.BlockingLine, g, ox, oy, scale, (idx, rule) =>
-            {
-                if (((!sprint && path[idx]) || stairs[idx]) && !lineSpeed.ContainsKey(idx)) lineSpeed[idx] = g.speed[idx];
-                g.speed[idx] = 0f;
-                hard[idx] = true;
-            }, drawnLines);
-            if (lineSpeed.Count > 0)
-            {
-                bool[] crossers = path;
-                if (sprint) crossers = stairs;
-                else for (int i = 0; i < n; i++) if (stairs[i]) crossers[i] = true;
-                int gates = OpenPathCrossings(map, sprint, g, ox, oy, scale, lineSpeed, hard, crossers);
-                log?.Invoke($"Paths and stairs through impassable lines: {gates} crossings opened");
-                if (!sprint)
-                {
-                    int along = OpenPathsAlongLines(map, sprint, g, ox, oy, scale, lineSpeed, hard, crossers, stairs);
-                    log?.Invoke($"Paths beside impassable lines: {along} cells opened (the line moved off the path)");
-                }
-            }
+            // 4. Impassable lines: kept as lines (StepWalls), they close no cells
 
             // 5. Bridges and crossing points
             ForLines(map, sprint, TerrainRole.Bridge, g, ox, oy, scale, (idx, rule) =>
@@ -243,6 +200,7 @@ namespace MapImport
             }
 
             // 6. Outside the map
+            if (!markOutside) return g;
             int closed = MarkOutside(map, g, ox, oy, scale, sprint);
             // The parts of the map the player left out (not finished)
             if (map.boundary != null && map.boundary.Length >= 6)
@@ -253,8 +211,10 @@ namespace MapImport
                     for (int c = 0; c < g.cols; c++)
                     {
                         int idx = r * g.cols + c;
-                        if (g.speed[idx] > 0f && !MapBoundary.Inside(map.boundary, ox + (c + 0.5) / scale, y))
+                        if (!MapBoundary.Inside(map.boundary, ox + (c + 0.5) / scale, y))
                         {
+                            g.outside[idx] = true;
+                            if (g.speed[idx] <= 0f) continue;
                             g.speed[idx] = 0f;
                             closed++;
                         }
@@ -263,123 +223,6 @@ namespace MapImport
             }
             log?.Invoke($"Outside the map: {closed} of {n} cells closed");
             return g;
-        }
-
-        // Opens closed cells of g where the grid with cells f times smaller (fine, same corner: 2 = half the size,
-        // 4 = a quarter) has a way through. A closed cell is opened only when, inside the 3 x 3 cells around it, the
-        // open fine cells of it and of every open neighbour are all joined up in the fine grid. So the opened cell
-        // joins only ground that really is joined there, and a fence or wall through the middle of a cell (open fine
-        // cells on both sides, but not joined) stays shut. Opening one cell can make its neighbour openable too, so it
-        // repeats until nothing changes.
-        // Only the cells of rows r0..r1-1 and columns c0..c1-1 are opened (all when r1 is 0); fine starts at cell
-        // (fineRow, fineCol) of g (a part of the map, GridBuilder.Build)
-        public static int OpenNarrowPassages(MapGrid2 g, MapGrid2 fine, int f = 2, int r0 = 0, int c0 = 0, int r1 = 0, int c1 = 0,
-                                             int fineRow = 0, int fineCol = 0)
-        {
-            int rows = g.rows, cols = g.cols, fr = fine.rows, fc = fine.cols;
-            if (r1 <= 0) { r1 = rows; c1 = cols; }
-            int fro = f * fineRow, fco = f * fineCol;
-            bool FineOpen(int r, int c)
-            {
-                r -= fro;
-                c -= fco;
-                return r >= 0 && c >= 0 && r < fr && c < fc && fine.speed[r * fc + c] > 0f;
-            }
-            float FineSpeed(int r, int c) => fine.speed[(r - fro) * fc + c - fco];
-            bool AnyFineOpen(int r, int c)
-            {
-                for (int i = 0; i < f; i++)
-                    for (int j = 0; j < f; j++)
-                        if (FineOpen(f * r + i, f * c + j)) return true;
-                return false;
-            }
-
-            // Closed cells with at least one open fine cell are the ones that can be opened
-            var candidates = new List<int>();
-            for (int r = Math.Max(0, r0); r < Math.Min(rows, r1); r++)
-                for (int c = Math.Max(0, c0); c < Math.Min(cols, c1); c++)
-                {
-                    if (g.speed[r * cols + c] > 0f) continue;
-                    if (AnyFineOpen(r, c)) candidates.Add(r * cols + c);
-                }
-
-            // Window: 3f x 3f fine cells = the 3 x 3 cells around the candidate
-            int side = 3 * f, size = side * side;
-            var label = new int[size];
-            var stack = new int[size];
-            int opened = 0;
-            for (int pass = 0; pass < 6; pass++)
-            {
-                int openedThisPass = 0;
-                foreach (int idx in candidates)
-                {
-                    if (g.speed[idx] > 0f) continue;
-                    int r = idx / cols, c = idx % cols;
-                    int fr0 = f * r - f, fc0 = f * c - f;
-                    // Fine cells that take part: open ones inside the candidate or inside an open neighbour
-                    for (int k = 0; k < size; k++)
-                    {
-                        int wr = k / side, wc = k % side;
-                        int cr = r - 1 + wr / f, cc = c - 1 + wc / f;
-                        bool inCell = cr == r && cc == c;
-                        bool inOpenNeighbour = !inCell && cr >= 0 && cc >= 0 && cr < rows && cc < cols && g.speed[cr * cols + cc] > 0f;
-                        label[k] = (inCell || inOpenNeighbour) && FineOpen(fr0 + wr, fc0 + wc) ? 0 : -1;
-                    }
-                    // Every open neighbour must have open fine cells of its own, or the step into it is not seen here
-                    bool ok = true;
-                    int openNeighbours = 0;
-                    for (int dr = -1; dr <= 1 && ok; dr++)
-                        for (int dc = -1; dc <= 1 && ok; dc++)
-                        {
-                            if (dr == 0 && dc == 0) continue;
-                            int cr = r + dr, cc = c + dc;
-                            if (cr < 0 || cc < 0 || cr >= rows || cc >= cols || g.speed[cr * cols + cc] <= 0f) continue;
-                            openNeighbours++;
-                            bool any = false;
-                            for (int i = 0; i < f; i++) for (int j = 0; j < f; j++)
-                                    if (label[(f * (dr + 1) + i) * side + f * (dc + 1) + j] == 0) any = true;
-                            if (!any) ok = false;
-                        }
-                    if (!ok || openNeighbours == 0) continue;
-                    // Flood the fine cells (8 directions, no cutting between two closed cells)
-                    int components = 0;
-                    for (int k = 0; k < size && components <= 1; k++)
-                    {
-                        if (label[k] != 0) continue;
-                        components++;
-                        int top = 0;
-                        stack[top++] = k;
-                        label[k] = components;
-                        while (top > 0)
-                        {
-                            int q = stack[--top];
-                            int qr = q / side, qc = q % side;
-                            for (int dr = -1; dr <= 1; dr++)
-                                for (int dc = -1; dc <= 1; dc++)
-                                {
-                                    if (dr == 0 && dc == 0) continue;
-                                    int nr = qr + dr, nc = qc + dc;
-                                    if (nr < 0 || nc < 0 || nr >= side || nc >= side) continue;
-                                    int nk = nr * side + nc;
-                                    if (label[nk] != 0) continue;
-                                    if (dr != 0 && dc != 0 && label[qr * side + nc] == -1 && label[nr * side + qc] == -1) continue;
-                                    label[nk] = components;
-                                    stack[top++] = nk;
-                                }
-                        }
-                    }
-                    if (components != 1) continue;
-                    // The speed of the open fine cells inside it
-                    float best = 0f;
-                    for (int i = 0; i < f; i++) for (int j = 0; j < f; j++)
-                            if (FineOpen(f * r + i, f * c + j)) best = Math.Max(best, FineSpeed(f * r + i, f * c + j));
-                    g.speed[idx] = best;
-                    openedThisPass++;
-                }
-                opened += openedThisPass;
-                if (openedThisPass == 0) break;
-            }
-            return opened;
         }
 
         // The colour of a symbol that is highest up in the drawing order (smallest index)
@@ -404,7 +247,7 @@ namespace MapImport
         }
 
         static void ForLines(MapFile map, bool sprint, TerrainRole role, MapGrid2 g, double ox, double oy, double scale,
-                             Action<int, TerrainRule> visit, bool drawnLines = false)
+                             Action<int, TerrainRule> visit)
         {
             foreach (MapObject o in map.objects)
             {
@@ -417,8 +260,7 @@ namespace MapImport
                 }
                 if (rule.role != role) continue;
                 // Lines wider than a cell (streets on sprint maps) cover several cells across
-                // (and, in the narrow-passage pass, the impassable lines: drawnLines)
-                double halfCells = role == TerrainRole.Path || role == TerrainRole.Stairs || (drawnLines && role == TerrainRole.BlockingLine)
+                double halfCells = role == TerrainRole.Path || role == TerrainRole.Stairs
                     ? LineWidthMm(o.symbol) * scale / 2 : 0;
                 int offsets = (int)Math.Floor(halfCells / 0.5);
                 foreach (double[] p in o.parts)
@@ -427,11 +269,7 @@ namespace MapImport
                     {
                         double x0 = (p[i] - ox) * scale, y0 = (p[i + 1] - oy) * scale;
                         double x1 = (p[i + 2] - ox) * scale, y1 = (p[i + 3] - oy) * scale;
-                        // Fences and walls close only the cells they really run through the middle of (a chain where
-                        // diagonal neighbours touch; A* does not cut corners between two closed cells), so a narrow
-                        // passage next to them stays open on a 2 m grid. Everything else marks every cell it touches.
-                        if (role == TerrainRole.BlockingLine) ThinLine(x0, y0, x1, y1, g.cols, g.rows, (c, r) => visit(r * g.cols + c, rule));
-                        else Supercover(x0, y0, x1, y1, g.cols, g.rows, (c, r) => visit(r * g.cols + c, rule));
+                        Supercover(x0, y0, x1, y1, g.cols, g.rows, (c, r) => visit(r * g.cols + c, rule));
                         if (offsets == 0) continue;
                         double len = Math.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
                         if (len < 1e-9) continue;
@@ -450,216 +288,6 @@ namespace MapImport
             }
         }
 
-        // Forest maps: where a path crosses an impassable line (fence, wall, cliff), the cell of the crossing is opened
-        // again with the path's speed. lineSpeed: the cells of impassable lines that a path also passes through, with
-        // the speed they had before the line closed them; path: the cells paths pass through. Returns the number of cells opened.
-        // On sprint maps only stairs open a line this way (path holds the stairs' cells then).
-        static int OpenPathCrossings(MapFile map, bool sprint, MapGrid2 g, double ox, double oy, double scale, Dictionary<int, float> lineSpeed, bool[] hard, bool[] path)
-        {
-            // The impassable lines' segments (cell units), listed by the cells they pass through
-            var segs = new List<double[]>();
-            var byCell = new Dictionary<int, List<int>>();
-            var pathSegs = new List<(double[] seg, float speed)>();
-            foreach (MapObject o in map.objects)
-            {
-                if (o.kind != SymbolKind.Line) continue;
-                TerrainRule rule = SymbolRules.For(o.symbol, sprint, map.terrain);
-                bool blocking = rule.role == TerrainRole.BlockingLine;
-                bool crosses = rule.role == TerrainRole.Stairs || (!sprint && rule.role == TerrainRole.Path);
-                if (!blocking && !crosses) continue;
-                foreach (double[] p in o.parts)
-                {
-                    for (int i = 0; i + 3 < p.Length; i += 2)
-                    {
-                        double[] seg = { (p[i] - ox) * scale, (p[i + 1] - oy) * scale, (p[i + 2] - ox) * scale, (p[i + 3] - oy) * scale };
-                        if (!blocking)
-                        {
-                            pathSegs.Add((seg, rule.speed));
-                            continue;
-                        }
-                        int k = segs.Count;
-                        segs.Add(seg);
-                        Supercover(seg[0], seg[1], seg[2], seg[3], g.cols, g.rows, (c, r) =>
-                        {
-                            int idx = r * g.cols + c;
-                            if (!path[idx]) return;   // only where a path could cross it
-                            if (!byCell.TryGetValue(idx, out List<int> list)) byCell[idx] = list = new List<int>();
-                            if (list.Count == 0 || list[list.Count - 1] != k) list.Add(k);
-                        });
-                    }
-                }
-            }
-            int opened = 0;
-            var crossings = new List<(double x, double y)>();
-            var seen = new HashSet<int>();
-            foreach (var (seg, speed) in pathSegs)
-            {
-                // Where this bit of path crosses an impassable line
-                crossings.Clear();
-                seen.Clear();
-                Supercover(seg[0], seg[1], seg[2], seg[3], g.cols, g.rows, (c, r) =>
-                {
-                    if (!byCell.TryGetValue(r * g.cols + c, out List<int> list)) return;
-                    foreach (int k in list)
-                    {
-                        if (!seen.Add(k)) continue;
-                        if (Cross(seg, segs[k], out double x, out double y)) crossings.Add((x, y));
-                    }
-                });
-                if (crossings.Count == 0) continue;
-                // Open the line's closed cells this bit of path passes through right at a crossing. A path chain of
-                // cells has to go through at least one cell of the line to get across it, and that cell is close to
-                // where the two lines cross.
-                Supercover(seg[0], seg[1], seg[2], seg[3], g.cols, g.rows, (c, r) =>
-                {
-                    int idx = r * g.cols + c;
-                    if (g.speed[idx] > 0f || !lineSpeed.TryGetValue(idx, out float before)) return;
-                    double cx = c + 0.5, cy = r + 0.5;
-                    foreach (var (x, y) in crossings)
-                    {
-                        if ((cx - x) * (cx - x) + (cy - y) * (cy - y) > 1.6 * 1.6) continue;
-                        g.speed[idx] = Math.Max(before, speed);
-                        hard[idx] = false;
-                        opened++;
-                        break;
-                    }
-                });
-            }
-            return opened;
-        }
-
-        // Forest maps (10 m cells): a road that runs close beside an impassable line without crossing it (a road along
-        // the foot of a cliff, a fence or a lake shore) shares cells with the line, and the line closed them, so the
-        // road was cut off (2026-11-24, Delsjön: the road over the water could not be drawn the last bit to the shore
-        // because a cliff runs a few metres beside it). Such a cell is opened again when the whole bit of path in it
-        // lies on one side of the line; the line is then moved off the path instead: the neighbour cells on the far
-        // side of the line are closed, so the line still can't be crossed there. Where there is a path on the far side
-        // too, or the path touches the line, the cell stays shut. Returns the number of cells opened.
-        static int OpenPathsAlongLines(MapFile map, bool sprint, MapGrid2 g, double ox, double oy, double scale,
-                                       Dictionary<int, float> lineSpeed, bool[] hard, bool[] path, bool[] stairs)
-        {
-            var todo = new HashSet<int>();
-            foreach (var kv in lineSpeed) if (g.speed[kv.Key] <= 0f && !stairs[kv.Key]) todo.Add(kv.Key);
-            if (todo.Count == 0) return 0;
-
-            int cols = g.cols, rows = g.rows;
-            var segs = new List<double[]>();
-            var lineNear = new Dictionary<int, List<int>>();                    // todo cell -> line segments through its 3 x 3 cells
-            var pathPoints = new Dictionary<int, List<(double x, double y)>>(); // todo cell -> points of paths inside it
-            foreach (MapObject o in map.objects)
-            {
-                if (o.kind != SymbolKind.Line) continue;
-                TerrainRule rule = SymbolRules.For(o.symbol, sprint, map.terrain);
-                bool blocking = rule.role == TerrainRole.BlockingLine;
-                bool isPath = rule.role == TerrainRole.Path;
-                if (!blocking && !isPath) continue;
-                foreach (double[] p in o.parts)
-                {
-                    for (int i = 0; i + 3 < p.Length; i += 2)
-                    {
-                        double[] seg = { (p[i] - ox) * scale, (p[i + 1] - oy) * scale, (p[i + 2] - ox) * scale, (p[i + 3] - oy) * scale };
-                        if (isPath)
-                        {
-                            double len = Math.Sqrt((seg[2] - seg[0]) * (seg[2] - seg[0]) + (seg[3] - seg[1]) * (seg[3] - seg[1]));
-                            int steps = Math.Max(1, (int)Math.Ceiling(len * 4));
-                            for (int s = 0; s <= steps; s++)
-                            {
-                                double t = (double)s / steps;
-                                double x = seg[0] + (seg[2] - seg[0]) * t, y = seg[1] + (seg[3] - seg[1]) * t;
-                                int c = (int)Math.Floor(x), r = (int)Math.Floor(y);
-                                if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
-                                int idx = r * cols + c;
-                                if (!todo.Contains(idx)) continue;
-                                if (!pathPoints.TryGetValue(idx, out var list)) pathPoints[idx] = list = new List<(double, double)>();
-                                list.Add((x, y));
-                            }
-                            continue;
-                        }
-                        int k = segs.Count;
-                        segs.Add(seg);
-                        Supercover(seg[0], seg[1], seg[2], seg[3], cols, rows, (c, r) =>
-                        {
-                            for (int dr = -1; dr <= 1; dr++)
-                                for (int dc = -1; dc <= 1; dc++)
-                                {
-                                    int rr = r + dr, cc = c + dc;
-                                    if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
-                                    int idx = rr * cols + cc;
-                                    if (!todo.Contains(idx)) continue;
-                                    if (!lineNear.TryGetValue(idx, out List<int> list)) lineNear[idx] = list = new List<int>();
-                                    if (!list.Contains(k)) list.Add(k);
-                                }
-                        });
-                    }
-                }
-            }
-
-            // Which side of the nearest line segment a point is on (+1 / -1), and how far from it (cells)
-            int Side(List<int> near, double x, double y, out double distance)
-            {
-                distance = double.MaxValue;
-                int side = 0;
-                foreach (int k in near)
-                {
-                    double[] s = segs[k];
-                    double dx = s[2] - s[0], dy = s[3] - s[1], l2 = dx * dx + dy * dy;
-                    double t = l2 < 1e-12 ? 0 : Math.Max(0, Math.Min(1, ((x - s[0]) * dx + (y - s[1]) * dy) / l2));
-                    double px = s[0] + t * dx - x, py = s[1] + t * dy - y;
-                    double d = Math.Sqrt(px * px + py * py);
-                    if (d >= distance) continue;
-                    distance = d;
-                    double cross = dx * (y - s[1]) - dy * (x - s[0]);
-                    side = cross > 0 ? 1 : cross < 0 ? -1 : 0;
-                }
-                return side;
-            }
-
-            var cells = new List<int>(todo);
-            cells.Sort();
-            var close = new List<int>();
-            int opened = 0;
-            foreach (int idx in cells)
-            {
-                if (!pathPoints.TryGetValue(idx, out var points) || !lineNear.TryGetValue(idx, out List<int> near)) continue;
-                // The whole bit of path in the cell must be on one side of the line, clear of it
-                int pathSide = 0;
-                bool ok = true;
-                foreach (var (x, y) in points)
-                {
-                    int s = Side(near, x, y, out double d);
-                    if (s == 0 || d < 0.05) { ok = false; break; }
-                    if (pathSide == 0) pathSide = s;
-                    else if (s != pathSide) { ok = false; break; }
-                }
-                if (!ok || pathSide == 0) continue;
-                // The neighbours on the far side of the line take its place
-                int r = idx / cols, c = idx % cols;
-                close.Clear();
-                for (int dr = -1; dr <= 1 && ok; dr++)
-                    for (int dc = -1; dc <= 1 && ok; dc++)
-                    {
-                        if (dr == 0 && dc == 0) continue;
-                        int rr = r + dr, cc = c + dc;
-                        if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
-                        int n = rr * cols + cc;
-                        int s = Side(near, cc + 0.5, rr + 0.5, out _);
-                        if (s == 0 || s == pathSide) continue;
-                        if (path[n]) { ok = false; break; }   // a path on the other side too: the line has no room
-                        if (g.speed[n] > 0f) close.Add(n);
-                    }
-                if (!ok) continue;
-                g.speed[idx] = lineSpeed[idx];
-                hard[idx] = false;
-                foreach (int n in close)
-                {
-                    g.speed[n] = 0f;
-                    hard[n] = true;
-                }
-                opened++;
-            }
-            return opened;
-        }
-
         // Where two segments cross, if they do
         static bool Cross(double[] a, double[] b, out double x, out double y)
         {
@@ -676,7 +304,7 @@ namespace MapImport
         }
 
         // How wide a line symbol is drawn on paper, mm
-        static double LineWidthMm(MapSymbol s)
+        internal static double LineWidthMm(MapSymbol s)
         {
             LineStyle l = s.line;
             if (l == null && s.parts != null) foreach (MapSymbol p in s.parts) if (p.line != null) { l = p.line; break; }
@@ -745,6 +373,7 @@ namespace MapImport
             {
                 bool isOutside = outside[i] || (fromFar[i] <= reach + 1 && !covered[i]);
                 if (!isOutside) continue;
+                g.outside[i] = true;
                 g.speed[i] = 0f;
                 closed++;
             }
@@ -769,7 +398,8 @@ namespace MapImport
         }
 
         // Closes every part of the open ground that is cut off from the main part of the map and is much smaller than
-        // it (under 3 %), moving like the runners do (8 ways, no cutting a corner between two closed cells). Nobody can
+        // it (under 3 %), moving like the runners do (8 ways, no cutting a corner between two closed cells, not over a
+        // line or edge StepWalls blocked). Nobody can
         // run there from the rest of the map, so a start or control there could never be reached anyway.
         public static int CloseIslands(MapGrid2 g, out int closedCells)
         {
@@ -798,6 +428,7 @@ namespace MapImport
                             int j = rr * cols + cc;
                             if (label[j] != 0 || g.speed[j] <= 0.01f) continue;
                             if (dr != 0 && dc != 0 && (g.speed[r * cols + cc] <= 0.01f || g.speed[rr * cols + c] <= 0.01f)) continue;
+                            if (g.steps != null && (g.steps[idx] & (1 << StepWalls.Direction(dc, dr))) != 0) continue;
                             label[j] = id;
                             stack.Push(j);
                         }

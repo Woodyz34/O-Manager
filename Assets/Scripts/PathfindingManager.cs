@@ -247,6 +247,16 @@ public class PathfindingManager : MonoBehaviour
         float x = j * cellSize + cellSize / 2f - totalWidth / 2f;
         float y = i * cellSize + cellSize / 2f - totalHeight / 2f;   //  ändrat från *1.8f
 
+        // A cell whose middle is in a house, a garden or a lake but has room beside it: the runner stands in that room
+        // (GridSteps, maps imported since 2026-12-02)
+        GridSteps steps = GridSteps.For(rows, cols);
+        if (steps != null)
+        {
+            Vector2 offset = steps.Offset(j, i);
+            x += offset.x * cellSize;
+            y += offset.y * cellSize;
+        }
+
         return new Vector3(x, y, -1f);
     }
 
