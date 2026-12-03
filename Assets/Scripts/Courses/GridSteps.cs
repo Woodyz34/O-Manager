@@ -52,6 +52,16 @@ public class GridSteps
         blocked[ty * cols + tx] &= (byte)~(1 << Direction(-dx, -dy));
     }
 
+    // Blocks the step from (x, y) by (dx, dy) both ways: the edge of a covered passage (Tunnels.LevelEdge)
+    public void Block(int x, int y, int dx, int dy)
+    {
+        if (dx < -1 || dx > 1 || dy < -1 || dy > 1 || (dx == 0 && dy == 0)) return;
+        int tx = x + dx, ty = y + dy;
+        if (x < 0 || y < 0 || x >= cols || y >= rows || tx < 0 || ty < 0 || tx >= cols || ty >= rows) return;
+        blocked[y * cols + x] |= (byte)(1 << Direction(dx, dy));
+        blocked[ty * cols + tx] |= (byte)(1 << Direction(-dx, -dy));
+    }
+
     // Where in cell (x, y) the runner stands, in cells from its middle (zero for most cells)
     public Vector2 Offset(int x, int y)
     {

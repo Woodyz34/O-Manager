@@ -36,6 +36,7 @@ public static class Tunnels
         public bool across;              // forest map brackets: the way goes from one bracket to the other (see Oriented)
         public bool tagged;              // multi-level tags close its ends: open the way right through them
         public bool mouths;              // two tunnel point symbols (an older forest map): a way from one to the other
+        public bool lone;                // one side line on a sprint map, nothing to pair it with (see LevelEdge)
     }
 
     struct Tag
@@ -70,9 +71,15 @@ public static class Tunnels
         int opened = 0;
         TwoLevels levels = new TwoLevels(speed.GetLength(0), speed.GetLength(1));
         foreach (Tunnel tunnel in tunnels) if (!tunnel.walls) opened += Open(map, speed, tunnel, levels);
-        foreach (Tunnel tunnel in tunnels) if (tunnel.walls) opened += Open(map, speed, tunnel, levels);
+        int edges = 0;
+        foreach (Tunnel tunnel in tunnels)
+        {
+            if (!tunnel.walls) continue;
+            if (tunnel.lone && LevelEdge(map, speed, tunnel)) { edges++; continue; }
+            opened += Open(map, speed, tunnel, levels);
+        }
         TwoLevels.Register(levels);
-        Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened"
+        Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges"
             + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed" : ""));
     }
 
@@ -172,7 +179,14 @@ public static class Tunnels
                     if (d > 0.01f && Mathf.Abs(Vector2.Dot(way, (otherMid - mid) / d)) > 0.75f) continue;
                     if (d < bestDistance) score = d;
                 }
-                else if (d < bestDistance) score = d;
+                else if (d < bestDistance)
+                {
+                    // Two side lines (or two mouths) of one tunnel run the same way (2026-12-03, Ängaryd: a short line
+                    // at the side of an underpass was paired with the long mouth line at right angles to it, and the
+                    // way ran sideways out of the underpass onto the level above)
+                    Vector2 other = sides[j].to - sides[j].from;
+                    if (!walls || other.sqrMagnitude < 0.01f || Mathf.Abs(Vector2.Dot(way, other.normalized)) >= 0.7f) score = d;
+                }
                 else if (length <= 30f && SideBySide(sides[i], sides[j], out float apart) && apart <= wideMax)
                 {
                     // (only short lines of about the same length: the two edges of a roof along a street are not a tunnel)
@@ -201,6 +215,7 @@ public static class Tunnels
                 if (multiLevel && length > LoneMax) continue;
                 // Only one line: a 3 m wide way along it
                 tunnel.across = false;
+                tunnel.lone = walls && !brackets;
                 Vector2 across = Vector2.Perpendicular((a2 - a1).normalized) * 1.5f;
                 tunnel.a1 = a1 + across; tunnel.a2 = a2 + across;
                 tunnel.b1 = a1 - across; tunnel.b2 = a2 - across;
@@ -465,7 +480,7 @@ public static class Tunnels
     static Tunnel Oriented(MapDefinition map, float[,] speed, Tunnel t)
     {
         if (!t.across) return t;
-        Tunnel across = new Tunnel { a1 = t.a1, a2 = t.b1, b1 = t.a2, b2 = t.b2, walls = t.walls };
+        Tunnel across = new Tunnel { a1 = t.a1, a2 = t.b1, b1 = t.a2, b2 = t.b2, walls = t.walls, tagged = t.tagged, mouths = t.mouths };
         int keep = EndScore(map, speed, t), turn = EndScore(map, speed, across);
         return keep > turn + 1 ? t : across;
     }
@@ -502,6 +517,78 @@ public static class Tunnels
         }
         if (closedInside) score += 1;
         return score;
+    }
+
+    // A lone side line on a sprint map with nothing closed under it is the edge of a covered passage below the ground
+    // beside it (2026-12-03, Ängaryd: a ramp down between two walls into a short underpass, its far side drawn as one
+    // tunnel line with triangles; the runner went in down the ramp and out over that line onto the ground above, a
+    // floor higher): when both its ends are at a wall or a house, the steps across it are blocked, reaching on a metre
+    // past each end so the gap at the corner is closed too. False (and nothing done) otherwise, when there are closed
+    // cells or walls under it (the passage under a house: Open makes it a way) or the map has no walls as lines.
+    static bool LevelEdge(MapDefinition map, float[,] speed, Tunnel t)
+    {
+        int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        GridSteps steps = GridSteps.For(rows, cols);
+        if (steps == null) return false;
+        float metresPerCell = Mathf.Max(0.5f, map.gridSize);
+        Vector2 p = (t.a1 + t.b1) / 2f, q = (t.a2 + t.b2) / 2f;
+        float length = Vector2.Distance(p, q);
+        if (length < 2f) return false;   // a short mark, often across the mouth of a tunnel beside it
+        Vector2 u = (q - p) / length;
+        bool Closed(Vector2Int c) => c.x < 0 || c.y < 0 || c.x >= cols || c.y >= rows || speed[c.y, c.x] <= 0.01f;
+        Vector2Int Cell(Vector2 m) => map.ToCell(new CoursePoint(m.x, m.y));
+        int alongSteps = Mathf.Max(2, Mathf.CeilToInt(length / (metresPerCell * 0.4f)));
+        for (int k = 1; k < 4; k++)
+        {
+            Vector2Int last = new Vector2Int(int.MinValue, 0);
+            for (int i = 0; i <= alongSteps; i++)
+            {
+                Vector2 m = Vector2.Lerp(Vector2.Lerp(t.a1, t.a2, i / (float)alongSteps), Vector2.Lerp(t.b1, t.b2, i / (float)alongSteps), k / 4f);
+                Vector2Int c = Cell(m);
+                if (Closed(c)) return false;
+                // (a wall across it: a tunnel through the wall, Open makes it a way)
+                if (last.x != int.MinValue && last != c && Mathf.Abs(c.x - last.x) <= 1 && Mathf.Abs(c.y - last.y) <= 1 && steps.Blocked(last, c)) return false;
+                last = c;
+            }
+        }
+        // A wall or a house just past an end: reach on to it
+        bool NearWall(Vector2 end)
+        {
+            Vector2Int c = Cell(end);
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    Vector2Int n = new Vector2Int(c.x + dx, c.y + dy);
+                    if (Closed(n)) return true;
+                    for (int sy = -1; sy <= 1; sy++)
+                        for (int sx = -1; sx <= 1; sx++)
+                            if (steps.Blocked(n.x, n.y, sx, sy)) return true;
+                }
+            return false;
+        }
+        // Only a line from a wall or a house to another closes anything off (an edge with an open end is walked round
+        // anyway; and a road over an underpass runs on past the ends of its side lines)
+        if (!NearWall(p - u * metresPerCell * 0.5f) || !NearWall(q + u * metresPerCell * 0.5f)) return false;
+        p -= u * 1f;
+        q += u * 1f;
+
+        // Every step whose straight line (between where the runners stand in the two cells) crosses the line
+        Vector2 cp = CellF(map, cols, rows, p), cq = CellF(map, cols, rows, q);
+        Vector2 Spot(int x, int y) => new Vector2(x + 0.5f, y + 0.5f) + steps.Offset(x, y);
+        float Side(Vector2 a, Vector2 b, Vector2 c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        int x0 = Mathf.FloorToInt(Mathf.Min(cp.x, cq.x)) - 2, x1 = Mathf.FloorToInt(Mathf.Max(cp.x, cq.x)) + 2;
+        int y0 = Mathf.FloorToInt(Mathf.Min(cp.y, cq.y)) - 2, y1 = Mathf.FloorToInt(Mathf.Max(cp.y, cq.y)) + 2;
+        for (int y = Mathf.Max(0, y0); y <= Mathf.Min(rows - 1, y1); y++)
+            for (int x = Mathf.Max(0, x0); x <= Mathf.Min(cols - 1, x1); x++)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        Vector2 a = Spot(x, y), b = Spot(x + dx, y + dy);
+                        if (Side(a, b, cp) * Side(a, b, cq) < 0f && Side(cp, cq, a) * Side(cp, cq, b) < 0f)
+                            steps.Block(x, y, dx, dy);
+                    }
+        return true;
     }
 
     // Opens the passage and puts up the walls. Returns how many cells were opened.
