@@ -39,6 +39,8 @@ namespace MapImport
         const int Fine = 4;
         const int Tile = 300;
         const int TileMargin = 4;
+        // How far a runner spot keeps from a wall, in cells (half a metre on a sprint map)
+        const double Clearance = 0.25;
 
         public static void Apply(MapFile map, MapExtent extent, bool sprint, MapGrid2 g, Action<string> log)
         {
@@ -152,6 +154,11 @@ namespace MapImport
             }
 
             // ---- 3. The small cells, a square of the map at a time ----
+            // Every wall a step could cross while the runner spots are chosen: the impassable lines and all edges of
+            // ground nobody can run on (where both sides are closed, no spot is near anyway)
+            var allWalls = new List<double[]>(walls);
+            allWalls.AddRange(edges);
+            var allGrid = new SegmentGrid(rows, cols, allWalls);
             g.offsets = new Dictionary<int, (float x, float y)>();
             int opened = 0, moved = 0;
             var linesInTile = new Dictionary<int, List<int>>();
@@ -246,79 +253,139 @@ namespace MapImport
                             pieceCount[cellAt] = pieces;
                         }
 
-                    // Where the runner stands in each cell of the square: in the piece nearest the middle, except where a
-                    // wall cuts the cell and another piece is more needed: the one that goes on into a neighbour that is
-                    // cut too (a passage between two walls, a stair between walls), not the one beside a whole open cell
-                    // (whose runner spot is on that ground anyway). So a passage narrower than a cell has a way through.
+                    // Where the runner stands in each cell of the square (and its margin). First in the piece nearest
+                    // the cell's middle; then, where a wall cuts a cell in two or more pieces, in the piece that joins
+                    // up most of the ground round the cell that is not joined up without it: a passage between two
+                    // walls, the gap between the corner of a house and the end of a fence, a stair between walls. A
+                    // runner spot is joined to a neighbour's when the straight step between the two crosses no wall.
+                    int blockCells = bw * bh;
                     var score = new int[Fine * Fine + 1];
+                    var spotQ = new int[blockCells];      // the small cell the runner stands on, -1: the middle, -2: no spot
+                    var chosenPiece = new int[blockCells];
+                    for (int cellAt = 0; cellAt < blockCells; cellAt++)
+                    {
+                        int br = cellAt / bw, bc = cellAt % bw, idx = (br + mr0) * cols + bc + mc0;
+                        int pieces = pieceCount[cellAt], baseAt = cellAt * Fine * Fine;
+                        if (pieces == 0) { spotQ[cellAt] = g.speed[idx] > 0.01f && !g.outside[idx] ? -1 : -2; continue; }
+                        int nearest = NearestToMiddle(pieceOf, baseAt, out double nearestD);
+                        int chosen = pieceOf[baseAt + nearest];
+                        if (pieces >= 2)
+                        {
+                            for (int k = 1; k <= pieces; k++) score[k] = 0;
+                            // Each neighbour cell beside it that touches only one of the pieces: a neighbour that is all
+                            // one piece already has its runner spot on that ground (that piece is not needed here),
+                            // a neighbour cut by a wall too has only this piece as its way on (a passage going on)
+                            for (int d = 0; d < 4; d++)
+                            {
+                                int nbr = br + (d == 0 ? 1 : d == 1 ? -1 : 0), nbc = bc + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                                if (nbr < 0 || nbc < 0 || nbr >= bh || nbc >= bw) continue;
+                                int theirPieces = pieceCount[nbr * bw + nbc];
+                                if (theirPieces == 0) continue;
+                                int nBase = (nbr * bw + nbc) * Fine * Fine;
+                                int touched = 0;   // the one piece of this cell the neighbour touches (-1: more than one)
+                                for (int k = 0; k < Fine; k++)
+                                {
+                                    // The small cell on this side of the border and the one across it
+                                    int mine, theirs;
+                                    if (d == 0) { mine = (Fine - 1) * Fine + k; theirs = k; }
+                                    else if (d == 1) { mine = k; theirs = (Fine - 1) * Fine + k; }
+                                    else if (d == 2) { mine = k * Fine + Fine - 1; theirs = k * Fine; }
+                                    else { mine = k * Fine; theirs = k * Fine + Fine - 1; }
+                                    int pm = pieceOf[baseAt + mine];
+                                    if (pm <= 0 || pieceOf[nBase + theirs] <= 0) continue;
+                                    touched = touched == 0 || touched == pm ? pm : -1;
+                                }
+                                if (touched > 0) score[touched] += theirPieces == 1 ? -1 : 1;
+                            }
+                            int best = chosen;
+                            for (int k = 1; k <= pieces; k++) if (score[k] > score[best]) best = k;
+                            chosen = best;
+                        }
+                        chosenPiece[cellAt] = chosen;
+                        // (a cell whose middle is right on a wall, such as the edge of a road between two gardens on a
+                        // forest map, has its spot moved off it: a step to or from a spot on a wall is always blocked)
+                        int cc = bc + mc0, cr = br + mr0;
+                        bool middleFree = nearestD < 0.5 / (Fine * Fine) + 1e-9 && chosen == pieceOf[baseAt + nearest] &&
+                                          WallDistance(cc + 0.5, cr + 0.5, allGrid, allWalls) >= Clearance;
+                        spotQ[cellAt] = middleFree && g.speed[idx] > 0f ? -1
+                            : SpotIn(pieceOf, baseAt, chosen, q => WallDistance(cc + (q % Fine + 0.5) / Fine, cr + (q / Fine + 0.5) / Fine, allGrid, allWalls) >= Clearance);
+                    }
+                    double SpotX(int cellAt) => spotQ[cellAt] < 0 ? 0.5 : (spotQ[cellAt] % Fine + 0.5) / Fine;
+                    double SpotY(int cellAt) => spotQ[cellAt] < 0 ? 0.5 : (spotQ[cellAt] / Fine + 0.5) / Fine;
+                    // Whether the step from a spot in cell (bc, br) (x, y within it) to the spot of the neighbour
+                    // (nbc, nbr) is free of walls
+                    var stepSeg = new double[4];
+                    bool FreeStep(int bc, int br, double x, double y, int nbc, int nbr)
+                    {
+                        int nAt = nbr * bw + nbc;
+                        if (spotQ[nAt] == -2) return false;
+                        stepSeg[0] = bc + mc0 + x; stepSeg[1] = br + mr0 + y;
+                        stepSeg[2] = nbc + mc0 + SpotX(nAt); stepSeg[3] = nbr + mr0 + SpotY(nAt);
+                        int c = bc + mc0, r = br + mr0, nc = nbc + mc0, nr = nbr + mr0;
+                        return !HitsAny(stepSeg, allGrid, allWalls, c, r) && !HitsAny(stepSeg, allGrid, allWalls, nc, nr) &&
+                               (c == nc || r == nr || (!HitsAny(stepSeg, allGrid, allWalls, nc, r) && !HitsAny(stepSeg, allGrid, allWalls, c, nr)));
+                    }
+                    var ringPart = new int[8];
+                    var joined = new bool[8];
+                    for (int r = r0; r < r1; r++)
+                        for (int c = c0; c < c1; c++)
+                        {
+                            int br = r - mr0, bc = c - mc0, cellAt = br * bw + bc;
+                            if (pieceCount[cellAt] < 2 || br == 0 || bc == 0 || br == bh - 1 || bc == bw - 1) continue;
+                            // The ground round the cell: its eight neighbours, joined by the steps between them
+                            for (int d = 0; d < 8; d++) ringPart[d] = spotQ[(br + DirY[d]) * bw + bc + DirX[d]] == -2 ? -1 : d;
+                            for (bool changed = true; changed;)
+                            {
+                                changed = false;
+                                for (int d = 0; d < 8; d++)
+                                {
+                                    if (ringPart[d] < 0) continue;
+                                    foreach (int e in new[] { (d + 1) % 8, (d + 2) % 8 })
+                                    {
+                                        if (ringPart[e] < 0 || ringPart[e] == ringPart[d]) continue;
+                                        // two apart round the ring, only N-E, E-S, S-W, W-N are neighbours (diagonally)
+                                        if (e == (d + 2) % 8 && d % 2 == 1) continue;
+                                        int ac = bc + DirX[d], ar = br + DirY[d], ec = bc + DirX[e], er = br + DirY[e];
+                                        int aAt = ar * bw + ac;
+                                        if (!FreeStep(ac, ar, SpotX(aAt), SpotY(aAt), ec, er)) continue;
+                                        int from = Math.Max(ringPart[d], ringPart[e]), to = Math.Min(ringPart[d], ringPart[e]);
+                                        for (int f = 0; f < 8; f++) if (ringPart[f] == from) ringPart[f] = to;
+                                        changed = true;
+                                    }
+                                }
+                            }
+                            int baseAt = cellAt * Fine * Fine;
+                            int best = chosenPiece[cellAt], bestParts = -1, bestQ = spotQ[cellAt];
+                            for (int k = 1; k <= pieceCount[cellAt]; k++)
+                            {
+                                int q = SpotIn(pieceOf, baseAt, k, qq => WallDistance(c + (qq % Fine + 0.5) / Fine, r + (qq / Fine + 0.5) / Fine, allGrid, allWalls) >= Clearance);
+                                double x = (q % Fine + 0.5) / Fine, y = (q / Fine + 0.5) / Fine;
+                                int parts = 0;
+                                for (int d = 0; d < 8; d++) joined[d] = false;
+                                for (int d = 0; d < 8; d++)
+                                {
+                                    if (ringPart[d] < 0) continue;
+                                    // A diagonal step needs the cells beside it open (as the searches)
+                                    if (DirX[d] != 0 && DirY[d] != 0 &&
+                                        (spotQ[br * bw + bc + DirX[d]] == -2 || spotQ[(br + DirY[d]) * bw + bc] == -2)) continue;
+                                    if (!FreeStep(bc, br, x, y, bc + DirX[d], br + DirY[d])) continue;
+                                    if (!joined[ringPart[d]]) { joined[ringPart[d]] = true; parts++; }
+                                }
+                                // Another piece only when it joins up more (the first choice already finds passages)
+                                if (parts > bestParts || (k == chosenPiece[cellAt] && parts == bestParts)) { best = k; bestParts = parts; bestQ = q; }
+                            }
+                            if (best == chosenPiece[cellAt]) continue;
+                            chosenPiece[cellAt] = best;
+                            spotQ[cellAt] = bestQ;
+                        }
                     for (int r = r0; r < r1; r++)
                         for (int c = c0; c < c1; c++)
                         {
                             int idx = r * cols + c;
                             if (g.outside[idx]) continue;
-                            int br = r - mr0, bc = c - mc0, cellAt = br * bw + bc, baseAt = cellAt * Fine * Fine;
-                            int pieces = pieceCount[cellAt];
-                            if (pieces == 0) continue;   // no free ground (or only the line itself): as the cell is
-                            // The piece nearest the middle
-                            int nearest = -1;
-                            double nearestD = double.MaxValue;
-                            for (int q = 0; q < Fine * Fine; q++)
-                            {
-                                if (pieceOf[baseAt + q] <= 0) continue;
-                                double dx = (q % Fine + 0.5) / Fine - 0.5, dy = (q / Fine + 0.5) / Fine - 0.5;
-                                double dd = dx * dx + dy * dy;
-                                if (dd < nearestD - 1e-9) { nearestD = dd; nearest = q; }
-                            }
-                            int chosen = pieceOf[baseAt + nearest];
-                            if (pieces >= 2)
-                            {
-                                for (int k = 1; k <= pieces; k++) score[k] = 0;
-                                // Each neighbour cell beside it that touches only one of the pieces: a neighbour that is all
-                                // one piece already has its runner spot on that ground (that piece is not needed here),
-                                // a neighbour cut by a wall too has only this piece as its way on (a passage going on)
-                                for (int d = 0; d < 4; d++)
-                                {
-                                    int nbr = br + (d == 0 ? 1 : d == 1 ? -1 : 0), nbc = bc + (d == 2 ? 1 : d == 3 ? -1 : 0);
-                                    if (nbr < 0 || nbc < 0 || nbr >= bh || nbc >= bw) continue;
-                                    int theirPieces = pieceCount[nbr * bw + nbc];
-                                    if (theirPieces == 0) continue;
-                                    int nBase = (nbr * bw + nbc) * Fine * Fine;
-                                    int touched = 0;   // the one piece of this cell the neighbour touches (-1: more than one)
-                                    for (int k = 0; k < Fine; k++)
-                                    {
-                                        // The small cell on this side of the border and the one across it
-                                        int mine, theirs;
-                                        if (d == 0) { mine = (Fine - 1) * Fine + k; theirs = k; }
-                                        else if (d == 1) { mine = k; theirs = (Fine - 1) * Fine + k; }
-                                        else if (d == 2) { mine = k * Fine + Fine - 1; theirs = k * Fine; }
-                                        else { mine = k * Fine; theirs = k * Fine + Fine - 1; }
-                                        int pm = pieceOf[baseAt + mine];
-                                        if (pm <= 0 || pieceOf[nBase + theirs] <= 0) continue;
-                                        touched = touched == 0 || touched == pm ? pm : -1;
-                                    }
-                                    if (touched > 0) score[touched] += theirPieces == 1 ? -1 : 1;
-                                }
-                                int best = chosen;
-                                for (int k = 1; k <= pieces; k++) if (score[k] > score[best]) best = k;
-                                chosen = best;
-                            }
-                            bool middleFree = g.speed[idx] > 0f && chosen == pieceOf[baseAt + nearest] && nearestD < 0.5 / (Fine * Fine) + 1e-9;
-                            if (middleFree && pieces == 1) continue;   // the usual cell: the runner stands in its middle
-                            if (middleFree && g.speed[idx] > 0f && chosen == pieceOf[baseAt + nearest]) continue;
-                            // The small cell of the chosen piece nearest the piece's own middle
-                            double mx = 0, my = 0;
-                            int m = 0;
-                            for (int q = 0; q < Fine * Fine; q++)
-                                if (pieceOf[baseAt + q] == chosen) { mx += q % Fine + 0.5; my += q / Fine + 0.5; m++; }
-                            mx /= m; my /= m;
-                            int spot = -1;
-                            double spotD = double.MaxValue;
-                            for (int q = 0; q < Fine * Fine; q++)
-                            {
-                                if (pieceOf[baseAt + q] != chosen) continue;
-                                double dx = q % Fine + 0.5 - mx, dy = q / Fine + 0.5 - my;
-                                if (dx * dx + dy * dy < spotD) { spotD = dx * dx + dy * dy; spot = q; }
-                            }
+                            int br = r - mr0, bc = c - mc0, cellAt = br * bw + bc;
+                            int spot = spotQ[cellAt];
+                            if (spot < 0) continue;   // the runner stands in the middle (or the cell stays as it is)
                             int fyS = br * Fine + spot / Fine, fxS = bc * Fine + spot % Fine;
                             if (g.speed[idx] <= 0f) opened++;
                             g.speed[idx] = fine.speed[fyS * fc + fxS];
@@ -400,8 +467,68 @@ namespace MapImport
                     }
                 }
             g.steps = steps;
+            g.walls = walls;
             log?.Invoke($"Walls as lines: {lineWalls} pieces of impassable lines ({openings} openings for stairs, bridges, gates), " +
                         $"{edgeWalls} pieces of edges, {opened} cells opened beside houses and edges, {moved} runner spots off a cell's middle, {blockedSteps} steps blocked, in {sw.ElapsedMilliseconds} ms");
+        }
+
+        // The free small cell of a cell nearest its middle
+        static int NearestToMiddle(sbyte[] pieceOf, int baseAt, out double nearestD)
+        {
+            int nearest = -1;
+            nearestD = double.MaxValue;
+            for (int q = 0; q < Fine * Fine; q++)
+            {
+                if (pieceOf[baseAt + q] <= 0) continue;
+                double dx = (q % Fine + 0.5) / Fine - 0.5, dy = (q / Fine + 0.5) / Fine - 0.5;
+                double dd = dx * dx + dy * dy;
+                if (dd < nearestD - 1e-9) { nearestD = dd; nearest = q; }
+            }
+            return nearest;
+        }
+
+        // Where in a piece of a cell the runner stands: the small cell of the piece nearest the piece's own middle
+        static int SpotIn(sbyte[] pieceOf, int baseAt, int piece, Func<int, bool> clear = null)
+        {
+            // Away from the walls if the piece has room for that (a spot on a wall can't be stepped to or from)
+            if (clear != null)
+            {
+                bool any = false;
+                for (int q = 0; q < Fine * Fine && !any; q++) any = pieceOf[baseAt + q] == piece && clear(q);
+                if (!any) clear = null;
+            }
+            double mx = 0, my = 0;
+            int m = 0;
+            for (int q = 0; q < Fine * Fine; q++)
+                if (pieceOf[baseAt + q] == piece) { mx += q % Fine + 0.5; my += q / Fine + 0.5; m++; }
+            mx /= m; my /= m;
+            int spot = -1;
+            double spotD = double.MaxValue;
+            for (int q = 0; q < Fine * Fine; q++)
+            {
+                if (pieceOf[baseAt + q] != piece || (clear != null && !clear(q))) continue;
+                double dx = q % Fine + 0.5 - mx, dy = q / Fine + 0.5 - my;
+                if (dx * dx + dy * dy < spotD) { spotD = dx * dx + dy * dy; spot = q; }
+            }
+            return spot;
+        }
+
+        // How far (x, y) is from the nearest wall, in cells, looking no further than the cells round it
+        static double WallDistance(double x, double y, SegmentGrid grid, List<double[]> walls)
+        {
+            double best = double.MaxValue;
+            int c0 = (int)Math.Floor(x), r0 = (int)Math.Floor(y);
+            for (int r = r0 - 1; r <= r0 + 1; r++)
+                for (int c = c0 - 1; c <= c0 + 1; c++)
+                    foreach (int k in grid.At(c, r))
+                    {
+                        double[] w = walls[k];
+                        double dx = w[2] - w[0], dy = w[3] - w[1], len = dx * dx + dy * dy;
+                        double t = len <= 0 ? 0 : Math.Max(0, Math.Min(1, ((x - w[0]) * dx + (y - w[1]) * dy) / len));
+                        double ex = w[0] + t * dx - x, ey = w[1] + t * dy - y;
+                        best = Math.Min(best, Math.Sqrt(ex * ex + ey * ey));
+                    }
+            return best;
         }
 
         static bool HitsAny(double[] s, SegmentGrid grid, List<double[]> walls, int c, int r)
