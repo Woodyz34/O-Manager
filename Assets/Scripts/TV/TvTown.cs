@@ -27,6 +27,10 @@ public class TvTown
     public readonly List<float[]> tags = new List<float[]>();
     // Outlines of canopies (roofs on posts, and passages under houses), closed
     public readonly List<float[]> canopies = new List<float[]>();
+    // Covered passages with their mouths drawn as tag lines (MouthPairs): the deck over each, and a ramp up to it
+    public readonly List<Deck> decks = new List<Deck>();
+    // The map's contour interval (metres): how much a flight of stairs takes at most between two contours (0: not known)
+    public float contourInterval;
     // The gardens and out-of-bounds areas as the map draws them (null on maps built before 2026-11-23: then the
     // straightened borders of the cells)
     public TvGardens gardens;
@@ -65,6 +69,9 @@ public class TvTown
         catch (Exception) { }
         try { town.StitchCanopies(); }
         catch (Exception) { }
+        // Covered passages whose mouths the map draws with tags (ISSprOM 512.2), before the side lines are paired
+        try { town.MouthPairs(layer); }
+        catch (Exception) { town.decks.Clear(); }
         try
         {
             PairSides(town.bridges, town.bridgeWidths);
@@ -73,6 +80,11 @@ public class TvTown
         catch (Exception) { }
         try { town.MultiLevel(layer); }
         catch (Exception) { }
+        foreach (Deck d in town.decks)
+        {
+            town.tunnels.Add(new[] { d.ax, d.az, d.bx, d.bz });
+            town.tunnelWidths.Add(d.width);
+        }
         while (town.bridgeFlags.Count < town.bridges.Count) town.bridgeFlags.Add(0);
         try { town.PathsOverWater(layer); }
         catch (Exception) { }
@@ -329,6 +341,307 @@ public class TvTown
     }
 
     static float Dist(float ax, float az, float bx, float bz) => (float)Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+
+    // ---- Covered passages drawn by their mouths (2026-12-03, Anders on Ängaryd Sprint: a ramp up over a road under
+    // it; "taggarna visar vilken riktning öppningen är ... där det inte är taggar, där är det inte öppet") ----
+    // ISSprOM 2019's underpass or tunnel (512.2) is a line with triangles on one side (WorldLine.tags), drawn where a
+    // covered passage opens, the triangles out of the covered part. Two such lines facing away from each other are the
+    // passage's two mouths: it runs straight across between them (not along them, as a pair of side lines). Another
+    // tag line of the same covered part, with no opening, is where the upper level goes on (the top of a ramp). Walls
+    // running out from both ends of that line hold a ramp up to the deck. Worked out once for the whole map, so every
+    // piece of the world agrees.
+    public class Deck
+    {
+        public float ax, az, bx, bz;        // the passage: from one mouth to the other, in the middle of it
+        public float width;                 // the passage's width
+        public float[] hull;                // the covered part: a closed polygon x, z, ... (no point repeated)
+        public float aox, aoz, box, boz;    // each mouth's outward direction (out of the covered part)
+        public readonly List<float[]> faces = new List<float[]>();    // the mouth lines beside the passage: the deck's faces
+        public float[] rampA, rampB;        // a ramp's two side walls from the deck down to its foot (or null: no ramp)
+        public float footX, footZ, topX, topZ; // the middle of the ramp's foot, and of its top at the deck
+
+        public bool InHull(float x, float z, float pad) => InPolygon(hull, x, z) || DistToRing(hull, x, z) <= pad;
+
+        public bool InRamp(float x, float z)
+        {
+            if (rampA == null) return false;
+            var ring = new float[rampA.Length + rampB.Length];
+            Array.Copy(rampA, ring, rampA.Length);
+            for (int i = 0; i + 1 < rampB.Length; i += 2)
+            {
+                ring[rampA.Length + i] = rampB[rampB.Length - 2 - i];
+                ring[rampA.Length + i + 1] = rampB[rampB.Length - 1 - i];
+            }
+            return InPolygon(ring, x, z);
+        }
+
+        // How far up the ramp a point is: 0 at its foot, 1 at the deck
+        public float RampShare(float x, float z)
+        {
+            float dx = topX - footX, dz = topZ - footZ, l2 = dx * dx + dz * dz;
+            if (l2 < 1e-4f) return 1f;
+            return Math.Max(0f, Math.Min(1f, ((x - footX) * dx + (z - footZ) * dz) / l2));
+        }
+    }
+
+    public static bool InPolygon(float[] ring, float x, float z)
+    {
+        bool inside = false;
+        int n = ring.Length / 2;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            float xi = ring[i * 2], zi = ring[i * 2 + 1], xj = ring[j * 2], zj = ring[j * 2 + 1];
+            if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+        }
+        return inside;
+    }
+
+    public static float DistToRing(float[] ring, float x, float z)
+    {
+        float best = float.MaxValue;
+        int n = ring.Length / 2;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+            best = Math.Min(best, DistToSeg(x, z, ring[j * 2], ring[j * 2 + 1], ring[i * 2], ring[i * 2 + 1]));
+        return best;
+    }
+
+    static float DistToSeg(float x, float z, float ax, float az, float bx, float bz)
+    {
+        float sx = bx - ax, sz = bz - az, l2 = sx * sx + sz * sz;
+        float t = l2 > 1e-8f ? Math.Max(0f, Math.Min(1f, ((x - ax) * sx + (z - az) * sz) / l2)) : 0f;
+        return Dist(x, z, ax + sx * t, az + sz * t);
+    }
+
+    void MouthPairs(WorldLayer layer)
+    {
+        if (layer?.lines == null || tunnels.Count < 2) return;
+        // Each tunnel line's tag side, from its world line (the same line: its ends within 0.3 m)
+        int n = tunnels.Count;
+        var side = new int[n];
+        int tagged = 0;
+        for (int i = 0; i < n; i++)
+        {
+            float[] c = tunnels[i];
+            foreach (WorldLine l in layer.lines)
+            {
+                if (l.kind != WorldLineKind.Bridge || l.tags == 0 || l.xy == null || l.xy.Length < 4) continue;
+                float[] w = l.xy;
+                bool same = Dist(c[0], c[1], w[0], w[1]) < 0.3f && Dist(c[c.Length - 2], c[c.Length - 1], w[w.Length - 2], w[w.Length - 1]) < 0.3f;
+                bool turned = Dist(c[0], c[1], w[w.Length - 2], w[w.Length - 1]) < 0.3f && Dist(c[c.Length - 2], c[c.Length - 1], w[0], w[1]) < 0.3f;
+                if (!same && !turned) continue;
+                side[i] = same ? l.tags : -l.tags;
+                tagged++;
+                break;
+            }
+        }
+        if (tagged < 2) return;
+        // The outward direction of each tagged line (where its triangles point): +1 right of the line, -1 left
+        var ox = new float[n]; var oz = new float[n]; var len = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            float[] c = tunnels[i];
+            float dx = c[c.Length - 2] - c[0], dz = c[c.Length - 1] - c[1];
+            len[i] = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (side[i] == 0 || len[i] < 0.5f) { side[i] = 0; continue; }
+            dx /= len[i]; dz /= len[i];
+            ox[i] = side[i] > 0 ? dz : -dz;
+            oz[i] = side[i] > 0 ? -dx : dx;
+        }
+        var used = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            if (side[i] == 0 || used[i]) continue;
+            float[] a = tunnels[i];
+            float amx = (a[0] + a[a.Length - 2]) / 2f, amz = (a[1] + a[a.Length - 1]) / 2f;
+            int best = -1;
+            float bestApart = 40f;
+            for (int j = 0; j < n; j++)
+            {
+                if (j == i || side[j] == 0 || used[j]) continue;
+                float[] b = tunnels[j];
+                // Facing: the two mouths' outward directions opposite, each behind the other
+                if (ox[i] * ox[j] + oz[i] * oz[j] > -0.85f) continue;
+                float bmx = (b[0] + b[b.Length - 2]) / 2f, bmz = (b[1] + b[b.Length - 1]) / 2f;
+                float apart = -((bmx - amx) * ox[i] + (bmz - amz) * oz[i]);
+                float back = -((amx - bmx) * ox[j] + (amz - bmz) * oz[j]);
+                if (apart < 1.5f || back < 1.5f || apart >= bestApart) continue;
+                // Side by side across the passage: they overlap along their length
+                float ux = -oz[i], uz = ox[i];
+                float a0 = a[0] * ux + a[1] * uz, a1 = a[a.Length - 2] * ux + a[a.Length - 1] * uz;
+                float b0 = b[0] * ux + b[1] * uz, b1 = b[b.Length - 2] * ux + b[b.Length - 1] * uz;
+                float lo = Math.Max(Math.Min(a0, a1), Math.Min(b0, b1)), hi = Math.Min(Math.Max(a0, a1), Math.Max(b0, b1));
+                if (hi - lo < 0.8f) continue;
+                best = j;
+                bestApart = apart;
+            }
+            if (best < 0) continue;
+            used[i] = used[best] = true;
+            decks.Add(MakeDeck(layer, i, best, ox, oz, side, used));
+        }
+        if (decks.Count == 0) return;
+        for (int i = n - 1; i >= 0; i--)
+            if (used[i]) tunnels.RemoveAt(i);
+    }
+
+    Deck MakeDeck(WorldLayer layer, int i, int j, float[] ox, float[] oz, int[] side, bool[] used)
+    {
+        float[] a = tunnels[i], b = tunnels[j];
+        float ux = -oz[i], uz = ox[i];
+        float a0 = a[0] * ux + a[1] * uz, a1 = a[a.Length - 2] * ux + a[a.Length - 1] * uz;
+        float b0 = b[0] * ux + b[1] * uz, b1 = b[b.Length - 2] * ux + b[b.Length - 1] * uz;
+        float lo = Math.Max(Math.Min(a0, a1), Math.Min(b0, b1)), hi = Math.Min(Math.Max(a0, a1), Math.Max(b0, b1));
+        float mid = (lo + hi) / 2f, width = Math.Max(3f, hi - lo);
+        // The passage's middle on each mouth line
+        float PointOn(float[] c, float along, out float px, out float pz)
+        {
+            float c0 = c[0] * ux + c[1] * uz, c1 = c[c.Length - 2] * ux + c[c.Length - 1] * uz;
+            float f = Math.Abs(c1 - c0) > 1e-4f ? (along - c0) / (c1 - c0) : 0.5f;
+            px = c[0] + (c[c.Length - 2] - c[0]) * f;
+            pz = c[1] + (c[c.Length - 1] - c[1]) * f;
+            return f;
+        }
+        PointOn(a, mid, out float pax, out float paz);
+        PointOn(b, mid, out float pbx, out float pbz);
+        var d = new Deck { ax = pax, az = paz, bx = pbx, bz = pbz, width = width, aox = ox[i], aoz = oz[i], box = ox[j], boz = oz[j] };
+        // The mouth lines beside the passage: the deck's faces
+        foreach (float[] c in new[] { a, b })
+        {
+            float c0 = c[0] * ux + c[1] * uz, c1 = c[c.Length - 2] * ux + c[c.Length - 1] * uz;
+            float gap0 = mid - width / 2f, gap1 = mid + width / 2f;
+            float cmin = Math.Min(c0, c1), cmax = Math.Max(c0, c1);
+            foreach (var (s0, s1) in new[] { (cmin, Math.Min(cmax, gap0)), (Math.Max(cmin, gap1), cmax) })
+            {
+                if (s1 - s0 < 0.4f) continue;
+                PointOn(c, s0, out float x0, out float z0);
+                PointOn(c, s1, out float x1, out float z1);
+                d.faces.Add(new[] { x0, z0, x1, z1 });
+            }
+        }
+        // The covered part: round the two mouths and the other lines of the same part (the deck's edges: tagged the
+        // other way, or drawn with a plain symbol)
+        var pts = new List<(float x, float z)> { (a[0], a[1]), (a[a.Length - 2], a[a.Length - 1]), (b[0], b[1]), (b[b.Length - 2], b[b.Length - 1]) };
+        float[] first = Hull(pts);
+        var edges = new List<float[]>();
+        for (int k = 0; k < tunnels.Count; k++)
+        {
+            if (used[k]) continue;
+            float[] c = tunnels[k];
+            if (DistToRing(first, c[0], c[1]) > 2.5f && !InPolygon(first, c[0], c[1])) continue;
+            if (DistToRing(first, c[c.Length - 2], c[c.Length - 1]) > 2.5f && !InPolygon(first, c[c.Length - 2], c[c.Length - 1])) continue;
+            used[k] = true;
+            edges.Add(c);
+            pts.Add((c[0], c[1]));
+            pts.Add((c[c.Length - 2], c[c.Length - 1]));
+        }
+        d.hull = Hull(pts);
+        // A ramp: a wall running away from each end of a deck edge, the two side by side (the corridor between them as
+        // wide all along; a wall that turns away, beside stairs, is not the ramp's)
+        float bestDev = 3f;
+        foreach (float[] e in edges)
+        {
+            foreach (float[] wa in WallsFrom(layer, e[0], e[1]))
+                foreach (float[] wb in WallsFrom(layer, e[e.Length - 2], e[e.Length - 1]))
+                {
+                    if (wa.Length == wb.Length && wa[0] == wb[0] && wa[1] == wb[1]) continue;
+                    float L = Math.Min(Length(wa), Length(wb));
+                    if (L < 4f) continue;
+                    float[] ca = Cut(wa, L), cb = Cut(wb, L);
+                    float w0 = -1f, dev = 0f;
+                    for (float sAlong = 0f; sAlong <= L + 0.01f; sAlong += 1f)
+                    {
+                        float[] one = Cut(ca, Math.Max(0.01f, sAlong));
+                        float px = one[one.Length - 2], pz = one[one.Length - 1];
+                        float wd = float.MaxValue;
+                        for (int q = 0; q + 3 < cb.Length; q += 2) wd = Math.Min(wd, DistToSeg(px, pz, cb[q], cb[q + 1], cb[q + 2], cb[q + 3]));
+                        if (w0 < 0f) w0 = wd;
+                        dev = Math.Max(dev, Math.Abs(wd - w0));
+                    }
+                    if (dev >= bestDev - 0.01f && !(Math.Abs(dev - bestDev) < 0.01f && d.rampA != null && L > Length(d.rampA))) continue;
+                    bestDev = dev;
+                    d.rampA = ca;
+                    d.rampB = cb;
+                    d.footX = (ca[ca.Length - 2] + cb[cb.Length - 2]) / 2f;
+                    d.footZ = (ca[ca.Length - 1] + cb[cb.Length - 1]) / 2f;
+                    d.topX = (e[0] + e[e.Length - 2]) / 2f;
+                    d.topZ = (e[1] + e[e.Length - 1]) / 2f;
+                }
+        }
+        return d;
+    }
+
+    // The walls (and fences) of the map with an end within 3 m of (x, z): each one's points from that end
+    static List<float[]> WallsFrom(WorldLayer layer, float x, float z)
+    {
+        var all = new List<float[]>();
+        foreach (WorldLine l in layer.lines)
+        {
+            if (l.xy == null || l.xy.Length < 4) continue;
+            if (l.kind != WorldLineKind.Wall && l.kind != WorldLineKind.HighWall && l.kind != WorldLineKind.HighFence && l.kind != WorldLineKind.Fence) continue;
+            float[] w = l.xy;
+            float d0 = Dist(x, z, w[0], w[1]), d1 = Dist(x, z, w[w.Length - 2], w[w.Length - 1]);
+            if (Math.Min(d0, d1) >= 3f) continue;
+            if (d0 <= d1) all.Add((float[])w.Clone());
+            else
+            {
+                var r = new float[w.Length];
+                for (int i = 0; i + 1 < w.Length; i += 2) { r[i] = w[w.Length - 2 - i]; r[i + 1] = w[w.Length - 1 - i]; }
+                all.Add(r);
+            }
+        }
+        return all;
+    }
+
+    static float Length(float[] c)
+    {
+        float s = 0f;
+        for (int q = 0; q + 3 < c.Length; q += 2) s += Dist(c[q], c[q + 1], c[q + 2], c[q + 3]);
+        return s;
+    }
+
+    // The first len metres of a line
+    static float[] Cut(float[] c, float len)
+    {
+        var o = new List<float> { c[0], c[1] };
+        float done = 0f;
+        for (int q = 0; q + 3 < c.Length; q += 2)
+        {
+            float l = Dist(c[q], c[q + 1], c[q + 2], c[q + 3]);
+            if (done + l >= len - 1e-3f)
+            {
+                float f = l > 1e-4f ? (len - done) / l : 0f;
+                o.Add(c[q] + (c[q + 2] - c[q]) * f);
+                o.Add(c[q + 1] + (c[q + 3] - c[q + 1]) * f);
+                return o.ToArray();
+            }
+            o.Add(c[q + 2]); o.Add(c[q + 3]);
+            done += l;
+        }
+        return o.ToArray();
+    }
+
+    // The convex hull of points, as a ring x, z, ...
+    static float[] Hull(List<(float x, float z)> pts)
+    {
+        var p = new List<(float x, float z)>(pts);
+        p.Sort((u, v) => u.x != v.x ? u.x.CompareTo(v.x) : u.z.CompareTo(v.z));
+        if (p.Count < 3) { var r = new float[p.Count * 2]; for (int i = 0; i < p.Count; i++) { r[i * 2] = p[i].x; r[i * 2 + 1] = p[i].z; } return r; }
+        var h = new List<(float x, float z)>();
+        float Cross((float x, float z) o, (float x, float z) u, (float x, float z) v) => (u.x - o.x) * (v.z - o.z) - (u.z - o.z) * (v.x - o.x);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            int start = h.Count;
+            for (int k = 0; k < p.Count; k++)
+            {
+                var q = pass == 0 ? p[k] : p[p.Count - 1 - k];
+                while (h.Count >= start + 2 && Cross(h[h.Count - 2], h[h.Count - 1], q) <= 0f) h.RemoveAt(h.Count - 1);
+                h.Add(q);
+            }
+            h.RemoveAt(h.Count - 1);
+        }
+        var ring = new float[h.Count * 2];
+        for (int i = 0; i < h.Count; i++) { ring[i * 2] = h[i].x; ring[i * 2 + 1] = h[i].z; }
+        return ring;
+    }
 
     // A bridge or a tunnel is drawn as its two side lines (ISSprOM 512.1/512.2). Each pair becomes one line down the
     // middle, with the metres between the sides as its width (2026-11-20, Anders: a bridge was two narrow decks with

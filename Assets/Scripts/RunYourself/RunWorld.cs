@@ -582,7 +582,7 @@ public class RunWorld : MonoBehaviour
         if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null) return s;
         List<float> t = p.world.tunnels;
         float x = (float)(e - p.ce), z = (float)(n - p.cn);
-        for (int i = 0; i + 7 < t.Count; i += 8)
+        for (int i = 0; i + 8 < t.Count; i += 9)
         {
             float dx = x - t[i], dz = z - t[i + 1], along = dx * t[i + 2] + dz * t[i + 3], across = Mathf.Abs(-dx * t[i + 3] + dz * t[i + 2]);
             float len = t[i + 4], half = t[i + 5];
@@ -591,13 +591,13 @@ public class RunWorld : MonoBehaviour
             if (across <= half + 0.1f)
             {
                 s.inside = true;
-                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + TvWorldBuilder.TunnelRoof;
+                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
                 return s;
             }
             if (across <= half + 1.9f)
             {
                 s.slab = true;
-                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + TvWorldBuilder.TunnelRoof;
+                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
             }
         }
         return s;

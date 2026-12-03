@@ -242,6 +242,8 @@ public partial class TvWorldBuilder
         }
         PlanTunnels();
         FitTunnelFloors();
+        // A covered passage's levels, and the stairs down to the way under it (DeckLevels)
+        foreach (TunnelPlan p in tunnelPlans) if (p.deck != null) DeckLevels(p, plans);
         JoinStairs(plans);
         // Every end's ground first, then every flight: one stairs' way in never digs under another flight
         // (2026-11-23, Anders: a flight hung in the air over the dug way of the stairs below it)
@@ -428,6 +430,10 @@ public partial class TvWorldBuilder
         public float overX, overZ;      // where the way above crosses it
         public float[] rampA, rampB;    // the way under it out from each mouth, the piece's metres
         public float FloorAt(float t) => fa + (fb - fa) * Math.Max(0f, Math.Min(1f, t / Math.Max(0.1f, len)));
+        // The top of its roof over the floor: TunnelRoof, or more under a deck with a ramp up to it (DeckPlan)
+        public float rise = TunnelRoof;
+        public float RoofAt(float t) => FloorAt(t) + rise;
+        public DeckPlan deck;           // a covered passage drawn by its mouths (TvTown.Deck), or null
     }
     List<TunnelPlan> tunnelPlans;
 
@@ -444,6 +450,8 @@ public partial class TvWorldBuilder
             float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
             if (len < 2f) continue;
             var p = new TunnelPlan { ax = ax, az = az, ux = (bx - ax) / len, uz = (bz - az) / len, len = len, half = TunnelWidth(l.w) / 2f };
+            p.deck = DeckOf(p);
+            if (p.deck != null) p.half = p.deck.d.width / 2f;
             tunnelPlans.Add(p);
         }
         if (input.town != null) return;
@@ -480,6 +488,7 @@ public partial class TvWorldBuilder
     {
         foreach (TunnelPlan p in tunnelPlans)
         {
+            if (p.deck != null) continue;       // DeckLevels
             if (!p.sunk && input.town != null) RailwayOver(p);
             if (p.sunk)
             {
@@ -810,7 +819,7 @@ public partial class TvWorldBuilder
                     float nx = -p.uz * side, nz = p.ux * side;
                     float x = mx + nx * (a + 0.5f), z = mz + nz * (a + 0.5f);
                     float ix = x - p.ux * out0 * 0.6f, iz = z - p.uz * out0 * 0.6f;
-                    float low = H(x + p.ux * out0 * 0.8f, z + p.uz * out0 * 0.8f), top = H(ix, iz), roofTop = p.FloorAt(tEnd) + TunnelRoof;
+                    float low = H(x + p.ux * out0 * 0.8f, z + p.uz * out0 * 0.8f), top = H(ix, iz), roofTop = p.RoofAt(tEnd);
                     // Only where the road was raised over the tunnel (a wall of the map holds its own drop)
                     if (!Inside(x, z, 1f) || top - low < 0.4f || top - Plain(ix, iz) < 0.4f)
                     {
@@ -850,7 +859,7 @@ public partial class TvWorldBuilder
                     float edge = o < 0f ? ea : eb;
                     float cx = mx + nx * s, cz = mz + nz * s;
                     float x = cx + p.ux * (edge + o * 0.3f), z = cz + p.uz * (edge + o * 0.3f);
-                    float top = p.FloorAt(p.len / 2f + edge) + TunnelRoof;
+                    float top = p.RoofAt(p.len / 2f + edge);
                     float low = Math.Min(H(cx + p.ux * (edge + o * 1.5f), cz + p.uz * (edge + o * 1.5f)), H(x, z));
                     // Only where water is beside it (on land the road ramps down, it has no wall)
                     bool wet = Base(CellAt(cx + p.ux * (edge + o * 1.5f), cz + p.uz * (edge + o * 1.5f))) == WorldCell.Water
@@ -996,7 +1005,7 @@ public partial class TvWorldBuilder
                 if (dist[k] > Far) continue;
                 float x = rr.x0 + i, z = rr.z0 + j;
                 float t = (x - p.ax) * p.ux + (z - p.az) * p.uz;
-                float roof = p.FloorAt(t) + TunnelRoof, land = Plain(x, z), rise = roof - land;
+                float roof = p.RoofAt(t), land = Plain(x, z), rise = roof - land;
                 if (rise <= 0f) continue;
                 float ramp = Math.Max(6f, Math.Min(40f, rise * 10f));
                 if (dist[k] >= ramp) continue;
@@ -1062,7 +1071,7 @@ public partial class TvWorldBuilder
     {
         foreach (TunnelPlan p in tunnelPlans)
         {
-            if (p.underHouse || p.sunk) continue;
+            if (p.underHouse || p.sunk || p.deck != null) continue;
             p.raise = MakeRoadRaise(p);
             RoadRaise rr = p.raise;
             for (int k = 0; k < N * N; k++)
@@ -1075,6 +1084,7 @@ public partial class TvWorldBuilder
         }
         foreach (TunnelPlan p in tunnelPlans)
         {
+            if (p.deck != null) { DeckHeights(p); continue; }
             float ex = p.ax + p.ux * p.len, ez = p.az + p.uz * p.len;
             float far = Math.Max(p.wayA != null ? p.wayA.ext : 0f, p.wayB != null ? p.wayB.ext : 0f);
             ForNear(p.ax, p.az, ex, ez, p.half + 45f + far, (k, d, qx, qz) =>
@@ -1095,7 +1105,7 @@ public partial class TvWorldBuilder
                 }
                 if (p.underHouse) return;
                 if (Base(CellAt(x, z)) == WorldCell.Building) return;
-                float roof = floor + TunnelRoof;
+                float roof = floor + p.rise;
                 Causeway cw = across < 0f ? p.wayA : p.wayB;
                 // From the middle of the walls across its mouths, where the ground is cut (CutSteps)
                 bool overTunnel = t >= 0.6f && t <= p.len - 0.6f;
@@ -1263,6 +1273,7 @@ public partial class TvWorldBuilder
         public float dig;                               // a flat way in dug out this far in front of the low end (0: none)
         public bool door;                               // steps up to a door: nothing dug or raised
         public float reach;                             // how far beyond the top the land reaches the top's height
+        public bool fixedLevels;                        // down to the way under a deck (DeckLevels): not shared
     }
 
     StairPlan PlanStairs(float[] c, float width)
@@ -1337,7 +1348,7 @@ public partial class TvWorldBuilder
                 for (int j = i + 1; j < plans.Count; j++)
                 {
                     StairPlan a = plans[i], b = plans[j];
-                    if (a.door || b.door) continue;
+                    if (a.door || b.door || a.fixedLevels || b.fixedLevels) continue;
                     for (int ea = 0; ea < 2; ea++)
                         for (int eb = 0; eb < 2; eb++)
                         {
@@ -1530,7 +1541,7 @@ public partial class TvWorldBuilder
         TunnelPlan p = InTunnel(x, z, 0f);
         if (p == null) return float.IsNaN(bd) ? H(x, z) : bd;
         float t = (x - p.ax) * p.ux + (z - p.az) * p.uz;
-        return Math.Max(H(x, z), p.FloorAt(t) + TunnelRoof);
+        return Math.Max(H(x, z), p.RoofAt(t));
     }
 
     // ---- Houses ----
@@ -1567,7 +1578,7 @@ public partial class TvWorldBuilder
             float y = H(a.x, a.z), from = y + 3.0f;
             TunnelPlan tp = InTunnel(a.x, a.z, 1.5f);
             int lookKey = tp != null ? (int)Math.Floor(tp.ax + ox) * 31 + (int)Math.Floor(tp.az + oz) : (int)Math.Floor((a.x + ox) / 6f) * 31 + (int)Math.Floor((a.z + oz) / 6f);
-            if (tp != null) from = tp.FloorAt((a.x - tp.ax) * tp.ux + (a.z - tp.az) * tp.uz) + TunnelRoof;
+            if (tp != null) from = tp.RoofAt((a.x - tp.ax) * tp.ux + (a.z - tp.az) * tp.uz);
             int look = (int)(TvRandom.Hash(lookKey, 7) * 97f);
             TvColor wall = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look % TvCityShapes.Facades.Length];
             float to = Math.Max(from + 2.5f, y + (Old ? 5.9f : 6.8f));
@@ -2342,6 +2353,7 @@ public partial class TvWorldBuilder
             PlanTunnels();
             foreach (TunnelPlan p in tunnelPlans) CausewayWalls(p, concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkStructures(p, concrete);
+            foreach (TunnelPlan p in tunnelPlans) if (p.deck != null) DeckStructures(p, concrete);
         }
         foreach (var l in townLines)
         {
@@ -2370,8 +2382,9 @@ public partial class TvWorldBuilder
                     TunnelPlan sp = InTunnel((c[0] + c[c.Length - 2]) / 2f, (c[1] + c[c.Length - 1]) / 2f, 0f);
                     if (sp != null && sp.sunk) continue;
                     // A tunnel or an underpass: walls on both sides and a slab over it
-                    float W = TunnelWidth(l.w);
-                    const float Top = 2.8f;
+                    float W = sp != null && sp.deck != null ? sp.half * 2f : TunnelWidth(l.w);
+                    // Under a deck the walls reach up to the deck (DeckPlan), and the slab stays inside it
+                    float Top = sp != null && sp.deck != null ? sp.rise - 0.6f : 2.8f, wing = sp != null && sp.deck != null ? 0.6f : 1.8f;
                     for (int p = 0; p < parts; p++)
                     {
                         float t = (p + 0.5f) / parts, x = ax + dx * len * t, z = az + dz * len * t, y = H(x, z), pl = len / parts + 0.05f;
@@ -2381,9 +2394,9 @@ public partial class TvWorldBuilder
                             b.Box(-pl / 2f, -0.4f, s * (W / 2f + 0.2f) - 0.2f, pl / 2f, Top, s * (W / 2f + 0.2f) + 0.2f, concrete);
                             world.solids.Add(new TvSolid { x = x + dz * s * (W / 2f + 0.25f), z = z - dx * s * (W / 2f + 0.25f), r = 0.3f });
                         }
-                        b.Box(-pl / 2f, Top, -W / 2f - 1.8f, pl / 2f, Top + 0.6f, W / 2f + 1.8f, concrete.Shade(0.92f));
+                        b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.6f, W / 2f + wing, concrete.Shade(0.92f));
                         // The road's own asphalt on top (2026-11-24, Anders: the tunnel's top was another surface)
-                        b.Box(-pl / 2f, Top + 0.6f, -W / 2f - 1.8f, pl / 2f, Top + 0.64f, W / 2f + 1.8f, TownPaved(x + ox, z + oz));
+                        b.Box(-pl / 2f, Top + 0.6f, -W / 2f - wing, pl / 2f, Top + 0.64f, W / 2f + wing, TownPaved(x + ox, z + oz));
                         b.Box(-pl / 2f, Top - 0.05f, -W / 2f, pl / 2f, Top, W / 2f, dark);
                         // A wide one (the road under a deck) stands on rows of square pillars, about 7 m apart each way
                         if (W > 9f && p % 5 == 2)
@@ -2398,7 +2411,7 @@ public partial class TvWorldBuilder
                         }
                         townBuiltMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw);
                     }
-                    if (q == 0) TunnelPortals(c, W, concrete);
+                    if (q == 0 && (sp == null || sp.deck == null)) TunnelPortals(c, W, concrete);
                 }
                 else if (l.kind == 3)
                 {

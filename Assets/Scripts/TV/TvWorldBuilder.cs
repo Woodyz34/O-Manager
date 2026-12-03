@@ -472,7 +472,7 @@ public partial class TvWorldBuilder
                 xz[i + 1] = (float)(line.xy[i + 1] - input.centerN);
             }
             list.Add((line.kind, xz));
-            if (line.tags != 0) tagSides[xz] = line.tags * TagTrust(layer, input.heights);
+            if (line.tags != 0 && line.kind != WorldLineKind.Bridge) tagSides[xz] = line.tags * TagTrust(layer, input.heights);
             if (IsStepLine(line.kind))
             {
                 if (chains == null) chains = CliffChains(layer);
@@ -696,7 +696,7 @@ public partial class TvWorldBuilder
         world.ground = F;
         if (tunnelPlans != null)
             foreach (TunnelPlan tp in tunnelPlans)
-                world.tunnels.AddRange(new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb });
+                world.tunnels.AddRange(new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise });
         if (input.chunkDetail)
         {
             if (input.tuftRecords) world.tuftRecords = TvMesh.PooledFloats(true);
@@ -2761,6 +2761,17 @@ public partial class TvWorldBuilder
                         float tall = Math.Max(0.5f, top - (lo - 0.1f));
                         thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f));
                         thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw);
+                        // A railing on a town's wall that holds a drop of a metre or more (2026-12-03, Anders: "så fort
+                        // det blir liksom en liten höjd ... är det orimligt att det inte är några staket"): a black steel
+                        // post on each piece and two rails, from this piece's top to the next one's
+                        if (input.town != null && hi - lo >= 1f)
+                        {
+                            float ax2 = (float)Math.Cos(yaw), az2 = (float)Math.Sin(yaw), half = (len + 0.05f) / 2f;
+                            TvColor steel = TvColor.Hex("#2a2b2d");
+                            Bar(thingMesh, x, top + 0.1f, z, x, top + 1.1f, z, 0.035f, 0.03f, 4, steel);
+                            foreach (float up in new[] { 0.55f, 1.08f })
+                                Bar(thingMesh, x - ax2 * half, top + up, z - az2 * half, x + ax2 * half, top + up, z + az2 * half, 0.025f, 0.025f, 4, steel);
+                        }
                         // Run-yourself: the line itself keeps the runner off (RunTerrain.Hits); a solid of 0.55 m
                         // here (0.85 m from the wall's middle with the runner's reach) shut a gap between two walls
                         // that is open on the map (2026-11-27, Anders)
