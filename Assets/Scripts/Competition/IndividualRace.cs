@@ -46,7 +46,7 @@ public class IndividualRace : MonoBehaviour, IRaceStats
         statsShown = true;
         started = true;
         recorder.Stop();
-        if (valid) SendContestResult();
+        SendContestResult(valid);
         statsUI = RelayStatsUI.Create(this);
         statsUI.Open(0, true, ownTracks);
     }
@@ -68,6 +68,17 @@ public class IndividualRace : MonoBehaviour, IRaceStats
 
     void OnDestroy()
     {
+        // A contest race left on the way (the 2D race; Run it yourself sends its own from RunSession): the way run so
+        // far is kept for the replays as DNF (2026-12-03, the user)
+        if (started && !statsShown && ContestRun.InRace && !RunSession.On && recorder != null)
+        {
+            try
+            {
+                RelayTrack track = recorder.Tracks.Find(t => t != null && t.isLocal);
+                if (track != null && track.positions.Count > 1) ContestRun.OnRaceDidNotFinish(track, null, false);
+            }
+            catch (System.Exception e) { Debug.LogWarning("Contest: no DNF route (" + e.Message + ")"); }
+        }
         if (Active == this) Active = null;
         if (statsUI != null) Destroy(statsUI.gameObject);
     }
@@ -145,16 +156,28 @@ public class IndividualRace : MonoBehaviour, IRaceStats
     }
 
     // A weekly or daily contest (ContestRun): the finish time and the way round go to the leaderboard
-    void SendContestResult()
+    // valid is false when Run it yourself missed a control
+    void SendContestResult(bool valid = true)
     {
         if (!ContestRun.InRace) return;
         NetworkPlayer local = NetworkPlayer.Local;
         if (local == null || local.Object == null || !local.Object.IsValid || !local.raceFinished) return;
-        // Disqualified (a missed control): nothing goes to the leaderboard, no money for the time out
-        if (local.raceDisqualified) return;
         int seconds = local.hourCount * 3600 + local.minuterCount * 60 + local.secoundCount;
         RelayTrack track = (ownTracks ?? recorder.Tracks).Find(t => t != null && t.isLocal);
-        // Where each control was reached, so the contest replay can show the leg splits (2026-11-24)
+        int[] ends = LegEndsOf(track);
+        // Disqualified (a missed control): nothing goes to the leaderboard, no money for the time out; only the way
+        // run is saved, so it shows in the replays as DNF (2026-12-03, the user)
+        if (!valid || local.raceDisqualified)
+        {
+            ContestRun.OnRaceDidNotFinish(track, ends, true);
+            return;
+        }
+        ContestRun.OnRaceFinished(seconds, track, ends);
+    }
+
+    // Where each control was reached, so the contest replay can show the leg splits (2026-11-24)
+    int[] LegEndsOf(RelayTrack track)
+    {
         int[] ends = null;
         PathfindingManager manager = FindObjectOfType<PathfindingManager>();
         if (track != null && manager != null && manager.controlPoints != null && manager.controlPoints.Count > 1)
@@ -166,7 +189,7 @@ public class IndividualRace : MonoBehaviour, IRaceStats
             }
             catch (System.Exception e) { Debug.LogWarning("Contest replay: no leg splits (" + e.Message + ")"); }
         }
-        ContestRun.OnRaceFinished(seconds, track, ends);
+        return ends;
     }
 
     static bool AllFinished()

@@ -880,15 +880,18 @@ public class ContestsPage : MonoBehaviour
         CourseUI.Column(list.gameObject, 6, new RectOffset(0, 0, 0, 0));
         FastScroll.Add(scroll);
 
-        // Picked for the map: the top three and you at first
+        // Picked for the map: everyone at first (2026-12-03, the user: Show all as the default), those who did not
+        // finish too, since their way round is kept as far as they got
         bool kept = board.ReplaysKept;
-        List<ContestRow> picked = rows.FindAll(r => !r.dnf && (r.place <= 3 || r.me));
+        List<ContestRow> picked = new List<ContestRow>(rows);
         Button watch = null, routes = null;
         List<(ContestRow row, Button toggle)> toggles = new List<(ContestRow, Button)>();
         void ShowWatch()
         {
             if (watch == null) return;
-            string what = "See route choices";
+            // Races and Run it yourself: the replay, with the route choices inside it; the route choice game has no
+            // replay, only its route choices (2026-12-03, the user)
+            string what = c.RouteChoice ? "See route choices" : "See replay";
             CourseUI.SetButtonText(watch, !kept ? "GPS routes deleted" : what + " (" + picked.Count + ")");
             watch.interactable = kept && picked.Count > 0;
             if (routes != null) routes.interactable = kept && picked.Count > 0;
@@ -924,7 +927,7 @@ public class ContestsPage : MonoBehaviour
             prize.fontSizeMin = 14;
             prize.fontSizeMax = 20;
             CourseUI.Place(prize.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(830, 0), new Vector2(200, 50));
-            if (r.dnf || !kept) continue;
+            if (!kept) continue;
             Button toggle = null;
             toggle = CourseUI.Button("GPS", line.transform, "", CourseUI.ButtonKind.Light, () =>
             {
@@ -942,7 +945,7 @@ public class ContestsPage : MonoBehaviour
         string keptText = board.replaysUntil <= 0 ? "" : kept
             ? "GPS routes are kept until " + DateTimeOffset.FromUnixTimeMilliseconds(board.replaysUntil).LocalDateTime.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture) + "."
             : "The GPS routes of this contest have been deleted.";
-        TextMeshProUGUI keep = CourseUI.Text("Kept", body, (c.RouteChoice ? "Pick runners on the right, then see their picks leg by leg. " : "Pick runners on the right, then see their route choices: the whole course or one leg at a time (the replay is there too). ") + keptText,
+        TextMeshProUGUI keep = CourseUI.Text("Kept", body, (c.RouteChoice ? "Pick runners on the right, then see their picks leg by leg. " : "Pick runners on the right, then watch the replay; Route choices in there shows everyone's way leg by leg. ") + keptText,
             18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
         keep.enableAutoSizing = true;
         keep.fontSizeMin = 13;
@@ -953,7 +956,7 @@ public class ContestsPage : MonoBehaviour
         void PickAll(bool all)
         {
             picked.Clear();
-            if (all) foreach (ContestRow r in rows) if (!r.dnf) picked.Add(r);
+            if (all) picked.AddRange(rows);
             foreach (var (row, toggle) in toggles) ShowToggle(toggle, picked.Contains(row), c.RouteChoice);
             ShowWatch();
         }
@@ -961,16 +964,15 @@ public class ContestsPage : MonoBehaviour
         {
             Button showAll = CourseUI.Button("Show all", body, "Show all", CourseUI.ButtonKind.Light, () => PickAll(true), 20);
             CourseUI.Place((RectTransform)showAll.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(40, 34), new Vector2(170, 64));
-            HoverTip.Add(showAll, "Pick every runner who finished");
+            HoverTip.Add(showAll, "Pick every runner");
             Button hideAll = CourseUI.Button("Hide all", body, "Hide all", CourseUI.ButtonKind.Light, () => PickAll(false), 20);
             CourseUI.Place((RectTransform)hideAll.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(222, 34), new Vector2(170, 64));
             HoverTip.Add(hideAll, "Pick nobody, then tick the runners you want to see");
         }
-        watch = CourseUI.Button("Watch", body, "", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), true), 24);
+        watch = CourseUI.Button("Watch", body, "", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), false), 24);
         CourseUI.Place((RectTransform)watch.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 34), new Vector2(400, 64));
-        // Races open on everyone's whole routes, leg by leg, like the route choice game; the replay is a button in there
-        // (2026-11-29, the user: no replay running, just clearly which route choices they took)
-        if (!c.RouteChoice) HoverTip.Add(watch, "The picked runners' whole routes on the map, the whole course or one leg at a time. The Replay button in there plays the race.");
+        // Races open on the replay from 0 s, playing (2026-12-03, the user); Route choices in there goes leg by leg
+        if (!c.RouteChoice) HoverTip.Add(watch, "The picked runners' race from the start. Route choices (bottom right in there) shows everyone's whole route, one leg at a time.");
         ShowWatch();
     }
 
@@ -1060,11 +1062,13 @@ public class ContestsPage : MonoBehaviour
         if (card != null) card.Close();
         if (this == null) return;
         List<ContestReplay.Runner> runners = new List<ContestReplay.Runner>();
-        picked.Sort((a, b) => a.place.CompareTo(b.place));
+        // By place, those who did not finish last
+        picked.Sort((a, b) => a.dnf != b.dnf ? a.dnf.CompareTo(b.dnf) : a.place.CompareTo(b.place));
+        int dnfMissing = 0;
         foreach (ContestRow r in picked)
         {
-            if (!replays.TryGetValue(r.playerId, out string json)) continue;
-            ContestReplay.Runner runner = new ContestReplay.Runner { name = r.name, place = r.place, me = r.me };
+            if (!replays.TryGetValue(r.playerId, out string json)) { if (r.dnf) dnfMissing++; continue; }
+            ContestReplay.Runner runner = new ContestReplay.Runner { name = r.name, place = r.dnf ? 0 : r.place, me = r.me, dnf = r.dnf };
             if (ContestReplay.Read(json, course, runner)) runners.Add(runner);
         }
         if (runners.Count == 0)
@@ -1072,7 +1076,9 @@ public class ContestsPage : MonoBehaviour
             UIToast.Show("No GPS routes saved for these runners.");
             return;
         }
-        if (runners.Count < picked.Count) UIToast.Show((picked.Count - runners.Count) + " of the runners have no GPS route saved.");
+        // Runners who did not finish before 2026-12-03 have nothing saved; that is no news worth a message
+        int missing = picked.Count - runners.Count - dnfMissing;
+        if (missing > 0) UIToast.Show(missing + " of the runners have no GPS route saved.");
         ContestReplay.Open(course, c.RouteChoice, runners, null, routesOnly);
     }
 

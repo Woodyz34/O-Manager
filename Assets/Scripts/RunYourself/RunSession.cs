@@ -957,6 +957,12 @@ public partial class RunSession : MonoBehaviour
 
     void OnDestroy()
     {
+        // A contest run left on the way: the way run so far is kept for the replays as DNF (2026-12-03, the user)
+        if (phase == Phase.Running && ContestRun.InRace && track != null && track.positions.Count > 1)
+        {
+            try { ContestRun.OnRaceDidNotFinish(track, null, false); }
+            catch (System.Exception e) { Debug.LogWarning("RunSession: no DNF route (" + e.Message + ")"); }
+        }
         SceneManager.sceneLoaded -= OnSceneLoaded;
         if (Active == this) Active = null;
         PauseTwoDPhysics(false);

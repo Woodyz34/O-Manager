@@ -43,6 +43,8 @@
 //                                nobody has yet (else the first one stays); "maps" lists the maps this game has,
 //                                and a course on a map not in it is refused without using the try
 //   submit     { id, score, seconds, replay }   my result (after start, once)
+//   dnf        { id, replay }    did not finish (a missed control, or left on the way; 2026-12-03): only the way I
+//                                ran, for the replays; no result, so I stay "Did not finish" (after start, once)
 //   board      { id }            the leaderboard: only after my own run, or when the contest is over
 //   replays    { id, players }   replays of up to 10 players (comma separated ids), same rule as board
 //   claim                        the prizes (money and packs) of contests that are over and not paid yet (paid once)
@@ -140,6 +142,7 @@ module.exports = async ({ params, context, logger }) => {
     case "status": return await status(api, context, me, now, logger);
     case "start": return await start(api, context, me, payload, now);
     case "submit": return await submit(api, context, me, payload, now);
+    case "dnf": return await dnf(api, context, me, payload, now);
     case "board": return await board(api, context, me, payload, now);
     case "replays": return await replays(api, context, me, payload, now);
     case "claim": return await claim(api, context, me, now, logger);
@@ -421,7 +424,8 @@ async function cleanUp(api, context, now, logger) {
 
   for (const t of todo.slice(0, 8)) {
     const { board, writeLock } = await loadBoard(api, context, t.id);
-    const players = Object.keys(board.entries).filter(key => board.entries[key] && board.entries[key].state === "done");
+    // Those who did not finish may have a route too (2026-12-03)
+    const players = Object.keys(board.entries).filter(key => board.entries[key] && (board.entries[key].state === "done" || board.entries[key].state === "out"));
     if (meta.ids.indexOf(t.id) < 0) {
       for (let i = 0; i < players.length; i += 10) {
         await Promise.all(players.slice(i, i + 10).map(key => deleteItem(api, context, "contest_" + t.id + "_r", key)));
@@ -526,7 +530,7 @@ async function submit(api, context, me, payload, now) {
   const { board, result } = await updateBoard(api, context, id, b => {
     const e = b.entries[me];
     if (!e) return { unchanged: true, error: "Start the contest first" };
-    if (e.state === "done") return { unchanged: true, error: "Already handed in" };
+    if (e.state === "done" || e.state === "out") return { unchanged: true, error: "Already handed in" };
     e.state = "done";
     e.score = score;
     e.seconds = seconds;
@@ -537,6 +541,30 @@ async function submit(api, context, me, payload, now) {
     await api.setPrivateCustomItem(context.projectId, "contest_" + id + "_r", { key: me, value: replay });
   }
   return { rows: publicRows(standings(id, board), me) };
+}
+
+// A run that ended without a result: its route is kept for the replays (2026-12-03, the user: "DNF ... deras path
+// också ska sparas"). The entry turns "out", so the others see the DNF at once, and it can never be handed in later.
+async function dnf(api, context, me, payload, now) {
+  const id = checkId(payload.id);
+  if (id[0] === "m") throw new Error("Bad contest id");
+  const end = endOf(id);
+  if (end > 0 && now > end + LATE_MINUTES * 60000) throw new Error("Too late to hand in");
+  const replay = payload.replay ? String(payload.replay) : "";
+  if (replay.length > MAX_REPLAY_CHARS) throw new Error("Replay too big");
+  const { result } = await updateBoard(api, context, id, b => {
+    const e = b.entries[me];
+    if (!e) return { unchanged: true, error: "Start the contest first" };
+    if (e.state === "done") return { unchanged: true, error: "Already handed in" };
+    if (e.state === "out") return { unchanged: true, error: "Already handed in" };
+    e.state = "out";
+    e.at = now;
+  });
+  if (result && result.error) throw new Error(result.error);
+  if (replay.length > 0) {
+    await api.setPrivateCustomItem(context.projectId, "contest_" + id + "_r", { key: me, value: replay });
+  }
+  return { ok: true };
 }
 
 async function mayLook(api, context, me, id, now) {
@@ -560,7 +588,7 @@ async function board(api, context, me, payload, now) {
   for (const playerId of Object.keys(b.entries)) {
     const e = b.entries[playerId];
     if (!e || e.state === "done") continue;
-    if (!over && playerId !== me && now - (e.at || 0) < RUNNING_MINUTES * 60000) continue;
+    if (!over && playerId !== me && e.state !== "out" && now - (e.at || 0) < RUNNING_MINUTES * 60000) continue;
     rows.push({ playerId, name: e.name, score: 0, seconds: 0, place: 0, prize: 0, packs: [], dnf: true, me: playerId === me });
   }
   return { rows, course: b.course, over, sprint: isSprint(id), endsAt: endOf(id), replaysUntil: replaysUntil(id) };

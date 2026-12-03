@@ -36,7 +36,7 @@ public class ContestInfo
 
 public class ContestEntry
 {
-    public string state;       // "started" (no result: left or crashed) or "done"
+    public string state;       // "started" (no result: left or crashed), "out" (did not finish, route saved) or "done"
     public int score;
     public int seconds;
 }
@@ -236,6 +236,13 @@ public static class ContestCloud
     {
         JObject output = await Call("submit", new { id, score, seconds, replay });
         return Rows(output);
+    }
+
+    // Did not finish (a missed control, or left on the way): only the way run so far, for the replays; no result
+    // (2026-12-03, the user: "DNF ... deras path också ska sparas")
+    public static async Task DnfAsync(string id, string replay)
+    {
+        await Call("dnf", new { id, replay });
     }
 
     public static async Task<ContestBoard> BoardAsync(string id)
