@@ -187,6 +187,7 @@ public static class CourseValidator
         Pieces p = new Pieces { piece = new int[rows * cols] };
         for (int i = 0; i < p.piece.Length; i++) p.piece[i] = -1;
         bool Open(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && speed[y, x] > 0.01f;
+        GridSteps steps = GridSteps.For(rows, cols);   // walls as lines (maps imported since 2026-12-02)
         var queue = new Queue<int>();
         for (int y0 = 0; y0 < rows; y0++)
         {
@@ -211,6 +212,7 @@ public static class CourseValidator
                             if (!Open(nx, ny) || p.piece[ny * cols + nx] >= 0) continue;
                             // A diagonal step needs both cells beside it open
                             if (dx != 0 && dy != 0 && (!Open(x + dx, y) || !Open(x, y + dy))) continue;
+                            if (steps != null && steps.Blocked(x, y, dx, dy)) continue;
                             p.piece[ny * cols + nx] = id;
                             queue.Enqueue(ny * cols + nx);
                         }

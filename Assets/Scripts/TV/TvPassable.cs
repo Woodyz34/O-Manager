@@ -40,6 +40,26 @@ public class TvPassable
         spanX = Math.Max(1e-6, maxx - minx);
         spanY = Math.Max(1e-6, maxy - miny);
         this.sprint = sprint;
+        steps = GridSteps.For(rows, cols);
+    }
+
+    // Maps imported since 2026-12-02 (GridSteps): walls and fences close no cells (the 3D world's own walls and fences
+    // stand there), and a cell whose middle is in a house or a garden is open when it has room beside it; the runner
+    // stands in that room (the cell's offset). In 3D only the part of such a cell round that spot is open, so a house
+    // still stands on the rest of it.
+    readonly GridSteps steps;
+    const double RoomAroundSpot = 0.35;   // cells
+
+    // Whether (e, n) in cell (i, j) is ground the grid lets a runner onto
+    bool OpenAt(int i, int j, double e, double n)
+    {
+        if (speed[i, j] <= 0.01f) return false;
+        if (steps == null) return true;
+        UnityEngine.Vector2 o = steps.Offset(j, i);
+        if (o.x == 0f && o.y == 0f) return true;
+        double sx = spanX / Math.Max(1, cols - 1), sy = spanY / Math.Max(1, rows - 1);
+        double de = minx + (j + o.x) * sx - e, dn = miny + (i + o.y) * sy - n;
+        return de * de / (sx * sx) + dn * dn / (sy * sy) <= RoomAroundSpot * RoomAroundSpot;
     }
 
     // The grid cell of a map point, the same way MapDefinition.ToCell works; false when off the grid
@@ -75,7 +95,7 @@ public class TvPassable
     {
         if (!Cell(e, n, out int i, out int j)) return sprint;
         if (purple.Contains(i * cols + j)) return true;
-        return sprint && speed[i, j] <= 0.01f;
+        return sprint && !OpenAt(i, j, e, n);
     }
 
     // An open cell of the grid (not one the course closed) has its middle within reach metres of here. The 2D grid's
@@ -91,7 +111,8 @@ public class TvPassable
             {
                 int ii = i + di, jj = j + dj;
                 if (ii < 0 || jj < 0 || ii >= rows || jj >= cols || speed[ii, jj] <= 0.01f || purple.Contains(ii * cols + jj)) continue;
-                double de = minx + jj * sx - e, dn = miny + ii * sy - n;
+                UnityEngine.Vector2 o = steps != null ? steps.Offset(jj, ii) : UnityEngine.Vector2.zero;
+                double de = minx + (jj + o.x) * sx - e, dn = miny + (ii + o.y) * sy - n;
                 if (de * de + dn * dn <= r2) return true;
             }
         return false;
@@ -123,6 +144,6 @@ public class TvPassable
     public bool NoHouse(double e, double n)
     {
         if (!Cell(e, n, out int i, out int j)) return false;
-        return speed[i, j] > 0.01f;
+        return OpenAt(i, j, e, n);
     }
 }

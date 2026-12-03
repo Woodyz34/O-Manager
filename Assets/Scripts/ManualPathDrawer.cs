@@ -228,6 +228,7 @@ public class ManualPathDrawer : MonoBehaviour
         relayStretch = 0;
         ClearKeptLines();
         gridPath.Clear();
+        cellSide.Clear();
         smoothPath.Clear();
         if (line != null) line.positionCount = 0;
         isDrawing = false;
@@ -306,7 +307,7 @@ public class ManualPathDrawer : MonoBehaviour
         // a lake ...) it takes the way round that was found while drawing. Route analysis keeps such lines as they
         // are (that ground then counts as very slow).
         var route = new List<Vector2Int>();
-        foreach (Vector2Int c in gridPath) if (RouteAnalysis.On || Passable(c)) route.Add(c);
+        for (int i = 0; i < gridPath.Count; i++) if (RouteAnalysis.On || OpenAt(i)) route.Add(gridPath[i]);
         foreach (List<Vector2Int> d in detours) route.AddRange(d);
         // (Route analysis lets the route run a few metres from the line, so a line drawn roughly along a road follows it)
         int corridor = RouteAnalysis.On ? RouteAnalysis.CorridorCells(manager) : 1;
@@ -316,7 +317,7 @@ public class ManualPathDrawer : MonoBehaviour
         if (!RouteAnalysis.On)
         {
             foreach (Vector2Int c in gridPath) if (Passable(c)) { first = c; break; }
-            for (int i = gridPath.Count - 1; i >= 0; i--) if (Passable(gridPath[i])) { last = gridPath[i]; break; }
+            for (int i = gridPath.Count - 1; i >= 0; i--) if (OpenAt(i)) { last = gridPath[i]; break; }
             // The runner stands at the control it starts from and must get to the control it goes to: a line that
             // starts or ends on the other side of a fence or a wall next to the control (a few metres from it) is
             // joined to the control's own side the way round, so nobody punches through a fence.
@@ -357,6 +358,7 @@ public class ManualPathDrawer : MonoBehaviour
             if (!RouteAnalysis.On || RelayRace.Active != null) KeepLine();
             // The next stretch starts from scratch
             gridPath.Clear();
+            cellSide.Clear();
             smoothPath.Clear();
             relayStretch++;
             if (RelayRace.Active != null)
@@ -469,11 +471,60 @@ public class ManualPathDrawer : MonoBehaviour
 
     bool CrossesBlocked(List<Vector2Int> cells)
     {
-        foreach (Vector2Int c in cells)
+        for (int i = 0; i < cells.Count; i++)
         {
-            if (!Passable(c)) return true;
+            if (!Passable(cells[i]) || (cells == gridPath && SideAt(i) != 0)) return true;
         }
         return false;
+    }
+
+    // ---- Walls as lines (GridSteps, maps imported since 2026-12-02) ----
+    // A wall, a fence or the edge of a house no longer closes cells: the step from one cell to the next that crosses it
+    // is blocked. The line keeps count for each of its cells: 1 = drawn over a wall and not back yet (on the far side),
+    // 0 = on the side it started. A cell on the far side counts as closed ground, like a house cell did: the line is
+    // stopped a few metres beyond the wall, unless there is a short way round (the end of a short wall, or a slip over
+    // the wall and back while drawing along it), which the runner then takes.
+    readonly List<int> cellSide = new List<int>();
+
+    GridSteps Steps => manager != null && manager.speedGrid2D != null ? GridSteps.For(manager.speedGrid2D) : null;
+
+    int SideAt(int i) => i >= 0 && i < cellSide.Count ? cellSide[i] : 0;
+
+    // A cell of the line the runner can run on, on the side the line started
+    bool OpenAt(int i) => Passable(gridPath[i]) && SideAt(i) == 0;
+
+    // The side of the cell just added
+    void WallSide()
+    {
+        int index = gridPath.Count - 1;
+        if (cellSide.Count > index) cellSide.RemoveRange(index, cellSide.Count - index);
+        while (cellSide.Count < index) cellSide.Add(0);
+        int side = 0;
+        GridSteps steps = Steps;
+        if (index > 0 && steps != null && !RouteAnalysis.On)
+        {
+            side = cellSide[index - 1];
+            if (steps.Blocked(gridPath[index - 1], gridPath[index])) side ^= 1;
+        }
+        cellSide.Add(side);
+    }
+
+    // The line is on the far side of a wall at cell g (the last of gridPath): when the way round from the last good
+    // cell is short, the runner takes it and the line goes on from here as if on the right side
+    bool WayRoundWall(int from, Vector2Int g)
+    {
+        if (from < 0) return false;
+        bool strict = Sprint;
+        int closedCells = gridPath.Count - 2 - from;
+        boxStartLevel = LevelAt(from);
+        List<Vector2Int> way = SearchInBox(gridPath[from], g, strict ? SprintDetourMargin : CorrectionCells, null);
+        if (way == null || way.Count == 0) return false;
+        if (strict && way.Count > closedCells + 2 + SprintExtraDetourCells) return false;
+        detours.Add(way);
+        detourFrom.Add(from);
+        blockedFrom = -1;
+        cellSide[cellSide.Count - 1] = 0;
+        return true;
     }
 
     // The drawn line as wide as the prefab makes it on forest maps, thinner on sprint maps in every game mode (in scale
@@ -496,6 +547,7 @@ public class ManualPathDrawer : MonoBehaviour
     {
         FitLineWidth();
         gridPath.Clear();
+        cellSide.Clear();
         smoothPath.Clear();
         cellPoint.Clear();
         detours.Clear();
@@ -589,7 +641,9 @@ public class ManualPathDrawer : MonoBehaviour
         bool sprint = Sprint;
         for (int i = blockedFrom + 1; i <= upTo && i < gridPath.Count; i++)
         {
-            if (Passable(gridPath[i])) continue;
+            if (OpenAt(i)) continue;
+            // On the far side of a wall: as hard as a fence was
+            if (Passable(gridPath[i])) { weight += 1f; continue; }
             bool soft = SoftCell(gridPath[i]);
             if (soft) softCells++;
             if (sprint && BesideOpen(gridPath[i])) weight += EdgeCellWeight;
@@ -637,7 +691,8 @@ public class ManualPathDrawer : MonoBehaviour
                 StopLine("You can't turn between the tunnel and the road above it (or a bridge and what is under it). Go straight through, or round.");
                 return false;
             }
-            bool open = Passable(g);
+            WallSide();
+            bool open = OpenAt(gridPath.Count - 1);
             // The line may start on closed ground (the control stands by a house or a fence): nothing is checked until
             // it is out on ground the runner can run on. (Before, a start two cells inside a house stopped the line
             // over and over, so it could not be drawn at all.)
@@ -647,6 +702,8 @@ public class ManualPathDrawer : MonoBehaviour
                 return true;
             }
             bool strict = Sprint;
+            // Over a wall, onto ground the runner could run on: round the wall if that is short
+            if (!open && Passable(g) && WayRoundWall(blockedFrom >= 0 ? blockedFrom : gridPath.Count - 2, g)) return true;
             if (!open && blockedFrom < 0)
             {
                 blockedFrom = gridPath.Count - 2;   // the last good cell
@@ -883,6 +940,7 @@ public class ManualPathDrawer : MonoBehaviour
         while (cells < cellPoint.Count && cellPoint[cells] < count) cells++;
         gridPath.RemoveRange(cells, gridPath.Count - cells);
         cellPoint.RemoveRange(cells, cellPoint.Count - cells);
+        if (cellSide.Count > cells) cellSide.RemoveRange(cells, cellSide.Count - cells);
         for (int d = detours.Count - 1; d >= 0; d--)
         {
             if (detourFrom[d] + 1 < cells && DetourEnds(d) < cells) continue;
@@ -894,11 +952,11 @@ public class ManualPathDrawer : MonoBehaviour
         if (fenceLine >= 0 && fenceKeep >= count) fenceLine = -1;
         for (int i = 0; i < cells && !RouteAnalysis.On; i++)
         {
-            if (Passable(gridPath[i])) { firstOpen = i; break; }
+            if (OpenAt(i)) { firstOpen = i; break; }
         }
         for (int i = cells - 1; i > firstOpen && firstOpen >= 0 && !RouteAnalysis.On; i--)
         {
-            if (Passable(gridPath[i])) break;
+            if (OpenAt(i)) break;
             blockedFrom = i - 1;
         }
         if (line != null)
@@ -957,6 +1015,7 @@ public class ManualPathDrawer : MonoBehaviour
         var offset = new Vector2Int(x0, y0);
         AStarPathfinder search = new AStarPathfinder(speed, slopes, true);   // a cut-out made for this search
         search.UseLevels(TwoLevels.For(rows, cols), offset);
+        search.UseSteps(GridSteps.For(rows, cols), offset);
         search.startLevel = boxStartLevel;
         boxStartLevel = -1;
         List<Vector2Int> path = search.FindPath(a - offset, b - offset, 1);

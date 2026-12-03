@@ -37,6 +37,7 @@ public class AStarPathfinder
         this.width = speedGrid.GetLength(1);
         this.slopeFactors = slopeFactors;
         levels = TwoLevels.For(height, width);
+        steps = GridSteps.For(height, width);
 
         // The estimate of the cost left must never be higher than the real cost, or A* reopens cells over and over
         // (one search on the 2 m sprint grid took 10 s). The cheapest step is the fastest cell on the best slope.
@@ -77,6 +78,17 @@ public class AStarPathfinder
     private TwoLevels levels;
     private Vector2Int levelOffset;
     public int startLevel = -1;   // the level at the start, -1 = from the start cell
+
+    // The walls as lines (GridSteps, maps imported since 2026-12-02): a step that crosses one is not taken. A search on a
+    // piece of a bigger grid gives the whole grid's steps and where the piece starts.
+    private GridSteps steps;
+    private Vector2Int stepOffset;
+
+    public void UseSteps(GridSteps gridSteps, Vector2Int offset)
+    {
+        steps = gridSteps;
+        stepOffset = offset;
+    }
 
     public void UseLevels(TwoLevels twoLevels, Vector2Int offset)
     {
@@ -354,6 +366,7 @@ public class AStarPathfinder
                 if (cellSpeed <= 0.01f) continue;
                 // No cutting a corner between two closed cells (a fence drawn diagonally across the grid)
                 if (dirX[d] != 0 && dirY[d] != 0 && (grid[cy, nx] <= 0.01f || grid[ny, cx] <= 0.01f)) continue;
+                if (steps != null && steps.Blocked(cx + stepOffset.x, cy + stepOffset.y, dirX[d], dirY[d])) continue;
 
                 if (blockedEdges != null && blockedEdges.Contains((new Vector2Int(cx, cy), new Vector2Int(nx, ny))))
                     continue;
@@ -442,6 +455,7 @@ public class AStarPathfinder
                 float cellSpeed = grid[ny, nx];
                 if (cellSpeed <= 0.01f) continue;
                 if (dirX[d] != 0 && dirY[d] != 0 && (grid[cy, nx] <= 0.01f || grid[ny, cx] <= 0.01f)) continue;
+                if (steps != null && steps.Blocked(cx + stepOffset.x, cy + stepOffset.y, dirX[d], dirY[d])) continue;
                 if (blockedEdges != null && blockedEdges.Contains((new Vector2Int(cx, cy), new Vector2Int(nx, ny))))
                     continue;
                 if (!levels.Step(cx + ox, cy + oy, level, nx + ox, ny + oy, out int nextLevel)) continue;

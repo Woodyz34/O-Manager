@@ -342,7 +342,7 @@ namespace MapImport
             File.WriteAllText(Path.Combine(folder, "map.json"), sb.ToString());
         }
 
-        // ---- Grid file: GridBinary version 2 (speed and height per cell) ----
+        // ---- Grid file: GridBinary version 2 (speed and height per cell, then the StepWalls section) ----
 
         public static byte[] WriteGrid(MapGrid2 g, MapPackageInfo info)
         {
@@ -364,6 +364,8 @@ namespace MapImport
                 w.Write(g.hasHeights);
                 Buffer.BlockCopy(g.height, 0, buffer, 0, buffer.Length);
                 w.Write(buffer);
+                // The steps that cross a wall and where runners stand in partly covered cells (StepWalls, 2026-12-02)
+                StepWalls.Write(w, g);
                 w.Flush();
                 return ms.ToArray();
             }
