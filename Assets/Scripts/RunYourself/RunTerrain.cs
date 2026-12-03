@@ -371,12 +371,15 @@ public class RunTerrain
             g.blocked = closed;
             if (closed) return g;
         }
+        // A road or path drawn across an out-of-bounds area (olive green) may be run on (2026-12-03, Anders on Ängaryd
+        // Forest at 2280,3006: an asphalt road through the olive area had an invisible wall)
+        bool roadOpens = g.blocked && (cell & WorldCell.BaseMask) == WorldCell.Plot;
         if (outOfBounds.Count > 0)
         {
             float ox = (float)(e - layer.minE), oz = (float)(n - layer.minN);
             foreach (float[] poly in outOfBounds)
             {
-                if (Inside(poly, ox, oz)) { g.blocked = true; break; }
+                if (Inside(poly, ox, oz)) { g.blocked = true; roadOpens = false; break; }
             }
         }
         if ((cell & WorldCell.Marsh) != 0)
@@ -409,6 +412,15 @@ public class RunTerrain
         // Through water only the slowest one counts, once (2026-11-26, Anders on Fossum: a stream took ages to cross:
         // each piece of its line slowed the runner again where two met, 0.4 x 0.4 = 0.16 of the speed)
         float wetSpeed = 1f;
+        if (roadOpens)
+        {
+            foreach (int index in near)
+            {
+                Piece p = pieces[index];
+                float half = RoadHalf(p.kind);
+                if (half > 0f && Dist(x, z, p) <= half) { g.blocked = false; g.speed = 0.01f; g.rough = 2f; break; }
+            }
+        }
         foreach (int index in near)
         {
             Piece p = pieces[index];
@@ -492,6 +504,21 @@ public class RunTerrain
             if (p.kind == TownPathKind && Dist(x, z, p) <= p.way) return true;
         }
         return false;
+    }
+
+    // How far from its middle a road or path is run on (the same widths as OnTrack below); 0 for any other line
+    static float RoadHalf(WorldLineKind k)
+    {
+        switch (k)
+        {
+            case WorldLineKind.WideRoad: return 3f;
+            case WorldLineKind.Road: return 2.2f;
+            case WorldLineKind.Track: return 1.7f;
+            case WorldLineKind.Footpath: return 1.1f;
+            case WorldLineKind.SmallPath: return 0.9f;
+            case WorldLineKind.FaintPath: return 0.8f;
+            default: return 0f;
+        }
     }
 
     static void OnTrack(ref Ground g, float d, float half, float speed, float rough, Surface surface)

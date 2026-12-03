@@ -585,6 +585,32 @@ public class TvTown
                 if (bestW < 3f && bestW > 0.2f) d.faces.Add(new[] { ex, ez, wx, wz });
             }
         }
+        // A face that stops short of a house goes on to its wall (2026-12-03, Anders: a gap of about a metre with
+        // sloping ground between the wall by the tunnel and the house beside it)
+        {
+            int n = d.faces.Count;
+            for (int k = 0; k < n; k++)
+            {
+                float[] f = d.faces[k];
+                float da = DistToSeg(f[0], f[1], d.ax, d.az, d.bx, d.bz), db = DistToSeg(f[2], f[3], d.ax, d.az, d.bx, d.bz);
+                bool outerA = da >= db;
+                float ex = outerA ? f[0] : f[2], ez = outerA ? f[1] : f[3], px = outerA ? f[2] : f[0], pz = outerA ? f[3] : f[1];
+                float dx = ex - px, dz = ez - pz, dl = (float)Math.Sqrt(dx * dx + dz * dz);
+                if (dl < 0.3f) continue;
+                dx /= dl; dz /= dl;
+                bool joined = false;
+                for (int q = n; q < d.faces.Count && !joined; q++)
+                    if (Dist(d.faces[q][0], d.faces[q][1], ex, ez) < 0.05f) joined = true;
+                if (joined) continue;
+                for (float s = 0.3f; s <= 2.6f; s += 0.25f)
+                {
+                    byte cell = layer.At(ex + dx * s, ez + dz * s);
+                    if ((cell & WorldCell.BaseMask) != WorldCell.Building) continue;
+                    d.faces.Add(new[] { ex, ez, ex + dx * (s + 0.3f), ez + dz * (s + 0.3f) });
+                    break;
+                }
+            }
+        }
         return d;
     }
 
@@ -724,7 +750,7 @@ public class TvTown
         if (SymbolRules.MultiLevelTag(n)) return 8;
         if (n.Contains("tunnel") || n.Contains("underpass") || n.Contains("genomgång")) return 2;
         if (code == 512 || n.Contains("bridge") || n.Contains("spång") || n.StartsWith("bro ") || n.Contains(" bro ") || n.Contains(" bro/")) return 1;
-        if (n.Contains("skärmtak") || n.Contains("canopy")) return 4;
+        if (n.Contains("skärmtak") || n.Contains("canopy") || n.Contains("overbygg") || n.Contains("tettoia")) return 4;
         if ((code == 532 && (n.Contains("stair") || n.Contains("trapp"))) || (n.Contains("trappa") && !n.Contains("kontur")) || (n.Contains("stairway") && !n.Contains("edge")))
             return 3;
         // A path or road (paved paths are drawn as lines of 501 too, but not the edges and steps of a paved area)

@@ -132,8 +132,13 @@ public static class Tunnels
         // the road or railway it goes under (2026-12-03, Ängaryd: a line went in under the road and turned up onto it)
         if (!string.IsNullOrEmpty(map.pointsPath)) PointTunnels(map, tunnels);
 
+        // Tunnel lines with tags of their own (ISSprOM 512.2 drawn with its triangles): two facing each other are the
+        // mouths of a covered passage, the way runs from one to the other under the deck between them
+        bool multiLevel = map.IsSprint && tags.Count > 0;
+        if (map.IsSprint && sides.Count >= 2) TaggedMouths(map, sides, tags, tunnels);
+
         // (on a multi-level map a long lone dashed line is the edge of a roof or deck overhead, not a tunnel)
-        Pair(sides, true, tunnels, !map.IsSprint, map.IsSprint && tags.Count > 0);
+        Pair(sides, true, tunnels, !map.IsSprint, multiLevel);
         Pair(bridgeSides, false, tunnels, false, false);
         if (tags.Count > 0) TagTunnels(tunnels, tags);
         return tunnels;
@@ -288,6 +293,110 @@ public static class Tunnels
     }
 
     // ---- Multi-level tags ----
+
+    // A ramp or deck over a passage (2026-12-03, Anders on Ängaryd Sprint: the line could not be drawn straight through
+    // under the ramp, along the tags; the two tunnel lines at its mouths were paired as the sides of a tunnel running
+    // across the passage, the wrong way). The 2D lines have no tags; the world layer has them (WorldLine.tags, the
+    // same line: its ends within 0.3 m). Two tagged lines facing each other, each with its triangles pointing away from
+    // the other, are mouths: a tunnel from one to the other through the middle of where they overlap. The other tunnel
+    // lines of the same deck (its edges, both ends near a mouth) are no tunnels of their own.
+    static void TaggedMouths(MapDefinition map, List<(Vector2 from, Vector2 to)> sides, List<Tag> tags, List<Tunnel> tunnels)
+    {
+        if (string.IsNullOrEmpty(map.linesPath) || !map.linesPath.EndsWith("lines")) return;
+        byte[] bytes = MapPackages.LoadBytes(map.linesPath.Substring(0, map.linesPath.Length - 5) + "world", ".bytes");
+        if (bytes == null) return;
+        MapImport.WorldLayer layer;
+        try { layer = MapImport.WorldLayer.FromBytes(bytes); }
+        catch (Exception) { return; }
+        if (layer?.lines == null) return;
+        // Each side line's outward direction (where its triangles point), or zero
+        int n = sides.Count;
+        var outward = new Vector2[n];
+        int tagged = 0;
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 a = sides[i].from, b = sides[i].to;
+            foreach (MapImport.WorldLine l in layer.lines)
+            {
+                if (l.kind != MapImport.WorldLineKind.Bridge || l.tags == 0 || l.xy == null || l.xy.Length < 4) continue;
+                Vector2 w0 = new Vector2(l.xy[0], l.xy[1]), w1 = new Vector2(l.xy[l.xy.Length - 2], l.xy[l.xy.Length - 1]);
+                bool same = Vector2.Distance(a, w0) < 0.3f && Vector2.Distance(b, w1) < 0.3f;
+                bool turned = Vector2.Distance(a, w1) < 0.3f && Vector2.Distance(b, w0) < 0.3f;
+                if (!same && !turned) continue;
+                int side = same ? l.tags : -l.tags;      // +1 right of a->b, -1 left
+                Vector2 u = (b - a).normalized;
+                outward[i] = side > 0 ? new Vector2(u.y, -u.x) : new Vector2(-u.y, u.x);
+                tagged++;
+                break;
+            }
+        }
+        if (tagged < 2) return;
+        var used = new bool[n];
+        var mouths = new List<int>();
+        for (int i = 0; i < n; i++)
+        {
+            if (used[i] || outward[i] == Vector2.zero) continue;
+            Vector2 a0 = sides[i].from, a1 = sides[i].to, am = (a0 + a1) / 2f;
+            int best = -1;
+            float bestApart = 40f;
+            for (int j = 0; j < n; j++)
+            {
+                if (j == i || used[j] || outward[j] == Vector2.zero) continue;
+                if (Vector2.Dot(outward[i], outward[j]) > -0.85f) continue;
+                Vector2 bm = (sides[j].from + sides[j].to) / 2f;
+                float apart = -Vector2.Dot(bm - am, outward[i]), back = -Vector2.Dot(am - bm, outward[j]);
+                if (apart < 1.5f || back < 1.5f || apart >= bestApart) continue;
+                Vector2 u = new Vector2(-outward[i].y, outward[i].x);
+                float p0 = Vector2.Dot(a0, u), p1 = Vector2.Dot(a1, u), q0 = Vector2.Dot(sides[j].from, u), q1 = Vector2.Dot(sides[j].to, u);
+                float lo = Mathf.Max(Mathf.Min(p0, p1), Mathf.Min(q0, q1)), hi = Mathf.Min(Mathf.Max(p0, p1), Mathf.Max(q0, q1));
+                if (hi - lo < 0.8f) continue;
+                best = j;
+                bestApart = apart;
+            }
+            if (best < 0) continue;
+            used[i] = used[best] = true;
+            mouths.Add(i);
+            mouths.Add(best);
+            // The passage through the middle of the overlap, at least 3 m wide
+            Vector2 across = new Vector2(-outward[i].y, outward[i].x);
+            float pa0 = Vector2.Dot(sides[i].from, across), pa1 = Vector2.Dot(sides[i].to, across);
+            float pb0 = Vector2.Dot(sides[best].from, across), pb1 = Vector2.Dot(sides[best].to, across);
+            float olo = Mathf.Max(Mathf.Min(pa0, pa1), Mathf.Min(pb0, pb1)), ohi = Mathf.Min(Mathf.Max(pa0, pa1), Mathf.Max(pb0, pb1));
+            float mid = (olo + ohi) / 2f, half = Mathf.Max(3f, ohi - olo) / 2f;
+            Vector2 OnLine((Vector2 from, Vector2 to) c)
+            {
+                float c0 = Vector2.Dot(c.from, across), c1 = Vector2.Dot(c.to, across);
+                float f = Mathf.Abs(c1 - c0) > 1e-4f ? (mid - c0) / (c1 - c0) : 0.5f;
+                return Vector2.Lerp(c.from, c.to, f);
+            }
+            Vector2 pa = OnLine(sides[i]), pb = OnLine(sides[best]);
+            Vector2 dir = (pb - pa).normalized * 1.5f;
+            tunnels.Add(new Tunnel { a1 = pa - across * half - dir, a2 = pb - across * half + dir, b1 = pa + across * half - dir, b2 = pb + across * half + dir,
+                                     walls = true, tagged = true });
+        }
+        if (mouths.Count == 0) return;
+        // The mouth lines are level edges (closed, the tunnel opens its own way through them); the deck's other lines go
+        var drop = new bool[n];
+        foreach (int i in mouths)
+        {
+            drop[i] = true;
+            Vector2 a = sides[i].from, b = sides[i].to;
+            if (outward[i] != Vector2.zero && Vector2.Dot(new Vector2(-(b - a).y, (b - a).x), outward[i]) < 0f) { Vector2 t = a; a = b; b = t; }
+            tags.Add(new Tag { from = a, to = b, points = new[] { a, b }, mouth = true });
+        }
+        for (int k = 0; k < n; k++)
+        {
+            if (drop[k]) continue;
+            bool NearMouth(Vector2 p)
+            {
+                foreach (int i in mouths)
+                    if (Vector2.Distance(Nearest(sides[i].from, sides[i].to, p), p) <= 2.5f) return true;
+                return false;
+            }
+            if (NearMouth(sides[k].from) && NearMouth(sides[k].to)) drop[k] = true;
+        }
+        for (int k = n - 1; k >= 0; k--) if (drop[k]) sides.RemoveAt(k);
+    }
 
     // Tag lines at the ends of a tunnel are its mouths: the tunnel gets the way right through them. Tag lines facing
     // each other across a covered passage (no dashed side lines) make a tunnel of their own.

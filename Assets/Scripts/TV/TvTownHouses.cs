@@ -147,6 +147,15 @@ public partial class TvWorldBuilder
                 float near = outerTol + 0.05f;
                 var onMap = SnapRing(ring);
                 if (onMap != null) { straight = onMap; near = 1.9f; }
+                else
+                {
+                    // A small house with no outline of its own on the map, drawn square but at a slant to the cells:
+                    // the steps of the cells straightened came out with its corners cut off (2026-12-03, Anders: an
+                    // eight-sided house that is square on the map). When the cells fill a rectangle well, the walls
+                    // are that rectangle.
+                    var rect = CellRectangle(ring, c);
+                    if (rect != null) { straight = rect; near = c * 1.2f;  }
+                }
                 if (straight.Count < 3) continue;
                 for (int i = 0; i < ring.Count; i++)
                 {
@@ -158,6 +167,22 @@ public partial class TvWorldBuilder
                         if (d < bestD) { bestD = d; bx = px; bz = pz; }
                     }
                     if (bestD <= near) outerPos[keys[i]] = (bx, bz);
+                }
+                // Each corner of the straightened outside on the cell corner nearest to it, so the walls meet in a
+                // real corner: projected onto the walls, the cell corners either side of it only make a cut across it
+                // (2026-12-03, Anders: houses square on the map had their corners cut off)
+                int m = straight.Count - 1;
+                for (int q = 0; q < m; q++)
+                {
+                    var v = straight[q];
+                    int bestI = -1;
+                    float bestV = near + c * 0.75f;
+                    for (int i = 0; i + 1 < ring.Count; i++)
+                    {
+                        float d = (float)Math.Sqrt((ring[i].x - v.x) * (ring[i].x - v.x) + (ring[i].z - v.z) * (ring[i].z - v.z));
+                        if (d < bestV) { bestV = d; bestI = i; }
+                    }
+                    if (bestI >= 0) outerPos[keys[bestI]] = v;
                 }
             }
         }
@@ -487,7 +512,10 @@ public partial class TvWorldBuilder
             {
                 float t = ((b.px - a.px) * b.uz - (b.pz - a.pz) * b.ux) / cross;
                 float vx = a.px + a.ux * t, vz = a.pz + a.uz * t;
-                if ((vx - at.x) * (vx - at.x) + (vz - at.z) * (vz - at.z) < 9f) { poly.Add((vx, vz)); continue; }
+                // (up to 5 m from the cells' corner: at a slant the first cell corner on the next wall can lie well
+                // past the real corner, and a nearer limit cut the house's corners off, 2026-12-03, Anders: an
+                // eight-sided house that is square on the map)
+                if ((vx - at.x) * (vx - at.x) + (vz - at.z) * (vz - at.z) < 25f) { poly.Add((vx, vz)); continue; }
             }
             // Nearly parallel walls (a step in the front): a short wall across between them
             poly.Add(On(runs[k].line, at));
@@ -495,6 +523,44 @@ public partial class TvWorldBuilder
         }
         poly.Add(poly[0]);
         return poly;
+    }
+
+    // The rectangle a small block's cells fill (at least 80 % of it, up to 300 m2), turned the way that fits them
+    // tightest; null when they don't make one. The cells' corners stand up to half a cell outside the drawn walls,
+    // so the rectangle is drawn in by a quarter cell on each side.
+    static List<(float x, float z)> CellRectangle(List<(float x, float z)> ring, float c)
+    {
+        int n = ring.Count - 1;
+        if (n < 4) return null;
+        double area = 0;
+        for (int i = 0; i < n; i++) area += ring[i].x * ring[i + 1].z - ring[i + 1].x * ring[i].z;
+        area = Math.Abs(area) / 2.0;
+        if (area > 300.0 || area < 4.0) return null;
+        float cx = 0f, cz = 0f;
+        for (int i = 0; i < n; i++) { cx += ring[i].x; cz += ring[i].z; }
+        cx /= n; cz /= n;
+        double bestArea = double.MaxValue;
+        float bux = 1f, buz = 0f, ba0 = 0f, ba1 = 0f, bb0 = 0f, bb1 = 0f;
+        for (int deg = 0; deg < 90; deg++)
+        {
+            float ux = (float)Math.Cos(deg * Math.PI / 180.0), uz = (float)Math.Sin(deg * Math.PI / 180.0);
+            float a0 = float.MaxValue, a1 = float.MinValue, b0 = float.MaxValue, b1 = float.MinValue;
+            for (int i = 0; i < n; i++)
+            {
+                float dx = ring[i].x - cx, dz = ring[i].z - cz, a = dx * ux + dz * uz, b = -dx * uz + dz * ux;
+                a0 = Math.Min(a0, a); a1 = Math.Max(a1, a); b0 = Math.Min(b0, b); b1 = Math.Max(b1, b);
+            }
+            double ar = (double)(a1 - a0) * (b1 - b0);
+            if (ar < bestArea) { bestArea = ar; bux = ux; buz = uz; ba0 = a0; ba1 = a1; bb0 = b0; bb1 = b1; }
+        }
+        // Along the cells' own axes the cells are the walls; only a slanted house's steps stand out
+        bool slanted = Math.Abs(bux) < 0.995f && Math.Abs(buz) < 0.995f;
+        if (!slanted || area < 0.8 * bestArea) return null;
+        float inset = c * 0.25f;
+        ba0 += inset; ba1 -= inset; bb0 += inset; bb1 -= inset;
+        if (ba1 - ba0 < 1f || bb1 - bb0 < 1f) return null;
+        (float x, float z) P(float a, float b) => (cx + bux * a - buz * b, cz + buz * a + bux * b);
+        return new List<(float x, float z)> { P(ba0, bb0), P(ba1, bb0), P(ba1, bb1), P(ba0, bb1), P(ba0, bb0) };
     }
 
     // ---- Straightening a border ----
