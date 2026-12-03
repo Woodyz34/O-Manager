@@ -36,6 +36,8 @@ namespace MapImport
         // Where in the cell a runner stands, for cells whose middle is not free (a house corner, a narrow passage):
         // cell index -> offset from the cell's middle, in cells (-0.5 .. 0.5)
         public Dictionary<int, (float x, float y)> offsets;
+        // The walls StepWalls found (x0, y0, x1, y1 in cells, cell (c, r) spans c..c+1, r..r+1); not saved, for checks
+        public List<double[]> walls;
 
         public float Speed(int row, int col) => speed[row * cols + col];
     }

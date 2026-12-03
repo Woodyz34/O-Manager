@@ -35,6 +35,7 @@ public static class Tunnels
         public bool walls;               // a tunnel (true) or a bridge
         public bool across;              // forest map brackets: the way goes from one bracket to the other (see Oriented)
         public bool tagged;              // multi-level tags close its ends: open the way right through them
+        public bool mouths;              // two tunnel point symbols (an older forest map): a way from one to the other
     }
 
     struct Tag
@@ -120,6 +121,10 @@ public static class Tunnels
             return tunnels;
         }
 
+        // Older forest maps (OCAD 8, ISOM 2000) draw a tunnel as two point symbols, one at each end, on either side of
+        // the road or railway it goes under (2026-12-03, Ängaryd: a line went in under the road and turned up onto it)
+        if (!string.IsNullOrEmpty(map.pointsPath)) PointTunnels(map, tunnels);
+
         // (on a multi-level map a long lone dashed line is the edge of a roof or deck overhead, not a tunnel)
         Pair(sides, true, tunnels, !map.IsSprint, map.IsSprint && tags.Count > 0);
         Pair(bridgeSides, false, tunnels, false, false);
@@ -201,6 +206,51 @@ public static class Tunnels
                 tunnel.b1 = a1 - across; tunnel.b2 = a2 - across;
             }
             tunnels.Add(tunnel);
+        }
+    }
+
+    // Tunnel point symbols in pairs, each the nearest other one within PointPairMax: a 3 m way from one to the other
+    const float PointPairMax = 40f;
+
+    static void PointTunnels(MapDefinition map, List<Tunnel> tunnels)
+    {
+        byte[] bytes = MapPackages.LoadBytes(map.pointsPath, ".json");
+        if (bytes == null) return;
+        var points = new List<Vector2>();
+        try
+        {
+            JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
+            foreach (JToken feature in root["features"] ?? new JArray())
+            {
+                string layer = (string)feature["properties"]?["Layer"] ?? "";
+                if (!IsTunnel(layer)) continue;
+                JArray c = feature["geometry"]?["coordinates"] as JArray;
+                if (c == null || c.Count < 2 || c[0] is JArray) continue;
+                points.Add(new Vector2((float)c[0], (float)c[1]));
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("Tunnels: could not read " + map.pointsPath + ": " + e.Message);
+            return;
+        }
+        bool[] used = new bool[points.Count];
+        for (int i = 0; i < points.Count; i++)
+        {
+            if (used[i]) continue;
+            int best = -1;
+            float bestDistance = PointPairMax;
+            for (int j = 0; j < points.Count; j++)
+            {
+                if (j == i || used[j]) continue;
+                float d = Vector2.Distance(points[i], points[j]);
+                if (d >= 1f && d < bestDistance) { bestDistance = d; best = j; }
+            }
+            if (best < 0) continue;
+            used[i] = used[best] = true;
+            Vector2 a = points[i], b = points[best];
+            Vector2 across = Vector2.Perpendicular((b - a).normalized) * 1.5f;
+            tunnels.Add(new Tunnel { a1 = a + across, a2 = b + across, b1 = a - across, b2 = b - across, walls = true, mouths = true });
         }
     }
 
@@ -460,6 +510,13 @@ public static class Tunnels
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
         float metresPerCell = Mathf.Max(0.5f, map.gridSize);
         if (t.b1 != t.b2) t = Oriented(map, speed, t);
+        if (t.mouths)
+        {
+            // Point tunnels reach one cell out past each point, so their mouths are the cells just outside the road
+            // they go under, never the road itself
+            Vector2 da = (t.a2 - t.a1).normalized * metresPerCell, db = (t.b2 - t.b1).normalized * metresPerCell;
+            t.a1 -= da; t.a2 += da; t.b1 -= db; t.b2 += db;
+        }
         if (!t.walls)
         {
             // A bridge reaches one cell onto the shore at each end, past the shore line
@@ -480,20 +537,46 @@ public static class Tunnels
         Vector2Int Cell(Vector2 p) => map.ToCell(new CoursePoint(p.x, p.y));
         bool Inside(Vector2Int c) => c.x >= 0 && c.y >= 0 && c.x < cols && c.y < rows;
 
-        // Where along the tunnel the ground is closed (the fences, walls and the road edges it goes under)
+        // Where along the tunnel the ground is closed (the fences, walls and the road edges it goes under). On maps
+        // with walls as lines (GridSteps, 2026-12-02) a fence or a wall closes no cells: there the steps across it are
+        // blocked, and the cells on both sides of it are the way's own (2026-12-03, Anders: no line could be drawn
+        // through a tunnel under a road with walls, and with no way found the runner turned up onto the road)
+        GridSteps steps = GridSteps.For(rows, cols);
+        HashSet<Vector2Int> overWall = new HashSet<Vector2Int>();
         float closedFrom = 2f, closedTo = -1f;
-        for (int i = 0; i <= alongSteps; i++)
+        for (int k = 1; k < acrossSteps; k++)
         {
-            float along = i / (float)alongSteps;
-            for (int k = 1; k < acrossSteps; k++)
+            Vector2Int last = new Vector2Int(int.MinValue, 0);
+            for (int i = 0; i <= alongSteps; i++)
             {
+                float along = i / (float)alongSteps;
                 Vector2Int c = Cell(At(along, k / (float)acrossSteps));
-                if (!Inside(c) || speed[c.y, c.x] > 0.01f) continue;
+                if (!Inside(c)) continue;
+                bool closed = speed[c.y, c.x] <= 0.01f;
+                if (steps != null && last.x != int.MinValue && last != c)
+                {
+                    // (a diagonal step checked both ways round, as the passage below adds the cell beside it)
+                    Vector2Int side = new Vector2Int(last.x, c.y);
+                    bool blocked = last.x != c.x && last.y != c.y
+                        ? (steps.Blocked(last, side) || steps.Blocked(side, c)) && (steps.Blocked(last, new Vector2Int(c.x, last.y)) || steps.Blocked(new Vector2Int(c.x, last.y), c))
+                        : steps.Blocked(last, c);
+                    if (blocked)
+                    {
+                        overWall.Add(last);
+                        overWall.Add(c);
+                        closed = true;
+                    }
+                }
+                last = c;
+                if (!closed) continue;
                 closedFrom = Mathf.Min(closedFrom, along);
                 closedTo = Mathf.Max(closedTo, along);
             }
         }
-        if (closedTo < 0f) return 0;   // nothing closed under it: it is open already
+        // Nothing closed under it: it is open already. A tunnel from point symbols under an open road still gets its
+        // way, with the cells at its two mouths as its own (in at one end, straight through under the road, out at the
+        // other; the road over it stays open in the middle)
+        if (closedTo < 0f && !t.mouths) return 0;
 
         // The passage: every cell between the side lines, and on a diagonal step the cell beside it as well, so the
         // way is joined up without cutting corners
@@ -522,16 +605,42 @@ public static class Tunnels
         Vector2 from = CellF((t.a1 + t.b1) / 2f), to = CellF((t.a2 + t.b2) / 2f);
         var own = new List<Vector2Int>();
         var shared = new List<Vector2Int>();
+        HashSet<Vector2Int> mouthCells = new HashSet<Vector2Int>();
+        if (closedTo < 0f)
+        {
+            for (int k = 1; k < acrossSteps; k++)
+            {
+                mouthCells.Add(Cell(At(0f, k / (float)acrossSteps)));
+                mouthCells.Add(Cell(At(1f, k / (float)acrossSteps)));
+            }
+            bool middle = false;
+            foreach (Vector2Int c in passage) if (!mouthCells.Contains(c) && speed[c.y, c.x] > 0.01f) middle = true;
+            if (!middle) return 0;   // too short for the grid: no room for the road between the mouths
+        }
         foreach (Vector2Int c in passage)
         {
-            if (speed[c.y, c.x] <= 0.01f) own.Add(c);
+            if (speed[c.y, c.x] <= 0.01f || overWall.Contains(c) || mouthCells.Contains(c)) own.Add(c);
             else shared.Add(c);
         }
         int opened = 0;
         foreach (Vector2Int c in own)
         {
+            if (speed[c.y, c.x] > 0.01f) continue;
             speed[c.y, c.x] = 1.2f;
             opened++;
+        }
+        // Through the walls it goes under: the steps between its cells are open (TwoLevels keeps the road above out of
+        // the way's own cells, and the way's runners in it)
+        if (steps != null && overWall.Count > 0)
+        {
+            foreach (Vector2Int c in passage)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if ((dx != 0 || dy != 0) && passage.Contains(new Vector2Int(c.x + dx, c.y + dy)) &&
+                            (own.Contains(c) || own.Contains(new Vector2Int(c.x + dx, c.y + dy))))
+                            steps.Open(c.x, c.y, dx, dy);
+                    }
         }
         levels.Add(from, to, own, shared, t.tagged);
         return opened;

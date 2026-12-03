@@ -480,10 +480,13 @@ public class ManualPathDrawer : MonoBehaviour
 
     // ---- Walls as lines (GridSteps, maps imported since 2026-12-02) ----
     // A wall, a fence or the edge of a house no longer closes cells: the step from one cell to the next that crosses it
-    // is blocked. The line keeps count for each of its cells: 1 = drawn over a wall and not back yet (on the far side),
-    // 0 = on the side it started. A cell on the far side counts as closed ground, like a house cell did: the line is
-    // stopped a few metres beyond the wall, unless there is a short way round (the end of a short wall, or a slip over
-    // the wall and back while drawing along it), which the runner then takes.
+    // is blocked. The line keeps count for each of its cells: 1 = drawn over a wall and no short way round found yet,
+    // 0 = fine. A cell after a wall counts as closed ground, like a house cell did: the line is stopped a few metres
+    // beyond the wall, unless there is a short way round from the last good cell (the end of a short wall, the corner
+    // of a house, or a slip over a fence and back while drawing along it), which the runner then takes.
+    // (2026-12-03, Anders' test: it used to flip back to 0 at the next wall, so a line straight through a house, in
+    // over one edge and out over the other, was fine, and a line that crossed an odd number of garden edges stayed
+    // "over the wall" on the open road beyond and was stopped there for no reason.)
     readonly List<int> cellSide = new List<int>();
 
     GridSteps Steps => manager != null && manager.speedGrid2D != null ? GridSteps.For(manager.speedGrid2D) : null;
@@ -504,7 +507,7 @@ public class ManualPathDrawer : MonoBehaviour
         if (index > 0 && steps != null && !RouteAnalysis.On)
         {
             side = cellSide[index - 1];
-            if (steps.Blocked(gridPath[index - 1], gridPath[index])) side ^= 1;
+            if (steps.Blocked(gridPath[index - 1], gridPath[index])) side = 1;
         }
         cellSide.Add(side);
     }
@@ -520,6 +523,9 @@ public class ManualPathDrawer : MonoBehaviour
         List<Vector2Int> way = SearchInBox(gridPath[from], g, strict ? SprintDetourMargin : CorrectionCells, null);
         if (way == null || way.Count == 0) return false;
         if (strict && way.Count > closedCells + 2 + SprintExtraDetourCells) return false;
+        // Forest maps too only take a way round that is not much longer than the line (2026-12-03: a line straight
+        // across a block of gardens was sent round the whole block)
+        if (!strict && way.Count > closedCells + 2 + ForestExtraDetourCells) return false;
         detours.Add(way);
         detourFrom.Add(from);
         blockedFrom = -1;
@@ -590,6 +596,14 @@ public class ManualPathDrawer : MonoBehaviour
     const int SprintMaxClosedCells = 2;
     const int SprintDetourMargin = 4;
     const int SprintExtraDetourCells = 4;
+    // A cell of ground the runner could run on but on the far side of a wall counts half on a sprint map: a line drawn
+    // along a fence may slip over it for a few metres (5 cells) before it is stopped (2026-12-03, Anders)
+    const float FarSideWeight = 0.5f;
+    // Forest maps: how far the line may go over closed ground (gardens, houses, the far side of a wall) before it is
+    // stopped, and how much longer than the line the way round may be (2026-12-03: 200 m and any way round within 100 m
+    // let a line cut across several gardens with houses; a bit over the edge of the green is fine)
+    const float ForestMaxClosedMeters = 60f;
+    const int ForestExtraDetourCells = 4;
 
     // Gardens (olive green) and houses are half as strict (2026-11-16: the line stopped at the corner of a tiny house or
     // a bit of garden); fences, walls, cliffs and purple barriers stay as strict as before. Quarter weight since the
@@ -603,7 +617,11 @@ public class ManualPathDrawer : MonoBehaviour
         string gridName = manager.jsonFileName ?? "";
         if (gridName.EndsWith(".json")) gridName = gridName.Substring(0, gridName.Length - 5);
         if (gridName != map.gridName) return false;
-        return SoftGround.IsSoft(map, c, manager.speedGrid2D.GetLength(0), manager.speedGrid2D.GetLength(1), ForbiddenAreas.CompetitionCells);
+        int rows = manager.speedGrid2D.GetLength(0), cols = manager.speedGrid2D.GetLength(1);
+        // With walls as lines (2026-12-03, Anders): a house says no at once, as it did on the old grid; only gardens
+        // are soft. Before, a small house was all soft cells beside open ground, so a line went straight through it.
+        if (Steps != null && SoftGround.KindAt(map, c.x, c.y, rows, cols) == MapImport.GroundKind.Building) return false;
+        return SoftGround.IsSoft(map, c, rows, cols, ForbiddenAreas.CompetitionCells);
     }
 
     // Narrow passages on sprint maps (2026-11-19, test night): a passage two or three metres wide between a fence and
@@ -619,11 +637,14 @@ public class ManualPathDrawer : MonoBehaviour
     {
         float[,] grid = manager.speedGrid2D;
         int rows = grid.GetLength(0), cols = grid.GetLength(1);
-        for (int dy = -EdgeCells; dy <= EdgeCells; dy++)
+        // With walls as lines the narrow passages are open ground themselves: only the cell right at the edge is
+        // forgiven (a corner cut), not two cells into a house
+        int edgeCells = Steps != null ? 1 : EdgeCells;
+        for (int dy = -edgeCells; dy <= edgeCells; dy++)
         {
             int y = c.y + dy;
             if (y < 0 || y >= rows) continue;
-            for (int dx = -EdgeCells; dx <= EdgeCells; dx++)
+            for (int dx = -edgeCells; dx <= edgeCells; dx++)
             {
                 int x = c.x + dx;
                 if (x >= 0 && x < cols && grid[y, x] > 0.01f) return true;
@@ -643,11 +664,11 @@ public class ManualPathDrawer : MonoBehaviour
         {
             if (OpenAt(i)) continue;
             // On the far side of a wall: as hard as a fence was
-            if (Passable(gridPath[i])) { weight += 1f; continue; }
+            if (Passable(gridPath[i])) { weight += sprint ? FarSideWeight : 1f; continue; }
             bool soft = SoftCell(gridPath[i]);
             if (soft) softCells++;
             if (sprint && BesideOpen(gridPath[i])) weight += EdgeCellWeight;
-            else if (soft) weight += SoftCellWeight;
+            else if (soft) weight += sprint ? SoftCellWeight : 1f;
             else weight += 1f;
         }
         // The way round may be a little longer for each soft cell, but no more than before the edge rule (when the
@@ -710,7 +731,7 @@ public class ManualPathDrawer : MonoBehaviour
             }
             else if (!open && blockedFrom >= 0 && !AtTarget(g) &&
                      (strict ? ClosedWeight(gridPath.Count - 1, out _) > SprintMaxClosedCells
-                             : ClosedWeight(gridPath.Count - 1, out _) * manager.cellSize > 2f * CorrectionMeters * MapDefinition.WorldUnitsPerMeter))
+                             : ClosedWeight(gridPath.Count - 1, out _) * manager.cellSize > ForestMaxClosedMeters * MapDefinition.WorldUnitsPerMeter))
             {
                 StopLine();
                 return false;
@@ -721,7 +742,8 @@ public class ManualPathDrawer : MonoBehaviour
                 ClosedWeight(gridPath.Count - 2, out int softCells);
                 boxStartLevel = LevelAt(blockedFrom);
                 List<Vector2Int> way = SearchInBox(gridPath[blockedFrom], g, strict ? SprintDetourMargin + 2 * softCells : CorrectionCells, null);
-                bool tooLong = strict && way != null && way.Count > closedCells + 2 + SprintExtraDetourCells + 3 * softCells;
+                bool tooLong = way != null && (strict ? way.Count > closedCells + 2 + SprintExtraDetourCells + 3 * softCells
+                                                      : way.Count > closedCells + 2 + 2 * ForestExtraDetourCells);
                 if (way == null || way.Count == 0 || tooLong)
                 {
                     StopLine();
