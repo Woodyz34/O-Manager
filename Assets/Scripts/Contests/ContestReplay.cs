@@ -176,11 +176,14 @@ public class ContestReplay : MonoBehaviour
     int routeListHover = -1, routeMapHover = -1, routeHighlighted = -2;
     const float HoverReach = 14f;      // UI units from a line that still counts as on it
 
-    // The course drawn the same size on the screen however far the map is zoomed (2026-11-29, the user: the rings and
-    // the purple lines grew and shrank with the zoom, and were a bit thin). Sizes in UI units.
-    const float RingRadius = 26f;
-    const float RingWidth = 5f;
-    const float LegLineWidth = 4f;
+    // The course is part of the map: a control ring is always 100 m across on the map, its line and the purple lines
+    // between the rings grow and shrink with it, so the course looks the same at every zoom (2026-12-03, the user:
+    // zoomed far in, the ring was tiny next to the map). Sizes in metres; never thinner than MinLineWidth UI units.
+    const float RingRadiusMeters = 50f;
+    const float RingWidthMeters = 7f;
+    const float LegLineWidthMeters = 6f;
+    const float MinLineWidth = 1.5f;
+    Vector2 ringUV;        // a ring's radius on the map, as a step in UV (RingUV)
     // Route lines as thick as in the route choice game, each with a dark edge (2026-11-29, the user: a bit too thin)
     const float RouteWidth = 7f, MyRouteWidth = 8f, RouteEdgeWidth = 11f, MyRouteEdgeWidth = 12f;
     readonly List<Vector2> markCenters = new List<Vector2>();
@@ -290,6 +293,18 @@ public class ContestReplay : MonoBehaviour
     Vector2 UV(CoursePoint p) => background.WorldToUV(map.ToWorld(p));
     Vector2 UV(Vector3 world) => background.WorldToUV(world);
 
+    // A control ring's radius (RingRadiusMeters) on the map picture, as a step in UV
+    Vector2 RingUV()
+    {
+        if (ringUV == Vector2.zero && background != null && map != null)
+        {
+            List<CoursePoint> all = course != null ? course.AllPoints() : null;
+            Vector3 at = all != null && all.Count > 0 ? map.ToWorld(all[0]) : Vector3.zero;
+            ringUV = UV(at + Vector3.right * RingRadiusMeters * MapDefinition.WorldUnitsPerMeter) - UV(at);
+        }
+        return ringUV;
+    }
+
     // The two controls of the leg on the screen now, or false for the whole course
     bool ShownLeg(out CoursePoint from, out CoursePoint to)
     {
@@ -374,8 +389,11 @@ public class ContestReplay : MonoBehaviour
         }
         areaCenterUV = center;
         Rect view = viewport.rect;
-        // Room for the rings, which keep their size on the screen
-        float scale = Mathf.Min((view.width - 4f * RingRadius) / Mathf.Max(1f, halfW * 2.2f), (view.height - 4f * RingRadius) / Mathf.Max(1f, halfH * 2.2f));
+        // Room for the rings round the outermost controls
+        float ringPx = Vector2.Scale(RingUV(), size).magnitude;
+        halfW += ringPx;
+        halfH += ringPx;
+        float scale = Mathf.Min((view.width - 16f) / Mathf.Max(1f, halfW * 2.2f), (view.height - 16f) / Mathf.Max(1f, halfH * 2.2f));
         scale = Mathf.Max(0.0001f, scale);
         float newZoom = follow ? FollowZoom : 1f;
         if (instant || turn == null)
@@ -605,15 +623,15 @@ public class ContestReplay : MonoBehaviour
         for (int i = 0; i < points.Count; i++)
         {
             markCenters.Add(UV(points[i]));
-            if (i > 0) markLegs.Add(UIRouteLine.Make("Leg " + i, overlay, purple, LegLineWidth));
+            if (i > 0) markLegs.Add(UIRouteLine.Make("Leg " + i, overlay, purple, MinLineWidth));
         }
-        for (int i = 0; i < points.Count; i++) markRings.Add(UIRouteLine.Make(i == 0 ? "Start" : "Control " + i, overlay, purple, RingWidth));
-        if (points.Count > 1) finishInner = UIRouteLine.Make("Finish", overlay, purple, RingWidth);
+        for (int i = 0; i < points.Count; i++) markRings.Add(UIRouteLine.Make(i == 0 ? "Start" : "Control " + i, overlay, purple, MinLineWidth));
+        if (points.Count > 1) finishInner = UIRouteLine.Make("Finish", overlay, purple, MinLineWidth);
         marksDrawnFor = Vector2.zero;
     }
 
-    // The rings, the start triangle and the purple lines between them, worked out in screen units so they stay the
-    // same size and thickness at every zoom. Called whenever the picture changes size.
+    // The rings, the start triangle and the purple lines between them, sized in metres on the map (RingRadiusMeters),
+    // so they grow and shrink with the zoom like the map itself. Called whenever the picture changes size.
     void DrawMarks()
     {
         if (picture == null || markCenters.Count == 0) return;
@@ -633,7 +651,15 @@ public class ContestReplay : MonoBehaviour
             return ring;
         }
         int count = markCenters.Count;
-        float startRadius = RingRadius * 1.3f;
+        // A ring's radius and the line widths on the screen now
+        float ringRadius = Vector2.Scale(RingUV(), size).magnitude;
+        float perMeter = ringRadius / RingRadiusMeters;
+        float ringWidth = Mathf.Max(MinLineWidth, RingWidthMeters * perMeter);
+        float legWidth = Mathf.Max(MinLineWidth, LegLineWidthMeters * perMeter);
+        foreach (UIRouteLine r in markRings) r.Width = ringWidth;
+        foreach (UIRouteLine l in markLegs) l.Width = legWidth;
+        if (finishInner != null) finishInner.Width = ringWidth;
+        float startRadius = ringRadius * 1.3f;
         for (int i = 0; i < count; i++)
         {
             Vector2 c = ToPixels(markCenters[i]);
@@ -647,17 +673,17 @@ public class ContestReplay : MonoBehaviour
                 }
                 markRings[i].Set(Ring(c, startRadius, 3, angle0), true);
             }
-            else markRings[i].Set(Ring(c, RingRadius, 40, 0f), true);
-            if (i == count - 1 && finishInner != null) finishInner.Set(Ring(c, RingRadius * 0.7f, 40, 0f), true);
+            else markRings[i].Set(Ring(c, ringRadius, 40, 0f), true);
+            if (i == count - 1 && finishInner != null) finishInner.Set(Ring(c, ringRadius * 0.7f, 40, 0f), true);
             if (i > 0)
             {
                 // From the edge of one mark to the edge of the next; nothing when they touch
                 Vector2 from = ToPixels(markCenters[i - 1]);
                 Vector2 d = c - from;
-                float gapFrom = i == 1 ? startRadius * 0.75f : RingRadius;
-                float gapTo = RingRadius;
+                float gapFrom = i == 1 ? startRadius * 0.75f : ringRadius;
+                float gapTo = ringRadius;
                 List<Vector2> legLine = new List<Vector2>();
-                if (d.magnitude > gapFrom + gapTo + 4f)
+                if (d.magnitude > gapFrom + gapTo + legWidth)
                 {
                     Vector2 dir = d.normalized;
                     legLine.Add(ToUV(from + dir * gapFrom));

@@ -55,6 +55,7 @@ public static class RunContourField
                                    List<double[]> answers = null, List<HeightQuestion> questions = null)
     {
         if (grid == null || lines == null || eq <= 0) return null;
+        List<double[]> allTicks = ticks ?? new List<double[]>();
         ticks = RealTicks(lines, ticks);
         int k = Math.Max(1, (int)Math.Round(grid.cell / Res));
         double res = grid.cell / k;
@@ -73,6 +74,19 @@ public static class RunContourField
             anyIndex |= l.index;
         }
         if (contours.Count < 3) return null;
+        // A small closed contour with no slope tick on it is a knoll, always (2026-12-03, Anders: a small ring on
+        // Bondberget with no ticks came out as a hollow; "om det inte är några taggar i, då är det en höjd, det spelar
+        // ingen roll hur höjdkurvorna runt om ser ut"). Every point of the contour symbols counts as a tick here, not
+        // only the real ones, so a hollow whose tick was drawn a little odd is never made a knoll.
+        var bareKnoll = new bool[contours.Count + 1];
+        foreach (Contour c in contours)
+        {
+            if (!c.line.closed || Length(c.line.xy) > SmallRing) continue;
+            bool tick = false;
+            foreach (double[] t in allTicks)
+                if (NearLine(c.line.xy, t[0], t[1], 3)) { tick = true; break; }
+            bareKnoll[c.id] = !tick;
+        }
 
         var ids = new int[R * C];
         foreach (Contour c in contours)
@@ -176,7 +190,7 @@ public static class RunContourField
         // inside: then it is a hill (2026-11-22: on Stora Stöeryd whole hillsides of 300 m sank into hollows)
         foreach (Contour c in contours)
         {
-            if (!c.line.closed || grid.h == null || directed[c.id]) continue;
+            if (!c.line.closed || grid.h == null || directed[c.id] || bareKnoll[c.id]) continue;
             double rise = RiseInside(grid, c.line.xy, out bool large);
             if (c.line.hollow && rise > (large ? 1.5 : 0.6)) c.line.hollow = false;
             // A small ring whose tick was not found next to it (drawn a little off, or on a piece of the ring the
@@ -191,7 +205,8 @@ public static class RunContourField
                 // A ring is a knoll unless it is marked a hollow. The inside is on the left when the ring runs
                 // counter-clockwise.
                 bool insideLeft = MapGeometry.SignedArea(c.p) > 0;
-                double v = insideLeft == !c.line.hollow ? 3 : -3;
+                if (bareKnoll[c.id]) c.line.hollow = false;
+                double v = (insideLeft == !c.line.hollow ? 1 : -1) * (bareKnoll[c.id] ? 5 : 3);   // a bare small ring: as sure as a tick
                 ev[c.id] += v;
                 strong[c.id] += v;
             }
@@ -296,6 +311,9 @@ public static class RunContourField
         int[] topSide = TopSides(contours, edges, adj);
         foreach (Contour c in contours) ev[c.id] += TopVote * topSide[c.id];
         bool[] accepted = Orient(contours, edges, forced, ev, strong, anyIndex, out int dropped, out int[] pieceOf);
+        // A bare small ring stays a knoll even when the piece of the map round it was turned the other way
+        foreach (Contour c in contours)
+            if (bareKnoll[c.id]) c.orientation = MapGeometry.SignedArea(c.p) > 0 ? 1 : -1;
         if (questions != null) AskPieces(contours, edges, forced, strong, topSide, pieceOf, closest, ox, oy, res, questions);
         int knownSlope = 0;
         foreach (Contour c in contours)
@@ -452,6 +470,7 @@ public static class RunContourField
         return fine;
     }
 
+    const double SmallRing = 400;    // metres round: a closed contour this short with no tick on it is always a knoll
     const double TopVote = 2;        // the hilltop's side: more than the 10 m grid's hint, less than a tick or a ring
     const int TopSteps = 15;         // contours walked at most to find a top
 
