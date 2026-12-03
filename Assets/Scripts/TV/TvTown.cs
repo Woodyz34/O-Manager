@@ -566,6 +566,25 @@ public class TvTown
                     d.topZ = (e[1] + e[e.Length - 1]) / 2f;
                 }
         }
+        // Close the corner between a face and the ramp: a face's outer end near the start of a ramp wall gets a
+        // short wall over to it, so the drop beside the deck is walled all the way round
+        if (d.rampA != null)
+        {
+            int n = d.faces.Count;
+            for (int k = 0; k < n; k++)
+            {
+                float[] f = d.faces[k];
+                float da = DistToSeg(f[0], f[1], d.ax, d.az, d.bx, d.bz), db = DistToSeg(f[2], f[3], d.ax, d.az, d.bx, d.bz);
+                float ex = da >= db ? f[0] : f[2], ez = da >= db ? f[1] : f[3];
+                float bestW = 3f, wx = 0f, wz = 0f;
+                foreach (float[] w in new[] { d.rampA, d.rampB })
+                {
+                    float dw = Dist(ex, ez, w[0], w[1]);
+                    if (dw < bestW) { bestW = dw; wx = w[0]; wz = w[1]; }
+                }
+                if (bestW < 3f && bestW > 0.2f) d.faces.Add(new[] { ex, ez, wx, wz });
+            }
+        }
         return d;
     }
 
