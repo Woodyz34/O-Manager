@@ -23,6 +23,18 @@ public class UIRouteLine : MaskableGraphic
         return line;
     }
 
+    // The width on the screen, in UI units (a highlighted route is drawn thicker)
+    public float Width
+    {
+        get => lineWidth;
+        set
+        {
+            if (Mathf.Approximately(lineWidth, value)) return;
+            lineWidth = value;
+            SetVerticesDirty();
+        }
+    }
+
     public void Set(List<Vector2> uvPoints, bool closedLoop)
     {
         points = uvPoints;

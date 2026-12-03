@@ -44,12 +44,16 @@ public class ContestReplay : MonoBehaviour
         public List<ChoiceLeg> legs = new List<ChoiceLeg>();
         public List<float> controlTimes = new List<float>();   // when each control (1.., then the finish) was reached
         public bool shown = true;
+        public bool dnf;              // did not finish or disqualified: the way they ran is shown, with no place
         // drawn
         public UIRouteLine line;
         public UIRouteLine edge;      // a dark edge under the line, so it shows on every kind of ground
         public RectTransform dot;
         public TextMeshProUGUI dotLabel;
         public TextMeshProUGUI listLabel;
+        public Image listLook;        // the runner's button in the list
+        public Image swatch;          // the colour dot on it
+        public List<Vector2> drawn = new List<Vector2>();   // the part of the route on the map now (for the hover)
         // legs: the track point at each control (ends[0] = 0, the start) and the time on each leg (game seconds)
         public int[] ends;
         public float[] legSeconds;
@@ -153,6 +157,24 @@ public class ContestReplay : MonoBehaviour
     const float FollowZoom = 4f;
     readonly List<(Runner runner, Image image)> runnerButtons = new List<(Runner, Image)>();
     Button previousLegButton, nextLegButton;
+    TextMeshProUGUI titleText;
+
+    // The map turned so the shown leg runs from the bottom (the control you run from) to the top (the one you run to),
+    // both in the middle, with every route of the leg on the screen however far round it goes; the next leg glides
+    // into place (2026-12-03, the user). The whole course stays north up.
+    RectTransform turn;
+    float angle;                       // degrees the map is turned now
+    bool gliding;
+    float glideTime;
+    const float GlideSeconds = 0.6f;
+    float glideFromScale, glideToScale, glideFromAngle, glideToAngle;
+    Vector2 glideFromCenter, glideToCenter;
+
+    // Hover (2026-12-03, the user): a runner in the list shows their route, a route on the map shows its runner
+    Runner listHover, mapHover, highlighted;
+    bool highlightDirty = true;
+    int routeListHover = -1, routeMapHover = -1, routeHighlighted = -2;
+    const float HoverReach = 14f;      // UI units from a line that still counts as on it
 
     // The course drawn the same size on the screen however far the map is zoomed (2026-11-29, the user: the rings and
     // the purple lines grew and shrank with the zoom, and were a bit thin). Sizes in UI units.
@@ -191,11 +213,12 @@ public class ContestReplay : MonoBehaviour
         view.routeChoice = routeChoice;
         view.runners = runners;
         view.onClose = onClose;
-        // Races open on the routes, not the replay (2026-11-29, the user: "ingen replay som körde, bara tydligt vilka
-        // vägval de tog"); the Replay button still plays it
-        view.routesOnly = true;
+        // Races open on the replay from 0 s, playing at once (2026-12-03, the user: "See replay", always from the
+        // start); the Route choices button shows the routes leg by leg. routesOnly opens straight on the first leg.
+        view.routesOnly = routesOnly && !routeChoice;
         for (int i = 0; i < runners.Count; i++) runners[i].color = runners[i].me ? Palette[0] : ColourFor(i);
         view.Build();
+        if (view.routesOnly && view.raceLegs > 0) view.ShowRaceLeg(1);
         return view;
     }
 
@@ -215,7 +238,12 @@ public class ContestReplay : MonoBehaviour
         frame.rectTransform.offsetMax = new Vector2(-480, 0);
         frame.gameObject.AddComponent<RectMask2D>();
         viewport = frame.rectTransform;
-        picture = CourseUI.Rect("Picture", viewport).gameObject.AddComponent<RawImage>();
+        // The map turns round the middle of the map area, so one leg always runs from the bottom to the top
+        turn = CourseUI.Rect("Turn", viewport);
+        turn.anchorMin = turn.anchorMax = turn.pivot = new Vector2(0.5f, 0.5f);
+        turn.sizeDelta = Vector2.zero;
+        turn.anchoredPosition = Vector2.zero;
+        picture = CourseUI.Rect("Picture", turn).gameObject.AddComponent<RawImage>();
         picture.raycastTarget = false;
         picture.rectTransform.anchorMin = picture.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
         picture.rectTransform.pivot = Vector2.zero;
@@ -238,6 +266,7 @@ public class ContestReplay : MonoBehaviour
         panel.rectTransform.anchoredPosition = Vector2.zero;
         side = panel.rectTransform;
         TextMeshProUGUI title = CourseUI.Text("Title", side, routeChoice ? "Route choices" : "Replay", 40, CourseUI.Ink, FontStyles.Bold);
+        titleText = title;
         CourseUI.Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, -24), new Vector2(424, 56));
         TextMeshProUGUI sub = CourseUI.Text("Course", side, course.name + "\n" + CourseFilter.Facts(course), 20, CourseUI.InkMuted);
         CourseUI.Place(sub.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, -82), new Vector2(424, 64));
@@ -253,7 +282,7 @@ public class ContestReplay : MonoBehaviour
 
         DrawCourse();
         if (routeChoice) BuildChoices(); else BuildRace();
-        Fit();
+        Fit(true);
     }
 
     // ---- Map placement ----
@@ -261,36 +290,140 @@ public class ContestReplay : MonoBehaviour
     Vector2 UV(CoursePoint p) => background.WorldToUV(map.ToWorld(p));
     Vector2 UV(Vector3 world) => background.WorldToUV(world);
 
-    void Fit()
+    // The two controls of the leg on the screen now, or false for the whole course
+    bool ShownLeg(out CoursePoint from, out CoursePoint to)
     {
-        Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
-        void Add(Vector2 uv) { min = Vector2.Min(min, uv); max = Vector2.Max(max, uv); }
+        from = to = default;
         List<CoursePoint> all = course.AllPoints();
-        if (raceLeg > 0 && raceLeg < all.Count)
+        int leg = routeChoice ? (legNumbers.Count > 0 ? legNumbers[Mathf.Clamp(legIndex, 0, legNumbers.Count - 1)] : 0) : raceLeg;
+        if (leg <= 0 || leg >= all.Count) return false;
+        from = all[leg - 1];
+        to = all[leg];
+        return true;
+    }
+
+    // The points of everything drawn for the leg (or the whole course), in UV
+    List<Vector2> ShownPoints()
+    {
+        List<Vector2> points = new List<Vector2>();
+        bool leg = ShownLeg(out CoursePoint from, out CoursePoint to);
+        if (leg)
         {
-            // One leg: its two controls and everyone's way between them
-            Add(UV(all[raceLeg - 1]));
-            Add(UV(all[raceLeg]));
-            foreach (Runner r in runners) for (int i = r.viewFrom; i <= r.viewTo && i < r.track.Count; i++) Add(UV(r.track[i]));
+            points.Add(UV(from));
+            points.Add(UV(to));
+            if (routeChoice)
+            {
+                foreach (LegRoute r in legRoutes) points.AddRange(r.uv);
+            }
+            else foreach (Runner r in runners)
+                {
+                    if (!r.shown) continue;
+                    for (int i = Mathf.Max(0, r.viewFrom); i <= r.viewTo && i < r.track.Count; i++) points.Add(UV(r.track[i]));
+                }
+            return points;
+        }
+        foreach (CoursePoint p in course.AllPoints()) points.Add(UV(p));
+        foreach (Runner r in runners)
+        {
+            foreach (CoursePoint p in r.track) points.Add(UV(p));
+            foreach (ChoiceLeg l in r.legs) foreach (ChoiceRoute route in l.routes) foreach (CoursePoint p in route.points) points.Add(UV(p));
+        }
+        return points;
+    }
+
+    // Fits the leg (or the whole course) on the screen. A leg: turned so its first control is at the bottom and the
+    // last at the top, the line between them up the middle, wide and tall enough for every route however far round
+    // it goes. Glides there unless instant.
+    void Fit(bool instant = false)
+    {
+        if (background == null) return;
+        Vector2 size = background.pixelSize;
+        float toAngle = 0f;
+        Vector2 center;
+        float halfW, halfH;
+        List<Vector2> points = ShownPoints();
+        if (ShownLeg(out CoursePoint fromPoint, out CoursePoint toPoint))
+        {
+            Vector2 a = Vector2.Scale(UV(fromPoint), size), b = Vector2.Scale(UV(toPoint), size);
+            Vector2 d = b - a;
+            if (d.sqrMagnitude > 1e-4f) toAngle = 90f - Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+            Quaternion q = Quaternion.Euler(0f, 0f, toAngle);
+            Vector2 ra = q * a, rb = q * b;
+            float axisX = (ra.x + rb.x) / 2f, midY = (ra.y + rb.y) / 2f;
+            float length = d.magnitude;
+            // Never closer than the leg itself with some room round it
+            halfH = length * 0.6f;
+            halfW = length * 0.3f;
+            foreach (Vector2 uv in points)
+            {
+                Vector2 rp = q * Vector2.Scale(uv, size);
+                halfW = Mathf.Max(halfW, Mathf.Abs(rp.x - axisX));
+                halfH = Mathf.Max(halfH, Mathf.Abs(rp.y - midY));
+            }
+            Vector2 c = Quaternion.Inverse(q) * new Vector3(axisX, midY, 0f);
+            center = new Vector2(c.x / size.x, c.y / size.y);
         }
         else
         {
-            foreach (CoursePoint p in all) Add(UV(p));
-            foreach (Runner r in runners)
-            {
-                foreach (CoursePoint p in r.track) Add(UV(p));
-                foreach (ChoiceLeg l in r.legs) foreach (ChoiceRoute route in l.routes) foreach (CoursePoint p in route.points) Add(UV(p));
-            }
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
+            foreach (Vector2 uv in points) { min = Vector2.Min(min, uv); max = Vector2.Max(max, uv); }
+            if (points.Count == 0) min = max = new Vector2(0.5f, 0.5f);
+            center = (min + max) / 2f;
+            halfW = (max.x - min.x) * size.x / 2f;
+            halfH = (max.y - min.y) * size.y / 2f;
         }
-        Vector2 size = background.pixelSize;
-        areaCenterUV = (min + max) / 2f;
+        areaCenterUV = center;
         Rect view = viewport.rect;
         // Room for the rings, which keep their size on the screen
-        Vector2 extent = Vector2.Scale(max - min, size) * 1.1f;
-        fitScale = Mathf.Min((view.width - 4f * RingRadius) / Mathf.Max(1f, extent.x), (view.height - 4f * RingRadius) / Mathf.Max(1f, extent.y));
-        fitScale = Mathf.Max(0.0001f, fitScale);
-        zoom = follow ? FollowZoom : 1f;
-        Place(areaCenterUV);
+        float scale = Mathf.Min((view.width - 4f * RingRadius) / Mathf.Max(1f, halfW * 2.2f), (view.height - 4f * RingRadius) / Mathf.Max(1f, halfH * 2.2f));
+        scale = Mathf.Max(0.0001f, scale);
+        float newZoom = follow ? FollowZoom : 1f;
+        if (instant || turn == null)
+        {
+            gliding = false;
+            fitScale = scale;
+            zoom = newZoom;
+            SetAngle(toAngle);
+            Place(center);
+            return;
+        }
+        glideFromScale = fitScale * zoom;
+        glideToScale = scale * newZoom;
+        glideFromCenter = CenterUV();
+        glideToCenter = center;
+        glideFromAngle = angle;
+        glideToAngle = angle + Mathf.DeltaAngle(angle, toAngle);
+        fitScale = scale;
+        zoom = newZoom;
+        glideTime = 0f;
+        gliding = true;
+    }
+
+    void SetAngle(float degrees)
+    {
+        angle = degrees;
+        if (turn != null) turn.localRotation = Quaternion.Euler(0f, 0f, angle);
+    }
+
+    // One step of the glide to the next leg
+    void Glide()
+    {
+        if (!gliding || background == null) return;
+        glideTime += Time.unscaledDeltaTime;
+        float t = Mathf.Clamp01(glideTime / GlideSeconds);
+        float e = t * t * (3f - 2f * t);
+        float total = Mathf.Exp(Mathf.Lerp(Mathf.Log(Mathf.Max(1e-6f, glideFromScale)), Mathf.Log(Mathf.Max(1e-6f, glideToScale)), e));
+        SetAngle(Mathf.Lerp(glideFromAngle, glideToAngle, e));
+        Vector2 size = background.pixelSize * total;
+        picture.rectTransform.sizeDelta = size;
+        Vector2 c = Vector2.Lerp(glideFromCenter, glideToCenter, e);
+        picture.rectTransform.anchoredPosition = -Vector2.Scale(c, size);
+        DrawMarks();
+        if (t >= 1f)
+        {
+            gliding = false;
+            Place(glideToCenter);
+        }
     }
 
     // Puts the picture so the given point of it is in the middle of the map area
@@ -317,17 +450,20 @@ public class ContestReplay : MonoBehaviour
         float scroll = Input.mouseScrollDelta.y;
         if (overMap && Mathf.Abs(scroll) > 0.01f)
         {
+            if (gliding) { gliding = false; SetAngle(glideToAngle); Place(glideToCenter); }
             RectTransformUtility.ScreenPointToLocalPointInRectangle(picture.rectTransform, mouse, null, out Vector2 before);
             Vector2 beforeUV = new Vector2(before.x / picture.rectTransform.sizeDelta.x, before.y / picture.rectTransform.sizeDelta.y);
             zoom = Mathf.Clamp(zoom * Mathf.Pow(1.15f, scroll), 0.5f, 12f);
             Vector2 size = background.pixelSize * fitScale * zoom;
             picture.rectTransform.sizeDelta = size;
-            RectTransformUtility.ScreenPointToLocalPointInRectangle(viewport, mouse, null, out Vector2 mouseInView);
-            picture.rectTransform.anchoredPosition = mouseInView - viewport.rect.center - Vector2.Scale(beforeUV, size);
+            // In the turned frame, so the point under the mouse stays under it
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(turn, mouse, null, out Vector2 mouseInTurn);
+            picture.rectTransform.anchoredPosition = mouseInTurn - Vector2.Scale(beforeUV, size);
             DrawMarks();
         }
         if (overMap && !follow && (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2)))
         {
+            if (gliding) { gliding = false; SetAngle(glideToAngle); Place(glideToCenter); }
             dragging = true;
             dragFrom = mouse;
         }
@@ -336,9 +472,126 @@ public class ContestReplay : MonoBehaviour
         {
             Canvas canvas = GetComponent<Canvas>();
             float factor = canvas != null ? canvas.scaleFactor : 1f;
-            picture.rectTransform.anchoredPosition += (mouse - dragFrom) / Mathf.Max(0.01f, factor);
+            Vector2 delta = (mouse - dragFrom) / Mathf.Max(0.01f, factor);
+            picture.rectTransform.anchoredPosition += (Vector2)(Quaternion.Inverse(turn.localRotation) * delta);
             dragFrom = mouse;
         }
+    }
+
+    // ---- Hover: a runner (or route) in the list and its line on the map ----
+
+    static float DistanceToLine(Vector2 p, List<Vector2> line, Vector2 size)
+    {
+        float best = float.MaxValue;
+        for (int i = 0; i < line.Count; i++)
+        {
+            Vector2 a = Vector2.Scale(line[i], size);
+            if (i == 0 || line.Count == 1) { best = Mathf.Min(best, Vector2.Distance(p, a)); if (line.Count == 1) break; continue; }
+            Vector2 b = Vector2.Scale(line[i - 1], size);
+            Vector2 ab = a - b;
+            float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector2.Dot(p - b, ab) / ab.sqrMagnitude) : 0f;
+            best = Mathf.Min(best, Vector2.Distance(p, b + ab * t));
+        }
+        return best;
+    }
+
+    // Which line is under the mouse (the closest one within reach), by the map's own lines
+    void FindMapHover()
+    {
+        mapHover = null;
+        int route = -1;
+        Vector2 mouse = Input.mousePosition;
+        bool overMap = !dragging && RectTransformUtility.RectangleContainsScreenPoint(viewport, mouse, null);
+        if (overMap && RectTransformUtility.ScreenPointToLocalPointInRectangle(picture.rectTransform, mouse, null, out Vector2 local))
+        {
+            Vector2 size = picture.rectTransform.sizeDelta;
+            float best = HoverReach;
+            if (routeChoice)
+            {
+                for (int i = 0; i < legRoutes.Count; i++)
+                {
+                    float d = DistanceToLine(local, legRoutes[i].uv, size);
+                    if (d < best) { best = d; route = i; }
+                }
+            }
+            else foreach (Runner r in runners)
+                {
+                    if (!r.shown || r.drawn.Count == 0) continue;
+                    float d = DistanceToLine(local, r.drawn, size);
+                    if (d < best) { best = d; mapHover = r; }
+                }
+        }
+        if (routeChoice) routeMapHover = route;
+    }
+
+    void ShowHighlight()
+    {
+        if (routeChoice)
+        {
+            int want = routeListHover >= 0 ? routeListHover : routeMapHover;
+            if (want == routeHighlighted && !highlightDirty) return;
+            routeHighlighted = want;
+            highlightDirty = false;
+            for (int i = 0; i < legRoutes.Count; i++)
+            {
+                LegRoute r = legRoutes[i];
+                bool on = i == want, dim = want >= 0 && !on;
+                if (r.line != null)
+                {
+                    r.line.Width = on ? r.lineWidth * 1.7f : r.lineWidth;
+                    r.line.color = dim ? new Color(r.colour.r, r.colour.g, r.colour.b, 0.3f) : r.colour;
+                }
+                if (r.edge != null)
+                {
+                    r.edge.Width = on ? r.edgeWidth * 1.6f : r.edgeWidth;
+                    r.edge.color = new Color(0.08f, 0.08f, 0.08f, dim ? 0.15f : on ? 0.85f : 0.6f);
+                }
+                if (on && r.edge != null) { r.edge.transform.SetAsLastSibling(); r.line.transform.SetAsLastSibling(); }
+                if (r.row != null) r.row.color = on ? Color.Lerp(CourseUI.Soft, r.colour, 0.35f) : CourseUI.Soft;
+            }
+            return;
+        }
+        Runner who = listHover ?? mapHover;
+        if (who == highlighted && !highlightDirty) return;
+        highlighted = who;
+        highlightDirty = false;
+        foreach (Runner r in runners)
+        {
+            bool on = r == who, dim = who != null && !on;
+            float width = r.me ? MyRouteWidth : RouteWidth, edgeWidth = r.me ? MyRouteEdgeWidth : RouteEdgeWidth;
+            if (r.line != null)
+            {
+                r.line.Width = on ? width * 1.7f : width;
+                r.line.color = dim ? new Color(r.color.r, r.color.g, r.color.b, 0.3f) : r.color;
+            }
+            if (r.edge != null)
+            {
+                r.edge.Width = on ? edgeWidth * 1.6f : edgeWidth;
+                r.edge.color = new Color(0.08f, 0.08f, 0.08f, dim ? 0.15f : on ? 0.85f : 0.55f);
+            }
+            if (on && r.edge != null && r.line != null)
+            {
+                r.edge.transform.SetAsLastSibling();
+                r.line.transform.SetAsLastSibling();
+                if (r.dot != null) r.dot.SetAsLastSibling();
+            }
+            ShowRunnerButton(r);
+        }
+    }
+
+    // Calls back when the pointer goes onto or off a list row
+    class HoverRelay : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+    {
+        public Action<bool> onHover;
+        public void OnPointerEnter(PointerEventData eventData) => onHover?.Invoke(true);
+        public void OnPointerExit(PointerEventData eventData) => onHover?.Invoke(false);
+        void OnDisable() => onHover?.Invoke(false);
+    }
+
+    static void OnHover(Component target, Action<bool> onHover)
+    {
+        HoverRelay relay = target.gameObject.AddComponent<HoverRelay>();
+        relay.onHover = onHover;
     }
 
     // ---- The course ----
@@ -507,6 +760,7 @@ public class ContestReplay : MonoBehaviour
             label.enableWordWrapping = false;
             label.outlineWidth = 0.25f;
             label.outlineColor = Color.white;
+            label.raycastTarget = false;
             CourseUI.Place(label.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 0f), new Vector2(0, 4), new Vector2(260, 28));
             r.dotLabel = label;
         }
@@ -557,23 +811,30 @@ public class ContestReplay : MonoBehaviour
         foreach (Runner r in runners)
         {
             Runner runner = r;
-            string label = (r.place > 0 ? r.place + ". " : "") + r.name + (r.times.Count > 0 ? "   " + CompetitionFlow.FormatTime(Mathf.RoundToInt(r.times[r.times.Count - 1])) : "");
-            Button b = CourseUI.Button("Runner " + r.name, list, label, CourseUI.ButtonKind.Light, null, 22);
+            Button b = CourseUI.Button("Runner " + r.name, list, WholeCourseLabel(r), CourseUI.ButtonKind.Light, null, 22);
             CourseUI.Size(b, 52);
             r.listLabel = b.GetComponentInChildren<TextMeshProUGUI>(true);
             if (r.listLabel != null) r.listLabel.richText = true;
             Image swatch = CourseUI.Panel("Colour", b.transform, r.color);
             if (CourseUI.Skin != null && CourseUI.Skin.pill != null) swatch.sprite = CourseUI.Skin.pill;
-            CourseUI.Place(swatch.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, 0), new Vector2(20, 20));
+            CourseUI.Place(swatch.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, 0), new Vector2(22, 22));
+            r.swatch = swatch;
             Image look = b.GetComponent<Image>();
+            r.listLook = look;
             runnerButtons.Add((runner, look));
             b.onClick.AddListener(() =>
             {
                 runner.shown = !runner.shown;
-                ShowRunnerButton(runner, look);
+                ShowRunnerButton(runner);
+                highlightDirty = true;
                 Apply();
             });
-            ShowRunnerButton(runner, look);
+            OnHover(b, on =>
+            {
+                if (on) listHover = runner;
+                else if (listHover == runner) listHover = null;
+            });
+            ShowRunnerButton(runner);
         }
 
         // The time bar under the map
@@ -596,8 +857,8 @@ public class ContestReplay : MonoBehaviour
             {
                 // Dragging the time bar goes back to the replay, from where it was dragged to
                 routesOnly = false;
-                CourseUI.SetButtonText(routesButton, "Routes only");
-                CourseUI.SetButtonColor(routesButton, CourseUI.ButtonKind.Light);
+                CourseUI.SetButtonText(routesButton, "Route choices");
+                if (titleText != null) titleText.text = "Replay";
                 if (followButton != null) followButton.gameObject.SetActive(true);
             }
             time = v;
@@ -609,15 +870,33 @@ public class ContestReplay : MonoBehaviour
         followButton = CourseUI.Button("Follow runner", bar.transform, "Follow runner: OFF", CourseUI.ButtonKind.Light, () => SetFollow(!follow), 20);
         CourseUI.Size(followButton, 60, 250);
         HoverTip.Add(followButton, "The map follows your runner, zoomed in. Off: the whole course or leg on the screen.");
-        routesButton = CourseUI.Button("Routes", bar.transform, "", CourseUI.ButtonKind.Light, () => SetRoutesOnly(!routesOnly), 22);
-        CourseUI.Size(routesButton, 60, 190);
-        HoverTip.Add(routesButton, "Routes only: everyone's whole route at once, without the replay. Works for the whole course and for one leg.");
+        routesButton = CourseUI.Button("Routes", bar.transform, "", CourseUI.ButtonKind.Primary, () => SetRoutesOnly(!routesOnly), 22);
+        CourseUI.Size(routesButton, 60, 210);
+        HoverTip.Add(routesButton, "Route choices: everyone's whole route on one leg at a time, the leg running up the screen. The arrows go to the next leg.");
         SetRoutesOnly(routesOnly);
     }
 
-    static void ShowRunnerButton(Runner runner, Image look)
+    // Shown: a tint of the runner's colour, full colour dot and dark text. Hidden: almost see-through, a grey dot and
+    // the name struck through (2026-12-03, the user: too little difference before). Hovered: a stronger tint.
+    void ShowRunnerButton(Runner runner)
     {
-        if (look != null) look.color = runner.shown ? CourseUI.Soft : new Color(1, 1, 1, 0.3f);
+        bool hover = runner == highlighted;
+        if (runner.listLook != null)
+            runner.listLook.color = !runner.shown ? new Color(1f, 1f, 1f, hover ? 0.35f : 0.12f)
+                : Color.Lerp(CourseUI.Soft, runner.color, hover ? 0.45f : 0.2f);
+        if (runner.swatch != null) runner.swatch.color = runner.shown ? runner.color : new Color(0.6f, 0.6f, 0.6f, 0.45f);
+        if (runner.listLabel != null)
+        {
+            runner.listLabel.color = runner.shown ? CourseUI.Ink : new Color(CourseUI.Ink.r, CourseUI.Ink.g, CourseUI.Ink.b, 0.4f);
+            runner.listLabel.fontStyle = runner.shown ? FontStyles.Normal : FontStyles.Strikethrough;
+        }
+    }
+
+    static string WholeCourseLabel(Runner r)
+    {
+        string time = r.times.Count > 0 ? "   " + CompetitionFlow.FormatTime(Mathf.RoundToInt(r.times[r.times.Count - 1])) : "";
+        if (r.dnf) return "<color=#B5452B>DNF</color> " + r.name + time;
+        return (r.place > 0 ? r.place + ". " : "") + r.name + time;
     }
 
     void ShowAll(bool shown)
@@ -625,19 +904,26 @@ public class ContestReplay : MonoBehaviour
         foreach (var (runner, look) in runnerButtons)
         {
             runner.shown = shown;
-            ShowRunnerButton(runner, look);
+            ShowRunnerButton(runner);
         }
+        highlightDirty = true;
         Apply();
     }
 
-    // Routes only: the clock at the end and stopped, so every route is drawn whole; off again: the replay from the start
+    // Route choices: one leg at a time (the first when the whole course is shown), every route drawn whole; the
+    // Replay button goes back to the replay, from 0 s and playing (2026-12-03, the user)
     void SetRoutesOnly(bool on)
     {
         routesOnly = on;
-        if (routesButton != null) CourseUI.SetButtonText(routesButton, on ? "Replay" : "Routes only");
-        if (routesButton != null) CourseUI.SetButtonColor(routesButton, on ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
+        if (routesButton != null) CourseUI.SetButtonText(routesButton, on ? "Replay" : "Route choices");
+        if (titleText != null) titleText.text = on ? "Route choices" : "Replay";
         if (on && follow) SetFollow(false);
         if (followButton != null) followButton.gameObject.SetActive(!on);
+        if (on && raceLeg == 0 && raceLegs > 0)
+        {
+            ShowRaceLeg(1);
+            return;
+        }
         time = on ? endTime : 0f;
         playing = !on;
         if (playButton != null) CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
@@ -709,6 +995,7 @@ public class ContestReplay : MonoBehaviour
             }
             r.line.gameObject.SetActive(r.shown);
             r.line.Set(shown, false);
+            r.drawn = shown;
             if (r.edge != null)
             {
                 r.edge.gameObject.SetActive(r.shown);
@@ -717,6 +1004,8 @@ public class ContestReplay : MonoBehaviour
             r.dot.gameObject.SetActive(r.shown && any && !(routesOnly && time >= endTime));
             r.dot.anchorMin = r.dot.anchorMax = at;
             r.dot.anchoredPosition = Vector2.zero;
+            // Upright on the screen however the map is turned
+            r.dot.localRotation = Quaternion.Euler(0f, 0f, -angle);
             if (r.dotLabel != null)
             {
                 float leg = raceLeg > 0 && r.legSeconds != null ? r.legSeconds[raceLeg] : 0f;
@@ -823,7 +1112,7 @@ public class ContestReplay : MonoBehaviour
             if (r.listLabel == null) continue;
             if (raceLeg == 0)
             {
-                r.listLabel.text = (r.place > 0 ? r.place + ". " : "") + r.name + (r.times.Count > 0 ? "   " + CompetitionFlow.FormatTime(Mathf.RoundToInt(r.times[r.times.Count - 1])) : "");
+                r.listLabel.text = WholeCourseLabel(r);
                 continue;
             }
             int index = order.IndexOf(r);
@@ -832,6 +1121,19 @@ public class ContestReplay : MonoBehaviour
                 : (index + 1) + ". " + r.name + "   <b>" + CompetitionFlow.FormatTime(Mathf.RoundToInt(seconds)) + "</b>"
                   + (index > 0 ? "  <color=#5B7563>+" + RelayStats.Gap(Mathf.RoundToInt(seconds - best)) + "</color>" : "");
         }
+        // The list in that order too: the fastest on the leg at the top (2026-12-03, the user: not the overall winner);
+        // the whole course by place, those who did not finish last
+        List<Runner> listed = new List<Runner>(runners);
+        if (raceLeg > 0)
+            listed.Sort((a, b) =>
+            {
+                int ia = order.IndexOf(a), ib = order.IndexOf(b);
+                if (ia < 0) ia = int.MaxValue;
+                if (ib < 0) ib = int.MaxValue;
+                return ia != ib ? ia.CompareTo(ib) : runners.IndexOf(a).CompareTo(runners.IndexOf(b));
+            });
+        for (int i = 0; i < listed.Count; i++)
+            if (listed[i].listLook != null) listed[i].listLook.transform.SetSiblingIndex(i);
         if (legTimes != null) legTimes.text = raceLeg == 0 ? "Runners (click to show or hide)" : "Time on the leg (click to show or hide)";
         if (slider != null) slider.maxValue = Mathf.Max(1f, endTime);
         time = routesOnly ? endTime : 0f;
@@ -842,6 +1144,17 @@ public class ContestReplay : MonoBehaviour
     }
 
     // ---- Route choices ----
+
+    // One route of the shown leg: its lines on the map and its row in the list, for the hover
+    class LegRoute
+    {
+        public UIRouteLine edge, line;
+        public List<Vector2> uv;
+        public Color colour;
+        public float lineWidth, edgeWidth;
+        public Image row;
+    }
+    readonly List<LegRoute> legRoutes = new List<LegRoute>();
 
     void BuildChoices()
     {
@@ -883,6 +1196,9 @@ public class ContestReplay : MonoBehaviour
         legTitle.text = "Leg " + number;
         foreach (UIRouteLine line in legLines) if (line != null) Destroy(line.gameObject);
         legLines.Clear();
+        legRoutes.Clear();
+        routeListHover = routeMapHover = -1;
+        highlightDirty = true;
         foreach (Transform child in legList) Destroy(child.gameObject);
 
         // The routes of this leg, from whoever has it (they are the same for everyone)
@@ -911,6 +1227,7 @@ public class ContestReplay : MonoBehaviour
             if (fastest) { edge.transform.SetAsLastSibling(); line.transform.SetAsLastSibling(); }
             legLines.Add(edge);
             legLines.Add(line);
+            legRoutes.Add(new LegRoute { edge = edge, line = line, uv = uv, colour = colour, lineWidth = fastest ? 9f : 6.5f, edgeWidth = fastest ? 14f : 10.5f });
         }
 
         // The routes, fastest first, with how much slower each is and who picked it
@@ -929,8 +1246,16 @@ public class ContestReplay : MonoBehaviour
                 ChoiceLeg theirs = r.legs.Find(l => l.leg == number);
                 if (theirs != null && theirs.pick == i) who.Add(r.name + (theirs.points > 0 ? " (+" + theirs.points + ")" : ""));
             }
-            AddPickRow(RouteChoiceGame.Colours[Mathf.Clamp(route.colour, 0, RouteChoiceGame.Colours.Length - 1)], head,
+            Image row = AddPickRow(RouteChoiceGame.Colours[Mathf.Clamp(route.colour, 0, RouteChoiceGame.Colours.Length - 1)], head,
                 who.Count > 0 ? string.Join(", ", who) : "nobody");
+            int routeIndex = i;
+            legRoutes[i].row = row;
+            row.raycastTarget = true;
+            OnHover(row, on =>
+            {
+                if (on) routeListHover = routeIndex;
+                else if (routeListHover == routeIndex) routeListHover = -1;
+            });
         }
         List<string> late = new List<string>();
         foreach (Runner r in runners)
@@ -939,9 +1264,11 @@ public class ContestReplay : MonoBehaviour
             if (theirs != null && theirs.pick < 0) late.Add(r.name);
         }
         if (late.Count > 0) AddPickRow(CourseUI.InkMuted, "<b>Time ran out</b>", string.Join(", ", late));
+        // The leg up the screen, the whole of it in view (2026-12-03, the user: no more dragging the map to find it)
+        Fit();
     }
 
-    void AddPickRow(Color colour, string head, string who)
+    Image AddPickRow(Color colour, string head, string who)
     {
         Image row = CourseUI.Panel("Pick", legList, CourseUI.Soft);
         CourseUI.Size(row, 96);
@@ -953,7 +1280,9 @@ public class ContestReplay : MonoBehaviour
         text.enableAutoSizing = true;
         text.fontSizeMin = 11;
         text.fontSizeMax = 23;
+        text.raycastTarget = false;
         CourseUI.Stretch(text.rectTransform, 36, 12, 8, 8);
+        return row;
     }
 
     // The < and > buttons only where there is somewhere to go
@@ -968,6 +1297,9 @@ public class ContestReplay : MonoBehaviour
     void Update()
     {
         HandleInput();
+        Glide();
+        FindMapHover();
+        ShowHighlight();
         if (routeChoice)
         {
             if (KeyBinds.Down(KeyBinds.Act.NextLeg)) ShowLeg(legIndex + 1);
@@ -986,7 +1318,7 @@ public class ContestReplay : MonoBehaviour
             }
             Apply();
         }
-        FollowCenter();
+        if (!gliding) FollowCenter();
         if (Input.GetKeyDown(KeyCode.Escape)) Close();
     }
 

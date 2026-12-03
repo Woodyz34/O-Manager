@@ -245,6 +245,35 @@ public static class ContestRun
         PayTime(Active);
     }
 
+    // A race that ended without a result: disqualified at the finish (a missed control), or left on the way. The way
+    // run so far goes to the cloud for the replays, with no time, place or money (2026-12-03, the user). finished:
+    // the runner got to the finish, so the contests page opens on the leaderboard afterwards.
+    public static void OnRaceDidNotFinish(RelayTrack track, int[] legEnds, bool finished)
+    {
+        if (!InRace || resultSent || Active.RouteChoice) return;
+        resultSent = true;
+        if (finished) JustFinished = Active;
+        string replay;
+        try { replay = EncodeRace(track, legEnds); }
+        catch (Exception e)
+        {
+            Debug.LogWarning("ContestRun: no DNF route (" + e.Message + ")");
+            return;
+        }
+        if (string.IsNullOrEmpty(replay)) return;
+        Sending = SendDnf(Active.id, replay);
+    }
+
+    static async Task SendDnf(string id, string replay)
+    {
+        try { await ContestCloud.DnfAsync(id, replay); }
+        catch (Exception e)
+        {
+            // An older Cloud Code script has no "dnf": nothing is lost but the route
+            Debug.LogWarning("ContestRun: could not save the DNF route: " + e.Message);
+        }
+    }
+
     // The route choice game is over: the points and every leg's routes with the one picked
     public static void OnRouteChoiceFinished(int score, List<ContestReplay.ChoiceLeg> legs)
     {

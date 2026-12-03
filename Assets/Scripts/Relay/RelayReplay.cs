@@ -277,7 +277,8 @@ public class RelayReplayView : MonoBehaviour
         savedSize = cam.orthographicSize;
 
         PrepareLegs();
-        routesOnly = HasLegs;
+        // Every replay starts at 0 s and plays (2026-12-03, the user: not the finished routes); Route choices shows them
+        routesOnly = false;
 
         // Fit the whole leg on the screen, north up
         Bounds bounds = new Bounds();
@@ -490,7 +491,7 @@ public class RelayReplayView : MonoBehaviour
         routesOnly = on;
         if (routesButton != null)
         {
-            CourseUI.SetButtonText(routesButton, on ? "Replay" : "Routes only");
+            CourseUI.SetButtonText(routesButton, on ? "Replay" : "Route choices");
             CourseUI.SetButtonColor(routesButton, on ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
         }
         if (on && follow) ToggleFollow();
@@ -657,8 +658,8 @@ public class RelayReplayView : MonoBehaviour
             nextLegButton = nextLeg;
             routesButton = CourseUI.Button("Routes", panel.transform, "", CourseUI.ButtonKind.Light, () => SetRoutesOnly(!routesOnly), 20);
             CourseUI.Size(routesButton, 58, 170);
-            HoverTip.Add(routesButton, "Routes only: everyone's whole route on the leg at once, without the replay");
-            CourseUI.SetButtonText(routesButton, routesOnly ? "Replay" : "Routes only");
+            HoverTip.Add(routesButton, "Route choices: everyone's whole route on the leg at once, without the replay");
+            CourseUI.SetButtonText(routesButton, routesOnly ? "Replay" : "Route choices");
             CourseUI.SetButtonColor(routesButton, routesOnly ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
             followButton.gameObject.SetActive(!routesOnly);
 
