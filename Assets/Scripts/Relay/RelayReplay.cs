@@ -476,7 +476,14 @@ public class RelayReplayView : MonoBehaviour
             Rescale();
             if (follow) ZoomForFollow();
         }
-        if (slider != null) slider.maxValue = Mathf.Max(0.1f, endTime);
+        // A shorter leg clamps the slider's value, which calls its listener: without settingSlider that switched Route
+        // choices back to the replay on every new leg (2026-12-03, the user)
+        if (slider != null)
+        {
+            settingSlider = true;
+            slider.maxValue = Mathf.Max(0.1f, endTime);
+            settingSlider = false;
+        }
         if (legButtonText != null) legButtonText.text = leg == 0 ? "Whole course" : LegName(leg);
         ShowLegBox();
         time = routesOnly ? endTime : 0f;

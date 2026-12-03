@@ -1161,7 +1161,14 @@ public class ContestReplay : MonoBehaviour
         for (int i = 0; i < listed.Count; i++)
             if (listed[i].listLook != null) listed[i].listLook.transform.SetSiblingIndex(i);
         if (legTimes != null) legTimes.text = raceLeg == 0 ? "Runners (click to show or hide)" : "Time on the leg (click to show or hide)";
-        if (slider != null) slider.maxValue = Mathf.Max(1f, endTime);
+        // A shorter leg clamps the slider's value, which calls its listener: without settingSlider that switched Route
+        // choices back to the replay on every new leg (2026-12-03, the user)
+        if (slider != null)
+        {
+            settingSlider = true;
+            slider.maxValue = Mathf.Max(1f, endTime);
+            settingSlider = false;
+        }
         time = routesOnly ? endTime : 0f;
         playing = !routesOnly;
         if (playButton != null) CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
