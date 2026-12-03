@@ -51,6 +51,17 @@ public static class RunGround
                                                                                 MapImport.WorldLayer.LakeTest(plain.layer))); }
             catch (Exception e) { Debug.LogWarning("RunGround: contours: " + e); }
         }
+        // A town: the drop between two contours at the walls, stairs and cliffs between them (RunTerraces)
+        if (plain.town != null && detailed != null)
+        {
+            try
+            {
+                TvHeights terraced = detailed;
+                await Task.Run(() => terraced = RunTerraces.Apply(terraced, RunContourField.ReadLines(linesJson), plain.layer, interval, m => Debug.Log("RunGround: " + m)));
+                detailed = terraced;
+            }
+            catch (Exception e) { Debug.LogWarning("RunGround: terraces: " + e); }
+        }
         TvWorldData.Data result = new TvWorldData.Data { mapId = plain.mapId, layer = plain.layer, heights = detailed, look = plain.look, speeds = plain.speeds, town = plain.town };
         kept = result;
         keptKey = key;
