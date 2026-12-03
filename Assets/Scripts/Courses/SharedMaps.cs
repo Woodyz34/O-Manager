@@ -258,7 +258,7 @@ public static class SharedMaps
     // work is on background threads). Never throws.
     public static async void Sync()
     {
-        if (Busy) return;
+        if (Busy || held) return;
         Busy = true;
         try
         {
@@ -307,6 +307,60 @@ public static class SharedMaps
         }
     }
 
+    // ---- Building copies again after a game update (MapUpdates, 2026-12-03) ----
+
+    static bool held;   // MapUpdates is updating the maps: no background Sync meanwhile
+
+    // Waits for a running Sync to finish and keeps new ones from starting until Release
+    public static async Task HoldAsync()
+    {
+        held = true;
+        while (Busy) await Task.Yield();
+        Busy = true;
+    }
+
+    public static void Release()
+    {
+        held = false;
+        Busy = false;
+        Downloading = null;
+        Changed?.Invoke();
+        Sync();   // what a Sync skipped while held (new shared maps), in the background as usual
+    }
+
+    // The course query again, which lists what every player shares now (without starting a Sync: called while held)
+    public static async Task FetchListingAsync()
+    {
+        CourseLibrary.SetCommunity(await CloudCourses.FetchCommunityAsync());
+    }
+
+    // Downloads a shared map again and builds it with this game's rules. False when nobody shares it any more: then
+    // the old copy is deleted (it is only a copy of another player's map; a later Sync gets it again if it comes back).
+    public static async Task<bool> RedownloadAsync(MapPackageInfo local, Action<string, float> progress)
+    {
+        SharedMap m = others.Find(x => x.id == local.id && x.ownerId == local.sharedBy)
+                      ?? others.Find(x => x.id == local.id && x.ownerId != CloudCourses.PlayerId);
+        if (m == null)
+        {
+            string folder = Path.Combine(MapPackages.LocalRoot, local.id);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Debug.Log("SharedMaps: " + local.name + " is not shared by anyone any more; the old copy was deleted");
+            return false;
+        }
+        Downloading = m.name;
+        Changed?.Invoke();
+        try
+        {
+            await DownloadAndBuild(m, progress);
+        }
+        finally
+        {
+            Downloading = null;
+            Changed?.Invoke();
+        }
+        return true;
+    }
+
     static MapPackageInfo ReadLocal(string id)
     {
         string json = Path.Combine(MapPackages.LocalRoot, id, "map.json");
@@ -315,14 +369,21 @@ public static class SharedMaps
         catch { return null; }
     }
 
-    static async Task DownloadAndBuild(SharedMap m)
+    // progress (optional, may be called from a background thread): what is done and how far, 0..1. The download is
+    // the first 40 %, building the map the rest.
+    static async Task DownloadAndBuild(SharedMap m, Action<string, float> progress = null)
     {
         Debug.Log($"SharedMaps: downloading {m.name} ({m.id}, {m.sourceBytes / 1024} kB) shared by {m.ownerId}");
         var keys = new List<string> { m.sourceKey };
         if (!string.IsNullOrEmpty(m.pictureKey)) keys.Add(m.pictureKey);
+        progress?.Invoke("Asking for the download", 0f);
         JObject links = await FileLinks(m.ownerId, keys);
-        byte[] source = await Download(links, m.sourceKey);
-        byte[] ownPng = string.IsNullOrEmpty(m.pictureKey) ? null : await Download(links, m.pictureKey, null, MaxPictureBytes);
+        bool hasPicture = !string.IsNullOrEmpty(m.pictureKey);
+        float sourcePart = hasPicture ? 0.3f : 0.4f;
+        byte[] source = await Download(links, m.sourceKey,
+            progress == null ? null : (Action<float>)(p => progress("Downloading the map file", p * sourcePart)));
+        byte[] ownPng = !hasPicture ? null : await Download(links, m.pictureKey,
+            progress == null ? null : (Action<float>)(p => progress("Downloading the map picture", 0.3f + p * 0.1f)), MaxPictureBytes);
 
         string target = Path.Combine(MapPackages.LocalRoot, m.id);
         string building = target + ".download";
@@ -336,7 +397,8 @@ public static class SharedMaps
             file.look = m.look;
             file.heightAnswers = HeightAnswers.Clean(m.heightAnswers);
             string type = m.mapType == "sprint" || m.mapType == "both" ? m.mapType : "forest";
-            MapPackage package = MapImportPanel.BuildPackage(file, m.name, type, ownPng, null);
+            MapPackage package = MapImportPanel.BuildPackage(file, m.name, type, ownPng,
+                progress == null ? null : (Action<string, float>)((step, share) => progress(step, 0.4f + share * 0.85f * 0.6f)));
             package.info.id = m.id;
             package.info.sourceFile = sourceName;
             package.info.author = m.author;
@@ -346,7 +408,8 @@ public static class SharedMaps
             package.info.editedAt = m.editedAt;
             // Built next to the real folder and moved in when done, so a half-built map is never listed
             if (Directory.Exists(building)) Directory.Delete(building, true);
-            MapPackageBuilder.WriteFolder(building, package, ownPng);
+            MapPackageBuilder.WriteFolder(building, package, ownPng,
+                progress == null ? null : (Action<string, float>)((step, share) => progress(step, 0.4f + (0.85f + share * 0.15f) * 0.6f)));
             foreach (string line in package.log) Debug.Log("SharedMaps: " + line);
         });
         if (ownPng != null)

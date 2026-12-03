@@ -44,6 +44,12 @@ public class GameUpdater : MonoBehaviour
     enum State { Checking, UpToDate, Downloading, Ready, Installing, Failed, Cancelled, Manual }
     State state = State.Checking;
 
+    // For the map update question at start (MapUpdatePopup): still asking GitHub, or a new version of the game is on
+    // its way (then the maps wait: the new game may have newer map rules still)
+    public static bool CheckingForUpdate => instance != null && instance.state == State.Checking;
+    public static bool GameUpdateComing => instance != null &&
+        (instance.state == State.Downloading || instance.state == State.Ready || instance.state == State.Installing);
+
     string newVersion;
     string notes;
     string downloadUrl;

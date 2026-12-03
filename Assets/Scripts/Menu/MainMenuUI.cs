@@ -59,6 +59,7 @@ public class MainMenuUI : MonoBehaviour
         Show(homePanel);
         PrivateMaps.ForgetBorrowed();   // copies of other players' private maps are only for the lobby they were in
         SharedMaps.CheckOnce();   // maps other players have shared, downloaded in the background
+        MapUpdatePopup.AskOnce();   // maps built before the game's latest map rules: update them? (every game start)
         AddContestsButton();
         MondayRelayCard.Add(homePanel != null ? homePanel.transform : null);   // the Monday relay, top left
         ContestsPage.ClaimInBackground();   // prize money from weekly and daily contests that are over
