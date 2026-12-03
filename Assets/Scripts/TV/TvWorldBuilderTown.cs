@@ -515,6 +515,14 @@ public partial class TvWorldBuilder
             float mid = (sy - slope * st) / Math.Max(1f, sw);
             p.fa = mid;
             p.fb = mid + slope * len;
+            // A passage under a house: level with the street at each end (2026-12-03, Anders on Tranås at 1329,1969:
+            // the heights under the house rose a metre, the floor fitted to them stood a metre above the street and a
+            // step at the mouth stopped the runner, an invisible wall)
+            if (p.underHouse)
+            {
+                float ya = Plain(ax - p.ux * 1.5f, az - p.uz * 1.5f), yb = Plain(ax + p.ux * (len + 1.5f), az + p.uz * (len + 1.5f));
+                if (Math.Abs(yb - ya) <= len * 0.125f) { p.fa = ya; p.fb = yb; }
+            }
             p.wayA = FindCauseway(p, -1f);
             p.wayB = FindCauseway(p, 1f);
         }
@@ -2588,84 +2596,150 @@ public partial class TvWorldBuilder
             }
             comps++;
         }
-        var lowest = new float[comps];
-        var highest = new float[comps];
-        var byHouse = new bool[comps];
-        var count = new int[comps];
-        // From the first cell's own height (2026-11-23: they started at 0, so on ground above y = 0 the roof of a
-        // bicycle shelter came down to head height)
-        for (int q = 0; q < comps; q++) { lowest[q] = float.MaxValue; highest[q] = float.MinValue; }
-        for (int k = 0; k < cells.Count; k++)
-        {
-            float x = (float)(cells[k].e - input.centerE), z = (float)(cells[k].n - input.centerN);
-            int q = comp[k];
-            float h = H(x, z);
-            lowest[q] = Math.Min(lowest[q], h);
-            highest[q] = Math.Max(highest[q], h);
-            count[q]++;
-            if (!byHouse[q])
-                foreach (var (dx, dz) in new[] { (1f, 0f), (-1f, 0f), (0f, 1f), (0f, -1f) })
-                    if (Base(CellAt(x + dx * (size * 0.5f + 0.8f), z + dz * (size * 0.5f + 0.8f))) == WorldCell.Building) { byHouse[q] = true; break; }
-        }
+        // Each piece of canopy: its outline round the outside of its cells, straightened (2026-12-03, Anders: the roof
+        // came out as rows of 2 m cells at different heights; a canopy has straight edges)
         bool old = Old;
-        TvColor under = TvColor.Hex("#3e3a36"), concrete = old ? TvColor.Hex("#d8cfbd") : TvColor.Hex("#b7b4ad"), post = old ? TvColor.Hex("#5b3a26") : TvColor.Hex("#3c3f42"),
+        TvColor concrete = old ? TvColor.Hex("#d8cfbd") : TvColor.Hex("#b7b4ad"), post = old ? TvColor.Hex("#5b3a26") : TvColor.Hex("#3c3f42"),
             roof = old ? TvColor.Hex("#b4663f") : TvColor.Hex("#6d7476");
-        // Rows of cells along the columns, each row one box; a cell inside a closed outline is that canopy's own
-        var order = new List<int>();
-        for (int k = 0; k < cells.Count; k++) order.Add(k);
-        order.Sort((a, b) => cells[a].i != cells[b].i ? cells[a].i.CompareTo(cells[b].i) : cells[a].j.CompareTo(cells[b].j));
-        var builders = new TvShapeBuilder[comps];
-        for (int s = 0; s < order.Count;)
+        var members = new List<int>[comps];
+        for (int k = 0; k < cells.Count; k++) (members[comp[k]] ?? (members[comp[k]] = new List<int>())).Add(k);
+        for (int q = 0; q < comps; q++)
         {
-            int k = order[s], e = s;
-            while (e + 1 < order.Count && cells[order[e + 1]].i == cells[k].i && cells[order[e + 1]].j == cells[order[e]].j + 1
-                   && comp[order[e + 1]] == comp[k]) e++;
-            var first = cells[k];
-            var last = cells[order[e]];
-            int runStart = s;
-            s = e + 1;
-            float x0 = (float)(first.e - input.centerE) - half, x1 = (float)(last.e - input.centerE) + half;
-            float z0 = (float)(first.n - input.centerN) - half, z1 = (float)(first.n - input.centerN) + half;
-            float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f;
-            if (!Inside(mx, mz, 0f) || InsideCanopy(mx, mz)) continue;
-            int c = comp[k];
-            if (count[c] < 2) continue;
-            var b = builders[c] ?? (builders[c] = new TvShapeBuilder(random));
-            float y = lowest[c];
-            if (byHouse[c])
+            if (members[q] == null || members[q].Count < 2) continue;
+            // The cells' outside edges, turning left round the piece, end to end into loops
+            var next = new Dictionary<long, long>();
+            long V(int i, int j) => (long)i * 100003 + j;
+            foreach (int k in members[q])
             {
-                // A deck of concrete over the passage, level with the lowest end, from 3 m to 4.2 m above it
-                float slab = highest[c] - y;
-                b.Box(x0, 3.0f + slab, z0, x1, 4.2f + slab, z1, concrete);
-                b.Box(x0, 2.92f + slab, z0, x1, 3.0f + slab, z1, under);
+                // (row i along n, column j along e; corner (x, y) = (column, row)): edges with the cell on their left
+                int i = cells[k].i, j = cells[k].j;
+                if (!at.ContainsKey(Key(i - 1, j))) next[V(j, i)] = V(j + 1, i);
+                if (!at.ContainsKey(Key(i, j + 1))) next[V(j + 1, i)] = V(j + 1, i + 1);
+                if (!at.ContainsKey(Key(i + 1, j))) next[V(j + 1, i + 1)] = V(j, i + 1);
+                if (!at.ContainsKey(Key(i, j - 1))) next[V(j, i + 1)] = V(j, i);
             }
-            else
+            var first = cells[members[q][0]];
+            double e0 = first.e - first.j * size - size / 2.0, n0 = first.n - first.i * size - size / 2.0;
+            List<(float x, float z)> best = null;
+            float bestArea = 0f;
+            var seen = new HashSet<long>();
+            foreach (long startV in next.Keys)
             {
-                // Each row's roof at least 2.6 m over its own highest ground (a long shelter on a slope)
-                float rowHigh = float.MinValue;
-                for (int q = runStart; q <= e; q++)
+                if (seen.Contains(startV)) continue;
+                var loop = new List<(float x, float z)>();
+                long v = startV;
+                int guard = 0;
+                while (seen.Add(v) && guard++ < 20000)
                 {
-                    var rc = cells[order[q]];
-                    rowHigh = Math.Max(rowHigh, H((float)(rc.e - input.centerE), (float)(rc.n - input.centerN)));
+                    int vi = (int)Math.Floor(v / 100003.0), vj = (int)(v - (long)vi * 100003);
+                    loop.Add(((float)(e0 + vi * size - input.centerE), (float)(n0 + vj * size - input.centerN)));
+                    if (!next.TryGetValue(v, out v)) break;
                 }
-                float roofAt = Math.Max(2.9f, rowHigh - y + 2.6f);
-                b.Box(x0 - 0.1f, roofAt, z0 - 0.1f, x1 + 0.1f, roofAt + 0.2f, z1 + 0.1f, roof);
-                // Posts on the edge of the roof, about every 4 m
-                for (int q = runStart; q <= e; q++)
-                {
-                    var cell = cells[order[q]];
-                    if (cell.i % 2 != 0 || cell.j % 2 != 0) continue;
-                    bool edge = !at.ContainsKey(Key(cell.i + 1, cell.j)) || !at.ContainsKey(Key(cell.i - 1, cell.j))
-                                || !at.ContainsKey(Key(cell.i, cell.j + 1)) || !at.ContainsKey(Key(cell.i, cell.j - 1));
-                    if (!edge) continue;
-                    float px = (float)(cell.e - input.centerE), pz = (float)(cell.n - input.centerN);
-                    b.Box(px - 0.08f, H(px, pz) - y - 0.3f, pz - 0.08f, px + 0.08f, roofAt, pz + 0.08f, post);
-                    world.solids.Add(new TvSolid { x = px, z = pz, r = 0.15f });
-                }
+                if (loop.Count < 4) continue;
+                float ar = 0f;
+                for (int i = 0; i < loop.Count; i++) { var pa = loop[i]; var pb = loop[(i + 1) % loop.Count]; ar += pa.x * pb.z - pb.x * pa.z; }
+                if (ar / 2f > bestArea) { bestArea = ar / 2f; best = loop; }
+            }
+            if (best == null) continue;
+            best.Add(best[0]);
+            var straight = StraightenLoop(best, size * 0.9f);
+            if (straight.Count < 4) continue;
+            straight.RemoveAt(straight.Count - 1);
+            float mx = 0f, mz = 0f;
+            foreach (var pt in straight) { mx += pt.x; mz += pt.z; }
+            mx /= straight.Count; mz /= straight.Count;
+            if (!Inside(mx, mz, 0f) || InsideCanopy(mx, mz)) continue;
+            CanopyRoof(straight, roof, concrete, post, false);
+        }
+    }
+
+    // A canopy's roof on its outline (straight edges, as the map draws it): about 3 m over the ground under it, flat
+    // where the ground is, along the slope where the ground slopes, never far up in the air (2026-12-03, Anders: some
+    // roofs were very high). Against a house it hangs from the house; standing free it rests on posts along its edges.
+    // passage: a passage under a house (a deck of concrete, no posts)
+    void CanopyRoof(List<(float x, float z)> poly, TvColor roof, TvColor concrete, TvColor post, bool passage)
+    {
+        int n = poly.Count;
+        if (n < 3) return;
+        float ar = 0f;
+        for (int i = 0; i < n; i++) { var a = poly[i]; var b = poly[(i + 1) % n]; ar += a.x * b.z - b.x * a.z; }
+        if (Math.Abs(ar) / 2f < 1.5f) return;
+        if (ar < 0f) { poly = new List<(float x, float z)>(poly); poly.Reverse(); }
+        // The ground under it: the corners, and every metre inside
+        float lx = float.MaxValue, lz = float.MaxValue, hx = float.MinValue, hz = float.MinValue;
+        foreach (var pt in poly) { lx = Math.Min(lx, pt.x); lz = Math.Min(lz, pt.z); hx = Math.Max(hx, pt.x); hz = Math.Max(hz, pt.z); }
+        if (hx - lx > 120f || hz - lz > 120f) return;
+        var samples = new List<(float x, float z, float y)>();
+        foreach (var pt in poly) samples.Add((pt.x, pt.z, H(pt.x, pt.z)));
+        for (float x = lx + 0.5f; x < hx; x += 1f)
+            for (float z = lz + 0.5f; z < hz; z += 1f)
+                if (PointIn(poly, x, z)) samples.Add((x, z, H(x, z)));
+        // A plane through the ground (least squares), the roof 3 m above it, then lifted where the ground under it
+        // stands higher than the plane, so there is 2.4 m of room everywhere
+        double sx = 0, sz = 0, sy = 0, sxx = 0, szz = 0, sxz = 0, sxy = 0, szy = 0;
+        float cx = (lx + hx) / 2f, cz = (lz + hz) / 2f, lo = float.MaxValue, hi = float.MinValue;
+        foreach (var sm in samples)
+        {
+            double x = sm.x - cx, z = sm.z - cz;
+            sx += x; sz += z; sy += sm.y; sxx += x * x; szz += z * z; sxz += x * z; sxy += x * sm.y; szy += z * sm.y;
+            lo = Math.Min(lo, sm.y); hi = Math.Max(hi, sm.y);
+        }
+        int count = samples.Count;
+        float gx = 0f, gz = 0f, g0 = (float)(sy / count);
+        if (hi - lo > 1f)
+        {
+            // Solve the 3x3 normal equations (centred, so the mean is the constant)
+            double mxx = sxx - sx * sx / count, mzz = szz - sz * sz / count, mxz = sxz - sx * sz / count;
+            double mxy = sxy - sx * sy / count, mzy = szy - sz * sy / count, det = mxx * mzz - mxz * mxz;
+            if (Math.Abs(det) > 1e-6)
+            {
+                gx = (float)((mxy * mzz - mzy * mxz) / det);
+                gz = (float)((mzy * mxx - mxy * mxz) / det);
+                g0 = (float)((sy - gx * sx - gz * sz) / count);
+            }
+            // A roof sloping more than 1 in 6 looks wrong: steeper ground gets a flat roof over its middle instead
+            float steep = (float)Math.Sqrt(gx * gx + gz * gz);
+            if (steep > 0.17f) { gx *= 0.17f / steep; gz *= 0.17f / steep; g0 = (float)((sy - gx * sx - gz * sz) / count); }
+        }
+        float Plane(float x, float z) => g0 + gx * (x - cx) + gz * (z - cz);
+        float lift = 3.0f;
+        foreach (var sm in samples) lift = Math.Max(lift, sm.y - Plane(sm.x, sm.z) + 2.4f);
+        lift = Math.Min(lift, 4.5f);
+        float Roof(float x, float z) => Plane(x, z) + lift;
+        float thick = passage ? 0.45f : 0.2f;
+        TvColor top = passage ? concrete : roof, under = TvColor.Hex("#3e3a36");
+        TvMesh m = townBuiltMesh;
+        foreach (var (a, b, c) in EarClip(poly))
+        {
+            Tri(m, a.x, Roof(a.x, a.z) + thick, a.z, b.x, Roof(b.x, b.z) + thick, b.z, c.x, Roof(c.x, c.z) + thick, c.z, 0f, 1f, 0f, top);
+            Tri(m, a.x, Roof(a.x, a.z), a.z, b.x, Roof(b.x, b.z), b.z, c.x, Roof(c.x, c.z), c.z, 0f, -1f, 0f, under);
+        }
+        for (int i = 0; i < n; i++)
+        {
+            var a = poly[i]; var b = poly[(i + 1) % n];
+            float dx = b.x - a.x, dz = b.z - a.z, len = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (len < 0.05f) continue;
+            float nx = dz / len, nz = -dx / len;   // outward (the outline turns left)
+            float ya = Roof(a.x, a.z), yb = Roof(b.x, b.z);
+            Face(m, a.x, ya, a.z, b.x, yb, b.z, b.x, yb + thick, b.z, a.x, ya + thick, a.z, nx, 0f, nz, top.Shade(0.85f));
+            if (passage) continue;
+            // Posts along an edge that stands free (no house just outside it), at its ends and about every 4 m
+            float ox = (a.x + b.x) / 2f + nx * 0.9f, oz = (a.z + b.z) / 2f + nz * 0.9f;
+            if (Base(CellAt(ox, oz)) == WorldCell.Building) continue;
+            int steps = Math.Max(1, (int)Math.Round(len / 4f));
+            for (int k = 0; k < steps; k++)
+            {
+                float t = (float)k / steps;
+                float px = a.x + dx * t - nx * 0.15f + dx / len * (k == 0 ? 0.15f : 0f), pz = a.z + dz * t - nz * 0.15f + dz / len * (k == 0 ? 0.15f : 0f);
+                if (!Inside(px, pz, 0f) && !Inside((a.x + b.x) / 2f, (a.z + b.z) / 2f, 0f)) continue;
+                if (Base(CellAt(px, pz)) == WorldCell.Building) continue;
+                float gy = H(px, pz);
+                var pb = new TvShapeBuilder(random);
+                pb.Box(-0.08f, -0.3f, -0.08f, 0.08f, Roof(px, pz) - gy, 0.08f, post);
+                m.Add(pb.Done(), px, gy, pz, 1f, 1f, 1f, 0f);
+                world.solids.Add(new TvSolid { x = px, z = pz, r = 0.15f });
             }
         }
-        for (int c = 0; c < comps; c++)
-            if (builders[c] != null) townBuiltMesh.Add(builders[c].Done(), 0f, lowest[c], 0f, 1f, 1f, 1f, 0f);
     }
 
     // A canopy: a roof on posts, or, between houses, the house over a passage
@@ -2727,19 +2801,11 @@ public partial class TvWorldBuilder
             return;
         }
         TvColor post = Old ? TvColor.Hex("#5b3a26") : TvColor.Hex("#3c3f42"), roof = Old ? TvColor.Hex("#b4663f") : TvColor.Hex("#6d7476");
-        int alongPosts = Math.Max(1, (int)Math.Round(len / 4f));
-        for (int i = 0; i <= alongPosts; i++)
-        {
-            float u = -hl + 0.15f + (len - 0.3f) * i / alongPosts;
-            foreach (float s in new[] { -1f, 1f })
-            {
-                float v = s * (hw - 0.15f);
-                b.Box(u - 0.08f, 0f, v - 0.08f, u + 0.08f, roofAt, v + 0.08f, post);
-                world.solids.Add(new TvSolid { x = cx + ux * u - uz * v, z = cz + uz * u + ux * v, r = 0.15f });
-            }
-        }
-        b.Box(-hl - 0.2f, roofAt, -hw - 0.2f, hl + 0.2f, roofAt + 0.2f, hw + 0.2f, roof);
-        townBuiltMesh.Add(b.Done(), cx, lowest, cz, 1f, 1f, 1f, -angle);
+        // The roof on the map's own outline, not the rectangle round it (2026-12-03, Anders: straight edges as drawn)
+        var outline = new List<(float x, float z)>(pts);
+        if (outline.Count > 3 && Math.Abs(outline[0].x - outline[outline.Count - 1].x) < 0.6f && Math.Abs(outline[0].z - outline[outline.Count - 1].z) < 0.6f)
+            outline.RemoveAt(outline.Count - 1);
+        CanopyRoof(outline, roof, TvColor.Hex("#b7b4ad"), post, false);
         // A canopy standing alone on the paving is most often a bicycle shelter (2026-11-20, Anders): a row of bikes
         // under it along its back
         if (len >= 2.5f && wid >= 1.6f)

@@ -304,6 +304,19 @@ public class RunPlayer : MonoBehaviour
             float drop = Mathf.Abs(world.GroundY(be + de * 1.0, bn + dn * 1.0) - world.GroundY(ae - de * 1.0, an - dn * 1.0));
             return drop > 1.6f || Mathf.Abs(world.GroundY(be, bn) - world.GroundY(ae, an)) > 0.8f;
         }
+        // Nobody jumps down off a deck, a ramp or a terrace, or climbs up one: where the ground drops sharply (a wall's
+        // height in under a metre) the step is not taken (2026-12-03, Anders: from the ramp over the tunnel at Ängaryd
+        // one could jump down on either side of the tags)
+        if (!a.inside && !b.inside)
+        {
+            double se = be - ae, sn = bn - an, sl = Math.Sqrt(se * se + sn * sn);
+            if (sl > 1e-6)
+            {
+                se /= sl; sn /= sl;
+                float here = world.GroundY(ae - se * 0.3, an - sn * 0.3, overTunnel), there = world.GroundY(be + se * 0.6, bn + sn * 0.6, overTunnel);
+                if (Mathf.Abs(there - here) > 1.8f) return true;
+            }
+        }
         return false;
     }
 

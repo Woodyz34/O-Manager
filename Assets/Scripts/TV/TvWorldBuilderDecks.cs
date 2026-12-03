@@ -112,6 +112,28 @@ public partial class TvWorldBuilder
             foreach (float up in new[] { 0.55f, 1.08f })
                 Bar(thingMesh, c[0], top + up, c[1], c[2], top + up, c[3], 0.025f, 0.025f, 4, steel);
         }
+        // Over each mouth, along the deck's edge above the opening: the same low wall and railing, so the deck is
+        // fenced all round (2026-12-03, Anders: no railing above the tunnel, up on the ramp)
+        foreach (var (mx0, mz0, ox, oz) in new[] { (dp.d.ax, dp.d.az, dp.d.aox, dp.d.aoz), (dp.d.bx, dp.d.bz, dp.d.box, dp.d.boz) })
+        {
+            float mx = (float)(mx0 - input.centerE), mz = (float)(mz0 - input.centerN);
+            if (!Inside(mx, mz, 0f)) continue;
+            float ux = -oz, uz = ox, half = dp.d.width / 2f + 0.05f;
+            float top = dp.top + 0.35f, low = dp.top - 0.6f;
+            var b = new TvShapeBuilder(random);
+            b.Box(-half, 0f, -0.25f, half, top - low, 0.25f, concrete);
+            b.Box(-half - 0.05f, top - low, -0.32f, half + 0.05f, top - low + 0.12f, 0.32f, concrete.Shade(0.9f));
+            townBuiltMesh.Add(b.Done(), mx - ox * 0.25f, low, mz - oz * 0.25f, 1f, 1f, 1f, (float)Math.Atan2(-uz, ux));
+            float ax = mx - ux * half - ox * 0.25f, az = mz - uz * half - oz * 0.25f, bx = mx + ux * half - ox * 0.25f, bz = mz + uz * half - oz * 0.25f;
+            int posts = Math.Max(1, (int)Math.Round(half * 2f / 1.5f));
+            for (int i = 0; i <= posts; i++)
+            {
+                float t = (float)i / posts, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+                Bar(thingMesh, x, top + 0.1f, z, x, top + 1.1f, z, 0.035f, 0.03f, 4, steel);
+            }
+            foreach (float up in new[] { 0.55f, 1.08f })
+                Bar(thingMesh, ax, top + up, az, bx, top + up, bz, 0.025f, 0.025f, 4, steel);
+        }
     }
 
     // The levels: the land, the floor of the way under, the deck's top; the way under out of each mouth; and the stairs
