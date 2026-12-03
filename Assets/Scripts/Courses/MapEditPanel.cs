@@ -809,52 +809,12 @@ public class MapEditPanel : MonoBehaviour
                 TerrainLook newLook = look.Copy();
                 double[] newAnswers = heightAnswers;
                 string newType = mapType;
-                string building = folder + ".rebuild";
-                string sourceCopy = PrivateMaps.SourceFile(folder, info);
                 string newName = newSourceName;
-                updated = await Task.Run(() =>
-                {
-                    MapFile file = MapPackageBuilder.ReadMapFile(source);
-                    if (old.contourInterval > 0) file.contourInterval = old.contourInterval;
-                    file.boundary = newEdge;
-                    file.terrain = newTerrain;
-                    file.look = newLook;
-                    file.heightAnswers = newAnswers;
-                    MapPackage package = MapImportPanel.BuildPackage(file, name, newType, ownPng,
-                        (step, share) => { progressShare = share; progressStep = step; });
-                    MapPackageInfo i = package.info;
-                    i.id = old.id;
-                    i.sourceFile = newName ?? old.sourceFile;
-                    i.author = old.author;
-                    i.created = old.created;
-                    i.permissionConfirmed = old.permissionConfirmed;
-                    i.isPrivate = old.isPrivate;
-                    // A new map file is sent to the cloud again the next time a lobby races on the private map
-                    i.privateSourceKey = newName != null ? "" : old.privateSourceKey;
-                    i.sharedAt = old.sharedAt;
-                    i.sender = old.sender;
-                    i.ownerClub = old.ownerClub;
-                    i.contact = old.contact;
-                    if (Directory.Exists(building)) Directory.Delete(building, true);
-                    MapPackageBuilder.WriteFolder(building, package, ownPng, (step, share) => { progressShare = share; progressStep = step; });
-                    // The map file kept with the map: the new version when one was picked
-                    if (newName != null) File.WriteAllBytes(PrivateMaps.SourceFile(building, i), source);
-                    else File.Copy(sourceCopy, PrivateMaps.SourceFile(building, i), true);
-                    return i;
-                });
+                // Shared with the map update at game start (MapUpdates)
+                updated = await Task.Run(() => MapUpdates.BuildNextTo(folder, old, source, name, newType, newEdge, newTerrain, newLook,
+                    newAnswers, newName, ownPng, (step, share) => { progressShare = share; progressStep = step; }));
                 progressStep = null;
-                if (ownPng != null)
-                {
-                    try { MapPackages.WriteThumbnail(building, ownPng); }
-                    catch (Exception e) { Debug.LogWarning("MapEditPanel: no thumbnail: " + e.Message); }
-                }
-                Directory.Delete(folder, true);
-                Directory.Move(building, folder);
-                MapGrid.Forget(map.gridName);
-                TvWorldData.Forget();
-                RunContours.Forget();
-                MapPlayArea.Forget(map.id);
-                MapPackages.ForgetCached(folder);
+                MapUpdates.SwapIn(map, folder, ownPng);
             }
             // New answers about uncertain contours only: points.json and the 3D ground are made again, not the whole map
             else if (heightsChanged)
