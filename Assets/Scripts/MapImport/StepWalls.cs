@@ -106,7 +106,12 @@ namespace MapImport
 
             // ---- 2. Edges of ground nobody can run on ----
             var edges = new List<double[]>();
-            foreach (MapObject o in map.objects)
+            // Only on sprint maps (2026-12-03, Anders' second test): on a forest map's 10 m cells a 6 m road between two
+            // gardens is narrower than a cell, its runner spots could not keep off the garden edges, and the road was
+            // cut at junctions. Forest maps keep houses, gardens and lakes as closed cells (a cell a road crosses gets its
+            // runner spot on the road), and only the
+            // impassable lines (fences, walls, cliffs) are lines.
+            foreach (MapObject o in sprint ? map.objects : new List<MapObject>())
             {
                 if (o.kind != SymbolKind.Area || o.symbol == null) continue;
                 TerrainRule rule = SymbolRules.For(o.symbol, sprint, map.terrain);
@@ -345,6 +350,11 @@ namespace MapImport
                                         if (ringPart[e] < 0 || ringPart[e] == ringPart[d]) continue;
                                         // two apart round the ring, only N-E, E-S, S-W, W-N are neighbours (diagonally)
                                         if (e == (d + 2) % 8 && d % 2 == 1) continue;
+                                        // (and a diagonal step needs the cell beside it open, as the searches: past a
+                                        // garden corner the road round it is not joined up that way, 2026-12-03 Ängaryd
+                                        // Forest, where a road cell beside a fence took its spot beyond the fence)
+                                        int side = (d + 1) % 8;
+                                        if (e == (d + 2) % 8 && spotQ[(br + DirY[side]) * bw + bc + DirX[side]] == -2) continue;
                                         int ac = bc + DirX[d], ar = br + DirY[d], ec = bc + DirX[e], er = br + DirY[e];
                                         int aAt = ar * bw + ac;
                                         if (!FreeStep(ac, ar, SpotX(aAt), SpotY(aAt), ec, er)) continue;
