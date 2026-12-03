@@ -350,7 +350,8 @@ public class RunTerrain
         {
             // A town: closed exactly where the 2D race is closed. Where the map is open but the 3D world has a
             // house, water or a garden (a passage the 2D game opens), the runner runs on paving.
-            bool closed = passable.Closed(e, n) && !OnWay(e, n);
+            bool onWay = OnWay(e, n);
+            bool closed = passable.Closed(e, n) && !onWay;
             // Right beside an open cell, where the 3D ground itself is open (no house, water or garden) and the course
             // has not closed it, the 3D walls and fences decide (TvPassable.NearOpen: narrow gaps and footbridges)
             if (closed && !g.blocked && !passable.Purple(e, n)
@@ -359,7 +360,9 @@ public class RunTerrain
             // Anders): the hedge, wall or fence stands on the line, and the runner stops at it
             if (gardens != null && !passable.Purple(e, n) && gardens.Near(e, n, 2.6f))
             {
-                if (gardens.Inside(e, n)) closed = true;
+                // A house's outline too, but not over a tunnel or passage through it (2026-12-03, Anders: the passage
+                // under the house at Tranås 1327,1968 had an invisible wall: it lies inside the house's outline)
+                if (gardens.Inside(e, n) && !onWay) closed = true;
                 else if ((cell & WorldCell.BaseMask) == WorldCell.Plot) closed = false;
             }
             if (g.blocked && !closed)
