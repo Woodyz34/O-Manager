@@ -101,7 +101,7 @@ public partial class TvWorldBuilder
             if (tunnelPlans != null)
                 foreach (TunnelPlan p in tunnelPlans)
                 {
-                    if (p.sunk) continue;     // its steps are its ramps' walls (below)
+                    if (p.sunk || p.deck != null) continue;     // its steps are its ramps' walls (below), or DeckSteps
                     // The walls across its mouths, holding the raised road (TunnelPortals)
                     if (!p.underHouse)
                         foreach (float tEnd in new[] { 0.6f, p.len - 0.6f })
@@ -176,6 +176,8 @@ public partial class TvWorldBuilder
         }
         // The walls of the tunnels under a railway or road (TvWorldBuilderSunk)
         SunkSteps(ref id);
+        // The passages under decks (TvWorldBuilderDecks)
+        DeckSteps(ref id);
         // Each segment in the 4 m cells it passes near
         stepCols = (int)Math.Ceiling((2f * R + 8f) / StepCell);
         stepGrid = new List<int>[stepCols * stepCols];

@@ -204,6 +204,8 @@ public partial class RunSession : MonoBehaviour
         // The same ground as the TV controls get (RunGround.cs)
         try { data = await RunGround.LoadAsync(mapDef, data, (text, p) => loadingCard.Set(text, p)); }
         catch (Exception e) { Debug.LogWarning("RunSession: ground: " + e); }
+        // How much a flight of stairs may take between two contours (TvWorldBuilderDecks)
+        if (data?.town != null) data.town.contourInterval = TvWorldData.ContourInterval(mapDef);
         if (this == null) return;
         loadingCard.Set("Reading the terrain", 0.08f);
         passable = RunGround.Passable(mapDef);

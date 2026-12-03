@@ -341,9 +341,12 @@ namespace MapImport
         // Which side of a cliff's or earth bank's line its symbol draws the tags (+1 right of the line as drawn, -1 left,
         // 0 none): the symbol's own elements along the line, x along it and y to its left (as MapPainter draws them).
         // 2026-11-28, Anders: always know which way a cliff faces from its tags.
+        // A bridge or tunnel line (512) too (2026-12-03, Anders: "taggarna visar vilken riktning öppningen är"): ISSprOM
+        // 2019's underpass or tunnel (512.2) is a line with triangles on one side, drawn across a covered passage's mouth,
+        // the triangles out of the covered part (TvTown.MouthPairs). A plain pair of side lines has no triangles (0).
         static sbyte TagSide(MapSymbol s, WorldLineKind kind)
         {
-            if (kind != WorldLineKind.Cliff && kind != WorldLineKind.SmallCliff && kind != WorldLineKind.EarthBank) return 0;
+            if (kind != WorldLineKind.Cliff && kind != WorldLineKind.SmallCliff && kind != WorldLineKind.EarthBank && kind != WorldLineKind.Bridge) return 0;
             double sum = 0;
             void Add(LineStyle l)
             {
