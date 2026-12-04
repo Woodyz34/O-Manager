@@ -13,7 +13,8 @@ using UnityEngine;
 //    old public map, the copy in the player's own cloud files), with the same name, edge, terrain, look and height
 //    answers. The map's version (editedAt) stays the same, so nothing is sent to the cloud: other players build
 //    shared maps on their own computers with their own rules.
-//  - Copies of maps other players shared (SharedMaps): downloaded and built again.
+//  - Copies of maps other players shared are NOT asked about (2026-12-04, Anders: only the player who imported a
+//    map should be asked): SharedMaps.Sync downloads and builds them again in the background.
 // Maps built into the game are made by the game's owner (Tools > O-Manager > Build imported maps into the game) and
 // come with the game's updates, so they are not listed here.
 public static class MapUpdates
@@ -39,8 +40,10 @@ public static class MapUpdates
                 if (map == null || !map.isLocal || map.isBorrowed || string.IsNullOrEmpty(map.folder)) continue;
                 MapPackageInfo info = ReadInfo(map.folder);
                 if (info == null || info.rulesVersion >= SymbolRules.RulesVersion) continue;
-                // A shared copy now built into the game is deleted by SharedMaps anyway
-                if (!string.IsNullOrEmpty(info.sharedBy) && MapDefinition.BuiltInFrom(info.id, info.editedAt)) continue;
+                // Only the player who imported the map is asked (2026-12-04, Anders: he was asked about maps other
+                // players had shared). Copies of shared maps are downloaded and built again in the background by
+                // SharedMaps.Sync instead.
+                if (!string.IsNullOrEmpty(info.sharedBy)) continue;
                 list.Add(new Outdated { map = map, info = info });
             }
         }

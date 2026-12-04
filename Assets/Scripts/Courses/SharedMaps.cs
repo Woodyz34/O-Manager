@@ -273,8 +273,11 @@ public static class SharedMaps
                 MapPackageInfo local = ReadLocal(m.id);
                 if (local != null)
                 {
-                    // Already here, or a map with the same id imported on this computer (that one is kept)
-                    if (local.sharedBy != m.ownerId || local.sharedAt >= m.sharedAt) continue;
+                    // Already here, or a map with the same id imported on this computer (that one is kept). A copy
+                    // built with older map rules than this game's is downloaded and built again, without asking
+                    // (2026-12-04: only the player who imported a map is asked to update it, MapUpdatePopup)
+                    bool oldRules = local.rulesVersion < SymbolRules.RulesVersion;
+                    if (local.sharedBy != m.ownerId || (local.sharedAt >= m.sharedAt && !oldRules)) continue;
                 }
                 try
                 {
@@ -282,7 +285,17 @@ public static class SharedMaps
                     Downloading = m.name;
                     Changed?.Invoke();
                     await DownloadAndBuild(m);
-                    UIToast.Show("The map " + m.name + " was downloaded: a player shared it.", 5f);
+                    if (local != null)
+                    {
+                        // A copy that was already here: the game forgets what it had loaded of the old one
+                        string folder = Path.Combine(MapPackages.LocalRoot, m.id);
+                        MapGrid.Forget(MapPackages.FilePrefix + folder.Replace('\\', '/') + "/grid");
+                        MapPlayArea.Forget(m.id);
+                        TvWorldData.Forget();
+                        RunContours.Forget();
+                        MapPackages.ForgetCached(folder);
+                    }
+                    UIToast.Show(local != null ? "The shared map " + m.name + " was updated." : "The map " + m.name + " was downloaded: a player shared it.", 5f);
                 }
                 catch (Exception e)
                 {
