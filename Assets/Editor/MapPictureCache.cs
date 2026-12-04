@@ -113,9 +113,12 @@ public static class MapPictureCache
             // Block compression works on 4 x 4 pixel blocks. A picture that is not a multiple of 4 gets white added to
             // the right and top; the sprite still only shows the picture itself. The copy also gets mipmaps, should
             // LoadImage have left them out (without them the map shimmers when zoomed out).
-            if (pictureWidth % 4 != 0 || pictureHeight % 4 != 0 || texture.mipmapCount <= 1)
+            // Unity only compresses a picture WITH mipmaps when its size is a power of two, so other sizes (almost
+            // every map) are compressed without mipmaps.
+            bool hasMips = IsPowerOfTwo((pictureWidth + 3) / 4 * 4) && IsPowerOfTwo((pictureHeight + 3) / 4 * 4);
+            if (pictureWidth % 4 != 0 || pictureHeight % 4 != 0 || (texture.mipmapCount > 1) != hasMips)
             {
-                Texture2D padded = Pad(texture);
+                Texture2D padded = Pad(texture, hasMips);
                 UnityEngine.Object.DestroyImmediate(texture);
                 texture = padded;
             }
@@ -150,15 +153,20 @@ public static class MapPictureCache
         }
     }
 
-    static Texture2D Pad(Texture2D source)
+    static bool IsPowerOfTwo(int n)
+    {
+        return n > 0 && (n & (n - 1)) == 0;
+    }
+
+    static Texture2D Pad(Texture2D source, bool mips)
     {
         int w = (source.width + 3) / 4 * 4, h = (source.height + 3) / 4 * 4;
-        var padded = new Texture2D(w, h, TextureFormat.RGBA32, true);
+        var padded = new Texture2D(w, h, TextureFormat.RGBA32, mips);
         var white = new Color32[w * h];
         for (int i = 0; i < white.Length; i++) white[i] = new Color32(255, 255, 255, 255);
         padded.SetPixels32(white);
         padded.SetPixels32(0, 0, source.width, source.height, source.GetPixels32());
-        padded.Apply(true, false);
+        padded.Apply(mips, false);
         return padded;
     }
 }
