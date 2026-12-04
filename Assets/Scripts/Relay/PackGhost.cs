@@ -21,6 +21,8 @@ public class PackGhost : MonoBehaviour, IPackRunner
     public int RelayLeg => leg;
     public int RelayControl => control;
     public bool RelayRunning => running && index < route.Count;
+    public int RelayPunches { get; private set; }
+    public Vector3 RelayPunchedAt { get; private set; }
     public string RunnerLabel => label;
 
     public static PackGhost Create(string label, List<Vector3> route, List<int> controlRouteIndex, float speed, int leg)
@@ -80,7 +82,12 @@ public class PackGhost : MonoBehaviour, IPackRunner
             {
                 transform.position = new Vector3(target.x, target.y, -1.1f);
                 step -= distance;
-                while (control - 1 < controlRouteIndex.Count && index >= controlRouteIndex[control - 1]) control++;
+                while (control - 1 < controlRouteIndex.Count && index >= controlRouteIndex[control - 1])
+                {
+                    RelayPunchedAt = route[controlRouteIndex[control - 1]];
+                    RelayPunches++;
+                    control++;
+                }
                 index++;
             }
             else

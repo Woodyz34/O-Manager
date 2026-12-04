@@ -132,6 +132,7 @@ public class TvDirector : MonoBehaviour
     float nextPlan;
     bool slowed;
     readonly Dictionary<IPackRunner, Track> tracks = new Dictionary<IPackRunner, Track>();
+    readonly TvPunchLog punches = new TvPunchLog();      // the runners' real punches, from their own games
     readonly List<IPackRunner> running = new List<IPackRunner>();
     readonly List<IPackRunner> ended = new List<IPackRunner>();
     readonly List<TvWorldView.RunnerAt> runners = new List<TvWorldView.RunnerAt>();
@@ -173,6 +174,14 @@ public class TvDirector : MonoBehaviour
         int to = runner.RelayControl;
         return to == spot.controlIndex || to == spot.controlIndex + 1;
     }
+    // The runner's real punch of the spot's control on this leg (TvPunchLog): its number, or 0. The control is matched by
+    // where it is, not by its number in the route: on a forked leg the teams run different numbers of controls before it
+    // (2026-12-04: other teams' runners never punched on TV, their control number did not match this game's own route).
+    int PunchedHere(Spot spot, IPackRunner runner)
+    {
+        return punches.PunchedHere(runner, spot.point.e, spot.point.n, producedLeg);
+    }
+
     public Vector3? Subject { get; private set; }
     public bool RunnerInPicture { get; private set; }
     public float ShotSeconds => current != null ? Time.unscaledTime - shotStart : 0f;
@@ -439,6 +448,12 @@ public class TvDirector : MonoBehaviour
         running.Clear();
         foreach (IPackRunner runner in PackRegistry.All)
         {
+            // A real punch, told by the runner's own game: which control it was
+            if (runner != null && runner.IsValidRunner && punches.Observe(runner, runner.RelayPunches))
+            {
+                CoursePoint at = map.FromWorld(runner.RelayPunchedAt);
+                punches.Place(runner, at.e, at.n, runner.RelayLeg);
+            }
             if (runner == null || !runner.IsValidRunner || !runner.RelayRunning || runner.RelayLeg != race.Leg)
             {
                 if (runner != null && tracks.TryGetValue(runner, out Track last))
@@ -545,7 +560,7 @@ public class TvDirector : MonoBehaviour
             {
                 key = runner, label = runner.RunnerLabel, runner = CardOf(runner), color = ColorOf(runner),
                 x = (float)(t.e - current.point.e), z = (float)(t.n - current.point.n),
-                mayPunch = heading
+                punch = current.start ? 0 : PunchedHere(current, runner)
             });
         }
         if (current == finishSpot)
@@ -728,7 +743,8 @@ public class TvDirector : MonoBehaviour
                 // Punched: at the control, or on the way out again after passing it (the drawn route may cut the corner)
                 spot.closest.TryGetValue(runner, out float least);
                 if (d < least) spot.closest[runner] = least = d;
-                if ((d < 3f || (least < 15f && d > least + 2f)) && HeadingTo(spot, runner)) spot.punched.Add(runner);
+                // Punched: only when the runner's own game says it punched this very control (never from being near it)
+                if (PunchedHere(spot, runner) != 0) spot.punched.Add(runner);
                 bool punched = spot.punched.Contains(runner);
                 if (InSight(spot, t, d, punched, least)) spot.seen[runner] = now;
                 spot.seen.TryGetValue(runner, out float seenAt);
@@ -1082,7 +1098,7 @@ public class TvDirector : MonoBehaviour
             }
             // Still on the way to the control on this leg: the clock ticks on beside the name until the punch, but only
             // for the runner the camera shows now (2026-11-19: the others, far away, were listed with their clocks too)
-            if (player.relayLeg != producedLeg || (current.controlIndex >= 0 && player.relayControl > current.controlIndex)) continue;
+            if (player.relayLeg != producedLeg || current.punched.Contains(runner) || PunchedHere(current, runner) != 0) continue;
             if (!current.passes.TryGetValue(runner, out Pass pass) || pass != Pass.In) continue;
             into.Add(new Split { name = player.RunnerLabel, color = ColorOf(runner), seconds = RelayRace.TeamSeconds(player), running = true });
         }
