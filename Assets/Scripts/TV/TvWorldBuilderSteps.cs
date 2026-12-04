@@ -190,6 +190,34 @@ public partial class TvWorldBuilder
                 for (int i = i0; i <= i1; i++)
                     (stepGrid[j * stepCols + i] ?? (stepGrid[j * stepCols + i] = new List<int>())).Add(s);
         }
+
+        // An end of a step line that meets the end of another goes on there: the other line cuts the triangles beyond,
+        // so the step is kept right to the corner (2026-12-04, Anders: ground sloping out through the walls round the
+        // deck at Ängaryd, where a deck's wall meets the ramp's)
+        for (int s = 0; s < stepSegs.Count; s++)
+        {
+            StepSeg g = stepSegs[s];
+            if (!g.step || (g.joinA && g.joinB)) continue;
+            List<int> near = stepGrid[StepCol(g.az) * stepCols + StepCol(g.ax)];
+            if (StepCol(g.ax) != StepCol(g.bx) || StepCol(g.az) != StepCol(g.bz))
+            {
+                near = new List<int>(near ?? new List<int>());
+                List<int> more = stepGrid[StepCol(g.bz) * stepCols + StepCol(g.bx)];
+                if (more != null) near.AddRange(more);
+            }
+            if (near == null) continue;
+            foreach (int o in near)
+            {
+                StepSeg h = stepSegs[o];
+                if (o == s || !h.step || h.id == g.id) continue;
+                bool aMeets = Near(g.ax, g.az, h.ax, h.az) || Near(g.ax, g.az, h.bx, h.bz);
+                bool bMeets = Near(g.bx, g.bz, h.ax, h.az) || Near(g.bx, g.bz, h.bx, h.bz);
+                if (aMeets) g.joinA = true;
+                if (bMeets) g.joinB = true;
+            }
+            stepSegs[s] = g;
+        }
+        static bool Near(float ax, float az, float bx, float bz) => Math.Abs(ax - bx) < 0.15f && Math.Abs(az - bz) < 0.15f;
     }
 
     int StepCol(float v) => Math.Max(0, Math.Min(stepCols - 1, (int)Math.Floor((v + R + 4f) / StepCell)));
