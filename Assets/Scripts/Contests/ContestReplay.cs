@@ -53,6 +53,8 @@ public class ContestReplay : MonoBehaviour
         public TextMeshProUGUI listLabel;
         public Image listLook;        // the runner's button in the list
         public Image swatch;          // the colour dot on it
+        public Image checkBox, checkMark;   // the show/hide box at the right of the button
+        public Outline followMark;    // an orange edge round the button while the map follows this runner
         public List<Vector2> drawn = new List<Vector2>();   // the part of the route on the map now (for the hover)
         // legs: the track point at each control (ends[0] = 0, the start) and the time on each leg (game seconds)
         public int[] ends;
@@ -154,6 +156,9 @@ public class ContestReplay : MonoBehaviour
     // middle, zoomed in. Off: the whole course or leg fitted again.
     Button followButton;
     bool follow;
+    // Follow any runner (2026-12-04, the user): click a runner in the list to follow them, again to stop; the box at
+    // the right shows or hides them. The Follow runner button is gone from the time bar, which kept the slider small.
+    Runner followed;
     const float FollowZoom = 4f;
     readonly List<(Runner runner, Image image)> runnerButtons = new List<(Runner, Image)>();
     Button previousLegButton, nextLegButton;
@@ -176,12 +181,12 @@ public class ContestReplay : MonoBehaviour
     int routeListHover = -1, routeMapHover = -1, routeHighlighted = -2;
     const float HoverReach = 14f;      // UI units from a line that still counts as on it
 
-    // The course is part of the map: a control ring is always 100 m across on the map, its line and the purple lines
+    // The course is part of the map: a control ring is always 75 m across on the map (2026-12-04, the user: 75 m and thinner lines), its line and the purple lines
     // between the rings grow and shrink with it, so the course looks the same at every zoom (2026-12-03, the user:
     // zoomed far in, the ring was tiny next to the map). Sizes in metres; never thinner than MinLineWidth UI units.
-    const float RingRadiusMeters = 50f;
-    const float RingWidthMeters = 7f;
-    const float LegLineWidthMeters = 6f;
+    const float RingRadiusMeters = 37.5f;
+    const float RingWidthMeters = 3.5f;
+    const float LegLineWidthMeters = 3f;
     const float MinLineWidth = 1.5f;
     Vector2 ringUV;        // a ring's radius on the map, as a step in UV (RingUV)
     // Route lines as thick as in the route choice game, each with a dark edge (2026-11-29, the user: a bit too thin)
@@ -823,7 +828,7 @@ public class ContestReplay : MonoBehaviour
         CourseUI.Size(hideAll, 48, -1, 1);
         HoverTip.Add(hideAll, "Hide everyone, then click the runners you want to see");
         top -= 58f;
-        TextMeshProUGUI caption = CourseUI.Text("Runners caption", side, "Runners (click to show or hide)", 20, CourseUI.InkMuted, FontStyles.Bold);
+        TextMeshProUGUI caption = CourseUI.Text("Runners caption", side, RunnersCaption, 20, CourseUI.InkMuted, FontStyles.Bold);
         CourseUI.Place(caption.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, top), new Vector2(424, 30));
         legTimes = caption;
         RectTransform list = CourseUI.ScrollList("Runners", side, out ScrollRect listScroll);
@@ -847,19 +852,42 @@ public class ContestReplay : MonoBehaviour
             r.swatch = swatch;
             Image look = b.GetComponent<Image>();
             r.listLook = look;
+            r.followMark = b.gameObject.AddComponent<Outline>();
+            r.followMark.effectColor = CourseUI.Hex("E8742A");
+            r.followMark.effectDistance = new Vector2(3, -3);
+            r.followMark.enabled = false;
             runnerButtons.Add((runner, look));
-            b.onClick.AddListener(() =>
+            // The runner: follow them (the replay plays, the map keeps them in the middle); again: stop
+            b.onClick.AddListener(() => SetFollow(followed == runner ? null : runner));
+            // The box at the right: show or hide
+            Image box = CourseUI.Panel("Show box", b.transform, Color.white);
+            box.raycastTarget = true;
+            CourseUI.Place(box.rectTransform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-14, 0), new Vector2(30, 30));
+            Outline boxEdge = box.gameObject.AddComponent<Outline>();
+            boxEdge.effectColor = CourseUI.Ink;
+            boxEdge.effectDistance = new Vector2(2, -2);
+            Image mark = CourseUI.Panel("Tick", box.transform, r.color);
+            mark.raycastTarget = false;
+            CourseUI.Stretch(mark.rectTransform, 6, 6, 6, 6);
+            r.checkBox = box;
+            r.checkMark = mark;
+            Button boxButton = box.gameObject.AddComponent<Button>();
+            boxButton.targetGraphic = box;
+            boxButton.onClick.AddListener(() =>
             {
                 runner.shown = !runner.shown;
+                if (!runner.shown && followed == runner) SetFollow(null);
                 ShowRunnerButton(runner);
                 highlightDirty = true;
                 Apply();
             });
+            HoverTip.Add(boxButton, "Show or hide this runner");
             OnHover(b, on =>
             {
                 if (on) listHover = runner;
                 else if (listHover == runner) listHover = null;
             });
+            HoverTip.Add(b, "Click to follow this runner on the map, again to stop. The box at the right shows or hides them.");
             ShowRunnerButton(runner);
         }
 
@@ -893,9 +921,6 @@ public class ContestReplay : MonoBehaviour
         CourseUI.Size(slider, 60, -1, 1);
         clockText = CourseUI.Text("Clock", bar.transform, "", 28, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Size(clockText, 60, 150);
-        followButton = CourseUI.Button("Follow runner", bar.transform, "Follow runner: OFF", CourseUI.ButtonKind.Light, () => SetFollow(!follow), 20);
-        CourseUI.Size(followButton, 60, 250);
-        HoverTip.Add(followButton, "The map follows your runner, zoomed in. Off: the whole course or leg on the screen.");
         routesButton = CourseUI.Button("Routes", bar.transform, "", CourseUI.ButtonKind.Primary, () => SetRoutesOnly(!routesOnly), 22);
         CourseUI.Size(routesButton, 60, 210);
         HoverTip.Add(routesButton, "Route choices: everyone's whole route on one leg at a time, the leg running up the screen. The arrows go to the next leg.");
@@ -911,6 +936,8 @@ public class ContestReplay : MonoBehaviour
             runner.listLook.color = !runner.shown ? new Color(1f, 1f, 1f, hover ? 0.35f : 0.12f)
                 : Color.Lerp(CourseUI.Soft, runner.color, hover ? 0.45f : 0.2f);
         if (runner.swatch != null) runner.swatch.color = runner.shown ? runner.color : new Color(0.6f, 0.6f, 0.6f, 0.45f);
+        if (runner.checkMark != null) runner.checkMark.enabled = runner.shown;
+        if (runner.followMark != null) runner.followMark.enabled = runner == followed;
         if (runner.listLabel != null)
         {
             runner.listLabel.color = runner.shown ? CourseUI.Ink : new Color(CourseUI.Ink.r, CourseUI.Ink.g, CourseUI.Ink.b, 0.4f);
@@ -927,6 +954,7 @@ public class ContestReplay : MonoBehaviour
 
     void ShowAll(bool shown)
     {
+        if (!shown && followed != null) SetFollow(null);
         foreach (var (runner, look) in runnerButtons)
         {
             runner.shown = shown;
@@ -943,8 +971,7 @@ public class ContestReplay : MonoBehaviour
         routesOnly = on;
         if (routesButton != null) CourseUI.SetButtonText(routesButton, on ? "Replay" : "Route choices");
         if (titleText != null) titleText.text = on ? "Route choices" : "Replay";
-        if (on && follow) SetFollow(false);
-        if (followButton != null) followButton.gameObject.SetActive(!on);
+        if (on && follow) SetFollow(null);
         if (on && raceLeg == 0 && raceLegs > 0)
         {
             ShowRaceLeg(1);
@@ -956,30 +983,42 @@ public class ContestReplay : MonoBehaviour
         Apply();
     }
 
-    void SetFollow(bool on)
+    // Follows the runner (null: nobody). Following needs the replay, so Route choices turns into the replay of the
+    // same leg; a hidden runner is shown.
+    void SetFollow(Runner who)
     {
-        follow = on;
-        if (followButton != null)
+        Runner before = followed;
+        followed = who;
+        follow = who != null;
+        if (who != null && !who.shown)
         {
-            CourseUI.SetButtonText(followButton, on ? "Follow runner: ON" : "Follow runner: OFF");
-            CourseUI.SetButtonColor(followButton, on ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
+            who.shown = true;
+            highlightDirty = true;
         }
+        if (before != null) ShowRunnerButton(before);
+        if (who != null) ShowRunnerButton(who);
+        if (who != null && routesOnly) SetRoutesOnly(false);
         if (background == null) return;
-        if (on) zoom = Mathf.Max(zoom, FollowZoom);
+        if (who != null)
+        {
+            gliding = false;
+            zoom = Mathf.Max(zoom, FollowZoom);
+        }
         else Fit();
+        Apply();
         FollowCenter();
     }
 
-    // The map is put so the followed runner is in the middle (your own, else the first one shown)
+    // The map is put so the followed runner is in the middle
     void FollowCenter()
     {
-        if (!follow || background == null) return;
-        Runner who = null;
-        foreach (Runner r in runners) if (r.shown && r.dot != null && r.dot.gameObject.activeSelf && r.me) { who = r; break; }
-        if (who == null) foreach (Runner r in runners) if (r.shown && r.dot != null && r.dot.gameObject.activeSelf) { who = r; break; }
-        if (who == null) return;
-        Place(who.dot.anchorMin);
+        if (!follow || followed == null || background == null) return;
+        if (followed.dot == null || !followed.dot.gameObject.activeSelf) return;
+        Place(followed.dot.anchorMin);
     }
+
+    const string RunnersCaption = "Click a runner to follow them; box: show or hide";
+    const string LegCaption = "Time on the leg; click to follow, box: show or hide";
 
     void TogglePlay()
     {
@@ -1160,7 +1199,7 @@ public class ContestReplay : MonoBehaviour
             });
         for (int i = 0; i < listed.Count; i++)
             if (listed[i].listLook != null) listed[i].listLook.transform.SetSiblingIndex(i);
-        if (legTimes != null) legTimes.text = raceLeg == 0 ? "Runners (click to show or hide)" : "Time on the leg (click to show or hide)";
+        if (legTimes != null) legTimes.text = raceLeg == 0 ? RunnersCaption : LegCaption;
         // A shorter leg clamps the slider's value, which calls its listener: without settingSlider that switched Route
         // choices back to the replay on every new leg (2026-12-03, the user)
         if (slider != null)
