@@ -604,23 +604,36 @@ public class TvTown
                     d.topZ = (e[1] + e[e.Length - 1]) / 2f;
                 }
         }
-        // Close the corner between a face and the ramp: a face's outer end near the start of a ramp wall gets a
-        // short wall over to it, so the drop beside the deck is walled all the way round
+        // Close the corner between the deck and the ramp: the start of each ramp wall gets a short wall over to the
+        // nearest outer end of a face, or of the passage's edge on a mouth where no face goes on, so the drop beside the
+        // deck is walled all the way round (2026-12-04, Anders: a hole in the wall and railing from the ramp to the top
+        // of the tunnel, once the passage reached the house and that mouth had no face left)
         if (d.rampA != null)
         {
-            int n = d.faces.Count;
-            for (int k = 0; k < n; k++)
+            var ends = new List<(float x, float z)>();
+            foreach (float[] f in d.faces)
             {
-                float[] f = d.faces[k];
                 float da = DistToSeg(f[0], f[1], d.ax, d.az, d.bx, d.bz), db = DistToSeg(f[2], f[3], d.ax, d.az, d.bx, d.bz);
-                float ex = da >= db ? f[0] : f[2], ez = da >= db ? f[1] : f[3];
-                float bestW = 3f, wx = 0f, wz = 0f;
-                foreach (float[] w in new[] { d.rampA, d.rampB })
+                ends.Add(da >= db ? (f[0], f[1]) : (f[2], f[3]));
+            }
+            foreach (float[] c in new[] { a, b })
+                foreach (float s in new[] { -1f, 1f })
+                {
+                    PointOn(c, mid + s * width / 2f, out float ex, out float ez);
+                    bool faced = false;
+                    foreach (float[] f in d.faces)
+                        if (Dist(f[0], f[1], ex, ez) < 0.15f || Dist(f[2], f[3], ex, ez) < 0.15f) faced = true;
+                    if (!faced) ends.Add((ex, ez));
+                }
+            foreach (float[] w in new[] { d.rampA, d.rampB })
+            {
+                float bestW = 3f, bx = 0f, bz = 0f;
+                foreach (var (ex, ez) in ends)
                 {
                     float dw = Dist(ex, ez, w[0], w[1]);
-                    if (dw < bestW) { bestW = dw; wx = w[0]; wz = w[1]; }
+                    if (dw < bestW) { bestW = dw; bx = ex; bz = ez; }
                 }
-                if (bestW < 3f && bestW > 0.2f) d.faces.Add(new[] { ex, ez, wx, wz });
+                if (bestW < 3f && bestW > 0.2f) d.faces.Add(new[] { bx, bz, w[0], w[1] });
             }
         }
         // A face that stops short of a house goes on to its wall (2026-12-03, Anders: a gap of about a metre with

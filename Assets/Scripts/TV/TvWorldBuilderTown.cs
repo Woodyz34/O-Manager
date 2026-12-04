@@ -2396,15 +2396,29 @@ public partial class TvWorldBuilder
                     for (int p = 0; p < parts; p++)
                     {
                         float t = (p + 0.5f) / parts, x = ax + dx * len * t, z = az + dz * len * t, y = H(x, z), pl = len / parts + 0.05f;
+                        // Under a deck: all of it from the passage's own floor, so the roof is one flat slab level with
+                        // the deck (2026-12-04, Anders: the tunnel had two heights, each piece stood on the ground where it was)
+                        bool decked = sp != null && sp.deck != null;
+                        if (decked) y = sp.deck.floor;
                         var b = new TvShapeBuilder(random);
                         foreach (float s in new[] { -1f, 1f })
                         {
                             b.Box(-pl / 2f, -0.4f, s * (W / 2f + 0.2f) - 0.2f, pl / 2f, Top, s * (W / 2f + 0.2f) + 0.2f, concrete);
                             world.solids.Add(new TvSolid { x = x + dz * s * (W / 2f + 0.25f), z = z - dx * s * (W / 2f + 0.25f), r = 0.3f });
                         }
-                        b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.6f, W / 2f + wing, concrete.Shade(0.92f));
-                        // The road's own asphalt on top (2026-11-24, Anders: the tunnel's top was another surface)
-                        b.Box(-pl / 2f, Top + 0.6f, -W / 2f - wing, pl / 2f, Top + 0.64f, W / 2f + wing, TownPaved(x + ox, z + oz));
+                        if (decked)
+                        {
+                            // Its top the deck's: the same asphalt as the roads, just over the deck's ground (2026-12-04,
+                            // Anders: "samma asfalt som på vägar som toppen av tunneln")
+                            b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.58f, W / 2f + wing, concrete.Shade(0.92f));
+                            b.Box(-pl / 2f, Top + 0.58f, -W / 2f - wing, pl / 2f, Top + 0.62f, W / 2f + wing, Asphalt.Shade(0.97f));
+                        }
+                        else
+                        {
+                            b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.6f, W / 2f + wing, concrete.Shade(0.92f));
+                            // The road's own asphalt on top (2026-11-24, Anders: the tunnel's top was another surface)
+                            b.Box(-pl / 2f, Top + 0.6f, -W / 2f - wing, pl / 2f, Top + 0.64f, W / 2f + wing, TownPaved(x + ox, z + oz));
+                        }
                         b.Box(-pl / 2f, Top - 0.05f, -W / 2f, pl / 2f, Top, W / 2f, dark);
                         // A wide one (the road under a deck) stands on rows of square pillars, about 7 m apart each way
                         if (W > 9f && p % 5 == 2)
