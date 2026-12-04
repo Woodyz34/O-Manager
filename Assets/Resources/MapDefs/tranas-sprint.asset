@@ -25,7 +25,7 @@ MonoBehaviour:
   cols: 756
   pointsPath: MapPackages/tranas-sprint/points
   linesPath: MapPackages/tranas-sprint/lines
-  editedAt: 1795807118
+  editedAt: 1796325911
   defaultBackground: map
   backgrounds:
   - id: map

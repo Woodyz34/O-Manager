@@ -25,7 +25,7 @@ MonoBehaviour:
   cols: 150
   pointsPath: MapPackages/stoeryd/points
   linesPath: MapPackages/stoeryd/lines
-  editedAt: 1795806351
+  editedAt: 1796303128
   defaultBackground: map
   backgrounds:
   - id: map

@@ -25,7 +25,7 @@ MonoBehaviour:
   cols: 606
   pointsPath: MapPackages/angarydsprint/points
   linesPath: MapPackages/angarydsprint/lines
-  editedAt: 1795807291
+  editedAt: 1796325933
   defaultBackground: map
   backgrounds:
   - id: map

@@ -25,7 +25,7 @@ MonoBehaviour:
   cols: 670
   pointsPath: MapPackages/illern/points
   linesPath: MapPackages/illern/lines
-  editedAt: 1795805724
+  editedAt: 1796325822
   defaultBackground: map
   backgrounds:
   - id: map

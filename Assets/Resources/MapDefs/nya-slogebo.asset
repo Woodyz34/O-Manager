@@ -25,7 +25,7 @@ MonoBehaviour:
   cols: 335
   pointsPath: MapPackages/nya-slogebo/points
   linesPath: MapPackages/nya-slogebo/lines
-  editedAt: 1795723165
+  editedAt: 1796303110
   defaultBackground: map
   backgrounds:
   - id: map

@@ -25,7 +25,7 @@ MonoBehaviour:
   cols: 219
   pointsPath: MapPackages/angarydsforest/points
   linesPath: MapPackages/angarydsforest/lines
-  editedAt: 1795806808
+  editedAt: 1796325951
   defaultBackground: map
   backgrounds:
   - id: map
