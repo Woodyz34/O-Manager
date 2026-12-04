@@ -49,6 +49,8 @@ public class RunTerrain
     // The paths and paved ways of a town as the map draws them: where one runs, the 2D grid's 2 m cells do not shut it
     // (only the 3D walls, fences, houses and water do)
     const WorldLineKind TownPathKind = (WorldLineKind)255;
+    // The walls round a deck (TvTown.Deck faces): shut even beside the deck's own tunnel lines (ways)
+    const WorldLineKind DeckWallKind = (WorldLineKind)249;
 
     // The 2D race's own grid: on a sprint map it says where the runner may go (2026-11-20). Null when the scene has none.
     readonly TvPassable passable;
@@ -104,7 +106,7 @@ public class RunTerrain
             // The walls round a deck (TvTown.Deck faces, and the corners over to its ramp): nobody walks off the deck
             // through them down to the street (2026-12-04, Anders at Ängaryd: the runner went through the railing)
             foreach (TvTown.Deck d in town.decks)
-                foreach (float[] f in d.faces) all.Add((WorldLineKind.HighWall, f));
+                foreach (float[] f in d.faces) all.Add((DeckWallKind, f));
             foreach (float[] xy in town.stairs) all.Add((TownStairsKind, xy));
             foreach (TvBridges.PathLine path in town.paths)
             {
@@ -615,6 +617,14 @@ public class RunTerrain
         List<int> near = BucketAt((ax + bx) / 2f, (az + bz) / 2f);
         if (near == null) return false;
         bool any = false;
+        // A deck's walls first: the deck's own tunnel lines run along them, and on a way nothing else is in the way
+        foreach (int index in near)
+        {
+            Piece p = pieces[index];
+            if (p.kind != DeckWallKind || !Intersect(ax, az, bx, bz, p.ax, p.az, p.bx, p.bz)) continue;
+            blocked = true;
+            return true;
+        }
         // Through a tunnel, over a bridge or on stairs nothing is in the way
         foreach (int index in near)
         {
@@ -633,7 +643,7 @@ public class RunTerrain
                 case WorldLineKind.RuinedFence: h = 0.6f; break;
                 case WorldLineKind.Log: h = 0.45f; break;
                 case WorldLineKind.Cliff: case WorldLineKind.HighFence: case WorldLineKind.HighWall:
-                case WorldLineKind.Hedge: case WorldLineKind.Barrier: case CourseLineKind: h = -1f; break;
+                case WorldLineKind.Hedge: case WorldLineKind.Barrier: case CourseLineKind: case DeckWallKind: h = -1f; break;
                 case WorldLineKind.SmallCliff: h = -2f; break;
                 default: continue;
             }
@@ -657,7 +667,7 @@ public class RunTerrain
     // Lines nobody gets over or through
     static bool Impassable(WorldLineKind k) =>
         k == WorldLineKind.Cliff || k == WorldLineKind.HighFence || k == WorldLineKind.HighWall || k == WorldLineKind.Hedge
-        || k == WorldLineKind.Barrier || k == CourseLineKind;
+        || k == WorldLineKind.Barrier || k == CourseLineKind || k == DeckWallKind;
 
     // Even-odd test: is (x, z) inside the closed ring xy (x0, z0, x1, z1, ...)?
     static bool Inside(float[] xy, float x, float z)

@@ -259,7 +259,9 @@ public class RunPlayer : MonoBehaviour
                 // ramp onto a deck the side is no mouth either, and the runner was taken down into the passage and could
                 // not get back to the ramp, 2026-12-04, Anders at Ängaryd)
                 float feet = world.GroundY(e, n), floor = world.GroundY(ne, nn, false);
-                overTunnel = Mathf.Abs(feet - now.roof) < Mathf.Abs(feet - floor);
+                // Over a deck's passage walls there is only the roof's level (a tie went to the floor, and the runner
+                // was trapped on the slope there, 2026-12-04)
+                overTunnel = (now.deck && now.edge) || Mathf.Abs(feet - now.roof) <= Mathf.Abs(feet - floor);
             }
             double de = ne - e, dn = nn - n;
             double pe = e, pn = n;
