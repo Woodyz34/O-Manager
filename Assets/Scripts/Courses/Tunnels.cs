@@ -37,6 +37,7 @@ public static class Tunnels
         public bool tagged;              // multi-level tags close its ends: open the way right through them
         public bool mouths;              // two tunnel point symbols (an older forest map): a way from one to the other
         public bool lone;                // one side line on a sprint map, nothing to pair it with (see LevelEdge)
+        public bool deck;                // the passage under a deck between two tagged mouth lines: its sides are the deck's
     }
 
     struct Tag
@@ -361,7 +362,42 @@ public static class Tunnels
             Vector2 across = new Vector2(-outward[i].y, outward[i].x);
             float pa0 = Vector2.Dot(sides[i].from, across), pa1 = Vector2.Dot(sides[i].to, across);
             float pb0 = Vector2.Dot(sides[best].from, across), pb1 = Vector2.Dot(sides[best].to, across);
+            // Where the two mouths overlap, and on to a house just beside it (2026-12-04, Anders: a line drawn from the
+            // deck above went out sideways past the passage, through the gap left before the house, down to the ground
+            // below; the 3D deck the same, TvTown.MakeDeck)
             float olo = Mathf.Max(Mathf.Min(pa0, pa1), Mathf.Min(pb0, pb1)), ohi = Mathf.Min(Mathf.Max(pa0, pa1), Mathf.Max(pb0, pb1));
+            {
+                Vector2 ma = (sides[i].from + sides[i].to) / 2f, mb = (sides[best].from + sides[best].to) / 2f;
+                float c0 = Vector2.Dot((ma + mb) / 2f, across);
+                float ExtendTo(float edge, float sign)
+                {
+                    // To the house's outline where the map has one (its cells stand up to a cell off it)
+                    var dists = new List<float>();
+                    foreach (float f in new[] { 0.25f, 0.5f, 0.75f })
+                    {
+                        Vector2 m = Vector2.Lerp(ma, mb, f);
+                        Vector2 q = m + across * (edge - Vector2.Dot(m, across));
+                        float t = RayToHouse(layer, q, across * sign, 2.6f);
+                        if (t >= 0f) dists.Add(t);
+                    }
+                    if (dists.Count >= 2) { dists.Sort(); return edge + sign * dists[dists.Count / 2]; }
+                    for (float st = 0.25f; st <= 2.6f; st += 0.25f)
+                    {
+                        float along = edge + sign * st;
+                        int hits = 0;
+                        foreach (float f in new[] { 0.25f, 0.5f, 0.75f })
+                        {
+                            Vector2 m = Vector2.Lerp(ma, mb, f);
+                            Vector2 q = m + across * (along - Vector2.Dot(m, across));
+                            if ((layer.At(q.x, q.y) & MapImport.WorldCell.BaseMask) == MapImport.WorldCell.Building) hits++;
+                        }
+                        if (hits >= 2) return along - sign * 0.25f;
+                    }
+                    return edge;
+                }
+                if (ohi > c0) ohi = ExtendTo(ohi, 1f);
+                if (olo < c0) olo = ExtendTo(olo, -1f);
+            }
             float mid = (olo + ohi) / 2f, half = Mathf.Max(3f, ohi - olo) / 2f;
             Vector2 OnLine((Vector2 from, Vector2 to) c)
             {
@@ -372,7 +408,7 @@ public static class Tunnels
             Vector2 pa = OnLine(sides[i]), pb = OnLine(sides[best]);
             Vector2 dir = (pb - pa).normalized * 1.5f;
             tunnels.Add(new Tunnel { a1 = pa - across * half - dir, a2 = pb - across * half + dir, b1 = pa + across * half - dir, b2 = pb + across * half + dir,
-                                     walls = true, tagged = true });
+                                     walls = true, tagged = true, deck = true });
         }
         if (mouths.Count == 0) return;
         // The mouth lines are level edges (closed, the tunnel opens its own way through them); the deck's other lines go
@@ -396,6 +432,31 @@ public static class Tunnels
             if (NearMouth(sides[k].from) && NearMouth(sides[k].to)) drop[k] = true;
         }
         for (int k = n - 1; k >= 0; k--) if (drop[k]) sides.RemoveAt(k);
+    }
+
+    // How far from p going dir the first house outline of the map is, up to max metres (-1: none)
+    static float RayToHouse(MapImport.WorldLayer layer, Vector2 p, Vector2 dir, float max)
+    {
+        float best = -1f;
+        if (layer?.areas == null) return best;
+        foreach (MapImport.WorldArea ar in layer.areas)
+        {
+            if (ar.kind != MapImport.WorldAreaKind.House || ar.xy == null || ar.xy.Length < 6) continue;
+            if (p.x < ar.minE - max || p.x > ar.maxE + max || p.y < ar.minN - max || p.y > ar.maxN + max) continue;
+            float[] xy = ar.xy;
+            int n = xy.Length / 2;
+            for (int k = 0; k < n; k++)
+            {
+                Vector2 a = new Vector2(xy[2 * k], xy[2 * k + 1]), b = new Vector2(xy[2 * ((k + 1) % n)], xy[2 * ((k + 1) % n) + 1]);
+                Vector2 e = b - a;
+                float den = dir.x * e.y - dir.y * e.x;
+                if (Mathf.Abs(den) < 1e-6f) continue;
+                float t = ((a.x - p.x) * e.y - (a.y - p.y) * e.x) / den, u = ((a.x - p.x) * dir.y - (a.y - p.y) * dir.x) / den;
+                if (t < 0f || t > max || u < 0f || u > 1f) continue;
+                if (best < 0f || t < best) best = t;
+            }
+        }
+        return best;
     }
 
     // Tag lines at the ends of a tunnel are its mouths: the tunnel gets the way right through them. Tag lines facing
@@ -779,7 +840,8 @@ public static class Tunnels
         HashSet<Vector2Int> passage = new HashSet<Vector2Int>();
         for (int k = 0; k <= acrossSteps; k++)
         {
-            float across = acrossSteps <= 2 ? 0.5f : Mathf.Lerp(0.15f, 0.85f, k / (float)acrossSteps);
+            // (under a deck all of it, to its sides: the deck above has no room beside it to step down to the ground)
+            float across = acrossSteps <= 2 ? 0.5f : t.deck ? Mathf.Lerp(0.03f, 0.97f, k / (float)acrossSteps) : Mathf.Lerp(0.15f, 0.85f, k / (float)acrossSteps);
             Vector2Int last = new Vector2Int(int.MinValue, 0);
             for (int i = 0; i <= alongSteps; i++)
             {

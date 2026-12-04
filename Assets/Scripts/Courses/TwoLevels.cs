@@ -99,6 +99,22 @@ public class TwoLevels
     // May a runner on (fx, fy) at level 'level' step to (tx, ty)? 'next' is its level there.
     public bool Step(int fx, int fy, int level, int tx, int ty, out int next)
     {
+        // A diagonal step past a way's corner or between two of its own cells on a slanting line (a tag line of cells
+        // touching at their corners) must be one that could be taken as two straight steps, one way round or the
+        // other (2026-12-04, Anders: from the road on the upper level a line was drawn out of the tunnel's mouth below,
+        // slipping diagonally between the cells of the tag line)
+        if (fx != tx && fy != ty && (IsWay(fx, fy) || IsWay(tx, ty) || IsWay(tx, fy) || IsWay(fx, ty)))
+        {
+            if (StepOne(fx, fy, level, tx, fy, out int mid1) && StepOne(tx, fy, mid1, tx, ty, out next)) return true;
+            if (StepOne(fx, fy, level, fx, ty, out int mid2) && StepOne(fx, ty, mid2, tx, ty, out next)) return true;
+            next = 0;
+            return false;
+        }
+        return StepOne(fx, fy, level, tx, ty, out next);
+    }
+
+    bool StepOne(int fx, int fy, int level, int tx, int ty, out int next)
+    {
         next = 0;
         if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) return true;
         int fromKey = fy * cols + fx, toKey = ty * cols + tx;

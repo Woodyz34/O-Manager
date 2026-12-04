@@ -489,7 +489,45 @@ public class TvTown
         float ux = -oz[i], uz = ox[i];
         float a0 = a[0] * ux + a[1] * uz, a1 = a[a.Length - 2] * ux + a[a.Length - 1] * uz;
         float b0 = b[0] * ux + b[1] * uz, b1 = b[b.Length - 2] * ux + b[b.Length - 1] * uz;
+        // The covered passage where the two mouths overlap, and on to a house just beside it: the house's wall is the
+        // passage's side (2026-12-04, Anders: "kolla så att det är tunnel hela den sträckan kartan säger", a gap of
+        // open ground was left between the passage and the house)
         float lo = Math.Max(Math.Min(a0, a1), Math.Min(b0, b1)), hi = Math.Min(Math.Max(a0, a1), Math.Max(b0, b1));
+        {
+            float cx0 = (a[0] + a[a.Length - 2] + b[0] + b[b.Length - 2]) / 4f, cz0 = (a[1] + a[a.Length - 1] + b[1] + b[b.Length - 1]) / 4f;
+            float c0 = cx0 * ux + cz0 * uz;
+            float ExtendTo(float edge, float sign)
+            {
+                // To the house's outline where the map has one (its cells stand up to a cell off it)
+                var dists = new List<float>();
+                foreach (float f in new[] { 0.25f, 0.5f, 0.75f })
+                {
+                    float mx = (a[0] + a[a.Length - 2]) / 2f * (1f - f) + (b[0] + b[b.Length - 2]) / 2f * f;
+                    float mz = (a[1] + a[a.Length - 1]) / 2f * (1f - f) + (b[1] + b[b.Length - 1]) / 2f * f;
+                    float m = mx * ux + mz * uz, px = mx + ux * (edge - m), pz = mz + uz * (edge - m);
+                    float t = RayToHouse(layer, px, pz, ux * sign, uz * sign, 2.6f);
+                    if (t >= 0f) dists.Add(t);
+                }
+                if (dists.Count >= 2) { dists.Sort(); return edge + sign * dists[dists.Count / 2]; }
+                for (float s = 0.25f; s <= 2.6f; s += 0.25f)
+                {
+                    float along = edge + sign * s;
+                    int hits = 0;
+                    foreach (float f in new[] { 0.25f, 0.5f, 0.75f })
+                    {
+                        // across the passage (between the two mouths) at this distance along the mouths
+                        float mx = (a[0] + a[a.Length - 2]) / 2f * (1f - f) + (b[0] + b[b.Length - 2]) / 2f * f;
+                        float mz = (a[1] + a[a.Length - 1]) / 2f * (1f - f) + (b[1] + b[b.Length - 1]) / 2f * f;
+                        float m = mx * ux + mz * uz, px = mx + ux * (along - m), pz = mz + uz * (along - m);
+                        if ((layer.At(px, pz) & WorldCell.BaseMask) == WorldCell.Building) hits++;
+                    }
+                    if (hits >= 2) return along - sign * 0.25f;
+                }
+                return edge;
+            }
+            if (hi > c0) hi = ExtendTo(hi, 1f);
+            if (lo < c0) lo = ExtendTo(lo, -1f);
+        }
         float mid = (lo + hi) / 2f, width = Math.Max(3f, hi - lo);
         // The passage's middle on each mouth line
         float PointOn(float[] c, float along, out float px, out float pz)
@@ -612,6 +650,30 @@ public class TvTown
             }
         }
         return d;
+    }
+
+    // How far from (x, z) going (dx, dz) the first house outline of the map is, up to max metres (-1: none)
+    static float RayToHouse(WorldLayer layer, float x, float z, float dx, float dz, float max)
+    {
+        float best = -1f;
+        if (layer?.areas == null) return best;
+        foreach (WorldArea ar in layer.areas)
+        {
+            if (ar.kind != WorldAreaKind.House || ar.xy == null || ar.xy.Length < 6) continue;
+            if (x < ar.minE - max || x > ar.maxE + max || z < ar.minN - max || z > ar.maxN + max) continue;
+            float[] p = ar.xy;
+            int n = p.Length / 2;
+            for (int k = 0; k < n; k++)
+            {
+                float ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * ((k + 1) % n)], bz = p[2 * ((k + 1) % n) + 1];
+                float ex = bx - ax, ez = bz - az, den = dx * ez - dz * ex;
+                if (Math.Abs(den) < 1e-6f) continue;
+                float t = ((ax - x) * ez - (az - z) * ex) / den, u = ((ax - x) * dz - (az - z) * dx) / den;
+                if (t < 0f || t > max || u < 0f || u > 1f) continue;
+                if (best < 0f || t < best) best = t;
+            }
+        }
+        return best;
     }
 
     // The walls (and fences) of the map with an end within 3 m of (x, z): each one's points from that end
