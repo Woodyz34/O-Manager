@@ -10,6 +10,8 @@ public interface IPackRunner
     int RelayLeg { get; }          // the leg the runner is on, -1 when not in a relay
     int RelayControl { get; }      // the control the runner is heading for (1 = first control)
     bool RelayRunning { get; }     // out on the course and moving, not drawing, waiting or done
+    int RelayPunches { get; }      // how many controls the runner has punched (counts up at every real punch, TvPunchLog)
+    Vector3 RelayPunchedAt { get; } // the world position of the control it punched last
     string RunnerLabel { get; }
 }
 

@@ -349,7 +349,12 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public float relayProgress { get; set; }
     [Networked] public NetworkBool relayRunning { get; set; }
     [Networked] public NetworkBool relayMistake { get; set; }   // the runner is making a mistake right now, shown on the map of a TV production
-    [Networked] public NetworkBool relayLost { get; set; }      // the runner is off the plan right now (no TV punch); relayMistake only once it is a real mistake
+    [Networked] public NetworkBool relayLost { get; set; }      // the runner is off the plan right now; relayMistake only once it is a real mistake
+    // Every real punch on a relay leg, told by the runner's own game (RelayRace.OnControlReached): the count goes up by
+    // one and relayPunchedAt is the control punched. The TV shows another player's runner punching only from this,
+    // never from being near the control (TvPunchLog, 2026-12-04)
+    [Networked] public int relayPunches { get; set; }
+    [Networked] public Vector3 relayPunchedAt { get; set; }
     // TV production of a relay with TV controls (TvDirector): what the host puts on TV. 0 = nothing (the race runs at
     // full pace), else TvDirector's number of the TV shot. Everyone slows the race down while something is on.
     [Networked] public int tvShot { get; set; }
@@ -406,6 +411,8 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     public int RelayLeg => IsValidRunner ? relayLeg : -1;
     public int RelayControl => IsValidRunner ? relayControl : 0;
     public bool RelayRunning => IsValidRunner && relayRunning;
+    public int RelayPunches => IsValidRunner ? relayPunches : 0;
+    public Vector3 RelayPunchedAt => IsValidRunner ? relayPunchedAt : Vector3.zero;
     public string RunnerLabel
     {
         get

@@ -27,7 +27,9 @@ public class TvStickFigure
     // Going up to the flag to punch (TvWorldView.ToThePunch): 0 = on its route, 1 = to the flag, 2 = back to the route
     public int punch;
     public bool punched, tracked, finishing;
-    public bool mayPunch = true;   // false while it only passes the control on the way to another one
+    // The runner's real punch of this control (TvPunchLog number, 0 = none) and the last one the figure has shown: it
+    // goes up to the flag only for a real punch it has not shown yet, never for being near the control
+    public int realPunch, shownPunch;
     public bool everPunched;    // has touched the punching unit on this pass (for the split time on TV)
     public float shownX, shownZ, realX, realZ, headX, headZ, punchedAt, swerveX, swerveZ;
     public float nearest = float.MaxValue;

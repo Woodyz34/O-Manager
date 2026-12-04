@@ -628,6 +628,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
     public void OnControlReached(AgentMovement agent)
     {
         int last = pathfinding.controlPoints.Count - 1;
+        TellPunch(agent);
         RecordPunch(agent, agent.currentKontroll);
         if (agent.currentKontroll < last)
         {
@@ -676,6 +677,19 @@ public class RelayRace : MonoBehaviour, IRaceStats
         {
             OnAllFinishedLeg(agent);
         }
+    }
+
+    // Tells everyone that the runner punched the control it was heading for, and which one (its position), so the TV
+    // shows the runner going up to it and punching, in every player's game (TvPunchLog). The position goes first: both
+    // go out in the same tick.
+    void TellPunch(AgentMovement agent)
+    {
+        NetworkPlayer np = agent.GetComponent<NetworkPlayer>();
+        if (np == null || np.Object == null || !np.Object.HasStateAuthority) return;
+        int index = agent.currentKontroll;
+        if (index < 0 || index >= pathfinding.controlPoints.Count || pathfinding.controlPoints[index] == null) return;
+        np.relayPunchedAt = pathfinding.controlPoints[index].position;
+        np.relayPunches++;
     }
 
     // The team clock at the start and at every common control (the ones every team runs) and the finish, for the split

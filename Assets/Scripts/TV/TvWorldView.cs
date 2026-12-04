@@ -649,7 +649,9 @@ public class TvWorldView : MonoBehaviour
         public Color color;
         public float x, z;      // metres from the control, east and north
         public bool finishing;  // finished in the race already: runs the last metres to the finish unit on its own
-        public bool mayPunch;   // on its way to this control; a runner only passing by does not go up to the flag
+        // The runner's own game punched this control (TvPunchLog number, 0 = not): only then does the figure go up to
+        // the flag and punch. A runner passing by, heading elsewhere or still looking for it does not.
+        public int punch;
     }
 
     readonly Dictionary<object, TvStickFigure> figures = new Dictionary<object, TvStickFigure>();
@@ -698,9 +700,11 @@ public class TvWorldView : MonoBehaviour
                 figure = new TvStickFigure(transform, r.label, r.color, (int)MondayRelay.Hash(who), female);
                 figures[r.key] = figure;
                 figureRunner[r.key] = who;
+                // Comes into the picture after its punch here, well away from the control: that punch is long done
+                figure.shownPunch = TvPunchLog.DoneWhenSeenFirst(r.punch, Mathf.Sqrt(r.x * r.x + r.z * r.z));
             }
             figure.finishing = r.finishing;
-            figure.mayPunch = r.mayPunch || r.finishing;
+            figure.realPunch = r.punch;
             ToThePunch(figure, r.x, r.z);
             // Round the trees and stones with room to spare, and smoothly: the runner swerves, it does not bump
             float px = figure.shownX, pz = figure.shownZ;
@@ -823,12 +827,15 @@ public class TvWorldView : MonoBehaviour
                 // however it turns on its way out.
                 if (toUnit > 45f) { f.punched = false; f.nearest = float.MaxValue; }
             }
-            else
+            if (toUnit < f.nearest) f.nearest = toUnit;
+            // Up to the flag only when the runner's own game has punched this control (2026-12-04, Anders: other
+            // players' runners ran past; never from being near it, never the wrong control, not while still looking
+            // for it). A finisher runs in to the finish unit.
+            if (TvPunchLog.GoPunch(f.realPunch, f.shownPunch, f.finishing, f.punched))
             {
-                // Every runner that comes near punches: within 16 m whatever way it is heading, or when it has
-                // passed its nearest point a little further off
-                if (toUnit < f.nearest) f.nearest = toUnit;
-                if (f.mayPunch && (toUnit < 16f || (f.nearest < 32f && toUnit > f.nearest + 1.5f) || f.finishing)) f.punch = 1;
+                f.punch = 1;
+                if (f.realPunch != 0) f.shownPunch = f.realPunch;
+                f.nearest = toUnit;
             }
             if (toUnit > 45f && !f.punched) f.nearest = float.MaxValue;
         }
