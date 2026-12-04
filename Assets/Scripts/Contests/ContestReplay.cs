@@ -574,7 +574,8 @@ public class ContestReplay : MonoBehaviour
             }
             return;
         }
-        Runner who = listHover ?? mapHover;
+        // The picked runner stays highlighted, leg after leg, until clicked again (2026-12-04, the user)
+        Runner who = listHover ?? mapHover ?? followed;
         if (who == highlighted && !highlightDirty) return;
         highlighted = who;
         highlightDirty = false;
@@ -887,7 +888,7 @@ public class ContestReplay : MonoBehaviour
                 if (on) listHover = runner;
                 else if (listHover == runner) listHover = null;
             });
-            HoverTip.Add(b, "Click to follow this runner on the map, again to stop. The box at the right shows or hides them.");
+            HoverTip.Add(b, "Click to pick this runner: their line stays highlighted on every leg, and the replay follows them. Click again to let go. The box at the right shows or hides them.");
             ShowRunnerButton(runner);
         }
 
@@ -971,7 +972,10 @@ public class ContestReplay : MonoBehaviour
         routesOnly = on;
         if (routesButton != null) CourseUI.SetButtonText(routesButton, on ? "Replay" : "Route choices");
         if (titleText != null) titleText.text = on ? "Route choices" : "Replay";
-        if (on && follow) SetFollow(null);
+        // The picked runner stays picked: highlighted in Route choices, followed in the replay
+        bool wasFollowing = follow;
+        follow = !on && followed != null;
+        if (follow && background != null) { gliding = false; zoom = Mathf.Max(zoom, FollowZoom); }
         if (on && raceLeg == 0 && raceLegs > 0)
         {
             ShowRaceLeg(1);
@@ -980,16 +984,19 @@ public class ContestReplay : MonoBehaviour
         time = on ? endTime : 0f;
         playing = !on;
         if (playButton != null) CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
+        if (wasFollowing && !follow) Fit();
         Apply();
     }
 
-    // Follows the runner (null: nobody). Following needs the replay, so Route choices turns into the replay of the
-    // same leg; a hidden runner is shown.
+    // Picks the runner (null: nobody): highlighted on the map, in Route choices too and on every leg, and followed by
+    // the map while the replay plays. Route choices stays Route choices (2026-12-04, the user). A hidden runner is shown.
     void SetFollow(Runner who)
     {
         Runner before = followed;
+        bool wasFollowing = follow;
         followed = who;
-        follow = who != null;
+        follow = who != null && !routesOnly;
+        highlightDirty = true;
         if (who != null && !who.shown)
         {
             who.shown = true;
@@ -997,14 +1004,13 @@ public class ContestReplay : MonoBehaviour
         }
         if (before != null) ShowRunnerButton(before);
         if (who != null) ShowRunnerButton(who);
-        if (who != null && routesOnly) SetRoutesOnly(false);
         if (background == null) return;
-        if (who != null)
+        if (follow)
         {
             gliding = false;
             zoom = Mathf.Max(zoom, FollowZoom);
         }
-        else Fit();
+        else if (wasFollowing) Fit();
         Apply();
         FollowCenter();
     }
@@ -1017,8 +1023,8 @@ public class ContestReplay : MonoBehaviour
         Place(followed.dot.anchorMin);
     }
 
-    const string RunnersCaption = "Click a runner to follow them; box: show or hide";
-    const string LegCaption = "Time on the leg; click to follow, box: show or hide";
+    const string RunnersCaption = "Click a runner to pick them; box: show or hide";
+    const string LegCaption = "Time on the leg; click to pick, box: show or hide";
 
     void TogglePlay()
     {
