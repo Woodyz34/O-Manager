@@ -101,8 +101,9 @@ public partial class TvWorldBuilder
             float yaw = (float)Math.Atan2(-dz, dx), mx = (c[0] + c[2]) / 2f, mz = (c[1] + c[3]) / 2f;
             float foot = dp.floor - 0.4f, top = dp.top + 0.35f;
             var b = new TvShapeBuilder(random);
-            b.Box(-len / 2f, 0f, -0.25f, len / 2f, top - foot, 0.25f, concrete);
-            b.Box(-len / 2f - 0.05f, top - foot, -0.32f, len / 2f + 0.05f, top - foot + 0.12f, 0.32f, concrete.Shade(0.9f));
+            // A little past each end, into the walls it meets: no slit of sky at the corners (2026-12-04)
+            b.Box(-len / 2f - 0.25f, 0f, -0.25f, len / 2f + 0.25f, top - foot, 0.25f, concrete);
+            b.Box(-len / 2f - 0.3f, top - foot, -0.32f, len / 2f + 0.3f, top - foot + 0.12f, 0.32f, concrete.Shade(0.9f));
             townBuiltMesh.Add(b.Done(), mx, foot, mz, 1f, 1f, 1f, yaw);
             int posts = Math.Max(1, (int)Math.Round(len / 1.5f));
             for (int i = 0; i <= posts; i++)
@@ -398,10 +399,10 @@ public partial class TvWorldBuilder
                 AsphaltAt(k, 1f);
                 return;
             }
-            // The ramp, and the corners just outside its walls (under the wall itself): the ground stays at the ramp's
+            // The ramp, and the corners on its walls' lines: the ground stays at the ramp's
             // height right up to the wall, not sloping down into a trough along its foot (2026-12-04, Anders: "gropar i
             // kanterna av murarna")
-            if (dp.ramp != null && (TvTown.InPolygon(dp.ramp, x, z) || TvTown.DistToRing(dp.ramp, x, z) <= 0.3f))
+            if (dp.ramp != null && (TvTown.InPolygon(dp.ramp, x, z) || TvTown.DistToRing(dp.ramp, x, z) <= 0.15f))
             {
                 F[k] = Lerp(dp.footLand, dp.top, dp.RampShare(x, z));
                 clear[k] = -1f;
@@ -438,7 +439,7 @@ public partial class TvWorldBuilder
             }
         }
         foreach (float[] w in wedges)
-            if ((TvTown.InPolygon(w, x, z) || TvTown.DistToRing(w, x, z) <= 0.3f)) return true;
+            if (TvTown.InPolygon(w, x, z)) return true;
         return false;
     }
 

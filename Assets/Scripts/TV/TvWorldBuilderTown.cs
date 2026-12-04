@@ -2411,8 +2411,10 @@ public partial class TvWorldBuilder
                         {
                             // Its top the deck's: the same asphalt as the roads, just over the deck's ground (2026-12-04,
                             // Anders: "samma asfalt som på vägar som toppen av tunneln")
-                            b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.58f, W / 2f + wing, concrete.Shade(0.92f));
-                            b.Box(-pl / 2f, Top + 0.58f, -W / 2f - wing, pl / 2f, Top + 0.62f, W / 2f + wing, Asphalt.Shade(0.9f));
+                            // a hair under the deck's own ground, so where the two meet there is no edge to see, only the
+                            // deck's ground going on over the slab (2026-12-04, Anders: a seam and another asphalt)
+                            b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.53f, W / 2f + wing, concrete.Shade(0.92f));
+                            b.Box(-pl / 2f, Top + 0.53f, -W / 2f - wing, pl / 2f, Top + 0.57f, W / 2f + wing, Asphalt.Shade(0.95f));
                         }
                         else
                         {
