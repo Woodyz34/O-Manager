@@ -2703,8 +2703,118 @@ public partial class TvWorldBuilder
         return r ?? c;
     }
 
+    // ---- High walls: one even top along a wall (2026-12-04, Anders: "om man har murar bredvid varandra längs en
+    // linje så vill jag att alla har liknande höjd ... inte tandmönster") ----
+    // Each 1.2 m piece's top was worked out on its own: a free-standing wall 1.8 m over the ground, a wall holding a
+    // drop of half a metre or more 0.35 m over its high side. Along a wall whose drop came and went round half a metre
+    // the pieces jumped between the two, and the railing came and went with the drop. Now the walls that carry on one
+    // another along a line (ends within 0.6 m, turning less than 35 degrees) are one wall: the top goes smoothly from
+    // 1.8 m over the ground where nothing drops to 0.35 m over the high side where it drops a metre and a half
+    // (top = high side + max(0.35, 1.8 - drop)), averaged over the group's pieces within 2.5 m, and the railing is on all
+    // of it or none.
+    Dictionary<float[], (float[] lo, float[] top, bool rail)> wallPlan;
+
+    Dictionary<float[], (float[] lo, float[] top, bool rail)> PlanWalls()
+    {
+        var plan = new Dictionary<float[], (float[] lo, float[] top, bool rail)>();
+        var walls = new List<float[]>();
+        foreach (var line in lines) if (line.kind == WorldLineKind.HighWall && line.xz.Length >= 4) walls.Add(line.xz);
+        int n = walls.Count;
+        // End directions, pointing out of the line at each end
+        (float x, float z, float dx, float dz) End(float[] c, bool last)
+        {
+            int a = last ? c.Length - 2 : 0, b = last ? c.Length - 4 : 2;
+            float dx = c[a] - c[b], dz = c[a + 1] - c[b + 1], l = (float)Math.Sqrt(dx * dx + dz * dz);
+            return l < 1e-4f ? (c[a], c[a + 1], 0f, 0f) : (c[a], c[a + 1], dx / l, dz / l);
+        }
+        var group = new int[n];
+        for (int i = 0; i < n; i++) group[i] = i;
+        int Root(int i) { while (group[i] != i) i = group[i] = group[group[i]]; return i; }
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++)
+                foreach (bool ei in new[] { false, true })
+                    foreach (bool ej in new[] { false, true })
+                    {
+                        var p = End(walls[i], ei);
+                        var q = End(walls[j], ej);
+                        if ((p.x - q.x) * (p.x - q.x) + (p.z - q.z) * (p.z - q.z) > 0.36f) continue;
+                        // Carrying on: the two ends point at each other
+                        if (-(p.dx * q.dx + p.dz * q.dz) < 0.82f) continue;
+                        group[Root(i)] = Root(j);
+                    }
+        var pieces = new List<(int wall, float x, float z, float lo, float raw, float hi, float drop)>();
+        var counts = new int[n];
+        for (int w = 0; w < n; w++)
+        {
+            float[] c = walls[w];
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
+                float seg = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+                if (seg < 0.05f) continue;
+                int count = Math.Max(1, (int)Math.Round(seg / 1.2f));
+                float yaw = (float)Math.Atan2(bz - az, bx - ax);
+                float wnx = (float)Math.Sin(yaw), wnz = -(float)Math.Cos(yaw);
+                for (int i = 0; i < count; i++)
+                {
+                    float f = (i + 0.5f) / count;
+                    float x = Lerp(ax, bx, f), z = Lerp(az, bz, f);
+                    // Each side's ground a little out from the wall (the ground is cut along it, CutSteps)
+                    float g0 = Math.Max(H(x + wnx * 0.8f, z + wnz * 0.8f), H(x + wnx * 1.5f, z + wnz * 1.5f)),
+                          g1 = Math.Max(H(x - wnx * 0.8f, z - wnz * 0.8f), H(x - wnx * 1.5f, z - wnz * 1.5f));
+                    float lo = Math.Min(Math.Min(g0, g1), H(x, z)), hi = Math.Max(g0, g1);
+                    float drop = hi - lo;
+                    pieces.Add((w, x, z, lo, hi + Math.Max(0.35f, 1.8f - drop), hi, drop));
+                    counts[w]++;
+                }
+            }
+        }
+        // Smooth along each group, railing for the group
+        var railOf = new Dictionary<int, bool>();
+        for (int k = 0; k < pieces.Count; k++)
+        {
+            int g = Root(pieces[k].wall);
+            if (input.town != null && pieces[k].drop >= 1f) railOf[g] = true;
+        }
+        var byGroup = new Dictionary<int, List<int>>();
+        for (int k = 0; k < pieces.Count; k++)
+        {
+            int g = Root(pieces[k].wall);
+            if (!byGroup.TryGetValue(g, out var list)) byGroup[g] = list = new List<int>();
+            list.Add(k);
+        }
+        var top = new float[pieces.Count];
+        foreach (var kv in byGroup)
+        {
+            List<int> list = kv.Value;
+            foreach (int k in list)
+            {
+                float sum = 0f, wsum = 0f;
+                foreach (int o in list)
+                {
+                    float dx = pieces[o].x - pieces[k].x, dz = pieces[o].z - pieces[k].z, d = (float)Math.Sqrt(dx * dx + dz * dz);
+                    if (d > 2.5f) continue;
+                    float wt = 1f - d / 3f;
+                    sum += pieces[o].raw * wt;
+                    wsum += wt;
+                }
+                top[k] = Math.Max(sum / Math.Max(1e-4f, wsum), pieces[k].hi + 0.2f);
+            }
+        }
+        int at = 0;
+        for (int w = 0; w < n; w++)
+        {
+            var lo = new float[counts[w]];
+            var tp = new float[counts[w]];
+            for (int i = 0; i < counts[w]; i++, at++) { lo[i] = pieces[at].lo; tp[i] = top[at]; }
+            plan[walls[w]] = (lo, tp, railOf.ContainsKey(Root(w)));
+        }
+        return plan;
+    }
+
     void Structures()
     {
+        wallPlan = null;
         TvColor stone = TvColor.Hex("#7e7b74"), wood = TvColor.Hex("#6a5a48"), pole = TvColor.Hex("#4e4033"), wire = TvColor.Hex("#2b2b2b"),
             steel = TvColor.Hex("#8c9094"), house = TvColor.Hex("#b4472f"), roof = TvColor.Hex("#3f3b38");
         TvColor grey = TvColor.Hex("#857d70"), wireC = TvColor.Hex("#9a9a94");
@@ -2745,39 +2855,47 @@ public partial class TvWorldBuilder
                     break;
                 }
                 case WorldLineKind.HighWall:
-                    Along(c, 1.2f, (x, z, yaw, len) =>
+                {
+                    // The pieces' tops and railings planned for the whole wall, and the walls that carry it on along
+                    // the same line, together (WallPlan): no saw-tooth of high and low pieces (2026-12-04, Anders)
+                    if (wallPlan == null) wallPlan = PlanWalls();
+                    if (!wallPlan.TryGetValue(c, out var plan)) break;
+                    int idx = 0;
+                    for (int q = 0; q + 3 < c.Length; q += 2)
                     {
-                        // The mesh copy turns its x axis to (cos, -sin) of the angle given, so the line's own angle goes in
-                        // negated (2026-11-20: walls on slanting lines stood across the line)
-                        // A wall with the ground higher on one side (a town's drop, WallSteps): from the low ground's
-                        // foot up to a little over the high ground (2026-11-23, Anders)
-                        float wnx = (float)Math.Sin(yaw), wnz = -(float)Math.Cos(yaw);
-                        // Each side's ground a little out from the wall too: the ground is cut along the wall (CutSteps),
-                        // each side level to it, but the 1 m squares' heights mix the two sides near it
-                        float g0 = Math.Max(H(x + wnx * 0.8f, z + wnz * 0.8f), H(x + wnx * 1.5f, z + wnz * 1.5f)),
-                              g1 = Math.Max(H(x - wnx * 0.8f, z - wnz * 0.8f), H(x - wnx * 1.5f, z - wnz * 1.5f));
-                        float lo = Math.Min(Math.Min(g0, g1), H(x, z)), hi = Math.Max(g0, g1);
-                        float top = hi - lo >= 0.5f ? hi + 0.35f : H(x, z) + 1.8f;
-                        float tall = Math.Max(0.5f, top - (lo - 0.1f));
-                        thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f));
-                        thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw);
-                        // A railing on a town's wall that holds a drop of a metre or more (2026-12-03, Anders: "så fort
-                        // det blir liksom en liten höjd ... är det orimligt att det inte är några staket"): a black steel
-                        // post on each piece and two rails, from this piece's top to the next one's
-                        if (input.town != null && hi - lo >= 1f)
+                        float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
+                        float seg = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+                        if (seg < 0.05f) continue;
+                        int pieces = Math.Max(1, (int)Math.Round(seg / 1.2f));
+                        float yaw = (float)Math.Atan2(bz - az, bx - ax), len = seg / pieces;
+                        for (int i = 0; i < pieces; i++, idx++)
                         {
-                            float ax2 = (float)Math.Cos(yaw), az2 = (float)Math.Sin(yaw), half = (len + 0.05f) / 2f;
-                            TvColor steel = TvColor.Hex("#2a2b2d");
-                            Bar(thingMesh, x, top + 0.1f, z, x, top + 1.1f, z, 0.035f, 0.03f, 4, steel);
-                            foreach (float up in new[] { 0.55f, 1.08f })
-                                Bar(thingMesh, x - ax2 * half, top + up, z - az2 * half, x + ax2 * half, top + up, z + az2 * half, 0.025f, 0.025f, 4, steel);
+                            float f = (i + 0.5f) / pieces;
+                            float x = Lerp(ax, bx, f), z = Lerp(az, bz, f);
+                            if (!Inside(x, z, 1.5f)) continue;
+                            float lo = plan.lo[idx], top = plan.top[idx];
+                            float tall = Math.Max(0.5f, top - (lo - 0.1f));
+                            // (the mesh copy turns its x axis to (cos, -sin) of the angle given, so the angle goes in negated)
+                            thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f));
+                            thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw);
+                            // A railing on a town's wall that holds a drop of a metre or more (2026-12-03, Anders: "så fort
+                            // det blir liksom en liten höjd ... är det orimligt att det inte är några staket"), and then
+                            // on all of that wall (2026-12-04: "om du har staket på någon del ha det på alla delar också")
+                            if (plan.rail)
+                            {
+                                float ax2 = (float)Math.Cos(yaw), az2 = (float)Math.Sin(yaw), half = (len + 0.05f) / 2f;
+                                TvColor rail = TvColor.Hex("#2a2b2d");
+                                float t0 = idx > 0 && i > 0 ? (plan.top[idx - 1] + top) / 2f : top, t1 = idx + 1 < plan.top.Length && i + 1 < pieces ? (plan.top[idx + 1] + top) / 2f : top;
+                                Bar(thingMesh, x, top + 0.1f, z, x, top + 1.1f, z, 0.035f, 0.03f, 4, rail);
+                                foreach (float up in new[] { 0.55f, 1.08f })
+                                    Bar(thingMesh, x - ax2 * half, t0 + up, z - az2 * half, x + ax2 * half, t1 + up, z + az2 * half, 0.025f, 0.025f, 4, rail);
+                            }
+                            // Run-yourself: the line itself keeps the runner off (RunTerrain.Hits)
+                            if (input.passable == null) world.solids.Add(new TvSolid { x = x, z = z, r = 0.55f });
                         }
-                        // Run-yourself: the line itself keeps the runner off (RunTerrain.Hits); a solid of 0.55 m
-                        // here (0.85 m from the wall's middle with the runner's reach) shut a gap between two walls
-                        // that is open on the map (2026-11-27, Anders)
-                        if (input.passable == null) world.solids.Add(new TvSolid { x = x, z = z, r = 0.55f });
-                    });
+                    }
                     break;
+                }
                 case WorldLineKind.Wall:
                 case WorldLineKind.RuinedWall:
                 {

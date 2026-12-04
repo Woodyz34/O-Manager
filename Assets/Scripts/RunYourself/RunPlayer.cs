@@ -253,7 +253,14 @@ public class RunPlayer : MonoBehaviour
             // Into a tunnel's inside from the road over it: up on its roof; from a mouth: in the tunnel
             RunWorld.TunnelSpot was = world.Tunnel(e, n), now = world.Tunnel(ne, nn);
             if (!now.inside) overTunnel = false;
-            else if (!was.inside) overTunnel = was.between;
+            else if (!was.inside)
+            {
+                // On its roof or in it: whichever the runner's feet are nearer, coming from the ground beside it (from a
+                // ramp onto a deck the side is no mouth either, and the runner was taken down into the passage and could
+                // not get back to the ramp, 2026-12-04, Anders at Ängaryd)
+                float feet = world.GroundY(e, n), floor = world.GroundY(ne, nn, false);
+                overTunnel = Mathf.Abs(feet - now.roof) < Mathf.Abs(feet - floor);
+            }
             double de = ne - e, dn = nn - n;
             double pe = e, pn = n;
             e = ne;

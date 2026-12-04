@@ -99,6 +99,22 @@ public class TwoLevels
     // May a runner on (fx, fy) at level 'level' step to (tx, ty)? 'next' is its level there.
     public bool Step(int fx, int fy, int level, int tx, int ty, out int next)
     {
+        // A diagonal step past a way's corner or between two of its own cells on a slanting line (a tag line of cells
+        // touching at their corners) must be one that could be taken as two straight steps, one way round or the
+        // other (2026-12-04, Anders: from the road on the upper level a line was drawn out of the tunnel's mouth below,
+        // slipping diagonally between the cells of the tag line)
+        if (fx != tx && fy != ty && (IsWay(fx, fy) || IsWay(tx, ty) || IsWay(tx, fy) || IsWay(fx, ty)))
+        {
+            if (StepOne(fx, fy, level, tx, fy, out int mid1) && StepOne(tx, fy, mid1, tx, ty, out next)) return true;
+            if (StepOne(fx, fy, level, fx, ty, out int mid2) && StepOne(fx, ty, mid2, tx, ty, out next)) return true;
+            next = 0;
+            return false;
+        }
+        return StepOne(fx, fy, level, tx, ty, out next);
+    }
+
+    bool StepOne(int fx, int fy, int level, int tx, int ty, out int next)
+    {
         next = 0;
         if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) return true;
         int fromKey = fy * cols + fx, toKey = ty * cols + tx;
@@ -107,8 +123,9 @@ public class TwoLevels
         if (!fromOn && !toOn) return true;
         if (!fromOn)
         {
-            // From the ground: onto the road over a tunnel, or into the way at its end
-            if (!own.Contains(toKey)) return true;
+            // From the ground: onto the road over a tunnel, but not up from beside its mouth (the road is on a bank,
+            // the mouth below it: 2026-12-04, Anders at Ängaryd Forest), or into the way at its end
+            if (!own.Contains(toKey)) return !ways[toWay].Beyond(fx, fy);
             next = 1;
             return ways[toWay].Beyond(fx, fy);
         }
@@ -116,8 +133,10 @@ public class TwoLevels
         bool onWay = own.Contains(fromKey) || level == 1;
         if (!onWay)
         {
-            // On the road over a tunnel: not down into it
-            return !(toOn && own.Contains(toKey));
+            // On the road over a tunnel: not down into it, nor down off the road beside its mouth (2026-12-04, Anders at
+            // Ängaryd Forest: a line was drawn from the road down to the tunnel's mouth, from the upper level to the lower)
+            if (toOn) return !own.Contains(toKey);
+            return !ways[fromWay].Beyond(tx, ty);
         }
         if (!toOn) return ways[fromWay].Beyond(tx, ty);
         next = 1;

@@ -146,7 +146,7 @@ public partial class TvWorldBuilder
                 // On the map's own outline where it has one: exactly straight walls and real corners
                 float near = outerTol + 0.05f;
                 var onMap = SnapRing(ring);
-                if (onMap != null) { straight = onMap; near = 1.9f; }
+                if (onMap != null) { straight = onMap; near = Math.Max(1.9f, c * 1.2f); }
                 else
                 {
                     // A small house with no outline of its own on the map, drawn square but at a slant to the cells:
@@ -453,7 +453,9 @@ public partial class TvWorldBuilder
         int missing = 0;
         for (int i = 0; i < n; i++)
         {
-            float best = 1.7f;
+            // (the outer corners of 2 m cells along a slanting wall stand up to about 2.3 m off it: Ängaryd's ICA was
+            // left as steps, a metre and more back from its wall, 2026-12-04)
+            float best = Math.Max(1.7f, layer.cell * 1.2f);
             id[i] = -1;
             foreach (var sg in segs)
             {
