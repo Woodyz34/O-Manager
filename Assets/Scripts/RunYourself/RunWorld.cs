@@ -581,7 +581,7 @@ public class RunWorld : MonoBehaviour
         public float roof;
     }
 
-    const float DeckBand = 1.7f;
+    const float DeckBand = 2.4f;
 
     public TunnelSpot Tunnel(double e, double n)
     {
