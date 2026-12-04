@@ -101,6 +101,10 @@ public class RunTerrain
                 all.Add((TunnelKind, town.tunnels[b]));
                 if (b < town.tunnelWidths.Count && town.tunnelWidths[b] > 0.5f) wayHalf[town.tunnels[b]] = Math.Min(20f, town.tunnelWidths[b] / 2f);
             }
+            // The walls round a deck (TvTown.Deck faces, and the corners over to its ramp): nobody walks off the deck
+            // through them down to the street (2026-12-04, Anders at Ängaryd: the runner went through the railing)
+            foreach (TvTown.Deck d in town.decks)
+                foreach (float[] f in d.faces) all.Add((WorldLineKind.HighWall, f));
             foreach (float[] xy in town.stairs) all.Add((TownStairsKind, xy));
             foreach (TvBridges.PathLine path in town.paths)
             {

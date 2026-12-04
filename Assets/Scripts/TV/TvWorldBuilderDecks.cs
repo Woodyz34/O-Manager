@@ -397,7 +397,10 @@ public partial class TvWorldBuilder
                 AsphaltAt(k, 1f);
                 return;
             }
-            if (dp.ramp != null && TvTown.InPolygon(dp.ramp, x, z))
+            // The ramp, and the corners just outside its walls (under the wall itself): the ground stays at the ramp's
+            // height right up to the wall, not sloping down into a trough along its foot (2026-12-04, Anders: "gropar i
+            // kanterna av murarna")
+            if (dp.ramp != null && (TvTown.InPolygon(dp.ramp, x, z) || TvTown.DistToRing(dp.ramp, x, z) <= 0.3f))
             {
                 F[k] = Lerp(dp.footLand, dp.top, dp.RampShare(x, z));
                 clear[k] = -1f;

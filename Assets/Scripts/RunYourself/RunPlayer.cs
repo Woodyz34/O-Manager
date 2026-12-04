@@ -298,6 +298,12 @@ public class RunPlayer : MonoBehaviour
     bool TunnelBlocks(double ae, double an, double be, double bn)
     {
         RunWorld.TunnelSpot a = world.Tunnel(ae, an), b = world.Tunnel(be, bn);
+        // Over a deck's passage walls only at the roof's level: from the deck or the roof, never from the way under
+        if (b.inside && b.deck && b.edge)
+        {
+            float from = a.inside && a.deck ? (overTunnel ? a.roof : world.GroundY(ae, an)) : world.GroundY(ae, an);
+            return Mathf.Abs(from - b.roof) > 0.8f;
+        }
         // Out of the passage under a deck, or off its roof: anywhere the ground is at the same level (the deck and the
         // ramp from the roof, the way out of a mouth from the floor), never down or up a wall
         if (a.inside && !b.inside && a.deck)
