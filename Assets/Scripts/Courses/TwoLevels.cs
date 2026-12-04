@@ -123,8 +123,9 @@ public class TwoLevels
         if (!fromOn && !toOn) return true;
         if (!fromOn)
         {
-            // From the ground: onto the road over a tunnel, or into the way at its end
-            if (!own.Contains(toKey)) return true;
+            // From the ground: onto the road over a tunnel, but not up from beside its mouth (the road is on a bank,
+            // the mouth below it: 2026-12-04, Anders at Ängaryd Forest), or into the way at its end
+            if (!own.Contains(toKey)) return !ways[toWay].Beyond(fx, fy);
             next = 1;
             return ways[toWay].Beyond(fx, fy);
         }
@@ -132,8 +133,10 @@ public class TwoLevels
         bool onWay = own.Contains(fromKey) || level == 1;
         if (!onWay)
         {
-            // On the road over a tunnel: not down into it
-            return !(toOn && own.Contains(toKey));
+            // On the road over a tunnel: not down into it, nor down off the road beside its mouth (2026-12-04, Anders at
+            // Ängaryd Forest: a line was drawn from the road down to the tunnel's mouth, from the upper level to the lower)
+            if (toOn) return !own.Contains(toKey);
+            return !ways[fromWay].Beyond(tx, ty);
         }
         if (!toOn) return ways[fromWay].Beyond(tx, ty);
         next = 1;
