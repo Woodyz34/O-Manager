@@ -572,6 +572,7 @@ public class RunWorld : MonoBehaviour
     public struct TunnelSpot
     {
         public bool inside, between, slab;     // slab: over the tunnel's wall, beside its inside
+        public bool deck;                      // a passage under a deck (TvTown.Deck): the deck round it is real ground
         public float roof;
     }
 
@@ -582,11 +583,16 @@ public class RunWorld : MonoBehaviour
         if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null) return s;
         List<float> t = p.world.tunnels;
         float x = (float)(e - p.ce), z = (float)(n - p.cn);
-        for (int i = 0; i + 8 < t.Count; i += 9)
+        for (int i = 0; i + 9 < t.Count; i += 10)
         {
             float dx = x - t[i], dz = z - t[i + 1], along = dx * t[i + 2] + dz * t[i + 3], across = Mathf.Abs(-dx * t[i + 3] + dz * t[i + 2]);
             float len = t[i + 4], half = t[i + 5];
-            if (along < 0f || along > len || across > half + 45f) continue;
+            // Under a deck only the passage itself has two levels: the deck beside it is the ground, no invisible strip
+            // between the mouths nor a slab over its walls (2026-12-04, Anders at Ängaryd: hard to get on and off the
+            // deck, "ta bort den osynliga vägen")
+            bool deck = t[i + 9] > 0.5f;
+            if (along < 0f || along > len || across > half + (deck ? 0.1f : 45f)) continue;
+            s.deck = deck;
             s.between = true;
             if (across <= half + 0.1f)
             {
@@ -594,7 +600,7 @@ public class RunWorld : MonoBehaviour
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
                 return s;
             }
-            if (across <= half + 1.9f)
+            if (!deck && across <= half + 1.9f)
             {
                 s.slab = true;
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];

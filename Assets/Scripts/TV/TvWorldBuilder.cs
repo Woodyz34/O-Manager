@@ -696,7 +696,7 @@ public partial class TvWorldBuilder
         world.ground = F;
         if (tunnelPlans != null)
             foreach (TunnelPlan tp in tunnelPlans)
-                world.tunnels.AddRange(new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise });
+                world.tunnels.AddRange(new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : 0f });
         if (input.chunkDetail)
         {
             if (input.tuftRecords) world.tuftRecords = TvMesh.PooledFloats(true);
