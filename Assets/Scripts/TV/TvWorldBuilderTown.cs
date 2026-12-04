@@ -2404,14 +2404,15 @@ public partial class TvWorldBuilder
                         foreach (float s in new[] { -1f, 1f })
                         {
                             b.Box(-pl / 2f, -0.4f, s * (W / 2f + 0.2f) - 0.2f, pl / 2f, Top, s * (W / 2f + 0.2f) + 0.2f, concrete);
-                            world.solids.Add(new TvSolid { x = x + dz * s * (W / 2f + 0.25f), z = z - dx * s * (W / 2f + 0.25f), r = 0.3f });
+                            // (not under a deck: the runner on the deck walks over them; TunnelBlocks holds the one in it)
+                            if (!decked) world.solids.Add(new TvSolid { x = x + dz * s * (W / 2f + 0.25f), z = z - dx * s * (W / 2f + 0.25f), r = 0.3f });
                         }
                         if (decked)
                         {
                             // Its top the deck's: the same asphalt as the roads, just over the deck's ground (2026-12-04,
                             // Anders: "samma asfalt som på vägar som toppen av tunneln")
                             b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.58f, W / 2f + wing, concrete.Shade(0.92f));
-                            b.Box(-pl / 2f, Top + 0.58f, -W / 2f - wing, pl / 2f, Top + 0.62f, W / 2f + wing, Asphalt.Shade(0.97f));
+                            b.Box(-pl / 2f, Top + 0.58f, -W / 2f - wing, pl / 2f, Top + 0.62f, W / 2f + wing, Asphalt.Shade(0.9f));
                         }
                         else
                         {

@@ -29,6 +29,7 @@ public partial class TvWorldBuilder
         public int x0, z0, w;               // the way under: its grid (whole metres, the piece's)
         public float[] level;               // the way under at each corner (NaN: not dug)
         public bool ramped;
+        public List<float[]> wedges;      // the corners between the deck and its ramp's top (InWedge)
 
         public float RampShare(float x, float z)
         {
@@ -390,20 +391,55 @@ public partial class TvWorldBuilder
                 clear[k] = -1f;
                 return;
             }
-            if (TvTown.InPolygon(dp.hull, x, z))
+            if (TvTown.InPolygon(dp.hull, x, z) || InWedge(dp, x, z))
             {
                 F[k] = dp.top;
                 clear[k] = -1f;
                 AsphaltAt(k, 1f);
                 return;
             }
-            if (dp.ramp != null && TvTown.InPolygon(dp.ramp, x, z))
+            // The ramp, and the corners just outside its walls (under the wall itself): the ground stays at the ramp's
+            // height right up to the wall, not sloping down into a trough along its foot (2026-12-04, Anders: "gropar i
+            // kanterna av murarna")
+            if (dp.ramp != null && (TvTown.InPolygon(dp.ramp, x, z) || TvTown.DistToRing(dp.ramp, x, z) <= 0.3f))
             {
                 F[k] = Lerp(dp.footLand, dp.top, dp.RampShare(x, z));
                 clear[k] = -1f;
                 AsphaltAt(k, 1f);
             }
         });
+    }
+
+    // The corners between the deck and the top of its ramp, closed by a short wall (TvTown.MakeDeck): the deck's level
+    // right up to that wall (2026-12-04: the ground sloped 2 m down inside the wall at Ängaryd's NE corner, a pit)
+    bool InWedge(DeckPlan dp, float x, float z)
+    {
+        if (dp.d.rampA == null) return false;
+        List<float[]> wedges = dp.wedges;
+        if (wedges == null)
+        {
+            wedges = dp.wedges = new List<float[]>();
+            foreach (float[] f0 in dp.d.faces)
+            {
+                float[] f = Local(f0);
+                bool toRamp = false;
+                foreach (float[] w0 in new[] { dp.d.rampA, dp.d.rampB })
+                    if (Math.Abs(f0[2] - w0[0]) < 0.01f && Math.Abs(f0[3] - w0[1]) < 0.01f) toRamp = true;
+                if (!toRamp) continue;
+                // The third corner: the deck's outline nearest the ramp's end of the wall
+                float best = float.MaxValue, px = f[0], pz = f[1];
+                int n = dp.hull.Length / 2;
+                for (int i = 0, j = n - 1; i < n; j = i++)
+                {
+                    float d = DistSeg(f[2], f[3], dp.hull[j * 2], dp.hull[j * 2 + 1], dp.hull[i * 2], dp.hull[i * 2 + 1], out float qx, out float qz);
+                    if (d < best) { best = d; px = qx; pz = qz; }
+                }
+                wedges.Add(new[] { f[0], f[1], f[2], f[3], px, pz });
+            }
+        }
+        foreach (float[] w in wedges)
+            if ((TvTown.InPolygon(w, x, z) || TvTown.DistToRing(w, x, z) <= 0.3f)) return true;
+        return false;
     }
 
     // The steps along the passage's walls under the deck (GatherSteps): the floor beside the deck's top

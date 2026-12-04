@@ -550,6 +550,9 @@ public class RunWorld : MonoBehaviour
             {
                 TunnelSpot s = Tunnel(e, n);
                 if (s.slab) return Mathf.Max(g, s.roof);
+                // In a deck's passage: its floor, flat right across to its walls (the ground grid sloped up the last
+                // metre, and a runner walked up into the wall, 2026-12-04)
+                if (s.deck && s.inside && !s.edge) return s.floor;
             }
             return g;
         }
@@ -573,8 +576,12 @@ public class RunWorld : MonoBehaviour
     {
         public bool inside, between, slab;     // slab: over the tunnel's wall, beside its inside
         public bool deck;                      // a passage under a deck (TvTown.Deck): the deck round it is real ground
+        public bool edge;                      // beside a deck's passage, over its wall: only the roof's level is there
+        public float floor;                    // a deck's passage: the height of its floor there
         public float roof;
     }
+
+    const float DeckBand = 2.4f;
 
     public TunnelSpot Tunnel(double e, double n)
     {
@@ -591,8 +598,18 @@ public class RunWorld : MonoBehaviour
             // between the mouths nor a slab over its walls (2026-12-04, Anders at Ängaryd: hard to get on and off the
             // deck, "ta bort den osynliga vägen")
             bool deck = t[i + 9] > 0.5f;
-            if (along < 0f || along > len || across > half + (deck ? 0.1f : 45f)) continue;
+            // The roof's level reaches over the passage's walls to where the deck's ground is at its height (the ground
+            // between is a slope on the 1 m grid; it stopped the runner between the ramp and the roof, 2026-12-04)
+            if (along < 0f || along > len || across > half + (deck ? DeckBand : 45f)) continue;
             s.deck = deck;
+            if (deck)
+            {
+                s.inside = true;
+                s.edge = across > half + 0.1f;
+                s.floor = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len));
+                s.roof = s.floor + t[i + 8];
+                return s;
+            }
             s.between = true;
             if (across <= half + 0.1f)
             {
