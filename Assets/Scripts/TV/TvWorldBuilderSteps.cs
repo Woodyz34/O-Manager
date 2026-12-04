@@ -312,6 +312,10 @@ public partial class TvWorldBuilder
             pieces.Clear();
             pieces.Add(new List<PV> { PvOf(mesh, v0), PvOf(mesh, v1), PvOf(mesh, v2) });
             bool changed = false;
+            // A corner of two step lines inside the triangle: split along the bent line itself, not along each line
+            // run on straight past the corner (that left wedges of the wrong side's height poking out through the
+            // walls, 2026-12-04, Anders at Ängaryd)
+            if (!water && cand.Count >= 2 && SplitAtCorner(pieces, cand, next, skirts)) changed = true;
             foreach (int s in cand)
             {
                 StepSeg g = stepSegs[s];
@@ -348,6 +352,152 @@ public partial class TvWorldBuilder
         }
         t.Clear();
         t.AddRange(kept);
+    }
+
+    // Splits the one piece (a triangle) along two step segments that meet inside it (their shared end P): each side of
+    // the bent line keeps its own corners' heights, P gets each side's mean, and the two faces between are added. The
+    // two segments are taken out of cand. False (nothing done) when no such corner is there or it is not clean.
+    bool SplitAtCorner(List<List<PV>> pieces, List<int> cand, List<List<PV>> into, List<PV> skirts)
+    {
+        if (pieces.Count != 1 || pieces[0].Count != 3) return false;
+        List<PV> tri = pieces[0];
+        for (int i = 0; i < cand.Count; i++)
+        {
+            StepSeg g1 = stepSegs[cand[i]];
+            if (!g1.step) continue;
+            for (int j = i + 1; j < cand.Count; j++)
+            {
+                StepSeg g2 = stepSegs[cand[j]];
+                if (!g2.step) continue;
+                // Their shared end, and their far ends
+                float px, pz, ax, az, bx, bz;
+                if (Close(g1.bx, g1.bz, g2.ax, g2.az)) { px = g1.bx; pz = g1.bz; ax = g1.ax; az = g1.az; bx = g2.bx; bz = g2.bz; }
+                else if (Close(g1.bx, g1.bz, g2.bx, g2.bz)) { px = g1.bx; pz = g1.bz; ax = g1.ax; az = g1.az; bx = g2.ax; bz = g2.az; }
+                else if (Close(g1.ax, g1.az, g2.ax, g2.az)) { px = g1.ax; pz = g1.az; ax = g1.bx; az = g1.bz; bx = g2.bx; bz = g2.bz; }
+                else if (Close(g1.ax, g1.az, g2.bx, g2.bz)) { px = g1.ax; pz = g1.az; ax = g1.bx; az = g1.bz; bx = g2.ax; bz = g2.az; }
+                else continue;
+                if (!InTri(tri, px, pz)) continue;
+                if (!SplitBent(tri, ax, az, px, pz, bx, bz, into, skirts)) return false;
+                pieces.Clear();
+                pieces.AddRange(into);
+                into.Clear();
+                cand.RemoveAt(j);
+                cand.RemoveAt(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool Close(float ax, float az, float bx, float bz) => Math.Abs(ax - bx) < 0.15f && Math.Abs(az - bz) < 0.15f;
+
+    static float Cross(float ox, float oz, float ax, float az, float bx, float bz) => (ax - ox) * (bz - oz) - (az - oz) * (bx - ox);
+
+    static bool InTri(List<PV> t, float x, float z)
+    {
+        float d0 = Cross(t[0].x, t[0].z, t[1].x, t[1].z, x, z), d1 = Cross(t[1].x, t[1].z, t[2].x, t[2].z, x, z), d2 = Cross(t[2].x, t[2].z, t[0].x, t[0].z, x, z);
+        bool neg = d0 < 0f || d1 < 0f || d2 < 0f, pos = d0 > 0f || d1 > 0f || d2 > 0f;
+        return !(neg && pos);
+    }
+
+    // The split itself: the bent line A-P-B through the triangle
+    bool SplitBent(List<PV> tri, float ax, float az, float px, float pz, float bx, float bz, List<List<PV>> into, List<PV> skirts)
+    {
+        bool leftTurn = Cross(ax, az, px, pz, bx, bz) > 0f;
+        var left = new bool[3];
+        for (int k = 0; k < 3; k++)
+        {
+            bool l1 = Cross(ax, az, px, pz, tri[k].x, tri[k].z) > 0f, l2 = Cross(px, pz, bx, bz, tri[k].x, tri[k].z) > 0f;
+            left[k] = leftTurn ? l1 && l2 : l1 || l2;
+        }
+        if (left[0] == left[1] && left[1] == left[2]) return false;
+        // Where the bent line crosses the triangle's edges: exactly two crossings, one on each of its two parts
+        var cross = new (float x, float z, int edge)[2];
+        int found = 0;
+        for (int k = 0; k < 3; k++)
+        {
+            int m = (k + 1) % 3;
+            if (left[k] == left[m]) continue;
+            if (found >= 2) return false;
+            if (!HitSeg(tri[k], tri[m], ax, az, px, pz, true, out float hx, out float hz)
+                && !HitSeg(tri[k], tri[m], px, pz, bx, bz, false, out hx, out hz)) return false;
+            cross[found++] = (hx, hz, k);
+        }
+        if (found != 2) return false;
+        // Each side's mean height for P
+        PV MeanOf(bool side)
+        {
+            PV best = default;
+            float y = 0f; int n = 0; float bd = float.MaxValue;
+            for (int k = 0; k < 3; k++)
+            {
+                if (left[k] != side) continue;
+                y += tri[k].y; n++;
+                float d = (tri[k].x - px) * (tri[k].x - px) + (tri[k].z - pz) * (tri[k].z - pz);
+                if (d < bd) { bd = d; best = tri[k]; }
+            }
+            best.idx = -1; best.x = px; best.z = pz; best.y = y / Math.Max(1, n);
+            return best;
+        }
+        PV CutOn(int edge, float x, float z, bool side)
+        {
+            PV a = tri[edge], b = tri[(edge + 1) % 3];
+            PV own = left[edge] == side ? a : b;
+            float l = (float)Math.Sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
+            float tt = l > 1e-6f ? (float)Math.Sqrt((x - a.x) * (x - a.x) + (z - a.z) * (z - a.z)) / l : 0f;
+            own.idx = -1; own.x = x; own.z = z;
+            own.lvl = a.lvl + (b.lvl - a.lvl) * tt;
+            own.lvl = (left[edge] == side ? a : b).lvl >= 0f ? Math.Max(own.lvl, 0.02f) : Math.Min(own.lvl, -0.02f);
+            return own;
+        }
+        var cutL = new PV[2]; var cutR = new PV[2];
+        foreach (bool side in new[] { true, false })
+        {
+            var part = new List<PV>(6);
+            for (int k = 0; k < 3; k++)
+            {
+                int m = (k + 1) % 3;
+                if (left[k] == side) part.Add(tri[k]);
+                if (left[k] == left[m]) continue;
+                int c = cross[0].edge == k ? 0 : 1;
+                PV cv = CutOn(k, cross[c].x, cross[c].z, side);
+                if (side) cutL[c] = cv; else cutR[c] = cv;
+                part.Add(cv);
+                // Leaving this side: the corner comes next, before the way back in
+                if (left[k] == side) part.Add(MeanOf(side));
+            }
+            if (part.Count >= 3) into.Add(part);
+        }
+        PV pL = MeanOf(true), pR = MeanOf(false);
+        // The faces between, from each crossing to the corner
+        for (int c = 0; c < 2; c++)
+        {
+            bool leftHigh = cutL[c].y + pL.y >= cutR[c].y + pR.y;
+            PV hi = leftHigh ? cutL[c] : cutR[c];
+            float fx = pz - cross[c].z, fz = cross[c].x - px, fl = (float)Math.Sqrt(fx * fx + fz * fz);
+            if (fl < 1e-4f) continue;
+            fx /= fl; fz /= fl;
+            TvColor face = new TvColor(hi.r, hi.g, hi.b).Shade(0.78f);
+            PV F0(PV v) { v.idx = -1; v.nx = fx; v.ny = 0f; v.nz = fz; v.r = face.r; v.g = face.g; v.b = face.b; v.lvl = -9f; return v; }
+            skirts.Add(F0(cutL[c])); skirts.Add(F0(pL)); skirts.Add(F0(pR)); skirts.Add(F0(cutR[c]));
+        }
+        return true;
+    }
+
+    // Where the edge a-b crosses the segment from (sx, sz) to (ex, ez); the segment's start may run on backwards
+    // (free: its far end, outside the triangle)
+    static bool HitSeg(PV a, PV b, float sx, float sz, float ex, float ez, bool freeStart, out float hx, out float hz)
+    {
+        hx = hz = 0f;
+        float rx = b.x - a.x, rz = b.z - a.z, qx = ex - sx, qz = ez - sz;
+        float den = rx * qz - rz * qx;
+        if (Math.Abs(den) < 1e-8f) return false;
+        float t = ((sx - a.x) * qz - (sz - a.z) * qx) / den, u = ((sx - a.x) * rz - (sz - a.z) * rx) / den;
+        if (t < -1e-4f || t > 1f + 1e-4f) return false;
+        if (u > 1f + 1e-4f || (!freeStart && u < -1e-4f) || (freeStart && u < -50f)) return false;
+        if (!freeStart && u > 1f + 50f) return false;
+        hx = a.x + rx * t; hz = a.z + rz * t;
+        return true;
     }
 
     // A piece of the water's surface wholly on the land side of a water line beside it (within 1.5 m)
