@@ -1794,7 +1794,7 @@ public partial class TvWorldBuilder
                     double ge = input.centerE + x, gn = input.centerN + z;
                     if (input.town.gardens.Near(ge, gn, 2.2f))
                     {
-                        bool inGarden = input.town.gardens.Inside(ge, gn);
+                        bool inGarden = input.town.gardens.Inside(ge, gn, WorldAreaKind.Garden);
                         if (inGarden && kind != WorldCell.Plot) { kind = WorldCell.Plot; cell = WorldCell.Plot; }
                         else if (!inGarden && kind == WorldCell.Plot) { cell = NotGardenNear(x, z); kind = Base(cell); }
                     }

@@ -2138,6 +2138,8 @@ public partial class TvWorldBuilder
                 float x = i * Step + 1f - ox, z = j * Step + 1f - oz;
                 if (!Inside(x, z, 0f)) continue;
                 if (Base(CellAt(x, z)) != WorldCell.Paved) continue;
+                // Nothing on the paving under an out-of-bounds area (TvTown.RevealUnderOutOfBounds): a road nobody may run on
+                if (input.town != null && input.town.gardens != null && input.town.gardens.Inside(input.centerE + x, input.centerN + z, WorldAreaKind.OutOfBounds)) continue;
                 // Clear of the course's flags and the bridges, tunnels and stairs
                 if (NearFlag(x, z, 4f)) continue;
                 if (TownLineDist(x, z, 1) < 3f || TownLineDist(x, z, 2) < 3f || TownLineDist(x, z, 3) < 2.5f || TownLineDist(x, z, 4) < 2f) continue;
