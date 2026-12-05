@@ -490,6 +490,7 @@ public partial class TvWorldBuilder
         {
             if (p.deck != null) continue;       // DeckLevels
             if (!p.sunk && input.town != null) RailwayOver(p);
+            if (!p.sunk && input.town != null) DipUnder(p);
             if (p.sunk)
             {
                 // Level under the railway or road above: its height where it crosses, less the roof
@@ -527,6 +528,40 @@ public partial class TvWorldBuilder
             p.wayB = FindCauseway(p, 1f);
         }
     }
+
+    // A town's tunnel whose way comes up to it from lower land (2026-12-05, Anders on Bergen at 2052,3769: "här ska
+    // vara en tunnel igenom ... nu går det bara upp till toppen av bron"): the contours run over the street on top,
+    // so the land under the middle is the street's height and the way below lies a storey lower on at least one side.
+    // Fitting the floor to the land under the middle put the way below up at the street's height and raised the street
+    // a whole storey over that with ramps (jagged asphalt on the bridge). Instead the street keeps its own height and
+    // the way under is dug down (sunk) to a storey below it, with ramps out of both mouths to its own land. Not a
+    // passage under a house, nor a short one (a footpath under a road keeps the old plan).
+    void DipUnder(TunnelPlan p)
+    {
+        // Only a crossing under one street (a long tunnel through a hill keeps its floor along the land)
+        if (p.deck != null || p.len < 4f || p.len > 30f) return;
+        float ex = p.ax + p.ux * p.len, ez = p.az + p.uz * p.len;
+        float mx = p.ax + p.ux * p.len / 2f, mz = p.az + p.uz * p.len / 2f;
+        int houseCells = 0, all = 0;
+        for (float t = p.len * 0.2f; t <= p.len * 0.8f + 0.01f; t += 1f, all++)
+            if (Base(CellAt(p.ax + p.ux * t, p.az + p.uz * t)) == WorldCell.Building) houseCells++;
+        if (houseCells * 3 >= all) return;
+        float mid = Plain(mx, mz);
+        // The land the way below runs on, a little out from each mouth (lowest of two distances, past the wing walls)
+        float ya = Math.Min(Plain(p.ax - p.ux * 5f, p.az - p.uz * 5f), Plain(p.ax - p.ux * 10f, p.az - p.uz * 10f));
+        float yb = Math.Min(Plain(ex + p.ux * 5f, ez + p.uz * 5f), Plain(ex + p.ux * 10f, ez + p.uz * 10f));
+        // Lower land on one side, a storey or a little more; and the other side not higher than the street (a way that
+        // just climbs on through is not dug)
+        float drop = mid - Math.Min(ya, yb);
+        if (drop < DipMin || drop > DipMax || Math.Max(ya, yb) > mid + 1f) return;
+        p.sunk = true;
+        p.overX = mx;
+        p.overZ = mz;
+        p.rampA = new[] { p.ax, p.az, p.ax - p.ux * TvUnderpasses.RampReach, p.az - p.uz * TvUnderpasses.RampReach };
+        p.rampB = new[] { ex, ez, ex + p.ux * TvUnderpasses.RampReach, ez + p.uz * TvUnderpasses.RampReach };
+    }
+
+    const float DipMin = 2f, DipMax = 6f;   // how much lower the way below lies than the street over the middle, on one side
 
     // A town's tunnel with a railway over its middle (2026-11-28, Anders: the railway rose up a ramp over the tunnel;
     // a railway is flat): sunk under the railway, its way straight on out of both mouths. From the map's lines, so

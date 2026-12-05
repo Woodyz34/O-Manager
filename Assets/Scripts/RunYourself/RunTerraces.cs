@@ -150,7 +150,140 @@ public static class RunTerraces
             foreach (int k in cells) h[k] = level;
             made++;
         }
-        log?.Invoke($"terraces: {made} parts made flat ({stepLines} walls and cliffs)");
+        int yards = Yards(g, h, mark, layer);
+        log?.Invoke($"terraces: {made} parts made flat ({stepLines} walls and cliffs), {yards} small yards up or down stairs");
         return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h };
+    }
+
+    // ---- Small yards up a flight of stairs (2026-12-05, Anders on Bergen: "när det finns en trappa som leder upp till
+    // ett väldigt litet område ... höj inte upp den delen som är till hela trottoaren, hela staden, utan höj upp
+    // innergården") ----
+    // Stairs between a whole street (open land that goes on and on) and a small yard closed in by houses and walls: the
+    // yard is the part that lies higher, never the street. The whole yard is made one flat level a flight above the
+    // street (or below it, a sunken yard, when the contours already put it lower); the street keeps its height. The
+    // stairs then climb from the street to the yard (PlanStairs reads these heights), and the walls round the yard hold
+    // the step.
+    const float YardMax = 900f;          // m2: a yard at most this big
+    const float StreetMin = 3000f;       // m2: the other end opens onto at least this much land
+    const float FlightMin = 0.45f, FlightMax = 3f;
+    const int YardMinCells = 4;          // a pocket of a cell or two by a door is a landing, not a yard
+    public static List<float> FoundYards;    // checks outside the game: set a list to get e, n, cells, street, level of each
+
+    static int Yards(TvHeights g, float[] h, byte[] mark, WorldLayer layer)
+    {
+        int C = g.cols, R = g.rows;
+        float res = g.cell;
+        // The stairs part the land here too, so the two ends are not one area round the flight's own side
+        var stairs = new List<float[]>();
+        var block = new bool[C * R];
+        for (int k = 0; k < C * R; k++) block[k] = (mark[k] & (Step | Block)) != 0;
+        foreach (WorldLine l in layer.lines)
+        {
+            if (l.kind != WorldLineKind.Stairs || l.xy == null || l.xy.Length < 4) continue;
+            var xy = new float[l.xy.Length];
+            for (int q = 0; q < xy.Length; q++) xy[q] = (float)l.xy[q];
+            stairs.Add(xy);
+            for (int q = 0; q + 3 < xy.Length; q += 2)
+            {
+                double len = Math.Sqrt((xy[q + 2] - xy[q]) * (xy[q + 2] - xy[q]) + (xy[q + 3] - xy[q + 1]) * (xy[q + 3] - xy[q + 1]));
+                int steps = Math.Max(1, (int)Math.Ceiling(len / (res * 0.4)));
+                for (int s = 0; s <= steps; s++)
+                {
+                    double t = (double)s / steps;
+                    int i = (int)Math.Round((xy[q] + (xy[q + 2] - xy[q]) * t - g.minx) / res), j = (int)Math.Round((xy[q + 1] + (xy[q + 3] - xy[q + 1]) * t - g.miny) / res);
+                    if (i >= 0 && j >= 0 && i < C && j < R) block[j * C + i] = true;
+                }
+            }
+        }
+        int yardMax = (int)(YardMax / (res * res)), streetMin = (int)(StreetMin / (res * res));
+        var seen = new int[C * R];
+        int stamp = 0, made = 0;
+        var stack = new Stack<int>();
+        var area = new List<int>();
+
+        // The open cell just beyond an end of a flight (from (ax, az) away from (bx, bz)), or -1
+        int Beyond(float ax, float az, float bx, float bz)
+        {
+            float dx = ax - bx, dz = az - bz, dl = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (dl < 1e-3f) return -1;
+            dx /= dl; dz /= dl;
+            for (float d = res * 0.8f; d <= res * 2.6f; d += res * 0.4f)
+            {
+                int i = (int)Math.Round((ax + dx * d - g.minx) / res), j = (int)Math.Round((az + dz * d - g.miny) / res);
+                if (i < 0 || j < 0 || i >= C || j >= R) return -1;
+                if (!block[j * C + i]) return j * C + i;
+            }
+            return -1;
+        }
+
+        // The land reached from a cell without crossing a wall, house, water or stairs, up to limit cells (more: open land)
+        int Flood(int from, int limit, List<int> into)
+        {
+            into.Clear();
+            stamp++;
+            stack.Clear();
+            seen[from] = stamp;
+            stack.Push(from);
+            while (stack.Count > 0)
+            {
+                int k = stack.Pop();
+                into.Add(k);
+                if (into.Count > limit) return into.Count;
+                int i = k % C, j = k / C;
+                for (int d = 0; d < 4; d++)
+                {
+                    int ni = i + (d == 0 ? 1 : d == 1 ? -1 : 0), nj = j + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (ni < 0 || nj < 0 || ni >= C || nj >= R) continue;
+                    int nk = nj * C + ni;
+                    if (block[nk] || seen[nk] == stamp) continue;
+                    seen[nk] = stamp;
+                    stack.Push(nk);
+                }
+            }
+            return into.Count;
+        }
+
+        var yardCells = new List<int>();
+        foreach (float[] c in stairs)
+        {
+            int n = c.Length / 2;
+            float ax = c[0], az = c[1], bx = c[c.Length - 2], bz = c[c.Length - 1];
+            float total = 0f;
+            for (int q = 0; q + 3 < c.Length; q += 2) total += (float)Math.Sqrt((c[q + 2] - c[q]) * (c[q + 2] - c[q]) + (c[q + 3] - c[q + 1]) * (c[q + 3] - c[q + 1]));
+            if (total < 1f) continue;
+            int ka = Beyond(ax, az, c[2], c[3]), kb = Beyond(bx, bz, c[c.Length - 4], c[c.Length - 3]);
+            if (ka < 0 || kb < 0) continue;
+            int sa = Flood(ka, streetMin, area);
+            bool aYard = sa <= yardMax;
+            if (aYard) { yardCells.Clear(); yardCells.AddRange(area); }
+            int sb = Flood(kb, streetMin, area);
+            bool bYard = sb <= yardMax;
+            if (aYard == bYard) continue;
+            if (aYard ? sb <= streetMin : sa <= streetMin) continue;     // the other end is not a whole street
+            if (!aYard) { yardCells.Clear(); yardCells.AddRange(area); }
+            if (yardCells.Count < YardMinCells) continue;
+            // Another flight into the same yard: a way through, not a yard up one flight
+            int street = aYard ? kb : ka;
+            bool through = false;
+            foreach (float[] o in stairs)
+            {
+                if (o == c) continue;
+                foreach (int ko in new[] { Beyond(o[0], o[1], o[2], o[3]), Beyond(o[o.Length - 2], o[o.Length - 1], o[o.Length - 4], o[o.Length - 3]) })
+                    if (ko >= 0 && yardCells.Contains(ko)) through = true;
+                if (through) break;
+            }
+            if (through) continue;
+            float streetH = h[street];
+            double mean = 0;
+            foreach (int k in yardCells) mean += h[k];
+            mean /= yardCells.Count;
+            float flight = Math.Max(FlightMin, Math.Min(FlightMax, total * 0.55f));
+            // Up, unless the contours already put the yard clearly lower (a sunken yard, a cellar way)
+            float level = mean < streetH - 0.5f ? streetH - flight : streetH + flight;
+            foreach (int k in yardCells) h[k] = level;
+            made++;
+            FoundYards?.AddRange(new[] { (ax + bx) / 2f, (az + bz) / 2f, yardCells.Count, streetH, level });
+        }
+        return made;
     }
 }
