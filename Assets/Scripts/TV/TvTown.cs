@@ -75,7 +75,7 @@ public class TvTown
         try
         {
             PairSides(town.bridges, town.bridgeWidths);
-            PairSides(town.tunnels, town.tunnelWidths);
+            PairSides(town.tunnels, town.tunnelWidths, true);
         }
         catch (Exception) { }
         try { town.MultiLevel(layer); }
@@ -766,7 +766,10 @@ public class TvTown
     // A bridge or a tunnel is drawn as its two side lines (ISSprOM 512.1/512.2). Each pair becomes one line down the
     // middle, with the metres between the sides as its width (2026-11-20, Anders: a bridge was two narrow decks with
     // water between them, and nobody got over it).
-    internal static void PairSides(List<float[]> lines, List<float> widths)
+    // wide: tunnels; two side lines of about the same length (at most 30 m) can be up to 25 m apart, as the 2D race
+    // pairs them (Tunnels.Pair). 2026-12-05, Anders on Bergen (2052,3769): the road under the bridge is four lanes
+    // wide (16 m lines 15 m apart) and was built as two narrow tunnels, one at each edge.
+    internal static void PairSides(List<float[]> lines, List<float> widths, bool wide = false)
     {
         var src = new List<float[]>(lines);
         lines.Clear();
@@ -783,7 +786,7 @@ public class TvTown
             float ux = (ax2 - ax1) / alen, uz = (az2 - az1) / alen;
             float amx = (ax1 + ax2) / 2f, amz = (az1 + az2) / 2f;
             int best = -1;
-            float bestGap = 12f;
+            float bestGap = wide ? 25f : 12f;
             for (int j = 0; j < src.Count; j++)
             {
                 if (used[j]) continue;
@@ -796,7 +799,9 @@ public class TvTown
                 float dx = (bx1 + bx2) / 2f - amx, dz = (bz1 + bz2) / 2f - amz;
                 float alongGap = Math.Abs(dx * ux + dz * uz), across = Math.Abs(-dx * uz + dz * ux);
                 if (alongGap > Math.Max(alen, blen) * 0.6f + 1f) continue;
-                if (across < 1.2f || across > Math.Min(12f, Math.Max(4f, Math.Max(alen, blen) * 1.2f))) continue;
+                float maxAcross = Math.Max(4f, Math.Max(alen, blen) * 1.2f);
+                bool wideOk = wide && alen <= 30f && blen <= 30f && Math.Min(alen, blen) >= 0.7f * Math.Max(alen, blen);
+                if (across < 1.2f || across > Math.Min(wideOk ? 25f : 12f, maxAcross)) continue;
                 if (across < bestGap) { bestGap = across; best = j; }
             }
             if (best < 0)
