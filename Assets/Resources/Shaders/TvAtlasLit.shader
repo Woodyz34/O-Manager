@@ -33,7 +33,7 @@ Shader "O-Manager/TvAtlasLit"
         Cull Off
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow alphatest:_Cutoff noambient novertexlights noforwardadd nofog nolightmap
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow alphatest:_Cutoff noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.0
         // The run-yourself world draws its trees as many copies of a few (RunTrees, Graphics.RenderMeshInstanced)
         #pragma multi_compile_instancing
@@ -157,7 +157,17 @@ Shader "O-Manager/TvAtlasLit"
             // Leaves: light wraps round them and comes through them
             half nl = s.Foliage > 0.5 ? saturate((d + 0.45) / 1.45) : saturate(d);
             half4 c;
+            #ifdef UNITY_PASS_FORWARDADD
+            // Night-O: a headlamp (a Unity spot light with shadows, RunWorld) adds its light in a pass of its own. Only
+            // spot lights count; any other light in the scene stays out of the 3D world, as before.
+            #if defined(SPOT)
+            c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
+            #else
+            c.rgb = 0;
+            #endif
+            #else
             c.rgb = s.Albedo * TvSunNow(_TvNight) * (nl * atten);
+            #endif
             c.a = s.Alpha;
             return c;
         }
@@ -392,9 +402,14 @@ Shader "O-Manager/TvAtlasLit"
 
         void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
+            #ifdef UNITY_PASS_FORWARDADD
+            // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
+            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth));
+            #else
             float3 c = TvTone(max(color.rgb, 0.0));
             float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Glow));
             color.rgb = lerp(c, TvFogNow(_TvNight), fog);
+            #endif
         }
         ENDCG
     }

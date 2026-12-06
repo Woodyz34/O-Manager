@@ -4,8 +4,9 @@ using UnityEngine;
 // Night-O (2026-12-06, Anders: "run at night with a headlamp, in the forest and on sprint, with light in the houses
 // and street lamps; everyone chooses day or night, the weekly and daily contests are by day").
 // The 3D world's light is worked out in its shaders (TvVertexLit, TvAtlasLit, TvImpostor, all through TvNight.cginc),
-// so the night is a handful of global shader values set here: night on or off, the player's own headlamp, and the
-// nearest other lights (street lamps, other runners' headlamps). The run-yourself world (RunWorld) sets them every
+// so the night is a handful of global shader values set here: night on or off and the nearest lights without shadows
+// (street lamps, the further runners' headlamps). In run-yourself the player's own headlamp and the nearest runners'
+// are real Unity spot lights with shadows instead (RunWorld), added in the shaders' lamp pass. The run-yourself world (RunWorld) sets them every
 // frame; a TV control (TvWorldView) only while its camera draws, and puts them back after.
 // Whether a race is at night: ExtraModes.Night (the lobby's / single player's "Time of day").
 public static class NightLight
@@ -21,6 +22,85 @@ public static class NightLight
     public const float LampEdge = 0.85f;
     // The lamp points a little below where the eyes look, as a headlamp sits on the forehead tilted down
     public const float LampTilt = 9f;
+    // Another runner's headlamp, and a street lamp: strength and reach
+    const float OtherLampStrength = 70f, OtherLampReach = 60f;
+    const float StreetStrength = 32f, StreetReach = 24f;
+    static readonly Vector4 StreetColor = new Vector4(1f, 0.78f, 0.5f, 0f);   // warm
+
+    static readonly int NightId = Shader.PropertyToID("_TvNight"),
+        LampPosId = Shader.PropertyToID("_TvLampPos"), LampDirId = Shader.PropertyToID("_TvLampDir"),
+        CountId = Shader.PropertyToID("_TvLightCount"), PosId = Shader.PropertyToID("_TvLightPos"),
+        ColId = Shader.PropertyToID("_TvLightCol"), DirId = Shader.PropertyToID("_TvLightDir");
+
+    static readonly Vector4[] pos = new Vector4[MaxLights], col = new Vector4[MaxLights], dir = new Vector4[MaxLights];
+
+    struct Candidate
+    {
+        public float d2;
+        public Vector4 pos, col, dir;
+    }
+
+    static readonly List<Candidate> candidates = new List<Candidate>();
+    static readonly System.Comparison<Candidate> ByDistance = (a, b) => a.d2.CompareTo(b.d2);
+    static Vector3 centre;
+    static float reach2;
+    static int limit = MaxLights;
+
+    // True while the shaders draw a night (RunWorld and TvWorldView turn it on and off)
+    public static bool On { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void Init() => Off();
+
+    // Day again: the shaders draw as before
+    public static void Off()
+    {
+        On = false;
+        Shader.SetGlobalFloat(NightId, 0f);
+        Shader.SetGlobalVector(LampPosId, Vector4.zero);
+        Shader.SetGlobalFloat(CountId, 0f);
+        candidates.Clear();
+    }
+
+    // A new frame of night lights round the camera at `around`; lights further than `within` metres are left out.
+    // maxLights: how many the shaders sum (fewer on weak computers).
+    public static void Begin(Vector3 around, float within, int maxLights = MaxLights)
+    {
+        On = true;
+        centre = around;
+        reach2 = within * within;
+        limit = Mathf.Clamp(maxLights, 0, MaxLights);
+        candidates.Clear();
+    }
+
+    // The player's own headlamp (at the eyes, pointing where they look); null for none (watching from the TV camera)
+    public static void Headlamp(Transform eyes)
+    {
+        if (eyes == null)
+        {
+            Shader.SetGlobalVector(LampPosId, Vector4.zero);
+            return;
+        }
+        Vector3 p = eyes.position;
+        Vector3 f = Quaternion.AngleAxis(LampTilt, eyes.right) * eyes.forward;
+        Shader.SetGlobalVector(LampPosId, new Vector4(p.x, p.y, p.z, LampStrength));
+        Shader.SetGlobalVector(LampDirId, new Vector4(f.x, f.y, f.z, LampEdge));
+    }
+
+    // A street lamp's light (where its glass hangs)
+    public static void AddStreetLamp(Vector3 at)
+    {
+        float d2 = (at - centre).sqrMagnitude;
+        if (d2 > reach2) return;
+        candidates.Add(new Candidate
+        {
+            d2 = d2,
+            pos = new Vector4(at.x, at.y, at.z, StreetReach),
+            col = StreetColor * StreetStrength,
+            dir = Vector4.zero
+        });
+    }
+
     // Another runner's headlamp, and a street lamp: strength and reach
     const float OtherLampStrength = 70f, OtherLampReach = 60f;
     const float StreetStrength = 32f, StreetReach = 24f;

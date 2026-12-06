@@ -30,7 +30,7 @@ Shader "O-Manager/TvVertexLit"
         Cull Back
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow noambient novertexlights noforwardadd nofog nolightmap
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.0
 
         // Linear colours, already times their strength
@@ -70,7 +70,17 @@ Shader "O-Manager/TvVertexLit"
         {
             half nl = saturate(dot(s.Normal, lightDir));
             half4 c;
+            #ifdef UNITY_PASS_FORWARDADD
+            // Night-O: a headlamp (a Unity spot light with shadows, RunWorld) adds its light in a pass of its own. Only
+            // spot lights count; any other light in the scene stays out of the 3D world, as before.
+            #if defined(SPOT)
+            c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
+            #else
+            c.rgb = 0;
+            #endif
+            #else
             c.rgb = s.Albedo * TvSunNow(TvNightNow(_DayAlways)) * (nl * atten);
+            #endif
             c.a = s.Alpha;
             return c;
         }
@@ -175,10 +185,15 @@ Shader "O-Manager/TvVertexLit"
 
         void tvFinal (Input IN, SurfaceOutput o, inout fixed4 color)
         {
+            #ifdef UNITY_PASS_FORWARDADD
+            // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
+            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth));
+            #else
             float3 c = TvTone(max(color.rgb, 0.0));
             // A glowing lamp is seen far through the night (Night-O)
             float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Specular));
             color.rgb = lerp(c, TvFogNow(TvNightNow(_DayAlways)), fog);
+            #endif
         }
         ENDCG
     }

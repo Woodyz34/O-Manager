@@ -151,6 +151,7 @@ public class TvStickFigure
     MaterialPropertyBlock glowBlock;
 
     public Transform Root => root.transform;
+    public float lampDistance;      // (squared, to the eyes now: RunWorld picks the nearest lamps)
     public bool HasHeadlamp => lamp != null;
 
     public void SetHeadlamp(bool on)

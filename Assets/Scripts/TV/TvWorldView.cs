@@ -612,8 +612,9 @@ public class TvWorldView : MonoBehaviour
     }
 
     // ---- Night-O (2026-12-06): a night race on TV ----
-    // Dark, no sun shadows; the light comes from the runners' headlamps, the town's street lamps and the TV crew's
-    // floodlight over the control, so the punch is seen. Only for this camera's drawing (NightLight.Off after).
+    // Dark, no sun shadows; the light comes from the runners' headlamps and the town's street lamps. No floodlight
+    // over the control (2026-12-06, Anders: it would show the runners where the control is). Only for this camera's
+    // drawing (NightLight.Off after).
     bool nightDrawing;
 
     void NightBefore()
@@ -624,8 +625,6 @@ public class TvWorldView : MonoBehaviour
         if (!nightDrawing) return;
         NightLight.Begin(cam.transform.position, 220f);
         NightLight.Headlamp(null);
-        Vector3 flag = new Vector3(world.flagX, world.HeightAt(world.flagX, world.flagZ) + 7f, world.flagZ);
-        NightLight.AddLight(transform.TransformPoint(flag), new Color(1f, 0.96f, 0.9f), 60f, 26f);
         List<float> lamps = world.lamps;
         for (int i = 0; i + 2 < lamps.Count; i += 3) NightLight.AddStreetLamp(transform.TransformPoint(new Vector3(lamps[i], lamps[i + 1], lamps[i + 2])));
         foreach (TvStickFigure f in figures.Values)
