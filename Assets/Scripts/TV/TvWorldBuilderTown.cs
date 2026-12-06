@@ -176,6 +176,7 @@ public partial class TvWorldBuilder
         TownLines();
         if (StairDist(x, z) < 0.6f) return true;
         if (TownLineDist(x, z, 1) < 3f || TownLineDist(x, z, 2) < 3f) return true;
+        if (OnSunkWay(x, z, 0.5f)) return true;
         if (InPool(x, z, 1f) != null) return true;
         return PavedWeight(x, z) > 0.3f;
     }
@@ -222,6 +223,7 @@ public partial class TvWorldBuilder
                 float a = k * 0.785398f;
                 if (CanopyCell(x + (float)Math.Cos(a) * gap, z + (float)Math.Sin(a) * gap)) return true;
             }
+        if (OnSunkWay(x, z, gap)) return true;
         return TownLineDist(x, z, 1) < gap + 2.5f || TownLineDist(x, z, 2) < gap + 2.5f || StairDist(x, z) < gap + 0.6f;
     }
 
@@ -1244,6 +1246,18 @@ public partial class TvWorldBuilder
         }
     }
 
+    // A wall, fence, hedge or cliff runs within gap of here (no lamp or bench stands on one)
+    bool NearWallLine(float x, float z, float gap)
+    {
+        WallSegments();
+        foreach (float[] w in wallSegs)
+        {
+            if (Math.Min(w[0], w[2]) > x + gap || Math.Max(w[0], w[2]) < x - gap || Math.Min(w[1], w[3]) > z + gap || Math.Max(w[1], w[3]) < z - gap) continue;
+            if (DistSeg(x, z, w[0], w[1], w[2], w[3], out _, out _) < gap) return true;
+        }
+        return false;
+    }
+
     // A straight from (ax, az) to (bx, bz) crosses a wall or fence
     bool AcrossWall(float ax, float az, float bx, float bz)
     {
@@ -1263,33 +1277,135 @@ public partial class TvWorldBuilder
 
     // A wall with the ground higher on one side (2026-11-23, Anders: a town map draws a drop as a wall, not as a
     // cliff; the ground on the high side is level with the wall's top, it does not slope down to the wall's foot):
-    // the ground beside it is flat at each side's own height, from the map's heights 4 m out, so the wall stands as
-    // a step. Worked out from the map's heights alone, so neighbouring pieces agree.
+    // the ground beside it is flat at each side's own height, so the wall stands as a step. Worked out from the map's
+    // heights alone, so neighbouring pieces agree.
+    // Each side's height is read only as far out as that side is free: up to 4 m, but never across another wall,
+    // fence or cliff (2026-12-06, Anders: small asphalt hills along houses and edges; the ground
+    // should be flat. Two walls a couple of metres apart each read the other's far side and raised and dug the strip
+    // between them in stripes, and the ground round a wall's free end was lifted in a round mound). A point is only
+    // shaped by a wall it is not cut off from by another, and only beside the wall, not round its free ends.
     void WallSteps()
     {
         foreach (var line in lines)
         {
             if (line.kind != WorldLineKind.HighWall && line.kind != WorldLineKind.Wall) continue;
             float[] c = line.xz;
+            int nPts = c.Length / 2;
+            // The wall's length so far at each point, and whether each end stands free: a free end's step tapers
+            // off over its last metres, as a retaining wall in a slope does, so the ledge it holds ends without a
+            // mound (an end at a house or at another wall, fence or cliff keeps its full step)
+            var run = new float[nPts];
+            for (int i = 1; i < nPts; i++) run[i] = run[i - 1] + (float)Math.Sqrt((c[2 * i] - c[2 * i - 2]) * (c[2 * i] - c[2 * i - 2]) + (c[2 * i + 1] - c[2 * i - 1]) * (c[2 * i + 1] - c[2 * i - 1]));
+            float total = run[nPts - 1];
+            bool freeStart = FreeWallEnd(line, c[0], c[1]), freeEnd = FreeWallEnd(line, c[c.Length - 2], c[c.Length - 1]);
+            const float Taper = 3f;
+            // A short wall standing free at both ends is a garden wall or a bed's edge, not a terrace: no step
+            if (freeStart && freeEnd && total < 8f) continue;
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
                 float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
                 float sx = bx - ax, sz = bz - az, sl = (float)Math.Sqrt(sx * sx + sz * sz);
                 if (sl < 0.3f) continue;
-                float nx = -sz / sl, nz = sx / sl;
+                float ux = sx / sl, uz = sz / sl, nx = -uz, nz = ux;
+                // Round a joint with the next or last piece of the same wall the ground may follow; never round a free end
+                bool openA = q == 0, openB = q + 4 >= c.Length;
+                // How far each side is free, and its height there, every metre along the piece
+                int steps = Math.Max(1, (int)Math.Ceiling(sl));
+                var reachP = new float[steps + 1]; var reachM = new float[steps + 1];
+                var hP = new float[steps + 1]; var hM = new float[steps + 1]; var sharp = new float[steps + 1];
+                for (int s2 = 0; s2 <= steps; s2++)
+                {
+                    float t = sl * s2 / steps, px = ax + ux * t, pz = az + uz * t;
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        float free = 0f;
+                        for (float d = 0.5f; d <= 4.01f; d += 0.5f)
+                        {
+                            float x = px + nx * side * d, z = pz + nz * side * d;
+                            if (AcrossWall(px + nx * side * 0.08f, pz + nz * side * 0.08f, x, z)) break;
+                            free = d;
+                        }
+                        float hh = free >= 1.5f ? Plain(px + nx * side * free, pz + nz * side * free) : float.NaN;
+                        if (side > 0) { reachP[s2] = free; hP[s2] = hh; } else { reachM[s2] = free; hM[s2] = hh; }
+                    }
+                    // A step only where the map's ground already drops at the wall (a terrace, RunTerraces): the drop
+                    // within a metre each side much steeper than across both sides. A wall standing in an even slope
+                    // stays in the slope (2026-12-06: a ledge was cut along such walls and stood out at their ends
+                    // like a block of earth)
+                    float rp = reachP[s2], rm = reachM[s2];
+                    if (rp >= 1.5f && rm >= 1.5f)
+                    {
+                        float near = Math.Abs(Plain(px + nx * 1f, pz + nz * 1f) - Plain(px - nx * 1f, pz - nz * 1f)) / 2f;
+                        float wide = Math.Abs(hP[s2] - hM[s2]) / (rp + rm);
+                        sharp[s2] = wide > 1e-3f ? Sm(1.4f, 2.2f, near / wide) : 0f;
+                    }
+                }
+                // Even along the wall: each metre's height the mean of it and its neighbours
+                float[] Even(float[] h)
+                {
+                    var o = new float[h.Length];
+                    for (int i = 0; i < h.Length; i++)
+                    {
+                        float sum = 0f; int cnt = 0;
+                        for (int j = Math.Max(0, i - 2); j <= Math.Min(h.Length - 1, i + 2); j++) if (!float.IsNaN(h[j])) { sum += h[j]; cnt++; }
+                        o[i] = float.IsNaN(h[i]) || cnt == 0 ? h[i] : sum / cnt;
+                    }
+                    return o;
+                }
+                hP = Even(hP); hM = Even(hM); sharp = Even(sharp);
                 ForNear(ax, az, bx, bz, 3.5f, (k, d, qx, qz) =>
                 {
                     float x = k % N - R, z = k / N - R;
-                    float side = (x - qx) * nx + (z - qz) * nz >= 0f ? 1f : -1f;
-                    float hThis = Plain(qx + nx * side * 4f, qz + nz * side * 4f), hOther = Plain(qx - nx * side * 4f, qz - nz * side * 4f);
-                    if (Math.Abs(hThis - hOther) < 0.5f) return;
-                    if (Base(CellAt(x, z)) == WorldCell.Building) return;
-                    float w = 1f - Sm(2.4f, 3.5f, d);
+                    float along = (x - ax) * ux + (z - az) * uz;
+                    if ((openA && along < -0.05f) || (openB && along > sl + 0.05f)) return;
+                    float off = (x - qx) * nx + (z - qz) * nz;
+                    int side = off >= 0f ? 1 : -1;
+                    int s2 = Math.Max(0, Math.Min(steps, (int)Math.Round(Math.Max(0f, Math.Min(sl, along)) / sl * steps)));
+                    float hThis = side > 0 ? hP[s2] : hM[s2], hOther = side > 0 ? hM[s2] : hP[s2];
+                    float reach = side > 0 ? reachP[s2] : reachM[s2];
+                    if (float.IsNaN(hThis) || float.IsNaN(hOther) || Math.Abs(hThis - hOther) < 0.3f) return;
+                    if (d > reach) return;
+                    if (AcrossWall(qx + nx * side * 0.08f, qz + nz * side * 0.08f, x, z)) return;
+                    // Flat out to where the side's height was read, with no soft blend back: a blend between the flat
+                    // and ground that goes on falling (or rising) beyond made a low ridge along the wall's foot (or a
+                    // groove along its top). Faded in with the drop, so a wall whose drop wavers round the limit
+                    // makes no patches.
+                    float w = Sm(0.3f, 0.6f, Math.Abs(hThis - hOther)) * sharp[s2];
+                    float at = run[q / 2] + Math.Max(0f, Math.Min(sl, along));
+                    if (freeStart) w *= Sm(0f, Taper, at);
+                    if (freeEnd) w *= Sm(0f, Taper, total - at);
                     if (hThis > hOther) F[k] = Math.Max(F[k], Lerp(F[k], hThis, w));      // the high side: flat up to the top
                     else F[k] = Math.Min(F[k], Lerp(F[k], hThis, w));                     // the low side: flat to the foot
                 });
             }
         }
+    }
+
+    // A wall's end stands free: no house within 1.5 m and no other wall, fence, hedge, cliff or stairs within 1 m
+    bool FreeWallEnd((WorldLineKind kind, float[] xz) own, float x, float z)
+    {
+        if (Base(CellAt(x, z)) == WorldCell.Building) return false;
+        for (int k = 0; k < 8; k++)
+        {
+            float a = k * 0.785398f;
+            if (Base(CellAt(x + (float)Math.Cos(a) * 1.5f, z + (float)Math.Sin(a) * 1.5f)) == WorldCell.Building) return false;
+        }
+        foreach (var line in lines)
+        {
+            if (line.xz == own.xz) continue;
+            switch (line.kind)
+            {
+                case WorldLineKind.Wall: case WorldLineKind.HighWall: case WorldLineKind.Fence: case WorldLineKind.HighFence:
+                case WorldLineKind.Hedge: case WorldLineKind.Cliff: case WorldLineKind.SmallCliff: case WorldLineKind.Stairs:
+                    break;
+                default:
+                    continue;
+            }
+            float[] c = line.xz;
+            for (int q = 0; q + 3 < c.Length; q += 2)
+                if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < 1f) return false;
+        }
+        return true;
     }
 
     // ---- Stairs ----
@@ -1304,6 +1420,7 @@ public partial class TvWorldBuilder
     // each other share those ends' heights, so stairs that belong together work together (a sunken yard, a terrace).
     // The digging and raising stay narrow and stop at walls, fences and houses.
     const float StairGrade = 0.55f;
+    const float StairLanding = 4f;      // how far ahead of a top the land is looked at, and carried level at most
 
     class StairPlan
     {
@@ -1365,12 +1482,14 @@ public partial class TvWorldBuilder
             p.hHigh = p.hLow + Math.Max(0.45f, Math.Min(total * 0.5f, 1.4f));
             return p;
         }
-        // The land ahead of the top, up to 12 m on: the stairs climb to the height it reaches there (a real stair
+        // The land ahead of the top, up to 4 m on: the stairs climb to the height it reaches there (a real stair
         // angle at most), and the ground between is carried level from the top (ShapeStairEnds). On flat land they
-        // climb a little, at most a metre, and the top is a gentle mound.
+        // climb a little, at most a metre, and the top is a gentle mound. (Up to 12 m before 2026-12-06, Anders:
+        // small asphalt hills by houses and edges; the top was carried level up to 12 m over land that only rose
+        // slowly, a raised shelf with its sides rounded off like a hill. The land rises on from a short landing.)
         float ahead = hTop;
         p.reach = 0f;
-        for (float d = 1f; d <= 12f; d += 1f)
+        for (float d = 1f; d <= StairLanding; d += 1f)
         {
             float h = Plain(p.tx + p.tux * d, p.tz + p.tuz * d);
             if (Base(CellAt(p.tx + p.tux * d, p.tz + p.tuz * d)) == WorldCell.Building) break;
@@ -2144,6 +2263,8 @@ public partial class TvWorldBuilder
                 if (NearFlag(x, z, 4f)) continue;
                 if (TownLineDist(x, z, 1) < 3f || TownLineDist(x, z, 2) < 3f || TownLineDist(x, z, 3) < 2.5f || TownLineDist(x, z, 4) < 2f) continue;
                 if (InsideCanopy(x, z) || CanopyCell(x, z)) continue;
+                if (OnSunkWay(x, z, 1.5f)) continue;
+                if (NearWallLine(x, z, 0.9f)) continue;
                 // How far the paving reaches in 8 directions
                 float min = 99f;
                 int minDir = 0;
@@ -2336,6 +2457,7 @@ public partial class TvWorldBuilder
     {
         if (Base(CellAt(px, pz)) != WorldCell.Paved || ShutAt(px, pz)) return false;
         if ((px != x || pz != z) && AcrossWall(x, z, px, pz)) return false;
+        if (NearWallLine(px, pz, 0.6f)) return false;
         if (Math.Abs(H(px, pz) - y) > 0.25f) return false;
         for (int k = 0; k < 8; k++)
         {
