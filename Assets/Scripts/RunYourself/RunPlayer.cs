@@ -226,7 +226,9 @@ public class RunPlayer : MonoBehaviour
                             Fall(0.9f);
                             break;
                         }
-                        if (!airborne) speed *= 0.9f;
+                        // Without Space the stride breaks before the jump: clearly dearer than a jump on Space
+                        // (2026-12-06, Anders: timing Space must pay off)
+                        if (!airborne) speed *= AutoHopSpeed;
                         Hop(hurdle);
                     }
                     else
@@ -385,6 +387,7 @@ public class RunPlayer : MonoBehaviour
     // What a jump costs (2026-12-06, Anders: jumping all the time was quicker than running). A jump in running is
     // never free: the push-off breaks the stride, the landing brakes, and it takes a few steps to find the stride
     // again. So jumping only pays to get over something, and jumping all the time is clearly slower than running.
+    const float AutoHopSpeed = 0.75f;    // speed kept at a jump by itself (no Space) over a fence, wall or log
     const float TakeOffSpeed = 0.9f;     // speed kept at the push-off of a jump on Space
     const float LandSpeed = 0.88f;       // speed kept at landing (any jump)
     const float LandStride = 0.85f;      // top speed while finding the stride again after landing
