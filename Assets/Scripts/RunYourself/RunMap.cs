@@ -246,7 +246,12 @@ public class RunMap : MonoBehaviour
     // Unity's own cube, capsule and cylinder, white in every corner (the world's shader takes its colour from them)
     static void Prepare()
     {
-        if (skinMaterial == null) skinMaterial = TvWorldView.NewMaterial(Color.white);
+        if (skinMaterial == null)
+        {
+            skinMaterial = TvWorldView.NewMaterial(Color.white);
+            // The hands holding the map are in the headlamp's light, also at night (Night-O): lit as by day
+            skinMaterial.SetFloat("_DayAlways", 1f);
+        }
         if (cube == null) cube = White(Resources.GetBuiltinResource<Mesh>("Cube.fbx"));
         if (capsule == null) capsule = White(Resources.GetBuiltinResource<Mesh>("Capsule.fbx"));
         if (cylinder == null) cylinder = White(Resources.GetBuiltinResource<Mesh>("Cylinder.fbx"));

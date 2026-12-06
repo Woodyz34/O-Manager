@@ -79,6 +79,7 @@ public class RunWorld : MonoBehaviour
         public Piece parent;
         public RunTufts.Set tuftSet;        // the undergrowth's plants as copies (RunTufts), with the detail
         public RunThings.Set thingSet;      // a town's street things as copies (RunThings), with the base
+        public Vector3[] lamps;             // a town's street lamps: where each one's glass hangs (in this object's space)
         public float dist;
         public float onCourse = -1f;        // how far the piece is from the course's legs (-1: not worked out yet)
         public bool nearOn;
@@ -334,6 +335,8 @@ public class RunWorld : MonoBehaviour
         }
         look = RunSettings.Current;
         quality = (int)RunSettings.Level;
+        night = ExtraModes.Night;
+        if (night) Camera.onPreCull += NightBeforeDraw;
         plainMaterial = TvWorldView.NewObjectMaterial();
         // The forest floor's moss and needles on the ground; only a hint of it on a town's lawns
         groundMaterial = TvWorldView.NewGroundMaterial(data.town != null ? 0.35f : 1f);
@@ -377,7 +380,7 @@ public class RunWorld : MonoBehaviour
         sun.type = LightType.Directional;
         sun.color = new Color32(0xff, 0xf1, 0xd6, 255);
         sun.intensity = 3f;
-        sun.shadows = look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
+        sun.shadows = SunShadows;
         sun.shadowStrength = 0.9f;
         sun.shadowBias = 0.05f;
         sun.shadowNormalBias = 0.4f;
@@ -389,7 +392,7 @@ public class RunWorld : MonoBehaviour
         savedResolution = QualitySettings.shadowResolution;
         savedProjection = QualitySettings.shadowProjection;
         QualitySettings.shadowDistance = look.shadowDistance;
-        QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
+        QualitySettings.shadows = night || look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
         QualitySettings.shadowCascades = look.shadows >= 3 ? 4 : look.shadows == 2 ? 2 : 1;
         QualitySettings.shadowResolution = look.shadows >= 3 ? ShadowResolution.VeryHigh : look.shadows == 2 ? ShadowResolution.High : ShadowResolution.Medium;
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
@@ -473,9 +476,9 @@ public class RunWorld : MonoBehaviour
             m.SetFloat("_FogStart", look.view * 0.3f);
             m.SetFloat("_FogEnd", look.view * 0.96f);
         }
-        if (sun != null) sun.shadows = look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
+        if (sun != null) sun.shadows = SunShadows;
         QualitySettings.shadowDistance = look.shadowDistance;
-        QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
+        QualitySettings.shadows = night || look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
         QualitySettings.shadowCascades = look.shadows >= 3 ? 4 : look.shadows == 2 ? 2 : 1;
         QualitySettings.shadowResolution = look.shadows >= 3 ? ShadowResolution.VeryHigh : look.shadows == 2 ? ShadowResolution.High : ShadowResolution.Medium;
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
@@ -496,12 +499,51 @@ public class RunWorld : MonoBehaviour
         Debug.Log("RunWorld: graphics changed to " + RunSettings.QualityName((RunSettings.Quality)quality) + " during the race");
     }
 
-    public static Color SkyColor => Sky;
+    // The sky behind the world: nearly black in a night race (Night-O)
+    public static Color SkyColor => ExtraModes.Night ? NightLight.Sky : Sky;
+
+    // ---- Night-O (2026-12-06) ----
+    // At night the sun is only a faint moon (TvNight.cginc) and casts no shadows (a headlamp's own shadows hide behind
+    // what throws them, seen from the eyes it sits by): the shadows are switched off, which also spares the graphics
+    // card. Every frame the shaders get the player's headlamp, the nearest street lamps and the other runners' lamps.
+    bool night;
+    LightShadows SunShadows => night || look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
+    // How far round the eyes lamps count, and how many the shaders sum (fewer on Low and Medium)
+    const float NightLightReach = 120f;
+    int NightLightCount => quality <= (int)RunSettings.Quality.Low ? 6 : quality == (int)RunSettings.Quality.Medium ? 10 : NightLight.MaxLights;
+
+    // Just before the runner's eyes draw, so the lamp sits exactly where the eyes are this frame
+    void NightBeforeDraw(Camera c)
+    {
+        if (!night || c == null || c != viewCamera) return;
+        Transform eyes = c.transform;
+        Vector3 around = eyes != null ? eyes.position : transform.TransformPoint(ToScene(playerE, playerN, 0f));
+        NightLight.Begin(around, NightLightReach, NightLightCount);
+        NightLight.Headlamp(eyes);
+        float reach = NightLightReach + PieceSize;
+        foreach (Piece p in pieces.Values)
+        {
+            if (!p.ready || p.lamps == null || p.dist > reach) continue;
+            foreach (Vector3 lamp in p.lamps) NightLight.AddStreetLamp(transform.TransformPoint(lamp));
+        }
+        foreach (TvStickFigure f in TvStickFigure.Lit)
+        {
+            if (f.Root == null || !f.Root.IsChildOf(transform) || !f.Root.gameObject.activeInHierarchy) continue;
+            NightLight.AddHeadlamp(f.LampPosition, f.LampForward);
+            f.FaceGlow(around);
+        }
+        NightLight.End();
+    }
     public float ViewDistance => look.view;
     public int Msaa => look.msaa;
 
     void OnDestroy()
     {
+        if (night)
+        {
+            Camera.onPreCull -= NightBeforeDraw;
+            NightLight.Off();
+        }
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
         Shader.SetGlobalVector(ThinId, Vector4.zero);
         probe?.Dispose();
@@ -1629,6 +1671,14 @@ public class RunWorld : MonoBehaviour
         }
         ShowTier(p);
         p.thingSet = things != null ? done.thingSet : null;
+        // The street lamps, for the night's light
+        List<float> lampList = p.world.lamps;
+        if (lampList.Count >= 3)
+        {
+            Vector3 at = ToScene(p.ce, p.cn, 0f);
+            p.lamps = new Vector3[lampList.Count / 3];
+            for (int i = 0; i < p.lamps.Length; i++) p.lamps[i] = at + new Vector3(lampList[i * 3], lampList[i * 3 + 1], lampList[i * 3 + 2]);
+        }
         // The trees as copies (RunTrees): nothing more to make for them; the picture cards for far away
         float lo = float.MaxValue, hi = float.MinValue;
         if (p.world.ground != null) foreach (float g in p.world.ground) { if (g < lo) lo = g; if (g > hi) hi = g; }
@@ -1765,6 +1815,7 @@ public class RunWorld : MonoBehaviour
         p.cardRenderer = null;
         p.treeSet = null;
         p.thingSet = null;
+        p.lamps = null;
         p.lean.Clear();
         foreach (Mesh m in p.meshes) if (m != null) Destroy(m);
         p.meshes.Clear();

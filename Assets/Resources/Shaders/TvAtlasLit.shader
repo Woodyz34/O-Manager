@@ -42,6 +42,7 @@ Shader "O-Manager/TvAtlasLit"
         #define TV_SKY_LIGHT half3(0.592, 0.708, 0.812)
         #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
         #define TV_FOG half3(0.571, 0.672, 0.701)
+        #include "TvNight.cginc"
 
         sampler2D _MainTex;
         sampler2D _BarkHD;
@@ -95,6 +96,7 @@ Shader "O-Manager/TvAtlasLit"
             fixed Alpha;
             half Foliage;
             half3 WNormal;     // the world normal with the picture's relief on it
+            half Glow;         // Night-O: how much it glows by itself (a lamp's glass, a lit window), less fogged
         };
 
         void tvVert (inout appdata_full v, out Input o)
@@ -155,7 +157,7 @@ Shader "O-Manager/TvAtlasLit"
             // Leaves: light wraps round them and comes through them
             half nl = s.Foliage > 0.5 ? saturate((d + 0.45) / 1.45) : saturate(d);
             half4 c;
-            c.rgb = s.Albedo * TV_SUN * (nl * atten);
+            c.rgb = s.Albedo * TvSunNow(_TvNight) * (nl * atten);
             c.a = s.Alpha;
             return c;
         }
@@ -244,6 +246,20 @@ Shader "O-Manager/TvAtlasLit"
             }
             if (tile < -0.5) tex = half4(1, 1, 1, 1);
             c *= tex.rgb;
+            // Night-O: a street lamp's glass, and a window with a lit room behind it (the builder paints those warm,
+            // TvTownHouses.Window), shine at night
+            half glow = 0.0;
+            half3 glowCol = half3(0, 0, 0);
+            if (_TvNight > 0.001)
+            {
+                if (tile < -0.5 && TvIsLampGlass(IN.color.rgb)) { glow = 1.0; glowCol = TV_GLOW_LAMP; }
+                else if (tile < -0.5 && TvIsWarmWindow(IN.color.rgb)) { glow = 1.0; glowCol = TV_GLOW_WINDOW; }
+                else if (tile > 30.5 && tile < 31.5 && IN.color.r > 0.75 && IN.color.r > IN.color.b * 1.3)
+                {
+                    glow = 1.0;
+                    glowCol = TV_GLOW_WINDOW * (0.6 + 0.6 * dot(tex.rgb, half3(0.3, 0.5, 0.2)));
+                }
+            }
             // A tree's own life on its bark (TreeLife in TV/TvMesh.cs): damp streaks, moss up the foot on its damp
             // side, pale crust lichen in patches, all from the tree's own place in the world so no two look alike
             float code = IN.atlas.z - tile;
@@ -340,7 +356,9 @@ Shader "O-Manager/TvAtlasLit"
             }
             o.WNormal = n;
             half up = n.y * 0.5 + 0.5;
-            o.Emission = c * lerp(TV_GROUND_LIGHT, TV_SKY_LIGHT, up);
+            // Light from the sky and the ground; at night also the lamps' light, and what glows by itself
+            o.Emission = c * (TvAmbientNow(up, _TvNight) + TvNightLights(IN.worldPos, n, o.Foliage, _TvNight)) + glowCol * _TvNight;
+            o.Glow = glow * _TvNight;
             // Only the plants are cut out by the picture's alpha. A solid tile (rock, cliff, stone, bark, walls) is never:
             // seen far off or at a slant its picture comes from a small mip level, where the leaf tile next to it in the
             // atlas (14 above the cliff rock 21, 13 above the granite 20) bleeds in its see-through pixels and holes
@@ -375,8 +393,8 @@ Shader "O-Manager/TvAtlasLit"
         void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth);
-            color.rgb = lerp(c, TV_FOG, fog);
+            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Glow));
+            color.rgb = lerp(c, TvFogNow(_TvNight), fog);
         }
         ENDCG
     }

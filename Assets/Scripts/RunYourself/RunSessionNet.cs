@@ -203,6 +203,8 @@ public partial class RunSession
         if (string.IsNullOrWhiteSpace(name)) name = "Player " + p.Object.StateAuthority.PlayerId;
         var r = new Remote { player = p, track = new RelayTrack { label = name, isLocal = false, color = color, runnerClock = true } };
         if (Mass && world != null) r.figure = new TvStickFigure(world.transform, name, color, p.Object.StateAuthority.PlayerId * 7919 + 13);
+        // Night-O: everyone wears a headlamp (its light and glow: RunWorld.NightLights)
+        if (r.figure != null && ExtraModes.Night) r.figure.SetHeadlamp(true);
         return r;
     }
 
