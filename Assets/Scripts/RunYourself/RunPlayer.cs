@@ -67,6 +67,8 @@ public class RunPlayer : MonoBehaviour
     bool airborne, manualJump;
     float fallTimer, fallLength = 1f;
     float stumbleTimer;
+    // After landing from a jump: a moment to find the stride again (slower, no new jump yet)
+    float landTimer;
     float lastStep;
     System.Random random;
 
@@ -163,8 +165,16 @@ public class RunPlayer : MonoBehaviour
             target = ForestSpeed * GroundSpeed(ground, gradient) * dirFactor
                      * (mapUp ? 0.6f : 1f);   // reading the map: you can't run fast and read (Anders, 2026-11-19)
             if (stumbleTimer > 0f) target *= 0.4f;
+            if (landTimer > 0f) target *= LandStride;
         }
         float rate = target > speed ? 6f : 11f;     // real-life m/s gained or lost per (real) second
+        // In the air nobody pushes off: no quicker downhill or onto a road, only what the jump began with, slowly
+        // lost (2026-12-06, Anders: jumping all the time was quicker downhill, on roads, even uphill)
+        if (airborne)
+        {
+            target = Mathf.Min(target, speed);
+            rate = 2f;
+        }
         speed = Mathf.MoveTowards(speed, target, rate * dt);
         if (Fallen) speed = 0f;
         if (speed < 0.01f) return;
@@ -372,13 +382,23 @@ public class RunPlayer : MonoBehaviour
         jumpY = 0.01f;
     }
 
+    // What a jump costs (2026-12-06, Anders: jumping all the time was quicker than running). A jump in running is
+    // never free: the push-off breaks the stride, the landing brakes, and it takes a few steps to find the stride
+    // again. So jumping only pays to get over something, and jumping all the time is clearly slower than running.
+    const float TakeOffSpeed = 0.9f;     // speed kept at the push-off of a jump on Space
+    const float LandSpeed = 0.88f;       // speed kept at landing (any jump)
+    const float LandStride = 0.85f;      // top speed while finding the stride again after landing
+    const float LandTime = 0.35f;        // real seconds; no new jump on Space until it is over
+
     void Vertical(float dt)
     {
-        if (controlsOn && !Fallen && !airborne && !inputOff && KeyBinds.Down(KeyBinds.Act.Jump))
+        if (landTimer > 0f) landTimer -= dt;
+        if (controlsOn && !Fallen && !airborne && !inputOff && landTimer <= 0f && KeyBinds.Down(KeyBinds.Act.Jump))
         {
             airborne = true;
             manualJump = true;
             jumpV = 3.7f;
+            speed *= TakeOffSpeed;
         }
         if (!airborne) return;
         jumpV -= 9.81f * dt;
@@ -387,9 +407,19 @@ public class RunPlayer : MonoBehaviour
         {
             jumpY = 0f;
             airborne = false;
+            bool wasManual = manualJump;
             manualJump = false;
             Jolt += 0.7f;
             sounds.Land(ground.surface);
+            speed *= LandSpeed;
+            landTimer = LandTime;
+            // Landing is where a jump goes wrong: downhill, in rough ground and tired far more often. In the air
+            // nobody stumbles, so without this a runner who jumped all the time never stumbled at all.
+            if (wasManual && controlsOn && stumbleTimer <= 0f)
+            {
+                float chance = 0.03f + 0.3f * Mathf.Clamp01(-gradient * 3f) + 0.12f * Mathf.Clamp01(ground.rough - 1f) + 0.1f * fatigue;
+                if (random.NextDouble() < chance) Stumble();
+            }
         }
     }
 
@@ -399,6 +429,7 @@ public class RunPlayer : MonoBehaviour
         fallTimer = fallLength = seconds;
         speed = 0f;
         airborne = false;
+        manualJump = false;
         jumpY = 0f;
         Jolt += 2.5f;
         sounds.Groan();
@@ -416,6 +447,12 @@ public class RunPlayer : MonoBehaviour
         float fast = Mathf.Pow(Mathf.Clamp01(speed / (ForestSpeed * 1.1f)), 3f);
         float perSecond = 0.02f * tired * down * rough * fast;
         if (random.NextDouble() >= perSecond * dt) return;
+        Stumble();
+    }
+
+    // A stumble (sometimes a fall): while running, or landing from a jump
+    void Stumble()
+    {
         float fallChance = 0.2f + 0.45f * Mathf.Clamp01(-gradient * 4f) * fatigue + 0.15f * Mathf.Clamp01(ground.rough - 1f);
         if (random.NextDouble() < fallChance)
         {
