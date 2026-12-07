@@ -608,16 +608,9 @@ public static class ModernUIBuilder
         }
 
         Image image = button.GetComponent<Image>();
-        if (kind == ButtonKind.Soft)
-        {
-            image.sprite = rounded;
-            image.pixelsPerUnitMultiplier = 2f;
-        }
-        else
-        {
-            image.sprite = pill;
-            image.pixelsPerUnitMultiplier = 128f / height;
-        }
+        // One button shape everywhere: the round pill (Soft too, 2026-12-06)
+        image.sprite = pill;
+        image.pixelsPerUnitMultiplier = 128f / height;
         image.type = Image.Type.Sliced;
         image.color = fill;
         button.targetGraphic = image;
