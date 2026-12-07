@@ -336,7 +336,7 @@ public static class MondayRelay
             CourseData legCourse = course.Route(leg, null).course;
             if (legCourse == null || legCourse.LengthMeters() <= MinLegMeters) return "leg " + (leg + 1) + " is not longer than 3 km";
         }
-        if (course.ToLobbyString().Length > CourseData.MaxLobbyChars) return "too big to send to the lobby";
+        if (PackedText.Size(course.ToLobbyString()) > CourseData.MaxLobbyChars) return "too big to send to the lobby";
         if (!MapForEveryone(course.mapId)) return "the map is not shared";
         return null;
     }
