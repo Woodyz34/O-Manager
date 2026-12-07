@@ -1797,7 +1797,7 @@ public partial class TvWorldBuilder
                     double ge = input.centerE + x, gn = input.centerN + z;
                     if (input.town.gardens.Near(ge, gn, 2.2f))
                     {
-                        bool inGarden = input.town.gardens.Inside(ge, gn);
+                        bool inGarden = input.town.gardens.Inside(ge, gn, WorldAreaKind.Garden);
                         if (inGarden && kind != WorldCell.Plot) { kind = WorldCell.Plot; cell = WorldCell.Plot; }
                         else if (!inGarden && kind == WorldCell.Plot) { cell = NotGardenNear(x, z); kind = Base(cell); }
                     }
@@ -2904,6 +2904,22 @@ public partial class TvWorldBuilder
                 {
                     // A Swedish stone wall: field stones piled in two or three rows, mossy on top. A ruined one is one low row with gaps.
                     bool ruined = line.kind == WorldLineKind.RuinedWall;
+                    // A town's low wall (ISSprOM 513) is built: a neat stone wall of even height with a cap, standing
+                    // on the lower side's ground, not a heap of field stones on the asphalt (2026-12-06; before, the
+                    // ground cut up to a step along most of them buried the heap)
+                    if (input.town != null && !ruined)
+                    {
+                        Along(c, 1.2f, (x, z, yaw, len) =>
+                        {
+                            float wnx = (float)Math.Sin(yaw), wnz = -(float)Math.Cos(yaw);
+                            float g0 = H(x + wnx * 0.6f, z + wnz * 0.6f), g1 = H(x - wnx * 0.6f, z - wnz * 0.6f);
+                            float lo = Math.Min(Math.Min(g0, g1), H(x, z)), top = Math.Max(g0, g1) + 0.6f;
+                            thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, top - (lo - 0.1f), 0.75f, -yaw, Rr(0.94f, 1.04f));
+                            thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 0.75f, -yaw);
+                        });
+                        for (int q = 0; q + 3 < c.Length; q += 2) world.AddHurdle(c[q], c[q + 1], c[q + 2], c[q + 3], 0.8f);
+                        break;
+                    }
                     Along(c, 0.48f, (x, z, yaw, len) =>
                     {
                         if (ruined && random.Value() < 0.35f) return;

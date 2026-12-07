@@ -132,6 +132,36 @@ public partial class TvWorldBuilder
         }
     }
 
+    // On the way dug down to a sunk tunnel, or within pad metres of it: the tunnel and both ramps as far as they are
+    // dug (2026-12-06, Anders: run through where one should; a street lamp and a tree stood on the way under)
+    bool OnSunkWay(float x, float z, float pad)
+    {
+        if (tunnelPlans == null) return false;
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            if (!p.sunk) continue;
+            float reach = p.half + WallOff + WallHalf + pad;
+            float dx = x - p.ax, dz = z - p.az, t = dx * p.ux + dz * p.uz, a = Math.Abs(-dx * p.uz + dz * p.ux);
+            if (t >= -pad && t <= p.len + pad && a <= reach) return true;
+            foreach (float[] ramp in new[] { p.rampA, p.rampB })
+            {
+                if (ramp == null || ramp.Length < 4) continue;
+                float rampLen = RampLength(p, ramp), done = 0f;
+                for (int q = 0; q + 3 < ramp.Length && done < rampLen + pad; q += 2)
+                {
+                    float l = (float)Math.Sqrt((ramp[q + 2] - ramp[q]) * (ramp[q + 2] - ramp[q]) + (ramp[q + 3] - ramp[q + 1]) * (ramp[q + 3] - ramp[q + 1]));
+                    if (DistSeg(x, z, ramp[q], ramp[q + 1], ramp[q + 2], ramp[q + 3], out float qx, out float qz) <= reach)
+                    {
+                        float s = done + (float)Math.Sqrt((qx - ramp[q]) * (qx - ramp[q]) + (qz - ramp[q + 1]) * (qz - ramp[q + 1]));
+                        if (s <= rampLen + pad) return true;
+                    }
+                    done += l;
+                }
+            }
+        }
+        return false;
+    }
+
     // The lines of a sunk tunnel's walls, each as points x, z (the piece's metres): its two sides through the tunnel,
     // and on each ramp its two sides out to where the walls end. ramp: -1 the tunnel itself, 0 ramp A, 1 ramp B.
     List<(int ramp, float side, List<float[]> pts)> SunkWallLines(TunnelPlan p)

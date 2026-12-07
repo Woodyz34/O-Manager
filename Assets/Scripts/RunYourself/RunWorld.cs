@@ -293,7 +293,7 @@ public class RunWorld : MonoBehaviour
                 minE = Math.Min(minE, flagE[i]); maxE = Math.Max(maxE, flagE[i]);
                 minN = Math.Min(minN, flagN[i]); maxN = Math.Max(maxN, flagN[i]);
             }
-            const double Margin = 150.0;
+            const double Margin = 400.0;   // a runner may run far off the course (2026-12-05)
             foreach (float[] ring in outlines.Outlines(minE - Margin, minN - Margin, maxE + Margin, maxN + Margin, MapImport.WorldAreaKind.OutOfBounds))
             {
                 var pts = new List<(double e, double n)>(ring.Length / 2);

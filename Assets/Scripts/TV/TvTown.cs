@@ -75,7 +75,7 @@ public class TvTown
         try
         {
             PairSides(town.bridges, town.bridgeWidths);
-            PairSides(town.tunnels, town.tunnelWidths);
+            PairSides(town.tunnels, town.tunnelWidths, true);
         }
         catch (Exception) { }
         try { town.MultiLevel(layer); }
@@ -90,9 +90,111 @@ public class TvTown
         catch (Exception) { }
         try { town.Landmarks(layer); }
         catch (Exception) { }
+        try { RevealUnderOutOfBounds(layer); }
+        catch (Exception) { }
         try { town.gardens = TvGardens.Make(layer); }
         catch (Exception) { town.gardens = null; }
         return town;
+    }
+
+    // ---- The ground under the map's out-of-bounds areas ----
+    // The import makes every cell of an out-of-bounds area (the purple hatching, a map maker's forbidden area) a
+    // garden, so the 3D town showed a green lawn there (2026-12-05, Anders on Bergen: the forbidden road under the
+    // bridge is asphalt; "snitslade kanter och sen asfaltmark istället för det gröna"). The ground under it is not
+    // kept, so it is taken from the land round the area: each such cell gets the kind of the nearest cell outside
+    // that is not a garden, house or water (a road through the area comes out as paving, a park as lawn). Only the
+    // olive gardens stay gardens. The runner is still kept out by the 2D race's grid and the area's outline
+    // (RunTerrain), and the tape round it shows where it starts (RunWorld.BuildTape).
+    static void RevealUnderOutOfBounds(WorldLayer layer)
+    {
+        if (layer.cells == null || layer.areas == null) return;
+        int C = layer.cols, R = layer.rows;
+        double cell = layer.cell;
+        var under = new HashSet<int>();
+        foreach (WorldArea a in layer.areas)
+        {
+            if (a == null || a.kind != WorldAreaKind.OutOfBounds || a.hole || a.xy == null || a.xy.Length < 6) continue;
+            int c0 = Math.Max(0, (int)Math.Floor((a.minE - layer.minE) / cell)), c1 = Math.Min(C - 1, (int)Math.Floor((a.maxE - layer.minE) / cell));
+            int r0 = Math.Max(0, (int)Math.Floor((a.minN - layer.minN) / cell)), r1 = Math.Min(R - 1, (int)Math.Floor((a.maxN - layer.minN) / cell));
+            for (int r = r0; r <= r1; r++)
+                for (int c = c0; c <= c1; c++)
+                {
+                    int k = r * C + c;
+                    if ((layer.cells[k] & WorldCell.BaseMask) != WorldCell.Plot) continue;
+                    double e = layer.minE + (c + 0.5) * cell, n = layer.minN + (r + 0.5) * cell;
+                    if (InsideRing(a.xy, e, n)) under.Add(k);
+                }
+        }
+        if (under.Count == 0) return;
+        bool Source(int b) => b != WorldCell.Plot && b != WorldCell.Building && b != WorldCell.Water && b != WorldCell.Impassable;
+        // Out from the area's edge, one ring of cells at a time (nearest outside ground first)
+        var front = new List<int>();
+        foreach (int k in under)
+        {
+            int c = k % C, r = k / C;
+            for (int d = 0; d < 4; d++)
+            {
+                int nc = c + (d == 0 ? 1 : d == 1 ? -1 : 0), nr = r + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                if (nc < 0 || nr < 0 || nc >= C || nr >= R) continue;
+                int nk = nr * C + nc;
+                if (!under.Contains(nk) && Source(layer.cells[nk] & WorldCell.BaseMask)) { front.Add(k); break; }
+            }
+        }
+        var next = new List<int>();
+        while (front.Count > 0 && under.Count > 0)
+        {
+            // Each cell of this ring takes the commonest kind among its revealed or outside neighbours
+            var set = new List<(int k, byte b)>();
+            foreach (int k in front)
+            {
+                if (!under.Contains(k)) continue;
+                int c = k % C, r = k / C;
+                Span<int> count = stackalloc int[16];
+                int best = -1;
+                for (int d = 0; d < 8; d++)
+                {
+                    int nc = c + (d == 0 || d == 4 || d == 5 ? 1 : d == 1 || d == 6 || d == 7 ? -1 : 0);
+                    int nr = r + (d == 2 || d == 4 || d == 6 ? 1 : d == 3 || d == 5 || d == 7 ? -1 : 0);
+                    if (nc < 0 || nr < 0 || nc >= C || nr >= R) continue;
+                    int nk = nr * C + nc;
+                    if (under.Contains(nk)) continue;
+                    int b = layer.cells[nk] & WorldCell.BaseMask;
+                    if (!Source(b)) continue;
+                    count[b]++;
+                    if (best < 0 || count[b] > count[best]) best = b;
+                }
+                if (best >= 0) set.Add((k, (byte)best));
+            }
+            next.Clear();
+            foreach (var (k, b) in set)
+            {
+                if (!under.Remove(k)) continue;
+                layer.cells[k] = (byte)((layer.cells[k] & ~WorldCell.BaseMask) | b);
+                int c = k % C, r = k / C;
+                for (int d = 0; d < 4; d++)
+                {
+                    int nc = c + (d == 0 ? 1 : d == 1 ? -1 : 0), nr = r + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                    if (nc < 0 || nr < 0 || nc >= C || nr >= R) continue;
+                    int nk = nr * C + nc;
+                    if (under.Contains(nk)) next.Add(nk);
+                }
+            }
+            if (set.Count == 0) break;
+            front.Clear();
+            front.AddRange(next);
+        }
+    }
+
+    static bool InsideRing(float[] xy, double e, double n)
+    {
+        bool inside = false;
+        int m = xy.Length / 2;
+        for (int i = 0, j = m - 1; i < m; j = i++)
+        {
+            double xi = xy[i * 2], yi = xy[i * 2 + 1], xj = xy[j * 2], yj = xy[j * 2 + 1];
+            if ((yi > n) != (yj > n) && e < (xj - xi) * (n - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
     }
 
     // ---- The map's lines ----
@@ -766,7 +868,10 @@ public class TvTown
     // A bridge or a tunnel is drawn as its two side lines (ISSprOM 512.1/512.2). Each pair becomes one line down the
     // middle, with the metres between the sides as its width (2026-11-20, Anders: a bridge was two narrow decks with
     // water between them, and nobody got over it).
-    internal static void PairSides(List<float[]> lines, List<float> widths)
+    // wide: tunnels; two side lines of about the same length (at most 30 m) can be up to 25 m apart, as the 2D race
+    // pairs them (Tunnels.Pair). 2026-12-05, Anders on Bergen (2052,3769): the road under the bridge is four lanes
+    // wide (16 m lines 15 m apart) and was built as two narrow tunnels, one at each edge.
+    internal static void PairSides(List<float[]> lines, List<float> widths, bool wide = false)
     {
         var src = new List<float[]>(lines);
         lines.Clear();
@@ -783,7 +888,7 @@ public class TvTown
             float ux = (ax2 - ax1) / alen, uz = (az2 - az1) / alen;
             float amx = (ax1 + ax2) / 2f, amz = (az1 + az2) / 2f;
             int best = -1;
-            float bestGap = 12f;
+            float bestGap = wide ? 25f : 12f;
             for (int j = 0; j < src.Count; j++)
             {
                 if (used[j]) continue;
@@ -796,7 +901,9 @@ public class TvTown
                 float dx = (bx1 + bx2) / 2f - amx, dz = (bz1 + bz2) / 2f - amz;
                 float alongGap = Math.Abs(dx * ux + dz * uz), across = Math.Abs(-dx * uz + dz * ux);
                 if (alongGap > Math.Max(alen, blen) * 0.6f + 1f) continue;
-                if (across < 1.2f || across > Math.Min(12f, Math.Max(4f, Math.Max(alen, blen) * 1.2f))) continue;
+                float maxAcross = Math.Max(4f, Math.Max(alen, blen) * 1.2f);
+                bool wideOk = wide && alen <= 30f && blen <= 30f && Math.Min(alen, blen) >= 0.7f * Math.Max(alen, blen);
+                if (across < 1.2f || across > Math.Min(wideOk ? 25f : 12f, maxAcross)) continue;
                 if (across < bestGap) { bestGap = across; best = j; }
             }
             if (best < 0)
