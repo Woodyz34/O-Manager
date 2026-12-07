@@ -16,9 +16,15 @@
 float _TvNight;
 float4 _TvLampPos;      // xyz: where; w: strength (0 = no lamp)
 float4 _TvLampDir;      // xyz: the way it points; w: cos of the edge of its beam
+// 1: the player's lamp is also a real Unity spot light (with shadows, run yourself), which lights everything drawn the
+// ordinary way in the shaders' lamp pass; here it then only lights the copies drawn many at a time (trees,
+// undergrowth, street things: Graphics.RenderMeshInstanced), which that pass does not reach (2026-12-07, Anders: the
+// plants and trees were black in the lamp's light while the stones shone)
+float _TvLampReal;
 float _TvLightCount;
 float4 _TvLightPos[TV_NIGHT_LIGHTS];    // xyz: where; w: how far it reaches (m)
-float4 _TvLightCol[TV_NIGHT_LIGHTS];    // rgb: colour times strength; w: 1 = a headlamp (a beam), 0 = all round
+float4 _TvLightCol[TV_NIGHT_LIGHTS];    // rgb: colour times strength; w: 0 = all round, 1 = a headlamp (a beam), 2 = a
+                                        // beam that is also a real spot light (counted only for the instanced copies)
 float4 _TvLightDir[TV_NIGHT_LIGHTS];    // a headlamp's way (xyz) and the cos of its beam's edge (w)
 
 // The night's own light (linear): a faint, cold moon, a dim sky, and black fog with a touch of blue
@@ -72,7 +78,10 @@ half3 TvLampLight(float3 wp, half3 n, half foliage, float3 pos, float reach, hal
     float3 l = pos - wp;
     float d2 = max(dot(l, l), 1e-4);
     l *= rsqrt(d2);
-    float end = saturate(1.0 - d2 / (reach * reach));
+    // as Unity's own lights fall off (1 / (1 + 25 (d / reach)^2)), faded to nothing at the reach, so a lamp summed
+    // here looks the same as the real spot light it stands for
+    float r2 = d2 / (reach * reach);
+    float end = saturate(1.0 - r2);
     end *= end;
     float shape = 1.0;
     if (beam > 0.5)
@@ -84,21 +93,23 @@ half3 TvLampLight(float3 wp, half3 n, half foliage, float3 pos, float reach, hal
     }
     half d = dot(n, (half3)l);
     half nl = foliage > 0.5 ? saturate((d + 0.45) / 1.45) : saturate(d);
-    return col * (shape * end * nl / (d2 + 1.0));
+    return col * (shape * end * nl / (1.0 + 25.0 * r2));
 }
 
 // All the lamps' light on a point (linear, to be multiplied by the albedo)
-half3 TvNightLights(float3 wp, half3 n, half foliage, half night)
+// withReal: also the lamps that are real spot lights (for the instanced copies, which their pass does not light)
+half3 TvNightLights(float3 wp, half3 n, half foliage, half night, bool withReal)
 {
     half3 sum = half3(0, 0, 0);
     if (night < 0.001) return sum;
-    if (_TvLampPos.w > 0.0)
-        sum += TvLampLight(wp, n, foliage, _TvLampPos.xyz, 90.0, TV_LAMP_COLOR * _TvLampPos.w, 1.0, _TvLampDir.xyz, _TvLampDir.w);
+    if (_TvLampPos.w > 0.0 && (withReal || _TvLampReal < 0.5))
+        sum += TvLampLight(wp, n, foliage, _TvLampPos.xyz, 70.0, TV_LAMP_COLOR * _TvLampPos.w, 1.0, _TvLampDir.xyz, _TvLampDir.w);
     int count = (int)_TvLightCount;
     for (int i = 0; i < TV_NIGHT_LIGHTS; i++)
     {
         if (i >= count) break;
-        sum += TvLampLight(wp, n, foliage, _TvLightPos[i].xyz, _TvLightPos[i].w, _TvLightCol[i].rgb, _TvLightCol[i].w, _TvLightDir[i].xyz, _TvLightDir[i].w);
+        if (_TvLightCol[i].w > 1.5 && !withReal) continue;
+        sum += TvLampLight(wp, n, foliage, _TvLightPos[i].xyz, _TvLightPos[i].w, _TvLightCol[i].rgb, min(_TvLightCol[i].w, 1.0), _TvLightDir[i].xyz, _TvLightDir[i].w);
     }
     return sum * night;
 }
