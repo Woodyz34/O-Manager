@@ -68,10 +68,10 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public int secoundCount { get; set; }
     [Networked] public int minuterCount { get; set; }
     [Networked] public int hourCount { get; set; }
-    // 64 characters: "Same stats" with values for every relay leg is longer than the default 16
-    [Networked, Capacity(128)] public string gameMode { get; set; }   // 128: Same stats with physics, speed and technique on 10 legs
-    [Networked, Capacity(32)]
-    public NetworkDictionary<int, PlayerRef> CardOwner => default;
+    // 128 characters: Same stats with physics, speed and technique on 10 legs (packed, PackedText)
+    [Networked, Capacity(40)] public NetworkArray<int> gameModePacked => default;
+    readonly PackedText gameModeRead = new PackedText();
+    public string gameMode { get => gameModeRead.Read(gameModePacked); set => PackedText.Write(gameModePacked, value); }
     
 
 
@@ -181,14 +181,24 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public int secretTaskGuess { get; set; }
 
     // The host's lobby choices, published on the host's own player so everyone can see them
-    [Networked] public NetworkString<_128> lobbyGameMode { get; set; }
-    [Networked] public NetworkString<_64> lobbyMap { get; set; }
+    [Networked, Capacity(40)] public NetworkArray<int> lobbyGameModePacked => default;
+    readonly PackedText lobbyGameModeRead = new PackedText();
+    public string lobbyGameMode { get => lobbyGameModeRead.Read(lobbyGameModePacked); set => PackedText.Write(lobbyGameModePacked, value); }
+    [Networked, Capacity(24)] public NetworkArray<int> lobbyMapPacked => default;
+    readonly PackedText lobbyMapRead = new PackedText();
+    public string lobbyMap { get => lobbyMapRead.Read(lobbyMapPacked); set => PackedText.Write(lobbyMapPacked, value); }
     // This player's Unity player id (Unity Cloud), so a host can let the players in its lobby download its private map
-    [Networked] public NetworkString<_64> cloudId { get; set; }
+    [Networked, Capacity(24)] public NetworkArray<int> cloudIdPacked => default;
+    readonly PackedText cloudIdRead = new PackedText();
+    public string cloudId { get => cloudIdRead.Read(cloudIdPacked); set => PackedText.Write(cloudIdPacked, value); }
     // Set by the host when the lobby course is on a private map of its own: the host's Unity player id (PrivateMaps)
-    [Networked] public NetworkString<_64> lobbyMapOwner { get; set; }
+    [Networked, Capacity(24)] public NetworkArray<int> lobbyMapOwnerPacked => default;
+    readonly PackedText lobbyMapOwnerRead = new PackedText();
+    public string lobbyMapOwner { get => lobbyMapOwnerRead.Read(lobbyMapOwnerPacked); set => PackedText.Write(lobbyMapOwnerPacked, value); }
     // Set by the other players: the id of the host's private map once their copy is ready, and how far they are (0-100)
-    [Networked] public NetworkString<_64> privateMapReady { get; set; }
+    [Networked, Capacity(24)] public NetworkArray<int> privateMapReadyPacked => default;
+    readonly PackedText privateMapReadyRead = new PackedText();
+    public string privateMapReady { get => privateMapReadyRead.Read(privateMapReadyPacked); set => PackedText.Write(privateMapReadyPacked, value); }
     [Networked] public int privateMapProgress { get; set; }
     // Set by the other players in the lobby: a number made from the host's course once that course has arrived here
     // and its map is on this computer (LobbySettingsUI.CourseKey). The host can only start when everyone has it
@@ -198,46 +208,46 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // spectator can tell when a moved control is to be shown (MoveControlMode.SpectatorTick)
     [Networked] public int raceLeg { get; set; }
     // The chosen course in compact text form (CourseData.ToLobbyString), so the others can run it even if it is not on their computer
-    [Networked] public NetworkString<_512> lobbyCourse { get; set; }
-    // A relay with several courses can be longer, so it continues in these
-    [Networked] public NetworkString<_512> lobbyCourse2 { get; set; }
-    [Networked] public NetworkString<_512> lobbyCourse3 { get; set; }
-    [Networked] public NetworkString<_512> lobbyCourse4 { get; set; }
-
-    const int LobbyChunk = 510;
+    // CourseData.MaxLobbyChars bytes of UTF-8, packed (PackedText); was four NetworkString<_512>, 8 KB on every player
+    [Networked, Capacity(511)] public NetworkArray<int> lobbyCoursePacked => default;
+    readonly PackedText lobbyCourseRead = new PackedText();
+    public string lobbyCourse => lobbyCourseRead.Read(lobbyCoursePacked);
 
     public string LobbyCourseText()
     {
-        return lobbyCourse.ToString() + lobbyCourse2.ToString() + lobbyCourse3.ToString() + lobbyCourse4.ToString();
+        return lobbyCourse;
     }
 
-    // Only writes the parts that changed. Text longer than the four parts is cut off (the builder stops that).
+    // Only writes the ints that changed. Text longer than the room is cut off (the builder stops that).
     public void SetLobbyCourseText(string text)
     {
-        text = text ?? "";
-        string Part(int k) => text.Length > k * LobbyChunk ? text.Substring(k * LobbyChunk, Mathf.Min(LobbyChunk, text.Length - k * LobbyChunk)) : "";
-        if (lobbyCourse.ToString() != Part(0)) lobbyCourse = Part(0);
-        if (lobbyCourse2.ToString() != Part(1)) lobbyCourse2 = Part(1);
-        if (lobbyCourse3.ToString() != Part(2)) lobbyCourse3 = Part(2);
-        if (lobbyCourse4.ToString() != Part(3)) lobbyCourse4 = Part(3);
+        PackedText.Write(lobbyCoursePacked, text);
     }
     // The host's lobby settings (HostSettings: TV production, race speed, bears and moves per leg), "" on the others
-    [Networked] public NetworkString<_64> hostOptions { get; set; }
+    [Networked, Capacity(24)] public NetworkArray<int> hostOptionsPacked => default;
+    readonly PackedText hostOptionsRead = new PackedText();
+    public string hostOptions { get => hostOptionsRead.Read(hostOptionsPacked); set => PackedText.Write(hostOptionsPacked, value); }
     // The player is drawing its route right now (the leaderboard shows the ones who are not done yet)
     [Networked] public NetworkBool drawingNow { get; set; }
 
     // The Monday relay (MondayRelayLobby). On the host's player: the three relays to vote on (MondayRelayLobby.Encode),
     // how far the lobby has come (MondayRelay.StateVoting ...) and the relay that won (1-3). On every player: its vote (1-3, 0 = none).
-    [Networked] public NetworkString<_512> mondayChoices { get; set; }
+    [Networked, Capacity(160)] public NetworkArray<int> mondayChoicesPacked => default;
+    readonly PackedText mondayChoicesRead = new PackedText();
+    public string mondayChoices { get => mondayChoicesRead.Read(mondayChoicesPacked); set => PackedText.Write(mondayChoicesPacked, value); }
     [Networked] public int mondayState { get; set; }
     [Networked] public int mondayPick { get; set; }
     [Networked] public int mondayVote { get; set; }
     // On the host's player, beside mondayChoices: every relay's map id, TV controls and part of the map (MondayRelayLobby.EncodeExtra)
-    [Networked] public NetworkString<_512> mondayChoiceExtra { get; set; }
+    [Networked, Capacity(160)] public NetworkArray<int> mondayChoiceExtraPacked => default;
+    readonly PackedText mondayChoiceExtraRead = new PackedText();
+    public string mondayChoiceExtra { get => mondayChoiceExtraRead.Read(mondayChoiceExtraPacked); set => PackedText.Write(mondayChoiceExtraPacked, value); }
     // Voted lobby changes in the Monday relay (MondayRelayChanges). On the player who suggests a change: the settings
     // (HostSettings.Encode) and a number. On every player: its answer (+key yes, -key no). On the host's player: the
     // last change decided (+key made, -key not) and its votes (yes * 1000 + no).
-    [Networked] public NetworkString<_64> changeSuggest { get; set; }
+    [Networked, Capacity(24)] public NetworkArray<int> changeSuggestPacked => default;
+    readonly PackedText changeSuggestRead = new PackedText();
+    public string changeSuggest { get => changeSuggestRead.Read(changeSuggestPacked); set => PackedText.Write(changeSuggestPacked, value); }
     [Networked] public int changeSuggestId { get; set; }
     [Networked] public int changeAnswer { get; set; }
     [Networked] public int changeResult { get; set; }
