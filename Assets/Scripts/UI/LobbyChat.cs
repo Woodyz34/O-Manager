@@ -103,10 +103,21 @@ public class LobbyChat : MonoBehaviour
     bool ShouldShow()
     {
         if (NetworkPlayer.Local == null) return false;
-        if (SceneManager.GetActiveScene().name != "Lobby") return false;
+        string scene = SceneManager.GetActiveScene().name;
+        // In the Monday relay the chat also works during the race (2026-12-07): own button bottom right
+        if (scene != "Lobby" && !InMondayRace()) return false;
         if (LobbyVisit.Active || EscMenu.IsOpen) return false;
         return true;
     }
+
+    static bool InMondayRace()
+    {
+        return SceneManager.GetActiveScene().name == CourseScenes.Competition && MondayRelay.Active;
+    }
+
+    bool placedForRace;
+    Button raceButton;
+    Image raceDot;
 
     void Update()
     {
@@ -115,6 +126,17 @@ public class LobbyChat : MonoBehaviour
         if (root == null) return;
         if (root.activeSelf != show) root.SetActive(show);
         if (!show) return;
+
+        bool race = InMondayRace();
+        if (raceButton != null && raceButton.gameObject.activeSelf != race) raceButton.gameObject.SetActive(race);
+        if (raceDot != null && raceDot.gameObject.activeSelf != (unread && race)) raceDot.gameObject.SetActive(unread && race);
+        if (race != placedForRace)
+        {
+            placedForRace = race;
+            RectTransform rt = window.GetComponent<RectTransform>();
+            if (race) CourseUI.Place(rt, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-32, 170), new Vector2(480, 420));
+            else CourseUI.Place(rt, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(480, 420));
+        }
 
         if (dot != null && dot.gameObject.activeSelf != unread) dot.gameObject.SetActive(unread);
         if (window.activeSelf)
@@ -169,6 +191,15 @@ public class LobbyChat : MonoBehaviour
         CourseUI.Place((RectTransform)input.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(16, 14), new Vector2(340, 52));
         Button send = CourseUI.Button("Send", card.transform, "Send", CourseUI.ButtonKind.Primary, Send, 22);
         CourseUI.Place((RectTransform)send.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 14), new Vector2(100, 52));
+
+        // Race button, above the "Lobby changes" button (bottom right)
+        raceButton = CourseUI.Button("Race chat", root.transform, "Chat", CourseUI.ButtonKind.Light, Toggle, 24);
+        CourseUI.Place((RectTransform)raceButton.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-32, 98), new Vector2(260, 60));
+        raceDot = CourseUI.Panel("Unread", raceButton.transform, CourseUI.Danger);
+        CourseUI.Place(raceDot.rectTransform, new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-10, -10), new Vector2(20, 20));
+        raceDot.raycastTarget = false;
+        raceDot.gameObject.SetActive(false);
+        raceButton.gameObject.SetActive(false);
 
         window.SetActive(false);
         dirty = true;
