@@ -69,7 +69,7 @@ public class CourseData
     public const string KindRelay = "relay";
     public const int MinLegs = 2;
     public const int MaxLegs = 10;
-    public const int MaxLobbyChars = 2040;                      // NetworkPlayer has four lobby strings of 512
+    public const int MaxLobbyChars = 2040;                      // bytes of UTF-8: NetworkPlayer.lobbyCoursePacked holds 510 ints of four
 
     public string kind;                                         // empty = individual course, "relay" = relay
     public int legs;                                            // relay: how many legs (runners per team)

@@ -279,7 +279,7 @@ public static class CourseValidator
         if (!course.IsRelay())
         {
             Result individual = CheckIndividual(map, grid, course);
-            if (individual.ok && course.ToLobbyString().Length > CourseData.MaxLobbyChars)
+            if (individual.ok && PackedText.Size(course.ToLobbyString()) > CourseData.MaxLobbyChars)
             {
                 individual = Fail(new Result(), -1, "The course is too big to send to the other players. Use fewer corners on the out-of-bounds areas.");
             }
@@ -528,7 +528,7 @@ public static class CourseValidator
             }
         }
         badLeg = -1;
-        if (course.ToLobbyString().Length > CourseData.MaxLobbyChars)
+        if (PackedText.Size(course.ToLobbyString()) > CourseData.MaxLobbyChars)
         {
             return "The relay is too big to send to the other players. Use fewer legs, controls, branches or out-of-bounds corners.";
         }

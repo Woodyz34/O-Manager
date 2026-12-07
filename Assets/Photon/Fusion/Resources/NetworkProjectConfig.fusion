@@ -57,7 +57,7 @@
     },
     "Heap": {
         "PageShift": 15,
-        "PageCount": 256,
+        "PageCount": 2048,
         "GlobalsSize": 0
     },
     "AssembliesToWeave": [
