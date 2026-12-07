@@ -43,6 +43,13 @@ Shader "O-Manager/TvAtlasLit"
         #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
+        // The copies drawn many at a time (RunTrees, RunTufts, RunThings) get the real headlamps' light here, not in
+        // the lamp pass (which does not reach them)
+        #if defined(INSTANCING_ON)
+        #define TV_INSTANCED true
+        #else
+        #define TV_INSTANCED false
+        #endif
 
         sampler2D _MainTex;
         sampler2D _BarkHD;
@@ -160,7 +167,7 @@ Shader "O-Manager/TvAtlasLit"
             #ifdef UNITY_PASS_FORWARDADD
             // Night-O: a headlamp (a Unity spot light with shadows, RunWorld) adds its light in a pass of its own. Only
             // spot lights count; any other light in the scene stays out of the 3D world, as before.
-            #if defined(SPOT)
+            #if defined(SPOT) && !defined(INSTANCING_ON)
             c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
             #else
             c.rgb = 0;
@@ -367,7 +374,7 @@ Shader "O-Manager/TvAtlasLit"
             o.WNormal = n;
             half up = n.y * 0.5 + 0.5;
             // Light from the sky and the ground; at night also the lamps' light, and what glows by itself
-            o.Emission = c * (TvAmbientNow(up, _TvNight) + TvNightLights(IN.worldPos, n, o.Foliage, _TvNight)) + glowCol * _TvNight;
+            o.Emission = c * (TvAmbientNow(up, _TvNight) + TvNightLights(IN.worldPos, n, o.Foliage, _TvNight, TV_INSTANCED)) + glowCol * _TvNight;
             o.Glow = glow * _TvNight;
             // Only the plants are cut out by the picture's alpha. A solid tile (rock, cliff, stone, bark, walls) is never:
             // seen far off or at a slant its picture comes from a small mip level, where the leaf tile next to it in the

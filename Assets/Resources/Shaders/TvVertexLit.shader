@@ -155,7 +155,7 @@ Shader "O-Manager/TvVertexLit"
             // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the
             // glow of a lamp's glass
             half up = IN.worldNormal.y * 0.5 + 0.5;
-            o.Emission = c * (TvAmbientNow(up, night) + TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night)) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
+            o.Emission = c * (TvAmbientNow(up, night) + TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night, false)) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }

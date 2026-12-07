@@ -532,14 +532,14 @@ public class RunWorld : MonoBehaviour
     readonly List<TvStickFigure> lampFigures = new List<TvStickFigure>();
     static readonly Comparison<TvStickFigure> NearerLamp = (a, b) => a.lampDistance.CompareTo(b.lampDistance);
 
-    // The headlamp's light: about as bright as daylight at 6 m, dim at 40 m, gone at 70 m; a beam of 70 degrees
+    // The headlamp's light: about daylight at 6 m, dim at 40 m, gone at 70 m; a beam of 70 degrees
     void SetUpLamp(Light l)
     {
         l.type = LightType.Spot;
-        l.range = 70f;
+        l.range = NightLight.LampReach;
         l.spotAngle = 70f;
         l.color = new Color(1f, 0.97f, 0.9f);
-        l.intensity = 2.6f;
+        l.intensity = NightLight.LampStrength;
         l.shadows = look.shadows == 0 ? LightShadows.None : look.shadows <= 1 ? LightShadows.Hard : LightShadows.Soft;
         l.shadowStrength = 1f;
         l.shadowBias = 0.03f;
@@ -571,7 +571,8 @@ public class RunWorld : MonoBehaviour
         Transform eyes = c.transform;
         Vector3 around = eyes.position;
         NightLight.Begin(around, NightLightReach, NightLightCount);
-        NightLight.Headlamp(null);
+        // (also summed in the shaders, for the instanced trees and undergrowth the lamp pass does not reach)
+        NightLight.Headlamp(eyes, true);
         // The own lamp on the forehead, a little above and in front of the eyes (so its shadows just show), tilted down
         Light own = Lamp(0);
         own.transform.SetPositionAndRotation(eyes.position + eyes.up * 0.12f + eyes.forward * 0.08f,
@@ -602,6 +603,7 @@ public class RunWorld : MonoBehaviour
                 Light l = Lamp(i + 1);
                 l.transform.SetPositionAndRotation(f.LampPosition, Quaternion.LookRotation(f.LampForward, Vector3.up));
                 l.enabled = true;
+                NightLight.AddHeadlamp(f.LampPosition, f.LampForward, true);
             }
             else NightLight.AddHeadlamp(f.LampPosition, f.LampForward);
         }

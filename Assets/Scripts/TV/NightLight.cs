@@ -16,15 +16,17 @@ public static class NightLight
 
     public const int MaxLights = 16;
 
-    // The player's headlamp: how bright it is (TvNight.cginc divides by the distance squared: about daylight at 6 m,
-    // a dim glow at 40 m), and its beam's edge (cos of the half angle: about 32 degrees)
-    public const float LampStrength = 90f;
+    // The player's headlamp: how bright it is (as a Unity light's intensity: TvNight.cginc falls off as Unity's lights
+    // do, so the same as the real spot light, RunWorld) and its beam's edge (cos of the half angle: about 32 degrees)
+    // (2026-12-07, Anders: stones and cliffs far too bright: 2.6 -> 2)
+    public const float LampStrength = 2f;
+    public const float LampReach = 70f;
     public const float LampEdge = 0.85f;
     // The lamp points a little below where the eyes look, as a headlamp sits on the forehead tilted down
     public const float LampTilt = 9f;
     // Another runner's headlamp, and a street lamp: strength and reach
-    const float OtherLampStrength = 70f, OtherLampReach = 60f;
-    const float StreetStrength = 32f, StreetReach = 24f;
+    const float OtherLampStrength = LampStrength, OtherLampReach = LampReach;
+    const float StreetStrength = 3f, StreetReach = 24f;
     static readonly Vector4 StreetColor = new Vector4(1f, 0.78f, 0.5f, 0f);   // warm
 
     static readonly int NightId = Shader.PropertyToID("_TvNight"),
@@ -73,9 +75,13 @@ public static class NightLight
         candidates.Clear();
     }
 
-    // The player's own headlamp (at the eyes, pointing where they look); null for none (watching from the TV camera)
-    public static void Headlamp(Transform eyes)
+    static readonly int LampRealId = Shader.PropertyToID("_TvLampReal");
+
+    // The player's own headlamp (at the eyes, pointing where they look); null for none (watching from the TV camera).
+    // real: it is also a Unity spot light (RunWorld): the shaders then add it only to the instanced copies.
+    public static void Headlamp(Transform eyes, bool real = false)
     {
+        Shader.SetGlobalFloat(LampRealId, real ? 1f : 0f);
         if (eyes == null)
         {
             Shader.SetGlobalVector(LampPosId, Vector4.zero);
@@ -102,17 +108,19 @@ public static class NightLight
     }
 
     // Another runner's headlamp: a beam from `at` towards `forward`
-    public static void AddHeadlamp(Vector3 at, Vector3 forward)
+    // real: it is also a Unity spot light (RunWorld), so the shaders count it only for the instanced copies
+    public static void AddHeadlamp(Vector3 at, Vector3 forward, bool real = false)
     {
         float d2 = (at - centre).sqrMagnitude;
-        if (d2 > reach2) return;
+        if (d2 > reach2 && !real) return;
+        if (real) d2 = -1f;   // always kept
         Vector3 f = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
         candidates.Add(new Candidate
         {
             // a runner's lamp always wins a place over a street lamp as far away
             d2 = d2 * 0.5f,
             pos = new Vector4(at.x, at.y, at.z, OtherLampReach),
-            col = new Vector4(1f, 0.97f, 0.9f, 1f) * OtherLampStrength,
+            col = new Vector4(1f, 0.97f, 0.9f, real ? 2f / OtherLampStrength : 1f / OtherLampStrength) * OtherLampStrength,
             dir = new Vector4(f.x, f.y, f.z, LampEdge)
         });
     }
@@ -128,7 +136,7 @@ public static class NightLight
             Candidate c = candidates[i];
             pos[i] = c.pos;
             Vector4 colour = c.col;
-            colour.w = c.dir.sqrMagnitude > 0f ? 1f : 0f;
+            colour.w = c.dir.sqrMagnitude > 0f ? Mathf.Max(1f, c.col.w) : 0f;
             col[i] = colour;
             dir[i] = c.dir;
         }

@@ -163,7 +163,7 @@ public static class ExtraModes
     }
 
     public const string NightTitle = "Night-O";
-    public const string NightDescription = "Run in the dark with a headlamp. In 3D only your lamp, the other runners' lamps, street lamps and windows give light.";
+    public const string NightDescription = "Run in the dark with a headlamp.";
 
     // Turning one mode on or off. A mode that is played alone turns the others off, and the other way round.
     // The time of day (Settings) stays as it is.
