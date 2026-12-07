@@ -21,6 +21,7 @@ Shader "O-Manager/TvVertexLit"
         _FogStart ("Fog start (m)", Float) = 45
         _FogEnd ("Fog end (m)", Float) = 230
         _Fade ("Cross-fade (1 = shown)", Float) = 1
+        _DayAlways ("Lit as by day even at night (the hand holding the map)", Float) = 0
     }
     SubShader
     {
@@ -29,7 +30,7 @@ Shader "O-Manager/TvVertexLit"
         Cull Back
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow noambient novertexlights noforwardadd nofog nolightmap
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.0
 
         // Linear colours, already times their strength
@@ -37,6 +38,7 @@ Shader "O-Manager/TvVertexLit"
         #define TV_SKY_LIGHT half3(0.592, 0.708, 0.812)
         #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
         #define TV_FOG half3(0.571, 0.672, 0.701)
+        #include "TvNight.cginc"
 
         fixed4 _Color;
         sampler2D _DetailTex;
@@ -48,6 +50,7 @@ Shader "O-Manager/TvVertexLit"
         float _FogStart;
         float _FogEnd;
         float _Fade;
+        half _DayAlways;
 
         struct Input
         {
@@ -67,7 +70,17 @@ Shader "O-Manager/TvVertexLit"
         {
             half nl = saturate(dot(s.Normal, lightDir));
             half4 c;
-            c.rgb = s.Albedo * TV_SUN * (nl * atten);
+            #ifdef UNITY_PASS_FORWARDADD
+            // Night-O: a headlamp (a Unity spot light with shadows, RunWorld) adds its light in a pass of its own. Only
+            // spot lights count; any other light in the scene stays out of the 3D world, as before.
+            #if defined(SPOT)
+            c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
+            #else
+            c.rgb = 0;
+            #endif
+            #else
+            c.rgb = s.Albedo * TvSunNow(TvNightNow(_DayAlways)) * (nl * atten);
+            #endif
             c.a = s.Alpha;
             return c;
         }
@@ -114,6 +127,10 @@ Shader "O-Manager/TvVertexLit"
                 clip(_Fade >= 0 ? _Fade - dither : dither + _Fade + 1.0);
             }
             float3 c = IN.color.rgb;
+            half night = TvNightNow(_DayAlways);
+            // A street lamp's glass glows at night (Night-O)
+            half glow = night > 0.001 && TvIsLampGlass(IN.color.rgb) ? night : 0.0;
+            half window = night > 0.001 && glow <= 0.0 && TvIsWarmWindow(IN.color.rgb) ? night : 0.0;
             #ifndef UNITY_COLORSPACE_GAMMA
             c = GammaToLinearSpace(c);
             #endif
@@ -135,9 +152,11 @@ Shader "O-Manager/TvVertexLit"
                 c = max(0.0, lerp(l.xxx, c, 1.0 + _Surface * (0.14 + max(v, 0.0) * 1.4)));
             }
             o.Albedo = c;
-            // Light from the sky and the ground
+            // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the
+            // glow of a lamp's glass
             half up = IN.worldNormal.y * 0.5 + 0.5;
-            o.Emission = c * lerp(TV_GROUND_LIGHT, TV_SKY_LIGHT, up);
+            o.Emission = c * (TvAmbientNow(up, night) + TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night)) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
+            o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }
 
@@ -166,9 +185,15 @@ Shader "O-Manager/TvVertexLit"
 
         void tvFinal (Input IN, SurfaceOutput o, inout fixed4 color)
         {
+            #ifdef UNITY_PASS_FORWARDADD
+            // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
+            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth));
+            #else
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth);
-            color.rgb = lerp(c, TV_FOG, fog);
+            // A glowing lamp is seen far through the night (Night-O)
+            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Specular));
+            color.rgb = lerp(c, TvFogNow(TvNightNow(_DayAlways)), fog);
+            #endif
         }
         ENDCG
     }

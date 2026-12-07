@@ -134,8 +134,99 @@ public class TvStickFigure
 
     public void Destroy()
     {
+        Lit.Remove(this);
         Object.Destroy(root);
         Object.Destroy(bodyMesh);
+    }
+
+    // ---- Night-O: a headlamp on the forehead (2026-12-06) ----
+    // The lamp itself (a small black box on a strap) and its glow, a soft dot turned to the camera that is seen far
+    // into the dark when the runner looks your way. Its light on the world is one of NightLight's lights.
+
+    static Mesh lampMesh;
+    // Every runner wearing a lit headlamp now (RunWorld and TvWorldView give their light to the shaders)
+    public static readonly HashSet<TvStickFigure> Lit = new HashSet<TvStickFigure>();
+    Transform lamp, glow;
+    MeshRenderer glowRenderer;
+    MaterialPropertyBlock glowBlock;
+
+    public Transform Root => root.transform;
+    public float lampDistance;      // (squared, to the eyes now: RunWorld picks the nearest lamps)
+    public bool HasHeadlamp => lamp != null;
+
+    public void SetHeadlamp(bool on)
+    {
+        if (on == HasHeadlamp) return;
+        if (!on)
+        {
+            Object.Destroy(lamp.gameObject);
+            lamp = glow = null;
+            glowRenderer = null;
+            Lit.Remove(this);
+            return;
+        }
+        if (lampMesh == null)
+        {
+            var b = new TvShapeBuilder(new TvRandom(8));
+            // the strap round the head and the lamp's box in front, the lens a little lighter
+            b.Box(-0.082f, -0.012f, -0.09f, 0.082f, 0.012f, 0.07f, TvColor.Hex("#1d1f22"));
+            b.Box(-0.03f, -0.02f, 0.07f, 0.03f, 0.02f, 0.1f, TvColor.Hex("#2a2c30"));
+            b.Box(-0.02f, -0.013f, 0.1f, 0.02f, 0.013f, 0.104f, TvColor.Hex("#d8dce0"));
+            lampMesh = TvWorldView.ToMesh(b.Done(), "Headlamp");
+        }
+        var go = new GameObject("Headlamp");
+        go.transform.SetParent(bones[TvHuman.Head], false);
+        // on the forehead, above the eyes
+        go.transform.localPosition = new Vector3(0f, 0.148f, 0.02f);
+        go.AddComponent<MeshFilter>().sharedMesh = lampMesh;
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = paintedMaterial;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        lamp = go.transform;
+        var g = new GameObject("Headlamp glow");
+        g.transform.SetParent(lamp, false);
+        g.transform.localPosition = new Vector3(0f, 0f, 0.115f);
+        g.AddComponent<MeshFilter>().sharedMesh = NightLight.Quad();
+        glowRenderer = g.AddComponent<MeshRenderer>();
+        glowRenderer.sharedMaterial = NightLight.GlowMaterial();
+        glowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        glowRenderer.receiveShadows = false;
+        glowBlock = new MaterialPropertyBlock();
+        glow = g.transform;
+        g.layer = go.layer = root.layer;
+        Lit.Add(this);
+    }
+
+    // Where the lamp shines from and the way it points (a little down, as a headlamp is worn)
+    public Vector3 LampPosition => lamp != null ? lamp.position : position + Vector3.up * 1.7f;
+    public Vector3 LampForward
+    {
+        get
+        {
+            Transform head = bones[TvHuman.Head];
+            return Quaternion.AngleAxis(NightLight.LampTilt + 6f, head.right) * head.forward;
+        }
+    }
+
+    // The glow turned to the camera at `eye`: bright when the runner looks towards it, faint from the side, none from
+    // behind; it grows a little with distance so a far lamp is still a dot of light
+    public void FaceGlow(Vector3 eye)
+    {
+        if (glow == null || !root.activeInHierarchy) return;
+        Vector3 to = eye - glow.position;
+        float d = to.magnitude;
+        if (d < 1e-3f) return;
+        to /= d;
+        float facing = Vector3.Dot(LampForward, to);
+        float strength = Mathf.Clamp01((facing + 0.15f) / 0.75f);
+        glowRenderer.enabled = strength > 0.02f && d > 0.6f;
+        if (!glowRenderer.enabled) return;
+        glow.rotation = Quaternion.LookRotation(-to, Vector3.up);
+        float size = (0.1f + Mathf.Min(d, 250f) * 0.006f) * (0.5f + 0.5f * strength);
+        Vector3 parentScale = glow.parent.lossyScale;
+        glow.localScale = new Vector3(size / Mathf.Max(parentScale.x, 1e-4f), size / Mathf.Max(parentScale.y, 1e-4f), 1f);
+        glowBlock.SetColor("_Color", new Color(1f, 0.97f, 0.88f, strength));
+        glowRenderer.SetPropertyBlock(glowBlock);
     }
 
     // ---- Meshes, made once ----

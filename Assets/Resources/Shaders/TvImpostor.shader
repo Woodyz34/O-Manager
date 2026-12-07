@@ -30,6 +30,11 @@ Shader "O-Manager/TvImpostor"
             #include "UnityCG.cginc"
 
             #define TV_FOG half3(0.571, 0.672, 0.701)
+            // (the day's lights, only for TvNight.cginc's sums; the pictures carry their own light)
+            #define TV_SUN half3(1.75, 1.54, 1.18)
+            #define TV_SKY_LIGHT half3(0.592, 0.708, 0.812)
+            #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
+            #include "TvNight.cginc"
 
             sampler2D _MainTex;
             float _Views, _Rows, _Cutoff, _FogStart, _FogEnd, _Fade;
@@ -83,8 +88,10 @@ Shader "O-Manager/TvImpostor"
                     clip(_Fade >= 0 ? _Fade - dither : dither + _Fade + 1.0);
                 }
                 half3 col = saturate(c.rgb * i.tint);
+                // Night-O: the far trees are dark shapes under the moon (the lamps do not reach them)
+                col *= lerp(1.0, 0.03, _TvNight);
                 float fog = smoothstep(_FogStart, _FogEnd, i.depth);
-                return half4(lerp(col, TV_FOG, fog), 1);
+                return half4(lerp(col, TvFogNow(_TvNight), fog), 1);
             }
             ENDCG
         }

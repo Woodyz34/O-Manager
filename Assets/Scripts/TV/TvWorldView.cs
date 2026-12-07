@@ -608,6 +608,32 @@ public class TvWorldView : MonoBehaviour
         sun.shadowResolution = light ? LightShadowResolution.High : LightShadowResolution.VeryHigh;   // the light's own setting wins over QualitySettings
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         sun.enabled = true;
+        NightBefore();
+    }
+
+    // ---- Night-O (2026-12-06): a night race on TV ----
+    // Dark, no sun shadows; the light comes from the runners' headlamps and the town's street lamps. No floodlight
+    // over the control (2026-12-06, Anders: it would show the runners where the control is). Only for this camera's
+    // drawing (NightLight.Off after).
+    bool nightDrawing;
+
+    void NightBefore()
+    {
+        nightDrawing = ExtraModes.Night;
+        cam.backgroundColor = nightDrawing ? NightLight.Sky : Sky;
+        sun.shadows = nightDrawing ? LightShadows.None : LightShadows.Soft;
+        if (!nightDrawing) return;
+        NightLight.Begin(cam.transform.position, 220f);
+        NightLight.Headlamp(null);
+        List<float> lamps = world.lamps;
+        for (int i = 0; i + 2 < lamps.Count; i += 3) NightLight.AddStreetLamp(transform.TransformPoint(new Vector3(lamps[i], lamps[i + 1], lamps[i + 2])));
+        foreach (TvStickFigure f in figures.Values)
+        {
+            if (!f.HasHeadlamp || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;
+            NightLight.AddHeadlamp(f.LampPosition, f.LampForward);
+            f.FaceGlow(cam.transform.position);
+        }
+        NightLight.End();
     }
 
     void AfterDraw(Camera c)
@@ -615,6 +641,8 @@ public class TvWorldView : MonoBehaviour
         if (c != cam || !drawing) return;
         drawing = false;
         sun.enabled = false;
+        if (nightDrawing) NightLight.Off();
+        nightDrawing = false;
         QualitySettings.shadowDistance = savedShadowDistance;
         QualitySettings.shadows = savedShadows;
         QualitySettings.shadowCascades = savedCascades;
@@ -698,6 +726,7 @@ public class TvWorldView : MonoBehaviour
                 CardData card = string.IsNullOrEmpty(r.runner) ? null : RunnerCards.Find(r.runner);
                 bool? female = card != null ? !card.man : (bool?)null;
                 figure = new TvStickFigure(transform, r.label, r.color, (int)MondayRelay.Hash(who), female);
+                if (ExtraModes.Night) figure.SetHeadlamp(true);
                 figures[r.key] = figure;
                 figureRunner[r.key] = who;
                 // Comes into the picture after its punch here, well away from the control: that punch is long done

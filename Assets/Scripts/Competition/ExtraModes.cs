@@ -19,22 +19,33 @@ public enum ExtraMode
     SecretTask = 32,
     RunYourself = 64,     // the player runs the course in 3D, first person (RunSession); everyone in their own world
     RunMass = 128,        // the same with a mass start: everyone in one world, seeing each other
+    // Night-O (2026-12-06, Anders): the race is run at night with a headlamp. Not a game mode but the time of day, so
+    // it goes with any game mode; in the 3D views (run it yourself, TV controls) the world is dark, lit by headlamps,
+    // street lamps and windows (NightLight). Never in the weekly/daily contests (ContestRun.ModesFor has no night).
+    Night = 256,
 }
 
 public static class ExtraModes
 {
     public static readonly ExtraMode[] All = { ExtraMode.Imposter, ExtraMode.SecretTask, ExtraMode.Bears, ExtraMode.MoveControl, ExtraMode.RouteAnalysis, ExtraMode.RouteChoice, ExtraMode.RunYourself, ExtraMode.RunMass };
 
-    // Every mode, for "show them all"
+    // Every mode, for "show them all" (and the time of day)
     public static ExtraMode AllMask
     {
         get
         {
-            ExtraMode all = ExtraMode.None;
+            ExtraMode all = Settings;
             foreach (ExtraMode mode in All) all |= mode;
             return all;
         }
     }
+
+    // Choices that are not game modes but go with any of them: the time of day (Night). Kept when a game mode is
+    // picked, never listed with the game modes.
+    public const ExtraMode Settings = ExtraMode.Night;
+
+    // The race is a night race (headlamps in the 3D views)
+    public static bool Night => Is(ExtraMode.Night);
 
     // The modes a multiplayer lobby offers: all of them (2026-11-19: Run it yourself online)
     public static ExtraMode LobbyMask => AllMask & ~SinglePlayerOnly;
@@ -45,7 +56,7 @@ public static class ExtraModes
 
     // Modes that can be played alone in single player (2026-11-13). The imposter modes need someone to fool, a bear
     // you hid yourself is no surprise, and a control you moved yourself is no trick.
-    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself;
+    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night;
 
     // Modes that cannot be combined with any other mode
     public const ExtraMode Alone = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass;
@@ -126,13 +137,14 @@ public static class ExtraModes
     // The hover text of the game mode shown in the lobby: explains the modes that are on now, nothing else
     public static string Explain(ExtraMode modes)
     {
-        if (modes == ExtraMode.None) return "Normal: no extra game modes. Everyone just races to finish first.";
+        if (modes == ExtraMode.None) return "Normal: no extra game modes. Everyone just races to finish first. Run by day.";
         List<string> lines = new List<string>();
-        if ((modes & ~AddOns) == ExtraMode.None) lines.Add("Normal: everyone races to finish first.");
+        if ((modes & ~AddOns & ~Settings) == ExtraMode.None) lines.Add("Normal: everyone races to finish first.");
         foreach (ExtraMode mode in All)
         {
             if ((modes & mode) != 0) lines.Add(Title(mode) + ": " + Description(mode));
         }
+        lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription : "Run by day.");
         return string.Join("\n", lines);
     }
 
@@ -141,19 +153,25 @@ public static class ExtraModes
     {
         if (modes == ExtraMode.None) return "Normal";
         List<string> names = new List<string>();
-        if (withBase && (modes & ~AddOns) == ExtraMode.None) names.Add("Normal");   // "Normal + Bears"
+        if (withBase && (modes & ~AddOns & ~Settings) == ExtraMode.None) names.Add("Normal");   // "Normal + Bears"
         foreach (ExtraMode mode in All)
         {
             if ((modes & mode) != 0) names.Add(Title(mode));
         }
+        if ((modes & ExtraMode.Night) != 0) names.Add("Night");     // "Run it yourself (3D) + Night"
         return string.Join(" + ", names);
     }
 
+    public const string NightTitle = "Night-O";
+    public const string NightDescription = "Run in the dark with a headlamp. In 3D only your lamp, the other runners' lamps, street lamps and windows give light.";
+
     // Turning one mode on or off. A mode that is played alone turns the others off, and the other way round.
+    // The time of day (Settings) stays as it is.
     public static ExtraMode Toggle(ExtraMode modes, ExtraMode mode)
     {
         if ((modes & mode) != 0) return modes & ~mode;
-        if ((mode & Alone) != 0) return mode;
+        if ((mode & Settings) != 0) return modes | mode;
+        if ((mode & Alone) != 0) return mode | (modes & Settings);
         if ((mode & AddOns) != 0 && (modes & Alone) != 0) return modes;   // no extras on route analysis or route choice
         if ((mode & ImposterKinds) != 0) modes &= ~ImposterKinds;
         return (modes & ~Alone) | mode;

@@ -141,6 +141,9 @@ public class TvWorld
     // The outside walls of a town's houses (run yourself): ax, az, bx, bz for each; the runner keeps its reach from them
     public readonly List<float> walls = new List<float>();
 
+    // A town's street lamps: x, y, z of each one's glass, where its light comes from at night (Night-O, NightLight)
+    public readonly List<float> lamps = new List<float>();
+
     // TvWorldInput.treeRecords: the trees, RecordSize numbers each: the full shape (TreeShapes(quality, true)), the far
     // shape (TreeShapes(quality, false)), x, y, z, scale across, scale up, yaw, tint, tilt x, tilt z
     public const int RecordSize = 11;

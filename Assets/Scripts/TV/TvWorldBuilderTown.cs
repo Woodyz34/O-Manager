@@ -2178,6 +2178,9 @@ public partial class TvWorldBuilder
                     if (h < 0.4f && FarFrom(x, z, 12f, 0) && Free(x, z, 1f) && LevelAt(x, z, y, 0.4f))
                     {
                         TownThing(Shape(Thing.Lamp, look % 5, style), x, y, z, 1f, 1f, 1f, alongEdge);
+                        // Its glass hangs at the end of the arm, 0.85 m out and about 4.2 m up (TvCityShapes.StreetLamp),
+                        // turned as TvMesh.Add turns it
+                        world.lamps.Add(x + (float)Math.Cos(alongEdge) * 0.85f); world.lamps.Add(y + 4.2f); world.lamps.Add(z - (float)Math.Sin(alongEdge) * 0.85f);
                         world.solids.Add(new TvSolid { x = x, z = z, r = 0.18f });
                         Mark(x, z, 0.5f, 0);
                         continue;

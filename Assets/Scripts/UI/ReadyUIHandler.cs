@@ -140,6 +140,8 @@ public class ReadyUIHandler : NetworkBehaviour
         string chosenMode = gameModeHandler != null && !string.IsNullOrWhiteSpace(gameModeHandler.gameMode) ? gameModeHandler.gameMode : GameModes.YourRunners;
         LobbySettingsUI lobbySettings = FindObjectOfType<LobbySettingsUI>();
         ExtraMode extraModes = lobbySettings != null ? lobbySettings.modes : ExtraMode.None;
+        // The Monday relay is run by day, like the weekly and daily contests (Night-O, 2026-12-06)
+        if (MondayRelay.Active) extraModes &= ~ExtraMode.Night;
         // Imposter and Secret task are always raced with Same stats
         if ((extraModes & ExtraModes.ImposterKinds) != 0 && !GameModes.IsSameStats(chosenMode))
         {

@@ -191,6 +191,9 @@ public class RunTrees
         material.SetFloat("_FogEnd", 2e6f);
         material.SetFloat("_Wind", 0f);
         if (material.HasProperty("_BumpFar")) material.SetFloat("_BumpFar", 0f);
+        // The pictures are taken by day, also in a night race (Night-O): TvImpostor darkens them where they stand
+        float night = NightLight.Saved();
+        NightLight.Pause();
         var made = new List<Mesh>();
         try
         {
@@ -240,6 +243,7 @@ public class RunTrees
         }
         finally
         {
+            NightLight.Restore(night);
             material.SetFloat("_FogStart", fogStart);
             material.SetFloat("_FogEnd", fogEnd);
             material.SetFloat("_Wind", wind);

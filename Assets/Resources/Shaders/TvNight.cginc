@@ -1,0 +1,106 @@
+// Night-O (2026-12-06, Anders: run at night with a headlamp, in the forest and in a town with lit houses and street
+// lamps). Shared by the 3D world's shaders (TvVertexLit, TvAtlasLit, TvImpostor). Everything here is set from the game
+// as global shader values (TV/NightLight.cs); when nothing has set them they are 0 and the world is lit by day as before.
+//  - _TvNight: 0 day, 1 night. At night the sun becomes a faint moon, the sky light a dim blue, and the fog and the sky
+//    nearly black, so only what the lamps light is seen.
+//  - _TvLampPos / _TvLampDir: the player's own headlamp (at the eyes, pointing where they look, a little down).
+//  - _TvLightPos / _TvLightCol / _TvLightDir: up to 16 more lights round the camera (the nearest street lamps and the
+//    other runners' headlamps), _TvLightCount of them.
+//  - Glowing things (TvGlowColor): a street lamp's glass and a lit window shine by themselves at night.
+// Each shader defines TV_SUN, TV_SKY_LIGHT, TV_GROUND_LIGHT and TV_FOG (the day's) before including this file.
+#ifndef TV_NIGHT_INCLUDED
+#define TV_NIGHT_INCLUDED
+
+#define TV_NIGHT_LIGHTS 16
+
+float _TvNight;
+float4 _TvLampPos;      // xyz: where; w: strength (0 = no lamp)
+float4 _TvLampDir;      // xyz: the way it points; w: cos of the edge of its beam
+float _TvLightCount;
+float4 _TvLightPos[TV_NIGHT_LIGHTS];    // xyz: where; w: how far it reaches (m)
+float4 _TvLightCol[TV_NIGHT_LIGHTS];    // rgb: colour times strength; w: 1 = a headlamp (a beam), 0 = all round
+float4 _TvLightDir[TV_NIGHT_LIGHTS];    // a headlamp's way (xyz) and the cos of its beam's edge (w)
+
+// The night's own light (linear): a faint, cold moon, a dim sky, and black fog with a touch of blue
+#define TV_NIGHT_MOON half3(0.030, 0.036, 0.055)
+#define TV_NIGHT_SKY half3(0.012, 0.016, 0.028)
+#define TV_NIGHT_FOG half3(0.0033, 0.0052, 0.011)
+// The headlamp's colour: cold white LED
+#define TV_LAMP_COLOR half3(1.0, 0.97, 0.9)
+// What glows at night: a street lamp's glass, and the warm light out of a lit window
+#define TV_GLOW_LAMP half3(4.0, 3.2, 2.0)
+#define TV_GLOW_WINDOW half3(1.7, 1.15, 0.55)
+
+half TvNightNow(half dayAlways)
+{
+    return _TvNight * (1.0 - dayAlways);
+}
+
+half3 TvSunNow(half night)
+{
+    return lerp(TV_SUN, TV_NIGHT_MOON, night);
+}
+
+half3 TvAmbientNow(half up, half night)
+{
+    return lerp(lerp(TV_GROUND_LIGHT, TV_SKY_LIGHT, up), lerp(half3(0, 0, 0), TV_NIGHT_SKY, up), night);
+}
+
+half3 TvFogNow(half night)
+{
+    return lerp(TV_FOG, TV_NIGHT_FOG, night);
+}
+
+// A street lamp's glass (TvCityShapes "Glow" #fff0b8, give or take the few per cent a side is shaded): read from the
+// corner's own colour as written (sRGB), before any picture or grain
+bool TvIsLampGlass(half3 raw)
+{
+    return raw.r > 0.9 && raw.g > 0.83 && raw.g < raw.r && raw.b > 0.6 && raw.b < 0.8 && raw.r - raw.b > 0.18;
+}
+
+// A lit window of the small ready-made houses (TvCityShapes.WindowRow: warm glass behind a curtain, #d9c9a0)
+bool TvIsWarmWindow(half3 raw)
+{
+    half3 d = abs(raw - half3(0.851, 0.788, 0.627));
+    return max(d.r, max(d.g, d.b)) < 0.045;
+}
+
+// How much light falls on a point from one lamp: dist² fall-off, a soft end at its reach, and a beam when it is a
+// headlamp (a hot middle, a soft edge and a little spill round it)
+half3 TvLampLight(float3 wp, half3 n, half foliage, float3 pos, float reach, half3 col, half beam, float3 dir, float cosEdge)
+{
+    float3 l = pos - wp;
+    float d2 = max(dot(l, l), 1e-4);
+    l *= rsqrt(d2);
+    float end = saturate(1.0 - d2 / (reach * reach));
+    end *= end;
+    float shape = 1.0;
+    if (beam > 0.5)
+    {
+        float c = dot(-l, dir);
+        float hot = smoothstep(cosEdge, lerp(cosEdge, 1.0, 0.6), c);
+        float spill = smoothstep(cosEdge - 0.3, cosEdge, c);
+        shape = hot * 0.85 + spill * 0.15;
+    }
+    half d = dot(n, (half3)l);
+    half nl = foliage > 0.5 ? saturate((d + 0.45) / 1.45) : saturate(d);
+    return col * (shape * end * nl / (d2 + 1.0));
+}
+
+// All the lamps' light on a point (linear, to be multiplied by the albedo)
+half3 TvNightLights(float3 wp, half3 n, half foliage, half night)
+{
+    half3 sum = half3(0, 0, 0);
+    if (night < 0.001) return sum;
+    if (_TvLampPos.w > 0.0)
+        sum += TvLampLight(wp, n, foliage, _TvLampPos.xyz, 90.0, TV_LAMP_COLOR * _TvLampPos.w, 1.0, _TvLampDir.xyz, _TvLampDir.w);
+    int count = (int)_TvLightCount;
+    for (int i = 0; i < TV_NIGHT_LIGHTS; i++)
+    {
+        if (i >= count) break;
+        sum += TvLampLight(wp, n, foliage, _TvLightPos[i].xyz, _TvLightPos[i].w, _TvLightCol[i].rgb, _TvLightCol[i].w, _TvLightDir[i].xyz, _TvLightDir[i].w);
+    }
+    return sum * night;
+}
+
+#endif

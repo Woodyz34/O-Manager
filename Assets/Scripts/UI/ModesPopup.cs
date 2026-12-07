@@ -58,7 +58,9 @@ public class ModesPopup : MonoBehaviour
             if ((mode & ExtraModes.AddOns) != 0) extras++;
             else tiles++;
         }
-        float listHeight = (tiles + extras) * TileStep + HeadingHeight * (extras > 0 ? 2 : 1);
+        // The time of day (2026-12-06): Day or Night-O, two tiles under a heading of their own
+        bool timeOfDay = (offered & ExtraMode.Night) != 0;
+        float listHeight = (tiles + extras + (timeOfDay ? 2 : 0)) * TileStep + HeadingHeight * (1 + (extras > 0 ? 1 : 0) + (timeOfDay ? 1 : 0));
         // Never taller than the screen (2026-11-19: the Done button fell off the bottom): the list scrolls instead
         float screenHeight = Screen.height / ScreenSettings.FitScale();
         float shown = Mathf.Min(listHeight, Mathf.Max(260f, screenHeight - 60f - 250f));
@@ -125,7 +127,26 @@ public class ModesPopup : MonoBehaviour
         // ---- The extras on top: any number, with Normal, Imposter or Secret task ----
         bool anyExtra = false;
         foreach (ExtraMode mode in ExtraModes.All) if ((offered & mode) != 0 && (mode & ExtraModes.AddOns) != 0) anyExtra = true;
-        if (!anyExtra) return;
+        if (anyExtra) AddExtras(players);
+
+        // ---- The time of day (2026-12-06, Anders: everyone chooses day or night themselves) ----
+        if ((offered & ExtraMode.Night) != 0)
+        {
+            bool night = (modes & ExtraMode.Night) != 0;
+            AddHeading("Time of day");
+            AddTile("Day", "Run in daylight.", !night, () =>
+            {
+                if (!readOnly) modes &= ~ExtraMode.Night;
+            });
+            AddTile(ExtraModes.NightTitle, ExtraModes.NightDescription, night, () =>
+            {
+                if (!readOnly) modes |= ExtraMode.Night;
+            });
+        }
+    }
+
+    void AddExtras(int players)
+    {
         AddHeading("Extras on top of the game mode");
         bool alone = (modes & ExtraModes.Alone) != 0;
         foreach (ExtraMode mode in ExtraModes.All)
