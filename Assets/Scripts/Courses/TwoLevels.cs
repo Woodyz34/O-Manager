@@ -21,6 +21,8 @@ public class TwoLevels
         public float lengthSq;
         public float lo = float.MaxValue, hi = float.MinValue;   // where along it (0..1) its own cells are
         public float margin;
+        public bool strict;         // closed at its ends by multi-level tags
+        public float endZone;       // a strict way's ends: this far along (0..1) from its first and last own cell
         public float Along(int x, int y) => Vector2.Dot(new Vector2(x + 0.5f, y + 0.5f) - from, dir) / lengthSq;
         // At or past an end: from the first or last row of its own cells (so a line drawn in at a slant, or a
         // runner stepping in from the side of the mouth, gets in), not from the middle where the other level is
@@ -28,6 +30,12 @@ public class TwoLevels
         {
             float t = Along(x, y);
             return t <= lo + margin || t >= hi - margin;
+        }
+        // At one of a tagged tunnel's ends, its mouth: beyond its first or last own cells or level with them
+        public bool AtEnd(int x, int y)
+        {
+            float t = Along(x, y);
+            return t <= lo + endZone || t >= hi - endZone;
         }
     }
 
@@ -66,6 +74,8 @@ public class TwoLevels
         Way way = new Way { from = from, dir = to - from };
         way.lengthSq = Mathf.Max(0.01f, way.dir.sqrMagnitude);
         way.margin = (strict ? -0.5f : 0.35f) / Mathf.Sqrt(way.lengthSq);
+        way.strict = strict;
+        way.endZone = 0.6f / Mathf.Sqrt(way.lengthSq);
         int number = ways.Count;
         foreach (Vector2Int c in ownCells)
         {
@@ -123,6 +133,14 @@ public class TwoLevels
         if (!fromOn && !toOn) return true;
         if (!fromOn)
         {
+            // Into a tunnel through its tags (2026-12-08, Anders: drawn in through the tags, the line was put up on the
+            // way over it and could not be drawn out through the tags at the other end): at its mouth, always the
+            // tunnel below, whatever lies over its first cells
+            if (ways[toWay].strict && ways[toWay].AtEnd(fx, fy))
+            {
+                next = 1;
+                return true;
+            }
             // From the ground: onto the road over a tunnel, but not up from beside its mouth (the road is on a bank,
             // the mouth below it: 2026-12-04, Anders at Ängaryd Forest), or into the way at its end
             if (!own.Contains(toKey)) return !ways[toWay].Beyond(fx, fy);
@@ -136,9 +154,12 @@ public class TwoLevels
             // On the road over a tunnel: not down into it, nor down off the road beside its mouth (2026-12-04, Anders at
             // Ängaryd Forest: a line was drawn from the road down to the tunnel's mouth, from the upper level to the lower)
             if (toOn) return !own.Contains(toKey);
+            // Off a tagged tunnel's roof only at its sides, never down over its mouth
+            if (ways[fromWay].strict) return !ways[fromWay].AtEnd(tx, ty);
             return !ways[fromWay].Beyond(tx, ty);
         }
-        if (!toOn) return ways[fromWay].Beyond(tx, ty);
+        // Out of a tagged tunnel only at its mouths, through its tags, never out of its side (its dotted outline)
+        if (!toOn) return ways[fromWay].strict ? ways[fromWay].AtEnd(tx, ty) : ways[fromWay].Beyond(tx, ty);
         next = 1;
         return true;
     }
