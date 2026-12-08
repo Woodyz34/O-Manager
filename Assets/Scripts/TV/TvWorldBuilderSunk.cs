@@ -16,11 +16,15 @@ public partial class TvWorldBuilder
     const float WallOff = 0.45f;        // the middle of a sunk tunnel's walls from the edge of its way
     const float WallHalf = 0.45f;       // half a wall's thickness
 
-    // How long the ramp out of a mouth is: about 1 in 9 down from the land to the floor
+    // How long the ramp out of a mouth is: about 1 in 9 down from the land to the floor, but no longer than the way
+    // the map leaves open (RampOut: up the map's stairs, or to a house or wall), steeper then
     float RampLength(TunnelPlan p, float[] ramp)
     {
         float drop = Plain(ramp[0], ramp[1]) - p.FloorAt(0f);
-        return Math.Max(8f, Math.Min(TvUnderpasses.RampReach - 3f, drop * 9f));
+        float open = 0f;
+        for (int q = 0; q + 3 < ramp.Length; q += 2)
+            open += (float)Math.Sqrt((ramp[q + 2] - ramp[q]) * (ramp[q + 2] - ramp[q]) + (ramp[q + 3] - ramp[q + 1]) * (ramp[q + 3] - ramp[q + 1]));
+        return Math.Max(Math.Min(2f, open), Math.Min(open, Math.Max(8f, Math.Min(TvUnderpasses.RampReach - 3f, drop * 9f))));
     }
 
     // The point at s metres along a polyline, and its left normal
