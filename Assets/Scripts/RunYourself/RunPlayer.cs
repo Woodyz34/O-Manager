@@ -325,7 +325,11 @@ public class RunPlayer : MonoBehaviour
             float level = overTunnel ? a.roof : world.GroundY(ae, an);
             return Mathf.Abs(world.GroundY(be, bn) - level) > 0.8f;
         }
-        if (a.inside && !b.inside) return overTunnel ? !b.between : b.between;
+        if (a.inside && !b.inside)
+        {
+            bool beside = a.BesideThis(be, bn);
+            return overTunnel ? !beside : beside;
+        }
         if (!a.inside && !b.inside && a.between != b.between)
         {
             // The heights a metre either side of where the runner crosses the mouth's line, not just the two ends of

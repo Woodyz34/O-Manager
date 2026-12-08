@@ -70,7 +70,7 @@ public static class RunContours
                                            // 7 (2026-11-27): the side of the nearest hilltop votes on the slope; answers hold their way
                                            // 8 (2026-12-03): a small closed contour with no slope tick is always a knoll
                                            // 9 (2026-12-03): ... only when no other contour lies inside it
-                                           // 10 (2026-12-08): open contour pieces under 12 m left out (spikes in towns)
+                                           // 10 (2026-12-08): short contour pieces tied only to each other put on the ground round them (spikes in towns)
     const int PackageMagic = 0x32485552;   // "RUH2"
 
     // The ground for a map package (gzipped), or null when the map has no heights or the contours can't be solved

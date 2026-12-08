@@ -932,7 +932,7 @@ public class TvTown
                 float[] c = tunnels[l];
                 float[] mid = Cut(c, Length(c) / 2f);
                 float d = Dist(mid[mid.Length - 2], mid[mid.Length - 1], cx, cz);
-                if (d < r * 0.5f || d > r * 1.6f) round = false;
+                if (d < r * 0.2f || d > r * 1.6f) round = false;   // arcs may bow in (Bergen: 0.28-0.5 r), never through the middle
             }
             if (!round) continue;
             drop.AddRange(order);
