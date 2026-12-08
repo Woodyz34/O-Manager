@@ -21,6 +21,9 @@ public class TvTown
     public readonly List<float> stairWidths = new List<float>();
     // Metres between the two side lines of each bridge and tunnel (0 = drawn as one line)
     public readonly List<float> bridgeWidths = new List<float>(), tunnelWidths = new List<float>();
+    // Per tunnel: TunnelSunk (the way under is dug down, the street over it keeps its height), else 0
+    public readonly List<int> tunnelFlags = new List<int>();
+    public const int TunnelSunk = 1;
     // Per bridge: TvBridges.Wood, Fenced, OverWater (0 for the map's own bridges: concrete with railings)
     public readonly List<int> bridgeFlags = new List<int>();
     // Multi-level tag lines ("Ingresso multilivello", 2026-11-25): the edges of a lower level, triangles on the left
@@ -72,6 +75,10 @@ public class TvTown
         // Covered passages whose mouths the map draws with tags (ISSprOM 512.2), before the side lines are paired
         try { town.MouthPairs(layer); }
         catch (Exception) { town.decks.Clear(); }
+        // Underpass halls drawn as a ring of dashed arcs (before the side lines are paired)
+        List<(float[] xy, float w)> ringWays = null;
+        try { ringWays = town.UnderpassRings(); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: underpass rings: " + e.Message); }
         try
         {
             PairSides(town.bridges, town.bridgeWidths);
@@ -85,13 +92,21 @@ public class TvTown
             town.tunnels.Add(new[] { d.ax, d.az, d.bx, d.bz });
             town.tunnelWidths.Add(d.width);
         }
+        while (town.tunnelFlags.Count < town.tunnels.Count) town.tunnelFlags.Add(0);
+        if (ringWays != null)
+            foreach (var r in ringWays)
+            {
+                town.tunnels.Add(r.xy);
+                town.tunnelWidths.Add(r.w);
+                town.tunnelFlags.Add(TunnelSunk);
+            }
         while (town.bridgeFlags.Count < town.bridges.Count) town.bridgeFlags.Add(0);
         try { town.PathsOverWater(layer); }
         catch (Exception) { }
         try { town.Landmarks(layer); }
         catch (Exception) { }
         try { RevealUnderOutOfBounds(layer); }
-        catch (Exception) { }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: ground under out-of-bounds: " + e.Message); }
         try { town.gardens = TvGardens.Make(layer); }
         catch (Exception) { town.gardens = null; }
         return town;
@@ -141,6 +156,9 @@ public class TvTown
             }
         }
         var next = new List<int>();
+        // One counter for every cell (2026-12-08): a stackalloc in the loop below took new stack for each cell and
+        // overflowed on a big map, and the error was swallowed, so nothing was revealed (Bergen's lawn under the roads)
+        int[] count = new int[WorldCell.BaseMask + 1];
         while (front.Count > 0 && under.Count > 0)
         {
             // Each cell of this ring takes the commonest kind among its revealed or outside neighbours
@@ -149,7 +167,7 @@ public class TvTown
             {
                 if (!under.Contains(k)) continue;
                 int c = k % C, r = k / C;
-                Span<int> count = stackalloc int[16];
+                Array.Clear(count, 0, count.Length);
                 int best = -1;
                 for (int d = 0; d < 8; d++)
                 {
@@ -325,7 +343,19 @@ public class TvTown
                     break;
                 }
             }
-            if (ring.Count >= 8 && Near(ring[0], ring[1], ring[ring.Count - 2], ring[ring.Count - 1])) canopies.Add(ring.ToArray());
+            if (ring.Count >= 8 && Near(ring[0], ring[1], ring[ring.Count - 2], ring[ring.Count - 1])) { canopies.Add(ring.ToArray()); continue; }
+            // An outline left open on one side, against a house's wall (2026-12-08: none of Bergen's canopy outlines
+            // closed, so the town had no canopies at all): closed straight across when the gap is short beside its length
+            if (ring.Count >= 6)
+            {
+                float len = Length(ring.ToArray());
+                float gap = Dist(ring[0], ring[1], ring[ring.Count - 2], ring[ring.Count - 1]);
+                if (gap <= Math.Min(15f, len * 0.35f))
+                {
+                    ring.Add(ring[0]); ring.Add(ring[1]);
+                    canopies.Add(ring.ToArray());
+                }
+            }
         }
     }
 
@@ -811,6 +841,121 @@ public class TvTown
             }
         }
         return all;
+    }
+
+    // ---- Underpass halls drawn as a ring (2026-12-08, Anders on Bergen at the finish, E2967-3017 N1792-1837) ----
+    // A pedestrian underpass under a big junction: the map draws the hall's edge as dashed covered-passage arcs (512)
+    // round it, the gaps between them its entrances, with no tags. Each arc was built as a tunnel of its own, a
+    // straight tube from its first point to its last, its mouths walled, standing in the street. Three or more
+    // untagged tunnel lines whose ends join up into a closed ring are one hall instead: they are taken away, and the
+    // way under is a sunk tunnel through each pair of opposite entrances (an odd number: one from each entrance to the
+    // middle), dug down a storey under the street, which keeps its height over it. The ways out of the entrances
+    // follow the map's stairs there (TvWorldBuilderTown.RampOut).
+    const float RingGap = 15f;          // the widest entrance between two arcs of a ring
+    List<(float[] xy, float w)> UnderpassRings()
+    {
+        int n = tunnels.Count;
+        if (n < 3) return null;
+        // Each line's two ends; an end joins the nearest end of another line within RingGap, when that one's nearest
+        // is this one too
+        var ex = new float[2 * n];
+        var ez = new float[2 * n];
+        var ok = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            float[] c = tunnels[i];
+            ex[2 * i] = c[0]; ez[2 * i] = c[1]; ex[2 * i + 1] = c[c.Length - 2]; ez[2 * i + 1] = c[c.Length - 1];
+            float len = Length(c);
+            ok[i] = len >= 3f && len <= 150f && Dist(c[0], c[1], c[c.Length - 2], c[c.Length - 1]) > 1.5f;
+        }
+        int Nearest(int e)
+        {
+            int best = -1;
+            float bd = RingGap;
+            for (int f = 0; f < 2 * n; f++)
+            {
+                if (f / 2 == e / 2 || !ok[f / 2]) continue;
+                float d = Dist(ex[e], ez[e], ex[f], ez[f]);
+                if (d < bd) { bd = d; best = f; }
+            }
+            return best;
+        }
+        var join = new int[2 * n];
+        for (int e = 0; e < 2 * n; e++) join[e] = ok[e / 2] ? Nearest(e) : -1;
+        for (int e = 0; e < 2 * n; e++) if (join[e] >= 0 && join[join[e]] != e) join[e] = -1;
+        var done = new bool[n];
+        var drop = new List<int>();
+        List<(float[] xy, float w)> ways = null;
+        for (int s = 0; s < n; s++)
+        {
+            if (done[s] || !ok[s]) continue;
+            // Walk round: out of a line's far end, into the joined line, on through to its other end
+            var order = new List<int> { s };
+            var gapsAt = new List<int>();          // the end each gap leaves from
+            int at = 2 * s + 1;
+            bool closed = false;
+            for (int guard = 0; guard < n; guard++)
+            {
+                int to = join[at];
+                if (to < 0) break;
+                gapsAt.Add(at);
+                int line = to / 2;
+                if (line == s) { closed = to == 2 * s; break; }
+                if (order.Contains(line)) break;
+                order.Add(line);
+                at = to ^ 1;
+            }
+            foreach (int l in order) done[l] = true;
+            if (!closed || order.Count < 3) continue;
+            // The gaps: their middles and widths, in order round the ring
+            int k = gapsAt.Count;
+            var gx = new float[k];
+            var gz = new float[k];
+            var gw = new float[k];
+            float cx = 0f, cz = 0f;
+            for (int g = 0; g < k; g++)
+            {
+                int a = gapsAt[g], b = join[a];
+                gx[g] = (ex[a] + ex[b]) / 2f; gz[g] = (ez[a] + ez[b]) / 2f;
+                gw[g] = Dist(ex[a], ez[a], ex[b], ez[b]);
+                cx += gx[g]; cz += gz[g];
+            }
+            cx /= k; cz /= k;
+            // A ring, not a zigzag: every arc's middle stands about as far out from the middle as the gaps
+            float r = 0f;
+            for (int g = 0; g < k; g++) r += Dist(gx[g], gz[g], cx, cz);
+            r /= k;
+            if (r < 5f || r > 80f) continue;
+            bool round = true;
+            foreach (int l in order)
+            {
+                float[] c = tunnels[l];
+                float[] mid = Cut(c, Length(c) / 2f);
+                float d = Dist(mid[mid.Length - 2], mid[mid.Length - 1], cx, cz);
+                if (d < r * 0.5f || d > r * 1.6f) round = false;
+            }
+            if (!round) continue;
+            drop.AddRange(order);
+            if (ways == null) ways = new List<(float[], float)>();
+            float Width(float w) => Math.Max(2.8f, Math.Min(8f, w));
+            if (k % 2 == 0)
+                for (int g = 0; g < k / 2; g++)
+                {
+                    int h = g + k / 2;
+                    ways.Add((new[] { gx[g], gz[g], gx[h], gz[h] }, Width(Math.Min(gw[g], gw[h]))));
+                }
+            else
+                for (int g = 0; g < k; g++)
+                {
+                    // To a little past the middle, so the ways from the entrances meet
+                    float dx = cx - gx[g], dz = cz - gz[g], d = Math.Max(0.1f, (float)Math.Sqrt(dx * dx + dz * dz)), w = Width(gw[g]);
+                    ways.Add((new[] { gx[g], gz[g], cx + dx / d * w / 2f, cz + dz / d * w / 2f }, w));
+                }
+        }
+        if (drop.Count == 0) return null;
+        drop.Sort();
+        for (int i = drop.Count - 1; i >= 0; i--) tunnels.RemoveAt(drop[i]);
+        return ways;
     }
 
     static float Length(float[] c)

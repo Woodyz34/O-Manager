@@ -64,6 +64,37 @@ public partial class TvWorldBuilder
         return rampLen;
     }
 
+    // Inside the way of a sunk tunnel other than p (pad metres more each side), between its mouths
+    bool InOtherSunkWay(TunnelPlan p, float x, float z, float pad)
+    {
+        foreach (TunnelPlan o in tunnelPlans)
+        {
+            if (o == p || !o.sunk) continue;
+            float dx = x - o.ax, dz = z - o.az, t = dx * o.ux + dz * o.uz, a = Math.Abs(-dx * o.uz + dz * o.ux);
+            if (t >= 0f && t <= o.len && a <= o.half + WallOff - pad) return true;
+        }
+        return false;
+    }
+
+    // Each sunk way's floor stays dug where another one's deck and the street over it come near (sunk ways crossing in
+    // an underpass hall)
+    void SunkFloorsWin()
+    {
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            if (!p.sunk) continue;
+            float ex = p.ax + p.ux * p.len, ez = p.az + p.uz * p.len;
+            ForNear(p.ax, p.az, ex, ez, p.half + WallOff, (k, d, qx, qz) =>
+            {
+                float x = k % N - R, z = k / N - R;
+                float dx = x - p.ax, dz = z - p.az, t = dx * p.ux + dz * p.uz;
+                if (t < 0f || t > p.len) return;
+                F[k] = Math.Min(F[k], p.FloorAt(t));
+                clear[k] = -1f;
+            });
+        }
+    }
+
     // The ground in and round a sunk tunnel (TunnelHeights, every corner within reach of its middle line)
     void SunkHeight(TunnelPlan p, int k, float t, float a, float floor)
     {
@@ -169,10 +200,22 @@ public partial class TvWorldBuilder
         var all = new List<(int, float, List<float[]>)>();
         foreach (float side in new[] { -1f, 1f })
         {
-            var pts = new List<float[]>();
             float o = (p.half + WallOff) * side, nx = -p.uz, nz = p.ux;
-            foreach (float t in new[] { 0f, p.len }) pts.Add(new[] { p.ax + p.ux * t + nx * o, p.az + p.uz * t + nz * o, t });
-            all.Add((-1, side, pts));
+            // Broken where another sunk way crosses it (an underpass hall's ways, TvTown.UnderpassRings)
+            var pts = new List<float[]>();
+            for (float t = 0f; ; t = Math.Min(p.len, t + 0.5f))
+            {
+                float x = p.ax + p.ux * t + nx * o, z = p.az + p.uz * t + nz * o;
+                if (InOtherSunkWay(p, x, z, WallHalf))
+                {
+                    if (pts.Count >= 2) all.Add((-1, side, pts));
+                    pts = new List<float[]>();
+                }
+                else if (pts.Count < 2) pts.Add(new[] { x, z, t });
+                else pts[1] = new[] { x, z, t };
+                if (t >= p.len) break;
+            }
+            if (pts.Count >= 2) all.Add((-1, side, pts));
         }
         for (int r = 0; r < 2; r++)
         {
@@ -387,7 +430,8 @@ public partial class TvWorldBuilder
         if (lines == null) return;
         foreach (var line in lines)
         {
-            if (line.kind != WorldLineKind.Railway) continue;
+            bool tram = line.kind == WorldLineKind.Tram;
+            if (line.kind != WorldLineKind.Railway && !tram) continue;
             float[] c = line.xz;
             // Points every metre along the whole line (the same in every piece), with their heights
             var px = new List<float>();
@@ -422,6 +466,8 @@ public partial class TvWorldBuilder
                 if (!near) continue;
                 // The bed is level across: its middle a little over the highest of the ground under it
                 float h = RailY(px[i], pz[i]);
+                // A tram's rails lie in the street, flush with it
+                if (tram) { y[i] = h; continue; }
                 h = Math.Max(h, Math.Max(RailY(px[i] + nxs[i] * 1.2f, pz[i] + nzs[i] * 1.2f), RailY(px[i] - nxs[i] * 1.2f, pz[i] - nzs[i] * 1.2f)) - 0.1f);
                 y[i] = h;
             }
@@ -433,6 +479,16 @@ public partial class TvWorldBuilder
             {
                 float mx = (px[i] + px[i + 1]) / 2f, mz = (pz[i] + pz[i + 1]) / 2f;
                 if (!Inside(mx, mz, 0f)) continue;
+                if (tram)
+                {
+                    // Only the rails' tops showing, 1.435 m apart, no bed or sleepers
+                    foreach (float side in new[] { -0.75f, 0.75f })
+                    {
+                        float r0x = px[i] + nxs[i] * side, r0z = pz[i] + nzs[i] * side, r1x = px[i + 1] + nxs[i + 1] * side, r1z = pz[i + 1] + nzs[i + 1] * side;
+                        RailBar(r0x, ys[i] - 0.13f, r0z, r1x, ys[i + 1] - 0.13f, r1z);
+                    }
+                    continue;
+                }
                 // The ballast bed: a low ridge with sloping sides down to the ground
                 float[] off = { -FootHalf, -TopHalf, TopHalf, FootHalf };
                 for (int e = 0; e < 3; e++)
@@ -469,6 +525,7 @@ public partial class TvWorldBuilder
                 }
             }
             // Sleepers every 0.65 m along the line, wherever their middle is on this piece
+            if (tram) continue;
             int at = 0;
             for (float s = 0.3f; s < done; s += 0.65f)
             {

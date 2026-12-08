@@ -68,6 +68,10 @@ public static class RunContourField
         foreach (Line l in lines)
         {
             if (l.formLine || l.xy.Length < 4) continue;
+            // A scrap of contour a few metres long (in a town, between houses) says almost nothing about the ground,
+            // but the solver could still give it a level far off its neighbours: on Bergen two 4-5 m pieces and a tick
+            // inside a block of houses made a 54 m spike in a town at 14-17 m (2026-12-08, Anders)
+            if (!l.closed && Length(l.xy) < MinOpenPiece) continue;
             var q = new double[l.xy.Length];
             for (int i = 0; i < q.Length; i += 2) { q[i] = (l.xy[i] - ox) / res; q[i + 1] = (l.xy[i + 1] - oy) / res; }
             contours.Add(new Contour { id = contours.Count + 1, line = l, p = q });
@@ -489,7 +493,8 @@ public static class RunContourField
         return fine;
     }
 
-    const double SmallRing = 400;    // metres round: a closed contour this short with no tick and no contour inside is a knoll
+    const double SmallRing = 400;
+    const double MinOpenPiece = 12;  // metres: an open contour piece shorter than this is left out    // metres round: a closed contour this short with no tick and no contour inside is a knoll
     const double TopVote = 2;        // the hilltop's side: more than the 10 m grid's hint, less than a tick or a ring
     const int TopSteps = 15;         // contours walked at most to find a top
 

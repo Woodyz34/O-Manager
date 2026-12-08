@@ -299,7 +299,7 @@ public class RunTerrain
         switch (kind)
         {
             case WorldLineKind.WideRoad: case WorldLineKind.Road: case WorldLineKind.Track: case WorldLineKind.Footpath:
-            case WorldLineKind.SmallPath: case WorldLineKind.FaintPath: case WorldLineKind.Ride: case WorldLineKind.Railway:
+            case WorldLineKind.SmallPath: case WorldLineKind.FaintPath: case WorldLineKind.Ride: case WorldLineKind.Railway: case WorldLineKind.Tram:
             case WorldLineKind.Stream: case WorldLineKind.SmallStream: case WorldLineKind.Ditch: case WorldLineKind.NarrowMarsh:
             case WorldLineKind.Cliff: case WorldLineKind.SmallCliff: case WorldLineKind.HighFence: case WorldLineKind.HighWall:
             case WorldLineKind.Wall: case WorldLineKind.RuinedWall: case WorldLineKind.Fence: case WorldLineKind.RuinedFence: case WorldLineKind.Log:
@@ -444,6 +444,8 @@ public class RunTerrain
                 case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, speeds.Line(TerrainKind.Path, 1.1f), 0.65f, Surface.Path); break;
                 case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, speeds.Line(TerrainKind.Path, 1.05f), 0.7f, Surface.Open); break;
                 case WorldLineKind.Railway: OnTrack(ref g, d, 2.4f, 1.1f, 0.9f, Surface.Rock); break;
+                // Tram rails lie flush in the street: as fast as the road
+                case WorldLineKind.Tram: OnTrack(ref g, d, 1.6f, speeds.Line(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
                 // A crossable stream is only a little slower than a small one (2026-11-26, Anders)
                 case WorldLineKind.SmallStream:
                     if (d < 0.7f) { wetSpeed = Math.Min(wetSpeed, 0.7f); g.rough = Math.Max(g.rough, 1.3f); g.surface = Surface.Water; }

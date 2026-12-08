@@ -120,6 +120,10 @@ public static class RunTerraces
             if (steps * res < 6f || steps < (steps + sideSteps + levels.Count) / 5) continue;
             // Mostly walls down the slope (a strip between walls beside a climbing street): no terrace
             if (sideSteps > steps * 1.5f) continue;
+            // A long narrow strip between walls is a ramp or a walled way, not a terrace (2026-12-08, Anders on Bergen
+            // at 3026,1777: the asphalt ramp between two walls was lifted up to 3 m in a hump, the land round it flat):
+            // it keeps the contours' even slope
+            if (Strip(cells, C, res)) continue;
             levels.Sort();
             float cLo = levels[0], cHi = levels[levels.Count - 1];
             if (cHi - cLo > eq * 0.5f) continue;                     // touches both contours: the slope stays
@@ -153,6 +157,21 @@ public static class RunTerraces
         int yards = Yards(g, h, mark, layer);
         log?.Invoke($"terraces: {made} parts made flat ({stepLines} walls and cliffs), {yards} small yards up or down stairs");
         return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h };
+    }
+
+    const float StripWidth = 7f;         // m: a part narrower than this on average, and long, is a walled way
+    static bool Strip(List<int> cells, int C, float res)
+    {
+        // Its length: the longest distance across its cells' extent; its mean width: area over length
+        int i0 = int.MaxValue, i1 = int.MinValue, j0 = int.MaxValue, j1 = int.MinValue;
+        foreach (int k in cells)
+        {
+            int i = k % C, j = k / C;
+            if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+        }
+        float len = (float)Math.Sqrt((i1 - i0 + 1) * (i1 - i0 + 1) + (j1 - j0 + 1) * (j1 - j0 + 1)) * res;
+        float width = cells.Count * res * res / Math.Max(res, len);
+        return len >= 12f && width < StripWidth && len >= width * 3f;
     }
 
     // ---- Small yards up a flight of stairs (2026-12-05, Anders on Bergen: "när det finns en trappa som leder upp till

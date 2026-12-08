@@ -77,7 +77,7 @@ public partial class TvWorldBuilder
             return;
         }
         Take(t.bridges, 1, t.bridgeWidths, t.bridgeFlags);
-        Take(t.tunnels, 2, t.tunnelWidths);
+        Take(t.tunnels, 2, t.tunnelWidths, t.tunnelFlags);
         Take(t.stairs, 3, t.stairWidths);
         // A short stair line drawn along the top step rather than up the flight (2026-11-25, Anders: a stair in
         // Bergen stood turned 90 degrees from the map): when the land falls across the line far more than along it,
@@ -454,6 +454,15 @@ public partial class TvWorldBuilder
             var p = new TunnelPlan { ax = ax, az = az, ux = (bx - ax) / len, uz = (bz - az) / len, len = len, half = TunnelWidth(l.w) / 2f };
             p.deck = DeckOf(p);
             if (p.deck != null) p.half = p.deck.d.width / 2f;
+            if (p.deck == null && (l.flags & TvTown.TunnelSunk) != 0)
+            {
+                // A way through an underpass hall (TvTown.UnderpassRings): dug down under the street
+                p.sunk = true;
+                p.overX = (ax + bx) / 2f;
+                p.overZ = (az + bz) / 2f;
+                p.rampA = RampOut(ax, az, -p.ux, -p.uz);
+                p.rampB = RampOut(bx, bz, p.ux, p.uz);
+            }
             tunnelPlans.Add(p);
         }
         if (input.town != null) return;
@@ -559,8 +568,51 @@ public partial class TvWorldBuilder
         p.sunk = true;
         p.overX = mx;
         p.overZ = mz;
-        p.rampA = new[] { p.ax, p.az, p.ax - p.ux * TvUnderpasses.RampReach, p.az - p.uz * TvUnderpasses.RampReach };
-        p.rampB = new[] { ex, ez, ex + p.ux * TvUnderpasses.RampReach, ez + p.uz * TvUnderpasses.RampReach };
+        p.rampA = RampOut(p.ax, p.az, -p.ux, -p.uz);
+        p.rampB = RampOut(ex, ez, p.ux, p.uz);
+    }
+
+    // The way up out of a sunk town tunnel's mouth (x, z), going out along (dx, dz), RampReach long. 2026-12-08,
+    // Anders on Bergen (3041,1814): the ramp was dug straight on out of the mouth, against a house's wall, where the map
+    // draws the way down as stairs a little to the side. When the map has stairs starting near the mouth and leading
+    // away from it, the way runs to them and up along them, then on the way they point; else straight on.
+    float[] RampOut(float x, float z, float dx, float dz)
+    {
+        float reach = TvUnderpasses.RampReach;
+        float[] best = null;
+        float bestD = 8f;
+        foreach (var l in townLines)
+        {
+            if (l.kind != 3 || l.xz.Length < 4) continue;
+            float[] c = l.xz;
+            for (int end = 0; end < 2; end++)
+            {
+                float nx0 = end == 0 ? c[0] : c[c.Length - 2], nz0 = end == 0 ? c[1] : c[c.Length - 1];
+                float fx = end == 0 ? c[c.Length - 2] : c[0], fz = end == 0 ? c[c.Length - 1] : c[1];
+                float d = (float)Math.Sqrt((nx0 - x) * (nx0 - x) + (nz0 - z) * (nz0 - z));
+                if (d >= bestD) continue;
+                // Leading away from the tunnel: its far end further out than its near end, and not back behind the mouth
+                if ((fx - nx0) * dx + (fz - nz0) * dz < 0.3f || (fx - x) * dx + (fz - z) * dz < 1f) continue;
+                bestD = d;
+                best = new[] { nx0, nz0, fx, fz };
+            }
+        }
+        var pts = new List<float> { x, z };
+        float done = 0f, lx = x, lz = z, ox = dx, oz = dz;
+        if (best != null)
+        {
+            foreach (int i in new[] { 0, 2 })
+            {
+                float sx = best[i] - lx, sz = best[i + 1] - lz, sl = (float)Math.Sqrt(sx * sx + sz * sz);
+                if (sl < 0.5f) continue;
+                pts.Add(best[i]); pts.Add(best[i + 1]);
+                done += sl;
+                ox = sx / sl; oz = sz / sl;
+                lx = best[i]; lz = best[i + 1];
+            }
+        }
+        if (done < reach - 0.5f) { pts.Add(lx + ox * (reach - done)); pts.Add(lz + oz * (reach - done)); }
+        return pts.ToArray();
     }
 
     const float DipMin = 2f, DipMax = 6f;   // how much lower the way below lies than the street over the middle, on one side
@@ -588,8 +640,8 @@ public partial class TvWorldBuilder
                 p.overRail = true;
                 p.overX = p.ax + rx * t;
                 p.overZ = p.az + rz * t;
-                p.rampA = new[] { p.ax, p.az, p.ax - p.ux * TvUnderpasses.RampReach, p.az - p.uz * TvUnderpasses.RampReach };
-                p.rampB = new[] { ex, ez, ex + p.ux * TvUnderpasses.RampReach, ez + p.uz * TvUnderpasses.RampReach };
+                p.rampA = RampOut(p.ax, p.az, -p.ux, -p.uz);
+                p.rampB = RampOut(ex, ez, p.ux, p.uz);
                 return;
             }
         }
@@ -1220,6 +1272,7 @@ public partial class TvWorldBuilder
                 F[k] = Math.Max(F[k], Lerp(roof, F[k], Sm(from, from + ramp, a)));
             });
         }
+        SunkFloorsWin();
         foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkRamps(p);
     }
 
