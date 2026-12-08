@@ -863,6 +863,7 @@ public class TvTown
     // walls along the arcs, a roof slab over it all with the street on top, and a short way out through each entrance
     // with its ramp up to the street along the map's stairs (TvWorldBuilderTown.RampOut).
     const float RingGap = 15f;          // the widest entrance between two arcs of a ring
+    const float MinGap = 1f;            // narrower: the arcs touch, one wall
     List<(float[] xy, float w, int flags)> UnderpassRings()
     {
         int n = tunnels.Count;
@@ -926,18 +927,24 @@ public class TvTown
             var gz = new float[k];
             var gw = new float[k];
             float cx = 0f, cz = 0f;
+            int open = 0;
             for (int g = 0; g < k; g++)
             {
                 int a = gapsAt[g], b = join[a];
                 gx[g] = (ex[a] + ex[b]) / 2f; gz[g] = (ez[a] + ez[b]) / 2f;
                 gw[g] = Dist(ex[a], ez[a], ex[b], ez[b]);
+                // Pieces that touch are one wall drawn in two, not an entrance (Oslo 6000,4270: a straight underpass
+                // drawn in four pieces, two of its "gaps" 0 m wide); the same rule as the 2D grid (Tunnels.cs, MinGap)
+                if (gw[g] < MinGap) continue;
+                open++;
                 cx += gx[g]; cz += gz[g];
             }
-            cx /= k; cz /= k;
+            if (open < 3) continue;
+            cx /= open; cz /= open;
             // A ring, not a zigzag: every arc's middle stands about as far out from the middle as the gaps
             float r = 0f;
-            for (int g = 0; g < k; g++) r += Dist(gx[g], gz[g], cx, cz);
-            r /= k;
+            for (int g = 0; g < k; g++) if (gw[g] >= MinGap) r += Dist(gx[g], gz[g], cx, cz);
+            r /= open;
             if (r < 5f || r > 80f) continue;
             bool round = true;
             foreach (int l in order)
@@ -972,6 +979,7 @@ public class TvTown
             halls.Add(hall);
             for (int g = 0; g < k; g++)
             {
+                if (gw[g] < MinGap) continue;
                 // A short way through each entrance, out from the hall: its ramp up to the street (TvWorldBuilderTown)
                 int a = gapsAt[g], bb = join[a];
                 float chx = ex[bb] - ex[a], chz = ez[bb] - ez[a], cl = Math.Max(0.1f, (float)Math.Sqrt(chx * chx + chz * chz));
