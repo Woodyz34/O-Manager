@@ -669,6 +669,8 @@ public partial class TvWorldBuilder
         return Math.Max(0f, open);
     }
 
+    const float DipMin = 2f, DipMax = 6f;   // how much lower the way below lies than the street over the middle, on one side
+
     // A town's tunnel with a railway over its middle (2026-11-28, Anders: the railway rose up a ramp over the tunnel;
     // a railway is flat): sunk under the railway, its way straight on out of both mouths. From the map's lines, so
     // every piece agrees.
