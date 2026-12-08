@@ -312,6 +312,18 @@ public class RunPlayer : MonoBehaviour
     bool TunnelBlocks(double ae, double an, double be, double bn)
     {
         RunWorld.TunnelSpot a = world.Tunnel(ae, an), b = world.Tunnel(be, bn);
+        // On an underpass hall's floor (or in an entrance's way into it): never up the wall that stands round it, onto
+        // the street's level (2026-12-08, Bergen: from the floor a runner walked up the 3 m wall and out over the street)
+        // (Over a metre round the step, as below: the 1 m ground grid slopes up the wall's foot, and short steps each
+        // rose less than the limit, so a runner climbed 2 m up into the wall)
+        if (!overTunnel && a.inside && b.inside && (a.hall || b.hall))
+        {
+            double se = be - ae, sn = bn - an, sl = Math.Sqrt(se * se + sn * sn);
+            if (sl < 1e-6) return false;
+            se /= sl; sn /= sl;
+            float here = world.GroundY(ae - se * 0.3, an - sn * 0.3), there = world.GroundY(be + se * 0.6, bn + sn * 0.6);
+            return there - here > 0.6f || Mathf.Abs(world.GroundY(be, bn) - world.GroundY(ae, an)) > 0.8f;
+        }
         // Over a deck's passage walls only at the roof's level: from the deck or the roof, never from the way under
         if (b.inside && b.deck && b.edge)
         {

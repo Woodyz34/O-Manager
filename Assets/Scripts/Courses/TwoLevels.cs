@@ -49,7 +49,94 @@ public class TwoLevels
         this.cols = cols;
     }
 
-    public bool Any => ways.Count > 0;
+    public bool Any => ways.Count > 0 || halls.Count > 0;
+
+    // An underpass hall (2026-12-08, Anders on Bergen: "när du är i en tunnel ska du bara kunna rita under tunneln ...
+    // du ska kunna rita rätt igenom ut på andra sidan"): a ring of dashed arcs round an open floor under a junction,
+    // the gaps between the arcs its entrances (Tunnels.FindHalls). Every cell whose middle is inside the ring has two
+    // levels: the hall's floor (1) and the street over it (0). Through an entrance a line goes in on the floor, moves
+    // anywhere in the hall on it and comes out only through an entrance, never over an arc (its dotted outline); on
+    // the street it crosses the ring anywhere over the arcs, but never down through an entrance.
+    class Hall
+    {
+        public Vector2[] ring;                       // the outline, closed (cell coordinates)
+        public List<Vector2[]> arcs = new List<Vector2[]>();
+        public List<Vector2[]> gaps = new List<Vector2[]>();   // each entrance straight across: two points
+
+        // Is the edge nearest p an entrance (else an arc)?
+        public bool AtGap(Vector2 p)
+        {
+            float best = float.MaxValue;
+            bool gap = false;
+            foreach (Vector2[] g in gaps)
+            {
+                float d = DistSeg(p, g[0], g[1]);
+                if (d < best) { best = d; gap = true; }
+            }
+            foreach (Vector2[] a in arcs)
+                for (int i = 0; i + 1 < a.Length; i++)
+                {
+                    float d = DistSeg(p, a[i], a[i + 1]);
+                    if (d < best) { best = d; gap = false; }
+                }
+            return gap;
+        }
+
+        static float DistSeg(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float t = ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+            return Vector2.Distance(p, a + ab * t);
+        }
+    }
+
+    readonly List<Hall> halls = new List<Hall>();
+    readonly Dictionary<int, int> hallOf = new Dictionary<int, int>();   // cell -> hall number
+
+    // arcs: the hall's arcs in order round it, each the way round (cell coordinates); the entrances are the gaps
+    // between one arc's end and the next one's start
+    public void AddHall(List<Vector2[]> arcs)
+    {
+        if (arcs == null || arcs.Count < 1) return;   // one wall round: a room with one entrance
+        var hall = new Hall();
+        var ring = new List<Vector2>();
+        for (int i = 0; i < arcs.Count; i++)
+        {
+            Vector2[] a = arcs[i];
+            hall.arcs.Add(a);
+            ring.AddRange(a);
+            Vector2[] next = arcs[(i + 1) % arcs.Count];
+            hall.gaps.Add(new[] { a[a.Length - 1], next[0] });
+        }
+        hall.ring = ring.ToArray();
+        int number = halls.Count;
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        foreach (Vector2 p in hall.ring) { x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y); }
+        int added = 0;
+        for (int y = Mathf.Max(0, Mathf.FloorToInt(y0)); y <= Mathf.Min(rows - 1, Mathf.CeilToInt(y1)); y++)
+            for (int x = Mathf.Max(0, Mathf.FloorToInt(x0)); x <= Mathf.Min(cols - 1, Mathf.CeilToInt(x1)); x++)
+            {
+                if (!InRing(hall.ring, new Vector2(x + 0.5f, y + 0.5f))) continue;
+                int key = y * cols + x;
+                if (hallOf.ContainsKey(key)) continue;
+                hallOf[key] = number;
+                added++;
+            }
+        if (added > 0) halls.Add(hall);
+    }
+
+    static bool InRing(Vector2[] ring, Vector2 p)
+    {
+        bool inside = false;
+        for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+        {
+            Vector2 a = ring[i], b = ring[j];
+            if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+        }
+        return inside;
+    }
+
+    public int HallCount => halls.Count;
 
     // The grids loaded so far that have tunnels or bridges, by size: a pathfinder only has a copy of the speeds, so
     // it finds its levels by the size of its grid (two maps of exactly the same size would share them)
@@ -101,7 +188,7 @@ public class TwoLevels
     }
 
     // A cell of a tunnel or a bridge (its own cells or the ones it shares with the ground above or below)
-    public bool IsWay(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && wayOf.ContainsKey(y * cols + x);
+    public bool IsWay(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && (wayOf.ContainsKey(y * cols + x) || hallOf.ContainsKey(y * cols + x));
 
     // The level a runner standing on this cell is on, when nothing else is known
     public int StartLevel(int x, int y) => own.Contains(y * cols + x) ? 1 : 0;
@@ -128,6 +215,33 @@ public class TwoLevels
         next = 0;
         if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) return true;
         int fromKey = fy * cols + fx, toKey = ty * cols + tx;
+        if (halls.Count > 0)
+        {
+            int fromHall = fx >= 0 && fy >= 0 && fx < cols && fy < rows && hallOf.TryGetValue(fromKey, out int fh) ? fh : -1;
+            int toHall = hallOf.TryGetValue(toKey, out int th) ? th : -1;
+            if (fromHall >= 0 || toHall >= 0)
+            {
+                // Over the hall's edge: through an entrance or over an arc, whichever is nearer the step's middle
+                Vector2 mid = new Vector2((fx + tx) / 2f + 0.5f, (fy + ty) / 2f + 0.5f);
+                if (fromHall == toHall) { next = level; return true; }
+                if (fromHall < 0)
+                {
+                    // In through an entrance onto the floor; over an arc onto the street above
+                    next = halls[toHall].AtGap(mid) ? 1 : 0;
+                    return true;
+                }
+                // Out of the hall: from the floor only through an entrance, from the street only over an arc
+                bool gap = halls[fromHall].AtGap(mid);
+                next = 0;
+                if (toHall >= 0)
+                {
+                    // Straight from one hall into another (they touch): the same level, the same rule at each edge
+                    next = level;
+                    return (level == 1) == gap;
+                }
+                return (level == 1) == gap;
+            }
+        }
         bool fromOn = fx >= 0 && fy >= 0 && fx < cols && fy < rows && wayOf.TryGetValue(fromKey, out int fromWay);
         bool toOn = wayOf.TryGetValue(toKey, out int toWay);
         if (!fromOn && !toOn) return true;

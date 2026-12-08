@@ -453,7 +453,9 @@ public partial class TvWorldBuilder
             float[] c = l.xz;
             float ax = c[0], az = c[1], bx = c[c.Length - 2], bz = c[c.Length - 1];
             float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
-            if (len < 2f) continue;
+            // (An underpass hall's entrance is a short way, 1.2 m through its gap: it is kept; 2026-12-08, Bergen: its
+            // ramps were never dug, a 3.4 m step at every entrance)
+            if (len < 2f && ((l.flags & TvTown.TunnelHallGap) == 0 || len < 0.5f)) continue;
             var p = new TunnelPlan { ax = ax, az = az, ux = (bx - ax) / len, uz = (bz - az) / len, len = len, half = TunnelWidth(l.w) / 2f };
             p.deck = DeckOf(p);
             if (p.deck != null) p.half = p.deck.d.width / 2f;
