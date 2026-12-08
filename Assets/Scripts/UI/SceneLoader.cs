@@ -175,6 +175,9 @@ public class SceneLoader : MonoBehaviour
         page.SetActive(true);
     }
 
+    // The loading page is up (this one, or the network's own while Fusion changes scene)
+    public static bool Showing => (cachedPage != null && cachedPage.activeSelf) || loading || Spawner.SceneLoading;
+
     public static void HideBusy()
     {
         if (loading || cachedPage == null) return;

@@ -146,11 +146,33 @@ public class TvStickFigure
     static Mesh lampMesh;
     // Every runner wearing a lit headlamp now (RunWorld and TvWorldView give their light to the shaders)
     public static readonly HashSet<TvStickFigure> Lit = new HashSet<TvStickFigure>();
+
+    // Figures whose objects went with the last scene (a race that ended) are still in Lit: they were never Destroy()ed
+    // one by one. Reading such a figure's Root threw, and in the next Night-O race RunWorld's lamp code stopped before
+    // it told the shaders it was night, so the whole world was lit by day (2026-12-08, Anders). Called before each use.
+    public static void PruneLit()
+    {
+        if (Lit.Count > 0) Lit.RemoveWhere(f => f == null || f.root == null);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetLit()
+    {
+        Lit.Clear();
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded -= ClearLitOnNewScene;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += ClearLitOnNewScene;
+    }
+
+    static void ClearLitOnNewScene(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode mode)
+    {
+        if (mode == UnityEngine.SceneManagement.LoadSceneMode.Single) PruneLit();
+    }
+
     Transform lamp, glow;
     MeshRenderer glowRenderer;
     MaterialPropertyBlock glowBlock;
 
-    public Transform Root => root.transform;
+    public Transform Root => root != null ? root.transform : null;
     public float lampDistance;      // (squared, to the eyes now: RunWorld picks the nearest lamps)
     public bool HasHeadlamp => lamp != null;
 

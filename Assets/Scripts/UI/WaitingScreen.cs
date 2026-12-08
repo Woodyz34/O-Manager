@@ -100,7 +100,19 @@ public class WaitingScreen : MonoBehaviour
         group.interactable = true;
         group.blocksRaycasts = true;
         card.SetActive(false);
+
+        // While it waits, the whole page (the forest and the card) lies over the race's own screen: before, the
+        // leaderboard and the drawing buttons showed through it in the top left corner (2026-12-08, Anders: the page
+        // between the screens should look clean). Only while waiting, so the runner picker is never covered.
+        if (transform.parent != null && gameObject.GetComponent<Canvas>() == null)
+        {
+            pageCanvas = gameObject.AddComponent<Canvas>();
+            gameObject.AddComponent<GraphicRaycaster>();
+            pageCanvas.overrideSorting = false;
+        }
     }
+
+    Canvas pageCanvas;
 
     void Update()
     {
@@ -119,6 +131,11 @@ public class WaitingScreen : MonoBehaviour
             && (manager.ChooseRunnerPanel == null || !manager.ChooseRunnerPanel.activeSelf);
         if (card.activeSelf != waiting) card.SetActive(waiting);
         if (forest != null && forest.activeSelf != waiting) forest.SetActive(waiting);
+        if (pageCanvas != null && pageCanvas.overrideSorting != waiting)
+        {
+            pageCanvas.overrideSorting = waiting;
+            pageCanvas.sortingOrder = 140;
+        }
         if (!waiting) return;
         // Same stats (Imposter, Secret task...): nobody picks a runner, so the ones not ready are still loading in, and
         // there is no runner to change to (2026-11-19)

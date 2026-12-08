@@ -1,22 +1,31 @@
 using System.Collections.Generic;
 using System.Text;
+using Fusion;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
-// A chat in the multiplayer lobby (2026-11-19, test night). A speech-bubble button in the bottom left corner opens a
-// small chat window; a red dot on the button tells that someone wrote while the window was closed. The messages go
-// to everyone in the session through NetworkPlayer.RPC_Chat and are kept until the player leaves the session, so the
+// The chat of a multiplayer game (2026-11-19, test night). In the lobby a Chat button in the "While you wait" card
+// opens a small chat window; a red dot on the button tells that someone wrote while the window was closed. The messages
+// go to everyone in the session through NetworkPlayer.RPC_Chat and are kept until the player leaves the session, so the
 // chat is still there when the players come back to the lobby after a race.
+// 2026-12-08 (Anders): also during every multiplayer race and after the finish, in the bottom left corner like in the
+// lobby. An arrow tucks it into the left edge and brings it out again (it takes some room); while tucked in, a red dot
+// and a short preview show that someone wrote. The text box wraps whole words onto new lines and grows upwards, like a
+// real chat, so long messages can be read while writing them. Enter writes (in a race too: Enter starts writing).
 public class LobbyChat : MonoBehaviour
 {
-    public const int MaxLength = 150;   // short, so a message always fits one network message
-    const int MaxMessages = 60;
+    // A message is sent in parts of at most PartLength characters (one network message each), so a long one still fits
+    public const int MaxLength = 600;
+    const int PartLength = 150;
+    const int MaxMessages = 80;
+    const string TuckedKey = "Chat.RaceTucked";
 
     struct Line
     {
+        public int sender;
         public string name;
         public Color color;
         public string text;
@@ -26,13 +35,30 @@ public class LobbyChat : MonoBehaviour
     static LobbyChat instance;
     static bool unread;
 
+    // True while the player writes in the chat: the game's keys (KeyBinds) and the 3D runner leave the keyboard alone
+    public static bool Typing => instance != null && instance.input != null && instance.root != null && instance.root.activeSelf
+        && instance.window != null && instance.window.activeInHierarchy && instance.input.isFocused;
+
     GameObject root;
     GameObject window;
     Image dot;
     TextMeshProUGUI log;
     ScrollRect scroll;
+    RectTransform viewport;
     TMP_InputField input;
+    RectTransform inputRect;
+    TextMeshProUGUI inputText;
+    Button tuckButton;
     bool dirty = true;
+    int submittedFrame = -1;
+
+    // The race's dock: the tab in the edge while tucked in, and the preview of a new message beside it
+    GameObject tab;
+    Image tabDot;
+    GameObject preview;
+    TextMeshProUGUI previewText;
+    float previewUntil;
+    bool raceTucked;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
@@ -51,37 +77,68 @@ public class LobbyChat : MonoBehaviour
         instance = null;
     }
 
-    // A message from a player (NetworkPlayer.RPC_Chat, on every computer)
-    public static void Receive(NetworkPlayer from, string text)
+    // A message, or a part of a long one, from a player (NetworkPlayer.RPC_Chat, on every computer). joinPrevious: it
+    // goes on the end of the same player's last message (the next part of a long message)
+    public static void Receive(NetworkPlayer from, string text, bool joinPrevious = false)
     {
-        text = Clean(text);
+        text = Clean(text, PartLength);
         if (string.IsNullOrEmpty(text)) return;
-        string name = from != null ? from.nickName.ToString() : "";
-        if (string.IsNullOrEmpty(name)) name = "Player";
-        Color color = CourseUI.Forest;
-        if (from != null && from.playerColor > 0) color = PlayerColor.Unpack(from.playerColor);
-        lines.Add(new Line { name = name, color = color, text = text });
-        if (lines.Count > MaxMessages) lines.RemoveAt(0);
+        int sender = from != null && from.Object != null && from.Object.IsValid ? from.Object.StateAuthority.PlayerId : -1;
+        if (joinPrevious && lines.Count > 0 && lines[lines.Count - 1].sender == sender)
+        {
+            Line last = lines[lines.Count - 1];
+            last.text += " " + text;
+            lines[lines.Count - 1] = last;
+        }
+        else
+        {
+            string name = from != null ? from.nickName.ToString() : "";
+            if (string.IsNullOrEmpty(name)) name = "Player";
+            Color color = CourseUI.Forest;
+            if (from != null && from.playerColor > 0) color = PlayerColor.Unpack(from.playerColor);
+            lines.Add(new Line { sender = sender, name = name, color = color, text = text });
+            if (lines.Count > MaxMessages) lines.RemoveAt(0);
+        }
         bool mine = from != null && from == NetworkPlayer.Local;
         if (instance != null)
         {
             instance.dirty = true;
-            if (!mine && (instance.window == null || !instance.window.activeInHierarchy)) unread = true;
+            if (!mine && (instance.window == null || !instance.window.activeInHierarchy))
+            {
+                unread = true;
+                instance.ShowPreview(lines[lines.Count - 1]);
+            }
         }
     }
 
-    static string Clean(string text)
+    static string Clean(string text, int max)
     {
         if (text == null) return "";
-        text = text.Replace("\n", " ").Replace("\r", " ").Trim();
-        if (text.Length > MaxLength) text = text.Substring(0, MaxLength);
+        text = text.Replace("\n", " ").Replace("\r", " ").Replace("\t", " ").Trim();
+        if (text.Length > max) text = text.Substring(0, max);
         // No rich text from others: < and > are shown as they are
         return text.Replace("<", "‹").Replace(">", "›");
+    }
+
+    // A long message in parts of at most PartLength characters, cut between words where it can be
+    static List<string> Split(string text)
+    {
+        var parts = new List<string>();
+        while (text.Length > PartLength)
+        {
+            int cut = text.LastIndexOf(' ', PartLength);
+            if (cut < PartLength / 2) cut = PartLength;
+            parts.Add(text.Substring(0, cut).Trim());
+            text = text.Substring(cut).Trim();
+        }
+        if (text.Length > 0) parts.Add(text);
+        return parts;
     }
 
     void Start()
     {
         SceneManager.sceneLoaded += OnSceneLoaded;
+        raceTucked = PlayerPrefs.GetInt(TuckedKey, 0) == 1;
     }
 
     void OnDestroy()
@@ -98,58 +155,103 @@ public class LobbyChat : MonoBehaviour
             unread = false;
             dirty = true;
         }
+        // Nothing half-written stays focused over the next page
+        if (mode == LoadSceneMode.Single && input != null && input.isFocused) input.DeactivateInputField();
+    }
+
+    // Pages that are menus, not a lobby or a race
+    static readonly string[] MenuScenes = { "MainMenu", "MultiPlayer", "SingelPlayer", "NewCompetition", "Intro", CourseScenes.Builder };
+
+    static bool InLobby => SceneManager.GetActiveScene().name == "Lobby";
+
+    // A multiplayer race (or its statistics and results after the finish)
+    static bool InRace()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (local == null || local.Runner == null || local.Runner.GameMode == GameMode.Single) return false;
+        string scene = SceneManager.GetActiveScene().name;
+        if (scene == "Lobby") return false;
+        foreach (string menu in MenuScenes) if (scene == menu) return false;
+        return true;
     }
 
     bool ShouldShow()
     {
-        if (NetworkPlayer.Local == null) return false;
-        string scene = SceneManager.GetActiveScene().name;
-        // In the Monday relay the chat also works during the race (2026-12-07): own button bottom right
-        if (scene != "Lobby" && !InMondayRace()) return false;
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (local == null || local.Object == null || !local.Object.IsValid) return false;
+        if (!InLobby && !InRace()) return false;
         if (LobbyVisit.Active || EscMenu.IsOpen) return false;
+        // Nothing over the loading pages between the screens (2026-12-08, Anders)
+        if (SceneLoader.Showing) return false;
+        // Not over the runner picker: its filters and buttons are along the bottom
+        if (!InLobby && local.manager != null && local.manager.ChooseRunnerPanel != null && local.manager.ChooseRunnerPanel.activeInHierarchy) return false;
         return true;
     }
 
-    static bool InMondayRace()
-    {
-        return SceneManager.GetActiveScene().name == CourseScenes.Competition && MondayRelay.Active;
-    }
-
     bool placedForRace;
-    Button raceButton;
-    Image raceDot;
 
     void Update()
     {
         bool show = ShouldShow();
         if (show && root == null) Build();
         if (root == null) return;
-        if (root.activeSelf != show) root.SetActive(show);
+        if (root.activeSelf != show)
+        {
+            root.SetActive(show);
+            if (!show && input != null && input.isFocused) input.DeactivateInputField();
+        }
         if (!show) return;
 
-        bool race = InMondayRace();
-        if (raceButton != null && raceButton.gameObject.activeSelf != race) raceButton.gameObject.SetActive(race);
-        if (raceDot != null && raceDot.gameObject.activeSelf != (unread && race)) raceDot.gameObject.SetActive(unread && race);
+        bool race = !InLobby;
         if (race != placedForRace)
         {
             placedForRace = race;
-            RectTransform rt = window.GetComponent<RectTransform>();
-            if (race) CourseUI.Place(rt, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-32, 170), new Vector2(480, 420));
-            else CourseUI.Place(rt, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(480, 420));
+            Place(race);
+            // In a race the window is out (or tucked in) as the player left it; in the lobby it opens with its button
+            window.SetActive(race && !raceTucked);
+            if (window.activeSelf) dirty = true;
         }
-
+        if (tab.activeSelf != (race && raceTucked)) tab.SetActive(race && raceTucked);
+        if (tabDot.gameObject.activeSelf != unread) tabDot.gameObject.SetActive(unread);
         if (dot != null && dot.gameObject.activeSelf != unread) dot.gameObject.SetActive(unread);
+        bool previewOn = race && raceTucked && Time.unscaledTime < previewUntil;
+        if (preview.activeSelf != previewOn) preview.SetActive(previewOn);
+
+        FitInput();
         if (window.activeSelf)
         {
             unread = false;
             if (dirty) Refresh();
-            // Enter sends, also when the field lost focus after the last message
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
+            // Enter starts writing (the message itself is sent by the field's own Enter, OnSubmit)
+            if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && !input.isFocused
+                && Time.frameCount > submittedFrame + 1 && !AnotherFieldFocused())
             {
-                if (!string.IsNullOrWhiteSpace(input.text)) Send();
-                else Focus();
+                Focus();
             }
         }
+        else if (race && raceTucked && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && !AnotherFieldFocused())
+        {
+            // Enter while tucked in: out it comes, ready to write
+            SetTucked(false);
+            Focus();
+        }
+    }
+
+    // Some other text field (a pop-up, the lobby's settings) has the keyboard: Enter belongs to it
+    static bool AnotherFieldFocused()
+    {
+        GameObject selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+        if (selected == null) return false;
+        TMP_InputField field = selected.GetComponent<TMP_InputField>();
+        return field != null && (instance == null || field != instance.input) && field.isFocused;
+    }
+
+    void Place(bool race)
+    {
+        RectTransform rt = window.GetComponent<RectTransform>();
+        if (race) CourseUI.Place(rt, Vector2.zero, Vector2.zero, new Vector2(0, 24), new Vector2(460, 340));
+        else CourseUI.Place(rt, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(480, 420));
+        if (tuckButton != null) tuckButton.gameObject.SetActive(race);
     }
 
     void Build()
@@ -160,7 +262,7 @@ public class LobbyChat : MonoBehaviour
         // put its clock in it, so the race time stayed in the top right corner of the lobby afterwards
         Canvas canvas = root.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 150;   // above the lobby, under pop-ups (200+) and the Esc menu
+        canvas.sortingOrder = 150;   // above the lobby and the race, under pop-ups (200+), the Esc menu and loading pages
         ScreenSettings.Fit(root.GetComponent<CanvasScaler>());
         if (FindAnyObjectByType<EventSystem>() == null)
         {
@@ -168,41 +270,142 @@ public class LobbyChat : MonoBehaviour
             events.transform.SetParent(transform, false);
         }
 
-        // The window, beside the "While you wait" card that has the Chat button (LobbyVisit.AddButtons)
+        // The window: in the lobby beside the "While you wait" card that has the Chat button (LobbyVisit.AddButtons),
+        // in a race in the bottom left corner
         Image card = CourseUI.CardPanel("Chat window", root.transform);
         window = card.gameObject;
         CourseUI.Place(card.rectTransform, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(480, 420));
 
         TextMeshProUGUI heading = CourseUI.Text("Heading", card.transform, "Chat", 28, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Place(heading.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(20, -12), new Vector2(300, 40));
-        Button close = CourseUI.Button("Close", card.transform, "X", CourseUI.ButtonKind.Light, Toggle, 22);
+        CourseUI.Place(heading.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(20, -12), new Vector2(240, 40));
+        Button close = CourseUI.Button("Close", card.transform, "X", CourseUI.ButtonKind.Light, CloseClicked, 22);
         CourseUI.Place((RectTransform)close.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-12, -10), new Vector2(44, 44));
+        // In a race: the arrow tucks the window into the left edge (the X does the same there)
+        tuckButton = CourseUI.IconButton("Tuck in", card.transform, CourseUI.Icon.Arrow, CourseUI.ButtonKind.Secondary, () => SetTucked(true));
+        CourseUI.PointIcon(tuckButton, false);
+        CourseUI.Place((RectTransform)tuckButton.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-62, -10), new Vector2(44, 44));
+        HoverTip.Add(tuckButton, "Tuck the chat into the edge of the screen. A red dot shows when someone writes.");
+        tuckButton.gameObject.SetActive(false);
 
         RectTransform content = CourseUI.ScrollList("Messages", card.transform, out scroll);
-        RectTransform viewport = (RectTransform)scroll.transform;
+        viewport = (RectTransform)scroll.transform;
         CourseUI.Stretch(viewport, 16, 16, 60, 76);
         CourseUI.Column(content.gameObject, 0, new RectOffset(4, 4, 4, 4));
         log = CourseUI.Text("Log", content, "", 22, CourseUI.Ink);
         log.richText = true;
+        log.textWrappingMode = TextWrappingModes.Normal;   // whole words go to the next line
         log.overflowMode = TextOverflowModes.Overflow;
         log.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
         input = CourseUI.Input("Message", card.transform, "Write a message...", MaxLength, null);
-        CourseUI.Place((RectTransform)input.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(16, 14), new Vector2(340, 52));
+        inputRect = (RectTransform)input.transform;
+        CourseUI.Place(inputRect, new Vector2(0, 0), new Vector2(0, 0), new Vector2(16, 14), new Vector2(340, InputMinHeight));
+        // Long messages wrap onto new lines (whole words) and the box grows upwards; Enter sends (2026-12-08, Anders)
+        input.lineType = TMP_InputField.LineType.MultiLineSubmit;
+        inputText = input.textComponent as TextMeshProUGUI;
+        if (inputText != null)
+        {
+            inputText.textWrappingMode = TextWrappingModes.Normal;
+            inputText.alignment = TextAlignmentOptions.TopLeft;
+            inputText.fontSize = 22;
+        }
+        TextMeshProUGUI hint = input.placeholder as TextMeshProUGUI;
+        if (hint != null)
+        {
+            hint.alignment = TextAlignmentOptions.TopLeft;
+            hint.fontSize = 22;
+        }
+        RectTransform area = input.textViewport;
+        if (area != null) CourseUI.Stretch(area, 14, 14, 10, 8);
+        input.onSubmit.AddListener(_ => Submit());
         Button send = CourseUI.Button("Send", card.transform, "Send", CourseUI.ButtonKind.Primary, Send, 22);
         CourseUI.Place((RectTransform)send.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 14), new Vector2(100, 52));
 
-        // Race button, above the "Lobby changes" button (bottom right)
-        raceButton = CourseUI.Button("Race chat", root.transform, "Chat", CourseUI.ButtonKind.Light, Toggle, 24);
-        CourseUI.Place((RectTransform)raceButton.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-32, 98), new Vector2(260, 60));
-        raceDot = CourseUI.Panel("Unread", raceButton.transform, CourseUI.Danger);
-        CourseUI.Place(raceDot.rectTransform, new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-10, -10), new Vector2(20, 20));
-        raceDot.raycastTarget = false;
-        raceDot.gameObject.SetActive(false);
-        raceButton.gameObject.SetActive(false);
+        // The race's tab in the left edge, while tucked in: an arrow out, with the red dot for new messages
+        Image tabCard = CourseUI.CardPanel("Chat tab", root.transform);
+        tab = tabCard.gameObject;
+        CourseUI.Place(tabCard.rectTransform, Vector2.zero, Vector2.zero, new Vector2(0, 24), new Vector2(118, 56));
+        TextMeshProUGUI tabLabel = CourseUI.Text("Label", tab.transform, "Chat", 22, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        tabLabel.raycastTarget = false;
+        CourseUI.Place(tabLabel.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, 0), new Vector2(60, 40));
+        Button open = CourseUI.IconButton("Open", tab.transform, CourseUI.Icon.Arrow, CourseUI.ButtonKind.Secondary, () => SetTucked(false));
+        CourseUI.PointIcon(open, true);
+        CourseUI.Place((RectTransform)open.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(40, 40));
+        HoverTip.Add(open, "Show the chat.");
+        tabCard.gameObject.AddComponent<Button>().onClick.AddListener(() => SetTucked(false));
+        tabDot = CourseUI.Panel("Unread", tab.transform, CourseUI.Danger);
+        CourseUI.Place(tabDot.rectTransform, new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-6, -6), new Vector2(20, 20));
+        tabDot.raycastTarget = false;
+        tabDot.gameObject.SetActive(false);
+        tab.SetActive(false);
+
+        // The newest message for a few seconds beside the tab, so a message is seen without opening the chat
+        Image previewCard = CourseUI.CardPanel("Chat preview", root.transform);
+        previewCard.raycastTarget = false;
+        preview = previewCard.gameObject;
+        CourseUI.Place(previewCard.rectTransform, Vector2.zero, Vector2.zero, new Vector2(128, 24), new Vector2(420, 56));
+        previewText = CourseUI.Text("Text", preview.transform, "", 20, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        previewText.richText = true;
+        previewText.raycastTarget = false;
+        previewText.textWrappingMode = TextWrappingModes.NoWrap;
+        previewText.overflowMode = TextOverflowModes.Ellipsis;
+        CourseUI.Stretch(previewText.rectTransform, 14, 14, 6, 6);
+        preview.SetActive(false);
 
         window.SetActive(false);
+        placedForRace = false;
         dirty = true;
+    }
+
+    const float InputMinHeight = 52f;
+    const float InputMaxHeight = 136f;   // about four lines; after that the box scrolls inside
+    float shownInputHeight = -1f;
+    string fittedText;
+
+    // The text box as high as its lines (up to four), growing upwards; the messages above make room for it
+    void FitInput()
+    {
+        if (inputRect == null || inputText == null) return;
+        if (input.text == fittedText && shownInputHeight > 0f) return;
+        fittedText = input.text;
+        float width = Mathf.Max(50f, inputRect.rect.width - 28f);
+        string text = string.IsNullOrEmpty(input.text) ? "A" : input.text;
+        float height = inputText.GetPreferredValues(text, width, 0f).y + 20f;
+        height = Mathf.Clamp(Mathf.Ceil(height), InputMinHeight, InputMaxHeight);
+        if (Mathf.Abs(height - shownInputHeight) < 0.5f) return;
+        shownInputHeight = height;
+        inputRect.sizeDelta = new Vector2(inputRect.sizeDelta.x, height);
+        CourseUI.Stretch(viewport, 16, 16, 60, 24 + height);
+        if (scroll != null) scroll.verticalNormalizedPosition = 0f;
+    }
+
+    void ShowPreview(Line line)
+    {
+        if (previewText == null) return;
+        previewText.text = "<b><color=#" + ColorUtility.ToHtmlStringRGB(Darker(line.color)) + ">" + line.name + ":</color></b> " + line.text;
+        previewUntil = Time.unscaledTime + 5f;
+    }
+
+    void SetTucked(bool tucked)
+    {
+        raceTucked = tucked;
+        PlayerPrefs.SetInt(TuckedKey, tucked ? 1 : 0);
+        PlayerPrefs.Save();
+        if (window == null) return;
+        if (input != null && input.isFocused) input.DeactivateInputField();
+        window.SetActive(!tucked);
+        if (!tucked)
+        {
+            unread = false;
+            previewUntil = 0f;
+            dirty = true;
+        }
+    }
+
+    void CloseClicked()
+    {
+        if (!InLobby) SetTucked(true);
+        else Toggle();
     }
 
     // The Chat button in the "While you wait" card (2026-11-19: a white button like the others there, instead of a
@@ -234,6 +437,7 @@ public class LobbyChat : MonoBehaviour
             dirty = true;
             Focus();
         }
+        else if (input != null && input.isFocused) input.DeactivateInputField();
     }
 
     void Focus()
@@ -243,14 +447,30 @@ public class LobbyChat : MonoBehaviour
         input.Select();
     }
 
+    // Enter in the text box
+    void Submit()
+    {
+        submittedFrame = Time.frameCount;
+        if (string.IsNullOrWhiteSpace(input.text))
+        {
+            // An empty Enter in a race gives the keyboard back to the game
+            if (!InLobby) input.DeactivateInputField();
+            return;
+        }
+        Send();
+        // In a race the keyboard goes back to the runner after a message; in the lobby the box stays ready
+        if (!InLobby) input.DeactivateInputField();
+    }
+
     void Send()
     {
         NetworkPlayer local = NetworkPlayer.Local;
-        string text = Clean(input.text);
+        string text = Clean(input.text, MaxLength);
         input.text = "";
-        Focus();
+        if (InLobby) Focus();
         if (local == null || string.IsNullOrEmpty(text) || local.Object == null || !local.Object.IsValid) return;
-        local.RPC_Chat(text);
+        List<string> parts = Split(text);
+        for (int i = 0; i < parts.Count; i++) local.RPC_Chat(parts[i], i > 0);
     }
 
     void Refresh()

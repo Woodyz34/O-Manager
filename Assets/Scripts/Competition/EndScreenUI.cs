@@ -554,6 +554,12 @@ public class EndScreenUI : MonoBehaviour
             float played = CompetitionFlow.PlayedSeconds;
             total += AddLine(CompetitionRewards.TimeLabel(played), CompetitionRewards.ForTime(played));
         }
+        else if (!me.disqualified)
+        {
+            // Still out when the host ended it (2026-12-08, Anders): half the money for the time, nothing for a place
+            float played = CompetitionFlow.PlayedSeconds;
+            total += AddLine(CompetitionRewards.TimeLabel(played) + ", did not finish (half)", CompetitionRewards.ForTimeNotFinished(played));
+        }
         if (amImposter && secretTaskMode)
         {
             // Without a task, the imposter simply races: a normal place, plus money for getting away

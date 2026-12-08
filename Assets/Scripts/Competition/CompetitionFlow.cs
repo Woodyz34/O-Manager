@@ -204,6 +204,41 @@ public static class CompetitionFlow
         NetworkPlayer.Local.RPC_ShowResults(HostPlayedSeconds);
     }
 
+    // Someone has reached the finish in this competition (also a disqualified runner: they ran it to the end)
+    public static bool AnyoneFinished
+    {
+        get
+        {
+            foreach (NetworkPlayer p in ValidPlayers()) if (p.raceFinished) return true;
+            return false;
+        }
+    }
+
+    // Someone is still out on the course
+    public static bool AnyoneStillOut
+    {
+        get
+        {
+            foreach (NetworkPlayer p in ValidPlayers()) if (!p.raceFinished) return true;
+            return false;
+        }
+    }
+
+    // The host's "End competition for everyone" (Esc menu, or the button under the leaderboard once the host is in).
+    // 2026-12-08, Anders: when anyone has reached the finish, everyone goes to the results page and gets their money;
+    // those still out are DNF and get half the money for the time (nothing for a place). When nobody is in yet, it is
+    // back to the lobby as before, without money.
+    public static void HostEndCompetition(NetworkRunner runner)
+    {
+        if (runner == null || !IsHostRunner(runner) || !InCompetition()) return;
+        if (runner.GameMode != GameMode.Single && !ResultsShown && AnyoneFinished)
+        {
+            HostShowResults();
+            return;
+        }
+        ReturnToLobby.LoadLobby(runner);
+    }
+
     public static void HostRevealImposter()
     {
         if (!ResultsShown || RevealStarted || !LocalIsHost())
@@ -528,6 +563,10 @@ public static class CompetitionFlow
 public static class CompetitionRewards
 {
     public const int DidNotFinish = 0;
+    // A runner still out when the host ended the competition gets this share of the money for the time (2026-12-08)
+    public const float DidNotFinishTimeShare = 0.5f;
+
+    public static int ForTimeNotFinished(float seconds) => Mathf.FloorToInt(ForTime(seconds) * DidNotFinishTimeShare);
     public const int PerHalfMinute = 10;
     public const float MinPlayedSeconds = 30f;
     public const int MaxForTime = 2000;

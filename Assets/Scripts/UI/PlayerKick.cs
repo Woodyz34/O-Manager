@@ -1,0 +1,128 @@
+using System.Collections.Generic;
+using Fusion;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+// The host takes a player out of the game (2026-11-19 in the race's leaderboard; 2026-12-08, Anders: also by clicking
+// the name in the lobby's player list, and from the Esc menu, so it works in every kind of race). The kicked player
+// goes back to the main menu and is told why there. The Monday relay has no real host, so nobody can kick there.
+public static class PlayerKick
+{
+    public const string KickedFromLobby = "You were kicked out of the lobby by the host.";
+    public const string KickedFromRace = "You were kicked out of the game by the host.";
+
+    static NetworkRunner Runner => NetworkPlayer.Local != null ? NetworkPlayer.Local.Runner : null;
+
+    // The local player is the host of an online game (not the Monday relay)
+    public static bool LocalCanKick
+    {
+        get
+        {
+            NetworkRunner runner = Runner;
+            if (runner == null || runner.GameMode == GameMode.Single || !runner.IsSharedModeMasterClient) return false;
+            return !MondayRelay.InSession(runner);
+        }
+    }
+
+    public static bool CanKick(NetworkPlayer target)
+    {
+        return LocalCanKick && target != null && target.Object != null && target.Object.IsValid && !target.Object.HasStateAuthority;
+    }
+
+    // The other players the host could kick
+    public static List<NetworkPlayer> Kickable()
+    {
+        var list = new List<NetworkPlayer>();
+        if (!LocalCanKick) return list;
+        foreach (NetworkPlayer p in NetworkPlayer.All())
+        {
+            if (CanKick(p)) list.Add(p);
+        }
+        list.Sort((a, b) => a.Object.StateAuthority.PlayerId.CompareTo(b.Object.StateAuthority.PlayerId));
+        return list;
+    }
+
+    // "Kick Anna?" with one button to do it
+    public static void Ask(NetworkPlayer target)
+    {
+        if (!CanKick(target)) return;
+        string name = BearMode.Name(target);
+        bool lobby = ActiveScene.Name == "Lobby";
+        ChoicePopup.Open("Kick " + name + "?", new[]
+        {
+            new ChoicePopup.Option
+            {
+                id = "kick",
+                title = "Kick " + name,
+                description = lobby
+                    ? "They leave the lobby and go back to the main menu."
+                    : "They leave the game and go back to the main menu. The race goes on without them."
+            }
+        }, null, id =>
+        {
+            if (id == "kick") Kick(target);
+        }, "Only the host can do this, for example when someone is away from the keyboard.");
+    }
+
+    // Every other player to choose from (the Esc menu's "Kick a player")
+    public static void Pick()
+    {
+        List<NetworkPlayer> players = Kickable();
+        if (players.Count == 0)
+        {
+            UIToast.Show("There is nobody else in the game to kick.", 4f, CourseUI.Ink);
+            return;
+        }
+        var options = new ChoicePopup.Option[players.Count];
+        for (int i = 0; i < players.Count; i++)
+        {
+            options[i] = new ChoicePopup.Option
+            {
+                id = i.ToString(),
+                title = BearMode.Name(players[i]),
+                description = players[i].raceFinished ? "Finished" : ""
+            };
+        }
+        ChoicePopup.Open("Kick a player", options, null, id =>
+        {
+            if (int.TryParse(id, out int i) && i >= 0 && i < players.Count) Ask(players[i]);
+        }, "Pick who to take out of the game. They go back to the main menu.");
+    }
+
+    static void Kick(NetworkPlayer target)
+    {
+        if (!CanKick(target)) return;
+        NetworkPlayer host = NetworkPlayer.Local;
+        if (host != null && host.Object != null && host.Object.IsValid) host.RPC_Kick(target.Object.StateAuthority);
+        UIToast.Show(BearMode.Name(target) + " was kicked.", 4f, CourseUI.Ink);
+    }
+}
+
+// A row in the lobby's player list: the host clicks (left or right) another player's name to kick them
+public class LobbyKickRow : MonoBehaviour, IPointerClickHandler
+{
+    public NetworkPlayer player;
+    bool tipAdded;
+
+    public void Set(NetworkPlayer who)
+    {
+        player = who;
+        // Something that catches the mouse over the whole row
+        if (GetComponent<Graphic>() == null)
+        {
+            Image catcher = gameObject.AddComponent<Image>();
+            catcher.color = new Color(0f, 0f, 0f, 0f);
+        }
+        else GetComponent<Graphic>().raycastTarget = true;
+        if (tipAdded) return;
+        tipAdded = true;
+        HoverTip.Add(this, () => PlayerKick.CanKick(player) ? "Click to kick this player from the lobby." : null);
+    }
+
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (eventData.button != PointerEventData.InputButton.Left && eventData.button != PointerEventData.InputButton.Right) return;
+        if (PlayerKick.CanKick(player)) PlayerKick.Ask(player);
+    }
+}
