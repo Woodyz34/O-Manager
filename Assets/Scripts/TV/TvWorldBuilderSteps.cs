@@ -176,6 +176,8 @@ public partial class TvWorldBuilder
         }
         // The walls of the tunnels under a railway or road (TvWorldBuilderSunk)
         SunkSteps(ref id);
+        // The walls of the underpass halls (TvWorldBuilderHalls)
+        HallSteps(ref id);
         // The passages under decks (TvWorldBuilderDecks)
         DeckSteps(ref id);
         // Each segment in the 4 m cells it passes near

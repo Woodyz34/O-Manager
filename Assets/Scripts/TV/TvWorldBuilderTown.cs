@@ -436,6 +436,7 @@ public partial class TvWorldBuilder
         public float rise = TunnelRoof;
         public float RoofAt(float t) => FloorAt(t) + rise;
         public DeckPlan deck;           // a covered passage drawn by its mouths (TvTown.Deck), or null
+        public bool hallGap;            // an entrance of an underpass hall (TvWorldBuilderHalls): mouth A opens into it
     }
     List<TunnelPlan> tunnelPlans;
 
@@ -444,6 +445,7 @@ public partial class TvWorldBuilder
         if (tunnelPlans != null) return;
         tunnelPlans = new List<TunnelPlan>();
         TownLines();
+        PlanHalls();
         foreach (var l in townLines)
         {
             if (l.kind != 2) continue;
@@ -454,7 +456,20 @@ public partial class TvWorldBuilder
             var p = new TunnelPlan { ax = ax, az = az, ux = (bx - ax) / len, uz = (bz - az) / len, len = len, half = TunnelWidth(l.w) / 2f };
             p.deck = DeckOf(p);
             if (p.deck != null) p.half = p.deck.d.width / 2f;
-            if (p.deck == null && (l.flags & TvTown.TunnelSunk) != 0)
+            if (p.deck == null && (l.flags & TvTown.TunnelHallGap) != 0)
+            {
+                // An entrance of an underpass hall (TvTown.UnderpassRings): dug down to the hall's floor, its ramp out
+                // of the outer mouth only; the floor from the hall's middle, so the hall and all its entrances agree
+                int hi = l.flags >> 8;
+                TvTown.Hall h = hi < input.town.halls.Count ? input.town.halls[hi] : null;
+                p.sunk = true;
+                p.hallGap = true;
+                p.overX = h != null ? (float)(h.cx - input.centerE) : (ax + bx) / 2f;
+                p.overZ = h != null ? (float)(h.cz - input.centerN) : (az + bz) / 2f;
+                p.rampA = null;
+                p.rampB = RampOut(bx, bz, p.ux, p.uz);
+            }
+            else if (p.deck == null && (l.flags & TvTown.TunnelSunk) != 0)
             {
                 // A way through an underpass hall (TvTown.UnderpassRings): dug down under the street
                 p.sunk = true;
@@ -538,6 +553,7 @@ public partial class TvWorldBuilder
             p.wayA = FindCauseway(p, -1f);
             p.wayB = FindCauseway(p, 1f);
         }
+        HallFloors();
     }
 
     // A town's tunnel whose way comes up to it from lower land (2026-12-05, Anders on Bergen at 2052,3769: "här ska
@@ -1326,6 +1342,7 @@ public partial class TvWorldBuilder
                 F[k] = Math.Max(F[k], Lerp(roof, F[k], Sm(from, from + ramp, a)));
             });
         }
+        HallHeights();
         SunkFloorsWin();
         foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkRamps(p);
     }
@@ -2630,6 +2647,7 @@ public partial class TvWorldBuilder
             PlanTunnels();
             foreach (TunnelPlan p in tunnelPlans) CausewayWalls(p, concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkStructures(p, concrete);
+            HallStructures(concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.deck != null) DeckStructures(p, concrete);
         }
         foreach (var l in townLines)

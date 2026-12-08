@@ -171,6 +171,7 @@ public partial class TvWorldBuilder
     // dug (2026-12-06, Anders: run through where one should; a street lamp and a tree stood on the way under)
     bool OnSunkWay(float x, float z, float pad)
     {
+        if (HallAt(x, z, pad) != null) return true;
         if (tunnelPlans == null) return false;
         foreach (TunnelPlan p in tunnelPlans)
         {
@@ -313,6 +314,8 @@ public partial class TvWorldBuilder
         // A parapet with a railing along each edge of the deck, over the mouths
         foreach (float tEnd in new[] { -0.15f, p.len + 0.15f })
         {
+            // An underpass hall's entrance opens into the hall at mouth A: its roof runs on there, no parapet
+            if (p.hallGap && tEnd < 0f) continue;
             float x = p.ax + p.ux * tEnd, z = p.az + p.uz * tEnd;
             if (!Inside(x, z, 0f)) continue;
             var b = new TvShapeBuilder(random);

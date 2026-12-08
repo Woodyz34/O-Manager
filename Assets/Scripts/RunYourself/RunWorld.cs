@@ -718,11 +718,14 @@ public class RunWorld : MonoBehaviour
         // The tunnel the runner is inside (inside only): its mouth A in map metres, direction, length and half width
         public double ae, an;
         public float ux, uz, len, half;
+        public bool hall;                      // in an underpass hall: off its floor only through an entrance's way
 
         // Beside this same tunnel, between its mouths (its own band, not another tunnel's: where two sunk ways cross
         // in an underpass hall, the way out of one mouth lies in the other's band, 2026-12-08, Anders on Bergen)
         public bool BesideThis(double e, double n)
         {
+            // Out of a hall anywhere but into an entrance's way (inside one, not this case) is through its walls
+            if (hall) return true;
             float dx = (float)(e - ae), dz = (float)(n - an), along = dx * ux + dz * uz, across = Mathf.Abs(-dx * uz + dz * ux);
             return along >= 0f && along <= len && across <= half + 45f;
         }
@@ -737,6 +740,10 @@ public class RunWorld : MonoBehaviour
         if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null) return s;
         List<float> t = p.world.tunnels;
         float x = (float)(e - p.ce), z = (float)(n - p.cn);
+        // In an underpass hall (TvWorldBuilderHalls): its floor or the street over its roof
+        float[] hall = null;
+        foreach (float[] h in p.world.halls)
+            if (InRing(h, x, z)) { hall = h; break; }
         for (int i = 0; i + 9 < t.Count; i += 10)
         {
             float dx = x - t[i], dz = z - t[i + 1], along = dx * t[i + 2] + dz * t[i + 3], across = Mathf.Abs(-dx * t[i + 3] + dz * t[i + 2]);
@@ -765,13 +772,33 @@ public class RunWorld : MonoBehaviour
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
                 return s;
             }
-            if (!deck && across <= half + 1.9f)
+            if (!deck && hall == null && across <= half + 1.9f)
             {
                 s.slab = true;
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
             }
         }
+        if (hall != null)
+        {
+            s.inside = true;
+            s.between = true;
+            s.hall = true;
+            s.slab = false;
+            s.roof = hall[0] + hall[1];
+        }
         return s;
+    }
+
+    // Inside a hall's outline (floor, rise, then x, z, ... closed)
+    static bool InRing(float[] h, float x, float z)
+    {
+        bool inside = false;
+        for (int i = 2, j = h.Length - 2; i + 1 < h.Length; j = i, i += 2)
+        {
+            float xi = h[i], zi = h[i + 1], xj = h[j], zj = h[j + 1];
+            if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+        }
+        return inside;
     }
 
     // Moves a point out of the trunks, stones, houses and poles of the pieces round it
