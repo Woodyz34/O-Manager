@@ -578,38 +578,55 @@ public class RunWorld : MonoBehaviour
         own.transform.SetPositionAndRotation(eyes.position + eyes.up * 0.12f + eyes.forward * 0.08f,
             Quaternion.AngleAxis(NightLight.LampTilt, eyes.right) * eyes.rotation);
         own.enabled = true;
-        float reach = NightLightReach + PieceSize;
-        foreach (Piece p in pieces.Values)
+        // Night is always handed to the shaders at the end, also if something below goes wrong: an error here once
+        // left the whole world lit by day in the second race of a lobby (2026-12-08, Anders)
+        try
         {
-            if (!p.ready || p.lamps == null || p.dist > reach) continue;
-            foreach (Vector3 lamp in p.lamps) NightLight.AddStreetLamp(transform.TransformPoint(lamp));
-        }
-        // The other runners: the nearest get real lamps with shadows, the rest are summed in the shaders
-        lampFigures.Clear();
-        foreach (TvStickFigure f in TvStickFigure.Lit)
-        {
-            if (f.Root == null || !f.Root.IsChildOf(transform) || !f.Root.gameObject.activeInHierarchy) continue;
-            f.lampDistance = (f.LampPosition - around).sqrMagnitude;
-            lampFigures.Add(f);
-            f.FaceGlow(around);
-        }
-        lampFigures.Sort(NearerLamp);
-        int real = Mathf.Min(OtherLampLights, lampFigures.Count);
-        for (int i = 0; i < lampFigures.Count; i++)
-        {
-            TvStickFigure f = lampFigures[i];
-            if (i < real)
+            float reach = NightLightReach + PieceSize;
+            foreach (Piece p in pieces.Values)
             {
-                Light l = Lamp(i + 1);
-                l.transform.SetPositionAndRotation(f.LampPosition, Quaternion.LookRotation(f.LampForward, Vector3.up));
-                l.enabled = true;
-                NightLight.AddHeadlamp(f.LampPosition, f.LampForward, true);
+                if (!p.ready || p.lamps == null || p.dist > reach) continue;
+                foreach (Vector3 lamp in p.lamps) NightLight.AddStreetLamp(transform.TransformPoint(lamp));
             }
-            else NightLight.AddHeadlamp(f.LampPosition, f.LampForward);
+            // The other runners: the nearest get real lamps with shadows, the rest are summed in the shaders.
+            // Figures left over from an earlier race (their objects went with that scene) are dropped first.
+            TvStickFigure.PruneLit();
+            lampFigures.Clear();
+            foreach (TvStickFigure f in TvStickFigure.Lit)
+            {
+                Transform root = f.Root;
+                if (root == null || !root.IsChildOf(transform) || !root.gameObject.activeInHierarchy) continue;
+                f.lampDistance = (f.LampPosition - around).sqrMagnitude;
+                lampFigures.Add(f);
+                f.FaceGlow(around);
+            }
+            lampFigures.Sort(NearerLamp);
+            int real = Mathf.Min(OtherLampLights, lampFigures.Count);
+            for (int i = 0; i < lampFigures.Count; i++)
+            {
+                TvStickFigure f = lampFigures[i];
+                if (i < real)
+                {
+                    Light l = Lamp(i + 1);
+                    l.transform.SetPositionAndRotation(f.LampPosition, Quaternion.LookRotation(f.LampForward, Vector3.up));
+                    l.enabled = true;
+                    NightLight.AddHeadlamp(f.LampPosition, f.LampForward, true);
+                }
+                else NightLight.AddHeadlamp(f.LampPosition, f.LampForward);
+            }
+            for (int i = real + 1; i < lampLights.Count; i++) lampLights[i].enabled = false;
         }
-        for (int i = real + 1; i < lampLights.Count; i++) lampLights[i].enabled = false;
-        NightLight.End();
+        catch (Exception e)
+        {
+            if (!nightErrorLogged) Debug.LogWarning("RunWorld: night lights: " + e.Message);
+            nightErrorLogged = true;
+        }
+        finally
+        {
+            NightLight.End();
+        }
     }
+    bool nightErrorLogged;
     public float ViewDistance => look.view;
     public int Msaa => look.msaa;
 

@@ -349,9 +349,12 @@ public partial class RunSession : MonoBehaviour
             if (twoDHidden) HideCanvases();
             RunPerf.Add(RunPerf.Part.WindowSearch, System.Diagnostics.Stopwatch.GetTimestamp() - w0);
         }
-        if (watchOnly && !atResults && CompetitionFlow.ResultsShown)
+        if (!atResults && CompetitionFlow.ResultsShown)
         {
-            // The host showed the results: back to the 2D map, where they open
+            // The host showed the results: back to the 2D map, where they open. Also for a runner still out in the
+            // forest when the host ended the competition (2026-12-08): they are DNF
+            if (!watchOnly) phase = Phase.Finished;
+            if (player != null) player.inputOff = true;
             LeaveForResults();
             return;
         }
@@ -460,7 +463,8 @@ public partial class RunSession : MonoBehaviour
     // above the race (they all sit at sorting order 200 and up)
     bool MenuOpen()
     {
-        if (EscMenu.IsOpen || HostSettingsPopup.IsOpen || RunSettings.IsOpen) return true;
+        // (writing in the chat too: the mouse is free and the runner leaves the keys alone, 2026-12-08)
+        if (EscMenu.IsOpen || HostSettingsPopup.IsOpen || RunSettings.IsOpen || LobbyChat.Typing) return true;
         foreach (Canvas c in canvases)
         {
             if (c == null || !c.enabled || !c.gameObject.activeInHierarchy || own.Contains(c) || c.renderMode == RenderMode.WorldSpace) continue;

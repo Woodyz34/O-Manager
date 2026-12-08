@@ -65,7 +65,52 @@ public class LeaderboardFrame : MonoBehaviour
         HoverTip.Add(toggle, "Hide the leaderboard in the edge of the screen.");
         HoverTip.Add(bigger, "Make the leaderboard bigger.");
         HoverTip.Add(smaller, "Make the leaderboard smaller.");
+
+        // Under the card, for the host once they are in themselves while others are still out (2026-12-08, Anders):
+        // ends it for everyone. The ones who are in get their money on the results page, the others are DNF.
+        endButton = CourseUI.Button("End competition", panel, "End competition for all", CourseUI.ButtonKind.Danger, OnEnd, 24);
+        RectTransform endRect = (RectTransform)endButton.transform;
+        CourseUI.Place(endRect, new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -12f), new Vector2(Mathf.Max(260f, width - 40f), 56f));
+        endButton.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        HoverTip.Add(endButton, "Ends the race for everyone and shows the results. Those still out get DNF and half the money for the time.");
+        endButton.gameObject.SetActive(false);
         Apply();
+    }
+
+    Button endButton;
+    float endConfirmUntil = -1f;
+    float nextEndCheck;
+
+    void Update()
+    {
+        if (endButton == null || Time.unscaledTime < nextEndCheck) return;
+        nextEndCheck = Time.unscaledTime + 0.3f;
+        bool show = ShowEnd();
+        if (endButton.gameObject.activeSelf != show) endButton.gameObject.SetActive(show);
+        if (show) CourseUI.SetButtonText(endButton, Time.unscaledTime < endConfirmUntil ? "Sure? Click again" : "End competition for all");
+    }
+
+    static bool ShowEnd()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (local == null || local.Object == null || !local.Object.IsValid || local.Runner == null) return false;
+        if (local.Runner.GameMode == Fusion.GameMode.Single || MondayRelay.Active || CompetitionFlow.ResultsShown) return false;
+        if (!CompetitionFlow.LocalIsHost() || !local.raceFinished) return false;
+        return CompetitionFlow.AnyoneStillOut;
+    }
+
+    void OnEnd()
+    {
+        if (!ShowEnd()) return;
+        // A big step for everyone, so it asks once more
+        if (Time.unscaledTime >= endConfirmUntil)
+        {
+            endConfirmUntil = Time.unscaledTime + 5f;
+            CourseUI.SetButtonText(endButton, "Sure? Click again");
+            return;
+        }
+        endConfirmUntil = -1f;
+        CompetitionFlow.HostEndCompetition(NetworkPlayer.Local.Runner);
     }
 
     static void Fixed(Button button)
@@ -139,23 +184,7 @@ public class LeaderboardRow : MonoBehaviour, IPointerClickHandler
             return;
         }
         if (eventData.button != PointerEventData.InputButton.Right) return;
-        if (local == null || !CompetitionFlow.LocalIsHost() || player.Object.HasStateAuthority) return;
-        if (MondayRelay.Active) return;   // the Monday relay's host is just whoever came first: no kicking
-        NetworkPlayer target = player;
-        string name = BearMode.Name(target);
-        ChoicePopup.Open("Kick " + name + "?", new[]
-        {
-            new ChoicePopup.Option
-            {
-                id = "kick",
-                title = "Kick " + name,
-                description = "They leave the game and go back to the main menu. The race goes on without them."
-            }
-        }, null, id =>
-        {
-            if (id != "kick" || target == null || target.Object == null || !target.Object.IsValid) return;
-            NetworkPlayer host = NetworkPlayer.Local;
-            if (host != null) host.RPC_Kick(target.Object.StateAuthority);
-        }, "Only the host can do this, for example when someone is away from the keyboard.");
+        // (the Monday relay's host is just whoever came first: no kicking there, PlayerKick)
+        if (PlayerKick.CanKick(player)) PlayerKick.Ask(player);
     }
 }

@@ -138,6 +138,10 @@ public class LobbyPlayerListUI : MonoBehaviour
             tagText.text = isLocal ? (localIsHost && !MondayRelay.Active ? "You (host)" : "You") : "";
             if (!hasCourse) tagText.text = (isLocal ? tagText.text + ", " : "") + "getting the course...";
             dot.color = isLocal ? localDotColor : otherDotColor;
+            // The host clicks another player's name to kick them (2026-12-08, Anders)
+            LobbyKickRow kickRow = row.GetComponent<LobbyKickRow>();
+            if (kickRow == null) kickRow = row.AddComponent<LobbyKickRow>();
+            kickRow.Set(player);
         }
 
         FitViewport();

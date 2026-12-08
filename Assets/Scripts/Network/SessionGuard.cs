@@ -77,6 +77,12 @@ public static class SessionGuard
         }
     }
 
+    // A message for the page that opens next (the main menu after being kicked, PlayerKick)
+    public static void ShowOnNextPage(string message)
+    {
+        pendingMessage = message;
+    }
+
     static void OnQuitting()
     {
         quitting = true;

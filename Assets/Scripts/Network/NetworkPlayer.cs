@@ -255,9 +255,10 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     // A lobby chat message (LobbyChat), sent from the writer's own player to everyone
     [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_Chat(string text)
+    public void RPC_Chat(string text, NetworkBool joinPrevious)
     {
-        LobbyChat.Receive(this, text);
+        // joinPrevious: the next part of a long message (LobbyChat sends them in parts)
+        LobbyChat.Receive(this, text, joinPrevious);
     }
 
     // The host kicks a player (2026-11-19, someone went AFK): sent from the host's player to everyone, and the kicked
@@ -268,8 +269,9 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         if (Runner == null || who != Runner.LocalPlayer) return;
         // The Monday relay has no real host: nobody can be taken out
         if (MondayRelay.InSession(Runner)) return;
-        UIToast.Show("The host took you out of the game.", 5f);
-        SceneLoader.LeaveSession(Runner, "MainMenu");
+        // The reason is shown on the main menu, once it has opened (a message here went with the old page)
+        SessionGuard.ShowOnNextPage(ActiveScene.Name == "Lobby" ? PlayerKick.KickedFromLobby : PlayerKick.KickedFromRace);
+        SceneLoader.LeaveSession(Runner, "MainMenu", "Leaving");
     }
     // Relays: the host's race clock in game seconds while a leg is under way (RelayClock), so every team's clock
     // shows exactly the same time once its runner is off; negative = no leg under way

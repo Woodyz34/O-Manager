@@ -233,8 +233,16 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     {
     }
 
+    // True from the start of a network scene change until it is done: the chat and other pages that live on between
+    // scenes stay out of sight meanwhile (2026-12-08, Anders: the chat still showed over the loading page)
+    public static bool SceneLoading { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetSceneLoading() => SceneLoading = false;
+
     public void OnSceneLoadDone(NetworkRunner runner)
     {
+        SceneLoading = false;
         if (loadingScreenInstance != null)
         {
             StartCoroutine(HideLoadingScreen());
@@ -265,6 +273,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     }
     public void OnSceneLoadStart(NetworkRunner runner)
     {
+        SceneLoading = true;
         // Om prefab finns och inte redan är instansierad, skapa en instans
         if (loadingScreenPrefab != null && loadingScreenInstance == null)
         {
@@ -272,6 +281,11 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
 
             // Hitta slider i den instansierade prefab:en
             loadingSlider = loadingScreenInstance.GetComponentInChildren<Slider>(true);
+            // Above everything else on the screen (2026-12-08, Anders: bits of the race, such as the leaderboard and
+            // the old rub-out arrow, and the lobby chat showed on top of the loading page; it had order 50, the same
+            // as the race's own screen)
+            Canvas pageCanvas = loadingScreenInstance.GetComponent<Canvas>();
+            if (pageCanvas != null) pageCanvas.sortingOrder = 1000;
         }
 
         if (loadingScreenInstance != null)
@@ -334,6 +348,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
 
     public void OnShutdown(NetworkRunner runner, ShutdownReason shutdownReason)
     {
+        SceneLoading = false;
         Debug.Log("OnShoutDown" + " " + shutdownReason);
         // A lost connection or a lobby that could not be joined: take the player to a page that works
         SessionGuard.OnShutdown(runner, shutdownReason);

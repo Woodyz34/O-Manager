@@ -28,6 +28,7 @@ public class EscMenu : MonoBehaviour
     Button statsButton;
     Button windowButton;
     Button endButton;
+    Button kickButton;
     Button mainMenuButton;
     TextMeshProUGUI hostNote;
     Button settingsButton;
@@ -286,6 +287,7 @@ public class EscMenu : MonoBehaviour
         bool host = inCompetition && CompetitionFlow.IsHostRunner(runner) && !MondayRelay.InSession(runner);
 
         endButton.gameObject.SetActive(host);
+        if (kickButton != null) kickButton.gameObject.SetActive(runner != null && !single && PlayerKick.Kickable().Count > 0);
         // Lobby settings only in a multiplayer game (2026-11-19, Anders). The 3D settings are always under Settings
         // (2026-11-20, Anders: not on the single player page)
         if (settingsButton != null)
@@ -389,6 +391,12 @@ public class EscMenu : MonoBehaviour
         if (runner.GameMode == GameMode.Single)
         {
             ReturnToLobby.LoadLobby(runner);
+            return;
+        }
+        // Someone is already in: the results page for everyone, with money (2026-12-08, Anders)
+        if (!CompetitionFlow.ResultsShown && CompetitionFlow.AnyoneFinished)
+        {
+            CompetitionFlow.HostEndCompetition(runner);
             return;
         }
         // The loading page first, drawn before the heavy scene change starts (2026-11-26)
@@ -644,6 +652,11 @@ public class EscMenu : MonoBehaviour
 
         endButton = CourseUI.Button("End competition", card.transform, "End competition for everyone", CourseUI.ButtonKind.Danger, OnEndCompetition, 26);
         CourseUI.Size(endButton, 68);
+
+        // The host takes someone out of the lobby or the race (2026-12-08, Anders: someone went away from the computer)
+        kickButton = CourseUI.Button("Kick a player", card.transform, "Kick a player", CourseUI.ButtonKind.Light, () => { Close(); PlayerKick.Pick(); }, 26);
+        CourseUI.Size(kickButton, 68);
+        HoverTip.Add(kickButton, "Take a player out of the game, for example someone who is away from the keyboard. They go back to the main menu.");
 
         hostNote = CourseUI.Text("Host note", card.transform, "Only the host can end the competition", 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
         CourseUI.Size(hostNote, 26);

@@ -201,7 +201,8 @@ public static class KeyBinds
     public static bool Down(Act act) => Is(Get(act, 0), Input.GetKeyDown) || Is(Get(act, 1), Input.GetKeyDown);
     public static bool Up(Act act) => Is(Get(act, 0), Input.GetKeyUp) || Is(Get(act, 1), Input.GetKeyUp);
 
-    static bool Is(KeyCode key, System.Func<KeyCode, bool> test) => key != KeyCode.None && test(key);
+    // While the player writes in the chat, the keyboard's letters belong to the message (mouse buttons still work)
+    static bool Is(KeyCode key, System.Func<KeyCode, bool> test) => key != KeyCode.None && !(key < KeyCode.Mouse0 && LobbyChat.Typing) && test(key);
 
     // The keys as text, for hints on screen: "W / Up"
     public static string Text(Act act)
