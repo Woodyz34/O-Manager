@@ -408,7 +408,7 @@ public static class RunContourField
         // metres each) see only each other. Their level then came from nothing on the map, and on Bergen (2026-12-08,
         // Anders: "en extremt hög kulle mitt i"; "man kan ju bara ha en 5 meter ekvidistans jämfört med den närmaste
         // höjdkurvan") two 4 m pieces in a block of houses stood at 60 m in a town at 15 m, a spike 45 m high. Such a
-        // small group is put as a whole at the contour level nearest the ground the other contours make round it (its
+        // group is put as a whole at the contour level nearest the ground the other contours make round it (its
         // pieces keep their steps to each other), so it is never more than one interval off its neighbours.
         if (looseCount > 0)
         {
@@ -529,11 +529,10 @@ public static class RunContourField
     const int TopSteps = 15;         // contours walked at most to find a top
 
     // ---- Contour pieces not tied to the rest of the map ----
-    const double LooseLength = 150;  // metres: a group of contours tied only to each other and shorter than this in all
-
-    // The contours in small groups that no pair of the rays ties to the main body of the map's contours: the biggest
-    // group (by length) and every group longer than LooseLength keep their solved levels (nor a group with a ring
-    // whose level the ring round it set: NestLevels)
+    // The contours in groups that no pair of the rays ties to the main body of the map's contours (the biggest group by
+    // length), however long: the solver sees only steps between neighbours, so such a group had no level from the map
+    // at all and kept the solver's zero, 60 m on Bergen (Ängaryd skog: groups of 52-280 m 25-30 m off; Stöeryd 58 and
+    // 544 m, 30-35 m off). Not a group with a ring whose level the ring round it set (NestLevels).
     static bool[] LooseGroups(List<Contour> contours, List<(int a, int b, int sa, int sb, double w)> edges, double[] weight, bool[] known,
                               bool[] certain, out int looseCount, out int[] group)
     {
@@ -559,7 +558,7 @@ public static class RunContourField
         {
             int g = Find(c.id);
             group[c.id] = g;
-            if (!known[c.id] || g == main || anchored[g] || length[g] >= LooseLength) continue;
+            if (!known[c.id] || g == main || anchored[g]) continue;
             loose[c.id] = true;
             looseCount++;
         }
