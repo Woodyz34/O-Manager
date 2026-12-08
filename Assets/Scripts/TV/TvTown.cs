@@ -866,6 +866,17 @@ public class TvTown
     const float MinGap = 1f;            // narrower: the arcs touch, one wall
     List<(float[] xy, float w, int flags)> UnderpassRings(WorldLayer layer)
     {
+        // A piece drawn over another (every point of it within 0.5 m of the other line) is not a wall of its own:
+        // Oslo 6000,4270 has two short copies over the ends of a passage's sides, which made a false ring across the
+        // middle of the passage. One of two equal lines is kept. The same rule as the 2D grid (Tunnels.cs).
+        for (int i = tunnels.Count - 1; i >= 0; i--)
+            for (int j = 0; j < tunnels.Count; j++)
+            {
+                if (j == i || !Lies(tunnels[i], tunnels[j])) continue;
+                if (j > i && Lies(tunnels[j], tunnels[i])) continue;    // equal: the later one goes
+                tunnels.RemoveAt(i);
+                break;
+            }
         int n = tunnels.Count;
         if (n < 3) return null;
         // Each line's two ends; an end joins the nearest end of another line within RingGap, when that one's nearest
@@ -1020,6 +1031,24 @@ public class TvTown
         drop.Sort();
         for (int i = drop.Count - 1; i >= 0; i--) tunnels.RemoveAt(drop[i]);
         return ways;
+    }
+
+    // Every point of a (and the middle of each of its stretches) within 0.5 m of line b
+    static bool Lies(float[] a, float[] b)
+    {
+        for (int q = 0; q + 1 < a.Length; q += 2)
+        {
+            if (NearLine(a[q], a[q + 1], b) > 0.5f) return false;
+            if (q + 3 < a.Length && NearLine((a[q] + a[q + 2]) / 2f, (a[q + 1] + a[q + 3]) / 2f, b) > 0.5f) return false;
+        }
+        return true;
+    }
+
+    static float NearLine(float x, float z, float[] b)
+    {
+        float best = float.MaxValue;
+        for (int q = 0; q + 3 < b.Length; q += 2) best = Math.Min(best, DistToSeg(x, z, b[q], b[q + 1], b[q + 2], b[q + 3]));
+        return best;
     }
 
     static float Length(float[] c)
