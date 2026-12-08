@@ -364,6 +364,14 @@ public class RunPlayer : MonoBehaviour
             {
                 se /= sl; sn /= sl;
                 float here = world.GroundY(ae - se * 0.3, an - sn * 0.3, overTunnel), there = world.GroundY(be + se * 0.6, bn + sn * 0.6, overTunnel);
+                // Just in front of an underpass hall: what lies ahead is its roof (from the street over its walls) or
+                // its floor (from an entrance's way), whichever is at the runner's level (2026-12-08, Bergen: with the
+                // ground cut clean along the outline, the floor ahead stopped a runner stepping onto the roof)
+                if (!overTunnel && world.Tunnel(be + se * 0.6, bn + sn * 0.6).hall)
+                {
+                    float roof = world.GroundY(be + se * 0.6, bn + sn * 0.6, true);
+                    if (Mathf.Abs(roof - here) < Mathf.Abs(there - here)) there = roof;
+                }
                 if (Mathf.Abs(there - here) > 1.8f) return true;
             }
         }

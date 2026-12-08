@@ -236,7 +236,51 @@ public class TvWorld
         int i = (int)fx, j = (int)fz;
         float u = fx - i, v = fz - j;
         float a = ground[j * size + i], b = ground[j * size + i + 1], c = ground[(j + 1) * size + i], d = ground[(j + 1) * size + i + 1];
+        if (halls.Count > 0 && HallSide(x, z, i - radius, j - radius, u, v, a, b, c, d, out float h)) return h;
         return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+
+    // Beside an underpass hall's outline the ground is cut straight along it (TvWorldBuilderSteps): the floor inside,
+    // the street outside. The 1 m grid mixed the two over the square the outline crosses, so a runner on the street
+    // beside the hall sank 2 m into a trench along it (2026-12-08, Bergen: 7.1-8.2 against the street's 9.5). Only
+    // the corners on the point's own side count.
+    bool HallSide(float x, float z, float x0, float z0, float u, float v, float a, float b, float c, float d, out float h)
+    {
+        h = 0f;
+        foreach (float[] hall in halls)
+        {
+            int n = (hall.Length - 4) / 3;
+            bool near = false;
+            for (int q = 0; q < n && !near; q++) near = Math.Abs(hall[4 + 2 * q] - x) < 60f && Math.Abs(hall[5 + 2 * q] - z) < 60f;
+            if (!near) continue;
+            bool me = InHall(hall, n, x, z);
+            bool ia = InHall(hall, n, x0, z0), ib = InHall(hall, n, x0 + 1f, z0), ic = InHall(hall, n, x0, z0 + 1f), id = InHall(hall, n, x0 + 1f, z0 + 1f);
+            if (ia == me && ib == me && ic == me && id == me) continue;
+            // At an entrance the ground outside is its way down, near the floor: the grid as it is (its ramp)
+            float low = hall[0] + 1.5f;
+            if (!me && ((!ia && a < low) || (!ib && b < low) || (!ic && c < low) || (!id && d < low))) return false;
+            float wa = (1f - u) * (1f - v), wb = u * (1f - v), wc = (1f - u) * v, wd = u * v, sum = 0f, s = 0f;
+            if (ia == me) { sum += wa; s += wa * a; }
+            if (ib == me) { sum += wb; s += wb * b; }
+            if (ic == me) { sum += wc; s += wc * c; }
+            if (id == me) { sum += wd; s += wd * d; }
+            if (sum > 1e-4f) { h = s / sum; return true; }
+            // (No corner on this side, a sliver of the outline in the square: as the grid has it)
+            return false;
+        }
+        return false;
+    }
+
+    static bool InHall(float[] hall, int n, float x, float z)
+    {
+        bool inside = false;
+        int end = 4 + 2 * n;
+        for (int i = 4, j = end - 2; i + 1 < end; j = i, i += 2)
+        {
+            float xi = hall[i], zi = hall[i + 1], xj = hall[j], zj = hall[j + 1];
+            if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+        }
+        return inside;
     }
 
     // Moves a point out of the stones and trunks, so a runner goes round them. reach: the runner's own half width.
@@ -635,6 +679,7 @@ public partial class TvWorldBuilder
             world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { townThingMesh }, "Town things", true, R, DrawTiles));
             world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { townBuiltMesh }, "Town bridges", true, R, DrawTiles));
             if (yardMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { yardMesh }, "Town gardens", true, R, DrawTiles));
+            if (hallRoofMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { hallRoofMesh }, "Ground paved", false, R, DrawTiles));
         }
         else if (townBuiltMesh != null)
             world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { townBuiltMesh }, "Bridges", true, R, DrawTiles));
@@ -748,6 +793,8 @@ public partial class TvWorldBuilder
         CutSteps(groundMesh, false);
         CutSteps(waterMesh, true);
         if (pavedCorner != null) KeepTown();
+        // The street on an underpass hall's roof (TvWorldBuilderHalls.RoofTop)
+        Keep(hallRoofMesh);
         CutGroundEdges();
         if (input.town == null) Keep(townBuiltMesh);
         Keep(groundMesh);

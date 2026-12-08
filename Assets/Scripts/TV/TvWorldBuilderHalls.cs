@@ -178,7 +178,6 @@ public partial class TvWorldBuilder
     {
         if (hallPlans == null) return;
         if (townBuiltMesh == null) townBuiltMesh = new TvMesh { name = "Town bridges" };
-        TvColor dark = TvColor.Hex("#3b3936");
         foreach (HallPlan h in hallPlans)
         {
             foreach (float[] w in h.walls)
@@ -200,16 +199,17 @@ public partial class TvWorldBuilder
                 }
                 WallRun(townBuiltMesh, mine, WallHalf, concrete);
             }
-            // The roof: a fan of triangles from the middle to each edge of the outline, its top the street's asphalt
-            // level with the ground round it, its underside dark, its edge concrete
+            // The roof: a fan of triangles from the middle to each edge of the outline, its top the street (RoofTop),
+            // its underside and its edge concrete
             float[] r = h.ring;
             for (int q = 0; q + 3 < r.Length; q += 2)
             {
                 float ax = r[q], az = r[q + 1], bx = r[q + 2], bz = r[q + 3];
                 if (!Inside((h.cx + ax + bx) / 3f, (h.cz + az + bz) / 3f, 0f)) continue;
                 float ta = h.tops[q / 2], tb = h.tops[q / 2 + 1], tm = h.midTop;
-                Tri(h.cx, tm, h.cz, ax, ta, az, bx, tb, bz, true, Asphalt);
-                Tri(h.cx, tm - 0.6f, h.cz, ax, ta - 0.6f, az, bx, tb - 0.6f, bz, false, dark);
+                RoofTop(h.cx, tm, h.cz, ax, ta, az, bx, tb, bz);
+                // The ceiling seen from the floor: lit concrete (it was nearly black, facing away from the light)
+                Tri(h.cx, tm - 0.6f, h.cz, ax, ta - 0.6f, az, bx, tb - 0.6f, bz, false, concrete.Shade(1.05f), 1f);
                 // The edge: a face from the underside up to the top, outward
                 float ex = bx - ax, ez = bz - az, el = (float)Math.Sqrt(ex * ex + ez * ez);
                 if (el < 1e-3f) continue;
@@ -222,10 +222,91 @@ public partial class TvWorldBuilder
         }
     }
 
-    // A triangle facing up (or down), its normal as if level (the roof slopes little)
-    void Tri(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, bool up, TvColor col)
+    // The street on the roof (2026-12-08, Bergen: a smooth light grey slab, unlike the street round it): one of the
+    // roof's fan triangles cut into the ground's own 1 m squares, each corner coloured as the ground's corners there
+    // (the town's paving, its shading), drawn with the paved ground's grain (the mesh "Ground paved")
+    TvMesh hallRoofMesh;
+
+    void RoofTop(float cx, float cy, float cz, float ax, float ay, float az, float bx, float by, float bz)
     {
-        float ny = up ? 1f : -1f;
+        if (hallRoofMesh == null) hallRoofMesh = new TvMesh { name = "Ground paved", castShadows = false, group = TvMesh.Near };
+        float d = (az - bz) * (cx - bx) + (bx - ax) * (cz - bz);
+        if (Math.Abs(d) < 1e-6f) return;
+        int i0 = (int)Math.Floor(Math.Min(cx, Math.Min(ax, bx))), i1 = (int)Math.Floor(Math.Max(cx, Math.Max(ax, bx)));
+        int j0 = (int)Math.Floor(Math.Min(cz, Math.Min(az, bz))), j1 = (int)Math.Floor(Math.Max(cz, Math.Max(az, bz)));
+        var poly = new List<float>(16);
+        var next = new List<float>(16);
+        for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                if (!Inside(i + 0.5f, j + 0.5f, 0f)) continue;
+                poly.Clear();
+                poly.AddRange(new[] { cx, cz, ax, az, bx, bz });
+                // The triangle cut to the square (each side of it in turn)
+                for (int side = 0; side < 4 && poly.Count >= 6; side++)
+                {
+                    next.Clear();
+                    int n = poly.Count / 2;
+                    for (int e = 0; e < n; e++)
+                    {
+                        float px = poly[2 * e], pz = poly[2 * e + 1], qx = poly[2 * ((e + 1) % n)], qz = poly[2 * ((e + 1) % n) + 1];
+                        float dp = Edge(side, px, pz, i, j), dq = Edge(side, qx, qz, i, j);
+                        if (dp >= 0f) { next.Add(px); next.Add(pz); }
+                        if ((dp >= 0f) != (dq >= 0f))
+                        {
+                            float t = dp / (dp - dq);
+                            next.Add(px + (qx - px) * t); next.Add(pz + (qz - pz) * t);
+                        }
+                    }
+                    poly.Clear();
+                    poly.AddRange(next);
+                }
+                int m = poly.Count / 2;
+                if (m < 3) continue;
+                var ids = new int[m];
+                for (int v = 0; v < m; v++)
+                {
+                    float x = poly[2 * v], z = poly[2 * v + 1];
+                    float wa = ((az - bz) * (x - bx) + (bx - ax) * (z - bz)) / d, wb = ((bz - cz) * (x - bx) + (cx - bx) * (z - bz)) / d;
+                    float y = wa * cy + wb * ay + (1f - wa - wb) * by;
+                    ids[v] = hallRoofMesh.Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z));
+                }
+                float cross = (poly[2] - poly[0]) * (poly[5] - poly[1]) - (poly[3] - poly[1]) * (poly[4] - poly[0]);
+                for (int v = 1; v + 1 < m; v++)
+                {
+                    // Facing up: the same turn as Tri
+                    if (cross < 0f) hallRoofMesh.triangles.AddRange(new[] { ids[0], ids[v], ids[v + 1] });
+                    else hallRoofMesh.triangles.AddRange(new[] { ids[0], ids[v + 1], ids[v] });
+                }
+            }
+    }
+
+    // How far inside one side of the square (i, j) a point is
+    static float Edge(int side, float x, float z, int i, int j) => side == 0 ? x - i : side == 1 ? i + 1 - x : side == 2 ? z - j : j + 1 - z;
+
+    // The ground's colour at a point (its corners' colours mixed), as the street is drawn there
+    TvColor GroundColour(float x, float z)
+    {
+        float fx = Math.Max(0f, Math.Min(N - 1.001f, x + R)), fz = Math.Max(0f, Math.Min(N - 1.001f, z + R));
+        int i = (int)fx, j = (int)fz;
+        float u = fx - i, v = fz - j;
+        List<byte> c = groundMesh != null ? groundMesh.colors : null;
+        if (c == null || c.Count < N * N * 3) return Asphalt;
+        float r = 0f, g = 0f, b = 0f;
+        int[] ks = { j * N + i, j * N + i + 1, (j + 1) * N + i, (j + 1) * N + i + 1 };
+        float[] ws = { (1f - u) * (1f - v), u * (1f - v), (1f - u) * v, u * v };
+        for (int q = 0; q < 4; q++)
+        {
+            r += c[ks[q] * 3] * ws[q]; g += c[ks[q] * 3 + 1] * ws[q]; b += c[ks[q] * 3 + 2] * ws[q];
+        }
+        return new TvColor((byte)Math.Round(r), (byte)Math.Round(g), (byte)Math.Round(b));
+    }
+
+    // A triangle facing up (or down), its normal as if level (the roof slopes little); ny: the normal's y, if not
+    // the way it faces
+    void Tri(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, bool up, TvColor col, float ny = 0f)
+    {
+        if (ny == 0f) ny = up ? 1f : -1f;
         int a = townBuiltMesh.Vertex(ax, ay, az, 0f, ny, 0f, col), b = townBuiltMesh.Vertex(bx, by, bz, 0f, ny, 0f, col), c = townBuiltMesh.Vertex(cx, cy, cz, 0f, ny, 0f, col);
         float cross = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
         // Facing up: the same turn as the railway's bed (TvWorldBuilderSunk.Railways); facing down the other way
