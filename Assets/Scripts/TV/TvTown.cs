@@ -88,7 +88,7 @@ public class TvTown
         catch (Exception) { town.decks.Clear(); }
         // Underpass halls drawn as a ring of dashed arcs (before the side lines are paired)
         List<(float[] xy, float w, int flags)> ringWays = null;
-        try { ringWays = town.UnderpassRings(); }
+        try { ringWays = town.UnderpassRings(layer); }
         catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: underpass rings: " + e.Message); }
         try
         {
@@ -864,7 +864,7 @@ public class TvTown
     // with its ramp up to the street along the map's stairs (TvWorldBuilderTown.RampOut).
     const float RingGap = 15f;          // the widest entrance between two arcs of a ring
     const float MinGap = 1f;            // narrower: the arcs touch, one wall
-    List<(float[] xy, float w, int flags)> UnderpassRings()
+    List<(float[] xy, float w, int flags)> UnderpassRings(WorldLayer layer)
     {
         int n = tunnels.Count;
         if (n < 3) return null;
@@ -939,22 +939,49 @@ public class TvTown
                 open++;
                 cx += gx[g]; cz += gz[g];
             }
-            if (open < 3) continue;
-            cx /= open; cz /= open;
-            // A ring, not a zigzag: every arc's middle stands about as far out from the middle as the gaps
-            float r = 0f;
-            for (int g = 0; g < k; g++) if (gw[g] >= MinGap) r += Dist(gx[g], gz[g], cx, cz);
-            r /= open;
-            if (r < 5f || r > 80f) continue;
-            bool round = true;
-            foreach (int l in order)
+            // Any number of entrances (2026-12-08, Anders: one entrance and a room, or a way in, a hall and a way out,
+            // is a hall too; it takes the shape the map draws)
+            if (open < 1) continue;
+            // Its outline (the arcs, each the way round, joined across the entrances), for its middle and its size
+            var outline = new List<float>();
+            for (int o = 0; o < order.Count; o++)
             {
-                float[] c = tunnels[l];
-                float[] mid = Cut(c, Length(c) / 2f);
-                float d = Dist(mid[mid.Length - 2], mid[mid.Length - 1], cx, cz);
-                if (d < r * 0.2f || d > r * 1.6f) round = false;   // arcs may bow in (Bergen: 0.28-0.5 r), never through the middle
+                float[] c = tunnels[order[o]];
+                bool fwd = entry[o] % 2 == 0;
+                for (int q = 0; q < c.Length; q += 2)
+                {
+                    int src = fwd ? q : c.Length - 2 - q;
+                    outline.Add(c[src]); outline.Add(c[src + 1]);
+                }
             }
-            if (!round) continue;
+            outline.Add(outline[0]); outline.Add(outline[1]);
+            // The middle of its area (the gaps' middles alone lie on one side when there are only one or two)
+            double area2 = 0, sx = 0, sz = 0;
+            float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue;
+            for (int q = 0; q + 3 < outline.Count; q += 2)
+            {
+                float ax = outline[q], az = outline[q + 1], bx = outline[q + 2], bz = outline[q + 3];
+                double cr = (double)ax * bz - (double)bx * az;
+                area2 += cr; sx += (ax + bx) * cr; sz += (az + bz) * cr;
+                x0 = Math.Min(x0, ax); x1 = Math.Max(x1, ax); z0 = Math.Min(z0, az); z1 = Math.Max(z1, az);
+            }
+            if (Math.Abs(area2) < 2 * 8.0 || x1 - x0 > 160f || z1 - z0 > 160f) continue;
+            cx = (float)(sx / (3 * area2)); cz = (float)(sz / (3 * area2));
+            // A covered way at street level under a house (the house over it, drawn round in dashed lines) is not
+            // dug down: it stays a passage of the old kind
+            if (layer != null)
+            {
+                int under = 0, all = 0;
+                float[] ring0 = outline.ToArray();
+                for (float x = x0; x <= x1; x += 1f)
+                    for (float z = z0; z <= z1; z += 1f)
+                    {
+                        if (!InPolygon(ring0, x, z)) continue;
+                        all++;
+                        if ((layer.At(x, z) & WorldCell.BaseMask) == WorldCell.Building) under++;
+                    }
+                if (all == 0 || under * 2 >= all) continue;
+            }
             drop.AddRange(order);
             if (ways == null) ways = new List<(float[], float, int)>();
             // The hall's outline exactly as the map draws it: the arcs, each the way round, the entrances straight across
