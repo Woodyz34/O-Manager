@@ -77,7 +77,7 @@ public partial class TvWorldBuilder
             return;
         }
         Take(t.bridges, 1, t.bridgeWidths, t.bridgeFlags);
-        Take(t.tunnels, 2, t.tunnelWidths);
+        Take(t.tunnels, 2, t.tunnelWidths, t.tunnelFlags);
         Take(t.stairs, 3, t.stairWidths);
         // A short stair line drawn along the top step rather than up the flight (2026-11-25, Anders: a stair in
         // Bergen stood turned 90 degrees from the map): when the land falls across the line far more than along it,
@@ -436,6 +436,8 @@ public partial class TvWorldBuilder
         public float rise = TunnelRoof;
         public float RoofAt(float t) => FloorAt(t) + rise;
         public DeckPlan deck;           // a covered passage drawn by its mouths (TvTown.Deck), or null
+        public bool hallGap;            // an entrance of an underpass hall (TvWorldBuilderHalls): mouth A opens into it
+        public int hall = -1;           // which (hallPlans)
     }
     List<TunnelPlan> tunnelPlans;
 
@@ -444,16 +446,42 @@ public partial class TvWorldBuilder
         if (tunnelPlans != null) return;
         tunnelPlans = new List<TunnelPlan>();
         TownLines();
+        PlanHalls();
         foreach (var l in townLines)
         {
             if (l.kind != 2) continue;
             float[] c = l.xz;
             float ax = c[0], az = c[1], bx = c[c.Length - 2], bz = c[c.Length - 1];
             float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
-            if (len < 2f) continue;
+            // (An underpass hall's entrance is a short way, 1.2 m through its gap: it is kept; 2026-12-08, Bergen: its
+            // ramps were never dug, a 3.4 m step at every entrance)
+            if (len < 2f && ((l.flags & TvTown.TunnelHallGap) == 0 || len < 0.5f)) continue;
             var p = new TunnelPlan { ax = ax, az = az, ux = (bx - ax) / len, uz = (bz - az) / len, len = len, half = TunnelWidth(l.w) / 2f };
             p.deck = DeckOf(p);
             if (p.deck != null) p.half = p.deck.d.width / 2f;
+            if (p.deck == null && (l.flags & TvTown.TunnelHallGap) != 0)
+            {
+                // An entrance of an underpass hall (TvTown.UnderpassRings): dug down to the hall's floor, its ramp out
+                // of the outer mouth only; the floor from the hall's middle, so the hall and all its entrances agree
+                int hi = l.flags >> 8;
+                TvTown.Hall h = hi < input.town.halls.Count ? input.town.halls[hi] : null;
+                p.sunk = true;
+                p.hallGap = true;
+                p.hall = hi;
+                p.overX = h != null ? (float)(h.cx - input.centerE) : (ax + bx) / 2f;
+                p.overZ = h != null ? (float)(h.cz - input.centerN) : (az + bz) / 2f;
+                p.rampA = null;
+                p.rampB = RampOut(bx, bz, p.ux, p.uz);
+            }
+            else if (p.deck == null && (l.flags & TvTown.TunnelSunk) != 0)
+            {
+                // A way through an underpass hall (TvTown.UnderpassRings): dug down under the street
+                p.sunk = true;
+                p.overX = (ax + bx) / 2f;
+                p.overZ = (az + bz) / 2f;
+                p.rampA = RampOut(ax, az, -p.ux, -p.uz);
+                p.rampB = RampOut(bx, bz, p.ux, p.uz);
+            }
             tunnelPlans.Add(p);
         }
         if (input.town != null) return;
@@ -529,6 +557,7 @@ public partial class TvWorldBuilder
             p.wayA = FindCauseway(p, -1f);
             p.wayB = FindCauseway(p, 1f);
         }
+        HallFloors();
     }
 
     // A town's tunnel whose way comes up to it from lower land (2026-12-05, Anders on Bergen at 2052,3769: "här ska
@@ -559,8 +588,105 @@ public partial class TvWorldBuilder
         p.sunk = true;
         p.overX = mx;
         p.overZ = mz;
-        p.rampA = new[] { p.ax, p.az, p.ax - p.ux * TvUnderpasses.RampReach, p.az - p.uz * TvUnderpasses.RampReach };
-        p.rampB = new[] { ex, ez, ex + p.ux * TvUnderpasses.RampReach, ez + p.uz * TvUnderpasses.RampReach };
+        p.rampA = RampOut(p.ax, p.az, -p.ux, -p.uz);
+        p.rampB = RampOut(ex, ez, p.ux, p.uz);
+    }
+
+    // The way up out of a sunk town tunnel's mouth (x, z), going out along (dx, dz). 2026-12-08, Anders on Bergen
+    // (3041,1814 and the underpass hall at the finish): the ramp was dug straight on out of the mouth, 37 m, into
+    // houses and against the map's own walls, where the map draws the way up as stairs a little to the side.
+    //  - Stairs on the map starting near the mouth and leading away from it: the way runs to them and up along them,
+    //    and ends at their top (the stairs climb to the land; no cut on past them).
+    //  - Else the straightest way out that the map leaves open (no house, no wall or fence across it), turning up to
+    //    90 degrees; it ends where something stands in the way.
+    // From the whole map's lines (TvTown, WorldLayer), so every piece digs the same ramp.
+    const float RampWant = 20f;         // metres of open way a ramp out of a mouth looks for
+    float[] RampOut(float x, float z, float dx, float dz)
+    {
+        float[] best = null;
+        float bestD = 8f;
+        TvTown t = input.town;
+        if (t != null)
+            foreach (float[] raw in t.stairs)
+            {
+                if (raw.Length < 4) continue;
+                float ax0 = (float)(raw[0] - input.centerE), az0 = (float)(raw[1] - input.centerN);
+                float bx0 = (float)(raw[raw.Length - 2] - input.centerE), bz0 = (float)(raw[raw.Length - 1] - input.centerN);
+                for (int end = 0; end < 2; end++)
+                {
+                    float nx0 = end == 0 ? ax0 : bx0, nz0 = end == 0 ? az0 : bz0, fx = end == 0 ? bx0 : ax0, fz = end == 0 ? bz0 : az0;
+                    float d = (float)Math.Sqrt((nx0 - x) * (nx0 - x) + (nz0 - z) * (nz0 - z));
+                    if (d >= bestD) continue;
+                    // Leading away from the tunnel: its far end further out than its near end, and not back behind the mouth
+                    if ((fx - nx0) * dx + (fz - nz0) * dz < 0.3f || (fx - x) * dx + (fz - z) * dz < 1f) continue;
+                    bestD = d;
+                    best = new[] { nx0, nz0, fx, fz };
+                }
+            }
+        if (best != null)
+        {
+            var pts = new List<float> { x, z };
+            float lx = x, lz = z;
+            foreach (int i in new[] { 0, 2 })
+            {
+                float sx = best[i] - lx, sz = best[i + 1] - lz;
+                if (sx * sx + sz * sz < 0.25f) continue;
+                pts.Add(best[i]); pts.Add(best[i + 1]);
+                lx = best[i]; lz = best[i + 1];
+            }
+            if (pts.Count >= 4) return pts.ToArray();
+        }
+        // The straightest open way out
+        float bestLen = -1f, bx = dx, bz = dz;
+        foreach (float deg in new[] { 0f, 15f, -15f, 30f, -30f, 45f, -45f, 60f, -60f, 75f, -75f, 90f, -90f })
+        {
+            float a = deg * (float)Math.PI / 180f, c = (float)Math.Cos(a), sn = (float)Math.Sin(a);
+            float ux = dx * c - dz * sn, uz = dx * sn + dz * c;
+            float open = OpenAlong(x, z, ux, uz, RampWant);
+            if (open > bestLen + 0.5f) { bestLen = open; bx = ux; bz = uz; }
+            if (open >= RampWant) break;
+        }
+        float len = Math.Max(2f, bestLen);
+        return new[] { x, z, x + bx * len, z + bz * len };
+    }
+
+    // How far from (x, z) along (ux, uz) the map leaves the way open, up to max: to the first house or the first wall,
+    // fence or other line nobody crosses (the piece's metres)
+    float OpenAlong(float x, float z, float ux, float uz, float max)
+    {
+        double e0 = x + input.centerE, n0 = z + input.centerN;
+        float open = max;
+        // Houses and water, every half metre (from 1 m out: the mouth itself may touch a wall's cell)
+        for (float s = 1f; s <= max; s += 0.5f)
+        {
+            int b = layer.At(e0 + ux * s, n0 + uz * s) & WorldCell.BaseMask;
+            if (b == WorldCell.Building || b == WorldCell.Water) { open = s - 0.5f; break; }
+        }
+        if (layer.lines == null) return open;
+        double e1 = e0 + ux * open, n1 = n0 + uz * open;
+        foreach (WorldLine l in layer.lines)
+        {
+            switch (l.kind)
+            {
+                case WorldLineKind.Wall: case WorldLineKind.HighWall: case WorldLineKind.Fence: case WorldLineKind.HighFence:
+                case WorldLineKind.Hedge: case WorldLineKind.Barrier: case WorldLineKind.Cliff:
+                    break;
+                default:
+                    continue;
+            }
+            if (l.xy == null || l.maxE < Math.Min(e0, e1) || l.minE > Math.Max(e0, e1) || l.maxN < Math.Min(n0, n1) || l.minN > Math.Max(n0, n1)) continue;
+            for (int q = 0; q + 3 < l.xy.Length; q += 2)
+            {
+                double sx = l.xy[q + 2] - l.xy[q], sz = l.xy[q + 3] - l.xy[q + 1];
+                double den = ux * sz - uz * sx;
+                if (Math.Abs(den) < 1e-9) continue;
+                double qx = l.xy[q] - e0, qz = l.xy[q + 1] - n0;
+                double tt = (qx * sz - qz * sx) / den, u = (qx * uz - qz * ux) / den;
+                if (u < 0 || u > 1 || tt < 0.6 || tt > open) continue;
+                open = (float)tt - 0.3f;
+            }
+        }
+        return Math.Max(0f, open);
     }
 
     const float DipMin = 2f, DipMax = 6f;   // how much lower the way below lies than the street over the middle, on one side
@@ -588,8 +714,8 @@ public partial class TvWorldBuilder
                 p.overRail = true;
                 p.overX = p.ax + rx * t;
                 p.overZ = p.az + rz * t;
-                p.rampA = new[] { p.ax, p.az, p.ax - p.ux * TvUnderpasses.RampReach, p.az - p.uz * TvUnderpasses.RampReach };
-                p.rampB = new[] { ex, ez, ex + p.ux * TvUnderpasses.RampReach, ez + p.uz * TvUnderpasses.RampReach };
+                p.rampA = RampOut(p.ax, p.az, -p.ux, -p.uz);
+                p.rampB = RampOut(ex, ez, p.ux, p.uz);
                 return;
             }
         }
@@ -1220,6 +1346,8 @@ public partial class TvWorldBuilder
                 F[k] = Math.Max(F[k], Lerp(roof, F[k], Sm(from, from + ramp, a)));
             });
         }
+        HallHeights();
+        SunkFloorsWin();
         foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkRamps(p);
     }
 
@@ -2523,6 +2651,7 @@ public partial class TvWorldBuilder
             PlanTunnels();
             foreach (TunnelPlan p in tunnelPlans) CausewayWalls(p, concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkStructures(p, concrete);
+            HallStructures(concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.deck != null) DeckStructures(p, concrete);
         }
         foreach (var l in townLines)

@@ -715,6 +715,20 @@ public class RunWorld : MonoBehaviour
         public bool edge;                      // beside a deck's passage, over its wall: only the roof's level is there
         public float floor;                    // a deck's passage: the height of its floor there
         public float roof;
+        // The tunnel the runner is inside (inside only): its mouth A in map metres, direction, length and half width
+        public double ae, an;
+        public float ux, uz, len, half;
+        public bool hall;                      // in an underpass hall: off its floor only through an entrance's way
+
+        // Beside this same tunnel, between its mouths (its own band, not another tunnel's: where two sunk ways cross
+        // in an underpass hall, the way out of one mouth lies in the other's band, 2026-12-08, Anders on Bergen)
+        public bool BesideThis(double e, double n)
+        {
+            // Out of a hall anywhere but into an entrance's way (inside one, not this case) is through its walls
+            if (hall) return true;
+            float dx = (float)(e - ae), dz = (float)(n - an), along = dx * ux + dz * uz, across = Mathf.Abs(-dx * uz + dz * ux);
+            return along >= 0f && along <= len && across <= half + 45f;
+        }
     }
 
     const float DeckBand = 2.4f;
@@ -726,6 +740,10 @@ public class RunWorld : MonoBehaviour
         if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null) return s;
         List<float> t = p.world.tunnels;
         float x = (float)(e - p.ce), z = (float)(n - p.cn);
+        // In an underpass hall (TvWorldBuilderHalls): its floor or the street over its roof
+        float[] hall = null;
+        foreach (float[] h in p.world.halls)
+            if (InRing(h, x, z)) { hall = h; break; }
         for (int i = 0; i + 9 < t.Count; i += 10)
         {
             float dx = x - t[i], dz = z - t[i + 1], along = dx * t[i + 2] + dz * t[i + 3], across = Mathf.Abs(-dx * t[i + 3] + dz * t[i + 2]);
@@ -750,16 +768,53 @@ public class RunWorld : MonoBehaviour
             if (across <= half + 0.1f)
             {
                 s.inside = true;
+                s.ae = p.ce + t[i]; s.an = p.cn + t[i + 1]; s.ux = t[i + 2]; s.uz = t[i + 3]; s.len = len; s.half = half;
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
                 return s;
             }
-            if (!deck && across <= half + 1.9f)
+            if (!deck && hall == null && across <= half + 1.9f)
             {
                 s.slab = true;
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
             }
         }
+        if (hall != null)
+        {
+            s.inside = true;
+            s.between = true;
+            s.hall = true;
+            s.slab = false;
+            s.roof = HallTop(hall, x, z);
+        }
         return s;
+    }
+
+    // A hall (TvWorldBuilderHalls.ExportHalls): floor, middle x, z, roof top there, outline x, z, ... (n points,
+    // closed), roof top at each outline point
+    static int HallPoints(float[] h) => (h.Length - 4) / 3;
+
+    // Inside a hall's outline
+    static bool InRing(float[] h, float x, float z)
+    {
+        bool inside = false;
+        int end = 4 + 2 * HallPoints(h);
+        for (int i = 4, j = end - 2; i + 1 < end; j = i, i += 2)
+        {
+            float xi = h[i], zi = h[i + 1], xj = h[j], zj = h[j + 1];
+            if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+        }
+        return inside;
+    }
+
+    // The top of a hall's roof (the street over it) at a point inside it
+    static float HallTop(float[] h, float x, float z)
+    {
+        int n = HallPoints(h);
+        var ring = new float[2 * n];
+        var tops = new float[n];
+        Array.Copy(h, 4, ring, 0, 2 * n);
+        Array.Copy(h, 4 + 2 * n, tops, 0, n);
+        return TvWorldBuilder.FanTop(ring, tops, h[1], h[2], h[3], x, z, 0);
     }
 
     // Moves a point out of the trunks, stones, houses and poles of the pieces round it

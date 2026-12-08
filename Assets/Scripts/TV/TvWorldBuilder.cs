@@ -162,6 +162,9 @@ public class TvWorld
     // A town's tunnels near the piece (run yourself: in the tunnel or up on its roof, two levels): ax, az, ux, uz,
     // length, half width, floor height at the start and at the end, for each
     public readonly List<float> tunnels = new List<float>();
+    // A town's underpass halls near the piece (TvWorldBuilderHalls): floor height, rise to the roof's top, then the
+    // outline x, z, ... closed
+    public readonly List<float[]> halls = new List<float[]>();
 
     // The tops of the rock cliffs as triangles (x, y, z three times each): the ground a runner stands on there, over
     // the ground's own step hidden under the rock (run yourself, 2026-11-26)
@@ -700,6 +703,7 @@ public partial class TvWorldBuilder
         if (tunnelPlans != null)
             foreach (TunnelPlan tp in tunnelPlans)
                 world.tunnels.AddRange(new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : 0f });
+        ExportHalls();
         if (input.chunkDetail)
         {
             if (input.tuftRecords) world.tuftRecords = TvMesh.PooledFloats(true);
@@ -1413,6 +1417,8 @@ public partial class TvWorldBuilder
                 case WorldLineKind.FaintPath: half = 0.65f; strength = 0.75f; color = Earth; break;
                 case WorldLineKind.Ride: half = 1.6f; strength = 0.35f; color = RideGrass; break;
                 case WorldLineKind.Railway: half = 2.2f; strength = 1f; color = Ballast; break;
+                // Tram rails in the street: tarmac, the rails flush in it (TvWorldBuilderSunk.Railways)
+                case WorldLineKind.Tram: half = 1.5f; strength = 1f; color = Asphalt; break;
                 case WorldLineKind.Wall: case WorldLineKind.RuinedWall: case WorldLineKind.HighWall:
                 case WorldLineKind.Fence: case WorldLineKind.RuinedFence: case WorldLineKind.HighFence:
                     half = 0.3f; strength = 0f; color = Earth; break;
@@ -1421,7 +1427,7 @@ public partial class TvWorldBuilder
                 default: continue;
             }
             float[] c = line.xz;
-            bool tarmac = line.kind == WorldLineKind.WideRoad || line.kind == WorldLineKind.Road;
+            bool tarmac = line.kind == WorldLineKind.WideRoad || line.kind == WorldLineKind.Road || line.kind == WorldLineKind.Tram;
             bool rail = line.kind == WorldLineKind.Railway;
             for (int q = 0; q + 3 < c.Length; q += 2)
             {

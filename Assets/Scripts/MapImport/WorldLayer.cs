@@ -42,7 +42,10 @@ namespace MapImport
         Hedge,      // impassable vegetation drawn as a line (ISSprOM 410.1, 411)
         Barrier,    // any other line nobody may cross (out-of-bounds boundary, uncrossable water's edge, impassable pipeline)
         Stairs,     // a stairway: up or down, over the cliff or wall it crosses, slowly
-        Bridge      // a bridge or tunnel (512) and a crossing point (710): a way over or through
+        Bridge,     // a bridge or tunnel (512) and a crossing point (710): a way over or through
+        // 2026-12-08 (RulesVersion 19; Anders in Bergen: a tram line built as a railway with ballast, its underpass
+        // dug down beside a house): tram rails in the street (a map maker's own 509 "trikkeskinner", "tram", "spårväg")
+        Tram
     }
 
     public struct WorldPoint
@@ -360,6 +363,15 @@ namespace MapImport
             return sum < -0.05 ? (sbyte)1 : sum > 0.05 ? (sbyte)-1 : (sbyte)0;
         }
 
+        // A tram line among the railways (509), by its symbol's name (Bergen: 509.2 "Trikkeskinner")
+        static bool IsTram(MapSymbol s, string name)
+        {
+            if (name.Contains("trikk") || name.Contains("tram") || name.Contains("spårväg") || name.Contains("sparvag")
+                || name.Contains("sporvogn") || name.Contains("spårvagn") || name.Contains("straßenbahn") || name.Contains("strassenbahn")
+                || name.Contains("raitiotie") || name.Contains("ratikka")) return true;
+            return false;
+        }
+
         static WorldLineKind LineKind(MapSymbol s, bool sprint)
         {
             string name = (s.name ?? "").ToLowerInvariant();
@@ -392,7 +404,7 @@ namespace MapImport
                 case 506: return WorldLineKind.SmallPath;
                 case 507: return WorldLineKind.FaintPath;
                 case 508: return WorldLineKind.Ride;
-                case 509: return WorldLineKind.Railway;
+                case 509: return IsTram(s, name) ? WorldLineKind.Tram : WorldLineKind.Railway;
                 case 510: return WorldLineKind.PowerLine;
                 case 511: return WorldLineKind.MajorPowerLine;
                 case 513: return WorldLineKind.Wall;

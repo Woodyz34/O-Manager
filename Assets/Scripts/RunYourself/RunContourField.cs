@@ -390,18 +390,53 @@ public static class RunContourField
         var isFixed = new bool[R * C];
         var sum = new double[R * C];
         var count = new int[R * C];
+        bool[] loose = LooseGroups(contours, edges, baseWeight, known, certain, out int looseCount, out int[] groupOf);
         foreach (Contour c in contours)
         {
             if (!known[c.id]) continue;
             c.line.level = Math.Round(level[c.id]) * eq;
             c.line.solved = true;
-            Fix(c.p, c.line.level, sum, count, C, R);
+            if (!loose[c.id]) Fix(c.p, c.line.level, sum, count, C, R);
         }
         // Lakes: one flat surface a little under the lowest contour by the shore
         if (lakes != null)
             for (int i = 0; i < lakes.Length; i++)
                 if (!double.IsNaN(lakes[i])) { sum[i] += lakes[i] * eq; count[i]++; }
         if (!Fill(z, isFixed, sum, count, R, C)) return null;
+        // ---- Short contour pieces tied only to each other: on the ground round them ----
+        // In a town the map maker cuts the contours at every house and wall, and the bits left between two houses (a few
+        // metres each) see only each other. Their level then came from nothing on the map, and on Bergen (2026-12-08,
+        // Anders: "en extremt hög kulle mitt i"; "man kan ju bara ha en 5 meter ekvidistans jämfört med den närmaste
+        // höjdkurvan") two 4 m pieces in a block of houses stood at 60 m in a town at 15 m, a spike 45 m high. Such a
+        // group is put as a whole at the contour level nearest the ground the other contours make round it (its
+        // pieces keep their steps to each other), so it is never more than one interval off its neighbours.
+        if (looseCount > 0)
+        {
+            var groups = new Dictionary<int, List<Contour>>();
+            foreach (Contour c in contours)
+                if (loose[c.id])
+                {
+                    int g = groupOf[c.id];
+                    if (!groups.TryGetValue(g, out var list)) groups[g] = list = new List<Contour>();
+                    list.Add(c);
+                }
+            foreach (var list in groups.Values)
+            {
+                double ground = 0, own = 0;
+                int n = 0;
+                foreach (Contour c in list)
+                    for (int i = 0; i + 3 < c.p.Length; i += 2)
+                        GridBuilder.Supercover(c.p[i], c.p[i + 1], c.p[i + 2], c.p[i + 3], C, R, (x, y) => { ground += z[y * C + x]; own += c.line.level; n++; });
+                double shift = n == 0 ? 0 : Math.Round((ground - own) / n / eq) * eq;
+                foreach (Contour c in list)
+                {
+                    c.line.level += shift;
+                    Fix(c.p, c.line.level, sum, count, C, R);
+                }
+            }
+            log?.Invoke(looseCount + " short contour pieces in " + groups.Count + " loose groups put on the ground round them");
+            if (!Fill(z, isFixed, sum, count, R, C)) return null;
+        }
 
         // ---- A small knoll or hollow on a slope: level with the ground round it ----
         // An innermost ring whose level came from the rays alone (not from a ring round it) can end up one interval
@@ -492,6 +527,43 @@ public static class RunContourField
     const double SmallRing = 400;    // metres round: a closed contour this short with no tick and no contour inside is a knoll
     const double TopVote = 2;        // the hilltop's side: more than the 10 m grid's hint, less than a tick or a ring
     const int TopSteps = 15;         // contours walked at most to find a top
+
+    // ---- Contour pieces not tied to the rest of the map ----
+    // The contours in groups that no pair of the rays ties to the main body of the map's contours (the biggest group by
+    // length), however long: the solver sees only steps between neighbours, so such a group had no level from the map
+    // at all and kept the solver's zero, 60 m on Bergen (Ängaryd skog: groups of 52-280 m 25-30 m off; Stöeryd 58 and
+    // 544 m, 30-35 m off). Not a group with a ring whose level the ring round it set (NestLevels).
+    static bool[] LooseGroups(List<Contour> contours, List<(int a, int b, int sa, int sb, double w)> edges, double[] weight, bool[] known,
+                              bool[] certain, out int looseCount, out int[] group)
+    {
+        int n = contours.Count + 1;
+        var parent = new int[n];
+        for (int i = 0; i < n; i++) parent[i] = i;
+        int Find(int i) { while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
+        for (int e = 0; e < edges.Count; e++)
+            if (weight[e] > 0) { int a = Find(edges[e].a), b = Find(edges[e].b); if (a != b) parent[a] = b; }
+        var length = new double[n];
+        var anchored = new bool[n];
+        foreach (Contour c in contours)
+        {
+            if (known[c.id]) length[Find(c.id)] += Length(c.line.xy);
+            if (certain[c.id]) anchored[Find(c.id)] = true;
+        }
+        int main = 0;
+        for (int i = 1; i < n; i++) if (length[i] > length[main]) main = i;
+        var loose = new bool[n];
+        group = new int[n];
+        looseCount = 0;
+        foreach (Contour c in contours)
+        {
+            int g = Find(c.id);
+            group[c.id] = g;
+            if (!known[c.id] || g == main || anchored[g]) continue;
+            loose[c.id] = true;
+            looseCount++;
+        }
+        return loose;
+    }
 
     // For each contour, which side is up from the nearest top or bottom: walking from contour to contour straight out
     // to each side (always on, away from the one before), a knoll ring with nothing inside it is a top, a hollow ring

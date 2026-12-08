@@ -50,6 +50,8 @@ public static class Tunnels
     static readonly Dictionary<string, List<Tunnel>> cache = new Dictionary<string, List<Tunnel>>();
     static readonly Dictionary<string, List<Tag>> tagCache = new Dictionary<string, List<Tag>>();
     static readonly Dictionary<string, List<Vector2[]>> stairsCache = new Dictionary<string, List<Vector2[]>>();
+    // Underpass halls (FindHalls): each one's arcs in order round it, each the way round (map metres)
+    static readonly Dictionary<string, List<List<Vector2[]>>> hallCache = new Dictionary<string, List<List<Vector2[]>>>();
 
     // gridName is "<package root>grid"; the map objects are in "<package root>lines"
     public static void Apply(string gridName, float[,] speed)
@@ -66,7 +68,8 @@ public static class Tunnels
         if (map == null || string.IsNullOrEmpty(map.linesPath)) return;
         List<Tunnel> tunnels = Load(map);
         List<Tag> tags = tagCache.TryGetValue(map.linesPath, out List<Tag> t) ? t : new List<Tag>();
-        if (tunnels.Count == 0 && tags.Count == 0) return;
+        List<List<Vector2[]>> halls = hallCache.TryGetValue(map.linesPath, out List<List<Vector2[]>> h) ? h : new List<List<Vector2[]>>();
+        if (tunnels.Count == 0 && tags.Count == 0 && halls.Count == 0) return;
         // The level edges first, so the tunnels through them are opened again as their own way below
         int shut = tags.Count > 0 ? CloseTags(map, speed, tags) : 0;
         int opened = 0;
@@ -79,8 +82,20 @@ public static class Tunnels
             if (tunnel.lone && LevelEdge(map, speed, tunnel)) { edges++; continue; }
             opened += Open(map, speed, tunnel, levels);
         }
+        int rowsN = speed.GetLength(0), colsN = speed.GetLength(1);
+        foreach (List<Vector2[]> hall in halls)
+        {
+            var arcs = new List<Vector2[]>();
+            foreach (Vector2[] arc in hall)
+            {
+                var c = new Vector2[arc.Length];
+                for (int i = 0; i < arc.Length; i++) c[i] = CellF(map, colsN, rowsN, arc[i]);
+                arcs.Add(c);
+            }
+            levels.AddHall(arcs);
+        }
         TwoLevels.Register(levels);
-        Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges"
+        Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
             + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed" : ""));
     }
 
@@ -92,6 +107,9 @@ public static class Tunnels
         List<Vector2[]> stairs = new List<Vector2[]>();
         cache[map.linesPath] = tunnels;
         tagCache[map.linesPath] = tags;
+        var halls = new List<List<Vector2[]>>();
+        hallCache[map.linesPath] = halls;
+        var sideLines = new List<Vector2[]>();
         stairsCache[map.linesPath] = stairs;
         byte[] bytes = MapPackages.LoadBytes(map.linesPath, ".json");
         if (bytes == null) return tunnels;
@@ -121,6 +139,12 @@ public static class Tunnels
                 Vector2 last = new Vector2((float)coords[coords.Count - 1][0], (float)coords[coords.Count - 1][1]);
                 if (Vector2.Distance(first, last) < 1f) continue;
                 (tunnel ? sides : bridgeSides).Add((first, last));
+                if (tunnel)
+                {
+                    var full = new Vector2[coords.Count];
+                    for (int i = 0; i < coords.Count; i++) full[i] = new Vector2((float)coords[i][0], (float)coords[i][1]);
+                    sideLines.Add(full);
+                }
             }
         }
         catch (Exception e)
@@ -136,6 +160,8 @@ public static class Tunnels
         // Tunnel lines with tags of their own (ISSprOM 512.2 drawn with its triangles): two facing each other are the
         // mouths of a covered passage, the way runs from one to the other under the deck between them
         bool multiLevel = map.IsSprint && tags.Count > 0;
+        // A ring of dashed arcs round an underpass hall: no tunnels of their own (TwoLevels.AddHall)
+        if (map.IsSprint && sides.Count >= 3) FindHalls(map, sides, sideLines, halls);
         if (map.IsSprint && sides.Count >= 2) TaggedMouths(map, sides, tags, tunnels);
 
         // (on a multi-level map a long lone dashed line is the edge of a roof or deck overhead, not a tunnel)
@@ -143,6 +169,181 @@ public static class Tunnels
         Pair(bridgeSides, false, tunnels, false, false);
         if (tags.Count > 0) TagTunnels(tunnels, tags);
         return tunnels;
+    }
+
+    // ---- Underpass halls drawn as a ring (2026-12-08, Anders on Bergen at the finish) ----
+    // The same rule as the 3D town (TvTown.UnderpassRings), so the 2D lines and the 3D world see the same hall: three
+    // or more tunnel lines whose ends join up (each end with the nearest end of another line within RingGap, both
+    // ways) into a closed ring with at least one entrance.
+    const float RingGap = 15f;
+    const float MinGap = 1f;          // narrower than this two lines' ends touch: one wall, no entrance
+
+    static void FindHalls(MapDefinition map, List<(Vector2 from, Vector2 to)> sides, List<Vector2[]> lines, List<List<Vector2[]>> halls)
+    {
+        MapImport.WorldLayer layer = null;
+        if (!string.IsNullOrEmpty(map.linesPath) && map.linesPath.EndsWith("lines"))
+        {
+            byte[] bytes = MapPackages.LoadBytes(map.linesPath.Substring(0, map.linesPath.Length - 5) + "world", ".bytes");
+            if (bytes != null)
+                try { layer = MapImport.WorldLayer.FromBytes(bytes); }
+                catch (Exception) { layer = null; }
+        }
+        int n = lines.Count;
+        if (n != sides.Count || n < 3) return;
+        var ends = new Vector2[2 * n];
+        var ok = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            Vector2[] c = lines[i];
+            ends[2 * i] = c[0];
+            ends[2 * i + 1] = c[c.Length - 1];
+            float len = 0f;
+            for (int q = 0; q + 1 < c.Length; q++) len += Vector2.Distance(c[q], c[q + 1]);
+            ok[i] = len >= 3f && len <= 150f && Vector2.Distance(c[0], c[c.Length - 1]) > 1.5f;
+        }
+        // A line drawn again over part of another (every point of it within half a metre of the other) is no wall of
+        // its own (2026-12-08, Oslo 6000,4270: two short pieces over the ends of a passage's sides closed a "ring"
+        // through the middle of the passage)
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n && ok[i]; j++)
+                if (j != i && ok[j] && Lies(lines[i], lines[j]) && (!Lies(lines[j], lines[i]) || j < i)) ok[i] = false;
+        var join = new int[2 * n];
+        for (int e = 0; e < 2 * n; e++)
+        {
+            join[e] = -1;
+            if (!ok[e / 2]) continue;
+            float bd = RingGap;
+            for (int f = 0; f < 2 * n; f++)
+            {
+                if (f / 2 == e / 2 || !ok[f / 2]) continue;
+                float d = Vector2.Distance(ends[e], ends[f]);
+                if (d < bd) { bd = d; join[e] = f; }
+            }
+        }
+        for (int e = 0; e < 2 * n; e++) if (join[e] >= 0 && join[join[e]] != e) join[e] = -1;
+        var done = new bool[n];
+        var drop = new List<int>();
+        for (int s = 0; s < n; s++)
+        {
+            if (done[s] || !ok[s]) continue;
+            var order = new List<int> { s };
+            var entry = new List<int> { 2 * s };
+            var gapsAt = new List<int>();
+            int at = 2 * s + 1;
+            bool closed = false;
+            for (int guard = 0; guard < n; guard++)
+            {
+                int to = join[at];
+                if (to < 0) break;
+                gapsAt.Add(at);
+                int line = to / 2;
+                if (line == s) { closed = to == 2 * s; break; }
+                if (order.Contains(line)) break;
+                order.Add(line);
+                entry.Add(to);
+                at = to ^ 1;
+            }
+            foreach (int l in order) done[l] = true;
+            if (!closed || order.Count < 3) continue;
+            // Only real openings are entrances: two lines whose ends touch (under a metre apart) are one wall drawn in
+            // two pieces. Any number of entrances, one or more (2026-12-08, Anders: one entrance and a room, or a way
+            // in, a hall and a way out, is a hall too; it takes the shape the map draws). The same rules as the 3D
+            // town (TvTown.UnderpassRings): an area of 8 m² or more, at most 160 m across, not under houses.
+            int open = gapsAt.FindAll(a => Vector2.Distance(ends[a], ends[join[a]]) >= MinGap).Count;
+            if (open < 1) continue;
+            var outline = new List<Vector2>();
+            for (int o = 0; o < order.Count; o++)
+            {
+                Vector2[] c = lines[order[o]];
+                bool fwd = entry[o] % 2 == 0;
+                for (int q = 0; q < c.Length; q++) outline.Add(c[fwd ? q : c.Length - 1 - q]);
+            }
+            outline.Add(outline[0]);
+            double area2 = 0;
+            float x0 = float.MaxValue, x1 = float.MinValue, y0 = float.MaxValue, y1 = float.MinValue;
+            for (int q = 0; q + 1 < outline.Count; q++)
+            {
+                Vector2 pa = outline[q], pb = outline[q + 1];
+                area2 += (double)pa.x * pb.y - (double)pb.x * pa.y;
+                x0 = Mathf.Min(x0, pa.x); x1 = Mathf.Max(x1, pa.x); y0 = Mathf.Min(y0, pa.y); y1 = Mathf.Max(y1, pa.y);
+            }
+            if (Math.Abs(area2) < 2 * 8.0 || x1 - x0 > 160f || y1 - y0 > 160f) continue;
+            // A covered way at street level under a house (the house over it, drawn round in dashed lines) is a
+            // passage of the old kind
+            if (layer != null)
+            {
+                int under = 0, all = 0;
+                for (float x = x0; x <= x1; x += 1f)
+                    for (float y = y0; y <= y1; y += 1f)
+                    {
+                        if (!InOutline(outline, x, y)) continue;
+                        all++;
+                        if ((layer.At(x, y) & MapImport.WorldCell.BaseMask) == MapImport.WorldCell.Building) under++;
+                    }
+                if (all == 0 || under * 2 >= all) continue;
+            }
+            // Each wall the lines between two entrances, joined (gapsAt[o] is the end of line order[o] that the next
+            // line joins)
+            var arcs = new List<Vector2[]>();
+            var wall = new List<Vector2>();
+            for (int o = 0; o < order.Count; o++)
+            {
+                Vector2[] c = (Vector2[])lines[order[o]].Clone();
+                if (entry[o] % 2 != 0) Array.Reverse(c);
+                wall.AddRange(c);
+                int a = gapsAt[o];
+                if (Vector2.Distance(ends[a], ends[join[a]]) >= MinGap)
+                {
+                    arcs.Add(wall.ToArray());
+                    wall.Clear();
+                }
+            }
+            // The lines after the last entrance run on into the first wall
+            if (wall.Count > 0 && arcs.Count > 0)
+            {
+                wall.AddRange(arcs[0]);
+                arcs[0] = wall.ToArray();
+            }
+            halls.Add(arcs);
+            drop.AddRange(order);
+        }
+        drop.Sort();
+        for (int i = drop.Count - 1; i >= 0; i--)
+        {
+            sides.RemoveAt(drop[i]);
+            lines.RemoveAt(drop[i]);
+        }
+    }
+
+    // The point half way along a line
+    // Every point of a, and the middle of each of its stretches, within 0.5 m of the line b (as TvTown)
+    static bool Lies(Vector2[] a, Vector2[] b)
+    {
+        var pts = new List<Vector2>(a);
+        for (int q = 0; q + 1 < a.Length; q++) pts.Add((a[q] + a[q + 1]) / 2f);
+        foreach (Vector2 p in pts)
+        {
+            float best = float.MaxValue;
+            for (int q = 0; q + 1 < b.Length; q++)
+            {
+                Vector2 ab = b[q + 1] - b[q];
+                float t = ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector2.Dot(p - b[q], ab) / ab.sqrMagnitude) : 0f;
+                best = Mathf.Min(best, Vector2.Distance(p, b[q] + ab * t));
+            }
+            if (best > 0.5f) return false;
+        }
+        return true;
+    }
+
+    static bool InOutline(List<Vector2> ring, float x, float y)
+    {
+        bool inside = false;
+        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
+        {
+            Vector2 a = ring[i], b = ring[j];
+            if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+        }
+        return inside;
     }
 
     // The two side lines of a tunnel (or a bridge) run side by side, a few metres apart

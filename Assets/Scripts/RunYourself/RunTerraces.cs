@@ -120,6 +120,10 @@ public static class RunTerraces
             if (steps * res < 6f || steps < (steps + sideSteps + levels.Count) / 5) continue;
             // Mostly walls down the slope (a strip between walls beside a climbing street): no terrace
             if (sideSteps > steps * 1.5f) continue;
+            // A long narrow strip between walls is a ramp or a walled way, not a terrace (2026-12-08, Anders on Bergen
+            // at 3026,1777: the asphalt ramp between two walls was lifted up to 3 m in a hump, the land round it flat):
+            // it keeps the contours' even slope
+            if (Strip(cells, C, res)) continue;
             levels.Sort();
             float cLo = levels[0], cHi = levels[levels.Count - 1];
             if (cHi - cLo > eq * 0.5f) continue;                     // touches both contours: the slope stays
@@ -153,6 +157,21 @@ public static class RunTerraces
         int yards = Yards(g, h, mark, layer);
         log?.Invoke($"terraces: {made} parts made flat ({stepLines} walls and cliffs), {yards} small yards up or down stairs");
         return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h };
+    }
+
+    const float StripWidth = 7f;         // m: a part narrower than this on average, and long, is a walled way
+    static bool Strip(List<int> cells, int C, float res)
+    {
+        // Its length: the longest distance across its cells' extent; its mean width: area over length
+        int i0 = int.MaxValue, i1 = int.MinValue, j0 = int.MaxValue, j1 = int.MinValue;
+        foreach (int k in cells)
+        {
+            int i = k % C, j = k / C;
+            if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j;
+        }
+        float len = (float)Math.Sqrt((i1 - i0 + 1) * (i1 - i0 + 1) + (j1 - j0 + 1) * (j1 - j0 + 1)) * res;
+        float width = cells.Count * res * res / Math.Max(res, len);
+        return len >= 12f && width < StripWidth && len >= width * 3f;
     }
 
     // ---- Small yards up a flight of stairs (2026-12-05, Anders on Bergen: "när det finns en trappa som leder upp till
@@ -243,6 +262,61 @@ public static class RunTerraces
             return into.Count;
         }
 
+        // The lines that part the land, as segments (e0, n0, e1, n1): walls, cliffs, banks and stairs
+        var parts = new List<float[]>();
+        foreach (WorldLine l in layer.lines)
+        {
+            switch (l.kind)
+            {
+                case WorldLineKind.Wall: case WorldLineKind.HighWall: case WorldLineKind.Cliff: case WorldLineKind.SmallCliff:
+                case WorldLineKind.EarthBank: case WorldLineKind.Stairs: case WorldLineKind.HighFence: case WorldLineKind.Hedge: case WorldLineKind.Barrier:
+                    break;
+                default:
+                    continue;
+            }
+            if (l.xy == null) continue;
+            for (int q = 0; q + 3 < l.xy.Length; q += 2) parts.Add(new[] { (float)l.xy[q], (float)l.xy[q + 1], (float)l.xy[q + 2], (float)l.xy[q + 3] });
+        }
+        bool CrossesPart(float ax, float az, float bx, float bz)
+        {
+            float x0 = Math.Min(ax, bx), x1 = Math.Max(ax, bx), z0 = Math.Min(az, bz), z1 = Math.Max(az, bz);
+            foreach (float[] s in parts)
+            {
+                if (Math.Max(s[0], s[2]) < x0 || Math.Min(s[0], s[2]) > x1 || Math.Max(s[1], s[3]) < z0 || Math.Min(s[1], s[3]) > z1) continue;
+                float d1 = (s[2] - s[0]) * (az - s[1]) - (s[3] - s[1]) * (ax - s[0]), d2 = (s[2] - s[0]) * (bz - s[1]) - (s[3] - s[1]) * (bx - s[0]);
+                float d3 = (bx - ax) * (s[1] - az) - (bz - az) * (s[0] - ax), d4 = (bx - ax) * (s[3] - az) - (bz - az) * (s[2] - ax);
+                if (d1 * d2 <= 0f && d3 * d4 <= 0f) return true;
+            }
+            return false;
+        }
+        // An area left open corner to corner (2026-12-08, Anders on Bergen at 3026,1777: the walled way south from the
+        // stairs, 4.5 m wide, was on the 2 m cells joined only corner to corner, so its south end looked like a closed
+        // yard of 52 m2 and was lifted a flight, 3 m, over the street): a free cell beyond a corner of the area, both
+        // cells beside that corner blocked, and no wall, cliff or stairs on the map between the two and no house at the
+        // corner. Then the area is not closed in.
+        bool Leaks(List<int> cellsIn)
+        {
+            var set = new HashSet<int>(cellsIn);
+            foreach (int k in cellsIn)
+            {
+                int i = k % C, j = k / C;
+                for (int di = -1; di <= 1; di += 2)
+                    for (int dj = -1; dj <= 1; dj += 2)
+                    {
+                        int ni = i + di, nj = j + dj;
+                        if (ni < 0 || nj < 0 || ni >= C || nj >= R) continue;
+                        int nk = nj * C + ni;
+                        if (block[nk] || set.Contains(nk)) continue;
+                        if (!block[j * C + ni] || !block[nj * C + i]) continue;
+                        float ax = g.minx + i * res, az = g.miny + j * res, bx = g.minx + ni * res, bz = g.miny + nj * res;
+                        int b = layer.At((ax + bx) / 2.0, (az + bz) / 2.0) & WorldCell.BaseMask;
+                        if (b == WorldCell.Building || b == WorldCell.Water) continue;
+                        if (!CrossesPart(ax, az, bx, bz)) return true;
+                    }
+            }
+            return false;
+        }
+
         var yardCells = new List<int>();
         foreach (float[] c in stairs)
         {
@@ -262,6 +336,8 @@ public static class RunTerraces
             if (aYard ? sb <= streetMin : sa <= streetMin) continue;     // the other end is not a whole street
             if (!aYard) { yardCells.Clear(); yardCells.AddRange(area); }
             if (yardCells.Count < YardMinCells) continue;
+            // Not closed after all: the 2 m cells of two walls close together left the way on only corner to corner
+            if (Leaks(yardCells)) continue;
             // Another flight into the same yard: a way through, not a yard up one flight
             int street = aYard ? kb : ka;
             bool through = false;
