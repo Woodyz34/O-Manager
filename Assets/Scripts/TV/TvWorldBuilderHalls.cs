@@ -18,7 +18,10 @@ public partial class TvWorldBuilder
         public List<float[]> gaps;              // the entrances: middle x, z (the piece's metres), width
         public float cx, cz, floor;
         public float minx, minz, maxx, maxz;
-        public float Roof => floor + TunnelRoof;
+        // The roof's top: the street over it, at each corner of the outline (tops[i] for ring point i) and at the
+        // middle (the map's own heights, so every piece builds the same roof)
+        public float[] tops;
+        public float midTop;
     }
     List<HallPlan> hallPlans;
 
@@ -64,11 +67,53 @@ public partial class TvWorldBuilder
         return null;
     }
 
-    // The floor: a storey under the street at its middle (the same as its entrances', FitTunnelFloors)
+    // The roof follows the street over it, which may slope (2026-12-08, Bergen: 1.9 m across the junction; one level
+    // roof stood 1.3 m up out of the street on one side and 0.6 m under it on the other). The floor is one level, a
+    // storey under the lowest of it; the entrances' floors and roofs are the hall's (FitTunnelFloors).
     void HallFloors()
     {
         if (hallPlans == null) return;
-        foreach (HallPlan h in hallPlans) h.floor = Plain(h.cx, h.cz) - TunnelRoof;
+        foreach (HallPlan h in hallPlans)
+        {
+            int n = h.ring.Length / 2;
+            h.tops = new float[n];
+            h.midTop = Plain(h.cx, h.cz);
+            float low = h.midTop;
+            for (int i = 0; i < n; i++)
+            {
+                h.tops[i] = Plain(h.ring[2 * i], h.ring[2 * i + 1]);
+                low = Math.Min(low, h.tops[i]);
+            }
+            h.floor = low - TunnelRoof;
+        }
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            if (!p.hallGap || p.hall < 0 || p.hall >= hallPlans.Count) continue;
+            HallPlan h = hallPlans[p.hall];
+            p.fa = p.fb = h.floor;
+            p.rise = Math.Max(TunnelRoof, Plain(p.ax, p.az) - h.floor);
+        }
+    }
+
+    // The roof's top at a point of the hall: on the triangle from the middle to the edge of the outline it lies in
+    static float HallTop(HallPlan h, float x, float z) => FanTop(h.ring, h.tops, h.cx, h.cz, h.midTop, x, z, 0);
+
+    // ring: x, z, ... from index 'at' (stride 2), closed; tops: one per ring point
+    internal static float FanTop(float[] ring, float[] tops, float cx, float cz, float midTop, float x, float z, int at)
+    {
+        int n = (ring.Length - at) / 2;
+        for (int i = 0; i + 1 < n; i++)
+        {
+            float ax = ring[at + 2 * i], az = ring[at + 2 * i + 1], bx = ring[at + 2 * i + 2], bz = ring[at + 2 * i + 3];
+            float d = (az - bz) * (cx - bx) + (bx - ax) * (cz - bz);
+            if (Math.Abs(d) < 1e-6f) continue;
+            float wa = ((az - bz) * (x - bx) + (bx - ax) * (z - bz)) / d;     // weight of the middle
+            float wb = ((bz - cz) * (x - bx) + (cx - bx) * (z - bz)) / d;     // of a
+            float wc = 1f - wa - wb;                                          // of b
+            if (wa < -1e-3f || wb < -1e-3f || wc < -1e-3f) continue;
+            return wa * midTop + wb * tops[i] + wc * tops[i + 1];
+        }
+        return midTop;
     }
 
     // The ground: dug down to the floor inside, up at the roof's top in a band round it behind its walls (the street
@@ -78,7 +123,6 @@ public partial class TvWorldBuilder
         if (hallPlans == null) return;
         foreach (HallPlan h in hallPlans)
         {
-            float roof = h.Roof;
             int i0 = Math.Max(0, (int)Math.Floor(h.minx - 2f) + R), i1 = Math.Min(N - 1, (int)Math.Ceiling(h.maxx + 2f) + R);
             int j0 = Math.Max(0, (int)Math.Floor(h.minz - 2f) + R), j1 = Math.Min(N - 1, (int)Math.Ceiling(h.maxz + 2f) + R);
             for (int j = j0; j <= j1; j++)
@@ -98,7 +142,8 @@ public partial class TvWorldBuilder
                     foreach (float[] g in h.gaps)
                         if ((x - g[0]) * (x - g[0]) + (z - g[1]) * (z - g[1]) <= (g[2] / 2f + 1.6f) * (g[2] / 2f + 1.6f)) atGap = true;
                     if (atGap) continue;
-                    F[k] = Math.Max(F[k], roof);
+                    // The street up to the roof's edge, at the map's own height there (as the roof's corners)
+                    F[k] = Plain(x, z);
                     clear[k] = -1f;
                 }
         }
@@ -136,13 +181,12 @@ public partial class TvWorldBuilder
         TvColor dark = TvColor.Hex("#3b3936");
         foreach (HallPlan h in hallPlans)
         {
-            float roof = h.Roof;
             foreach (float[] w in h.walls)
             {
                 var mine = new List<float[]>();
                 for (int q = 0; q + 3 < w.Length; q += 2)
                 {
-                    float[] a = { w[q], w[q + 1], roof - 0.6f, h.floor - 0.4f }, b = { w[q + 2], w[q + 3], roof - 0.6f, h.floor - 0.4f };
+                    float[] a = { w[q], w[q + 1], HallTop(h, w[q], w[q + 1]) - 0.6f, h.floor - 0.4f }, b = { w[q + 2], w[q + 3], HallTop(h, w[q + 2], w[q + 3]) - 0.6f, h.floor - 0.4f };
                     if (Inside((a[0] + b[0]) / 2f, (a[1] + b[1]) / 2f, 0f))
                     {
                         if (mine.Count == 0) mine.Add(a);
@@ -163,21 +207,22 @@ public partial class TvWorldBuilder
             {
                 float ax = r[q], az = r[q + 1], bx = r[q + 2], bz = r[q + 3];
                 if (!Inside((h.cx + ax + bx) / 3f, (h.cz + az + bz) / 3f, 0f)) continue;
-                Tri(h.cx, roof, h.cz, ax, roof, az, bx, roof, bz, true, Asphalt);
-                Tri(h.cx, roof - 0.6f, h.cz, ax, roof - 0.6f, az, bx, roof - 0.6f, bz, false, dark);
+                float ta = h.tops[q / 2], tb = h.tops[q / 2 + 1], tm = h.midTop;
+                Tri(h.cx, tm, h.cz, ax, ta, az, bx, tb, bz, true, Asphalt);
+                Tri(h.cx, tm - 0.6f, h.cz, ax, ta - 0.6f, az, bx, tb - 0.6f, bz, false, dark);
                 // The edge: a face from the underside up to the top, outward
                 float ex = bx - ax, ez = bz - az, el = (float)Math.Sqrt(ex * ex + ez * ez);
                 if (el < 1e-3f) continue;
                 float nx = ez / el, nz = -ex / el;
                 if (nx * ((ax + bx) / 2f - h.cx) + nz * ((az + bz) / 2f - h.cz) < 0f) { nx = -nx; nz = -nz; }
-                int v0 = townBuiltMesh.Vertex(ax, roof - 0.6f, az, nx, 0f, nz, concrete), v1 = townBuiltMesh.Vertex(bx, roof - 0.6f, bz, nx, 0f, nz, concrete);
-                int v2 = townBuiltMesh.Vertex(bx, roof, bz, nx, 0f, nz, concrete), v3 = townBuiltMesh.Vertex(ax, roof, az, nx, 0f, nz, concrete);
+                int v0 = townBuiltMesh.Vertex(ax, ta - 0.6f, az, nx, 0f, nz, concrete), v1 = townBuiltMesh.Vertex(bx, tb - 0.6f, bz, nx, 0f, nz, concrete);
+                int v2 = townBuiltMesh.Vertex(bx, tb, bz, nx, 0f, nz, concrete), v3 = townBuiltMesh.Vertex(ax, ta, az, nx, 0f, nz, concrete);
                 townBuiltMesh.triangles.AddRange(new[] { v0, v1, v2, v0, v2, v3, v0, v2, v1, v0, v3, v2 });
             }
         }
     }
 
-    // A flat triangle facing up (or down)
+    // A triangle facing up (or down), its normal as if level (the roof slopes little)
     void Tri(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz, bool up, TvColor col)
     {
         float ny = up ? 1f : -1f;
@@ -188,16 +233,19 @@ public partial class TvWorldBuilder
         else townBuiltMesh.triangles.AddRange(new[] { a, c, b });
     }
 
-    // For the run-yourself world: each hall near the piece as floor, rise, then its outline x, z ...
+    // For the run-yourself world: each hall near the piece as floor, middle x, z, the roof's top there, then its
+    // outline x, z, ... (closed) and after it the roof's top at each outline point
     void ExportHalls()
     {
         if (hallPlans == null) return;
         foreach (HallPlan h in hallPlans)
         {
             if (h.maxx < -R - 50f || h.minx > R + 50f || h.maxz < -R - 50f || h.minz > R + 50f) continue;
-            var a = new float[h.ring.Length + 2];
-            a[0] = h.floor; a[1] = TunnelRoof;
-            Array.Copy(h.ring, 0, a, 2, h.ring.Length);
+            int n = h.ring.Length / 2;
+            var a = new float[4 + h.ring.Length + n];
+            a[0] = h.floor; a[1] = h.cx; a[2] = h.cz; a[3] = h.midTop;
+            Array.Copy(h.ring, 0, a, 4, h.ring.Length);
+            Array.Copy(h.tops, 0, a, 4 + h.ring.Length, n);
             world.halls.Add(a);
         }
     }

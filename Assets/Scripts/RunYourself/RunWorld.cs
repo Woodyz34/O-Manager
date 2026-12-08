@@ -784,21 +784,37 @@ public class RunWorld : MonoBehaviour
             s.between = true;
             s.hall = true;
             s.slab = false;
-            s.roof = hall[0] + hall[1];
+            s.roof = HallTop(hall, x, z);
         }
         return s;
     }
 
-    // Inside a hall's outline (floor, rise, then x, z, ... closed)
+    // A hall (TvWorldBuilderHalls.ExportHalls): floor, middle x, z, roof top there, outline x, z, ... (n points,
+    // closed), roof top at each outline point
+    static int HallPoints(float[] h) => (h.Length - 4) / 3;
+
+    // Inside a hall's outline
     static bool InRing(float[] h, float x, float z)
     {
         bool inside = false;
-        for (int i = 2, j = h.Length - 2; i + 1 < h.Length; j = i, i += 2)
+        int end = 4 + 2 * HallPoints(h);
+        for (int i = 4, j = end - 2; i + 1 < end; j = i, i += 2)
         {
             float xi = h[i], zi = h[i + 1], xj = h[j], zj = h[j + 1];
             if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
         }
         return inside;
+    }
+
+    // The top of a hall's roof (the street over it) at a point inside it
+    static float HallTop(float[] h, float x, float z)
+    {
+        int n = HallPoints(h);
+        var ring = new float[2 * n];
+        var tops = new float[n];
+        Array.Copy(h, 4, ring, 0, 2 * n);
+        Array.Copy(h, 4 + 2 * n, tops, 0, n);
+        return TvWorldBuilder.FanTop(ring, tops, h[1], h[2], h[3], x, z, 0);
     }
 
     // Moves a point out of the trunks, stones, houses and poles of the pieces round it

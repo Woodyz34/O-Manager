@@ -437,6 +437,7 @@ public partial class TvWorldBuilder
         public float RoofAt(float t) => FloorAt(t) + rise;
         public DeckPlan deck;           // a covered passage drawn by its mouths (TvTown.Deck), or null
         public bool hallGap;            // an entrance of an underpass hall (TvWorldBuilderHalls): mouth A opens into it
+        public int hall = -1;           // which (hallPlans)
     }
     List<TunnelPlan> tunnelPlans;
 
@@ -464,6 +465,7 @@ public partial class TvWorldBuilder
                 TvTown.Hall h = hi < input.town.halls.Count ? input.town.halls[hi] : null;
                 p.sunk = true;
                 p.hallGap = true;
+                p.hall = hi;
                 p.overX = h != null ? (float)(h.cx - input.centerE) : (ax + bx) / 2f;
                 p.overZ = h != null ? (float)(h.cz - input.centerN) : (az + bz) / 2f;
                 p.rampA = null;

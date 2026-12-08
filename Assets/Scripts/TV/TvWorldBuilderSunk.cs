@@ -102,7 +102,7 @@ public partial class TvWorldBuilder
     // The ground in and round a sunk tunnel (TunnelHeights, every corner within reach of its middle line)
     void SunkHeight(TunnelPlan p, int k, float t, float a, float floor)
     {
-        float roof = floor + TunnelRoof;
+        float roof = floor + p.rise;
         bool under = t >= 0f && t <= p.len;
         if (under && a <= p.half + WallOff)
         {
@@ -295,7 +295,7 @@ public partial class TvWorldBuilder
     void SunkStructures(TunnelPlan p, TvColor concrete)
     {
         if (townBuiltMesh == null) townBuiltMesh = new TvMesh { name = input.town != null ? "Town bridges" : "Bridges" };
-        float roof = p.FloorAt(0f) + TunnelRoof;
+        float roof = p.FloorAt(0f) + p.rise;
         TvColor top = p.overRail ? Ballast : Asphalt, dark = TvColor.Hex("#3b3936"), rail = TvColor.Hex("#3f5e48");
         float W = p.half + 1.4f, yaw = (float)Math.Atan2(-p.uz, p.ux);
         // The deck, in pieces along the tunnel
@@ -381,7 +381,7 @@ public partial class TvWorldBuilder
         foreach (TunnelPlan p in tunnelPlans)
         {
             float dx = x - p.ax, dz = z - p.az, t = dx * p.ux + dz * p.uz, a = Math.Abs(-dx * p.uz + dz * p.ux);
-            if (t >= -0.3f && t <= p.len + 0.3f && a <= p.half + 1.4f + pad) return p.FloorAt(t) + TunnelRoof;
+            if (t >= -0.3f && t <= p.len + 0.3f && a <= p.half + 1.4f + pad) return p.FloorAt(t) + p.rise;
         }
         return float.NaN;
     }
@@ -389,6 +389,9 @@ public partial class TvWorldBuilder
     // The height a railway lies at: its deck over a tunnel or a bridge, else the ground
     float RailY(float x, float z)
     {
+        // Over an underpass hall: on its roof, the street
+        HallPlan hall = HallAt(x, z, 0f);
+        if (hall != null) return HallTop(hall, x, z);
         float y = H(x, z);
         float deck = DeckTop(x, z, 0.6f);
         if (!float.IsNaN(deck)) return Math.Max(y, deck);
