@@ -378,14 +378,18 @@ public class RunPlayer : MonoBehaviour
                 // Just in front of an underpass hall: what lies ahead is its roof (from the street over its walls) or
                 // its floor (from an entrance's way), whichever is at the runner's level (2026-12-08, Bergen: with the
                 // ground cut clean along the outline, the floor ahead stopped a runner stepping onto the roof)
-                if (!overTunnel && world.Tunnel(be + se * 0.6, bn + sn * 0.6).hall)
+                // The same before any tunnel's roof, not only a hall's (2026-12-10, Anders: runners stopped on the slab
+                // over a tunnel's wall, crossing it on the street: ahead lay its inside, whose ground is the floor)
+                RunWorld.TunnelSpot ahead = world.Tunnel(be + se * 0.6, bn + sn * 0.6);
+                if (!overTunnel && ahead.inside && !ahead.deck)
                 {
                     float roof = world.GroundY(be + se * 0.6, bn + sn * 0.6, true);
                     if (Mathf.Abs(roof - here) < Mathf.Abs(there - here)) there = roof;
                 }
                 // Just off its roof onto the street, the same behind (2026-12-10, Bergen: a step off the roof's edge
                 // looked back at the floor under it and was taken for a jump 5 m up)
-                if (!overTunnel && world.Tunnel(ae - se * 0.3, an - sn * 0.3).hall)
+                RunWorld.TunnelSpot behind = world.Tunnel(ae - se * 0.3, an - sn * 0.3);
+                if (!overTunnel && behind.inside && !behind.deck)
                 {
                     float at = world.GroundY(ae, an), roof = world.GroundY(ae - se * 0.3, an - sn * 0.3, true);
                     if (Mathf.Abs(roof - at) < Mathf.Abs(here - at)) here = roof;
