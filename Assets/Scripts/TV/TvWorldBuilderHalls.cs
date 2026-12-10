@@ -207,7 +207,10 @@ public partial class TvWorldBuilder
                 float ax = r[q], az = r[q + 1], bx = r[q + 2], bz = r[q + 3];
                 if (!Inside((h.cx + ax + bx) / 3f, (h.cz + az + bz) / 3f, 0f)) continue;
                 float ta = h.tops[q / 2], tb = h.tops[q / 2 + 1], tm = h.midTop;
-                RoofTop(h.cx, tm, h.cz, ax, ta, az, bx, tb, bz);
+                // (A few centimetres out over the street's edge, so no thin dark crack shows between them; 2026-12-10)
+                float la = (float)Math.Sqrt((ax - h.cx) * (ax - h.cx) + (az - h.cz) * (az - h.cz)), lb = (float)Math.Sqrt((bx - h.cx) * (bx - h.cx) + (bz - h.cz) * (bz - h.cz));
+                float ka = la > 0.1f ? 1f + 0.08f / la : 1f, kb = lb > 0.1f ? 1f + 0.08f / lb : 1f;
+                RoofTop(h.cx, tm, h.cz, h.cx + (ax - h.cx) * ka, ta, h.cz + (az - h.cz) * ka, h.cx + (bx - h.cx) * kb, tb, h.cz + (bz - h.cz) * kb);
                 // The ceiling seen from the floor: lit concrete (it was nearly black, facing away from the light)
                 Tri(h.cx, tm - 0.6f, h.cz, ax, ta - 0.6f, az, bx, tb - 0.6f, bz, false, concrete.Shade(1.05f), 1f);
                 // The edge: a face from the underside up to the top, outward
