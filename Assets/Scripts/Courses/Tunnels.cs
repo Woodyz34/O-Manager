@@ -268,7 +268,8 @@ public static class Tunnels
             // a side drawn with triangles of its own: those keep their own rules. The same rule as TvTown.UnderpassRings.
             if (order.Count == 2 && (TaggedSide(layer, lines[order[0]]) || TaggedSide(layer, lines[order[1]])
                 || gapsAt.Exists(a => NearTag(tags, (ends[a] + ends[join[a]]) / 2f, 4f))
-                || Branches(lines, order, ends) || gapsAt.Exists(a => Continues(order, ends, a, join[a])))) continue;
+                || Branches(lines, order, ends) || gapsAt.Exists(a => Continues(order, ends, a, join[a]))
+                || Bends(lines[order[0]]) > 0.5f || Bends(lines[order[1]]) > 0.5f)) continue;
             // Only real openings are entrances: two lines whose ends touch (under a metre apart) are one wall drawn in
             // two pieces. Any number of entrances, one or more (2026-12-08, Anders: one entrance and a room, or a way
             // in, a hall and a way out, is a hall too; it takes the shape the map draws). The same rules as the 3D
@@ -399,6 +400,22 @@ public static class Tunnels
         for (int e = 0; e < ends.Length; e++)
             if (!order.Contains(e / 2) && Vector2.Distance(ends[e], m) <= r) return true;
         return false;
+    }
+
+    // How far a line bends off the straight line between its ends (m). A tunnel with a bent side stays a way of the
+    // old kind: the 3D world builds every tunnel as a straight tube from mouth to mouth (TvTown.PairSides), so only a
+    // straight one has its walls on the dashed lines in both (2026-12-10: two in Bergen, 2 and 3 m off, one in Oslo,
+    // 0.9 m; the rest under half a metre)
+    static float Bends(Vector2[] c)
+    {
+        Vector2 a = c[0], ab = c[c.Length - 1] - a;
+        float worst = 0f;
+        foreach (Vector2 p in c)
+        {
+            float u = ab.sqrMagnitude < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            worst = Mathf.Max(worst, Vector2.Distance(p, a + ab * u));
+        }
+        return worst;
     }
 
     // A tunnel side the map draws with triangles of its own (ISSprOM 512.2): a mouth of a covered passage
