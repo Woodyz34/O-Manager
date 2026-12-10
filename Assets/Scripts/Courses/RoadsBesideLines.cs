@@ -127,8 +127,10 @@ public static class RoadsBesideLines
         var pathCell = new HashSet<int>();
         var points = new Dictionary<int, List<Vector2d>>();
         var pathSpeed = new Dictionary<int, float>();
+        var corners = new List<(int a, int b, double x, double y, float speed)>();   // a road going diagonally from cell a to cell b
         foreach (var (seg, s) in paths)
         {
+            int lastIdx = -1;
             double len = Math.Sqrt((seg[2] - seg[0]) * (seg[2] - seg[0]) + (seg[3] - seg[1]) * (seg[3] - seg[1]));
             int steps = Math.Max(1, (int)Math.Ceiling(len * 4));
             for (int k = 0; k <= steps; k++)
@@ -139,6 +141,8 @@ public static class RoadsBesideLines
                 if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
                 int idx = r * cols + c;
                 pathCell.Add(idx);
+                if (lastIdx >= 0 && lastIdx != idx && lastIdx / cols != r && lastIdx % cols != c) corners.Add((lastIdx, idx, x, y, s));
+                lastIdx = idx;
                 if (speed[r, c] > 0.01f) continue;
                 if (!points.TryGetValue(idx, out List<Vector2d> list)) points[idx] = list = new List<Vector2d>();
                 list.Add(new Vector2d(x, y));
@@ -210,8 +214,16 @@ public static class RoadsBesideLines
                 if (pathSide == 0) pathSide = s;
                 else if (s != pathSide) { ok = false; break; }
             }
-            if (!ok || pathSide == 0) continue;
             int r = idx / cols, c = idx % cols;
+            if (!ok || pathSide == 0)
+            {
+                // A road between two lines (2026-12-10, Anders at Delsjön: a road along the shore with a cliff above it
+                // and another along the water, so the nearest line was now one, now the other, and the road stayed
+                // shut): open it when the road crosses none of the lines in its cell, and shut the neighbours that a
+                // line parts from the road instead
+                if (Between(idx, list, r, c)) changes.Add(new Change { open = idx, speed = pathSpeed[idx], close = close.ToArray() });
+                continue;
+            }
             close.Clear();
             for (int dr = -1; dr <= 1 && ok; dr++)
                 for (int dc = -1; dc <= 1 && ok; dc++)
@@ -225,10 +237,104 @@ public static class RoadsBesideLines
                     if (pathCell.Contains(n)) { ok = false; break; }   // a path on the other side too
                     if (speed[rr, cc] > 0.01f) close.Add(n);
                 }
-            if (!ok) continue;
+            if (!ok)
+            {
+                // (the nearest line put a road cell beside it on the far side: the road between two lines again)
+                if (Between(idx, list, r, c)) changes.Add(new Change { open = idx, speed = pathSpeed[idx], close = close.ToArray() });
+                continue;
+            }
             changes.Add(new Change { open = idx, speed = pathSpeed[idx], close = close.ToArray() });
         }
+
+        // Where the road goes from one cell to the next only over their corner, a runner (and a drawn line) can't follow
+        // it when both cells beside the corner are shut: one of them is opened too, the one no line parts from the road
+        // (2026-12-10, Delsjön: the shore road crossed the 10 m cells diagonally)
+        if (changes.Count > 0 && corners.Count > 0)
+        {
+            var openNow = new HashSet<int>();
+            var shutNow = new HashSet<int>();
+            foreach (Change ch in changes) { openNow.Add(ch.open); foreach (int n in ch.close) shutNow.Add(n); }
+            bool Open(int i) => openNow.Contains(i) || (!shutNow.Contains(i) && speed[i / cols, i % cols] > 0.01f);
+            var extra = new HashSet<int>();
+            foreach (var (a, b, x, y, sp) in corners)
+            {
+                if (!Open(a) || !Open(b)) continue;
+                if (!openNow.Contains(a) && !openNow.Contains(b)) continue;   // only next to a road cell opened here
+                int s1 = (a / cols) * cols + b % cols, s2 = (b / cols) * cols + a % cols;
+                if (Open(s1) || Open(s2) || extra.Contains(s1) || extra.Contains(s2)) continue;
+                int pick = -1;
+                double pickD = double.MaxValue;
+                foreach (int side in new[] { s1, s2 })
+                {
+                    double cx = side % cols + 0.5, cy = side / cols + 0.5;
+                    if (!near.TryGetValue(a, out List<int> la) && !near.TryGetValue(b, out la)) la = new List<int>();
+                    if (CrossesAny(la, x, y, cx, cy)) continue;
+                    double d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+                    if (d < pickD) { pickD = d; pick = side; }
+                }
+                if (pick < 0) continue;
+                extra.Add(pick);
+                changes.Add(new Change { open = pick, speed = sp, close = new int[0] });
+            }
+            if (extra.Count > 0)
+                for (int i = 0; i < changes.Count; i++)
+                {
+                    Change ch = changes[i];
+                    if (Array.Exists(ch.close, n => extra.Contains(n))) { ch.close = Array.FindAll(ch.close, n => !extra.Contains(n)); changes[i] = ch; }
+                }
+        }
         return changes;
+
+        // The crossing rule for a road cell with lines on both sides: fills close
+        bool Between(int idx, List<int> list, int r, int c)
+        {
+            close.Clear();
+            List<Vector2d> pts = points[idx];
+            // The road must not cross or touch a line inside the cell
+            foreach (Vector2d p in pts)
+            {
+                Side(list, p.x, p.y, out double d);
+                if (d < 0.05) return false;
+            }
+            for (int i = 0; i + 1 < pts.Count; i++)
+                if (CrossesAny(list, pts[i].x, pts[i].y, pts[i + 1].x, pts[i + 1].y)) return false;
+            Vector2d mid = pts[pts.Count / 2];
+            for (int dr = -1; dr <= 1; dr++)
+                for (int dc = -1; dc <= 1; dc++)
+                {
+                    if (dr == 0 && dc == 0) continue;
+                    int rr = r + dr, cc = c + dc;
+                    if (rr < 0 || cc < 0 || rr >= rows || cc >= cols) continue;
+                    int n = rr * cols + cc;
+                    // Parted from the road by a line: from its middle to the nearest road point in this cell
+                    Vector2d best = mid;
+                    double bestD = double.MaxValue;
+                    foreach (Vector2d p in pts)
+                    {
+                        double dd = (p.x - cc - 0.5) * (p.x - cc - 0.5) + (p.y - rr - 0.5) * (p.y - rr - 0.5);
+                        if (dd < bestD) { bestD = dd; best = p; }
+                    }
+                    if (!CrossesAny(list, best.x, best.y, cc + 0.5, rr + 0.5)) continue;
+                    if (pathCell.Contains(n) && speed[rr, cc] <= 0.01f) continue;   // shut anyway
+                    if (pathCell.Contains(n)) return false;                          // a road on the other side too
+                    if (speed[rr, cc] > 0.01f) close.Add(n);
+                }
+            return true;
+        }
+
+        bool CrossesAny(List<int> list, double ax, double ay, double bx, double by)
+        {
+            foreach (int k in list)
+            {
+                double[] s = segs[k];
+                double d1 = (s[2] - s[0]) * (ay - s[1]) - (s[3] - s[1]) * (ax - s[0]);
+                double d2 = (s[2] - s[0]) * (by - s[1]) - (s[3] - s[1]) * (bx - s[0]);
+                double d3 = (bx - ax) * (s[1] - ay) - (by - ay) * (s[0] - ax);
+                double d4 = (bx - ax) * (s[3] - ay) - (by - ay) * (s[2] - ax);
+                if ((d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0)) return true;
+            }
+            return false;
+        }
     }
 
     struct Vector2d
