@@ -78,6 +78,10 @@ public class TwoLevels
         public Vector2[] ring;                       // the outline, closed (cell coordinates)
         public List<Vector2[]> arcs = new List<Vector2[]>();
         public List<Vector2[]> gaps = new List<Vector2[]>();   // each entrance straight across: two points
+        // A tunnel (two walls, a mouth at each end): its roof may be left at its ends too, onto the ground beyond the
+        // mouth (2026-12-10, Anders: one model for every covered way, the roof left wherever the ground is level with
+        // it; the 3D world stops a runner where the mouth is cut down below the street)
+        public bool tube;
 
         // Is the edge nearest p an entrance (else an arc)?
         public bool AtGap(Vector2 p)
@@ -125,6 +129,7 @@ public class TwoLevels
             hall.gaps.Add(new[] { a[a.Length - 1], next[0] });
         }
         hall.ring = ring.ToArray();
+        hall.tube = arcs.Count == 2;
         int number = halls.Count;
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
         foreach (Vector2 p in hall.ring) { x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y); }
@@ -153,6 +158,9 @@ public class TwoLevels
     }
 
     public int HallCount => halls.Count;
+
+    // Every cell of the underpass halls (y * cols + x)
+    public IEnumerable<int> HallCells => hallOf.Keys;
 
     // The grids loaded so far that have tunnels or bridges, by size: a pathfinder only has a copy of the speeds, so
     // it finds its levels by the size of its grid (two maps of exactly the same size would share them)
@@ -270,6 +278,7 @@ public class TwoLevels
                 }
                 // From the floor through an entrance straight into a tunnel that goes on from it: still below
                 if (level == 1 && gap && wayOf.ContainsKey(toKey)) next = 1;
+                if (level == 0 && halls[fromHall].tube) return true;
                 return (level == 1) == gap;
             }
         }

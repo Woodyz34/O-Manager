@@ -95,6 +95,22 @@ public static class Tunnels
             }
             levels.AddHall(arcs);
         }
+        // The walls drawn as lines (GridSteps; a tunnel's dashed sides are among them) do not stop a step into, out of
+        // or inside a hall: its own rules do, by level (TwoLevels.StepOne: from the floor out only through an
+        // entrance, from the street over a wall). As a tunnel's way opens them (Open, 2026-12-10, Oslo 3753,2264: the
+        // mouth of a tunnel made a hall could not be reached past its dashed side's end)
+        if (halls.Count > 0)
+        {
+            GridSteps hallSteps = GridSteps.For(rowsN, colsN);
+            if (hallSteps != null)
+                foreach (int k in levels.HallCells)
+                {
+                    int cx = k % colsN, cy = k / colsN;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                            if (dx != 0 || dy != 0) hallSteps.Open(cx, cy, dx, dy);
+                }
+        }
         TwoLevels.Register(levels);
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
             + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed" : ""));
@@ -338,6 +354,13 @@ public static class Tunnels
             halls.Add(arcs);
             drop.AddRange(order);
         }
+        // A piece drawn again over a hall's wall goes with it (as TvTown.UnderpassRings drops it): left alone it was
+        // taken for a level edge, a wall across the street beside the hall (2026-12-10, Oslo 3753,2264)
+        int walls = drop.Count;
+        for (int i = 0; i < n; i++)
+            if (!drop.Contains(i))
+                for (int d = 0; d < walls; d++)
+                    if (Lies(lines[i], lines[drop[d]])) { drop.Add(i); break; }
         drop.Sort();
         for (int i = drop.Count - 1; i >= 0; i--)
         {
@@ -372,7 +395,7 @@ public static class Tunnels
     static bool Continues(List<int> order, Vector2[] ends, int a, int b)
     {
         Vector2 m = (ends[a] + ends[b]) / 2f;
-        float r = Mathf.Max(4f, Vector2.Distance(ends[a], ends[b]));
+        float r = Mathf.Max(8f, Vector2.Distance(ends[a], ends[b]) + 4f);
         for (int e = 0; e < ends.Length; e++)
             if (!order.Contains(e / 2) && Vector2.Distance(ends[e], m) <= r) return true;
         return false;
@@ -393,13 +416,17 @@ public static class Tunnels
         return false;
     }
 
-    // A tag line (multi-level, ISSprOM 512.2) with a point within r of p
+    // A tag line (multi-level, ISSprOM 512.2) passing within r of p
     static bool NearTag(List<Tag> tags, Vector2 p, float r)
     {
         if (tags == null) return false;
         foreach (Tag t in tags)
-            foreach (Vector2 q in t.points)
-                if (Vector2.Distance(p, q) <= r) return true;
+            for (int i = 0; i + 1 < t.points.Length; i++)
+            {
+                Vector2 a = t.points[i], ab = t.points[i + 1] - a;
+                float u = ab.sqrMagnitude < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+                if (Vector2.Distance(p, a + ab * u) <= r) return true;
+            }
         return false;
     }
 
