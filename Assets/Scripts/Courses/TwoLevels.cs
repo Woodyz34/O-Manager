@@ -23,6 +23,15 @@ public class TwoLevels
         public float margin;
         public bool strict;         // closed at its ends by multi-level tags
         public float endZone;       // a strict way's ends: this far along (0..1) from its first and last own cell
+        public Vector2 side;        // across it, one cell long
+        public float half;          // how far its cells reach out to its sides from the middle line (cells)
+        // Out to the side of the way, past its cells: beside its mouth, not in front of it
+        public bool Within(int x, int y)
+        {
+            float t = Along(x, y);
+            return t >= lo && t <= hi && !Lateral(x, y);
+        }
+        public bool Lateral(int x, int y) => Mathf.Abs(Vector2.Dot(new Vector2(x + 0.5f, y + 0.5f) - from, side)) > half + 0.5f;
         public float Along(int x, int y) => Vector2.Dot(new Vector2(x + 0.5f, y + 0.5f) - from, dir) / lengthSq;
         // At or past an end: from the first or last row of its own cells (so a line drawn in at a slant, or a
         // runner stepping in from the side of the mouth, gets in), not from the middle where the other level is
@@ -42,6 +51,13 @@ public class TwoLevels
     readonly List<Way> ways = new List<Way>();
     readonly Dictionary<int, int> wayOf = new Dictionary<int, int>();   // cell -> way number
     readonly HashSet<int> own = new HashSet<int>();                     // cells only the way has
+    // A tagged way's own cells that are also the ground on top (the tag line at a road's edge over a passage) and its
+    // shared cells that are not (a house over the passage): see Tunnels.Open
+    readonly HashSet<int> roofOpen = new HashSet<int>();
+    readonly HashSet<int> roofShut = new HashSet<int>();
+    // Steps through a wall over a way, opened for the way's runners below only
+    readonly HashSet<long> underOnly = new HashSet<long>();
+    long StepKey(int a, int b) => a < b ? (long)a * rows * cols + b : (long)b * rows * cols + a;
 
     public TwoLevels(int rows, int cols)
     {
@@ -156,10 +172,14 @@ public class TwoLevels
 
     // strict (a tunnel closed at its ends by multi-level tags, 2026-11-25): in and out only from beyond the tags,
     // half a cell clear of them, never from beside the mouth (a corner cut from the road above into the tunnel)
-    public void Add(Vector2 from, Vector2 to, List<Vector2Int> ownCells, List<Vector2Int> sharedCells, bool strict = false)
+    public void Add(Vector2 from, Vector2 to, List<Vector2Int> ownCells, List<Vector2Int> sharedCells, bool strict = false,
+        List<Vector2Int> roofOpenCells = null, List<Vector2Int> roofShutCells = null, List<(Vector2Int, Vector2Int)> underOnlySteps = null)
     {
         Way way = new Way { from = from, dir = to - from };
         way.lengthSq = Mathf.Max(0.01f, way.dir.sqrMagnitude);
+        way.side = new Vector2(-way.dir.y, way.dir.x) / Mathf.Sqrt(way.lengthSq);
+        foreach (Vector2Int c in ownCells) way.half = Mathf.Max(way.half, Mathf.Abs(Vector2.Dot(new Vector2(c.x + 0.5f, c.y + 0.5f) - from, way.side)));
+        foreach (Vector2Int c in sharedCells) way.half = Mathf.Max(way.half, Mathf.Abs(Vector2.Dot(new Vector2(c.x + 0.5f, c.y + 0.5f) - from, way.side)));
         way.margin = (strict ? -0.5f : 0.35f) / Mathf.Sqrt(way.lengthSq);
         way.strict = strict;
         way.endZone = 0.6f / Mathf.Sqrt(way.lengthSq);
@@ -185,7 +205,16 @@ public class TwoLevels
             if (t < way.lo || t > way.hi) continue;
             wayOf[key] = number;
         }
+        if (roofOpenCells != null)
+            foreach (Vector2Int c in roofOpenCells) { int key = c.y * cols + c.x; if (wayOf.TryGetValue(key, out int w) && w == number && own.Contains(key)) roofOpen.Add(key); }
+        if (roofShutCells != null)
+            foreach (Vector2Int c in roofShutCells) { int key = c.y * cols + c.x; if (wayOf.TryGetValue(key, out int w) && w == number && !own.Contains(key)) roofShut.Add(key); }
+        if (underOnlySteps != null)
+            foreach ((Vector2Int a, Vector2Int b) in underOnlySteps) underOnly.Add(StepKey(a.y * cols + a.x, b.y * cols + b.x));
     }
+
+    // Is there ground on top of this cell of a way a runner can be on (the road over a tunnel, the path under a bridge)?
+    bool Top(int key) => own.Contains(key) ? roofOpen.Contains(key) : !roofShut.Contains(key);
 
     // A cell of a tunnel or a bridge (its own cells or the ones it shares with the ground above or below)
     public bool IsWay(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && (wayOf.ContainsKey(y * cols + x) || hallOf.ContainsKey(y * cols + x));
@@ -239,42 +268,77 @@ public class TwoLevels
                     next = level;
                     return (level == 1) == gap;
                 }
+                // From the floor through an entrance straight into a tunnel that goes on from it: still below
+                if (level == 1 && gap && wayOf.ContainsKey(toKey)) next = 1;
                 return (level == 1) == gap;
             }
         }
         bool fromOn = fx >= 0 && fy >= 0 && fx < cols && fy < rows && wayOf.TryGetValue(fromKey, out int fromWay);
         bool toOn = wayOf.TryGetValue(toKey, out int toWay);
         if (!fromOn && !toOn) return true;
-        if (!fromOn)
-        {
-            // Into a tunnel through its tags (2026-12-08, Anders: drawn in through the tags, the line was put up on the
-            // way over it and could not be drawn out through the tags at the other end): at its mouth, always the
-            // tunnel below, whatever lies over its first cells
-            if (ways[toWay].strict && ways[toWay].AtEnd(fx, fy))
-            {
-                next = 1;
-                return true;
-            }
-            // From the ground: onto the road over a tunnel, but not up from beside its mouth (the road is on a bank,
-            // the mouth below it: 2026-12-04, Anders at Ängaryd Forest), or into the way at its end
-            if (!own.Contains(toKey)) return !ways[toWay].Beyond(fx, fy);
-            next = 1;
-            return ways[toWay].Beyond(fx, fy);
-        }
+        if (!fromOn) return Enter(toWay, fx, fy, toKey, out next);
         wayOf.TryGetValue(fromKey, out fromWay);
-        bool onWay = own.Contains(fromKey) || level == 1;
+        bool onWay = level == 1 || (own.Contains(fromKey) && !roofOpen.Contains(fromKey));
+        // Straight from one way into another (2026-12-10, Anders on the ML test map: from the bridge he could draw on
+        // into a covered passage beside it, under a house): out of the one as onto open ground, then into the other
+        if (toOn && toWay != fromWay && !ways[fromWay].Within(tx, ty) && !ways[toWay].Within(fx, fy))
+        {
+            if (!(onWay ? OutOf(fromWay, tx, ty) : OffTop(fromWay, tx, ty))) return false;
+            return Enter(toWay, fx, fy, toKey, out next);
+        }
         if (!onWay)
         {
             // On the road over a tunnel: not down into it, nor down off the road beside its mouth (2026-12-04, Anders at
             // Ängaryd Forest: a line was drawn from the road down to the tunnel's mouth, from the upper level to the lower)
-            if (toOn) return !own.Contains(toKey);
-            // Off a tagged tunnel's roof only at its sides, never down over its mouth
-            if (ways[fromWay].strict) return !ways[fromWay].AtEnd(tx, ty);
-            return !ways[fromWay].Beyond(tx, ty);
+            if (toOn) return Top(toKey) && !underOnly.Contains(StepKey(fromKey, toKey));
+            return OffTop(fromWay, tx, ty);
         }
         // Out of a tagged tunnel only at its mouths, through its tags, never out of its side (its dotted outline)
-        if (!toOn) return ways[fromWay].strict ? ways[fromWay].AtEnd(tx, ty) : ways[fromWay].Beyond(tx, ty);
+        if (!toOn) return OutOf(fromWay, tx, ty);
         next = 1;
         return true;
     }
+
+    // From the ground beside a way onto one of its cells
+    bool Enter(int toWay, int fx, int fy, int toKey, out int next)
+    {
+        next = 0;
+        Way way = ways[toWay];
+        // Into a tunnel through its tags (2026-12-08, Anders: drawn in through the tags, the line was put up on the
+        // way over it and could not be drawn out through the tags at the other end): at its mouth, always the
+        // tunnel below, whatever lies over its first cells. (Not from beside the mouth: that is the road above going
+        // on past the passage, 2026-12-10.)
+        if (way.strict && way.AtEnd(fx, fy) && !way.Lateral(fx, fy))
+        {
+            next = 1;
+            return true;
+        }
+        // From the ground: onto the road over a tunnel, but not up from beside its mouth (the road is on a bank,
+        // the mouth below it: 2026-12-04, Anders at Ängaryd Forest), or into the way at its end
+        if (!own.Contains(toKey)) return !way.Beyond(fx, fy) && Top(toKey);
+        if (way.Beyond(fx, fy))
+        {
+            next = 1;
+            return true;
+        }
+        // From the side onto the edge of the road over it (the cell by a wall or a tag line along the road)
+        return roofOpen.Contains(toKey);
+    }
+
+    // Off the top of a way (the road over a tunnel, the path under a bridge) onto the ground beside it: at its sides,
+    // never down over its mouth
+    bool OffTop(int fromWay, int tx, int ty)
+    {
+        Way way = ways[fromWay];
+        if (!way.strict) return !way.Beyond(tx, ty);
+        // (2026-12-10: beside the mouth, out to the side past the passage, is the road going on, not the mouth: a line
+        // along the road's edge stopped there)
+        if (!way.AtEnd(tx, ty)) return true;
+        if (!way.Lateral(tx, ty)) return false;
+        float t = way.Along(tx, ty), cell = 1f / Mathf.Sqrt(way.lengthSq);
+        return t >= way.lo - cell && t <= way.hi + cell;
+    }
+
+    // Out of the way itself (the tunnel, the bridge) onto the ground
+    bool OutOf(int fromWay, int tx, int ty) => ways[fromWay].strict ? ways[fromWay].AtEnd(tx, ty) : ways[fromWay].Beyond(tx, ty);
 }

@@ -203,6 +203,10 @@ namespace MapImport
                     Log(pkg.runHeights != null
                         ? $"3D ground: {pkg.runHeights.Length / 1024} kB in {groundSw.ElapsedMilliseconds} ms"
                         : "3D ground: the contours could not be solved; it is made in the race from the grid");
+                    // The grid's heights (the runners' uphill and downhill, and the ground of a 3D world when the
+                    // baked one can't be used) from the same solved ground
+                    if (HeightsFromGround(grid.height, grid.rows, grid.cols, info.minx, info.miny, cell, pkg.runHeights))
+                        pkg.grid = WriteGrid(grid, info);
                 }
                 catch (Exception e)
                 {
@@ -504,8 +508,52 @@ namespace MapImport
             byte[] made = global::RunContours.Bake(global::TvHeights.Read(grid), lines, Encoding.UTF8.GetBytes(sb.ToString()),
                                                    info.contourInterval > 0.5f ? info.contourInterval : 5f, null,
                                                    WorldLayer.LakeTest(world != null ? WorldLayer.FromBytes(world) : null));
-            if (made != null) File.WriteAllBytes(runHeights, made);
+            if (made != null)
+            {
+                File.WriteAllBytes(runHeights, made);
+                // The grid's heights follow the answers too
+                byte[] withHeights = GridWithGroundHeights(grid, made);
+                if (withHeights != null) File.WriteAllBytes(Path.Combine(folder, "grid.bytes"), withHeights);
+            }
             else if (File.Exists(runHeights)) File.Delete(runHeights);   // the old one would not match the new points.json
+        }
+
+        // The grid's heights from the 3D ground worked out from the contours (RunContours.Bake), each cell the mean of
+        // the ground over it (2026-12-10, Anders on Bergen: under the cliffs, whose tags say the city is low and the
+        // mountain high, the ground sloped the other way. The grid's own heights (ContourHeights, a 10 m solve) had a
+        // ridge along the steep slope and a hollow on the mountain, and the 3D world fell back on them). False when there
+        // is no such ground.
+        public static bool HeightsFromGround(float[] height, int rows, int cols, float minx, float miny, float cell, byte[] runHeights)
+        {
+            if (height == null || height.Length != rows * cols) return false;
+            global::TvHeights ground = global::RunContours.Unpack(runHeights);
+            if (ground == null || ground.h == null) return false;
+            const int Sub = 3;
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                {
+                    double sum = 0;
+                    for (int j = 0; j < Sub; j++)
+                        for (int i = 0; i < Sub; i++)
+                            sum += ground.At(minx + c * cell + ((i + 0.5) / Sub - 0.5) * cell, miny + r * cell + ((j + 0.5) / Sub - 0.5) * cell);
+                    height[r * cols + c] = (float)(sum / (Sub * Sub));
+                }
+            return true;
+        }
+
+        // The heights section of a grid.bytes (version 2) put in from the 3D ground; null when it can't be
+        public static byte[] GridWithGroundHeights(byte[] grid, byte[] runHeights)
+        {
+            if (grid == null || grid.Length < 36 || BitConverter.ToInt32(grid, 0) != 0x4452474F || BitConverter.ToInt32(grid, 4) != 2) return null;
+            float minx = BitConverter.ToSingle(grid, 8), miny = BitConverter.ToSingle(grid, 12), cell = BitConverter.ToSingle(grid, 24);
+            int rows = BitConverter.ToInt32(grid, 28), cols = BitConverter.ToInt32(grid, 32);
+            long heightsAt = 36L + (long)rows * cols * 4 + 1;
+            if (heightsAt + (long)rows * cols * 4 > grid.Length || grid[heightsAt - 1] == 0) return null;
+            var height = new float[rows * cols];
+            if (!HeightsFromGround(height, rows, cols, minx, miny, cell, runHeights)) return null;
+            var copy = (byte[])grid.Clone();
+            Buffer.BlockCopy(height, 0, copy, (int)heightsAt, height.Length * 4);
+            return copy;
         }
 
         static byte[] ReadPlain(string file) => File.Exists(file) ? Plain(File.ReadAllBytes(file)) : null;
