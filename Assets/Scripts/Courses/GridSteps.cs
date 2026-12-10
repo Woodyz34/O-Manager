@@ -22,6 +22,162 @@ public class GridSteps
         this.offsets = offsets;
     }
 
+    // ---- Cells cut into pieces (MapImport.StepWalls, 2026-12-10) ----
+    // Anders on ML test: "det måste vara ännu mindre remsor ... att man ska kunna få springa igenom och rita igenom".
+    // A cell has one runner spot (its node, numbered by the cell: y * cols + x). Where walls cut a cell into pieces,
+    // each other piece has a spot of its own: extra nodes, numbered from rows * cols. A step to or from an extra node is
+    // in its list of links (it crosses no wall); the steps between cells' own spots are as before (Blocked). Maps
+    // imported before have none.
+    int[] extraCell;            // extra node - rows * cols -> its cell
+    Vector2[] extraOffset;      // where in its cell, in cells from the middle
+    float[] extraSpeed;
+    int[] linkStart, linkTo;    // extra node e's links: linkTo[linkStart[e] .. linkStart[e + 1])
+    Dictionary<int, int[]> extrasBeside;    // cell -> the extra nodes linked to its own spot
+    Dictionary<int, ulong> pieceMask;       // cell -> the piece of each of its 4 x 4 small cells (4 bits each, 0 = wall)
+    Dictionary<int, byte> mainPiece;        // cell -> the piece its own spot is in
+    Dictionary<int, int[]> piecesOf;        // cell -> per piece (index = piece number) its extra node, -1 none
+
+    public int CellCount => rows * cols;
+    public int ExtraCount => extraCell != null ? extraCell.Length : 0;
+    public bool HasPieces => ExtraCount > 0;
+
+    public bool IsExtra(int node) => node >= rows * cols;
+    public int CellOfNode(int node) => node < rows * cols ? node : extraCell[node - rows * cols];
+    public Vector2Int CellPos(int node) { int c = CellOfNode(node); return new Vector2Int(c % cols, c / cols); }
+
+    // Where the runner stands at a node, in cells (cell (x, y) spans x .. x + 1)
+    public Vector2 SpotOf(int node)
+    {
+        int c = CellOfNode(node);
+        Vector2 o = node < rows * cols ? Offset(c % cols, c / cols) : extraOffset[node - rows * cols];
+        return new Vector2(c % cols + 0.5f + o.x, c / cols + 0.5f + o.y);
+    }
+
+    // The speed at an extra node (a cell's own spot has the grid's)
+    public float ExtraSpeed(int node) => extraSpeed[node - rows * cols];
+
+    // The nodes a step from an extra node goes to
+    public void ExtraLinks(int node, out int[] to, out int from, out int until)
+    {
+        int e = node - rows * cols;
+        to = linkTo;
+        from = linkStart[e];
+        until = linkStart[e + 1];
+    }
+
+    static readonly int[] noNodes = new int[0];
+
+    // The extra nodes a step from cell index c's own spot goes to
+    public int[] ExtrasBeside(int cell)
+    {
+        if (extrasBeside == null) return noNodes;
+        return extrasBeside.TryGetValue(cell, out int[] e) ? e : noNodes;
+    }
+
+    // The extra nodes in cell index c
+    public IEnumerable<int> ExtrasIn(int cell)
+    {
+        if (piecesOf == null || !piecesOf.TryGetValue(cell, out int[] p)) yield break;
+        foreach (int e in p) if (e >= 0) yield return e;
+    }
+
+    // Whether a step goes from node a to node b
+    public bool Linked(int a, int b)
+    {
+        int n = rows * cols;
+        if (a >= n || b >= n)
+        {
+            if (a < n) { int t = a; a = b; b = t; }
+            ExtraLinks(a, out int[] to, out int i0, out int i1);
+            for (int i = i0; i < i1; i++) if (to[i] == b) return true;
+            return false;
+        }
+        int ax = a % cols, ay = a / cols, bx = b % cols, by = b / cols;
+        int dx = bx - ax, dy = by - ay;
+        if (dx < -1 || dx > 1 || dy < -1 || dy > 1 || (dx == 0 && dy == 0)) return false;
+        return !Blocked(ax, ay, dx, dy);
+    }
+
+    // The node at a point (in cells): the spot of the piece of its cell the point is in. -1 when the point is on a wall
+    // in a cut cell or in a piece with no spot of its own (a sliver); a cell that is not cut gives its own node.
+    public int NodeAtPoint(float x, float y)
+    {
+        int c = Mathf.FloorToInt(x), r = Mathf.FloorToInt(y);
+        if (c < 0 || r < 0 || c >= cols || r >= rows) return -1;
+        int cell = r * cols + c;
+        if (pieceMask == null || !pieceMask.TryGetValue(cell, out ulong mask)) return cell;
+        int fx = Mathf.Clamp(Mathf.FloorToInt((x - c) * 4), 0, 3), fy = Mathf.Clamp(Mathf.FloorToInt((y - r) * 4), 0, 3);
+        int piece = (int)((mask >> (4 * (fy * 4 + fx))) & 15);
+        if (piece == 0)
+        {
+            // On a wall: the piece of the nearest small cell
+            float best = float.MaxValue;
+            for (int q = 0; q < 16; q++)
+            {
+                int pq = (int)((mask >> (4 * q)) & 15);
+                if (pq == 0) continue;
+                float dx = (q % 4 + 0.5f) / 4f - (x - c), dy = (q / 4 + 0.5f) / 4f - (y - r);
+                if (dx * dx + dy * dy < best) { best = dx * dx + dy * dy; piece = pq; }
+            }
+            if (piece == 0) return cell;
+        }
+        if (piece == mainPiece[cell]) return cell;
+        int[] p = piecesOf[cell];
+        return piece < p.Length ? p[piece] : -1;
+    }
+
+    // Where the runner stands along a path of cells: at each cell the node a step from the last one goes to (a cell's
+    // own spot when it can, else the spot of one of its pieces). Cells where nothing fits get their own spot.
+    public List<int> NodesAlong(List<Vector2Int> path)
+    {
+        var result = new List<int>(path.Count);
+        if (path == null) return result;
+        if (!HasPieces)
+        {
+            foreach (Vector2Int p in path) result.Add(p.y * cols + p.x);
+            return result;
+        }
+        // Per index the candidates (own spot first) and from which candidate of the index before each is reached
+        var options = new List<int[]>(path.Count);
+        var back = new List<int[]>(path.Count);
+        for (int i = 0; i < path.Count; i++)
+        {
+            Vector2Int p = path[i];
+            int cell = p.y * cols + p.x;
+            var list = new List<int> { cell };
+            list.AddRange(ExtrasIn(cell));
+            int[] opts = list.ToArray();
+            int[] from = new int[opts.Length];
+            for (int k = 0; k < opts.Length; k++)
+            {
+                from[k] = i == 0 ? 0 : -1;
+                if (i == 0) continue;
+                int[] before = options[i - 1];
+                int[] beforeFrom = back[i - 1];
+                for (int j = 0; j < before.Length && from[k] < 0; j++)
+                    if (beforeFrom[j] >= 0 && (before[j] == opts[k] || Linked(before[j], opts[k]))) from[k] = j;
+            }
+            // Nothing reached (a jump in the path): start again from every candidate
+            bool any = false;
+            foreach (int f in from) any |= f >= 0;
+            if (!any) for (int k = 0; k < from.Length; k++) from[k] = 0;
+            options.Add(opts);
+            back.Add(from);
+        }
+        var picked = new int[path.Count];
+        int at = 0;
+        int[] last = back[path.Count - 1];
+        for (int k = 0; k < last.Length; k++) if (last[k] >= 0) { at = k; break; }
+        for (int i = path.Count - 1; i >= 0; i--)
+        {
+            picked[i] = options[i][at];
+            int f = back[i][at];
+            at = f < 0 ? 0 : f;
+        }
+        result.AddRange(picked);
+        return result;
+    }
+
     // N, NE, E, SE, S, SW, W, NW, as AStarPathfinder
     public static int Direction(int dx, int dy)
     {
@@ -94,6 +250,70 @@ public class GridSteps
         }
     }
 
+    void ReadPieces(BinaryReader z)
+    {
+        if (z.ReadInt32() != 0x43454950) return;   // "PIEC"
+        if (z.ReadInt32() != 1) return;
+        int cellsCount = z.ReadInt32(), extras = z.ReadInt32();
+        int n = rows * cols;
+        var cell = new int[extras];
+        var offset = new Vector2[extras];
+        var speed = new float[extras];
+        var start = new int[extras + 1];
+        var to = new List<int>(extras * 5);
+        var masks = new Dictionary<int, ulong>(cellsCount);
+        var mains = new Dictionary<int, byte>(cellsCount);
+        var pieces = new Dictionary<int, int[]>(cellsCount);
+        var beside = new Dictionary<int, List<int>>();
+        int e = 0;
+        for (int i = 0; i < cellsCount; i++)
+        {
+            int idx = z.ReadInt32();
+            ulong mask = z.ReadUInt64();
+            byte main = z.ReadByte();
+            int count = z.ReadByte();
+            masks[idx] = mask;
+            mains[idx] = main;
+            var ofPiece = new int[16];
+            for (int k = 0; k < 16; k++) ofPiece[k] = -1;
+            for (int k = 0; k < count; k++, e++)
+            {
+                byte piece = z.ReadByte();
+                float ox = z.ReadSByte() / 254f, oy = z.ReadSByte() / 254f;
+                float sp = z.ReadSingle();
+                cell[e] = idx;
+                offset[e] = new Vector2(ox, oy);
+                speed[e] = sp;
+                if (piece < 16) ofPiece[piece] = n + e;
+                start[e] = to.Count;
+                int links = z.ReadByte();
+                for (int j = 0; j < links; j++)
+                {
+                    int target = z.ReadInt32();
+                    to.Add(target);
+                    if (target < n)
+                    {
+                        if (!beside.TryGetValue(target, out List<int> list)) beside[target] = list = new List<int>();
+                        list.Add(n + e);
+                    }
+                }
+            }
+            pieces[idx] = ofPiece;
+        }
+        if (e != extras) return;
+        start[extras] = to.Count;
+        extraCell = cell;
+        extraOffset = offset;
+        extraSpeed = speed;
+        linkStart = start;
+        linkTo = to.ToArray();
+        pieceMask = masks;
+        mainPiece = mains;
+        piecesOf = pieces;
+        extrasBeside = new Dictionary<int, int[]>(beside.Count);
+        foreach (var kv in beside) extrasBeside[kv.Key] = kv.Value.ToArray();
+    }
+
     // ---- The section at the end of grid.bytes (MapImport.StepWalls.Write) ----
     const int Magic = 0x50455453;   // "STEP"
 
@@ -121,7 +341,16 @@ public class GridSteps
                 float ox = z.ReadSByte() / 254f, oy = z.ReadSByte() / 254f;
                 offsets[idx] = new Vector2(ox, oy);
             }
-            return new GridSteps(rows, cols, blocked, offsets);
+            var steps = new GridSteps(rows, cols, blocked, offsets);
+            try
+            {
+                steps.ReadPieces(z);
+            }
+            catch (EndOfStreamException)
+            {
+                // A map imported before 2026-12-10: no pieces
+            }
+            return steps;
         }
     }
 }

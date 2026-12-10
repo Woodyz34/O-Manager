@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bdf7c09cbde9a0e429736d1cbce57569, type: 3}
+  m_Name: kjesberget-brun
+  m_EditorClassIdentifier: Assembly-CSharp::MapDefinition
+  id: kjesberget-brun
+  displayName: Kjesberget brun
+  mapType: forest
+  gridName: MapPackages/kjesberget-brun/grid
+  minx: 1005.35
+  miny: 1005.75
+  maxx: 8235.35
+  maxy: 11145.75
+  gridSize: 10
+  rows: 1015
+  cols: 724
+  pointsPath: MapPackages/kjesberget-brun/points
+  linesPath: MapPackages/kjesberget-brun/lines
+  editedAt: 1796495573
+  defaultBackground: map
+  backgrounds:
+  - id: map
+    spritePath: MapPackages/kjesberget-brun/picture
+    thumbnailPath: MapPackages/kjesberget-brun/thumb
+    position: {x: 0, y: 0, z: 0}
+    rotation: 0
+    scale: 1
+    courseInPicture: 0
+    pixelSize: {x: 5792, y: 8120}
+    pivotPixels: {x: 2896, y: 4060}
+    pixelsPerUnit: 80

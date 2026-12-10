@@ -116,6 +116,29 @@ public static class RunContours
         catch (Exception) { return null; }
     }
 
+    // The ground of a runheights.bytes as Bake made it (gzipped), whatever lines it was made from; null when it is not one
+    // this version of the code made
+    public static TvHeights Unpack(byte[] baked)
+    {
+        if (baked == null || baked.Length < 18) return null;
+        try
+        {
+            byte[] bytes = baked;
+            if (bytes[0] == 0x1f && bytes[1] == 0x8b)
+            {
+                using (var input = new System.IO.Compression.GZipStream(new System.IO.MemoryStream(baked), System.IO.Compression.CompressionMode.Decompress))
+                using (var output = new System.IO.MemoryStream())
+                {
+                    input.CopyTo(output);
+                    bytes = output.ToArray();
+                }
+            }
+            if (bytes.Length < 16 || BitConverter.ToInt32(bytes, 0) != PackageMagic || BitConverter.ToInt32(bytes, 4) != Version) return null;
+            using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(bytes, 16, bytes.Length - 16))) return Read(r);
+        }
+        catch (Exception) { return null; }
+    }
+
     // A file's length without carriage returns, so a checkout that turned the line ends into CR LF still matches
     static int Size(byte[] b)
     {

@@ -71,16 +71,17 @@ public static class Tunnels
         List<List<Vector2[]>> halls = hallCache.TryGetValue(map.linesPath, out List<List<Vector2[]>> h) ? h : new List<List<Vector2[]>>();
         if (tunnels.Count == 0 && tags.Count == 0 && halls.Count == 0) return;
         // The level edges first, so the tunnels through them are opened again as their own way below
-        int shut = tags.Count > 0 ? CloseTags(map, speed, tags) : 0;
+        var tagShut = new HashSet<Vector2Int>();
+        int shut = tags.Count > 0 ? CloseTags(map, speed, tags, tagShut) : 0;
         int opened = 0;
         TwoLevels levels = new TwoLevels(speed.GetLength(0), speed.GetLength(1));
-        foreach (Tunnel tunnel in tunnels) if (!tunnel.walls) opened += Open(map, speed, tunnel, levels);
+        foreach (Tunnel tunnel in tunnels) if (!tunnel.walls) opened += Open(map, speed, tunnel, levels, tagShut);
         int edges = 0;
         foreach (Tunnel tunnel in tunnels)
         {
             if (!tunnel.walls) continue;
             if (tunnel.lone && LevelEdge(map, speed, tunnel)) { edges++; continue; }
-            opened += Open(map, speed, tunnel, levels);
+            opened += Open(map, speed, tunnel, levels, tagShut);
         }
         int rowsN = speed.GetLength(0), colsN = speed.GetLength(1);
         foreach (List<Vector2[]> hall in halls)
@@ -760,7 +761,7 @@ public static class Tunnels
 
     // Every cell a tag line runs through is closed (a level edge: no stepping off it, no jumping down), but not where
     // stairs cross it. A tunnel's mouth is opened again by Open, as the tunnel's own way.
-    static int CloseTags(MapDefinition map, float[,] speed, List<Tag> tags)
+    static int CloseTags(MapDefinition map, float[,] speed, List<Tag> tags, HashSet<Vector2Int> shutCells)
     {
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
         HashSet<Vector2Int> stairCells = new HashSet<Vector2Int>();
@@ -778,6 +779,7 @@ public static class Tunnels
             if (c.x < 0 || c.y < 0 || c.x >= cols || c.y >= rows || stairCells.Contains(c)) continue;
             if (speed[c.y, c.x] <= 0.01f) continue;
             speed[c.y, c.x] = 0f;
+            shutCells.Add(c);
             shut++;
         }
         return shut;
@@ -963,7 +965,7 @@ public static class Tunnels
     }
 
     // Opens the passage and puts up the walls. Returns how many cells were opened.
-    static int Open(MapDefinition map, float[,] speed, Tunnel t, TwoLevels levels)
+    static int Open(MapDefinition map, float[,] speed, Tunnel t, TwoLevels levels, HashSet<Vector2Int> tagShut)
     {
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
         float metresPerCell = Mathf.Max(0.5f, map.gridSize);
@@ -1081,6 +1083,47 @@ public static class Tunnels
             if (speed[c.y, c.x] <= 0.01f || overWall.Contains(c) || mouthCells.Contains(c)) own.Add(c);
             else shared.Add(c);
         }
+        // What is on top of a tagged way (2026-12-10, Anders on the ML test map: "kolla på att man inte ska kunna rita i
+        // tunnlarna om du är på våningen ovanför ... då är det förbjuden mark. Du ska bara kunna rita där bron"; and
+        // a line along a road over a covered passage stopped where it touched the road's edge, the tag line). A cell
+        // of the way has ground on top a runner can be on when the ground goes on out to both sides of the way, across
+        // it: the road over a passage (or the path under a bridge) goes on beyond its sides, a house over a passage has
+        // house beside it. The tag line's own cells are then the edge of the road above, not only the mouth below.
+        var roofOpen = new List<Vector2Int>();
+        var roofShut = new List<Vector2Int>();
+        if (t.tagged)
+        {
+            Vector2 axis = to - from;
+            Vector2 sideDir = axis.sqrMagnitude > 1e-6f ? new Vector2(-axis.y, axis.x).normalized : new Vector2(1f, 0f);
+            float half = 0f;
+            foreach (Vector2Int c in passage) half = Mathf.Max(half, Mathf.Abs(Vector2.Dot(new Vector2(c.x + 0.5f, c.y + 0.5f) - from, sideDir)));
+            bool OutTo(Vector2Int c, float dir)
+            {
+                Vector2 p = new Vector2(c.x + 0.5f, c.y + 0.5f);
+                for (float d = 0.5f; d <= 2f * half + 4f; d += 0.5f)
+                {
+                    Vector2 q = p + sideDir * dir * d;
+                    Vector2Int n = new Vector2Int(Mathf.FloorToInt(q.x), Mathf.FloorToInt(q.y));
+                    if (!Inside(n)) return false;
+                    if (passage.Contains(n) || tagShut.Contains(n)) continue;
+                    return speed[n.y, n.x] > 0.01f;
+                }
+                return false;
+            }
+            foreach (Vector2Int c in passage)
+            {
+                bool onTop = !overWall.Contains(c) && OutTo(c, 1f) && OutTo(c, -1f);
+                bool ownCell = speed[c.y, c.x] <= 0.01f || overWall.Contains(c) || mouthCells.Contains(c);
+                if (ownCell) { if (onTop && tagShut.Contains(c)) roofOpen.Add(c); }
+                else if (!onTop) roofShut.Add(c);
+            }
+        }
+        // A cell beside a wall over the way is the way's own (so its runners go on under the wall), but on top it is
+        // ground like any other, the road up to its edge (2026-12-10, ML test map: a line drawn along a road over a
+        // narrow passage stopped as a turn down into it wherever it touched the cell by the road's edge). On top the
+        // wall stays shut: the steps through it are the way's only (TwoLevels).
+        foreach (Vector2Int c in overWall)
+            if (passage.Contains(c) && speed[c.y, c.x] > 0.01f && !mouthCells.Contains(c) && !roofOpen.Contains(c)) roofOpen.Add(c);
         int opened = 0;
         foreach (Vector2Int c in own)
         {
@@ -1090,6 +1133,7 @@ public static class Tunnels
         }
         // Through the walls it goes under: the steps between its cells are open (TwoLevels keeps the road above out of
         // the way's own cells, and the way's runners in it)
+        var underOnly = new List<(Vector2Int, Vector2Int)>();
         if (steps != null && overWall.Count > 0)
         {
             foreach (Vector2Int c in passage)
@@ -1098,10 +1142,13 @@ public static class Tunnels
                     {
                         if ((dx != 0 || dy != 0) && passage.Contains(new Vector2Int(c.x + dx, c.y + dy)) &&
                             (own.Contains(c) || own.Contains(new Vector2Int(c.x + dx, c.y + dy))))
+                        {
+                            if (steps.Blocked(c, new Vector2Int(c.x + dx, c.y + dy))) underOnly.Add((c, new Vector2Int(c.x + dx, c.y + dy)));
                             steps.Open(c.x, c.y, dx, dy);
+                        }
                     }
         }
-        levels.Add(from, to, own, shared, t.tagged);
+        levels.Add(from, to, own, shared, t.tagged, roofOpen, roofShut, underOnly);
         return opened;
     }
 }

@@ -922,7 +922,10 @@ public partial class TvWorldBuilder
             foreach (TunnelPlan p in tunnelPlans)
             {
                 var next = new List<float[]>();
-                foreach (float[] part in parts ?? new List<float[]> { lines[i].xz }) next.AddRange(ClipOut(part, p, 0.3f));
+                foreach (float[] part in parts ?? new List<float[]> { lines[i].xz })
+                    foreach (float[] inside in ClipOut(part, p, 0.3f))
+                        foreach (float[] a in ClipOut(inside, p, -MouthReach, 0.3f, 0.3f, true))
+                            next.AddRange(ClipOut(a, p, p.len - 0.3f, p.len + MouthReach, 0.3f, true));
                 parts = next;
             }
             if (parts.Count == 1 && parts[0] == lines[i].xz) continue;
@@ -933,16 +936,37 @@ public partial class TvWorldBuilder
         points.RemoveAll(q => InTunnel(q.x, q.z, 0.8f) != null);
     }
 
+    // A wall drawn across a tunnel's mouth a little out from its end (2026-12-10, Anders on Bergen: "murar som täcker
+    // ingången till de här tunnlarna ... i verkligheten är det öppningar"): the map is right, it is the top of the wall
+    // round the pit or the street the tunnel comes out under, standing over the mouth. The part of it across the mouth
+    // is taken out up to this far beyond the tunnel's end (the slab and its wing walls stand there), so the mouth is
+    // open; walls running along the way out are kept.
+    const float MouthReach = 1.6f;
+
     // The parts of a polyline outside a tunnel's inside (pad metres more all round)
-    static List<float[]> ClipOut(float[] c, TunnelPlan p, float pad)
+    static List<float[]> ClipOut(float[] c, TunnelPlan p, float pad) => ClipOut(c, p, -pad, p.len + pad, pad, false);
+
+    // The parts of a polyline outside the box t0..t1 along the tunnel, within its half width + pad across it; across:
+    // only segments running across the tunnel (not along it) are cut
+    static List<float[]> ClipOut(float[] c, TunnelPlan p, float t0, float t1, float pad, bool across)
     {
         var result = new List<float[]>();
         var cur = new List<float>();
         bool cut = false;
-        float t0 = -pad, t1 = p.len + pad, a1 = p.half + pad;
+        float a1 = p.half + pad;
         for (int q = 0; q + 3 < c.Length; q += 2)
         {
             float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
+            if (across)
+            {
+                float sx = bx - ax, sz = bz - az, sl = (float)Math.Sqrt(sx * sx + sz * sz);
+                if (sl < 1e-4f || Math.Abs(sx * p.ux + sz * p.uz) / sl > 0.6f)
+                {
+                    if (cur.Count == 0) { cur.Add(ax); cur.Add(az); }
+                    cur.Add(bx); cur.Add(bz);
+                    continue;
+                }
+            }
             // The stretch of this segment inside the box, in the tunnel's frame (Liang-Barsky)
             float sa = (ax - p.ax) * p.ux + (az - p.az) * p.uz, va = -(ax - p.ax) * p.uz + (az - p.az) * p.ux;
             float sb = (bx - p.ax) * p.ux + (bz - p.az) * p.uz, vb = -(bx - p.ax) * p.uz + (bz - p.az) * p.ux;
