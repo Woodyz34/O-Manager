@@ -110,10 +110,79 @@ public static class Tunnels
                         for (int dx = -1; dx <= 1; dx++)
                             if (dx != 0 || dy != 0) hallSteps.Open(cx, cy, dx, dy);
                 }
+            int under = FloorUnderPurple(map, gridName, speed, levels, colsN);
+            if (under > 0) Debug.Log($"Tunnels: {under} hall cells closed on the street only (out of bounds over the hall)");
         }
         TwoLevels.Register(levels);
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
             + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed" : ""));
+    }
+
+    // A hall's cells that the map closes though their ground is paving (not a house, water or a garden): an
+    // out-of-bounds area drawn over the hall (purple, ISSprOM 709 or 520 with 512.3). It forbids the street on top;
+    // the floor under it is run on, in 2D as in 3D (2026-12-10, Anders on the ML test map: "på ovansidan är det
+    // förbjudet, men undersidan är okej"). Opened at the speed of the hall's other floor, for the floor only.
+    static int FloorUnderPurple(MapDefinition map, string gridName, float[,] speed, TwoLevels levels, int cols)
+    {
+        string pkg = gridName.Substring(0, gridName.Length - 4);
+        byte[] kinds = MapPackages.LoadBytes(pkg + "kinds", ".bytes");
+        if (kinds != null && kinds.Length != speed.Length) kinds = null;
+        // The map's out-of-bounds outlines (the world layer's areas, as the 3D town reads them: TvGardens)
+        var purple = new List<MapImport.WorldArea>();
+        try
+        {
+            byte[] world = MapPackages.LoadBytes(pkg + "world", ".bytes");
+            if (world != null)
+                foreach (MapImport.WorldArea a in MapImport.WorldLayer.FromBytes(world).areas)
+                    if (a.kind == MapImport.WorldAreaKind.OutOfBounds && !a.hole) purple.Add(a);
+        }
+        catch (Exception) { }
+        int rows = speed.GetLength(0);
+        float sum = 0f;
+        int open = 0;
+        var under = new List<int>();
+        foreach (int k in levels.HallCells)
+        {
+            int x = k % cols, y = k / cols;
+            float sp = speed[y, x];
+            if (sp > 0f) { sum += sp; open++; }
+            bool shut = false;
+            if (sp <= 0f && kinds != null)
+            {
+                byte kind = kinds[k];
+                shut = kind == MapImport.GroundKind.Paved || kind == MapImport.GroundKind.OutOfBounds
+                    || kind == MapImport.GroundKind.Stairs || kind == MapImport.GroundKind.Open;
+            }
+            if (!shut && purple.Count > 0)
+            {
+                // The cell's middle in map metres (MapDefinition.ToCell the other way)
+                float e = (float)(map.minx + (double)x / Math.Max(1, cols - 1) * (map.maxx - map.minx));
+                float n = (float)(map.miny + (double)y / Math.Max(1, rows - 1) * (map.maxy - map.miny));
+                foreach (MapImport.WorldArea a in purple)
+                    if (InArea(a.xy, e, n)) { shut = true; break; }
+            }
+            if (shut) under.Add(k);
+        }
+        if (under.Count == 0) return 0;
+        float floor = open > 0 ? sum / open : 1f;
+        foreach (int k in under)
+        {
+            if (speed[k / cols, k % cols] <= 0f) speed[k / cols, k % cols] = floor;
+            levels.FloorOnly(k);
+        }
+        return under.Count;
+    }
+
+    static bool InArea(float[] xy, float x, float z)
+    {
+        bool inside = false;
+        int n = xy.Length / 2;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            float xi = xy[2 * i], zi = xy[2 * i + 1], xj = xy[2 * j], zj = xy[2 * j + 1];
+            if ((zi > z) != (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+        }
+        return inside;
     }
 
     static List<Tunnel> Load(MapDefinition map)
@@ -185,7 +254,31 @@ public static class Tunnels
         Pair(sides, true, tunnels, !map.IsSprint, multiLevel);
         Pair(bridgeSides, false, tunnels, false, false);
         if (tags.Count > 0) TagTunnels(tunnels, tags);
+        if (halls.Count > 0) UnderHall(tunnels, halls);
         return tunnels;
+    }
+
+    // A tunnel inside a hall's outline is under the hall's roof: the hall's floor is the way there, no way of its own
+    // (2026-12-10, ML test 2316,2556: the passage between two tags facing each other inside the hall). The same rule
+    // as the 3D town (TvTown.DropUnderHalls).
+    static void UnderHall(List<Tunnel> tunnels, List<List<Vector2[]>> halls)
+    {
+        var rings = new List<float[]>();
+        foreach (List<Vector2[]> hall in halls)
+        {
+            var r = new List<float>();
+            foreach (Vector2[] arc in hall) foreach (Vector2 v in arc) { r.Add(v.x); r.Add(v.y); }
+            rings.Add(r.ToArray());
+        }
+        for (int i = tunnels.Count - 1; i >= 0; i--)
+        {
+            Tunnel t = tunnels[i];
+            if (!t.walls || t.mouths) continue;
+            Vector2 a = (t.a1 + t.b1) / 2f, b = (t.a2 + t.b2) / 2f;
+            float[] c = { a.x, a.y, b.x, b.y };
+            foreach (float[] ring in rings)
+                if (TvTown.UnderHall(ring, c)) { tunnels.RemoveAt(i); break; }
+        }
     }
 
     // ---- Underpass halls drawn as a ring (2026-12-08, Anders on Bergen at the finish) ----

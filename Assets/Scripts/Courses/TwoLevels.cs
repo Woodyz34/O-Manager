@@ -162,6 +162,14 @@ public class TwoLevels
     // Every cell of the underpass halls (y * cols + x)
     public IEnumerable<int> HallCells => hallOf.Keys;
 
+    // Cells of a hall closed on the street only: an out-of-bounds area drawn over the hall (purple, ISSprOM 709 or 520
+    // over 512.3) forbids its top, and the floor under it is run on (2026-12-10, Anders on the ML test map). Only the
+    // floor (level 1) steps onto them.
+    readonly HashSet<int> floorOnly = new HashSet<int>();
+    public void FloorOnly(int key) { if (hallOf.ContainsKey(key)) floorOnly.Add(key); }
+    public bool IsFloorOnly(int x, int y) => floorOnly.Contains(y * cols + x);
+    bool Upper(int toKey, int next, bool ok) => ok && !(next == 0 && floorOnly.Contains(toKey));
+
     // The grids loaded so far that have tunnels or bridges, by size: a pathfinder only has a copy of the speeds, so
     // it finds its levels by the size of its grid (two maps of exactly the same size would share them)
     static readonly List<TwoLevels> known = new List<TwoLevels>();
@@ -228,7 +236,7 @@ public class TwoLevels
     public bool IsWay(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && (wayOf.ContainsKey(y * cols + x) || hallOf.ContainsKey(y * cols + x));
 
     // The level a runner standing on this cell is on, when nothing else is known
-    public int StartLevel(int x, int y) => own.Contains(y * cols + x) ? 1 : 0;
+    public int StartLevel(int x, int y) => own.Contains(y * cols + x) || floorOnly.Contains(y * cols + x) ? 1 : 0;
 
     // May a runner on (fx, fy) at level 'level' step to (tx, ty)? 'next' is its level there.
     public bool Step(int fx, int fy, int level, int tx, int ty, out int next)
@@ -260,12 +268,12 @@ public class TwoLevels
             {
                 // Over the hall's edge: through an entrance or over an arc, whichever is nearer the step's middle
                 Vector2 mid = new Vector2((fx + tx) / 2f + 0.5f, (fy + ty) / 2f + 0.5f);
-                if (fromHall == toHall) { next = level; return true; }
+                if (fromHall == toHall) { next = level; return Upper(toKey, next, true); }
                 if (fromHall < 0)
                 {
                     // In through an entrance onto the floor; over an arc onto the street above
                     next = halls[toHall].AtGap(mid) ? 1 : 0;
-                    return true;
+                    return Upper(toKey, next, true);
                 }
                 // Out of the hall: from the floor only through an entrance, from the street only over an arc
                 bool gap = halls[fromHall].AtGap(mid);
@@ -274,7 +282,7 @@ public class TwoLevels
                 {
                     // Straight from one hall into another (they touch): the same level, the same rule at each edge
                     next = level;
-                    return (level == 1) == gap;
+                    return Upper(toKey, next, (level == 1) == gap);
                 }
                 // From the floor through an entrance straight into a tunnel that goes on from it: still below
                 if (level == 1 && gap && wayOf.ContainsKey(toKey)) next = 1;
