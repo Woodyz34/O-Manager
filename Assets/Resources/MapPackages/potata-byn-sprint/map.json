@@ -38,7 +38,7 @@
   "sharedAt": 1796387337,
   "isPrivate": false,
   "privateSourceKey": "",
-  "rulesVersion": 20,
+  "rulesVersion": 21,
   "terrain": {"overall": 0.5, "roads": 0.5, "paths": 0.5, "forest": 0.5, "lightGreen": 0.5, "midGreen": 0.5, "darkGreen": 0.5, "marsh": 0.5, "stony": 0.5, "open": 0.5, "roughOpen": 0.5, "paved": 0.5},
   "look": {"ground": "moss", "forest": "mixed", "town": "swedish", "undergrowth": 0.5, "text": ""},
   "permissionConfirmed": true
