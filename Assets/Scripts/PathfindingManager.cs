@@ -260,6 +260,43 @@ public class PathfindingManager : MonoBehaviour
         return new Vector3(x, y, -1f);
     }
 
+    // Where the runner stands at a node of the grid's steps (GridSteps: a cell's own spot, or the spot of a piece of a
+    // cell cut by walls, maps imported since 2026-12-10)
+    public Vector3 NodeToWorldPosition(GridSteps steps, int node)
+    {
+        int rows = speedGrid2D.GetLength(0);
+        int cols = speedGrid2D.GetLength(1);
+        Vector2 spot = steps.SpotOf(node);
+        return new Vector3(spot.x * cellSize - cols * cellSize / 2f, spot.y * cellSize - rows * cellSize / 2f, -1f);
+    }
+
+    // Whether the loaded grid has cells cut into pieces with spots of their own
+    public bool HasPieces
+    {
+        get
+        {
+            if (speedGrid2D == null) return false;
+            GridSteps steps = GridSteps.For(speedGrid2D);
+            return steps != null && steps.HasPieces;
+        }
+    }
+
+    // Where the runner stands along a path of cells: in a cell cut by a wall, on the piece the steps before reach
+    // (GridSteps.NodesAlong); else as GridToWorldPosition
+    public List<Vector3> SpotsAlong(List<Vector2Int> path)
+    {
+        var result = new List<Vector3>(path != null ? path.Count : 0);
+        if (path == null) return result;
+        GridSteps steps = speedGrid2D != null ? GridSteps.For(speedGrid2D) : null;
+        if (steps == null || !steps.HasPieces)
+        {
+            foreach (Vector2Int c in path) result.Add(GridToWorldPosition(c.y, c.x));
+            return result;
+        }
+        foreach (int node in steps.NodesAlong(path)) result.Add(NodeToWorldPosition(steps, node));
+        return result;
+    }
+
     // A control on a cliff, a fence, a boulder or a lake shore is punched from the nearest cell a runner can run on
     // (CourseValidator.RunCell). The circle on the map stays where the course setter put it; only the point the
     // runners head for moves. Called once the grid is loaded, and by relays for each new leg.

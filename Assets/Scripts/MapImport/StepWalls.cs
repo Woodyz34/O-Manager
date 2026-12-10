@@ -37,6 +37,27 @@ namespace MapImport
         // The small cells (a quarter of a cell each way) that tell where the runnable ground is, made a square of the
         // map at a time, so a big map needs little memory
         const int Fine = 4;
+        // A piece of a cell smaller than this many small cells (a quarter of a square metre each on a sprint map) gets no
+        // runner spot of its own
+        const int MinPieceCells = 2;
+
+        // A cell a wall cuts into pieces, with a runner spot for each piece other than the cell's own (main)
+        public class PieceCell
+        {
+            public int cell;            // r * cols + c
+            public ulong mask;          // 4 bits per small cell (row by row from the south-west): its piece, 0 = a wall or closed
+            public byte main;           // the piece the cell's own runner spot is in
+            public PieceSpot[] spots;
+            public List<(int cell, int spot)>[] linkTo;   // per spot: the spots a step goes to (spot -1 = that cell's own)
+        }
+
+        public class PieceSpot
+        {
+            public byte piece;
+            public float x, y;          // offset from the cell's middle, in cells
+            public float speed;
+            public bool dropped;
+        }
         const int Tile = 300;
         const int TileMargin = 4;
         // How far a runner spot keeps from a wall, in cells (half a metre on a sprint map)
@@ -165,6 +186,7 @@ namespace MapImport
             allWalls.AddRange(edges);
             var allGrid = new SegmentGrid(rows, cols, allWalls);
             g.offsets = new Dictionary<int, (float x, float y)>();
+            var pieceCells = new List<PieceCell>();
             int opened = 0, moved = 0;
             var linesInTile = new Dictionary<int, List<int>>();
             for (int k = 0; k < lineWalls; k++)
@@ -404,6 +426,40 @@ namespace MapImport
                             moved++;
                         }
 
+                    // The other pieces of the cells a wall cuts (2026-12-10, Anders on ML test: "det måste vara ännu
+                    // mindre remsor ... att man ska kunna få springa igenom och rita igenom"): each gets a runner spot
+                    // of its own, so a strip between two walls that is narrower than a cell is ground a runner can
+                    // be on, even where the cell's own spot is on the other side of a wall. Joined up below (step 5).
+                    for (int r = r0; r < r1; r++)
+                        for (int c = c0; c < c1; c++)
+                        {
+                            int idx = r * cols + c;
+                            int br = r - mr0, bc = c - mc0, cellAt = br * bw + bc;
+                            int pieces = pieceCount[cellAt];
+                            if (g.outside[idx] || pieces < 2 || pieces > 15 || spotQ[cellAt] == -2) continue;
+                            int baseAt = cellAt * Fine * Fine;
+                            var pc = new PieceCell { cell = idx, main = (byte)chosenPiece[cellAt] };
+                            for (int q = 0; q < Fine * Fine; q++)
+                                if (pieceOf[baseAt + q] > 0) pc.mask |= (ulong)pieceOf[baseAt + q] << (4 * q);
+                            var extras = new List<PieceSpot>();
+                            for (int k = 1; k <= pieces; k++)
+                            {
+                                if (k == chosenPiece[cellAt]) continue;
+                                int size = 0;
+                                for (int q = 0; q < Fine * Fine; q++) if (pieceOf[baseAt + q] == k) size++;
+                                if (size < MinPieceCells) continue;
+                                int q2 = SpotIn(pieceOf, baseAt, k, qq => WallDistance(c + (qq % Fine + 0.5) / Fine, r + (qq / Fine + 0.5) / Fine, allGrid, allWalls) >= Clearance);
+                                if (q2 < 0) continue;
+                                int fyS = br * Fine + q2 / Fine, fxS = bc * Fine + q2 % Fine;
+                                float sp = fine.speed[fyS * fc + fxS];
+                                if (sp <= 0.01f) continue;
+                                extras.Add(new PieceSpot { piece = (byte)k, x = (float)((q2 % Fine + 0.5) / Fine - 0.5), y = (float)((q2 / Fine + 0.5) / Fine - 0.5), speed = sp });
+                            }
+                            if (extras.Count == 0) continue;
+                            pc.spots = extras.ToArray();
+                            pieceCells.Add(pc);
+                        }
+
                     // The edges in this square: where the ground is runnable on both sides, no wall
                     int tileKey = (r0 / Tile) * tilesAcross + c0 / Tile;
                     if (!edgesInTile.TryGetValue(tileKey, out List<int> inTile)) continue;
@@ -478,8 +534,78 @@ namespace MapImport
                 }
             g.steps = steps;
             g.walls = walls;
+
+            // ---- 5. The pieces' own spots joined to the spots round them ----
+            // A step from a piece's spot to a spot in a cell beside it (the cell's own, or one of its pieces') is taken
+            // when the straight line between them crosses no wall. A piece's spot joined to fewer than two others leads
+            // nowhere a cell's own spot does not (a sliver behind a post): dropped.
+            int extraLinks = 0, extraSpots = 0;
+            if (pieceCells.Count > 0)
+            {
+                var byCell = new Dictionary<int, PieceCell>(pieceCells.Count);
+                foreach (PieceCell pc in pieceCells) byCell[pc.cell] = pc;
+                var seg3 = new double[4];
+                var targets = new List<(int cell, int spot)>();
+                foreach (PieceCell pc in pieceCells)
+                {
+                    int c = pc.cell % cols, r = pc.cell / cols;
+                    for (int k = 0; k < pc.spots.Length; k++)
+                    {
+                        targets.Clear();
+                        double ax = c + 0.5 + pc.spots[k].x, ay = r + 0.5 + pc.spots[k].y;
+                        for (int d = 0; d < 8; d++)
+                        {
+                            int nc = c + DirX[d], nr = r + DirY[d];
+                            if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
+                            int nIdx = nr * cols + nc;
+                            bool diagonal = DirX[d] != 0 && DirY[d] != 0;
+                            // the cell's own spot, then its pieces' spots
+                            byCell.TryGetValue(nIdx, out PieceCell other);
+                            int count = 1 + (other != null ? other.spots.Length : 0);
+                            for (int j = 0; j < count; j++)
+                            {
+                                if (j == 0 && (g.speed[nIdx] <= 0.01f || g.outside[nIdx])) continue;
+                                seg3[0] = ax; seg3[1] = ay;
+                                seg3[2] = j == 0 ? NodeX(nc, nr) : nc + 0.5 + other.spots[j - 1].x;
+                                seg3[3] = j == 0 ? NodeY(nc, nr) : nr + 0.5 + other.spots[j - 1].y;
+                                bool hit = HitsAny(seg3, wallGrid, walls, c, r) || HitsAny(seg3, wallGrid, walls, nc, nr) ||
+                                           (diagonal && (HitsAny(seg3, wallGrid, walls, nc, r) || HitsAny(seg3, wallGrid, walls, c, nr)));
+                                if (!hit) targets.Add((nIdx, j - 1));
+                            }
+                        }
+                        pc.linkTo = pc.linkTo ?? new List<(int cell, int spot)>[pc.spots.Length];
+                        pc.linkTo[k] = new List<(int cell, int spot)>(targets);
+                    }
+                }
+                // Drop the spots that lead nowhere new (and the links to them), until none is left to drop
+                for (bool dropped = true; dropped;)
+                {
+                    dropped = false;
+                    foreach (PieceCell pc in pieceCells)
+                        for (int k = 0; k < pc.spots.Length; k++)
+                        {
+                            if (pc.spots[k].dropped) continue;
+                            int live = 0;
+                            foreach (var t in pc.linkTo[k])
+                                if (t.spot < 0 || !byCell[t.cell].spots[t.spot].dropped) live++;
+                            if (live >= 2) continue;
+                            pc.spots[k].dropped = true;
+                            dropped = true;
+                        }
+                }
+                foreach (PieceCell pc in pieceCells)
+                    for (int k = 0; k < pc.spots.Length; k++)
+                    {
+                        if (pc.spots[k].dropped) continue;
+                        pc.linkTo[k].RemoveAll(t => t.spot >= 0 && byCell[t.cell].spots[t.spot].dropped);
+                        extraSpots++;
+                        extraLinks += pc.linkTo[k].Count;
+                    }
+                pieceCells.RemoveAll(pc => Array.TrueForAll(pc.spots, x => x.dropped));
+            }
+            g.pieceCells = pieceCells;
             log?.Invoke($"Walls as lines: {lineWalls} pieces of impassable lines ({openings} openings for stairs, bridges, gates), " +
-                        $"{edgeWalls} pieces of edges, {opened} cells opened beside houses and edges, {moved} runner spots off a cell's middle, {blockedSteps} steps blocked, in {sw.ElapsedMilliseconds} ms");
+                        $"{edgeWalls} pieces of edges, {opened} cells opened beside houses and edges, {moved} runner spots off a cell's middle, {blockedSteps} steps blocked, {extraSpots} more spots in cells cut into pieces ({extraLinks} steps), in {sw.ElapsedMilliseconds} ms");
         }
 
         // The free small cell of a cell nearest its middle
@@ -728,6 +854,49 @@ namespace MapImport
         public const int Magic = 0x50455453;   // "STEP"
         public const int Version = 1;
 
+        public const int PiecesMagic = 0x43454950;   // "PIEC"
+
+        // Node numbers: a cell's own spot is its index (r * cols + c); the pieces' spots follow, numbered from rows * cols
+        // in the order written
+        static void WritePieces(System.IO.BinaryWriter z, MapGrid2 g)
+        {
+            if (g.pieceCells == null || g.pieceCells.Count == 0) return;
+            int n = g.rows * g.cols;
+            var number = new Dictionary<(int, int), int>();
+            int next = n;
+            var cells = new List<PieceCell>(g.pieceCells);
+            cells.Sort((a, b) => a.cell.CompareTo(b.cell));
+            foreach (PieceCell pc in cells)
+                for (int k = 0; k < pc.spots.Length; k++)
+                    if (!pc.spots[k].dropped) number[(pc.cell, k)] = next++;
+            z.Write(PiecesMagic);
+            z.Write(1);
+            z.Write(cells.Count);
+            z.Write(next - n);
+            foreach (PieceCell pc in cells)
+            {
+                z.Write(pc.cell);
+                z.Write(pc.mask);
+                z.Write(pc.main);
+                int live = 0;
+                foreach (PieceSpot ps in pc.spots) if (!ps.dropped) live++;
+                z.Write((byte)live);
+                for (int k = 0; k < pc.spots.Length; k++)
+                {
+                    PieceSpot ps = pc.spots[k];
+                    if (ps.dropped) continue;
+                    z.Write(ps.piece);
+                    z.Write((sbyte)Math.Max(-127, Math.Min(127, Math.Round(ps.x * 254))));
+                    z.Write((sbyte)Math.Max(-127, Math.Min(127, Math.Round(ps.y * 254))));
+                    z.Write(ps.speed);
+                    var links = pc.linkTo[k];
+                    z.Write((byte)Math.Min(255, links.Count));
+                    for (int j = 0; j < links.Count && j < 255; j++)
+                        z.Write(links[j].spot < 0 ? links[j].cell : number[(links[j].cell, links[j].spot)]);
+                }
+            }
+        }
+
         public static void Write(System.IO.BinaryWriter w, MapGrid2 g)
         {
             if (g.steps == null) return;
@@ -754,6 +923,8 @@ namespace MapImport
                             z.Write((sbyte)Math.Max(-127, Math.Min(127, Math.Round(o.y * 254))));
                         }
                     }
+                    // The pieces' spots (2026-12-10), after the rest: a game made before reads what it knows and stops
+                    WritePieces(z, g);
                 }
                 byte[] packed = ms.ToArray();
                 w.Write(packed.Length);

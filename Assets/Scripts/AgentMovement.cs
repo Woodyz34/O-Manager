@@ -1049,8 +1049,37 @@ public class AgentMovement : NetworkBehaviour
             Debug.LogError("PathfindingManager är null i GridToWorldPosition!");
             return Vector3.zero;
         }
+        // A cell of the path a wall cuts into pieces: the runner goes to the piece the path comes to (2026-12-10, strips
+        // between walls narrower than a cell, GridSteps)
+        if (path != null && path.Count > 0 && pathfindingManager.HasPieces)
+        {
+            int i = currentTargetIndex;
+            if (i >= 0 && i < path.Count && path[i] == gridPos) return PathSpot(i);
+            if (i - 1 >= 0 && i - 1 < path.Count && path[i - 1] == gridPos) return PathSpot(i - 1);
+            if (path[0] == gridPos) return PathSpot(0);
+        }
         // gridPos.y = rad i, gridPos.x = kolumn j
         return pathfindingManager.GridToWorldPosition(gridPos.y, gridPos.x);
+    }
+
+    // Where the runner stands at each cell of its path (worked out again when the path changes)
+    List<Vector2Int> spotsPath;
+    int spotsCount;
+    Vector2Int spotsFirst, spotsLast;
+    List<Vector3> pathSpots;
+
+    Vector3 PathSpot(int index)
+    {
+        if (!ReferenceEquals(spotsPath, path) || spotsCount != path.Count || pathSpots == null ||
+            spotsFirst != path[0] || spotsLast != path[path.Count - 1])
+        {
+            pathSpots = pathfindingManager.SpotsAlong(path);
+            spotsPath = path;
+            spotsCount = path.Count;
+            spotsFirst = path[0];
+            spotsLast = path[path.Count - 1];
+        }
+        return pathSpots[index];
     }
 
     public Vector2Int WorldToGridPosition(Vector3 worldPos)
