@@ -337,6 +337,17 @@ public class RunPlayer : MonoBehaviour
             float level = overTunnel ? a.roof : world.GroundY(ae, an);
             return Mathf.Abs(world.GroundY(be, bn) - level) > 0.8f;
         }
+        // Out of an underpass hall: from its roof onto the street at the roof's level, from its floor through an
+        // entrance's way at the floor's; never off the roof down into an entrance's way, nor up a wall from the floor
+        // (2026-12-10, Bergen: a runner on the street over the hall walked off the roof's edge into the north entrance)
+        if (overTunnel && a.hall && b.inside && !b.hall) return true;   // off the roof into an entrance's open way
+        if (a.inside && !b.inside && a.hall)
+        {
+            // (The roof's top where the runner stands: it follows the street, which slopes, so the hall's one roof
+            // level was up to a metre off at its edge and stopped runners stepping off it onto the street)
+            float level = world.GroundY(ae, an, overTunnel);
+            return Mathf.Abs(world.GroundY(be, bn) - level) > 0.8f;
+        }
         if (a.inside && !b.inside)
         {
             bool beside = a.BesideThis(be, bn);
@@ -364,6 +375,25 @@ public class RunPlayer : MonoBehaviour
             {
                 se /= sl; sn /= sl;
                 float here = world.GroundY(ae - se * 0.3, an - sn * 0.3, overTunnel), there = world.GroundY(be + se * 0.6, bn + sn * 0.6, overTunnel);
+                // Just in front of an underpass hall: what lies ahead is its roof (from the street over its walls) or
+                // its floor (from an entrance's way), whichever is at the runner's level (2026-12-08, Bergen: with the
+                // ground cut clean along the outline, the floor ahead stopped a runner stepping onto the roof)
+                // The same before any tunnel's roof, not only a hall's (2026-12-10, Anders: runners stopped on the slab
+                // over a tunnel's wall, crossing it on the street: ahead lay its inside, whose ground is the floor)
+                RunWorld.TunnelSpot ahead = world.Tunnel(be + se * 0.6, bn + sn * 0.6);
+                if (!overTunnel && ahead.inside && !ahead.deck)
+                {
+                    float roof = world.GroundY(be + se * 0.6, bn + sn * 0.6, true);
+                    if (Mathf.Abs(roof - here) < Mathf.Abs(there - here)) there = roof;
+                }
+                // Just off its roof onto the street, the same behind (2026-12-10, Bergen: a step off the roof's edge
+                // looked back at the floor under it and was taken for a jump 5 m up)
+                RunWorld.TunnelSpot behind = world.Tunnel(ae - se * 0.3, an - sn * 0.3);
+                if (!overTunnel && behind.inside && !behind.deck)
+                {
+                    float at = world.GroundY(ae, an), roof = world.GroundY(ae - se * 0.3, an - sn * 0.3, true);
+                    if (Mathf.Abs(roof - at) < Mathf.Abs(here - at)) here = roof;
+                }
                 if (Mathf.Abs(there - here) > 1.8f) return true;
             }
         }

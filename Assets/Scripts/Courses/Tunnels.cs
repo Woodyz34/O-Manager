@@ -95,6 +95,22 @@ public static class Tunnels
             }
             levels.AddHall(arcs);
         }
+        // The walls drawn as lines (GridSteps; a tunnel's dashed sides are among them) do not stop a step into, out of
+        // or inside a hall: its own rules do, by level (TwoLevels.StepOne: from the floor out only through an
+        // entrance, from the street over a wall). As a tunnel's way opens them (Open, 2026-12-10, Oslo 3753,2264: the
+        // mouth of a tunnel made a hall could not be reached past its dashed side's end)
+        if (halls.Count > 0)
+        {
+            GridSteps hallSteps = GridSteps.For(rowsN, colsN);
+            if (hallSteps != null)
+                foreach (int k in levels.HallCells)
+                {
+                    int cx = k % colsN, cy = k / colsN;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                            if (dx != 0 || dy != 0) hallSteps.Open(cx, cy, dx, dy);
+                }
+        }
         TwoLevels.Register(levels);
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
             + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed" : ""));
@@ -162,7 +178,7 @@ public static class Tunnels
         // mouths of a covered passage, the way runs from one to the other under the deck between them
         bool multiLevel = map.IsSprint && tags.Count > 0;
         // A ring of dashed arcs round an underpass hall: no tunnels of their own (TwoLevels.AddHall)
-        if (map.IsSprint && sides.Count >= 3) FindHalls(map, sides, sideLines, halls);
+        if (map.IsSprint && sides.Count >= 2) FindHalls(map, sides, sideLines, halls, tags);
         if (map.IsSprint && sides.Count >= 2) TaggedMouths(map, sides, tags, tunnels);
 
         // (on a multi-level map a long lone dashed line is the edge of a roof or deck overhead, not a tunnel)
@@ -179,7 +195,7 @@ public static class Tunnels
     const float RingGap = 15f;
     const float MinGap = 1f;          // narrower than this two lines' ends touch: one wall, no entrance
 
-    static void FindHalls(MapDefinition map, List<(Vector2 from, Vector2 to)> sides, List<Vector2[]> lines, List<List<Vector2[]>> halls)
+    static void FindHalls(MapDefinition map, List<(Vector2 from, Vector2 to)> sides, List<Vector2[]> lines, List<List<Vector2[]>> halls, List<Tag> tags)
     {
         MapImport.WorldLayer layer = null;
         if (!string.IsNullOrEmpty(map.linesPath) && map.linesPath.EndsWith("lines"))
@@ -190,7 +206,7 @@ public static class Tunnels
                 catch (Exception) { layer = null; }
         }
         int n = lines.Count;
-        if (n != sides.Count || n < 3) return;
+        if (n != sides.Count || n < 2) return;
         var ends = new Vector2[2 * n];
         var ok = new bool[n];
         for (int i = 0; i < n; i++)
@@ -245,7 +261,15 @@ public static class Tunnels
                 at = to ^ 1;
             }
             foreach (int l in order) done[l] = true;
-            if (!closed || order.Count < 3) continue;
+            if (!closed || order.Count < 2) continue;
+            // An ordinary tunnel, its two sides joined across its mouths, is a hall too (2026-12-10, Anders: "Där det
+            // ska vara öppet. Och ingångar där det ska vara ingångar"): walls along its sides, its mouths the entrances.
+            // Not one whose mouths the map draws with tags (a covered passage under a deck, TaggedMouths) nor one with
+            // a side drawn with triangles of its own: those keep their own rules. The same rule as TvTown.UnderpassRings.
+            if (order.Count == 2 && (TaggedSide(layer, lines[order[0]]) || TaggedSide(layer, lines[order[1]])
+                || gapsAt.Exists(a => NearTag(tags, (ends[a] + ends[join[a]]) / 2f, 4f))
+                || Branches(lines, order, ends) || gapsAt.Exists(a => Continues(order, ends, a, join[a]))
+                || Bends(lines[order[0]]) > 0.5f || Bends(lines[order[1]]) > 0.5f)) continue;
             // Only real openings are entrances: two lines whose ends touch (under a metre apart) are one wall drawn in
             // two pieces. Any number of entrances, one or more (2026-12-08, Anders: one entrance and a room, or a way
             // in, a hall and a way out, is a hall too; it takes the shape the map draws). The same rules as the 3D
@@ -282,6 +306,29 @@ public static class Tunnels
                         if ((layer.At(x, y) & MapImport.WorldCell.BaseMask) == MapImport.WorldCell.Building) under++;
                     }
                 if (all == 0 || under * 2 >= all) continue;
+                // A passage through a house (houses along both its sides outside, the way itself kept open by the
+                // import) is a way of the old kind too (Tranås 1327,1968)
+                if (order.Count == 2)
+                {
+                    int house = 0, beside = 0;
+                    foreach (int o in order)
+                    {
+                        Vector2[] c = lines[o];
+                        for (int q = 0; q + 1 < c.Length; q++)
+                        {
+                            Vector2 d = c[q + 1] - c[q];
+                            if (d.magnitude < 0.5f) continue;
+                            Vector2 m = (c[q] + c[q + 1]) / 2f, nrm = new Vector2(-d.y, d.x).normalized * 2f;
+                            foreach (Vector2 pt in new[] { m + nrm, m - nrm })
+                            {
+                                if (InOutline(outline, pt.x, pt.y)) continue;
+                                beside++;
+                                if ((layer.At(pt.x, pt.y) & MapImport.WorldCell.BaseMask) == MapImport.WorldCell.Building) house++;
+                            }
+                        }
+                    }
+                    if (beside > 0 && house * 2 >= beside) continue;
+                }
             }
             // Each wall the lines between two entrances, joined (gapsAt[o] is the end of line order[o] that the next
             // line joins)
@@ -308,12 +355,96 @@ public static class Tunnels
             halls.Add(arcs);
             drop.AddRange(order);
         }
+        // A piece drawn again over a hall's wall goes with it (as TvTown.UnderpassRings drops it): left alone it was
+        // taken for a level edge, a wall across the street beside the hall (2026-12-10, Oslo 3753,2264)
+        int walls = drop.Count;
+        for (int i = 0; i < n; i++)
+            if (!drop.Contains(i))
+                for (int d = 0; d < walls; d++)
+                    if (Lies(lines[i], lines[drop[d]])) { drop.Add(i); break; }
         drop.Sort();
         for (int i = drop.Count - 1; i >= 0; i--)
         {
             sides.RemoveAt(drop[i]);
             lines.RemoveAt(drop[i]);
         }
+    }
+
+    // Another tunnel line ending within 2 m of the two sides: a branch or a crossing (Tranås: a passage forking
+    // under the houses), whose ways would be walled off from it; it keeps the old ways
+    static bool Branches(List<Vector2[]> lines, List<int> order, Vector2[] ends)
+    {
+        for (int e = 0; e < ends.Length; e++)
+        {
+            if (order.Contains(e / 2)) continue;
+            foreach (int o in order)
+            {
+                Vector2[] c = lines[o];
+                for (int q = 0; q + 1 < c.Length; q++)
+                {
+                    Vector2 ab = c[q + 1] - c[q];
+                    float t = ab.sqrMagnitude < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(ends[e] - c[q], ab) / ab.sqrMagnitude);
+                    if (Vector2.Distance(ends[e], c[q] + ab * t) < 2f) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Another tunnel line ending in or just out from a mouth: the tunnel goes on there (Bergen 1030,285: a tunnel
+    // drawn in two pieces end to end), and the two would be walled off from each other at the joint
+    static bool Continues(List<int> order, Vector2[] ends, int a, int b)
+    {
+        Vector2 m = (ends[a] + ends[b]) / 2f;
+        float r = Mathf.Max(8f, Vector2.Distance(ends[a], ends[b]) + 4f);
+        for (int e = 0; e < ends.Length; e++)
+            if (!order.Contains(e / 2) && Vector2.Distance(ends[e], m) <= r) return true;
+        return false;
+    }
+
+    // How far a line bends off the straight line between its ends (m). A tunnel with a bent side stays a way of the
+    // old kind: the 3D world builds every tunnel as a straight tube from mouth to mouth (TvTown.PairSides), so only a
+    // straight one has its walls on the dashed lines in both (2026-12-10: two in Bergen, 2 and 3 m off, one in Oslo,
+    // 0.9 m; the rest under half a metre)
+    static float Bends(Vector2[] c)
+    {
+        Vector2 a = c[0], ab = c[c.Length - 1] - a;
+        float worst = 0f;
+        foreach (Vector2 p in c)
+        {
+            float u = ab.sqrMagnitude < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+            worst = Mathf.Max(worst, Vector2.Distance(p, a + ab * u));
+        }
+        return worst;
+    }
+
+    // A tunnel side the map draws with triangles of its own (ISSprOM 512.2): a mouth of a covered passage
+    static bool TaggedSide(MapImport.WorldLayer layer, Vector2[] c)
+    {
+        if (layer?.lines == null) return false;
+        Vector2 a = c[0], b = c[c.Length - 1];
+        foreach (MapImport.WorldLine l in layer.lines)
+        {
+            if (l.tags == 0 || l.xy == null || l.xy.Length < 4) continue;
+            Vector2 w0 = new Vector2(l.xy[0], l.xy[1]), w1 = new Vector2(l.xy[l.xy.Length - 2], l.xy[l.xy.Length - 1]);
+            if ((Vector2.Distance(a, w0) < 0.3f && Vector2.Distance(b, w1) < 0.3f) || (Vector2.Distance(a, w1) < 0.3f && Vector2.Distance(b, w0) < 0.3f))
+                return true;
+        }
+        return false;
+    }
+
+    // A tag line (multi-level, ISSprOM 512.2) passing within r of p
+    static bool NearTag(List<Tag> tags, Vector2 p, float r)
+    {
+        if (tags == null) return false;
+        foreach (Tag t in tags)
+            for (int i = 0; i + 1 < t.points.Length; i++)
+            {
+                Vector2 a = t.points[i], ab = t.points[i + 1] - a;
+                float u = ab.sqrMagnitude < 1e-6f ? 0f : Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude);
+                if (Vector2.Distance(p, a + ab * u) <= r) return true;
+            }
+        return false;
     }
 
     // The point half way along a line
