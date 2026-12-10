@@ -78,6 +78,17 @@ public class AStarPathfinder
     private TwoLevels levels;
     private Vector2Int levelOffset;
     public int startLevel = -1;   // the level at the start, -1 = from the start cell
+    // The node at the start (GridSteps, whole-grid number): the spot of a piece of the start cell cut by a wall, when the
+    // runner is on that side; -1 = the cell's own spot
+    public int startNode = -1;
+
+    // The search state to start from: the extra node startNode when it is in the start cell
+    private int StartExtra(Vector2Int start, int cellCount)
+    {
+        if (startNode < 0 || ExtraStates == 0 || startNode < steps.CellCount || startNode >= steps.CellCount + steps.ExtraCount) return -1;
+        if (!ExtraCell(startNode, out int x, out int y) || x != start.x || y != start.y) return -1;
+        return cellCount + startNode - steps.CellCount;
+    }
 
     // The walls as lines (GridSteps, maps imported since 2026-12-02): a step that crosses one is not taken. A search on a
     // piece of a bigger grid gives the whole grid's steps and where the piece starts.
@@ -88,6 +99,102 @@ public class AStarPathfinder
     {
         steps = gridSteps;
         stepOffset = offset;
+    }
+
+    // The spots of the pieces of cells cut by walls (GridSteps extra nodes, maps imported since 2026-12-10): searched as
+    // places of their own, after the cells (state = cells + extra node number)
+    private int ExtraStates => steps != null && steps.HasPieces ? steps.ExtraCount : 0;
+
+    // The cell of this search (its own coordinates) an extra node is in; false when outside the searched piece
+    private bool ExtraCell(int node, out int x, out int y)
+    {
+        Vector2Int c = steps.CellPos(node);
+        x = c.x - stepOffset.x;
+        y = c.y - stepOffset.y;
+        return x >= 0 && y >= 0 && x < width && y < height;
+    }
+
+    // The cost of a step between two spots (in cells) at the speed of where it goes, on the slope of its direction
+    private float SpotStep(Vector2 a, Vector2 b, float speed, int fromX, int fromY, int dx, int dy, float[][,] slopes)
+    {
+        float slope = 1f;
+        if (dx != 0 || dy != 0)
+        {
+            int d = GridSteps.Direction(dx, dy);
+            if (slopes[d] != null) slope = slopes[d][fromY, fromX];
+        }
+        return Vector2.Distance(a, b) / speed / slope;
+    }
+
+    // A step to or from an extra node: its links, or (from a cell's own spot) the extra nodes beside it. state: the
+    // search's number for where the step starts (a cell, or cells + e); fills stepNext/X/Y/Cost.
+    private readonly List<int> stepNext = new List<int>(), stepX = new List<int>(), stepY = new List<int>();
+    private readonly List<float> stepCost = new List<float>();
+
+    private void Add(int next, int x, int y, float cost)
+    {
+        stepNext.Add(next);
+        stepX.Add(x);
+        stepY.Add(y);
+        stepCost.Add(cost);
+    }
+
+    private void ExtraSteps(int state, int cellCount, float[,] grid, float[][,] slopes)
+    {
+        stepNext.Clear();
+        stepX.Clear();
+        stepY.Clear();
+        stepCost.Clear();
+        int n = steps.CellCount;
+        int ox = stepOffset.x, oy = stepOffset.y;
+        int fromX, fromY, fromNode;
+        if (state < cellCount)
+        {
+            fromX = state % width;
+            fromY = state / width;
+            fromNode = (fromY + oy) * steps.cols + fromX + ox;
+            Vector2 a = steps.SpotOf(fromNode);
+            foreach (int e in steps.ExtrasBeside(fromNode))
+            {
+                // (a cell closed for this search closes its pieces too; none on a tunnel or a bridge, whose levels
+                // are its cells')
+                if (!ExtraCell(e, out int x, out int y) || grid[y, x] <= 0.01f || OnWay(x, y)) continue;
+                Add(cellCount + e - n, x, y, SpotStep(a, steps.SpotOf(e), steps.ExtraSpeed(e), fromX, fromY, x - fromX, y - fromY, slopes));
+            }
+            return;
+        }
+        fromNode = n + state - cellCount;
+        if (!ExtraCell(fromNode, out fromX, out fromY) || OnWay(fromX, fromY)) return;
+        Vector2 from = steps.SpotOf(fromNode);
+        steps.ExtraLinks(fromNode, out int[] to, out int i0, out int i1);
+        for (int i = i0; i < i1; i++)
+        {
+            int t = to[i];
+            if (t < n)
+            {
+                int x = t % steps.cols - ox, y = t / steps.cols - oy;
+                if (x < 0 || y < 0 || x >= width || y >= height) continue;
+                float speed = grid[y, x];
+                if (speed <= 0.01f || OnWay(x, y)) continue;
+                Add(y * width + x, x, y, SpotStep(from, steps.SpotOf(t), speed, fromX, fromY, x - fromX, y - fromY, slopes));
+            }
+            else
+            {
+                if (!ExtraCell(t, out int x, out int y) || grid[y, x] <= 0.01f || OnWay(x, y)) continue;
+                Add(cellCount + t - n, x, y, SpotStep(from, steps.SpotOf(t), steps.ExtraSpeed(t), fromX, fromY, x - fromX, y - fromY, slopes));
+            }
+        }
+    }
+
+    // A cell (this search's coordinates) of a tunnel or a bridge
+    private bool OnWay(int x, int y) => levels != null && levels.IsWay(x + levelOffset.x, y + levelOffset.y);
+
+    // The cell of a search state (a cell, or an extra node's cell)
+    private Vector2Int StateCell(int state, int cellCount)
+    {
+        if (state < cellCount) return new Vector2Int(state % width, state / width);
+        ExtraCell(steps.CellCount + state - cellCount, out int x, out int y);
+        return new Vector2Int(x, y);
     }
 
     public void UseLevels(TwoLevels twoLevels, Vector2Int offset)
@@ -248,7 +355,7 @@ public class AStarPathfinder
         if (!IsInsideGrid(start) || !IsInsideGrid(goal)) return null;
         if (levels != null)
         {
-            SearchBuffers levelBuffers = TakeBuffers(ref spareLevelBuffers, 2 * width * height);
+            SearchBuffers levelBuffers = TakeBuffers(ref spareLevelBuffers, 2 * width * height + ExtraStates);
             try
             {
                 levelG = levelBuffers.g;
@@ -263,7 +370,7 @@ public class AStarPathfinder
             }
         }
 
-        SearchBuffers buffers = TakeBuffers(ref spareBuffers, width * height);
+        SearchBuffers buffers = TakeBuffers(ref spareBuffers, width * height + ExtraStates);
         try
         {
             gScore = buffers.g;
@@ -322,7 +429,7 @@ public class AStarPathfinder
                                                      List<(Vector2Int, Vector2Int)> blockedEdges)
     {
         int cellCount = width * height;
-        for (int i = 0; i < cellCount; i++)
+        for (int i = 0; i < cellCount + ExtraStates; i++)
         {
             gScore[i] = float.PositiveInfinity;
             cameFrom[i] = -1;
@@ -338,6 +445,8 @@ public class AStarPathfinder
 
         int startIndex = start.y * width + start.x;
         int goalIndex = goal.y * width + goal.x;
+        int startExtra = StartExtra(start, cellCount);
+        if (startExtra >= 0) startIndex = startExtra;
 
         gScore[startIndex] = 0;
         HeapPush(startIndex, 0);
@@ -348,6 +457,12 @@ public class AStarPathfinder
             int current = HeapPop();
             int cx = current % width;
             int cy = current / width;
+            if (current >= cellCount)
+            {
+                Vector2Int at = StateCell(current, cellCount);
+                cx = at.x;
+                cy = at.y;
+            }
             float currentG = gScore[current];
 
             // En cell kan ligga flera gånger i kön. Hoppa över poster som har blivit omsprungna av en billigare väg.
@@ -355,6 +470,24 @@ public class AStarPathfinder
                 continue;
 
             if (current == goalIndex) return ReconstructPath(current);
+
+            if (ExtraStates > 0)
+            {
+                if (current >= cellCount && cy * width + cx == goalIndex) return ReconstructPath(current);
+                ExtraSteps(current, cellCount, grid, slopes);
+                for (int k = 0; k < stepNext.Count; k++)
+                {
+                    int next = stepNext[k];
+                    float tentative = currentG + stepCost[k];
+                    if (tentative < gScore[next])
+                    {
+                        cameFrom[next] = current;
+                        gScore[next] = tentative;
+                        HeapPush(next, tentative + Estimate(stepX[k], stepY[k], goal));
+                    }
+                }
+                if (current >= cellCount) continue;
+            }
 
             for (int d = 0; d < 8; d++)
             {
@@ -419,6 +552,8 @@ public class AStarPathfinder
         int ox = levelOffset.x, oy = levelOffset.y;
         int firstLevel = startLevel >= 0 ? startLevel : levels.StartLevel(start.x + ox, start.y + oy);
         int startState = start.y * width + start.x + (firstLevel > 0 ? cellCount : 0);
+        int startExtra = StartExtra(start, cellCount);
+        if (startExtra >= 0 && firstLevel <= 0) startState = startExtra + cellCount;
         int goalIndex = goal.y * width + goal.x;
         levelG[startState] = 0;
         HeapPush(startState, 0);
@@ -427,10 +562,24 @@ public class AStarPathfinder
         {
             float currentF = heapKeys[0];
             int state = HeapPop();
-            int level = state >= cellCount ? 1 : 0;
-            int current = state - level * cellCount;
-            int cx = current % width;
-            int cy = current / width;
+            // States: cells on the ground, cells on the way (tunnel, bridge), then the extra nodes (on the ground)
+            bool extra = state >= 2 * cellCount;
+            int level = !extra && state >= cellCount ? 1 : 0;
+            int current;
+            int cx, cy;
+            if (extra)
+            {
+                Vector2Int at = StateCell(state - cellCount, cellCount);
+                cx = at.x;
+                cy = at.y;
+                current = cy * width + cx;
+            }
+            else
+            {
+                current = state - level * cellCount;
+                cx = current % width;
+                cy = current / width;
+            }
             float currentG = levelG[state];
             if (currentF > currentG + Estimate(cx, cy, goal) + 0.0001f && state != startState)
                 continue;
@@ -439,12 +588,40 @@ public class AStarPathfinder
                 var path = new List<Vector2Int>();
                 while (state >= 0)
                 {
-                    int cell = state % cellCount;
-                    path.Add(new Vector2Int(cell % width, cell / width));
+                    path.Add(state >= 2 * cellCount ? StateCell(state - cellCount, cellCount) : new Vector2Int(state % cellCount % width, state % cellCount / width));
                     state = levelFrom[state];
                 }
                 path.Reverse();
                 return path;
+            }
+
+            if (ExtraStates > 0 && level == 0)
+            {
+                // (a ground state is a cell; an extra state is cells + e in ExtraSteps' numbering)
+                ExtraSteps(extra ? state - cellCount : current, cellCount, grid, slopes);
+                for (int k = 0; k < stepNext.Count; k++)
+                {
+                    int next = stepNext[k], x = stepX[k], y = stepY[k];
+                    int nextState = next >= cellCount ? next + cellCount : next;
+                    // A diagonal step goes past the two cells beside it: no slipping between the levels at a corner
+                    if (x != cx && y != cy &&
+                        (!levels.Step(cx + ox, cy + oy, 0, x + ox, cy + oy, out _) || !levels.Step(cx + ox, cy + oy, 0, cx + ox, y + oy, out _)))
+                        continue;
+                    if (next < cellCount)
+                    {
+                        // onto a tunnel or a bridge only as its levels allow
+                        if (!levels.Step(cx + ox, cy + oy, 0, x + ox, y + oy, out int lv)) continue;
+                        if (lv > 0) nextState = next + cellCount;
+                    }
+                    float tentative = currentG + stepCost[k];
+                    if (tentative < levelG[nextState])
+                    {
+                        levelFrom[nextState] = state;
+                        levelG[nextState] = tentative;
+                        HeapPush(nextState, tentative + Estimate(x, y, goal));
+                    }
+                }
+                if (extra) continue;
             }
 
             for (int d = 0; d < 8; d++)
@@ -534,7 +711,7 @@ public class AStarPathfinder
         var totalPath = new List<Vector2Int>();
         while (current >= 0)
         {
-            totalPath.Add(new Vector2Int(current % width, current / width));
+            totalPath.Add(StateCell(current, width * height));
             current = cameFrom[current];
         }
         totalPath.Reverse();

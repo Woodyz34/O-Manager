@@ -38,6 +38,10 @@ namespace MapImport
         public Dictionary<int, (float x, float y)> offsets;
         // The walls StepWalls found (x0, y0, x1, y1 in cells, cell (c, r) spans c..c+1, r..r+1); not saved, for checks
         public List<double[]> walls;
+        // Cells a wall cuts into pieces (StepWalls, 2026-12-10): which piece each small cell is in, and a runner spot of
+        // its own for each piece other than the one the cell's spot is in (a strip between two walls narrower than a
+        // cell); null on grids made without it
+        public List<StepWalls.PieceCell> pieceCells;
 
         public float Speed(int row, int col) => speed[row * cols + col];
     }
