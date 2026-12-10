@@ -105,6 +105,98 @@ namespace MapImport
 
         void AddObject(MapObject obj, MapSymbol s, ref int order)
         {
+            if (obj.kind == SymbolKind.Line)
+            {
+                // Railways and power lines are drawn the way the orienteering standards draw them, whatever the
+                // map file's own symbol says (white knockout dashes and missing pylon ticks gave other looks)
+                int major = SymbolRules.Isom2017Major(s);
+                if (major == 509) { AddRailway(obj, s, ref order); return; }
+                if (major == 510 || major == 511)
+                {
+                    AddObjectBody(obj, s, ref order);
+                    AddPylonTicks(obj, s, ref order);
+                    return;
+                }
+            }
+            AddObjectBody(obj, s, ref order);
+        }
+
+        // ---- Railway and power line, as on a printed map ----
+
+        // The map's black: the symbol's main colour when it is dark, else the darkest visible colour
+        int BlackColor(MapSymbol s)
+        {
+            int best = -1, bestSum = int.MaxValue;
+            for (int i = 0; i < map.colors.Count; i++)
+            {
+                MapColor c = map.colors[i];
+                if (c.invisible || c.maskSpot >= 0) continue;
+                int sum = c.r + c.g + c.b;
+                if (i == s.mainColor && sum < 200) return i;
+                if (sum < bestSum) { bestSum = sum; best = i; }
+            }
+            return best;
+        }
+
+        // Plain white that paints over whatever is below (not the knockout white of some OOM maps)
+        const int PlainWhite = -2;
+        readonly MapColor plainWhite = new MapColor { r = 255, g = 255, b = 255 };
+        MapColor Col(int i) => i == PlainWhite ? plainWhite : map.colors[i];
+
+        // Black line 0.8 mm with white dashes 0.4 mm wide, like rails and sleepers seen from above
+        const double RailWidth = 0.8, RailWhiteWidth = 0.4, RailDash = 0.75, RailGap = 0.75;
+
+        void AddRailway(MapObject obj, MapSymbol s, ref int order)
+        {
+            int black = BlackColor(s);
+            if (black < 0) return;
+            foreach (double[] part in obj.parts)
+            {
+                if (part.Length < 4) continue;
+                double[] p = part;
+                Add(black, () =>
+                {
+                    StrokePaper(p, RailWidth, black, false);
+                    foreach (double[] dash in Dashes(p, RailDash, RailGap)) StrokePaper(dash, RailWhiteWidth, PlainWhite, false);
+                }, ref order);
+            }
+        }
+
+        // Short lines across a power line at every pylon, 1.8 mm long, about every 20 mm (not when the symbol has its own)
+        const double PylonLength = 1.8, PylonSpacing = 20, PylonLineWidth = 0.25;
+
+        void AddPylonTicks(MapObject obj, MapSymbol s, ref int order)
+        {
+            if (HasMidSymbols(s)) return;
+            int black = BlackColor(s);
+            if (black < 0) return;
+            var tick = new SymbolElement
+            {
+                type = SymbolElement.ElementType.Line,
+                color = black,
+                lineWidth = PylonLineWidth,
+                x = new[] { 0.0, 0.0 },
+                y = new[] { -PylonLength / 2, PylonLength / 2 }
+            };
+            foreach (double[] part in obj.parts)
+            {
+                if (part.Length < 4) continue;
+                List<(double x, double y, double a)> spots = AlongLine(part, PylonSpacing, 1, 0);
+                Add(black, () => { foreach (var sp in spots) DrawElement(tick, sp.x, sp.y, sp.a); }, ref order);
+            }
+        }
+
+        static bool HasMidSymbols(MapSymbol s)
+        {
+            if (s.line != null && s.line.midElements != null && s.line.midElements.Count > 0) return true;
+            if (s.parts != null)
+                foreach (MapSymbol part in s.parts)
+                    if (part.line != null && part.line.midElements != null && part.line.midElements.Count > 0) return true;
+            return false;
+        }
+
+        void AddObjectBody(MapObject obj, MapSymbol s, ref int order)
+        {
             if (s.parts != null && s.parts.Count > 0)
             {
                 foreach (MapSymbol part in s.parts)
@@ -744,7 +836,7 @@ namespace MapImport
                     }
                 }
                 if (!any) continue;
-                MapColor c = map.colors[color];
+                MapColor c = Col(color);
                 int row = py * width;
                 for (int x = x0; x <= x1; x++)
                 {
@@ -759,7 +851,7 @@ namespace MapImport
         void BlendPixel(int x, int y, int color, float a)
         {
             if (x < 0 || y < 0 || x >= width || y >= height) return;
-            Put(y * width + x, map.colors[color], a);
+            Put(y * width + x, Col(color), a);
         }
     }
 }
