@@ -16,6 +16,8 @@ public class TvHeights
     public float cell, minx, miny;      // minx, miny: the centre of cell (0, 0), in the game's map coordinates
     public int rows, cols;
     public float[] h;                   // rows * cols, row 0 at the south; null = no heights
+    public TvHeights land;              // a town's: the land as the contours give it, before its streets were evened
+                                        // out (RunTownLevels); under a bridge it is the ground far below the deck
 
     public static TvHeights Read(byte[] grid)
     {
@@ -477,6 +479,8 @@ public partial class TvWorldBuilder
     }
 
     float BaseHeight(float x, float z) => input.heights != null ? input.heights.At(input.centerE + x, input.centerN + z) : 0f;
+    // The land under a bridge: the contours' own heights, not the street's over them
+    float LandHeight(float x, float z) => input.heights?.land != null ? input.heights.land.At(input.centerE + x, input.centerN + z) - baseHeight : Plain(x, z);
 
     // Distance from (px, pz) to the stretch a-b, and the nearest point on it
     static float DistSeg(float px, float pz, float ax, float az, float bx, float bz, out float qx, out float qz)

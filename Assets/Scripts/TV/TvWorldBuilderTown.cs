@@ -1340,7 +1340,10 @@ public partial class TvWorldBuilder
                 // where the land rises to the deck
                 if (WideOpening(p))
                 {
-                    if (under && a <= p.half + 0.6f) F[k] = Math.Min(Plain(x, z), p.RoofAt(t) - 0.6f);
+                    // (the land as the contours give it: the town's heights there are the bridge's deck over it)
+                    // (flat across: the land along its middle; 2026-12-11, Anders under the Carignano bridge: "Hela det här
+                    // området ska vara öppet ... jättefint platt golv")
+                    if (under && a <= p.half + 0.6f) F[k] = Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - 0.6f);
                     if (a <= p.half + 0.6f || !under) return;
                 }
                 if (under && a <= p.half + 0.6f) { F[k] = floor; return; }

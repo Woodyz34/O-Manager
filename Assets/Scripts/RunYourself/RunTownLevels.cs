@@ -319,10 +319,12 @@ public static class RunTownLevels
         int bridgeCells = 0;
         foreach (int k in sc)
         {
-            target[k] = sh[k];
-            if (Math.Abs(sh[k] - g.h[k]) > 1.5f) bridgeCells++;
+            // (only a street standing over the land is a bridge: one the streets alone would put under the land is a
+            // street among houses whose own contours are not drawn, and keeps to the land's; 2026-12-11, Anders at
+            // 2954,1649: a heap in an alley, the north half of it let down 3 m to another street's level)
+            if (sh[k] - g.h[k] > 1.5f) { target[k] = sh[k]; bridgeCells++; }
         }
-        bool Bridge(int k) => Street(k) && Math.Abs(sh[k] - g.h[k]) > 1.5f;
+        bool Bridge(int k) => Street(k) && sh[k] - g.h[k] > 1.5f;
         foreach (int k in active)
         {
             int i = k % C, j = k / C;
@@ -470,7 +472,7 @@ public static class RunTownLevels
         }
         log?.Invoke($"biggest change at {E(at % C):0},{N(at / C):0} ({kind[at]}), {over2} cells moved over 2 m");
         log?.Invoke($"town levels: {active.Count} cells worked out, {tops.Count} tunnel and hall mouths ({lifted} short of room at first), biggest change {moved:0.0} m");
-        return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h };
+        return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h, land = g };
     }
 
     static double Det3(double[,] m) => m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])
