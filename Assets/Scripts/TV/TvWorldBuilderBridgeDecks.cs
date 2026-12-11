@@ -73,13 +73,13 @@ public partial class TvWorldBuilder
         lock (viaductCache)
         {
             if (viaductCache.TryGetValue(town, out List<ViaductDeck> v)) return v;
-            v = MakeViaducts(town, input.heights);
+            v = MakeViaducts(town, input.heights, input.layer);
             viaductCache.Add(town, v);
             return v;
         }
     }
 
-    static List<ViaductDeck> MakeViaducts(TvTown town, TvHeights heights)
+    static List<ViaductDeck> MakeViaducts(TvTown town, TvHeights heights, MapImport.WorldLayer layer)
     {
         var result = new List<ViaductDeck>();
         int n = town.tunnels.Count;
@@ -211,6 +211,17 @@ public partial class TvWorldBuilder
                         ys.Add(heights.At(ex + ux[i] * dir * d - uz[i] * half[i] * o, ez + uz[i] * dir * d + ux[i] * half[i] * o));
                 return Median(ys);
             }
+            // The street over a tunnel near one end, along its middle
+            float Over(int i, bool atA)
+            {
+                var ys = new List<float>();
+                for (float d = 1f; d <= 3f; d += 0.5f)
+                {
+                    float t = atA ? d : len[i] - d;
+                    ys.Add(heights.At(ax[i] + ux[i] * t, az[i] + uz[i] * t));
+                }
+                return Median(ys);
+            }
             // A bridge over open space only: some mouth opens well below the deck (else the tunnels keep their own
             // roofs, with the road raised over them as before)
             float open = 0f;
@@ -266,6 +277,24 @@ public partial class TvWorldBuilder
             foreach (int i in m)
             {
                 float ra = Deck(ax[i], az[i]), rb = Deck(bx[i], bz[i]), ga = Out(i, true), gb = Out(i, false);
+                if (m.Count == 1 && half[i] <= 4f)
+                {
+                    // A lone one: the way over it may run along it (ML test, T0: a bridge from the street into a house),
+                    // so its roof at each end is the street there, as the town's heights give it, and the street meets it
+                    // at the same level (2026-12-11, Anders: "det får inte vara 1 meter hack i vägen")
+                    ra = Over(i, true); rb = Over(i, false);
+                    // and nowhere under the street it passes under on its way (the bridge over its middle)
+                    float lift = 0f;
+                    for (float t = 1f; t < len[i] - 1f; t += 1f)
+                    {
+                        double pe = ax[i] + ux[i] * t, pn = az[i] + uz[i] * t;
+                        // (only a street over it: not a house or a yard it passes under)
+                        if (layer == null || (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
+                        lift = Math.Max(lift, heights.At(pe, pn) - (ra + (rb - ra) * t / len[i]));
+                    }
+                    lift = Math.Min(lift, 3f);
+                    ra += lift; rb += lift;
+                }
                 var vt = bridge ? new ViaductTunnel
                 {
                     ae = ax[i], an = az[i], be = bx[i], bn = bz[i], roofA = ra, roofB = rb,

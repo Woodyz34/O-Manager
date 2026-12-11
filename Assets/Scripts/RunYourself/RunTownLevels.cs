@@ -178,14 +178,25 @@ public static class RunTownLevels
             if (half > 4f && (flags & TvTown.TunnelTagged) != 0) continue;
             // Only a street over it is lifted: a way under a house (the map's grey-white over a dotted tunnel) has the
             // house's own storey for its roof
-            if (street < top.Count / 2) continue;
+            bool underHouse = street < top.Count / 2;
             foreach (float sign in new[] { -1f, 1f })
             {
                 float ex = sign < 0f ? ax : bx, ez = sign < 0f ? az : bz;
                 var m = new List<int>();
                 Along(new[] { ex + ux * sign * 2f, ez + uz * sign * 2f, ex + ux * sign * 4.5f, ez + uz * sign * 4.5f }, half * 0.7f,
                       (k, t, d) => { if (kind[k] != House && kind[k] != Water) m.Add(k); });
-                if (top.Count > 0 && m.Count > 0) { tops.Add(top.ToArray()); mouths.Add(m.ToArray()); }
+                // The street over it near this mouth (a long tunnel climbs: 2026-12-11, ML test T0, a covered stair up under
+                // the end of the Carignano bridge, its upper mouth at the street beyond: the bridge over that mouth must
+                // clear it, not the middle of the stair far below)
+                var near = new List<int>();
+                if (len > 12f)
+                {
+                    float t0 = sign < 0f ? 1f / len : (len - 7f) / len, t1 = sign < 0f ? 7f / len : 1f - 1f / len;
+                    Along(new[] { ax, az, bx, bz }, half, (k, t, d) => { if (t >= t0 && t <= t1 && Street(k)) near.Add(k); });
+                }
+                if (underHouse && near.Count < 3) continue;
+                int[] over = near.Count >= 3 ? near.ToArray() : top.ToArray();
+                if (over.Length > 0 && m.Count > 0) { tops.Add(over); mouths.Add(m.ToArray()); }
             }
         }
         foreach (TvTown.Hall hall in town.halls)
@@ -323,7 +334,10 @@ public static class RunTownLevels
         var pullT = new float[n];
         int lifted = 0;
         const float Omega = 1.85f;
-        for (int round = 0; round < 4; round++)
+        // (Once short of room a tunnel stays held: each round its street and mouths are pulled half the shortfall each,
+        // on the heights as they then stand, so they meet at its full height instead of swinging past it and back)
+        var held = new bool[tops.Count];
+        for (int round = 0; round < 6; round++)
         {
             // Each tunnel that lacks room pulls its street up and its mouths down (on the heights as they now stand)
             Array.Clear(pullW, 0, n);
@@ -332,16 +346,22 @@ public static class RunTownLevels
             for (int q = 0; q < tops.Count; q++)
             {
                 float top = Mean(h, tops[q]), mouth = Mean(h, mouths[q]);
-                if (top - mouth >= Under - 0.05f) continue;
-                // More than a storey short: the map's heights there are not this tunnel's (left as they are)
-                if (top - mouth < Under - 6f) continue;
-                short_++;
-                foreach (int k in tops[q]) { pullW[k] += Pull; pullT[k] += Pull * (mouth + Under); }
-                foreach (int k in mouths[q]) { pullW[k] += Pull; pullT[k] += Pull * (top - Under); }
+                float lack = Under - (top - mouth);
+                if (!held[q])
+                {
+                    if (lack <= 0.05f) continue;
+                    // More than a storey short: the map's heights there are not this tunnel's (left as they are)
+                    if (lack > 6f) continue;
+                    held[q] = true;
+                }
+                if (lack > 0.05f) short_++;
+                float up = Math.Max(0f, lack) / 2f;
+                foreach (int k in tops[q]) { pullW[k] += Pull; pullT[k] += Pull * (h[k] + up); }
+                foreach (int k in mouths[q]) { pullW[k] += Pull; pullT[k] += Pull * (h[k] - up); }
             }
             if (round == 0) lifted = short_;
             if (round > 0 && short_ == 0) break;
-            for (int it = 0; it < (round == 0 ? 120 : 60); it++)
+            for (int it = 0; it < (round == 0 ? 120 : 80); it++)
             {
                 for (int a = 0; a < act.Length; a++)
                 {
