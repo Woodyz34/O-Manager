@@ -606,6 +606,9 @@ public partial class TvWorldBuilder
         float[] best = null;
         float bestD = 8f;
         TvTown t = input.town;
+        // Straight out the mouth is walled in close by: stairs beside it may be the way up (else a straight way is kept,
+        // Oslo 7506,5563: its ramp turned onto stairs at the side and its wall stood across the way on)
+        bool cramped = OpenAlong(x, z, dx, dz, RampWant) < 6f;
         if (t != null)
             foreach (float[] raw in t.stairs)
             {
@@ -621,7 +624,7 @@ public partial class TvWorldBuilder
                     // (stairs starting right at the mouth may turn off to the side: ML test south hall, the stairs
                     // from the entrance's walled pit run along the hall's wall, 2026-12-11)
                     float lead = (fx - nx0) * dx + (fz - nz0) * dz, flen = (float)Math.Sqrt((fx - nx0) * (fx - nx0) + (fz - nz0) * (fz - nz0));
-                    bool beside = d < 3.5f && lead > -0.5f * flen;
+                    bool beside = cramped && d < 3.5f && lead > -0.5f * flen;
                     if ((lead < 0.3f && !beside) || (fx - x) * dx + (fz - z) * dz < 1f) continue;
                     bestD = d;
                     best = new[] { nx0, nz0, fx, fz };
