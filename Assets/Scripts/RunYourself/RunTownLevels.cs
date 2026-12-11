@@ -1,0 +1,313 @@
+using System;
+using System.Collections.Generic;
+using MapImport;
+
+// One height for the whole town at once (2026-12-11, Anders on the ML test map round the Ponte di Carignano: "Du måste
+// ha ett samspel med alla olika faktorer ... Du kan inte bara sätta en tunnel på ett ställe och tro att det här är
+// perfekta höjden för det"). Before this, every 3D piece set the heights one thing at a time: the contours gave the
+// ground, the stairs took their ends from it, and only then did a tunnel lift the road over it 3 m. Nothing could go
+// back, so the difference landed as a cliff at the last metre and the stairs ran flat and then dropped.
+//
+// Here the whole map's height grid (RunGround: after the contours and the terraces) is worked out again as one sum,
+// each cell pulled by what it is:
+//  - open land, forest and yards keep close to the contours (they hold the map's slope);
+//  - paving and stairs are pulled only a little towards the contours (a sprint map leaves the contours off its streets
+//    to read well) and strongly towards their neighbours: even, no bumps, the climb spread along them;
+//  - a bridge's deck is even and straight between its ends, whatever the ground under it;
+//  - the map's walls, cliffs and banks are the only places the height may jump;
+//  - over a tunnel or an underpass hall the street lies at least a roof and a slab above the ground at its mouths:
+//    where it does not, the street over it is lifted and the ground at the mouths lowered, each half way, and the
+//    streets and stairs round about follow both through the sum.
+// Every 3D piece then reads the same ground, so its stairs and tunnels start from heights that already fit together.
+public static class RunTownLevels
+{
+    // The weights: how hard a cell keeps to the contours (Keep) and to its neighbours (Even)
+    const float KeepLand = 1f, EvenLand = 0.3f;
+    const float KeepYard = 1f, EvenYard = 0.4f;
+    const float KeepPaved = 0.03f, EvenPaved = 3f;
+    const float KeepStairs = 0.03f, EvenStairs = 1.5f;
+    const float KeepHouse = 0.5f, EvenHouse = 0.5f;
+    const float EvenDeck = 6f;
+    const float EvenAtWall = 0.01f;
+    const float Beside = 0.05f;
+    const float MaxMove = 3f, MaxMoveTunnel = 5f;   // m: at most this far from the contours' height         // between a street and the land or houses beside it     // across a wall, cliff or bank: free to jump
+    const float Under = 4.0f;           // m: a tunnel's roof (TvWorldBuilder.TunnelRoof 3.4) and its slab over the ground at its mouths
+    const float Pull = 40f;             // how hard a tunnel that lacks room pulls its street up and its mouths down
+    const float Reach = 30f;            // m: the land this far from the town's paving, stairs and tunnels is worked out too
+
+    const byte Land = 0, Yard = 1, Paved = 2, Stairs = 3, House = 4, Deck = 5, Water = 6;
+
+    public static TvHeights Apply(TvHeights g, WorldLayer layer, TvTown town, Action<string> log = null)
+    {
+        if (g == null || g.h == null || layer == null || town == null) return g;
+        int C = g.cols, R = g.rows;
+        float res = g.cell;
+        int n = C * R;
+        var kind = new byte[n];
+        var wall = new bool[n];
+        double E(int i) => g.minx + i * (double)res;
+        double N(int j) => g.miny + j * (double)res;
+
+        for (int j = 0; j < R; j++)
+            for (int i = 0; i < C; i++)
+            {
+                int b = layer.At(E(i), N(j)) & WorldCell.BaseMask;
+                kind[j * C + i] = b == WorldCell.Paved ? Paved : b == WorldCell.Building ? House : b == WorldCell.Water ? Water
+                    : b == WorldCell.Plot ? Yard : Land;
+            }
+
+        // Every cell within reach of a stretch (half: its half width)
+        void Along(float[] xy, float half, Action<int, float, float> each)
+        {
+            for (int q = 0; q + 3 < xy.Length; q += 2)
+            {
+                float ax = xy[q], az = xy[q + 1], bx = xy[q + 2], bz = xy[q + 3];
+                float dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+                int i0 = (int)Math.Floor((Math.Min(ax, bx) - half - g.minx) / res), i1 = (int)Math.Ceiling((Math.Max(ax, bx) + half - g.minx) / res);
+                int j0 = (int)Math.Floor((Math.Min(az, bz) - half - g.miny) / res), j1 = (int)Math.Ceiling((Math.Max(az, bz) + half - g.miny) / res);
+                for (int j = Math.Max(0, j0); j <= Math.Min(R - 1, j1); j++)
+                    for (int i = Math.Max(0, i0); i <= Math.Min(C - 1, i1); i++)
+                    {
+                        float px = (float)E(i), pz = (float)N(j);
+                        float t = l2 > 1e-6f ? Math.Max(0f, Math.Min(1f, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0f;
+                        float qx = ax + dx * t - px, qz = az + dz * t - pz;
+                        if (qx * qx + qz * qz <= half * half) each(j * C + i, t, (float)Math.Sqrt(qx * qx + qz * qz));
+                    }
+            }
+        }
+
+        for (int s = 0; s < town.stairs.Count; s++)
+        {
+            float w = s < town.stairWidths.Count && town.stairWidths[s] > 0.5f ? town.stairWidths[s] : 2f;
+            Along(town.stairs[s], Math.Max(res * 0.6f, w / 2f), (k, t, d) => { if (kind[k] != Water) kind[k] = Stairs; });
+        }
+        for (int s = 0; s < town.bridges.Count; s++)
+        {
+            float w = s < town.bridgeWidths.Count && town.bridgeWidths[s] > 0.5f ? town.bridgeWidths[s] : 2.6f;
+            Along(town.bridges[s], Math.Max(res * 0.6f, w / 2f), (k, t, d) => kind[k] = Deck);
+        }
+        foreach (WorldLine l in layer.lines)
+        {
+            switch (l.kind)
+            {
+                case WorldLineKind.Wall: case WorldLineKind.HighWall:
+                case WorldLineKind.Cliff: case WorldLineKind.SmallCliff: case WorldLineKind.EarthBank:
+                    break;
+                default:
+                    continue;
+            }
+            if (l.xy != null) Along(l.xy, res * 0.55f, (k, t, d) => wall[k] = true);
+        }
+
+        // The tunnels and halls: the street over each, and the ground at its mouths
+        var tops = new List<int[]>();
+        var mouths = new List<int[]>();
+        var reach = new List<float[]>();     // what the town is: worked out this far round it
+        for (int s = 0; s < town.tunnels.Count; s++)
+        {
+            float[] xy = town.tunnels[s];
+            int flags = s < town.tunnelFlags.Count ? town.tunnelFlags[s] : 0;
+            if (xy == null || xy.Length < 4 || (flags & (TvTown.TunnelSunk | TvTown.TunnelHallGap)) != 0) continue;
+            float ax = xy[0], az = xy[1], bx = xy[xy.Length - 2], bz = xy[xy.Length - 1];
+            float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+            if (len < 2f || len > 80f) continue;
+            float w = s < town.tunnelWidths.Count && town.tunnelWidths[s] > 0.5f ? town.tunnelWidths[s] : 3.2f;
+            float half = Math.Max(1.2f, Math.Min(20f, w / 2f));
+            float ux = (bx - ax) / len, uz = (bz - az) / len;
+            var top = new List<int>();
+            int street = 0;
+            Along(new[] { ax, az, bx, bz }, half, (k, t, d) =>
+            {
+                if (t <= 0.2f || t >= 0.8f) return;
+                top.Add(k);
+                if (kind[k] == Paved || kind[k] == Stairs || kind[k] == Deck) street++;
+            });
+            // Only a street over it is lifted: a way under a house (the map's grey-white over a dotted tunnel) has the
+            // house's own storey for its roof
+            if (street < top.Count / 2) continue;
+            foreach (float sign in new[] { -1f, 1f })
+            {
+                float ex = sign < 0f ? ax : bx, ez = sign < 0f ? az : bz;
+                var m = new List<int>();
+                Along(new[] { ex + ux * sign * 2f, ez + uz * sign * 2f, ex + ux * sign * 4.5f, ez + uz * sign * 4.5f }, half * 0.7f,
+                      (k, t, d) => { if (kind[k] != House && kind[k] != Water) m.Add(k); });
+                if (top.Count > 0 && m.Count > 0) { tops.Add(top.ToArray()); mouths.Add(m.ToArray()); }
+            }
+        }
+        foreach (TvTown.Hall hall in town.halls)
+        {
+            var top = new List<int>();
+            float[] ring = hall.ring;
+            if (ring == null || ring.Length < 6) continue;
+            float lx = float.MaxValue, hx = float.MinValue, lz = float.MaxValue, hz = float.MinValue;
+            for (int q = 0; q + 1 < ring.Length; q += 2) { lx = Math.Min(lx, ring[q]); hx = Math.Max(hx, ring[q]); lz = Math.Min(lz, ring[q + 1]); hz = Math.Max(hz, ring[q + 1]); }
+            for (int j = Math.Max(0, (int)((lz - g.miny) / res)); j <= Math.Min(R - 1, (int)((hz - g.miny) / res) + 1); j++)
+                for (int i = Math.Max(0, (int)((lx - g.minx) / res)); i <= Math.Min(C - 1, (int)((hx - g.minx) / res) + 1); i++)
+                    if (Inside(ring, (float)E(i), (float)N(j))) top.Add(j * C + i);
+            if (top.Count == 0) continue;
+            foreach (float[] gap in hall.gaps)
+            {
+                // middle x, z, width, out x, z
+                float ox = gap[3], oz = gap[4], ol = (float)Math.Sqrt(ox * ox + oz * oz);
+                if (ol < 1e-3f) continue;
+                ox /= ol; oz /= ol;
+                var m = new List<int>();
+                Along(new[] { gap[0] + ox * 2.5f, gap[1] + oz * 2.5f, gap[0] + ox * 5f, gap[1] + oz * 5f }, Math.Max(1.2f, gap[2] * 0.35f),
+                      (k, t, d) => { if (kind[k] != House && kind[k] != Water) m.Add(k); });
+                if (m.Count > 0) { tops.Add(top.ToArray()); mouths.Add(m.ToArray()); }
+            }
+        }
+
+        // Worked out: within reach of the paving, stairs, decks and tunnels (the rest keeps the contours as they are)
+        var dist = new float[n];
+        for (int k = 0; k < n; k++) dist[k] = kind[k] == Paved || kind[k] == Stairs || kind[k] == Deck ? 0f : float.MaxValue;
+        foreach (int[] t in tops) foreach (int k in t) dist[k] = 0f;
+        Chamfer(dist, C, R, res);
+        var active = new List<int>();
+        for (int k = 0; k < n; k++)
+        {
+            int i = k % C, j = k / C;
+            if (dist[k] <= Reach && kind[k] != Water && i > 0 && j > 0 && i < C - 1 && j < R - 1) active.Add(k);
+        }
+        if (active.Count == 0) return g;
+
+        float KeepOf(int k) => wall[k] ? 1f : kind[k] switch
+        {
+            Paved => KeepPaved, Stairs => KeepStairs, House => KeepHouse, Deck => 0f, Yard => KeepYard, _ => KeepLand
+        };
+        float EvenOf(int k) => kind[k] switch
+        {
+            Paved => EvenPaved, Stairs => EvenStairs, House => EvenHouse, Deck => EvenDeck, Yard => EvenYard, Water => 0f, _ => EvenLand
+        };
+        // Far from the worked-out land the weight to the contours grows, so the edge of it fades into the rest
+        var keep = new float[n];
+        var even = new float[n];
+        foreach (int k in active)
+        {
+            keep[k] = KeepOf(k) + Math.Max(0f, dist[k] - Reach * 0.6f) / (Reach * 0.4f) * 2f;
+            even[k] = EvenOf(k);
+        }
+        // A street and the land beside it hold on to each other only loosely: the paving may stand over the land falling
+        // away beside it (Anders: "den kan ju sväva ... den kan sticka rakt. Medan marken slutar nerför under bron")
+        bool Street(int k) => kind[k] == Paved || kind[k] == Stairs || kind[k] == Deck;
+        // Contours this steep between two cells (more than 1 in 2.5) are a drop the map draws no wall for: two levels,
+        // not one street to even out
+        float steep = res * 0.4f;
+        float Link(int a, int b) => wall[a] || wall[b] || Math.Abs(g.h[a] - g.h[b]) > steep ? EvenAtWall
+            : Street(a) != Street(b) ? Beside
+            : Math.Min(even[a] > 0f ? even[a] : EvenOf(a), even[b] > 0f ? even[b] : EvenOf(b));
+
+        // The link of each cell to its east and its north neighbour (none to water)
+        var linkE = new float[n];
+        var linkN = new float[n];
+        for (int k = 0; k < n; k++)
+        {
+            int i = k % C, j = k / C;
+            if (kind[k] == Water) continue;
+            if (i < C - 1 && kind[k + 1] != Water) linkE[k] = Link(k, k + 1);
+            if (j < R - 1 && kind[k + C] != Water) linkN[k] = Link(k, k + C);
+        }
+        int[] act = active.ToArray();
+        float[] h0 = g.h;
+        var h = (float[])g.h.Clone();
+        var pullW = new float[n];
+        var pullT = new float[n];
+        int lifted = 0;
+        const float Omega = 1.85f;
+        for (int round = 0; round < 4; round++)
+        {
+            // Each tunnel that lacks room pulls its street up and its mouths down (on the heights as they now stand)
+            Array.Clear(pullW, 0, n);
+            Array.Clear(pullT, 0, n);
+            int short_ = 0;
+            for (int q = 0; q < tops.Count; q++)
+            {
+                float top = Mean(h, tops[q]), mouth = Mean(h, mouths[q]);
+                if (top - mouth >= Under - 0.05f) continue;
+                // More than a storey short: the map's heights there are not this tunnel's (left as they are)
+                if (top - mouth < Under - 6f) continue;
+                short_++;
+                foreach (int k in tops[q]) { pullW[k] += Pull; pullT[k] += Pull * (mouth + Under); }
+                foreach (int k in mouths[q]) { pullW[k] += Pull; pullT[k] += Pull * (top - Under); }
+            }
+            if (round == 0) lifted = short_;
+            if (round > 0 && short_ == 0) break;
+            for (int it = 0; it < (round == 0 ? 120 : 60); it++)
+            {
+                for (int a = 0; a < act.Length; a++)
+                {
+                    int k = act[a];
+                    float we = linkE[k], ww = linkE[k - 1], wn = linkN[k], ws = linkN[k - C];
+                    float sw = keep[k] + pullW[k] + we + ww + wn + ws;
+                    if (sw <= 1e-6f) continue;
+                    float st = keep[k] * h0[k] + pullT[k] + we * h[k + 1] + ww * h[k - 1] + wn * h[k + C] + ws * h[k - C];
+                    float v = st / sw;
+                    float nv = h[k] + Omega * (v - h[k]);
+                    // Never far from the contours: a street is evened out, not moved to another level
+                    float lim = pullW[k] > 0f ? MaxMoveTunnel : MaxMove;
+                    h[k] = nv < h0[k] - lim ? h0[k] - lim : nv > h0[k] + lim ? h0[k] + lim : nv;
+                }
+            }
+        }
+        float moved = 0f;
+        int at = 0, over2 = 0;
+        foreach (int k in active)
+        {
+            float d = Math.Abs(h[k] - h0[k]);
+            if (d > 2f) over2++;
+            if (d > moved) { moved = d; at = k; }
+        }
+        log?.Invoke($"biggest change at {E(at % C):0},{N(at / C):0} ({kind[at]}), {over2} cells moved over 2 m");
+        log?.Invoke($"town levels: {active.Count} cells worked out, {tops.Count} tunnel and hall mouths ({lifted} short of room at first), biggest change {moved:0.0} m");
+        return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h };
+    }
+
+    static float Mean(float[] h, int[] ks)
+    {
+        double s = 0;
+        foreach (int k in ks) s += h[k];
+        return (float)(s / ks.Length);
+    }
+
+    static bool Inside(float[] ring, float x, float z)
+    {
+        bool inside = false;
+        int count = ring.Length / 2;
+        for (int a = 0, b = count - 1; a < count; b = a++)
+        {
+            float ax = ring[a * 2], az = ring[a * 2 + 1], bx = ring[b * 2], bz = ring[b * 2 + 1];
+            if ((az > z) != (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) inside = !inside;
+        }
+        return inside;
+    }
+
+    // Distance to the nearest zero cell (two passes, 3-4 chamfer), in metres
+    static void Chamfer(float[] d, int C, int R, float res)
+    {
+        float a = res, b = res * 1.4142f;
+        for (int j = 0; j < R; j++)
+            for (int i = 0; i < C; i++)
+            {
+                int k = j * C + i;
+                if (i > 0) d[k] = Math.Min(d[k], d[k - 1] + a);
+                if (j > 0)
+                {
+                    d[k] = Math.Min(d[k], d[k - C] + a);
+                    if (i > 0) d[k] = Math.Min(d[k], d[k - C - 1] + b);
+                    if (i < C - 1) d[k] = Math.Min(d[k], d[k - C + 1] + b);
+                }
+            }
+        for (int j = R - 1; j >= 0; j--)
+            for (int i = C - 1; i >= 0; i--)
+            {
+                int k = j * C + i;
+                if (i < C - 1) d[k] = Math.Min(d[k], d[k + 1] + a);
+                if (j < R - 1)
+                {
+                    d[k] = Math.Min(d[k], d[k + C] + a);
+                    if (i < C - 1) d[k] = Math.Min(d[k], d[k + C + 1] + b);
+                    if (i > 0) d[k] = Math.Min(d[k], d[k + C - 1] + b);
+                }
+            }
+    }
+}

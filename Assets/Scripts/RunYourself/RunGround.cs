@@ -62,6 +62,17 @@ public static class RunGround
             }
             catch (Exception e) { Debug.LogWarning("RunGround: terraces: " + e); }
         }
+        // A town: one height for its streets, stairs, bridges and tunnels together (RunTownLevels)
+        if (plain.town != null && detailed != null)
+        {
+            try
+            {
+                TvHeights levelled = detailed;
+                await Task.Run(() => levelled = RunTownLevels.Apply(levelled, plain.layer, plain.town, m => Debug.Log("RunGround: " + m)));
+                detailed = levelled;
+            }
+            catch (Exception e) { Debug.LogWarning("RunGround: town levels: " + e); }
+        }
         TvWorldData.Data result = new TvWorldData.Data { mapId = plain.mapId, layer = plain.layer, heights = detailed, look = plain.look, speeds = plain.speeds, town = plain.town };
         kept = result;
         keptKey = key;

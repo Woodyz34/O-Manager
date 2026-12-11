@@ -244,6 +244,18 @@ public partial class TvWorldBuilder
                     raise = Math.Max(raise, fitA[i] + TunnelRoof - Deck(ax[i], az[i]));
                     raise = Math.Max(raise, fitB[i] + TunnelRoof - Deck(bx[i], bz[i]));
                 }
+            if (bridge)
+            {
+                // A mouth whose land stands high (stairs or a street landing there) lifts the whole deck, up to 3.5 m,
+                // rather than the way under it being dug a storey below that land (2026-12-11, Anders: "här ska hela
+                // bron lyftas då. Eller den första hallen ska sänkas. Eller göra något mittemellan")
+                foreach (int i in m)
+                {
+                    raise = Math.Max(raise, Out(i, true) + TunnelRoof + 0.3f - Deck(ax[i], az[i]));
+                    raise = Math.Max(raise, Out(i, false) + TunnelRoof + 0.3f - Deck(bx[i], bz[i]));
+                }
+                raise = Math.Min(raise, 3.5f);
+            }
             yA += raise; yB += raise;
             var deck = new ViaductDeck { ox = ox, oz = oz, sx = sx, sz = sz, dx = dx / dl, dz = dz / dl, s0 = s0, s1 = s1, yA = yA, yB = yB, bridge = bridge };
             var knots = new List<float[]>();
@@ -484,6 +496,27 @@ public partial class TvWorldBuilder
             }
             Flush(edgeLo);
             Flush(edgeHi);
+        }
+    }
+
+    // A flight whose low end stands at a mouth of a way under a bridge (or inside it) ends at that way's floor, and its
+    // top at the land: the drop is spread over its steps, not left as a cliff at its foot
+    void ViaductStairs(StairPlan sp)
+    {
+        if (sp.door || sp.fixedLevels || tunnelPlans == null) return;
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            if (!p.viaductBridge) continue;
+            float rx = sp.lx - p.ax, rz = sp.lz - p.az;
+            float t = rx * p.ux + rz * p.uz, side = Math.Abs(-rx * p.uz + rz * p.ux);
+            if (side > p.half + 1.5f || t < -3f || t > p.len + 3f) continue;
+            float floor = p.FloorAt(t);
+            if (floor >= sp.hLow - 0.2f) return;
+            sp.hLow = floor;
+            sp.hHigh = Math.Max(floor + 0.45f, sp.hHigh);
+            sp.dig = 0f;
+            sp.fixedLevels = true;
+            return;
         }
     }
 }

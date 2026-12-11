@@ -252,6 +252,9 @@ public partial class TvWorldBuilder
         FitTunnelFloors();
         // A covered passage's levels, and the stairs down to the way under it (DeckLevels)
         foreach (TunnelPlan p in tunnelPlans) if (p.deck != null) DeckLevels(p, plans);
+        // Stairs down to the way under a bridge: their low end at that way's floor (2026-12-11, Anders: the stairs ran
+        // flat and then dropped a storey at the bottom, where the way under the bridge had been dug below them)
+        foreach (StairPlan sp in plans) ViaductStairs(sp);
         JoinStairs(plans);
         // Every end's ground first, then every flight: one stairs' way in never digs under another flight
         // (2026-11-23, Anders: a flight hung in the air over the dug way of the stairs below it)
