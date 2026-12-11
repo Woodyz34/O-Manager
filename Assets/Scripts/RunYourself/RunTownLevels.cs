@@ -143,6 +143,7 @@ public static class RunTownLevels
         // Each tunnel's footprint (its number + 1) and where along it a cell lies: a link from the street over a tunnel to
         // a cell past its mouth is no link (that is the way under it, a level lower)
         var foot = new int[n];
+        var nearFoot = new bool[n];         // within 2.5 m of a footprint: a contour there is the ground at its mouth
         var past = new List<(int k, int s)>();
         var mouths = new List<int[]>();
         var reach = new List<float[]>();     // what the town is: worked out this far round it
@@ -159,6 +160,7 @@ public static class RunTownLevels
             float ux = (bx - ax) / len, uz = (bz - az) / len;
             int sNo = s + 1;
             Along(new[] { ax, az, bx, bz }, half, (k, t, d) => { if (t > 0.02f && t < 0.98f) foot[k] = sNo; });
+            Along(new[] { ax, az, bx, bz }, half + 2.5f, (k, t, d) => nearFoot[k] = true);
             Along(new[] { ax - ux * res * 1.5f, az - uz * res * 1.5f, bx + ux * res * 1.5f, bz + uz * res * 1.5f }, half, (k, t, d) =>
             {
                 float along = ((float)E(k % C) - ax) * ux + ((float)N(k / C) - az) * uz;
@@ -172,6 +174,8 @@ public static class RunTownLevels
                 top.Add(k);
                 if (kind[k] == Paved || kind[k] == Stairs || kind[k] == Deck) street++;
             });
+            // A wide opening under a bridge keeps the land under it as the contours give it (TvWorldBuilder.WideOpening)
+            if (half > 4f && (flags & TvTown.TunnelTagged) != 0) continue;
             // Only a street over it is lifted: a way under a house (the map's grey-white over a dotted tunnel) has the
             // house's own storey for its roof
             if (street < top.Count / 2) continue;
@@ -223,7 +227,7 @@ public static class RunTownLevels
 
         float KeepOf(int k) => wall[k] ? 1f : kind[k] switch
         {
-            Paved or Stairs or Deck => onContour[k] && foot[k] == 0 ? KeepOnContour : KeepOffStreet, House => KeepHouse, Yard => KeepYard, _ => KeepLand
+            Paved or Stairs or Deck => onContour[k] && !nearFoot[k] ? KeepOnContour : KeepOffStreet, House => KeepHouse, Yard => KeepYard, _ => KeepLand
         };
         float EvenOf(int k) => kind[k] switch
         {
@@ -276,7 +280,7 @@ public static class RunTownLevels
         bool Pin(int k)
         {
             // (A contour over a tunnel is the ground in it, seen through the opening: not the street's)
-            if (!onContour[k] || wall[k] || foot[k] > 0) return false;
+            if (!onContour[k] || wall[k] || nearFoot[k]) return false;
             int i = k % C, j = k / C;
             return i > 0 && j > 0 && i < C - 1 && j < R - 1 && !wall[k - 1] && !wall[k + 1] && !wall[k - C] && !wall[k + C];
         }

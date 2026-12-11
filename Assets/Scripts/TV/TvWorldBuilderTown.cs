@@ -422,6 +422,9 @@ public partial class TvWorldBuilder
     // the road; and wing walls hold the raised road at its mouths. The runner is either in the tunnel or up on its roof
     // (RunWorld.Tunnel, RunPlayer): two levels.
 
+    // An opening under a bridge wider than a street (ML test: the 15 m one under the Carignano bridge)
+    static bool WideOpening(TunnelPlan p) => p.viaduct && p.half > 4f;
+
     public const float TunnelRoof = 3.4f;     // the roof's top over the floor: the walls are 2.8 m, the slab 0.6 m
 
     class TunnelPlan
@@ -1328,6 +1331,14 @@ public partial class TvWorldBuilder
                 float floor = p.FloorAt(t);
                 bool under = t >= 0f && t <= p.len;
                 if (p.sunk) { SunkHeight(p, k, t, a, floor); return; }
+                // A wide opening under a bridge: its floor is the land, as the map's contours run under it (2026-12-11, Anders
+                // at 2880,1527: "höjdkurvan under bron går ju väst till öst"), up to just under the deck: half a tunnel
+                // where the land rises to the deck
+                if (WideOpening(p))
+                {
+                    if (under && a <= p.half + 0.6f) F[k] = Math.Min(Plain(x, z), p.RoofAt(t) - 0.6f);
+                    if (a <= p.half + 0.6f || !under) return;
+                }
                 if (under && a <= p.half + 0.6f) { F[k] = floor; return; }
                 if (!under && a <= p.half + 0.5f)
                 {
