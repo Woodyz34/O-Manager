@@ -24,20 +24,26 @@ public static class RunTownLevels
     // The weights: how hard a cell keeps to the contours (Keep) and to its neighbours (Even)
     const float KeepLand = 1f, EvenLand = 0.3f;
     const float KeepYard = 1f, EvenYard = 0.4f;
-    const float KeepPaved = 0.03f, EvenPaved = 3f;
-    const float KeepStairs = 0.03f, EvenStairs = 1.5f;
+    const float EvenPaved = 3f;
+    const float EvenStairs = 1.5f;
     const float KeepHouse = 0.5f, EvenHouse = 0.5f;
     const float EvenDeck = 6f;
-    const float EvenAtWall = 0.01f;
-    const float Beside = 0.05f;
-    const float MaxMove = 3f, MaxMoveTunnel = 5f;   // m: at most this far from the contours' height         // between a street and the land or houses beside it     // across a wall, cliff or bank: free to jump
+    const float EvenAtWall = 0.01f;     // across a wall, cliff or bank: free to jump
+    const float Beside = 0.05f;         // between a street and the land or houses beside it
+    const float MaxMove = 3f, MaxMoveTunnel = 5f;   // m: land at most this far from the contours' height
+    const float MaxMoveStreet = 15f;    // m: a street (it may stand over a valley as a bridge)
+    // A street keeps to the contours only where one is drawn across its paving (2026-12-11, Anders: "om du ser på
+    // höjdkurvan på asfalten så vet du vilken lutning det är ... Om inte de stämmer överens, ja men då är det en bro.
+    // Och då ... struntar i marken och bara kör höjdkurvan på vägarna"): between those it is evened out and straight,
+    // whatever the land beside it does
+    const float KeepOnContour = 6f, KeepOffContour = 0.002f;
     const float Under = 4.0f;           // m: a tunnel's roof (TvWorldBuilder.TunnelRoof 3.4) and its slab over the ground at its mouths
     const float Pull = 40f;             // how hard a tunnel that lacks room pulls its street up and its mouths down
     const float Reach = 30f;            // m: the land this far from the town's paving, stairs and tunnels is worked out too
 
     const byte Land = 0, Yard = 1, Paved = 2, Stairs = 3, House = 4, Deck = 5, Water = 6;
 
-    public static TvHeights Apply(TvHeights g, WorldLayer layer, TvTown town, Action<string> log = null)
+    public static TvHeights Apply(TvHeights g, WorldLayer layer, TvTown town, List<RunContourField.Line> contours, Action<string> log = null)
     {
         if (g == null || g.h == null || layer == null || town == null) return g;
         int C = g.cols, R = g.rows;
@@ -54,6 +60,24 @@ public static class RunTownLevels
                 int b = layer.At(E(i), N(j)) & WorldCell.BaseMask;
                 kind[j * C + i] = b == WorldCell.Paved ? Paved : b == WorldCell.Building ? House : b == WorldCell.Water ? Water
                     : b == WorldCell.Plot ? Yard : Land;
+            }
+
+        var onContour = new bool[n];
+        if (contours != null)
+            foreach (RunContourField.Line l in contours)
+            {
+                if (l.formLine || l.xy == null) continue;
+                for (int q = 0; q + 3 < l.xy.Length; q += 2)
+                {
+                    double e0 = l.xy[q], n0 = l.xy[q + 1], e1 = l.xy[q + 2], n1 = l.xy[q + 3];
+                    int steps = Math.Max(1, (int)Math.Ceiling(Math.Sqrt((e1 - e0) * (e1 - e0) + (n1 - n0) * (n1 - n0)) / (res * 0.4)));
+                    for (int st = 0; st <= steps; st++)
+                    {
+                        double t = (double)st / steps;
+                        int i = (int)Math.Round((e0 + (e1 - e0) * t - g.minx) / res), j = (int)Math.Round((n0 + (n1 - n0) * t - g.miny) / res);
+                        if (i >= 0 && j >= 0 && i < C && j < R) onContour[j * C + i] = true;
+                    }
+                }
             }
 
         // Every cell within reach of a stretch (half: its half width)
@@ -173,7 +197,7 @@ public static class RunTownLevels
 
         float KeepOf(int k) => wall[k] ? 1f : kind[k] switch
         {
-            Paved => KeepPaved, Stairs => KeepStairs, House => KeepHouse, Deck => 0f, Yard => KeepYard, _ => KeepLand
+            Paved or Stairs or Deck => onContour[k] ? KeepOnContour : KeepOffContour, House => KeepHouse, Yard => KeepYard, _ => KeepLand
         };
         float EvenOf(int k) => kind[k] switch
         {
@@ -193,7 +217,7 @@ public static class RunTownLevels
         // Contours this steep between two cells (more than 1 in 2.5) are a drop the map draws no wall for: two levels,
         // not one street to even out
         float steep = res * 0.4f;
-        float Link(int a, int b) => wall[a] || wall[b] || Math.Abs(g.h[a] - g.h[b]) > steep ? EvenAtWall
+        float Link(int a, int b) => wall[a] || wall[b] || !(Street(a) && Street(b)) && Math.Abs(g.h[a] - g.h[b]) > steep ? EvenAtWall
             : Street(a) != Street(b) ? Beside
             : Math.Min(even[a] > 0f ? even[a] : EvenOf(a), even[b] > 0f ? even[b] : EvenOf(b));
 
@@ -244,7 +268,7 @@ public static class RunTownLevels
                     float v = st / sw;
                     float nv = h[k] + Omega * (v - h[k]);
                     // Never far from the contours: a street is evened out, not moved to another level
-                    float lim = pullW[k] > 0f ? MaxMoveTunnel : MaxMove;
+                    float lim = Street(k) ? MaxMoveStreet : pullW[k] > 0f ? MaxMoveTunnel : MaxMove;
                     h[k] = nv < h0[k] - lim ? h0[k] - lim : nv > h0[k] + lim ? h0[k] + lim : nv;
                 }
             }

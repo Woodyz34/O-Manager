@@ -78,12 +78,8 @@ public partial class TvWorldBuilder
         }
         Take(t.bridges, 1, t.bridgeWidths, t.bridgeFlags);
         Take(t.tunnels, 2, t.tunnelWidths, t.tunnelFlags);
-        // The open ways under a bridge between its tunnels (TvWorldBuilderBridgeDecks)
-        foreach (float[] g in ViaductGaps())
-        {
-            float[] xz = Local(new[] { g[0], g[1], g[2], g[3] });
-            if (xz != null) townLines.Add((2, xz, g[4], TvTown.TunnelTagged));
-        }
+        // (No extra ways between a bridge's tunnels: 2026-12-11, Anders: "Jag vill ju bara ha 2 tunnlar, för det är bara 2
+        // tunnlar på kartan. Men nu så har vi fått typ 6 igen")
         Take(t.stairs, 3, t.stairWidths);
         // A short stair line drawn along the top step rather than up the flight (2026-11-25, Anders: a stair in
         // Bergen stood turned 90 degrees from the map): when the land falls across the line far more than along it,

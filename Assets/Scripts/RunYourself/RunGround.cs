@@ -68,7 +68,7 @@ public static class RunGround
             try
             {
                 TvHeights levelled = detailed;
-                await Task.Run(() => levelled = RunTownLevels.Apply(levelled, plain.layer, plain.town, m => Debug.Log("RunGround: " + m)));
+                await Task.Run(() => levelled = RunTownLevels.Apply(levelled, plain.layer, plain.town, RunContourField.ReadLines(linesJson), m => Debug.Log("RunGround: " + m)));
                 detailed = levelled;
             }
             catch (Exception e) { Debug.LogWarning("RunGround: town levels: " + e); }
