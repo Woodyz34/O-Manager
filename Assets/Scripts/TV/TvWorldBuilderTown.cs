@@ -78,6 +78,12 @@ public partial class TvWorldBuilder
         }
         Take(t.bridges, 1, t.bridgeWidths, t.bridgeFlags);
         Take(t.tunnels, 2, t.tunnelWidths, t.tunnelFlags);
+        // The open ways under a bridge between its tunnels (TvWorldBuilderBridgeDecks)
+        foreach (float[] g in ViaductGaps())
+        {
+            float[] xz = Local(new[] { g[0], g[1], g[2], g[3] });
+            if (xz != null) townLines.Add((2, xz, g[4], TvTown.TunnelTagged));
+        }
         Take(t.stairs, 3, t.stairWidths);
         // A short stair line drawn along the top step rather than up the flight (2026-11-25, Anders: a stair in
         // Bergen stood turned 90 degrees from the map): when the land falls across the line far more than along it,
@@ -2711,6 +2717,7 @@ public partial class TvWorldBuilder
             PlanTunnels();
             foreach (TunnelPlan p in tunnelPlans) CausewayWalls(p, concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkStructures(p, concrete);
+            ViaductDecking(concrete);
             HallStructures(concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.deck != null) DeckStructures(p, concrete);
         }

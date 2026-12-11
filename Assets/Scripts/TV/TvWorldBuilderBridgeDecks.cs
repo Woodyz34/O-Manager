@@ -34,6 +34,9 @@ public partial class TvWorldBuilder
         public float sx, sz, dx, dz, s0, s1, yA, yB;
         public List<float[]> knots = new List<float[]>();     // s, lo, hi; in order along the street
         public float lo, hi;                                    // its edges across at its widest
+        // Over open space: the ways under it between its tunnels, as more tunnels (ax, az, bx, bz, width; map metres),
+        // so the whole underside is open on pillars, not earth between the tunnels
+        public List<float[]> gaps = new List<float[]>();
         public bool bridge;     // over open space (its floors the land at the mouths); else an underpass, the road ramped up
         public List<ViaductTunnel> tunnels = new List<ViaductTunnel>();
         public float S(double x, double z) => (float)((x - ox) * sx + (z - oz) * sz);
@@ -269,11 +272,65 @@ public partial class TvWorldBuilder
             }
             knots.Sort((p, q) => p[0].CompareTo(q[0]));
             deck.knots = knots;
+            if (bridge)
+            {
+                // The open space between neighbouring tunnels (2026-12-11, Anders at the bridge: earth between the
+                // tunnels "ser ut som en sopptipp. Ska det inte vara en tunnel här också?")
+                var order = new List<int>(m);
+                order.Sort((p, q) => deck.S((ax[p] + bx[p]) / 2.0, (az[p] + bz[p]) / 2.0).CompareTo(deck.S((ax[q] + bx[q]) / 2.0, (az[q] + bz[q]) / 2.0)));
+                for (int k = 0; k + 1 < order.Count; k++)
+                {
+                    int i = order[k], j = order[k + 1];
+                    // Between the two: along their mean direction, from the middle of their mouths on one side to the
+                    // middle of those on the other, as wide as the narrower end leaves room
+                    bool flip = ux[i] * ux[j] + uz[i] * uz[j] < 0f;
+                    double jax = flip ? bx[j] : ax[j], jaz = flip ? bz[j] : az[j], jbx = flip ? ax[j] : bx[j], jbz = flip ? az[j] : bz[j];
+                    double gax = (ax[i] + jax) / 2.0, gaz = (az[i] + jaz) / 2.0, gbx = (bx[i] + jbx) / 2.0, gbz = (bz[i] + jbz) / 2.0;
+                    float gx = (float)(gbx - gax), gz = (float)(gbz - gaz), gl = (float)Math.Sqrt(gx * gx + gz * gz);
+                    if (gl < 2f) continue;
+                    gx /= gl; gz /= gl;
+                    float wa = Math.Abs((float)((jax - ax[i]) * -gz + (jaz - az[i]) * gx)), wb = Math.Abs((float)((jbx - bx[i]) * -gz + (jbz - bz[i]) * gx));
+                    float gh = (Math.Min(wa, wb) - half[i] - half[j] - 0.8f) / 2f - 0.2f;
+                    if (gh < 1.2f) continue;
+                    deck.gaps.Add(new[] { (float)gax, (float)gaz, (float)gbx, (float)gbz, gh * 2f + 0.4f });
+                    float ra = Deck(gax, gaz), rb = Deck(gbx, gbz);
+                    float ga = GapOut(heights, gax, gaz, -gx, -gz, gh), gb = GapOut(heights, gbx, gbz, gx, gz, gh);
+                    var vt = new ViaductTunnel
+                    {
+                        ae = gax, an = gaz, be = gbx, bn = gbz, roofA = ra, roofB = rb, bridge = true,
+                        floorA = Math.Min(ga, ra - TunnelRoof), floorB = Math.Min(gb, rb - TunnelRoof),
+                        closedA = ga > ra - ViaductClosed, closedB = gb > rb - ViaductClosed
+                    };
+                    float glen = gl;
+                    if (vt.closedA && !vt.closedB) vt.floorA = Math.Min(vt.floorA, vt.floorB + glen * 0.125f);
+                    if (vt.closedB && !vt.closedA) vt.floorB = Math.Min(vt.floorB, vt.floorA + glen * 0.125f);
+                    deck.tunnels.Add(vt);
+                }
+            }
             deck.lo = float.MaxValue; deck.hi = float.MinValue;
             foreach (float[] k in knots) { deck.lo = Math.Min(deck.lo, k[1]); deck.hi = Math.Max(deck.hi, k[2]); }
             result.Add(deck);
         }
         return result;
+    }
+
+    // The land just outside a mouth at ex, ez, the way going on out (ux, uz)
+    static float GapOut(TvHeights heights, double ex, double ez, float ux, float uz, float half)
+    {
+        var ys = new List<float>();
+        for (float d = 2f; d <= 4f; d += 1f)
+            for (float o = -0.5f; o <= 0.5f; o += 0.5f)
+                ys.Add(heights.At(ex + ux * d - uz * half * o, ez + uz * d + ux * half * o));
+        return Median(ys);
+    }
+
+    // The ways under a bridge between its tunnels, as the town's tunnel lines (TownLines): built and walked as tunnels
+    IEnumerable<float[]> ViaductGaps()
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null) yield break;
+        foreach (ViaductDeck d in v)
+            foreach (float[] g in d.gaps) yield return g;
     }
 
     static float Median(List<float> ys)
@@ -370,6 +427,62 @@ public partial class TvWorldBuilder
                 float x = mx + nx * a, z = mz + nz * a;
                 if (Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = 0.35f });
             }
+        }
+    }
+
+    // A bridge's deck as a street (2026-12-11, Anders on the deck: "den ser ju inte alls ut som en fin bro/väg"): one
+    // even asphalt over the whole deck, its tunnels' slabs and the ground between alike, with a concrete parapet along
+    // each edge where the land falls away beside it (the runner stays on the street)
+    void ViaductDecking(TvColor concrete)
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null) return;
+        foreach (ViaductDeck d in v)
+        {
+            if (!d.bridge || d.knots.Count == 0) continue;
+            float k0 = d.knots[0][0], k1 = d.knots[d.knots.Count - 1][0];
+            float[] prevLo = null, prevHi = null;
+            float prevTop = 0f;
+            var edgeLo = new List<float[]>();
+            var edgeHi = new List<float[]>();
+            void Flush(List<float[]> run)
+            {
+                WallRun(townBuiltMesh, run, 0.15f, concrete);
+                run.Clear();
+            }
+            for (float s = k0; s <= k1 + 0.01f; s += 1f)
+            {
+                if (!d.Edges(s, out float lo, out float hi) || hi - lo < 1f) continue;
+                float top = d.Height(s) - baseHeight;
+                // The asphalt: one strip over the whole deck, a hair over its ground and its tunnels' slabs
+                float[] pLo = { (float)(d.ox + d.sx * s + d.dx * lo - input.centerE), (float)(d.oz + d.sz * s + d.dz * lo - input.centerN) };
+                float[] pHi = { (float)(d.ox + d.sx * s + d.dx * hi - input.centerE), (float)(d.oz + d.sz * s + d.dz * hi - input.centerN) };
+                if (prevLo != null && Inside((pLo[0] + pHi[0] + prevLo[0] + prevHi[0]) / 4f, (pLo[1] + pHi[1] + prevLo[1] + prevHi[1]) / 4f, 0f))
+                {
+                    TvMesh m = townBuiltMesh;
+                    TvColor c = AsphaltA.Shade(0.8f);
+                    int i0 = m.Vertex(prevLo[0], prevTop + 0.08f, prevLo[1], 0f, 1f, 0f, c), i1 = m.Vertex(prevHi[0], prevTop + 0.08f, prevHi[1], 0f, 1f, 0f, c);
+                    int i2 = m.Vertex(pHi[0], top + 0.08f, pHi[1], 0f, 1f, 0f, c), i3 = m.Vertex(pLo[0], top + 0.08f, pLo[1], 0f, 1f, 0f, c);
+                    m.triangles.AddRange(new[] { i0, i1, i2, i0, i2, i3, i0, i2, i1, i0, i3, i2 });
+                }
+                prevLo = pLo; prevHi = pHi; prevTop = top;
+                foreach (bool high in new[] { false, true })
+                {
+                    float a = high ? hi : lo, outSide = high ? 1f : -1f;
+                    double ee = d.ox + d.sx * s + d.dx * a, en = d.oz + d.sz * s + d.dz * a;
+                    float x = (float)(ee - input.centerE), z = (float)(en - input.centerN);
+                    var run = high ? edgeHi : edgeLo;
+                    float below = H(x + d.dx * outSide * 1.5f, z + d.dz * outSide * 1.5f);
+                    if (top - below < 1f || !Inside(x, z, 2f)) { Flush(run); continue; }
+                    run.Add(new[] { x, z, top + 1.1f, top - 0.3f });
+                    // (solids stand at every height: none over a tunnel's mouth, the way under the bridge goes on below)
+                    if (Inside(x, z, 0f) && InTunnel(x - d.dx * outSide * 0.8f, z - d.dz * outSide * 0.8f, 0.5f) == null)
+                        for (float q = -0.5f; q < 0.5f; q += 0.5f)
+                            world.solids.Add(new TvSolid { x = x + d.sx * q, z = z + d.sz * q, r = 0.3f });
+                }
+            }
+            Flush(edgeLo);
+            Flush(edgeHi);
         }
     }
 }
