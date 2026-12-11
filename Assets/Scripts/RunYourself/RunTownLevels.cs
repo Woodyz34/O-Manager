@@ -28,6 +28,7 @@ public static class RunTownLevels
     const float EvenStairs = 1.5f;
     const float KeepHouse = 0.5f, EvenHouse = 0.5f;
     const float EvenDeck = 6f;
+    const float OverTunnel = 30f;
     const float EvenAtWall = 0.01f;     // across a wall, cliff or bank: free to jump
     const float Beside = 0.05f;         // between a street and the land or houses beside it
     const float MaxMove = 3f, MaxMoveTunnel = 5f;   // m: land at most this far from the contours' height
@@ -192,7 +193,9 @@ public static class RunTownLevels
                 if (len > 12f)
                 {
                     float t0 = sign < 0f ? 1f / len : (len - 7f) / len, t1 = sign < 0f ? 7f / len : 1f - 1f / len;
-                    Along(new[] { ax, az, bx, bz }, half, (k, t, d) => { if (t >= t0 && t <= t1 && Street(k)) near.Add(k); });
+                    // (and the street round it there, so the street is lifted as a whole, not a step at the tunnel's edge:
+                    // 2026-12-11, Anders: "Jag vill ju ha det platt. Jag vill inte ha såna hack")
+                    Along(new[] { ax, az, bx, bz }, half + 6f, (k, t, d) => { if (t >= t0 && t <= t1 && Street(k) && !wall[k]) near.Add(k); });
                 }
                 if (underHouse && near.Count < 3) continue;
                 int[] over = near.Count >= 3 ? near.ToArray() : top.ToArray();
@@ -260,6 +263,9 @@ public static class RunTownLevels
         float steep = res * 0.4f;
         float Link(int a, int b) => wall[a] || wall[b] || !(Street(a) && Street(b)) && Math.Abs(g.h[a] - g.h[b]) > steep ? EvenAtWall
             : Street(a) != Street(b) ? Beside
+            // The street along a tunnel is its roof: straight, as its slab is (TvWorldBuilderBridgeDecks)
+            : foot[a] > 0 && foot[a] == foot[b] ? OverTunnel
+
             : Math.Min(even[a] > 0f ? even[a] : EvenOf(a), even[b] > 0f ? even[b] : EvenOf(b));
 
         // The link of each cell to its east and its north neighbour (none to water)
@@ -378,6 +384,82 @@ public static class RunTownLevels
                 }
             }
         }
+        // Each bridge (a stretch of street standing off the land) made one straight, even deck: a plane through its
+        // heights, then the streets and land round it evened out to it again (2026-12-11, Anders on the Carignano bridge:
+        // "Jag vill ju ha det platt. Jag vill inte ha såna hack")
+        {
+            var comp = new int[n];
+            var stack = new Stack<int>();
+            // The deck: the street standing off the land, and the street between such stretches (up to 12 m from them,
+            // not past a wall), so the bits between a bridge's openings belong to it too
+            var deckDist = new float[n];
+            for (int k = 0; k < n; k++) deckDist[k] = float.MaxValue;
+            var queue = new Queue<int>();
+            foreach (int k in act) if (Bridge(k) && !wall[k]) { deckDist[k] = 0f; queue.Enqueue(k); }
+            while (queue.Count > 0)
+            {
+                int k = queue.Dequeue();
+                if (deckDist[k] + res > 12f) continue;
+                foreach (int q in new[] { k - 1, k + 1, k - C, k + C })
+                    if (q > 0 && q < n && deckDist[q] == float.MaxValue && Street(q) && !wall[q] && dist[q] <= Reach)
+                    { deckDist[q] = deckDist[k] + res; queue.Enqueue(q); }
+            }
+            bool OnDeck(int k) => deckDist[k] <= 12f;
+            var cells = new List<int>();
+            int planes = 0;
+            foreach (int k0 in act)
+            {
+                if (comp[k0] != 0 || !Bridge(k0) || wall[k0]) continue;
+                cells.Clear();
+                comp[k0] = 1;
+                stack.Push(k0);
+                int ilo = int.MaxValue, ihi = int.MinValue, jlo = int.MaxValue, jhi = int.MinValue;
+                while (stack.Count > 0)
+                {
+                    int k = stack.Pop();
+                    cells.Add(k);
+                    int i = k % C, j = k / C;
+                    ilo = Math.Min(ilo, i); ihi = Math.Max(ihi, i); jlo = Math.Min(jlo, j); jhi = Math.Max(jhi, j);
+                    foreach (int q in new[] { k - 1, k + 1, k - C, k + C })
+                        if (q > 0 && q < n && comp[q] == 0 && OnDeck(q)) { comp[q] = 1; stack.Push(q); }
+                }
+                if (cells.Count < 12 || (ihi - ilo) * res > 200f || (jhi - jlo) * res > 200f) continue;
+                // Least squares: h = a + b x + c y
+                double ox = ilo, oy = jlo, s1 = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0, sz = 0, sxz = 0, syz = 0;
+                foreach (int k in cells)
+                {
+                    double x = k % C - ox, y = k / C - oy, z = h[k];
+                    s1 += 1; sx += x; sy += y; sxx += x * x; sxy += x * y; syy += y * y; sz += z; sxz += x * z; syz += y * z;
+                }
+                double[,] M = { { s1, sx, sy }, { sx, sxx, sxy }, { sy, sxy, syy } };
+                double[] B = { sz, sxz, syz };
+                double det = Det3(M);
+                if (Math.Abs(det) < 1e-6) continue;
+                double pa = Det3(Swap(M, 0, B)) / det, pb = Det3(Swap(M, 1, B)) / det, pc = Det3(Swap(M, 2, B)) / det;
+                double rms = 0;
+                foreach (int k in cells) { double d = h[k] - (pa + pb * (k % C - ox) + pc * (k / C - oy)); rms += d * d; }
+                rms = Math.Sqrt(rms / cells.Count);
+                // (a street network that only stands off the land here and there is no one bridge: left as it is)
+                if (rms > 1.2) continue;
+                foreach (int k in cells) { h[k] = (float)(pa + pb * (k % C - ox) + pc * (k / C - oy)); comp[k] = 2; }
+                planes++;
+            }
+            // The rest evened out to the decks again (the decks held)
+            for (int it = 0; it < 60; it++)
+                foreach (int k in act)
+                {
+                    if (comp[k] == 2) continue;
+                    float we = linkE[k], ww = linkE[k - 1], wn = linkN[k], ws = linkN[k - C];
+                    float sw = keep[k] + we + ww + wn + ws;
+                    if (sw <= 1e-6f) continue;
+                    float v = (keep[k] * h0[k] + we * h[k + 1] + ww * h[k - 1] + wn * h[k + C] + ws * h[k - C]) / sw;
+                    float nv = h[k] + Omega * (v - h[k]);
+                    float lim = Street(k) ? MaxMoveStreet : MaxMoveTunnel;
+                    h[k] = nv < h0[k] - lim ? h0[k] - lim : nv > h0[k] + lim ? h0[k] + lim : nv;
+                }
+            log?.Invoke($"town levels: {planes} bridges made one even deck");
+        }
+
         float moved = 0f;
         int at = 0, over2 = 0;
         foreach (int k in active)
@@ -389,6 +471,15 @@ public static class RunTownLevels
         log?.Invoke($"biggest change at {E(at % C):0},{N(at / C):0} ({kind[at]}), {over2} cells moved over 2 m");
         log?.Invoke($"town levels: {active.Count} cells worked out, {tops.Count} tunnel and hall mouths ({lifted} short of room at first), biggest change {moved:0.0} m");
         return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h };
+    }
+
+    static double Det3(double[,] m) => m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])
+                                       + m[0, 2] * (m[1, 0] * m[2, 1] - m[1, 1] * m[2, 0]);
+    static double[,] Swap(double[,] m, int col, double[] b)
+    {
+        var r = (double[,])m.Clone();
+        for (int i = 0; i < 3; i++) r[i, col] = b[i];
+        return r;
     }
 
     static float Mean(float[] h, int[] ks)

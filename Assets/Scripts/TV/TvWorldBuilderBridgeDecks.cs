@@ -236,7 +236,8 @@ public partial class TvWorldBuilder
             // floor is fitted along the land as before (FitTunnelFloors: 1 in 8 at most); the street over them is one
             // straight line, raised as a whole until every tunnel has its full height under it, so it runs flat over
             // all of them instead of up over one and down between. A lone tunnel keeps its own plan.
-            if (!bridge && m.Count < 2) continue;
+            // (A lone one too, 2026-12-11: its roof is the street over it, so a bridge over it runs on at one level instead
+            // of up over its own 3.4 m roof; Anders: "Jag vill ju ha det platt")
             var fitA = new float[n];
             var fitB = new float[n];
             float raise = 0f;
@@ -280,20 +281,25 @@ public partial class TvWorldBuilder
                 if (m.Count == 1 && half[i] <= 4f)
                 {
                     // A lone one: the way over it may run along it (ML test, T0: a bridge from the street into a house),
-                    // so its roof at each end is the street there, as the town's heights give it, and the street meets it
-                    // at the same level (2026-12-11, Anders: "det får inte vara 1 meter hack i vägen")
-                    ra = Over(i, true); rb = Over(i, false);
-                    // and nowhere under the street it passes under on its way (the bridge over its middle)
-                    float lift = 0f;
-                    for (float t = 1f; t < len[i] - 1f; t += 1f)
+                    // so the street meets it at the same level (2026-12-11, Anders: "det får inte vara 1 meter hack i
+                    // vägen"): its roof the straight line through the street over it (paved cells only: not a house or a yard it
+                    // passes under), so the street crossing it meets it level
+                    float sw = 0f, st = 0f, sy = 0f, stt = 0f, sty = 0f;
+                    for (float t = 0.5f; t < len[i] - 0.4f; t += 0.5f)
                     {
                         double pe = ax[i] + ux[i] * t, pn = az[i] + uz[i] * t;
-                        // (only a street over it: not a house or a yard it passes under)
-                        if (layer == null || (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
-                        lift = Math.Max(lift, heights.At(pe, pn) - (ra + (rb - ra) * t / len[i]));
+                        if (layer != null && (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
+                        // (weighted to its middle: there the bridge crosses it, its ends lie under the houses and halls)
+                        float y = heights.At(pe, pn), q = (t - len[i] / 2f) / (len[i] / 4f), w = (float)Math.Exp(-q * q);
+                        sw += w; st += w * t; sy += w * y; stt += w * t * t; sty += w * t * y;
                     }
-                    lift = Math.Min(lift, 3f);
-                    ra += lift; rb += lift;
+                    if (sw >= 2f)
+                    {
+                        float den = sw * stt - st * st, slope = Math.Abs(den) > 1e-4f ? (sw * sty - st * sy) / den : 0f;
+                        ra = (sy - slope * st) / sw;
+                        rb = ra + slope * len[i];
+                    }
+                    else { ra = Over(i, true); rb = Over(i, false); }
                 }
                 var vt = bridge ? new ViaductTunnel
                 {
