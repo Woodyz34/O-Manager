@@ -115,6 +115,8 @@ public class TvTown
         while (town.tunnelFlags.Count < town.tunnels.Count) town.tunnelFlags.Add(0);
         for (int i = 0; i < town.tunnels.Count; i++)
             if (town.taggedTunnels.Contains(town.tunnels[i])) town.tunnelFlags[i] |= TunnelTagged;
+        town.DropInnerTunnels();
+        town.SiblingWidths();
         if (ringWays != null)
             foreach (var r in ringWays)
             {
@@ -479,6 +481,10 @@ public class TvTown
             float ea = pastA < 0f ? 0f : pastA + 1.5f, eb = pastB < 0f ? 0f : pastB + 1.5f;
             tunnels[i] = new[] { ax - ux * ea, az - uz * ea, bx + ux * eb, bz + uz * eb };
             taggedTunnels.Add(tunnels[i]);
+            // As wide as the map's opening: the gap between the tag lines either side of its mouths (2026-12-11, Anders:
+            // the openings "är ju bredare än så ... de ska vara som kartan är")
+            float open = Math.Min(OpeningWidth(ax, az, ux, uz), OpeningWidth(bx, bz, ux, uz));
+            if (open < 30f && open > tunnelWidths[i]) tunnelWidths[i] = open;
         }
         // Two tag lines facing each other: each with its triangles (on its left) pointing away from the other
         for (int i = 0; i < tags.Count; i++)
@@ -559,6 +565,24 @@ public class TvTown
             return Math.Max(0f, outward);
         }
         return -1f;
+    }
+
+    // The width of a tagged opening at (x, z), the way going along (ux, uz): from the nearest tag line end on one side
+    // across it to the nearest on the other (each within 8 m); a big number when either side has none
+    float OpeningWidth(float x, float z, float ux, float uz)
+    {
+        float left = float.MaxValue, right = float.MaxValue;
+        foreach (float[] t in tags)
+            for (int e = 0; e < 2; e++)
+            {
+                float ex = e == 0 ? t[0] : t[t.Length - 2], ez = e == 0 ? t[1] : t[t.Length - 1];
+                float rx = ex - x, rz = ez - z;
+                float along = Math.Abs(rx * ux + rz * uz), across = -rx * uz + rz * ux;
+                if (along > 4f || Math.Abs(across) > 8f) continue;
+                if (across > 0f) left = Math.Min(left, across);
+                else right = Math.Min(right, -across);
+            }
+        return left == float.MaxValue || right == float.MaxValue ? float.MaxValue : left + right;
     }
 
     static float Dist(float ax, float az, float bx, float bz) => (float)Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
@@ -1484,5 +1508,65 @@ public class TvTown
         fill = members.Count * cell * cell / Math.Max(1f, len * wid);
         cx = (float)((mx + 0.5) * cell);
         cz = (float)((mz + 0.5) * cell);
+    }
+
+    // A tunnel lying inside a wider one, along it (2026-12-11, Anders on ML test: T7 and T8 "det var inga tunnlar där
+    // ... Det är väl bara T50 som är hela vägen från T7 till T8"): the same opening found twice from the map's lines.
+    // The narrower one goes; the wide one is the opening.
+    void DropInnerTunnels()
+    {
+        var drop = new bool[tunnels.Count];
+        for (int i = 0; i < tunnels.Count; i++)
+        {
+            float[] a = tunnels[i];
+            if (a.Length < 4 || (tunnelFlags[i] & (TunnelSunk | TunnelHallGap)) != 0) continue;
+            float wi = i < tunnelWidths.Count ? tunnelWidths[i] : 0f;
+            float mx = (a[0] + a[a.Length - 2]) / 2f, mz = (a[1] + a[a.Length - 1]) / 2f;
+            float ul = Dist(a[0], a[1], a[a.Length - 2], a[a.Length - 1]);
+            if (ul < 0.5f) continue;
+            float ux = (a[a.Length - 2] - a[0]) / ul, uz = (a[a.Length - 1] - a[1]) / ul;
+            for (int j = 0; j < tunnels.Count && !drop[i]; j++)
+            {
+                if (j == i || drop[j]) continue;
+                float[] b = tunnels[j];
+                float wj = j < tunnelWidths.Count ? tunnelWidths[j] : 0f;
+                if (b.Length < 4 || wj < 6f || wj <= wi + 1f || (tunnelFlags[j] & (TunnelSunk | TunnelHallGap)) != 0) continue;
+                float bl = Dist(b[0], b[1], b[b.Length - 2], b[b.Length - 1]);
+                if (bl < 0.5f) continue;
+                float bx = (b[b.Length - 2] - b[0]) / bl, bz = (b[b.Length - 1] - b[1]) / bl;
+                if (Math.Abs(ux * bx + uz * bz) < 0.8f) continue;
+                // Its middle inside the wide one's footprint
+                float rx = mx - b[0], rz = mz - b[1];
+                float t = rx * bx + rz * bz, side = Math.Abs(-rx * bz + rz * bx);
+                if (t > -1f && t < bl + 1f && side < wj / 2f + 0.5f) drop[i] = true;
+            }
+        }
+        for (int i = tunnels.Count - 1; i >= 0; i--)
+        {
+            if (!drop[i]) continue;
+            tunnels.RemoveAt(i);
+            if (i < tunnelWidths.Count) tunnelWidths.RemoveAt(i);
+            if (i < tunnelFlags.Count) tunnelFlags.RemoveAt(i);
+        }
+    }
+
+    // A tagged opening whose width the map does not give (its mouths not between two tag ends) is as wide as the
+    // nearest tagged opening alongside it, of the same bridge (2026-12-11, ML test: T10 beside T9)
+    void SiblingWidths()
+    {
+        for (int i = 0; i < tunnels.Count; i++)
+        {
+            if ((tunnelFlags[i] & TunnelTagged) == 0 || tunnelWidths[i] > 0.5f) continue;
+            float[] a = tunnels[i];
+            float mx = (a[0] + a[a.Length - 2]) / 2f, mz = (a[1] + a[a.Length - 1]) / 2f, best = 25f, w = 0f;
+            for (int j = 0; j < tunnels.Count; j++)
+            {
+                if (j == i || (tunnelFlags[j] & TunnelTagged) == 0 || tunnelWidths[j] <= 0.5f || tunnelWidths[j] > 8f) continue;
+                float[] b = tunnels[j];
+                float d = Dist(mx, mz, (b[0] + b[b.Length - 2]) / 2f, (b[1] + b[b.Length - 1]) / 2f);
+                if (d < best) { best = d; w = tunnelWidths[j]; }
+            }
+            if (w > 0f) tunnelWidths[i] = w;
+        }
     }
 }
