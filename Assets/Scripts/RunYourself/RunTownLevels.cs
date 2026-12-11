@@ -41,6 +41,7 @@ public static class RunTownLevels
     const float KeepStreetLand = 0.4f;  // ... but a street that is no bridge to the land's (evened out over some 10 m)
     const float Under = 4.0f;           // m: a tunnel's roof (TvWorldBuilder.TunnelRoof 3.4) and its slab over the ground at its mouths
     const float Pull = 40f;             // how hard a tunnel that lacks room pulls its street up and its mouths down
+    const float BridgeContoursApart = 60f;   // m: contours up on bridges this close are on one bridge
     const float NearBridgeTag = 15f;    // m: a contour stretch this close to a tag line may be up on the bridge over it
     const double DeckContour = 30;      // m: a contour across a bridge from parapet to parapet is at most this long
     const float Reach = 30f;            // m: the land this far from the town's paving, stairs and tunnels is worked out too
@@ -72,10 +73,18 @@ public static class RunTownLevels
         var tagList = new List<double[]>();
         foreach (float[] t in town.tags) { var d = new double[t.Length]; for (int q = 0; q < t.Length; q++) d[q] = t[q]; tagList.Add(d); }
         bool[] onBridge = contours != null ? RunContourField.OnBridges(contours, tagList) : null;
+        // The contours up on bridges, each as the cells along it: they give the deck its slope (below)
+        var bridgeContours = new List<List<int>>();
         if (contours != null)
             for (int li = 0; li < contours.Count; li++)
             {
                 RunContourField.Line l = contours[li];
+                if (!l.formLine && l.xy != null && onBridge[li])
+                {
+                    var cl = new List<int>();
+                    Along(ToFloats(l.xy), res * 0.5f, (k, t, d) => cl.Add(k));
+                    if (cl.Count > 0) bridgeContours.Add(cl);
+                }
                 if (l.formLine || l.xy == null || onBridge[li]) continue;
                 for (int q = 0; q + 3 < l.xy.Length; q += 2)
                 {
@@ -180,7 +189,10 @@ public static class RunTownLevels
                 bool byTag = false;
                 foreach (int k in run) { if (kind[k] == Paved || kind[k] == Deck) paved++; byTag |= nearTag[k]; }
                 if (closedByWall && byTag && len <= DeckContour && AtWall(run[0]) && AtWall(run[run.Count - 1]) && paved >= run.Count * 0.7f)
+                {
                     foreach (int k in run) onContour[k] = false;
+                    bridgeContours.Add(new List<int>(run));
+                }
                 run.Clear();
             }
             for (int li = 0; li < contours.Count; li++)
@@ -397,6 +409,67 @@ public static class RunTownLevels
                 float v = (we * sh[k + 1] + ww * sh[k - 1] + wn * sh[k + C] + ws * sh[k - C]) / sw;
                 sh[k] += 1.85f * (v - sh[k]);
             }
+        // A bridge's own contours give its slope (2026-12-11, Anders: "jag vill ju att kurvorna längs med bron ska
+        // styra ... om den är platt och sen så blir den väldigt hög på slutet ... vill jag att den ska ha den formen"):
+        // the contours up on one bridge, in the order the streets alone put them, an equal step apart from the lowest to the
+        // highest, then the streets evened out again between them
+        if (bridgeContours.Count >= 2)
+        {
+            int B = bridgeContours.Count;
+            var cx = new float[B]; var cy = new float[B]; var mean = new float[B];
+            for (int b = 0; b < B; b++)
+            {
+                double sx = 0, sy = 0, sz = 0; int m = 0;
+                foreach (int k in bridgeContours[b]) if (Street(k)) { sx += k % C; sy += k / C; sz += sh[k]; m++; }
+                if (m == 0) { mean[b] = float.NaN; continue; }
+                cx[b] = (float)(sx / m * res); cy[b] = (float)(sy / m * res); mean[b] = (float)(sz / m);
+            }
+            var grp = new int[B];
+            for (int b = 0; b < B; b++) grp[b] = b;
+            int Root(int b) { while (grp[b] != b) b = grp[b] = grp[grp[b]]; return b; }
+            for (int a = 0; a < B; a++)
+                for (int b = a + 1; b < B; b++)
+                    if (!float.IsNaN(mean[a]) && !float.IsNaN(mean[b])
+                        && (cx[a] - cx[b]) * (cx[a] - cx[b]) + (cy[a] - cy[b]) * (cy[a] - cy[b]) <= BridgeContoursApart * BridgeContoursApart)
+                        grp[Root(a)] = Root(b);
+            var fixedSh = new HashSet<int>();
+            var groups = new Dictionary<int, List<int>>();
+            for (int b = 0; b < B; b++) if (!float.IsNaN(mean[b])) { int r = Root(b); if (!groups.TryGetValue(r, out var gl)) groups[r] = gl = new List<int>(); gl.Add(b); }
+            int shaped = 0;
+            foreach (var gl in groups.Values)
+            {
+                if (gl.Count < 2) continue;
+                gl.Sort((a, b) => mean[a].CompareTo(mean[b]));
+                float lo = mean[gl[0]], hi = mean[gl[gl.Count - 1]];
+                // A bridge the streets give no slope is level: its contours are one, drawn twice
+                if (hi - lo < 0.5f) continue;
+                // Equal steps from the lowest to the highest: the deck climbs as much between each two of its
+                // contours, steeply where they lie close, gently where they lie far apart, and meets its ends as before
+                float step = (hi - lo) / (gl.Count - 1);
+                for (int q = 0; q < gl.Count; q++)
+                {
+                    float level = lo + q * step;
+                    foreach (int k in bridgeContours[gl[q]]) if (Street(k) && !wall[k]) { sh[k] = level; fixedSh.Add(k); }
+                }
+                shaped++;
+            }
+            if (fixedSh.Count > 0)
+            {
+                var free = new List<int>();
+                foreach (int k in sc) if (!fixedSh.Contains(k)) free.Add(k);
+                int[] sc2 = free.ToArray();
+                for (int it = 0; it < 500; it++)
+                    foreach (int k in sc2)
+                    {
+                        float we = SL(linkE[k], k, k + 1), ww = SL(linkE[k - 1], k, k - 1), wn = SL(linkN[k], k, k + C), ws = SL(linkN[k - C], k, k - C);
+                        float sw = we + ww + wn + ws;
+                        if (sw <= 1e-6f) continue;
+                        float v = (we * sh[k + 1] + ww * sh[k - 1] + wn * sh[k + C] + ws * sh[k - C]) / sw;
+                        sh[k] += 1.85f * (v - sh[k]);
+                    }
+                log?.Invoke($"town levels: {shaped} bridges shaped by their own contours");
+            }
+        }
         // (only a street standing over the land is a bridge: one the streets alone would put under the land is a
         // street among houses whose own contours are not drawn, and keeps to the land's; 2026-12-11, Anders at
         // 2954,1649: a heap in an alley, the north half of it let down 3 m to another street's level)
