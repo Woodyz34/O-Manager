@@ -63,6 +63,8 @@ public class TvTown
         if (layer == null) return town;
         try { town.ReadLines(linesJson); }
         catch (Exception) { }
+        try { town.StepFlights(); }
+        catch (Exception) { }
         // The buildings' own area borders count as their outlines too (2026-11-26, Anders: some houses still had
         // zigzag walls). Only maps whose buildings have separate 521 outline lines had straight walls; a map drawing its
         // buildings as plain areas (Bergen, Oslo) had nothing for the walls to stand on. Kept by the world layer since
@@ -97,6 +99,9 @@ public class TvTown
         }
         catch (Exception) { }
         try { town.MultiLevel(layer); }
+        catch (Exception) { }
+        // (after MultiLevel: it makes a tunnel between two tags that face each other, and stretches tunnels through their mouths)
+        try { town.DropUnderHalls(); }
         catch (Exception) { }
         foreach (Deck d in town.decks)
         {
@@ -262,7 +267,11 @@ public class TvTown
                     case 2: tunnels.Add(xy); break;
                     case 3: stairs.Add(xy); stairWidths.Add(Footprint(name)); break;
                     case 5: paths.Add(Path(xy, name)); break;
-                    case 6: pavedEdges.Add(xy); break;
+                    case 6:
+                        pavedEdges.Add(xy);
+                        string ln = name.ToLowerInvariant();
+                        if (ln.Contains("step") || ln.Contains("steg")) stepLines.Add(xy);
+                        break;
                     case 7: houseEdges.Add(xy); break;
                     case 8: tags.Add(xy); break;
                     case 4:
@@ -271,6 +280,67 @@ public class TvTown
                         break;
                 }
             }
+        }
+    }
+
+    // The single steps of a paved area (ISSprOM 501 "step or edge of paved area" drawn as a step, not an edge)
+    readonly List<float[]> stepLines = new List<float[]>();
+
+    // A flight of stairs drawn as its steps, one 501 line each, not as the stairway symbol (532): three or more short
+    // straight lines side by side, about as long as each other and close together, become one stairway up their middle
+    // (2026-12-10, Anders on the ML test map: the stairs down into the hall at 2968,1991 were not found, so its
+    // entrance had no stairs)
+    void StepFlights()
+    {
+        var steps = new List<(float ax, float az, float bx, float bz, float len)>();
+        foreach (float[] c in stepLines)
+        {
+            float ax = c[0], az = c[1], bx = c[c.Length - 2], bz = c[c.Length - 1], len = Dist(ax, az, bx, bz);
+            if (len < 1.2f || len > 12f || Length(c) > len * 1.05f) continue;
+            steps.Add((ax, az, bx, bz, len));
+        }
+        int n = steps.Count;
+        if (n < 3) return;
+        // Two steps of one flight: parallel (within 10 degrees), 0.2-2.5 m apart, side by side over most of their length
+        bool Same(int i, int j)
+        {
+            var a = steps[i]; var b = steps[j];
+            float ux = (a.bx - a.ax) / a.len, uz = (a.bz - a.az) / a.len, vx = (b.bx - b.ax) / b.len, vz = (b.bz - b.az) / b.len;
+            if (Math.Abs(ux * vx + uz * vz) < 0.985f) return false;
+            if (Math.Max(a.len, b.len) > Math.Min(a.len, b.len) * 1.6f) return false;
+            float mx = (b.ax + b.bx) / 2f - a.ax, mz = (b.az + b.bz) / 2f - a.az;
+            float across = Math.Abs(-mx * uz + mz * ux), along = mx * ux + mz * uz;
+            return across >= 0.2f && across <= 2.5f && along >= 0f && along <= a.len;
+        }
+        var group = new int[n];
+        for (int i = 0; i < n; i++) group[i] = i;
+        int Find(int i) { while (group[i] != i) i = group[i] = group[group[i]]; return i; }
+        for (int i = 0; i < n; i++)
+            for (int j = i + 1; j < n; j++)
+                if (Same(i, j) || Same(j, i)) group[Find(i)] = Find(j);
+        var flights = new Dictionary<int, List<int>>();
+        for (int i = 0; i < n; i++)
+        {
+            if (!flights.TryGetValue(Find(i), out List<int> l)) flights[Find(i)] = l = new List<int>();
+            l.Add(i);
+        }
+        foreach (List<int> f in flights.Values)
+        {
+            if (f.Count < 3) continue;
+            var a = steps[f[0]];
+            float ux = (a.bx - a.ax) / a.len, uz = (a.bz - a.az) / a.len, ox = -uz, oz = ux;
+            float lo = float.MaxValue, hi = float.MinValue, cx = 0f, cz = 0f, width = 0f;
+            foreach (int i in f)
+            {
+                var st = steps[i];
+                float mx = (st.ax + st.bx) / 2f, mz = (st.az + st.bz) / 2f, off = (mx - a.ax) * ox + (mz - a.az) * oz;
+                lo = Math.Min(lo, off); hi = Math.Max(hi, off);
+                cx += mx; cz += mz; width += st.len;
+            }
+            cx /= f.Count; cz /= f.Count; width /= f.Count;
+            float co = (cx - a.ax) * ox + (cz - a.az) * oz;
+            stairs.Add(new[] { cx + ox * (lo - co), cz + oz * (lo - co), cx + ox * (hi - co), cz + oz * (hi - co) });
+            stairWidths.Add(width);
         }
     }
 
@@ -864,6 +934,51 @@ public class TvTown
     // with its ramp up to the street along the map's stairs (TvWorldBuilderTown.RampOut).
     const float RingGap = 15f;          // the widest entrance between two arcs of a ring
     const float MinGap = 1f;            // narrower: the arcs touch, one wall
+    // A tunnel inside an underpass hall's outline is under the hall's roof already: the hall's floor is the way there,
+    // and a tunnel of its own at another height (a raised road's roof 3.5 m over the hall's) stacked a second roof in
+    // the same place, and the runner jumped from one to the other (2026-12-10, ML test 2316,2556: two lines inside the
+    // ring, from one entrance to another: a tunnel between the two tags facing each other there). The same rule as the 2D grid (Tunnels.UnderHall).
+    void DropUnderHalls()
+    {
+        if (halls.Count == 0) return;
+        for (int i = tunnels.Count - 1; i >= 0; i--)
+        {
+            float[] c = tunnels[i];
+            foreach (Hall h in halls)
+            {
+                if (!UnderHall(h.ring, c)) continue;
+                tunnels.RemoveAt(i);
+                if (i < tunnelWidths.Count) tunnelWidths.RemoveAt(i);
+                if (i < tunnelFlags.Count) tunnelFlags.RemoveAt(i);
+                break;
+            }
+        }
+    }
+
+    // Most of a line inside the ring: more than half of nine points along it, its middle among them (it may run on out
+    // through an entrance at either end)
+    internal static bool UnderHall(float[] ring, float[] c)
+    {
+        float len = Length(c);
+        if (len < 1e-3f) return false;
+        int inside = 0;
+        bool middle = false;
+        for (int s = 0; s <= 8; s++)
+        {
+            float want = len * s / 8f, done = 0f, x = c[c.Length - 2], z = c[c.Length - 1];
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                float l = Dist(c[q], c[q + 1], c[q + 2], c[q + 3]);
+                if (done + l >= want) { float f = l > 1e-4f ? (want - done) / l : 0f; x = c[q] + (c[q + 2] - c[q]) * f; z = c[q + 1] + (c[q + 3] - c[q + 1]) * f; break; }
+                done += l;
+            }
+            if (!InPolygon(ring, x, z)) continue;
+            inside++;
+            if (s == 4) middle = true;
+        }
+        return middle && inside >= 5;
+    }
+
     List<(float[] xy, float w, int flags)> UnderpassRings(WorldLayer layer)
     {
         // A piece drawn over another (every point of it within 0.5 m of the other line) is not a wall of its own:
@@ -1023,6 +1138,11 @@ public class TvTown
                 float chx = ex[bb] - ex[a], chz = ez[bb] - ez[a], cl = Math.Max(0.1f, (float)Math.Sqrt(chx * chx + chz * chz));
                 float ox = -chz / cl, oz = chx / cl;
                 if (ox * (gx[g] - cx) + oz * (gz[g] - cz) < 0f) { ox = -ox; oz = -oz; }
+                // Out is the side whose ground beyond the gap is outside the outline: away from the middle is wrong for a
+                // bent hall (2026-12-11, ML test K1: the entrance's ramp was laid into the hall, the street side a cliff)
+                bool outIn = InPolygon(hall.ring, gx[g] + ox * 1.5f, gz[g] + oz * 1.5f);
+                bool backIn = InPolygon(hall.ring, gx[g] - ox * 1.5f, gz[g] - oz * 1.5f);
+                if (outIn && !backIn) { ox = -ox; oz = -oz; }
                 hall.gaps.Add(new[] { gx[g], gz[g], gw[g], ox, oz });
                 ways.Add((new[] { gx[g] - ox * 0.6f, gz[g] - oz * 0.6f, gx[g] + ox * 0.6f, gz[g] + oz * 0.6f }, Math.Max(2.4f, Math.Min(12f, gw[g])), TunnelHallGap | (hallIndex << 8)));
             }

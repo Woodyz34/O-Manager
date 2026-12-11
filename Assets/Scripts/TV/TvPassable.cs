@@ -91,6 +91,22 @@ public class TvPassable
     // A purple cell: inside an out-of-bounds area or on an uncrossable boundary the course setter drew
     public bool Purple(double e, double n) => Cell(e, n, out int i, out int j) && purple.Contains(i * cols + j);
 
+    // A hall's cell closed on the street only, open on its floor (TwoLevels.FloorOnly: out of bounds drawn over the hall)
+    public bool StreetClosed(double e, double n)
+    {
+        if (!Cell(e, n, out int i, out int j)) return false;
+        TwoLevels levels = TwoLevels.For(rows, cols);
+        return levels != null && levels.IsFloorOnly(j, i);
+    }
+
+    // In an underpass hall's cell (TwoLevels): its floor below, the street over it
+    public bool InHall(double e, double n)
+    {
+        if (!Cell(e, n, out int i, out int j)) return false;
+        TwoLevels levels = TwoLevels.For(rows, cols);
+        return levels != null && levels.InHall(j, i);
+    }
+
     public bool Closed(double e, double n)
     {
         if (!Cell(e, n, out int i, out int j)) return sprint;
