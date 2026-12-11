@@ -2784,8 +2784,10 @@ public partial class TvWorldBuilder
                             b.Box(-pl / 2f, Top + 0.6f, -W / 2f - wing, pl / 2f, Top + 0.64f, W / 2f + wing, TownPaved(x + ox, z + oz));
                         }
                         b.Box(-pl / 2f, Top - 0.05f, -W / 2f, pl / 2f, Top, W / 2f, dark);
-                        // A wide one (the road under a deck) stands on rows of square pillars, about 7 m apart each way
-                        if ((W > 9f || viaduct && W > 5f) && p % 5 == 2)
+                        // A wide one (the road under a deck) stands on rows of square pillars, about 7 m apart each way; not
+                        // under a bridge, which stands on its tunnels' walls only (2026-12-11, Anders: the map has only
+                        // the big pillars at its edges, not the ones in the middle under the bridge)
+                        if (W > 9f && !viaduct && p % 5 == 2)
                         {
                             int across = (int)Math.Floor(W / 7f);
                             for (int k = 1; k <= across; k++)
