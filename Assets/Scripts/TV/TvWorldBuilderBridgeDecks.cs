@@ -173,14 +173,16 @@ public partial class TvWorldBuilder
             double fx = (ax[first] + bx[first]) / 2.0, fz = (az[first] + bz[first]) / 2.0, lx = (ax[last] + bx[last]) / 2.0, lz = (az[last] + bz[last]) / 2.0;
             float wx = (float)(lx - fx), wz = (float)(lz - fz), wl = (float)Math.Sqrt(wx * wx + wz * wz);
             if (wl > 1f) { wx /= wl; wz /= wl; } else { wx = sx; wz = sz; }
-            // The land at each end of the bridge, a few metres past its end tunnel along the street
+            // The street over each end tunnel of the bridge: the town's heights hold the street there as the map's contours
+            // on the paving give it (RunTownLevels), whatever the land beside or under it does (2026-12-11, Anders: "då
+            // struntar du i marken och bara kör höjdkurvan på vägarna")
             float End(double ex, double ez, float hw, float dir)
             {
                 var ys = new List<float>();
-                for (float d = 2f; d <= 6f; d += 1f)
+                for (float d = -hw * 0.6f; d <= hw * 0.6f + 0.01f; d += 1f)
                     for (float o = -2f; o <= 2f; o += 1f)
                     {
-                        float q = dir * (hw + d);
+                        float q = d;
                         ys.Add(heights.At(ex + wx * q + dx / dl * o, ez + wz * q + dz / dl * o));
                     }
                 return Median(ys);
@@ -254,7 +256,9 @@ public partial class TvWorldBuilder
                     raise = Math.Max(raise, Out(i, true) + TunnelRoof + 0.3f - Deck(ax[i], az[i]));
                     raise = Math.Max(raise, Out(i, false) + TunnelRoof + 0.3f - Deck(bx[i], bz[i]));
                 }
-                raise = Math.Min(raise, 3.5f);
+                // (At most 1 m: the town's heights already fit the street to its stairs and mouths, RunTownLevels; a bigger
+                // lift stood up as a hump in the street over the bridge, 2026-12-11, Anders at 2878,1541)
+                raise = Math.Min(raise, 1f);
             }
             yA += raise; yB += raise;
             var deck = new ViaductDeck { ox = ox, oz = oz, sx = sx, sz = sz, dx = dx / dl, dz = dz / dl, s0 = s0, s1 = s1, yA = yA, yB = yB, bridge = bridge };

@@ -36,7 +36,7 @@ public static class RunTownLevels
     // höjdkurvan på asfalten så vet du vilken lutning det är ... Om inte de stämmer överens, ja men då är det en bro.
     // Och då ... struntar i marken och bara kör höjdkurvan på vägarna"): between those it is evened out and straight,
     // whatever the land beside it does
-    const float KeepOnContour = 6f, KeepOffContour = 0.002f;
+    const float KeepOnContour = 6f, KeepOffStreet = 0.05f;   // off a contour: to the street's own evened-out height
     const float Under = 4.0f;           // m: a tunnel's roof (TvWorldBuilder.TunnelRoof 3.4) and its slab over the ground at its mouths
     const float Pull = 40f;             // how hard a tunnel that lacks room pulls its street up and its mouths down
     const float Reach = 30f;            // m: the land this far from the town's paving, stairs and tunnels is worked out too
@@ -123,8 +123,27 @@ public static class RunTownLevels
             if (l.xy != null) Along(l.xy, res * 0.55f, (k, t, d) => wall[k] = true);
         }
 
+        // The multi-level tag lines are the edge of a lower level: the height parts there too, and a little past their ends,
+        // so the way out of a mouth does not ramp up round a tag's end onto the street over it (2026-12-11, Anders at
+        // 2931,1609: "jag ska inte kunna gå upp på ovansidan ... det ska vara platt ner")
+        foreach (float[] t in town.tags)
+        {
+            if (t == null || t.Length < 4) continue;
+            float ax = t[0], az = t[1], bx = t[t.Length - 2], bz = t[t.Length - 1];
+            float l = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+            if (l < 0.3f) continue;
+            float ux = (bx - ax) / l * 1.5f, uz = (bz - az) / l * 1.5f;
+            var xy = (float[])t.Clone();
+            xy[0] -= ux; xy[1] -= uz; xy[xy.Length - 2] += ux; xy[xy.Length - 1] += uz;
+            Along(xy, res * 0.55f, (k, tt, d) => wall[k] = true);
+        }
+
         // The tunnels and halls: the street over each, and the ground at its mouths
         var tops = new List<int[]>();
+        // Each tunnel's footprint (its number + 1) and where along it a cell lies: a link from the street over a tunnel to
+        // a cell past its mouth is no link (that is the way under it, a level lower)
+        var foot = new int[n];
+        var past = new List<(int k, int s)>();
         var mouths = new List<int[]>();
         var reach = new List<float[]>();     // what the town is: worked out this far round it
         for (int s = 0; s < town.tunnels.Count; s++)
@@ -138,6 +157,13 @@ public static class RunTownLevels
             float w = s < town.tunnelWidths.Count && town.tunnelWidths[s] > 0.5f ? town.tunnelWidths[s] : 3.2f;
             float half = Math.Max(1.2f, Math.Min(20f, w / 2f));
             float ux = (bx - ax) / len, uz = (bz - az) / len;
+            int sNo = s + 1;
+            Along(new[] { ax, az, bx, bz }, half, (k, t, d) => { if (t > 0.02f && t < 0.98f) foot[k] = sNo; });
+            Along(new[] { ax - ux * res * 1.5f, az - uz * res * 1.5f, bx + ux * res * 1.5f, bz + uz * res * 1.5f }, half, (k, t, d) =>
+            {
+                float along = ((float)E(k % C) - ax) * ux + ((float)N(k / C) - az) * uz;
+                if (along < 0f || along > len) past.Add((k, sNo));
+            });
             var top = new List<int>();
             int street = 0;
             Along(new[] { ax, az, bx, bz }, half, (k, t, d) =>
@@ -197,7 +223,7 @@ public static class RunTownLevels
 
         float KeepOf(int k) => wall[k] ? 1f : kind[k] switch
         {
-            Paved or Stairs or Deck => onContour[k] ? KeepOnContour : KeepOffContour, House => KeepHouse, Yard => KeepYard, _ => KeepLand
+            Paved or Stairs or Deck => onContour[k] && foot[k] == 0 ? KeepOnContour : KeepOffStreet, House => KeepHouse, Yard => KeepYard, _ => KeepLand
         };
         float EvenOf(int k) => kind[k] switch
         {
@@ -231,9 +257,64 @@ public static class RunTownLevels
             if (i < C - 1 && kind[k + 1] != Water) linkE[k] = Link(k, k + 1);
             if (j < R - 1 && kind[k + C] != Water) linkN[k] = Link(k, k + C);
         }
+        // Past a mouth: no link to the street over the tunnel
+        var isPast = new HashSet<long>();
+        foreach (var (k, sNo) in past) isPast.Add((long)k * 4096 + sNo);
+        bool Past(int a, int b) => foot[a] > 0 && foot[b] != foot[a] && isPast.Contains((long)b * 4096 + foot[a]);
+        int cut = 0;
+        for (int k = 0; k < n; k++)
+        {
+            int i = k % C, j = k / C;
+            if (i < C - 1 && linkE[k] > 0f && (Past(k, k + 1) || Past(k + 1, k))) { linkE[k] = 0f; cut++; }
+            if (j < R - 1 && linkN[k] > 0f && (Past(k, k + C) || Past(k + C, k))) { linkN[k] = 0f; cut++; }
+        }
+
+        // The streets on their own (2026-12-11, Anders: "om du ser på höjdkurvan på asfalten så vet du vilken lutning det
+        // är ... Om inte de stämmer överens, ja men då är det en bro"): each street cell evened out between the contours
+        // drawn across the paving, linked to nothing but other street cells. Where that differs from the land's contours
+        // by more than a metre and a half the street is a bridge: it lets go of the land beside it
+        bool Pin(int k)
+        {
+            // (A contour over a tunnel is the ground in it, seen through the opening: not the street's)
+            if (!onContour[k] || wall[k] || foot[k] > 0) return false;
+            int i = k % C, j = k / C;
+            return i > 0 && j > 0 && i < C - 1 && j < R - 1 && !wall[k - 1] && !wall[k + 1] && !wall[k - C] && !wall[k + C];
+        }
+        var sh = (float[])g.h.Clone();
+        var streetCells = new List<int>();
+        foreach (int k in active) if (Street(k) && !Pin(k)) streetCells.Add(k);
+        int[] sc = streetCells.ToArray();
+        float SL(float w, int a, int b) => w > 0f && Street(b) && w > EvenAtWall ? w : 0f;
+        for (int it = 0; it < 500; it++)
+            foreach (int k in sc)
+            {
+                float we = SL(linkE[k], k, k + 1), ww = SL(linkE[k - 1], k, k - 1), wn = SL(linkN[k], k, k + C), ws = SL(linkN[k - C], k, k - C);
+                float sw = we + ww + wn + ws;
+                if (sw <= 1e-6f) continue;
+                float v = (we * sh[k + 1] + ww * sh[k - 1] + wn * sh[k + C] + ws * sh[k - C]) / sw;
+                sh[k] += 1.85f * (v - sh[k]);
+            }
+        var target = (float[])g.h.Clone();
+        int bridgeCells = 0;
+        foreach (int k in sc)
+        {
+            target[k] = sh[k];
+            if (Math.Abs(sh[k] - g.h[k]) > 1.5f) bridgeCells++;
+        }
+        bool Bridge(int k) => Street(k) && Math.Abs(sh[k] - g.h[k]) > 1.5f;
+        foreach (int k in active)
+        {
+            int i = k % C, j = k / C;
+            if (i < C - 1 && Street(k) != Street(k + 1) && (Bridge(k) || Bridge(k + 1))) linkE[k] = Math.Min(linkE[k], EvenAtWall);
+            if (j < R - 1 && Street(k) != Street(k + C) && (Bridge(k) || Bridge(k + C))) linkN[k] = Math.Min(linkN[k], EvenAtWall);
+            if (i > 0 && Street(k) != Street(k - 1) && (Bridge(k) || Bridge(k - 1))) linkE[k - 1] = Math.Min(linkE[k - 1], EvenAtWall);
+            if (j > 0 && Street(k) != Street(k - C) && (Bridge(k) || Bridge(k - C))) linkN[k - C] = Math.Min(linkN[k - C], EvenAtWall);
+        }
+        log?.Invoke($"town levels: {cut} links cut at tunnel mouths, {bridgeCells} street cells over the land (bridges)");
+
         int[] act = active.ToArray();
-        float[] h0 = g.h;
-        var h = (float[])g.h.Clone();
+        float[] h0 = target;
+        var h = (float[])target.Clone();
         var pullW = new float[n];
         var pullT = new float[n];
         int lifted = 0;
