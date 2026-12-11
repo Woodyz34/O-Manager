@@ -195,50 +195,28 @@ public class RunWorld : MonoBehaviour
     // Red and white tape on thin posts round every out-of-bounds area and along every uncrossable boundary, as at a
     // real sprint race, so they are seen; the runner is kept out by the 2D race's grid (TvPassable, RunTerrain).
 
-    Mesh tapeMesh;
+    // The tape is built piece by piece as each piece is ready, on its built ground: up on a bridge's deck or a
+    // tunnel's roof where the street runs over (GroundY upper), not at the map's raw height, which lies down in the
+    // valley under a bridge or inside a tunnel (2026-12-11, Anders on ML test at 2868,1509: the tape lay in the tunnel,
+    // and up on the bridge it was hidden in the ground). Each stripe and post goes with the piece its middle lies in.
+    struct TapeBit
+    {
+        public double e0, n0, e1, n1;       // a stripe from e0, n0 to e1, n1; a post: e0, n0 only
+        public bool post, red;
+    }
+
+    readonly Dictionary<long, List<TapeBit>> tapeBits = new Dictionary<long, List<TapeBit>>();
+
+    void AddTapeBit(TapeBit bit)
+    {
+        double e = bit.post ? bit.e0 : (bit.e0 + bit.e1) / 2.0, n = bit.post ? bit.n0 : (bit.n0 + bit.n1) / 2.0;
+        long key = Key((int)Math.Floor((e - anchorE) / PieceSize), (int)Math.Floor((n - anchorN) / PieceSize));
+        if (!tapeBits.TryGetValue(key, out List<TapeBit> list)) tapeBits[key] = list = new List<TapeBit>();
+        list.Add(bit);
+    }
 
     void BuildTape()
     {
-        var v = new List<Vector3>();
-        var nrm = new List<Vector3>();
-        var col = new List<Color32>();
-        var tri = new List<int>();
-        Color32 red = new Color32(214, 38, 32, 255), white = new Color32(246, 244, 238, 255), post = new Color32(70, 74, 70, 255);
-        float Y(double e, double n) => terrain.MapHeight(e, n) - baseHeight;
-
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color32 colour)
-        {
-            Vector3 normal = Vector3.Cross(b - a, d - a).normalized;
-            // Both sides
-            for (int side = 0; side < 2; side++)
-            {
-                int k = v.Count;
-                v.Add(a); v.Add(b); v.Add(c); v.Add(d);
-                Vector3 nn = side == 0 ? normal : -normal;
-                for (int q = 0; q < 4; q++) { nrm.Add(nn); col.Add(colour); }
-                if (side == 0) { tri.Add(k); tri.Add(k + 1); tri.Add(k + 2); tri.Add(k); tri.Add(k + 2); tri.Add(k + 3); }
-                else { tri.Add(k); tri.Add(k + 2); tri.Add(k + 1); tri.Add(k); tri.Add(k + 3); tri.Add(k + 2); }
-            }
-        }
-
-        void Post(double e, double n)
-        {
-            float y = Y(e, n);
-            const float W = 0.035f, Top = 1.05f;
-            Vector3 c = ToScene(e, n, 0f);
-            Vector3 lo = new Vector3(0f, y - 0.4f, 0f), hi = new Vector3(0f, y + Top, 0f);
-            Vector3[] corner = { new Vector3(-W, 0, -W), new Vector3(W, 0, -W), new Vector3(W, 0, W), new Vector3(-W, 0, W) };
-            for (int s = 0; s < 4; s++)
-            {
-                Vector3 a = corner[s], b = corner[(s + 1) % 4];
-                int k = v.Count;
-                v.Add(c + a + lo); v.Add(c + b + lo); v.Add(c + b + hi); v.Add(c + a + hi);
-                Vector3 nn = Vector3.Cross(b - a, Vector3.up).normalized;
-                for (int q = 0; q < 4; q++) { nrm.Add(-nn); col.Add(post); }
-                tri.Add(k); tri.Add(k + 2); tri.Add(k + 1); tri.Add(k); tri.Add(k + 3); tri.Add(k + 2);
-            }
-        }
-
         // One taped line through the points (closed: back to the first)
         void TapeLine(List<(double e, double n)> pts, bool closed)
         {
@@ -251,20 +229,15 @@ public class RunWorld : MonoBehaviour
                 if (length < 0.05) continue;
                 // Posts about every 3 m; the tape in stripes of 0.5 m, red and white
                 int posts = Math.Max(1, (int)Math.Ceiling(length / 3.0));
-                for (int p = 0; p < posts; p++) Post(a.e + de * p / posts, a.n + dn * p / posts);
+                for (int p = 0; p < posts; p++) AddTapeBit(new TapeBit { e0 = a.e + de * p / posts, n0 = a.n + dn * p / posts, post = true });
                 int stripes = Math.Max(1, (int)Math.Round(length / 0.5));
                 for (int k = 0; k < stripes; k++)
-                {
-                    double e0 = a.e + de * k / stripes, n0 = a.n + dn * k / stripes, e1 = a.e + de * (k + 1) / stripes, n1 = a.n + dn * (k + 1) / stripes;
-                    float y0 = Y(e0, n0), y1 = Y(e1, n1);
-                    Color32 c = k % 2 == 0 ? red : white;
-                    foreach (float h in new[] { 0.95f, 0.55f })
+                    AddTapeBit(new TapeBit
                     {
-                        Vector3 p0 = ToScene(e0, n0, y0 + h), p1 = ToScene(e1, n1, y1 + h);
-                        Quad(p0, p1, p1 + Vector3.up * 0.07f, p0 + Vector3.up * 0.07f, c);
-                    }
-                }
-                if (!closed || s == sides - 1) Post(b.e, b.n);
+                        e0 = a.e + de * k / stripes, n0 = a.n + dn * k / stripes, e1 = a.e + de * (k + 1) / stripes, n1 = a.n + dn * (k + 1) / stripes,
+                        red = k % 2 == 0
+                    });
+                if (!closed || s == sides - 1) AddTapeBit(new TapeBit { e0 = b.e, n0 = b.n, post = true });
             }
         }
 
@@ -301,23 +274,87 @@ public class RunWorld : MonoBehaviour
                 if (pts.Count >= 3) TapeLine(pts, true);
             }
         }
+    }
+
+    // The tape of one piece, once its ground is built: a mesh under the piece's root, dropped with it
+    void TapePiece(Piece p)
+    {
+        if (!tapeBits.TryGetValue(Key(p.ix, p.iz), out List<TapeBit> bits) || bits.Count == 0) return;
+        var v = new List<Vector3>();
+        var nrm = new List<Vector3>();
+        var col = new List<Color32>();
+        var tri = new List<int>();
+        Color32 red = new Color32(214, 38, 32, 255), white = new Color32(246, 244, 238, 255), post = new Color32(70, 74, 70, 255);
+        Vector3 at = ToScene(p.ce, p.cn, 0f);
+        // The built ground, on the upper level; kept inside this piece (its neighbour may not be built yet)
+        double lo = 0.05, hi = PieceSize - 0.05, e0p = p.ce - PieceSize / 2.0, n0p = p.cn - PieceSize / 2.0;
+        float Y(double e, double n) => GroundY(Math.Max(e0p + lo, Math.Min(e0p + hi, e)), Math.Max(n0p + lo, Math.Min(n0p + hi, n)), true);
+        Vector3 Local(double e, double n, float y) => ToScene(e, n, y) - at;
+
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color32 colour)
+        {
+            Vector3 normal = Vector3.Cross(b - a, d - a).normalized;
+            // Both sides
+            for (int side = 0; side < 2; side++)
+            {
+                int k = v.Count;
+                v.Add(a); v.Add(b); v.Add(c); v.Add(d);
+                Vector3 nn = side == 0 ? normal : -normal;
+                for (int q = 0; q < 4; q++) { nrm.Add(nn); col.Add(colour); }
+                if (side == 0) { tri.Add(k); tri.Add(k + 1); tri.Add(k + 2); tri.Add(k); tri.Add(k + 2); tri.Add(k + 3); }
+                else { tri.Add(k); tri.Add(k + 2); tri.Add(k + 1); tri.Add(k); tri.Add(k + 3); tri.Add(k + 2); }
+            }
+        }
+
+        foreach (TapeBit bit in bits)
+        {
+            if (bit.post)
+            {
+                float y = Y(bit.e0, bit.n0);
+                const float W = 0.035f, Top = 1.05f;
+                Vector3 c = Local(bit.e0, bit.n0, 0f);
+                Vector3 low = new Vector3(0f, y - 0.4f, 0f), high = new Vector3(0f, y + Top, 0f);
+                Vector3[] corner = { new Vector3(-W, 0, -W), new Vector3(W, 0, -W), new Vector3(W, 0, W), new Vector3(-W, 0, W) };
+                for (int s = 0; s < 4; s++)
+                {
+                    Vector3 a = corner[s], b = corner[(s + 1) % 4];
+                    int k = v.Count;
+                    v.Add(c + a + low); v.Add(c + b + low); v.Add(c + b + high); v.Add(c + a + high);
+                    Vector3 nn = Vector3.Cross(b - a, Vector3.up).normalized;
+                    for (int q = 0; q < 4; q++) { nrm.Add(-nn); col.Add(post); }
+                    tri.Add(k); tri.Add(k + 2); tri.Add(k + 1); tri.Add(k); tri.Add(k + 3); tri.Add(k + 2);
+                }
+                continue;
+            }
+            float y0 = Y(bit.e0, bit.n0), y1 = Y(bit.e1, bit.n1);
+            foreach (float h in new[] { 0.95f, 0.55f })
+            {
+                Vector3 p0 = Local(bit.e0, bit.n0, y0 + h), p1 = Local(bit.e1, bit.n1, y1 + h);
+                Quad(p0, p1, p1 + Vector3.up * 0.07f, p0 + Vector3.up * 0.07f, bit.red ? red : white);
+            }
+        }
         if (v.Count == 0) return;
-        tapeMesh = new Mesh { name = "Out of bounds tape" };
-        if (v.Count > 65000) tapeMesh.indexFormat = IndexFormat.UInt32;
-        tapeMesh.SetVertices(v);
-        tapeMesh.SetNormals(nrm);
-        tapeMesh.SetColors(col);
-        tapeMesh.SetTriangles(tri, 0);
-        tapeMesh.RecalculateBounds();
+        var mesh = new Mesh { name = "Out of bounds tape" };
+        if (v.Count > 65000) mesh.indexFormat = IndexFormat.UInt32;
+        mesh.SetVertices(v);
+        mesh.SetNormals(nrm);
+        mesh.SetColors(col);
+        mesh.SetTriangles(tri, 0);
+        mesh.RecalculateBounds();
+        p.meshes.Add(mesh);
         var go = new GameObject("Out of bounds tape");
-        go.transform.SetParent(transform, false);
-        go.AddComponent<MeshFilter>().sharedMesh = tapeMesh;
+        go.transform.SetParent(p.root.transform, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
         r.sharedMaterial = plainMaterial;
         r.shadowCastingMode = ShadowCastingMode.Off;
         r.receiveShadows = look.shadows > 0;
         r.lightProbeUsage = LightProbeUsage.Off;
         r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        // Drawn with the piece's near things, and not while the piece is hidden behind a hill
+        r.forceRenderingOff = p.hidden;
+        p.near.Add(r);
+        r.enabled = p.nearOn;
     }
 
     // The memory cleaning (GC) gets more time each frame while running, so it keeps up with the building of the world
@@ -655,7 +692,6 @@ public class RunWorld : MonoBehaviour
         if (groundMaterial != null) Destroy(groundMaterial);
         if (pavedMaterial != null) Destroy(pavedMaterial);
         if (atlasMaterial != null) Destroy(atlasMaterial);
-        if (tapeMesh != null) Destroy(tapeMesh);
         trees?.Destroy();
         tufts?.Destroy();
         things?.Destroy();
@@ -1881,6 +1917,7 @@ public class RunWorld : MonoBehaviour
             flagN[p.flags[i]] = p.cn + p.world.flagSpots[i * 2 + 1];
         }
         p.ready = true;
+        TapePiece(p);
     }
 
     void MakeDetail(Piece p, List<TvWorldView.MeshArrays> arrays, RunTufts.Set tuftSet = null)

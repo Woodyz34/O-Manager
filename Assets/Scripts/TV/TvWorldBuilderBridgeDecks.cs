@@ -1,0 +1,333 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+
+// Bridge decks over open space (2026-12-11, Anders on ML test at 2868,1509, Ponte di Carignano: "broarna ska ju liksom
+// inte vara så här djupt ner och sen djupt upp, utan de ska ju försöka vara så platta som möjligt ... det kan vara
+// jättehögt i tak"). The ways under a bridge are the tunnels its multi-level tags made (TvTown.TunnelTagged). Each
+// tunnel's roof used to be fitted to the land along its own middle, so the street over the bridge dipped into the valley
+// over one tunnel and climbed over the next. Instead the tagged tunnels lying side by side under one street are one
+// bridge: its deck a straight line along the street from the land at one end to the land at the other, and each
+// tunnel's roof is the deck over it. The floor under it is the land
+// at each mouth, however far below: a tall open space on pillars, the street up on top. A mouth whose land outside is
+// about as high as the deck (the hillside the bridge runs along) is closed: the land stands there as a bank, and the
+// floor keeps its headroom under the deck. The deck between its tunnels is filled at its own height (no road raised
+// down into the valley beside it). From the map alone (the town's tunnels and the map's heights), so every piece
+// builds the same deck.
+public partial class TvWorldBuilder
+{
+    // A tunnel under a bridge deck: its mouths (map metres), its roof and floor at each mouth (map heights)
+    class ViaductTunnel
+    {
+        public double ae, an, be, bn;
+        public float roofA, roofB, floorA, floorB;
+        public bool closedA, closedB;   // the land outside the mouth about as high as the deck: no way out there
+    }
+
+    // One bridge deck: the street's direction (sx, sz) through ox, oz (map metres), across it the tunnels' direction
+    // (dx, dz); from s0 to s1 along the street, its height a straight line from yA to yB (map heights); and its edges
+    // across: at each knot along the street, the lowest and highest point across of its tunnels' mouths
+    class ViaductDeck
+    {
+        public double ox, oz;
+        public float sx, sz, dx, dz, s0, s1, yA, yB;
+        public List<float[]> knots = new List<float[]>();     // s, lo, hi; in order along the street
+        public float lo, hi;                                    // its edges across at its widest
+        public List<ViaductTunnel> tunnels = new List<ViaductTunnel>();
+        public float S(double x, double z) => (float)((x - ox) * sx + (z - oz) * sz);
+        public float Across(double x, double z) => (float)((x - ox) * dx + (z - oz) * dz);
+        public float Height(float s) => yA + (yB - yA) * Math.Max(0f, Math.Min(1f, (s - s0) / Math.Max(0.5f, s1 - s0)));
+        // Its edges across at s (false: past its ends)
+        public bool Edges(float s, out float lo, out float hi)
+        {
+            lo = hi = 0f;
+            if (knots.Count == 0 || s < knots[0][0] || s > knots[knots.Count - 1][0]) return false;
+            for (int i = 0; i + 1 < knots.Count; i++)
+            {
+                float[] a = knots[i], b = knots[i + 1];
+                if (s > b[0]) continue;
+                float f = b[0] - a[0] > 1e-3f ? (s - a[0]) / (b[0] - a[0]) : 0f;
+                lo = a[1] + (b[1] - a[1]) * f;
+                hi = a[2] + (b[2] - a[2]) * f;
+                return true;
+            }
+            lo = knots[knots.Count - 1][1]; hi = knots[knots.Count - 1][2];
+            return true;
+        }
+    }
+
+    static readonly ConditionalWeakTable<TvTown, List<ViaductDeck>> viaductCache = new ConditionalWeakTable<TvTown, List<ViaductDeck>>();
+
+    // A mouth is closed when the land outside it lies less than this under the deck
+    const float ViaductClosed = 1.5f;
+
+    List<ViaductDeck> Viaducts()
+    {
+        TvTown town = input.town;
+        if (town == null || input.heights == null) return null;
+        lock (viaductCache)
+        {
+            if (viaductCache.TryGetValue(town, out List<ViaductDeck> v)) return v;
+            v = MakeViaducts(town, input.heights);
+            viaductCache.Add(town, v);
+            return v;
+        }
+    }
+
+    static List<ViaductDeck> MakeViaducts(TvTown town, TvHeights heights)
+    {
+        var result = new List<ViaductDeck>();
+        int n = town.tunnels.Count;
+        var ok = new bool[n];
+        var tagged = new bool[n];
+        double[] ax = new double[n], az = new double[n], bx = new double[n], bz = new double[n];
+        float[] ux = new float[n], uz = new float[n], len = new float[n], half = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            float[] c = town.tunnels[i];
+            int flags = i < town.tunnelFlags.Count ? town.tunnelFlags[i] : 0;
+            if ((flags & (TvTown.TunnelSunk | TvTown.TunnelHallGap)) != 0) continue;
+            ax[i] = c[0]; az[i] = c[1]; bx[i] = c[c.Length - 2]; bz[i] = c[c.Length - 1];
+            len[i] = (float)Math.Sqrt((bx[i] - ax[i]) * (bx[i] - ax[i]) + (bz[i] - az[i]) * (bz[i] - az[i]));
+            if (len[i] < 2f || len[i] > 60f) continue;
+            ux[i] = (float)((bx[i] - ax[i]) / len[i]); uz[i] = (float)((bz[i] - az[i]) / len[i]);
+            half[i] = TunnelWidth(i < town.tunnelWidths.Count ? town.tunnelWidths[i] : 0f) / 2f;
+            ok[i] = true;
+            tagged[i] = (flags & TvTown.TunnelTagged) != 0;
+        }
+        // Side by side: about parallel, their bands at most a few metres apart
+        bool Near(int i, int j, float gap)
+        {
+            if (Math.Abs(ux[i] * ux[j] + uz[i] * uz[j]) < 0.6f) return false;
+            double d = Math.Min(Math.Min(SegDist(ax[i], az[i], bx[i], bz[i], ax[j], az[j]), SegDist(ax[i], az[i], bx[i], bz[i], bx[j], bz[j])),
+                                Math.Min(SegDist(ax[j], az[j], bx[j], bz[j], ax[i], az[i]), SegDist(ax[j], az[j], bx[j], bz[j], bx[i], bz[i])));
+            return d <= half[i] + half[j] + gap;
+        }
+        var group = new int[n];
+        for (int i = 0; i < n; i++) group[i] = -1;
+        int groups = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (!ok[i] || !tagged[i] || group[i] >= 0) continue;
+            var stack = new Stack<int>();
+            stack.Push(i);
+            group[i] = groups;
+            while (stack.Count > 0)
+            {
+                int a = stack.Pop();
+                for (int j = 0; j < n; j++)
+                    if (ok[j] && tagged[j] && group[j] < 0 && Near(a, j, 6f)) { group[j] = groups; stack.Push(j); }
+            }
+            groups++;
+        }
+        // An untagged tunnel tight beside one of a bridge's goes under the same deck
+        for (int j = 0; j < n; j++)
+        {
+            if (!ok[j] || tagged[j]) continue;
+            for (int i = 0; i < n; i++)
+                if (group[i] >= 0 && tagged[i] && Near(i, j, 2f)) { group[j] = group[i]; break; }
+        }
+        for (int g = 0; g < groups; g++)
+        {
+            var m = new List<int>();
+            for (int i = 0; i < n; i++) if (group[i] == g) m.Add(i);
+            // The street runs across the tunnels: its direction from theirs (each turned the same way, weighted)
+            float dx = 0f, dz = 0f;
+            foreach (int i in m)
+            {
+                float s = ux[i] * ux[m[0]] + uz[i] * uz[m[0]] < 0f ? -1f : 1f, wgt = len[i] * half[i];
+                dx += ux[i] * s * wgt; dz += uz[i] * s * wgt;
+            }
+            float dl = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (dl < 1e-3f) continue;
+            float sx = -dz / dl, sz = dx / dl;
+            double ox = (ax[m[0]] + bx[m[0]]) / 2.0, oz = (az[m[0]] + bz[m[0]]) / 2.0;
+            float S(double x, double z) => (float)((x - ox) * sx + (z - oz) * sz);
+            float s0 = float.MaxValue, s1 = float.MinValue, c0 = 0f, cw = 0f;
+            foreach (int i in m)
+            {
+                foreach (double[] e in new[] { new[] { ax[i], az[i] }, new[] { bx[i], bz[i] } })
+                    foreach (float o in new[] { -half[i], half[i] })
+                    {
+                        float s = S(e[0] - uz[i] * o, e[1] + ux[i] * o);
+                        s0 = Math.Min(s0, s); s1 = Math.Max(s1, s);
+                    }
+                // Where along the tunnels the street runs (their middles)
+                float mid = (float)(((ax[i] + bx[i]) / 2.0 - ox) * (dx / dl) + ((az[i] + bz[i]) / 2.0 - oz) * (dz / dl));
+                c0 += mid * len[i]; cw += len[i];
+            }
+            c0 /= Math.Max(1e-3f, cw);
+            double cx = ox + dx / dl * c0, cz = oz + dz / dl * c0;
+            // The tunnels at the two ends of the bridge; the street runs from the middle of one to the other's
+            int first = m[0], last = m[0];
+            foreach (int i in m)
+            {
+                if (S((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0) < S((ax[first] + bx[first]) / 2.0, (az[first] + bz[first]) / 2.0)) first = i;
+                if (S((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0) > S((ax[last] + bx[last]) / 2.0, (az[last] + bz[last]) / 2.0)) last = i;
+            }
+            double fx = (ax[first] + bx[first]) / 2.0, fz = (az[first] + bz[first]) / 2.0, lx = (ax[last] + bx[last]) / 2.0, lz = (az[last] + bz[last]) / 2.0;
+            float wx = (float)(lx - fx), wz = (float)(lz - fz), wl = (float)Math.Sqrt(wx * wx + wz * wz);
+            if (wl > 1f) { wx /= wl; wz /= wl; } else { wx = sx; wz = sz; }
+            // The land at each end of the bridge, a few metres past its end tunnel along the street
+            float End(double ex, double ez, float hw, float dir)
+            {
+                var ys = new List<float>();
+                for (float d = 2f; d <= 6f; d += 1f)
+                    for (float o = -2f; o <= 2f; o += 1f)
+                    {
+                        float q = dir * (hw + d);
+                        ys.Add(heights.At(ex + wx * q + dx / dl * o, ez + wz * q + dz / dl * o));
+                    }
+                return Median(ys);
+            }
+            float yA = End(fx, fz, half[first], -1f), yB = End(lx, lz, half[last], 1f);
+            float Deck(double x, double z)
+            {
+                float s = S(x, z);
+                return yA + (yB - yA) * Math.Max(0f, Math.Min(1f, (s - s0) / Math.Max(0.5f, s1 - s0)));
+            }
+            // The land just outside a mouth (its way out)
+            float Out(int i, bool atA)
+            {
+                double ex = atA ? ax[i] : bx[i], ez = atA ? az[i] : bz[i];
+                float dir = atA ? -1f : 1f;
+                var ys = new List<float>();
+                for (float d = 2f; d <= 4f; d += 1f)
+                    for (float o = -0.5f; o <= 0.5f; o += 0.5f)
+                        ys.Add(heights.At(ex + ux[i] * dir * d - uz[i] * half[i] * o, ez + uz[i] * dir * d + ux[i] * half[i] * o));
+                return Median(ys);
+            }
+            // A bridge over open space only: some mouth opens well below the deck (else the tunnels keep their own
+            // roofs, with the road raised over them as before)
+            float open = 0f;
+            foreach (int i in m)
+            {
+                open = Math.Max(open, Deck(ax[i], az[i]) - TunnelRoof - Out(i, true));
+                open = Math.Max(open, Deck(bx[i], bz[i]) - TunnelRoof - Out(i, false));
+            }
+            if (open < 2.5f) continue;
+            var deck = new ViaductDeck { ox = ox, oz = oz, sx = sx, sz = sz, dx = dx / dl, dz = dz / dl, s0 = s0, s1 = s1, yA = yA, yB = yB };
+            var knots = new List<float[]>();
+            foreach (int i in m)
+            {
+                float ra = Deck(ax[i], az[i]), rb = Deck(bx[i], bz[i]), ga = Out(i, true), gb = Out(i, false);
+                var vt = new ViaductTunnel
+                {
+                    ae = ax[i], an = az[i], be = bx[i], bn = bz[i], roofA = ra, roofB = rb,
+                    floorA = Math.Min(ga, ra - TunnelRoof), floorB = Math.Min(gb, rb - TunnelRoof),
+                    closedA = ga > ra - ViaductClosed, closedB = gb > rb - ViaductClosed
+                };
+                // A closed end needs no way up to the land outside it: its floor rises from the open mouth's at most
+                // 1 in 8, and the wall across it stands up to the deck
+                if (vt.closedA && !vt.closedB) vt.floorA = Math.Min(vt.floorA, vt.floorB + len[i] * 0.125f);
+                if (vt.closedB && !vt.closedA) vt.floorB = Math.Min(vt.floorB, vt.floorA + len[i] * 0.125f);
+                deck.tunnels.Add(vt);
+                float la = deck.Across(ax[i], az[i]), lb = deck.Across(bx[i], bz[i]), sc = deck.S((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0);
+                knots.Add(new[] { sc - half[i], Math.Min(la, lb), Math.Max(la, lb) });
+                knots.Add(new[] { sc + half[i], Math.Min(la, lb), Math.Max(la, lb) });
+            }
+            knots.Sort((p, q) => p[0].CompareTo(q[0]));
+            deck.knots = knots;
+            deck.lo = float.MaxValue; deck.hi = float.MinValue;
+            foreach (float[] k in knots) { deck.lo = Math.Min(deck.lo, k[1]); deck.hi = Math.Max(deck.hi, k[2]); }
+            result.Add(deck);
+        }
+        return result;
+    }
+
+    static float Median(List<float> ys)
+    {
+        ys.Sort();
+        return ys.Count == 0 ? 0f : ys[ys.Count / 2];
+    }
+
+    static double SegDist(double ax, double az, double bx, double bz, double px, double pz)
+    {
+        double vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz;
+        double t = l2 > 1e-9 ? Math.Max(0.0, Math.Min(1.0, ((px - ax) * vx + (pz - az) * vz) / l2)) : 0.0;
+        double qx = ax + vx * t - px, qz = az + vz * t - pz;
+        return Math.Sqrt(qx * qx + qz * qz);
+    }
+
+    // A tunnel of this piece under a bridge deck: its roof the deck, its floor the land at its mouths
+    bool ViaductOf(TunnelPlan p)
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null || v.Count == 0) return false;
+        double ae = input.centerE + p.ax, an = input.centerN + p.az;
+        double be = input.centerE + p.ax + p.ux * p.len, bn = input.centerN + p.az + p.uz * p.len;
+        foreach (ViaductDeck d in v)
+            foreach (ViaductTunnel t in d.tunnels)
+            {
+                bool same = Math.Abs(t.ae - ae) < 0.2 && Math.Abs(t.an - an) < 0.2 && Math.Abs(t.be - be) < 0.2 && Math.Abs(t.bn - bn) < 0.2;
+                if (!same) continue;
+                p.viaduct = true;
+                p.roofA = t.roofA - baseHeight;
+                p.roofB = t.roofB - baseHeight;
+                p.fa = t.floorA - baseHeight;
+                p.fb = t.floorB - baseHeight;
+                p.closedA = t.closedA;
+                p.closedB = t.closedB;
+                return true;
+            }
+        return false;
+    }
+
+    // The decks' ground between and beside their tunnels: the deck's own height (the tunnels' bands are set after)
+    void ViaductDeckHeights()
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null) return;
+        foreach (ViaductDeck d in v)
+        {
+            bool near = false;
+            foreach (ViaductTunnel t in d.tunnels)
+                if (Math.Abs(t.ae - input.centerE) < R + 80 && Math.Abs(t.an - input.centerN) < R + 80) near = true;
+            if (!near) continue;
+            float k0 = d.knots[0][0], k1 = d.knots[d.knots.Count - 1][0];
+            for (int k = 0; k < N * N; k++)
+            {
+                double e = input.centerE + (k % N - R), n = input.centerN + (k / N - R);
+                float s = d.S(e, n), across = d.Across(e, n);
+                if (!d.Edges(s, out float lo, out float hi))
+                {
+                    // Past an end: the deck eases into the land along the street (over about 6 m for each metre)
+                    float ds = s < k0 ? k0 - s : s - k1;
+                    if (ds > 20f) continue;
+                    // (as wide as the deck's widest: an end tunnel may be narrower than the street running onto it)
+                    if (across < d.lo || across > d.hi) continue;
+                    float end = d.Height(s < k0 ? k0 : k1) - baseHeight, ramp = Math.Max(3f, Math.Min(20f, Math.Abs(end - F[k]) * 6f));
+                    if (ds < ramp) F[k] = Lerp(end, F[k], Sm(0f, ramp, ds));
+                    continue;
+                }
+                if (across < lo || across > hi) continue;
+                F[k] = d.Height(s) - baseHeight;
+                if (roadLevel == null) { roadLevel = new float[N * N]; for (int i = 0; i < roadLevel.Length; i++) roadLevel[i] = -9f; }
+                roadLevel[k] = Math.Max(roadLevel[k], Math.Max(0.02f, Math.Min(across - lo, hi - across)));
+            }
+        }
+    }
+
+    // A closed mouth under a bridge deck: a concrete wall across it from the floor up under the deck, so the way under
+    // the bridge does not climb out onto the hillside and up to the street (the map's dashed line: "stopp där")
+    void ClosedMouths(TunnelPlan p, float W, TvColor concrete)
+    {
+        foreach (float tEnd in new[] { 0f, p.len })
+        {
+            if (!(tEnd == 0f ? p.closedA : p.closedB)) continue;
+            float mx = p.ax + p.ux * tEnd, mz = p.az + p.uz * tEnd, nx = -p.uz, nz = p.ux;
+            float top = p.RoofAt(tEnd) - 0.6f, foot = p.FloorAt(tEnd) - 0.4f;
+            var run = new List<float[]>
+            {
+                new[] { mx - nx * (W / 2f + 0.4f), mz - nz * (W / 2f + 0.4f), top, foot },
+                new[] { mx + nx * (W / 2f + 0.4f), mz + nz * (W / 2f + 0.4f), top, foot }
+            };
+            WallRun(townBuiltMesh, run, 0.3f, concrete);
+            for (float a = -W / 2f; a <= W / 2f + 0.01f; a += 0.5f)
+            {
+                float x = mx + nx * a, z = mz + nz * a;
+                if (Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = 0.35f });
+            }
+        }
+    }
+}

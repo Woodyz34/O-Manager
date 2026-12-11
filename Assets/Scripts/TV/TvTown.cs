@@ -25,6 +25,10 @@ public class TvTown
     public readonly List<int> tunnelFlags = new List<int>();
     public const int TunnelSunk = 1;
     public const int TunnelHallGap = 2;     // an entrance of an underpass hall; the hall's index in halls << 8
+    // A tunnel whose mouths are multi-level tags (MultiLevel: two tags facing each other, or a tunnel reaching out
+    // through a tag): the way under a bridge or deck, its roof the street up on the bridge (TvWorldBuilderBridgeDecks)
+    public const int TunnelTagged = 4;
+    readonly HashSet<float[]> taggedTunnels = new HashSet<float[]>();
 
     // An underpass hall (UnderpassRings): its floor dug down a storey under the street, which runs on over its roof
     public class Hall
@@ -109,6 +113,8 @@ public class TvTown
             town.tunnelWidths.Add(d.width);
         }
         while (town.tunnelFlags.Count < town.tunnels.Count) town.tunnelFlags.Add(0);
+        for (int i = 0; i < town.tunnels.Count; i++)
+            if (town.taggedTunnels.Contains(town.tunnels[i])) town.tunnelFlags[i] |= TunnelTagged;
         if (ringWays != null)
             foreach (var r in ringWays)
             {
@@ -472,6 +478,7 @@ public class TvTown
             if (pastA < 0f && pastB < 0f) continue;
             float ea = pastA < 0f ? 0f : pastA + 1.5f, eb = pastB < 0f ? 0f : pastB + 1.5f;
             tunnels[i] = new[] { ax - ux * ea, az - uz * ea, bx + ux * eb, bz + uz * eb };
+            taggedTunnels.Add(tunnels[i]);
         }
         // Two tag lines facing each other: each with its triangles (on its left) pointing away from the other
         for (int i = 0; i < tags.Count; i++)
@@ -511,6 +518,7 @@ public class TvTown
             ox /= ol; oz /= ol;
             tunnels.Add(new[] { amx - ox * 1.5f, amz - oz * 1.5f, omx + ox * 1.5f, omz + oz * 1.5f });
             tunnelWidths.Add(la);
+            taggedTunnels.Add(tunnels[tunnels.Count - 1]);
             mouth[i] = mouth[best] = true;
         }
         // The world layer: the tag lines' own lines (512, a bridge there) become walls, or go at a mouth

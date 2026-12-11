@@ -434,7 +434,10 @@ public partial class TvWorldBuilder
         public float FloorAt(float t) => fa + (fb - fa) * Math.Max(0f, Math.Min(1f, t / Math.Max(0.1f, len)));
         // The top of its roof over the floor: TunnelRoof, or more under a deck with a ramp up to it (DeckPlan)
         public float rise = TunnelRoof;
-        public float RoofAt(float t) => FloorAt(t) + rise;
+        public float RoofAt(float t) => viaduct ? roofA + (roofB - roofA) * Math.Max(0f, Math.Min(1f, t / Math.Max(0.1f, len))) : FloorAt(t) + rise;
+        // Under a bridge deck (TvWorldBuilderBridgeDecks): its roof the deck at each mouth, its floor the land there
+        public bool viaduct, closedA, closedB;   // closed: the land outside the mouth as high as the deck
+        public float roofA, roofB;
         public DeckPlan deck;           // a covered passage drawn by its mouths (TvTown.Deck), or null
         public bool hallGap;            // an entrance of an underpass hall (TvWorldBuilderHalls): mouth A opens into it
         public int hall = -1;           // which (hallPlans)
@@ -519,6 +522,12 @@ public partial class TvWorldBuilder
         foreach (TunnelPlan p in tunnelPlans)
         {
             if (p.deck != null) continue;       // DeckLevels
+            if (!p.sunk && input.town != null && ViaductOf(p))
+            {
+                p.underHouse = false;
+                p.wayA = p.wayB = null;
+                continue;
+            }
             if (!p.sunk && input.town != null) RailwayOver(p);
             if (!p.sunk && input.town != null) DipUnder(p);
             if (p.sunk)
@@ -1287,7 +1296,8 @@ public partial class TvWorldBuilder
     {
         foreach (TunnelPlan p in tunnelPlans)
         {
-            if (p.underHouse || p.sunk || p.deck != null) continue;
+            // (under a bridge deck: the deck is filled at its own height instead, ViaductDeckHeights)
+            if (p.underHouse || p.sunk || p.deck != null || p.viaduct) continue;
             p.raise = MakeRoadRaise(p);
             RoadRaise rr = p.raise;
             for (int k = 0; k < N * N; k++)
@@ -1298,6 +1308,7 @@ public partial class TvWorldBuilder
                 if (!float.IsNaN(v) && v > F[k]) F[k] = v;
             }
         }
+        if (input.town != null) ViaductDeckHeights();
         foreach (TunnelPlan p in tunnelPlans)
         {
             if (p.deck != null) { DeckHeights(p); continue; }
@@ -1314,14 +1325,17 @@ public partial class TvWorldBuilder
                 if (under && a <= p.half + 0.6f) { F[k] = floor; return; }
                 if (!under && a <= p.half + 0.5f)
                 {
-                    // In front of a mouth: the floor runs out into the ground over 4 m
-                    float out0 = t < 0f ? -t : t - p.len;
-                    if (out0 < 4f) F[k] = Lerp(floor, F[k], Sm(0.3f, 4f, out0));
+                    // In front of a mouth: the floor runs out into the ground over 4 m (under a bridge deck, dug
+                    // down a little below the land: over about 3 m for each metre)
+                    float out0 = t < 0f ? -t : t - p.len, run = p.viaduct ? Math.Max(4f, Math.Min(10f, (F[k] - floor) * 3f)) : 4f;
+                    // (a closed mouth: the bank outside stays)
+                    if (p.viaduct && (t < 0f ? p.closedA : p.closedB)) return;
+                    if (out0 < run) F[k] = Lerp(floor, F[k], Sm(0.3f, run, out0));
                     return;
                 }
                 if (p.underHouse) return;
                 if (Base(CellAt(x, z)) == WorldCell.Building) return;
-                float roof = floor + p.rise;
+                float roof = p.RoofAt(t);
                 Causeway cw = across < 0f ? p.wayA : p.wayB;
                 // From the middle of the walls across its mouths, where the ground is cut (CutSteps)
                 bool overTunnel = t >= 0.6f && t <= p.len - 0.6f;
@@ -2729,6 +2743,7 @@ public partial class TvWorldBuilder
                     float W = sp != null && sp.deck != null ? sp.half * 2f : TunnelWidth(l.w);
                     // Under a deck the walls reach up to the deck (DeckPlan), and the slab stays inside it
                     float Top = sp != null && sp.deck != null ? sp.rise - 0.6f : 2.8f, wing = sp != null && sp.deck != null ? 0.6f : 1.8f;
+                    bool viaduct = sp != null && sp.viaduct && sp.deck == null;
                     for (int p = 0; p < parts; p++)
                     {
                         float t = (p + 0.5f) / parts, x = ax + dx * len * t, z = az + dz * len * t, y = H(x, z), pl = len / parts + 0.05f;
@@ -2736,6 +2751,8 @@ public partial class TvWorldBuilder
                         // the deck (2026-12-04, Anders: the tunnel had two heights, each piece stood on the ground where it was)
                         bool decked = sp != null && sp.deck != null;
                         if (decked) y = sp.deck.floor;
+                        // Under a bridge deck: from the floor up to the deck, however tall (the street on its top)
+                        if (viaduct) Top = Math.Max(2.8f, sp.RoofAt((x - sp.ax) * sp.ux + (z - sp.az) * sp.uz) - 0.6f - y);
                         var b = new TvShapeBuilder(random);
                         foreach (float s in new[] { -1f, 1f })
                         {
@@ -2760,7 +2777,7 @@ public partial class TvWorldBuilder
                         }
                         b.Box(-pl / 2f, Top - 0.05f, -W / 2f, pl / 2f, Top, W / 2f, dark);
                         // A wide one (the road under a deck) stands on rows of square pillars, about 7 m apart each way
-                        if (W > 9f && p % 5 == 2)
+                        if ((W > 9f || viaduct && W > 5f) && p % 5 == 2)
                         {
                             int across = (int)Math.Floor(W / 7f);
                             for (int k = 1; k <= across; k++)
@@ -2773,6 +2790,7 @@ public partial class TvWorldBuilder
                         townBuiltMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw);
                     }
                     if (q == 0 && (sp == null || sp.deck == null)) TunnelPortals(c, W, concrete);
+                    if (q == 0 && viaduct) ClosedMouths(sp, W, concrete);
                 }
                 else if (l.kind == 3)
                 {

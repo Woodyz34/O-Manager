@@ -747,7 +747,10 @@ public partial class TvWorldBuilder
         world.ground = F;
         if (tunnelPlans != null)
             foreach (TunnelPlan tp in tunnelPlans)
-                world.tunnels.AddRange(new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : 0f });
+                // (under a bridge deck the roof is not the floor plus one height: RunWorld reads only the roof, floor + rise)
+                world.tunnels.AddRange(tp.viaduct
+                    ? new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.roofA - TunnelRoof, tp.roofB - TunnelRoof, TunnelRoof, 0f }
+                    : new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : 0f });
         ExportHalls();
         if (input.chunkDetail)
         {
