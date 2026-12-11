@@ -436,7 +436,7 @@ public partial class TvWorldBuilder
         public float rise = TunnelRoof;
         public float RoofAt(float t) => viaduct ? roofA + (roofB - roofA) * Math.Max(0f, Math.Min(1f, t / Math.Max(0.1f, len))) : FloorAt(t) + rise;
         // Under a bridge deck (TvWorldBuilderBridgeDecks): its roof the deck at each mouth, its floor the land there
-        public bool viaduct, closedA, closedB;   // closed: the land outside the mouth as high as the deck
+        public bool viaduct, viaductBridge, closedA, closedB;   // closed: the land outside the mouth as high as the deck
         public float roofA, roofB;
         public DeckPlan deck;           // a covered passage drawn by its mouths (TvTown.Deck), or null
         public bool hallGap;            // an entrance of an underpass hall (TvWorldBuilderHalls): mouth A opens into it
@@ -1297,7 +1297,8 @@ public partial class TvWorldBuilder
         foreach (TunnelPlan p in tunnelPlans)
         {
             // (under a bridge deck: the deck is filled at its own height instead, ViaductDeckHeights)
-            if (p.underHouse || p.sunk || p.deck != null || p.viaduct) continue;
+            // (an underpass of several tunnels keeps its road raised along the paving, up to its one flat deck)
+            if (p.underHouse || p.sunk || p.deck != null || p.viaductBridge) continue;
             p.raise = MakeRoadRaise(p);
             RoadRaise rr = p.raise;
             for (int k = 0; k < N * N; k++)

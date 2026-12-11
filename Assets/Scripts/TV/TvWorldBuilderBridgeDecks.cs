@@ -21,6 +21,7 @@ public partial class TvWorldBuilder
     {
         public double ae, an, be, bn;
         public float roofA, roofB, floorA, floorB;
+        public bool bridge;
         public bool closedA, closedB;   // the land outside the mouth about as high as the deck: no way out there
     }
 
@@ -33,6 +34,7 @@ public partial class TvWorldBuilder
         public float sx, sz, dx, dz, s0, s1, yA, yB;
         public List<float[]> knots = new List<float[]>();     // s, lo, hi; in order along the street
         public float lo, hi;                                    // its edges across at its widest
+        public bool bridge;     // over open space (its floors the land at the mouths); else an underpass, the road ramped up
         public List<ViaductTunnel> tunnels = new List<ViaductTunnel>();
         public float S(double x, double z) => (float)((x - ox) * sx + (z - oz) * sz);
         public float Across(double x, double z) => (float)((x - ox) * dx + (z - oz) * dz);
@@ -181,6 +183,13 @@ public partial class TvWorldBuilder
                 return Median(ys);
             }
             float yA = End(fx, fz, half[first], -1f), yB = End(lx, lz, half[last], 1f);
+            // At most 1 in 12 along the street, about the middle of its ends: a short deck on a hillside would
+            // otherwise climb as steeply as the land, a step between its tunnels (the ends ease into the land)
+            {
+                float mid = (yA + yB) / 2f, span = Math.Max(0.5f, s1 - s0), slope = Math.Max(-1f / 12f, Math.Min(1f / 12f, (yB - yA) / span));
+                yA = mid - slope * span / 2f;
+                yB = mid + slope * span / 2f;
+            }
             float Deck(double x, double z)
             {
                 float s = S(x, z);
@@ -205,22 +214,54 @@ public partial class TvWorldBuilder
                 open = Math.Max(open, Deck(ax[i], az[i]) - TunnelRoof - Out(i, true));
                 open = Math.Max(open, Deck(bx[i], bz[i]) - TunnelRoof - Out(i, false));
             }
-            if (open < 2.5f) continue;
-            var deck = new ViaductDeck { ox = ox, oz = oz, sx = sx, sz = sz, dx = dx / dl, dz = dz / dl, s0 = s0, s1 = s1, yA = yA, yB = yB };
+            bool bridge = open >= 2.5f;
+            // Not over open space: an underpass of several tunnels side by side under one street (2026-12-11, Anders:
+            // "gör att vägen över och under ser platt o fin ut ... minst 3 meter ... den får vara väldigt hög"). Each
+            // floor is fitted along the land as before (FitTunnelFloors: 1 in 8 at most); the street over them is one
+            // straight line, raised as a whole until every tunnel has its full height under it, so it runs flat over
+            // all of them instead of up over one and down between. A lone tunnel keeps its own plan.
+            if (!bridge && m.Count < 2) continue;
+            var fitA = new float[n];
+            var fitB = new float[n];
+            float raise = 0f;
+            if (!bridge)
+                foreach (int i in m)
+                {
+                    float sw = 0f, st = 0f, sy = 0f, stt = 0f, sty = 0f;
+                    for (float t = len[i] * 0.15f; t <= len[i] * 0.85f + 0.01f; t += 0.5f)
+                    {
+                        float y = heights.At(ax[i] + ux[i] * t, az[i] + uz[i] * t);
+                        sw += 1f; st += t; sy += y; stt += t * t; sty += t * y;
+                    }
+                    float den = sw * stt - st * st;
+                    float slope = Math.Abs(den) > 1e-4f ? (sw * sty - st * sy) / den : 0f;
+                    slope = Math.Max(-0.125f, Math.Min(0.125f, slope));
+                    fitA[i] = (sy - slope * st) / Math.Max(1f, sw);
+                    fitB[i] = fitA[i] + slope * len[i];
+                    raise = Math.Max(raise, fitA[i] + TunnelRoof - Deck(ax[i], az[i]));
+                    raise = Math.Max(raise, fitB[i] + TunnelRoof - Deck(bx[i], bz[i]));
+                }
+            yA += raise; yB += raise;
+            var deck = new ViaductDeck { ox = ox, oz = oz, sx = sx, sz = sz, dx = dx / dl, dz = dz / dl, s0 = s0, s1 = s1, yA = yA, yB = yB, bridge = bridge };
             var knots = new List<float[]>();
             foreach (int i in m)
             {
                 float ra = Deck(ax[i], az[i]), rb = Deck(bx[i], bz[i]), ga = Out(i, true), gb = Out(i, false);
-                var vt = new ViaductTunnel
+                var vt = bridge ? new ViaductTunnel
                 {
                     ae = ax[i], an = az[i], be = bx[i], bn = bz[i], roofA = ra, roofB = rb,
                     floorA = Math.Min(ga, ra - TunnelRoof), floorB = Math.Min(gb, rb - TunnelRoof),
                     closedA = ga > ra - ViaductClosed, closedB = gb > rb - ViaductClosed
+                } : new ViaductTunnel
+                {
+                    ae = ax[i], an = az[i], be = bx[i], bn = bz[i], roofA = ra, roofB = rb,
+                    floorA = Math.Min(fitA[i], ra - TunnelRoof), floorB = Math.Min(fitB[i], rb - TunnelRoof)
                 };
                 // A closed end needs no way up to the land outside it: its floor rises from the open mouth's at most
                 // 1 in 8, and the wall across it stands up to the deck
                 if (vt.closedA && !vt.closedB) vt.floorA = Math.Min(vt.floorA, vt.floorB + len[i] * 0.125f);
                 if (vt.closedB && !vt.closedA) vt.floorB = Math.Min(vt.floorB, vt.floorA + len[i] * 0.125f);
+                vt.bridge = bridge;
                 deck.tunnels.Add(vt);
                 float la = deck.Across(ax[i], az[i]), lb = deck.Across(bx[i], bz[i]), sc = deck.S((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0);
                 knots.Add(new[] { sc - half[i], Math.Min(la, lb), Math.Max(la, lb) });
@@ -266,6 +307,7 @@ public partial class TvWorldBuilder
                 p.roofB = t.roofB - baseHeight;
                 p.fa = t.floorA - baseHeight;
                 p.fb = t.floorB - baseHeight;
+                p.viaductBridge = t.bridge;
                 p.closedA = t.closedA;
                 p.closedB = t.closedB;
                 return true;
