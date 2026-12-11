@@ -21,6 +21,7 @@ public partial class TvWorldBuilder
     {
         public double ae, an, be, bn;
         public float roofA, roofB, floorA, floorB;
+        public float tilt;              // the roof's rise for each metre across, to the left of a to b
         public bool bridge;
         public bool closedA, closedB;   // the land outside the mouth about as high as the deck: no way out there
     }
@@ -32,6 +33,7 @@ public partial class TvWorldBuilder
     {
         public double ox, oz;
         public float sx, sz, dx, dz, s0, s1, yA, yB;
+        public bool fitted;             // a lone tunnel's: its roof fitted to the street, which stays the town's heights
         public List<float[]> knots = new List<float[]>();     // s, lo, hi; in order along the street
         public float lo, hi;                                    // its edges across at its widest
         // Over open space: the ways under it between its tunnels, as more tunnels (ax, az, bx, bz, width; map metres),
@@ -78,6 +80,9 @@ public partial class TvWorldBuilder
             return v;
         }
     }
+
+    static double Det3(double[,] m) => m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])
+                                       + m[0, 2] * (m[1, 0] * m[2, 1] - m[1, 1] * m[2, 0]);
 
     static List<ViaductDeck> MakeViaducts(TvTown town, TvHeights heights, MapImport.WorldLayer layer)
     {
@@ -211,6 +216,45 @@ public partial class TvWorldBuilder
                         ys.Add(heights.At(ex + ux[i] * dir * d - uz[i] * half[i] * o, ez + uz[i] * dir * d + ux[i] * half[i] * o));
                 return Median(ys);
             }
+            // The street over a tunnel as a plane: height at its mouth a, rise along it and across it (to the left), or null
+            double[] PlaneOver(int i)
+            {
+                double s1_ = 0, st_ = 0, sa_ = 0, stt_ = 0, sta_ = 0, saa_ = 0, sy_ = 0, sty_ = 0, say_ = 0;
+                var smp = new List<float[]>();
+                for (float t = 0.5f; t < len[i] - 0.4f; t += 0.5f)
+                    for (float a = -half[i]; a <= half[i] + 0.01f; a += 0.5f)
+                    {
+                        double pe = ax[i] + ux[i] * t - uz[i] * a, pn = az[i] + uz[i] * t + ux[i] * a;
+                        if (layer != null && (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
+                        smp.Add(new[] { t, a, heights.At(pe, pn) });
+                    }
+                if (smp.Count < 4) return null;
+                // (the street over it, not the way under it showing past its end: nothing far under the middle's height)
+                var mids = new List<float>();
+                foreach (float[] q in smp) if (Math.Abs(q[0] - len[i] / 2f) < len[i] / 4f) mids.Add(q[2]);
+                float mid = mids.Count > 0 ? Median(mids) : float.MinValue;
+                foreach (float[] sm in smp)
+                {
+                    if (sm[2] < mid - 1.5f) continue;
+                    double t = sm[0], a = sm[1], y = sm[2];
+                    double q = (t - len[i] / 2f) / (len[i] / 4f), w = Math.Exp(-q * q);
+                    s1_ += w; st_ += w * t; sa_ += w * a; stt_ += w * t * t; sta_ += w * t * a; saa_ += w * a * a;
+                    sy_ += w * y; sty_ += w * t * y; say_ += w * a * y;
+                }
+                if (s1_ < 2.0) return null;
+                double[,] M = { { s1_, st_, sa_ }, { st_, stt_, sta_ }, { sa_, sta_, saa_ } };
+                double[] B = { sy_, sty_, say_ };
+                double det = Det3(M);
+                if (Math.Abs(det) < 1e-6) return null;
+                var r = new double[3];
+                for (int c = 0; c < 3; c++)
+                {
+                    var Mc = (double[,])M.Clone();
+                    for (int k = 0; k < 3; k++) Mc[k, c] = B[k];
+                    r[c] = Det3(Mc) / det;
+                }
+                return r;
+            }
             // The street over a tunnel near one end, along its middle
             float Over(int i, bool atA)
             {
@@ -278,27 +322,19 @@ public partial class TvWorldBuilder
             foreach (int i in m)
             {
                 float ra = Deck(ax[i], az[i]), rb = Deck(bx[i], bz[i]), ga = Out(i, true), gb = Out(i, false);
+                // The deck climbs along the street: across this tunnel, as much as the street runs that way
+                float loneTilt = float.NaN;
+                float tilt = (yB - yA) / Math.Max(0.5f, s1 - s0) * (-uz[i] * sx + ux[i] * sz);
                 if (m.Count == 1 && half[i] <= 4f)
                 {
                     // A lone one: the way over it may run along it (ML test, T0: a bridge from the street into a house),
                     // so the street meets it at the same level (2026-12-11, Anders: "det får inte vara 1 meter hack i
                     // vägen"): its roof the straight line through the street over it (paved cells only: not a house or a yard it
                     // passes under), so the street crossing it meets it level
-                    float sw = 0f, st = 0f, sy = 0f, stt = 0f, sty = 0f;
-                    for (float t = 0.5f; t < len[i] - 0.4f; t += 0.5f)
-                    {
-                        double pe = ax[i] + ux[i] * t, pn = az[i] + uz[i] * t;
-                        if (layer != null && (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
-                        // (weighted to its middle: there the bridge crosses it, its ends lie under the houses and halls)
-                        float y = heights.At(pe, pn), q = (t - len[i] / 2f) / (len[i] / 4f), w = (float)Math.Exp(-q * q);
-                        sw += w; st += w * t; sy += w * y; stt += w * t * t; sty += w * t * y;
-                    }
-                    if (sw >= 2f)
-                    {
-                        float den = sw * stt - st * st, slope = Math.Abs(den) > 1e-4f ? (sw * sty - st * sy) / den : 0f;
-                        ra = (sy - slope * st) / sw;
-                        rb = ra + slope * len[i];
-                    }
+                    // (a plane: along it, and across it too, as the street crossing over it climbs; weighted to its
+                    // middle, where the bridge crosses, its ends lying under the houses and halls)
+                    double[] P = PlaneOver(i);
+                    if (P != null) { ra = (float)P[0]; rb = (float)(P[0] + P[1] * len[i]); loneTilt = (float)P[2]; deck.fitted = true; }
                     else { ra = Over(i, true); rb = Over(i, false); }
                 }
                 var vt = bridge ? new ViaductTunnel
@@ -316,6 +352,7 @@ public partial class TvWorldBuilder
                 if (vt.closedA && !vt.closedB) vt.floorA = Math.Min(vt.floorA, vt.floorB + len[i] * 0.125f);
                 if (vt.closedB && !vt.closedA) vt.floorB = Math.Min(vt.floorB, vt.floorA + len[i] * 0.125f);
                 vt.bridge = bridge;
+                vt.tilt = float.IsNaN(loneTilt) ? tilt : Math.Max(-0.15f, Math.Min(0.15f, loneTilt));
                 deck.tunnels.Add(vt);
                 float la = deck.Across(ax[i], az[i]), lb = deck.Across(bx[i], bz[i]), sc = deck.S((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0);
                 knots.Add(new[] { sc - half[i], Math.Min(la, lb), Math.Max(la, lb) });
@@ -413,6 +450,7 @@ public partial class TvWorldBuilder
                 p.viaduct = true;
                 p.roofA = t.roofA - baseHeight;
                 p.roofB = t.roofB - baseHeight;
+                p.tilt = t.tilt;
                 p.fa = t.floorA - baseHeight;
                 p.fb = t.floorB - baseHeight;
                 p.viaductBridge = t.bridge;
@@ -431,6 +469,9 @@ public partial class TvWorldBuilder
         if (v == null) return;
         foreach (ViaductDeck d in v)
         {
+            // (a lone tunnel's roof is fitted to the street: the street round it stays as the town's heights have it,
+            // not lifted to a deck line of its own a metre over its roof, 2026-12-11)
+            if (d.fitted) continue;
             bool near = false;
             foreach (ViaductTunnel t in d.tunnels)
                 if (Math.Abs(t.ae - input.centerE) < R + 80 && Math.Abs(t.an - input.centerN) < R + 80) near = true;

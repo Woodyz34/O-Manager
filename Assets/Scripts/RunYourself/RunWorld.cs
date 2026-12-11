@@ -780,9 +780,9 @@ public class RunWorld : MonoBehaviour
         float[] hall = null;
         foreach (float[] h in p.world.halls)
             if (InRing(h, x, z)) { hall = h; break; }
-        for (int i = 0; i + 9 < t.Count; i += 10)
+        for (int i = 0; i + 10 < t.Count; i += 11)
         {
-            float dx = x - t[i], dz = z - t[i + 1], along = dx * t[i + 2] + dz * t[i + 3], across = Mathf.Abs(-dx * t[i + 3] + dz * t[i + 2]);
+            float dx = x - t[i], dz = z - t[i + 1], along = dx * t[i + 2] + dz * t[i + 3], left = -dx * t[i + 3] + dz * t[i + 2], across = Mathf.Abs(left);
             float len = t[i + 4], half = t[i + 5];
             // Under a deck only the passage itself has two levels: the deck beside it is the ground, no invisible strip
             // between the mouths nor a slab over its walls (2026-12-04, Anders at Ängaryd: hard to get on and off the
@@ -805,13 +805,13 @@ public class RunWorld : MonoBehaviour
             {
                 s.inside = true;
                 s.ae = p.ce + t[i]; s.an = p.cn + t[i + 1]; s.ux = t[i + 2]; s.uz = t[i + 3]; s.len = len; s.half = half;
-                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
+                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8] + t[i + 10] * left;
                 return s;
             }
             if (!deck && hall == null && across <= half + 1.9f)
             {
                 s.slab = true;
-                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8];
+                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8] + t[i + 10] * Mathf.Clamp(left, -half - 1.6f, half + 1.6f);
             }
         }
         if (hall != null)

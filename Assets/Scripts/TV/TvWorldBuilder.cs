@@ -160,7 +160,8 @@ public class TvWorld
     public List<float> thingRecords;
 
     // A town's tunnels near the piece (run yourself: in the tunnel or up on its roof, two levels): ax, az, ux, uz,
-    // length, half width, floor height at the start and at the end, for each
+    // length, half width, floor height at the start and at the end, roof over the floor, under a deck (1) or not, the
+    // roof's rise for each metre across to the left; 11 for each
     public readonly List<float> tunnels = new List<float>();
     // A town's underpass halls near the piece (TvWorldBuilderHalls): floor height, rise to the roof's top, then the
     // outline x, z, ... closed
@@ -749,8 +750,8 @@ public partial class TvWorldBuilder
             foreach (TunnelPlan tp in tunnelPlans)
                 // (under a bridge deck the roof is not the floor plus one height: RunWorld reads only the roof, floor + rise)
                 world.tunnels.AddRange(tp.viaduct
-                    ? new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.roofA - TunnelRoof, tp.roofB - TunnelRoof, TunnelRoof, 0f }
-                    : new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : 0f });
+                    ? new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.roofA - TunnelRoof, tp.roofB - TunnelRoof, TunnelRoof, 0f, tp.tilt }
+                    : new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : 0f, 0f });
         ExportHalls();
         if (input.chunkDetail)
         {

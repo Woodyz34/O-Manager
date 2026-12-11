@@ -446,6 +446,10 @@ public partial class TvWorldBuilder
         // Under a bridge deck (TvWorldBuilderBridgeDecks): its roof the deck at each mouth, its floor the land there
         public bool viaduct, viaductBridge, closedA, closedB;   // closed: the land outside the mouth as high as the deck
         public float roofA, roofB;
+        // Its roof's rise for each metre across, to the left (a bridge deck climbing across it: 2026-12-11, Anders: "Jag
+        // vill ju ha det platt. Jag vill inte ha såna hack")
+        public float tilt;
+        public float RoofAt(float t, float across) => RoofAt(t) + (viaduct ? tilt * across : 0f);
         public DeckPlan deck;           // a covered passage drawn by its mouths (TvTown.Deck), or null
         public bool hallGap;            // an entrance of an underpass hall (TvWorldBuilderHalls): mouth A opens into it
         public int hall = -1;           // which (hallPlans)
@@ -1352,7 +1356,7 @@ public partial class TvWorldBuilder
                 }
                 if (p.underHouse) return;
                 if (Base(CellAt(x, z)) == WorldCell.Building) return;
-                float roof = p.RoofAt(t);
+                float roof = p.RoofAt(t, Math.Max(-p.half - 1.6f, Math.Min(p.half + 1.6f, across)));
                 Causeway cw = across < 0f ? p.wayA : p.wayB;
                 // From the middle of the walls across its mouths, where the ground is cut (CutSteps)
                 bool overTunnel = t >= 0.6f && t <= p.len - 0.6f;
@@ -2771,10 +2775,12 @@ public partial class TvWorldBuilder
                         if (decked) y = sp.deck.floor;
                         // Under a bridge deck: from the floor up to the deck, however tall (the street on its top)
                         if (viaduct) Top = Math.Max(2.8f, sp.RoofAt((x - sp.ax) * sp.ux + (z - sp.az) * sp.uz) - 0.6f - y);
+                        // (local z runs to the right of the way: the roof's tilt is to the left)
+                        float tl = viaduct ? sp.tilt * (sp.ux * dx + sp.uz * dz >= 0f ? 1f : -1f) : 0f;
                         var b = new TvShapeBuilder(random);
                         foreach (float s in new[] { -1f, 1f })
                         {
-                            b.Box(-pl / 2f, -0.4f, s * (W / 2f + 0.2f) - 0.2f, pl / 2f, Top, s * (W / 2f + 0.2f) + 0.2f, concrete);
+                            b.Box(-pl / 2f, -0.4f, s * (W / 2f + 0.2f) - 0.2f, pl / 2f, Top - tl * s * (W / 2f + 0.2f), s * (W / 2f + 0.2f) + 0.2f, concrete);
                             // (not under a deck: the runner on the deck walks over them; TunnelBlocks holds the one in it)
                             if (!decked) world.solids.Add(new TvSolid { x = x + dz * s * (W / 2f + 0.25f), z = z - dx * s * (W / 2f + 0.25f), r = 0.3f });
                         }
@@ -2786,6 +2792,18 @@ public partial class TvWorldBuilder
                             // deck's ground going on over the slab (2026-12-04, Anders: a seam and another asphalt)
                             b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.53f, W / 2f + wing, concrete.Shade(0.92f));
                             b.Box(-pl / 2f, Top + 0.53f, -W / 2f - wing, pl / 2f, Top + 0.57f, W / 2f + wing, Asphalt.Shade(0.95f));
+                        }
+                        else if (Math.Abs(tl) > 0.005f)
+                        {
+                            // Tilted: in strips across, each at its own height (a few cm apart)
+                            int strips = Math.Max(2, (int)Math.Ceiling((W + 2f * wing) / 0.5f));
+                            for (int k = 0; k < strips; k++)
+                            {
+                                float z0 = -W / 2f - wing + (W + 2f * wing) * k / strips, z1 = -W / 2f - wing + (W + 2f * wing) * (k + 1) / strips;
+                                float yk = Top - tl * (z0 + z1) / 2f;
+                                b.Box(-pl / 2f, yk, z0, pl / 2f, yk + 0.6f, z1, concrete.Shade(0.92f));
+                                b.Box(-pl / 2f, yk + 0.6f, z0, pl / 2f, yk + 0.64f, z1, TownPaved(x + ox, z + oz));
+                            }
                         }
                         else
                         {
