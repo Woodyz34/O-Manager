@@ -141,6 +141,8 @@ public static class RunTownLevels
 
         // The tunnels and halls: the street over each, and the ground at its mouths
         var tops = new List<int[]>();
+        // The map's tunnels (tagged, not a wide opening): the street out of each mouth, and the cells over its middle
+        var levelTunnels = new List<(int[] a, int[] b, int[] mid, float len, int s)>();
         // Each tunnel's footprint (its number + 1) and where along it a cell lies: a link from the street over a tunnel to
         // a cell past its mouth is no link (that is the way under it, a level lower)
         var foot = new int[n];
@@ -177,6 +179,17 @@ public static class RunTownLevels
             });
             // A wide opening under a bridge keeps the land under it as the contours give it (TvWorldBuilder.WideOpening)
             if (half > 4f && (flags & TvTown.TunnelTagged) != 0) continue;
+            if ((flags & TvTown.TunnelTagged) != 0 && len >= 10f)
+            {
+                var ma = new List<int>();
+                var mb = new List<int>();
+                Along(new[] { ax - ux * 6f, az - uz * 6f, ax - ux * 1.5f, az - uz * 1.5f }, half * 0.7f, (k, t, d) => { if (!wall[k] && kind[k] != House && kind[k] != Water) ma.Add(k); });
+                Along(new[] { bx + ux * 1.5f, bz + uz * 1.5f, bx + ux * 6f, bz + uz * 6f }, half * 0.7f, (k, t, d) => { if (!wall[k] && kind[k] != House && kind[k] != Water) mb.Add(k); });
+                // (stairs at a mouth or inside: a way that climbs on purpose, left to climb)
+                bool steps = false;
+                Along(new[] { ax - ux * 3f, az - uz * 3f, bx + ux * 3f, bz + uz * 3f }, half, (k, t, d) => { if (kind[k] == Stairs) steps = true; });
+                if (ma.Count > 0 && mb.Count > 0 && !steps) levelTunnels.Add((ma.ToArray(), mb.ToArray(), top.ToArray(), len, s));
+            }
             // Only a street over it is lifted: a way under a house (the map's grey-white over a dotted tunnel) has the
             // house's own storey for its roof
             bool underHouse = street < top.Count / 2;
@@ -460,6 +473,60 @@ public static class RunTownLevels
                     h[k] = nv < h0[k] - lim ? h0[k] - lim : nv > h0[k] + lim ? h0[k] + lim : nv;
                 }
             log?.Invoke($"town levels: {planes} bridges made one even deck");
+        }
+
+        // A tunnel under a house runs nearly level: its two mouths at most 1 in 20 apart (2026-12-11, Anders on ML test T0,
+        // A and C: "det här är bara en tunnel under ett hus ... A och C ska ha samma höjd ... ingen trappa"; "max 5 %").
+        // The higher mouth's side is let down, the most at the mouth and less and less further out (1 in 12 more at most
+        // on the ways there), so a street running to it comes down gently ("när det kommer långt från öster in mot C så
+        // måste det gå svagt nerför"). Not under a bridge: there the way under runs on the land (the middle stands off it)
+        foreach (var lt in levelTunnels)
+        {
+            int over = 0;
+            foreach (int k in lt.mid) if (Bridge(k)) over++;
+            if (over * 2 >= lt.mid.Length) continue;
+            float ya = Mean(h, lt.a), yb = Mean(h, lt.b), allow = lt.len * 0.05f;
+            // (a street standing well over both mouths is a bridge over it, whatever the contours under it say)
+            if (lt.mid.Length > 0 && Mean(h, lt.mid) >= Math.Max(ya, yb) + 2f) continue;
+            if (Math.Abs(ya - yb) <= allow + 0.1f) continue;
+            bool aHigh = ya > yb;
+            float drop = Math.Abs(ya - yb) - allow;
+            if (drop > 12f || drop > lt.len * 0.3f) continue;   // (climbing more than 1 in 3 through it: a stair way, as drawn)
+            float spread = drop / 0.08f;
+            var dd = new float[n];
+            for (int k = 0; k < n; k++) dd[k] = float.MaxValue;
+            var q = new Queue<int>();
+            foreach (int k in aHigh ? lt.a : lt.b) { dd[k] = 0f; q.Enqueue(k); }
+            var inMid = new HashSet<int>(lt.mid);
+            while (q.Count > 0)
+            {
+                int k = q.Dequeue();
+                if (dd[k] + res > spread) continue;
+                foreach (int nb in new[] { k - 1, k + 1, k - C, k + C })
+                    if (nb > 0 && nb < n && dd[nb] == float.MaxValue && !wall[nb] && !Bridge(nb) && kind[nb] != Water && !inMid.Contains(nb) && dist[nb] <= Reach)
+                    { dd[nb] = dd[k] + res; q.Enqueue(nb); }
+            }
+            // (the walls in it go down with it, not left standing as spikes; two cells in from what the way reached)
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var add = new List<(int k, float d)>();
+                for (int k = C + 1; k < n - C - 1; k++)
+                {
+                    if (dd[k] != float.MaxValue || Bridge(k) || inMid.Contains(k) || kind[k] == Water) continue;
+                    float m = Math.Min(Math.Min(dd[k - 1], dd[k + 1]), Math.Min(dd[k - C], dd[k + C]));
+                    if (m < spread) add.Add((k, m + res));
+                }
+                foreach (var (k, d) in add) dd[k] = d;
+            }
+            int moved_ = 0;
+            for (int k = 0; k < n; k++) if (dd[k] < spread) moved_++;
+            // (a mouth shut in by walls a few metres out: a yard of its own, left as it is rather than sunk into a pit)
+            float area = moved_ * res * res, wantArea = spread * spread * 0.4f;
+            if (area < Math.Min(wantArea, 400f)) { log?.Invoke($"town levels: tunnel {lt.s} under a house: mouth shut in, not levelled"); continue; }
+            for (int k = 0; k < n; k++)
+                if (dd[k] < spread) h[k] -= drop * (1f - dd[k] / spread);
+            int k0 = (aHigh ? lt.a : lt.b)[0];
+            log?.Invoke($"town levels: tunnel {lt.s} under a house levelled at {E(k0 % C):0},{N(k0 / C):0}, mouth let down {drop:0.0} m over {moved_} cells");
         }
 
         float moved = 0f;
