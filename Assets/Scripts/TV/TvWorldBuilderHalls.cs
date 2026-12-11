@@ -90,10 +90,17 @@ public partial class TvWorldBuilder
         {
             if (!p.hallGap || p.hall < 0 || p.hall >= hallPlans.Count) continue;
             HallPlan h = hallPlans[p.hall];
-            p.fa = p.fb = h.floor;
-            p.rise = Math.Max(TunnelRoof, Plain(p.ax, p.az) - h.floor);
+            p.fa = p.fb = FloorAt(h, p.ax, p.az);
+            p.rise = Math.Max(TunnelRoof, Plain(p.ax, p.az) - p.fa);
         }
     }
+
+    // The floor at a point of the hall: one level, a storey under the lowest street over it, as long as the street is
+    // about level; where the street climbs (a hall under a slope) the floor climbs with it, never more than
+    // MaxHallDepth under the street (2026-12-11, Anders: "tunnlarna får luta om det behövs, men hyfsat platt"; the ML
+    // test's south hall lay 12 m under its uphill entrance, whose stairs could not reach down to it)
+    const float MaxHallDepth = TunnelRoof + 1.5f;
+    float FloorAt(HallPlan h, float x, float z) => Math.Max(h.floor, HallTop(h, x, z) - MaxHallDepth);
 
     // The roof's top at a point of the hall: on the triangle from the middle to the edge of the outline it lies in
     static float HallTop(HallPlan h, float x, float z) => FanTop(h.ring, h.tops, h.cx, h.cz, h.midTop, x, z, 0);
@@ -132,7 +139,7 @@ public partial class TvWorldBuilder
                     float x = i - R, z = j - R;
                     if (TvTown.InPolygon(h.ring, x, z))
                     {
-                        F[k] = Math.Min(F[k], h.floor);
+                        F[k] = Math.Min(F[k], FloorAt(h, x, z));
                         clear[k] = -1f;
                         AsphaltAt(k, 1f);
                         continue;
@@ -185,7 +192,7 @@ public partial class TvWorldBuilder
                 var mine = new List<float[]>();
                 for (int q = 0; q + 3 < w.Length; q += 2)
                 {
-                    float[] a = { w[q], w[q + 1], HallTop(h, w[q], w[q + 1]) - 0.6f, h.floor - 0.4f }, b = { w[q + 2], w[q + 3], HallTop(h, w[q + 2], w[q + 3]) - 0.6f, h.floor - 0.4f };
+                    float[] a = { w[q], w[q + 1], HallTop(h, w[q], w[q + 1]) - 0.6f, FloorAt(h, w[q], w[q + 1]) - 0.4f }, b = { w[q + 2], w[q + 3], HallTop(h, w[q + 2], w[q + 3]) - 0.6f, FloorAt(h, w[q + 2], w[q + 3]) - 0.4f };
                     if (Inside((a[0] + b[0]) / 2f, (a[1] + b[1]) / 2f, 0f))
                     {
                         if (mine.Count == 0) mine.Add(a);

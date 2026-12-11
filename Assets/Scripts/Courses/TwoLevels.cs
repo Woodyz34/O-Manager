@@ -168,6 +168,7 @@ public class TwoLevels
     readonly HashSet<int> floorOnly = new HashSet<int>();
     public void FloorOnly(int key) { if (hallOf.ContainsKey(key)) floorOnly.Add(key); }
     public bool IsFloorOnly(int x, int y) => floorOnly.Contains(y * cols + x);
+    public bool InHall(int x, int y) => hallOf.ContainsKey(y * cols + x);
     bool Upper(int toKey, int next, bool ok) => ok && !(next == 0 && floorOnly.Contains(toKey));
 
     // The grids loaded so far that have tunnels or bridges, by size: a pathfinder only has a copy of the speeds, so

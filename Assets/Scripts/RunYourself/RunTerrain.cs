@@ -370,8 +370,10 @@ public class RunTerrain
                 // under the house at Tranås 1327,1968 had an invisible wall: it lies inside the house's outline)
                 // Under a hall an out-of-bounds area drawn over it closes only the street on top (TvPassable.StreetClosed;
                 // RunPlayer.TunnelBlocks stops a runner there on the roof), not the floor (2026-12-10, ML test)
-                bool underHall = passable.StreetClosed(e, n);
-                if (!onWay && (underHall ? gardens.Inside(e, n, WorldAreaKind.House) || gardens.Inside(e, n, WorldAreaKind.Garden) : gardens.Inside(e, n)))
+                // A hall's floor under a house or garden drawn over it: open too (the 2D grid opens the hall's cells; the
+                // house stands on the street over the roof, 2026-12-11, ML test north hall at 2911,1996)
+                bool underHall = passable.StreetClosed(e, n) || passable.InHall(e, n);
+                if (!onWay && !underHall && gardens.Inside(e, n))
                     closed = true;
                 else if ((cell & WorldCell.BaseMask) == WorldCell.Plot) closed = false;
             }
@@ -550,7 +552,9 @@ public class RunTerrain
     // ---- Where the runner cannot go ----
 
     // Out of bounds on the street over a hall, open on its floor (TvPassable.StreetClosed)
-    public bool StreetClosed(double e, double n) => passable != null && passable.StreetClosed(e, n);
+    // or a house or garden drawn over the hall (it stands on the street; the floor under it is open, as in 2D)
+    public bool StreetClosed(double e, double n) => passable != null
+        && (passable.StreetClosed(e, n) || (gardens != null && passable.InHall(e, n) && gardens.Inside(e, n)));
 
     // True when a runner reach metres wide cannot stand here: impassable ground, an impassable cliff, a high fence or wall
     public bool Blocked(double e, double n, float reach)

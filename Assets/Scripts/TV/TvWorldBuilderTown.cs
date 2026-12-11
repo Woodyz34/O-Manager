@@ -618,7 +618,11 @@ public partial class TvWorldBuilder
                     float d = (float)Math.Sqrt((nx0 - x) * (nx0 - x) + (nz0 - z) * (nz0 - z));
                     if (d >= bestD) continue;
                     // Leading away from the tunnel: its far end further out than its near end, and not back behind the mouth
-                    if ((fx - nx0) * dx + (fz - nz0) * dz < 0.3f || (fx - x) * dx + (fz - z) * dz < 1f) continue;
+                    // (stairs starting right at the mouth may turn off to the side: ML test south hall, the stairs
+                    // from the entrance's walled pit run along the hall's wall, 2026-12-11)
+                    float lead = (fx - nx0) * dx + (fz - nz0) * dz, flen = (float)Math.Sqrt((fx - nx0) * (fx - nx0) + (fz - nz0) * (fz - nz0));
+                    bool beside = d < 3.5f && lead > -0.5f * flen;
+                    if ((lead < 0.3f && !beside) || (fx - x) * dx + (fz - z) * dz < 1f) continue;
                     bestD = d;
                     best = new[] { nx0, nz0, fx, fz };
                 }
@@ -652,6 +656,17 @@ public partial class TvWorldBuilder
 
     // How far from (x, z) along (ux, uz) the map leaves the way open, up to max: to the first house or the first wall,
     // fence or other line nobody crosses (the piece's metres)
+    // Within half a metre of one of the map's multi-level tag lines (map metres)
+    bool OnTag(double e, double n)
+    {
+        TvTown t = input.town;
+        if (t == null) return false;
+        foreach (float[] g in t.tags)
+            for (int q = 0; q + 3 < g.Length; q += 2)
+                if (DistSeg((float)e, (float)n, g[q], g[q + 1], g[q + 2], g[q + 3], out _, out _) < 0.5f) return true;
+        return false;
+    }
+
     float OpenAlong(float x, float z, float ux, float uz, float max)
     {
         double e0 = x + input.centerE, n0 = z + input.centerN;
@@ -683,6 +698,9 @@ public partial class TvWorldBuilder
                 double qx = l.xy[q] - e0, qz = l.xy[q + 1] - n0;
                 double tt = (qx * sz - qz * sx) / den, u = (qx * uz - qz * ux) / den;
                 if (u < 0 || u > 1 || tt < 0.6 || tt > open) continue;
+                // A multi-level tag across the mouth is drawn as a wall the 2D map keeps closed, not one the ramp stops at
+                // (2026-12-11, ML test K1: its ramp was cut to half a metre by its own tag)
+                if (OnTag(e0 + ux * tt, n0 + uz * tt)) continue;
                 open = (float)tt - 0.3f;
             }
         }

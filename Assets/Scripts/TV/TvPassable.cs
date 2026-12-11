@@ -99,6 +99,14 @@ public class TvPassable
         return levels != null && levels.IsFloorOnly(j, i);
     }
 
+    // In an underpass hall's cell (TwoLevels): its floor below, the street over it
+    public bool InHall(double e, double n)
+    {
+        if (!Cell(e, n, out int i, out int j)) return false;
+        TwoLevels levels = TwoLevels.For(rows, cols);
+        return levels != null && levels.InHall(j, i);
+    }
+
     public bool Closed(double e, double n)
     {
         if (!Cell(e, n, out int i, out int j)) return sprint;

@@ -1138,6 +1138,11 @@ public class TvTown
                 float chx = ex[bb] - ex[a], chz = ez[bb] - ez[a], cl = Math.Max(0.1f, (float)Math.Sqrt(chx * chx + chz * chz));
                 float ox = -chz / cl, oz = chx / cl;
                 if (ox * (gx[g] - cx) + oz * (gz[g] - cz) < 0f) { ox = -ox; oz = -oz; }
+                // Out is the side whose ground beyond the gap is outside the outline: away from the middle is wrong for a
+                // bent hall (2026-12-11, ML test K1: the entrance's ramp was laid into the hall, the street side a cliff)
+                bool outIn = InPolygon(hall.ring, gx[g] + ox * 1.5f, gz[g] + oz * 1.5f);
+                bool backIn = InPolygon(hall.ring, gx[g] - ox * 1.5f, gz[g] - oz * 1.5f);
+                if (outIn && !backIn) { ox = -ox; oz = -oz; }
                 hall.gaps.Add(new[] { gx[g], gz[g], gw[g], ox, oz });
                 ways.Add((new[] { gx[g] - ox * 0.6f, gz[g] - oz * 0.6f, gx[g] + ox * 0.6f, gz[g] + oz * 0.6f }, Math.Max(2.4f, Math.Min(12f, gw[g])), TunnelHallGap | (hallIndex << 8)));
             }
