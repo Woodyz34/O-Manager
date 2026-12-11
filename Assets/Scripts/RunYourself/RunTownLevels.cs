@@ -41,6 +41,7 @@ public static class RunTownLevels
     const float KeepStreetLand = 0.4f;  // ... but a street that is no bridge to the land's (evened out over some 10 m)
     const float Under = 4.0f;           // m: a tunnel's roof (TvWorldBuilder.TunnelRoof 3.4) and its slab over the ground at its mouths
     const float Pull = 40f;             // how hard a tunnel that lacks room pulls its street up and its mouths down
+    const float NearBridgeTag = 15f;    // m: a contour stretch this close to a tag line may be up on the bridge over it
     const double DeckContour = 30;      // m: a contour across a bridge from parapet to parapet is at most this long
     const float Reach = 30f;            // m: the land this far from the town's paving, stairs and tunnels is worked out too
 
@@ -165,14 +166,20 @@ public static class RunTownLevels
                     }
                 return false;
             }
+            // Only up on a bridge: near a multi-level tag line (a way under it). A contour between two walls elsewhere
+            // (a slope, a walled street) is the ground's and keeps its pin (2026-12-11, Anders: "det är bara broar som
+            // inte räknas med. För broarnas höjdkurvor är speciella")
+            var nearTag = new bool[n];
+            foreach (float[] t in town.tags) if (t != null && t.Length >= 4) Along(t, NearBridgeTag, (k, tt, d) => nearTag[k] = true);
             var run = new List<int>();
             void Judge(bool closedByWall)
             {
                 if (run.Count == 0) return;
                 float len = run.Count * res * 0.4f;
                 int paved = 0;
-                foreach (int k in run) if (kind[k] == Paved || kind[k] == Deck) paved++;
-                if (closedByWall && len <= DeckContour && AtWall(run[0]) && AtWall(run[run.Count - 1]) && paved >= run.Count * 0.7f)
+                bool byTag = false;
+                foreach (int k in run) { if (kind[k] == Paved || kind[k] == Deck) paved++; byTag |= nearTag[k]; }
+                if (closedByWall && byTag && len <= DeckContour && AtWall(run[0]) && AtWall(run[run.Count - 1]) && paved >= run.Count * 0.7f)
                     foreach (int k in run) onContour[k] = false;
                 run.Clear();
             }
