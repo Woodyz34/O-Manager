@@ -460,13 +460,6 @@ public partial class TvWorldBuilder
             float k0 = d.knots[0][0], k1 = d.knots[d.knots.Count - 1][0];
             float[] prevLo = null, prevHi = null;
             float prevTop = 0f;
-            var edgeLo = new List<float[]>();
-            var edgeHi = new List<float[]>();
-            void Flush(List<float[]> run)
-            {
-                WallRun(townBuiltMesh, run, 0.15f, concrete);
-                run.Clear();
-            }
             for (float s = k0; s <= k1 + 0.01f; s += 1f)
             {
                 if (!d.Edges(s, out float lo, out float hi) || hi - lo < 1f) continue;
@@ -483,23 +476,9 @@ public partial class TvWorldBuilder
                     m.triangles.AddRange(new[] { i0, i1, i2, i0, i2, i3, i0, i2, i1, i0, i3, i2 });
                 }
                 prevLo = pLo; prevHi = pHi; prevTop = top;
-                foreach (bool high in new[] { false, true })
-                {
-                    float a = high ? hi : lo, outSide = high ? 1f : -1f;
-                    double ee = d.ox + d.sx * s + d.dx * a, en = d.oz + d.sz * s + d.dz * a;
-                    float x = (float)(ee - input.centerE), z = (float)(en - input.centerN);
-                    var run = high ? edgeHi : edgeLo;
-                    float below = H(x + d.dx * outSide * 1.5f, z + d.dz * outSide * 1.5f);
-                    if (top - below < 1f || !Inside(x, z, 2f)) { Flush(run); continue; }
-                    run.Add(new[] { x, z, top + 1.1f, top - 0.3f });
-                    // (solids stand at every height: none over a tunnel's mouth, the way under the bridge goes on below)
-                    if (Inside(x, z, 0f) && InTunnel(x - d.dx * outSide * 0.8f, z - d.dz * outSide * 0.8f, 0.5f) == null)
-                        for (float q = -0.5f; q < 0.5f; q += 0.5f)
-                            world.solids.Add(new TvSolid { x = x + d.sx * q, z = z + d.sz * q, r = 0.3f });
-                }
             }
-            Flush(edgeLo);
-            Flush(edgeHi);
+            // (No parapets of its own: they stood along the tunnels' ends, at angles; the map's walls along the bridge are
+            // built as the town's walls, straight. 2026-12-11, Anders: "väggarna är fortfarande vinklade")
         }
     }
 
