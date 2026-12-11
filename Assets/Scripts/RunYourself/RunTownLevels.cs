@@ -38,6 +38,7 @@ public static class RunTownLevels
     // Och då ... struntar i marken och bara kör höjdkurvan på vägarna"): between those it is evened out and straight,
     // whatever the land beside it does
     const float KeepOnContour = 6f, KeepOffStreet = 0.05f;   // off a contour: to the street's own evened-out height
+    const float KeepStreetLand = 0.4f;  // ... but a street that is no bridge to the land's (evened out over some 10 m)
     const float Under = 4.0f;           // m: a tunnel's roof (TvWorldBuilder.TunnelRoof 3.4) and its slab over the ground at its mouths
     const float Pull = 40f;             // how hard a tunnel that lacks room pulls its street up and its mouths down
     const float Reach = 30f;            // m: the land this far from the town's paving, stairs and tunnels is worked out too
@@ -328,16 +329,45 @@ public static class RunTownLevels
                 float v = (we * sh[k + 1] + ww * sh[k - 1] + wn * sh[k + C] + ws * sh[k - C]) / sw;
                 sh[k] += 1.85f * (v - sh[k]);
             }
+        // (only a street standing over the land is a bridge: one the streets alone would put under the land is a
+        // street among houses whose own contours are not drawn, and keeps to the land's; 2026-12-11, Anders at
+        // 2954,1649: a heap in an alley, the north half of it let down 3 m to another street's level)
+        var isBridge = new bool[n];
+        foreach (int k in sc) if (sh[k] - g.h[k] > 1.5f) isBridge[k] = true;
+        // A bridge has room under it somewhere: a stretch of street the streets alone put over the land, but nowhere a
+        // roof and a slab over it, is no bridge, only paving the streets' few contours could not hold (2026-12-11,
+        // Anders: "där kartan är flack ska kartan vara flack"; ML test 3039,1615, a walled yard on flat land lifted
+        // 2-3 m to the street beyond its gate, with pits where the land's height showed through)
+        {
+            var seen = new bool[n];
+            var stack = new Stack<int>();
+            var part = new List<int>();
+            foreach (int k0 in sc)
+            {
+                if (!isBridge[k0] || seen[k0]) continue;
+                part.Clear();
+                seen[k0] = true;
+                stack.Push(k0);
+                float most = 0f;
+                while (stack.Count > 0)
+                {
+                    int k = stack.Pop();
+                    part.Add(k);
+                    most = Math.Max(most, sh[k] - g.h[k]);
+                    foreach (int q in new[] { k - 1, k + 1, k - C, k + C })
+                        if (q > 0 && q < n && isBridge[q] && !seen[q]) { seen[q] = true; stack.Push(q); }
+                }
+                if (most < Under) foreach (int k in part) isBridge[k] = false;
+            }
+        }
         var target = (float[])g.h.Clone();
         int bridgeCells = 0;
-        foreach (int k in sc)
-        {
-            // (only a street standing over the land is a bridge: one the streets alone would put under the land is a
-            // street among houses whose own contours are not drawn, and keeps to the land's; 2026-12-11, Anders at
-            // 2954,1649: a heap in an alley, the north half of it let down 3 m to another street's level)
-            if (sh[k] - g.h[k] > 1.5f) { target[k] = sh[k]; bridgeCells++; }
-        }
-        bool Bridge(int k) => Street(k) && sh[k] - g.h[k] > 1.5f;
+        foreach (int k in sc) if (isBridge[k]) { target[k] = sh[k]; bridgeCells++; }
+        bool Bridge(int k) => isBridge[k];
+        // Paving that is no bridge keeps to the land as the contours give it, evened out only over a few metres: where
+        // the map is flat the street is flat (it was let go of the land, KeepOffStreet, and evened out over hundreds of
+        // metres from the few contours drawn across paving)
+        foreach (int k in active) if (Street(k) && !isBridge[k] && keep[k] < KeepStreetLand) keep[k] = KeepStreetLand;
         foreach (int k in active)
         {
             int i = k % C, j = k / C;
@@ -481,6 +511,7 @@ public static class RunTownLevels
         // on the ways there), so a street running to it comes down gently ("när det kommer långt från öster in mot C så
         // måste det gå svagt nerför"). Not where stairs meet a mouth, nor where the way climbs more than 1 in 3 (a stair way)
         float[] lh = null;   // the land under the bridges, where a way under them was evened (else g's own)
+        var before = (float[])h.Clone();
         foreach (var lt in levelTunnels)
         {
             int over = 0;
@@ -531,8 +562,10 @@ public static class RunTownLevels
             // (a mouth shut in by walls a few metres out: a yard of its own, left as it is rather than sunk into a pit)
             float area = moved_ * res * res, wantArea = spread * spread * 0.4f;
             if (area < Math.Min(wantArea, 400f)) { log?.Invoke($"town levels: tunnel {lt.s} under a house: mouth shut in, not levelled"); continue; }
+            // (fading out towards the tunnel's middle, beside the house over it, so its side keeps no step there)
+            float Fade(int c) => Math.Min(1f, (((float)E(c % C) - mx) * sx + ((float)N(c / C) - mz) * sz + lt.len * 0.5f) / Math.Max(1f, lt.len * 0.5f));
             for (int k = 0; k < n; k++)
-                if (dd[k] < spread) h[k] -= drop * (1f - dd[k] / spread);
+                if (dd[k] < spread) h[k] -= drop * (1f - dd[k] / spread) * Fade(k);
             // Under a bridge the land the way runs on goes straight from mouth to mouth, no hump left at the higher one
             if (underBridge)
             {
@@ -549,6 +582,24 @@ public static class RunTownLevels
             }
             int k0 = (aHigh ? lt.a : lt.b)[0];
             log?.Invoke($"town levels: tunnel {lt.s} under a {(underBridge ? "bridge" : "house")} levelled at {E(k0 % C):0},{N(k0 / C):0}, mouth let down {drop:0.0} m over {moved_} cells");
+        }
+
+        // What was let down is the target there now, and the whole evened out again round it (the decks held), so two
+        // tunnels' lowerings that meet, or one that stops at the edge of the side it lowers, leave no step in the paving
+        {
+            bool any = false;
+            for (int k = 0; k < n; k++) if (h[k] != before[k]) { h0[k] = h[k]; any = true; }
+            if (any)
+                for (int it = 0; it < 80; it++)
+                    foreach (int k in act)
+                    {
+                        if (Bridge(k)) continue;
+                        float we = linkE[k], ww = linkE[k - 1], wn = linkN[k], ws = linkN[k - C];
+                        float sw = keep[k] + we + ww + wn + ws;
+                        if (sw <= 1e-6f) continue;
+                        float v = (keep[k] * h0[k] + we * h[k + 1] + ww * h[k - 1] + wn * h[k + C] + ws * h[k - C]) / sw;
+                        h[k] += Omega * (v - h[k]);
+                    }
         }
 
         float moved = 0f;
