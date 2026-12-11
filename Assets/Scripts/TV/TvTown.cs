@@ -117,6 +117,7 @@ public class TvTown
             if (town.taggedTunnels.Contains(town.tunnels[i])) town.tunnelFlags[i] |= TunnelTagged;
         town.DropInnerTunnels();
         town.SiblingWidths();
+        town.CentreInOpenings();
         if (ringWays != null)
             foreach (var r in ringWays)
             {
@@ -569,8 +570,34 @@ public class TvTown
 
     // The width of a tagged opening at (x, z), the way going along (ux, uz): from the nearest tag line end on one side
     // across it to the nearest on the other (each within 8 m); a big number when either side has none
-    float OpeningWidth(float x, float z, float ux, float uz)
+    float OpeningWidth(float x, float z, float ux, float uz) => OpeningWidth(x, z, ux, uz, out _);
+
+    // The middle of the mouth line across a tunnel's end at (x, z): a tag line within 4 m along, running across the way
+    // (at least 2 m of it across); mid: how far to the left (-uz, ux) of (x, z) its middle lies
+    bool MouthLineMid(float x, float z, float ux, float uz, out float mid, out float near)
     {
+        mid = 0f;
+        near = 0f;
+        float best = float.MaxValue;
+        foreach (float[] t in tags)
+        {
+            float x1 = t[0], z1 = t[1], x2 = t[t.Length - 2], z2 = t[t.Length - 1];
+            float a1 = (x1 - x) * ux + (z1 - z) * uz, a2 = (x2 - x) * ux + (z2 - z) * uz;
+            float c1 = -(x1 - x) * uz + (z1 - z) * ux, c2 = -(x2 - x) * uz + (z2 - z) * ux;
+            if (Math.Abs(c2 - c1) < 2f || Math.Abs(a2 - a1) > Math.Abs(c2 - c1)) continue;
+            float am = (a1 + a2) / 2f, cm = (c1 + c2) / 2f;
+            if (Math.Abs(am) > 4f || Math.Min(c1, c2) > 1f || Math.Max(c1, c2) < -1f) continue;
+            float d = Math.Abs(am) + Math.Abs(cm) * 0.2f;
+            // near: how far out from (x, z) the line begins, on its side
+            if (d < best) { best = d; mid = cm; near = cm >= 0f ? Math.Min(c1, c2) : -Math.Max(c1, c2); }
+        }
+        return best < float.MaxValue;
+    }
+
+    // ... and mid: where the middle of the gap lies across from (x, z), to the left (-uz, ux) of the way
+    float OpeningWidth(float x, float z, float ux, float uz, out float mid)
+    {
+        mid = 0f;
         float left = float.MaxValue, right = float.MaxValue;
         foreach (float[] t in tags)
             for (int e = 0; e < 2; e++)
@@ -582,7 +609,9 @@ public class TvTown
                 if (across > 0f) left = Math.Min(left, across);
                 else right = Math.Min(right, -across);
             }
-        return left == float.MaxValue || right == float.MaxValue ? float.MaxValue : left + right;
+        if (left == float.MaxValue || right == float.MaxValue) return float.MaxValue;
+        mid = (left - right) / 2f;
+        return left + right;
     }
 
     static float Dist(float ax, float az, float bx, float bz) => (float)Math.Sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
@@ -1552,6 +1581,41 @@ public class TvTown
 
     // A tagged opening whose width the map does not give (its mouths not between two tag ends) is as wide as the
     // nearest tagged opening alongside it, of the same bridge (2026-12-11, ML test: T10 beside T9)
+    // A tagged tunnel in the middle of its opening: the mouth line across each end (its triangles along the opening) has
+    // the opening's middle at its own middle. A tunnel drawn along one side of its opening lay half outside it, and a
+    // runner got out past the map's wall (2026-12-11, Anders at T10 of the ML test, 2890,1494: "man ska inte kunna komma
+    // in ... vänster om muren här ... hela den här muren ska flyttas då lite till höger")
+    void CentreInOpenings()
+    {
+        for (int i = 0; i < tunnels.Count; i++)
+        {
+            int flags = i < tunnelFlags.Count ? tunnelFlags[i] : 0;
+            if ((flags & TunnelTagged) == 0) continue;
+            float[] c = tunnels[i];
+            if (c == null || c.Length < 4) continue;
+            float ax = c[0], az = c[1], bx = c[c.Length - 2], bz = c[c.Length - 1];
+            float len = Dist(ax, az, bx, bz);
+            if (len < 2f) continue;
+            float ux = (bx - ax) / len, uz = (bz - az) / len;
+            if (!MouthLineMid(ax, az, ux, uz, out float ma, out float na) || !MouthLineMid(bx, bz, ux, uz, out float mb, out float nb)) continue;
+            float hw = Math.Max(1.5f, (i < tunnelWidths.Count ? tunnelWidths[i] : 3f) / 2f);
+            // (drawn along one side of its opening: each mouth line wholly to one side of it, the same side at both ends;
+            // the line drawn is the opening's side, and the tunnel lies a half width in from it. A mouth line may run on
+            // past the opening, along the pier beside it, so not its middle)
+            if (Math.Sign(ma) != Math.Sign(mb) || na < -0.5f || nb < -0.5f || na > 1.5f || nb > 1.5f) continue;
+            ma = mb = Math.Sign(ma) * hw;
+            // (each end to the middle of its own mouth line)
+            var moved = new float[c.Length];
+            for (int q = 0; q + 1 < c.Length; q += 2)
+            {
+                float f = Math.Max(0f, Math.Min(1f, ((c[q] - ax) * ux + (c[q + 1] - az) * uz) / len)), mid = ma + (mb - ma) * f;
+                moved[q] = c[q] - uz * mid; moved[q + 1] = c[q + 1] + ux * mid;
+            }
+            if (taggedTunnels.Remove(c)) taggedTunnels.Add(moved);
+            tunnels[i] = moved;
+        }
+    }
+
     void SiblingWidths()
     {
         for (int i = 0; i < tunnels.Count; i++)
