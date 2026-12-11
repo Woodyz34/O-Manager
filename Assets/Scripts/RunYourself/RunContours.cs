@@ -63,7 +63,7 @@ public static class RunContours
     // here and keeps it in the map package as runheights.bytes, so a race only reads it. The file says which version of
     // this code made it and how long the lines and points it was made from were, so a stale one is never used.
 
-    public const int Version = 11;         // raise when the ground comes out differently (the old files are then remade)
+    public const int Version = 12;         // raise when the ground comes out differently (the old files are then remade)
                                            // 5 (2026-11-27): only real slope ticks, which way is up solved for the whole map at once
                                            // 6 (2026-11-27): index contours on one level over the whole map, lakes flat, half-index
                                            // contours joined, contour pieces with no known slope left out
@@ -157,7 +157,10 @@ public static class RunContours
         List<RunContourField.Line> lines = RunContourField.ReadLines(linesJson);
         TvHeights fine = null;
         try { fine = RunContourField.Build(grid, lines, RunContourField.ReadTicks(pointsJson), eq, log, RunContourField.ReadWater(linesJson, pointsJson),
-                                                 lakeAt, RunContourField.ReadAnswers(pointsJson)); }
+                                                 lakeAt, RunContourField.ReadAnswers(pointsJson), null, RunContourField.ReadTags(linesJson),
+                                                 // (walls: not yet. Cutting the contours at every impassable wall moved
+                                                 // whole quarters of ML test 20-30 m against each other, 2026-12-11)
+                                                 null); }
         catch (Exception e) { log?.Invoke("contour field failed: " + e.Message); }
         exact = fine != null;
         if (!exact) fine = Upsampled(grid);

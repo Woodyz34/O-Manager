@@ -26,6 +26,9 @@ public static class RunContourField
         public bool closed, formLine, hollow, index;   // index: an index contour (102)
         public double level;         // metres, once solved
         public bool solved;
+        // The stretches joined under a bridge (JoinUnderBridges): the index in xy of each one's first point. The ground
+        // under the bridge is this contour's level there, but nothing up on the bridge sees it as a neighbour
+        public List<int> under;
     }
 
     class Contour
@@ -52,7 +55,8 @@ public static class RunContourField
     // questions: when given, nothing is built: it is filled with the contours that are still uncertain, biggest first.
     public static TvHeights Build(TvHeights grid, List<Line> lines, List<double[]> ticks, double eq, Action<string> log = null,
                                    List<double[]> water = null, Func<double, double, bool> lakeAt = null,
-                                   List<double[]> answers = null, List<HeightQuestion> questions = null)
+                                   List<double[]> answers = null, List<HeightQuestion> questions = null, List<double[]> tags = null,
+                                   List<double[]> walls = null)
     {
         if (grid == null || lines == null || eq <= 0) return null;
         List<double[]> allTicks = ticks ?? new List<double[]>();
@@ -63,11 +67,50 @@ public static class RunContourField
         if ((long)C * R > 40000000) return null;
         double ox = grid.minx - res * 0.5, oy = grid.miny - res * 0.5;   // cell (0, 0) is centred on minx, miny
 
+        // Multi-level tag lines (the triangles along the edges of a bridge or deck, a way under it): the ground under
+        // the bridge and the bridge's own contours are two levels (2026-12-11, Anders on ML test: "Bro är för sig
+        // själv"; the contours on the Ponte di Carignano set the ground beside it one interval off them, 12 m too high)
+        bool[] tagCell = null;
+        if (tags != null && tags.Count > 0)
+        {
+            tagCell = new bool[R * C];
+            foreach (double[] t in tags)
+                for (int i = 0; i + 3 < t.Length; i += 2)
+                    GridBuilder.Supercover((t[i] - ox) / res, (t[i + 1] - oy) / res, (t[i + 2] - ox) / res, (t[i + 3] - oy) / res, C, R,
+                                           (x, y) => tagCell[y * C + x] = true);
+        }
+        // Impassable walls (515: a bridge's parapet, a terrace wall) part two levels as the tags do: the wall takes the
+        // height between them (2026-12-11, Anders: "kurvor som slutar vid muren ... muren tar ju alla den
+        // höjdskillnaden"; the contours up on the Ponte di Carignano were tied to those on the ground beside it)
+        bool[] apart = tagCell != null ? (bool[])tagCell.Clone() : null;
+        if (walls != null && walls.Count > 0)
+        {
+            if (apart == null) apart = new bool[R * C];
+            foreach (double[] t in walls)
+                for (int i = 0; i + 3 < t.Length; i += 2)
+                    GridBuilder.Supercover((t[i] - ox) / res, (t[i + 1] - oy) / res, (t[i + 2] - ox) / res, (t[i + 3] - oy) / res, C, R,
+                                           (x, y) => apart[y * C + x] = true);
+        }
+        WallIndex wallIndex = walls != null && walls.Count > 0 ? new WallIndex(walls) : null;
+        List<Line> use = wallIndex != null ? SplitAtWalls(lines, wallIndex, log) : lines;
+        if (tagCell != null) use = JoinUnderBridges(use, tagCell, ox, oy, res, C, R, log, wallIndex);
+        // The contours up on a bridge are the bridge's own (its slope, RunTownLevels): not the ground's, which runs on
+        // under it
+        bool[] onBridge = OnBridges(use, tags);
+        if (log != null)
+        {
+            var sbb = new System.Text.StringBuilder();
+            int nb = 0;
+            for (int li = 0; li < use.Count; li++) if (onBridge[li]) { nb++; if (nb < 40) sbb.Append($" {use[li].xy[0]:F0},{use[li].xy[1]:F0}"); }
+            log(nb + " contours up on bridges:" + sbb);
+        }
+
         var contours = new List<Contour>();
         bool anyIndex = false;
-        foreach (Line l in lines)
+        for (int li = 0; li < use.Count; li++)
         {
-            if (l.formLine || l.xy.Length < 4) continue;
+            Line l = use[li];
+            if (l.formLine || l.xy.Length < 4 || onBridge[li]) continue;
             var q = new double[l.xy.Length];
             for (int i = 0; i < q.Length; i += 2) { q[i] = (l.xy[i] - ox) / res; q[i + 1] = (l.xy[i + 1] - oy) / res; }
             contours.Add(new Contour { id = contours.Count + 1, line = l, p = q });
@@ -110,6 +153,7 @@ public static class RunContourField
         var ids = new int[R * C];
         foreach (Contour c in contours)
             for (int i = 0; i + 3 < c.p.Length; i += 2)
+                if (c.line.under == null || !c.line.under.Contains(i))
                 GridBuilder.Supercover(c.p[i], c.p[i + 1], c.p[i + 2], c.p[i + 3], C, R, (x, y) => ids[y * C + x] = c.id);
 
         // Streams, ditches, narrow marshes, lake shores and small marshes: water lies low
@@ -249,7 +293,7 @@ public static class RunContourField
         // ---- Neighbours: the first other contour straight out to each side (as ContourHeights) ----
         // and, on the way to it, water: the side of a contour where a stream or a marsh lies before the next contour is
         // down (on a slope the contour below sees the same water uphill, so the two cancel; in a valley they agree)
-        var seen = new Dictionary<long, int[]>();
+        var seen = new Dictionary<long, double[]>();
         // Where each pair of contours comes closest along the rays (cell coordinates): ray start, hit, length
         var closest = questions != null ? new Dictionary<long, double[]>() : null;
         var wetVote = new double[contours.Count + 1];
@@ -269,11 +313,15 @@ public static class RunContourField
                     double px = x0 + tx * s, py = y0 + ty * s;
                     for (int side = 1; side >= -1; side -= 2)
                     {
-                        bool wetOnWay = false;
+                        bool wetOnWay = false, crossed = false;
                         for (double t = 1.5; t < maxSteps; t += 0.5)
                         {
                             int cx = (int)Math.Floor(px + nx * side * t), cy = (int)Math.Floor(py + ny * side * t);
                             if (cx < 0 || cy < 0 || cx >= C || cy >= R) break;
+                            // Across a wall or the edge of a bridge the next contour is only a weak neighbour: the wall
+                            // may take the height between them (the contours up on a bridge and those on the ground beside
+                            // it are not one slope), but a quarter of the town is not cut loose from the rest
+                            if (apart != null && t > 1.5 && apart[cy * C + cx]) crossed = true;
                             if (wet != null && wet[cy * C + cx]) wetOnWay = true;
                             int v = ids[cy * C + cx];
                             if (v == 0) continue;
@@ -281,8 +329,8 @@ public static class RunContourField
                             // not its neighbour on this side (as ContourHeights since 2026-11-20)
                             if (v == c.id) { if (t > 3.0) break; continue; }
                             long key = (long)c.id << 32 | (uint)v;
-                            if (!seen.TryGetValue(key, out int[] cnt)) seen[key] = cnt = new int[2];
-                            cnt[side > 0 ? 0 : 1]++;
+                            if (!seen.TryGetValue(key, out double[] cnt)) seen[key] = cnt = new double[2];
+                            cnt[side > 0 ? 0 : 1] += crossed ? AcrossWall : 1;
                             if (closest != null && (!closest.TryGetValue(key, out double[] near) || t < near[4]))
                                 closest[key] = new[] { px, py, px + nx * side * t, py + ny * side * t, t };
                             break;
@@ -299,7 +347,7 @@ public static class RunContourField
         {
             int a = (int)(kv.Key >> 32), b = (int)(kv.Key & 0xffffffff);
             if (a >= b) continue;
-            if (!seen.TryGetValue((long)b << 32 | (uint)a, out int[] back)) continue;
+            if (!seen.TryGetValue((long)b << 32 | (uint)a, out double[] back)) continue;
             int sa = kv.Value[0] >= kv.Value[1] ? 1 : -1;
             int sb = back[0] >= back[1] ? 1 : -1;
             double w = Math.Min(Math.Max(kv.Value[0], kv.Value[1]), Math.Max(back[0], back[1]));
@@ -524,6 +572,295 @@ public static class RunContourField
         return fine;
     }
 
+    // A contour cut where it runs under a bridge (a sprint map draws the bridge over it) goes on beyond: two open
+    // contour ends facing each other straight across a multi-level tag line, at most JoinReach apart, are one contour
+    // (2026-12-11, Anders on ML test: "för mig är det hela samma höjdkurva. För de sitter ihop"; the piece east of the
+    // Ponte di Carignano stood 12 m above its other half west of it). Each end is joined once, the nearest first.
+    static List<Line> JoinUnderBridges(List<Line> lines, bool[] tagCell, double ox, double oy, double res, int C, int R, Action<string> log,
+                                       WallIndex walls = null)
+    {
+        var ends = new List<(int line, int end, double x, double y, double dx, double dy)>();
+        for (int li = 0; li < lines.Count; li++)
+        {
+            Line l = lines[li];
+            if (l.formLine || l.closed || l.xy.Length < 4) continue;
+            for (int e = 0; e < 2; e++)
+            {
+                double[] p = l.xy;
+                int n = p.Length / 2, i = e == 0 ? 0 : n - 1, step = e == 0 ? 1 : -1, k = i + step;
+                double x = p[2 * i], y = p[2 * i + 1];
+                while (k + step >= 0 && k + step < n && MapGeometry.Dist(x, y, p[2 * k], p[2 * k + 1]) < 3) k += step;
+                double d = MapGeometry.Dist(x, y, p[2 * k], p[2 * k + 1]);
+                if (d < 1e-6) continue;
+                ends.Add((li, e, x, y, (x - p[2 * k]) / d, (y - p[2 * k + 1]) / d));
+            }
+        }
+        bool CrossesTag(double x0, double y0, double x1, double y1)
+        {
+            double len = MapGeometry.Dist(x0, y0, x1, y1);
+            for (double s = 0; s <= len; s += res * 0.4)
+            {
+                int cx = (int)Math.Floor((x0 + (x1 - x0) * s / len - ox) / res), cy = (int)Math.Floor((y0 + (y1 - y0) * s / len - oy) / res);
+                if (cx >= 0 && cy >= 0 && cx < C && cy < R && tagCell[cy * C + cx]) return true;
+            }
+            return false;
+        }
+        var pairs = new List<(double d, int a, int b)>();
+        for (int a = 0; a < ends.Count; a++)
+            for (int b = a + 1; b < ends.Count; b++)
+            {
+                var ea = ends[a]; var eb = ends[b];
+                if (ea.line == eb.line || lines[ea.line].index != lines[eb.line].index) continue;
+                double dx = eb.x - ea.x, dy = eb.y - ea.y, d = Math.Sqrt(dx * dx + dy * dy);
+                if (d < 1.5 || d > JoinReach) continue;
+                dx /= d; dy /= d;
+                if (ea.dx * dx + ea.dy * dy < 0.8 || -(eb.dx * dx + eb.dy * dy) < 0.8) continue;
+                if (!CrossesTag(ea.x, ea.y, eb.x, eb.y)) continue;
+                // Two contours that meet at a wall are two (SplitAtWalls): ends a step apart with a wall between. A way
+                // under a bridge crosses the walls at its mouths too, but its ends lie the bridge's width apart
+                if (walls != null && d < MeetAtWall && walls.Cross(ea.x, ea.y, eb.x, eb.y, 0) >= 0) continue;
+                pairs.Add((d, a, b));
+            }
+        if (pairs.Count == 0) return lines;
+        pairs.Sort((p, q) => p.d.CompareTo(q.d));
+        // Union of lines: each line's ends joined at most once each; a chain is put together line by line
+        var usedEnd = new HashSet<int>();
+        var next = new Dictionary<(int, int), (int line, int end)>();   // (line, end) -> the (line, end) it is joined to
+        var find = new int[lines.Count];
+        for (int i = 0; i < find.Length; i++) find[i] = i;
+        int Root(int i) { while (find[i] != i) i = find[i] = find[find[i]]; return i; }
+        int joined = 0;
+        foreach (var (d, a, b) in pairs)
+        {
+            if (usedEnd.Contains(a) || usedEnd.Contains(b)) continue;
+            var ea = ends[a]; var eb = ends[b];
+            if (Root(ea.line) == Root(eb.line)) continue;   // it would close a ring through two bridges: left apart
+            usedEnd.Add(a); usedEnd.Add(b);
+            find[Root(ea.line)] = Root(eb.line);
+            next[(ea.line, ea.end)] = (eb.line, eb.end);
+            next[(eb.line, eb.end)] = (ea.line, ea.end);
+            joined++;
+        }
+        var result = new List<Line>();
+        var done = new bool[lines.Count];
+        for (int li = 0; li < lines.Count; li++)
+        {
+            if (done[li]) continue;
+            if (lines[li].formLine || lines[li].closed || (!next.ContainsKey((li, 0)) && !next.ContainsKey((li, 1)))) { result.Add(lines[li]); done[li] = true; continue; }
+            // Walk back to the chain's start: a line whose end 0 or 1 is free
+            int cur = li, freeEnd = next.ContainsKey((li, 0)) ? 1 : 0;
+            if (next.ContainsKey((li, 0)) && next.ContainsKey((li, 1)))
+            {
+                int guard = 0;
+                (int line, int end) at = (li, 0);
+                while (next.TryGetValue(at, out var o) && guard++ < 1000) { at = (o.line, 1 - o.end); }
+                cur = at.line; freeEnd = at.end;
+            }
+            // From the start's free end through the chain
+            var xy = new List<double>();
+            var under = new List<int>();
+            bool index = lines[cur].index;
+            int g2 = 0;
+            while (g2++ < 1000)
+            {
+                done[cur] = true;
+                double[] p = lines[cur].xy;
+                double[] q = freeEnd == 0 ? p : Reverse(p);
+                if (xy.Count > 0) under.Add(xy.Count - 2);
+                xy.AddRange(q);
+                int outEnd = 1 - freeEnd;
+                if (!next.TryGetValue((cur, outEnd), out var o)) break;
+                cur = o.line; freeEnd = o.end;
+            }
+            result.Add(new Line { xy = xy.ToArray(), index = index, under = under });
+        }
+        log?.Invoke(joined + " contours joined under bridges");
+        return result;
+    }
+
+    // The walls' segments by 10 m squares, for where a segment crosses one
+    class WallIndex
+    {
+        const double B = 10;
+        readonly Dictionary<long, List<(double ax, double ay, double bx, double by)>> hash = new Dictionary<long, List<(double, double, double, double)>>();
+        static long Key(int x, int y) => (long)x * 1000003L + y;
+        public WallIndex(List<double[]> walls)
+        {
+            foreach (double[] w in walls)
+                for (int i = 0; i + 3 < w.Length; i += 2)
+                {
+                    double ax = w[i], ay = w[i + 1], bx = w[i + 2], by = w[i + 3];
+                    int x0 = (int)Math.Floor(Math.Min(ax, bx) / B), x1 = (int)Math.Floor(Math.Max(ax, bx) / B);
+                    int y0 = (int)Math.Floor(Math.Min(ay, by) / B), y1 = (int)Math.Floor(Math.Max(ay, by) / B);
+                    for (int x = x0; x <= x1; x++)
+                        for (int y = y0; y <= y1; y++)
+                        {
+                            if (!hash.TryGetValue(Key(x, y), out var l)) hash[Key(x, y)] = l = new List<(double, double, double, double)>();
+                            l.Add((ax, ay, bx, by));
+                        }
+                }
+        }
+        // Where segment p->q first crosses a wall after the fraction from (0..1), or -1
+        public double Cross(double px, double py, double qx, double qy, double from)
+        {
+            double best = 2;
+            int x0 = (int)Math.Floor(Math.Min(px, qx) / B), x1 = (int)Math.Floor(Math.Max(px, qx) / B);
+            int y0 = (int)Math.Floor(Math.Min(py, qy) / B), y1 = (int)Math.Floor(Math.Max(py, qy) / B);
+            for (int x = x0; x <= x1; x++)
+                for (int y = y0; y <= y1; y++)
+                {
+                    if (!hash.TryGetValue(Key(x, y), out var l)) continue;
+                    foreach (var w in l)
+                    {
+                        double rx = qx - px, ry = qy - py, sx = w.bx - w.ax, sy = w.by - w.ay;
+                        double den = rx * sy - ry * sx;
+                        if (Math.Abs(den) < 1e-9) continue;
+                        double t = ((w.ax - px) * sy - (w.ay - py) * sx) / den, u = ((w.ax - px) * ry - (w.ay - py) * rx) / den;
+                        if (t > from + 1e-9 && t <= 1 && u >= 0 && u <= 1 && t < best) best = t;
+                    }
+                }
+            return best <= 1 ? best : -1;
+        }
+    }
+
+    // Contours cut where they cross an impassable wall (515): the pieces either side are two contours that meet at the
+    // wall, never one (2026-12-11, Anders on ML test: the contour across the Ponte di Carignano at T1 and the one up the
+    // slope beside it "är 2 olika kurvor som bara råkar mötas vid brons mur"; the bridge sank to the slope's level)
+    static List<Line> SplitAtWalls(List<Line> lines, WallIndex wallIndex, Action<string> log)
+    {
+        double Cross(double px, double py, double qx, double qy, double from) => wallIndex.Cross(px, py, qx, qy, from);
+        var result = new List<Line>();
+        int cuts = 0;
+        foreach (Line l in lines)
+        {
+            if (l.formLine || l.xy.Length < 4) { result.Add(l); continue; }
+            var pieces = new List<List<double>>();
+            var cur = new List<double> { l.xy[0], l.xy[1] };
+            for (int i = 0; i + 3 < l.xy.Length; i += 2)
+            {
+                double px = l.xy[i], py = l.xy[i + 1], qx = l.xy[i + 2], qy = l.xy[i + 3];
+                double from = 0;
+                while (true)
+                {
+                    double t = Cross(px, py, qx, qy, from);
+                    if (t < 0) break;
+                    double cx = px + (qx - px) * t, cy = py + (qy - py) * t;
+                    cur.Add(cx); cur.Add(cy);
+                    pieces.Add(cur);
+                    cur = new List<double> { cx, cy };
+                    from = t;
+                    cuts++;
+                }
+                cur.Add(qx); cur.Add(qy);
+            }
+            pieces.Add(cur);
+            if (pieces.Count == 1) { result.Add(l); continue; }
+            // A ring cut at a wall is open now; its first and last pieces are one piece
+            if (l.closed && pieces.Count > 1)
+            {
+                var last = pieces[pieces.Count - 1];
+                last.AddRange(pieces[0].GetRange(2, pieces[0].Count - 2));
+                pieces[0] = last;
+                pieces.RemoveAt(pieces.Count - 1);
+            }
+            foreach (var pc in pieces)
+            {
+                double[] xy = pc.ToArray();
+                if (xy.Length >= 4 && Length(xy) >= 1) result.Add(new Line { xy = xy, index = l.index });
+            }
+        }
+        log?.Invoke(cuts + " contours cut at walls");
+        return result;
+    }
+
+    // Which of the lines lie up on a bridge: most of the line inside (or within BridgePad of) the outline round a group
+    // of multi-level tag lines (the mouths of the ways under one bridge, each tag within TagGroup of another; ML test,
+    // Ponte di Carignano: the mouths of T9 and T10 and the contour on the pier between them)
+    public static bool[] OnBridges(List<Line> lines, List<double[]> tags)
+    {
+        var flags = new bool[lines.Count];
+        if (tags == null || tags.Count < 2) return flags;
+        int T = tags.Count;
+        var find = new int[T];
+        for (int i = 0; i < T; i++) find[i] = i;
+        int Root(int i) { while (find[i] != i) i = find[i] = find[find[i]]; return i; }
+        for (int a = 0; a < T; a++)
+            for (int b = a + 1; b < T; b++)
+            {
+                if (Root(a) == Root(b)) continue;
+                bool close = false;
+                for (int i = 0; i + 1 < tags[a].Length && !close; i += 2)
+                    for (int j = 0; j + 1 < tags[b].Length && !close; j += 2)
+                        close = MapGeometry.Dist(tags[a][i], tags[a][i + 1], tags[b][j], tags[b][j + 1]) <= TagGroup;
+                if (close) find[Root(a)] = Root(b);
+            }
+        var hulls = new List<double[]>();
+        var groups = new Dictionary<int, List<int>>();
+        for (int i = 0; i < T; i++) { int r = Root(i); if (!groups.TryGetValue(r, out var g)) groups[r] = g = new List<int>(); g.Add(i); }
+        foreach (var g in groups.Values)
+        {
+            if (g.Count < 2) continue;
+            var pts = new List<(double x, double y)>();
+            foreach (int i in g) for (int q = 0; q + 1 < tags[i].Length; q += 2) pts.Add((tags[i][q], tags[i][q + 1]));
+            double[] hull = Hull(pts);
+            if (hull == null || Math.Abs(MapGeometry.SignedArea(hull)) > BridgeArea) continue;
+            hulls.Add(hull);
+        }
+        if (hulls.Count == 0) return flags;
+        for (int li = 0; li < lines.Count; li++)
+        {
+            Line l = lines[li];
+            if (l.formLine || l.xy == null || l.xy.Length < 4) continue;
+            double[] p = l.xy;
+            int inside = 0, all = 0;
+            for (int i = 0; i + 3 < p.Length; i += 2)
+            {
+                double len = MapGeometry.Dist(p[i], p[i + 1], p[i + 2], p[i + 3]);
+                for (double s = 0; s < len; s += 1)
+                {
+                    double x = p[i] + (p[i + 2] - p[i]) * s / len, y = p[i + 1] + (p[i + 3] - p[i + 1]) * s / len;
+                    all++;
+                    foreach (double[] h in hulls)
+                        if (Inside(h, x, y) || DistToLine(h, x, y, BridgePad) <= BridgePad) { inside++; break; }
+                }
+                if (all > 400 && inside == 0) break;
+            }
+            flags[li] = all > 0 && inside >= all * 0.6;
+        }
+        return flags;
+    }
+
+    // Convex hull, closed (first point repeated); null for fewer than 3 points
+    static double[] Hull(List<(double x, double y)> pts)
+    {
+        if (pts.Count < 3) return null;
+        pts.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
+        var h = new List<(double x, double y)>();
+        double Cross((double x, double y) o, (double x, double y) a, (double x, double y) b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            int start = h.Count;
+            for (int k = 0; k < pts.Count; k++)
+            {
+                var pt = pass == 0 ? pts[k] : pts[pts.Count - 1 - k];
+                while (h.Count >= start + 2 && Cross(h[h.Count - 2], h[h.Count - 1], pt) <= 0) h.RemoveAt(h.Count - 1);
+                h.Add(pt);
+            }
+            h.RemoveAt(h.Count - 1);
+        }
+        if (h.Count < 3) return null;
+        var r = new double[h.Count * 2 + 2];
+        for (int i = 0; i < h.Count; i++) { r[2 * i] = h[i].x; r[2 * i + 1] = h[i].y; }
+        r[h.Count * 2] = h[0].x; r[h.Count * 2 + 1] = h[0].y;
+        return r;
+    }
+
+    const double TagGroup = 20;      // metres: tag lines this close are the mouths under one bridge
+    const double BridgeArea = 4000;  // square metres: a bigger group of tags (a whole multi-level quarter) is no one bridge
+    const double BridgePad = 3;      // metres: a contour this close outside the tags' outline is up on the bridge too
+    const double AcrossWall = 0.15;  // a ray's weight between two contours with a wall or a bridge's edge between them
+    const double MeetAtWall = 6;     // metres: contour ends closer than this with a wall between meet at the wall
+    const double JoinReach = 30;     // metres: the widest bridge a contour is joined across
     const double SmallRing = 400;    // metres round: a closed contour this short with no tick and no contour inside is a knoll
     const double TopVote = 2;        // the hilltop's side: more than the 10 m grid's hint, less than a tick or a ring
     const int TopSteps = 15;         // contours walked at most to find a top
@@ -838,7 +1175,8 @@ public static class RunContourField
     {
         if (grid == null || grid.h == null || linesJson == null) return null;
         var questions = new List<HeightQuestion>();
-        Build(grid, ReadLines(linesJson), ReadTicks(pointsJson), eq > 0.5 ? eq : 5, null, ReadWater(linesJson, pointsJson), lakeAt, answers, questions);
+        Build(grid, ReadLines(linesJson), ReadTicks(pointsJson), eq > 0.5 ? eq : 5, null, ReadWater(linesJson, pointsJson), lakeAt, answers, questions,
+              ReadTags(linesJson), ReadWalls(linesJson));
         // Not about the legend, a badge or anything else printed round the map (2026-11-27, Anders: Störyd asked
         // about the contour sample in the legend)
         if (closedAt != null) questions.RemoveAll(q => closedAt(q.ax, q.ay) || closedAt(q.bx, q.by));
@@ -1447,7 +1785,7 @@ public static class RunContourField
         var contours = new List<double[]>();
         var indexes = new List<double[]>();
         var forms = new List<double[]>();
-        foreach (var (code, xy, _) in Features(json))
+        foreach (var (code, xy, _, _) in Features(json))
         {
             if (code.Length < 3 || xy.Count < 4) continue;
             string major = code.Substring(0, 3);
@@ -1580,7 +1918,7 @@ public static class RunContourField
     {
         var list = new List<double[]>();
         if (linesJson != null)
-            foreach (var (code, xy, _) in Features(linesJson))
+            foreach (var (code, xy, _, _) in Features(linesJson))
             {
                 if (code.Length < 3 || xy.Count < 4) continue;
                 string major = code.Substring(0, 3);
@@ -1588,7 +1926,7 @@ public static class RunContourField
                     list.Add(xy.ToArray());
             }
         if (pointsJson != null)
-            foreach (var (code, xy, _) in Features(pointsJson))
+            foreach (var (code, xy, _, _) in Features(pointsJson))
             {
                 if (code.Length < 3 || xy.Count < 2) continue;
                 string major = code.Substring(0, 3);
@@ -1603,7 +1941,7 @@ public static class RunContourField
     {
         var list = new List<double[]>();
         if (json == null) return list;
-        foreach (var (code, xy, down) in Features(json))
+        foreach (var (code, xy, down, _) in Features(json))
         {
             if (code.Length < 6 || xy.Count < 2) continue;
             string major = code.Substring(0, 3);
@@ -1618,8 +1956,28 @@ public static class RunContourField
         return list;
     }
 
-    // Every feature's symbol number ("101000") and coordinates, from the GeoJSON the import writes
-    static IEnumerable<(string code, List<double> xy, double[] down)> Features(byte[] bytes)
+    // Multi-level tag lines ("Ingresso multilivello" ...): the edges of a bridge or deck with a way under it
+    public static List<double[]> ReadTags(byte[] json)
+    {
+        var list = new List<double[]>();
+        if (json == null) return list;
+        foreach (var (_, xy, _, name) in Features(json))
+            if (xy.Count >= 4 && SymbolRules.MultiLevelTag(name.ToLowerInvariant())) list.Add(xy.ToArray());
+        return list;
+    }
+
+    // Impassable walls (ISOM 515)
+    public static List<double[]> ReadWalls(byte[] json)
+    {
+        var list = new List<double[]>();
+        if (json == null) return list;
+        foreach (var (code, xy, _, _) in Features(json))
+            if (xy.Count >= 4 && code.StartsWith("515")) list.Add(xy.ToArray());
+        return list;
+    }
+
+    // Every feature's symbol number ("101000"), coordinates and symbol name, from the GeoJSON the import writes
+    static IEnumerable<(string code, List<double> xy, double[] down, string name)> Features(byte[] bytes)
     {
         string text = System.Text.Encoding.UTF8.GetString(bytes);
         int at = 0;
@@ -1631,6 +1989,8 @@ public static class RunContourField
             int stop = at;
             while (stop < text.Length && text[stop] >= '0' && text[stop] <= '9') stop++;
             string code = text.Substring(at, stop - at);
+            int quote = text.IndexOf('"', at);
+            string name = quote > at ? text.Substring(at, quote - at) : code;
             int coords = text.IndexOf("\"coordinates\":", at, StringComparison.Ordinal);
             if (coords < 0) yield break;
             int next = text.IndexOf("\"Layer\":\"", at, StringComparison.Ordinal);
@@ -1663,7 +2023,7 @@ public static class RunContourField
                 else i++;
             }
             at = end;
-            yield return (code, xy, down);
+            yield return (code, xy, down, name);
         }
     }
 }
