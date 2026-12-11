@@ -142,7 +142,7 @@ public static class RunTownLevels
         // The tunnels and halls: the street over each, and the ground at its mouths
         var tops = new List<int[]>();
         // The map's tunnels (tagged, not a wide opening): the street out of each mouth, and the cells over its middle
-        var levelTunnels = new List<(int[] a, int[] b, int[] mid, float len, int s)>();
+        var levelTunnels = new List<(int[] a, int[] b, int[] mid, float len, int s, float[] ends)>();
         // Each tunnel's footprint (its number + 1) and where along it a cell lies: a link from the street over a tunnel to
         // a cell past its mouth is no link (that is the way under it, a level lower)
         var foot = new int[n];
@@ -188,7 +188,7 @@ public static class RunTownLevels
                 // (stairs at a mouth or inside: a way that climbs on purpose, left to climb)
                 bool steps = false;
                 Along(new[] { ax - ux * 3f, az - uz * 3f, bx + ux * 3f, bz + uz * 3f }, half, (k, t, d) => { if (kind[k] == Stairs) steps = true; });
-                if (ma.Count > 0 && mb.Count > 0 && !steps) levelTunnels.Add((ma.ToArray(), mb.ToArray(), top.ToArray(), len, s));
+                if (ma.Count > 0 && mb.Count > 0 && !steps) levelTunnels.Add((ma.ToArray(), mb.ToArray(), top.ToArray(), len, s, new[] { ax, az, bx, bz, ux, uz }));
             }
             // Only a street over it is lifted: a way under a house (the map's grey-white over a dotted tunnel) has the
             // house's own storey for its roof
@@ -479,19 +479,27 @@ public static class RunTownLevels
         // A and C: "det här är bara en tunnel under ett hus ... A och C ska ha samma höjd ... ingen trappa"; "max 5 %").
         // The higher mouth's side is let down, the most at the mouth and less and less further out (1 in 12 more at most
         // on the ways there), so a street running to it comes down gently ("när det kommer långt från öster in mot C så
-        // måste det gå svagt nerför"). Not under a bridge: there the way under runs on the land (the middle stands off it)
+        // måste det gå svagt nerför"). Not where stairs meet a mouth, nor where the way climbs more than 1 in 3 (a stair way)
+        float[] lh = null;   // the land under the bridges, where a way under them was evened (else g's own)
         foreach (var lt in levelTunnels)
         {
             int over = 0;
             foreach (int k in lt.mid) if (Bridge(k)) over++;
-            if (over * 2 >= lt.mid.Length) continue;
-            float ya = Mean(h, lt.a), yb = Mean(h, lt.b), allow = lt.len * 0.05f;
+            // Under a bridge the way may climb as a street may, 1 in 8, and no more: the higher side comes down to it
+            // (the whole side, walls and yards with the streets, not a street sunk between the blocks beside it; 8 m at most)
+            // (2026-12-11, Anders on T9/T10 under the Carignano bridge: "hellre sänka östra sidan" than raise the square)
+            bool underBridge = over * 2 >= lt.mid.Length;
+            float ya = Mean(h, lt.a), yb = Mean(h, lt.b), allow = lt.len * (underBridge ? 0.125f : 0.05f);
             // (a street standing well over both mouths is a bridge over it, whatever the contours under it say)
-            if (lt.mid.Length > 0 && Mean(h, lt.mid) >= Math.Max(ya, yb) + 2f) continue;
+            if (!underBridge && lt.mid.Length > 0 && Mean(h, lt.mid) >= Math.Max(ya, yb) + 2f) continue;
             if (Math.Abs(ya - yb) <= allow + 0.1f) continue;
             bool aHigh = ya > yb;
             float drop = Math.Abs(ya - yb) - allow;
-            if (drop > 12f || drop > lt.len * 0.3f) continue;   // (climbing more than 1 in 3 through it: a stair way, as drawn)
+            if (drop > (underBridge ? 8f : 12f) || (!underBridge && drop > lt.len * 0.3f)) continue;
+            // (only on the mouth's own side, from the tunnel's middle out: never round to the other side)
+            float[] en = lt.ends;
+            float mx = aHigh ? en[0] : en[2], mz = aHigh ? en[1] : en[3], sx = aHigh ? -en[4] : en[4], sz = aHigh ? -en[5] : en[5];
+            bool Out(int c) => ((float)E(c % C) - mx) * sx + ((float)N(c / C) - mz) * sz > -lt.len * 0.5f;
             float spread = drop / 0.08f;
             var dd = new float[n];
             for (int k = 0; k < n; k++) dd[k] = float.MaxValue;
@@ -503,7 +511,7 @@ public static class RunTownLevels
                 int k = q.Dequeue();
                 if (dd[k] + res > spread) continue;
                 foreach (int nb in new[] { k - 1, k + 1, k - C, k + C })
-                    if (nb > 0 && nb < n && dd[nb] == float.MaxValue && !wall[nb] && !Bridge(nb) && kind[nb] != Water && !inMid.Contains(nb) && dist[nb] <= Reach)
+                    if (nb > 0 && nb < n && dd[nb] == float.MaxValue && (underBridge || !wall[nb]) && !Bridge(nb) && Out(nb) && kind[nb] != Water && !inMid.Contains(nb) && dist[nb] <= Reach)
                     { dd[nb] = dd[k] + res; q.Enqueue(nb); }
             }
             // (the walls in it go down with it, not left standing as spikes; two cells in from what the way reached)
@@ -512,7 +520,7 @@ public static class RunTownLevels
                 var add = new List<(int k, float d)>();
                 for (int k = C + 1; k < n - C - 1; k++)
                 {
-                    if (dd[k] != float.MaxValue || Bridge(k) || inMid.Contains(k) || kind[k] == Water) continue;
+                    if (dd[k] != float.MaxValue || Bridge(k) || !Out(k) || inMid.Contains(k) || kind[k] == Water) continue;
                     float m = Math.Min(Math.Min(dd[k - 1], dd[k + 1]), Math.Min(dd[k - C], dd[k + C]));
                     if (m < spread) add.Add((k, m + res));
                 }
@@ -525,8 +533,22 @@ public static class RunTownLevels
             if (area < Math.Min(wantArea, 400f)) { log?.Invoke($"town levels: tunnel {lt.s} under a house: mouth shut in, not levelled"); continue; }
             for (int k = 0; k < n; k++)
                 if (dd[k] < spread) h[k] -= drop * (1f - dd[k] / spread);
+            // Under a bridge the land the way runs on goes straight from mouth to mouth, no hump left at the higher one
+            if (underBridge)
+            {
+                if (lh == null) lh = (float[])g.h.Clone();
+                float y0 = Mean(h, lt.a), y1 = Mean(h, lt.b), L = Math.Max(1f, lt.len);
+                // (from 3 m out of one mouth to 3 m out of the other: under the deck the land, out of it the street)
+                Along(new[] { en[0] - en[4] * 3f, en[1] - en[5] * 3f, en[2] + en[4] * 3f, en[3] + en[5] * 3f }, 2.5f, (k, tt, d) =>
+                {
+                    float t = Math.Max(0f, Math.Min(1f, (((float)E(k % C) - en[0]) * en[4] + ((float)N(k / C) - en[1]) * en[5]) / L));
+                    float y = y0 + (y1 - y0) * t;
+                    if (Bridge(k)) lh[k] = Math.Min(lh[k], y);
+                    else if (!wall[k] && kind[k] != Water) h[k] = Math.Min(h[k], y);
+                });
+            }
             int k0 = (aHigh ? lt.a : lt.b)[0];
-            log?.Invoke($"town levels: tunnel {lt.s} under a house levelled at {E(k0 % C):0},{N(k0 / C):0}, mouth let down {drop:0.0} m over {moved_} cells");
+            log?.Invoke($"town levels: tunnel {lt.s} under a {(underBridge ? "bridge" : "house")} levelled at {E(k0 % C):0},{N(k0 / C):0}, mouth let down {drop:0.0} m over {moved_} cells");
         }
 
         float moved = 0f;
@@ -539,7 +561,7 @@ public static class RunTownLevels
         }
         log?.Invoke($"biggest change at {E(at % C):0},{N(at / C):0} ({kind[at]}), {over2} cells moved over 2 m");
         log?.Invoke($"town levels: {active.Count} cells worked out, {tops.Count} tunnel and hall mouths ({lifted} short of room at first), biggest change {moved:0.0} m");
-        return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h, land = g };
+        return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h, land = lh == null ? g : new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = g.rows, cols = g.cols, h = lh } };
     }
 
     static double Det3(double[,] m) => m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])
