@@ -528,7 +528,9 @@ public class TvTown
             taggedTunnels.Add(tunnels[tunnels.Count - 1]);
             mouth[i] = mouth[best] = true;
         }
-        // The world layer: the tag lines' own lines (512, a bridge there) become walls, or go at a mouth
+        // The world layer: the tag lines' own lines (512, a bridge there, or a wall) go, every one: the triangles only
+        // say which way a runner can go under; they are nothing in the 3D world, no wall, no edge, no step (2026-12-11,
+        // Anders: "Svarta trianglar har ingenting med 3D-världen att göra ... Den påverkar inte överhuvudtaget")
         if (layer?.lines == null) return;
         foreach (WorldLine line in layer.lines)
         {
@@ -538,7 +540,7 @@ public class TvTown
                 float[] t = tags[i];
                 if (t.Length != line.xy.Length || Dist(t[0], t[1], line.xy[0], line.xy[1]) > 0.3f
                     || Dist(t[t.Length - 2], t[t.Length - 1], line.xy[line.xy.Length - 2], line.xy[line.xy.Length - 1]) > 0.3f) continue;
-                line.kind = mouth[i] ? WorldLineKind.None : WorldLineKind.HighWall;
+                line.kind = WorldLineKind.None;
                 break;
             }
         }
