@@ -444,7 +444,7 @@ public partial class TvWorldBuilder
         public float rise = TunnelRoof;
         public float RoofAt(float t) => viaduct ? roofA + (roofB - roofA) * Math.Max(0f, Math.Min(1f, t / Math.Max(0.1f, len))) : FloorAt(t) + rise;
         // Under a bridge deck (TvWorldBuilderBridgeDecks): its roof the deck at each mouth, its floor the land there
-        public bool viaduct, viaductBridge, closedA, closedB;   // closed: the land outside the mouth as high as the deck
+        public bool viaduct, viaductBridge, viaductFitted, closedA, closedB;   // closed: the land outside the mouth as high as the deck
         public float roofA, roofB;
         // Its roof's rise for each metre across, to the left (a bridge deck climbing across it: 2026-12-11, Anders: "Jag
         // vill ju ha det platt. Jag vill inte ha såna hack")
@@ -1310,7 +1310,10 @@ public partial class TvWorldBuilder
         {
             // (under a bridge deck: the deck is filled at its own height instead, ViaductDeckHeights)
             // (an underpass of several tunnels keeps its road raised along the paving, up to its one flat deck)
-            if (p.underHouse || p.sunk || p.deck != null || p.viaductBridge) continue;
+            // (nor a lone one under a bridge, its roof fitted to the street: the town's heights already hold the street
+            // round it, and a raise spread along the paving stood up as a bank by the next opening under the bridge,
+            // 2026-12-11, Anders at 2875,1514: "sticker upp som en mur ... hälften av höjden")
+            if (p.underHouse || p.sunk || p.deck != null || p.viaductBridge || p.viaductFitted) continue;
             p.raise = MakeRoadRaise(p);
             RoadRaise rr = p.raise;
             for (int k = 0; k < N * N; k++)

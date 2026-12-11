@@ -454,6 +454,7 @@ public partial class TvWorldBuilder
                 p.fa = t.floorA - baseHeight;
                 p.fb = t.floorB - baseHeight;
                 p.viaductBridge = t.bridge;
+                p.viaductFitted = d.fitted;
                 // No mouth is walled up (2026-12-11, Anders: the concrete wall across the closed east mouth is not on the
                 // map): a high bank outside one is climbed by the mouth's ramp, its floor already rising 1 in 8 to it
                 p.closedA = p.closedB = false;
