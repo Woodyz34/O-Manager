@@ -17,15 +17,15 @@ MonoBehaviour:
   mapType: sprint
   gridName: MapPackages/ojersjo-november/grid
   minx: 1128.52
-  miny: 1127.8264
+  miny: 1127.828
   maxx: 2778.52
-  maxy: 3357.8264
+  maxy: 3357.828
   gridSize: 2
   rows: 1116
   cols: 826
   pointsPath: MapPackages/ojersjo-november/points
   linesPath: MapPackages/ojersjo-november/lines
-  editedAt: 1795622088
+  editedAt: 1797009185
   defaultBackground: map
   backgrounds:
   - id: map

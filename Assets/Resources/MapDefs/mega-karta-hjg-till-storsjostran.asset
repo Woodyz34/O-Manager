@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bdf7c09cbde9a0e429736d1cbce57569, type: 3}
+  m_Name: mega-karta-hjg-till-storsjostran
+  m_EditorClassIdentifier: Assembly-CSharp::MapDefinition
+  id: mega-karta-hjg-till-storsjostran
+  displayName: "MEGA Karta HJG till Storsj\xF6stran"
+  mapType: forest
+  gridName: MapPackages/mega-karta-hjg-till-storsjostran/grid
+  minx: 1005.135
+  miny: 1005.065
+  maxx: 16055.135
+  maxy: 13685.065
+  gridSize: 10
+  rows: 1269
+  cols: 1506
+  pointsPath: MapPackages/mega-karta-hjg-till-storsjostran/points
+  linesPath: MapPackages/mega-karta-hjg-till-storsjostran/lines
+  editedAt: 1796832117
+  defaultBackground: map
+  backgrounds:
+  - id: map
+    spritePath: MapPackages/mega-karta-hjg-till-storsjostran/picture
+    thumbnailPath: MapPackages/mega-karta-hjg-till-storsjostran/thumb
+    position: {x: 0, y: 0, z: 0}
+    rotation: 0
+    scale: 1
+    courseInPicture: 0
+    pixelSize: {x: 12048, y: 10152}
+    pivotPixels: {x: 6024, y: 5076}
+    pixelsPerUnit: 80
