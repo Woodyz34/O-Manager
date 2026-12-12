@@ -39,9 +39,11 @@ public static class RunTownLevels
     // whatever the land beside it does
     const float KeepOnContour = 6f, KeepOffStreet = 0.05f;   // off a contour: to the street's own evened-out height
     const float KeepStreetLand = 0.4f;  // ... but a street that is no bridge to the land's (evened out over some 10 m)
+    const float KeepByWay = 0.04f;      // ... and by a tunnel's mouths less (evened out over some 20 m)
     const float Under = 4.0f;           // m: a tunnel's roof (TvWorldBuilder.TunnelRoof 3.4) and its slab over the ground at its mouths
     const float Pull = 40f;             // how hard a tunnel that lacks room pulls its street up and its mouths down
     const float BridgeContoursApart = 60f;   // m: contours up on bridges this close are on one bridge
+    const float BridgeFromWay = 50f;    // m: a street this far along from the way under it may still be up on the bridge
     const float NearBridgeTag = 15f;    // m: a contour stretch this close to a tag line may be up on the bridge over it
     const double DeckContour = 30;      // m: a contour across a bridge from parapet to parapet is at most this long
     const float Reach = 30f;            // m: the land this far from the town's paving, stairs and tunnels is worked out too
@@ -231,6 +233,8 @@ public static class RunTownLevels
         var past = new List<(int k, int s)>();
         var mouths = new List<int[]>();
         var reach = new List<float[]>();     // what the town is: worked out this far round it
+        var overWay = new List<int>();       // the cells over a way under something (a tunnel, a hall), and those just out of it
+        var outWay = new List<int>();
         for (int s = 0; s < town.tunnels.Count; s++)
         {
             float[] xy = town.tunnels[s];
@@ -258,6 +262,12 @@ public static class RunTownLevels
                 top.Add(k);
                 if (kind[k] == Paved || kind[k] == Stairs || kind[k] == Deck) street++;
             });
+            overWay.AddRange(top);
+            foreach (float sign in new[] { -1f, 1f })
+            {
+                float ex = sign < 0f ? ax : bx, ez = sign < 0f ? az : bz;
+                Along(new[] { ex + ux * sign * 2f, ez + uz * sign * 2f, ex + ux * sign * 4.5f, ez + uz * sign * 4.5f }, half * 0.7f, (k, t, d) => outWay.Add(k));
+            }
             // A wide opening under a bridge keeps the land under it as the contours give it (TvWorldBuilder.WideOpening)
             if (half > 4f && (flags & TvTown.TunnelTagged) != 0) continue;
             if ((flags & TvTown.TunnelTagged) != 0 && len >= 10f)
@@ -307,6 +317,7 @@ public static class RunTownLevels
                 for (int i = Math.Max(0, (int)((lx - g.minx) / res)); i <= Math.Min(C - 1, (int)((hx - g.minx) / res) + 1); i++)
                     if (Inside(ring, (float)E(i), (float)N(j))) top.Add(j * C + i);
             if (top.Count == 0) continue;
+            overWay.AddRange(top);
             foreach (float[] gap in hall.gaps)
             {
                 // middle x, z, width, out x, z
@@ -501,6 +512,30 @@ public static class RunTownLevels
                 if (most < Under) foreach (int k in part) isBridge[k] = false;
             }
         }
+        // And it is the street over a way the map draws under it (a tunnel or a hall, from its multi-level tags), no
+        // farther along the street from that way than a bridge is long, and nearer to it than to the way's own mouths: the
+        // yard outside a mouth is the level below (2026-12-12, Anders at 3007,1619 and 3021,1625: "den ska ju bara vara rakt
+        // in ... samma nivå"; a flat yard at 23 m stood at 28, and streets with nothing under them up to 30 m over the land)
+        {
+            var d = new float[n];
+            var under = new bool[n];
+            for (int k = 0; k < n; k++) d[k] = float.MaxValue;
+            var q = new Queue<int>();
+            foreach (int k in outWay) if (!wall[k] && foot[k] == 0 && d[k] != 0f) { d[k] = 0f; under[k] = true; q.Enqueue(k); }
+            foreach (int k in overWay) if (Street(k) && !wall[k] && d[k] != 0f) { d[k] = 0f; q.Enqueue(k); }
+            while (q.Count > 0)
+            {
+                int k = q.Dequeue();
+                if (d[k] + res > BridgeFromWay) continue;
+                void Step(int to, float link)
+                {
+                    if (link <= EvenAtWall || d[to] != float.MaxValue || !Street(to) || wall[to]) return;
+                    d[to] = d[k] + res; under[to] = under[k]; q.Enqueue(to);
+                }
+                Step(k + 1, linkE[k]); Step(k - 1, linkE[k - 1]); Step(k + C, linkN[k]); Step(k - C, linkN[k - C]);
+            }
+            foreach (int k in sc) if (isBridge[k] && (d[k] == float.MaxValue || under[k])) isBridge[k] = false;
+        }
         var target = (float[])g.h.Clone();
         int bridgeCells = 0;
         foreach (int k in sc) if (isBridge[k]) { target[k] = sh[k]; bridgeCells++; }
@@ -508,7 +543,15 @@ public static class RunTownLevels
         // Paving that is no bridge keeps to the land as the contours give it, evened out only over a few metres: where
         // the map is flat the street is flat (it was let go of the land, KeepOffStreet, and evened out over hundreds of
         // metres from the few contours drawn across paving)
-        foreach (int k in active) if (Street(k) && !isBridge[k] && keep[k] < KeepStreetLand) keep[k] = KeepStreetLand;
+        // (near a tunnel's mouth less so: the street comes down to it, or up over it, along its length, not in a pit)
+        var toWay = new float[n];
+        for (int k = 0; k < n; k++) toWay[k] = float.MaxValue;
+        foreach (int[] t in tops) foreach (int k in t) toWay[k] = 0f;
+        foreach (int[] t in mouths) foreach (int k in t) toWay[k] = 0f;
+        Chamfer(toWay, C, R, res);
+        foreach (int k in active)
+            if (Street(k) && !isBridge[k])
+                keep[k] = Math.Max(keep[k], KeepByWay + (KeepStreetLand - KeepByWay) * Math.Max(0f, Math.Min(1f, (toWay[k] - 15f) / 15f)));
         foreach (int k in active)
         {
             int i = k % C, j = k / C;
@@ -529,6 +572,20 @@ public static class RunTownLevels
         // (Once short of room a tunnel stays held: each round its street and mouths are pulled half the shortfall each,
         // on the heights as they then stand, so they meet at its full height instead of swinging past it and back)
         var held = new bool[tops.Count];
+        // What the tunnels got of room is held through all that is evened out after this (2026-12-12: it was let go again,
+        // and 80 of ML test's 99 mouths lacked their height; the ground was dug to a pit at the mouth instead, and the way
+        // ran level out onto the roof; Anders at 2932,1609: "man kan springa upp på toppen av bron. Men det är inte tanken")
+        void Hold()
+        {
+            Array.Clear(pullW, 0, n);
+            Array.Clear(pullT, 0, n);
+            for (int q = 0; q < tops.Count; q++)
+            {
+                if (!held[q]) continue;
+                foreach (int k in tops[q]) { pullW[k] += Pull; pullT[k] += Pull * h[k]; }
+                foreach (int k in mouths[q]) { pullW[k] += Pull; pullT[k] += Pull * h[k]; }
+            }
+        }
         for (int round = 0; round < 6; round++)
         {
             // Each tunnel that lacks room pulls its street up and its mouths down (on the heights as they now stand)
@@ -631,14 +688,15 @@ public static class RunTownLevels
                 planes++;
             }
             // The rest evened out to the decks again (the decks held)
+            Hold();
             for (int it = 0; it < 60; it++)
                 foreach (int k in act)
                 {
                     if (comp[k] == 2) continue;
                     float we = linkE[k], ww = linkE[k - 1], wn = linkN[k], ws = linkN[k - C];
-                    float sw = keep[k] + we + ww + wn + ws;
+                    float sw = keep[k] + pullW[k] + we + ww + wn + ws;
                     if (sw <= 1e-6f) continue;
-                    float v = (keep[k] * h0[k] + we * h[k + 1] + ww * h[k - 1] + wn * h[k + C] + ws * h[k - C]) / sw;
+                    float v = (keep[k] * h0[k] + pullT[k] + we * h[k + 1] + ww * h[k - 1] + wn * h[k + C] + ws * h[k - C]) / sw;
                     float nv = h[k] + Omega * (v - h[k]);
                     float lim = Street(k) ? MaxMoveStreet : MaxMoveTunnel;
                     h[k] = nv < h0[k] - lim ? h0[k] - lim : nv > h0[k] + lim ? h0[k] + lim : nv;
@@ -658,7 +716,7 @@ public static class RunTownLevels
             int over = 0;
             foreach (int k in lt.mid) if (Bridge(k)) over++;
             // Under a bridge the way may climb as a street may, 1 in 8, and no more: the higher side comes down to it
-            // (the whole side, walls and yards with the streets, not a street sunk between the blocks beside it; 8 m at most)
+            // (the whole side, walls and yards with the streets, not a street sunk between the blocks beside it)
             // (2026-12-11, Anders on T9/T10 under the Carignano bridge: "hellre sänka östra sidan" than raise the square)
             bool underBridge = over * 2 >= lt.mid.Length;
             float ya = Mean(h, lt.a), yb = Mean(h, lt.b), allow = lt.len * (underBridge ? 0.125f : 0.05f);
@@ -667,7 +725,9 @@ public static class RunTownLevels
             if (Math.Abs(ya - yb) <= allow + 0.1f) continue;
             bool aHigh = ya > yb;
             float drop = Math.Abs(ya - yb) - allow;
-            if (drop > (underBridge ? 8f : 12f) || (!underBridge && drop > lt.len * 0.3f)) continue;
+            // (under a bridge at most a storey: more, and it is the land's own slope the way climbs; 2026-12-12, ML test
+            // 1930,3981: 80 m of hillside let down 7 m for one short way)
+            if (drop > (underBridge ? Under : 12f) || (!underBridge && drop > lt.len * 0.3f)) continue;
             // (only on the mouth's own side, from the tunnel's middle out: never round to the other side)
             float[] en = lt.ends;
             float mx = aHigh ? en[0] : en[2], mz = aHigh ? en[1] : en[3], sx = aHigh ? -en[4] : en[4], sz = aHigh ? -en[5] : en[5];
@@ -730,15 +790,16 @@ public static class RunTownLevels
         {
             bool any = false;
             for (int k = 0; k < n; k++) if (h[k] != before[k]) { h0[k] = h[k]; any = true; }
+            if (any) Hold();
             if (any)
                 for (int it = 0; it < 80; it++)
                     foreach (int k in act)
                     {
                         if (Bridge(k)) continue;
                         float we = linkE[k], ww = linkE[k - 1], wn = linkN[k], ws = linkN[k - C];
-                        float sw = keep[k] + we + ww + wn + ws;
+                        float sw = keep[k] + pullW[k] + we + ww + wn + ws;
                         if (sw <= 1e-6f) continue;
-                        float v = (keep[k] * h0[k] + we * h[k + 1] + ww * h[k - 1] + wn * h[k + C] + ws * h[k - C]) / sw;
+                        float v = (keep[k] * h0[k] + pullT[k] + we * h[k + 1] + ww * h[k - 1] + wn * h[k + C] + ws * h[k - C]) / sw;
                         h[k] += Omega * (v - h[k]);
                     }
         }
