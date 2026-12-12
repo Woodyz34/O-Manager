@@ -38,7 +38,7 @@ public class SentMapsDownloader : EditorWindow
         public bool imported;
     }
 
-    static string DownloadRoot => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "SentInMaps"));
+    internal static string DownloadRoot => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "SentInMaps"));
 
     [MenuItem("Tools/O-Manager/Download sent-in maps (settings and list)...", false, 21)]
     static void Open()
@@ -61,11 +61,12 @@ public class SentMapsDownloader : EditorWindow
     const string CheckedThisSession = "O-Manager.SentMaps.Checked";
     const string SeenPrefix = "O-Manager.SentMaps.Seen.";
 
-    class Remote
+    internal class Remote
     {
         public string player, prefix;                 // prefix = "map-<id>-"
         public readonly List<string> keys = new List<string>();
         public string stamp = "";                     // the files' modified dates: changes when the map is sent again
+        public string Id => prefix.Substring(4, prefix.Length - 5);
         public string SeenKey => SeenPrefix + player + "/" + prefix;
         public string SourceFile => keys.Find(k => k.StartsWith(prefix + "source"));
     }
@@ -149,6 +150,14 @@ public class SentMapsDownloader : EditorWindow
     // shared with the players. The downloaded copies in SentInMaps stay.
     static async Task<string> RemoveFromCloud(string player, string prefix)
     {
+        string problem = await DeleteFromCloud(player, prefix, null);
+        return problem ?? "Removed from Unity Cloud: the map is no longer shared from there.";
+    }
+
+    // Null when done, or what went wrong. stamp: the version that was looked at (Remote.stamp); when the sender has sent
+    // the map again since, nothing is deleted. Null: not checked.
+    internal static async Task<string> DeleteFromCloud(string player, string prefix, string stamp)
+    {
         try
         {
             string projectId = CloudProjectSettings.projectId;
@@ -156,10 +165,17 @@ public class SentMapsDownloader : EditorWindow
             {
                 string items = Root(projectId, EditorPrefs.GetString(EnvironmentPref, "")) + "/" + player + "/items";
                 int deleted = 0;
-                foreach (JObject f in await Pages(http, items, "key"))
+                List<JObject> files = await Pages(http, items, "key");
+                if (stamp != null)
+                {
+                    string now = "";
+                    foreach (JObject f in files) if (CloudMaps.IsFileOf((string)f["key"], prefix)) now += StampOf(f);
+                    if (now != stamp) return "The map was sent in again just now: look again to get the new version.";
+                }
+                foreach (JObject f in files)
                 {
                     string key = (string)f["key"];
-                    if (key == null || !key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                    if (!CloudMaps.IsFileOf(key, prefix)) continue;
                     using (HttpResponseMessage response = await http.DeleteAsync(items + "/" + Uri.EscapeDataString(key)))
                     {
                         if (!response.IsSuccessStatusCode)
@@ -168,7 +184,7 @@ public class SentMapsDownloader : EditorWindow
                     deleted++;
                 }
                 Debug.Log("Sent-in maps: deleted " + deleted + " files of " + prefix + "* from Unity Cloud");
-                return "Removed from Unity Cloud: the map is no longer shared from there.";
+                return null;
             }
         }
         catch (Exception e)
@@ -179,7 +195,9 @@ public class SentMapsDownloader : EditorWindow
         }
     }
 
-    static MapPackageInfo ReadInfo(Remote m)
+    static string StampOf(JObject file) => (string)file["modified"]?["date"] + ";";
+
+    internal static MapPackageInfo ReadInfo(Remote m)
     {
         string path = Path.Combine(DownloadRoot, m.player, m.prefix + "info.json");
         try { return File.Exists(path) ? JsonUtility.FromJson<MapPackageInfo>(File.ReadAllText(path)) : null; }
@@ -195,6 +213,31 @@ public class SentMapsDownloader : EditorWindow
     }
 
     static string Root(string projectId, string environmentId) => Api + projectId + "/environments/" + environmentId.Trim() + "/players";
+
+    // The key and the environment are saved on this computer (the window Download sent-in maps)
+    internal static bool HasKey => !string.IsNullOrEmpty(CloudProjectSettings.projectId) && !string.IsNullOrEmpty(EditorPrefs.GetString(KeyIdPref, ""))
+        && !string.IsNullOrEmpty(EditorPrefs.GetString(SecretPref, "")) && !string.IsNullOrEmpty(EditorPrefs.GetString(EnvironmentPref, ""));
+
+    internal static void OpenSettings() => Open();
+
+    // Every map in the cloud, with its info.json downloaded (ReadInfo)
+    internal static async Task<List<Remote>> ListWithInfo()
+    {
+        using (HttpClient http = Client(EditorPrefs.GetString(KeyIdPref, ""), EditorPrefs.GetString(SecretPref, "")))
+        {
+            string root = Root(CloudProjectSettings.projectId, EditorPrefs.GetString(EnvironmentPref, ""));
+            List<Remote> maps = await ListMaps(http, root);
+            foreach (Remote m in maps) await DownloadMap(http, root, m, true);
+            return maps;
+        }
+    }
+
+    // All the files of a map, into SentInMaps
+    internal static async Task DownloadAllOf(Remote map)
+    {
+        using (HttpClient http = Client(EditorPrefs.GetString(KeyIdPref, ""), EditorPrefs.GetString(SecretPref, "")))
+            await DownloadMap(http, Root(CloudProjectSettings.projectId, EditorPrefs.GetString(EnvironmentPref, "")), map);
+    }
 
     // Every map in Cloud Save, grouped by player and map id
     static async Task<List<Remote>> ListMaps(HttpClient http, string root)
@@ -214,18 +257,19 @@ public class SentMapsDownloader : EditorWindow
                 Remote map = maps.Find(m => m.player == player && m.prefix == prefix);
                 if (map == null) maps.Add(map = new Remote { player = player, prefix = prefix });
                 map.keys.Add(key);
-                map.stamp += (string)f["modified"]?["date"] + ";";
+                map.stamp += StampOf(f);
             }
         }
         return maps;
     }
 
-    static async Task DownloadMap(HttpClient http, string root, Remote map)
+    static async Task DownloadMap(HttpClient http, string root, Remote map, bool onlyInfo = false)
     {
         string folder = Path.Combine(DownloadRoot, map.player);
         Directory.CreateDirectory(folder);
         foreach (string key in map.keys)
         {
+            if (onlyInfo && !key.EndsWith("-info.json", StringComparison.Ordinal)) continue;
             JObject detail = JObject.Parse(await Get(http, root + "/" + map.player + "/items/" + Uri.EscapeDataString(key)));
             File.WriteAllBytes(Path.Combine(folder, key), await Download(detail));
         }

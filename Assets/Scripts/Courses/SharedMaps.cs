@@ -498,7 +498,7 @@ public static class SharedMaps
             string prefix = "map-" + m.id + "-";
             foreach (FileItem f in files)
             {
-                if (!f.Key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                if (!CloudMaps.IsFileOf(f.Key, prefix)) continue;
                 try { await CloudSaveService.Instance.Files.Player.DeleteAsync(f.Key); }
                 catch (Exception e) { Debug.LogWarning("SharedMaps: could not delete " + f.Key + ": " + e.Message); }
             }
