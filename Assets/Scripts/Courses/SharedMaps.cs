@@ -276,7 +276,7 @@ public static class SharedMaps
                     // Already here, or a map with the same id imported on this computer (that one is kept). A copy
                     // built with older map rules than this game's is downloaded and built again, without asking
                     // (2026-12-04: only the player who imported a map is asked to update it, MapUpdatePopup)
-                    bool oldRules = local.rulesVersion < SymbolRules.RulesVersion;
+                    bool oldRules = MapUpdates.IsOld(local, Path.Combine(MapPackages.LocalRoot, m.id));
                     if (local.sharedBy != m.ownerId || (local.sharedAt >= m.sharedAt && !oldRules)) continue;
                 }
                 try

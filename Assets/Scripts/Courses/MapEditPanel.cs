@@ -367,7 +367,8 @@ public class MapEditPanel : MonoBehaviour
     bool TypeChanged => mapType != (string.IsNullOrEmpty(info.mapType) ? "forest" : info.mapType);
 
     // The map was built before the latest passability rules (SymbolRules.RulesVersion): saving builds it again
-    bool OldRules => info != null && info.rulesVersion < MapImport.SymbolRules.RulesVersion;
+    bool OldRules => info != null && (oldRules ?? (oldRules = MapUpdates.IsOld(info, map.folder)).Value);
+    bool? oldRules;   // looked up once: the answer may be in a file
 
     bool ContactGiven()
     {

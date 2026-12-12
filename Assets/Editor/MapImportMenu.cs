@@ -103,6 +103,7 @@ public static class MapImportMenu
             if (sent?.boundary != null && sent.boundary.Length >= 6) mapFile.boundary = sent.boundary;   // the edge the sender chose
             if (sent?.terrain != null) mapFile.terrain = sent.terrain;   // the terrain sliders the sender chose
             if (sent?.look != null) mapFile.look = sent.look;            // and the terrain look
+            if (sent != null) mapFile.heightAnswers = HeightAnswers.Clean(sent.heightAnswers);   // and the answers about the contours
             bool isSprint = sprint ?? SymbolRules.LooksLikeSprint(mapFile);
             if (sprint == null)
             {
@@ -167,6 +168,8 @@ public static class MapImportMenu
             return;
         }
         var done = new List<string>();
+        var left = new List<string>();   // not built in, and why
+        int same = 0;
         if (Directory.Exists(MapPackages.LocalRoot))
         {
             foreach (string source in Directory.GetDirectories(MapPackages.LocalRoot))
@@ -177,15 +180,32 @@ public static class MapImportMenu
                 if (info == null || string.IsNullOrEmpty(info.id)) continue;
                 if (!info.permissionConfirmed)
                 {
-                    Debug.LogWarning("Build imported maps: " + info.name + " has no confirmed permission from the map's owner, skipped.");
+                    left.Add(info.name + ": no confirmed permission from the map's owner");
                     continue;
                 }
                 if (info.isPrivate)
                 {
-                    Debug.Log("Build imported maps: " + info.name + " is private (only for the player who imported it), skipped.");
+                    left.Add(info.name + ": private, only for the player who imported it");
                     continue;
                 }
                 string folder = PackagesFolder + "/" + info.id;
+                // The copy here must never take the place of a newer map in the game (2026-12-12: copies from older map rules
+                // lay over the same maps built in with the newest)
+                MapPackageInfo built = MapUpdates.ReadInfo(folder);
+                if (built != null && (built.editedAt > info.editedAt || (built.editedAt == info.editedAt && !MapUpdates.IsOld(built, folder))))
+                {
+                    same++;
+                    continue;
+                }
+                if (MapUpdates.IsOld(info, source))
+                {
+                    string why = BuildAgain(source, ref info);
+                    if (why != null)
+                    {
+                        left.Add(info.name + ": built with older map rules, and " + why);
+                        continue;
+                    }
+                }
                 Directory.CreateDirectory(folder);
                 foreach (string name in new[] { "grid.bytes", "kinds.bytes", "world.bytes", "runheights.bytes", "points.json", "lines.json", "picture.png", "thumb.png", "map.json" })
                 {
@@ -198,8 +218,34 @@ public static class MapImportMenu
             }
         }
         EditorUtility.DisplayDialog("Build imported maps",
-            done.Count == 0 ? "There were no imported maps to build in." : "Built into the game:\n" + string.Join("\n", done) +
-            "\n\nThe copies on this computer are still there; remove them from " + MapPackages.LocalRoot + " if you like.", "OK");
+            (done.Count == 0 ? "There were no new or changed maps to build in." : "Built into the game:\n" + string.Join("\n", done)) +
+            (same > 0 ? "\n\n" + same + " of the maps on this computer are in the game already, with the newest version." : "") +
+            (left.Count > 0 ? "\n\nNot built in:\n" + string.Join("\n", left) : ""), "OK");
+    }
+
+    // A map on this computer from older map rules, built again from its own file with the same settings. Null when done, or why not.
+    static string BuildAgain(string folder, ref MapPackageInfo info)
+    {
+        string file = PrivateMaps.SourceFile(folder, info), name = info.name;
+        if (!File.Exists(file))
+            return string.IsNullOrEmpty(info.sharedBy) ? "its map file is not on this computer: start the game and choose Update maps first"
+                                                       : "shared by another player: start the game once, then it is updated by itself";
+        try
+        {
+            string png = Path.Combine(folder, "picture.png");
+            byte[] ownPng = info.ownPicture && File.Exists(png) ? File.ReadAllBytes(png) : null;
+            MapUpdates.BuildSameNextTo(folder, info, File.ReadAllBytes(file), ownPng,
+                (step, share) => EditorUtility.DisplayProgressBar("Build imported maps", name + ": " + step, share));
+            MapUpdates.SwapIn(null, folder, ownPng);
+            info = MapUpdates.ReadInfo(folder);
+            return null;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError("Build imported maps: " + name + ": " + e);
+            return "it could not be built again: " + e.Message;
+        }
+        finally { EditorUtility.ClearProgressBar(); }
     }
 
     // GitHub refuses files over 100 MB (2026-11-25: Oslo's grid.bytes was 123 MB). Binary files over this size are
@@ -362,6 +408,11 @@ public static class MapImportMenu
             if (info == null || !info.hasHeights) continue;
             System.DateTime had = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : System.DateTime.MinValue;
             EnsureRunHeights(folder, info);
+            if (info.groundVersion != RunTownGround.Newest(info.mapType) && File.Exists(file))
+            {
+                info.groundVersion = RunTownGround.Newest(info.mapType);   // looked through just now
+                MapPackageBuilder.WriteInfo(folder, info);
+            }
             if (File.Exists(file) && File.GetLastWriteTimeUtc(file) != had) made++;
         }
         if (made > 0) AssetDatabase.Refresh();

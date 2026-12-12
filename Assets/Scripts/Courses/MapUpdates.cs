@@ -13,6 +13,8 @@ using UnityEngine;
 //    old public map, the copy in the player's own cloud files), with the same name, edge, terrain, look and height
 //    answers. The map's version (editedAt) stays the same, so nothing is sent to the cloud: other players build
 //    shared maps on their own computers with their own rules.
+//    Since 2026-12-12 also when only the ready 3D ground (heights, streets, bridges, tunnels) is from an older version:
+//    it would otherwise be worked out again at the first race on the map, which took minutes on a big town (Anders).
 //  - Copies of maps other players shared are NOT asked about (2026-12-04, Anders: only the player who imported a
 //    map should be asked): SharedMaps.Sync downloads and builds them again in the background.
 // Maps built into the game are made by the game's owner (Tools > O-Manager > Build imported maps into the game) and
@@ -39,7 +41,7 @@ public static class MapUpdates
                 // Only the copies on this computer that the game really uses (a copy older than the built-in map is not)
                 if (map == null || !map.isLocal || map.isBorrowed || string.IsNullOrEmpty(map.folder)) continue;
                 MapPackageInfo info = ReadInfo(map.folder);
-                if (info == null || info.rulesVersion >= SymbolRules.RulesVersion) continue;
+                if (info == null || !IsOld(info, map.folder)) continue;
                 // Only the player who imported the map is asked (2026-12-04, Anders: he was asked about maps other
                 // players had shared). Copies of shared maps are downloaded and built again in the background by
                 // SharedMaps.Sync instead.
@@ -54,6 +56,10 @@ public static class MapUpdates
         list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         return list;
     }
+
+    // Built with older map rules than this game's, or its 3D ground is
+    public static bool IsOld(MapPackageInfo info, string folder) =>
+        info != null && (info.rulesVersion < SymbolRules.RulesVersion || RunTownGround.IsOld(info, folder));
 
     public static MapPackageInfo ReadInfo(string folder)
     {
@@ -108,6 +114,15 @@ public static class MapUpdates
         File.WriteAllBytes(PrivateMaps.SourceFile(building, i), source);
         return i;
     }
+
+    // The same with every setting as it was: only the game's rules are newer
+    public static MapPackageInfo BuildSameNextTo(string folder, MapPackageInfo info, byte[] source, byte[] ownPng, Action<string, float> progress) =>
+        BuildNextTo(folder, info, source, string.IsNullOrEmpty(info.name) ? info.id : info.name,
+            string.IsNullOrEmpty(info.mapType) ? "forest" : info.mapType,
+            info.boundary != null && info.boundary.Length >= 6 ? info.boundary : null,
+            info.terrain != null ? info.terrain.Copy() : new TerrainSpeeds(),
+            info.look != null ? info.look.Safe() : new TerrainLook(),
+            HeightAnswers.Clean(info.heightAnswers), null, ownPng, progress);
 
     // Main thread, after BuildNextTo: the new folder takes the old one's place and the game forgets what it had loaded
     public static void SwapIn(MapDefinition map, string folder, byte[] ownPng)
@@ -249,15 +264,9 @@ public static class MapUpdates
             string png = Path.Combine(folder, "picture.png");
             ownPng = await Task.Run(() => File.Exists(png) ? File.ReadAllBytes(png) : null);
         }
-        string type = string.IsNullOrEmpty(info.mapType) ? "forest" : info.mapType;
-        double[] edge = info.boundary != null && info.boundary.Length >= 6 ? info.boundary : null;
-        TerrainSpeeds terrain = info.terrain != null ? info.terrain.Copy() : new TerrainSpeeds();
-        TerrainLook look = info.look != null ? info.look.Safe() : new TerrainLook();
-        double[] answers = HeightAnswers.Clean(info.heightAnswers);
         string name = o.Name;
         progress.step = "Building the map";
-        await Task.Run(() => BuildNextTo(folder, info, source, name, type, edge, terrain, look, answers, null, ownPng,
-            (step, share) => { progress.step = step; progress.share = share; }));
+        await Task.Run(() => BuildSameNextTo(folder, info, source, ownPng, (step, share) => { progress.step = step; progress.share = share; }));
         progress.step = "Putting the new map in place";
         SwapIn(o.map, folder, ownPng);
         progress.share = 1f;

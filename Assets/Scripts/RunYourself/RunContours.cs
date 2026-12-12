@@ -75,6 +75,7 @@ public static class RunContours
                                            // 12 (2026-12-11)
     const int BridgeVersion = 13;          // the same for a map that shows its bridges with triangles:
                                            // 13 (2026-12-12): contours that meet at a wall apart, and the ground by a bridge lies under its street
+    public static int NewestVersion => Math.Max(Version, BridgeVersion);
     // The version that counts for a map with these lines (the others came out the same and need not be made again)
     public static int VersionOf(byte[] linesJson) => RunContourField.ReadTags(linesJson).Count > 0 ? BridgeVersion : Version;
 

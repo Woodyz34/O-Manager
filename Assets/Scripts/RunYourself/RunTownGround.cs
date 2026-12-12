@@ -19,6 +19,31 @@ public static class RunTownGround
 
     const int Magic = 0x31475754;   // "TWG1"
 
+    // Which version of the ready 3D ground a map has (MapPackageInfo.groundVersion): goes up by itself when the ground from
+    // the contours or a town's ground gets a new version, and then "Update your maps" asks for the map (MapUpdates)
+    public static int Newest(string mapType) => RunContours.NewestVersion * 100 + (mapType == "sprint" || mapType == "both" ? Version : 0);
+
+    // The 3D ground in a map's folder is from older code than this game's, so it would be worked out again at a race
+    public static bool IsOld(MapPackageInfo info, string folder)
+    {
+        if (info == null || !info.hasHeights) return false;
+        if (info.groundVersion > 0) return info.groundVersion < Newest(info.mapType);
+        // Made before 2026-12-12, when the version was not written down: no town had its ground ready then; of a forest map
+        // the file itself says
+        if (info.mapType == "sprint" || info.mapType == "both") return true;
+        try
+        {
+            using (var file = File.OpenRead(Path.Combine(folder, "runheights.bytes")))
+            using (var gz = new GZipStream(file, CompressionMode.Decompress))
+            using (var r = new BinaryReader(gz))
+            {
+                r.ReadInt32();
+                return r.ReadInt32() < RunContours.Version;
+            }
+        }
+        catch (Exception) { return true; }
+    }
+
     // The whole work, from the ground the contours give
     public static TvHeights Make(TvHeights ground, WorldLayer layer, TvTown town, byte[] linesJson, float interval, Action<string> log = null)
     {

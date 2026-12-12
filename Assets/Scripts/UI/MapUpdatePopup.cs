@@ -116,8 +116,8 @@ public class MapUpdatePopup : MonoBehaviour
     {
         Clear();
         Line("Title", "Update your maps", 40, CourseUI.Ink, FontStyles.Bold);
-        Line("Why", "O-Manager has been updated with new rules for how maps are built: walls and fences, heights, tunnels "
-                    + "and ramps in 3D. " + (maps.Count == 1 ? "This map was" : "These " + maps.Count + " maps were")
+        Line("Why", "O-Manager has been updated with new rules for how maps are built: walls and fences, heights, bridges "
+                    + "and tunnels in 3D. " + (maps.Count == 1 ? "This map was" : "These " + maps.Count + " maps were")
                     + " built before the update and should be built again so " + (maps.Count == 1 ? "it matches" : "they match") + " it:",
             22, CourseUI.InkMuted);
 
@@ -132,8 +132,8 @@ public class MapUpdatePopup : MonoBehaviour
         if (maps.Count > Shown) list.Append("\n•  and ").Append(maps.Count - Shown).Append(" more");
         Line("Maps", list.ToString(), 24, CourseUI.Ink, FontStyles.Bold);
 
-        Line("Note", "It takes a little while for each map. If you cancel, you play with the old maps as before, and the game "
-                     + "asks again the next time it starts.", 20, CourseUI.InkMuted);
+        Line("Note", "It takes a little while for each map, a few minutes for a big town. After that a race on them starts quickly. If you "
+                     + "cancel, you play with the old maps as before, and the game asks again the next time it starts.", 20, CourseUI.InkMuted);
 
         RectTransform row = ButtonRow();
         Button cancel = CourseUI.Button("Cancel", row, "Cancel", CourseUI.ButtonKind.Light, () => Destroy(gameObject), 24);

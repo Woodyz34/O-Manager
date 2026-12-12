@@ -65,6 +65,8 @@ namespace MapImport
         // The version of the passability rules the grid was built with (SymbolRules.RulesVersion); 0 = before 2026-11-20.
         // A map built with older rules is built again from its file when it is saved in Edit map.
         public int rulesVersion;
+        // The version of the ready 3D ground in runheights.bytes (RunTownGround.Newest); 0 = before 2026-12-12
+        public int groundVersion;
         // The player's answers about contours the game was unsure of, from Edit map (RunContourField.Answer: five
         // numbers each, game metres). Written into points.json too, so the 3D ground follows them. Empty when none.
         public double[] heightAnswers;
@@ -146,6 +148,7 @@ namespace MapImport
                 name = name,
                 mapType = sprint ? "sprint" : "forest",
                 rulesVersion = SymbolRules.RulesVersion,
+                groundVersion = global::RunTownGround.Newest(sprint ? "sprint" : "forest"),
                 sourceFormat = (map.format + " " + map.version).Trim(),
                 scale = (float)map.scale,
                 cellSize = cell,
@@ -338,7 +341,7 @@ namespace MapImport
             }
             S("author", i.author); S("sender", i.sender); S("ownerClub", i.ownerClub); S("contact", i.contact); S("created", i.created); N("editedAt", i.editedAt);
             S("sharedBy", i.sharedBy); N("sharedAt", i.sharedAt);
-            B("isPrivate", i.isPrivate); S("privateSourceKey", i.privateSourceKey); N("rulesVersion", i.rulesVersion);
+            B("isPrivate", i.isPrivate); S("privateSourceKey", i.privateSourceKey); N("rulesVersion", i.rulesVersion); N("groundVersion", i.groundVersion);
             TerrainSpeeds t = i.terrain ?? new TerrainSpeeds();
             sb.Append("  \"terrain\": {");
             void T(string k, float v, bool last = false) { sb.Append('"').Append(k).Append("\": ").Append(v.ToString("0.###", CultureInfo.InvariantCulture)).Append(last ? "" : ", "); }
@@ -527,6 +530,7 @@ namespace MapImport
                     made = global::RunTownGround.AddTo(made, world, lines, RunInterval(info.contourInterval));
                 }
                 File.WriteAllBytes(runHeights, made);
+                info.groundVersion = global::RunTownGround.Newest(info.mapType);
                 // The grid's heights follow the answers too
                 byte[] withHeights = GridWithGroundHeights(grid, made);
                 if (withHeights != null) File.WriteAllBytes(Path.Combine(folder, "grid.bytes"), withHeights);
