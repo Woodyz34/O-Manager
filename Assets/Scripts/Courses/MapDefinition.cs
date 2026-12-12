@@ -67,6 +67,26 @@ public class MapDefinition : ScriptableObject
     // This player's own copy of a map that is also built into the game (it is used instead of the built-in one here)
     [NonSerialized] public bool replacesBuiltIn;
 
+    // ... and it is the same version as the built-in one: then the built-in map's files are used, which came with the game and
+    // are always built with its newest rules, and the copy in folder is only there to be edited (2026-12-12, Anders: the
+    // player who made a map was asked to update it, and kept the old one on Cancel, when everybody else had the new one)
+    [NonSerialized] public bool playsBuiltIn;
+
+    void PlayBuiltIn(MapDefinition built)
+    {
+        playsBuiltIn = true;
+        gridName = built.gridName;
+        pointsPath = built.pointsPath;
+        linesPath = built.linesPath;
+        minx = built.minx; miny = built.miny; maxx = built.maxx; maxy = built.maxy;
+        gridSize = built.gridSize;
+        rows = built.rows;
+        cols = built.cols;
+        mapType = built.mapType;
+        defaultBackground = built.defaultBackground;
+        backgrounds = built.backgrounds;
+    }
+
     // Imported on this computer by this player: they can change its name, who may use it, the club and the map edge
     public bool CanEdit => isLocal && !isBorrowed && !isSharedCopy && !string.IsNullOrEmpty(folder);
 
@@ -170,6 +190,7 @@ public class MapDefinition : ScriptableObject
                     if (local.editedAt > built || (local.CanEdit && local.editedAt >= built))
                     {
                         local.replacesBuiltIn = true;
+                        if (local.editedAt == built) local.PlayBuiltIn(all[same]);
                         all[same] = local;
                     }
                 }

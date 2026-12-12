@@ -40,6 +40,7 @@ public static class MapUpdates
             {
                 // Only the copies on this computer that the game really uses (a copy older than the built-in map is not)
                 if (map == null || !map.isLocal || map.isBorrowed || string.IsNullOrEmpty(map.folder)) continue;
+                if (map.playsBuiltIn) continue;   // the finished map came with the game; Edit map builds the copy again when it is saved
                 MapPackageInfo info = ReadInfo(map.folder);
                 if (info == null || !IsOld(info, map.folder)) continue;
                 // Only the player who imported the map is asked (2026-12-04, Anders: he was asked about maps other
