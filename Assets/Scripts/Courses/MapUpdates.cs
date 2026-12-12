@@ -61,6 +61,20 @@ public static class MapUpdates
     public static bool IsOld(MapPackageInfo info, string folder) =>
         info != null && (info.rulesVersion < SymbolRules.RulesVersion || RunTownGround.IsOld(info, folder));
 
+    // Everything but the ready 3D ground is from this game's rules: then only that is made again (GroundAgain), quicker than
+    // the whole map and without its map file
+    public static bool OnlyGroundIsOld(MapPackageInfo info, string folder) =>
+        info != null && info.rulesVersion >= SymbolRules.RulesVersion && RunTownGround.IsOld(info, folder)
+        && File.Exists(Path.Combine(folder, "grid.bytes")) && File.Exists(Path.Combine(folder, "lines.json")) && File.Exists(Path.Combine(folder, "points.json"));
+
+    // Background thread. map.json is written last: cut off before that, the map is still old and done again next time
+    public static void GroundAgain(string folder, MapPackageInfo info, Action<string, float> progress)
+    {
+        MapPackageBuilder.ApplyHeightAnswers(folder, info, info.heightAnswers, progress);
+        info.groundVersion = RunTownGround.Newest(info.mapType);   // (also when the contours could not be solved: not asked again)
+        MapPackageBuilder.WriteInfo(folder, info);
+    }
+
     public static MapPackageInfo ReadInfo(string folder)
     {
         try
@@ -171,8 +185,9 @@ public static class MapUpdates
         var result = new Result();
         progress.count = maps.Count;
         bool listingFetched = false, listingFailed = false;
-        progress.step = "Waiting for a download of shared maps to finish";
-        await SharedMaps.HoldAsync();   // no background download of shared maps at the same time
+        bool shared = maps.Exists(m => m.Shared);
+        if (shared) progress.step = "Waiting for a download of shared maps to finish";
+        await SharedMaps.HoldAsync(shared);
         try
         {
             for (int n = 0; n < maps.Count; n++)
@@ -244,6 +259,17 @@ public static class MapUpdates
     {
         string folder = o.map.folder;
         MapPackageInfo info = o.info;
+        if (OnlyGroundIsOld(info, folder))
+        {
+            await Task.Run(() => GroundAgain(folder, info, (step, share) => { progress.step = step; progress.share = share; }));
+            MapGrid.Forget(o.map.gridName);
+            MapPlayArea.Forget(o.map.id);
+            TvWorldData.Forget();
+            RunContours.Forget();
+            progress.share = 1f;
+            Debug.Log("MapUpdates: " + o.Name + ": 3D ground made again");
+            return;
+        }
         string sourcePath = PrivateMaps.SourceFile(folder, info);
         byte[] source;
         if (File.Exists(sourcePath))
