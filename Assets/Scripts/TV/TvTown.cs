@@ -274,7 +274,7 @@ public class TvTown
                 {
                     case 1: bridges.Add(xy); break;
                     case 2: tunnels.Add(xy); break;
-                    case 3: stairs.Add(xy); stairWidths.Add(Footprint(name)); break;
+                    case 3: stairs.Add(xy); stairWidths.Add(StairWidth(name)); break;
                     case 5: paths.Add(Path(xy, name)); break;
                     case 6:
                         pavedEdges.Add(xy);
@@ -470,6 +470,7 @@ public class TvTown
             }
         }
         // Mouths of the map's tunnels: the tunnel reaches through them
+        var edges = new List<int>();
         for (int i = 0; i < tunnels.Count; i++)
         {
             float[] c = tunnels[i];
@@ -477,7 +478,12 @@ public class TvTown
             float len = Dist(ax, az, bx, bz);
             if (len < 1f) continue;
             float ux = (bx - ax) / len, uz = (bz - az) / len, w = Math.Max(3f, tunnelWidths[i]);
-            float pastA = MouthPast(ax, az, -ux, -uz, w, mouth), pastB = MouthPast(bx, bz, ux, uz, w, mouth);
+            var taken = (bool[])mouth.Clone();
+            float pastA = MouthPast(ax, az, -ux, -uz, w, taken), pastB = MouthPast(bx, bz, ux, uz, w, taken);
+            // (a dashed line with no other side to it and no tag across both its ends is the edge of a roof or a deck
+            // overhead, not a way under it: its tags are free for the way between them; 2026-12-12, ML test 1972,2996)
+            if (tunnelWidths[i] <= 0.5f && (pastA < 0f || pastB < 0f)) { edges.Add(i); continue; }
+            mouth = taken;
             if (pastA < 0f && pastB < 0f) continue;
             float ea = pastA < 0f ? 0f : pastA + 1.5f, eb = pastB < 0f ? 0f : pastB + 1.5f;
             tunnels[i] = new[] { ax - ux * ea, az - uz * ea, bx + ux * eb, bz + uz * eb };
@@ -486,6 +492,13 @@ public class TvTown
             // the openings "är ju bredare än så ... de ska vara som kartan är")
             float open = Math.Min(OpeningWidth(ax, az, ux, uz), OpeningWidth(bx, bz, ux, uz));
             if (open < 30f && open > tunnelWidths[i]) tunnelWidths[i] = open;
+        }
+        var lone = new List<float[]>();
+        for (int q = edges.Count - 1; q >= 0; q--)
+        {
+            lone.Add(tunnels[edges[q]]);
+            tunnels.RemoveAt(edges[q]);
+            tunnelWidths.RemoveAt(edges[q]);
         }
         // Two tag lines facing each other: each with its triangles (on its left) pointing away from the other
         for (int i = 0; i < tags.Count; i++)
@@ -528,6 +541,20 @@ public class TvTown
             taggedTunnels.Add(tunnels[tunnels.Count - 1]);
             mouth[i] = mouth[best] = true;
         }
+        // ... unless a tag at its one end is still free, in an opening between tags: a way in drawn with one side only
+        foreach (float[] c in lone)
+        {
+            float ax = c[0], az = c[1], bx = c[c.Length - 2], bz = c[c.Length - 1], len = Dist(ax, az, bx, bz);
+            if (len < 1f) continue;
+            float ux = (bx - ax) / len, uz = (bz - az) / len, open = Math.Min(OpeningWidth(ax, az, ux, uz), OpeningWidth(bx, bz, ux, uz));
+            if (open >= 30f) continue;
+            float pastA = MouthPast(ax, az, -ux, -uz, 3f, mouth), pastB = MouthPast(bx, bz, ux, uz, 3f, mouth);
+            if (pastA < 0f && pastB < 0f) continue;
+            float ea = pastA < 0f ? 0f : pastA + 1.5f, eb = pastB < 0f ? 0f : pastB + 1.5f;
+            tunnels.Add(new[] { ax - ux * ea, az - uz * ea, bx + ux * eb, bz + uz * eb });
+            tunnelWidths.Add(open);
+            taggedTunnels.Add(tunnels[tunnels.Count - 1]);
+        }
         // The world layer: the tag lines' own lines (512, a bridge there, or a wall) go, every one: the triangles only
         // say which way a runner can go under; they are nothing in the 3D world, no wall, no edge, no step (2026-12-11,
         // Anders: "Svarta trianglar har ingenting med 3D-världen att göra ... Den påverkar inte överhuvudtaget")
@@ -538,12 +565,28 @@ public class TvTown
             for (int i = 0; i < tags.Count; i++)
             {
                 float[] t = tags[i];
-                if (t.Length != line.xy.Length || Dist(t[0], t[1], line.xy[0], line.xy[1]) > 0.3f
+                // (the same line may have another number of points here: five tag lines stayed walls, two of them across the
+                // mouth of a tunnel; 2026-12-12)
+                if (Dist(t[0], t[1], line.xy[0], line.xy[1]) > 0.3f
                     || Dist(t[t.Length - 2], t[t.Length - 1], line.xy[line.xy.Length - 2], line.xy[line.xy.Length - 1]) > 0.3f) continue;
+                int half = line.xy.Length / 4 * 2;
+                if (!OnLine(t, line.xy[half], line.xy[half + 1], 0.5f)) continue;
                 line.kind = WorldLineKind.None;
                 break;
             }
         }
+    }
+
+    // Whether (x, z) lies within reach of the line
+    static bool OnLine(float[] c, float x, float z, float reach)
+    {
+        for (int q = 0; q + 3 < c.Length; q += 2)
+        {
+            float vx = c[q + 2] - c[q], vz = c[q + 3] - c[q + 1], l2 = vx * vx + vz * vz;
+            float f = l2 < 1e-6f ? 0f : Math.Max(0f, Math.Min(1f, ((x - c[q]) * vx + (z - c[q + 1]) * vz) / l2));
+            if (Dist(c[q] + vx * f, c[q + 1] + vz * f, x, z) <= reach) return true;
+        }
+        return false;
     }
 
     // A tag line across the end of a tunnel at (x, z), the tunnel going on away from (ox, oz) (outward): how far out
@@ -1322,8 +1365,11 @@ public class TvTown
                 float dx = (bx1 + bx2) / 2f - amx, dz = (bz1 + bz2) / 2f - amz;
                 float alongGap = Math.Abs(dx * ux + dz * uz), across = Math.Abs(-dx * uz + dz * ux);
                 if (alongGap > Math.Max(alen, blen) * 0.6f + 1f) continue;
-                float maxAcross = Math.Max(4f, Math.Max(alen, blen) * 1.2f);
-                bool wideOk = wide && alen <= 30f && blen <= 30f && Math.Min(alen, blen) >= 0.7f * Math.Max(alen, blen);
+                bool alike = Math.Min(alen, blen) >= 0.7f * Math.Max(alen, blen);
+                // (a way under a narrow street is wider than it is long: two equal sides right across from each other, up
+                // to 10 m apart; 2026-12-12, ML test 3127,2002: four bridges had two tunnels each, one for each side)
+                float maxAcross = Math.Max(wide && alike && alongGap < 1.5f ? 10f : 4f, Math.Max(alen, blen) * 1.2f);
+                bool wideOk = wide && alen <= 30f && blen <= 30f && alike;
                 if (across < 1.2f || across > Math.Min(wideOk ? 25f : 12f, maxAcross)) continue;
                 if (across < bestGap) { bestGap = across; best = j; }
             }
@@ -1354,7 +1400,9 @@ public class TvTown
         if (n.Contains("tunnel") || n.Contains("underpass") || n.Contains("genomgång")) return 2;
         if (code == 512 || n.Contains("bridge") || n.Contains("spång") || n.StartsWith("bro ") || n.Contains(" bro ") || n.Contains(" bro/")) return 1;
         if (n.Contains("skärmtak") || n.Contains("canopy") || n.Contains("overbygg") || n.Contains("tettoia")) return 4;
-        if ((code == 532 && (n.Contains("stair") || n.Contains("trapp"))) || (n.Contains("trappa") && !n.Contains("kontur")) || (n.Contains("stairway") && !n.Contains("edge")))
+        // ("Scalette", "scalinata": Italian; 2026-12-12, ML test's 22 small stairs were no stairs. A 532 line with none of
+        // these in its name is the stairs' outline there)
+        if ((code == 532 && (n.Contains("stair") || n.Contains("trapp") || n.Contains("scal"))) || (n.Contains("trappa") && !n.Contains("kontur")) || (n.Contains("stairway") && !n.Contains("edge")))
             return 3;
         // A path or road (paved paths are drawn as lines of 501 too, but not the edges and steps of a paved area)
         if (code >= 502 && code <= 507) return 5;
@@ -1363,6 +1411,14 @@ public class TvTown
         if ((code == 501 || code == 523) && (n.Contains("kontur") || n.Contains("edge") || n.Contains("kant"))) return 6;
         if (code == 521 && (n.Contains("kontur") || n.Contains("outline") || n.Contains("edge"))) return 7;
         return 0;
+    }
+
+    // A stairway's width from its symbol's name; "wide stairway" with no metres is as wide as ML test draws it (2 m
+    // was used for narrow and wide alike; 0: not known, 2 m)
+    static float StairWidth(string name)
+    {
+        float w = Footprint(name);
+        return w <= 0f && name.ToLowerInvariant().Contains("wide stair") ? 3.2f : w;
     }
 
     // "Stairway, footprint: 1.6 m" -> 1.6
@@ -1561,14 +1617,18 @@ public class TvTown
                 if (j == i || drop[j]) continue;
                 float[] b = tunnels[j];
                 float wj = j < tunnelWidths.Count ? tunnelWidths[j] : 0f;
-                if (b.Length < 4 || wj < 6f || wj <= wi + 1f || (tunnelFlags[j] & (TunnelSunk | TunnelHallGap)) != 0) continue;
+                if (b.Length < 4 || (tunnelFlags[j] & (TunnelSunk | TunnelHallGap)) != 0) continue;
                 float bl = Dist(b[0], b[1], b[b.Length - 2], b[b.Length - 1]);
                 if (bl < 0.5f) continue;
                 float bx = (b[b.Length - 2] - b[0]) / bl, bz = (b[b.Length - 1] - b[1]) / bl;
                 if (Math.Abs(ux * bx + uz * bz) < 0.8f) continue;
-                // Its middle inside the wide one's footprint
                 float rx = mx - b[0], rz = mz - b[1];
                 float t = rx * bx + rz * bz, side = Math.Abs(-rx * bz + rz * bx);
+                // The same tunnel twice, its sides drawn in more than one piece: one on top of the other, the shorter goes
+                // (2026-12-12, Bergen 2686,2475)
+                if (Math.Abs(ux * bx + uz * bz) > 0.97f && ul <= bl && side < 1f && t > 0f && t < bl && Math.Abs(wi - wj) < 1.5f) { drop[i] = true; continue; }
+                // Its middle inside the wide one's footprint
+                if (wj < 6f || wj <= wi + 1f) continue;
                 if (t > -1f && t < bl + 1f && side < wj / 2f + 0.5f) drop[i] = true;
             }
         }
