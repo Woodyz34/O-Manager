@@ -207,6 +207,14 @@ namespace MapImport
                     // baked one can't be used) from the same solved ground
                     if (HeightsFromGround(grid.height, grid.rows, grid.cols, info.minx, info.miny, cell, pkg.runHeights))
                         pkg.grid = WriteGrid(grid, info);
+                    // A town's streets, bridges and tunnels: made here once, so a race starts at once (2026-12-12)
+                    if (sprint && pkg.runHeights != null)
+                    {
+                        progress?.Invoke("Shaping the streets, bridges and tunnels", 0.5f);
+                        groundSw.Restart();
+                        pkg.runHeights = global::RunTownGround.AddTo(pkg.runHeights, pkg.world, Encoding.UTF8.GetBytes(pkg.linesJson), RunInterval(info.contourInterval));
+                        Log($"Town ground: {groundSw.ElapsedMilliseconds} ms");
+                    }
                 }
                 catch (Exception e)
                 {
@@ -484,6 +492,9 @@ namespace MapImport
             sb.Append(']');
         }
 
+        // The contour interval a race counts with (TvWorldData.ContourInterval)
+        public static float RunInterval(double interval) => interval > 0.5 ? (float)interval : 5f;
+
         // New answers about uncertain contours for a map package on disk, without building the map again: they go into
         // points.json and the 3D ground (runheights.bytes) is made again with them. Slow on a big map: background thread.
         public static void ApplyHeightAnswers(string folder, MapPackageInfo info, double[] answers, Action<string, float> progress = null)
@@ -510,6 +521,11 @@ namespace MapImport
                                                    WorldLayer.LakeTest(world != null ? WorldLayer.FromBytes(world) : null));
             if (made != null)
             {
+                if (info.mapType != "forest" && world != null)
+                {
+                    progress?.Invoke("Shaping the streets, bridges and tunnels", 0.8f);
+                    made = global::RunTownGround.AddTo(made, world, lines, RunInterval(info.contourInterval));
+                }
                 File.WriteAllBytes(runHeights, made);
                 // The grid's heights follow the answers too
                 byte[] withHeights = GridWithGroundHeights(grid, made);

@@ -97,6 +97,19 @@ public static class TvBridges
     {
         var found = new List<Span>();
         var segs = new List<float[]>();
+        // Only beside water (2026-12-12): every fence and wall was held against every other one, 4 s on Oslo at each start.
+        // The deck's middle line is at most 3 m from its fence, and the water that makes it wet at most 6 m from that.
+        bool[] nearWater = NearWater(layer, out int wc, out int wr);
+        if (nearWater == null) return found;
+        bool ByWater(float e0, float n0, float e1, float n1)
+        {
+            int c0 = (int)Math.Floor((Math.Min(e0, e1) - layer.minE) / WaterBlock), c1 = (int)Math.Floor((Math.Max(e0, e1) - layer.minE) / WaterBlock);
+            int r0 = (int)Math.Floor((Math.Min(n0, n1) - layer.minN) / WaterBlock), r1 = (int)Math.Floor((Math.Max(n0, n1) - layer.minN) / WaterBlock);
+            for (int r = Math.Max(0, r0); r <= Math.Min(wr - 1, r1); r++)
+                for (int c = Math.Max(0, c0); c <= Math.Min(wc - 1, c1); c++)
+                    if (nearWater[r * wc + c]) return true;
+            return false;
+        }
         foreach (WorldLine l in layer.lines)
         {
             switch (l.kind)
@@ -113,7 +126,7 @@ public static class TvBridges
             for (int i = 0; i + 3 < l.xy.Length; i += 2)
             {
                 float sx = l.xy[i + 2] - l.xy[i], sz = l.xy[i + 3] - l.xy[i + 1];
-                if (sx * sx + sz * sz >= 16f) segs.Add(new[] { l.xy[i], l.xy[i + 1], l.xy[i + 2], l.xy[i + 3], edge });
+                if (sx * sx + sz * sz >= 16f && ByWater(l.xy[i], l.xy[i + 1], l.xy[i + 2], l.xy[i + 3])) segs.Add(new[] { l.xy[i], l.xy[i + 1], l.xy[i + 2], l.xy[i + 3], edge });
             }
         }
         for (int a = 0; a < segs.Count; a++)
@@ -121,9 +134,11 @@ public static class TvBridges
             float[] A = segs[a];
             float ax = A[0], az = A[1], adx = A[2] - ax, adz = A[3] - az, al = (float)Math.Sqrt(adx * adx + adz * adz);
             float ux = adx / al, uz = adz / al, nx = -uz, nz = ux;
+            float e0 = Math.Min(A[0], A[2]) - 8f, e1 = Math.Max(A[0], A[2]) + 8f, n0 = Math.Min(A[1], A[3]) - 8f, n1 = Math.Max(A[1], A[3]) + 8f;
             for (int b = a + 1; b < segs.Count; b++)
             {
                 float[] B = segs[b];
+                if ((B[0] < e0 && B[2] < e0) || (B[0] > e1 && B[2] > e1) || (B[1] < n0 && B[3] < n0) || (B[1] > n1 && B[3] > n1)) continue;
                 float bdx = B[2] - B[0], bdz = B[3] - B[1], bl = (float)Math.Sqrt(bdx * bdx + bdz * bdz);
                 if (A[4] != B[4] || Math.Abs((bdx * ux + bdz * uz) / bl) < 0.97f) continue;
                 bool shores = A[4] > 0f;
@@ -161,6 +176,31 @@ public static class TvBridges
             }
         }
         return found;
+    }
+
+    // Blocks of the map with water in them or in the block beside (so within WaterBlock metres); null without any water
+    const double WaterBlock = 12.0;
+
+    static bool[] NearWater(WorldLayer layer, out int cols, out int rows)
+    {
+        cols = (int)Math.Ceiling(layer.cols * layer.cell / WaterBlock) + 1;
+        rows = (int)Math.Ceiling(layer.rows * layer.cell / WaterBlock) + 1;
+        if (layer.cells == null) return null;
+        var near = new bool[cols * rows];
+        bool any = false;
+        for (int r = 0; r < layer.rows; r++)
+        {
+            int at = r * layer.cols, br = (int)((r + 0.5) * layer.cell / WaterBlock);
+            for (int c = 0; c < layer.cols; c++)
+            {
+                if ((layer.cells[at + c] & WorldCell.BaseMask) != WorldCell.Water) continue;
+                any = true;
+                int bc = (int)((c + 0.5) * layer.cell / WaterBlock);
+                for (int j = Math.Max(0, br - 1); j <= Math.Min(rows - 1, br + 1); j++)
+                    for (int i = Math.Max(0, bc - 1); i <= Math.Min(cols - 1, bc + 1); i++) near[j * cols + i] = true;
+            }
+        }
+        return any ? near : null;
     }
 
     static bool OnLine(List<float[]> lines, float x, float z, float reach)

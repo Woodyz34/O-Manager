@@ -124,7 +124,10 @@ public class RunWorld : MonoBehaviour
     int jobs;
     // Two builds at once while loading (fast start); in the race only one on Ultra: its pieces make the most garbage,
     // and one at a time keeps the memory clean-up small (2026-11-26, Anders chose it)
-    int MaxJobs => Loading || rebuilding || quality < (int)RunSettings.Quality.Ultra ? 2 : 1;
+    // Behind the loading page nothing else runs: as many as the computer has cores to spare for (2026-12-12, Anders: the
+    // game must start fast, everything heavy done before)
+    static readonly int LoadingJobs = Math.Max(2, Math.Min(6, Environment.ProcessorCount - 2));
+    int MaxJobs => Loading ? LoadingJobs : rebuilding || quality < (int)RunSettings.Quality.Ultra ? 2 : 1;
 
     // ---- Which piece is built next (2026-11-26, Anders: build what is right round me and where the course goes; the
     // pieces far away can wait and come slowly, a little now and then) ----

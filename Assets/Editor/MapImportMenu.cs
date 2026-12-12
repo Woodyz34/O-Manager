@@ -305,16 +305,83 @@ public static class MapImportMenu
             byte[] lines = ReadPlain(Path.Combine(folder, "lines.json")), points = ReadPlain(Path.Combine(folder, "points.json"));
             byte[] grid = ReadPlain(Path.Combine(folder, "grid.bytes"));
             if (lines == null || grid == null) return;
-            if (File.Exists(file) && RunContours.FromPackage(null, MapPackages.Unpack(File.ReadAllBytes(file)), lines, points) != null) return;
+            if (File.Exists(file) && RunContours.FromPackage(null, MapPackages.Unpack(File.ReadAllBytes(file)), lines, points) != null)
+            {
+                EnsureTownGround(folder, info, false);
+                return;
+            }
             EditorUtility.DisplayProgressBar("Build imported maps", "Shaping the 3D ground of " + info.name + " from the contours", 0.5f);
             byte[] world = ReadPlain(Path.Combine(folder, "world.bytes"));
             byte[] made = RunContours.Bake(TvHeights.Read(grid), lines, points, info.contourInterval > 0.5f ? info.contourInterval : 5f, null,
                                            MapImport.WorldLayer.LakeTest(world != null ? MapImport.WorldLayer.FromBytes(world) : null));
             if (made != null) File.WriteAllBytes(file, made);
+            if (made != null) EnsureTownGround(folder, info, false);
             Debug.Log("Build imported maps: 3D ground of " + info.name + (made != null ? " made (" + made.Length / 1024 + " kB)" : " could not be made from the contours"));
         }
         catch (System.Exception e) { Debug.LogWarning("Build imported maps: 3D ground of " + info.name + ": " + e.Message); }
         finally { EditorUtility.ClearProgressBar(); }
+    }
+
+    // A town's streets, bridges and tunnels in its runheights.bytes (RunTownGround), when they are not there or old (or always)
+    static bool EnsureTownGround(string folder, MapPackageInfo info, bool always)
+    {
+        if (info == null || (info.mapType != "sprint" && info.mapType != "both")) return false;
+        string file = Path.Combine(folder, "runheights.bytes");
+        byte[] lines = ReadPlain(Path.Combine(folder, "lines.json")), world = ReadPlain(Path.Combine(folder, "world.bytes"));
+        if (!File.Exists(file) || lines == null || world == null) return false;
+        float interval = MapPackageBuilder.RunInterval(info.contourInterval);
+        byte[] had = File.ReadAllBytes(file), plain = MapPackages.Unpack(had);
+        if (!always)
+        {
+            TvHeights ground = RunContours.Unpack(plain);
+            MapImport.WorldLayer layer = MapImport.WorldLayer.FromBytes(world);
+            TvTown.Make(layer, lines, null);
+            if (ground != null && RunTownGround.FromPackage(plain, ground, layer, lines, interval) != null) return false;
+        }
+        EditorUtility.DisplayProgressBar("Town ground", "Shaping the streets, bridges and tunnels of " + info.name, 0.7f);
+        try
+        {
+            byte[] made = RunTownGround.AddTo(had, world, lines, interval);
+            if (ReferenceEquals(made, had)) return false;
+            File.WriteAllBytes(file, made);
+            return true;
+        }
+        finally { EditorUtility.ClearProgressBar(); }
+    }
+
+    // Before a release (ReleaseBuilder): every built-in map has its 3D ground from this version of the code, so a race only
+    // reads it. Says how many were made again.
+    public static int EnsureAllGround()
+    {
+        int made = 0;
+        foreach (string folder in Directory.GetDirectories(PackagesFolder))
+        {
+            string json = Path.Combine(folder, "map.json"), file = Path.Combine(folder, "runheights.bytes");
+            if (!File.Exists(json)) continue;
+            MapPackageInfo info = JsonUtility.FromJson<MapPackageInfo>(File.ReadAllText(json));
+            if (info == null || !info.hasHeights) continue;
+            System.DateTime had = File.Exists(file) ? File.GetLastWriteTimeUtc(file) : System.DateTime.MinValue;
+            EnsureRunHeights(folder, info);
+            if (File.Exists(file) && File.GetLastWriteTimeUtc(file) != had) made++;
+        }
+        if (made > 0) AssetDatabase.Refresh();
+        return made;
+    }
+
+    // After a change of how a town's ground is made (RunTownGround.Version): all the built-in towns again
+    [MenuItem("Tools/O-Manager/Developer (rarely needed)/Make the towns' ground again", false, 125)]
+    static void MakeTownGroundAgain()
+    {
+        var done = new List<string>();
+        foreach (string folder in Directory.GetDirectories(PackagesFolder))
+        {
+            string json = Path.Combine(folder, "map.json");
+            if (!File.Exists(json)) continue;
+            MapPackageInfo info = JsonUtility.FromJson<MapPackageInfo>(File.ReadAllText(json));
+            if (EnsureTownGround(folder, info, true)) done.Add(info.name);
+        }
+        AssetDatabase.Refresh();
+        EditorUtility.DisplayDialog("Town ground", done.Count == 0 ? "There were no towns." : "Made again:\n" + string.Join("\n", done), "OK");
     }
 
     static byte[] ReadPlain(string file) => File.Exists(file) ? MapPackages.Unpack(File.ReadAllBytes(file)) : null;

@@ -255,8 +255,8 @@ public class TvWorld
         // outside; only the corners on the point's own side count
         if (tunnels.Count > 0 && Math.Max(Math.Max(a, b), Math.Max(c, d)) - Math.Min(Math.Min(a, b), Math.Min(c, d)) > 0.8f)
         {
-            bool me = InTunnel(x, z), sa = InTunnel(i - radius, j - radius) == me, sb = InTunnel(i + 1 - radius, j - radius) == me,
-                 sc = InTunnel(i - radius, j + 1 - radius) == me, sd = InTunnel(i + 1 - radius, j + 1 - radius) == me;
+            bool me = InTunnel(x, z), sa = !OverWall(x, z, me, i - radius, j - radius), sb = !OverWall(x, z, me, i + 1 - radius, j - radius),
+                 sc = !OverWall(x, z, me, i - radius, j + 1 - radius), sd = !OverWall(x, z, me, i + 1 - radius, j + 1 - radius);
             if (!(sa && sb && sc && sd) && (sa || sb || sc || sd))
             {
                 float wa = sa ? (1f - u) * (1f - v) + 1e-4f : 0f, wb = sb ? u * (1f - v) + 1e-4f : 0f, wc = sc ? (1f - u) * v + 1e-4f : 0f, wd = sd ? u * v + 1e-4f : 0f;
@@ -264,6 +264,26 @@ public class TvWorld
             }
         }
         return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+
+    // Whether a tunnel's side wall stands between a point (inside: it is in a tunnel) and another just beside it. Out through
+    // a mouth there is none: the ground runs on there (Bergen 4111,1305: a step of 3 m in the mouth)
+    bool OverWall(float x, float z, bool inside, float ox, float oz)
+    {
+        if (InTunnel(ox, oz) == inside) return false;
+        List<float> t = tunnels;
+        for (int i = 0; i + 15 < t.Count; i += 16)
+        {
+            if (t[i + 9] > 0.5f) continue;
+            float wall = t[i + 5] + TvWorldBuilder.WallMid;
+            float dx = x - t[i], dz = z - t[i + 1], left = -dx * t[i + 3] + dz * t[i + 2], ex = ox - t[i], ez = oz - t[i + 1], oleft = -ex * t[i + 3] + ez * t[i + 2];
+            if (Math.Abs(left) > wall == Math.Abs(oleft) > wall) continue;
+            float side = (Math.Abs(left) > wall ? left : oleft) > 0f ? wall : -wall, share = (side - left) / (oleft - left);
+            float along = TvWorldBuilder.AlongSlant(dx * t[i + 2] + dz * t[i + 3], left, t[i + 4], t[i + 13], t[i + 14], t[i + 15]);
+            along += (TvWorldBuilder.AlongSlant(ex * t[i + 2] + ez * t[i + 3], oleft, t[i + 4], t[i + 13], t[i + 14], t[i + 15]) - along) * share;
+            if (along >= 0f && along <= t[i + 4]) return true;
+        }
+        return false;
     }
 
     // Inside a tunnel, up to the middle of its walls (not a passage under a deck: its floor is read on its own)

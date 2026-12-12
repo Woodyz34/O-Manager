@@ -51,27 +51,33 @@ public static class RunGround
                                                                                 MapImport.WorldLayer.LakeTest(plain.layer))); }
             catch (Exception e) { Debug.LogWarning("RunGround: contours: " + e); }
         }
-        // A town: the drop between two contours at the walls, stairs and cliffs between them (RunTerraces)
-        if (plain.town != null && detailed != null)
+        // A town: walls and stairs between the contours, and one height for its streets, bridges and tunnels (RunTownGround).
+        // Made with the map at import; worked out here only for a map imported before that, and then kept on this computer
+        if (plain.town != null && detailed != null && detailed.h != null)
         {
             try
             {
-                TvHeights terraced = detailed;
-                await Task.Run(() => terraced = RunTerraces.Apply(terraced, RunContourField.ReadLines(linesJson), plain.layer, interval, m => Debug.Log("RunGround: " + m)));
-                detailed = terraced;
+                TvHeights contours = detailed, town = null;
+                if (fromPackage != null) town = await Task.Run(() => RunTownGround.FromPackage(baked, contours, plain.layer, linesJson, interval));
+                if (town == null)
+                {
+                    string townFile = System.IO.Path.Combine(Application.persistentDataPath, "RunHeights", Safe(mapId) + "-town.bytes");
+                    town = await Task.Run(() => RunTownGround.Load(townFile, contours, plain.layer, linesJson, interval));
+                    if (town == null)
+                    {
+                        Debug.Log("RunGround: this map's town ground was not made with the map; working it out (once)");
+                        if (progress != null) progress("Shaping the streets and bridges (only the first time on this map)", 0.07f);
+                        town = await Task.Run(() =>
+                        {
+                            TvHeights made = RunTownGround.Make(contours, plain.layer, plain.town, linesJson, interval, m => Debug.Log("RunGround: " + m));
+                            RunTownGround.Save(townFile, made, contours, plain.layer, linesJson, interval);
+                            return made;
+                        });
+                    }
+                }
+                if (town != null) detailed = town;
             }
-            catch (Exception e) { Debug.LogWarning("RunGround: terraces: " + e); }
-        }
-        // A town: one height for its streets, stairs, bridges and tunnels together (RunTownLevels)
-        if (plain.town != null && detailed != null)
-        {
-            try
-            {
-                TvHeights levelled = detailed;
-                await Task.Run(() => levelled = RunTownLevels.Apply(levelled, plain.layer, plain.town, RunContourField.ReadLines(linesJson), m => Debug.Log("RunGround: " + m)));
-                detailed = levelled;
-            }
-            catch (Exception e) { Debug.LogWarning("RunGround: town levels: " + e); }
+            catch (Exception e) { Debug.LogWarning("RunGround: town ground: " + e); }
         }
         TvWorldData.Data result = new TvWorldData.Data { mapId = plain.mapId, layer = plain.layer, heights = detailed, look = plain.look, speeds = plain.speeds, town = plain.town };
         kept = result;

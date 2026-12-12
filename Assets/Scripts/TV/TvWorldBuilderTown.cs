@@ -1961,10 +1961,33 @@ public partial class TvWorldBuilder
                 float sw = 0f, sum = 0f;
                 foreach (var v in near) { float w = 1f / (v.di * v.di + v.dj * v.dj); sw += w; sum += w * v.y; }
                 float y = sum / sw;
-                if (Math.Abs(y - f) < 0.4f) continue;
+                if (Math.Abs(y - f) < 0.4f || (y > f && BeforeMouth(x, z))) continue;
                 set.Add((k, y));
             }
         foreach (var (k, y) in set) F[k] = y;
+    }
+
+    // Right in front of a tunnel's mouth: the way down to it is meant to lie lower than the street beside it
+    bool BeforeMouth(float x, float z)
+    {
+        double e = input.centerE + x, n = input.centerN + z;
+        List<float[]> all = input.town.tunnels;
+        for (int q = 0; q < all.Count; q++)
+        {
+            float[] t = all[q];
+            if (t.Length < 4) continue;
+            float half = Math.Max(1.2f, (q < input.town.tunnelWidths.Count ? input.town.tunnelWidths[q] : 0f) / 2f) + 1f;
+            for (int end = 0; end < 2; end++)
+            {
+                int a = end == 0 ? 0 : t.Length - 2, b = end == 0 ? 2 : t.Length - 4;
+                double ox = t[a] - t[b], oz = t[a + 1] - t[b + 1], len = Math.Sqrt(ox * ox + oz * oz);
+                if (len < 0.1) continue;
+                ox /= len; oz /= len;
+                double dx = e - t[a], dz = n - t[a + 1], along = dx * ox + dz * oz;
+                if (along > -0.5 && along < 14.0 && Math.Abs(-dx * oz + dz * ox) < half) return true;
+            }
+        }
+        return false;
     }
 
     // A wall with the ground higher on one side (2026-11-23, Anders: a town map draws a drop as a wall, not as a
@@ -3433,12 +3456,12 @@ public partial class TvWorldBuilder
                         if (decked) y = sp.deck.floor;
                         // Under a bridge deck: from the floor up to the deck, however tall (the street on its top)
                         if (viaduct) Top = Math.Max(2.8f, sp.RoofAt((x - sp.ax) * sp.ux + (z - sp.az) * sp.uz) - 0.6f - y);
-                        // (local z runs to the right of the way: the roof's tilt is to the left)
+                        // (local z runs to the left of the way, as the roof's tilt)
                         float tl = viaduct ? sp.tilt * (sp.ux * dx + sp.uz * dz >= 0f ? 1f : -1f) : 0f;
                         var b = new TvShapeBuilder(random);
                         foreach (float s in new[] { -1f, 1f })
                         {
-                            b.Box(-pl / 2f, -0.4f, s * (W / 2f + 0.2f) - 0.2f, pl / 2f, Top - tl * s * (W / 2f + 0.2f), s * (W / 2f + 0.2f) + 0.2f, concrete);
+                            b.Box(-pl / 2f, -0.4f, s * (W / 2f + 0.2f) - 0.2f, pl / 2f, Top + tl * s * (W / 2f + 0.2f), s * (W / 2f + 0.2f) + 0.2f, concrete);
                             // (not under a deck: the runner on the deck walks over them; TunnelBlocks holds the one in it)
                             if (!decked) world.solids.Add(new TvSolid { x = x + dz * s * (W / 2f + 0.25f), z = z - dx * s * (W / 2f + 0.25f), r = 0.3f });
                         }
@@ -3526,12 +3549,13 @@ public partial class TvWorldBuilder
             var b = new TvShapeBuilder(random);
             foreach (float s in new[] { -1f, 1f })
             {
-                // (local z runs to the right of the way: s = 1 is its right wall)
-                float o = p.half + 0.2f, w0 = Math.Max(-half, p.SideFrom(-s * o) - t), w1 = Math.Min(half, p.SideTo(-s * o) - t);
+                // (local z runs to the left of the way, TvMesh.Add: s = 1 is its left wall. Read as the right one until 2026-12-12,
+                // so the walls of a slanted or leaning tunnel ended at the other wall's ends, or stood up through the street)
+                float o = p.half + 0.2f, w0 = Math.Max(-half, p.SideFrom(s * o) - t), w1 = Math.Min(half, p.SideTo(s * o) - t);
                 if (w1 - w0 < 0.02f) continue;
-                b.Box(w0, -0.4f, s * o - 0.2f, w1, top - tilt * s * o, s * o + 0.2f, concrete);
+                b.Box(w0, -0.4f, s * o - 0.2f, w1, top + tilt * s * o, s * o + 0.2f, concrete);
                 float m = t + (w0 + w1) / 2f;
-                world.solids.Add(new TvSolid { x = p.ax + p.ux * m + p.uz * s * (p.half + 0.25f), z = p.az + p.uz * m - p.ux * s * (p.half + 0.25f), r = 0.3f });
+                world.solids.Add(new TvSolid { x = p.ax + p.ux * m - p.uz * s * (p.half + 0.25f), z = p.az + p.uz * m + p.ux * s * (p.half + 0.25f), r = 0.3f });
             }
             // (a wide one that is no bridge stands on rows of pillars, as a straight one)
             if (p.Slant && W > 9f && !p.viaduct && i % 5 == 2)
@@ -3540,9 +3564,9 @@ public partial class TvWorldBuilder
                 for (int k = 1; k <= rows; k++)
                 {
                     float o = -W / 2f + W * k / (rows + 1f);
-                    if (t < p.SideFrom(-o) + 0.5f || t > p.SideTo(-o) - 0.5f) continue;
+                    if (t < p.SideFrom(o) + 0.5f || t > p.SideTo(o) - 0.5f) continue;
                     b.Box(-0.3f, -0.4f, o - 0.3f, 0.3f, top, o + 0.3f, concrete);
-                    world.solids.Add(new TvSolid { x = x + p.uz * o, z = z - p.ux * o, r = 0.35f });
+                    world.solids.Add(new TvSolid { x = x - p.uz * o, z = z + p.ux * o, r = 0.35f });
                 }
             }
             townBuiltMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw);

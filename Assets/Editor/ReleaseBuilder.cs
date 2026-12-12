@@ -194,7 +194,12 @@ public class ReleaseBuilder : EditorWindow
         var clock = Stopwatch.StartNew();
         var times = new List<string>();
 
-        // 0. Map pictures: only new or changed maps are compressed again
+        // 0. The maps' 3D ground: one from an older version would be worked out again by every player before their first
+        // race on the map (2026-12-12: 16 of the 17 maps were old, and a friend of Anders waited minutes)
+        int ground = MapImportMenu.EnsureAllGround();
+        times.Add("The maps' 3D ground (" + ground + " made again): " + Took(clock));
+
+        // Map pictures: only new or changed maps are compressed again
         MapPictureCache.Result pictures = MapPictureCache.PrepareAll();
         times.Add("Map pictures (" + pictures.reused.Count + " unchanged, " + pictures.made.Count + " made again): " + Took(clock));
         if (pictures.failed.Count > 0)

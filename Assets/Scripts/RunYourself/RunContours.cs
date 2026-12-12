@@ -147,6 +147,9 @@ public static class RunContours
         catch (Exception) { return null; }
     }
 
+    // How long the unzipped bytes of a runheights.bytes with this ground are (a town's finished ground comes after them, RunTownGround)
+    public static int PackageLength(TvHeights g) => 16 + 28 + g.h.Length * 2;
+
     // A file's length without carriage returns, so a checkout that turned the line ends into CR LF still matches
     static int Size(byte[] b)
     {
