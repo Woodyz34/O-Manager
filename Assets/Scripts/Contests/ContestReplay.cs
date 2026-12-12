@@ -922,6 +922,15 @@ public class ContestReplay : MonoBehaviour
         CourseUI.Size(slider, 60, -1, 1);
         clockText = CourseUI.Text("Clock", bar.transform, "", 28, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Size(clockText, 60, 150);
+        Button tailButton = null;
+        tailButton = CourseUI.Button("Tail", bar.transform, ReplayTail.Label, CourseUI.ButtonKind.Light, () =>
+        {
+            ReplayTail.Next();
+            CourseUI.SetButtonText(tailButton, ReplayTail.Label);
+            Apply();
+        }, 22);
+        CourseUI.Size(tailButton, 60, 190);
+        HoverTip.Add(tailButton, "How long a tail each runner draws behind them in the replay: none, 15 s up to 10 min, or the whole route. Route choices always show the whole leg.");
         routesButton = CourseUI.Button("Routes", bar.transform, "", CourseUI.ButtonKind.Primary, () => SetRoutesOnly(!routesOnly), 22);
         CourseUI.Size(routesButton, 60, 210);
         HoverTip.Add(routesButton, "Route choices: everyone's whole route on one leg at a time, the leg running up the screen. The arrows go to the next leg.");
@@ -1053,10 +1062,11 @@ public class ContestReplay : MonoBehaviour
             int last = r.viewFrom - 1;     // the last point reached
             while (last + 1 <= r.viewTo && r.times[last + 1] <= clock) last++;
             int count = last - r.viewFrom + 1;
+            int first = count > 0 ? ReplayTail.FirstIndex(r.times, r.viewFrom, last, clock, routesOnly) : r.viewFrom;
             List<Vector2> shown = new List<Vector2>(Mathf.Max(0, count) + 1);
-            for (int i = 0; i < count; i++) shown.Add(UV(r.track[r.viewFrom + i]));
+            for (int i = first; i < r.viewFrom + count; i++) shown.Add(UV(r.track[i]));
             bool any = r.viewTo >= r.viewFrom;
-            Vector2 at = count > 0 ? shown[count - 1] : (any ? UV(r.track[r.viewFrom]) : Vector2.zero);
+            Vector2 at = shown.Count > 0 ? shown[shown.Count - 1] : (any ? UV(r.track[r.viewFrom]) : Vector2.zero);
             if (count > 0 && last < r.viewTo)
             {
                 float span = r.times[last + 1] - r.times[last];

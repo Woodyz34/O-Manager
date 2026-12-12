@@ -628,7 +628,7 @@ public class RelayReplayView : MonoBehaviour
         if (canvas == null) return;
         Image panel = CourseUI.CardPanel("Replay controls", canvas.transform);
         bar = panel.gameObject;
-        CourseUI.Place(panel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 24), new Vector2(HasLegs ? 1864 : 1320, 96));
+        CourseUI.Place(panel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 24), new Vector2(HasLegs ? 2064 : 1520, 96));
         CourseUI.Row(panel.gameObject, 14, new RectOffset(20, 20, 18, 18)).childForceExpandWidth = false;
 
         playButton = CourseUI.Button("Play", panel.transform, "Pause", CourseUI.ButtonKind.Secondary, TogglePlay, 22);
@@ -644,6 +644,15 @@ public class RelayReplayView : MonoBehaviour
             Apply();
         });
         CourseUI.Size(slider, 58, 300);
+        Button tailButton = null;
+        tailButton = CourseUI.Button("Tail", panel.transform, ReplayTail.Label, CourseUI.ButtonKind.Light, () =>
+        {
+            ReplayTail.Next();
+            CourseUI.SetButtonText(tailButton, ReplayTail.Label);
+            Apply();
+        }, 20);
+        CourseUI.Size(tailButton, 58, 190);
+        HoverTip.Add(tailButton, "How long a tail each runner draws behind them in the replay: none, 15 s up to 10 min, or the whole route. Route choices always show the whole leg.");
         followButton = CourseUI.Button("Follow runner", panel.transform, "Follow runner: OFF", CourseUI.ButtonKind.Light, ToggleFollow, 20);
         CourseUI.Size(followButton, 58, 250);
         HoverTip.Add(followButton, "The map follows your runner, zoomed in. Off: the whole leg on the screen.");
@@ -819,14 +828,16 @@ public class RelayReplayView : MonoBehaviour
             int last = from - 1;     // the last point reached
             while (last + 1 <= to && track.times[last + 1] <= at) last++;
             int count = last - from + 1;
+            int first = count > 0 ? ReplayTail.FirstIndex(track.times, from, last, at, routesOnly) : from;
+            int drawn = count > 0 ? last - first + 1 : 0;
             LineRenderer line = lines[k];
-            line.positionCount = Mathf.Max(0, count);
-            for (int i = 0; i < count; i++) line.SetPosition(i, new Vector3(track.positions[from + i].x, track.positions[from + i].y, -1.3f));
+            line.positionCount = Mathf.Max(0, drawn);
+            for (int i = 0; i < drawn; i++) line.SetPosition(i, new Vector3(track.positions[first + i].x, track.positions[first + i].y, -1.3f));
             if (k < edges.Count && edges[k] != null)
             {
                 LineRenderer edge = edges[k];
-                edge.positionCount = Mathf.Max(0, count);
-                for (int i = 0; i < count; i++) edge.SetPosition(i, new Vector3(track.positions[from + i].x, track.positions[from + i].y, -1.28f));
+                edge.positionCount = Mathf.Max(0, drawn);
+                for (int i = 0; i < drawn; i++) edge.SetPosition(i, new Vector3(track.positions[first + i].x, track.positions[first + i].y, -1.28f));
             }
             bool shown = count > 0 && !(routesOnly && time >= endTime);
             markers[k].gameObject.SetActive(shown);
