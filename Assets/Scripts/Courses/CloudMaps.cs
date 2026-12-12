@@ -110,13 +110,22 @@ public static class CloudMaps
         Debug.Log("CloudMaps: " + id + " is private now; it was taken out of the cloud");
     }
 
-    // Deletes this player's files whose keys start with prefix
+    // A file of the map with this prefix (map-<id>- or private-<id>-), not of one whose id only begins the same:
+    // "map-bergen-" also begins the files of bergen-sentrum (2026-12-12)
+    public static bool IsFileOf(string key, string prefix)
+    {
+        if (key == null || !key.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        string what = key.Substring(prefix.Length);
+        return what == "info.json" || what == "picture.png" || (what.StartsWith("source", StringComparison.Ordinal) && what.IndexOf('-') < 0);
+    }
+
+    // Deletes this player's files of the map with this prefix
     public static async Task DeleteFilesAsync(string prefix)
     {
         var files = await CloudSaveService.Instance.Files.Player.ListAllAsync();
         foreach (var f in files)
         {
-            if (!f.Key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            if (!IsFileOf(f.Key, prefix)) continue;
             try { await CloudSaveService.Instance.Files.Player.DeleteAsync(f.Key); }
             catch (Exception e) { Debug.LogWarning("CloudMaps: could not delete " + f.Key + ": " + e.Message); }
         }
