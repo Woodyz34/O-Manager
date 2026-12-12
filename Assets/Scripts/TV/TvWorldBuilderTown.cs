@@ -256,6 +256,8 @@ public partial class TvWorldBuilder
         // (2026-11-23, Anders: a flight hung in the air over the dug way of the stairs below it)
         foreach (StairPlan plan in plans) ShapeStairEnds(plan);
         foreach (StairPlan plan in plans) ApplyStairs(plan);
+        stairPlans = plans;
+        if (input.town != null) foreach (StairPlan plan in plans) StairBanks(plan);
         foreach (var l in townLines)
         {
             if (l.kind != 1) continue;
@@ -1347,6 +1349,23 @@ public partial class TvWorldBuilder
                     // (flat across: the land along its middle; 2026-12-11, Anders under the Carignano bridge: "Hela det här
                     // området ska vara öppet ... jättefint platt golv")
                     if (under && a <= p.half + 0.6f) F[k] = Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - 0.6f);
+                    if (!under && a <= p.half + 0.5f && !(t < 0f ? p.closedA : p.closedB))
+                    {
+                        // In front of it the ground runs level out from that floor, into the land as it stands 4 m out: the
+                        // heights' cells there lie across the bridge's edge, half the deck's height and half the land's
+                        // (2026-12-11, Anders at 2875,1514: "någon typ hälften av höjden ... på marken och uppe på bron")
+                        float off = t < 0f ? -t : t - p.len;
+                        if (off >= 4f || StairDist(x, z) < 0.3f || Base(CellAt(x, z)) == WorldCell.Building) return;
+                        float end = t < 0f ? 0f : p.len, dir = t < 0f ? -1f : 1f;
+                        float mx = p.ax + p.ux * end, mz = p.az + p.uz * end;
+                        if (AcrossWall(mx - p.uz * across, mz + p.ux * across, x, z)) return;
+                        float level = Math.Min(LandHeight(mx, mz), p.RoofAt(end) - 0.6f);
+                        float land = Plain(x + p.ux * dir * (4f - off), z + p.uz * dir * (4f - off));
+                        float y = Lerp(level, Math.Min(F[k], Math.Max(level, land)), Sm(0.5f, 4f, off));
+                        // (stairs down past it: the bank beside them, down to that floor at the mouth)
+                        F[k] = Math.Max(y, Lerp(level, BankBeside(x, z), Sm(0f, 2f, off)));
+                        return;
+                    }
                     if (a <= p.half + 0.6f || !under) return;
                 }
                 if (under && a <= p.half + 0.6f) { F[k] = floor; return; }
@@ -1800,6 +1819,52 @@ public partial class TvWorldBuilder
                 if (p.sign < 0) f = 1f - f;
                 float y = p.hLow + rise * f;
                 F[k] = Lerp(y, F[k], Sm(p.half + 0.15f, p.half + 2f, d));
+            });
+        }
+    }
+
+    // The earth beside stairs: never a trench along them. Where the land beside falls away it is a bank from the steps,
+    // 1 in 2 at first and steeper farther out; paving and yards beside them, and what is past a wall, keep their own height
+    // (2026-12-11, Anders on the stairs down at 2882,1536: "ser marken till höger här. Hur du kommer ner lite fult")
+    List<StairPlan> stairPlans;
+
+    // How high a bank falling 1 in 1 from the side of the nearest steps stands at x, z (none near: far down)
+    float BankBeside(float x, float z)
+    {
+        float best = float.MinValue;
+        if (stairPlans == null) return best;
+        foreach (StairPlan p in stairPlans)
+            for (int q = 0; q + 3 < p.c.Length && !p.door; q += 2)
+            {
+                float d = DistSeg(x, z, p.c[q], p.c[q + 1], p.c[q + 2], p.c[q + 3], out float qx, out float qz) - p.half - 0.15f;
+                if (d > 4f || AcrossWall(qx, qz, x, z)) continue;
+                float sx = qx - p.c[q], sz = qz - p.c[q + 1];
+                float f = (p.along[q / 2] + (float)Math.Sqrt(sx * sx + sz * sz)) / p.total;
+                best = Math.Max(best, p.hLow + (p.hHigh - p.hLow) * (p.sign < 0 ? 1f - f : f) - Math.Max(0f, d));
+            }
+        return best;
+    }
+
+    void StairBanks(StairPlan p)
+    {
+        if (p.door) return;
+        const float Wide = 6f;
+        float[] c = p.c;
+        for (int q = 0; q + 3 < c.Length; q += 2)
+        {
+            int seg = q / 2;
+            float sx = c[q], sz = c[q + 1], ex = c[q + 2], ez = c[q + 3], segLen = p.along[seg + 1] - p.along[seg];
+            if (segLen < 0.01f) continue;
+            ForNear(sx, sz, ex, ez, p.half + Wide, (k, d, qx, qz) =>
+            {
+                float off = d - p.half - 0.15f;
+                if (off <= 0f) return;
+                float x = k % N - R, z = k / N - R;
+                int b = Base(CellAt(x, z));
+                if (b == WorldCell.Paved || b == WorldCell.Plot || b == WorldCell.Building || b == WorldCell.Water || StairDist(x, z) < 0.3f) return;
+                float f = (p.along[seg] + (float)Math.Sqrt((qx - sx) * (qx - sx) + (qz - sz) * (qz - sz))) / p.total;
+                float bank = p.hLow + (p.hHigh - p.hLow) * (p.sign < 0 ? 1f - f : f) - 0.5f * off - 0.12f * off * off;
+                if (F[k] < bank && !AcrossWall(qx, qz, x, z)) F[k] = bank;
             });
         }
     }
