@@ -72,6 +72,12 @@ public static class RunContours
                                            // 9 (2026-12-03): ... only when no other contour lies inside it
                                            // 10 (2026-12-08): short contour pieces tied only to each other put on the ground round them (spikes in towns)
                                            // 11 (2026-12-08): every group not tied to the map's main body, however long (Ängaryd skog 280 m, Stöeryd 544 m)
+                                           // 12 (2026-12-11)
+    const int BridgeVersion = 13;          // the same for a map that shows its bridges with triangles:
+                                           // 13 (2026-12-12): contours that meet at a wall apart, and the ground by a bridge lies under its street
+    // The version that counts for a map with these lines (the others came out the same and need not be made again)
+    public static int VersionOf(byte[] linesJson) => RunContourField.ReadTags(linesJson).Count > 0 ? BridgeVersion : Version;
+
     const int PackageMagic = 0x32485552;   // "RUH2"
 
     // The ground for a map package (gzipped), or null when the map has no heights or the contours can't be solved
@@ -87,7 +93,7 @@ public static class RunContours
         using (var w = new System.IO.BinaryWriter(raw, System.Text.Encoding.UTF8, true))
         {
             w.Write(PackageMagic);
-            w.Write(Version);
+            w.Write(VersionOf(linesJson));
             w.Write(Size(linesJson));
             w.Write(Size(pointsJson));
             w.Write(body);
@@ -105,7 +111,7 @@ public static class RunContours
         if (bytes == null || bytes.Length < 16 || linesJson == null) return null;
         try
         {
-            if (BitConverter.ToInt32(bytes, 0) != PackageMagic || BitConverter.ToInt32(bytes, 4) != Version) return null;
+            if (BitConverter.ToInt32(bytes, 0) != PackageMagic || BitConverter.ToInt32(bytes, 4) != VersionOf(linesJson)) return null;
             if (BitConverter.ToInt32(bytes, 8) != Size(linesJson) || BitConverter.ToInt32(bytes, 12) != Size(pointsJson)) return null;
             TvHeights g;
             using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(bytes, 16, bytes.Length - 16))) g = Read(r);
@@ -133,7 +139,9 @@ public static class RunContours
                     bytes = output.ToArray();
                 }
             }
-            if (bytes.Length < 16 || BitConverter.ToInt32(bytes, 0) != PackageMagic || BitConverter.ToInt32(bytes, 4) != Version) return null;
+            if (bytes.Length < 16 || BitConverter.ToInt32(bytes, 0) != PackageMagic) return null;
+            int version = BitConverter.ToInt32(bytes, 4);
+            if (version != Version && version != BridgeVersion) return null;
             using (var r = new System.IO.BinaryReader(new System.IO.MemoryStream(bytes, 16, bytes.Length - 16))) return Read(r);
         }
         catch (Exception) { return null; }

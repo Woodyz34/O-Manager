@@ -381,6 +381,7 @@ public static class RunContourField
         // A bare small ring stays a knoll even when the piece of the map round it was turned the other way
         foreach (Contour c in contours)
             if (bareKnoll[c.id]) c.orientation = MapGeometry.SignedArea(c.p) > 0 ? 1 : -1;
+        if (tags != null) TurnUnderBridges(contours, edges, accepted, forced, strong, FindCrossings(tags, contours, ids, ox, oy, res, C, R), ox, oy, log);
         if (questions != null) AskPieces(contours, edges, forced, strong, topSide, pieceOf, closest, ox, oy, res, questions);
         int knownSlope = 0;
         foreach (Contour c in contours)
@@ -1534,6 +1535,239 @@ public static class RunContourField
         return accepted;
     }
 
+    // ---- A bridge lies over the ground at both its sides (2026-12-12) ----
+    // Anders on ML test 3377,1832: the way under the bridge was too low to run through at one side. Nothing on the map said
+    // which way the square east of the bridge sloped, it was guessed up, and lay 16 m over the street on the bridge. The
+    // triangles along a bridge's edges do say it: the way goes under, so the street on it is higher than the ground just
+    // outside either edge. Where the levels come out the other way by more than two intervals, the piece of the map
+    // that slopes wrong is found (the fewest and weakest pairs of contours cut loose round it) and turned.
+
+    // What a bridge sees: the first contour along the street each way, and the first one out from each of its edges
+    class Crossing
+    {
+        public double x, y;
+        public (int id, int side, double far)[] street = new (int, int, double)[2], ground = new (int, int, double)[2];
+    }
+
+    static List<Crossing> FindCrossings(List<double[]> tags, List<Contour> contours, int[] ids, double ox, double oy, double res, int C, int R)
+    {
+        (int, int, double) Ray(double x, double y, double dx, double dy, double far)
+        {
+            for (double t = 2; t < far; t += res / 2)
+            {
+                int cx = (int)Math.Floor((x + dx * t - ox) / res), cy = (int)Math.Floor((y + dy * t - oy) / res);
+                if (cx < 0 || cy < 0 || cx >= C || cy >= R) break;
+                int v = ids[cy * C + cx];
+                if (v != 0) return (v, ContourHeights.SideOf(contours[v - 1].p, (x + dx * (t - res) - ox) / res, (y + dy * (t - res) - oy) / res), t);
+            }
+            return (0, 0, 0);
+        }
+        var found = new List<Crossing>();
+        for (int i = 0; i < tags.Count; i++)
+            for (int j = i + 1; j < tags.Count; j++)
+            {
+                double[] a = tags[i], b = tags[j];
+                double ax = a[a.Length - 2] - a[0], ay = a[a.Length - 1] - a[1], bx = b[b.Length - 2] - b[0], by = b[b.Length - 1] - b[1];
+                double la = Math.Sqrt(ax * ax + ay * ay), lb = Math.Sqrt(bx * bx + by * by);
+                if (la < 2 || lb < 2) continue;
+                ax /= la; ay /= la; bx /= lb; by /= lb;
+                if (Math.Abs(ax * bx + ay * by) < 0.85) continue;
+                double amx = (a[0] + a[a.Length - 2]) / 2, amy = (a[1] + a[a.Length - 1]) / 2, bmx = (b[0] + b[b.Length - 2]) / 2, bmy = (b[1] + b[b.Length - 1]) / 2;
+                double d = MapGeometry.Dist(amx, amy, bmx, bmy);
+                if (d < 3 || d > 45) continue;
+                double ux = (bmx - amx) / d, uy = (bmy - amy) / d, mx = (amx + bmx) / 2, my = (amy + bmy) / 2;
+                if (Math.Abs(ux * ax + uy * ay) > 0.4) continue;
+                var c = new Crossing { x = mx, y = my };
+                c.street[0] = Ray(mx, my, ax, ay, 150); c.street[1] = Ray(mx, my, -ax, -ay, 150);
+                c.ground[0] = Ray(amx, amy, -ux, -uy, 100); c.ground[1] = Ray(bmx, bmy, ux, uy, 100);
+                if (c.street[0].id != 0 || c.street[1].id != 0) found.Add(c);
+            }
+        return found;
+    }
+
+    static void TurnUnderBridges(List<Contour> contours, List<(int a, int b, int sa, int sb, double w)> edges, bool[] accepted, int[] forced, double[] strong,
+                                 List<Crossing> crossings, double ox, double oy, Action<string> log)
+    {
+        if (crossings.Count == 0) return;
+        int n = contours.Count + 1;
+        var adj = new List<int>[n];
+        for (int i = 0; i < n; i++) adj[i] = new List<int>();
+        for (int e = 0; e < edges.Count; e++) { adj[edges[e].a].Add(e); adj[edges[e].b].Add(e); }
+        int O(int id) => contours[id - 1].orientation;
+        int Other(int e, int x) => edges[e].a == x ? edges[e].b : edges[e].a;
+        // The slope goes on from one to the other, as they now lie
+        bool Good(int e) => O(edges[e].a) != 0 && O(edges[e].b) == -edges[e].sa * edges[e].sb * O(edges[e].a);
+        double[] Levels()
+        {
+            var diff = new double[edges.Count];
+            var weight = new double[edges.Count];
+            for (int e = 0; e < edges.Count; e++)
+            {
+                int oa = O(edges[e].a), ob = O(edges[e].b);
+                if (oa == 0 || ob == 0) continue;
+                diff[e] = (oa * edges[e].sa - ob * edges[e].sb) / 2.0;
+                weight[e] = edges[e].w * (accepted[e] || Good(e) ? 1 : 0.25);
+            }
+            var level = new double[n];
+            var whole = (double[])weight.Clone();
+            for (int outer = 0; outer < 3; outer++)
+            {
+                ContourHeights.SolveLevels(level, edges, diff, weight);
+                for (int e = 0; e < edges.Count; e++)
+                {
+                    double r = level[edges[e].b] - level[edges[e].a] - diff[e];
+                    weight[e] = whole[e] / (1 + (r / 0.5) * (r / 0.5));
+                }
+            }
+            return level;
+        }
+        // How many intervals the ground at side g lies over where it can be (a storey under the street)
+        double Over(Crossing c, int g, double[] level)
+        {
+            double At((int id, int side, double far) h) => level[h.id] + 0.5 * h.side * O(h.id);
+            if (c.ground[g].id == 0 || O(c.ground[g].id) == 0) return 0;
+            double sum = 0, w = 0;
+            foreach (var h in c.street) if (h.id != 0 && O(h.id) != 0) { sum += At(h) / h.far; w += 1 / h.far; }
+            return w == 0 ? 0 : Math.Max(0, At(c.ground[g]) + 1 - sum / w);
+        }
+        double Sum(double[] level)
+        {
+            double s = 0;
+            foreach (Crossing c in crossings) for (int g = 0; g < 2; g++) { double o = Over(c, g, level); if (o > TurnFrom) s += Math.Min(o, 12); }
+            return s;
+        }
+        double[] now = Levels();
+        double total = Sum(now);
+        var tried = new HashSet<(int, int)>();
+        for (int turn = 0; turn < 40; turn++)
+        {
+            // The worst one not tried yet
+            Crossing worst = null; int side = 0; double most = TurnFrom;
+            for (int i = 0; i < crossings.Count; i++)
+                for (int g = 0; g < 2; g++)
+                    if (!tried.Contains((i, g)) && Over(crossings[i], g, now) > most) { most = Over(crossings[i], g, now); worst = crossings[i]; side = g; }
+            if (worst == null) break;
+            tried.Add((crossings.IndexOf(worst), side));
+            // The chain of contours from the ground at that side to the street's, each slope going on into the next
+            int start = worst.ground[side].id;
+            List<int> chain = null;
+            foreach (var h in worst.street)
+            {
+                if (h.id == 0 || h.id == start) continue;
+                List<int> p = Chain(start, h.id);
+                if (p != null && (chain == null || p.Count < chain.Count)) chain = p;
+            }
+            if (chain == null) continue;
+            // A piece of the map holding more and more of that chain, turned: the one that puts the bridges right at the
+            // least cost
+            HashSet<int> best = null; double bestGain = 0, bestCost = 0, bestSum = 0; double[] bestLevel = null;
+            var keep = new HashSet<int>();
+            foreach (int id in chain)
+            {
+                keep.Add(id);
+                HashSet<int> piece = Loosest(keep, worst);
+                if (piece == null) continue;
+                double cost = 0, marks = 0;
+                foreach (int x in piece)
+                {
+                    marks += O(x) * strong[x];
+                    foreach (int e in adj[x]) if (!piece.Contains(Other(e, x))) cost += (Good(e) ? 1 : -1) * edges[e].w;
+                }
+                if (marks > 0 || cost > TurnCost) continue;
+                foreach (int x in piece) contours[x - 1].orientation = -O(x);
+                double[] lv = Levels();
+                double s = Sum(lv), gain = total - s - Math.Max(0, cost) * 0.1;
+                foreach (int x in piece) contours[x - 1].orientation = -O(x);
+                if (gain > bestGain + 0.5) { bestGain = gain; best = piece; bestCost = cost; bestSum = s; bestLevel = lv; }
+            }
+            if (best == null || bestGain < 2) continue;
+            foreach (int x in best) contours[x - 1].orientation = -O(x);
+            for (int e = 0; e < edges.Count; e++)
+                if (best.Contains(edges[e].a) != best.Contains(edges[e].b)) accepted[e] = Good(e) || forced[e] != 0;
+            log?.Invoke($"the ground by the bridge at {worst.x:F0},{worst.y:F0} lay over its street: {best.Count} contours turned (cost {bestCost:F1}, {total:F1} to {bestSum:F1} intervals over)");
+            now = bestLevel; total = bestSum;
+            tried.Clear();
+        }
+
+        List<int> Chain(int from, int to)
+        {
+            var via = new Dictionary<int, int> { [from] = 0 };
+            var q = new Queue<int>();
+            q.Enqueue(from);
+            while (q.Count > 0)
+            {
+                int x = q.Dequeue();
+                if (x == to) break;
+                foreach (int e in adj[x])
+                {
+                    int y = Other(e, x);
+                    if (!Good(e) || via.ContainsKey(y)) continue;
+                    via[y] = x;
+                    q.Enqueue(y);
+                }
+            }
+            if (!via.ContainsKey(to)) return null;
+            var p = new List<int>();
+            for (int x = to; x != 0; x = via[x]) p.Add(x);
+            p.Reverse();
+            return p;
+        }
+
+        // The piece of the map round these contours that hangs loosest from the rest (a least cut; the rest: what lies
+        // more than TurnReach off, and the contours whose slope the map's ticks show as they lie)
+        HashSet<int> Loosest(HashSet<int> from, Crossing at)
+        {
+            bool Rest(int id)
+            {
+                double[] p = contours[id - 1].line.xy;
+                int m = p.Length / 4 * 2;
+                return !from.Contains(id) && (O(id) * strong[id] > 1 || MapGeometry.Dist(p[m], p[m + 1], at.x, at.y) > TurnReach);
+            }
+            var flow = new Dictionary<int, double>();    // along an edge from a to b
+            double all = 0;
+            while (true)
+            {
+                var via = new Dictionary<int, int>();
+                var q = new Queue<int>();
+                foreach (int x in from) { via[x] = -1; q.Enqueue(x); }
+                int end = 0;
+                while (q.Count > 0 && end == 0)
+                {
+                    int x = q.Dequeue();
+                    foreach (int e in adj[x])
+                    {
+                        int y = Other(e, x);
+                        if (!Good(e) || via.ContainsKey(y)) continue;
+                        flow.TryGetValue(e, out double f);
+                        if ((edges[e].a == x ? edges[e].w - f : edges[e].w + f) <= 1e-6) continue;
+                        via[y] = e;
+                        if (Rest(y)) { end = y; break; }
+                        q.Enqueue(y);
+                    }
+                }
+                if (end == 0) return new HashSet<int>(via.Keys);
+                double push = double.MaxValue;
+                for (int y = end; via[y] >= 0; y = Other(via[y], y))
+                {
+                    int e = via[y];
+                    flow.TryGetValue(e, out double f);
+                    push = Math.Min(push, edges[e].b == y ? edges[e].w - f : edges[e].w + f);
+                }
+                for (int y = end; via[y] >= 0; y = Other(via[y], y))
+                {
+                    int e = via[y];
+                    flow.TryGetValue(e, out double f);
+                    flow[e] = f + (edges[e].b == y ? push : -push);
+                }
+                all += push;
+                if (all > TurnCost * 3) return null;
+            }
+        }
+    }
+    const double TurnFrom = 2;       // intervals the ground must lie over its place under a bridge before anything is turned
+    const double TurnCost = 25;      // the most pairs of contours (rays between them) that may be cut loose for it
+    const double TurnReach = 800;    // metres
+
     // A closed contour straight inside another, with no other contour between them, is one interval above it when
     // both are hill rings (below when both are hollows), and at the same level when one is a hill and the other a
     // hollow (a hollow on a hilltop). That is certain from the map alone, so it is put above what the solver found
@@ -1798,11 +2032,77 @@ public static class RunContourField
         // that happened to lie by an end of the other made one line at two levels (2026-11-27)
         // A mapper may draw only part of a contour as an index contour, the rest plain (Fossum): a piece of index contour
         // that goes straight on into a plain one is joined to it, and the line is not counted as an index contour.
-        foreach (var (p, index) in JoinIndexToPlain(ContourHeights.StitchContours(contours, 1.0), ContourHeights.StitchContours(indexes, 1.0)))
+        List<(double x, double y)> apart = ReadTags(json).Count == 0 ? new List<(double x, double y)>() : MeetingsAtWalls(contours, indexes, ReadWalls(json));
+        foreach (var (p, index) in JoinIndexToPlain(CutAt(ContourHeights.StitchContours(contours, 1.0), apart), CutAt(ContourHeights.StitchContours(indexes, 1.0), apart)))
             list.Add(new Line { xy = CloseSmallGap(p, out bool closed), closed = closed, index = index });
         foreach (double[] p in ContourHeights.StitchContours(forms, 1.0))
             list.Add(new Line { xy = CloseSmallGap(p, out bool closed), closed = closed, formLine = true });
         return list;
+    }
+
+    // Where several contours run together and end at an impassable wall, the wall takes the height between them: each
+    // one ends there. Two of them drawn a step apart were joined end to end into one (2026-12-12, Anders on ML test
+    // 3377,1832, the tunnel too low at one side: at the bridge's corner 3402,1875 the contours on the slope were tied to
+    // the one across the square below, and the whole square lay above the bridge instead of 16 m under it). Returns the
+    // ends to keep apart (only on maps that show bridges with triangles): those by a wall with the ends of two more contours by the same wall within FanReach.
+    static List<(double x, double y)> MeetingsAtWalls(List<double[]> plain, List<double[]> indexes, List<double[]> walls)
+    {
+        const double ByWall = 1.5, FanReach = 5, Joined = 1.0;
+        var apart = new List<(double x, double y)>();
+        if (walls.Count == 0) return apart;
+        var ends = new List<(double x, double y)>();
+        void Add(List<double[]> parts)
+        {
+            foreach (double[] p in parts)
+            {
+                if (MapGeometry.IsClosed(p, 1.0)) continue;
+                foreach (int i in new[] { 0, p.Length - 2 })
+                    foreach (double[] w in walls)
+                        if (NearLine(w, p[i], p[i + 1], ByWall)) { ends.Add((p[i], p[i + 1])); break; }
+            }
+        }
+        Add(plain); Add(indexes);
+        for (int i = 0; i < ends.Count; i++)
+        {
+            // (its partner, and at least two more beside the pair)
+            int partner = 0, others = 0;
+            for (int k = 0; k < ends.Count; k++)
+            {
+                if (k == i) continue;
+                double d = MapGeometry.Dist(ends[i].x, ends[i].y, ends[k].x, ends[k].y);
+                if (d <= Joined) partner++;
+                else if (d <= FanReach) others++;
+            }
+            if (partner > 0 && others >= 2) apart.Add(ends[i]);
+        }
+        return apart;
+    }
+
+    // Lines cut in two at these points (the points where two pieces were joined end to end)
+    static List<double[]> CutAt(List<double[]> lines, List<(double x, double y)> points)
+    {
+        if (points.Count == 0) return lines;
+        var result = new List<double[]>();
+        foreach (double[] p in lines)
+        {
+            int from = 0;
+            for (int i = 2; i + 3 < p.Length; i += 2)
+            {
+                bool cut = false;
+                foreach (var (x, y) in points) if (Math.Abs(p[i] - x) < 0.01 && Math.Abs(p[i + 1] - y) < 0.01) { cut = true; break; }
+                if (!cut || i == from) continue;
+                result.Add(Part(p, from, i));
+                from = i;
+            }
+            result.Add(from == 0 ? p : Part(p, from, p.Length - 2));
+        }
+        return result;
+        double[] Part(double[] p, int a, int b)
+        {
+            var q = new double[b - a + 2];
+            Array.Copy(p, a, q, 0, q.Length);
+            return q;
+        }
     }
 
     // Index contour pieces joined to the plain contour they go straight on into (ends within 1 m, the line carrying on

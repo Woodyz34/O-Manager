@@ -11,7 +11,7 @@ using MapImport;
 //  - the bridges, tunnels, stairs and canopies, read from the map's lines (lines.json), which the world layer does
 //    not keep.
 // Plain C#, made on a background thread.
-public class TvTown
+public partial class TvTown
 {
     public TvCityShapes.Style style;
     // A building cell of the church and of the town hall (game coordinates); NaN when the map has none
@@ -128,6 +128,8 @@ public class TvTown
                 town.tunnelFlags.Add(r.flags);
             }
         while (town.bridgeFlags.Count < town.bridges.Count) town.bridgeFlags.Add(0);
+        try { town.FindBays(layer); }
+        catch (Exception) { town.bays.Clear(); }
         try { town.PathsOverWater(layer); }
         catch (Exception) { }
         try { town.Landmarks(layer); }

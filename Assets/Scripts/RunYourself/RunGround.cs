@@ -29,7 +29,7 @@ public static class RunGround
         string mapId = mapDef.id;
         // The ground from the contours is kept on disk; a new version of the map's lines (an import) gets a new file
         string cacheFile = System.IO.Path.Combine(Application.persistentDataPath, "RunHeights",
-            Safe(mapId) + "-" + (linesJson != null ? linesJson.Length : 0) + "-" + (pointsJson != null ? pointsJson.Length : 0) + "-v" + RunContours.Version + ".bytes");
+            Safe(mapId) + "-" + (linesJson != null ? linesJson.Length : 0) + "-" + (pointsJson != null ? pointsJson.Length : 0) + "-v" + RunContours.VersionOf(linesJson) + ".bytes");
         TvHeights detailed = data.heights;
         // The map's edge lines of areas (banks, boundaries, paved edges): the 3D ground follows them up close
         try { await Task.Run(() => TvEdges.Attach(plain.layer, linesJson)); }

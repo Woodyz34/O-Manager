@@ -236,7 +236,7 @@ public partial class TvWorldBuilder
         TownLines();
         WallSegments();
         // Retaining walls first: the stairs then see the ground as it stands by the walls
-        if (input.town != null) WallSteps();
+        if (input.town != null) { WallSteps(); LevelBays(); }
         var plans = new List<StairPlan>();
         foreach (var l in townLines)
         {
@@ -1997,6 +1997,49 @@ public partial class TvWorldBuilder
                 });
             }
         }
+    }
+
+    // A ledge out from a bridge's street (TvTown.FindBays) is level with the street, and so is the street along it: the
+    // street's height is read a few metres in from the edge, beyond the heights' cells that the slope below pulled down
+    void LevelBays()
+    {
+        foreach (float[] b in input.town.bays)
+        {
+            var r = new float[8];
+            for (int q = 0; q < 8; q += 2) { r[q] = (float)(b[q] - input.centerE); r[q + 1] = (float)(b[q + 1] - input.centerN); }
+            float gx = r[2] - r[0], gz = r[3] - r[1], gap = (float)Math.Sqrt(gx * gx + gz * gz);
+            gx /= gap; gz /= gap;
+            // in: from the ledge towards the street
+            float ix = -gz, iz = gx;
+            if ((r[4] + r[6] - r[0] - r[2]) * ix + (r[5] + r[7] - r[1] - r[3]) * iz > 0f) { ix = -ix; iz = -iz; }
+            const float In = 5f, Past = 8f;
+            // (a narrow walled way has no such clear street: left as it is)
+            if (AcrossWall(r[0] + gx * gap / 2f, r[1] + gz * gap / 2f, r[0] + gx * gap / 2f + ix * (In + 1f), r[1] + gz * gap / 2f + iz * (In + 1f))) continue;
+            float At(float s)
+            {
+                float sum = 0f;
+                for (int k = -1; k <= 1; k++) sum += Plain(r[0] + gx * (s + k) + ix * In, r[1] + gz * (s + k) + iz * In);
+                return sum / 3f;
+            }
+            float cx = (r[0] + r[2] + r[4] + r[6]) / 4f, cz = (r[1] + r[3] + r[5] + r[7]) / 4f;
+            ForNear(cx, cz, cx, cz, 18f, (k, d, qx, qz) =>
+            {
+                float x = k % N - R, z = k / N - R, s = (x - r[0]) * gx + (z - r[1]) * gz, o = (x - r[0]) * ix + (z - r[1]) * iz;
+                if (o < 0f ? !InBay(r, x, z) : o > In || s < -Past || s > gap + Past) return;
+                // Beside the ledge only this side of the street's own wall
+                if (o >= 0f && (s < 0f || s > gap) && AcrossWall(r[0] + gx * Math.Max(0.3f, Math.Min(gap - 0.3f, s)) + ix * In, r[1] + gz * Math.Max(0.3f, Math.Min(gap - 0.3f, s)) + iz * In, x - ix * 0.12f, z - iz * 0.12f)) return;
+                float w = o <= 0f ? 1f : (1f - Sm(In - 2.5f, In, o)) * Sm(-Past, -Past + 3f, s) * (1f - Sm(gap + Past - 3f, gap + Past, s));
+                F[k] = Math.Max(F[k], Lerp(F[k], At(Math.Max(0f, Math.Min(gap, s))), w));
+            });
+        }
+    }
+
+    static bool InBay(float[] r, float x, float z)
+    {
+        bool inside = false;
+        for (int i = 0, j = 6; i < 8; j = i, i += 2)
+            if ((r[i + 1] > z) != (r[j + 1] > z) && x < (r[j] - r[i]) * (z - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) inside = !inside;
+        return inside;
     }
 
     // Which stretches of a wall go on along a bridge from an opening under it (TvTown.tags): the bridge's edge, up to

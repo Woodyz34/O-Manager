@@ -97,6 +97,12 @@ public partial class TvWorldBuilder
                     if (w != 0 || wall) AddStep(c[q], c[q + 1], c[q + 2], c[q + 3], id, true, w);
                 }
             }
+            // The far end of a ledge out from a bridge's street, by its house (LevelBays)
+            foreach (float[] b in input.town.bays)
+            {
+                id++;
+                AddStep((float)(b[4] - input.centerE), (float)(b[5] - input.centerN), (float)(b[6] - input.centerE), (float)(b[7] - input.centerN), id, true, 0);
+            }
             // The road over a tunnel and on along its causeway: its sides, along the middle of its walls
             if (tunnelPlans != null)
                 foreach (TunnelPlan p in tunnelPlans)
