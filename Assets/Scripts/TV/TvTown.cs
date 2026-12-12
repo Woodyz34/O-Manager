@@ -96,6 +96,7 @@ public class TvTown
         List<(float[] xy, float w, int flags)> ringWays = null;
         try { ringWays = town.UnderpassRings(layer); }
         catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: underpass rings: " + e.Message); }
+        var sides = new List<float[]>(town.tunnels);
         try
         {
             PairSides(town.bridges, town.bridgeWidths);
@@ -118,6 +119,7 @@ public class TvTown
         town.DropInnerTunnels();
         town.SiblingWidths();
         town.CentreInOpenings();
+        town.MouthSkews(sides);
         if (ringWays != null)
             foreach (var r in ringWays)
             {
@@ -477,21 +479,23 @@ public class TvTown
             float ax = c[0], az = c[1], bx = c[c.Length - 2], bz = c[c.Length - 1];
             float len = Dist(ax, az, bx, bz);
             if (len < 1f) continue;
-            float ux = (bx - ax) / len, uz = (bz - az) / len, w = Math.Max(3f, tunnelWidths[i]);
+            float w = Math.Max(c.Length > 4 ? 7f : 3f, tunnelWidths[i]);
+            // (a tunnel that bends: each mouth looked for straight on out of its own end)
+            EndWays(c, out float ux, out float uz, out float vx, out float vz);
             var taken = (bool[])mouth.Clone();
-            float pastA = MouthPast(ax, az, -ux, -uz, w, taken), pastB = MouthPast(bx, bz, ux, uz, w, taken);
+            float pastA = MouthPast(ax, az, -ux, -uz, w, taken), pastB = MouthPast(bx, bz, vx, vz, w, taken);
             // (a dashed line with no other side to it and no tag across both its ends is the edge of a roof or a deck
             // overhead, not a way under it: its tags are free for the way between them; 2026-12-12, ML test 1972,2996)
             if (tunnelWidths[i] <= 0.5f && (pastA < 0f || pastB < 0f)) { edges.Add(i); continue; }
             mouth = taken;
             if (pastA < 0f && pastB < 0f) continue;
             float ea = pastA < 0f ? 0f : pastA + 1.5f, eb = pastB < 0f ? 0f : pastB + 1.5f;
-            tunnels[i] = new[] { ax - ux * ea, az - uz * ea, bx + ux * eb, bz + uz * eb };
+            tunnels[i] = Lengthened(c, ea, eb);
             taggedTunnels.Add(tunnels[i]);
             // As wide as the map's opening: the gap between the tag lines either side of its mouths (2026-12-11, Anders:
             // the openings "är ju bredare än så ... de ska vara som kartan är")
-            float open = Math.Min(OpeningWidth(ax, az, ux, uz), OpeningWidth(bx, bz, ux, uz));
-            if (open < 30f && open > tunnelWidths[i]) tunnelWidths[i] = open;
+            float open = Math.Min(OpeningWidth(ax, az, ux, uz), OpeningWidth(bx, bz, vx, vz));
+            if (open < (c.Length > 4 && tunnelWidths[i] > 0.5f ? tunnelWidths[i] * 1.25f : 30f) && open > tunnelWidths[i]) tunnelWidths[i] = open;
         }
         var lone = new List<float[]>();
         for (int q = edges.Count - 1; q >= 0; q--)
@@ -546,12 +550,13 @@ public class TvTown
         {
             float ax = c[0], az = c[1], bx = c[c.Length - 2], bz = c[c.Length - 1], len = Dist(ax, az, bx, bz);
             if (len < 1f) continue;
-            float ux = (bx - ax) / len, uz = (bz - az) / len, open = Math.Min(OpeningWidth(ax, az, ux, uz), OpeningWidth(bx, bz, ux, uz));
+            EndWays(c, out float ux, out float uz, out float vx, out float vz);
+            float open = Math.Min(OpeningWidth(ax, az, ux, uz), OpeningWidth(bx, bz, vx, vz));
             if (open >= 30f) continue;
-            float pastA = MouthPast(ax, az, -ux, -uz, 3f, mouth), pastB = MouthPast(bx, bz, ux, uz, 3f, mouth);
+            float pastA = MouthPast(ax, az, -ux, -uz, 3f, mouth), pastB = MouthPast(bx, bz, vx, vz, 3f, mouth);
             if (pastA < 0f && pastB < 0f) continue;
             float ea = pastA < 0f ? 0f : pastA + 1.5f, eb = pastB < 0f ? 0f : pastB + 1.5f;
-            tunnels.Add(new[] { ax - ux * ea, az - uz * ea, bx + ux * eb, bz + uz * eb });
+            tunnels.Add(Lengthened(c, ea, eb));
             tunnelWidths.Add(open);
             taggedTunnels.Add(tunnels[tunnels.Count - 1]);
         }
@@ -575,6 +580,291 @@ public class TvTown
                 break;
             }
         }
+    }
+
+    // ---- Bent tunnels and bridges (2026-12-12, Anders: "Tunnlarna ska inte behöva vara raka, de ska följa kartan så
+    // som kartan är ... Så som broar ska också kunna vara snea. Följ kartan") ----
+    // A way drawn as two side lines keeps every bend both of them make: its middle line is a polyline, one straight
+    // stretch between each two bends (TvWorldBuilderTown.PlanTunnels builds it stretch by stretch).
+
+    const float BendKept = 0.5f;        // a line straying less than this from the straight one between two points is straight
+    const float ShortStretch = 2f;      // no stretch of a bent way is shorter
+
+    // The way a line runs at its start and at its end
+    internal static void EndWays(float[] c, out float ax, out float az, out float bx, out float bz)
+    {
+        int n = c.Length;
+        float la = Math.Max(1e-4f, Dist(c[0], c[1], c[2], c[3])), lb = Math.Max(1e-4f, Dist(c[n - 4], c[n - 3], c[n - 2], c[n - 1]));
+        ax = (c[2] - c[0]) / la; az = (c[3] - c[1]) / la;
+        bx = (c[n - 2] - c[n - 4]) / lb; bz = (c[n - 1] - c[n - 3]) / lb;
+    }
+
+    // The line run on straight ea metres before its start and eb past its end
+    static float[] Lengthened(float[] c, float ea, float eb)
+    {
+        EndWays(c, out float ax, out float az, out float bx, out float bz);
+        var r = (float[])c.Clone();
+        int n = r.Length;
+        r[0] -= ax * ea; r[1] -= az * ea;
+        r[n - 2] += bx * eb; r[n - 1] += bz * eb;
+        return r;
+    }
+
+    // The point at a share f of the way along a line, and the way it runs there
+    internal static void PointAlong(float[] c, float f, out float x, out float z, out float ux, out float uz)
+    {
+        float want = Length(c) * f, done = 0f;
+        for (int q = 0; q + 3 < c.Length; q += 2)
+        {
+            float l = Dist(c[q], c[q + 1], c[q + 2], c[q + 3]);
+            if (done + l < want && q + 5 < c.Length || l < 1e-5f) { done += l; continue; }
+            float t = Math.Max(0f, Math.Min(1f, (want - done) / l));
+            ux = (c[q + 2] - c[q]) / l; uz = (c[q + 3] - c[q + 1]) / l;
+            x = c[q] + (c[q + 2] - c[q]) * t; z = c[q + 1] + (c[q + 3] - c[q + 1]) * t;
+            return;
+        }
+        x = c[c.Length - 2]; z = c[c.Length - 1]; ux = 1f; uz = 0f;
+    }
+
+    // ---- Mouths at a slant (2026-12-12, Anders: "Så de ska kunna vara snea och allting") ----
+    // A street often crosses the way under it at an angle: the map's line across the mouth (the bridge's edge) then
+    // runs at a slant to the way, and the two sides of the way end at different places. For each tunnel, at its start
+    // and its end: how far on along the way (a to b) the mouth lies for each metre to the left of it.
+    public readonly List<float[]> mouthSkews = new List<float[]>();
+
+    void MouthSkews(List<float[]> sides)
+    {
+        mouthSkews.Clear();
+        for (int i = 0; i < tunnels.Count; i++)
+        {
+            float[] c = tunnels[i];
+            var s = new float[2];
+            mouthSkews.Add(s);
+            if (c.Length < 4 || (i < tunnelFlags.Count && (tunnelFlags[i] & (TunnelSunk | TunnelHallGap)) != 0)) continue;
+            EndWays(c, out float ux, out float uz, out float vx, out float vz);
+            float half = tunnelWidths[i] / 2f;
+            if (half < 0.6f) continue;
+            s[0] = SkewAt(sides, c[0], c[1], ux, uz, half);
+            s[1] = SkewAt(sides, c[c.Length - 2], c[c.Length - 1], vx, vz, half);
+        }
+    }
+
+    // The slant of the map's line across a mouth at (x, z), the way running (ux, uz)
+    float SkewAt(List<float[]> sides, float x, float z, float ux, float uz, float half)
+    {
+        // A tag line across it
+        float best = 4f, skew = 0f;
+        bool found = false;
+        foreach (float[] t in tags)
+            for (int q = 0; q + 3 < t.Length; q += 2)
+            {
+                float dx = t[q + 2] - t[q], dz = t[q + 3] - t[q + 1], l = (float)Math.Sqrt(dx * dx + dz * dz);
+                if (l < 0.5f) continue;
+                float along = (dx * ux + dz * uz) / l, across = (-dx * uz + dz * ux) / l;
+                if (Math.Abs(across) < 0.5f) continue;
+                float d = DistToSeg(x, z, t[q], t[q + 1], t[q + 2], t[q + 3]);
+                if (d >= best) continue;
+                best = d; skew = along / across; found = true;
+            }
+        if (found) return Math.Max(-1.2f, Math.Min(1.2f, skew));
+        // Or where its two sides end
+        float sl = float.NaN, ol = 0f, dl = 1.5f, sr = float.NaN, or = 0f, dr = 1.5f;
+        foreach (float[] t in sides)
+            for (int e = 0; e < 2; e++)
+            {
+                float px = t[e == 0 ? 0 : t.Length - 2] - x, pz = t[e == 0 ? 1 : t.Length - 1] - z;
+                float along = px * ux + pz * uz, o = -px * uz + pz * ux;
+                if (Math.Abs(along) > half * 1.5f + 1f) continue;
+                if (Math.Abs(o - half) < dl) { dl = Math.Abs(o - half); sl = along; ol = o; }
+                if (Math.Abs(o + half) < dr) { dr = Math.Abs(o + half); sr = along; or = o; }
+            }
+        if (float.IsNaN(sl) || float.IsNaN(sr)) return 0f;
+        return Math.Max(-1.2f, Math.Min(1.2f, (sl - sr) / (ol - or)));
+    }
+
+    // Only the points a line really bends at
+    internal static float[] BendsOnly(float[] c)
+    {
+        int n = c.Length / 2;
+        if (n <= 2) return c;
+        var keep = new bool[n];
+        keep[0] = keep[n - 1] = true;
+        var stack = new Stack<(int a, int b)>();
+        stack.Push((0, n - 1));
+        while (stack.Count > 0)
+        {
+            var (a, b) = stack.Pop();
+            float worst = BendKept, dx = c[b * 2] - c[a * 2], dz = c[b * 2 + 1] - c[a * 2 + 1], l2 = dx * dx + dz * dz;
+            int far = -1;
+            for (int i = a + 1; i < b; i++)
+            {
+                float px = c[i * 2] - c[a * 2], pz = c[i * 2 + 1] - c[a * 2 + 1];
+                float f = l2 < 1e-6f ? 0f : Math.Max(0f, Math.Min(1f, (px * dx + pz * dz) / l2));
+                float d = (float)Math.Sqrt((px - dx * f) * (px - dx * f) + (pz - dz * f) * (pz - dz * f));
+                if (d > worst) { worst = d; far = i; }
+            }
+            if (far < 0) continue;
+            keep[far] = true;
+            stack.Push((a, far));
+            stack.Push((far, b));
+        }
+        var r = new List<float>();
+        for (int i = 0; i < n; i++)
+        {
+            if (!keep[i]) continue;
+            if (i > 0 && i < n - 1 && (Dist(r[r.Count - 2], r[r.Count - 1], c[i * 2], c[i * 2 + 1]) < ShortStretch
+                                       || Dist(c[i * 2], c[i * 2 + 1], c[n * 2 - 2], c[n * 2 - 1]) < ShortStretch)) continue;
+            r.Add(c[i * 2]); r.Add(c[i * 2 + 1]);
+        }
+        return r.ToArray();
+    }
+
+    // The middle line between two side lines, with the bends they make; apart: the metres between them (kept as it is
+    // for a straight way)
+    static float[] MiddleLine(float[] a, float[] o, ref float apart)
+    {
+        if ((o[o.Length - 2] - o[0]) * (a[a.Length - 2] - a[0]) + (o[o.Length - 1] - o[1]) * (a[a.Length - 1] - a[1]) < 0f)
+        {
+            var t = new float[o.Length];
+            for (int i = 0; i + 1 < o.Length; i += 2) { t[i] = o[o.Length - 2 - i]; t[i + 1] = o[o.Length - 1 - i]; }
+            o = t;
+        }
+        // One side goes round something of its own besides (2026-12-12, Oslo 7383,4236: the bridge's one line went on round
+        // a whole landing, and the bridge bent back on itself): only its stretch beside the other is the bridge's
+        // (a straight side drawn longer than the other is no detour)
+        bool Round(float[] c) => Length(c) > 1.25f * Dist(c[0], c[1], c[c.Length - 2], c[c.Length - 1]);
+        if (Length(a) > 1.4f * Length(o) + 2f && Round(a)) { float[] s = Beside(a, o, apart); if (s != null) { a = s; apart = DistToLine(o, (a[0] + a[a.Length - 2]) / 2f, (a[1] + a[a.Length - 1]) / 2f); } }
+        else if (Length(o) > 1.4f * Length(a) + 2f && Round(o)) { float[] s = Beside(o, a, apart); if (s != null) { o = s; apart = DistToLine(a, (o[0] + o[o.Length - 2]) / 2f, (o[1] + o[o.Length - 1]) / 2f); } }
+        var straight = new[] { (a[0] + o[0]) / 2f, (a[1] + o[1]) / 2f, (a[a.Length - 2] + o[o.Length - 2]) / 2f, (a[a.Length - 1] + o[o.Length - 1]) / 2f };
+        if (a.Length == 4 && o.Length == 4) return straight;
+        // Each point of one side with the nearest of the other, in order along both (the sides of a corner are not as long:
+        // the inner corner goes with the outer one, not with a point as far along)
+        float la = Length(a), lo = Length(o), each = Math.Max(0.5f, Math.Max(la, lo) / 600f);
+        int n = Math.Max(2, (int)Math.Ceiling(la / each)), m = Math.Max(2, (int)Math.Ceiling(lo / each));
+        var pa = new float[(n + 1) * 2];
+        var po = new float[(m + 1) * 2];
+        for (int i = 0; i <= n; i++) PointAlong(a, (float)i / n, out pa[i * 2], out pa[i * 2 + 1], out _, out _);
+        for (int i = 0; i <= m; i++) PointAlong(o, (float)i / m, out po[i * 2], out po[i * 2 + 1], out _, out _);
+        var cost = new float[n + 1, m + 1];
+        for (int i = 0; i <= n; i++)
+            for (int k = 0; k <= m; k++)
+            {
+                float before = i == 0 && k == 0 ? 0f : Math.Min(i > 0 ? cost[i - 1, k] : float.MaxValue, Math.Min(k > 0 ? cost[i, k - 1] : float.MaxValue, i > 0 && k > 0 ? cost[i - 1, k - 1] : float.MaxValue));
+                cost[i, k] = before + Dist(pa[i * 2], pa[i * 2 + 1], po[k * 2], po[k * 2 + 1]);
+            }
+        var back = new List<(int i, int k)>();
+        for (int i = n, k = m; ;)
+        {
+            back.Add((i, k));
+            if (i == 0 && k == 0) break;
+            float d = i > 0 && k > 0 ? cost[i - 1, k - 1] : float.MaxValue, u = i > 0 ? cost[i - 1, k] : float.MaxValue, l = k > 0 ? cost[i, k - 1] : float.MaxValue;
+            if (d <= u && d <= l) { i--; k--; }
+            else if (u <= l) i--;
+            else k--;
+        }
+        back.Reverse();
+        var mid = new float[back.Count * 2];
+        for (int q = 0; q < back.Count; q++)
+        {
+            var (i, k) = back[q];
+            mid[q * 2] = (pa[i * 2] + po[k * 2]) / 2f; mid[q * 2 + 1] = (pa[i * 2 + 1] + po[k * 2 + 1]) / 2f;
+        }
+        float[] bent = BendsOnly(mid);
+        if (bent.Length <= 4) return straight;
+        // Its width: from the middle to each side, the usual one along it
+        var gaps = new List<float>();
+        for (int q = 0; q <= 20; q++)
+        {
+            PointAlong(bent, q / 20f, out float x, out float z, out _, out _);
+            gaps.Add(DistToLine(a, x, z) + DistToLine(o, x, z));
+        }
+        gaps.Sort();
+        if (gaps.Count > 0) apart = gaps[gaps.Count / 2];
+        return bent;
+    }
+
+    // The longest stretch of a line running beside another, shorter one, the same way (null: it does so for less than
+    // 0.6 of the other's length)
+    static float[] Beside(float[] c, float[] other, float apart)
+    {
+        int n = Math.Max(2, Math.Min(2000, (int)Math.Ceiling(Length(c) / 0.5f)));
+        int from = -1, bestFrom = -1, bestTo = -1;
+        for (int i = 0; i <= n + 1; i++)
+        {
+            bool beside = false;
+            if (i <= n)
+            {
+                PointAlong(c, (float)i / n, out float x, out float z, out float ux, out float uz);
+                float nd = float.MaxValue;
+                for (int q = 0; q + 3 < other.Length; q += 2)
+                {
+                    float vx = other[q + 2] - other[q], vz = other[q + 3] - other[q + 1], l = (float)Math.Sqrt(vx * vx + vz * vz);
+                    if (l < 1e-3f) continue;
+                    float t = ((x - other[q]) * vx + (z - other[q + 1]) * vz) / l, f = Math.Max(0f, Math.Min(l, t));
+                    float d = Dist(other[q] + vx / l * f, other[q + 1] + vz / l * f, x, z);
+                    if (d >= nd) continue;
+                    nd = d;
+                    bool past = q == 0 && t < -2f || q + 4 >= other.Length && t > l + 2f;
+                    beside = !past && d < Math.Max(12f, apart) && (ux * vx + uz * vz) / l > 0.8f;
+                }
+            }
+            if (beside) { if (from < 0) from = i; continue; }
+            if (from >= 0 && i - 1 - from > bestTo - bestFrom) { bestFrom = from; bestTo = i - 1; }
+            from = -1;
+        }
+        if (bestFrom < 0 || (bestTo - bestFrom) * Length(c) / n < 0.6f * Length(other)) return null;
+        var r = new List<float>();
+        for (int i = bestFrom; i <= bestTo; i++) { PointAlong(c, (float)i / n, out float x, out float z, out _, out _); r.Add(x); r.Add(z); }
+        return r.Count >= 4 ? BendsOnly(r.ToArray()) : null;
+    }
+
+    static float DistToLine(float[] c, float x, float z)
+    {
+        float best = float.MaxValue;
+        for (int q = 0; q + 3 < c.Length; q += 2)
+        {
+            float vx = c[q + 2] - c[q], vz = c[q + 3] - c[q + 1], l2 = vx * vx + vz * vz;
+            float f = l2 < 1e-6f ? 0f : Math.Max(0f, Math.Min(1f, ((x - c[q]) * vx + (z - c[q + 1]) * vz) / l2));
+            best = Math.Min(best, Dist(c[q] + vx * f, c[q + 1] + vz * f, x, z));
+        }
+        return best;
+    }
+
+    // A covered way drawn with one stroke round it, up one side, across its end and down the other (Oslo): its middle
+    // line and width, from the two halves of the stroke (null: not such a line)
+    static float[] RoundStroke(float[] c, out float apart)
+    {
+        apart = 0f;
+        float len = Length(c);
+        if (c.Length < 8 || len < 10f || Dist(c[0], c[1], c[c.Length - 2], c[c.Length - 1]) > 0.35f * len) return null;
+        var a = new List<float>();
+        var o = new List<float>();
+        float done = 0f;
+        PointAlong(c, 0.5f, out float hx, out float hz, out _, out _);
+        for (int q = 0; q + 1 < c.Length; q += 2)
+        {
+            if (q > 0) done += Dist(c[q - 2], c[q - 1], c[q], c[q + 1]);
+            List<float> to = done < len / 2f ? a : o;
+            to.Add(c[q]); to.Add(c[q + 1]);
+        }
+        a.Add(hx); a.Add(hz);
+        var back = new List<float>();
+        for (int q = o.Count - 2; q >= 0; q -= 2) { back.Add(o[q]); back.Add(o[q + 1]); }
+        back.Add(hx); back.Add(hz);
+        if (a.Count < 4 || back.Count < 4) return null;
+        float[] mid = MiddleLine(a.ToArray(), back.ToArray(), ref apart);
+        if (apart <= 0f)
+        {
+            var gaps = new List<float>();
+            for (int q = 2; q <= 8; q++)
+            {
+                PointAlong(mid, q / 10f, out float x, out float z, out _, out _);
+                gaps.Add(DistToLine(a.ToArray(), x, z) + DistToLine(back.ToArray(), x, z));
+            }
+            gaps.Sort();
+            apart = gaps[gaps.Count / 2];
+        }
+        return apart >= 1.2f && apart <= 25f && Length(mid) >= 2f ? mid : null;
     }
 
     // Whether (x, z) lies within reach of the line
@@ -1277,7 +1567,7 @@ public class TvTown
         return best;
     }
 
-    static float Length(float[] c)
+    internal static float Length(float[] c)
     {
         float s = 0f;
         for (int q = 0; q + 3 < c.Length; q += 2) s += Dist(c[q], c[q + 1], c[q + 2], c[q + 3]);
@@ -1375,16 +1665,17 @@ public class TvTown
             }
             if (best < 0)
             {
-                lines.Add(a);
-                widths.Add(0f);
+                float round = 0f;
+                float[] inStroke = wide ? RoundStroke(a, out round) : null;
+                lines.Add(inStroke ?? (wide ? BendsOnly(a) : a));
+                widths.Add(inStroke != null ? round : 0f);
                 continue;
             }
             used[best] = true;
             float[] o = src[best];
-            float ox1 = o[0], oz1 = o[1], ox2 = o[o.Length - 2], oz2 = o[o.Length - 1];
-            if ((ox2 - ox1) * ux + (oz2 - oz1) * uz < 0f) { float t = ox1; ox1 = ox2; ox2 = t; t = oz1; oz1 = oz2; oz2 = t; }
-            // The ends: where the shorter side ends, so the way does not run out over the water past the bridge
-            lines.Add(new[] { (ax1 + ox1) / 2f, (az1 + oz1) / 2f, (ax2 + ox2) / 2f, (az2 + oz2) / 2f });
+            // The ends: halfway between the sides' ends, so the way does not run out over the water past the bridge; between
+            // them it bends as the sides do
+            lines.Add(MiddleLine(a, o, ref bestGap));
             widths.Add(bestGap);
         }
     }
@@ -1608,28 +1899,42 @@ public class TvTown
             float[] a = tunnels[i];
             if (a.Length < 4 || (tunnelFlags[i] & (TunnelSunk | TunnelHallGap)) != 0) continue;
             float wi = i < tunnelWidths.Count ? tunnelWidths[i] : 0f;
-            float mx = (a[0] + a[a.Length - 2]) / 2f, mz = (a[1] + a[a.Length - 1]) / 2f;
-            float ul = Dist(a[0], a[1], a[a.Length - 2], a[a.Length - 1]);
+            float ul = Length(a);
             if (ul < 0.5f) continue;
-            float ux = (a[a.Length - 2] - a[0]) / ul, uz = (a[a.Length - 1] - a[1]) / ul;
+            PointAlong(a, 0.5f, out float mx, out float mz, out float ux, out float uz);
             for (int j = 0; j < tunnels.Count && !drop[i]; j++)
             {
                 if (j == i || drop[j]) continue;
                 float[] b = tunnels[j];
                 float wj = j < tunnelWidths.Count ? tunnelWidths[j] : 0f;
                 if (b.Length < 4 || (tunnelFlags[j] & (TunnelSunk | TunnelHallGap)) != 0) continue;
-                float bl = Dist(b[0], b[1], b[b.Length - 2], b[b.Length - 1]);
+                // (the stretch of it nearest the middle of the other, of those running the same way)
+                int near = 0;
+                if (b.Length > 4)
+                {
+                    float nd = float.MaxValue;
+                    for (int q = 0; q + 3 < b.Length; q += 2)
+                    {
+                        float vx = b[q + 2] - b[q], vz = b[q + 3] - b[q + 1], f = Math.Max(0f, Math.Min(1f, ((mx - b[q]) * vx + (mz - b[q + 1]) * vz) / Math.Max(1e-6f, vx * vx + vz * vz)));
+                        float d = Dist(b[q] + vx * f, b[q + 1] + vz * f, mx, mz);
+                        if (Math.Abs(ux * vx + uz * vz) < 0.8f * (float)Math.Sqrt(vx * vx + vz * vz)) continue;
+                        if (d < nd) { nd = d; near = q; }
+                    }
+                }
+                float bl = Dist(b[near], b[near + 1], b[near + 2], b[near + 3]);
                 if (bl < 0.5f) continue;
-                float bx = (b[b.Length - 2] - b[0]) / bl, bz = (b[b.Length - 1] - b[1]) / bl;
+                float bx = (b[near + 2] - b[near]) / bl, bz = (b[near + 3] - b[near + 1]) / bl;
                 if (Math.Abs(ux * bx + uz * bz) < 0.8f) continue;
-                float rx = mx - b[0], rz = mz - b[1];
+                float rx = mx - b[near], rz = mz - b[near + 1];
                 float t = rx * bx + rz * bz, side = Math.Abs(-rx * bz + rz * bx);
                 // The same tunnel twice, its sides drawn in more than one piece: one on top of the other, the shorter goes
                 // (2026-12-12, Bergen 2686,2475)
-                if (Math.Abs(ux * bx + uz * bz) > 0.97f && ul <= bl && side < 1f && t > 0f && t < bl && Math.Abs(wi - wj) < 1.5f) { drop[i] = true; continue; }
+                if (Math.Abs(ux * bx + uz * bz) > 0.97f && ul <= Length(b) && side < 1f && t > 0f && t < bl && Math.Abs(wi - wj) < 1.5f) { drop[i] = true; continue; }
                 // Its middle inside the wide one's footprint
                 if (wj < 6f || wj <= wi + 1f) continue;
-                if (t > -1f && t < bl + 1f && side < wj / 2f + 0.5f) drop[i] = true;
+                // (past a bend it goes on, half its width round the corner)
+                float pastA = near > 0 ? wj / 2f : 1f, pastB = near + 4 < b.Length ? wj / 2f : 1f;
+                if (t > -pastA && t < bl + pastB && side < wj / 2f + 0.5f) drop[i] = true;
             }
         }
         for (int i = tunnels.Count - 1; i >= 0; i--)
@@ -1659,7 +1964,8 @@ public class TvTown
             float len = Dist(ax, az, bx, bz);
             if (len < 2f) continue;
             float ux = (bx - ax) / len, uz = (bz - az) / len;
-            if (!MouthLineMid(ax, az, ux, uz, out float ma, out float na) || !MouthLineMid(bx, bz, ux, uz, out float mb, out float nb)) continue;
+            EndWays(c, out float eax, out float eaz, out float ebx, out float ebz);
+            if (!MouthLineMid(ax, az, eax, eaz, out float ma, out float na) || !MouthLineMid(bx, bz, ebx, ebz, out float mb, out float nb)) continue;
             float hw = Math.Max(1.5f, (i < tunnelWidths.Count ? tunnelWidths[i] : 3f) / 2f);
             // (drawn along one side of its opening: each mouth line wholly to one side of it, the same side at both ends;
             // the line drawn is the opening's side, and the tunnel lies a half width in from it. A mouth line may run on
@@ -1670,6 +1976,16 @@ public class TvTown
             var moved = new float[c.Length];
             for (int q = 0; q + 1 < c.Length; q += 2)
             {
+                if (c.Length > 4)
+                {
+                    // (a bent one: each point across from the way at its bend)
+                    int p0 = Math.Max(0, q - 2), p1 = Math.Min(c.Length - 2, q + 2);
+                    float l0 = q > 0 ? Dist(c[p0], c[p0 + 1], c[q], c[q + 1]) : 1f, l1 = q + 3 < c.Length ? Dist(c[q], c[q + 1], c[p1], c[p1 + 1]) : 1f;
+                    float wx = (c[q] - c[p0]) / l0 + (c[p1] - c[q]) / l1, wz = (c[q + 1] - c[p0 + 1]) / l0 + (c[p1 + 1] - c[q + 1]) / l1;
+                    float wl = Math.Max(0.1f, (float)Math.Sqrt(wx * wx + wz * wz));
+                    moved[q] = c[q] - wz / wl * ma; moved[q + 1] = c[q + 1] + wx / wl * ma;
+                    continue;
+                }
                 float f = Math.Max(0f, Math.Min(1f, ((c[q] - ax) * ux + (c[q + 1] - az) * uz) / len)), mid = ma + (mb - ma) * f;
                 moved[q] = c[q] - uz * mid; moved[q + 1] = c[q + 1] + ux * mid;
             }

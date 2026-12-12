@@ -36,6 +36,10 @@ public partial class TvWorldBuilder
         public bool fitted;             // a lone tunnel's: its roof fitted to the street, which stays the town's heights
         public List<float[]> knots = new List<float[]>();     // s, lo, hi; in order along the street
         public float lo, hi;                                    // its edges across at its widest
+        // Past its two ends, where it eases into the land along the street: the street's edges on the map, each metre
+        // out from the end (NaN: no line of the map there); [end, side][metre]
+        public readonly float[,][] past = new float[2, 2][];
+        public const int Past = 20;
         // Over open space: the ways under it between its tunnels, as more tunnels (ax, az, bx, bz, width; map metres),
         // so the whole underside is open on pillars, not earth between the tunnels
         public List<float[]> gaps = new List<float[]>();
@@ -92,6 +96,10 @@ public partial class TvWorldBuilder
         var tagged = new bool[n];
         double[] ax = new double[n], az = new double[n], bx = new double[n], bz = new double[n];
         float[] ux = new float[n], uz = new float[n], len = new float[n], half = new float[n];
+        // (a bent tunnel: the chord between its mouths stands for it, but its ways in and out, its floor and the street over
+        // it are looked up along the line itself)
+        var line = new float[n][];
+        float[] ia = new float[n], ja = new float[n], ib = new float[n], jb = new float[n], run = new float[n];
         for (int i = 0; i < n; i++)
         {
             float[] c = town.tunnels[i];
@@ -101,6 +109,10 @@ public partial class TvWorldBuilder
             len[i] = (float)Math.Sqrt((bx[i] - ax[i]) * (bx[i] - ax[i]) + (bz[i] - az[i]) * (bz[i] - az[i]));
             if (len[i] < 2f || len[i] > 60f) continue;
             ux[i] = (float)((bx[i] - ax[i]) / len[i]); uz[i] = (float)((bz[i] - az[i]) / len[i]);
+            line[i] = c;
+            run[i] = c.Length > 4 ? TvTown.Length(c) : len[i];
+            if (c.Length > 4) TvTown.EndWays(c, out ia[i], out ja[i], out ib[i], out jb[i]);
+            else { ia[i] = ib[i] = ux[i]; ja[i] = jb[i] = uz[i]; }
             half[i] = TunnelWidth(i < town.tunnelWidths.Count ? town.tunnelWidths[i] : 0f) / 2f;
             ok[i] = true;
             tagged[i] = (flags & TvTown.TunnelTagged) != 0;
@@ -162,6 +174,11 @@ public partial class TvWorldBuilder
                         float s = S(e[0] - uz[i] * o, e[1] + ux[i] * o);
                         s0 = Math.Min(s0, s); s1 = Math.Max(s1, s);
                     }
+                for (int q = 2; q + 3 < line[i].Length; q += 2)
+                {
+                    float s = S(line[i][q], line[i][q + 1]);
+                    s0 = Math.Min(s0, s - half[i]); s1 = Math.Max(s1, s + half[i]);
+                }
                 // Where along the tunnels the street runs (their middles)
                 float mid = (float)(((ax[i] + bx[i]) / 2.0 - ox) * (dx / dl) + ((az[i] + bz[i]) / 2.0 - oz) * (dz / dl));
                 c0 += mid * len[i]; cw += len[i];
@@ -209,11 +226,11 @@ public partial class TvWorldBuilder
             float Out(int i, bool atA)
             {
                 double ex = atA ? ax[i] : bx[i], ez = atA ? az[i] : bz[i];
-                float dir = atA ? -1f : 1f;
+                float dir = atA ? -1f : 1f, gx = atA ? ia[i] : ib[i], gz = atA ? ja[i] : jb[i];
                 var ys = new List<float>();
                 for (float d = 2f; d <= 4f; d += 1f)
                     for (float o = -0.5f; o <= 0.5f; o += 0.5f)
-                        ys.Add(heights.At(ex + ux[i] * dir * d - uz[i] * half[i] * o, ez + uz[i] * dir * d + ux[i] * half[i] * o));
+                        ys.Add(heights.At(ex + gx * dir * d - gz * half[i] * o, ez + gz * dir * d + gx * half[i] * o));
                 return Median(ys);
             }
             // The street over a tunnel as a plane: height at its mouth a, rise along it and across it (to the left), or null
@@ -221,10 +238,17 @@ public partial class TvWorldBuilder
             {
                 double s1_ = 0, st_ = 0, sa_ = 0, stt_ = 0, sta_ = 0, saa_ = 0, sy_ = 0, sty_ = 0, say_ = 0;
                 var smp = new List<float[]>();
-                for (float t = 0.5f; t < len[i] - 0.4f; t += 0.5f)
-                    for (float a = -half[i]; a <= half[i] + 0.01f; a += 0.5f)
+                for (float at = 0.5f; at < run[i] - 0.4f; at += 0.5f)
+                    for (float off = -half[i]; off <= half[i] + 0.01f; off += 0.5f)
                     {
+                        float t = at, a = off;
                         double pe = ax[i] + ux[i] * t - uz[i] * a, pn = az[i] + uz[i] * t + ux[i] * a;
+                        if (line[i].Length > 4)
+                        {
+                            TvTown.PointAlong(line[i], at / run[i], out float lx, out float lz, out float vx, out float vz);
+                            pe = lx - vz * off; pn = lz + vx * off;
+                            t = (float)((pe - ax[i]) * ux[i] + (pn - az[i]) * uz[i]); a = (float)(-(pe - ax[i]) * uz[i] + (pn - az[i]) * ux[i]);
+                        }
                         if (layer != null && (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
                         smp.Add(new[] { t, a, heights.At(pe, pn) });
                     }
@@ -262,7 +286,8 @@ public partial class TvWorldBuilder
                 for (float d = 1f; d <= 3f; d += 0.5f)
                 {
                     float t = atA ? d : len[i] - d;
-                    ys.Add(heights.At(ax[i] + ux[i] * t, az[i] + uz[i] * t));
+                    if (line[i].Length > 4) ys.Add(atA ? heights.At(ax[i] + ia[i] * d, az[i] + ja[i] * d) : heights.At(bx[i] - ib[i] * d, bz[i] - jb[i] * d));
+                    else ys.Add(heights.At(ax[i] + ux[i] * t, az[i] + uz[i] * t));
                 }
                 return Median(ys);
             }
@@ -289,16 +314,18 @@ public partial class TvWorldBuilder
                 foreach (int i in m)
                 {
                     float sw = 0f, st = 0f, sy = 0f, stt = 0f, sty = 0f;
-                    for (float t = len[i] * 0.15f; t <= len[i] * 0.85f + 0.01f; t += 0.5f)
+                    for (float t = run[i] * 0.15f; t <= run[i] * 0.85f + 0.01f; t += 0.5f)
                     {
-                        float y = heights.At(ax[i] + ux[i] * t, az[i] + uz[i] * t);
+                        double pe = ax[i] + ux[i] * t, pn = az[i] + uz[i] * t;
+                        if (line[i].Length > 4) { TvTown.PointAlong(line[i], t / run[i], out float wayX, out float wayZ, out _, out _); pe = wayX; pn = wayZ; }
+                        float y = heights.At(pe, pn);
                         sw += 1f; st += t; sy += y; stt += t * t; sty += t * y;
                     }
                     float den = sw * stt - st * st;
                     float slope = Math.Abs(den) > 1e-4f ? (sw * sty - st * sy) / den : 0f;
                     slope = Math.Max(-0.125f, Math.Min(0.125f, slope));
                     fitA[i] = (sy - slope * st) / Math.Max(1f, sw);
-                    fitB[i] = fitA[i] + slope * len[i];
+                    fitB[i] = fitA[i] + slope * run[i];
                     raise = Math.Max(raise, fitA[i] + TunnelRoof - Deck(ax[i], az[i]));
                     raise = Math.Max(raise, fitB[i] + TunnelRoof - Deck(bx[i], bz[i]));
                 }
@@ -349,17 +376,21 @@ public partial class TvWorldBuilder
                 };
                 // A closed end needs no way up to the land outside it: its floor rises from the open mouth's at most
                 // 1 in 8, and the wall across it stands up to the deck
-                if (vt.closedA && !vt.closedB) vt.floorA = Math.Min(vt.floorA, vt.floorB + len[i] * 0.125f);
-                if (vt.closedB && !vt.closedA) vt.floorB = Math.Min(vt.floorB, vt.floorA + len[i] * 0.125f);
+                if (vt.closedA && !vt.closedB) vt.floorA = Math.Min(vt.floorA, vt.floorB + run[i] * 0.125f);
+                if (vt.closedB && !vt.closedA) vt.floorB = Math.Min(vt.floorB, vt.floorA + run[i] * 0.125f);
                 vt.bridge = bridge;
                 vt.tilt = float.IsNaN(loneTilt) ? tilt : Math.Max(-0.15f, Math.Min(0.15f, loneTilt));
                 deck.tunnels.Add(vt);
                 float la = deck.Across(ax[i], az[i]), lb = deck.Across(bx[i], bz[i]), sc = deck.S((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0);
-                knots.Add(new[] { sc - half[i], Math.Min(la, lb), Math.Max(la, lb) });
-                knots.Add(new[] { sc + half[i], Math.Min(la, lb), Math.Max(la, lb) });
+                float sLo = sc, sHi = sc;
+                for (int q = 2; q + 3 < line[i].Length; q += 2) { float sq = deck.S(line[i][q], line[i][q + 1]); sLo = Math.Min(sLo, sq); sHi = Math.Max(sHi, sq); }
+                knots.Add(new[] { sLo - half[i], Math.Min(la, lb), Math.Max(la, lb) });
+                knots.Add(new[] { sHi + half[i], Math.Min(la, lb), Math.Max(la, lb) });
             }
             knots.Sort((p, q) => p[0].CompareTo(q[0]));
             deck.knots = knots;
+            if (!deck.fitted) EdgesOnTheMap(deck, town, layer);
+            knots = deck.knots;
             if (bridge)
             {
                 // The open space between neighbouring tunnels (2026-12-11, Anders at the bridge: earth between the
@@ -400,6 +431,135 @@ public partial class TvWorldBuilder
             result.Add(deck);
         }
         return result;
+    }
+
+    // The bridge's edges are the map's own lines (2026-12-12, Anders: "jag vill ju att allt ska ha linjerna som kartan
+    // säger"; "broar ska också kunna vara snea. Följ kartan"): between its openings the walls drawn along it, over them
+    // the openings' lines. The edges ran straight from one opening's end to the next, so the street stood a few metres
+    // out over the wall, or stopped short of it, and went down in a ragged slope. An edge bends and slants as the line.
+    static void EdgesOnTheMap(ViaductDeck d, TvTown town, MapImport.WorldLayer layer)
+    {
+        const float Off = 6f, Step = 1f;
+        float k0 = d.knots[0][0], k1 = d.knots[d.knots.Count - 1][0];
+        int n = (int)Math.Ceiling((k1 - k0) / Step) + 1;
+        if (n < 2 || n > 2000) return;
+        var found = new float[2, n];
+        var wall = new bool[2, n];
+        var was = new float[2, n];
+        for (int i = 0; i < n; i++)
+        {
+            d.Edges(Math.Min(k1, k0 + i * Step), out float lo, out float hi);
+            was[0, i] = lo; was[1, i] = hi;
+            found[0, i] = found[1, i] = float.NaN;
+        }
+        void Take(float[] c, bool isWall)
+        {
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                float s0 = d.S(c[q], c[q + 1]), s1 = d.S(c[q + 2], c[q + 3]);
+                if (Math.Max(s0, s1) < k0 || Math.Min(s0, s1) > k1) continue;
+                float a0 = d.Across(c[q], c[q + 1]), a1 = d.Across(c[q + 2], c[q + 3]);
+                // Along the street, not across it (the two directions may lean: a slanted bridge)
+                float ds = Math.Abs(s1 - s0), l = (float)Math.Sqrt((c[q + 2] - c[q]) * (c[q + 2] - c[q]) + (c[q + 3] - c[q + 1]) * (c[q + 3] - c[q + 1]));
+                if (ds < 0.7f * l || ds < 0.05f) continue;
+                for (int i = Math.Max(0, (int)Math.Ceiling((Math.Min(s0, s1) - k0) / Step)); i < n && k0 + i * Step <= Math.Max(s0, s1); i++)
+                {
+                    float a = a0 + (a1 - a0) * (k0 + i * Step - s0) / (s1 - s0);
+                    for (int e = 0; e < 2; e++)
+                    {
+                        float off = Math.Abs(a - was[e, i]);
+                        if (off > Off || Math.Abs(a - was[1 - e, i]) < off || !float.IsNaN(found[e, i]) && Math.Abs(found[e, i] - was[e, i]) <= off) continue;
+                        found[e, i] = a;
+                        wall[e, i] = isWall;
+                    }
+                }
+            }
+        }
+        foreach (float[] t in town.tags) Take(t, false);
+        if (layer?.lines != null)
+            foreach (MapImport.WorldLine l in layer.lines)
+                if (l?.xy != null && (l.kind == MapImport.WorldLineKind.Wall || l.kind == MapImport.WorldLineKind.HighWall)) Take(l.xy, true);
+        for (int e = 0; e < 2; e++)
+        {
+            // A lone step aside (another wall close by) is not the edge
+            for (int i = 1; i + 1 < n; i++)
+                if (!float.IsNaN(found[e, i]) && !float.IsNaN(found[e, i - 1]) && !float.IsNaN(found[e, i + 1])
+                    && Math.Abs(found[e, i] - found[e, i - 1]) > 1f && Math.Abs(found[e, i] - found[e, i + 1]) > 1f)
+                    found[e, i] = (found[e, i - 1] + found[e, i + 1]) / 2f;
+            // Gaps: straight on between the lines found, as far from the old edge as they are at its ends
+            int last = -1;
+            for (int i = 0; i <= n; i++)
+            {
+                if (i < n && float.IsNaN(found[e, i])) continue;
+                float a = last >= 0 ? found[e, last] - was[e, last] : i < n ? found[e, i] - was[e, i] : 0f, b = i < n ? found[e, i] - was[e, i] : a;
+                for (int k = last + 1; k < i; k++) found[e, k] = was[e, k] + a + (b - a) * (k - last) / Math.Max(1, i - last);
+                last = i;
+            }
+        }
+        // Tunnels one behind the other, not side by side under a street: it has no edge along them to follow (an edge is
+        // whole: it does not leap aside, and the street keeps its width)
+        for (int i = 0; i < n; i++)
+        {
+            if (found[1, i] - found[0, i] < 0.6f * (was[1, i] - was[0, i])) return;
+            for (int e = 0; e < 2 && i > 0; e++) if (Math.Abs(found[e, i] - found[e, i - 1]) > 1.5f * Step) return;
+        }
+        var knots = new List<float[]>();
+        for (int i = 0; i < n; i++)
+            knots.Add(new[] { Math.Min(k1, k0 + i * Step), found[0, i], found[1, i], wall[0, i] ? 1f : 0f, wall[1, i] ? 1f : 0f });
+        d.knots = knots;
+        for (int end = 0; end < 2; end++)
+            for (int e = 0; e < 2; e++)
+            {
+                // From the edge at the end and on along the line, however it bends
+                var p = new float[ViaductDeck.Past + 1];
+                float at = end == 0 ? found[e, 0] : found[e, n - 1];
+                for (int i = 0; i < p.Length; i++)
+                {
+                    float s = end == 0 ? k0 - i : k1 + i, best = i == 0 ? 3f : 2f, hit = float.NaN;
+                    void Look(float[] c)
+                    {
+                        for (int q = 0; q + 3 < c.Length; q += 2)
+                        {
+                            float s0 = d.S(c[q], c[q + 1]), s1 = d.S(c[q + 2], c[q + 3]);
+                            if (Math.Max(s0, s1) < s || Math.Min(s0, s1) > s || Math.Abs(s1 - s0) < 0.05f) continue;
+                            float a0 = d.Across(c[q], c[q + 1]), a1 = d.Across(c[q + 2], c[q + 3]);
+                            if (Math.Abs(a1 - a0) > Math.Abs(s1 - s0)) continue;
+                            float a = a0 + (a1 - a0) * (s - s0) / (s1 - s0);
+                            if (Math.Abs(a - at) < best) { best = Math.Abs(a - at); hit = a; }
+                        }
+                    }
+                    foreach (float[] t in town.tags) Look(t);
+                    if (layer?.lines != null)
+                        foreach (MapImport.WorldLine l in layer.lines)
+                            if (l?.xy != null && (l.kind == MapImport.WorldLineKind.Wall || l.kind == MapImport.WorldLineKind.HighWall)) Look(l.xy);
+                    p[i] = hit;
+                    if (!float.IsNaN(hit)) at = hit;
+                }
+                d.past[end, e] = p;
+            }
+    }
+
+    // The ground cut along a bridge's edges (GatherSteps), where no wall of the map stands there and cuts it already
+    void DeckEdgeSteps(ref int id)
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null) return;
+        foreach (ViaductDeck d in v)
+        {
+            if (d.fitted || d.knots.Count < 2) continue;
+            for (int e = 1; e <= 2; e++)
+            {
+                id++;
+                for (int i = 0; i + 1 < d.knots.Count; i++)
+                {
+                    float[] a = d.knots[i], b = d.knots[i + 1];
+                    if (a.Length < 5 || a[e + 2] > 0.5f && b[e + 2] > 0.5f) continue;
+                    float ax = (float)(d.ox + d.sx * a[0] + d.dx * a[e] - input.centerE), az = (float)(d.oz + d.sz * a[0] + d.dz * a[e] - input.centerN);
+                    float bx = (float)(d.ox + d.sx * b[0] + d.dx * b[e] - input.centerE), bz = (float)(d.oz + d.sz * b[0] + d.dz * b[e] - input.centerN);
+                    AddStep(ax, az, bx, bz, id, true, 0, true, i > 0, i + 2 < d.knots.Count);
+                }
+            }
+        }
     }
 
     // The land just outside a mouth at ex, ez, the way going on out (ux, uz)
@@ -463,6 +623,45 @@ public partial class TvWorldBuilder
         return false;
     }
 
+    // The same for a bent tunnel: its roof the deck over each stretch of it, its floor evenly from mouth to mouth
+    bool ViaductOf(Bent b)
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null || v.Count == 0) return false;
+        float[] c = b.line;
+        int m = c.Length;
+        double ae = input.centerE + c[0], an = input.centerN + c[1], be = input.centerE + c[m - 2], bn = input.centerN + c[m - 1];
+        foreach (ViaductDeck d in v)
+            foreach (ViaductTunnel t in d.tunnels)
+            {
+                if (Math.Abs(t.ae - ae) > 0.2 || Math.Abs(t.an - an) > 0.2 || Math.Abs(t.be - be) > 0.2 || Math.Abs(t.bn - bn) > 0.2) continue;
+                float ux = c[m - 2] - c[0], uz = c[m - 1] - c[1], l = Math.Max(0.1f, (float)Math.Sqrt(ux * ux + uz * uz));
+                ux /= l; uz /= l;
+                float rise = (t.roofB - t.roofA) / l;
+                // The deck is one plane: its height anywhere
+                float Roof(float x, float z) => t.roofA - baseHeight + ((x - c[0]) * ux + (z - c[1]) * uz) * rise + (-(x - c[0]) * uz + (z - c[1]) * ux) * t.tilt;
+                foreach (TunnelPlan p in b.parts)
+                {
+                    p.viaduct = true;
+                    p.viaductBridge = t.bridge;
+                    p.viaductFitted = d.fitted;
+                    p.underHouse = p.closedA = p.closedB = false;
+                    p.wayA = p.wayB = null;
+                    p.roofA = Roof(p.ax, p.az);
+                    p.roofB = Roof(p.ax + p.ux * p.len, p.az + p.uz * p.len);
+                    p.tilt = (ux * rise - uz * t.tilt) * -p.uz + (uz * rise + ux * t.tilt) * p.ux;
+                }
+                b.Floor(t.floorA - baseHeight, t.floorB - baseHeight);
+                // Its full height under the deck all the way (the floor turns with the way, the deck does not)
+                float low = 0f;
+                foreach (TunnelPlan p in b.parts)
+                    for (float s = p.onA; s <= p.len - p.onB + 0.01f; s += 1f) low = Math.Max(low, p.FloorAt(s) + TunnelRoof - p.RoofAt(s));
+                if (low > 0.01f) b.Floor(t.floorA - baseHeight - low, t.floorB - baseHeight - low);
+                return true;
+            }
+        return false;
+    }
+
     // The decks' ground between and beside their tunnels: the deck's own height (the tunnels' bands are set after)
     void ViaductDeckHeights()
     {
@@ -489,6 +688,9 @@ public partial class TvWorldBuilder
                     if (ds > 20f) continue;
                     // (as wide as the deck's widest: an end tunnel may be narrower than the street running onto it)
                     if (across < d.lo || across > d.hi) continue;
+                    // (never out over the street's edge on the map)
+                    int far = s < k0 ? 0 : 1, m = Math.Min(ViaductDeck.Past, (int)Math.Round(ds));
+                    if (d.past[far, 0] != null && across < d.past[far, 0][m] || d.past[far, 1] != null && across > d.past[far, 1][m]) continue;
                     float end = d.Height(s < k0 ? k0 : k1) - baseHeight, ramp = Math.Max(3f, Math.Min(20f, Math.Abs(end - F[k]) * 6f));
                     if (ds < ramp) F[k] = Lerp(end, F[k], Sm(0f, ramp, ds));
                     continue;
@@ -510,6 +712,9 @@ public partial class TvWorldBuilder
             if (!(tEnd == 0f ? p.closedA : p.closedB)) continue;
             float mx = p.ax + p.ux * tEnd, mz = p.az + p.uz * tEnd, nx = -p.uz, nz = p.ux;
             float top = p.RoofAt(tEnd) - 0.6f, foot = p.FloorAt(tEnd) - 0.4f;
+            // (along the mouth, at its slant)
+            float lean = tEnd == 0f ? p.skewA : p.skewB;
+            nx += p.ux * lean; nz += p.uz * lean;
             var run = new List<float[]>
             {
                 new[] { mx - nx * (W / 2f + 0.4f), mz - nz * (W / 2f + 0.4f), top, foot },
@@ -568,7 +773,7 @@ public partial class TvWorldBuilder
         {
             if (!p.viaductBridge) continue;
             float rx = sp.lx - p.ax, rz = sp.lz - p.az;
-            float t = rx * p.ux + rz * p.uz, side = Math.Abs(-rx * p.uz + rz * p.ux);
+            float t = p.Along(rx * p.ux + rz * p.uz, -rx * p.uz + rz * p.ux), side = Math.Abs(-rx * p.uz + rz * p.ux);
             if (side > p.half + 1.5f || t < -3f || t > p.len + 3f) continue;
             float floor = p.FloorAt(t);
             if (floor >= sp.hLow - 0.2f) return;

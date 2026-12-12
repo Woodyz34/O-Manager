@@ -754,6 +754,8 @@ public class RunWorld : MonoBehaviour
         // The tunnel the runner is inside (inside only): its mouth A in map metres, direction, length and half width
         public double ae, an;
         public float ux, uz, len, half;
+        public float skewA, skewB, skewReach;  // its mouths' slant (TvWorldBuilder.AlongSlant)
+        public bool bendA, bendB;              // a stretch of a bent tunnel: it goes on round a bend there, no mouth
         public bool hall;                      // in an underpass hall: off its floor only through an entrance's way
 
         // Beside this same tunnel, between its mouths (its own band, not another tunnel's: where two sunk ways cross
@@ -762,7 +764,9 @@ public class RunWorld : MonoBehaviour
         {
             // Out of a hall anywhere but into an entrance's way (inside one, not this case) is through its walls
             if (hall) return true;
-            float dx = (float)(e - ae), dz = (float)(n - an), along = dx * ux + dz * uz, across = Mathf.Abs(-dx * uz + dz * ux);
+            float dx = (float)(e - ae), dz = (float)(n - an), left = -dx * uz + dz * ux, along = TvWorldBuilder.AlongSlant(dx * ux + dz * uz, left, len, skewA, skewB, skewReach), across = Mathf.Abs(left);
+            // Past an end where the tunnel goes on round a bend: not out of a mouth, through the corner's wall
+            if (along < 0f && bendA || along > len && bendB) return true;
             return along >= 0f && along <= len && across <= half + 45f;
         }
     }
@@ -780,10 +784,12 @@ public class RunWorld : MonoBehaviour
         float[] hall = null;
         foreach (float[] h in p.world.halls)
             if (InRing(h, x, z)) { hall = h; break; }
-        for (int i = 0; i + 10 < t.Count; i += 11)
+        for (int i = 0; i + 15 < t.Count; i += 16)
         {
             float dx = x - t[i], dz = z - t[i + 1], along = dx * t[i + 2] + dz * t[i + 3], left = -dx * t[i + 3] + dz * t[i + 2], across = Mathf.Abs(left);
             float len = t[i + 4], half = t[i + 5];
+            // Between its mouths as they stand, at a slant where the map draws them so
+            along = TvWorldBuilder.AlongSlant(along, left, len, t[i + 13], t[i + 14], t[i + 15]);
             // Under a deck only the passage itself has two levels: the deck beside it is the ground, no invisible strip
             // between the mouths nor a slab over its walls (2026-12-04, Anders at Ängaryd: hard to get on and off the
             // deck, "ta bort den osynliga vägen")
@@ -801,17 +807,24 @@ public class RunWorld : MonoBehaviour
                 return s;
             }
             s.between = true;
+            float flatA = Mathf.Max(0f, t[i + 11] - 1f), flatB = Mathf.Max(0f, t[i + 12] - 1f), share = Mathf.Clamp01((along - flatA) / Mathf.Max(0.1f, len - flatA - flatB));
             if (across <= half + 0.1f)
             {
                 s.inside = true;
+                s.slab = false;     // (over the wall of another one, or of its own next stretch)
+                s.bendA = t[i + 11] > 0.5f; s.bendB = t[i + 12] > 0.5f;
                 s.ae = p.ce + t[i]; s.an = p.cn + t[i + 1]; s.ux = t[i + 2]; s.uz = t[i + 3]; s.len = len; s.half = half;
-                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8] + t[i + 10] * left;
+                s.skewA = t[i + 13]; s.skewB = t[i + 14]; s.skewReach = t[i + 15];
+                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], share) + t[i + 8] + t[i + 10] * left;
+                // (through a hill: the land over it)
+                if (t[i + 9] < -0.5f) s.roof = Mathf.Max(s.roof, terrain.MapHeight(e, n) - baseHeight);
                 return s;
             }
             if (!deck && hall == null && across <= half + 1.9f)
             {
                 s.slab = true;
-                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len)) + t[i + 8] + t[i + 10] * Mathf.Clamp(left, -half - 1.6f, half + 1.6f);
+                s.roof = Mathf.Lerp(t[i + 6], t[i + 7], share) + t[i + 8] + t[i + 10] * Mathf.Clamp(left, -half - 1.6f, half + 1.6f);
+                if (t[i + 9] < -0.5f) s.roof = Mathf.Max(s.roof, terrain.MapHeight(e, n) - baseHeight);
             }
         }
         if (hall != null)

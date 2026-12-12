@@ -225,7 +225,7 @@ public static class RunTownLevels
         // The tunnels and halls: the street over each, and the ground at its mouths
         var tops = new List<int[]>();
         // The map's tunnels (tagged, not a wide opening): the street out of each mouth, and the cells over its middle
-        var levelTunnels = new List<(int[] a, int[] b, int[] mid, float len, int s, float[] ends)>();
+        var levelTunnels = new List<(int[] a, int[] b, int[] mid, float len, int s, float[] ends, float[] line)>();
         // Each tunnel's footprint (its number + 1) and where along it a cell lies: a link from the street over a tunnel to
         // a cell past its mouth is no link (that is the way under it, a level lower)
         var foot = new int[n];
@@ -247,16 +247,47 @@ public static class RunTownLevels
             float half = Math.Max(1.2f, Math.Min(20f, w / 2f));
             float ux = (bx - ax) / len, uz = (bz - az) / len;
             int sNo = s + 1;
-            Along(new[] { ax, az, bx, bz }, half, (k, t, d) => { if (t > 0.02f && t < 0.98f) foot[k] = sNo; });
-            Along(new[] { ax, az, bx, bz }, half + 2.5f, (k, t, d) => nearFoot[k] = true);
-            Along(new[] { ax - ux * res * 1.5f, az - uz * res * 1.5f, bx + ux * res * 1.5f, bz + uz * res * 1.5f }, half, (k, t, d) =>
+            // (a bent one: along its own line, its mouths facing the way its ends run)
+            bool bent = xy.Length > 4;
+            float ia = ux, ja = uz, ib = ux, jb = uz;
+            if (bent)
+            {
+                TvTown.EndWays(xy, out ia, out ja, out ib, out jb);
+                len = TvTown.Length(xy);
+            }
+            // Every cell within reach of it, and how far along it as a share of its length
+            void Over(float reachOut, Action<int, float, float> each)
+            {
+                if (!bent) { Along(new[] { ax, az, bx, bz }, reachOut, each); return; }
+                var best = new Dictionary<int, (float t, float d)>();
+                float done = 0f;
+                for (int q = 0; q + 3 < xy.Length; q += 2)
+                {
+                    float l = (float)Math.Sqrt((xy[q + 2] - xy[q]) * (xy[q + 2] - xy[q]) + (xy[q + 3] - xy[q + 1]) * (xy[q + 3] - xy[q + 1]));
+                    float from = done;
+                    Along(new[] { xy[q], xy[q + 1], xy[q + 2], xy[q + 3] }, reachOut, (k, t, d) =>
+                    {
+                        if (!best.TryGetValue(k, out var was) || d < was.d) best[k] = ((from + t * l) / len, d);
+                    });
+                    done += l;
+                }
+                foreach (var hit in best) each(hit.Key, hit.Value.t, hit.Value.d);
+            }
+            Over(half, (k, t, d) => { if (t > 0.02f && t < 0.98f) foot[k] = sNo; });
+            Over(half + 2.5f, (k, t, d) => nearFoot[k] = true);
+            if (bent)
+            {
+                Along(new[] { ax - ia * res * 1.5f, az - ja * res * 1.5f, ax, az }, half, (k, t, d) => { if (((float)E(k % C) - ax) * ia + ((float)N(k / C) - az) * ja < 0f) past.Add((k, sNo)); });
+                Along(new[] { bx, bz, bx + ib * res * 1.5f, bz + jb * res * 1.5f }, half, (k, t, d) => { if (((float)E(k % C) - bx) * ib + ((float)N(k / C) - bz) * jb > 0f) past.Add((k, sNo)); });
+            }
+            else Along(new[] { ax - ux * res * 1.5f, az - uz * res * 1.5f, bx + ux * res * 1.5f, bz + uz * res * 1.5f }, half, (k, t, d) =>
             {
                 float along = ((float)E(k % C) - ax) * ux + ((float)N(k / C) - az) * uz;
                 if (along < 0f || along > len) past.Add((k, sNo));
             });
             var top = new List<int>();
             int street = 0;
-            Along(new[] { ax, az, bx, bz }, half, (k, t, d) =>
+            Over(half, (k, t, d) =>
             {
                 if (t <= 0.2f || t >= 0.8f) return;
                 top.Add(k);
@@ -265,8 +296,8 @@ public static class RunTownLevels
             overWay.AddRange(top);
             foreach (float sign in new[] { -1f, 1f })
             {
-                float ex = sign < 0f ? ax : bx, ez = sign < 0f ? az : bz;
-                Along(new[] { ex + ux * sign * 2f, ez + uz * sign * 2f, ex + ux * sign * 4.5f, ez + uz * sign * 4.5f }, half * 0.7f, (k, t, d) => outWay.Add(k));
+                float ex = sign < 0f ? ax : bx, ez = sign < 0f ? az : bz, vx = sign < 0f ? ia : ib, vz = sign < 0f ? ja : jb;
+                Along(new[] { ex + vx * sign * 2f, ez + vz * sign * 2f, ex + vx * sign * 4.5f, ez + vz * sign * 4.5f }, half * 0.7f, (k, t, d) => outWay.Add(k));
             }
             // A wide opening under a bridge keeps the land under it as the contours give it (TvWorldBuilder.WideOpening)
             if (half > 4f && (flags & TvTown.TunnelTagged) != 0) continue;
@@ -274,21 +305,26 @@ public static class RunTownLevels
             {
                 var ma = new List<int>();
                 var mb = new List<int>();
-                Along(new[] { ax - ux * 6f, az - uz * 6f, ax - ux * 1.5f, az - uz * 1.5f }, half * 0.7f, (k, t, d) => { if (!wall[k] && kind[k] != House && kind[k] != Water) ma.Add(k); });
-                Along(new[] { bx + ux * 1.5f, bz + uz * 1.5f, bx + ux * 6f, bz + uz * 6f }, half * 0.7f, (k, t, d) => { if (!wall[k] && kind[k] != House && kind[k] != Water) mb.Add(k); });
+                Along(new[] { ax - ia * 6f, az - ja * 6f, ax - ia * 1.5f, az - ja * 1.5f }, half * 0.7f, (k, t, d) => { if (!wall[k] && kind[k] != House && kind[k] != Water) ma.Add(k); });
+                Along(new[] { bx + ib * 1.5f, bz + jb * 1.5f, bx + ib * 6f, bz + jb * 6f }, half * 0.7f, (k, t, d) => { if (!wall[k] && kind[k] != House && kind[k] != Water) mb.Add(k); });
                 // (stairs at a mouth or inside: a way that climbs on purpose, left to climb)
                 bool steps = false;
-                Along(new[] { ax - ux * 3f, az - uz * 3f, bx + ux * 3f, bz + uz * 3f }, half, (k, t, d) => { if (kind[k] == Stairs) steps = true; });
-                if (ma.Count > 0 && mb.Count > 0 && !steps) levelTunnels.Add((ma.ToArray(), mb.ToArray(), top.ToArray(), len, s, new[] { ax, az, bx, bz, ux, uz }));
+                Along(new[] { ax - ia * 3f, az - ja * 3f, bent ? ax : bx + ux * 3f, bent ? az : bz + uz * 3f }, half, (k, t, d) => { if (kind[k] == Stairs) steps = true; });
+                if (bent)
+                {
+                    Over(half, (k, t, d) => { if (kind[k] == Stairs) steps = true; });
+                    Along(new[] { bx, bz, bx + ib * 3f, bz + jb * 3f }, half, (k, t, d) => { if (kind[k] == Stairs) steps = true; });
+                }
+                if (ma.Count > 0 && mb.Count > 0 && !steps) levelTunnels.Add((ma.ToArray(), mb.ToArray(), top.ToArray(), len, s, new[] { ax, az, bx, bz, ux, uz }, xy));
             }
             // Only a street over it is lifted: a way under a house (the map's grey-white over a dotted tunnel) has the
             // house's own storey for its roof
             bool underHouse = street < top.Count / 2;
             foreach (float sign in new[] { -1f, 1f })
             {
-                float ex = sign < 0f ? ax : bx, ez = sign < 0f ? az : bz;
+                float ex = sign < 0f ? ax : bx, ez = sign < 0f ? az : bz, vx = sign < 0f ? ia : ib, vz = sign < 0f ? ja : jb;
                 var m = new List<int>();
-                Along(new[] { ex + ux * sign * 2f, ez + uz * sign * 2f, ex + ux * sign * 4.5f, ez + uz * sign * 4.5f }, half * 0.7f,
+                Along(new[] { ex + vx * sign * 2f, ez + vz * sign * 2f, ex + vx * sign * 4.5f, ez + vz * sign * 4.5f }, half * 0.7f,
                       (k, t, d) => { if (kind[k] != House && kind[k] != Water) m.Add(k); });
                 // The street over it near this mouth (a long tunnel climbs: 2026-12-11, ML test T0, a covered stair up under
                 // the end of the Carignano bridge, its upper mouth at the street beyond: the bridge over that mouth must
@@ -299,7 +335,7 @@ public static class RunTownLevels
                     float t0 = sign < 0f ? 1f / len : (len - 7f) / len, t1 = sign < 0f ? 7f / len : 1f - 1f / len;
                     // (and the street round it there, so the street is lifted as a whole, not a step at the tunnel's edge:
                     // 2026-12-11, Anders: "Jag vill ju ha det platt. Jag vill inte ha såna hack")
-                    Along(new[] { ax, az, bx, bz }, half + 6f, (k, t, d) => { if (t >= t0 && t <= t1 && Street(k) && !wall[k]) near.Add(k); });
+                    Over(half + 6f, (k, t, d) => { if (t >= t0 && t <= t1 && Street(k) && !wall[k]) near.Add(k); });
                 }
                 if (underHouse && near.Count < 3) continue;
                 int[] over = near.Count >= 3 ? near.ToArray() : top.ToArray();
@@ -731,6 +767,12 @@ public static class RunTownLevels
             // (only on the mouth's own side, from the tunnel's middle out: never round to the other side)
             float[] en = lt.ends;
             float mx = aHigh ? en[0] : en[2], mz = aHigh ? en[1] : en[3], sx = aHigh ? -en[4] : en[4], sz = aHigh ? -en[5] : en[5];
+            if (lt.line.Length > 4)
+            {
+                // (a bent one: out of that mouth the way it faces)
+                TvTown.EndWays(lt.line, out float ia, out float ja, out float ib, out float jb);
+                sx = aHigh ? -ia : ib; sz = aHigh ? -ja : jb;
+            }
             bool Out(int c) => ((float)E(c % C) - mx) * sx + ((float)N(c / C) - mz) * sz > -lt.len * 0.5f;
             float spread = drop / 0.08f;
             var dd = new float[n];
@@ -773,7 +815,22 @@ public static class RunTownLevels
                 if (lh == null) lh = (float[])g.h.Clone();
                 float y0 = Mean(h, lt.a), y1 = Mean(h, lt.b), L = Math.Max(1f, lt.len);
                 // (from 3 m out of one mouth to 3 m out of the other: under the deck the land, out of it the street)
-                Along(new[] { en[0] - en[4] * 3f, en[1] - en[5] * 3f, en[2] + en[4] * 3f, en[3] + en[5] * 3f }, 2.5f, (k, tt, d) =>
+                if (lt.line.Length > 4)
+                {
+                    float done = 0f;
+                    for (int s = 0; s + 3 < lt.line.Length; s += 2)
+                    {
+                        float l = (float)Math.Sqrt((lt.line[s + 2] - lt.line[s]) * (lt.line[s + 2] - lt.line[s]) + (lt.line[s + 3] - lt.line[s + 1]) * (lt.line[s + 3] - lt.line[s + 1])), from = done;
+                        Along(new[] { lt.line[s], lt.line[s + 1], lt.line[s + 2], lt.line[s + 3] }, 2.5f, (k, tt, d) =>
+                        {
+                            float y = y0 + (y1 - y0) * Math.Min(1f, (from + tt * l) / L);
+                            if (Bridge(k)) lh[k] = Math.Min(lh[k], y);
+                            else if (!wall[k] && kind[k] != Water) h[k] = Math.Min(h[k], y);
+                        });
+                        done += l;
+                    }
+                }
+                else Along(new[] { en[0] - en[4] * 3f, en[1] - en[5] * 3f, en[2] + en[4] * 3f, en[3] + en[5] * 3f }, 2.5f, (k, tt, d) =>
                 {
                     float t = Math.Max(0f, Math.Min(1f, (((float)E(k % C) - en[0]) * en[4] + ((float)N(k / C) - en[1]) * en[5]) / L));
                     float y = y0 + (y1 - y0) * t;

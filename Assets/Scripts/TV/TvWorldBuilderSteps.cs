@@ -106,12 +106,24 @@ public partial class TvWorldBuilder
                     if (!p.underHouse)
                         foreach (float tEnd in new[] { 0.6f, p.len - 0.6f })
                         {
+                            if (tEnd == 0.6f ? p.joinA : p.joinB) continue;     // a bend, not a mouth
                             id++;
                             // Only as far out as the raised road stands over the land (2026-11-25, Anders: a long
                             // straight wall of earth across the land beside the tunnel)
                             float mx = p.ax + p.ux * tEnd, mz = p.az + p.uz * tEnd;
                             float ra = p.wayA != null ? p.half + 40f : WingReach(p, tEnd, -1f), rb = p.wayB != null ? p.half + 40f : WingReach(p, tEnd, 1f);
-                            AddStep(mx + p.uz * ra, mz - p.ux * ra, mx - p.uz * rb, mz + p.ux * rb, id, true, 0);
+                            if (!p.Slant) { AddStep(mx + p.uz * ra, mz - p.ux * ra, mx - p.uz * rb, mz + p.ux * rb, id, true, 0); continue; }
+                            // (along the mouth at its slant, out to where the two mouths' lines would meet and straight on)
+                            float la = Math.Min(ra, p.skewReach), lb = Math.Min(rb, p.skewReach), inA = tEnd == 0.6f ? 0.6f : -0.6f;
+                            float[] On(float o)
+                            {
+                                float s = (tEnd == 0.6f ? p.SideFrom(o) : p.SideTo(o)) + inA;
+                                return new[] { p.ax + p.ux * s - p.uz * o, p.az + p.uz * s + p.ux * o };
+                            }
+                            float[] q0 = On(-ra), q1 = On(-la), q2 = On(lb), q3 = On(rb);
+                            if (ra > la) AddStep(q0[0], q0[1], q1[0], q1[1], id, true, 0, false, false, true);
+                            AddStep(q1[0], q1[1], q2[0], q2[1], id, true, 0, false, ra > la, rb > lb);
+                            if (rb > lb) AddStep(q2[0], q2[1], q3[0], q3[1], id, true, 0, false, true);
                         }
                     // The edges of its slab: the road beside it level right up to the slab, not sloping in under it
                     // (its face showed over the ground in a zigzag)
@@ -120,7 +132,8 @@ public partial class TvWorldBuilder
                         {
                             id++;
                             float o = (p.half + 1.8f) * side, ox0 = -p.uz * o, oz0 = p.ux * o;
-                            AddStep(p.ax + ox0, p.az + oz0, p.ax + p.ux * p.len + ox0, p.az + p.uz * p.len + oz0, id, true, 0, true);
+                            float s0 = p.SideFrom(o), s1 = p.SideTo(o);
+                            if (s1 > s0) AddStep(p.ax + p.ux * s0 + ox0, p.az + p.uz * s0 + oz0, p.ax + p.ux * s1 + ox0, p.az + p.uz * s1 + oz0, id, true, 0, true, p.joinA, p.joinB);
                         }
                     foreach (float side in new[] { -1f, 1f })
                     {
@@ -178,6 +191,8 @@ public partial class TvWorldBuilder
         SunkSteps(ref id);
         // The walls of the underpass halls (TvWorldBuilderHalls)
         HallSteps(ref id);
+        // The edges of the bridges (TvWorldBuilderBridgeDecks)
+        DeckEdgeSteps(ref id);
         // The passages under decks (TvWorldBuilderDecks)
         DeckSteps(ref id);
         // Each segment in the 4 m cells it passes near

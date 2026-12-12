@@ -752,10 +752,16 @@ public partial class TvWorldBuilder
         world.ground = F;
         if (tunnelPlans != null)
             foreach (TunnelPlan tp in tunnelPlans)
+            {
                 // (under a bridge deck the roof is not the floor plus one height: RunWorld reads only the roof, floor + rise)
+                // (the last two: 0 at a mouth; at a bend, where the tunnel goes on in its next stretch, 1 + how much of its
+                // floor and roof is level there)
                 world.tunnels.AddRange(tp.viaduct
-                    ? new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.roofA - TunnelRoof, tp.roofB - TunnelRoof, TunnelRoof, 0f, tp.tilt }
-                    : new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : 0f, 0f });
+                    ? new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.roofA - TunnelRoof, tp.roofB - TunnelRoof, TunnelRoof, 0f, tp.tilt, tp.joinA ? 1f : 0f, tp.joinB ? 1f : 0f }
+                    : new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : tp.hill ? -1f : 0f, 0f, tp.joinA ? 1f + tp.FlatA : 0f, tp.joinB ? 1f + tp.FlatB : 0f });
+                // (its mouths' slant: RunWorld counts along it between them, AlongSlant)
+                world.tunnels.Add(tp.skewA); world.tunnels.Add(tp.skewB); world.tunnels.Add(tp.skewReach);
+            }
         ExportHalls();
         if (input.chunkDetail)
         {
@@ -1970,7 +1976,7 @@ public partial class TvWorldBuilder
                 // height): else the ground at the deck's height showed through the deck as a zigzag strip
                 // (2026-11-23, Anders on the Tranås bridge)
                 float gy = F[k];
-                if (UnderBridgeDeck(x, z)) gy = float.IsNaN(lakeLevel[k]) ? gy - 1.6f : Math.Min(gy - 1.6f, lakeLevel[k] - 0.6f);
+                if (UnderBridgeDeck(x, z) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = float.IsNaN(lakeLevel[k]) ? gy - 1.6f : Math.Min(gy - 1.6f, lakeLevel[k] - 0.6f);
                 groundMesh.Vertex(x, gy, z, nx / nl, 1f / nl, nz / nl, c);
             }
         }
@@ -2017,7 +2023,7 @@ public partial class TvWorldBuilder
         // Under a bridge's deck the ground is drawn low (Ground): the deck's own height must not lift the water over
         // the deck (2026-11-23: blue patches on the Tranås bridge)
         var low = new float[N * N];
-        for (int k = 0; k < low.Length; k++) low[k] = UnderBridgeDeck(k % N - R, k / N - R) ? F[k] - 1.6f : F[k];
+        for (int k = 0; k < low.Length; k++) low[k] = UnderBridgeDeck(k % N - R, k / N - R) && !OnTunnelWay(k % N - R, k / N - R) && !RoadOverDeck(k % N - R, k / N - R) ? F[k] - 1.6f : F[k];
         for (int j = 0; j < N; j++)
         {
             for (int i = 0; i < N; i++)
@@ -3416,7 +3422,7 @@ public partial class TvWorldBuilder
         foreach (float sx in new[] { -1f, 0f, 1f })
             foreach (float sz in new[] { -1f, 0f, 1f })
             {
-                float h = H(CornerX(sx * hl, sz * hw), CornerZ(sx * hl, sz * hw));
+                float h = StandH(CornerX(sx * hl, sz * hw), CornerZ(sx * hl, sz * hw));
                 hi = Math.Max(hi, h);
                 lo = Math.Min(lo, h);
             }
@@ -3568,7 +3574,7 @@ public partial class TvWorldBuilder
             TvColor w = TvColor.Hex("#8f3426"), r = TvColor.Hex("#3a3634");
             foreach (int k in group)
             {
-                float x = cellX(k % cells), z = cellZ(k / cells), y = H(x, z);
+                float x = cellX(k % cells), z = cellZ(k / cells), y = StandH(x, z);
                 thingMesh.Add(Box(c + 0.02f, 3.2f, c + 0.02f, w), x, y - 0.6f, z, 1f, 1f, 1f, 0f);
                 thingMesh.Add(Box(c + 0.3f, 0.22f, c + 0.3f, r), x, y + 2.6f, z, 1f, 1f, 1f, 0f);
             }
@@ -3588,7 +3594,7 @@ public partial class TvWorldBuilder
         foreach (float su in new[] { -1f, 0f, 1f })
             foreach (float sv in new[] { -1f, 0f, 1f })
             {
-                float x = cx + ux * su * hl - uz * sv * hw, z = cz + uz * su * hl + ux * sv * hw, y = H(x, z);
+                float x = cx + ux * su * hl - uz * sv * hw, z = cz + uz * su * hl + ux * sv * hw, y = StandH(x, z);
                 lowest = Math.Min(lowest, y); highest = Math.Max(highest, y);
             }
         float floor = highest - lowest + 0.35f;           // the plinth takes up the slope
