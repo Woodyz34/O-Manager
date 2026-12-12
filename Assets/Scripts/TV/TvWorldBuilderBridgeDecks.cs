@@ -33,6 +33,7 @@ public partial class TvWorldBuilder
     {
         public double ox, oz;
         public float sx, sz, dx, dz, s0, s1, yA, yB;
+        public bool street;             // over open space: every roof is the street over it
         public bool fitted;             // a lone tunnel's: its roof fitted to the street, which stays the town's heights
         public List<float[]> knots = new List<float[]>();     // s, lo, hi; in order along the street
         public float lo, hi;                                    // its edges across at its widest
@@ -40,9 +41,6 @@ public partial class TvWorldBuilder
         // out from the end (NaN: no line of the map there); [end, side][metre]
         public readonly float[,][] past = new float[2, 2][];
         public const int Past = 20;
-        // Over open space: the ways under it between its tunnels, as more tunnels (ax, az, bx, bz, width; map metres),
-        // so the whole underside is open on pillars, not earth between the tunnels
-        public List<float[]> gaps = new List<float[]>();
         public bool bridge;     // over open space (its floors the land at the mouths); else an underpass, the road ramped up
         public List<ViaductTunnel> tunnels = new List<ViaductTunnel>();
         public float S(double x, double z) => (float)((x - ox) * sx + (z - oz) * sz);
@@ -329,20 +327,6 @@ public partial class TvWorldBuilder
                     raise = Math.Max(raise, fitA[i] + TunnelRoof - Deck(ax[i], az[i]));
                     raise = Math.Max(raise, fitB[i] + TunnelRoof - Deck(bx[i], bz[i]));
                 }
-            if (bridge)
-            {
-                // A mouth whose land stands high (stairs or a street landing there) lifts the whole deck, up to 3.5 m,
-                // rather than the way under it being dug a storey below that land (2026-12-11, Anders: "här ska hela
-                // bron lyftas då. Eller den första hallen ska sänkas. Eller göra något mittemellan")
-                foreach (int i in m)
-                {
-                    raise = Math.Max(raise, Out(i, true) + TunnelRoof + 0.3f - Deck(ax[i], az[i]));
-                    raise = Math.Max(raise, Out(i, false) + TunnelRoof + 0.3f - Deck(bx[i], bz[i]));
-                }
-                // (At most 1 m: the town's heights already fit the street to its stairs and mouths, RunTownLevels; a bigger
-                // lift stood up as a hump in the street over the bridge, 2026-12-11, Anders at 2878,1541)
-                raise = Math.Min(raise, 1f);
-            }
             yA += raise; yB += raise;
             var deck = new ViaductDeck { ox = ox, oz = oz, sx = sx, sz = sz, dx = dx / dl, dz = dz / dl, s0 = s0, s1 = s1, yA = yA, yB = yB, bridge = bridge };
             var knots = new List<float[]>();
@@ -352,7 +336,16 @@ public partial class TvWorldBuilder
                 // The deck climbs along the street: across this tunnel, as much as the street runs that way
                 float loneTilt = float.NaN;
                 float tilt = (yB - yA) / Math.Max(0.5f, s1 - s0) * (-uz[i] * sx + ux[i] * sz);
-                if (m.Count == 1 && half[i] <= 4f)
+                // Over open space each tunnel's roof is the street over it, as the town's heights have it: one even slope from end
+                // to end of the bridge (RunTownLevels), so roofs and street are one surface (2026-12-12, Anders: "där tunneln är
+                // ... ska ju vara samma höjd som marken är emellan ... det får gärna vara lutning, men det ska inte vara buckligt")
+                if (bridge && !(m.Count == 1 && half[i] <= 4f))
+                {
+                    double[] P = PlaneOver(i);
+                    if (P != null) { ra = (float)P[0]; rb = (float)(P[0] + P[1] * len[i]); loneTilt = (float)P[2]; }
+                    deck.street = true;
+                }
+                else if (m.Count == 1 && half[i] <= 4f)
                 {
                     // A lone one: the way over it may run along it (ML test, T0: a bridge from the street into a house),
                     // so the street meets it at the same level (2026-12-11, Anders: "det får inte vara 1 meter hack i
@@ -391,41 +384,8 @@ public partial class TvWorldBuilder
             deck.knots = knots;
             if (!deck.fitted) EdgesOnTheMap(deck, town, layer);
             knots = deck.knots;
-            if (bridge)
-            {
-                // The open space between neighbouring tunnels (2026-12-11, Anders at the bridge: earth between the
-                // tunnels "ser ut som en sopptipp. Ska det inte vara en tunnel här också?")
-                var order = new List<int>(m);
-                order.Sort((p, q) => deck.S((ax[p] + bx[p]) / 2.0, (az[p] + bz[p]) / 2.0).CompareTo(deck.S((ax[q] + bx[q]) / 2.0, (az[q] + bz[q]) / 2.0)));
-                for (int k = 0; k + 1 < order.Count; k++)
-                {
-                    int i = order[k], j = order[k + 1];
-                    // Between the two: along their mean direction, from the middle of their mouths on one side to the
-                    // middle of those on the other, as wide as the narrower end leaves room
-                    bool flip = ux[i] * ux[j] + uz[i] * uz[j] < 0f;
-                    double jax = flip ? bx[j] : ax[j], jaz = flip ? bz[j] : az[j], jbx = flip ? ax[j] : bx[j], jbz = flip ? az[j] : bz[j];
-                    double gax = (ax[i] + jax) / 2.0, gaz = (az[i] + jaz) / 2.0, gbx = (bx[i] + jbx) / 2.0, gbz = (bz[i] + jbz) / 2.0;
-                    float gx = (float)(gbx - gax), gz = (float)(gbz - gaz), gl = (float)Math.Sqrt(gx * gx + gz * gz);
-                    if (gl < 2f) continue;
-                    gx /= gl; gz /= gl;
-                    float wa = Math.Abs((float)((jax - ax[i]) * -gz + (jaz - az[i]) * gx)), wb = Math.Abs((float)((jbx - bx[i]) * -gz + (jbz - bz[i]) * gx));
-                    float gh = (Math.Min(wa, wb) - half[i] - half[j] - 0.8f) / 2f - 0.2f;
-                    if (gh < 1.2f) continue;
-                    deck.gaps.Add(new[] { (float)gax, (float)gaz, (float)gbx, (float)gbz, gh * 2f + 0.4f });
-                    float ra = Deck(gax, gaz), rb = Deck(gbx, gbz);
-                    float ga = GapOut(heights, gax, gaz, -gx, -gz, gh), gb = GapOut(heights, gbx, gbz, gx, gz, gh);
-                    var vt = new ViaductTunnel
-                    {
-                        ae = gax, an = gaz, be = gbx, bn = gbz, roofA = ra, roofB = rb, bridge = true,
-                        floorA = Math.Min(ga, ra - TunnelRoof), floorB = Math.Min(gb, rb - TunnelRoof),
-                        closedA = ga > ra - ViaductClosed, closedB = gb > rb - ViaductClosed
-                    };
-                    float glen = gl;
-                    if (vt.closedA && !vt.closedB) vt.floorA = Math.Min(vt.floorA, vt.floorB + glen * 0.125f);
-                    if (vt.closedB && !vt.closedA) vt.floorB = Math.Min(vt.floorB, vt.floorA + glen * 0.125f);
-                    deck.tunnels.Add(vt);
-                }
-            }
+            // (No way between two openings but those the map draws: what is between them is the bridge's solid pier, 2026-12-12,
+            // Anders: "stängt där det är mur")
             deck.lo = float.MaxValue; deck.hi = float.MinValue;
             foreach (float[] k in knots) { deck.lo = Math.Min(deck.lo, k[1]); deck.hi = Math.Max(deck.hi, k[2]); }
             result.Add(deck);
@@ -556,29 +516,10 @@ public partial class TvWorldBuilder
                     if (a.Length < 5 || a[e + 2] > 0.5f && b[e + 2] > 0.5f) continue;
                     float ax = (float)(d.ox + d.sx * a[0] + d.dx * a[e] - input.centerE), az = (float)(d.oz + d.sz * a[0] + d.dz * a[e] - input.centerN);
                     float bx = (float)(d.ox + d.sx * b[0] + d.dx * b[e] - input.centerE), bz = (float)(d.oz + d.sz * b[0] + d.dz * b[e] - input.centerN);
-                    AddStep(ax, az, bx, bz, id, true, 0, true, i > 0, i + 2 < d.knots.Count);
+                    AddStep(ax, az, bx, bz, id, true, 0, true, i > 0 || d.street, i + 2 < d.knots.Count || d.street);
                 }
             }
         }
-    }
-
-    // The land just outside a mouth at ex, ez, the way going on out (ux, uz)
-    static float GapOut(TvHeights heights, double ex, double ez, float ux, float uz, float half)
-    {
-        var ys = new List<float>();
-        for (float d = 2f; d <= 4f; d += 1f)
-            for (float o = -0.5f; o <= 0.5f; o += 0.5f)
-                ys.Add(heights.At(ex + ux * d - uz * half * o, ez + uz * d + ux * half * o));
-        return Median(ys);
-    }
-
-    // The ways under a bridge between its tunnels, as the town's tunnel lines (TownLines): built and walked as tunnels
-    IEnumerable<float[]> ViaductGaps()
-    {
-        List<ViaductDeck> v = Viaducts();
-        if (v == null) yield break;
-        foreach (ViaductDeck d in v)
-            foreach (float[] g in d.gaps) yield return g;
     }
 
     static float Median(List<float> ys)
@@ -615,6 +556,7 @@ public partial class TvWorldBuilder
                 p.fb = t.floorB - baseHeight;
                 p.viaductBridge = t.bridge;
                 p.viaductFitted = d.fitted;
+                p.onStreet = d.fitted || d.street;
                 // No mouth is walled up (2026-12-11, Anders: the concrete wall across the closed east mouth is not on the
                 // map): a high bank outside one is climbed by the mouth's ramp, its floor already rising 1 in 8 to it
                 p.closedA = p.closedB = false;
@@ -645,6 +587,7 @@ public partial class TvWorldBuilder
                     p.viaduct = true;
                     p.viaductBridge = t.bridge;
                     p.viaductFitted = d.fitted;
+                    p.onStreet = d.fitted || d.street;
                     p.underHouse = p.closedA = p.closedB = false;
                     p.wayA = p.wayB = null;
                     p.roofA = Roof(p.ax, p.az);
@@ -676,6 +619,7 @@ public partial class TvWorldBuilder
             foreach (ViaductTunnel t in d.tunnels)
                 if (Math.Abs(t.ae - input.centerE) < R + 80 && Math.Abs(t.an - input.centerN) < R + 80) near = true;
             if (!near) continue;
+            if (d.street) { StreetOverBridge(d); continue; }
             float k0 = d.knots[0][0], k1 = d.knots[d.knots.Count - 1][0];
             for (int k = 0; k < N * N; k++)
             {
@@ -703,6 +647,96 @@ public partial class TvWorldBuilder
         }
     }
 
+    // The street on a bridge over open space is the town's own, at its full height right out to the bridge's edges, and the
+    // land under it at its own right up to them: the heights' cells lie across the edge, half the one and half the other
+    void StreetOverBridge(ViaductDeck d)
+    {
+        const float In = 3.2f, Out = 4.2f;
+        for (int k = 0; k < N * N; k++)
+        {
+            float x = k % N - R, z = k / N - R;
+            double e = input.centerE + x, n = input.centerN + z;
+            float s = d.S(e, n), across = d.Across(e, n);
+            if (across < d.lo - 8f || across > d.hi + 8f || !d.Edges(s, out float lo, out float hi)) continue;
+            float Level(float a) => Plain(x + d.dx * (a - across), z + d.dz * (a - across));
+            if (across >= lo && across <= hi)
+            {
+                float a = hi - lo < 2f * In ? (lo + hi) / 2f : Math.Max(lo + In, Math.Min(hi - In, across));
+                if (a != across) F[k] = Math.Max(F[k], Level(a));
+                if (roadLevel == null) { roadLevel = new float[N * N]; for (int i = 0; i < roadLevel.Length; i++) roadLevel[i] = -9f; }
+                roadLevel[k] = Math.Max(roadLevel[k], Math.Max(0.02f, Math.Min(across - lo, hi - across)));
+                continue;
+            }
+            float off = across < lo ? lo - across : across - hi;
+            if (off > Out - 1f || StairDist(x, z) < 0.5f || Base(CellAt(x, z)) == MapImport.WorldCell.Building) continue;
+            float far = across < lo ? lo - Out : hi + Out;
+            float fx = x + d.dx * (far - across), fz = z + d.dz * (far - across);
+            if (AcrossWall(x, z, fx, fz)) continue;
+            float y = Level(far);
+            if (y < F[k] - 0.3f && y < Level((lo + hi) / 2f) - 1f) F[k] = y;
+        }
+    }
+
+    // The street's height on a bridge, read in from its edges
+    float StreetOn(ViaductDeck d, float x, float z)
+    {
+        const float In = 3.2f;
+        float s = d.S(input.centerE + x, input.centerN + z), across = d.Across(input.centerE + x, input.centerN + z);
+        if (!d.Edges(s, out float lo, out float hi)) return Plain(x, z);
+        float a = hi - lo < 2f * In ? (lo + hi) / 2f : Math.Max(lo + In, Math.Min(hi - In, across));
+        return Plain(x + d.dx * (a - across), z + d.dz * (a - across));
+    }
+
+    // A tunnel's floor at a point of it
+    float FloorOn(TunnelPlan p, float x, float z)
+    {
+        float dx = x - p.ax, dz = z - p.az, t = Math.Max(0f, Math.Min(p.len, p.Along(dx * p.ux + dz * p.uz, -dx * p.uz + dz * p.ux)));
+        return WideOpening(p) ? Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - WideRoom) : p.FloorAt(t);
+    }
+
+    static bool OnWallLine(TunnelPlan p, float x, float z)
+        => p != null && Math.Abs(Math.Abs(-(x - p.ax) * p.uz + (z - p.az) * p.ux) - p.half - WallMid) < 0.03f;
+
+    // A piece of the ground cut by several lines at a bridge (a pier's corner, the end of a wall) may have no corner of its
+    // own to take its height from, and took a neighbour's: a pit in the street, a spike in a mouth. The new corners of each
+    // piece lie where the piece is: in a tunnel on its floor, on the bridge at its street
+    void BridgeLevels(List<PV> piece)
+    {
+        if (tunnelPlans == null || tunnelPlans.Count == 0) return;
+        float cx = 0f, cz = 0f;
+        foreach (PV v in piece) { cx += v.x; cz += v.z; }
+        cx /= piece.Count; cz /= piece.Count;
+        TunnelPlan at = null, beside = null;
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            if (p.sunk || p.deck != null || !p.onStreet) continue;
+            float dx = cx - p.ax, dz = cz - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o);
+            if (t < 0f || t > p.len) continue;
+            if (Math.Abs(o) <= p.half + WallMid) { at = p; break; }
+            if (Math.Abs(o) <= p.half + 1.8f && t > 0.3f && t < p.len - 0.3f) beside = p;
+        }
+        ViaductDeck on = null;
+        if (at == null && Viaducts() is List<ViaductDeck> decks)
+            foreach (ViaductDeck d in decks)
+                if (d.street && d.Edges(d.S(input.centerE + cx, input.centerN + cz), out float lo, out float hi))
+                {
+                    float across = d.Across(input.centerE + cx, input.centerN + cz);
+                    if (across >= lo && across <= hi) { on = d; break; }
+                }
+        if (at == null && on == null && beside == null) return;
+        for (int i = 0; i < piece.Count; i++)
+        {
+            PV v = piece[i];
+            // (the ground's own corner only where it stands on a tunnel's wall line: it has one side's height, not both)
+            if (v.idx >= 0 && !OnWallLine(at ?? beside, v.x, v.z)) continue;
+            float y = at != null ? FloorOn(at, v.x, v.z) : on != null ? StreetOn(on, v.x, v.z) : StreetTop(beside, v.x, v.z);
+            // (only one that is wrong: a few centimetres moved would open a crack to the ground beside it)
+            if (Math.Abs(v.y - y) < 0.4f) continue;
+            v.y = y; v.idx = -1;
+            piece[i] = v;
+        }
+    }
+
     // A closed mouth under a bridge deck: a concrete wall across it from the floor up under the deck, so the way under
     // the bridge does not climb out onto the hillside and up to the street (the map's dashed line: "stopp där")
     void ClosedMouths(TunnelPlan p, float W, TvColor concrete)
@@ -726,41 +760,6 @@ public partial class TvWorldBuilder
                 float x = mx + nx * a, z = mz + nz * a;
                 if (Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = 0.35f });
             }
-        }
-    }
-
-    // A bridge's deck as a street (2026-12-11, Anders on the deck: "den ser ju inte alls ut som en fin bro/väg"): one
-    // even asphalt over the whole deck, its tunnels' slabs and the ground between alike, with a concrete parapet along
-    // each edge where the land falls away beside it (the runner stays on the street)
-    void ViaductDecking(TvColor concrete)
-    {
-        List<ViaductDeck> v = Viaducts();
-        if (v == null) return;
-        foreach (ViaductDeck d in v)
-        {
-            if (!d.bridge || d.knots.Count == 0) continue;
-            float k0 = d.knots[0][0], k1 = d.knots[d.knots.Count - 1][0];
-            float[] prevLo = null, prevHi = null;
-            float prevTop = 0f;
-            for (float s = k0; s <= k1 + 0.01f; s += 1f)
-            {
-                if (!d.Edges(s, out float lo, out float hi) || hi - lo < 1f) continue;
-                float top = d.Height(s) - baseHeight;
-                // The asphalt: one strip over the whole deck, a hair over its ground and its tunnels' slabs
-                float[] pLo = { (float)(d.ox + d.sx * s + d.dx * lo - input.centerE), (float)(d.oz + d.sz * s + d.dz * lo - input.centerN) };
-                float[] pHi = { (float)(d.ox + d.sx * s + d.dx * hi - input.centerE), (float)(d.oz + d.sz * s + d.dz * hi - input.centerN) };
-                if (prevLo != null && Inside((pLo[0] + pHi[0] + prevLo[0] + prevHi[0]) / 4f, (pLo[1] + pHi[1] + prevLo[1] + prevHi[1]) / 4f, 0f))
-                {
-                    TvMesh m = townBuiltMesh;
-                    TvColor c = AsphaltA.Shade(0.8f);
-                    int i0 = m.Vertex(prevLo[0], prevTop + 0.08f, prevLo[1], 0f, 1f, 0f, c), i1 = m.Vertex(prevHi[0], prevTop + 0.08f, prevHi[1], 0f, 1f, 0f, c);
-                    int i2 = m.Vertex(pHi[0], top + 0.08f, pHi[1], 0f, 1f, 0f, c), i3 = m.Vertex(pLo[0], top + 0.08f, pLo[1], 0f, 1f, 0f, c);
-                    m.triangles.AddRange(new[] { i0, i1, i2, i0, i2, i3, i0, i2, i1, i0, i3, i2 });
-                }
-                prevLo = pLo; prevHi = pHi; prevTop = top;
-            }
-            // (No parapets of its own: they stood along the tunnels' ends, at angles; the map's walls along the bridge are
-            // built as the town's walls, straight. 2026-12-11, Anders: "väggarna är fortfarande vinklade")
         }
     }
 

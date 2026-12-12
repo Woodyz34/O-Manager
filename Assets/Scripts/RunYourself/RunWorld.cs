@@ -773,6 +773,14 @@ public class RunWorld : MonoBehaviour
 
     const float DeckBand = 2.4f;
 
+    // The ground over a tunnel's roof: through a hill the land, however high; under a street the town's own street, drawn
+    // just over the roof laid straight under it (TvWorldBuilder.StreetTop)
+    float OverRoof(float roof, bool street, double e, double n)
+    {
+        float land = terrain.MapHeight(e, n) - baseHeight;
+        return Mathf.Max(roof, street ? Mathf.Min(roof + TvWorldBuilder.StreetOver, land) : land);
+    }
+
     public TunnelSpot Tunnel(double e, double n)
     {
         var s = new TunnelSpot();
@@ -817,14 +825,14 @@ public class RunWorld : MonoBehaviour
                 s.skewA = t[i + 13]; s.skewB = t[i + 14]; s.skewReach = t[i + 15];
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], share) + t[i + 8] + t[i + 10] * left;
                 // (through a hill: the land over it)
-                if (t[i + 9] < -0.5f) s.roof = Mathf.Max(s.roof, terrain.MapHeight(e, n) - baseHeight);
+                if (t[i + 9] < -0.5f) s.roof = OverRoof(s.roof, t[i + 9] < -1.5f, e, n);
                 return s;
             }
             if (!deck && hall == null && across <= half + 1.9f)
             {
                 s.slab = true;
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], share) + t[i + 8] + t[i + 10] * Mathf.Clamp(left, -half - 1.6f, half + 1.6f);
-                if (t[i + 9] < -0.5f) s.roof = Mathf.Max(s.roof, terrain.MapHeight(e, n) - baseHeight);
+                if (t[i + 9] < -0.5f) s.roof = OverRoof(s.roof, t[i + 9] < -1.5f, e, n);
             }
         }
         if (hall != null)

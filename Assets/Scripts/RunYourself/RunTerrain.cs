@@ -574,7 +574,10 @@ public class RunTerrain
 
     // On top of a forest map's tunnel: closed as the map has it there (an out-of-bounds strip along the railway), though
     // the way under is open (RunPlayer.TunnelBlocks)
-    public bool RoofClosed(double e, double n) => forestTunnels && At(e, n, false).blocked;
+    // In a town: a forbidden area drawn on the street over the way (2026-12-12, Anders on the ML test map at 3378,1830, solid
+    // purple on a bridge: "förbjudet på övervåningen och undervåningen kan man springa igenom")
+    public bool RoofClosed(double e, double n) => forestTunnels ? At(e, n, false).blocked
+        : gardens != null && gardens.Inside(e, n, WorldAreaKind.OutOfBounds);
 
     // True when a runner reach metres wide cannot stand here: impassable ground, an impassable cliff, a high fence or wall
     public bool Blocked(double e, double n, float reach)

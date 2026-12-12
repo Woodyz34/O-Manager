@@ -702,7 +702,17 @@ public static class RunTownLevels
                     foreach (int q in new[] { k - 1, k + 1, k - C, k + C })
                         if (q > 0 && q < n && comp[q] == 0 && OnDeck(q)) { comp[q] = 1; stack.Push(q); }
                 }
-                if (cells.Count < 12 || (ihi - ilo) * res > 200f || (jhi - jlo) * res > 200f) continue;
+                if (cells.Count < 12) continue;
+                // Longer than wide: a street along its own line, however it bends: level across, and one even slope along it
+                // (2026-12-12, Anders on the Carignano bridge: "det får gärna vara lutning, men det ska inte vara buckligt"; a
+                // plane through the whole of it leaned 8 % across the street, where the bridge bends)
+                if (AlongBridge(cells, h, C, R, res))
+                {
+                    foreach (int k in cells) comp[k] = 2;
+                    planes++;
+                    continue;
+                }
+                if ((ihi - ilo) * res > 200f || (jhi - jlo) * res > 200f) continue;
                 // Least squares: h = a + b x + c y
                 double ox = ilo, oy = jlo, s1 = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0, sz = 0, sxz = 0, syz = 0;
                 foreach (int k in cells)
@@ -871,7 +881,119 @@ public static class RunTownLevels
         }
         log?.Invoke($"biggest change at {E(at % C):0},{N(at / C):0} ({kind[at]}), {over2} cells moved over 2 m");
         log?.Invoke($"town levels: {active.Count} cells worked out, {tops.Count} tunnel and hall mouths ({lifted} short of room at first), biggest change {moved:0.0} m");
-        return new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h, land = lh == null ? g : new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = g.rows, cols = g.cols, h = lh } };
+        var made = new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = R, cols = C, h = h, land = lh == null ? g : new TvHeights { cell = g.cell, minx = g.minx, miny = g.miny, rows = g.rows, cols = g.cols, h = lh } };
+        made.landings = RunLandings.Find(made, layer, town, log);
+        return made;
+    }
+
+    // A bridge's street levelled along its own line: how far along it each cell lies (counted through the street itself, from
+    // its one end), and at each metre along it one height, the straight line through the heights some 12 m either way.
+    // False: no long street, or no one bridge (its heights far from any such line)
+    static bool AlongBridge(List<int> cells, float[] h, int C, int R, float res)
+    {
+        var at = new Dictionary<int, int>(cells.Count);
+        for (int i = 0; i < cells.Count; i++) at[cells[i]] = i;
+        float[] From(int start, out int far)
+        {
+            var d = new float[cells.Count];
+            for (int i = 0; i < d.Length; i++) d[i] = float.MaxValue;
+            d[start] = 0f;
+            var q = new Queue<int>();
+            q.Enqueue(start);
+            while (q.Count > 0)
+            {
+                int i = q.Dequeue(), k = cells[i];
+                for (int dj = -1; dj <= 1; dj++)
+                    for (int di = -1; di <= 1; di++)
+                    {
+                        if (di == 0 && dj == 0 || !at.TryGetValue(k + dj * C + di, out int o)) continue;
+                        float v = d[i] + (di != 0 && dj != 0 ? 1.41421f : 1f) * res;
+                        if (v < d[o] - 1e-4f) { d[o] = v; q.Enqueue(o); }
+                    }
+            }
+            far = start;
+            for (int i = 0; i < d.Length; i++) if (d[i] != float.MaxValue && d[i] > d[far]) far = i;
+            return d;
+        }
+        From(0, out int endA);
+        From(endA, out int endB);
+        // Straight on across the street: not the rings of one end's distance, but the middle line's nearest point
+        float[] da = From(endA, out _), db = From(endB, out _);
+        float len = da[endB];
+        float width = cells.Count * res * res / Math.Max(1f, len);
+        if (len < 2f * width || len < 12f) return false;
+        int bins = (int)Math.Ceiling(len / res) + 1;
+        double[] mx = new double[bins], my = new double[bins], mc = new double[bins];
+        var along = new float[cells.Count];
+        for (int i = 0; i < cells.Count; i++)
+        {
+            if (da[i] == float.MaxValue) return false;
+            along[i] = Math.Max(0f, Math.Min(len, (da[i] - db[i] + len) / 2f));
+        }
+        // The middle line, smooth, and each cell's place along it
+        for (int round = 0; round < 3; round++)
+        {
+            for (int b = 0; b < bins; b++)
+            {
+                double w = 0, x = 0, y = 0, wb = 0, xb = 0, yb = 0, wbb = 0;
+                for (int i = 0; i < cells.Count; i++)
+                {
+                    double u = (along[i] - b * res) / 8.0;
+                    if (u > 3 || u < -3) continue;
+                    double g = Math.Exp(-u * u);
+                    w += g; wb += g * u; wbb += g * u * u;
+                    x += g * (cells[i] % C); xb += g * u * (cells[i] % C); y += g * (cells[i] / C); yb += g * u * (cells[i] / C);
+                }
+                double det = w * wbb - wb * wb;
+                mx[b] = det > 1e-6 ? (x * wbb - xb * wb) / det : x / Math.Max(1e-9, w);
+                my[b] = det > 1e-6 ? (y * wbb - yb * wb) / det : y / Math.Max(1e-9, w);
+            }
+            for (int b = 1; b < bins; b++) mc[b] = mc[b - 1] + Math.Sqrt((mx[b] - mx[b - 1]) * (mx[b] - mx[b - 1]) + (my[b] - my[b - 1]) * (my[b] - my[b - 1])) * res;
+            for (int i = 0; i < cells.Count; i++)
+            {
+                double best = double.MaxValue, px = cells[i] % C, py = cells[i] / C;
+                float was = along[i];
+                for (int b = 0; b + 1 < bins; b++)
+                {
+                    if (Math.Abs(b * res - was) > width + 10f) continue;
+                    double vx = mx[b + 1] - mx[b], vy = my[b + 1] - my[b], l2 = vx * vx + vy * vy;
+                    if (l2 < 1e-9) continue;
+                    double t = ((px - mx[b]) * vx + (py - my[b]) * vy) / l2;
+                    if (b > 0) t = Math.Max(0, t);
+                    if (b + 2 < bins) t = Math.Min(1, t);
+                    double ex = mx[b] + vx * t - px, ey = my[b] + vy * t - py, d = ex * ex + ey * ey;
+                    if (d < best) { best = d; along[i] = (float)(b + t) * res; }
+                }
+            }
+        }
+        float lo = float.MaxValue, hi = float.MinValue;
+        foreach (float a in along) { lo = Math.Min(lo, a); hi = Math.Max(hi, a); }
+        int n = (int)Math.Ceiling((hi - lo) / res) + 1;
+        var p = new float[n];
+        for (int b = 0; b < n; b++)
+        {
+            double w = 0, wb = 0, wbb = 0, z = 0, zb = 0;
+            for (int i = 0; i < cells.Count; i++)
+            {
+                double u = (along[i] - lo - b * res) / 12.0;
+                if (u > 3 || u < -3) continue;
+                double g = Math.Exp(-u * u);
+                w += g; wb += g * u; wbb += g * u * u; z += g * h[cells[i]]; zb += g * u * h[cells[i]];
+            }
+            double det = w * wbb - wb * wb;
+            p[b] = (float)(det > 1e-6 ? (z * wbb - zb * wb) / det : z / Math.Max(1e-9, w));
+        }
+        float Y(float a)
+        {
+            float t = (a - lo) / res;
+            int b = Math.Max(0, Math.Min(n - 2, (int)t));
+            return p[b] + (p[b + 1] - p[b]) * Math.Max(0f, Math.Min(1f, t - b));
+        }
+        double rms = 0;
+        for (int i = 0; i < cells.Count; i++) { double d = h[cells[i]] - Y(along[i]); rms += d * d; }
+        if (Math.Sqrt(rms / cells.Count) > 1.2) return false;
+        for (int i = 0; i < cells.Count; i++) h[cells[i]] = Y(along[i]);
+        return true;
     }
 
     static double Det3(double[,] m) => m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])

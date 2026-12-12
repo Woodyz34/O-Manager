@@ -236,7 +236,7 @@ public partial class TvWorldBuilder
         TownLines();
         WallSegments();
         // Retaining walls first: the stairs then see the ground as it stands by the walls
-        if (input.town != null) { WallSteps(); LevelBays(); }
+        if (input.town != null) { WallSteps(); LevelBays(); StreetCorners(); LandingHeights(); }
         var plans = new List<StairPlan>();
         foreach (var l in townLines)
         {
@@ -427,6 +427,12 @@ public partial class TvWorldBuilder
     // An opening under a bridge wider than a street (ML test: the 15 m one under the Carignano bridge)
     static bool WideOpening(TunnelPlan p) => p.viaduct && p.half > 4f;
 
+    // The ground is cut along the middle of a tunnel's walls: its floor right up to the line, the street over it from the
+    // line on, the step hidden in the wall (2026-12-12, Anders under the bridge: "det är mycket skräp på kanterna": the floor
+    // rose to the street over a metre behind the wall, in a zigzag that stuck out through it)
+    public const float WallMid = 0.2f;
+    const float SlabWing = 0.45f;            // the slab reaches just over its walls
+    const float WideRoom = 3.2f;             // a wide one's floor at least this far under its roof
     public const float TunnelRoof = 3.4f;     // the roof's top over the floor: the walls are 2.8 m, the slab 0.6 m
 
     class TunnelPlan
@@ -479,6 +485,7 @@ public partial class TvWorldBuilder
         public float rise = TunnelRoof;
         public float RoofAt(float t) => viaduct ? roofA + (roofB - roofA) * Math.Max(0f, Math.Min(1f, t / Math.Max(0.1f, len))) : FloorAt(t) + rise;
         // Under a bridge deck (TvWorldBuilderBridgeDecks): its roof the deck at each mouth, its floor the land there
+        public bool onStreet;           // its roof is the town's own street over it (StreetTop)
         public bool viaduct, viaductBridge, viaductFitted, closedA, closedB;   // closed: the land outside the mouth as high as the deck
         public float roofA, roofB;
         // Its roof's rise for each metre across, to the left (a bridge deck climbing across it: 2026-12-11, Anders: "Jag
@@ -750,18 +757,18 @@ public partial class TvWorldBuilder
         foreach (TunnelPlan p in tunnelPlans)
         {
             if (p.sunk || p.deck != null) continue;
-            ForNear(p.ax, p.az, p.ax + p.ux * p.len, p.az + p.uz * p.len, p.half + 0.7f, (k, d, qx, qz) =>
+            ForNear(p.ax, p.az, p.ax + p.ux * p.len, p.az + p.uz * p.len, p.half + WallMid + 0.1f, (k, d, qx, qz) =>
             {
                 float x = k % N - R, z = k / N - R, dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o), a = Math.Abs(o);
-                if (t < 0f || t > p.len || a > p.half + 0.6f) return;
+                if (t < 0f || t > p.len || a > p.half + WallMid) return;
                 // (two ways crossing at different heights: as they were)
                 foreach (TunnelPlan q in tunnelPlans)
                 {
                     if (q == p || q.bent != null && q.bent == p.bent) continue;
                     float ex = x - q.ax, ez = z - q.az, eo = -ex * q.uz + ez * q.ux, et = q.Along(ex * q.ux + ez * q.uz, eo);
-                    if (et >= 0f && et <= q.len && Math.Abs(eo) <= q.half + 0.6f) return;
+                    if (et >= 0f && et <= q.len && Math.Abs(eo) <= q.half + WallMid) return;
                 }
-                float floor = WideOpening(p) ? Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - 0.6f) : p.FloorAt(t);
+                float floor = WideOpening(p) ? Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - WideRoom) : p.FloorAt(t);
                 // (a straight one: the way easing down to another's mouth just outside its own stays)
                 F[k] = p.bent != null ? floor : Math.Min(F[k], floor);
             });
@@ -1715,7 +1722,7 @@ public partial class TvWorldBuilder
                     // (the land as the contours give it: the town's heights there are the bridge's deck over it)
                     // (flat across: the land along its middle; 2026-12-11, Anders under the Carignano bridge: "Hela det här
                     // området ska vara öppet ... jättefint platt golv")
-                    if (under && a <= p.half + 0.6f) F[k] = Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - 0.6f);
+                    if (under && a <= p.half + WallMid) F[k] = Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - WideRoom);
                     if (!under && (t < 0f ? p.joinA : p.joinB)) return;
                     if (!under && a <= p.half + 0.5f && !(t < 0f ? p.closedA : p.closedB))
                     {
@@ -1727,16 +1734,16 @@ public partial class TvWorldBuilder
                         float end = t < 0f ? 0f : p.len, dir = t < 0f ? -1f : 1f;
                         float own = t < 0f ? p.SideFrom(across) : p.SideTo(across), mx = p.ax + p.ux * own, mz = p.az + p.uz * own;
                         if (AcrossWall(mx - p.uz * across, mz + p.ux * across, x, z)) return;
-                        float level = Math.Min(LandHeight(p.ax + p.ux * end, p.az + p.uz * end), p.RoofAt(end) - 0.6f);
+                        float level = Math.Min(LandHeight(p.ax + p.ux * end, p.az + p.uz * end), p.RoofAt(end) - WideRoom);
                         float land = Plain(x + p.ux * dir * (4f - off), z + p.uz * dir * (4f - off));
                         float y = Lerp(level, Math.Min(F[k], Math.Max(level, land)), Sm(0.5f, 4f, off));
                         // (stairs down past it: the bank beside them, down to that floor at the mouth)
                         F[k] = Math.Max(y, Lerp(level, BankBeside(x, z), Sm(0f, 2f, off)));
                         return;
                     }
-                    if (a <= p.half + 0.6f || !under) return;
+                    if (a <= p.half + WallMid || !under) return;
                 }
-                if (under && a <= p.half + 0.6f) { F[k] = floor; return; }
+                if (under && a <= p.half + WallMid) { F[k] = floor; return; }
                 if (!under && a <= p.half + 0.5f)
                 {
                     if (t < 0f ? p.joinA : p.joinB) return;
@@ -1751,6 +1758,17 @@ public partial class TvWorldBuilder
                 if (p.underHouse) return;
                 if (Base(CellAt(x, z)) == WorldCell.Building) return;
                 float roof = p.RoofAt(t, Math.Max(-p.half - 1.6f, Math.Min(p.half + 1.6f, across)));
+                if (p.onStreet)
+                {
+                    // The town's own street over it, at its full height right up to the wall and the bridge's edge
+                    if (a < p.half + 1.8f && (p.joinA || t >= 0.25f) && (p.joinB || t <= p.len - 0.25f))
+                    {
+                        F[k] = StreetTop(p, x, z);
+                        if (roadLevel == null) { roadLevel = new float[N * N]; for (int i = 0; i < roadLevel.Length; i++) roadLevel[i] = -9f; }
+                        roadLevel[k] = Math.Max(roadLevel[k], Math.Max(0.02f, Math.Min(p.joinA ? 9f : t, p.joinB ? 9f : p.len - t)));
+                    }
+                    return;
+                }
                 Causeway cw = across < 0f ? p.wayA : p.wayB;
                 // From the middle of the walls across its mouths, where the ground is cut (CutSteps)
                 bool overTunnel = (p.joinA || t >= 0.6f) && (p.joinB || t <= p.len - 0.6f);
@@ -1797,20 +1815,18 @@ public partial class TvWorldBuilder
                 if (p.hill)
                 {
                     // Behind its walls the land, up to the sheet of it over the tunnel (HillLid)
-                    if (overTunnel && a < p.half + 1.8f) F[k] = Lerp(floor, Math.Max(roof, F[k]), Sm(p.half + 0.6f, p.half + 1.6f, a));
+                    if (overTunnel && a < p.half + 1.8f) F[k] = Math.Max(roof, F[k]);
                     return;
                 }
                 if (overTunnel && a < p.half + 1.8f)
                 {
-                    // Behind the tunnel's wall, under its slab: kept under the slab's top, so the ground does not
-                    // show through its edge in a zigzag (2026-11-24, Anders)
-                    F[k] = Lerp(floor, roof - 0.1f, Sm(p.half + 0.6f, p.half + 1.6f, a));
+                    F[k] = roof;
                     return;
                 }
                 if (a < p.half + 1.6f)
                 {
                     // Behind the tunnel's wall, under its slab
-                    F[k] = Math.Max(F[k], Lerp(floor, roof, Sm(p.half + 0.6f, p.half + 1.6f, a)));
+                    F[k] = Math.Max(F[k], roof);
                     return;
                 }
                 if (overTunnel || overWater)
@@ -1882,6 +1898,73 @@ public partial class TvWorldBuilder
             if (t > 0.02f && t < 0.98f && u >= 0f && u <= 1f) return true;
         }
         return false;
+    }
+
+    // The short walled ways by the town's stairs, each level at its own height right up to its walls (RunLandings)
+    void LandingHeights()
+    {
+        List<TvLanding> all = input.heights?.landings;
+        if (all == null) return;
+        foreach (TvLanding l in all)
+        {
+            float x0 = (float)(l.minE - input.centerE), z0 = (float)(l.minN - input.centerN), x1 = x0 + l.cols * TvLanding.Cell, z1 = z0 + l.rows * TvLanding.Cell;
+            if (x1 < -R - 2f || x0 > R + 2f || z1 < -R - 2f || z0 > R + 2f) continue;
+            ForNear((x0 + x1) / 2f, (z0 + z1) / 2f, (x0 + x1) / 2f, (z0 + z1) / 2f, (x1 - x0 + z1 - z0) / 2f + 2f, (k, d, qx, qz) =>
+            {
+                float x = k % N - R, z = k / N - R;
+                double e = input.centerE + x, n = input.centerN + z;
+                bool mine = l.At(e, n);
+                // (the ground's corner just outside its cells, but on its own side of the wall)
+                for (int dj = -2; dj <= 2 && !mine; dj++)
+                    for (int di = -2; di <= 2 && !mine; di++)
+                        if (di * di + dj * dj <= 5 && l.At(e + di * 0.45f, n + dj * 0.45f) && !AcrossWall(x, z, x + di * 0.45f, z + dj * 0.45f)) mine = true;
+                if (mine) F[k] = l.level - baseHeight;
+            });
+        }
+    }
+
+    // The street in the corners between walls and by a wall's end, where WallSteps has no free side to read: the heights'
+    // cells lie across the wall there, so single metres of the street sank towards the other side's ground (2026-12-12,
+    // Anders on the Carignano bridge: "platt och fint på hela toppen"). Such a metre takes the height of the street
+    // beside it, on its own side of the walls
+    void StreetCorners()
+    {
+        WallSegments();
+        const float By = 1.7f;
+        var set = new List<(int k, float y)>();
+        var near = new List<(float y, int di, int dj)>();
+        for (int j = 3; j < N - 3; j++)
+            for (int i = 3; i < N - 3; i++)
+            {
+                int k = j * N + i;
+                float f = F[k];
+                if (Math.Abs(F[k - 1] - f) < 0.5f && Math.Abs(F[k + 1] - f) < 0.5f && Math.Abs(F[k - N] - f) < 0.5f && Math.Abs(F[k + N] - f) < 0.5f) continue;
+                float x = i - R, z = j - R;
+                var own = Base(CellAt(x, z));
+                if (own == WorldCell.Building || own == WorldCell.Water || !NearWallLine(x, z, By + 0.9f) || StairDist(x, z) < 1.5f) continue;
+                near.Clear();
+                for (int dj = -3; dj <= 3; dj++)
+                    for (int di = -3; di <= 3; di++)
+                    {
+                        float nx = x + di, nz = z + dj;
+                        if (di == 0 && dj == 0 || di * di + dj * dj > 10 || Base(CellAt(nx, nz)) != WorldCell.Paved || NearWallLine(nx, nz, By) || AcrossWall(x, z, nx, nz)) continue;
+                        near.Add((F[k + dj * N + di], di, dj));
+                    }
+                if (near.Count < 4) continue;
+                // (the street there as most of it lies: not what is past the wall's end, down on the other side)
+                near.Sort((a, b) => a.y.CompareTo(b.y));
+                float mid = near[near.Count / 2].y;
+                int all = near.Count;
+                near.RemoveAll(v => Math.Abs(v.y - mid) > 0.8f);
+                if (near.Count < 4 || near.Count * 10 < all * 6) continue;
+                // On in the street's own slope, read from its nearest metres
+                float sw = 0f, sum = 0f;
+                foreach (var v in near) { float w = 1f / (v.di * v.di + v.dj * v.dj); sw += w; sum += w * v.y; }
+                float y = sum / sw;
+                if (Math.Abs(y - f) < 0.4f) continue;
+                set.Add((k, y));
+            }
+        foreach (var (k, y) in set) F[k] = y;
     }
 
     // A wall with the ground higher on one side (2026-11-23, Anders: a town map draws a drop as a wall, not as a
@@ -2131,7 +2214,24 @@ public partial class TvWorldBuilder
         public float dig;                               // a flat way in dug out this far in front of the low end (0: none)
         public bool door;                               // steps up to a door: nothing dug or raised
         public float reach;                             // how far beyond the top the land reaches the top's height
+        public bool[] atLanding = new bool[2];          // its low and its high end on a landing with its own height (RunLandings)
         public bool fixedLevels;                        // down to the way under a deck (DeckLevels): not shared
+    }
+
+    // The ground by a stairs' end: a short walled way there has its own height (LandingHeights)
+    float AtStairs(float x, float z)
+    {
+        float l = LandingAt(x, z);
+        return float.IsNaN(l) ? Plain(x, z) : l;
+    }
+
+    float LandingAt(float x, float z)
+    {
+        List<TvLanding> all = input.heights?.landings;
+        if (all != null)
+            foreach (TvLanding l in all)
+                if (l.At(input.centerE + x, input.centerN + z)) return l.level - baseHeight;
+        return float.NaN;
     }
 
     StairPlan PlanStairs(float[] c, float width)
@@ -2148,7 +2248,7 @@ public partial class TvWorldBuilder
         float bdx = c[c.Length - 2] - c[c.Length - 4], bdz = c[c.Length - 1] - c[c.Length - 3], bl = Math.Max(0.01f, (float)Math.Sqrt(bdx * bdx + bdz * bdz));
         adx /= al; adz /= al; bdx /= bl; bdz /= bl;
         var p = new StairPlan { c = c, along = along, total = total, half = (width > 0.5f ? width : 2f) / 2f };
-        float hA = Plain(ax + adx * 2.5f, az + adz * 2.5f), hB = Plain(bx + bdx * 2.5f, bz + bdz * 2.5f);
+        float hA = AtStairs(ax + adx * 2.5f, az + adz * 2.5f), hB = AtStairs(bx + bdx * 2.5f, bz + bdz * 2.5f);
         float dh = hB - hA;
         float need = Math.Max(0.45f, Math.Min(total * StairGrade, 6f));
         if (Math.Abs(dh) >= 0.3f) p.sign = Math.Sign(dh);
@@ -2160,7 +2260,7 @@ public partial class TvWorldBuilder
             else if (houseA && !houseB) p.sign = -1;
             else
             {
-                float wide = Plain(bx + bdx * 9f, bz + bdz * 9f) - Plain(ax + adx * 9f, az + adz * 9f);
+                float wide = AtStairs(bx + bdx * 9f, bz + bdz * 9f) - AtStairs(ax + adx * 9f, az + adz * 9f);
                 p.sign = Math.Abs(wide) > 0.1f ? Math.Sign(wide) : 1;
             }
         }
@@ -2172,9 +2272,11 @@ public partial class TvWorldBuilder
         // level everywhere else). The flight starts on the ground there; when the land at the top is not high enough
         // for a real stair, the top is raised and carried on level beyond the stairs (ShapeStairEnds), and the land
         // round it is rounded off softly, rather than digging the street out below.
-        p.hLow = Plain(p.lx + p.lux * 1.5f, p.lz + p.luz * 1.5f);
+        p.hLow = AtStairs(p.lx + p.lux * 1.5f, p.lz + p.luz * 1.5f);
+        p.atLanding[0] = !float.IsNaN(LandingAt(p.lx + p.lux * 1.5f, p.lz + p.luz * 1.5f));
+        p.atLanding[1] = !float.IsNaN(LandingAt(p.tx + p.tux, p.tz + p.tuz));
         p.dig = 0f;
-        float hTop = Plain(p.tx + p.tux, p.tz + p.tuz);
+        float hTop = AtStairs(p.tx + p.tux, p.tz + p.tuz);
         if (p.door)
         {
             p.hHigh = p.hLow + Math.Max(0.45f, Math.Min(total * 0.5f, 1.4f));
@@ -2189,7 +2291,7 @@ public partial class TvWorldBuilder
         p.reach = 0f;
         for (float d = 1f; d <= StairLanding; d += 1f)
         {
-            float h = Plain(p.tx + p.tux * d, p.tz + p.tuz * d);
+            float h = AtStairs(p.tx + p.tux * d, p.tz + p.tuz * d);
             if (Base(CellAt(p.tx + p.tux * d, p.tz + p.tuz * d)) == WorldCell.Building) break;
             if (h > ahead) { ahead = h; p.reach = d; }
             if (ahead - p.hLow >= need) break;
@@ -2214,6 +2316,7 @@ public partial class TvWorldBuilder
                         {
                             float axp = ea == 0 ? a.lx : a.tx, azp = ea == 0 ? a.lz : a.tz, bxp = eb == 0 ? b.lx : b.tx, bzp = eb == 0 ? b.lz : b.tz;
                             if ((axp - bxp) * (axp - bxp) + (azp - bzp) * (azp - bzp) > Near * Near) continue;
+                            if (a.atLanding[ea] || b.atLanding[eb]) continue;
                             float ha = ea == 0 ? a.hLow : a.hHigh, hb = eb == 0 ? b.hLow : b.hHigh, h = (ha + hb) / 2f;
                             if (ea == 0) a.hLow = h; else a.hHigh = h;
                             if (eb == 0) b.hLow = h; else b.hHigh = h;
@@ -2228,10 +2331,10 @@ public partial class TvWorldBuilder
     {
         if (p.door) return;
         // The low end: a short flat way in at the street's own height (only small corrections)
-        float atLow = Plain(p.lx, p.lz);
+        float atLow = AtStairs(p.lx, p.lz);
         Shape(p.lx, p.lz, p.lux, p.luz, p.half, Math.Max(1.5f, Math.Min(3f, Math.Abs(atLow - p.hLow) * 1.5f)), p.hLow);
         // The top: carried on level beyond the stairs, then rounded softly down into the land on every side
-        float atTop = Plain(p.tx + p.tux, p.tz + p.tuz), lift = p.hHigh - atTop;
+        float atTop = AtStairs(p.tx + p.tux, p.tz + p.tuz), lift = p.hHigh - atTop;
         if (lift > 0.05f) Raise(p, Math.Max(1.5f, p.reach), Math.Max(3f, Math.Min(8f, lift * 2.5f)));
         else Shape(p.tx, p.tz, p.tux, p.tuz, p.half, 2f, p.hHigh);
     }
@@ -3277,7 +3380,6 @@ public partial class TvWorldBuilder
             PlanTunnels();
             foreach (TunnelPlan p in tunnelPlans) CausewayWalls(p, concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkStructures(p, concrete);
-            ViaductDecking(concrete);
             HallStructures(concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.deck != null) DeckStructures(p, concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.bent != null && !p.sunk) BentStructures(p, concrete, dark);
@@ -3320,7 +3422,7 @@ public partial class TvWorldBuilder
                     // A tunnel or an underpass: walls on both sides and a slab over it
                     float W = sp != null && sp.deck != null ? sp.half * 2f : TunnelWidth(l.w);
                     // Under a deck the walls reach up to the deck (DeckPlan), and the slab stays inside it
-                    float Top = sp != null && sp.deck != null ? sp.rise - 0.6f : 2.8f, wing = sp != null && sp.deck != null ? 0.6f : 1.8f;
+                    float Top = sp != null && sp.deck != null ? sp.rise - 0.6f : 2.8f, wing = sp != null && sp.deck != null ? 0.6f : sp != null ? SlabWing : 1.8f;
                     bool viaduct = sp != null && sp.viaduct && sp.deck == null;
                     for (int p = 0; p < parts; p++)
                     {
@@ -3349,25 +3451,13 @@ public partial class TvWorldBuilder
                             b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.53f, W / 2f + wing, concrete.Shade(0.92f));
                             b.Box(-pl / 2f, Top + 0.53f, -W / 2f - wing, pl / 2f, Top + 0.57f, W / 2f + wing, Asphalt.Shade(0.95f));
                         }
-                        else if (Math.Abs(tl) > 0.005f)
-                        {
-                            // Tilted: in strips across, each at its own height (a few cm apart)
-                            int strips = Math.Max(2, (int)Math.Ceiling((W + 2f * wing) / 0.5f));
-                            for (int k = 0; k < strips; k++)
-                            {
-                                float z0 = -W / 2f - wing + (W + 2f * wing) * k / strips, z1 = -W / 2f - wing + (W + 2f * wing) * (k + 1) / strips;
-                                float yk = Top - tl * (z0 + z1) / 2f;
-                                b.Box(-pl / 2f, yk, z0, pl / 2f, yk + 0.6f, z1, concrete.Shade(0.92f));
-                                b.Box(-pl / 2f, yk + 0.6f, z0, pl / 2f, yk + 0.64f, z1, TownPaved(x + ox, z + oz));
-                            }
-                        }
-                        else
+                        else if (sp == null)
                         {
                             b.Box(-pl / 2f, Top, -W / 2f - wing, pl / 2f, Top + 0.6f, W / 2f + wing, concrete.Shade(0.92f));
                             // The road's own asphalt on top (2026-11-24, Anders: the tunnel's top was another surface)
                             b.Box(-pl / 2f, Top + 0.6f, -W / 2f - wing, pl / 2f, Top + 0.64f, W / 2f + wing, TownPaved(x + ox, z + oz));
                         }
-                        b.Box(-pl / 2f, Top - 0.05f, -W / 2f, pl / 2f, Top, W / 2f, dark);
+                        if (sp == null || decked) b.Box(-pl / 2f, Top - 0.05f, -W / 2f, pl / 2f, Top, W / 2f, dark);
                         // A wide one (the road under a deck) stands on rows of square pillars, about 7 m apart each way; not
                         // under a bridge, which stands on its tunnels' walls only (2026-12-11, Anders: the map has only
                         // the big pillars at its edges, not the ones in the middle under the bridge)
@@ -3383,6 +3473,7 @@ public partial class TvWorldBuilder
                         }
                         townBuiltMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw);
                     }
+                    if (q == 0 && sp != null && sp.deck == null) SlantSlab(sp, W / 2f + wing, concrete, dark);
                     if (q == 0 && (sp == null || sp.deck == null)) TunnelPortals(c, W, concrete);
                     if (q == 0 && viaduct) ClosedMouths(sp, W, concrete);
                 }
@@ -3419,8 +3510,7 @@ public partial class TvWorldBuilder
     // that side turns, and its slab reaches out to the corner
     void BentStructures(TunnelPlan p, TvColor concrete, TvColor dark)
     {
-        const float Wing = 1.8f;
-        float W = p.half * 2f, yaw = (float)Math.Atan2(-p.uz, p.ux), edge = p.half + Wing;
+        float W = p.half * 2f, yaw = (float)Math.Atan2(-p.uz, p.ux), edge = p.half + SlabWing;
         float from = Math.Min(p.SideFrom(edge), p.SideFrom(-edge)), to = Math.Max(p.SideTo(edge), p.SideTo(-edge));
         int parts = Math.Max(1, (int)Math.Ceiling((to - from) / 1.5f));
         float pl = (to - from) / parts, half = pl / 2f + 0.02f;
@@ -3455,37 +3545,43 @@ public partial class TvWorldBuilder
                     world.solids.Add(new TvSolid { x = x + p.uz * o, z = z - p.ux * o, r = 0.35f });
                 }
             }
-            if (p.Slant)
-            {
-                townBuiltMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw);
-                continue;
-            }
-            int strips = Math.Abs(tilt) > 0.005f ? Math.Max(2, (int)Math.Ceiling(2f * edge / 0.5f)) : 1;
-            for (int k = 0; k < strips; k++)
-            {
-                float z0 = -edge + 2f * edge * k / strips, z1 = -edge + 2f * edge * (k + 1) / strips, yk = top - tilt * (z0 + z1) / 2f;
-                b.Box(-half, yk, z0, half, yk + 0.6f, z1, concrete.Shade(0.92f));
-                b.Box(-half, yk + 0.6f, z0, half, yk + 0.64f, z1, TownPaved(x + ox, z + oz));
-            }
-            b.Box(-half, top - 0.05f, -W / 2f, half, top, W / 2f, dark);
             townBuiltMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw);
         }
-        if (p.Slant) SlantSlab(p, edge, concrete, dark);
+        SlantSlab(p, edge, concrete, dark);
         TunnelPortals(p, W, concrete);
     }
 
-    // The slab over a tunnel whose mouths run at a slant: cut along the map's line at each mouth, its top the road
+    // The street over a tunnel at a point of it: its roof, and where the town's own street runs over it, that street
+    float StreetTop(TunnelPlan p, float x, float z)
+    {
+        float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, roof = p.RoofAt(p.Along(dx * p.ux + dz * p.uz, o), o);
+        return p.onStreet ? Math.Max(roof, Math.Min(roof + StreetOver, Plain(x, z))) : roof;
+    }
+    // The street may stand this much over a roof laid straight under it (RunWorld.Tunnel: the runner's height there)
+    public const float StreetOver = 0.5f;
+
+    // The streets over the tunnels: more of the paved ground, the same asphalt as the rest of it (2026-12-12, Anders:
+    // "ett lager asfalt ovanpå alla tunnlar ... så det känns som ett och samma material hela vägen över bron")
+    readonly List<(float x, float y, float z)> roofTops = new List<(float, float, float)>();
+
+    // The slab over a tunnel: cut along the map's line at each mouth, its top the road
     void SlantSlab(TunnelPlan p, float edge, TvColor concrete, TvColor dark, TvColor? top = null)
     {
         int along = Math.Max(1, (int)Math.Ceiling(p.len / 1.5f)), across = Math.Max(2, (int)Math.Ceiling(2f * edge / 1.5f));
         TvMesh m = townBuiltMesh;
+        // (the slab itself lies just under its street)
+        float under = top == null ? 0.05f : 0f;
         float[] At(int i, int k)
         {
             float o = -edge + 2f * edge * k / across, s0 = p.SideFrom(o), s1 = p.SideTo(o);
             if (p.joinA) s0 = Math.Min(s0, 0f);
             if (p.joinB) s1 = Math.Max(s1, p.len);
-            float t = s0 + (s1 - s0) * i / along;
-            return new[] { p.ax + p.ux * t - p.uz * o, p.RoofAt(p.Along(t, o), o) + 0.04f, p.az + p.uz * t + p.ux * o };
+            float t = s0 + (s1 - s0) * i / along, x = p.ax + p.ux * t - p.uz * o, z = p.az + p.uz * t + p.ux * o;
+            return new[] { x, p.RoofAt(p.Along(t, o), o) + 0.04f - under, z };
+        }
+        void Street(float[] a, float[] b, float[] c, float[] d)
+        {
+            foreach (float[] q in new[] { a, b, c, a, c, d }) roofTops.Add((q[0], StreetTop(p, q[0], q[2]) + 0.03f, q[2]));
         }
         void Quad(float[] a, float[] b, float[] c, float[] d, float drop, float nx, float ny, float nz, TvColor col)
         {
@@ -3505,6 +3601,7 @@ public partial class TvWorldBuilder
                 float[] a = At(i, k), b = At(i + 1, k), c = At(i + 1, k + 1), d = At(i, k + 1);
                 float cx = (a[0] + c[0]) / 2f, cz = (a[2] + c[2]) / 2f;
                 if (!Inside(cx, cz, 0f)) continue;
+                if (top == null && !p.hill) Street(a, b, c, d);
                 Quad(a, b, c, d, 0f, 0f, 1f, 0f, top ?? TownPaved(cx + ox, cz + oz));
                 Quad(a, b, c, d, 0.69f, 0f, -1f, 0f, dark);
                 if (k == 0) Face(a, b);
@@ -4016,6 +4113,22 @@ public partial class TvWorldBuilder
             }
             groundMesh.triangles.Clear();
             groundMesh.triangles.AddRange(kept);
+            for (int q = 0; q + 2 < roofTops.Count; q += 3)
+            {
+                var a = roofTops[q]; var b = roofTops[q + 1]; var c = roofTops[q + 2];
+                float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+                float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                if (nl < 1e-6f) continue;
+                // (as the ground's triangles turn: seen from above)
+                if (ny < 0f) { (b, c) = (c, b); nl = -nl; }
+                int Corner((float x, float y, float z) v)
+                {
+                    float f2 = TvRandom.Noise((v.x + ox) * 0.9f, (v.z + oz) * 0.9f);
+                    return pavedMesh.Vertex(v.x, v.y, v.z, nx / nl, ny / nl, nz / nl, TownPaved(v.x + ox, v.z + oz).Shade(0.95f + f2 * 0.08f).Shade(0.86f + f2 * 0.24f));
+                }
+                int i0 = Corner(a), i1 = Corner(b), i2 = Corner(c);
+                pavedMesh.triangles.Add(i0); pavedMesh.triangles.Add(i1); pavedMesh.triangles.Add(i2);
+            }
             Keep(pavedMesh);
         }
         if (townMesh != null)

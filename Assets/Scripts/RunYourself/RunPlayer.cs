@@ -264,7 +264,8 @@ public class RunPlayer : MonoBehaviour
             if (terrain.Blocked(ne, nn, Reach) || TunnelBlocks(e, n, ne, nn)) break;
             // Into a tunnel's inside from the road over it: up on its roof; from a mouth: in the tunnel
             RunWorld.TunnelSpot was = world.Tunnel(e, n), now = world.Tunnel(ne, nn);
-            if (!now.inside) overTunnel = false;
+            bool over = overTunnel;
+            if (!now.inside) over = false;
             else if (!was.inside)
             {
                 // On its roof or in it: whichever the runner's feet are nearer, coming from the ground beside it (from a
@@ -273,8 +274,15 @@ public class RunPlayer : MonoBehaviour
                 float feet = world.GroundY(e, n), floor = world.GroundY(ne, nn, false);
                 // Over a deck's passage walls there is only the roof's level (a tie went to the floor, and the runner
                 // was trapped on the slope there, 2026-12-04)
-                overTunnel = (now.deck && now.edge) || Mathf.Abs(feet - now.roof) <= Mathf.Abs(feet - floor);
+                over = (now.deck && now.edge) || Mathf.Abs(feet - now.roof) <= Mathf.Abs(feet - floor);
             }
+            // Never through a bridge, down into the way under it or up out of it
+            if (ThroughRoof(was, now, ne, nn, ref over))
+            {
+                speed *= 0.3f;
+                break;
+            }
+            overTunnel = over;
             double de = ne - e, dn = nn - n;
             double pe = e, pn = n;
             e = ne;
@@ -282,6 +290,33 @@ public class RunPlayer : MonoBehaviour
             distance += (float)Math.Sqrt(de * de + dn * dn);
             Moved?.Invoke(pe, pn, e, n);
         }
+    }
+
+    // Where the runner was about a metre ago, and how high (ThroughRoof)
+    double markE, markN;
+    float markY;
+
+    // By a tunnel the runner's height never changes more than a storey's part in a metre: whatever the ground just there
+    // looks like (an edge, a corner between two walls, a seam in the grid), someone up on a bridge stays up on it and someone
+    // under it stays under it (2026-12-12, Anders: "en gång när jag sprang där uppe så ramlade jag ner i tunneln ... se till
+    // till hundra procent att det inte går"). Over a tunnel the level is put right (over); elsewhere the step is not taken.
+    // Measured from about a metre back too, so a runner who goes slowly does not slip down bit by bit.
+    bool ThroughRoof(RunWorld.TunnelSpot was, RunWorld.TunnelSpot now, double ne, double nn, ref bool over)
+    {
+        const float InStep = 1.2f, InMetre = 1.7f;
+        float feet = world.GroundY(e, n, overTunnel);
+        double back = Math.Sqrt((ne - markE) * (ne - markE) + (nn - markN) * (nn - markN));
+        if (back > 1.3)
+        {
+            markE = e; markN = n; markY = feet;
+        }
+        if (!was.inside && !now.inside && !was.between && !now.between) return false;
+        float from = markY;
+        bool Far(float y) => Mathf.Abs(y - feet) > InStep || Mathf.Abs(y - from) > InMetre;
+        if (!Far(world.GroundY(ne, nn, over))) return false;
+        if (!now.inside || Far(world.GroundY(ne, nn, !over))) return true;
+        over = !over;
+        return false;
     }
 
     // A free step from (e, n) turned away from the way the runner goes, shorter the more it turns, the smallest turn

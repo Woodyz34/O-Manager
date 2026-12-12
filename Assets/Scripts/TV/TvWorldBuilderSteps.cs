@@ -109,7 +109,8 @@ public partial class TvWorldBuilder
                 {
                     if (p.sunk || p.deck != null) continue;     // its steps are its ramps' walls (below), or DeckSteps
                     // The walls across its mouths, holding the raised road (TunnelPortals)
-                    if (!p.underHouse)
+                    // (a bridge's own edges are cut as the map draws them, DeckEdgeSteps)
+                    if (!p.underHouse && !(p.onStreet && p.viaductBridge && !p.viaductFitted))
                         foreach (float tEnd in new[] { 0.6f, p.len - 0.6f })
                         {
                             if (tEnd == 0.6f ? p.joinA : p.joinB) continue;     // a bend, not a mouth
@@ -131,15 +132,13 @@ public partial class TvWorldBuilder
                             AddStep(q1[0], q1[1], q2[0], q2[1], id, true, 0, false, ra > la, rb > lb);
                             if (rb > lb) AddStep(q2[0], q2[1], q3[0], q3[1], id, true, 0, false, true);
                         }
-                    // The edges of its slab: the road beside it level right up to the slab, not sloping in under it
-                    // (its face showed over the ground in a zigzag)
-                    if (!p.underHouse)
-                        foreach (float side in new[] { -1f, 1f })
+                    // Along the middle of its walls: the floor level up to the wall, and the street over it from there on
+                    foreach (float side in new[] { -1f, 1f })
                         {
                             id++;
-                            float o = (p.half + 1.8f) * side, ox0 = -p.uz * o, oz0 = p.ux * o;
+                            float o = (p.half + WallMid) * side, ox0 = -p.uz * o, oz0 = p.ux * o;
                             float s0 = p.SideFrom(o), s1 = p.SideTo(o);
-                            if (s1 > s0) AddStep(p.ax + p.ux * s0 + ox0, p.az + p.uz * s0 + oz0, p.ax + p.ux * s1 + ox0, p.az + p.uz * s1 + oz0, id, true, 0, true, p.joinA, p.joinB);
+                            if (s1 > s0) AddStep(p.ax + p.ux * s0 + ox0, p.az + p.uz * s0 + oz0, p.ax + p.ux * s1 + ox0, p.az + p.uz * s1 + oz0, id, true, 0, true, p.joinA || p.onStreet, p.joinB || p.onStreet);
                         }
                     foreach (float side in new[] { -1f, 1f })
                     {
@@ -355,6 +354,7 @@ public partial class TvWorldBuilder
             {
                 if (water && OnLandSide(piece, cand)) { changed = true; continue; }
                 if (piece.Count < 3) continue;
+                if (!water && mesh == groundMesh) BridgeLevels(piece);
                 int first = Emit(mesh, piece[0]);
                 int prev = Emit(mesh, piece[1]);
                 for (int m = 2; m < piece.Count; m++)

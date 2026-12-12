@@ -100,7 +100,7 @@ public partial class TvTown
         try
         {
             PairSides(town.bridges, town.bridgeWidths);
-            PairSides(town.tunnels, town.tunnelWidths, true);
+            PairSides(town.tunnels, town.tunnelWidths, true, town.tags.Count > 0 ? (a, b) => town.OpeningBetween(layer, a, b) : (Func<float[], float[], int>)null);
         }
         catch (Exception) { }
         try { town.MultiLevel(layer); }
@@ -459,6 +459,8 @@ public partial class TvTown
     // mouths of a tunnel of their own (the road under a deck). In the world layer the tags were bridges (512): a way
     // over everything. Now the edges are high walls (the wall steps make the drop where the ground does) and the mouths
     // are gone (the tunnel's portal stands there).
+    const float MouthOut = 0.3f;       // m: a tunnel ends at its tag lines, the bridge's edge (its roof stood out 1.5 m past it)
+
     void MultiLevel(WorldLayer layer)
     {
         if (tags.Count == 0) return;
@@ -491,7 +493,7 @@ public partial class TvTown
             if (tunnelWidths[i] <= 0.5f && (pastA < 0f || pastB < 0f)) { edges.Add(i); continue; }
             mouth = taken;
             if (pastA < 0f && pastB < 0f) continue;
-            float ea = pastA < 0f ? 0f : pastA + 1.5f, eb = pastB < 0f ? 0f : pastB + 1.5f;
+            float ea = pastA < 0f ? 0f : pastA + MouthOut, eb = pastB < 0f ? 0f : pastB + MouthOut;
             tunnels[i] = Lengthened(c, ea, eb);
             taggedTunnels.Add(tunnels[i]);
             // As wide as the map's opening: the gap between the tag lines either side of its mouths (2026-12-11, Anders:
@@ -542,7 +544,7 @@ public partial class TvTown
             float omx = (o[0] + o[o.Length - 2]) / 2f, omz = (o[1] + o[o.Length - 1]) / 2f;
             float ox = omx - amx, oz = omz - amz, ol = Math.Max(0.1f, (float)Math.Sqrt(ox * ox + oz * oz));
             ox /= ol; oz /= ol;
-            tunnels.Add(new[] { amx - ox * 1.5f, amz - oz * 1.5f, omx + ox * 1.5f, omz + oz * 1.5f });
+            tunnels.Add(new[] { amx - ox * MouthOut, amz - oz * MouthOut, omx + ox * MouthOut, omz + oz * MouthOut });
             tunnelWidths.Add(la);
             taggedTunnels.Add(tunnels[tunnels.Count - 1]);
             mouth[i] = mouth[best] = true;
@@ -557,7 +559,7 @@ public partial class TvTown
             if (open >= 30f) continue;
             float pastA = MouthPast(ax, az, -ux, -uz, 3f, mouth), pastB = MouthPast(bx, bz, vx, vz, 3f, mouth);
             if (pastA < 0f && pastB < 0f) continue;
-            float ea = pastA < 0f ? 0f : pastA + 1.5f, eb = pastB < 0f ? 0f : pastB + 1.5f;
+            float ea = pastA < 0f ? 0f : pastA + MouthOut, eb = pastB < 0f ? 0f : pastB + MouthOut;
             tunnels.Add(Lengthened(c, ea, eb));
             tunnelWidths.Add(open);
             taggedTunnels.Add(tunnels[tunnels.Count - 1]);
@@ -1627,27 +1629,30 @@ public partial class TvTown
     // wide: tunnels; two side lines of about the same length (at most 30 m) can be up to 25 m apart, as the 2D race
     // pairs them (Tunnels.Pair). 2026-12-05, Anders on Bergen (2052,3769): the road under the bridge is four lanes
     // wide (16 m lines 15 m apart) and was built as two narrow tunnels, one at each edge.
-    internal static void PairSides(List<float[]> lines, List<float> widths, bool wide = false)
+    // opening: how the way between two sides stands on the map at its ends (OpeningBetween): 2 open at both, 1 at one, 0 not
+    // known, -1 walls across it. The surest ways are paired first, and no way goes between two walls.
+    internal static void PairSides(List<float[]> lines, List<float> widths, bool wide = false, Func<float[], float[], int> opening = null)
     {
         var src = new List<float[]>(lines);
         lines.Clear();
         widths.Clear();
         var used = new bool[src.Count];
+        var made = new (float[] line, float width)[src.Count];
+        for (int sure = opening != null ? 2 : 0; sure >= 0; sure--)
         for (int i = 0; i < src.Count; i++)
         {
             if (used[i]) continue;
-            used[i] = true;
             float[] a = src[i];
             float ax1 = a[0], az1 = a[1], ax2 = a[a.Length - 2], az2 = a[a.Length - 1];
             float alen = (float)Math.Sqrt((ax2 - ax1) * (ax2 - ax1) + (az2 - az1) * (az2 - az1));
-            if (alen < 0.5f) continue;
+            if (alen < 0.5f) { used[i] = true; continue; }
             float ux = (ax2 - ax1) / alen, uz = (az2 - az1) / alen;
             float amx = (ax1 + ax2) / 2f, amz = (az1 + az2) / 2f;
             int best = -1;
             float bestGap = wide ? 25f : 12f;
             for (int j = 0; j < src.Count; j++)
             {
-                if (used[j]) continue;
+                if (used[j] || j == i) continue;
                 float[] b = src[j];
                 float bx1 = b[0], bz1 = b[1], bx2 = b[b.Length - 2], bz2 = b[b.Length - 1];
                 float blen = (float)Math.Sqrt((bx2 - bx1) * (bx2 - bx1) + (bz2 - bz1) * (bz2 - bz1));
@@ -1660,26 +1665,86 @@ public partial class TvTown
                 bool alike = Math.Min(alen, blen) >= 0.7f * Math.Max(alen, blen);
                 // (a way under a narrow street is wider than it is long: two equal sides right across from each other, up
                 // to 10 m apart; 2026-12-12, ML test 3127,2002: four bridges had two tunnels each, one for each side)
-                float maxAcross = Math.Max(wide && alike && alongGap < 1.5f ? 10f : 4f, Math.Max(alen, blen) * 1.2f);
+                // (and between two tags as wide as they stand)
+                float maxAcross = sure == 2 ? 25f : Math.Max(wide && alike && alongGap < 1.5f ? 10f : 4f, Math.Max(alen, blen) * 1.2f);
                 bool wideOk = wide && alen <= 30f && blen <= 30f && alike;
                 if (across < 1.2f || across > Math.Min(wideOk ? 25f : 12f, maxAcross)) continue;
-                if (across < bestGap) { bestGap = across; best = j; }
+                if (across < bestGap && (opening == null || opening(a, b) >= sure)) { bestGap = across; best = j; }
             }
+            if (best < 0 && sure > 0) continue;
+            used[i] = true;
             if (best < 0)
             {
                 float round = 0f;
                 float[] inStroke = wide ? RoundStroke(a, out round) : null;
-                lines.Add(inStroke ?? (wide ? BendsOnly(a) : a));
-                widths.Add(inStroke != null ? round : 0f);
+                made[i] = (inStroke ?? (wide ? BendsOnly(a) : a), inStroke != null ? round : 0f);
                 continue;
             }
             used[best] = true;
             float[] o = src[best];
             // The ends: halfway between the sides' ends, so the way does not run out over the water past the bridge; between
             // them it bends as the sides do
-            lines.Add(MiddleLine(a, o, ref bestGap));
-            widths.Add(bestGap);
+            made[i] = (MiddleLine(a, o, ref bestGap), bestGap);
         }
+        foreach (var (line, width) in made)
+            if (line != null) { lines.Add(line); widths.Add(width); }
+    }
+
+    // How the map draws the two ends of a way between two side lines (2026-12-12, Anders under the Carignano bridge: "det
+    // är bara då när det är taggar, det är då det kan bli en tunnel. Inte när det är mur. Då är det ju hårt material"): a
+    // tag line across both ends 2, across one 1, a wall across both -1, anything else 0.
+    int OpeningBetween(WorldLayer layer, float[] a, float[] b)
+    {
+        int n = a.Length, m = b.Length;
+        bool turned = (a[n - 2] - a[0]) * (b[m - 2] - b[0]) + (a[n - 1] - a[1]) * (b[m - 1] - b[1]) < 0f;
+        int tagged = 0, walled = 0;
+        for (int e = 0; e < 2; e++)
+        {
+            int i = e == 0 ? 0 : n - 2, j = (e == 0) == turned ? m - 2 : 0;
+            float x0 = a[i], z0 = a[i + 1], x1 = b[j], z1 = b[j + 1];
+            float t = 0f, w = 0f;
+            foreach (float[] c in tags) t = Math.Max(t, AcrossEnd(c, x0, z0, x1, z1));
+            if (layer?.lines != null)
+                foreach (WorldLine l in layer.lines)
+                    if (l?.xy != null && (l.kind == WorldLineKind.Wall || l.kind == WorldLineKind.HighWall) && !IsTag(l.xy)
+                        && l.maxE > Math.Min(x0, x1) - 2f && l.minE < Math.Max(x0, x1) + 2f && l.maxN > Math.Min(z0, z1) - 2f && l.minN < Math.Max(z0, z1) + 2f)
+                        w = Math.Max(w, AcrossEnd(l.xy, x0, z0, x1, z1));
+            if (t > 0.55f && t >= w) tagged++;
+            else if (w > 0.55f) walled++;
+        }
+        return tagged > 0 ? tagged : walled == 2 ? -1 : 0;
+    }
+
+    bool IsTag(float[] c)
+    {
+        foreach (float[] t in tags)
+            if (Dist(t[0], t[1], c[0], c[1]) < 0.3f && Dist(t[t.Length - 2], t[t.Length - 1], c[c.Length - 2], c[c.Length - 1]) < 0.3f) return true;
+        return false;
+    }
+
+    // How much of a way's end, from (x0, z0) to (x1, z1), a line runs along (at most 2 m from it)
+    static float AcrossEnd(float[] c, float x0, float z0, float x1, float z1)
+    {
+        float dx = x1 - x0, dz = z1 - z0, l = Dist(x0, z0, x1, z1);
+        if (l < 0.5f) return 0f;
+        dx /= l; dz /= l;
+        int on = 0;
+        const int Steps = 12;
+        for (int i = 0; i < Steps; i++)
+        {
+            float px = x0 + dx * l * (i + 0.5f) / Steps, pz = z0 + dz * l * (i + 0.5f) / Steps;
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                float vx = c[q + 2] - c[q], vz = c[q + 3] - c[q + 1], vl = Dist(c[q], c[q + 1], c[q + 2], c[q + 3]);
+                if (vl < 0.05f || Math.Abs(vx * dx + vz * dz) < 0.7f * vl) continue;
+                // (right beside the line itself, not past its end: the pier between two openings is no way)
+                float t = ((px - c[q]) * vx + (pz - c[q + 1]) * vz) / vl, o = Math.Abs(-(px - c[q]) * vz + (pz - c[q + 1]) * vx) / vl;
+                if (t < -0.2f || t > vl + 0.2f || o > 2f) continue;
+                on++;
+                break;
+            }
+        }
+        return on / (float)Steps;
     }
 
     // 1 bridge, 2 tunnel or underpass, 3 stairs, 4 canopy outline, 5 path, 6 paved edge, 7 building outline,

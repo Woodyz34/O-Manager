@@ -18,6 +18,7 @@ public class TvHeights
     public float[] h;                   // rows * cols, row 0 at the south; null = no heights
     public TvHeights land;              // a town's: the land as the contours give it, before its streets were evened
                                         // out (RunTownLevels); under a bridge it is the ground far below the deck
+    public List<TvLanding> landings;    // a town's: the short walled ways by its stairs, each with its own height (RunLandings)
 
     public static TvHeights Read(byte[] grid)
     {
@@ -53,9 +54,19 @@ public class TvHeights
         return h[r * cols + c];
     }
 
-    static float Cubic(float a, float b, float c, float d, float t)
+    static float Cubic(float a, float b, float c, float d, float t, float cell)
     {
-        return b + 0.5f * t * (c - a + t * (2f * a - 5f * b + 4f * c - d + t * (3f * (b - c) + d - a)));
+        float round = b + 0.5f * t * (c - a + t * (2f * a - 5f * b + 4f * c - d + t * (3f * (b - c) + d - a)));
+        // By a drop (a wall, a bridge's edge) the round curve swings past the heights on both sides of it: a ridge a metre
+        // high along the street's edge, up to 1.5 m (2026-12-12, Anders on the Carignano bridge: "taggar i asfalten ... 1
+        // meter högre än resten"). There each side keeps its own slope up to the drop and never passes its own height
+        float ab = b - a, bc = c - b, cd = d - c, most = Math.Max(Math.Abs(ab), Math.Max(Math.Abs(bc), Math.Abs(cd))) / cell;
+        if (most <= 0.6f) return round;
+        float mb = ab * bc <= 0f ? 0f : 2f * ab * bc / (ab + bc), mc = bc * cd <= 0f ? 0f : 2f * bc * cd / (bc + cd);
+        float t2 = t * t, t3 = t2 * t;
+        float kept = (2f * t3 - 3f * t2 + 1f) * b + (t3 - 2f * t2 + t) * mb + (3f * t2 - 2f * t3) * c + (t3 - t2) * mc;
+        float w = Math.Min(1f, (most - 0.6f) / 0.4f);
+        return round + (kept - round) * w;
     }
 
     // Smooth between the cells (Catmull-Rom), so a 10 m grid gives round hills and not facets
@@ -65,11 +76,11 @@ public class TvHeights
         double x = (e - minx) / cell, y = (n - miny) / cell;
         int i = (int)Math.Floor(x), j = (int)Math.Floor(y);
         float fx = (float)(x - i), fy = (float)(y - j);
-        float r0 = Cubic(Cell(j - 1, i - 1), Cell(j - 1, i), Cell(j - 1, i + 1), Cell(j - 1, i + 2), fx);
-        float r1 = Cubic(Cell(j, i - 1), Cell(j, i), Cell(j, i + 1), Cell(j, i + 2), fx);
-        float r2 = Cubic(Cell(j + 1, i - 1), Cell(j + 1, i), Cell(j + 1, i + 1), Cell(j + 1, i + 2), fx);
-        float r3 = Cubic(Cell(j + 2, i - 1), Cell(j + 2, i), Cell(j + 2, i + 1), Cell(j + 2, i + 2), fx);
-        return Cubic(r0, r1, r2, r3, fy);
+        float r0 = Cubic(Cell(j - 1, i - 1), Cell(j - 1, i), Cell(j - 1, i + 1), Cell(j - 1, i + 2), fx, cell);
+        float r1 = Cubic(Cell(j, i - 1), Cell(j, i), Cell(j, i + 1), Cell(j, i + 2), fx, cell);
+        float r2 = Cubic(Cell(j + 1, i - 1), Cell(j + 1, i), Cell(j + 1, i + 1), Cell(j + 1, i + 2), fx, cell);
+        float r3 = Cubic(Cell(j + 2, i - 1), Cell(j + 2, i), Cell(j + 2, i + 1), Cell(j + 2, i + 2), fx, cell);
+        return Cubic(r0, r1, r2, r3, fy, cell);
     }
 }
 
@@ -240,7 +251,34 @@ public class TvWorld
         float u = fx - i, v = fz - j;
         float a = ground[j * size + i], b = ground[j * size + i + 1], c = ground[(j + 1) * size + i], d = ground[(j + 1) * size + i + 1];
         if (halls.Count > 0 && HallSide(x, z, i - radius, j - radius, u, v, a, b, c, d, out float h)) return h;
+        // By a tunnel's wall the ground is cut straight along it (TvWorldBuilder.WallMid): the floor inside, the street
+        // outside; only the corners on the point's own side count
+        if (tunnels.Count > 0 && Math.Max(Math.Max(a, b), Math.Max(c, d)) - Math.Min(Math.Min(a, b), Math.Min(c, d)) > 0.8f)
+        {
+            bool me = InTunnel(x, z), sa = InTunnel(i - radius, j - radius) == me, sb = InTunnel(i + 1 - radius, j - radius) == me,
+                 sc = InTunnel(i - radius, j + 1 - radius) == me, sd = InTunnel(i + 1 - radius, j + 1 - radius) == me;
+            if (!(sa && sb && sc && sd) && (sa || sb || sc || sd))
+            {
+                float wa = sa ? (1f - u) * (1f - v) + 1e-4f : 0f, wb = sb ? u * (1f - v) + 1e-4f : 0f, wc = sc ? (1f - u) * v + 1e-4f : 0f, wd = sd ? u * v + 1e-4f : 0f;
+                return (wa * a + wb * b + wc * c + wd * d) / (wa + wb + wc + wd);
+            }
+        }
         return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+
+    // Inside a tunnel, up to the middle of its walls (not a passage under a deck: its floor is read on its own)
+    bool InTunnel(float x, float z)
+    {
+        List<float> t = tunnels;
+        for (int i = 0; i + 15 < t.Count; i += 16)
+        {
+            if (t[i + 9] > 0.5f) continue;
+            float dx = x - t[i], dz = z - t[i + 1], left = -dx * t[i + 3] + dz * t[i + 2];
+            if (Math.Abs(left) > t[i + 5] + TvWorldBuilder.WallMid) continue;
+            float along = TvWorldBuilder.AlongSlant(dx * t[i + 2] + dz * t[i + 3], left, t[i + 4], t[i + 13], t[i + 14], t[i + 15]);
+            if (along >= 0f && along <= t[i + 4]) return true;
+        }
+        return false;
     }
 
     // Beside an underpass hall's outline the ground is cut straight along it (TvWorldBuilderSteps): the floor inside,
@@ -610,6 +648,7 @@ public partial class TvWorldBuilder
         waterTop = null;
         stepSegs = null;
         pavedCorner = null;
+        roofTops.Clear();
         paveLevel = null;
         eDist = eLvl = wLvl = pDist = pLvl = null;
         eId = null;
@@ -722,6 +761,7 @@ public partial class TvWorldBuilder
         waterTop = null;
         stepSegs = null;
         pavedCorner = null;
+        roofTops.Clear();
         paveLevel = null;
         eDist = eLvl = wLvl = pDist = pLvl = null;
         eId = null;
@@ -757,7 +797,7 @@ public partial class TvWorldBuilder
                 // (the last two: 0 at a mouth; at a bend, where the tunnel goes on in its next stretch, 1 + how much of its
                 // floor and roof is level there)
                 world.tunnels.AddRange(tp.viaduct
-                    ? new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.roofA - TunnelRoof, tp.roofB - TunnelRoof, TunnelRoof, 0f, tp.tilt, tp.joinA ? 1f : 0f, tp.joinB ? 1f : 0f }
+                    ? new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.roofA - TunnelRoof, tp.roofB - TunnelRoof, TunnelRoof, tp.onStreet ? -2f : 0f, tp.tilt, tp.joinA ? 1f : 0f, tp.joinB ? 1f : 0f }
                     : new[] { tp.ax, tp.az, tp.ux, tp.uz, tp.len, tp.half, tp.fa, tp.fb, tp.rise, tp.deck != null ? 1f : tp.hill ? -1f : 0f, 0f, tp.joinA ? 1f + tp.FlatA : 0f, tp.joinB ? 1f + tp.FlatB : 0f });
                 // (its mouths' slant: RunWorld counts along it between them, AlongSlant)
                 world.tunnels.Add(tp.skewA); world.tunnels.Add(tp.skewB); world.tunnels.Add(tp.skewReach);
