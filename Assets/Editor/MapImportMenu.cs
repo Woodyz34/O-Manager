@@ -227,6 +227,16 @@ public static class MapImportMenu
     static string BuildAgain(string folder, ref MapPackageInfo info)
     {
         string file = PrivateMaps.SourceFile(folder, info), name = info.name;
+        if (MapUpdates.OnlyGroundIsOld(info, folder))
+        {
+            try
+            {
+                MapUpdates.GroundAgain(folder, info, (step, share) => EditorUtility.DisplayProgressBar("Build imported maps", name + ": " + step, share));
+                return null;
+            }
+            catch (System.Exception e) { return "its 3D ground could not be made again: " + e.Message; }
+            finally { EditorUtility.ClearProgressBar(); }
+        }
         if (!File.Exists(file))
             return string.IsNullOrEmpty(info.sharedBy) ? "its map file is not on this computer: start the game and choose Update maps first"
                                                        : "shared by another player: start the game once, then it is updated by itself";

@@ -268,6 +268,7 @@ public static class SharedMaps
             int downloads = 0;
             foreach (SharedMap m in new List<SharedMap>(others))
             {
+                if (held) break;   // the player's own maps first (MapUpdates); Release goes on with the rest
                 if (m.ownerId == me || IsBuiltIn(m.id, m.editedAt) || failed.Contains(m.ownerId + "/" + m.id)) continue;
                 if (downloads >= MaxDownloadsPerSync) break;   // the rest the next time
                 MapPackageInfo local = ReadLocal(m.id);
@@ -284,7 +285,13 @@ public static class SharedMaps
                     downloads++;
                     Downloading = m.name;
                     Changed?.Invoke();
-                    await DownloadAndBuild(m);
+                    // Only its 3D ground is old: made from the copy here, nothing to download
+                    if (local != null && local.sharedAt >= m.sharedAt && MapUpdates.OnlyGroundIsOld(local, Path.Combine(MapPackages.LocalRoot, m.id)))
+                    {
+                        string here = Path.Combine(MapPackages.LocalRoot, m.id);
+                        await Task.Run(() => MapUpdates.GroundAgain(here, local, null));
+                    }
+                    else await DownloadAndBuild(m);
                     if (local != null)
                     {
                         // A copy that was already here: the game forgets what it had loaded of the old one
@@ -322,21 +329,28 @@ public static class SharedMaps
 
     // ---- Building copies again after a game update (MapUpdates, 2026-12-03) ----
 
-    static bool held;   // MapUpdates is updating the maps: no background Sync meanwhile
+    static bool held;      // MapUpdates is updating the maps: no new background work meanwhile
+    static bool holdsBusy;
 
-    // Waits for a running Sync to finish and keeps new ones from starting until Release
-    public static async Task HoldAsync()
+    // Keeps new background work from starting until Release. wait: also waits for a running Sync to finish its map; only
+    // needed when shared copies are updated too. The player's own maps lie in folders of their own and go on beside it
+    // (2026-12-12, Anders: his six small maps stood still for minutes behind another player's 15 x 13 km map).
+    public static async Task HoldAsync(bool wait)
     {
         held = true;
+        if (!wait) return;
         while (Busy) await Task.Yield();
-        Busy = true;
+        Busy = holdsBusy = true;
     }
 
     public static void Release()
     {
         held = false;
-        Busy = false;
-        Downloading = null;
+        if (holdsBusy)
+        {
+            holdsBusy = Busy = false;
+            Downloading = null;
+        }
         Changed?.Invoke();
         Sync();   // what a Sync skipped while held (new shared maps), in the background as usual
     }
