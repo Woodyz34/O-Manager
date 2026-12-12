@@ -670,10 +670,12 @@ public static class Tunnels
             foreach (JToken feature in root["features"] ?? new JArray())
             {
                 string layer = (string)feature["properties"]?["Layer"] ?? "";
-                if (!IsTunnel(layer)) continue;
+                if (!IsTunnel(layer) && !TvUnderpasses.PointTunnel(layer)) continue;
                 JArray c = feature["geometry"]?["coordinates"] as JArray;
                 if (c == null || c.Count < 2 || c[0] is JArray) continue;
-                points.Add(new Vector2((float)c[0], (float)c[1]));
+                var at = new Vector2((float)c[0], (float)c[1]);
+                // (a symbol drawn twice on the same place is one: the second took another tunnel's mouth; 2026-12-12)
+                if (!points.Exists(p => Vector2.Distance(p, at) < 2f)) points.Add(at);
             }
         }
         catch (Exception e)

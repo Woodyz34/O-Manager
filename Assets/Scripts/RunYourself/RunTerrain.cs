@@ -59,6 +59,9 @@ public class RunTerrain
     // The course setter's out-of-bounds areas, in metres from the layer's lower left corner
     readonly List<float[]> outOfBounds = new List<float[]>();
 
+    // A forest map: its tunnels open the way under, not the ground on top of them (RoofClosed)
+    readonly bool forestTunnels;
+
     // The gardens and out-of-bounds areas as the map draws them (maps built from 2026-11-23), or null
     readonly TvGardens gardens;
 
@@ -122,6 +125,16 @@ public class RunTerrain
                 all.Add((BridgeKind, span.xy));
                 wayHalf[span.xy] = Math.Min(5f, span.width / 2f) + 0.2f;
             }
+            // Its underpasses (TvUnderpasses), from one mouth to the other: what the map has on top (an out-of-bounds strip
+            // along the railway, a fence, a cliff) does not close the way under (2026-12-12, Anders on Bondberget at
+            // 3448,4211 and 2927,4145: the tunnels stood open in 3D, but nobody got into them)
+            foreach (TvUnderpasses.Underpass u in TvUnderpasses.Forest(layer))
+            {
+                float[] through = TvUnderpasses.Through(layer, u);
+                all.Add((TunnelKind, through));
+                wayHalf[through] = u.half;
+            }
+            forestTunnels = true;
         }
         if (forbidden != null)
         {
@@ -319,7 +332,10 @@ public class RunTerrain
 
     // ---- The ground at a place ----
 
-    public Ground At(double e, double n)
+    public Ground At(double e, double n) => At(e, n, true);
+
+    // tunnels false: as if there were none, the ground on top of them
+    Ground At(double e, double n, bool tunnels)
     {
         var g = new Ground { speed = 1f, rough = 1f, surface = Surface.Forest };
         if (!OnMap(e, n))
@@ -472,7 +488,7 @@ public class RunTerrain
         foreach (int index in near)
         {
             Piece p = pieces[index];
-            if (!IsWay(p.kind)) continue;
+            if (!IsWay(p.kind) || (!tunnels && p.kind == TunnelKind)) continue;
             if (Dist(x, z, p) > p.way) continue;
             g.blocked = false;
             g.speed = Math.Max(g.speed, speeds.Ground(TerrainKind.Paved, 1.5f));
@@ -555,6 +571,10 @@ public class RunTerrain
     // or a house or garden drawn over the hall (it stands on the street; the floor under it is open, as in 2D)
     public bool StreetClosed(double e, double n) => passable != null
         && (passable.StreetClosed(e, n) || (gardens != null && passable.InHall(e, n) && gardens.Inside(e, n)));
+
+    // On top of a forest map's tunnel: closed as the map has it there (an out-of-bounds strip along the railway), though
+    // the way under is open (RunPlayer.TunnelBlocks)
+    public bool RoofClosed(double e, double n) => forestTunnels && At(e, n, false).blocked;
 
     // True when a runner reach metres wide cannot stand here: impassable ground, an impassable cliff, a high fence or wall
     public bool Blocked(double e, double n, float reach)

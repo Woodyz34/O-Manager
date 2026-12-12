@@ -120,6 +120,7 @@ public static class TvWorldData
         byte[] grid = known ? null : MapPackages.LoadBytes(map.gridName, ".bytes");
         byte[] json = MapPackages.LoadBytes(root + "map", ".json");
         byte[] linesJson = sprint && !(known && cached.town != null) ? MapPackages.LoadBytes(root + "lines", ".json") : null;
+        byte[] pointsJson = sprint || known ? null : MapPackages.LoadBytes(root + "points", ".json");
         TerrainLook look = null;
         MapPackageInfo info = null;
         try
@@ -175,6 +176,7 @@ public static class TvWorldData
                 try { File.WriteAllBytes(Path.Combine(folder, "world.bytes"), layer.ToBytes()); }
                 catch (Exception) { }
             }
+            layer.tunnelPoints = TvUnderpasses.ReadPoints(pointsJson);
             TerrainLook safe = (look ?? new TerrainLook()).Safe();
             return new Data { mapId = map.id, layer = layer, heights = TvHeights.Read(grid), look = safe, speeds = speeds, town = sprint ? TvTown.Make(layer, linesJson, safe) : null };
         });

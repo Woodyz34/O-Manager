@@ -313,8 +313,8 @@ public class RunPlayer : MonoBehaviour
     {
         RunWorld.TunnelSpot a = world.Tunnel(ae, an), b = world.Tunnel(be, bn);
         // Out of bounds drawn over a hall: never onto it on the street over the hall's roof; its floor under it is open
-        // (2026-12-10, Anders on the ML test map)
-        if (b.inside && b.hall && terrain.StreetClosed(be, bn))
+        // (2026-12-10, Anders on the ML test map). The same over a forest map's tunnel (2026-12-12, Bondberget)
+        if (b.inside && (b.hall ? terrain.StreetClosed(be, bn) : terrain.RoofClosed(be, bn)))
         {
             bool onRoof = a.inside ? overTunnel
                 : Mathf.Abs(world.GroundY(ae, an) - b.roof) <= Mathf.Abs(world.GroundY(ae, an) - world.GroundY(be, bn));
