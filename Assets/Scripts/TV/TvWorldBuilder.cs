@@ -3362,11 +3362,38 @@ public partial class TvWorldBuilder
                                        && !(input.town != null && TownLineDist(x, z, 2) < 1.8f);
         float CellX(int i) => (float)(layer.minE + (e0 + i + 0.5) * layer.cell - input.centerE);
         float CellZ(int j) => (float)(layer.minN + (n0 + j + 0.5) * layer.cell - input.centerN);
+        // The map's own house outlines, where it has them (2026-12-16, Anders on Oslo: houses grew into the narrow
+        // lanes between them, and two houses stood inside each other): each house cell belongs to the house it lies in,
+        // a cell in a lane between two houses is no house, and two houses with a lane between them are never one block
+        TvMapHouses mapHouses = TvMapHouses.For(layer);
+        var label = mapHouses != null ? new int[cells * cells] : null;
         for (int j = 0; j < cells; j++)
             for (int i = 0; i < cells; i++)
-                isHouse[j * cells + i] = Base(layer.At(input.centerE + CellX(i), input.centerN + CellZ(j))) == WorldCell.Building
-                                         && (chunk || Inside(CellX(i), CellZ(j), 2f))
-                                         && !Open(CellX(i), CellZ(j));
+            {
+                int k = j * cells + i;
+                isHouse[k] = Base(layer.At(input.centerE + CellX(i), input.centerN + CellZ(j))) == WorldCell.Building
+                             && (chunk || Inside(CellX(i), CellZ(j), 2f))
+                             && !Open(CellX(i), CellZ(j));
+                if (label == null) continue;
+                label[k] = -1;
+                if (!isHouse[k]) continue;
+                double e = input.centerE + CellX(i), n = input.centerN + CellZ(j);
+                // A cell whose middle is in a lane: the houses on either side stand on their own outlines, the lane open
+                if (input.town != null && mapHouses.InLane(e, n, layer.cell * 0.9f) && !(TownLineDist(CellX(i), CellZ(j), 2) < 1.8f)) { isHouse[k] = false; continue; }
+                label[k] = mapHouses.Label(e, n, layer.cell * 0.75f);
+                // A forest map builds a house to the shape of each building it draws as an area (ForestHouses): its
+                // cells build no second house inside it (two houses inside each other)
+                if (input.town == null && mapHouses.ForestBuilt(label[k], 25f)) isHouse[k] = false;
+            }
+        // Two cells of different houses join only where the houses meet (a terraced row), not across a lane
+        bool Joins(int a, int b)
+        {
+            if (label == null) return true;
+            int la = label[a], lb = label[b];
+            if (la == lb || la < 0 || lb < 0) return true;
+            double e = input.centerE + (CellX(a % cells) + CellX(b % cells)) * 0.5, n = input.centerN + (CellZ(a / cells) + CellZ(b / cells)) * 0.5;
+            return mapHouses.Touching(la, lb, e, n);
+        }
 
         var seen = new bool[cells * cells];
         var group = new List<int>();
@@ -3387,7 +3414,7 @@ public partial class TvWorldBuilder
                     int ni = ci + (d == 0 ? 1 : d == 1 ? -1 : 0), nj = cj + (d == 2 ? 1 : d == 3 ? -1 : 0);
                     if (ni < 0 || nj < 0 || ni >= cells || nj >= cells) continue;
                     int nk = nj * cells + ni;
-                    if (isHouse[nk] && !seen[nk]) { seen[nk] = true; todo.Push(nk); }
+                    if (isHouse[nk] && !seen[nk] && Joins(k, nk)) { seen[nk] = true; todo.Push(nk); }
                 }
             }
             if (chunk && input.town == null)

@@ -392,6 +392,10 @@ public class RunTerrain
                 if (!onWay && !underHall && gardens.Inside(e, n))
                     closed = true;
                 else if ((cell & WorldCell.BaseMask) == WorldCell.Plot) closed = false;
+                // A house cell of the 2 m grid that reaches out over the house's wall on the map, into a street or a
+                // narrow lane (2026-12-16, Oslo: lanes open on the map could not be run through): outside every house
+                // outline the ground is open, and the house's own walls stop the runner (TvTownHouses)
+                else if ((cell & WorldCell.BaseMask) == WorldCell.Building && !passable.Purple(e, n)) closed = false;
             }
             if (g.blocked && !closed)
             {
