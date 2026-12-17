@@ -6,10 +6,10 @@ using System;
 public static class SnowSounds
 {
     public const int Rate = 44100;
-    // What the game plays (2026-12-17, Anders' picks over four rounds): a hit = Hit2 A (plop and ding), being hit =
-    // GotHit2 B ("snow falls"), ice = IceStep2 C (hollow knock). Packing (Pack3) and snow steps (Step3) still to be
-    // picked: the first of round 4 for now
-    public const int PackChoice = 0, HitChoice = 0, GotHitChoice = 1, StepChoice = 0, IceChoice = 2;
+    // What the game plays (2026-12-17, Anders' picks over four rounds): packing = Pack3 G (three quick, dull pats),
+    // a hit = Hit2 A (plop and ding), being hit = GotHit2 B ("snow falls"), snow steps = Step3 F (the foot sinks in
+    // softly), ice = IceStep2 C (hollow knock)
+    public const int PackChoice = 2, HitChoice = 0, GotHitChoice = 1, StepChoice = 1, IceChoice = 2;
 
     // ---- The three choices ----
 
