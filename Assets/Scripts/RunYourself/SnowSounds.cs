@@ -139,6 +139,219 @@ public static class SnowSounds
         return Normalize(Soften(d, 1800f), 0.4f);
     }
 
+    // ---- Round 2 (2026-12-17, Anders: none of the first ones sounded good; four new choices each) ----
+    // Built from "crackle": noise through a band, switched on and off by many soft, overlapping grains, so it rustles
+    // and crunches like real snow instead of clicking
+
+    public const int Choices2 = 4;
+
+    public static float[] Pack2(int choice, int seed)
+    {
+        var r = new Random(6100 + seed * 31 + choice);
+        var d = new float[(int)(Rate * 0.75f)];
+        switch (choice)
+        {
+            case 1:
+                // The hands turn the ball round and round: a rustle that swells and fades, and a pat at the end
+                Crackle(d, r, 0.02f, 0.55f, 0.05f, 700f, 0.8f, 0.6f, 350f, 7f);
+                Pat(d, r, 0.6f, 0.35f);
+                break;
+            case 2:
+                // A scoop of snow, then one long squeeze
+                Swish(d, r, 0.0f, 0.15f, 1100f, 800f, 0.25f);
+                Crackle(d, r, 0.18f, 0.38f, 0.08f, 850f, 0.9f, 0.75f, 450f, 0f);
+                break;
+            case 3:
+                // Three quick squeezes
+                for (int i = 0; i < 3; i++)
+                {
+                    float at = 0.03f + 0.22f * i;
+                    Crackle(d, r, at, 0.11f, 0.02f, 1000f, 0.9f, 0.7f, 450f, 0f);
+                    Pat(d, r, at, 0.2f);
+                }
+                break;
+            default:
+                // Two firm squeezes
+                Crackle(d, r, 0.03f, 0.18f, 0.04f, 900f, 0.9f, 0.7f, 420f, 0f);
+                Pat(d, r, 0.04f, 0.22f);
+                Crackle(d, r, 0.33f, 0.22f, 0.04f, 850f, 0.9f, 0.8f, 420f, 0f);
+                Pat(d, r, 0.34f, 0.25f);
+                break;
+        }
+        return Normalize(Soften(d, 5000f), 0.6f);
+    }
+
+    public static float[] Hit2(int choice, int seed)
+    {
+        var r = new Random(6200 + seed * 31 + choice);
+        var d = new float[(int)(Rate * 0.5f)];
+        Burst(d, r, 0.0f, 0.05f, 150f, 1800f, 0.7f);
+        Thump(d, 0.0f, 120f, 75f, 35f, 0.5f);
+        switch (choice)
+        {
+            case 1:
+                // The plop and one soft wooden note
+                Marimba(d, 0.05f, 880f, 0.3f, 0.35f);
+                break;
+            case 2:
+                // The plop and a spray of snow, no ding
+                Crackle(d, r, 0.005f, 0.14f, 0.004f, 1300f, 0.8f, 0.7f, 500f, 0f);
+                break;
+            case 3:
+                // The plop, a spray of snow and a quiet ding
+                Crackle(d, r, 0.005f, 0.12f, 0.004f, 1300f, 0.8f, 0.55f, 500f, 0f);
+                Tone(d, 0.08f, 1318.5f, 0.18f, 0.12f);
+                Tone(d, 0.15f, 1975.5f, 0.25f, 0.1f);
+                break;
+            default:
+                // The plop and ding from before
+                Tone(d, 0.06f, 1318.5f, 0.12f, 0.22f);
+                Tone(d, 0.13f, 1975.5f, 0.22f, 0.2f);
+                break;
+        }
+        return Normalize(Soften(d, 5000f), 0.6f);
+    }
+
+    public static float[] GotHit2(int choice, int seed)
+    {
+        var r = new Random(6300 + seed * 31 + choice);
+        var d = new float[(int)(Rate * 0.75f)];
+        switch (choice)
+        {
+            case 1:
+                // The "snow falls" from the first round, a little brighter
+                Thump(d, 0.0f, 95f, 55f, 18f, 0.9f);
+                Burst(d, r, 0.0f, 0.08f, 100f, 900f, 0.6f);
+                Pour(d, r, 0.05f, 0.6f, 0.35f);
+                return Normalize(Soften(d, 6000f), 0.6f);
+            case 2:
+                // A heavy, soft "poff" of snow on the chest
+                Thump(d, 0.0f, 85f, 55f, 16f, 0.9f);
+                Burst(d, r, 0.0f, 0.1f, 100f, 1200f, 0.6f);
+                Crackle(d, r, 0.0f, 0.25f, 0.01f, 700f, 0.7f, 0.6f, 350f, 0f);
+                break;
+            case 3:
+                // A splat right by the ear, and crumbs
+                Crackle(d, r, 0.0f, 0.05f, 0.002f, 1500f, 0.8f, 0.9f, 600f, 0f);
+                Thump(d, 0.0f, 130f, 70f, 25f, 0.6f);
+                Crackle(d, r, 0.06f, 0.5f, 0.02f, 1100f, 1.2f, 0.25f, 60f, 0f);
+                break;
+            default:
+                // A thump, a spray, and snow that trickles off
+                Thump(d, 0.0f, 100f, 60f, 20f, 0.8f);
+                Crackle(d, r, 0.0f, 0.15f, 0.004f, 1200f, 0.8f, 0.7f, 500f, 0f);
+                Crackle(d, r, 0.12f, 0.55f, 0.05f, 1000f, 1.0f, 0.3f, 90f, 0f);
+                break;
+        }
+        return Normalize(Soften(d, 5000f), 0.6f);
+    }
+
+    // A step in snow, four kinds (style); packed: a street or a path (shorter, a little brighter)
+    public static float[] Step2(int style, bool packed, int seed)
+    {
+        var r = new Random(6400 + seed * 17 + style * 101 + (packed ? 1000 : 0));
+        var d = new float[(int)(Rate * 0.3f)];
+        float k = packed ? 0.7f : 1f, up = packed ? 1.2f : 1f;
+        switch (style)
+        {
+            case 1:
+                // Deep powder: long, dark and soft
+                Crackle(d, r, 0.0f, 0.17f * k, 0.025f, 650f * up, 0.7f, 0.7f, 260f, 0f);
+                Burst(d, r, 0.0f, 0.07f, 80f, 400f, 0.35f);
+                Thump(d, 0.0f, 85f, 65f, 30f, 0.35f);
+                return Normalize(Soften(d, 3000f), 0.45f);
+            case 2:
+                // Heel and toe: two crunches close together
+                Crackle(d, r, 0.0f, 0.07f * k, 0.008f, 900f * up, 0.8f, 0.6f, 380f, 0f);
+                Crackle(d, r, 0.055f * k, 0.085f * k, 0.01f, 1250f * up, 0.8f, 0.7f, 380f, 0f);
+                Thump(d, 0.0f, 95f, 70f, 35f, 0.35f);
+                break;
+            case 3:
+                // Cold, firm snow: a brighter crunch, still soft grains
+                Crackle(d, r, 0.0f, 0.09f * k, 0.006f, 1600f * up, 1.1f, 0.8f, 600f, 0f);
+                Thump(d, 0.0f, 110f, 80f, 40f, 0.3f);
+                return Normalize(Soften(d, 5500f), 0.45f);
+            default:
+                // A soft crunch
+                Crackle(d, r, 0.0f, 0.11f * k, 0.012f, 1100f * up, 0.8f, 0.75f, 400f, 0f);
+                Thump(d, 0.0f, 90f, 68f, 32f, 0.35f);
+                break;
+        }
+        return Normalize(Soften(d, 4500f), 0.45f);
+    }
+
+    // A step on ice with snow on it, four kinds
+    public static float[] IceStep2(int style, int seed)
+    {
+        var r = new Random(6500 + seed * 17 + style * 101);
+        var d = new float[(int)(Rate * 0.35f)];
+        switch (style)
+        {
+            case 1:
+                // A knock and a short scrape of the sole
+                Thump(d, 0.0f, 170f, 140f, 50f, 0.6f);
+                Swish(d, r, 0.01f, 0.07f, 1500f, 800f, 0.25f);
+                break;
+            case 2:
+                // A hollow knock on thick ice that booms a little
+                Thump(d, 0.0f, 110f, 95f, 14f, 0.7f);
+                Thump(d, 0.0f, 240f, 220f, 45f, 0.25f);
+                Crackle(d, r, 0.0f, 0.04f, 0.004f, 900f, 0.8f, 0.2f, 400f, 0f);
+                break;
+            case 3:
+                // Mostly the snow on the ice: a light crunch and a soft knock under it
+                Crackle(d, r, 0.0f, 0.07f, 0.006f, 1100f, 0.8f, 0.6f, 420f, 0f);
+                Thump(d, 0.0f, 150f, 120f, 40f, 0.4f);
+                break;
+            default:
+                // A dull knock and a little snow
+                Thump(d, 0.0f, 170f, 140f, 55f, 0.6f);
+                Crackle(d, r, 0.0f, 0.05f, 0.004f, 900f, 0.8f, 0.35f, 420f, 0f);
+                break;
+        }
+        return Normalize(Soften(d, 4000f), 0.45f);
+    }
+
+    // Noise through a band (centre, q), switched by soft grains (grainsPerSecond, each 2-5 ms, overlapping) under an
+    // envelope: a quick rise (attack), then down to nothing at the end; tremolo > 0 makes it swell that many times a second
+    static void Crackle(float[] d, Random r, float at, float dur, float attack, float centre, float q, float amp, float grainsPerSecond, float tremolo)
+    {
+        int start = (int)(at * Rate), len = (int)(dur * Rate);
+        if (len <= 0) return;
+        var gate = new float[len];
+        int count = (int)(grainsPerSecond * dur) + 1;
+        for (int g = 0; g < count; g++)
+        {
+            int gs = (int)(r.NextDouble() * len), gl = (int)(Rate * (0.002f + 0.003f * (float)r.NextDouble()));
+            float ga = 0.3f + 0.7f * (float)r.NextDouble();
+            for (int s = 0; s < gl && gs + s < len; s++)
+                gate[gs + s] += ga * (0.5f - 0.5f * (float)Math.Cos(2 * Math.PI * s / gl));
+        }
+        var band = new Biquad(Biquad.Kind.Band, centre, q);
+        var band2 = new Biquad(Biquad.Kind.Band, centre, q);
+        for (int s = 0; s < len && start + s < d.Length; s++)
+        {
+            float t = (float)s / Rate, u = (float)s / len;
+            float env = Math.Min(1f, t / Math.Max(attack, 0.001f)) * (float)Math.Pow(1f - u, 1.5f);
+            if (tremolo > 0f) env *= 0.55f + 0.45f * (float)Math.Sin(2 * Math.PI * tremolo * t);
+            float g = Math.Min(1.2f, gate[s]) + 0.1f;
+            d[start + s] += band2.Next(band.Next(Noise(r))) * env * g * amp * 3f;
+        }
+    }
+
+    // A soft wooden note
+    static void Marimba(float[] d, float at, float f, float dur, float amp)
+    {
+        int start = (int)(at * Rate), len = (int)(dur * Rate);
+        for (int s = 0; s < len && start + s < d.Length; s++)
+        {
+            float t = (float)s / Rate;
+            float env = Math.Min(1f, t * 500f);
+            d[start + s] += ((float)Math.Sin(2 * Math.PI * f * t) * (float)Math.Exp(-t * 9f)
+                + 0.35f * (float)Math.Sin(2 * Math.PI * f * 4f * t) * (float)Math.Exp(-t * 40f)) * env * amp;
+        }
+    }
+
     // ---- Pieces ----
 
     static float Noise(Random r) => (float)r.NextDouble() * 2f - 1f;
