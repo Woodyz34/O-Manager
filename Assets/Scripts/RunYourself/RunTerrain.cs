@@ -381,7 +381,12 @@ public class RunTerrain
                 if (oldSprintGreen) g.blocked = true;   // ISSprOM 410: impassable vegetation (maps imported before the Impassable cell)
                 break;
             case WorldCell.Cultivated: g.speed = speeds.Ground(TerrainKind.Open, 1f); g.rough = 0.8f; g.surface = Surface.Open; break;
-            case WorldCell.Water: g.blocked = true; g.surface = Surface.Water; break;
+            // In Snow a lake is frozen and can be run on (2026-12-17, Anders chose it): ice with snow, about as quick as
+            // open land
+            case WorldCell.Water:
+                if (ExtraModes.Snow) { g.speed = speeds.Ground(TerrainKind.Open, 1.05f); g.rough = 0.7f; g.surface = Surface.Water; }
+                else { g.blocked = true; g.surface = Surface.Water; }
+                break;
             case WorldCell.BareRock: g.speed = speeds.Ground(TerrainKind.Open, 1.15f); g.rough = 0.8f; g.surface = Surface.Rock; break;
             case WorldCell.Sand: g.speed = 0.8f * forest; g.rough = 0.8f; g.surface = Surface.Sand; break;
             case WorldCell.Paved: g.speed = speeds.Ground(TerrainKind.Paved, 1.5f); g.rough = 0.3f; g.surface = Surface.Paved; break;
@@ -397,6 +402,8 @@ public class RunTerrain
             // house, water or a garden (a passage the 2D game opens), the runner runs on paving.
             bool onWay = OnWay(e, n);
             bool closed = passable.Closed(e, n) && !onWay;
+            // A frozen lake (Snow) is open, though the 2D race keeps it closed
+            if (closed && ExtraModes.Snow && (cell & WorldCell.BaseMask) == WorldCell.Water && !passable.Purple(e, n)) closed = false;
             // Right beside an open cell, where the 3D ground itself is open (no house, water or garden) and the course
             // has not closed it, the 3D walls and fences decide (TvPassable.NearOpen: narrow gaps and footbridges)
             if (closed && !g.blocked && !passable.Purple(e, n)

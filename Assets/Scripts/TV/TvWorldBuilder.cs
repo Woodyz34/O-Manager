@@ -1123,6 +1123,13 @@ public partial class TvWorldBuilder
                 // corners up to half a metre on the land side were lowered under the surface too). Without a lake
                 // level (a pond with no level found) the old half metre on the land side still slopes it in.
                 float inside = Math.Max(0f, Math.Min(1f, float.IsNaN(lake) ? wLvl[k] + 0.5f : wLvl[k] + 0.05f));
+                // Winter (run-yourself Snow, 2026-12-17, Anders chose it): the lake is frozen and can be run on; the
+                // ground is the ice, at the lake's surface, and no water is drawn (Waters)
+                if (input.snow && !float.IsNaN(lake) && wLvl[k] > -0.05f)
+                {
+                    F[k] = lake + 0.02f;
+                    continue;
+                }
                 if (inside > 0f)
                 {
                     F[k] -= 0.45f * inside + (quay != null ? 0.9f * quay[k] : 0f);
@@ -2131,6 +2138,8 @@ public partial class TvWorldBuilder
                     if (soil[k] > 0f) c = c.Lerp(Soil, soil[k]);
                     if (trackBlend[k] > 0f) c = c.Lerp(trackColor[k], trackBlend[k]);
                     if (water[k] > 0f) c = c.Lerp(WaterDeep, water[k]);
+                    // A frozen lake (Snow): the water's colour, which the snow shader draws as ice with drifts
+                    if (input.snow && lakeLevel != null && !float.IsNaN(lakeLevel[k]) && wLvl[k] > -0.05f) c = Water;
                 }
                 if (gKind != null) gKind[k] = (byte)(pavedCorner != null && pavedCorner[k] ? WorldCell.Paved : Kind2(cell));
                 // Steep ground and cliff faces show the rock
@@ -2197,7 +2206,7 @@ public partial class TvWorldBuilder
                 // A lake: where a corner is inside the water's edge (a little beyond it, under the bank; the surface
                 // is cut along the edge below)
                 float inside = Math.Max(Math.Max(wLvl[a], wLvl[a + 1]), Math.Max(wLvl[a + N], wLvl[a + N + 1]));
-                if (inside >= -WaterMargin) { kind[a] = 1; continue; }
+                if (inside >= -WaterMargin) { kind[a] = input.snow && !float.IsNaN(lakeLevel[a]) ? (byte)0 : (byte)1; continue; }
                 if (Base(cell) == WorldCell.Water) cell = (byte)(cell & ~WorldCell.BaseMask);
                 float wet = Math.Max(Math.Max(water[a], water[a + 1]), Math.Max(water[a + N], water[a + N + 1]));
                 if (wet > 0.55f) { kind[a] = 2; continue; }
