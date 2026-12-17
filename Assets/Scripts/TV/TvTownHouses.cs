@@ -188,7 +188,11 @@ public partial class TvWorldBuilder
                 }
             }
         }
-        (float x, float z) Corner(int key) => outerPos.TryGetValue(key, out var at) ? at : (x0 + key % (W + 1) * c, z0 + key / (W + 1) * c);
+        (float x, float z) Corner(int key)
+        {
+            var at = outerPos.TryGetValue(key, out var o) ? o : (x0 + key % (W + 1) * c, z0 + key / (W + 1) * c);
+            return OutOfTunnels(at.Item1, at.Item2);
+        }
 
         // ---- 3. Chains: the borders between nodes, straightened once for both sides ----
         var used = new bool[directed.Count];

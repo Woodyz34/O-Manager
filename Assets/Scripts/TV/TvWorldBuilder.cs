@@ -3496,7 +3496,14 @@ public partial class TvWorldBuilder
             for (int i = 0; i < cells; i++)
             {
                 int k = j * cells + i;
-                isHouse[k] = Base(layer.At(input.centerE + CellX(i), input.centerN + CellZ(j))) == WorldCell.Building
+                bool building = Base(layer.At(input.centerE + CellX(i), input.centerN + CellZ(j))) == WorldCell.Building;
+                // A tunnel through a house that the map draws over the house as its own area (2026-12-17, Anders on the
+                // ML test map: grey and white stripes over a tunnel, inside the house's outline, are still the house,
+                // with the tunnel under it; the street was on top, and runners ran over it): the house over the passage
+                if (!building && input.town != null && mapHouses != null
+                    && mapHouses.At(input.centerE + CellX(i), input.centerN + CellZ(j)) >= 0 && UnderTunnelLine(CellX(i), CellZ(j)))
+                    building = true;
+                isHouse[k] = building
                              && (chunk || Inside(CellX(i), CellZ(j), 2f))
                              && !Open(CellX(i), CellZ(j));
                 if (label == null) continue;

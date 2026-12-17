@@ -76,6 +76,7 @@ public static class Tunnels
         int shut = tags.Count > 0 ? CloseTags(map, speed, tags, tagShut, tagLine) : 0;
         int opened = 0;
         TwoLevels levels = new TwoLevels(speed.GetLength(0), speed.GetLength(1));
+        houseAreas = HouseAreas(gridName);
         foreach (Tunnel tunnel in tunnels) if (!tunnel.walls) opened += Open(map, speed, tunnel, levels, tagShut, tagLine);
         int edges = 0;
         foreach (Tunnel tunnel in tunnels)
@@ -114,9 +115,35 @@ public static class Tunnels
             int under = FloorUnderPurple(map, gridName, speed, levels, colsN);
             if (under > 0) Debug.Log($"Tunnels: {under} hall cells closed on the street only (out of bounds over the hall)");
         }
+        houseAreas = null;
         TwoLevels.Register(levels);
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
             + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed" : ""));
+    }
+
+    // The map's house outlines (the world layer's areas), for the tunnels that go under a house (CloseUnderHouses)
+    static List<MapImport.WorldArea> houseAreas;
+
+    static List<MapImport.WorldArea> HouseAreas(string gridName)
+    {
+        var list = new List<MapImport.WorldArea>();
+        try
+        {
+            byte[] world = MapPackages.LoadBytes(gridName.Substring(0, gridName.Length - 4) + "world", ".bytes");
+            if (world != null)
+                foreach (MapImport.WorldArea a in MapImport.WorldLayer.FromBytes(world).areas)
+                    if (a.kind == MapImport.WorldAreaKind.House && !a.hole) { a.Bounds(); list.Add(a); }
+        }
+        catch (Exception) { }
+        return list;
+    }
+
+    static bool InHouse(Vector2 p)
+    {
+        if (houseAreas == null) return false;
+        foreach (MapImport.WorldArea a in houseAreas)
+            if (p.x >= a.minE && p.x <= a.maxE && p.y >= a.minN && p.y <= a.maxN && InArea(a.xy, p.x, p.y)) return true;
+        return false;
     }
 
     // A hall's cells that the map closes though their ground is paving (not a house, water or a garden): an
@@ -1248,6 +1275,28 @@ public static class Tunnels
         }
         Vector2Int Cell(Vector2 p) => map.ToCell(new CoursePoint(p.x, p.y));
         bool Inside(Vector2Int c) => c.x >= 0 && c.y >= 0 && c.x < cols && c.y < rows;
+
+        // A tunnel through a house (2026-12-17, Anders on the ML test map: grey and white stripes over a tunnel inside
+        // the house's outline are still the house; "man ska inte kunna rita i 2D" over it, only through the tunnel). The
+        // map draws the stripes over the house, so the grid has paving there: inside the house's outline, between the
+        // tunnel's sides and away from its mouths, the cells are closed, and so the tunnel's own way below only.
+        if (t.walls && houseAreas != null && houseAreas.Count > 0)
+        {
+            for (int k = 1; k < acrossSteps; k++)
+            {
+                float across = k / (float)acrossSteps;
+                if (across < 0.2f || across > 0.8f) continue;
+                for (int i = 0; i <= alongSteps; i++)
+                {
+                    float along = i / (float)alongSteps;
+                    if (along * length < 1f || (1f - along) * length < 1f) continue;
+                    Vector2 p = At(along, across);
+                    if (!InHouse(p)) continue;
+                    Vector2Int c = Cell(p);
+                    if (Inside(c) && speed[c.y, c.x] > 0.01f) speed[c.y, c.x] = 0f;
+                }
+            }
+        }
 
         // Where along the tunnel the ground is closed (the fences, walls and the road edges it goes under). On maps
         // with walls as lines (GridSteps, 2026-12-02) a fence or a wall closes no cells: there the steps across it are

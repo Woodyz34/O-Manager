@@ -721,6 +721,10 @@ public partial class TvWorldBuilder
                     // (never out over the street's edge on the map)
                     int far = s < k0 ? 0 : 1, m = Math.Min(ViaductDeck.Past, (int)Math.Round(ds));
                     if (d.past[far, 0] != null && across < d.past[far, 0][m] || d.past[far, 1] != null && across > d.past[far, 1][m]) continue;
+                    // (only the street: not the open ground beside it, which keeps its own heights; 2026-12-17, Anders on
+                    // ML test at 2877,1531: a ramp of ground rose from the slope beside the street up to the deck's end,
+                    // where the map has no line along the street's edge to stop it)
+                    if (Base(layer.At(e, n)) != MapImport.WorldCell.Paved) continue;
                     float end = d.Height(s < k0 ? k0 : k1) - baseHeight, ramp = Math.Max(3f, Math.Min(20f, Math.Abs(end - F[k]) * 6f));
                     if (ds < ramp) F[k] = Lerp(end, F[k], Sm(0f, ramp, ds));
                     continue;
@@ -817,7 +821,7 @@ public partial class TvWorldBuilder
     float FloorOn(TunnelPlan p, float x, float z)
     {
         float dx = x - p.ax, dz = z - p.az, t = Math.Max(0f, Math.Min(p.len, p.Along(dx * p.ux + dz * p.uz, -dx * p.uz + dz * p.ux)));
-        return WideOpening(p) ? Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - WideRoom) : p.FloorAt(t);
+        return WideOpening(p) ? Math.Min(LandHeight(x, z), p.RoofAt(t) - WideRoom) : p.FloorAt(t);
     }
 
     static bool OnWallLine(TunnelPlan p, float x, float z)
