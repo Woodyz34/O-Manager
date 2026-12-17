@@ -421,7 +421,7 @@ public partial class RunSession
         aim.transform.SetParent(snowRoot.transform, false);
         Canvas canvas = aim.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 40;
+        canvas.sortingOrder = 100;   // over the race view (50) and the watch (60), under the settings and the Esc menu
         void Bar(float x, float y, float w, float h, Color colour)
         {
             var go = new GameObject("Bar", typeof(RectTransform), typeof(UnityEngine.UI.Image));
@@ -559,7 +559,7 @@ public partial class RunSession
     void HitByBall()
     {
         slowFor = Random.Range(3f, 5f);
-        sounds.SnowHit(0.8f);
+        sounds.SnowGotHit();
         sounds.Groan();
         UIToast.Show("Hit by a snowball!", 1.5f, CourseUI.Ink);
     }

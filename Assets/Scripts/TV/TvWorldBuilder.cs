@@ -128,6 +128,8 @@ public class TvWorldInput
     // How detailed the trees, the undergrowth and the forest floor are made (RunSettings.Quality): 0 Low, 1 Medium,
     // 2 High, 3 Ultra. The TV controls use High.
     public int quality = 2;
+    // Winter (run-yourself Snow, 2026-12-17, Anders): every X (man-made object) is a Christmas sleigh with reindeer
+    public bool snow;
 }
 
 // Something a runner cannot run through: a stone, a tree trunk, a pole

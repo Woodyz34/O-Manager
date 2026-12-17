@@ -474,6 +474,7 @@ public class RunTerrain
         // Through water only the slowest one counts, once (2026-11-26, Anders on Fossum: a stream took ages to cross:
         // each piece of its line slowed the runner again where two met, 0.4 x 0.4 = 0.16 of the speed)
         float wetSpeed = 1f;
+        bool frozen = ExtraModes.Snow;
         if (roadOpens)
         {
             foreach (int index in near)
@@ -500,11 +501,12 @@ public class RunTerrain
                 // Tram rails lie flush in the street: as fast as the road
                 case WorldLineKind.Tram: OnTrack(ref g, d, 1.6f, speeds.Line(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
                 // A crossable stream is only a little slower than a small one (2026-11-26, Anders)
+                // In Snow the streams are frozen (2026-12-17, Anders): ice with snow on it, only a little slower
                 case WorldLineKind.SmallStream:
-                    if (d < 0.7f) { wetSpeed = Math.Min(wetSpeed, 0.7f); g.rough = Math.Max(g.rough, 1.3f); g.surface = Surface.Water; }
+                    if (d < 0.7f) { wetSpeed = Math.Min(wetSpeed, frozen ? 0.92f : 0.7f); g.rough = Math.Max(g.rough, 1.3f); g.surface = Surface.Water; }
                     break;
                 case WorldLineKind.Stream:
-                    if (d < 1.4f) { wetSpeed = Math.Min(wetSpeed, 0.6f); g.rough = Math.Max(g.rough, 1.4f); g.surface = Surface.Water; }
+                    if (d < 1.4f) { wetSpeed = Math.Min(wetSpeed, frozen ? 0.9f : 0.6f); g.rough = Math.Max(g.rough, 1.4f); g.surface = Surface.Water; }
                     break;
                 case WorldLineKind.Ditch:
                     if (d < 0.6f) { wetSpeed = Math.Min(wetSpeed, 0.85f); g.rough = Math.Max(g.rough, 1.2f); }

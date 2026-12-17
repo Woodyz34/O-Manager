@@ -163,8 +163,22 @@ Shader "O-Manager/TvVertexLit"
             {
                 half flatness = saturate(IN.worldNormal.y * 4.0 - 2.6);
                 half patch = saturate(0.55 + 0.6 * TvNoise(IN.worldPos * 0.31 + 5.7));
-                half cover = saturate(_Snow * flatness * patch * 1.25);
                 half3 snow = half3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 2.7));
+                // Lakes and streams freeze (2026-12-17, Anders: "is på sjöar och bäckar, med snö på"): grey-blue ice with
+                // pale cracks and streaks, and drifts of snow on it that leave bare, swept patches between them
+                float3 vc = IN.color.rgb;
+                if (vc.b > vc.r + 0.12 && vc.b > vc.g + 0.04 && vc.g > vc.r + 0.04)
+                {
+                    half streak = TvNoise(float3(IN.worldPos.x * 0.35 + IN.worldPos.z * 0.12, 0.0, IN.worldPos.z * 1.6) * 1.3);
+                    half crack = 1.0 - saturate(abs(TvNoise(IN.worldPos * 0.9 + 11.0) - 0.5) * 40.0);
+                    half3 ice = lerp(half3(0.38, 0.50, 0.58), half3(0.62, 0.72, 0.78), streak) + crack * 0.18;
+                    #ifndef UNITY_COLORSPACE_GAMMA
+                    ice = GammaToLinearSpace(ice);
+                    #endif
+                    c = ice;
+                    patch = saturate(TvNoise(IN.worldPos * 0.22 + 2.1) * 2.2 - 0.55);
+                }
+                half cover = saturate(_Snow * flatness * patch * 1.25);
                 c = lerp(c, snow, cover);
                 float3 toEye = normalize(_WorldSpaceCameraPos - IN.worldPos);
                 // (few, tiny and faint, close by only: 2026-12-17, Anders: white squares all over the ground at night,

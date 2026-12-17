@@ -16,7 +16,8 @@ public partial class TvWorldBuilder
         float pick = TvRandom.Hash(hx + 17, hz - 91), yaw = random.Range(0f, 6.283f);
         var b = new TvShapeBuilder(random);
         float r;
-        if (input.town == null) r = ForestOdd(b, (int)(pick * 6f));
+        if (input.snow) r = Sleigh(b);
+        else if (input.town == null) r = ForestOdd(b, (int)(pick * 6f));
         else
         {
             bool street = Base(CellAt(x, z)) == WorldCell.Paved;
@@ -28,6 +29,67 @@ public partial class TvWorldBuilder
 
     static readonly TvColor Rust = TvColor.Hex("#7a4a2c"), RustDark = TvColor.Hex("#4e3424"), Moss = TvColor.Hex("#5d6b3a"),
         Plank = TvColor.Hex("#7d6a52"), Steel = TvColor.Hex("#8c9094"), Tyre = TvColor.Hex("#222222"), Enamel = TvColor.Hex("#e6e2d8");
+
+    // A Christmas sleigh with two reindeer in front of it (winter, 2026-12-17, Anders: "gör X till en tomteslede med
+    // renar"). The sleigh at the back (x < 0), the reindeer at the front; returns how wide it is
+    float Sleigh(TvShapeBuilder b)
+    {
+        TvColor red = TvColor.Hex("#b3242a"), redDark = TvColor.Hex("#7d1a1f"), gold = TvColor.Hex("#d4a93a"),
+            fur = TvColor.Hex("#7a5636"), furDark = TvColor.Hex("#4f3826"), belly = TvColor.Hex("#c8b49a"),
+            antler = TvColor.Hex("#d9c9a8"), leather = TvColor.Hex("#3a2a20"), sack = TvColor.Hex("#a08860");
+        // The runners, curled up at the front
+        foreach (float z in new[] { -0.55f, 0.55f })
+        {
+            b.Box(-2.7f, 0f, z - 0.04f, -0.6f, 0.07f, z + 0.04f, gold);
+            b.Limb(-0.6f, 0.035f, z, -0.3f, 0.3f, z, 0.04f, 0.04f, 5, gold);
+            b.Limb(-0.3f, 0.3f, z, -0.45f, 0.55f, z, 0.04f, 0.03f, 5, gold);
+            foreach (float x in new[] { -2.4f, -1.6f, -0.9f })
+                b.Box(x - 0.04f, 0.07f, z - 0.03f, x + 0.04f, 0.32f, z + 0.03f, gold);
+        }
+        // The body: low at the front, a high, curved back
+        b.Box(-2.6f, 0.32f, -0.62f, -0.7f, 0.95f, 0.62f, red);
+        b.Box(-2.75f, 0.32f, -0.62f, -2.45f, 1.6f, 0.62f, red);
+        b.Box(-2.78f, 1.55f, -0.66f, -2.42f, 1.66f, 0.66f, gold);
+        b.Box(-2.62f, 0.92f, -0.66f, -0.68f, 0.99f, -0.6f, gold);
+        b.Box(-2.62f, 0.92f, 0.6f, -0.68f, 0.99f, 0.66f, gold);
+        b.Box(-0.74f, 0.32f, -0.66f, -0.62f, 1.1f, 0.66f, red);   // the front board
+        b.Box(-2.45f, 0.95f, -0.55f, -1.7f, 1.1f, 0.55f, redDark);   // the seat
+        // A sack of presents in the back, and a few parcels
+        b.Limb(-2.25f, 0.95f, 0f, -2.15f, 1.75f, 0.05f, 0.42f, 0.2f, 8, sack);
+        b.Box(-1.65f, 0.95f, -0.45f, -1.3f, 1.25f, -0.1f, TvColor.Hex("#2f7d46"));
+        b.Box(-1.6f, 0.95f, 0.05f, -1.2f, 1.18f, 0.42f, TvColor.Hex("#2b5c9e"));
+        b.Box(-1.5f, 1.18f, 0.12f, -1.28f, 1.36f, 0.34f, TvColor.Hex("#e8d34a"));
+        // Two reindeer side by side
+        foreach (float z in new[] { -0.45f, 0.45f })
+        {
+            float x = 1.3f;
+            b.Limb(x - 0.55f, 1.0f, z, x + 0.45f, 1.05f, z, 0.27f, 0.25f, 8, fur);
+            b.Limb(x - 0.45f, 0.85f, z, x + 0.35f, 0.88f, z, 0.2f, 0.18f, 8, belly);
+            foreach (float lx in new[] { x - 0.42f, x + 0.32f })
+                foreach (float lz in new[] { -0.12f, 0.12f })
+                {
+                    b.Limb(lx, 0.95f, z + lz, lx + 0.03f, 0.45f, z + lz, 0.07f, 0.05f, 5, fur);
+                    b.Limb(lx + 0.03f, 0.45f, z + lz, lx, 0.02f, z + lz, 0.045f, 0.04f, 5, furDark);
+                }
+            b.Limb(x + 0.4f, 1.12f, z, x + 0.72f, 1.55f, z, 0.14f, 0.1f, 6, fur);   // the neck
+            b.Limb(x + 0.66f, 1.6f, z, x + 1.0f, 1.48f, z, 0.12f, 0.06f, 6, fur);   // the head
+            b.Limb(x + 0.98f, 1.48f, z, x + 1.03f, 1.47f, z, 0.05f, 0.03f, 4, furDark);   // the nose
+            b.Limb(x - 0.58f, 1.1f, z, x - 0.68f, 1.02f, z, 0.07f, 0.03f, 4, belly);   // the tail
+            foreach (float side in new[] { -1f, 1f })
+            {
+                float az = z + side * 0.07f;
+                b.Limb(x + 0.68f, 1.68f, az, x + 0.6f, 2.0f, az + side * 0.22f, 0.025f, 0.02f, 4, antler);
+                b.Limb(x + 0.6f, 2.0f, az + side * 0.22f, x + 0.5f, 2.2f, az + side * 0.3f, 0.02f, 0.012f, 4, antler);
+                b.Limb(x + 0.63f, 1.86f, az + side * 0.12f, x + 0.8f, 1.98f, az + side * 0.18f, 0.018f, 0.01f, 4, antler);
+                b.Limb(x + 0.6f, 2.0f, az + side * 0.22f, x + 0.72f, 2.12f, az + side * 0.36f, 0.016f, 0.01f, 4, antler);
+            }
+            // The harness: a band round the chest and a trace back to the sleigh
+            b.Limb(x + 0.26f, 1.02f, z, x + 0.36f, 1.03f, z, 0.29f, 0.28f, 8, leather);
+            b.Limb(x - 0.2f, 0.98f, z + 0.27f * Math.Sign(z), -0.55f, 0.75f, z * 1.2f, 0.025f, 0.025f, 4, leather);
+            b.Limb(x + 0.31f, 0.74f, z, x + 0.31f, 0.66f, z, 0.04f, 0.07f, 6, gold);   // a bell
+        }
+        return 2.4f;
+    }
 
     // Returns how wide it is (the runner goes round)
     float ForestOdd(TvShapeBuilder b, int which)
