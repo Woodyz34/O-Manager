@@ -73,7 +73,7 @@ public class RunMap : MonoBehaviour
         mapCam = new GameObject("Run map camera").AddComponent<Camera>();
         mapCam.transform.SetParent(transform, false);
         mapCam.orthographic = true;
-        mapCam.cullingMask = mask & ~(1 << HandLayer);
+        mapCam.cullingMask = mask & ~(1 << HandLayer) & ~(1 << 28);   // not the live GPS tracks (RunGps.GpsLayer)
         mapCam.clearFlags = CameraClearFlags.SolidColor;
         mapCam.backgroundColor = Color.white;
         mapCam.nearClipPlane = 0.01f;
@@ -304,6 +304,14 @@ public class RunMap : MonoBehaviour
             lookAtTarget = new Vector3(at.x, at.y, lookAtTarget.z);
             sizeTarget = Mathf.Clamp(zoom, minSize, maxSize);
         }
+    }
+
+    // The part of the screen the hand is drawn in (live GPS split view, RunGps), and whether it is drawn at all
+    public void SetViewport(Rect rect, bool on)
+    {
+        if (handCam == null) return;
+        handCam.rect = rect;
+        handCam.enabled = on;
     }
 
     public void SetUp(bool up)

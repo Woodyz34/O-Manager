@@ -61,6 +61,7 @@ public class MainMenuUI : MonoBehaviour
         SharedMaps.CheckOnce();   // maps other players have shared, downloaded in the background
         MapUpdatePopup.AskOnce();   // maps built before the game's latest map rules: update them? (every game start)
         AddContestsButton();
+        OnlinePlayers.AddLabel(homePanel != null ? homePanel.transform : transform);   // "5 players online" on New Competition
         MondayRelayCard.Add(homePanel != null ? homePanel.transform : null);   // the Monday relay, top left
         ContestsPage.ClaimInBackground();   // prize money from weekly and daily contests that are over
         // Back from a contest race (or left it from the Esc menu): straight to the contests page again

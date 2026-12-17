@@ -23,6 +23,8 @@ public partial class TvWorldBuilder
 {
     // While a block is cut: the houses SplitHouses makes (their cells and kind), built together afterwards
     List<(List<(float x, float z)> pts, TvCityShapes.Kind kind)> blockHouses;
+    // While a block is cut: the map's houses (TvMapHouses) its cells belong to; null when the map has no outlines
+    HashSet<int> snapHouses;
 
     struct HouseSeg
     {
@@ -411,6 +413,17 @@ public partial class TvWorldBuilder
 
     // ---- The map's building outlines ----
 
+    // A wall of the map (the piece's metres) lies on the outline of one of the block's own houses
+    bool OwnWall(float ax, float az, float bx, float bz)
+    {
+        TvMapHouses mh = TvMapHouses.For(layer);
+        if (mh == null) return true;
+        double e = input.centerE + (ax + bx) * 0.5, n = input.centerN + (az + bz) * 0.5;
+        foreach (int h in snapHouses)
+            if (mh.EdgeDist(h, e, n, 0.5f) < 0.35f) return true;
+        return false;
+    }
+
     // The outside of a block (its cell corners, a loop) laid on the map's building outlines near it: each run of
     // corners along one straight wall of the map becomes that wall, and its corners where the walls meet. Null where
     // the map has no outline there (an old map, or a block the outlines do not fit).
@@ -434,6 +447,8 @@ public partial class TvWorldBuilder
                 if (Math.Max(ax, bx) < lx || Math.Min(ax, bx) > hx || Math.Max(az, bz) < lz || Math.Min(az, bz) > hz) continue;
                 float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
                 if (len < 0.3f) continue;
+                // Only the walls of the block's own houses (not the house across a lane)
+                if (snapHouses != null && !OwnWall(ax, az, bx, bz)) continue;
                 dx /= len; dz /= len;
                 int line = -1;
                 for (int w = 0; w < walls.Count && line < 0; w++)

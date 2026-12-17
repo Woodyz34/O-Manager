@@ -2635,7 +2635,21 @@ public partial class TvWorldBuilder
             if (arch.Count == 0) { PlaceHouse(pts, isChurch ? TvCityShapes.Kind.Church : TvCityShapes.Kind.TownHall); return; }
         }
         // After a passage is cut out, the parts on each side are houses of their own
-        // The houses get the map's own outline (TvTownHouses): cut first, then built together so they meet exactly
+        // The houses get the map's own outline (TvTownHouses): cut first, then built together so they meet exactly.
+        // Only the outlines of this block's own houses: the wall of the house across a narrow lane is nearer to some of
+        // the cells' corners than the block's own wall, and the house grew over the lane to it (2026-12-16, Oslo)
+        snapHouses = null;
+        TvMapHouses mapHouses = TvMapHouses.For(layer);
+        if (mapHouses != null)
+        {
+            snapHouses = new HashSet<int>();
+            foreach (var p in pts)
+            {
+                int l = mapHouses.Label(input.centerE + p.x, input.centerN + p.z, layer.cell * 0.75f);
+                if (l >= 0) snapHouses.Add(l);
+            }
+            if (snapHouses.Count == 0) snapHouses = null;
+        }
         blockHouses = new List<(List<(float x, float z)> pts, TvCityShapes.Kind kind)>();
         blockGroup = new List<int>();
         blockFloors = new List<int>();
@@ -2645,7 +2659,7 @@ public partial class TvWorldBuilder
             foreach (var part in Parts(pts)) SplitHouses(part, 0);
             BuildBlockHouses(blockHouses);
         }
-        finally { blockHouses = null; blockGroup = null; blockFloors = null; groups = null; }
+        finally { blockHouses = null; blockGroup = null; blockFloors = null; groups = null; snapHouses = null; }
     }
 
     // The joined parts of a set of cells
