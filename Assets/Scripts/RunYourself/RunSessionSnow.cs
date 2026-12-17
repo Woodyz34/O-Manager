@@ -4,11 +4,12 @@ using UnityEngine;
 // Snow (2026-12-17, Anders): run it yourself in a snowy winter (ExtraMode.Snow, chosen on the 3D tile of the game mode
 // popup). Light snowfall round the runner, the ground white (TvVertexLit _Snow, with glints in the sun and the headlamps),
 // footprints where the runners have run, and snowballs:
-//  - press the Snowball key (F) when slow (walking, uphill; not with the map up): the runner bends down, packs a ball
-//    and stands up with it in the hand (about 2 s, nothing else meanwhile); press it again to throw where you look;
+//  - press the Snowball key (F): the runner slows to a walk by itself, bends down, packs a ball and stands up with it in
+//    the hand (under a second); then F or the left mouse button throws it where the cross in the middle points (the ball
+//    keeps the runner's own speed too). The map stays down while a ball is in the hand;
 //  - a hit (mass start: the others are in the same forest) makes the runner hit run at half speed for 3-5 s, with a
 //    mumble; the thrower hears the thump and tick of the hit;
-//  - a new snowball only when the whole throw is done: no spamming.
+//  - a new snowball can be made as soon as the last one has left the hand, never before.
 // Online: NetworkPlayer.run3dBall* (each throw, drawn by everyone) and run3dHit* (who was hit; the thrower decides).
 public partial class RunSession
 {
@@ -21,6 +22,18 @@ public partial class RunSession
 
     // ---- Footprints: one mesh, the newest MaxPrints prints, the oldest overwritten ----
     const int MaxPrints = 2400;
+    // A shoe sole (2026-12-17, Anders: real footprints, not boxes): heel, the narrow waist on the inner side, the wide
+    // ball and the round toe. (along, across) for a right foot, along -1 heel .. 1 toe, across + the outer side; the
+    // left foot is the mirror image. Drawn as a fan from the middle (vertex 0).
+    static readonly Vector2[] Sole =
+    {
+        new Vector2(-1f, 0f), new Vector2(-0.93f, 0.5f), new Vector2(-0.72f, 0.72f), new Vector2(-0.36f, 0.62f),
+        new Vector2(0.08f, 0.78f), new Vector2(0.52f, 0.84f), new Vector2(0.84f, 0.6f), new Vector2(1f, 0.12f),
+        new Vector2(0.93f, -0.38f), new Vector2(0.62f, -0.86f), new Vector2(0.16f, -0.78f), new Vector2(-0.3f, -0.42f),
+        new Vector2(-0.7f, -0.66f), new Vector2(-0.93f, -0.48f),
+    };
+    const int PrintVerts = 15;   // the middle + the 14 edge points of Sole
+    const float SoleHalfLength = 0.15f, SoleHalfWidth = 0.055f;
     const float PrintStride = 0.75f;
     Vector3[] printV;
     int printNext;
@@ -31,9 +44,9 @@ public partial class RunSession
     readonly Dictionary<NetworkPlayer, PrintTrail> trails = new Dictionary<NetworkPlayer, PrintTrail>();
 
     // ---- Snowballs ----
-    enum BallStep { None, Bending, Packing, Rising, Holding, Throwing }
+    enum BallStep { None, Slowing, Bending, Packing, Rising, Holding, Throwing }
     BallStep ballStep;
-    float ballTimer, ballCooldown, slowFor, nextTooFast;
+    float ballTimer, slowFor;
     bool released;
     GameObject arm, handBall;
     class Flying { public Vector3 p, v; public GameObject go; public bool mine; public float age; }
@@ -41,8 +54,10 @@ public partial class RunSession
     readonly Dictionary<NetworkPlayer, int> seenBall = new Dictionary<NetworkPlayer, int>();
     readonly Dictionary<NetworkPlayer, int> seenHit = new Dictionary<NetworkPlayer, int>();
 
-    const float BendTime = 0.45f, PackTime = 1.1f, RiseTime = 0.45f, ThrowTime = 0.5f, ReleaseAt = 0.3f;
-    const float MakeSpeed = 1.6f;        // real-life m/s: slower than this to bend down (walking, a steep climb)
+    // Down and up quickly (2026-12-17, Anders: "ner en upp"); the throw a quick wind-up and the ball out of the hand
+    // as the arm comes forward
+    const float BendTime = 0.22f, PackTime = 0.38f, RiseTime = 0.22f, WindUp = 0.11f, ReleaseAt = 0.2f, ThrowTime = 0.32f;
+    const float MakeSpeed = 1.6f;        // real-life m/s: the runner slows to this by itself to bend down
     const float BallSpeed = 21f, Gravity = 9.8f, HitReach = 0.55f;
 
     void SnowTick(float dt, bool running)
@@ -132,23 +147,30 @@ public partial class RunSession
         handBall.transform.SetParent(arm.transform, false);
         handBall.transform.localPosition = new Vector3(0f, 0.02f, ArmLength + 0.05f);
         arm.SetActive(false);
+        MakeAim();
 
         // Footprints
-        printV = new Vector3[MaxPrints * 4];
-        var colors = new Color32[MaxPrints * 4];
-        var normals = new Vector3[MaxPrints * 4];
-        var tris = new int[MaxPrints * 6];
+        printV = new Vector3[MaxPrints * PrintVerts];
+        var colors = new Color32[MaxPrints * PrintVerts];
+        var normals = new Vector3[MaxPrints * PrintVerts];
+        int edge = PrintVerts - 1;
+        var tris = new int[MaxPrints * edge * 3];
         Vector3 away = new Vector3(0f, -100000f, 0f);
         for (int i = 0; i < MaxPrints; i++)
         {
-            for (int k = 0; k < 4; k++)
+            for (int k = 0; k < PrintVerts; k++)
             {
-                printV[i * 4 + k] = away;
-                normals[i * 4 + k] = Vector3.up;
-                colors[i * 4 + k] = new Color32(150, 160, 184, 255);
+                printV[i * PrintVerts + k] = away;
+                normals[i * PrintVerts + k] = Vector3.up;
+                // The middle of the sole pressed a little deeper: darker
+                colors[i * PrintVerts + k] = k == 0 ? new Color32(132, 144, 172, 255) : new Color32(156, 166, 190, 255);
             }
-            tris[i * 6] = i * 4; tris[i * 6 + 1] = i * 4 + 2; tris[i * 6 + 2] = i * 4 + 1;
-            tris[i * 6 + 3] = i * 4; tris[i * 6 + 4] = i * 4 + 3; tris[i * 6 + 5] = i * 4 + 2;
+            // A fan from the middle round the sole's edge
+            for (int k = 0; k < edge; k++)
+            {
+                int t = (i * edge + k) * 3, b = i * PrintVerts;
+                tris[t] = b; tris[t + 1] = b + 1 + (k + 1) % edge; tris[t + 2] = b + 1 + k;
+            }
         }
         printMesh = new Mesh { name = "Footprints" };
         printMesh.vertices = printV;
@@ -263,9 +285,16 @@ public partial class RunSession
         Vector2 foot = at + side * (t.left ? -0.12f : 0.12f);
         float y = world.GroundY(foot.x, foot.y) + 0.03f;
         Vector3 c = world.ToScene(foot.x, foot.y, y);
-        Vector3 f = new Vector3(dir.x, 0f, dir.y) * 0.14f, s = new Vector3(side.x, 0f, side.y) * 0.055f;
-        int i = printNext * 4;
-        printV[i] = c - f - s; printV[i + 1] = c - f + s; printV[i + 2] = c + f + s; printV[i + 3] = c + f - s;
+        Vector3 f = new Vector3(dir.x, 0f, dir.y) * SoleHalfLength, s = new Vector3(side.x, 0f, side.y) * SoleHalfWidth;
+        int i = printNext * PrintVerts, n = Sole.Length;
+        printV[i] = c;
+        for (int k = 0; k < n; k++)
+        {
+            // The left foot: mirrored, and the edge walked the other way round so the sole still faces up
+            Vector2 p = t.left ? Sole[(n - k) % n] : Sole[k];
+            float across = t.left ? -p.y : p.y;
+            printV[i + 1 + k] = c + f * p.x + s * across;
+        }
         printNext = (printNext + 1) % MaxPrints;
         printDirty = true;
         t.last = at;
@@ -277,43 +306,51 @@ public partial class RunSession
         // Hit: half speed for a while
         if (slowFor > 0f) slowFor -= dt;
         player.slowFactor = slowFor > 0f ? 0.5f : 1f;
-        if (ballCooldown > 0f) ballCooldown -= dt;
 
-        bool key = running && KeyBinds.Down(KeyBinds.Act.Snowball);
-        if (ballStep == BallStep.None && key && ballCooldown <= 0f)
+        bool make = running && KeyBinds.Down(KeyBinds.Act.Snowball);
+        // Thrown with the snowball key or the map's key (the left mouse button): the map stays down with a ball in the hand
+        bool throwKey = running && (make || KeyBinds.Down(KeyBinds.Act.MapUpDown));
+        bool free = ballStep == BallStep.None || (ballStep == BallStep.Throwing && released);
+        if (free && make)
         {
-            if (player.mapUp || player.Airborne || player.Fallen || player.speed > MakeSpeed)
+            if (player.Airborne || player.Fallen) { }
+            else
             {
-                if (Time.unscaledTime >= nextTooFast)
-                {
-                    nextTooFast = Time.unscaledTime + 2f;
-                    UIToast.Show(player.mapUp ? "Put the map down to make a snowball" : "Too fast to bend down: slow down to make a snowball", 2f, CourseUI.Ink);
-                }
+                if (player.mapUp) handMap.SetUp(false);
+                ballStep = BallStep.Slowing;
+                ballTimer = 0f;
+                released = false;
             }
-            else { ballStep = BallStep.Bending; ballTimer = 0f; }
         }
-        else if (ballStep == BallStep.Holding && key)
+        else if (ballStep == BallStep.Holding && throwKey)
         {
             ballStep = BallStep.Throwing;
             ballTimer = 0f;
             released = false;
         }
-        // Fallen while bending or packing: the ball is lost
-        if (player.Fallen && ballStep != BallStep.None && ballStep != BallStep.Holding)
-        {
+        // Fallen while making it: the ball is lost
+        if (player.Fallen && ballStep != BallStep.None && ballStep != BallStep.Holding && !(ballStep == BallStep.Throwing && released))
             ballStep = BallStep.None;
-            ballCooldown = 0.5f;
-        }
         if (!running && ballStep != BallStep.None && ballStep != BallStep.Holding) ballStep = BallStep.None;
+        // Slowing down to bend: the runner eases to a walk by itself
+        player.speedCap = ballStep == BallStep.Slowing || ballStep == BallStep.Bending || ballStep == BallStep.Packing || ballStep == BallStep.Rising
+            ? MakeSpeed * 0.9f : float.MaxValue;
+        handMap.blockUp = ballStep != BallStep.None && !(ballStep == BallStep.Throwing && released);
 
         ballTimer += dt;
         float crouch = 0f;
         // The hand: where it is in front of the eyes (camera space), on the side away from the map
         float side = RunSettings.RightHand ? -1f : 1f;
-        Vector3 hand = new Vector3(0.24f * side, -0.3f, 0.5f);
+        Vector3 rest = new Vector3(0.24f * side, -0.3f, 0.5f);
+        Vector3 hand = rest;
         bool ballShown = true;
         switch (ballStep)
         {
+            case BallStep.Slowing:
+                ballShown = false;
+                hand = new Vector3(0.3f * side, -0.55f, 0.2f);
+                if (player.speed <= MakeSpeed) { ballStep = BallStep.Bending; ballTimer = 0f; }
+                break;
             case BallStep.Bending:
                 crouch = ballTimer / BendTime;
                 hand = Vector3.Lerp(new Vector3(0.3f * side, -0.55f, 0.2f), new Vector3(0.14f * side, -0.6f, 0.42f), crouch);
@@ -323,7 +360,7 @@ public partial class RunSession
             case BallStep.Packing:
                 crouch = 1f;
                 // Round and round, pressing the snow together; the ball grows
-                float turn = ballTimer * 11f;
+                float turn = ballTimer * 22f;
                 hand = new Vector3((0.12f + Mathf.Sin(turn) * 0.04f) * side, -0.6f + Mathf.Cos(turn) * 0.03f, 0.42f);
                 handBall.transform.localScale = Vector3.one * Mathf.Lerp(0.3f, 1f, ballTimer / PackTime);
                 if (ballTimer >= PackTime) { ballStep = BallStep.Rising; ballTimer = 0f; }
@@ -331,7 +368,7 @@ public partial class RunSession
             case BallStep.Rising:
                 crouch = 1f - ballTimer / RiseTime;
                 handBall.transform.localScale = Vector3.one;
-                hand = Vector3.Lerp(new Vector3(0.14f * side, -0.6f, 0.42f), new Vector3(0.24f * side, -0.3f, 0.5f), ballTimer / RiseTime);
+                hand = Vector3.Lerp(new Vector3(0.14f * side, -0.6f, 0.42f), rest, ballTimer / RiseTime);
                 if (ballTimer >= RiseTime) { ballStep = BallStep.Holding; ballTimer = 0f; }
                 break;
             case BallStep.Holding:
@@ -339,23 +376,23 @@ public partial class RunSession
                 break;
             case BallStep.Throwing:
             {
-                float t = ballTimer / ThrowTime;
-                // Back and up, then out forward and down: the ball leaves at ReleaseAt
-                Vector3 back = new Vector3(0.32f * side, 0.02f, 0.12f), out1 = new Vector3(0.12f * side, -0.08f, 0.75f);
-                hand = t < ReleaseAt / ThrowTime ? Vector3.Lerp(new Vector3(0.24f * side, -0.3f, 0.5f), back, t / (ReleaseAt / ThrowTime))
-                                                 : Vector3.Lerp(back, out1, (t - ReleaseAt / ThrowTime) / (1f - ReleaseAt / ThrowTime));
+                // A quick wind-up back and up, then the arm comes forward and the ball leaves the hand on the way, where
+                // the hand is (2026-12-17, Anders: the ball left before the hand threw)
+                Vector3 back = new Vector3(0.34f * side, 0.05f, 0.1f), forward = new Vector3(0.1f * side, -0.12f, 0.8f);
+                if (ballTimer < WindUp) hand = Vector3.Lerp(rest, back, Mathf.SmoothStep(0f, 1f, ballTimer / WindUp));
+                else hand = Vector3.Lerp(back, forward, Mathf.SmoothStep(0f, 1f, (ballTimer - WindUp) / (ThrowTime - WindUp)));
                 if (!released && ballTimer >= ReleaseAt)
                 {
                     released = true;
-                    Throw();
+                    Throw(player.cam.transform.TransformPoint(hand + new Vector3(0f, 0.02f, 0.05f)));
                 }
                 ballShown = !released;
-                if (ballTimer >= ThrowTime) { ballStep = BallStep.None; ballCooldown = 0.4f; }
+                if (ballTimer >= ThrowTime) ballStep = BallStep.None;
                 break;
             }
         }
         player.crouch = Mathf.Clamp01(crouch);
-        bool armOn = ballStep != BallStep.None;
+        bool armOn = ballStep != BallStep.None && ballStep != BallStep.Slowing;
         if (arm.activeSelf != armOn) arm.SetActive(armOn);
         if (armOn)
         {
@@ -365,13 +402,52 @@ public partial class RunSession
             arm.transform.localScale = new Vector3(1f, 1f, along.magnitude / ArmLength);
             handBall.SetActive(ballShown);
         }
+        // The cross to aim with, while a ball is in the hand
+        if (aim != null)
+        {
+            bool aimOn = ballStep == BallStep.Holding || (ballStep == BallStep.Throwing && !released);
+            if (aim.activeSelf != aimOn) aim.SetActive(aimOn);
+        }
     }
 
-    void Throw()
+    GameObject aim;
+
+    // A small cross in the middle of the screen, where the ball goes (a little over it far off: it falls on the way)
+    void MakeAim()
+    {
+        aim = new GameObject("Snowball aim", typeof(RectTransform), typeof(Canvas));
+        aim.transform.SetParent(snowRoot.transform, false);
+        Canvas canvas = aim.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 40;
+        void Bar(float x, float y, float w, float h, Color colour)
+        {
+            var go = new GameObject("Bar", typeof(RectTransform), typeof(UnityEngine.UI.Image));
+            go.transform.SetParent(aim.transform, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
+            r.sizeDelta = new Vector2(w, h);
+            r.anchoredPosition = new Vector2(x, y);
+            var img = go.GetComponent<UnityEngine.UI.Image>();
+            img.color = colour;
+            img.raycastTarget = false;
+        }
+        Color dark = new Color(0f, 0f, 0f, 0.55f), light = new Color(1f, 1f, 1f, 0.9f);
+        foreach (var (x, y, w, h) in new[] { (-11f, 0f, 12f, 4f), (11f, 0f, 12f, 4f), (0f, -11f, 4f, 12f), (0f, 11f, 4f, 12f) })
+        {
+            Bar(x, y, w + 2f, h + 2f, dark);
+            Bar(x, y, w, h, light);
+        }
+        Bar(0f, 0f, 4f, 4f, dark);
+        Bar(0f, 0f, 2f, 2f, light);
+        aim.SetActive(false);
+    }
+
+    void Throw(Vector3 from)
     {
         Transform eye = player.cam.transform;
-        Vector3 from = eye.TransformPoint(new Vector3(0.15f * (RunSettings.RightHand ? -1f : 1f), -0.05f, 0.5f));
-        Vector3 v = eye.forward * BallSpeed + Vector3.up * 2.5f;
+        // Thrown where the cross points, and with the runner's own speed too (2026-12-17, Anders)
+        Vector3 v = eye.forward * BallSpeed + Vector3.up * 2.5f + player.Velocity;
         sounds.SnowThrow();
         flying.Add(NewBall(from, v, true));
         NetworkPlayer local = NetworkPlayer.Local;

@@ -52,6 +52,7 @@ public class RunPlayer : MonoBehaviour
     // Snow (RunSessionSnow): hit by a snowball, the runner runs at this share of its speed for a few seconds; bent down
     // making a snowball (0..1) it stands still and the eyes go down towards the snow
     public float slowFactor = 1f;
+    public float speedCap = float.MaxValue;   // real-life m/s at most (making a snowball slows the runner down to it)
     public float crouch;
     public float puppetSpeed;
     public bool puppetFallen;
@@ -69,6 +70,8 @@ public class RunPlayer : MonoBehaviour
     bool overTunnel;
     // The height of the ground under the runner's feet, on the level it runs on (on a bridge or under it)
     public float FeetY => world.GroundY(e, n, overTunnel);
+    // How the runner moves in the scene (scene metres a second, level)
+    public Vector3 Velocity => new Vector3(moveDirX, 0f, moveDirZ) * speed * gameSpeed;
     float jumpY, jumpV;
     bool airborne, manualJump;
     float fallTimer, fallLength = 1f;
@@ -173,6 +176,7 @@ public class RunPlayer : MonoBehaviour
                      * (mapUp ? 0.6f : 1f);   // reading the map: you can't run fast and read (Anders, 2026-11-19)
             if (stumbleTimer > 0f) target *= 0.4f;
             target *= slowFactor;
+            target = Mathf.Min(target, speedCap);
             if (crouch > 0.05f) target = 0f;
             if (landTimer > 0f) target *= LandStride;
         }

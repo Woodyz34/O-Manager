@@ -418,6 +418,10 @@ public class RunWorld : MonoBehaviour
         {
             groundMaterial.SetFloat("_Snow", 1f);
             if (pavedMaterial != null) pavedMaterial.SetFloat("_Snow", 0.55f);
+            // and on everything that faces up: roofs, stones, cliffs, walls' tops, cars; the trees' needles snowy, the
+            // leafy trees bare and the green undergrowth under the snow (TvAtlasLit _Snow; 2026-12-17, Anders)
+            plainMaterial.SetFloat("_Snow", 0.9f);
+            atlasMaterial.SetFloat("_Snow", 1f);
         }
 
         // The sun in the south-east, as at the TV controls
