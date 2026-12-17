@@ -454,17 +454,34 @@ public class RunPlayer : MonoBehaviour
     public static float GroundSpeed(RunTerrain.Ground g, float gradient)
     {
         if (g.stairs && gradient < -0.008f) return g.speed * (MapImport.SymbolRules.StairsDownSpeed / MapImport.SymbolRules.StairsSpeed);
+        // (Stairs up keep at least 0.3 of the speed, as before the new uphill table: steps are steep but easy)
+        if (g.stairs && gradient > 0f) return g.speed * Mathf.Max(0.3f, SlopeFactor(gradient, g.rough));
         return g.speed * SlopeFactor(gradient, g.rough);
     }
 
     public static float SlopeFactor(float gradient, float rough)
     {
-        if (gradient >= 0f) return Mathf.Max(0.3f, TerrainSpeedModel.EnergyCost(0f) / TerrainSpeedModel.EnergyCost(Mathf.Min(gradient, 0.45f)));
+        // Uphill (2026-12-17, Anders: the steepest hills went too fast, the middle ones too slow, the gentle ones a
+        // little too slow too; it was the energy model, 0.3 from 30 % on): by hand, from a jog up a gentle rise to a
+        // walk with the hands on the knees up the steepest
+        if (gradient >= 0f) return Table(gradient, UpSlope, UpSpeed);
         float down = -gradient;
         if (down <= 0.08f) return 1f + down;                              // up to 8 % quicker
         if (down <= 0.18f) return 1.08f - (down - 0.08f) * 0.8f;          // back to flat speed at 18 %
-        float steep = (down - 0.18f) * (1.1f + 0.5f * Mathf.Max(0f, rough - 1f));
-        return Mathf.Max(0.45f, 1f - steep);
+        // (2026-12-17, Anders: steep downhill a little too slow: 0.8 instead of 1.1 a step, never under 0.55)
+        float steep = (down - 0.18f) * (0.8f + 0.5f * Mathf.Max(0f, rough - 1f));
+        return Mathf.Max(0.55f, 1f - steep);
+    }
+
+    static readonly float[] UpSlope = { 0f, 0.05f, 0.10f, 0.15f, 0.20f, 0.30f, 0.40f, 0.55f, 0.80f };
+    static readonly float[] UpSpeed = { 1f, 0.92f, 0.82f, 0.71f, 0.61f, 0.43f, 0.29f, 0.19f, 0.13f };
+
+    static float Table(float x, float[] xs, float[] ys)
+    {
+        if (x <= xs[0]) return ys[0];
+        for (int i = 1; i < xs.Length; i++)
+            if (x <= xs[i]) return Mathf.Lerp(ys[i - 1], ys[i], (x - xs[i - 1]) / (xs[i] - xs[i - 1]));
+        return ys[ys.Length - 1];
     }
 
     // A jump by itself over something in the way: just high enough
