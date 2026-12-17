@@ -310,6 +310,13 @@ public static class ContestCloud
         return ((int?)output["finished"] ?? 0, (long?)output["lastAt"] ?? 0L);
     }
 
+    // My heartbeat (2026-12-16): answers how many players have sent one in the last 3 minutes (Contests.js "online")
+    public static async Task<int> OnlineAsync()
+    {
+        JObject output = await Call("online", null);
+        return (int?)output["online"] ?? 0;
+    }
+
     public static async Task<List<ContestPaid>> ClaimAsync()
     {
         JObject output = await Call("claim", null);
