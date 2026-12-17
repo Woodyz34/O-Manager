@@ -78,7 +78,7 @@ Shader "O-Manager/TvVertexLit"
             #if defined(SPOT)
             c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
             // Snow's glints in the own headlamp's beam (Gloss carries them from surf)
-            c.rgb += s.Gloss * _LightColor0.rgb * (atten * 7.0);
+            c.rgb += s.Gloss * _LightColor0.rgb * (atten * 2.0);
             #else
             c.rgb = 0;
             #endif
@@ -167,8 +167,10 @@ Shader "O-Manager/TvVertexLit"
                 half3 snow = half3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 2.7));
                 c = lerp(c, snow, cover);
                 float3 toEye = normalize(_WorldSpaceCameraPos - IN.worldPos);
-                float h = TvHash(floor(IN.worldPos * 38.0) + floor(toEye * 7.0) * 17.0);
-                glint = cover * step(0.992, h) * saturate(1.0 - IN.tvDepth / 22.0);
+                // (few, tiny and faint, close by only: 2026-12-17, Anders: white squares all over the ground at night,
+                // "väldigt störigt")
+                float h = TvHash(floor(IN.worldPos * 90.0) + floor(toEye * 7.0) * 17.0);
+                glint = cover * step(0.9975, h) * saturate(1.0 - IN.tvDepth / 9.0) * 0.35;
             }
             o.Albedo = c;
             // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the
@@ -176,7 +178,7 @@ Shader "O-Manager/TvVertexLit"
             half up = IN.worldNormal.y * 0.5 + 0.5;
             half3 lamps = TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night, false);
             o.Emission = c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
-            if (glint > 0.0) o.Emission += glint * (TvSunNow(night) * 0.9 + lamps * 9.0);
+            if (glint > 0.0) o.Emission += glint * (TvSunNow(night) * 0.6 + lamps * 2.0);
             o.Gloss = glint;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;

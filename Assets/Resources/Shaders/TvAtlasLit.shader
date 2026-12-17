@@ -361,7 +361,11 @@ Shader "O-Manager/TvAtlasLit"
                 float patch = saturate(0.5 + 0.7 * TvNoise(IN.worldPos * 0.9 + 13.0));
                 bool needles = (tile > 4.5 && tile < 6.5) || (tile > 17.5 && tile < 18.5);
                 float cover = needles ? smoothstep(-0.15, 0.55, sn.y) * (0.45 + 0.55 * patch) * 0.9
-                            : bark ? smoothstep(0.45, 0.9, sn.y) * 0.8
+                            : bark ? max(smoothstep(0.45, 0.9, sn.y) * 0.8,
+                                         // snow blown onto the trunks' windward side in patches, not only on top
+                                         // (2026-12-17, Anders: "trädstammarna kan också vara lite snöiga ... på sidan")
+                                         smoothstep(0.05, 0.6, dot(sn.xz, float2(-0.6, 0.8)))
+                                         * smoothstep(0.5, 0.72, TvNoise(IN.worldPos * float3(1.6, 0.7, 1.6) + 3.0)) * 0.85)
                             : smoothstep(0.35, 0.8, sn.y) * patch;
                 if (tile > 12.5 && tile < 15.5) cover = max(cover, 0.35);   // twigs and dead twigs: frosted
                 float3 snowC = float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 3.1));

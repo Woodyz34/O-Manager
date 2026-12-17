@@ -177,7 +177,9 @@ public class RunPlayer : MonoBehaviour
             if (stumbleTimer > 0f) target *= 0.4f;
             target *= slowFactor;
             target = Mathf.Min(target, speedCap);
-            if (crouch > 0.05f) target = 0f;
+            // Bent down for a snowball: on the move, a little slower (2026-12-17, Anders: "inte stanna upp helt, utan
+            // man ska kunna göra en snöboll i farten")
+            if (crouch > 0.05f) target *= 1f - 0.25f * crouch;
             if (landTimer > 0f) target *= LandStride;
         }
         float rate = target > speed ? 6f : 11f;     // real-life m/s gained or lost per (real) second

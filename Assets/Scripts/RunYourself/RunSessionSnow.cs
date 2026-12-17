@@ -57,7 +57,9 @@ public partial class RunSession
     // Down and up quickly (2026-12-17, Anders: "ner en upp"); the throw a quick wind-up and the ball out of the hand
     // as the arm comes forward
     const float BendTime = 0.22f, PackTime = 0.38f, RiseTime = 0.22f, WindUp = 0.11f, ReleaseAt = 0.2f, ThrowTime = 0.32f;
-    const float MakeSpeed = 1.6f;        // real-life m/s: the runner slows to this by itself to bend down
+    // real-life m/s: making a snowball, the runner eases down to a jog and scoops it up on the move (2026-12-17, Anders:
+    // no full stop)
+    const float MakeSpeed = 2.7f;
     const float BallSpeed = 21f, Gravity = 9.8f, HitReach = 0.55f;
 
     void SnowTick(float dt, bool running)
@@ -317,7 +319,7 @@ public partial class RunSession
             else
             {
                 if (player.mapUp) handMap.SetUp(false);
-                ballStep = BallStep.Slowing;
+                ballStep = BallStep.Bending;
                 ballTimer = 0f;
                 released = false;
             }
@@ -334,7 +336,7 @@ public partial class RunSession
         if (!running && ballStep != BallStep.None && ballStep != BallStep.Holding) ballStep = BallStep.None;
         // Slowing down to bend: the runner eases to a walk by itself
         player.speedCap = ballStep == BallStep.Slowing || ballStep == BallStep.Bending || ballStep == BallStep.Packing || ballStep == BallStep.Rising
-            ? MakeSpeed * 0.9f : float.MaxValue;
+            ? MakeSpeed : float.MaxValue;
         handMap.blockUp = ballStep != BallStep.None && !(ballStep == BallStep.Throwing && released);
 
         ballTimer += dt;
