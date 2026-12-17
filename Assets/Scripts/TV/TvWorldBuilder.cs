@@ -1045,6 +1045,7 @@ public partial class TvWorldBuilder
                 F[j * N + i] = Plain(x, z);
             }
         }
+        FlattenAsphalt();
 
         foreach (var p in points)
         {
@@ -1245,6 +1246,94 @@ public partial class TvWorldBuilder
         return wide - LakeDrop;
     }
 
+    // ---- Asphalt is level (2026-12-17, Anders: "asfalten ska vara platt"): small knolls and hollows on streets and
+    // tarmac roads are taken away, a real slope stays an even slope, with no steps. Each asphalt corner gets the height
+    // of the plane that fits the asphalt round it (6 m), moved by the middle of how far the corners lie from that plane,
+    // so a bump in a few of them counts for nothing (the height most of the ground there has). The map's own heights
+    // only, the same in every piece (no seams), and no knoll, pit or ditch is added on asphalt afterwards (Bump, Groove).
+    // Cliff steps, tunnels, bridges and stairs come later and keep their own heights.
+    bool[] flat;                        // the ground corners on asphalt (Heights), null: none
+
+    void FlattenAsphalt()
+    {
+        flat = null;
+        const int Reach = 6;
+        int M = N + 2 * Reach;
+        var on = new bool[M * M];
+        bool any = false;
+        if (input.town != null)
+        {
+            for (int j = 0; j < M; j++)
+                for (int i = 0; i < M; i++)
+                    if (Base(CellAt(i - Reach - R, j - Reach - R)) == WorldCell.Paved) { on[j * M + i] = true; any = true; }
+        }
+        else if (lines != null)
+        {
+            // A forest map's tarmac roads
+            foreach (var line in lines)
+            {
+                float half = line.kind == WorldLineKind.WideRoad ? 3f : line.kind == WorldLineKind.Road ? 2.2f : 0f;
+                if (half <= 0f) continue;
+                float[] c = line.xz;
+                for (int q = 0; q + 3 < c.Length; q += 2)
+                {
+                    int i0 = Math.Max(0, (int)Math.Floor(Math.Min(c[q], c[q + 2]) - half) + R + Reach), i1 = Math.Min(M - 1, (int)Math.Ceiling(Math.Max(c[q], c[q + 2]) + half) + R + Reach);
+                    int j0 = Math.Max(0, (int)Math.Floor(Math.Min(c[q + 1], c[q + 3]) - half) + R + Reach), j1 = Math.Min(M - 1, (int)Math.Ceiling(Math.Max(c[q + 1], c[q + 3]) + half) + R + Reach);
+                    for (int j = j0; j <= j1; j++)
+                        for (int i = i0; i <= i1; i++)
+                        {
+                            if (on[j * M + i]) continue;
+                            if (DistSeg(i - Reach - R, j - Reach - R, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) <= half) { on[j * M + i] = true; any = true; }
+                        }
+                }
+            }
+        }
+        if (!any) return;
+        // The map's own heights round the piece (without the roughness: the same as Plain on asphalt, near enough)
+        var plain = new float[M * M];
+        for (int j = 0; j < M; j++)
+            for (int i = 0; i < M; i++)
+                if (on[j * M + i]) plain[j * M + i] = Plain(i - Reach - R, j - Reach - R);
+        flat = new bool[N * N];
+        var dx = new List<float>(); var dz = new List<float>(); var hy = new List<float>(); var res = new List<float>();
+        for (int j = 0; j < N; j++)
+            for (int i = 0; i < N; i++)
+            {
+                int ek = (j + Reach) * M + i + Reach;
+                if (!on[ek]) continue;
+                flat[j * N + i] = true;
+                dx.Clear(); dz.Clear(); hy.Clear();
+                double sx = 0, sz = 0, sy = 0, sxx = 0, szz = 0, sxz = 0, sxy = 0, szy = 0;
+                for (int b = -Reach; b <= Reach; b++)
+                    for (int a = -Reach; a <= Reach; a++)
+                    {
+                        if (a * a + b * b > Reach * Reach) continue;
+                        int nk = ek + b * M + a;
+                        if (!on[nk]) continue;
+                        float y = plain[nk];
+                        dx.Add(a); dz.Add(b); hy.Add(y);
+                        sx += a; sz += b; sy += y; sxx += a * a; szz += b * b; sxz += a * b; sxy += a * y; szy += b * y;
+                    }
+                int n = hy.Count;
+                if (n < 8) continue;
+                // Least squares: y = c0 + c1 a + c2 b, centred on the corner
+                double mx = sx / n, mz = sz / n, my = sy / n;
+                double cxx = sxx / n - mx * mx, czz = szz / n - mz * mz, cxz = sxz / n - mx * mz, cxy = sxy / n - mx * my, czy = szy / n - mz * my;
+                double det = cxx * czz - cxz * cxz;
+                double c1 = 0, c2 = 0;
+                if (det > 1e-6) { c1 = (cxy * czz - czy * cxz) / det; c2 = (czy * cxx - cxy * cxz) / det; }
+                double c0 = my - c1 * mx - c2 * mz;
+                res.Clear();
+                for (int q = 0; q < n; q++) res.Add((float)(hy[q] - (c0 + c1 * dx[q] + c2 * dz[q])));
+                res.Sort();
+                float level = (float)c0 + res[n / 2];
+                float now = plain[ek];
+                // Only small knolls and hollows: a bigger difference is something real the map draws
+                float change = Math.Max(-1.2f, Math.Min(1.2f, level - now));
+                F[j * N + i] += change;
+            }
+    }
+
     // The map's heights with a little roughness, before knolls, cliffs and ditches
     float Plain(float x, float z) => BaseHeight(x, z) - baseHeight + (TvRandom.Patches((x + ox) * 0.35f + 31f, (z + oz) * 0.35f + 17f) - 0.5f) * 0.22f
                                      * (input.town != null && Smooth(CellAt(x, z)) ? 0.12f : 1f);
@@ -1254,7 +1343,8 @@ public partial class TvWorldBuilder
     void Bump(float x, float z, float height, float spread)
     {
         float reach = (float)Math.Sqrt(spread) * 3.2f;
-        ForNear(x, z, x, z, reach, (k, d, qx, qz) => F[k] += height * (float)Math.Exp(-d * d / spread));
+        // No knoll or pit on asphalt (FlattenAsphalt)
+        ForNear(x, z, x, z, reach, (k, d, qx, qz) => { if (flat == null || !flat[k]) F[k] += height * (float)Math.Exp(-d * d / spread); });
     }
 
     // A ridge (amount > 0) or a groove along a line; wet: with water at the bottom
@@ -1271,7 +1361,7 @@ public partial class TvWorldBuilder
         foreach (var pair in done)
         {
             float d = pair.Value, shape = 1f - Sm(0f, width, d);
-            F[pair.Key] += amount * shape;
+            if (flat == null || !flat[pair.Key]) F[pair.Key] += amount * shape;   // the asphalt stays level (FlattenAsphalt)
             soil[pair.Key] = Math.Max(soil[pair.Key], shape * earth);
             if (wet)
             {
