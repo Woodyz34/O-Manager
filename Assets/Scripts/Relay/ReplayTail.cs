@@ -54,10 +54,14 @@ public static class ReplayTail
     }
 
     // The first point to draw: the points reached no longer than the tail ago. 'from' is the first point of the
-    // runner's piece, 'last' the last point reached; 'whole' draws everything (Route choices).
-    public static int FirstIndex(List<float> times, int from, int last, float clock, bool whole)
+    // runner's piece, 'last' the last point reached; 'whole' draws everything (Route choices). The tail is in race
+    // seconds: 'gamePerUnit' is how many race seconds one unit of 'times' is (2026-12-17, Anders: "tailen med bara 15
+    // sekunder visar typ 3 minuter ... jag vill räkna sekunderna som går på tävlingen": the in-race replay keeps real
+    // seconds, 20 race seconds each, and its 15 s tail was 5 race minutes).
+    public static int FirstIndex(List<float> times, int from, int last, float clock, bool whole, float gamePerUnit = 1f)
     {
         float tail = Options[Index];
+        if (tail > 0f && gamePerUnit > 0f) tail /= gamePerUnit;
         if (whole || tail < 0f) return from;
         if (tail == 0f) return Mathf.Max(from, last);   // just the newest point, so the line reaches the runner
         float cut = clock - tail;

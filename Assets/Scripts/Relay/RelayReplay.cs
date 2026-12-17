@@ -821,7 +821,7 @@ public class RelayReplayView : MonoBehaviour
             int last = from - 1;     // the last point reached
             while (last + 1 <= to && track.times[last + 1] <= at) last++;
             int count = last - from + 1;
-            int first = count > 0 ? ReplayTail.FirstIndex(track.times, from, last, at, routesOnly) : from;
+            int first = count > 0 ? ReplayTail.FirstIndex(track.times, from, last, at, routesOnly, PackRunning.GameSecondsPerSecond) : from;
             int drawn = count > 0 ? last - first + 1 : 0;
             LineRenderer line = lines[k];
             line.positionCount = Mathf.Max(0, drawn);
