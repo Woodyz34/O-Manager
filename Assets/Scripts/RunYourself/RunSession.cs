@@ -20,6 +20,7 @@ public partial class RunSession : MonoBehaviour
     // Metres from the punching unit (the flag) that punch it. Was 0.6 m: easy to run past a control without the punch
     // (2026-11-24, Anders: about 2 m so a control is not missed)
     const float PunchReach = 2f;
+    const float PunchHeight = 3.5f;
     const float SampleEvery = 0.25f;    // seconds between GPS points
 
     public static bool On => (ExtraModes.Is(ExtraMode.RunYourself) || ExtraModes.Is(ExtraMode.RunMass)) && RelayRace.Active == null;
@@ -528,6 +529,9 @@ public partial class RunSession : MonoBehaviour
         {
             world.Flag(i, out double fe, out double fn);
             if (SegmentDistance(fe, fn, ae, an, be, bn) > PunchReach) continue;
+            // On the same level as the flag (2026-12-17, Anders: the finish under a tunnel was punched from the bridge
+            // 20 m above): a ball round the flag, not a column up through the bridge
+            if (Mathf.Abs(player.FeetY - world.GroundY(fe, fn)) > PunchHeight) continue;
             if (i == lastPunched) continue;
             bool finish = i == world.FlagCount - 1;
             // Only the control the runner is on the way to counts: running past another control of the course (control

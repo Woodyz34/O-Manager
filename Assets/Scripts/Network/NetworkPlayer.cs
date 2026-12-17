@@ -593,7 +593,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         WatchForStuckStart();
         if (Time.unscaledTime < nextSpotCheck) return;
         nextSpotCheck = Time.unscaledTime + 0.5f;
-        if (ActiveScene.Name != "Lobby") return;
+        if (ActiveScene.Name != "Lobby")
+        {
+            KeepRaceForWatchers();
+            return;
+        }
         Vector3 spot = LobbySpot(Runner, Runner.LocalPlayer);
         if ((transform.position - spot).sqrMagnitude < 0.01f) return;
         // Someone before us left: step into the free place
@@ -601,6 +605,37 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         if (trail != null) trail.Clear();
         agentMovement.NetPosition = spot;
         transform.position = spot;
+    }
+
+    // A player who joins while the race is on watches it (Spectator), and needs the race's course, which the host put on
+    // its player in the lobby. When that host has left during the race (2026-12-17, Anders: the Monday relay, whose
+    // first player in is the host and often leaves after running a leg), nobody had the course any more and the watcher
+    // waited for it for ever. The new host (Photon's master client) now puts its own copy of the race on its player.
+    float nextRaceKeep;
+
+    void KeepRaceForWatchers()
+    {
+        if (spectator || Runner == null || !Runner.IsSharedModeMasterClient || Runner.GameMode == GameMode.Single) return;
+        if (Time.unscaledTime < nextRaceKeep) return;
+        nextRaceKeep = Time.unscaledTime + 2f;
+        CourseData course = CourseLibrary.Current;
+        if (course == null) return;
+        bool courseThere = false, modesThere = false;
+        foreach (NetworkPlayer p in All())
+        {
+            if (p == this || p.Object == null || !p.Object.IsValid) continue;
+            if (p.lobbyGameMode.Length > 0 && p.lobbyCourse.Length > 0) courseThere = true;
+            if ((p.competitionModes & ExtraModes.KnownBit) != 0) modesThere = true;
+        }
+        if (!courseThere)
+        {
+            string text = course.ToLobbyString();
+            if (lobbyCourse != text) SetLobbyCourseText(text);
+            string mode = gameMode.Length > 0 ? gameMode : GameModes.YourRunners;
+            if (lobbyGameMode != mode) lobbyGameMode = mode;
+        }
+        if (!modesThere && (competitionModes & ExtraModes.KnownBit) == 0 && ExtraModes.Known)
+            competitionModes = (int)ExtraModes.Active | ExtraModes.KnownBit;
     }
 
     public override void Render()

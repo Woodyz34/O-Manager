@@ -172,7 +172,7 @@ public static class ExtraModes
     public const string NightTitle = "Night-O";
     public const string NightDescription = "Run in the dark with a headlamp.";
     public const string SnowTitle = "Snow";
-    public const string SnowDescription = "Winter: snow on the ground, footprints, and snowballs to throw (bend down when you are slow).";
+    public const string SnowDescription = "Winter: snow on everything, footprints, and snowballs to throw.";
 
     // Turning one mode on or off. A mode that is played alone turns the others off, and the other way round.
     // The time of day (Settings) stays as it is.

@@ -126,6 +126,15 @@ public class Spectator : MonoBehaviour
         CourseData course = RaceCourse(out string owner, out string hostName);
         if (course == null)
         {
+            // Nobody has the course to give (2026-12-17): after a while the card shows how the race goes instead
+            if (waited > 40f)
+            {
+                CloseLoading();
+                cardNote = "The race's course did not reach your computer, so the map can't be shown. Here is how the race goes.";
+                Debug.Log("Spectator: no course from anyone after 40 s, showing the card");
+                ShowCard();
+                return;
+            }
             ShowLoading("Loading the race", "Waiting for the race's course from the host ...", -1);
             return;
         }

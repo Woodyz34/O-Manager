@@ -4012,6 +4012,25 @@ public partial class TvWorldBuilder
         return dense || random.Value() < 0.8f ? Tree.Spruce : Tree.Birch;
     }
 
+    // A paved corner of the ground (asphalt, paving, a road drawn as a line) within reach of the point
+    bool PavedNear(float x, float z, float reach)
+    {
+        if (pavedCorner == null) return false;
+        int i0 = Math.Max(0, (int)Math.Floor(x - reach + R)), i1 = Math.Min(N - 1, (int)Math.Ceiling(x + reach + R));
+        int j0 = Math.Max(0, (int)Math.Floor(z - reach + R)), j1 = Math.Min(N - 1, (int)Math.Ceiling(z + reach + R));
+        float r2 = reach * reach;
+        for (int j = j0; j <= j1; j++)
+        {
+            for (int i = i0; i <= i1; i++)
+            {
+                if (!pavedCorner[j * N + i]) continue;
+                float dx = i - R - x, dz = j - R - z;
+                if (dx * dx + dz * dz <= r2) return true;
+            }
+        }
+        return false;
+    }
+
     void Trees()
     {
         const float Step = 2.2f;
@@ -4085,7 +4104,7 @@ public partial class TvWorldBuilder
                 if (kind == WorldCell.Forest && !marsh && input.town == null && youngSpruce != null && random.Value() < 0.05f)
                 {
                     float yx = x + Rr(-0.8f, 0.8f), yz = z + Rr(-0.8f, 0.8f);
-                    if (!Blocked(yx, yz, 0.6f) && (townLines == null || townLines.Count == 0 || !BridgeWater(yx, yz)))
+                    if (!Blocked(yx, yz, 0.6f) && !PavedNear(yx, yz, 0.8f) && (townLines == null || townLines.Count == 0 || !BridgeWater(yx, yz)))
                     {
                         float yh = Rr(0.6f, 2.8f) / 2.5f;
                         (chunk ? thicketMesh : treeMeshes[Tile(yx, yz)]).Add(youngSpruce[(int)(random.Value() * youngSpruce.Length) % youngSpruce.Length],
@@ -4095,6 +4114,8 @@ public partial class TvWorldBuilder
                     }
                 }
                 if (random.Value() > p || Blocked(x, z, 1.3f)) continue;
+                // Never on asphalt or paving as the ground is drawn (2026-12-17, Anders: trees grew on an asphalt path)
+                if (PavedNear(x, z, 1.2f)) continue;
                 // A town: no crown in a house, a canopy, a bridge or a street thing (the crown reaches about 2 m)
                 if (input.town != null && (TownKeepOut(x, z, 1.2f + 1.6f * s) || !Free(x, z, 1.2f + 1.4f * s))) continue;
                 // A forest map: not on its footbridges, nor in the water round one (TvBridges)
