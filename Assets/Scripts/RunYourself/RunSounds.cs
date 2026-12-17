@@ -246,9 +246,9 @@ public class RunSounds : MonoBehaviour
 
     void MakeSnow()
     {
-        if (snowPack == null) snowPack = Made("snow pack", 3, i => SnowSounds.Pack(SnowSounds.PackChoice, i));
-        if (snowHit == null) snowHit = Made("snow hit", 2, i => SnowSounds.Hit(SnowSounds.HitChoice, i));
-        if (snowGotHit == null) snowGotHit = Made("snow got hit", 2, i => SnowSounds.GotHit(SnowSounds.GotHitChoice, i));
+        if (snowPack == null) snowPack = Made("snow pack", 3, i => SnowSounds.Pack3(SnowSounds.PackChoice, i));
+        if (snowHit == null) snowHit = Made("snow hit", 2, i => SnowSounds.Hit2(SnowSounds.HitChoice, i));
+        if (snowGotHit == null) snowGotHit = Made("snow got hit", 2, i => SnowSounds.GotHit2(SnowSounds.GotHitChoice, i));
         if (snowThrow != null) return;
         // The throw: a short whoosh
         snowThrow = Made("snow throw", 2, i =>
@@ -272,9 +272,9 @@ public class RunSounds : MonoBehaviour
     void MakeSnowSteps()
     {
         if (snowSteps != null) return;
-        snowSteps = Made("snow step", 8, i => SnowSounds.Step(false, i));
-        packedSteps = Made("packed snow step", 8, i => SnowSounds.Step(true, i));
-        iceSteps = Made("ice step", 6, i => SnowSounds.IceStep(i));
+        snowSteps = Made("snow step", 8, i => SnowSounds.Step3(SnowSounds.StepChoice, false, i));
+        packedSteps = Made("packed snow step", 8, i => SnowSounds.Step3(SnowSounds.StepChoice, true, i));
+        iceSteps = Made("ice step", 6, i => SnowSounds.IceStep2(SnowSounds.IceChoice, i));
     }
 
     // A step when the world is under snow; false when the surface has no snow sound

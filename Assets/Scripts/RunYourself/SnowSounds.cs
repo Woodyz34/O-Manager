@@ -6,9 +6,10 @@ using System;
 public static class SnowSounds
 {
     public const int Rate = 44100;
-        // The ones Anders chose (2026-12-17): packing 1, a hit 3 (plop and ding), being hit 3 (snow falls); no choice in
-    // the game
-    public const int PackChoice = 0, HitChoice = 2, GotHitChoice = 2;
+    // What the game plays (2026-12-17, Anders' picks over four rounds): a hit = Hit2 A (plop and ding), being hit =
+    // GotHit2 B ("snow falls"), ice = IceStep2 C (hollow knock). Packing (Pack3) and snow steps (Step3) still to be
+    // picked: the first of round 4 for now
+    public const int PackChoice = 0, HitChoice = 0, GotHitChoice = 1, StepChoice = 0, IceChoice = 2;
 
     // ---- The three choices ----
 
@@ -310,6 +311,94 @@ public static class SnowSounds
                 break;
         }
         return Normalize(Soften(d, 4000f), 0.45f);
+    }
+
+    // ---- Round 4 (2026-12-17, Anders: packing and steps still too loud and hard, "som man slår på en dörr"; loose,
+    // soft snow is dull and low): no knock at all, only soft, low noise that swells in and a faint, low rustle ----
+
+    public static float[] Pack3(int choice, int seed)
+    {
+        var r = new Random(7100 + seed * 31 + choice);
+        var d = new float[(int)(Rate * 0.5f)];
+        switch (choice)
+        {
+            case 1:
+                // The hands roll the ball: a low rustle that swells
+                Crackle(d, r, 0.0f, 0.45f, 0.04f, 420f, 0.6f, 0.8f, 300f, 8f);
+                SoftNoise(d, r, 0.0f, 0.45f, 0.05f, 350f, 0.25f);
+                return Normalize(Soften(d, 1000f), 0.4f);
+            case 2:
+                // Three quick, muffled pats
+                for (int i = 0; i < 3; i++)
+                {
+                    float at = 0.02f + 0.13f * i;
+                    SoftNoise(d, r, at, 0.08f, 0.008f, 400f, 0.8f);
+                    Crackle(d, r, at, 0.07f, 0.01f, 500f, 0.7f, 0.25f, 300f, 0f);
+                }
+                break;
+            case 3:
+                // A quick scoop and one squeeze
+                SoftNoise(d, r, 0.0f, 0.12f, 0.03f, 900f, 0.4f);
+                Crackle(d, r, 0.12f, 0.3f, 0.04f, 500f, 0.7f, 0.7f, 350f, 0f);
+                SoftNoise(d, r, 0.12f, 0.3f, 0.04f, 450f, 0.4f);
+                break;
+            default:
+                // Two quick, soft squeezes
+                for (int i = 0; i < 2; i++)
+                {
+                    float at = 0.02f + 0.2f * i;
+                    SoftNoise(d, r, at, 0.16f, 0.02f, 600f, 0.7f);
+                    Crackle(d, r, at, 0.15f, 0.02f, 450f, 0.7f, 0.3f, 300f, 0f);
+                }
+                break;
+        }
+        return Normalize(Soften(d, 1200f), 0.4f);
+    }
+
+    public static float[] Step3(int style, bool packed, int seed)
+    {
+        var r = new Random(7400 + seed * 17 + style * 101 + (packed ? 1000 : 0));
+        var d = new float[(int)(Rate * 0.3f)];
+        float k = packed ? 0.75f : 1f, up = packed ? 1.25f : 1f;
+        switch (style)
+        {
+            case 1:
+                // The foot sinks in: a slow, soft swell, hardly any rustle
+                SoftNoise(d, r, 0.0f, 0.2f * k, 0.03f, 700f * up, 0.8f);
+                Crackle(d, r, 0.01f, 0.15f * k, 0.03f, 600f * up, 0.6f, 0.12f, 250f, 0f);
+                return Normalize(Soften(d, 1000f * up), 0.35f);
+            case 2:
+                // Deep powder from before, without the knock, lower and softer
+                Crackle(d, r, 0.0f, 0.17f * k, 0.03f, 450f * up, 0.7f, 0.6f, 260f, 0f);
+                SoftNoise(d, r, 0.0f, 0.12f * k, 0.02f, 400f, 0.35f);
+                return Normalize(Soften(d, 1500f * up), 0.35f);
+            case 3:
+                // A soft "whump" and a faint crunch after it
+                SoftNoise(d, r, 0.0f, 0.1f * k, 0.012f, 450f * up, 0.8f);
+                Crackle(d, r, 0.02f, 0.12f * k, 0.02f, 800f * up, 0.8f, 0.3f, 300f, 0f);
+                return Normalize(Soften(d, 2000f * up), 0.35f);
+            default:
+                // Powder: a dull puff of snow
+                SoftNoise(d, r, 0.0f, 0.15f * k, 0.015f, 500f * up, 0.8f);
+                Crackle(d, r, 0.0f, 0.13f * k, 0.02f, 400f * up, 0.7f, 0.25f, 250f, 0f);
+                return Normalize(Soften(d, 1200f * up), 0.35f);
+        }
+    }
+
+    // Low noise that swells in over attack seconds and fades to nothing at the end: no knock, no click
+    static void SoftNoise(float[] d, Random r, float at, float dur, float attack, float lowpass, float amp)
+    {
+        int start = (int)(at * Rate), len = (int)(dur * Rate);
+        var a = new Biquad(Biquad.Kind.Low, lowpass, 0.7f);
+        var b = new Biquad(Biquad.Kind.Low, lowpass, 0.7f);
+        var hp = new Biquad(Biquad.Kind.High, 70f, 0.7f);
+        for (int s = 0; s < len && start + s < d.Length; s++)
+        {
+            float t = (float)s / Rate, u = (float)s / len;
+            float rise = Math.Min(1f, t / Math.Max(attack, 0.001f));
+            float env = rise * rise * (3f - 2f * rise) * (1f - u) * (1f - u);
+            d[start + s] += hp.Next(b.Next(a.Next(Noise(r)))) * env * amp * 4f;
+        }
     }
 
     // Noise through a band (centre, q), switched by soft grains (grainsPerSecond, each 2-5 ms, overlapping) under an
