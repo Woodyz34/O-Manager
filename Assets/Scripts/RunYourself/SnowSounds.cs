@@ -2,14 +2,13 @@ using System;
 
 // The winter sounds of run-yourself, made by code (no recordings): packing a snowball, a ball that hits someone, being
 // hit, steps in snow and on ice. Plain C# (no UnityEngine) so the same code can write test WAV files outside Unity.
-// 2026-12-17, Anders: three choices each for packing, a hit and being hit; he picks the best one (Run settings).
+// 2026-12-17, Anders: three choices each for packing, a hit and being hit; he picked one each (PackChoice ...).
 public static class SnowSounds
 {
     public const int Rate = 44100;
-    public const int Choices = 3;
-    public static readonly string[] PackNames = { "Crisp", "Soft pats", "Scoop" };
-    public static readonly string[] HitNames = { "Puff", "Splat", "Plop + ding" };
-    public static readonly string[] GotHitNames = { "Thud", "Face splat", "Snow falls" };
+        // The ones Anders chose (2026-12-17): packing 1, a hit 3 (plop and ding), being hit 3 (snow falls); no choice in
+    // the game
+    public const int PackChoice = 0, HitChoice = 2, GotHitChoice = 2;
 
     // ---- The three choices ----
 
@@ -37,13 +36,14 @@ public static class SnowSounds
                 Pat(d, r, 0.6f, 0.35f);
                 break;
             default:
-                // Crisp cold snow pressed twice in the hands: two quick crunches
-                Crunch(d, r, 0.04f, 0.17f, 1100f, 1200f, 4500f, 0.6f);
-                Crunch(d, r, 0.33f, 0.21f, 1300f, 1100f, 4200f, 0.7f);
-                Pat(d, r, 0.33f, 0.18f);
+                // Snow pressed twice in the gloves: two soft squeezes (2026-12-17, Anders chose this one, but softer)
+                Crunch(d, r, 0.04f, 0.17f, 700f, 350f, 1600f, 0.45f);
+                Pat(d, r, 0.05f, 0.35f);
+                Crunch(d, r, 0.33f, 0.21f, 800f, 300f, 1500f, 0.5f);
+                Pat(d, r, 0.33f, 0.4f);
                 break;
         }
-        return Normalize(d, 0.8f);
+        return Normalize(Soften(d, 2200f), 0.5f);
     }
 
     // A ball that hits someone, heard by the thrower (often from far), about 0.45 s
@@ -73,7 +73,7 @@ public static class SnowSounds
                 Crunch(d, r, 0.005f, 0.06f, 600f, 1500f, 4000f, 0.18f);
                 break;
         }
-        return Normalize(d, 0.8f);
+        return Normalize(Soften(d, 4000f), 0.55f);
     }
 
     // Being hit yourself: close and loud, about 0.7 s
@@ -103,86 +103,40 @@ public static class SnowSounds
                 Crunch(d, r, 0.01f, 0.09f, 500f, 900f, 2500f, 0.25f);
                 break;
         }
-        return Normalize(d, 0.85f);
+        return Normalize(Soften(d, 3000f), 0.6f);
     }
 
     // ---- Steps ----
 
-    // A step in snow. packed: trodden snow on a street or a path (shorter, squeakier); else loose snow in the forest
+    // A step in snow. packed: trodden snow on a street or a path (a little firmer); else loose snow in the forest.
+    // Soft and low (2026-12-17, Anders: the first ones were far too loud and crisp, "högtalaren på att explodera")
     public static float[] Step(bool packed, int seed)
     {
         var r = new Random(5400 + seed * 17 + (packed ? 1000 : 0));
-        var d = new float[(int)(Rate * 0.3f)];
+        var d = new float[(int)(Rate * 0.25f)];
         if (packed)
         {
-            Crunch(d, r, 0.0f, 0.09f, 1500f, 1400f, 5000f, 0.8f);
-            Thump(d, 0.0f, 120f, 90f, 45f, 0.3f);
-            if (r.NextDouble() < 0.5) Squeak(d, r, 0.02f, 0.05f, 900f + 400f * (float)r.NextDouble(), 0.12f);
+            Crunch(d, r, 0.0f, 0.08f, 900f, 350f, 1800f, 0.5f);
+            Thump(d, 0.0f, 130f, 95f, 40f, 0.45f);
         }
         else
         {
-            Crunch(d, r, 0.0f, 0.16f, 900f, 500f, 3000f, 0.8f);
-            Burst(d, r, 0.0f, 0.06f, 80f, 700f, 0.4f);
-            Thump(d, 0.0f, 90f, 65f, 35f, 0.35f);
+            Crunch(d, r, 0.0f, 0.13f, 700f, 250f, 1300f, 0.5f);
+            Burst(d, r, 0.0f, 0.07f, 80f, 500f, 0.35f);
+            Thump(d, 0.0f, 95f, 70f, 32f, 0.45f);
         }
-        return Normalize(d, 0.75f);
+        return Normalize(Soften(d, packed ? 2000f : 1600f), 0.4f);
     }
 
-    // A step on ice with a little snow on it: a hard knock and a scrape of snow
+    // A step on ice with a little snow on it: a dull knock and a soft scrape of snow
     public static float[] IceStep(int seed)
     {
         var r = new Random(5500 + seed * 17);
-        var d = new float[(int)(Rate * 0.3f)];
-        float f = 380f + 220f * (float)r.NextDouble();
-        Thump(d, 0.0f, f, f * 0.9f, 60f, 0.5f);
-        Thump(d, 0.0f, f * 2.3f, f * 2.2f, 90f, 0.2f);
-        Burst(d, r, 0.0f, 0.02f, 1500f, 8000f, 0.35f);
-        Crunch(d, r, 0.005f, 0.07f, 900f, 2000f, 6000f, 0.35f);
-        return Normalize(d, 0.7f);
-    }
-
-    // The ice creaks under the runner: a slow stick-slip groan of the ice sheet
-    public static float[] IceCreak(int seed)
-    {
-        var r = new Random(5600 + seed * 17);
-        float len = 0.35f + 0.35f * (float)r.NextDouble();
-        var d = new float[(int)(Rate * len)];
-        float res = 500f + 700f * (float)r.NextDouble();
-        var band = new Biquad(Biquad.Kind.Band, res, 9f);
-        var band2 = new Biquad(Biquad.Kind.Band, res * 1.9f, 7f);
-        float phase = 0f, rate0 = 40f + 60f * (float)r.NextDouble(), rate1 = rate0 * (1.5f + 1.5f * (float)r.NextDouble());
-        for (int s = 0; s < d.Length; s++)
-        {
-            float t = (float)s / d.Length;
-            float env = (float)Math.Sin(Math.PI * t);
-            env *= env;
-            float rate = rate0 + (rate1 - rate0) * t + 15f * (float)Math.Sin(t * 13f);
-            phase += rate / Rate;
-            float pulse = 0f;
-            if (phase >= 1f) { phase -= 1f; pulse = 0.6f + 0.4f * (float)r.NextDouble(); }
-            float x = pulse + 0.03f * Noise(r);
-            d[s] += (band.Next(x) + 0.5f * band2.Next(x)) * env;
-        }
-        return Normalize(d, 0.55f);
-    }
-
-    // The ringing "pew" of a lake ice sheet that cracks far off: a falling whistle
-    public static float[] IcePing(int seed)
-    {
-        var r = new Random(5700 + seed * 17);
-        var d = new float[(int)(Rate * 0.9f)];
-        float f0 = 2600f + 1400f * (float)r.NextDouble(), f1 = 220f + 150f * (float)r.NextDouble();
-        double phase = 0;
-        for (int s = 0; s < d.Length; s++)
-        {
-            float t = (float)s / Rate, u = (float)s / d.Length;
-            float f = f1 + (f0 - f1) * (float)Math.Exp(-t * 9f);
-            phase += 2 * Math.PI * f / Rate;
-            float env = (float)Math.Exp(-t * 4.5f) * Math.Min(1f, t * 400f);
-            d[s] += (float)Math.Sin(phase) * env * 0.5f + (float)Math.Sin(phase * 2.01) * env * 0.12f;
-        }
-        Burst(d, r, 0.0f, 0.015f, 2000f, 9000f, 0.3f);
-        return Normalize(d, 0.45f);
+        var d = new float[(int)(Rate * 0.25f)];
+        Thump(d, 0.0f, 190f, 150f, 55f, 0.6f);
+        Burst(d, r, 0.0f, 0.03f, 150f, 900f, 0.3f);
+        Crunch(d, r, 0.005f, 0.06f, 600f, 400f, 1600f, 0.3f);
+        return Normalize(Soften(d, 1800f), 0.4f);
     }
 
     // ---- Pieces ----
@@ -200,17 +154,26 @@ public static class SnowSounds
             int start = (int)((at + dur * u) * Rate);
             float f = fLo * (float)Math.Pow(fHi / fLo, r.NextDouble());
             float a = amp * (0.3f + 0.7f * (float)r.NextDouble()) * (float)(1.0 - 0.6 * u);
-            float decay = 600f + 1400f * (float)r.NextDouble();
-            int glen = (int)(Rate * 0.006f);
+            // A soft grain: a few ms that swell and fade (no sharp start, which is what clicked and hissed like a
+            // broken loudspeaker, 2026-12-17, Anders: "väldigt mycket krisp")
+            int glen = (int)(Rate * (0.006f + 0.008f * (float)r.NextDouble()));
             double ph = r.NextDouble() * Math.PI * 2;
             for (int s = 0; s < glen && start + s < d.Length; s++)
             {
                 if (start + s < 0) continue;
-                float t = (float)s / Rate;
-                d[start + s] += a * (float)Math.Sin(ph + 2 * Math.PI * f * t) * (float)Math.Exp(-t * decay)
-                              + a * 0.12f * Noise(r) * (float)Math.Exp(-t * decay * 3f);
+                float w = (float)s / glen, env = 0.5f - 0.5f * (float)Math.Cos(2 * Math.PI * w);
+                d[start + s] += a * env * (float)Math.Sin(ph + 2 * Math.PI * f * s / Rate);
             }
         }
+    }
+
+    // Takes off the top: everything over about the given frequency, twice (12 dB a step)
+    static float[] Soften(float[] d, float f)
+    {
+        var a = new Biquad(Biquad.Kind.Low, f, 0.7f);
+        var b = new Biquad(Biquad.Kind.Low, f, 0.7f);
+        for (int i = 0; i < d.Length; i++) d[i] = b.Next(a.Next(d[i]));
+        return d;
     }
 
     // A short band of noise with a quick start and a quick fall

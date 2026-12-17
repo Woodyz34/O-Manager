@@ -12,13 +12,8 @@ public static class RunSettings
     public enum Quality { Low = 0, Medium = 1, High = 2, Ultra = 3 }
 
     const string QualityKey = "RunYourself.Quality", WomanKey = "RunYourself.Woman",
-        MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand",
-        PackKey = "RunYourself.SnowPackSound", HitKey = "RunYourself.SnowHitSound", GotHitKey = "RunYourself.SnowGotHitSound";
+        MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand";
 
-    // The snowball sounds (2026-12-17, Anders: three choices each, he picks the best): 0..2, see SnowSounds
-    public static int PackSound { get => Mathf.Clamp(PlayerPrefs.GetInt(LocalPrefs.Key(PackKey), 0), 0, SnowSounds.Choices - 1); set => PlayerPrefs.SetInt(LocalPrefs.Key(PackKey), value); }
-    public static int HitSound { get => Mathf.Clamp(PlayerPrefs.GetInt(LocalPrefs.Key(HitKey), 0), 0, SnowSounds.Choices - 1); set => PlayerPrefs.SetInt(LocalPrefs.Key(HitKey), value); }
-    public static int GotHitSound { get => Mathf.Clamp(PlayerPrefs.GetInt(LocalPrefs.Key(GotHitKey), 0), 0, SnowSounds.Choices - 1); set => PlayerPrefs.SetInt(LocalPrefs.Key(GotHitKey), value); }
 
     public static Quality Level
     {
@@ -189,7 +184,7 @@ public static class RunSettings
         Image dim = CourseUI.Panel("Dim", open.transform, new Color(0f, 0f, 0f, 0.45f), false);
         CourseUI.Stretch(dim.rectTransform);
         Image card = CourseUI.CardPanel("Card", open.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 900));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 690));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "3D settings", 40, CourseUI.Ink, FontStyles.Bold);
@@ -208,15 +203,6 @@ public static class RunSettings
             "Your groans when you fall.");
         Chips(left, "Map hand", new[] { "Left hand", "Right hand" }, RightHand ? 1 : 0, i => { RightHand = i == 1; changed?.Invoke(); },
             "The hand that holds the map and the thumb compass.");
-        // Snowball sounds: a click plays the sound, so you can hear the three before you choose
-        AudioSource preview = open.AddComponent<AudioSource>();
-        preview.playOnAwake = false;
-        preview.volume = 0.8f;
-        TextMeshProUGUI snowCaption = CourseUI.Text("Snowball sounds", left, "Snowball sounds (Snow): click to hear", 24, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Size(snowCaption, 32);
-        SoundChips(left, "Packing", SnowSounds.PackNames, PackSound, i => { PackSound = i; Play(preview, SnowSounds.Pack(i, 0)); });
-        SoundChips(left, "You hit", SnowSounds.HitNames, HitSound, i => { HitSound = i; Play(preview, SnowSounds.Hit(i, 0)); });
-        SoundChips(left, "You're hit", SnowSounds.GotHitNames, GotHitSound, i => { GotHitSound = i; Play(preview, SnowSounds.GotHit(i, 0)); });
         TextMeshProUGUI more = CourseUI.Text("More", card.transform, "Sounds and mouse speed: Esc > Settings > Your settings.", 19, CourseUI.InkMuted);
         CourseUI.Size(more, 30);
 
@@ -224,37 +210,6 @@ public static class RunSettings
         CourseUI.Size(done, 58);
         TextMeshProUGUI credit = CourseUI.Text("Credit", card.transform, RunSounds.Credit, 15, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
         CourseUI.Size(credit, 22);
-    }
-
-    static void Play(AudioSource source, float[] data)
-    {
-        AudioClip clip = AudioClip.Create("Snow preview", data.Length, 1, SnowSounds.Rate, false);
-        clip.SetData(data, 0);
-        source.Stop();
-        source.clip = clip;
-        source.Play();
-    }
-
-    // A label and its choices on one line
-    static void SoundChips(Transform parent, string label, string[] names, int chosen, System.Action<int> pick)
-    {
-        RectTransform row = CourseUI.Rect(label + " row", parent);
-        HorizontalLayoutGroup layout = CourseUI.Row(row.gameObject, 10, new RectOffset(0, 0, 0, 0));
-        layout.childForceExpandWidth = true;
-        layout.childAlignment = TextAnchor.MiddleLeft;
-        CourseUI.Size(row, 48);
-        TextMeshProUGUI caption = CourseUI.Text(label, row, label, 21, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Size(caption, -1, 140, 0);
-        var buttons = new Button[names.Length];
-        for (int i = 0; i < names.Length; i++)
-        {
-            int index = i;
-            buttons[i] = CourseUI.Button(names[i], row, (i + 1) + ". " + names[i], i == chosen ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light, () =>
-            {
-                for (int k = 0; k < buttons.Length; k++) CourseUI.SetButtonColor(buttons[k], k == index ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
-                pick(index);
-            }, 19);
-        }
     }
 
     static void Chips(Transform parent, string label, string[] names, int chosen, System.Action<int> pick, string tip)

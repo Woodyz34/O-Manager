@@ -242,15 +242,13 @@ public class RunSounds : MonoBehaviour
     }
 
     // ---- Snow (RunSessionSnow, 2026-12-17): made by SnowSounds, no recordings ----
-    // The packing, hit and got-hit sounds are the player's choice (Run settings; 2026-12-17, Anders: three each)
-    AudioClip[] snowPack, snowThrow, snowHit, snowGotHit, snowSteps, packedSteps, iceSteps, iceCreaks, icePings;
-    int madePack = -1, madeHit = -1, madeGotHit = -1;
+    AudioClip[] snowPack, snowThrow, snowHit, snowGotHit, snowSteps, packedSteps, iceSteps;
 
     void MakeSnow()
     {
-        if (madePack != RunSettings.PackSound) { madePack = RunSettings.PackSound; snowPack = Made("snow pack", 3, i => SnowSounds.Pack(madePack, i)); }
-        if (madeHit != RunSettings.HitSound) { madeHit = RunSettings.HitSound; snowHit = Made("snow hit", 2, i => SnowSounds.Hit(madeHit, i)); }
-        if (madeGotHit != RunSettings.GotHitSound) { madeGotHit = RunSettings.GotHitSound; snowGotHit = Made("snow got hit", 2, i => SnowSounds.GotHit(madeGotHit, i)); }
+        if (snowPack == null) snowPack = Made("snow pack", 3, i => SnowSounds.Pack(SnowSounds.PackChoice, i));
+        if (snowHit == null) snowHit = Made("snow hit", 2, i => SnowSounds.Hit(SnowSounds.HitChoice, i));
+        if (snowGotHit == null) snowGotHit = Made("snow got hit", 2, i => SnowSounds.GotHit(SnowSounds.GotHitChoice, i));
         if (snowThrow != null) return;
         // The throw: a short whoosh
         snowThrow = Made("snow throw", 2, i =>
@@ -277,8 +275,6 @@ public class RunSounds : MonoBehaviour
         snowSteps = Made("snow step", 8, i => SnowSounds.Step(false, i));
         packedSteps = Made("packed snow step", 8, i => SnowSounds.Step(true, i));
         iceSteps = Made("ice step", 6, i => SnowSounds.IceStep(i));
-        iceCreaks = Made("ice creak", 4, i => SnowSounds.IceCreak(i));
-        icePings = Made("ice ping", 3, i => SnowSounds.IcePing(i));
     }
 
     // A step when the world is under snow; false when the surface has no snow sound
@@ -288,20 +284,17 @@ public class RunSounds : MonoBehaviour
         switch (surface)
         {
             case RunTerrain.Surface.Water:
-                // Frozen stream or lake: a hard knock, now and then the ice creaks, and seldom it sings far off
-                steps.pitch = Vary(1f, 0.08f);
-                steps.PlayOneShot(Pick(iceSteps), Vary(loud * 0.7f, 0.12f));
-                double roll = random.NextDouble();
-                if (roll < 0.18) { under.pitch = Vary(1f, 0.15f); under.PlayOneShot(Pick(iceCreaks), Vary(0.6f, 0.2f)); }
-                else if (roll < 0.22) { under.pitch = Vary(1f, 0.1f); under.PlayOneShot(Pick(icePings), Vary(0.35f, 0.2f)); }
+                // Frozen stream or lake: a dull knock and a little snow
+                steps.pitch = Vary(1f, 0.06f);
+                steps.PlayOneShot(Pick(iceSteps), Vary(loud * 0.5f, 0.12f));
                 return true;
             case RunTerrain.Surface.Road: case RunTerrain.Surface.Paved: case RunTerrain.Surface.Path: case RunTerrain.Surface.Rock:
                 steps.pitch = Vary(1f, 0.07f);
-                steps.PlayOneShot(Pick(packedSteps), Vary(loud * 0.8f, 0.12f));
+                steps.PlayOneShot(Pick(packedSteps), Vary(loud * 0.5f, 0.12f));
                 return true;
             default:
                 steps.pitch = Vary(surface == RunTerrain.Surface.Thicket ? 0.9f : 1f, 0.07f);
-                steps.PlayOneShot(Pick(snowSteps), Vary(loud * 0.9f, 0.12f));
+                steps.PlayOneShot(Pick(snowSteps), Vary(loud * 0.5f, 0.12f));
                 if (surface == RunTerrain.Surface.Thicket || (surface == RunTerrain.Surface.Rough && random.NextDouble() < 0.35))
                 {
                     under.pitch = Vary(1f, 0.1f);
@@ -311,7 +304,7 @@ public class RunSounds : MonoBehaviour
         }
     }
 
-    public void SnowPack() { MakeSnow(); voice.PlayOneShot(Pick(snowPack), 0.8f); }
+    public void SnowPack() { MakeSnow(); voice.PlayOneShot(Pick(snowPack), 0.6f); }
     public void SnowThrow() { MakeSnow(); voice.PlayOneShot(Pick(snowThrow), 0.7f); }
     // A hit heard from the place it happened (the thrower, or anyone near); level by distance
     public void SnowHit(float level) { MakeSnow(); if (level > 0.02f) under.PlayOneShot(Pick(snowHit), Mathf.Clamp01(level)); }
