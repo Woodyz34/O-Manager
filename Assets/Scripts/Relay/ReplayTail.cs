@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using TMPro;
 
 // How long a tail the replays draw behind each runner (2026-12-10, the user: the whole tail covers the screen in a
 // normal replay; 1 minute by default, changeable, or none). Route choices views always show the whole leg.
@@ -22,6 +23,28 @@ public static class ReplayTail
             if (s < 0f) return "Tail: whole";
             return s < 60f ? "Tail: " + (int)s + " s" : "Tail: " + (int)(s / 60f) + " min";
         }
+    }
+
+    // A slider for the tail, its length written over it (2026-12-17, Anders: a slider instead of the button that went
+    // round the choices one click at a time). The same steps as before: none, 15 s ... 10 min, whole; 1 min at start.
+    public static RectTransform Control(Transform parent, float height, float width, float textSize, System.Action changed)
+    {
+        RectTransform box = CourseUI.Rect("Tail", parent);
+        CourseUI.Column(box.gameObject, 0, new RectOffset(4, 4, 0, 0));
+        CourseUI.Size(box, height, width);
+        TextMeshProUGUI label = CourseUI.Text("Tail text", box, Label, textSize, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
+        CourseUI.Size(label, height * 0.45f);
+        UnityEngine.UI.Slider slider = CourseUI.SliderControl("Tail slider", box, 0f, Options.Length - 1, Index, true, v =>
+        {
+            int i = Mathf.Clamp(Mathf.RoundToInt(v), 0, Options.Length - 1);
+            if (i == Index) return;
+            PlayerPrefs.SetInt(Key, i);
+            PlayerPrefs.Save();
+            label.text = Label;
+            changed?.Invoke();
+        });
+        CourseUI.Size(slider, height * 0.55f);
+        return box;
     }
 
     public static void Next()
