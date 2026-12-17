@@ -49,6 +49,10 @@ public class RunPlayer : MonoBehaviour
     // Watching another runner after the finish (RunSpectate): the place and head are set from outside, nothing moves
     // by itself; the eyes bob with the other runner's speed
     public bool puppet;
+    // Snow (RunSessionSnow): hit by a snowball, the runner runs at this share of its speed for a few seconds; bent down
+    // making a snowball (0..1) it stands still and the eyes go down towards the snow
+    public float slowFactor = 1f;
+    public float crouch;
     public float puppetSpeed;
     public bool puppetFallen;
 
@@ -166,6 +170,8 @@ public class RunPlayer : MonoBehaviour
             target = ForestSpeed * GroundSpeed(ground, gradient) * dirFactor
                      * (mapUp ? 0.6f : 1f);   // reading the map: you can't run fast and read (Anders, 2026-11-19)
             if (stumbleTimer > 0f) target *= 0.4f;
+            target *= slowFactor;
+            if (crouch > 0.05f) target = 0f;
             if (landTimer > 0f) target *= LandStride;
         }
         float rate = target > speed ? 6f : 11f;     // real-life m/s gained or lost per (real) second
@@ -618,6 +624,12 @@ public class RunPlayer : MonoBehaviour
             height -= 0.18f * k;
             extraPitch = 14f * k;
             roll = 6f * k;
+        }
+        if (crouch > 0f)
+        {
+            float k = Mathf.SmoothStep(0f, 1f, crouch);
+            height -= 0.85f * k;
+            extraPitch += 38f * k;
         }
         transform.position = world.ToScene(e, n, groundY + height);
         cam.transform.localRotation = Quaternion.Euler(Mathf.Clamp(pitch + extraPitch, -80f, 89f), yaw, -roll);

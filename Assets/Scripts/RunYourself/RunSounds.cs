@@ -234,6 +234,71 @@ public class RunSounds : MonoBehaviour
         voice.PlayOneShot(clip, 0.55f);
     }
 
+    // ---- Snow (RunSessionSnow, 2026-12-17): made here, no recordings ----
+    AudioClip[] snowPack, snowThrow, snowHit;
+
+    void MakeSnow()
+    {
+        if (snowPack != null) return;
+        // Packing a snowball: the crunch of the snow pressed in the hands, a few short grains
+        snowPack = Made("snow pack", 3, i =>
+        {
+            var r = new System.Random(4100 + i);
+            int len = (int)(Rate * 0.55f);
+            var d = new float[len];
+            for (int g = 0; g < 7; g++)
+            {
+                int at = (int)(len * (0.05f + 0.85f * (float)r.NextDouble())), glen = (int)(Rate * (0.025f + 0.03f * (float)r.NextDouble()));
+                float lp = 0f, k = 0.35f + 0.3f * (float)r.NextDouble();
+                for (int s = 0; s < glen && at + s < len; s++)
+                {
+                    lp += ((float)r.NextDouble() * 2f - 1f - lp) * k;
+                    d[at + s] += lp * 0.5f * (1f - (float)s / glen);
+                }
+            }
+            return d;
+        });
+        // The throw: a short whoosh
+        snowThrow = Made("snow throw", 2, i =>
+        {
+            var r = new System.Random(4200 + i);
+            int len = (int)(Rate * 0.3f);
+            var d = new float[len];
+            float lp = 0f, lp2 = 0f;
+            for (int s = 0; s < len; s++)
+            {
+                float t = (float)s / len, env = Mathf.Sin(Mathf.PI * t) * Mathf.Sin(Mathf.PI * t);
+                lp += ((float)r.NextDouble() * 2f - 1f - lp) * (0.08f + 0.25f * t);
+                lp2 += (lp - lp2) * 0.5f;
+                d[s] = (lp - lp2) * env * 0.9f;
+            }
+            return d;
+        });
+        // A hit: a soft thump of snow on a body and a crisp tick, so the thrower hears it landed
+        snowHit = Made("snow hit", 2, i =>
+        {
+            var r = new System.Random(4300 + i);
+            int len = (int)(Rate * 0.3f);
+            var d = new float[len];
+            float lp = 0f;
+            for (int s = 0; s < len; s++)
+            {
+                float t = (float)s / Rate;
+                float thump = Mathf.Sin(2f * Mathf.PI * (85f + 30f * i) * t) * Mathf.Exp(-t * 28f) * 0.7f;
+                lp += ((float)r.NextDouble() * 2f - 1f - lp) * 0.4f;
+                float crunch = lp * Mathf.Exp(-t * 35f) * 0.6f;
+                float tick = t > 0.035f && t < 0.06f ? Mathf.Sin(2f * Mathf.PI * 2400f * t) * Mathf.Exp(-(t - 0.035f) * 160f) * 0.45f : 0f;
+                d[s] = thump + crunch + tick;
+            }
+            return d;
+        });
+    }
+
+    public void SnowPack() { MakeSnow(); voice.PlayOneShot(Pick(snowPack), 0.8f); }
+    public void SnowThrow() { MakeSnow(); voice.PlayOneShot(Pick(snowThrow), 0.7f); }
+    // A hit heard from the place it happened (the thrower, or anyone near); level by distance
+    public void SnowHit(float level) { MakeSnow(); if (level > 0.02f) under.PlayOneShot(Pick(snowHit), Mathf.Clamp01(level)); }
+
     public void Punch() => Beep(punch);
     public void Finish() => Beep(finish);
     public void StartBeep(bool last) => Beep(last ? startLong : startShort);

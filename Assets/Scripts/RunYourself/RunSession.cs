@@ -310,7 +310,8 @@ public partial class RunSession : MonoBehaviour
                      + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunBack, 0)) + " " + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunRight, 0));
         string one(KeyBinds.Act act) => KeyBinds.Name(KeyBinds.Get(act, 0));
         return run + ": run    Mouse: look    " + one(KeyBinds.Act.Jump) + ": jump    " + one(KeyBinds.Act.MapUpDown) + ": map up/down    "
-               + one(KeyBinds.Act.RunFacts) + ": speed and ground\n"
+               + one(KeyBinds.Act.RunFacts) + ": speed and ground"
+               + (ExtraModes.Snow ? "    " + one(KeyBinds.Act.Snowball) + ": snowball (when slow)" : "") + "\n"
                + "With the map up: scroll to zoom, hold " + one(KeyBinds.Act.MapMove) + " to move it, " + one(KeyBinds.Act.MapTurnLeft) + " / "
                + one(KeyBinds.Act.MapTurnRight) + " to turn it, " + one(KeyBinds.Act.MapNextLeg) + " / " + one(KeyBinds.Act.MapPreviousLeg)
                + " for the next / previous leg";
@@ -439,6 +440,7 @@ public partial class RunSession : MonoBehaviour
         }
 
         long p0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (ExtraModes.Snow) SnowTick(dt, phase == Phase.Running && !menuOpen);
         player.Tick(dt);
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
         // only when its piece of forest is built, and a runner already standing there, or not moving, then still punches
@@ -970,6 +972,7 @@ public partial class RunSession : MonoBehaviour
             catch (System.Exception e) { Debug.LogWarning("RunSession: no DNF route (" + e.Message + ")"); }
         }
         SceneManager.sceneLoaded -= OnSceneLoaded;
+        SnowStop();
         if (Active == this) Active = null;
         PauseTwoDPhysics(false);
         RouteAnalysis.RealTimer = null;

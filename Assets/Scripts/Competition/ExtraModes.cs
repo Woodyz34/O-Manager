@@ -23,6 +23,10 @@ public enum ExtraMode
     // it goes with any game mode; in the 3D views (run it yourself, TV controls) the world is dark, lit by headlamps,
     // street lamps and windows (NightLight). Never in the weekly/daily contests (ContestRun.ModesFor has no night).
     Night = 256,
+    // Snow (2026-12-17, Anders): run-yourself 3D in a snowy winter: light snowfall, the ground white, footprints where
+    // the runners have run, and snowballs (RunSessionSnow). Like the time of day, it goes with the 3D game mode; never in
+    // the weekly/daily contests or the Monday relay.
+    Snow = 512,
 }
 
 public static class ExtraModes
@@ -42,10 +46,11 @@ public static class ExtraModes
 
     // Choices that are not game modes but go with any of them: the time of day (Night). Kept when a game mode is
     // picked, never listed with the game modes.
-    public const ExtraMode Settings = ExtraMode.Night;
+    public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Snow;
 
     // The race is a night race (headlamps in the 3D views)
     public static bool Night => Is(ExtraMode.Night);
+    public static bool Snow => Is(ExtraMode.Snow);
 
     // The modes a multiplayer lobby offers: all of them (2026-11-19: Run it yourself online)
     public static ExtraMode LobbyMask => AllMask & ~SinglePlayerOnly;
@@ -56,7 +61,7 @@ public static class ExtraModes
 
     // Modes that can be played alone in single player (2026-11-13). The imposter modes need someone to fool, a bear
     // you hid yourself is no surprise, and a control you moved yourself is no trick.
-    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night;
+    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Snow;
 
     // Modes that cannot be combined with any other mode
     public const ExtraMode Alone = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass;
@@ -145,6 +150,7 @@ public static class ExtraModes
             if ((modes & mode) != 0) lines.Add(Title(mode) + ": " + Description(mode));
         }
         lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription : "Run by day.");
+        if ((modes & ExtraMode.Snow) != 0) lines.Add(SnowTitle + ": " + SnowDescription);
         return string.Join("\n", lines);
     }
 
@@ -159,11 +165,14 @@ public static class ExtraModes
             if ((modes & mode) != 0) names.Add(Title(mode));
         }
         if ((modes & ExtraMode.Night) != 0) names.Add("Night");     // "Run it yourself (3D) + Night"
+        if ((modes & ExtraMode.Snow) != 0) names.Add(SnowTitle);
         return string.Join(" + ", names);
     }
 
     public const string NightTitle = "Night-O";
     public const string NightDescription = "Run in the dark with a headlamp.";
+    public const string SnowTitle = "Snow";
+    public const string SnowDescription = "Winter: snow on the ground, footprints, and snowballs to throw (bend down when you are slow).";
 
     // Turning one mode on or off. A mode that is played alone turns the others off, and the other way round.
     // The time of day (Settings) stays as it is.

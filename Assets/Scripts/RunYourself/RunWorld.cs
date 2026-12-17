@@ -413,6 +413,12 @@ public class RunWorld : MonoBehaviour
             m.SetFloat("_FogStart", look.view * 0.3f);
             m.SetFloat("_FogEnd", look.view * 0.96f);
         }
+        // Snow (2026-12-17): the ground white, the streets with thinner snow trodden in (TvVertexLit _Snow)
+        if (ExtraModes.Snow)
+        {
+            groundMaterial.SetFloat("_Snow", 1f);
+            if (pavedMaterial != null) pavedMaterial.SetFloat("_Snow", 0.55f);
+        }
 
         // The sun in the south-east, as at the TV controls
         sun = new GameObject("Run sun").AddComponent<Light>();

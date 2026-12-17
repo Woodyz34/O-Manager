@@ -129,7 +129,7 @@ public class ModesPopup : MonoBehaviour
         if (anyExtra) AddExtras(players);
 
         // Night-O only goes with "Run it yourself (3D)" (2026-12-17, Anders: the time of day is chosen on that tile)
-        if (!readOnly && (modes & ExtraModes.RunModes) == 0) modes &= ~ExtraMode.Night;
+        if (!readOnly && (modes & ExtraModes.RunModes) == 0) modes &= ~(ExtraMode.Night | ExtraMode.Snow);
     }
 
     void AddExtras(int players)
@@ -199,7 +199,7 @@ public class ModesPopup : MonoBehaviour
         Image tile = AddTile(ExtraModes.Title(ExtraMode.RunYourself), description, on, () =>
         {
             if (readOnly) return;
-            if (on) modes &= ~(ExtraModes.RunModes | ExtraMode.Night);
+            if (on) modes &= ~(ExtraModes.RunModes | ExtraMode.Night | ExtraMode.Snow);
             // Mass start is the default online (2026-12-17, Anders)
             else modes = (modes & ~bases & ~ExtraModes.AddOns) | ExtraMode.RunYourself | (massOffered ? ExtraMode.RunMass : ExtraMode.None);
         });
@@ -219,6 +219,20 @@ public class ModesPopup : MonoBehaviour
             CourseUI.Place(time.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(right, 0), new Vector2(140, 56));
             HoverTip.Add(time, "Day: run in daylight.\n" + ExtraModes.NightTitle + ": " + ExtraModes.NightDescription + "\nClick to change.");
             right -= 150f;
+        }
+        // Snow (2026-12-17): a button that turns the winter on and off
+        if ((offered & ExtraMode.Snow) != 0)
+        {
+            bool snow = (modes & ExtraMode.Snow) != 0;
+            Button winter = CourseUI.Button("Snow", tile.transform, snow ? "Snow" : "No snow", snow ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
+            {
+                if (readOnly) return;
+                modes ^= ExtraMode.Snow;
+                Fill();
+            }, 22);
+            CourseUI.Place(winter.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(right, 0), new Vector2(120, 56));
+            HoverTip.Add(winter, ExtraModes.SnowTitle + ": " + ExtraModes.SnowDescription + "\nClick to change.");
+            right -= 130f;
         }
         Transform text = tile.transform.Find("Text");
         if (text != null) CourseUI.Stretch((RectTransform)text, 86, -right + 10, 8, 8);
