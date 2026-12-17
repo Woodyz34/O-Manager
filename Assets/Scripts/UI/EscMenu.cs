@@ -553,7 +553,8 @@ public class EscMenu : MonoBehaviour
         listSize.flexibleHeight = 1;
         listSize.minHeight = 200;
         FastScroll.Add(scroll)?.OnLightCard();
-        CourseUI.Column(list.gameObject, 4, new RectOffset(0, 16, 0, 8));
+        // (room on the right for the scroll bar: the keys' text ran under it, 2026-12-17)
+        CourseUI.Column(list.gameObject, 4, new RectOffset(0, 44, 0, 8));
 
         keyRows.Clear();
         foreach (var group in KeyGroups())

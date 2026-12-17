@@ -161,7 +161,7 @@ public partial class RunSession
     void GpsTick(float dt)
     {
         GpsButtons();
-        if (Input.GetKeyDown(KeyCode.G) && !menuOpen) SetGpsView((GpsView)(((int)gpsView + 1) % 3));
+        if (KeyBinds.Down(KeyBinds.Act.GpsView) && !menuOpen) SetGpsView((GpsView)(((int)gpsView + 1) % 3));
         if (gpsCam == null || gpsView == GpsView.ThreeD) return;
 
         // The mouse on the map: zoom and drag
