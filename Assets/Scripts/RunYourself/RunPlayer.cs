@@ -106,6 +106,7 @@ public class RunPlayer : MonoBehaviour
     {
         dt = Mathf.Min(dt, 0.05f);
         ground = terrain.At(e, n);
+        if (world != null && world.PavedAt(e, n)) terrain.OnDrawnPaving(ref ground);
         fatigue = Mathf.Clamp01((raceSeconds / 60f - 6f) / 45f);
         if (puppet)
         {

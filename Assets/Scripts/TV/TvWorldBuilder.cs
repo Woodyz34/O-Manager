@@ -144,6 +144,8 @@ public class TvWorld
     public readonly List<float> flagSpots = new List<float>();
     public int size;                    // corners per side of the ground: 2 * radius + 1, one per metre
     public float[] ground;              // size * size heights, [j * size + i], i east and j north
+    public bool[] paved;                // size * size: the corners drawn as asphalt or paving (null: none), for the runner's
+                                        // feet: it runs and sounds on asphalt wherever asphalt is drawn (RunWorld.PavedAt)
     public readonly List<TvMesh> meshes = new List<TvMesh>();
     public readonly List<TvSolid> solids = new List<TvSolid>();
     // A town's people (RunYourself/RunPeople.cs animates them): x, z, yaw, kind, look, walk length for each
@@ -2160,6 +2162,9 @@ public partial class TvWorldBuilder
                 groundMesh.Vertex(x, gy, z, nx / nl, 1f / nl, nz / nl, c);
             }
         }
+        // What the runner's feet stand on, as drawn (2026-12-17, Anders: on some maps the runner on asphalt sounded
+        // and ran as in the forest: the 2 m cells there were no paving, but the asphalt drawn on them was)
+        if (pavedCorner != null) world.paved = (bool[])pavedCorner.Clone();
         for (int j = 0; j < N - 1; j++)
         {
             for (int i = 0; i < N - 1; i++)

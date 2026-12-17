@@ -300,17 +300,17 @@ public partial class TvWorldBuilder
         for (int h = 0; h < outlines.Length; h++) if (outlines[h] != null) lookOrder.Add(h);
         lookOrder.Sort((hp, hq) =>
         {
-            int c = HalfKey(outlines[hp].cz + oz).CompareTo(HalfKey(outlines[hq].cz + oz));
-            if (c == 0) c = HalfKey(outlines[hp].cx + ox).CompareTo(HalfKey(outlines[hq].cx + ox));
-            if (c == 0) c = Snap64(outlines[hp].cz + oz).CompareTo(Snap64(outlines[hq].cz + oz));
-            if (c == 0) c = Snap64(outlines[hp].cx + ox).CompareTo(Snap64(outlines[hq].cx + ox));
+            int c = KeyN(outlines[hp].cz).CompareTo(KeyN(outlines[hq].cz));
+            if (c == 0) c = KeyE(outlines[hp].cx).CompareTo(KeyE(outlines[hq].cx));
+            if (c == 0) c = MapN(outlines[hp].cz).CompareTo(MapN(outlines[hq].cz));
+            if (c == 0) c = MapE(outlines[hp].cx).CompareTo(MapE(outlines[hq].cx));
             return c != 0 ? c : hp.CompareTo(hq);
         });
         var looked = new bool[outlines.Length];
         foreach (int h in lookOrder)
         {
             HouseOutline o = outlines[h];
-            int hx = HalfKey(o.cx + ox), hz = HalfKey(o.cz + oz);
+            int hx = KeyE(o.cx), hz = KeyN(o.cz);
             float h1 = TvRandom.Hash(hx, hz), h2 = TvRandom.Hash(hx + 101, hz - 37);
             o.look = (int)(h1 * 997f);
             float area = Math.Abs(o.area);
@@ -366,7 +366,7 @@ public partial class TvWorldBuilder
         {
             HouseOutline o = outlines[h];
             if (o == null || !Inside(o.cx, o.cz, 0f)) continue;
-            random.Reseed(HalfKey(o.cx + ox), HalfKey(o.cz + oz), 4300);
+            random.Reseed(KeyE(o.cx), KeyN(o.cz), 4300);
             if (input.chunkDetail) BuildHouse(o, outlines, townMesh, 2);
             else
             {
@@ -385,13 +385,15 @@ public partial class TvWorldBuilder
 
     static int K(int i, int j, int W) => j * (W + 1) + i;
 
-    // A house's place as a whole number for its look and its random choices, the same in every piece (2026-12-17,
-    // Anders: a house was brick from one place and white from another, and houses stood in each other). A house's
-    // middle is the mean of its 2 m cells and often lies exactly on a whole metre; each piece works it out from its
-    // own centre, a hair above or below it, and Floor gave the next number in some pieces: another look, another cut
-    // into houses. Rounded to 1/64 m first, so every piece gets the same number.
-    static int HalfKey(float v) => (int)Math.Floor(Math.Round(v * 64.0) / 64.0 * 0.5);
-    static float Snap64(float v) => (float)(Math.Round(v * 64.0) / 64.0);
+    // A house's place on the map as a whole number, for its look and its random choices: the same in every piece, in
+    // every race and on the TV (2026-12-17, Anders: a house was brick one time and white another, and houses stood in
+    // each other). Taken from the map's own metres: the pieces' anchor is the race's start, so a key from the anchor
+    // changed from one course to the next; and rounded to 1/64 m first, as a house's middle (the mean of its 2 m cells)
+    // often lies right on a whole metre, a hair above it in one piece and below in another.
+    double MapE(float x) => Math.Round((input.centerE + x) * 64.0) / 64.0;
+    double MapN(float z) => Math.Round((input.centerN + z) * 64.0) / 64.0;
+    int KeyE(float x) => (int)Math.Floor(MapE(x) * 0.5);
+    int KeyN(float z) => (int)Math.Floor(MapN(z) * 0.5);
 
     // Storey heights: a hall is one high room, a school has high classrooms, a terraced home is low
     float GroundFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.Hall ? 5.5f : o.kind == TvCityShapes.Kind.School ? 3.8f : o.row ? 2.9f : Old ? 3.2f : 3.6f;

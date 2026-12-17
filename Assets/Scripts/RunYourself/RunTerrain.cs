@@ -334,6 +334,16 @@ public class RunTerrain
 
     public Ground At(double e, double n) => At(e, n, true);
 
+    // On asphalt the 3D world draws where the map's 2 m cell is something else (the smooth edges of streets, a tarmac
+    // road's full width, a paved path drawn as a line): the runner runs and sounds as on asphalt there (2026-12-17)
+    public void OnDrawnPaving(ref Ground g)
+    {
+        if (g.blocked || g.stairs || g.surface == Surface.Paved || g.surface == Surface.Road || g.surface == Surface.Water) return;
+        g.speed = Math.Max(g.speed, speeds.Ground(TerrainKind.Paved, 1.5f));
+        g.rough = Math.Min(g.rough, 0.3f);
+        g.surface = Surface.Paved;
+    }
+
     // tunnels false: as if there were none, the ground on top of them
     Ground At(double e, double n, bool tunnels)
     {

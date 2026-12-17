@@ -734,6 +734,17 @@ public class RunWorld : MonoBehaviour
         return terrain.MapHeight(e, n) - baseHeight;
     }
 
+    // Asphalt or paving drawn at the place (TvWorld.paved: the nearest ground corner of its piece)
+    public bool PavedAt(double e, double n)
+    {
+        int ix = (int)Math.Floor((e - anchorE) / PieceSize), iz = (int)Math.Floor((n - anchorN) / PieceSize);
+        if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null || p.world.paved == null) return false;
+        int size = p.world.size, r = (int)p.world.radius;
+        int i = (int)Math.Round(e - p.ce) + r, j = (int)Math.Round(n - p.cn) + r;
+        if (i < 0 || j < 0 || i >= size || j >= size) return false;
+        return p.world.paved[j * size + i];
+    }
+
     // The height of the ground on a level: over a tunnel (upper), the top of its roof, where the road goes over
     public float GroundY(double e, double n, bool upper)
     {

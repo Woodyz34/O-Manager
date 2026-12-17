@@ -2619,7 +2619,7 @@ public partial class TvWorldBuilder
             // the cells' boxes in many colours at many heights looked like a house cut to pieces)
             float y = H(a.x, a.z), from = y + 3.0f;
             TunnelPlan tp = InTunnel(a.x, a.z, 1.5f);
-            int lookKey = tp != null ? (int)Math.Floor(Snap64(tp.ax + ox)) * 31 + (int)Math.Floor(Snap64(tp.az + oz)) : (int)Math.Floor(Snap64(a.x + ox) / 6f) * 31 + (int)Math.Floor(Snap64(a.z + oz) / 6f);
+            int lookKey = tp != null ? (int)Math.Floor(MapE(tp.ax)) * 31 + (int)Math.Floor(MapN(tp.az)) : (int)Math.Floor(MapE(a.x) / 6f) * 31 + (int)Math.Floor(MapN(a.z) / 6f);
             if (tp != null) from = tp.RoofAt((a.x - tp.ax) * tp.ux + (a.z - tp.az) * tp.uz);
             int look = (int)(TvRandom.Hash(lookKey, 7) * 97f);
             TvColor wall = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look % TvCityShapes.Facades.Length];
@@ -2782,7 +2782,7 @@ public partial class TvWorldBuilder
         }
         // Where to cut: across the long side a little off the middle, or along a deep block (from the place, so every
         // piece cuts alike)
-        float h = TvRandom.Hash(HalfKey(f.cx + ox), HalfKey(f.cz + oz) + depth * 7919);
+        float h = TvRandom.Hash(KeyE(f.cx), KeyN(f.cz) + depth * 7919);
         float cut = deep ? 0f : (h - 0.5f) * 0.3f * f.len;
         var a = new List<(float x, float z)>();
         var b = new List<(float x, float z)>();
@@ -2860,7 +2860,7 @@ public partial class TvWorldBuilder
 
     void BigHouse(List<(float x, float z)> pts, Fit f, float area)
     {
-        int hx = HalfKey(f.cx + ox), hz = HalfKey(f.cz + oz);
+        int hx = KeyE(f.cx), hz = KeyN(f.cz);
         float h1 = TvRandom.Hash(hx + 17, hz - 5), h2 = TvRandom.Hash(hx - 3, hz + 91);
         TvCityShapes.Kind kind;
         int floors;
@@ -2882,7 +2882,7 @@ public partial class TvWorldBuilder
             int fl = floors;
             if (w != biggest && kind != TvCityShapes.Kind.Hall)
             {
-                float hw = TvRandom.Hash(HalfKey(wf.cx + ox) + 5, HalfKey(wf.cz + oz) - 9);
+                float hw = TvRandom.Hash(KeyE(wf.cx) + 5, KeyN(wf.cz) - 9);
                 if (wingArea < 160f || hw < 0.4f) fl = Math.Max(1, floors - 1);
                 else if (hw > 0.85f && kind == TvCityShapes.Kind.Apartments) fl = floors + 1;
             }
@@ -2928,7 +2928,7 @@ public partial class TvWorldBuilder
     // A row of terraced houses: homes of 6 to 7.5 m along the row, one look for the row, one or two floors
     void RowHouses(List<(float x, float z)> pts, Fit f)
     {
-        int hx = HalfKey(f.cx + ox), hz = HalfKey(f.cz + oz);
+        int hx = KeyE(f.cx), hz = KeyN(f.cz);
         float h1 = TvRandom.Hash(hx + 41, hz + 7), h2 = TvRandom.Hash(hx - 19, hz - 63);
         var g = new HouseGroup { look = (int)(h1 * 997f), floors = h2 < 0.55f ? 1 : 2, kind = TvCityShapes.Kind.TownHouse, row = true };
         groups.Add(g);
@@ -2965,7 +2965,7 @@ public partial class TvWorldBuilder
         }
         if (!Inside(f.cx, f.cz, 0f)) return;
         float len = Math.Max(f.len, 4f), wid = Math.Max(f.wid, 3.5f), area = len * wid;
-        int hx = HalfKey(f.cx + ox), hz = HalfKey(f.cz + oz);
+        int hx = KeyE(f.cx), hz = KeyN(f.cz);
         float h1 = TvRandom.Hash(hx, hz), h2 = TvRandom.Hash(hx + 101, hz - 37), h3 = TvRandom.Hash(hx - 59, hz + 211);
         int look = (int)(h1 * 997f);
         int floors;
@@ -4035,7 +4035,7 @@ public partial class TvWorldBuilder
         }
         var b = new TvShapeBuilder(random);
         float hl = len / 2f, hw = wid / 2f;
-        int look = (int)(TvRandom.Hash((int)Math.Floor(Snap64(cx + ox)), (int)Math.Floor(Snap64(cz + oz))) * 97f);
+        int look = (int)(TvRandom.Hash((int)Math.Floor(MapE(cx)), (int)Math.Floor(MapN(cz))) * 97f);
         if (houses >= 2)
         {
             TvColor wall = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look % TvCityShapes.Facades.Length];
