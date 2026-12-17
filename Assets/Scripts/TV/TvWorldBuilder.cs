@@ -431,6 +431,29 @@ public partial class TvWorldBuilder
     static float Lerp(float a, float b, float t) => a + (b - a) * t;
     float Rr(float a, float b) => random.Range(a, b);
     // A piece of the run-yourself world keeps whatever stands on its own square (the margin is for the TV's edge)
+    // A fence, wall or hedge passes within reach of (x, z) (the piece's own metres)
+    bool BlockingLineNear(float x, float z, float reach)
+    {
+        if (lines == null) return false;
+        foreach (var line in lines)
+        {
+            switch (line.kind)
+            {
+                case WorldLineKind.Wall: case WorldLineKind.HighWall: case WorldLineKind.Fence: case WorldLineKind.HighFence:
+                case WorldLineKind.Hedge: case WorldLineKind.Barrier: break;
+                default: continue;
+            }
+            float[] c = line.xz;
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                if (Math.Min(c[q], c[q + 2]) > x + reach || Math.Max(c[q], c[q + 2]) < x - reach
+                    || Math.Min(c[q + 1], c[q + 3]) > z + reach || Math.Max(c[q + 1], c[q + 3]) < z - reach) continue;
+                if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < reach) return true;
+            }
+        }
+        return false;
+    }
+
     // A piece decides on the map's own place rounded to 1/64 m, so a thing on the line between two pieces is built by
     // exactly one of them: not by both (two houses in each other, each its own colour) nor by none (2026-12-17)
     bool Inside(float x, float z, float margin) => chunk ? Own(x, ox) && Own(z, oz)
@@ -3387,6 +3410,11 @@ public partial class TvWorldBuilder
                 double e = input.centerE + CellX(i), n = input.centerN + CellZ(j);
                 // A cell whose middle is in a lane: the houses on either side stand on their own outlines, the lane open
                 if (input.town != null && mapHouses.InLane(e, n, layer.cell * 0.9f) && !(TownLineDist(CellX(i), CellZ(j), 2) < 1.8f)) { isHouse[k] = false; continue; }
+                // A cell whose middle is outside every house, with a fence, wall or hedge close by: the gap between the
+                // house and the fence (2026-12-17, Anders at Tranås: a clear 1.5 m way between a fence and a house could
+                // only be run with a shoulder on the fence; the house's 2 m cell built its wall a metre into the gap)
+                if (input.town != null && mapHouses.At(e, n) < 0 && BlockingLineNear(CellX(i), CellZ(j), layer.cell * 0.9f)
+                    && !(TownLineDist(CellX(i), CellZ(j), 2) < 1.8f)) { isHouse[k] = false; continue; }
                 label[k] = mapHouses.Label(e, n, layer.cell * 0.75f);
                 // A forest map builds a house to the shape of each building it draws as an area (ForestHouses): its
                 // cells build no second house inside it (two houses inside each other)
