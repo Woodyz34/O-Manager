@@ -129,7 +129,7 @@ public class ModesPopup : MonoBehaviour
         if (anyExtra) AddExtras(players);
 
         // Night-O only goes with "Run it yourself (3D)" (2026-12-17, Anders: the time of day is chosen on that tile)
-        if (!readOnly && (modes & ExtraModes.RunModes) == 0) modes &= ~ExtraMode.Night;
+        if (!readOnly && (modes & ExtraModes.RunModes) == 0) modes &= ~RunExtras;
     }
 
     void AddExtras(int players)
@@ -178,65 +178,143 @@ public class ModesPopup : MonoBehaviour
         }
     }
 
-    // "Run it yourself (3D)": one game mode (2026-11-19, Anders), with a button on it for the start: everyone in their
-    // own forest (individual) or all together (mass start)
+    // "Run it yourself (3D)": one game mode (2026-11-19, Anders). Its choices (2026-12-17, Anders: the buttons on the
+    // tile looked bad) are in a window of their own, which opens when the mode is picked and from "Options" on the tile:
+    // Day / Night, and Mass start / Individual (only in a lobby). The tile's second line says what is chosen.
     void AddRunTile(int players)
     {
         ExtraMode bases = ExtraModes.ImposterKinds | ExtraModes.Alone;
         bool on = (modes & ExtraModes.RunModes) != 0;
-        bool mass = (modes & ExtraMode.RunMass) != 0;
         bool massOffered = (offered & ExtraMode.RunMass) != 0;
         string notHere = ExtraModes.NotOn(ExtraMode.RunYourself, CourseLibrary.Current);
-        string description = massOffered
-            ? "Be the runner: run the course yourself in 3D with the map in your hand. Choose individual start (everyone in their own forest) or mass start (all together)."
-            : ExtraModes.Description(ExtraMode.RunYourself);
         if (notHere != null)
         {
             if (!readOnly) modes &= ~ExtraModes.RunModes;
-            AddTile(ExtraModes.Title(ExtraMode.RunYourself), description, false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true);
+            AddTile(ExtraModes.Title(ExtraMode.RunYourself), ExtraModes.Description(ExtraMode.RunYourself), false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true);
             return;
         }
+        string description = on ? RunChoicesText() : "Be the runner: run the course yourself in 3D with the map in your hand.";
         Image tile = AddTile(ExtraModes.Title(ExtraMode.RunYourself), description, on, () =>
         {
-            if (readOnly) return;
-            if (on) modes &= ~(ExtraModes.RunModes | ExtraMode.Night);
+            if (readOnly)
+            {
+                if (on) OpenRunOptions();
+                return;
+            }
+            if (on)
+            {
+                modes &= ~(ExtraModes.RunModes | RunExtras);
+                return;
+            }
             // Mass start is the default online (2026-12-17, Anders)
-            else modes = (modes & ~bases & ~ExtraModes.AddOns) | ExtraMode.RunYourself | (massOffered ? ExtraMode.RunMass : ExtraMode.None);
+            modes = (modes & ~bases & ~ExtraModes.AddOns) | ExtraMode.RunYourself | (massOffered ? ExtraMode.RunMass : ExtraMode.None);
+            OpenRunOptions();
         });
         if (!on) return;
-        float right = -20f;
-        if (massOffered) right = AddStartButton(tile, mass, right);
-        // The time of day (2026-12-06; on this tile since 2026-12-17): a button that flips Day / Night-O
-        if ((offered & ExtraMode.Night) != 0)
-        {
-            bool night = (modes & ExtraMode.Night) != 0;
-            Button time = CourseUI.Button("Time of day", tile.transform, night ? ExtraModes.NightTitle : "Day", night ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
-            {
-                if (readOnly) return;
-                modes ^= ExtraMode.Night;
-                Fill();
-            }, 22);
-            CourseUI.Place(time.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(right, 0), new Vector2(140, 56));
-            HoverTip.Add(time, "Day: run in daylight.\n" + ExtraModes.NightTitle + ": " + ExtraModes.NightDescription + "\nClick to change.");
-            right -= 150f;
-        }
+        Button options = CourseUI.Button("Options", tile.transform, readOnly ? "See options" : "Options", CourseUI.ButtonKind.Light, OpenRunOptions, 22);
+        CourseUI.Place(options.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-20f, 0), new Vector2(170, 56));
         Transform text = tile.transform.Find("Text");
-        if (text != null) CourseUI.Stretch((RectTransform)text, 86, -right + 10, 8, 8);
+        if (text != null) CourseUI.Stretch((RectTransform)text, 86, 200, 8, 8);
     }
 
-    // The start: a button that flips between individual and mass start; answers where the next button goes
-    float AddStartButton(Image tile, bool mass, float right)
+    // The settings of "Run it yourself" that sit beside the mode (cleared with it)
+    static ExtraMode RunExtras => ExtraMode.Night;
+
+    // "Day · Mass start"
+    string RunChoicesText()
     {
-        // The start: a button that flips between the two
-        Button start = CourseUI.Button("Start", tile.transform, mass ? "Mass start" : "Individual", CourseUI.ButtonKind.Primary, () =>
+        string text = (modes & ExtraMode.Night) != 0 ? ExtraModes.NightTitle : "Day";
+        if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + ((modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
+        return text + (readOnly ? "" : "  (click Options to change)");
+    }
+
+    // ---- The "Run it yourself" window ----
+
+    GameObject runWindow;
+
+    void OpenRunOptions()
+    {
+        if (runWindow != null) Destroy(runWindow);
+        runWindow = new GameObject("Run it yourself options", typeof(RectTransform));
+        RectTransform root = (RectTransform)runWindow.transform;
+        root.SetParent(transform, false);
+        CourseUI.Stretch(root);
+        Image dim = CourseUI.Panel("Dim", root, new Color(0f, 0f, 0f, 0.35f), false);
+        CourseUI.Stretch(dim.rectTransform);
+        Button outside = dim.gameObject.AddComponent<Button>();
+        outside.transition = Selectable.Transition.None;
+        outside.onClick.AddListener(CloseRunOptions);
+
+        int rows = RunRowCount();
+        Image card = CourseUI.CardPanel("Card", root);
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, 190 + rows * 128 + 80));
+        card.gameObject.AddComponent<ClickCatcher>();
+        CourseUI.Column(card.gameObject, 14, new RectOffset(36, 36, 30, 30));
+        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, ExtraModes.Title(ExtraMode.RunYourself), 38, CourseUI.Ink, FontStyles.Bold);
+        CourseUI.Size(title, 50);
+        TextMeshProUGUI hint = CourseUI.Text("Hint", card.transform, readOnly ? "What the host has picked." : "How the race is run.", 21, CourseUI.InkMuted);
+        CourseUI.Size(hint, 30);
+
+        if ((offered & ExtraMode.Night) != 0)
+            AddChoiceRow(card.transform, "Time of day", "Day", ExtraModes.NightTitle, (modes & ExtraMode.Night) != 0,
+                ExtraModes.NightDescription, night => modes = night ? modes | ExtraMode.Night : modes & ~ExtraMode.Night);
+        AddMoreRunRows(card.transform);
+        if ((offered & ExtraMode.RunMass) != 0)
+            AddChoiceRow(card.transform, "Start", "Individual", "Mass start", (modes & ExtraMode.RunMass) != 0,
+                "Individual: everyone in their own world. Mass start: all together, you see each other.",
+                mass => modes = (modes & ~ExtraModes.RunModes) | (mass ? ExtraMode.RunMass : ExtraMode.RunYourself));
+
+        Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
+        CourseUI.Size(done, 58);
+    }
+
+    int RunRowCount()
+    {
+        int rows = MoreRunRows();
+        if ((offered & ExtraMode.Night) != 0) rows++;
+        if ((offered & ExtraMode.RunMass) != 0) rows++;
+        return rows;
+    }
+
+    // Rows that other settings add to the window (none yet)
+    int MoreRunRows() => 0;
+    void AddMoreRunRows(Transform card) { }
+
+    void CloseRunOptions()
+    {
+        if (runWindow != null) Destroy(runWindow);
+        runWindow = null;
+        Fill();
+    }
+
+    // A heading and two buttons side by side; the chosen one is green
+    void AddChoiceRow(Transform parent, string heading, string left, string right, bool rightOn, string note, Action<bool> set)
+    {
+        RectTransform block = CourseUI.Rect(heading, parent);
+        CourseUI.Size(block, 114);
+        CourseUI.Column(block.gameObject, 6, new RectOffset(0, 0, 0, 0));
+        TextMeshProUGUI label = CourseUI.Text("Heading", block, heading, 24, CourseUI.Forest, FontStyles.Bold);
+        CourseUI.Size(label, 30);
+        RectTransform buttons = CourseUI.Rect("Buttons", block);
+        CourseUI.Size(buttons, 56);
+        HorizontalLayoutGroup row = CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0));
+        row.childForceExpandWidth = true;
+        row.childControlWidth = true;
+        foreach (bool side in new[] { false, true })
         {
-            if (readOnly) return;
-            modes = (modes & ~ExtraModes.RunModes) | (mass ? ExtraMode.RunYourself : ExtraMode.RunMass);
-            Fill();
-        }, 22);
-        CourseUI.Place(start.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(right, 0), new Vector2(170, 56));
-        HoverTip.Add(start, "Individual: everyone runs in their own forest; compare times and routes afterwards.\nMass start: all start together in the same forest, see each other and can bump into each other.\nClick to change.");
-        return right - 180f;
+            bool chosenHere = side == rightOn;
+            bool value = side;
+            Button button = CourseUI.Button(side ? right : left, buttons, side ? right : left,
+                chosenHere ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
+                {
+                    if (readOnly || chosenHere) return;
+                    set(value);
+                    OpenRunOptions();
+                }, 24);
+            CourseUI.Size(button, 56, -1, 1);
+        }
+        TextMeshProUGUI small = CourseUI.Text("Note", block, note, 18, CourseUI.InkMuted);
+        CourseUI.Size(small, 22);
     }
 
     void AddHeading(string text)

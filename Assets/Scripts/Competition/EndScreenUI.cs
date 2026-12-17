@@ -150,6 +150,7 @@ public class EndScreenUI : MonoBehaviour
         imposterMode = CompetitionFlow.TryGetImposter(out imposter);
         secretTaskMode = imposterMode && SecretTasks.TryGet(out secretTask);
         subtitleText.text = secretTaskMode ? "SECRET TASK" : imposterMode ? "IMPOSTER MODE" : "COMPETITION FINISHED";
+        MakeRowsScroll();
         yield return BuildRows();
 
         if (imposterMode)
@@ -240,6 +241,68 @@ public class EndScreenUI : MonoBehaviour
     }
 
     // ---- Standings ----
+
+    // More runners than the card has room for (2026-12-17, Anders: 14 runners ran past the card and under the button):
+    // the rows sit in a box of the card's size that scrolls with the mouse wheel or the bar on the right.
+    void MakeRowsScroll()
+    {
+        RectTransform rowsRect = rowParent as RectTransform;
+        if (rowsRect == null || rowsRect.parent == null || rowsRect.parent.GetComponent<ScrollRect>() != null) return;
+        GameObject viewportObject = new GameObject("Rows viewport", typeof(RectTransform), typeof(RectMask2D), typeof(Image));
+        RectTransform viewport = (RectTransform)viewportObject.transform;
+        viewport.SetParent(rowsRect.parent, false);
+        viewport.SetSiblingIndex(rowsRect.GetSiblingIndex());
+        viewport.anchorMin = rowsRect.anchorMin;
+        viewport.anchorMax = rowsRect.anchorMax;
+        viewport.pivot = rowsRect.pivot;
+        viewport.offsetMin = rowsRect.offsetMin;
+        viewport.offsetMax = rowsRect.offsetMax;
+        // Clear, but it takes the mouse wheel anywhere in the box
+        viewportObject.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0f);
+
+        rowsRect.SetParent(viewport, false);
+        rowsRect.anchorMin = new Vector2(0f, 1f);
+        rowsRect.anchorMax = new Vector2(1f, 1f);
+        rowsRect.pivot = new Vector2(0.5f, 1f);
+        rowsRect.offsetMin = new Vector2(0f, 0f);
+        rowsRect.offsetMax = new Vector2(-14f, 0f);
+        rowsRect.anchoredPosition = Vector2.zero;
+        ContentSizeFitter fitter = rowsRect.GetComponent<ContentSizeFitter>();
+        if (fitter == null) fitter = rowsRect.gameObject.AddComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        // A thin bar on the right, shown only when the rows don't fit
+        GameObject barObject = new GameObject("Scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+        RectTransform barRect = (RectTransform)barObject.transform;
+        barRect.SetParent(viewport, false);
+        barRect.anchorMin = new Vector2(1f, 0f);
+        barRect.anchorMax = new Vector2(1f, 1f);
+        barRect.pivot = new Vector2(1f, 0.5f);
+        barRect.sizeDelta = new Vector2(8f, 0f);
+        barRect.anchoredPosition = Vector2.zero;
+        barObject.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.08f);
+        GameObject handleObject = new GameObject("Handle", typeof(RectTransform), typeof(Image));
+        RectTransform handle = (RectTransform)handleObject.transform;
+        handle.SetParent(barRect, false);
+        handle.offsetMin = Vector2.zero;
+        handle.offsetMax = Vector2.zero;
+        handleObject.GetComponent<Image>().color = new Color(badgeColor.r, badgeColor.g, badgeColor.b, 0.7f);
+        Scrollbar scrollbar = barObject.GetComponent<Scrollbar>();
+        scrollbar.handleRect = handle;
+        scrollbar.targetGraphic = handleObject.GetComponent<Image>();
+        scrollbar.direction = Scrollbar.Direction.BottomToTop;
+
+        ScrollRect scroll = viewportObject.AddComponent<ScrollRect>();
+        scroll.viewport = viewport;
+        scroll.content = rowsRect;
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 30f;
+        scroll.verticalScrollbar = scrollbar;
+        scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+    }
 
     IEnumerator BuildRows()
     {

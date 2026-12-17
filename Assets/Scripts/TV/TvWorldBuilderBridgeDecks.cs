@@ -24,6 +24,9 @@ public partial class TvWorldBuilder
         public float tilt;              // the roof's rise for each metre across, to the left of a to b
         public bool bridge;
         public bool closedA, closedB;   // the land outside the mouth about as high as the deck: no way out there
+        // Under a whole straight bridge: the band along the street this opening fills, out to halfway to the next one, so
+        // the deck is all openings' roofs with no strip of ground between them (NaN: its own width)
+        public float bandLo = float.NaN, bandHi = float.NaN, bandOwn;
     }
 
     // One bridge deck: the street's direction (sx, sz) through ox, oz (map metres), across it the tunnels' direction
@@ -428,6 +431,34 @@ public partial class TvWorldBuilder
                             if (vt.closedB && !vt.closedA) vt.floorB = Math.Min(vt.floorB, vt.floorA + run[i] * 0.125f);
                             vt.tilt = (deck.yB - deck.yA) / Math.Max(0.5f, k1 - k0) * (-uz[i] * sx + ux[i] * sz);
                         }
+                        // One deck (2026-12-17, Anders on ML test: a hole in the bridge, bumps and pits, "inte en enhetlig
+                        // bro"): the strips of ground at the deck's height between two openings were a metre or two wide
+                        // and cut down at their edges into steps and holes. Each opening now reaches halfway to the next,
+                        // so the bridge is its openings' roofs edge to edge, one surface.
+                        var bands = new List<(float lo, float hi, int t)>();
+                        for (int t = 0; t < m.Count; t++)
+                        {
+                            int i = m[t];
+                            if (line[i].Length > 4) { bands.Clear(); break; }
+                            float sc = deck.S((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0);
+                            bands.Add((sc - half[i], sc + half[i], t));
+                        }
+                        bands.Sort((p, q) => p.lo.CompareTo(q.lo));
+                        for (int b = 0; b + 1 < bands.Count; b++)
+                        {
+                            var (lo, hi, t) = bands[b];
+                            var next = bands[b + 1];
+                            float gap = next.lo - hi;
+                            if (gap <= 0f || gap > 10f) continue;
+                            float meet = (hi + next.lo) / 2f;
+                            ViaductTunnel a = deck.tunnels[t], c = deck.tunnels[next.t];
+                            if (float.IsNaN(a.bandLo)) { a.bandLo = lo; a.bandOwn = (lo + hi) / 2f; }
+                            a.bandHi = meet;
+                            if (float.IsNaN(c.bandLo)) c.bandOwn = (next.lo + next.hi) / 2f;
+                            c.bandLo = meet;
+                            if (float.IsNaN(c.bandHi)) c.bandHi = next.hi;
+                            if (float.IsNaN(a.bandHi)) a.bandHi = hi;
+                        }
                     }
                 }
             }
@@ -594,6 +625,18 @@ public partial class TvWorldBuilder
                 p.viaduct = true;
                 p.roofA = t.roofA - baseHeight;
                 p.roofB = t.roofB - baseHeight;
+                if (!float.IsNaN(t.bandLo) && !d.street && !d.fitted)
+                {
+                    // Out to halfway to the next opening (MakeViaducts): its middle moved along the street, its roof
+                    // the deck's line there
+                    float move = (t.bandLo + t.bandHi) / 2f - t.bandOwn;
+                    float mx = d.sx * move, mz = d.sz * move;
+                    p.ax += mx; p.az += mz;
+                    p.widened = true;
+                    p.half = Math.Max(p.half, (t.bandHi - t.bandLo) / 2f / Math.Max(0.5f, Math.Abs(p.ux * d.dx + p.uz * d.dz)));
+                    p.roofA = d.Height(d.S(input.centerE + p.ax, input.centerN + p.az)) - baseHeight;
+                    p.roofB = d.Height(d.S(input.centerE + p.ax + p.ux * p.len, input.centerN + p.az + p.uz * p.len)) - baseHeight;
+                }
                 p.tilt = t.tilt;
                 p.fa = t.floorA - baseHeight;
                 p.fb = t.floorB - baseHeight;

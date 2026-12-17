@@ -63,6 +63,8 @@ public class RunPlayer : MonoBehaviour
     // Up on a tunnel's roof (the road over it), not in the tunnel below (2026-11-23, Anders: two levels, the tunnel
     // only straight through, the road over it)
     bool overTunnel;
+    // The height of the ground under the runner's feet, on the level it runs on (on a bridge or under it)
+    public float FeetY => world.GroundY(e, n, overTunnel);
     float jumpY, jumpV;
     bool airborne, manualJump;
     float fallTimer, fallLength = 1f;

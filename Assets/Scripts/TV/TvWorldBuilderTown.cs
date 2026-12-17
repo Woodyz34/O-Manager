@@ -437,6 +437,7 @@ public partial class TvWorldBuilder
 
     class TunnelPlan
     {
+        public bool widened;            // under a whole straight bridge: out to halfway to the next opening (ViaductOf)
         public float ax, az, ux, uz, len, half, fa, fb;
         public bool underHouse;         // a passage through a house: the house stands over it, no road is raised
         public Causeway wayA, wayB;     // the road over it running on as a causeway over water, each side (or null)
@@ -3451,6 +3452,14 @@ public partial class TvWorldBuilder
                     if (tunnelPlans.Exists(tp => tp.bent != null && tp.bent.line == c)) break;
                     TunnelPlan sp = InTunnel((c[0] + c[c.Length - 2]) / 2f, (c[1] + c[c.Length - 1]) / 2f, 0f);
                     if (sp != null && sp.sunk) continue;
+                    // Under a whole bridge: built as its plan has it, out to halfway to the next opening (ViaductOf)
+                    if (sp != null && sp.widened && c.Length == 4)
+                    {
+                        ax = sp.ax; az = sp.az; bx = sp.ax + sp.ux * sp.len; bz = sp.az + sp.uz * sp.len;
+                        dx = sp.ux; dz = sp.uz; len = sp.len;
+                        yaw = (float)Math.Atan2(-dz, dx);
+                        parts = Math.Max(1, (int)Math.Ceiling(len / 1.5f));
+                    }
                     if (sp != null && sp.Slant && sp.deck == null)
                     {
                         BentStructures(sp, concrete, dark);
@@ -3458,7 +3467,7 @@ public partial class TvWorldBuilder
                         continue;
                     }
                     // A tunnel or an underpass: walls on both sides and a slab over it
-                    float W = sp != null && sp.deck != null ? sp.half * 2f : TunnelWidth(l.w);
+                    float W = sp != null && (sp.deck != null || sp.widened) ? sp.half * 2f : TunnelWidth(l.w);
                     // Under a deck the walls reach up to the deck (DeckPlan), and the slab stays inside it
                     float Top = sp != null && sp.deck != null ? sp.rise - 0.6f : 2.8f, wing = sp != null && sp.deck != null ? 0.6f : sp != null ? SlabWing : 1.8f;
                     bool viaduct = sp != null && sp.viaduct && sp.deck == null;
