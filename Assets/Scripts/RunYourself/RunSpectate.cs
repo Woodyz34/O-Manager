@@ -102,6 +102,7 @@ public partial class RunSession
     void CloseWatchList()
     {
         StopWatching();
+        CloseGps();
         if (watchCanvas != null)
         {
             own.Remove(watchCanvas);
@@ -158,6 +159,7 @@ public partial class RunSession
     {
         if (watchCanvas == null) return;
         SlideWatch();
+        GpsTick(dt);   // live GPS: 3D / split / GPS (RunGps)
         if (Time.unscaledTime >= nextWatchRefresh)
         {
             nextWatchRefresh = Time.unscaledTime + 0.5f;
