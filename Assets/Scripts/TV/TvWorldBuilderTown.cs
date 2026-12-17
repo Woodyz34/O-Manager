@@ -3136,6 +3136,7 @@ public partial class TvWorldBuilder
         EnsureTownMeshes();
         TownStructures();
         TownYards();
+        ViaductRailings();
         var style = input.town.style;
         const float Step = 2f;
         // Spots on a lattice of whole map metres, so a spot is the same in every piece that sees it
