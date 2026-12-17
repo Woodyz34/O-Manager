@@ -431,8 +431,15 @@ public partial class TvWorldBuilder
     static float Lerp(float a, float b, float t) => a + (b - a) * t;
     float Rr(float a, float b) => random.Range(a, b);
     // A piece of the run-yourself world keeps whatever stands on its own square (the margin is for the TV's edge)
-    bool Inside(float x, float z, float margin) => chunk ? x >= -R && x < R && z >= -R && z < R
+    // A piece decides on the map's own place rounded to 1/64 m, so a thing on the line between two pieces is built by
+    // exactly one of them: not by both (two houses in each other, each its own colour) nor by none (2026-12-17)
+    bool Inside(float x, float z, float margin) => chunk ? Own(x, ox) && Own(z, oz)
         : x > -R + margin && x < R - margin && z > -R + margin && z < R - margin;
+    bool Own(float v, float o)
+    {
+        double at = Math.Round(((double)v + o) * 64.0), lo = Math.Round(((double)o - R) * 64.0), hi = Math.Round(((double)o + R) * 64.0);
+        return at >= lo && at < hi;
+    }
 
     // Run-yourself pieces: the same numbers for the same place on the map, whatever piece it is built in
     void Reseed(float x, float z, int salt)

@@ -294,11 +294,23 @@ public partial class TvWorldBuilder
                 groupHigh[o.group] = groupHigh.TryGetValue(o.group, out float hi) ? Math.Max(hi, y) : y;
             }
         }
-        for (int h = 0; h < outlines.Length; h++)
+        // In the order of their place on the map, not of this build's list: a neighbour's colour is then stepped
+        // past the same houses whatever piece (or the TV) builds it, and the house keeps one look (2026-12-17)
+        var lookOrder = new List<int>();
+        for (int h = 0; h < outlines.Length; h++) if (outlines[h] != null) lookOrder.Add(h);
+        lookOrder.Sort((hp, hq) =>
+        {
+            int c = HalfKey(outlines[hp].cz + oz).CompareTo(HalfKey(outlines[hq].cz + oz));
+            if (c == 0) c = HalfKey(outlines[hp].cx + ox).CompareTo(HalfKey(outlines[hq].cx + ox));
+            if (c == 0) c = Snap64(outlines[hp].cz + oz).CompareTo(Snap64(outlines[hq].cz + oz));
+            if (c == 0) c = Snap64(outlines[hp].cx + ox).CompareTo(Snap64(outlines[hq].cx + ox));
+            return c != 0 ? c : hp.CompareTo(hq);
+        });
+        var looked = new bool[outlines.Length];
+        foreach (int h in lookOrder)
         {
             HouseOutline o = outlines[h];
-            if (o == null) continue;
-            int hx = (int)Math.Floor((o.cx + ox) * 0.5f), hz = (int)Math.Floor((o.cz + oz) * 0.5f);
+            int hx = HalfKey(o.cx + ox), hz = HalfKey(o.cz + oz);
             float h1 = TvRandom.Hash(hx, hz), h2 = TvRandom.Hash(hx + 101, hz - 37);
             o.look = (int)(h1 * 997f);
             float area = Math.Abs(o.area);
@@ -328,7 +340,8 @@ public partial class TvWorldBuilder
             // Neighbours never the same colour: step on until it differs from the houses already given one (the
             // wings of one house and the homes of one row keep theirs)
             int tries = 0;
-            while (grp == null && tries++ < 6 && SameAsNeighbour(o, h, outlines)) o.look += 7;
+            while (grp == null && tries++ < 6 && SameAsNeighbour(o, looked, outlines)) o.look += 7;
+            looked[h] = true;
             o.colour = TvCityShapes.PaletteOf(o.look, input.town.style, o.kind);
             float lowest = float.MaxValue, highest = float.MinValue;
             foreach (var sg in o.rings[0])
@@ -353,7 +366,7 @@ public partial class TvWorldBuilder
         {
             HouseOutline o = outlines[h];
             if (o == null || !Inside(o.cx, o.cz, 0f)) continue;
-            random.Reseed((int)Math.Floor((o.cx + ox) * 0.5f), (int)Math.Floor((o.cz + oz) * 0.5f), 4300);
+            random.Reseed(HalfKey(o.cx + ox), HalfKey(o.cz + oz), 4300);
             if (input.chunkDetail) BuildHouse(o, outlines, townMesh, 2);
             else
             {
@@ -372,6 +385,14 @@ public partial class TvWorldBuilder
 
     static int K(int i, int j, int W) => j * (W + 1) + i;
 
+    // A house's place as a whole number for its look and its random choices, the same in every piece (2026-12-17,
+    // Anders: a house was brick from one place and white from another, and houses stood in each other). A house's
+    // middle is the mean of its 2 m cells and often lies exactly on a whole metre; each piece works it out from its
+    // own centre, a hair above or below it, and Floor gave the next number in some pieces: another look, another cut
+    // into houses. Rounded to 1/64 m first, so every piece gets the same number.
+    static int HalfKey(float v) => (int)Math.Floor(Math.Round(v * 64.0) / 64.0 * 0.5);
+    static float Snap64(float v) => (float)(Math.Round(v * 64.0) / 64.0);
+
     // Storey heights: a hall is one high room, a school has high classrooms, a terraced home is low
     float GroundFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.Hall ? 5.5f : o.kind == TvCityShapes.Kind.School ? 3.8f : o.row ? 2.9f : Old ? 3.2f : 3.6f;
     float UpperFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.School ? 3.5f : o.row ? 2.7f : Old ? 2.9f : 3.1f;
@@ -383,13 +404,13 @@ public partial class TvWorldBuilder
         return a / 2f;
     }
 
-    bool SameAsNeighbour(HouseOutline o, int self, HouseOutline[] all)
+    bool SameAsNeighbour(HouseOutline o, bool[] looked, HouseOutline[] all)
     {
         TvCityShapes.Palette mine = TvCityShapes.PaletteOf(o.look, input.town.style, o.kind);
         foreach (var ring in o.rings)
             foreach (var sg in ring)
             {
-                if (sg.other <= 0 || sg.other - 1 >= self) continue;   // only the houses already given a look
+                if (sg.other <= 0 || sg.other - 1 >= all.Length || !looked[sg.other - 1]) continue;   // only the houses already given a look
                 HouseOutline n = all[sg.other - 1];
                 if (n == null || (o.group >= 0 && n.group == o.group)) continue;
                 TvCityShapes.Palette theirs = TvCityShapes.PaletteOf(n.look, input.town.style, n.kind);
