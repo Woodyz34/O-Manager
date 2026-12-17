@@ -65,8 +65,8 @@ public partial class RunSession
         for (int j = 0; j < 16; j++)
             for (int i = 0; i < 16; i++)
             {
-                float dx = (i - 7.5f) / 7.5f, dy = (j - 7.5f) / 7.5f, a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
-                px[j * 16 + i] = new Color32(255, 255, 255, (byte)(255 * a * a));
+                float dx = (i - 7.5f) / 7.5f, dy = (j - 7.5f) / 7.5f, soft = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                px[j * 16 + i] = new Color32(255, 255, 255, (byte)(255 * soft * soft));
             }
         flakeTexture.SetPixels32(px);
         flakeTexture.Apply();
@@ -117,9 +117,9 @@ public partial class RunSession
 
         ballMesh = Sphere("Snowball", new Vector3(0.065f, 0.065f, 0.065f), Vector3.zero, new Color32(238, 242, 248, 255), null);
         // The arm from the shoulder (0) along +z: a sleeve, and a red mitten at ArmLength
-        var a = new TvShapeBuilder(new TvRandom(8));
-        a.Limb(0f, 0f, 0f, 0f, 0f, ArmLength - 0.05f, 0.055f, 0.045f, 8, TvColor.Hex("#2b3f6b"));
-        Mesh sleeve = TvWorldView.ToMesh(a.Done(), "Snow sleeve");
+        var sleeveShape = new TvShapeBuilder(new TvRandom(8));
+        sleeveShape.Limb(0f, 0f, 0f, 0f, 0f, ArmLength - 0.05f, 0.055f, 0.045f, 8, TvColor.Hex("#2b3f6b"));
+        Mesh sleeve = TvWorldView.ToMesh(sleeveShape.Done(), "Snow sleeve");
         armMesh = Sphere("Snow arm", new Vector3(0.055f, 0.045f, 0.075f), new Vector3(0f, 0f, ArmLength), new Color32(163, 48, 44, 255), sleeve);
         Destroy(sleeve);
         arm = new GameObject("Snow arm", typeof(MeshFilter), typeof(MeshRenderer));
