@@ -58,9 +58,8 @@ public class ModesPopup : MonoBehaviour
             if ((mode & ExtraModes.AddOns) != 0) extras++;
             else tiles++;
         }
-        // The time of day (2026-12-06): Day or Night-O, two tiles under a heading of their own
-        bool timeOfDay = (offered & ExtraMode.Night) != 0;
-        float listHeight = (tiles + extras + (timeOfDay ? 2 : 0)) * TileStep + HeadingHeight * (1 + (extras > 0 ? 1 : 0) + (timeOfDay ? 1 : 0));
+        // The time of day (Day or Night-O) is a button on "Run it yourself (3D)" (2026-12-17, Anders: only 3D has it)
+        float listHeight = (tiles + extras) * TileStep + HeadingHeight * (1 + (extras > 0 ? 1 : 0));
         // Never taller than the screen (2026-11-19: the Done button fell off the bottom): the list scrolls instead
         float screenHeight = Screen.height / ScreenSettings.FitScale();
         float shown = Mathf.Min(listHeight, Mathf.Max(260f, screenHeight - 60f - 250f));
@@ -129,20 +128,8 @@ public class ModesPopup : MonoBehaviour
         foreach (ExtraMode mode in ExtraModes.All) if ((offered & mode) != 0 && (mode & ExtraModes.AddOns) != 0) anyExtra = true;
         if (anyExtra) AddExtras(players);
 
-        // ---- The time of day (2026-12-06, Anders: everyone chooses day or night themselves) ----
-        if ((offered & ExtraMode.Night) != 0)
-        {
-            bool night = (modes & ExtraMode.Night) != 0;
-            AddHeading("Time of day");
-            AddTile("Day", "Run in daylight.", !night, () =>
-            {
-                if (!readOnly) modes &= ~ExtraMode.Night;
-            });
-            AddTile(ExtraModes.NightTitle, ExtraModes.NightDescription, night, () =>
-            {
-                if (!readOnly) modes |= ExtraMode.Night;
-            });
-        }
+        // Night-O only goes with "Run it yourself (3D)" (2026-12-17, Anders: the time of day is chosen on that tile)
+        if (!readOnly && (modes & ExtraModes.RunModes) == 0) modes &= ~ExtraMode.Night;
     }
 
     void AddExtras(int players)
@@ -212,10 +199,34 @@ public class ModesPopup : MonoBehaviour
         Image tile = AddTile(ExtraModes.Title(ExtraMode.RunYourself), description, on, () =>
         {
             if (readOnly) return;
-            if (on) modes &= ~ExtraModes.RunModes;
-            else modes = (modes & ~bases & ~ExtraModes.AddOns) | ExtraMode.RunYourself;
+            if (on) modes &= ~(ExtraModes.RunModes | ExtraMode.Night);
+            // Mass start is the default online (2026-12-17, Anders)
+            else modes = (modes & ~bases & ~ExtraModes.AddOns) | ExtraMode.RunYourself | (massOffered ? ExtraMode.RunMass : ExtraMode.None);
         });
-        if (!on || !massOffered) return;
+        if (!on) return;
+        float right = -20f;
+        if (massOffered) right = AddStartButton(tile, mass, right);
+        // The time of day (2026-12-06; on this tile since 2026-12-17): a button that flips Day / Night-O
+        if ((offered & ExtraMode.Night) != 0)
+        {
+            bool night = (modes & ExtraMode.Night) != 0;
+            Button time = CourseUI.Button("Time of day", tile.transform, night ? ExtraModes.NightTitle : "Day", night ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
+            {
+                if (readOnly) return;
+                modes ^= ExtraMode.Night;
+                Fill();
+            }, 22);
+            CourseUI.Place(time.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(right, 0), new Vector2(140, 56));
+            HoverTip.Add(time, "Day: run in daylight.\n" + ExtraModes.NightTitle + ": " + ExtraModes.NightDescription + "\nClick to change.");
+            right -= 150f;
+        }
+        Transform text = tile.transform.Find("Text");
+        if (text != null) CourseUI.Stretch((RectTransform)text, 86, -right + 10, 8, 8);
+    }
+
+    // The start: a button that flips between individual and mass start; answers where the next button goes
+    float AddStartButton(Image tile, bool mass, float right)
+    {
         // The start: a button that flips between the two
         Button start = CourseUI.Button("Start", tile.transform, mass ? "Mass start" : "Individual", CourseUI.ButtonKind.Primary, () =>
         {
@@ -223,10 +234,9 @@ public class ModesPopup : MonoBehaviour
             modes = (modes & ~ExtraModes.RunModes) | (mass ? ExtraMode.RunYourself : ExtraMode.RunMass);
             Fill();
         }, 22);
-        CourseUI.Place(start.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-20, 0), new Vector2(170, 56));
+        CourseUI.Place(start.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(right, 0), new Vector2(170, 56));
         HoverTip.Add(start, "Individual: everyone runs in their own forest; compare times and routes afterwards.\nMass start: all start together in the same forest, see each other and can bump into each other.\nClick to change.");
-        Transform label = tile.transform.Find("Text");
-        if (label != null) CourseUI.Stretch((RectTransform)label, 86, 205, 8, 8);
+        return right - 180f;
     }
 
     void AddHeading(string text)
