@@ -366,7 +366,7 @@ public class RunSounds : MonoBehaviour
     // ---- Ice (RunSessionIce, 2026-12-18, Anders: "det knakar jättemycket och sen så bara puff!") ----
     // Recorded sounds (Oculus Audio Pack: glass, wood creaks, water) worked with sound made in code: cracks that run
     // through the ice with the lake's falling "pew", groaning ice, the break, splashes and the water round you
-    static AudioClip[] iceCracks, iceGroans, iceBreaks, iceSplashes;
+    static AudioClip[] iceCracks, iceBreaks, icePlunges, iceSplashes;
     static AudioClip iceWater;
     AudioSource ice, water;
 
@@ -374,7 +374,7 @@ public class RunSounds : MonoBehaviour
     {
         if (iceCracks != null) return;
         iceCracks = Load("ice_crack", 5);
-        iceGroans = Load("ice_groan", 2);
+        icePlunges = Load("ice_plunge", 1);
         iceBreaks = Load("ice_break", 1);
         iceSplashes = Load("ice_splash", 3);
         iceWater = Resources.Load<AudioClip>("RunSounds/ice_water_loop");
@@ -383,8 +383,14 @@ public class RunSounds : MonoBehaviour
 
     // level: 1 under the own feet, less for another runner further off
     public void IceCrack(float level) { MakeIce(); Play(ice, Pick(iceCracks), level, 0.15f); }
-    public void IceGroan(float level) { MakeIce(); Play(ice, Pick(iceGroans), level * 0.8f, 0.1f); }
-    public void IceBreak(float level) { MakeIce(); Play(ice, Pick(iceBreaks), level, 0.05f); }
+    // (2026-12-18, Anders chose: crunching that builds to the top, then a soft plunge and bubbles; no bangs.) The break
+    // clip's plunge is BreakPlunge seconds in: started that long before the eyes reach the water
+    public const float BreakPlunge = 1.9f;
+    public void IceBreak(float level) { MakeIce(); Play(ice, Pick(iceBreaks), level, 0f); }
+    // Into the water without the crunch before it (an open hole, or another runner far off)
+    public void IcePlunge(float level) { MakeIce(); Play(ice, Pick(icePlunges), level, 0.05f); }
+    // Off the ice in time: the crunch stops
+    public void IceHush() { if (ice != null) ice.Stop(); }
     public void IceSplash(float level) { MakeIce(); Play(ice, Pick(iceSplashes), level * 0.7f, 0.12f); }
 
     void Play(AudioSource a, AudioClip clip, float level, float spread)
