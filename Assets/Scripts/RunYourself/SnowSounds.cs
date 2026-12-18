@@ -9,6 +9,7 @@ public static class SnowSounds
     // What the game plays (2026-12-17, Anders' picks over four rounds): packing = Pack3 G (three quick, dull pats),
     // a hit = Hit2 A (plop and ding), being hit = GotHit2 B ("snow falls"), snow steps = Step3 F (the foot sinks in
     // softly), ice = IceStep2 C (hollow knock)
+    // Louder packing, hit and got-hit (2026-12-18, Anders: the packing could only be heard standing still)
     public const int PackChoice = 2, HitChoice = 0, GotHitChoice = 1, StepChoice = 1, IceChoice = 2;
 
     // ---- The three choices ----
@@ -210,7 +211,7 @@ public static class SnowSounds
                 Tone(d, 0.13f, 1975.5f, 0.22f, 0.2f);
                 break;
         }
-        return Normalize(Soften(d, 5000f), 0.6f);
+        return Normalize(Soften(d, 5000f), 0.85f);
     }
 
     public static float[] GotHit2(int choice, int seed)
@@ -224,7 +225,7 @@ public static class SnowSounds
                 Thump(d, 0.0f, 95f, 55f, 18f, 0.9f);
                 Burst(d, r, 0.0f, 0.08f, 100f, 900f, 0.6f);
                 Pour(d, r, 0.05f, 0.6f, 0.35f);
-                return Normalize(Soften(d, 6000f), 0.6f);
+                return Normalize(Soften(d, 6000f), 0.85f);
             case 2:
                 // A heavy, soft "poff" of snow on the chest
                 Thump(d, 0.0f, 85f, 55f, 16f, 0.9f);
@@ -244,7 +245,7 @@ public static class SnowSounds
                 Crackle(d, r, 0.12f, 0.55f, 0.05f, 1000f, 1.0f, 0.3f, 90f, 0f);
                 break;
         }
-        return Normalize(Soften(d, 5000f), 0.6f);
+        return Normalize(Soften(d, 5000f), 0.85f);
     }
 
     // A step in snow, four kinds (style); packed: a street or a path (shorter, a little brighter)
@@ -326,7 +327,7 @@ public static class SnowSounds
                 // The hands roll the ball: a low rustle that swells
                 Crackle(d, r, 0.0f, 0.45f, 0.04f, 420f, 0.6f, 0.8f, 300f, 8f);
                 SoftNoise(d, r, 0.0f, 0.45f, 0.05f, 350f, 0.25f);
-                return Normalize(Soften(d, 1000f), 0.4f);
+                return Normalize(Soften(d, 1000f), 0.8f);
             case 2:
                 // Three quick, muffled pats
                 for (int i = 0; i < 3; i++)
@@ -352,7 +353,7 @@ public static class SnowSounds
                 }
                 break;
         }
-        return Normalize(Soften(d, 1200f), 0.4f);
+        return Normalize(Soften(d, 1200f), 0.8f);
     }
 
     public static float[] Step3(int style, bool packed, int seed)
@@ -382,6 +383,55 @@ public static class SnowSounds
                 SoftNoise(d, r, 0.0f, 0.15f * k, 0.015f, 500f * up, 0.8f);
                 Crackle(d, r, 0.0f, 0.13f * k, 0.02f, 400f * up, 0.7f, 0.25f, 250f, 0f);
                 return Normalize(Soften(d, 1200f * up), 0.35f);
+        }
+    }
+
+    // "Aj!" of one of the town's people hit by a snowball (2026-12-18, Anders), and for a grown-up a cross "hmm-mm"
+    // after it. voice: 0 a man, 1 a woman, 2 a child. A voice made by code: a buzz at the voice's pitch through three
+    // resonances (the vowel), gliding from "a" to "i"
+    public static float[] Ouch(int voice, int seed)
+    {
+        var r = new Random(7700 + seed * 13 + voice * 101);
+        float f0 = (voice == 0 ? 150f : voice == 1 ? 245f : 340f) * (0.92f + 0.16f * (float)r.NextDouble());
+        float formantScale = voice == 0 ? 1f : voice == 1 ? 1.15f : 1.3f;
+        var d = new float[(int)(Rate * (voice == 2 ? 0.55f : 1.35f))];
+        // "Aj!": rises a little, then falls
+        Vowel(d, r, 0.0f, 0.34f, t => f0 * (1.15f + 0.25f * (float)Math.Sin(Math.PI * Math.Min(1f, t * 2.5f)) - 0.35f * t),
+            t => 780f * formantScale + (320f - 780f) * formantScale * Smooth(0.35f, 0.85f, t),
+            t => 1250f * formantScale + (2250f - 1250f) * formantScale * Smooth(0.35f, 0.85f, t), 0.9f, 0.015f);
+        if (voice != 2)
+        {
+            // A cross grumble with the mouth shut: two low notes, the second lower
+            Vowel(d, r, 0.62f, 0.26f, t => f0 * 0.8f, t => 300f * formantScale, t => 1000f * formantScale, 0.45f, 0.03f);
+            Vowel(d, r, 0.9f, 0.34f, t => f0 * (0.78f - 0.12f * t), t => 300f * formantScale, t => 950f * formantScale, 0.4f, 0.03f);
+        }
+        return Normalize(Soften(d, 4500f), 0.8f);
+    }
+
+    static float Smooth(float a, float b, float x)
+    {
+        float t = Math.Max(0f, Math.Min(1f, (x - a) / (b - a)));
+        return t * t * (3f - 2f * t);
+    }
+
+    // A voiced sound: a buzz at pitch(t) through two resonances f1(t), f2(t) (t from 0 to 1 over dur), softly in and out
+    static void Vowel(float[] d, Random r, float at, float dur, Func<float, float> pitch, Func<float, float> f1, Func<float, float> f2, float amp, float breath)
+    {
+        int start = (int)(at * Rate), len = (int)(dur * Rate);
+        var b1 = new Biquad(Biquad.Kind.Band, 700f, 6f);
+        var b2 = new Biquad(Biquad.Kind.Band, 1200f, 8f);
+        var b3 = new Biquad(Biquad.Kind.Band, 2800f, 10f);
+        double phase = 0;
+        for (int s = 0; s < len && start + s < d.Length; s++)
+        {
+            float t = (float)s / len;
+            if ((s & 31) == 0) { b1.SetBand(f1(t), 6f); b2.SetBand(f2(t), 8f); }
+            float f = pitch(t) * (1f + 0.01f * (float)Math.Sin(s * 0.002));
+            phase += f / Rate;
+            float saw = (float)(2.0 * (phase - Math.Floor(phase)) - 1.0);
+            float x = saw * 0.6f + Noise(r) * breath;
+            float env = Math.Min(1f, t * 14f) * Math.Min(1f, (1f - t) * 6f);
+            d[start + s] += (b1.Next(x) * 1.0f + b2.Next(x) * 0.6f + b3.Next(x) * 0.2f) * env * amp;
         }
     }
 

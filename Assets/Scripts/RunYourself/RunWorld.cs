@@ -47,6 +47,7 @@ public class RunWorld : MonoBehaviour
     Material plainMaterial, groundMaterial, pavedMaterial, atlasMaterial;
     int quality;                        // RunSettings.Level when the race started, 0..3
     RunPeople people;
+    public RunPeople People => people;   // the town's people (sprint maps), or null
     Light sun;
     float savedShadowDistance;
     int savedCascades;

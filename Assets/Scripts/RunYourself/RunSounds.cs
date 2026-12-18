@@ -304,10 +304,25 @@ public class RunSounds : MonoBehaviour
         }
     }
 
-    public void SnowPack() { MakeSnow(); voice.PlayOneShot(Pick(snowPack), 0.6f); }
+    public void SnowPack() { MakeSnow(); voice.PlayOneShot(Pick(snowPack), 1f); }
     public void SnowThrow() { MakeSnow(); voice.PlayOneShot(Pick(snowThrow), 0.7f); }
     // A hit heard from the place it happened (the thrower, or anyone near); level by distance
     public void SnowHit(float level) { MakeSnow(); if (level > 0.02f) under.PlayOneShot(Pick(snowHit), Mathf.Clamp01(level)); }
+    // One of the town's people hit by your ball: "aj!" (and a grown-up grumbles after it), heard from where they stand
+    AudioClip[] ouchMan, ouchWoman, ouchChild;
+
+    public void Ouch(Vector3 where, bool child, bool man)
+    {
+        if (ouchMan == null)
+        {
+            ouchMan = Made("ouch man", 3, i => SnowSounds.Ouch(0, i));
+            ouchWoman = Made("ouch woman", 3, i => SnowSounds.Ouch(1, i));
+            ouchChild = Made("ouch child", 2, i => SnowSounds.Ouch(2, i));
+        }
+        AudioClip clip = Pick(child ? ouchChild : man ? ouchMan : ouchWoman);
+        if (clip != null) AudioSource.PlayClipAtPoint(clip, where, Mathf.Clamp01(RunSettings.Gain(RunSettings.Sound.Voice)));
+    }
+
     // Hit by a ball yourself: close and loud
     public void SnowGotHit() { MakeSnow(); under.PlayOneShot(Pick(snowGotHit), 1f); }
 

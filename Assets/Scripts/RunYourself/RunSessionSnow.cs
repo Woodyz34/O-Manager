@@ -408,23 +408,42 @@ public partial class RunSession
         if (aim != null)
         {
             bool aimOn = ballStep == BallStep.Holding || (ballStep == BallStep.Throwing && !released);
-            if (aim.activeSelf != aimOn) aim.SetActive(aimOn);
+            if (aim.activeSelf != aimOn)
+            {
+                aim.SetActive(aimOn);
+                if (aimOn) aim.transform.SetAsLastSibling();   // over the rest of the race view
+                Debug.Log("[Snow] Aim cross " + (aimOn ? "shown" : "hidden"));
+            }
         }
     }
 
     GameObject aim;
 
-    // A small cross in the middle of the screen, where the ball goes (a little over it far off: it falls on the way)
+    // A cross in the middle of the screen, where the ball goes (a little over it far off: it falls on the way).
+    // 2026-12-18, Anders: he never saw the first one (a small white cross on a canvas of its own). Now it is on the race
+    // view's own canvas (the clock's, which shows), big, thick and bright pink with a dark edge: snowball time is a
+    // comic mode
     void MakeAim()
     {
-        aim = new GameObject("Snowball aim", typeof(RectTransform), typeof(Canvas));
-        aim.transform.SetParent(snowRoot.transform, false);
-        Canvas canvas = aim.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 100;   // over the race view (50) and the watch (60), under the settings and the Esc menu
+        aim = new GameObject("Snowball aim", typeof(RectTransform));
+        if (hud != null)
+        {
+            aim.transform.SetParent(hud.transform, false);
+        }
+        else
+        {
+            aim.transform.SetParent(snowRoot.transform, false);
+            Canvas own = aim.AddComponent<Canvas>();
+            own.renderMode = RenderMode.ScreenSpaceOverlay;
+            own.sortingOrder = 100;
+        }
+        var root = (RectTransform)aim.transform;
+        root.anchorMin = Vector2.zero;
+        root.anchorMax = Vector2.one;
+        root.offsetMin = root.offsetMax = Vector2.zero;
         void Bar(float x, float y, float w, float h, Color colour)
         {
-            var go = new GameObject("Bar", typeof(RectTransform), typeof(UnityEngine.UI.Image));
+            var go = new GameObject("Bar", typeof(RectTransform), typeof(CanvasRenderer), typeof(UnityEngine.UI.Image));
             go.transform.SetParent(aim.transform, false);
             var r = (RectTransform)go.transform;
             r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
@@ -434,14 +453,14 @@ public partial class RunSession
             img.color = colour;
             img.raycastTarget = false;
         }
-        Color dark = new Color(0f, 0f, 0f, 0.55f), light = new Color(1f, 1f, 1f, 0.9f);
-        foreach (var (x, y, w, h) in new[] { (-11f, 0f, 12f, 4f), (11f, 0f, 12f, 4f), (0f, -11f, 4f, 12f), (0f, 11f, 4f, 12f) })
+        Color dark = new Color(0.1f, 0f, 0.1f, 0.85f), pink = new Color(1f, 0.15f, 0.85f, 1f);
+        foreach (var (x, y, w, h) in new[] { (-30f, 0f, 30f, 9f), (30f, 0f, 30f, 9f), (0f, -30f, 9f, 30f), (0f, 30f, 9f, 30f) })
         {
-            Bar(x, y, w + 2f, h + 2f, dark);
-            Bar(x, y, w, h, light);
+            Bar(x, y, w + 5f, h + 5f, dark);
+            Bar(x, y, w, h, pink);
         }
-        Bar(0f, 0f, 4f, 4f, dark);
-        Bar(0f, 0f, 2f, 2f, light);
+        Bar(0f, 0f, 12f, 12f, dark);
+        Bar(0f, 0f, 7f, 7f, pink);
         aim.SetActive(false);
     }
 
@@ -521,6 +540,13 @@ public partial class RunSession
             float ground = world.GroundY(m.x, m.y);
             if (m.z <= ground) gone = true;
             if (!gone && f.mine && Mass) gone = HitSomeone(a, f.p);
+            if (!gone && f.mine && world.People != null && world.People.HitBy(a, f.p, out Vector3 at, out bool child, out bool man))
+            {
+                // One of the town's people (2026-12-18, Anders): "aj!", and then cross
+                gone = true;
+                sounds.SnowHit(1f);
+                sounds.Ouch(at, child, man);
+            }
             if (gone)
             {
                 if (f.go != null) Destroy(f.go);
