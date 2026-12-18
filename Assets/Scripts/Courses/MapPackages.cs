@@ -86,13 +86,37 @@ public static class MapPackages
         {
             return Resources.Load<Sprite>(background.spritePath);
         }
-        if (spriteCache.TryGetValue(background.spritePath, out Sprite cached) && cached != null) return cached;
-        Texture2D texture = LoadTexture(background.spritePath.Substring(FilePrefix.Length) + ".png", false);
+        if (spriteCache.TryGetValue(background.spritePath, out Sprite cached) && cached != null)
+        {
+            Keep(background.spritePath);
+            return cached;
+        }
+        Texture2D texture = LoadFilePicture(background.spritePath.Substring(FilePrefix.Length) + ".png");
         if (texture == null) return null;
         Sprite sprite = MakeSprite(texture, texture.width, texture.height, background,
             Path.GetFileName(Path.GetDirectoryName(background.spritePath.Substring(FilePrefix.Length))));
         spriteCache[background.spritePath] = sprite;
+        Keep(background.spritePath);
         return sprite;
+    }
+
+    // An imported or shared map's picture (2026-12-18, Anders: "System out of memory" loading his own ML test copy): the
+    // PNG was unpacked to a full-size picture in memory every time the map was loaded, 440 MB for ML test, and kept
+    // for good. Now the first load also writes the compressed picture next to the PNG (<picture>.png.mappic, as the
+    // built-in maps have), and every later load reads that straight onto the graphics card, a few MB at a time.
+    static Texture2D LoadFilePicture(string png)
+    {
+        if (!File.Exists(png)) return null;
+        string ready = png + MapPictureFiles.Extension;
+        long pngLength = new FileInfo(png).Length;
+        if (MapPictureFiles.TryReadHeader(ready, out MapPictureFiles.Header known) && known.pngLength == pngLength
+            && File.GetLastWriteTimeUtc(ready) >= File.GetLastWriteTimeUtc(png))
+        {
+            Texture2D fast = MapPictureFiles.Load(ready, out _);
+            if (fast != null) return fast;
+        }
+        Texture2D texture = LoadTexture(png, false, ready);
+        return texture;
     }
 
     static Sprite MakeSprite(Texture2D texture, int width, int height, MapBackground background, string name)
@@ -152,6 +176,13 @@ public static class MapPackages
 
         Sprite sprite = MakeSprite(texture, width, height, background, id);
         spriteCache[key] = sprite;
+        Keep(key);
+        return sprite;
+    }
+
+    // Only the last two map pictures are kept (built-in or not): each is hundreds of MB on the graphics card
+    static void Keep(string key)
+    {
         builtInOrder.Remove(key);
         builtInOrder.Add(key);
         while (builtInOrder.Count > BuiltInKept)
@@ -165,7 +196,6 @@ public static class MapPackages
             }
             spriteCache.Remove(oldest);
         }
-        return sprite;
     }
 
     public static Texture2D LoadThumbnail(MapBackground background)
@@ -188,7 +218,7 @@ public static class MapPackages
             if (key.Replace('\\', '/').StartsWith(file, StringComparison.Ordinal)) thumbCache.Remove(key);
     }
 
-    static Texture2D LoadTexture(string file, bool cache)
+    static Texture2D LoadTexture(string file, bool cache, string writeReady = null)
     {
         if (cache && thumbCache.TryGetValue(file, out Texture2D cached) && cached != null) return cached;
         if (!File.Exists(file)) return null;
@@ -204,7 +234,13 @@ public static class MapPackages
         if (!cache)
         {
             // Big pictures: compress on the graphics card and drop the copy in normal memory
-            if (texture.width % 4 == 0 && texture.height % 4 == 0) texture.Compress(false);
+            bool compressed = texture.width % 4 == 0 && texture.height % 4 == 0;
+            if (compressed) texture.Compress(false);
+            if (compressed && writeReady != null)
+            {
+                try { MapPictureFiles.Write(writeReady, texture, texture.width, texture.height, new FileInfo(file).Length, ""); }
+                catch (Exception e) { Debug.LogWarning("Map picture " + writeReady + " could not be saved: " + e.Message); }
+            }
             texture.Apply(false, true);
         }
         else
