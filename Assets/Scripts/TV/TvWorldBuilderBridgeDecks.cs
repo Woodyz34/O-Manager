@@ -863,25 +863,51 @@ public partial class TvWorldBuilder
     // The ground under a bridge deck (2026-12-18, Anders on ML test at 2875,1511: under the bridge was paving, the map's
     // own bridge, between the light green on its one side and the white forest on the other; "det ska mjukt gå ihop de här
     // olika höger och vänster sidan om bron"). The map shows only the bridge there, so the ground under it is what lies
-    // beside it on each side, along the way under: the near side's ground by each side, the two mixed in patches in the
-    // middle. Only on the low ground well under the deck; the bridge's own street keeps the map's.
-    byte UnderDeckCell(float x, float z, float y, byte cell)
+    // beside it on each side, along the way under: a the ground by its one edge, b by the other, and how far across from
+    // a to b the point lies (0 to 1), for the one to fade into the other ("inte blandas mitt i ... det ska fadas"). Only on
+    // the low ground well under the deck; the bridge's own street keeps the map's.
+    bool UnderDeck(float x, float z, float y, out byte a, out byte b, out float across)
     {
+        a = b = 0;
+        across = 0f;
         List<ViaductDeck> v = Viaducts();
-        if (v == null) return cell;
+        if (v == null) return false;
         double e = input.centerE + x, n = input.centerN + z;
         foreach (ViaductDeck d in v)
         {
             if (d.fitted || d.street || !d.bridge) continue;
-            float s = d.S(e, n), a = d.Across(e, n);
-            if (!d.Edges(s, out float lo, out float hi) || a < lo - 2.5f || a > hi + 2.5f) continue;
+            float s = d.S(e, n), o = d.Across(e, n);
+            if (!d.Edges(s, out float lo, out float hi) || o < lo - 2.5f || o > hi + 2.5f) continue;
             if (d.Height(s) - baseHeight - y < 0.8f) continue;
-            byte A = SideCell(d, s, lo, -1f), B = SideCell(d, s, hi, 1f);
-            if (Base(A) == Base(B)) return A;
-            float f = (a - lo) / Math.Max(0.5f, hi - lo) + (TvRandom.Patches((x + ox) * 0.22f, (z + oz) * 0.22f) - 0.5f) * 0.7f;
-            return f < 0.5f ? A : B;
+            a = SideCell(d, s, lo, -1f);
+            b = SideCell(d, s, hi, 1f);
+            across = Math.Max(0f, Math.Min(1f, (o - lo) / Math.Max(0.5f, hi - lo)));
+            return true;
         }
-        return cell;
+        return false;
+    }
+
+    // How far from (x, z) along (dx, dz) a line goes before it is under the deck of a bridge over open space (reach: none)
+    float ToOpenDeck(float x, float z, float dx, float dz, float reach)
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null) return reach;
+        // (from where it starts: a line that starts under one is that bridge's own)
+        bool Under(float r)
+        {
+            double e = input.centerE + x + dx * r, n = input.centerN + z + dz * r;
+            foreach (ViaductDeck d in v)
+            {
+                if (d.fitted || d.street || !d.bridge) continue;
+                float s = d.S(e, n), a = d.Across(e, n);
+                if (d.Edges(s, out float lo, out float hi) && a > lo - 0.5f && a < hi + 0.5f) return true;
+            }
+            return false;
+        }
+        if (Under(0f)) return reach;
+        for (float r = 0.5f; r <= reach; r += 0.5f)
+            if (Under(r)) return Math.Max(0f, r - 0.5f);
+        return reach;
     }
 
     // The ground beside a deck's edge, out from it along the way under (no house, no water, no paving of the bridge)

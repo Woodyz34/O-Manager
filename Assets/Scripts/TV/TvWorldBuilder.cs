@@ -2024,6 +2024,25 @@ public partial class TvWorldBuilder
     void Ground()
     {
         GroundLook floor = ForestFloor();
+        TvColor KindColour(int kind, float f, float f2, float ax, float az)
+        {
+            switch (kind)
+            {
+                case WorldCell.Open: case WorldCell.OpenTrees: return Open.Lerp(OpenGreen, f);
+                case WorldCell.RoughOpen: case WorldCell.RoughOpenTrees: return Rough.Lerp(RoughGreen, f);
+                case WorldCell.LightGreen: return LightGreen.Lerp(floor.a, f * 0.5f);
+                case WorldCell.Green: return MidGreen;
+                case WorldCell.DarkGreen: case WorldCell.Impassable: return DarkGreen;
+                case WorldCell.Cultivated: return Field.Lerp(Field2, Sm(0.4f, 0.6f, TvRandom.Noise(ax * 0.05f, az * 0.6f)));
+                case WorldCell.Water: return Water.Lerp(WaterDeep, f);
+                case WorldCell.BareRock: return Rock.Lerp(LichenRock, f2 * 0.6f);
+                case WorldCell.Sand: return SandColor.Shade(0.94f + f2 * 0.1f);
+                case WorldCell.Paved: case WorldCell.Building: return (input.town == null ? Paved : TownPaved(ax, az)).Shade(0.95f + f2 * 0.08f);
+                // A garden: in a town a mown lawn (2026-11-23)
+                case WorldCell.Plot: return input.town != null ? Lawn.Lerp(LawnLight, f) : Plot.Lerp(OpenGreen, f);
+                default: return floor.a.Lerp(floor.b, Sm(0.35f, 0.7f, f)).Lerp(floor.c, Sm(0.55f, 0.8f, TvRandom.Noise(ax * 0.2f + 40f, az * 0.2f)) * 0.7f);
+            }
+        }
         if (input.town != null || asphaltCorner != null)
         {
             pavedCorner = new bool[N * N];
@@ -2043,13 +2062,20 @@ public partial class TvWorldBuilder
                     : CellAt(x + (TvRandom.Noise(ax * 0.4f, az * 0.4f) - 0.5f) * ragged, z + (TvRandom.Noise(ax * 0.4f + 9f, az * 0.4f) - 0.5f) * ragged);
                 // Near an edge line of the map: the ground of the line's side the corner is on
                 if (eId != null && eId[k] >= 0 && Base(cell) != WorldCell.Building) cell = eCell[k];
-                // Under a bridge: the ground of its two sides, mixed (UnderDeckCell)
+                // Under a bridge: the ground of its two sides, the one fading into the other across it (UnderDeck)
                 bool underDeck = false;
-                if (input.town != null && Base(cell) != WorldCell.Building)
+                byte fadeTo = 0;
+                float fade = 0f;
+                if (input.town != null && Base(cell) != WorldCell.Building && UnderDeck(x, z, F[k], out byte sideA, out byte sideB, out float across))
                 {
-                    byte under = UnderDeckCell(x, z, F[k], cell);
-                    underDeck = under != cell;
-                    cell = under;
+                    underDeck = true;
+                    // (paving on one side only: it reaches the middle, a straight edge; a sidewalk is no colour to fade)
+                    if ((Base(sideA) == WorldCell.Paved) != (Base(sideB) == WorldCell.Paved)) cell = across < 0.5f ? sideA : sideB;
+                    else
+                    {
+                        cell = sideA;
+                        if (sideB != sideA) { fadeTo = sideB; fade = Sm(0.1f, 0.9f, across); }
+                    }
                 }
                 int kind = Base(cell);
                 // Water where the corner is inside the water's edge (the map's bank line where near; a bridge made
@@ -2072,30 +2098,10 @@ public partial class TvWorldBuilder
                     }
                 }
                 float f = TvRandom.Patches(ax * 0.12f, az * 0.12f), f2 = TvRandom.Noise(ax * 0.9f, az * 0.9f);
-                TvColor c;
-                bool hard = false;
-                switch (kind)
-                {
-                    case WorldCell.Open: case WorldCell.OpenTrees: c = Open.Lerp(OpenGreen, f); break;
-                    case WorldCell.RoughOpen: case WorldCell.RoughOpenTrees: c = Rough.Lerp(RoughGreen, f); break;
-                    case WorldCell.LightGreen: c = LightGreen.Lerp(floor.a, f * 0.5f); break;
-                    case WorldCell.Green: c = MidGreen; break;
-                    case WorldCell.DarkGreen: case WorldCell.Impassable: c = DarkGreen; break;
-                    case WorldCell.Cultivated: c = Field.Lerp(Field2, Sm(0.4f, 0.6f, TvRandom.Noise(ax * 0.05f, az * 0.6f))); break;
-                    case WorldCell.Water: c = Water.Lerp(WaterDeep, f); hard = true; break;
-                    case WorldCell.BareRock: c = Rock.Lerp(LichenRock, f2 * 0.6f); hard = true; break;
-                    case WorldCell.Sand: c = SandColor.Shade(0.94f + f2 * 0.1f); break;
-                    case WorldCell.Paved: case WorldCell.Building:
-                        c = (input.town == null ? Paved : TownPaved(ax, az)).Shade(0.95f + f2 * 0.08f);
-                        hard = true;
-                        if (pavedCorner != null) pavedCorner[k] = true;
-                        break;
-                    // A garden: in a town a mown lawn (2026-11-23)
-                    case WorldCell.Plot: c = input.town != null ? Lawn.Lerp(LawnLight, f) : Plot.Lerp(OpenGreen, f); break;
-                    default:
-                        c = floor.a.Lerp(floor.b, Sm(0.35f, 0.7f, f)).Lerp(floor.c, Sm(0.55f, 0.8f, TvRandom.Noise(ax * 0.2f + 40f, az * 0.2f)) * 0.7f);
-                        break;
-                }
+                TvColor c = KindColour(kind, f, f2, ax, az);
+                bool hard = kind == WorldCell.Water || kind == WorldCell.BareRock || kind == WorldCell.Paved || kind == WorldCell.Building;
+                if ((kind == WorldCell.Paved || kind == WorldCell.Building) && pavedCorner != null) pavedCorner[k] = true;
+                if (fade > 0f) c = c.Lerp(KindColour(Base(fadeTo), f, f2, ax, az), fade);
                 if (asphaltCorner != null && asphaltCorner[k] && kind != WorldCell.Water)
                 {
                     // A tarmac road: grey asphalt on the asphalt grain, whatever the ground is around it

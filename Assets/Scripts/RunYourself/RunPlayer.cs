@@ -448,27 +448,33 @@ public class RunPlayer : MonoBehaviour
             if (sl > 1e-6)
             {
                 se /= sl; sn /= sl;
-                float here = world.GroundY(ae - se * 0.3, an - sn * 0.3, overTunnel), there = world.GroundY(be + se * 0.6, bn + sn * 0.6, overTunnel);
                 // Just in front of an underpass hall: what lies ahead is its roof (from the street over its walls) or
                 // its floor (from an entrance's way), whichever is at the runner's level (2026-12-08, Bergen: with the
                 // ground cut clean along the outline, the floor ahead stopped a runner stepping onto the roof)
                 // The same before any tunnel's roof, not only a hall's (2026-12-10, Anders: runners stopped on the slab
                 // over a tunnel's wall, crossing it on the street: ahead lay its inside, whose ground is the floor)
-                RunWorld.TunnelSpot ahead = world.Tunnel(be + se * 0.6, bn + sn * 0.6);
-                if (!overTunnel && ahead.inside && !ahead.deck)
-                {
-                    float roof = world.GroundY(be + se * 0.6, bn + sn * 0.6, true);
-                    if (Mathf.Abs(roof - here) < Mathf.Abs(there - here)) there = roof;
-                }
                 // Just off its roof onto the street, the same behind (2026-12-10, Bergen: a step off the roof's edge
                 // looked back at the floor under it and was taken for a jump 5 m up)
-                RunWorld.TunnelSpot behind = world.Tunnel(ae - se * 0.3, an - sn * 0.3);
-                if (!overTunnel && behind.inside && !behind.deck)
+                // Both measured from the runner's feet, not ahead from behind: on a bridge over the pier between two of
+                // its openings both lie over an opening, and ahead was matched to the land 12 m under the bridge behind
+                // before behind was put right, so the runner was stopped there for a jump down (2026-12-18, Anders on ML
+                // test: stuck on the bridge, "läste tunnelgolvet 10 meter under bron")
+                float feet = world.GroundY(ae, an, overTunnel);
+                float Level(double pe, double pn)
                 {
-                    float at = world.GroundY(ae, an), roof = world.GroundY(ae - se * 0.3, an - sn * 0.3, true);
-                    if (Mathf.Abs(roof - at) < Mathf.Abs(here - at)) here = roof;
+                    float y = world.GroundY(pe, pn, overTunnel);
+                    if (overTunnel) return y;
+                    RunWorld.TunnelSpot ts = world.Tunnel(pe, pn);
+                    if (!ts.inside || ts.deck) return y;
+                    float roof = world.GroundY(pe, pn, true);
+                    return Mathf.Abs(roof - feet) < Mathf.Abs(y - feet) ? roof : y;
                 }
+                float here = Level(ae - se * 0.3, an - sn * 0.3), there = Level(be + se * 0.6, bn + sn * 0.6);
                 if (Mathf.Abs(there - here) > 1.8f) return true;
+                // By a tunnel the step itself too, as ThroughRoof would see it: off the corner of a bridge's deck the
+                // point ahead may lie over the deck again while the step goes over the edge, and ThroughRoof stopped the
+                // runner dead there instead of letting it slide along the edge (2026-12-18, ML test: "hackar")
+                if ((a.between || b.between) && Mathf.Abs(Level(be, bn) - feet) > 1.2f) return true;
             }
         }
         return false;

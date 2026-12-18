@@ -73,8 +73,9 @@ public static class RunContours
                                            // 10 (2026-12-08): short contour pieces tied only to each other put on the ground round them (spikes in towns)
                                            // 11 (2026-12-08): every group not tied to the map's main body, however long (Ängaryd skog 280 m, Stöeryd 544 m)
                                            // 12 (2026-12-11)
-    const int BridgeVersion = 13;          // the same for a map that shows its bridges with triangles:
+    const int BridgeVersion = 14;          // the same for a map that shows its bridges with triangles:
                                            // 13 (2026-12-12): contours that meet at a wall apart, and the ground by a bridge lies under its street
+                                           // 14 (2026-12-18): no contour joined under a bridge across another contour
     public static int NewestVersion => Math.Max(Version, BridgeVersion);
     // The version that counts for a map with these lines (the others came out the same and need not be made again)
     public static int VersionOf(byte[] linesJson) => RunContourField.ReadTags(linesJson).Count > 0 ? BridgeVersion : Version;

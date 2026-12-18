@@ -93,7 +93,7 @@ public static class RunContourField
         }
         WallIndex wallIndex = walls != null && walls.Count > 0 ? new WallIndex(walls) : null;
         List<Line> use = wallIndex != null ? SplitAtWalls(lines, wallIndex, log) : lines;
-        if (tagCell != null) use = JoinUnderBridges(use, tagCell, ox, oy, res, C, R, log, wallIndex);
+        if (tagCell != null) use = JoinUnderBridges(use, tagCell, ox, oy, res, C, R, log, wallIndex, OnBridges(use, tags));
         // The contours up on a bridge are the bridge's own (its slope, RunTownLevels): not the ground's, which runs on
         // under it
         bool[] onBridge = OnBridges(use, tags);
@@ -578,7 +578,7 @@ public static class RunContourField
     // (2026-12-11, Anders on ML test: "för mig är det hela samma höjdkurva. För de sitter ihop"; the piece east of the
     // Ponte di Carignano stood 12 m above its other half west of it). Each end is joined once, the nearest first.
     static List<Line> JoinUnderBridges(List<Line> lines, bool[] tagCell, double ox, double oy, double res, int C, int R, Action<string> log,
-                                       WallIndex walls = null)
+                                       WallIndex walls = null, bool[] upOnBridge = null)
     {
         var ends = new List<(int line, int end, double x, double y, double dx, double dy)>();
         for (int li = 0; li < lines.Count; li++)
@@ -606,6 +606,45 @@ public static class RunContourField
             }
             return false;
         }
+        // Every line's segments by 10 m squares: a join never crosses another contour (contours never cross; 2026-12-18,
+        // Anders on ML test 2876,1526: the contour on the slope beside the bridge was joined to one 24 m off down the
+        // hill, straight across two others, and the slope sank 5 m into a ditch along the bridge)
+        var segs = new Dictionary<long, List<(int line, double ax, double ay, double bx, double by)>>();
+        long SegKey(int x, int y) => (long)x * 1000003L + y;
+        for (int li = 0; li < lines.Count; li++)
+        {
+            // (not a bridge's own contours, up on it: a join runs under them)
+            if (upOnBridge != null && upOnBridge[li]) continue;
+            double[] p = lines[li].xy;
+            for (int i = 0; i + 3 < p.Length; i += 2)
+            {
+                int x0 = (int)Math.Floor(Math.Min(p[i], p[i + 2]) / 10), x1 = (int)Math.Floor(Math.Max(p[i], p[i + 2]) / 10);
+                int y0 = (int)Math.Floor(Math.Min(p[i + 1], p[i + 3]) / 10), y1 = (int)Math.Floor(Math.Max(p[i + 1], p[i + 3]) / 10);
+                for (int x = x0; x <= x1; x++)
+                    for (int y = y0; y <= y1; y++)
+                    {
+                        if (!segs.TryGetValue(SegKey(x, y), out var l)) segs[SegKey(x, y)] = l = new List<(int, double, double, double, double)>();
+                        l.Add((li, p[i], p[i + 1], p[i + 2], p[i + 3]));
+                    }
+            }
+        }
+        bool Cut(double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy)
+        {
+            double d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax), d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+            double d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx), d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+            return (d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0);
+        }
+        bool CrossesContour(double x0, double y0, double x1, double y1, int la, int lb)
+        {
+            int cx0 = (int)Math.Floor(Math.Min(x0, x1) / 10), cx1 = (int)Math.Floor(Math.Max(x0, x1) / 10);
+            int cy0 = (int)Math.Floor(Math.Min(y0, y1) / 10), cy1 = (int)Math.Floor(Math.Max(y0, y1) / 10);
+            for (int x = cx0; x <= cx1; x++)
+                for (int y = cy0; y <= cy1; y++)
+                    if (segs.TryGetValue(SegKey(x, y), out var l))
+                        foreach (var g in l)
+                            if (g.line != la && g.line != lb && Cut(x0, y0, x1, y1, g.ax, g.ay, g.bx, g.by)) return true;
+            return false;
+        }
         var pairs = new List<(double d, int a, int b)>();
         for (int a = 0; a < ends.Count; a++)
             for (int b = a + 1; b < ends.Count; b++)
@@ -620,10 +659,12 @@ public static class RunContourField
                 // Two contours that meet at a wall are two (SplitAtWalls): ends a step apart with a wall between. A way
                 // under a bridge crosses the walls at its mouths too, but its ends lie the bridge's width apart
                 if (walls != null && d < MeetAtWall && walls.Cross(ea.x, ea.y, eb.x, eb.y, 0) >= 0) continue;
+                if (CrossesContour(ea.x, ea.y, eb.x, eb.y, ea.line, eb.line)) continue;
                 pairs.Add((d, a, b));
             }
         if (pairs.Count == 0) return lines;
         pairs.Sort((p, q) => p.d.CompareTo(q.d));
+        var chords = new List<(double ax, double ay, double bx, double by)>();
         // Union of lines: each line's ends joined at most once each; a chain is put together line by line
         var usedEnd = new HashSet<int>();
         var next = new Dictionary<(int, int), (int line, int end)>();   // (line, end) -> the (line, end) it is joined to
@@ -636,6 +677,12 @@ public static class RunContourField
             if (usedEnd.Contains(a) || usedEnd.Contains(b)) continue;
             var ea = ends[a]; var eb = ends[b];
             if (Root(ea.line) == Root(eb.line)) continue;   // it would close a ring through two bridges: left apart
+            // (nor across another join)
+            bool across = false;
+            foreach (var c in chords)
+                if (Cut(ea.x, ea.y, eb.x, eb.y, c.ax, c.ay, c.bx, c.by)) { across = true; break; }
+            if (across) continue;
+            chords.Add((ea.x, ea.y, eb.x, eb.y));
             usedEnd.Add(a); usedEnd.Add(b);
             find[Root(ea.line)] = Root(eb.line);
             next[(ea.line, ea.end)] = (eb.line, eb.end);
