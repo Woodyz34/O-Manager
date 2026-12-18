@@ -1775,7 +1775,10 @@ public partial class TvWorldBuilder
                         float end = t < 0f ? 0f : p.len, dir = t < 0f ? -1f : 1f;
                         float own = t < 0f ? p.SideFrom(across) : p.SideTo(across), mx = p.ax + p.ux * own, mz = p.az + p.uz * own;
                         if (AcrossWall(mx - p.uz * across, mz + p.ux * across, x, z)) return;
-                        float level = Math.Min(LandHeight(p.ax + p.ux * end, p.az + p.uz * end), p.RoofAt(end) - WideRoom);
+                        // (the land at the mouth straight in from here, not at the mouth's middle: the mouth of a bridge
+                        // along a hillside runs up the slope, and one level for all of it dug a trench along the bridge's
+                        // side; 2026-12-18, Anders on ML test: "gör slätt och fint")
+                        float level = Math.Min(LandHeight(mx - p.uz * across, mz + p.ux * across), p.RoofAt(end) - WideRoom);
                         float land = Plain(x + p.ux * dir * (4f - off), z + p.uz * dir * (4f - off));
                         float y = Lerp(level, Math.Min(F[k], Math.Max(level, land)), Sm(0.5f, 4f, off));
                         // (stairs down past it: the bank beside them, down to that floor at the mouth)
