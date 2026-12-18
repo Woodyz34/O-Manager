@@ -349,8 +349,6 @@ public class RunWorld : MonoBehaviour
         go.transform.SetParent(p.root.transform, false);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
-        // Winter: the undergrowth under the snow, on computers that draw it as meshes too
-        if (ExtraModes.Snow && source.name.StartsWith("Undergrowth", StringComparison.Ordinal)) r.enabled = false;
         r.sharedMaterial = plainMaterial;
         r.shadowCastingMode = ShadowCastingMode.Off;
         r.receiveShadows = look.shadows > 0;
