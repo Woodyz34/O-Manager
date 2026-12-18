@@ -628,7 +628,8 @@ public class RelayReplayView : MonoBehaviour
         if (canvas == null) return;
         Image panel = CourseUI.CardPanel("Replay controls", canvas.transform);
         bar = panel.gameObject;
-        CourseUI.Place(panel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 24), new Vector2(HasLegs ? 2064 : 1520, 96));
+        CourseUI.Place(panel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 24), new Vector2(HasLegs ? 2150 : 1540, 96));
+        FitScreenWidth.Add(panel.rectTransform);
         CourseUI.Row(panel.gameObject, 14, new RectOffset(20, 20, 18, 18)).childForceExpandWidth = false;
 
         playButton = CourseUI.Button("Play", panel.transform, "Pause", CourseUI.ButtonKind.Secondary, TogglePlay, 22);
