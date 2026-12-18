@@ -294,14 +294,16 @@ public class RunPlayer : MonoBehaviour
 
     // A free step from (e, n) turned away from the way the runner goes, shorter the more it turns, the smallest turn
     // first. At most 60 degrees: a runner going straight at a wall stops there (or slides north-south/east-west)
-    // What the map blocks (walls, fences, houses on its cells), but only for a runner down on the ground: up on a
-    // bridge's deck or a tunnel's roof, more than 2.5 m over the ground under it, the map's walls and houses below are
-    // not in the way. They made the runner slide aside at every one of them, slowed, running over the bridge
-    // (2026-12-18, Anders on ML test: "man puttas åt sidorna ... du tappar också lite fart när du knuffas")
+    // What the map blocks (walls, fences, houses on its cells), where it stands in the 3D world: on the ground there
+    // (under a bridge's opening the land, on the deck the deck), as high as it is built. A wall down under a bridge does
+    // not reach up to a runner on the deck, so it no longer makes the runner slide aside, slowed, at every one of them
+    // (2026-12-18, Anders on ML test: "man puttas åt sidorna ... de murarna ska inte sticka upp och orsaka någonting på
+    // toppen av bron"); a wall drawn on the bridge itself stands on the deck and still blocks.
     bool MapBlocked(double te, double tn)
     {
-        if (overTunnel && world != null && world.GroundY(e, n, true) - world.GroundY(te, tn) > 2.5f) return false;
-        return terrain.Blocked(te, tn, Reach);
+        if (world == null) return terrain.Blocked(te, tn, Reach);
+        float feet = world.GroundY(e, n, overTunnel), ground = world.GroundY(te, tn);
+        return terrain.Blocked(te, tn, Reach, h => ground + h > feet + 0.3f);
     }
 
     static readonly float[] SlideAngles = { 20f, -20f, 40f, -40f, 60f, -60f };
