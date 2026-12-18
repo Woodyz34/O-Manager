@@ -637,6 +637,10 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             if (lobbyCourse != text) SetLobbyCourseText(text);
             string mode = gameMode.Length > 0 ? gameMode : GameModes.YourRunners;
             if (lobbyGameMode != mode) lobbyGameMode = mode;
+            // A private map (2026-12-18 review): watchers are told so, instead of waiting for it as a shared map for ever
+            MapDefinition map = MapDefinition.FindExact(course.mapId);
+            string owner = PrivateMaps.IsMine(map) ? CloudCourses.PlayerId : map != null && map.isBorrowed ? "private" : "";
+            if (lobbyMapOwner.ToString() != owner) lobbyMapOwner = owner;
         }
         if (!modesThere && (competitionModes & ExtraModes.KnownBit) == 0 && ExtraModes.Known)
             competitionModes = (int)ExtraModes.Active | ExtraModes.KnownBit;
