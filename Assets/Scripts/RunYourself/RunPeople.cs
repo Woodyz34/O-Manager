@@ -77,7 +77,7 @@ public class RunPeople : MonoBehaviour
         return false;
     }
 
-    // Hit: a flinch (a shake, ducking a little), then cross: turned to the runner, an arm going up and down
+    // Hit: a flinch (a shake, ducking a little), then cross: turned to the runner, shaking a fist
     void Upset(Person p, float time, float dx, float dz)
     {
         float since = time - p.hitAt;
@@ -99,8 +99,8 @@ public class RunPeople : MonoBehaviour
         }
         else
         {
-            // A grown-up shakes a fist at the runner
-            Show(p, TvCityShapes.Act.Wave, Frame(time * 2.6f + p.phase));
+            // A grown-up shakes a fist at the runner (2026-12-18, Anders: "hytta med näven")
+            Show(p, TvCityShapes.Act.Fist, Frame(time * 2.2f + p.phase));
             Place(p, at, p.turned, 0f);
         }
     }

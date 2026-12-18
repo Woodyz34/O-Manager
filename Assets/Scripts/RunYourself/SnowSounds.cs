@@ -386,55 +386,6 @@ public static class SnowSounds
         }
     }
 
-    // "Aj!" of one of the town's people hit by a snowball (2026-12-18, Anders), and for a grown-up a cross "hmm-mm"
-    // after it. voice: 0 a man, 1 a woman, 2 a child. A voice made by code: a buzz at the voice's pitch through three
-    // resonances (the vowel), gliding from "a" to "i"
-    public static float[] Ouch(int voice, int seed)
-    {
-        var r = new Random(7700 + seed * 13 + voice * 101);
-        float f0 = (voice == 0 ? 150f : voice == 1 ? 245f : 340f) * (0.92f + 0.16f * (float)r.NextDouble());
-        float formantScale = voice == 0 ? 1f : voice == 1 ? 1.15f : 1.3f;
-        var d = new float[(int)(Rate * (voice == 2 ? 0.55f : 1.35f))];
-        // "Aj!": rises a little, then falls
-        Vowel(d, r, 0.0f, 0.34f, t => f0 * (1.15f + 0.25f * (float)Math.Sin(Math.PI * Math.Min(1f, t * 2.5f)) - 0.35f * t),
-            t => 780f * formantScale + (320f - 780f) * formantScale * Smooth(0.35f, 0.85f, t),
-            t => 1250f * formantScale + (2250f - 1250f) * formantScale * Smooth(0.35f, 0.85f, t), 0.9f, 0.015f);
-        if (voice != 2)
-        {
-            // A cross grumble with the mouth shut: two low notes, the second lower
-            Vowel(d, r, 0.62f, 0.26f, t => f0 * 0.8f, t => 300f * formantScale, t => 1000f * formantScale, 0.45f, 0.03f);
-            Vowel(d, r, 0.9f, 0.34f, t => f0 * (0.78f - 0.12f * t), t => 300f * formantScale, t => 950f * formantScale, 0.4f, 0.03f);
-        }
-        return Normalize(Soften(d, 4500f), 0.8f);
-    }
-
-    static float Smooth(float a, float b, float x)
-    {
-        float t = Math.Max(0f, Math.Min(1f, (x - a) / (b - a)));
-        return t * t * (3f - 2f * t);
-    }
-
-    // A voiced sound: a buzz at pitch(t) through two resonances f1(t), f2(t) (t from 0 to 1 over dur), softly in and out
-    static void Vowel(float[] d, Random r, float at, float dur, Func<float, float> pitch, Func<float, float> f1, Func<float, float> f2, float amp, float breath)
-    {
-        int start = (int)(at * Rate), len = (int)(dur * Rate);
-        var b1 = new Biquad(Biquad.Kind.Band, 700f, 6f);
-        var b2 = new Biquad(Biquad.Kind.Band, 1200f, 8f);
-        var b3 = new Biquad(Biquad.Kind.Band, 2800f, 10f);
-        double phase = 0;
-        for (int s = 0; s < len && start + s < d.Length; s++)
-        {
-            float t = (float)s / len;
-            if ((s & 31) == 0) { b1.SetBand(f1(t), 6f); b2.SetBand(f2(t), 8f); }
-            float f = pitch(t) * (1f + 0.01f * (float)Math.Sin(s * 0.002));
-            phase += f / Rate;
-            float saw = (float)(2.0 * (phase - Math.Floor(phase)) - 1.0);
-            float x = saw * 0.6f + Noise(r) * breath;
-            float env = Math.Min(1f, t * 14f) * Math.Min(1f, (1f - t) * 6f);
-            d[start + s] += (b1.Next(x) * 1.0f + b2.Next(x) * 0.6f + b3.Next(x) * 0.2f) * env * amp;
-        }
-    }
-
     // Low noise that swells in over attack seconds and fades to nothing at the end: no knock, no click
     static void SoftNoise(float[] d, Random r, float at, float dur, float attack, float lowpass, float amp)
     {
