@@ -43,10 +43,13 @@ public class RunPeople : MonoBehaviour
         public int kind, look, shown = -1;
         public float hitAt = -100f;     // when a snowball hit them (Time.time)
         public Vector3 hitHome;         // where they stood when hit (a walker stops there)
+        public float hitWalked;         // a walker: how far along its walk it was when hit
+        public bool resume;             // a walker hit: goes on walking from where it stopped
     }
 
     // ---- Snowballs (2026-12-18, Anders: throw snowballs at the town's people; they say "aj" and get cross) ----
     const float UpsetSeconds = 5f, FlinchSeconds = 0.7f;
+    const float WalkPace = 1.3f;   // metres a second
 
     // A ball that flew from a to b (scene): the first person it hits, if any; where (scene) and whether a child
     public bool HitBy(Vector3 a, Vector3 b, out Vector3 where, out bool child, out bool man)
@@ -66,7 +69,12 @@ public class RunPeople : MonoBehaviour
                 float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(body - a, ab) / ab.sqrMagnitude) : 0f;
                 Vector3 q = a + ab * t - body;
                 if (new Vector2(q.x, q.z).magnitude > (small ? 0.35f : 0.45f) || q.y < (small ? -0.65f : -1.1f) || q.y > (small ? 0.5f : 0.7f)) continue;
-                if (Time.time - p.hitAt > FlinchSeconds) p.hitHome = new Vector3(p.t.localPosition.x, 0f, p.t.localPosition.z);
+                if (Time.time - p.hitAt > FlinchSeconds)
+                {
+                    p.hitHome = new Vector3(p.t.localPosition.x, 0f, p.t.localPosition.z);
+                    p.hitWalked = Time.time * WalkPace + p.phase;
+                    p.resume = p.kind == 1;
+                }
                 p.hitAt = Time.time;
                 where = body;
                 child = small;
@@ -272,6 +280,8 @@ public class RunPeople : MonoBehaviour
                     if (p.renderer.enabled != draw) p.renderer.enabled = draw;
                 }
                 if (time - p.hitAt < UpsetSeconds) { Upset(p, time, dx, dz); continue; }
+                // A walker goes on from where it stood (2026-12-18, Anders: it jumped to where it would have been)
+                if (p.resume) { p.resume = false; p.phase = p.hitWalked - time * WalkPace; }
                 if (d2 > AnimateReach * AnimateReach) continue;
                 // Not in the picture (behind the runner, or beside it): nobody sees them move (2026-11-26)
                 if (!p.renderer.isVisible && p.shown >= 0) continue;
@@ -322,8 +332,8 @@ public class RunPeople : MonoBehaviour
     // Back and forth along the street at an easy pace, the steps in time with the ground covered
     void Walk(Person p, float time)
     {
-        const float Pace = 1.3f, Stride = 1.35f;   // metres a second; metres a full step cycle (two steps)
-        float len = Mathf.Max(1f, p.len), walked = time * Pace + p.phase, cycle = walked % (2f * len);
+        const float Stride = 1.35f;   // metres a full step cycle (two steps)
+        float len = Mathf.Max(1f, p.len), walked = time * WalkPace + p.phase, cycle = walked % (2f * len);
         bool back = cycle > len;
         float s = (back ? 2f * len - cycle : cycle) - len / 2f;
         // Facing: local -z along the street, the other way on the way back

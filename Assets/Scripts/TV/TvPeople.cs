@@ -14,6 +14,7 @@ public static partial class TvCityShapes
     public struct Joints
     {
         public float hipL, hipR, kneeL, kneeR, armL, armR, raiseL, raiseR, elbowL, elbowR, lean, headYaw, headPitch, rise;
+        public float foreInL, foreInR;   // the forearm leaned in toward the body from the upper arm's side (radians)
         public bool sit, phone, flag;
     }
 
@@ -94,6 +95,8 @@ public static partial class TvCityShapes
                 // (2026-12-18, Anders: not a straight arm, the elbow bent a bit less than a right angle: the upper arm
                 // forward a little over level, the forearm up, the fist at the height of the face)
                 j.armR = 1.35f + 0.1f * s2; j.raiseR = 0.3f; j.elbowR = 1.75f + 0.25f * s2;
+                // (2026-12-18, Anders: the elbow out from the head, the fist in toward it)
+                j.foreInR = 0.8f;
                 j.armL = 0.15f; j.raiseL = 0.45f; j.elbowL = 1.5f;
                 j.lean = 0.1f; j.headPitch = 0.08f; j.kneeL = 0.08f; j.kneeR = 0.12f;
                 break;
@@ -206,13 +209,13 @@ public static partial class TvCityShapes
 
             float arm = i == 0 ? j.armL : j.armR, raise = i == 0 ? j.raiseL : j.raiseR, elbow = i == 0 ? j.elbowL : j.elbowR;
             V3 sh = r.chest + bodyUp * (rest.shoulder[i].y - rest.chest.y) + new V3(rest.shoulder[i].x, 0f, 0f);
-            V3 Dir(float swing)
+            V3 Dir(float swing, float out_)
             {
                 float fy = -(float)Math.Cos(swing + j.lean), fz = (float)Math.Sin(swing + j.lean);
-                return new V3(side * Math.Abs(fy) * (float)Math.Sin(raise) + side * 0.06f, fy * (float)Math.Cos(raise), fz).Normalized;
+                return new V3(side * Math.Abs(fy) * (float)Math.Sin(out_) + side * 0.06f, fy * (float)Math.Cos(out_), fz).Normalized;
             }
-            V3 el = sh + Dir(arm) * body.upper;
-            V3 fd = Dir(arm + elbow);
+            V3 el = sh + Dir(arm, raise) * body.upper;
+            V3 fd = Dir(arm + elbow, raise - (i == 0 ? j.foreInL : j.foreInR));
             V3 wr = el + fd * body.fore;
             r.shoulder[i] = sh; r.elbow[i] = el; r.wrist[i] = wr; r.hand[i] = wr + fd * body.handLen;
         }
