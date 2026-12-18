@@ -22,6 +22,7 @@ Shader "O-Manager/TvVertexLit"
         _FogEnd ("Fog end (m)", Float) = 230
         _Fade ("Cross-fade (1 = shown)", Float) = 1
         _DayAlways ("Lit as by day even at night (the hand holding the map)", Float) = 0
+        _Snow ("Snow cover (run-yourself Snow)", Range(0,1)) = 0
     }
     SubShader
     {
@@ -51,6 +52,7 @@ Shader "O-Manager/TvVertexLit"
         float _FogEnd;
         float _Fade;
         half _DayAlways;
+        half _Snow;
 
         struct Input
         {
@@ -75,6 +77,8 @@ Shader "O-Manager/TvVertexLit"
             // spot lights count; any other light in the scene stays out of the 3D world, as before.
             #if defined(SPOT)
             c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
+            // Snow's glints in the own headlamp's beam (Gloss carries them from surf)
+            c.rgb += s.Gloss * _LightColor0.rgb * (atten * 2.0);
             #else
             c.rgb = 0;
             #endif
@@ -151,11 +155,45 @@ Shader "O-Manager/TvVertexLit"
                 half l = dot(c, half3(0.2126, 0.7152, 0.0722));
                 c = max(0.0, lerp(l.xxx, c, 1.0 + _Surface * (0.14 + max(v, 0.0) * 1.4)));
             }
+            // Snow (2026-12-17, Anders: a winter theme, "fina reflektioner på natten"): the level ground white, a little
+            // blue in its hollows, thinner in patches; and glints of light that come and go as the eye moves, bright in
+            // the sun and in the headlamp's beam at night
+            half glint = 0.0;
+            if (_Snow > 0.001)
+            {
+                half flatness = saturate(IN.worldNormal.y * 4.0 - 2.6);
+                half patch = saturate(0.55 + 0.6 * TvNoise(IN.worldPos * 0.31 + 5.7));
+                half3 snow = half3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 2.7));
+                // Lakes and streams freeze (2026-12-17, Anders: "is på sjöar och bäckar, med snö på"): grey-blue ice with
+                // pale cracks and streaks, and drifts of snow on it that leave bare, swept patches between them
+                float3 vc = IN.color.rgb;
+                if (vc.b > vc.r + 0.12 && vc.b > vc.g + 0.04 && vc.g > vc.r + 0.04)
+                {
+                    half streak = TvNoise(float3(IN.worldPos.x * 0.35 + IN.worldPos.z * 0.12, 0.0, IN.worldPos.z * 1.6) * 1.3);
+                    half crack = 1.0 - saturate(abs(TvNoise(IN.worldPos * 0.9 + 11.0) - 0.5) * 40.0);
+                    half3 ice = lerp(half3(0.38, 0.50, 0.58), half3(0.62, 0.72, 0.78), streak) + crack * 0.18;
+                    #ifndef UNITY_COLORSPACE_GAMMA
+                    ice = GammaToLinearSpace(ice);
+                    #endif
+                    c = ice;
+                    patch = saturate(TvNoise(IN.worldPos * 0.22 + 2.1) * 2.2 - 0.55);
+                }
+                half cover = saturate(_Snow * flatness * patch * 1.25);
+                c = lerp(c, snow, cover);
+                float3 toEye = normalize(_WorldSpaceCameraPos - IN.worldPos);
+                // (few, tiny and faint, close by only: 2026-12-17, Anders: white squares all over the ground at night,
+                // "väldigt störigt")
+                float h = TvHash(floor(IN.worldPos * 90.0) + floor(toEye * 7.0) * 17.0);
+                glint = cover * step(0.9975, h) * saturate(1.0 - IN.tvDepth / 9.0) * 0.35;
+            }
             o.Albedo = c;
             // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the
             // glow of a lamp's glass
             half up = IN.worldNormal.y * 0.5 + 0.5;
-            o.Emission = c * (TvAmbientNow(up, night) + TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night, false)) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
+            half3 lamps = TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night, false);
+            o.Emission = c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
+            if (glint > 0.0) o.Emission += glint * (TvSunNow(night) * 0.6 + lamps * 2.0);
+            o.Gloss = glint;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }

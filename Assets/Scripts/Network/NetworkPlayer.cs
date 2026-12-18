@@ -324,6 +324,14 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public Vector2 run3dMapAt { get; set; }     // the map point in the middle of the sheet (zoomed and dragged)
     [Networked] public float run3dMapSize { get; set; }     // how far the map is zoomed out
     [Networked] public int run3dPunched { get; set; }
+    // Snow (RunSessionSnow, 2026-12-17): snowballs thrown (a count; each new one is drawn by everyone from where it
+    // left the hand, map metres east, north and height, with its speed), and the snowballs that hit someone (a count,
+    // and the PlayerId of the runner hit)
+    [Networked] public int run3dBall { get; set; }
+    [Networked] public Vector3 run3dBallFrom { get; set; }
+    [Networked] public Vector3 run3dBallSpeed { get; set; }
+    [Networked] public int run3dHit { get; set; }
+    [Networked] public int run3dHitWho { get; set; }
     // Per leg (index 1 = start to control 1): the route picked and the points (RouteChoiceGame.WriteLeg / ReadLeg)
     [Networked, Capacity(52)] public NetworkArray<int> choiceLegs => default;
 

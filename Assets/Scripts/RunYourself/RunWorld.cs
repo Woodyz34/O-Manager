@@ -47,6 +47,7 @@ public class RunWorld : MonoBehaviour
     Material plainMaterial, groundMaterial, pavedMaterial, atlasMaterial;
     int quality;                        // RunSettings.Level when the race started, 0..3
     RunPeople people;
+    public RunPeople People => people;   // the town's people (sprint maps), or null
     Light sun;
     float savedShadowDistance;
     int savedCascades;
@@ -412,6 +413,16 @@ public class RunWorld : MonoBehaviour
             // The fog thickens towards the view distance, where the world ends
             m.SetFloat("_FogStart", look.view * 0.3f);
             m.SetFloat("_FogEnd", look.view * 0.96f);
+        }
+        // Snow (2026-12-17): the ground white, the streets with thinner snow trodden in (TvVertexLit _Snow)
+        if (ExtraModes.Snow)
+        {
+            groundMaterial.SetFloat("_Snow", 1f);
+            if (pavedMaterial != null) pavedMaterial.SetFloat("_Snow", 0.55f);
+            // and on everything that faces up: roofs, stones, cliffs, walls' tops, cars; the trees' needles snowy, the
+            // leafy trees bare and the green undergrowth under the snow (TvAtlasLit _Snow; 2026-12-17, Anders)
+            plainMaterial.SetFloat("_Snow", 0.9f);
+            atlasMaterial.SetFloat("_Snow", 1f);
         }
 
         // The sun in the south-east, as at the TV controls
@@ -1606,7 +1617,8 @@ public class RunWorld : MonoBehaviour
             passable = passable,
             // The houses in full detail only on the High and Ultra 3D qualities; the others draw the leaner ones close by too
             townRich = quality >= (int)RunSettings.Quality.High,
-            quality = quality
+            quality = quality,
+            snow = ExtraModes.Snow
         };
     }
 
@@ -1860,6 +1872,8 @@ public class RunWorld : MonoBehaviour
         go.transform.SetParent(parent, false);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
+        // Winter: the undergrowth under the snow, on computers that draw it as meshes too
+        if (ExtraModes.Snow && source.name.StartsWith("Undergrowth", StringComparison.Ordinal)) r.enabled = false;
         r.sharedMaterial = source.HasUvs ? atlasMaterial
             : source.name == "Ground paved" && pavedMaterial != null ? pavedMaterial
             : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;

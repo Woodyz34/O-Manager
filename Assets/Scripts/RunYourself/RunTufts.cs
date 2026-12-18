@@ -146,6 +146,9 @@ public class RunTufts
     // reach: where the undergrowth ends (it fades out over band metres before that)
     public void Draw(Bounds around, float reach, float band)
     {
+        // Winter: the grass, the bilberry and the heather lie under the snow (2026-12-17, Anders: green grass blades
+        // stood up out of the snow)
+        if (ExtraModes.Snow) { foreach (var l in lists) l.Clear(); return; }
         if (material == null) material = new Material(source) { name = "Undergrowth copies" };
         material.CopyPropertiesFromMaterial(source);
         material.enableInstancing = true;

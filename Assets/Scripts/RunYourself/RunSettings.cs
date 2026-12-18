@@ -14,6 +14,7 @@ public static class RunSettings
     const string QualityKey = "RunYourself.Quality", WomanKey = "RunYourself.Woman",
         MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand";
 
+
     public static Quality Level
     {
         get => (Quality)Mathf.Clamp(PlayerPrefs.GetInt(LocalPrefs.Key(QualityKey), (int)DefaultQuality()), 0, 3);

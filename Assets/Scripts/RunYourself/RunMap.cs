@@ -314,6 +314,9 @@ public class RunMap : MonoBehaviour
         handCam.enabled = on;
     }
 
+    // A snowball in the hand (RunSessionSnow): the map can't be raised, and the map key throws instead
+    public bool blockUp;
+
     public void SetUp(bool up)
     {
         Up = up;
@@ -328,7 +331,7 @@ public class RunMap : MonoBehaviour
     {
         if (input)
         {
-            if (KeyBinds.Down(KeyBinds.Act.MapUpDown)) SetUp(!Up);
+            if (KeyBinds.Down(KeyBinds.Act.MapUpDown) && !(blockUp && !Up)) SetUp(!Up);
             if (Up)
             {
                 float scroll = Input.mouseScrollDelta.y;

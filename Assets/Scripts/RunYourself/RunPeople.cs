@@ -41,6 +41,68 @@ public class RunPeople : MonoBehaviour
         public int index;
         public float yaw, len, phase, turned;
         public int kind, look, shown = -1;
+        public float hitAt = -100f;     // when a snowball hit them (Time.time)
+        public Vector3 hitHome;         // where they stood when hit (a walker stops there)
+    }
+
+    // ---- Snowballs (2026-12-18, Anders: throw snowballs at the town's people; they say "aj" and get cross) ----
+    const float UpsetSeconds = 5f, FlinchSeconds = 0.7f;
+
+    // A ball that flew from a to b (scene): the first person it hits, if any; where (scene) and whether a child
+    public bool HitBy(Vector3 a, Vector3 b, out Vector3 where, out bool child, out bool man)
+    {
+        where = Vector3.zero;
+        child = man = false;
+        Vector3 ab = b - a;
+        foreach (List<Person> list in byPiece.Values)
+        {
+            foreach (Person p in list)
+            {
+                if (p.t == null || !p.renderer.enabled) continue;
+                Vector3 feet = p.t.position;
+                if ((feet - b).sqrMagnitude > 900f) continue;
+                bool small = p.kind == 2;
+                Vector3 body = feet + Vector3.up * (small ? 0.65f : 1.1f);
+                float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(body - a, ab) / ab.sqrMagnitude) : 0f;
+                Vector3 q = a + ab * t - body;
+                if (new Vector2(q.x, q.z).magnitude > (small ? 0.35f : 0.45f) || q.y < (small ? -0.65f : -1.1f) || q.y > (small ? 0.5f : 0.7f)) continue;
+                if (Time.time - p.hitAt > FlinchSeconds) p.hitHome = new Vector3(p.t.localPosition.x, 0f, p.t.localPosition.z);
+                p.hitAt = Time.time;
+                where = body;
+                child = small;
+                man = (p.look & 1) == 0;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Hit: a flinch (a shake, ducking a little), then cross: turned to the runner, an arm going up and down
+    void Upset(Person p, float time, float dx, float dz)
+    {
+        float since = time - p.hitAt;
+        Vector3 at = p.kind == 1 ? p.hitHome : p.home;
+        if (since < FlinchSeconds)
+        {
+            Show(p, TvCityShapes.Act.Idle, 0);
+            Place(p, at, p.turned + Mathf.Sin(since * 45f) * 0.3f * (1f - since / FlinchSeconds), -0.06f);
+            return;
+        }
+        float want = Mathf.Atan2(-dx, -dz);
+        p.turned = Mathf.LerpAngle(p.turned * Mathf.Rad2Deg, want * Mathf.Rad2Deg, Mathf.Clamp01(Time.deltaTime * 6f)) * Mathf.Deg2Rad;
+        if (p.kind == 2)
+        {
+            // A child stamps its feet
+            float cyc = time * 2.2f + p.phase;
+            Show(p, TvCityShapes.Act.Jump, Frame(cyc));
+            Place(p, at, p.turned, 0.08f * Mathf.Max(0f, Mathf.Cos(cyc * 2f * Mathf.PI)));
+        }
+        else
+        {
+            // A grown-up shakes a fist at the runner
+            Show(p, TvCityShapes.Act.Wave, Frame(time * 2.6f + p.phase));
+            Place(p, at, p.turned, 0f);
+        }
     }
 
     public void Init(Material material, bool shadows)
@@ -206,6 +268,7 @@ public class RunPeople : MonoBehaviour
                     bool draw = d2 < DrawReach * DrawReach;
                     if (p.renderer.enabled != draw) p.renderer.enabled = draw;
                 }
+                if (time - p.hitAt < UpsetSeconds) { Upset(p, time, dx, dz); continue; }
                 if (d2 > AnimateReach * AnimateReach) continue;
                 // Not in the picture (behind the runner, or beside it): nobody sees them move (2026-11-26)
                 if (!p.renderer.isVisible && p.shown >= 0) continue;

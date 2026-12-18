@@ -32,6 +32,7 @@ public static class KeyBinds
         MapPreviousLeg,
         RunFacts,
         GpsView,
+        Snowball,
         // Course builder
         BuilderFork,
         BuilderFinish,
@@ -76,6 +77,7 @@ public static class KeyBinds
         new Bind { act = Act.MapNextLeg, group = Run3D, label = "Map: next leg", first = KeyCode.LeftShift, second = KeyCode.RightShift, tip = "With the map up." },
         new Bind { act = Act.MapPreviousLeg, group = Run3D, label = "Map: previous leg", first = KeyCode.LeftControl, second = KeyCode.RightControl, tip = "With the map up." },
         new Bind { act = Act.RunFacts, group = Run3D, label = "Speed and ground", first = KeyCode.F4, tip = "Shows your pace and the ground under your feet." },
+        new Bind { act = Act.Snowball, group = Run3D, label = "Snowball: make / throw", first = KeyCode.F, tip = "Snow only. Press to slow down, bend and make a snowball; press again (or the map key) to throw it at the cross. A new one as soon as the last has left the hand." },
         new Bind { act = Act.GpsView, group = Run3D, label = "Watching: 3D / Split / GPS", first = KeyCode.G, tip = "While you watch the others (after your finish, or as a spectator): switches between the 3D view, half 3D and half live GPS, and the live GPS map." },
 
         new Bind { act = Act.BuilderFork, group = Builder, label = "New fork after the last control", first = KeyCode.G, tip = "Relay courses only." },

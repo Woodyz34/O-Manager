@@ -218,12 +218,13 @@ public class ModesPopup : MonoBehaviour
     }
 
     // The settings of "Run it yourself" that sit beside the mode (cleared with it)
-    static ExtraMode RunExtras => ExtraMode.Night;
+    static ExtraMode RunExtras => ExtraMode.Night | ExtraMode.Snow;
 
     // "Day · Mass start"
     string RunChoicesText()
     {
         string text = (modes & ExtraMode.Night) != 0 ? ExtraModes.NightTitle : "Day";
+        if ((offered & ExtraMode.Snow) != 0) text += "  ·  " + ((modes & ExtraMode.Snow) != 0 ? "Winter" : "Summer");
         if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + ((modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
         return text + (readOnly ? "" : "  (click Options to change)");
     }
@@ -276,9 +277,14 @@ public class ModesPopup : MonoBehaviour
         return rows;
     }
 
-    // Rows that other settings add to the window (none yet)
-    int MoreRunRows() => 0;
-    void AddMoreRunRows(Transform card) { }
+    // Summer or winter (the snow theme)
+    int MoreRunRows() => (offered & ExtraMode.Snow) != 0 ? 1 : 0;
+    void AddMoreRunRows(Transform card)
+    {
+        if ((offered & ExtraMode.Snow) == 0) return;
+        AddChoiceRow(card, "Season", "Summer", "Winter", (modes & ExtraMode.Snow) != 0, ExtraModes.SnowDescription,
+            snow => modes = snow ? modes | ExtraMode.Snow : modes & ~ExtraMode.Snow);
+    }
 
     void CloseRunOptions()
     {
