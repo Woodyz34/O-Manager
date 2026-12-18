@@ -3129,6 +3129,14 @@ public partial class TvWorldBuilder
                     // the same line, together (WallPlan): no saw-tooth of high and low pieces (2026-12-04, Anders)
                     if (wallPlan == null) wallPlan = PlanWalls();
                     if (!wallPlan.TryGetValue(c, out var plan)) break;
+                    // A tall wall (a bridge's side, a terrace's) is one smooth, even face from end to end, not stones
+                    // of a little different depth and height side by side (2026-12-18, Anders: "en plan slät mur")
+                    bool smooth = false;
+                    for (int k = 0; k < plan.top.Length; k++) if (plan.top[k] - plan.lo[k] > 2.5f) { smooth = true; break; }
+                    var run = new List<float[]>();
+                    float TopAt(int k) => plan.top[Math.Max(0, Math.Min(plan.top.Length - 1, k))];
+                    float LoAt(int k) => plan.lo[Math.Max(0, Math.Min(plan.lo.Length - 1, k))];
+                    void Flush() { if (run.Count >= 2) WallRun(thingMesh, run, 0.45f, stone); run = new List<float[]>(); }
                     int idx = 0;
                     for (int q = 0; q + 3 < c.Length; q += 2)
                     {
@@ -3141,12 +3149,23 @@ public partial class TvWorldBuilder
                         {
                             float f = (i + 0.5f) / pieces;
                             float x = Lerp(ax, bx, f), z = Lerp(az, bz, f);
-                            if (!Inside(x, z, 1.5f)) continue;
+                            if (!Inside(x, z, 1.5f)) { Flush(); continue; }
                             float lo = plan.lo[idx], top = plan.top[idx];
                             float tall = Math.Max(0.5f, top - (lo - 0.1f));
-                            // (the mesh copy turns its x axis to (cos, -sin) of the angle given, so the angle goes in negated)
-                            thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f));
-                            thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw);
+                            if (smooth)
+                            {
+                                // From where this piece starts to where it ends, each end shared with the piece beside it
+                                float f0 = (float)i / pieces, f1 = (float)(i + 1) / pieces;
+                                if (run.Count == 0)
+                                    run.Add(new[] { Lerp(ax, bx, f0), Lerp(az, bz, f0), (TopAt(idx - 1) + top) / 2f, Math.Min(LoAt(idx - 1), lo) - 0.1f });
+                                run.Add(new[] { Lerp(ax, bx, f1), Lerp(az, bz, f1), (TopAt(idx + 1) + top) / 2f, Math.Min(LoAt(idx + 1), lo) - 0.1f });
+                            }
+                            else
+                            {
+                                // (the mesh copy turns its x axis to (cos, -sin) of the angle given, so the angle goes in negated)
+                                thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f));
+                                thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw);
+                            }
                             // A railing on a town's wall that holds a drop of a metre or more (2026-12-03, Anders: "så fort
                             // det blir liksom en liten höjd ... är det orimligt att det inte är några staket"), and then
                             // on all of that wall (2026-12-04: "om du har staket på någon del ha det på alla delar också")
@@ -3163,6 +3182,7 @@ public partial class TvWorldBuilder
                             if (input.passable == null) world.solids.Add(new TvSolid { x = x, z = z, r = 0.55f });
                         }
                     }
+                    Flush();
                     break;
                 }
                 case WorldLineKind.Wall:
