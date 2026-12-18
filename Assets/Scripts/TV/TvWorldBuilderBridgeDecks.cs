@@ -633,7 +633,12 @@ public partial class TvWorldBuilder
                     float mx = d.sx * move, mz = d.sz * move;
                     p.ax += mx; p.az += mz;
                     p.widened = true;
-                    p.half = Math.Max(p.half, (t.bandHi - t.bandLo) / 2f / Math.Max(0.5f, Math.Abs(p.ux * d.dx + p.uz * d.dz)));
+                    // (and out by as much more as its slant to the deck takes its band's edge in at one mouth: openings
+                    // not square to the deck left a wedge between them at the deck's edges, its ground raised to the
+                    // deck's height, a spike of ground under the bridge; 2026-12-18, Anders on ML test at 2889,1509: "en
+                    // liten krater")
+                    float square = Math.Max(0.5f, Math.Abs(p.ux * d.dx + p.uz * d.dz)), slant = Math.Abs(p.ux * d.sx + p.uz * d.sz);
+                    p.half = Math.Max(p.half, (t.bandHi - t.bandLo) / 2f / square + p.len / 2f * slant / square);
                     p.roofA = d.Height(d.S(input.centerE + p.ax, input.centerN + p.az)) - baseHeight;
                     p.roofB = d.Height(d.S(input.centerE + p.ax + p.ux * p.len, input.centerN + p.az + p.uz * p.len)) - baseHeight;
                 }
@@ -1085,6 +1090,32 @@ public partial class TvWorldBuilder
             sp.dig = 0f;
             sp.fixedLevels = true;
             return;
+        }
+    }
+
+    // For the run-yourself world: each bridge deck over open space near the piece, as its middle line's start x, z
+    // (piece metres), along sx, sz, across dx, dz, s0, s1, the deck's top at s0 and s1, then s, lo, hi of each knot. The
+    // deck is one level from edge to edge and end to end, whatever its openings under it (2026-12-18, Anders on ML test:
+    // invisible walls on the bridge where one opening's band ends and the next begins)
+    void ExportDecks()
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null) return;
+        foreach (ViaductDeck d in v)
+        {
+            if (d.fitted || d.street || !d.bridge || d.knots.Count < 2) continue;
+            float k0 = d.knots[0][0], k1 = d.knots[d.knots.Count - 1][0];
+            double me = d.ox + d.sx * (k0 + k1) / 2f, mn = d.oz + d.sz * (k0 + k1) / 2f;
+            if (Math.Abs(me - input.centerE) > R + (k1 - k0) / 2f + 20f || Math.Abs(mn - input.centerN) > R + (k1 - k0) / 2f + 20f) continue;
+            var a = new float[10 + 3 * d.knots.Count];
+            a[0] = (float)(d.ox - input.centerE); a[1] = (float)(d.oz - input.centerN);
+            a[2] = d.sx; a[3] = d.sz; a[4] = d.dx; a[5] = d.dz;
+            a[6] = d.s0; a[7] = d.s1; a[8] = d.yA - baseHeight; a[9] = d.yB - baseHeight;
+            for (int i = 0; i < d.knots.Count; i++)
+            {
+                a[10 + 3 * i] = d.knots[i][0]; a[11 + 3 * i] = d.knots[i][1]; a[12 + 3 * i] = d.knots[i][2];
+            }
+            world.decks.Add(a);
         }
     }
 }

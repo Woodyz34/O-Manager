@@ -183,6 +183,8 @@ public class TvWorld
     // A town's underpass halls near the piece (TvWorldBuilderHalls): floor height, rise to the roof's top, then the
     // outline x, z, ... closed
     public readonly List<float[]> halls = new List<float[]>();
+    // Bridge decks over open space near the piece (TvWorldBuilder.ExportDecks): the run-yourself world's upper level there
+    public readonly List<float[]> decks = new List<float[]>();
 
     // The tops of the rock cliffs as triangles (x, y, z three times each): the ground a runner stands on there, over
     // the ground's own step hidden under the rock (run yourself, 2026-11-26)
@@ -857,6 +859,7 @@ public partial class TvWorldBuilder
                 world.tunnels.Add(tp.skewA); world.tunnels.Add(tp.skewB); world.tunnels.Add(tp.skewReach);
             }
         ExportHalls();
+        ExportDecks();
         if (input.chunkDetail)
         {
             if (input.tuftRecords) world.tuftRecords = TvMesh.PooledFloats(true);

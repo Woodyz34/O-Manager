@@ -819,6 +819,17 @@ public class RunWorld : MonoBehaviour
         float[] hall = null;
         foreach (float[] h in p.world.halls)
             if (InRing(h, x, z)) { hall = h; break; }
+        // On a bridge's deck over open space: its top the one upper level from edge to edge, end to end, whichever of
+        // the openings under it a point lies over (2026-12-18, Anders on ML test: invisible walls on the bridge)
+        if (hall == null)
+            foreach (float[] d in p.world.decks)
+                if (OnDeck(d, x, z, out float top))
+                {
+                    s.inside = true;
+                    s.between = true;
+                    s.roof = top;
+                    return s;
+                }
         for (int i = 0; i + 15 < t.Count; i += 16)
         {
             float dx = x - t[i], dz = z - t[i + 1], along = dx * t[i + 2] + dz * t[i + 3], left = -dx * t[i + 3] + dz * t[i + 2], across = Mathf.Abs(left);
@@ -871,6 +882,26 @@ public class RunWorld : MonoBehaviour
             s.roof = HallTop(hall, x, z);
         }
         return s;
+    }
+
+    // On a bridge deck (TvWorldBuilder.ExportDecks), and the deck's top there
+    static bool OnDeck(float[] d, float x, float z, out float top)
+    {
+        top = 0f;
+        float dx = x - d[0], dz = z - d[1], s = dx * d[2] + dz * d[3], across = dx * d[4] + dz * d[5];
+        int knots = (d.Length - 10) / 3;
+        if (knots < 2 || s < d[10] || s > d[10 + 3 * (knots - 1)]) return false;
+        for (int i = 0; i + 1 < knots; i++)
+        {
+            int a = 10 + 3 * i, b = a + 3;
+            if (s > d[b]) continue;
+            float f = d[b] - d[a] > 1e-3f ? (s - d[a]) / (d[b] - d[a]) : 0f;
+            float lo = d[a + 1] + (d[b + 1] - d[a + 1]) * f, hi = d[a + 2] + (d[b + 2] - d[a + 2]) * f;
+            if (across < lo || across > hi) return false;
+            top = d[8] + (d[9] - d[8]) * Mathf.Clamp01((s - d[6]) / Mathf.Max(0.5f, d[7] - d[6]));
+            return true;
+        }
+        return false;
     }
 
     // A hall (TvWorldBuilderHalls.ExportHalls): floor, middle x, z, roof top there, outline x, z, ... (n points,
