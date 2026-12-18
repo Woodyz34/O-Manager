@@ -87,7 +87,10 @@ public partial class TvWorldBuilder
             foreach (var line in lines)
             {
                 id++;
-                bool wall = line.kind == WorldLineKind.Wall || line.kind == WorldLineKind.HighWall;
+                // (and a bridge's edge, 512: a street over a tunnel by the houses stands a few metres over the ground
+                // beside it; a clean edge there, not jagged ground sloping down to the houses, 2026-12-18, Anders on ML
+                // test west of 2861,1534: "taggigt ner där vid kanten mot husen")
+                bool wall = line.kind == WorldLineKind.Wall || line.kind == WorldLineKind.HighWall || line.kind == WorldLineKind.Bridge;
                 bool edge = wall || line.kind == WorldLineKind.Barrier || line.kind == WorldLineKind.HighFence || line.kind == WorldLineKind.Fence;
                 if (!edge) continue;
                 float[] c = line.xz;
