@@ -697,6 +697,9 @@ public partial class TvWorldBuilder
     }
 
     // The decks' ground between and beside their tunnels: the deck's own height (the tunnels' bands are set after)
+    // The most a bridge's end eases down (or up) into the street past it; more is a drop at its end
+    const float EndDrop = 4f;
+
     void ViaductDeckHeights()
     {
         List<ViaductDeck> v = Viaducts();
@@ -740,6 +743,10 @@ public partial class TvWorldBuilder
                     // (from a metre further out, so a corner standing on the wall itself counts as beyond it)
                     if (AcrossWall(px + (px - endX) / pl, pz + (pz - endZ) / pl, endX, endZ)) continue;
                     float end = d.Height(s < k0 ? k0 : k1) - baseHeight, ramp = Math.Max(3f, Math.Min(20f, Math.Abs(end - F[k]) * 6f));
+                    // (nor down to a street far below: the bridge ends there in a drop, its street is not the one under it;
+                    // a ramp down 13 m stood up as slivers of asphalt beside the deck's end, 2026-12-18, Anders on ML test at
+                    // 2899,1507: "kanter av asfalt ... ser ut som väggar")
+                    if (Math.Abs(end - F[k]) > EndDrop) continue;
                     if (ds < ramp) F[k] = Lerp(end, F[k], Sm(0f, ramp, ds));
                     continue;
                 }

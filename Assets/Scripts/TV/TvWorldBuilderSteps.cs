@@ -207,6 +207,7 @@ public partial class TvWorldBuilder
         DeckEdgeSteps(ref id);
         // The passages under decks (TvWorldBuilderDecks)
         DeckSteps(ref id);
+        CloseStepGaps();
         // Each segment in the 4 m cells it passes near
         stepCols = (int)Math.Ceiling((2f * R + 8f) / StepCell);
         stepGrid = new List<int>[stepCols * stepCols];
@@ -249,7 +250,159 @@ public partial class TvWorldBuilder
         static bool Near(float ax, float az, float bx, float bz) => Math.Abs(ax - bx) < 0.15f && Math.Abs(az - bz) < 0.15f;
     }
 
+    // A step line whose loose end stops short of another step line (under 1.2 m from it): the gap between them is a step
+    // too, so the ground on the high side does not run through it down to the low side as a thin spike (2026-12-18,
+    // Anders on ML test at 2899,1507: slivers of asphalt by the corner where the bridge's end meets two walls)
+    void CloseStepGaps()
+    {
+        const float Gap = 1.2f;
+        var ends = new List<(float x, float z, int id)>();
+        // every step segment's two ends, by 0.3 m cell: an end shared with another segment is no loose end
+        var at = new Dictionary<long, List<int>>();
+        long Key(int i, int j) => ((long)i << 32) ^ (uint)j;
+        int n0 = stepSegs.Count;
+        for (int s = 0; s < n0; s++)
+        {
+            if (!stepSegs[s].step) continue;
+            for (int e = 0; e < 2; e++)
+            {
+                StepSeg g = stepSegs[s];
+                long k = Key((int)Math.Floor((e == 0 ? g.ax : g.bx) / 0.3f), (int)Math.Floor((e == 0 ? g.az : g.bz) / 0.3f));
+                if (!at.TryGetValue(k, out List<int> l)) at[k] = l = new List<int>();
+                l.Add(s * 2 + e);
+            }
+        }
+        for (int s = 0; s < n0; s++)
+        {
+            StepSeg g = stepSegs[s];
+            if (!g.step) continue;
+            for (int e = 0; e < 2; e++)
+            {
+                float x = e == 0 ? g.ax : g.bx, z = e == 0 ? g.az : g.bz;
+                int ci = (int)Math.Floor(x / 0.3f), cj = (int)Math.Floor(z / 0.3f);
+                bool loose = true;
+                for (int dj = -1; dj <= 1 && loose; dj++)
+                    for (int di = -1; di <= 1 && loose; di++)
+                    {
+                        if (!at.TryGetValue(Key(ci + di, cj + dj), out List<int> l)) continue;
+                        foreach (int q in l)
+                        {
+                            if (q / 2 == s) continue;
+                            StepSeg h = stepSegs[q / 2];
+                            float hx = q % 2 == 0 ? h.ax : h.bx, hz = q % 2 == 0 ? h.az : h.bz;
+                            if (Math.Abs(hx - x) < 0.15f && Math.Abs(hz - z) < 0.15f) { loose = false; break; }
+                        }
+                    }
+                if (loose) ends.Add((x, z, g.id));
+            }
+        }
+        // each loose end on to the nearest step line of another (its end, or a point along it)
+        for (int i = 0; i < ends.Count; i++)
+        {
+            float best = Gap, bx = 0f, bz = 0f;
+            for (int o = 0; o < n0; o++)
+            {
+                StepSeg h = stepSegs[o];
+                if (!h.step || h.id == ends[i].id) continue;
+                if (Math.Min(h.ax, h.bx) > ends[i].x + Gap || Math.Max(h.ax, h.bx) < ends[i].x - Gap || Math.Min(h.az, h.bz) > ends[i].z + Gap || Math.Max(h.az, h.bz) < ends[i].z - Gap) continue;
+                float vx = h.bx - h.ax, vz = h.bz - h.az, l2 = vx * vx + vz * vz;
+                float t = l2 > 1e-6f ? Math.Max(0f, Math.Min(1f, ((ends[i].x - h.ax) * vx + (ends[i].z - h.az) * vz) / l2)) : 0f;
+                float qx = h.ax + vx * t, qz = h.az + vz * t, d = (float)Math.Sqrt((qx - ends[i].x) * (qx - ends[i].x) + (qz - ends[i].z) * (qz - ends[i].z));
+                if (d < best) { best = d; bx = qx; bz = qz; }
+            }
+            if (best < Gap && best > 0.05f) AddStep(ends[i].x, ends[i].z, bx, bz, ends[i].id, true, 0, false, true, true);
+        }
+    }
+
     int StepCol(float v) => Math.Max(0, Math.Min(stepCols - 1, (int)Math.Floor((v + R + 4f) / StepCell)));
+
+    // A piece of a ground triangle cut by several step lines that cross in it can be left with corners of both sides'
+    // heights, standing up as a thin spike many metres high (2026-12-18, Anders on ML test at 2899,1507: slivers of
+    // asphalt where the bridge's end meets two walls). Its cut corners take the height of the triangle's own corner on
+    // the same side of every one of those lines.
+    void MendSliver(List<PV> piece, List<int> cand, TvMesh mesh, int v0, int v1, int v2)
+    {
+        float lo = float.MaxValue, hi = float.MinValue, cx = 0f, cz = 0f;
+        foreach (PV v in piece) { lo = Math.Min(lo, v.y); hi = Math.Max(hi, v.y); cx += v.x; cz += v.z; }
+        if (hi - lo < 2.5f) return;
+        cx /= piece.Count; cz /= piece.Count;
+        List<float> p = mesh.positions;
+        foreach (int o in new[] { v0, v1, v2 })
+        {
+            float ox = p[o * 3], oz = p[o * 3 + 2];
+            bool same = true;
+            foreach (int s in cand)
+            {
+                StepSeg g = stepSegs[s];
+                if (!g.step) continue;
+                // (only a line that runs past the piece: beyond its ends both sides are one)
+                float u = ((cx - g.ax) * (g.bx - g.ax) + (cz - g.az) * (g.bz - g.az)) / g.len;
+                if (u < -0.05f || u > g.len + 0.05f) continue;
+                float dc = (cx - g.ax) * g.nx + (cz - g.az) * g.nz, dv = (ox - g.ax) * g.nx + (oz - g.az) * g.nz;
+                if (Math.Abs(dv) > 0.01f && (dc > 0f) != (dv > 0f)) { same = false; break; }
+            }
+            if (!same) continue;
+            Level(p[o * 3 + 1]);
+            return;
+        }
+        // (a pocket between lines that holds none of them: down at its lowest, a hollow rather than a spike)
+        Level(lo);
+        void Level(float y)
+        {
+            for (int i = 0; i < piece.Count; i++)
+                if (piece[i].idx < 0) { PV v = piece[i]; v.y = y; piece[i] = v; }
+        }
+    }
+
+    // A piece wholly on one side of a step line but for a corner lying right on it: that corner is the ground's on both
+    // sides, at one height, so the piece rose from its own side's height up to the other side's there, a spike many
+    // metres high (2026-12-18, Anders on ML test at 2899,1507). Here it takes its own side's height instead, and a face
+    // closes the step along an edge on the line.
+    bool OnLineCorner(List<PV> piece, StepSeg g, float[] d, bool pos, List<List<PV>> into, List<PV> skirts)
+    {
+        int n = piece.Count, on = 0;
+        float own = 0f;
+        int no = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (Math.Abs(d[i]) <= 0.01f)
+            {
+                float u = (piece[i].x - g.ax) * (g.bx - g.ax) / g.len + (piece[i].z - g.az) * (g.bz - g.az) / g.len;
+                if (u < 0.05f || u > g.len - 0.05f) return false;      // at the line's end: the ground goes on round it
+                on++;
+            }
+            else { own += piece[i].y; no++; }
+        }
+        if (on == 0 || no == 0) return false;
+        own /= no;
+        bool moved = false;
+        var part = new List<PV>(piece);
+        for (int i = 0; i < n; i++)
+        {
+            if (Math.Abs(d[i]) > 0.01f || Math.Abs(part[i].y - own) < 2f) continue;
+            PV v = part[i];
+            v.idx = -1;
+            v.y = own;
+            part[i] = v;
+            moved = true;
+        }
+        if (!moved) return false;
+        // an edge along the line: the face between this side's corners and the other's
+        for (int i = 0; i < n; i++)
+        {
+            int k = (i + 1) % n;
+            if (Math.Abs(d[i]) > 0.01f || Math.Abs(d[k]) > 0.01f) continue;
+            PV a0 = part[i], a1 = part[k], b0 = piece[i], b1 = piece[k];
+            bool ownHigh = a0.y + a1.y >= b0.y + b1.y;
+            float fnx = (pos ? 1f : -1f) * (ownHigh ? -g.nx : g.nx), fnz = (pos ? 1f : -1f) * (ownHigh ? -g.nz : g.nz);
+            PV hi = ownHigh ? a0 : b0;
+            TvColor face = new TvColor(hi.r, hi.g, hi.b).Shade(0.78f);
+            PV F0(PV v) { v.idx = -1; v.nx = fnx; v.ny = 0f; v.nz = fnz; v.r = face.r; v.g = face.g; v.b = face.b; v.lvl = -9f; return v; }
+            skirts.Add(F0(a0)); skirts.Add(F0(a1)); skirts.Add(F0(b1)); skirts.Add(F0(b0));
+        }
+        into.Add(part);
+        return true;
+    }
 
     // A corner of a piece of a triangle being cut
     struct PV
@@ -361,7 +514,7 @@ public partial class TvWorldBuilder
             {
                 if (water && OnLandSide(piece, cand)) { changed = true; continue; }
                 if (piece.Count < 3) continue;
-                if (!water && mesh == groundMesh) BridgeLevels(piece);
+                if (!water && mesh == groundMesh) { MendSliver(piece, cand, mesh, v0, v1, v2); BridgeLevels(piece); }
                 int first = Emit(mesh, piece[0]);
                 int prev = Emit(mesh, piece[1]);
                 for (int m = 2; m < piece.Count; m++)
@@ -563,7 +716,7 @@ public partial class TvWorldBuilder
             if (d[i] > 0.01f) pos = true;
             else if (d[i] < -0.01f) neg = true;
         }
-        if (!pos || !neg) return false;
+        if (!pos || !neg) return !water && g.step && OnLineCorner(piece, g, d, pos, into, skirts);
         // Where the line crosses the piece's edges, and whether that is on the segment itself
         float ux = (g.bx - g.ax) / g.len, uz = (g.bz - g.az) / g.len;
         float c0 = float.NaN, c1 = float.NaN;
