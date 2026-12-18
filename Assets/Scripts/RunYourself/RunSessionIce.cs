@@ -347,7 +347,7 @@ public partial class RunSession
                 Vector2 me = new Vector2((float)player.e, (float)player.n);
                 if (iceStep == IceStep.None || iceStep == IceStep.Cracking)
                     if (phase == Phase.Running && OwnOnIce && Vector2.Distance(me, at) < HoleRadius + 1.7f)
-                        StartDrop(Vector2.MoveTowards(at, me, HoleRadius * 0.4f), true);
+                        StartDrop(at, false);   // into that same hole (2026-12-18 review: a new own hole beside it was sent to the others and pulled in the ones near it in turn, a chain of holes)
             }
             seenHoles[p] = count;
         }
