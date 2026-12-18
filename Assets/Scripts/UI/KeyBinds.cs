@@ -33,6 +33,7 @@ public static class KeyBinds
         RunFacts,
         GpsView,
         Snowball,
+        SnowballThrow,
         // Course builder
         BuilderFork,
         BuilderFinish,
@@ -77,7 +78,8 @@ public static class KeyBinds
         new Bind { act = Act.MapNextLeg, group = Run3D, label = "Map: next leg", first = KeyCode.LeftShift, second = KeyCode.RightShift, tip = "With the map up." },
         new Bind { act = Act.MapPreviousLeg, group = Run3D, label = "Map: previous leg", first = KeyCode.LeftControl, second = KeyCode.RightControl, tip = "With the map up." },
         new Bind { act = Act.RunFacts, group = Run3D, label = "Speed and ground", first = KeyCode.F4, tip = "Shows your pace and the ground under your feet." },
-        new Bind { act = Act.Snowball, group = Run3D, label = "Snowball: make / throw", first = KeyCode.F, tip = "Snow only. Press to slow down, bend and make a snowball; press again (or the map key) to throw it at the cross. A new one as soon as the last has left the hand." },
+        new Bind { act = Act.Snowball, group = Run3D, label = "Snowball: make", first = KeyCode.F, tip = "Snow only. Press to slow down, bend and make a snowball. A new one as soon as the last has left the hand." },
+        new Bind { act = Act.SnowballThrow, group = Run3D, label = "Snowball: throw", first = KeyCode.Mouse0, allowMouse = true, leftMouse = true, tip = "Snow only. Throws the snowball in your hand at the cross. On the same key as the map, that key throws while you hold a ball; on a key of its own, the map can go up with a ball in the hand." },
         new Bind { act = Act.GpsView, group = Run3D, label = "Watching: 3D / Split / GPS", first = KeyCode.G, tip = "While you watch the others (after your finish, or as a spectator): switches between the 3D view, half 3D and half live GPS, and the live GPS map." },
 
         new Bind { act = Act.BuilderFork, group = Builder, label = "New fork after the last control", first = KeyCode.G, tip = "Relay courses only." },
@@ -169,6 +171,8 @@ public static class KeyBinds
                 for (int s = 0; s < 2; s++)
                 {
                     if (other.act == act && s == slot) continue;
+                    // (throwing a snowball and the map may share a key: with a ball in the hand that key throws)
+                    if (Shared(act, other.act)) continue;
                     if (Get(other.act, s) != key) continue;
                     // The first key of an action is never left empty (then both keep the key)
                     if (old == KeyCode.None && s == 0) continue;
@@ -179,6 +183,17 @@ public static class KeyBinds
         Store(act, slot, key);
         PlayerPrefs.Save();
         Changed?.Invoke();
+    }
+
+    static bool Shared(Act a, Act b) => (a == Act.SnowballThrow && b == Act.MapUpDown) || (a == Act.MapUpDown && b == Act.SnowballThrow);
+
+    // Does a key of one action also do another (one of its two keys is one of the other's)?
+    public static bool SameKey(Act a, Act b)
+    {
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 2; j++)
+                if (Get(a, i) != KeyCode.None && Get(a, i) == Get(b, j)) return true;
+        return false;
     }
 
     static void Store(Act act, int slot, KeyCode key)

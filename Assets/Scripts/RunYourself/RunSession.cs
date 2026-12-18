@@ -313,7 +313,7 @@ public partial class RunSession : MonoBehaviour
         string one(KeyBinds.Act act) => KeyBinds.Name(KeyBinds.Get(act, 0));
         return run + ": run    Mouse: look    " + one(KeyBinds.Act.Jump) + ": jump    " + one(KeyBinds.Act.MapUpDown) + ": map up/down    "
                + one(KeyBinds.Act.RunFacts) + ": speed and ground"
-               + (ExtraModes.Snow ? "    " + one(KeyBinds.Act.Snowball) + ": snowball (make, then throw with it or the map key)" : "") + "\n"
+               + (ExtraModes.Snow ? "    " + one(KeyBinds.Act.Snowball) + ": make a snowball, " + one(KeyBinds.Act.SnowballThrow) + ": throw it" : "") + "\n"
                + "With the map up: scroll to zoom, hold " + one(KeyBinds.Act.MapMove) + " to move it, " + one(KeyBinds.Act.MapTurnLeft) + " / "
                + one(KeyBinds.Act.MapTurnRight) + " to turn it, " + one(KeyBinds.Act.MapNextLeg) + " / " + one(KeyBinds.Act.MapPreviousLeg)
                + " for the next / previous leg";
