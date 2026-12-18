@@ -17,7 +17,7 @@ public static partial class TvCityShapes
         public bool sit, phone, flag;
     }
 
-    public enum Act { Idle, Walk, Clap, Cheer, Wave, Phone, Sit, Jump }
+    public enum Act { Idle, Walk, Clap, Cheer, Wave, Phone, Sit, Jump, Fist }
     public const int Frames = 8;
 
     static readonly TvColor[] Skins =
@@ -87,6 +87,15 @@ public static partial class TvCityShapes
                 j.rise = -0.12f * crouch;
                 j.armL = j.armR = 2.6f - 0.6f * crouch; j.raiseL = j.raiseR = 0.4f; j.elbowL = j.elbowR = 0.3f;
                 j.lean = 0.15f * crouch; j.headPitch = -0.15f;
+                break;
+            case Act.Fist:
+                // Shaking a fist at someone (a snowball hit them, 2026-12-18, Anders): the fist up by the head, the
+                // forearm jerking, leaning in; the other hand on the hip
+                // (2026-12-18, Anders: not a straight arm, the elbow bent a bit less than a right angle: the upper arm
+                // forward a little over level, the forearm up, the fist at the height of the face)
+                j.armR = 1.35f + 0.1f * s2; j.raiseR = 0.3f; j.elbowR = 1.75f + 0.25f * s2;
+                j.armL = 0.15f; j.raiseL = 0.45f; j.elbowL = 1.5f;
+                j.lean = 0.1f; j.headPitch = 0.08f; j.kneeL = 0.08f; j.kneeR = 0.12f;
                 break;
             default:
                 // Standing: shifting the weight, looking about, the arms hanging easy

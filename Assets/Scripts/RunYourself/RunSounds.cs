@@ -308,19 +308,39 @@ public class RunSounds : MonoBehaviour
     public void SnowThrow() { MakeSnow(); voice.PlayOneShot(Pick(snowThrow), 0.7f); }
     // A hit heard from the place it happened (the thrower, or anyone near); level by distance
     public void SnowHit(float level) { MakeSnow(); if (level > 0.02f) under.PlayOneShot(Pick(snowHit), Mathf.Clamp01(level)); }
-    // One of the town's people hit by your ball: "aj!" (and a grown-up grumbles after it), heard from where they stand
-    AudioClip[] ouchMan, ouchWoman, ouchChild;
+    // One of the town's people hit by your ball: "aj!", heard from where they stand. Recorded voices (2026-12-18,
+    // Anders: the voices made by code sounded like robots, and no grumble after it): the short grunts and groans of the
+    // voice recordings; a child is a woman's voice pitched up
+    static AudioClip[] ouchMan, ouchWoman;
+    AudioSource people;
 
-    public void Ouch(Vector3 where, bool child, bool man)
+    public void Ouch(float distance, bool child, bool man)
     {
         if (ouchMan == null)
         {
-            ouchMan = Made("ouch man", 3, i => SnowSounds.Ouch(0, i));
-            ouchWoman = Made("ouch woman", 3, i => SnowSounds.Ouch(1, i));
-            ouchChild = Made("ouch child", 2, i => SnowSounds.Ouch(2, i));
+            var men = new List<AudioClip>();
+            men.AddRange(Load("grunt_man1", 1)); men.AddRange(Load("grunt_man2", 1));
+            foreach (string n in new[] { "groan_man1_3", "groan_man2_2", "groan_man2_3" })
+            {
+                AudioClip c = Resources.Load<AudioClip>("RunSounds/" + n);
+                if (c != null) men.Add(c);
+            }
+            var women = new List<AudioClip>();
+            foreach (string n in new[] { "groan_woman2_1", "groan_woman2_2", "groan_woman2_3", "groan_woman1_3" })
+            {
+                AudioClip c = Resources.Load<AudioClip>("RunSounds/" + n);
+                if (c != null) women.Add(c);
+            }
+            ouchMan = men.ToArray();
+            ouchWoman = women.ToArray();
         }
-        AudioClip clip = Pick(child ? ouchChild : man ? ouchMan : ouchWoman);
-        if (clip != null) AudioSource.PlayClipAtPoint(clip, where, Mathf.Clamp01(RunSettings.Gain(RunSettings.Sound.Voice)));
+        AudioClip clip = Pick(child || !man ? ouchWoman : ouchMan);
+        if (clip == null) return;
+        // Through a source of its own, like the other sounds of the race (2026-12-18, Anders heard nothing from the 3D
+        // sound at the person's place): quieter the further off
+        if (people == null) people = Source(0.95f, RunSettings.Sound.Voice);
+        people.pitch = child ? Vary(1.35f, 0.05f) : Vary(1f, 0.05f);
+        people.PlayOneShot(clip, Mathf.Clamp(1f - distance / 50f, 0.2f, 1f));
     }
 
     // Hit by a ball yourself: close and loud

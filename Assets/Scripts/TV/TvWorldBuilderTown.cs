@@ -3359,7 +3359,8 @@ public partial class TvWorldBuilder
                     {
                         TownThing(Shape(Thing.Bench, 0, style), x, y, z, 1f, 1f, 1f, faceOut);
                         world.solids.Add(new TvSolid { x = x, z = z, r = 0.55f });
-                        if (h2 < 0.45f)
+                        // (Not in winter, 2026-12-18: nobody sits long on a snowy bench, and the snow lay on them)
+                        if (h2 < 0.45f && !input.snow)
                         {
                             // Someone sitting on it (still: they are drawn with the street)
                             float off = h2 < 0.2f ? -0.4f : 0.4f;
