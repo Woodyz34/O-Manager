@@ -215,6 +215,9 @@ public static class UIToast
 
     public static void Show(string message, float seconds = 6f, Color? color = null)
     {
+        // Not in edit mode (2026-12-18: a shared-map download that ended after Play stopped left a toast in the
+        // scene, and Destroy does nothing outside Play)
+        if (!Application.isPlaying) return;
         if (current != null) UnityEngine.Object.Destroy(current);
         GameObject go = new GameObject("Toast", typeof(Canvas), typeof(CanvasScaler));
         Canvas canvas = go.GetComponent<Canvas>();
@@ -236,6 +239,9 @@ public static class UIToast
     // has the leaderboard and the top the stretch being drawn.
     public static void ShowSide(string message, float seconds = 4f, Color? color = null)
     {
+        // Not in edit mode (2026-12-18: a shared-map download that ended after Play stopped left a toast in the
+        // scene, and Destroy does nothing outside Play)
+        if (!Application.isPlaying) return;
         if (current != null) UnityEngine.Object.Destroy(current);
         GameObject go = new GameObject("Toast", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         Canvas canvas = go.GetComponent<Canvas>();
