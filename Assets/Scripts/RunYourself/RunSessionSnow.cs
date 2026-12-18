@@ -310,8 +310,10 @@ public partial class RunSession
         player.slowFactor = slowFor > 0f ? 0.5f : 1f;
 
         bool make = running && KeyBinds.Down(KeyBinds.Act.Snowball);
-        // Thrown with the snowball key or the map's key (the left mouse button): the map stays down with a ball in the hand
-        bool throwKey = running && (make || KeyBinds.Down(KeyBinds.Act.MapUpDown));
+        // Thrown with its own key (the left mouse button at first; 2026-12-18, Anders: make and throw as two keys). On the
+        // map's key too, the map stays down with a ball in the hand; on a key of its own, the map may go up meanwhile.
+        bool throwShared = KeyBinds.SameKey(KeyBinds.Act.SnowballThrow, KeyBinds.Act.MapUpDown);
+        bool throwKey = running && KeyBinds.Down(KeyBinds.Act.SnowballThrow);
         bool free = ballStep == BallStep.None || (ballStep == BallStep.Throwing && released);
         if (free && make)
         {
@@ -337,7 +339,8 @@ public partial class RunSession
         // Slowing down to bend: the runner eases to a walk by itself
         player.speedCap = ballStep == BallStep.Slowing || ballStep == BallStep.Bending || ballStep == BallStep.Packing || ballStep == BallStep.Rising
             ? MakeSpeed : float.MaxValue;
-        handMap.blockUp = ballStep != BallStep.None && !(ballStep == BallStep.Throwing && released);
+        handMap.blockUp = ballStep != BallStep.None && !(ballStep == BallStep.Throwing && released)
+            && (throwShared || ballStep != BallStep.Holding);
 
         ballTimer += dt;
         float crouch = 0f;
