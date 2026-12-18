@@ -302,7 +302,15 @@ public static class SharedMaps
                         RunContours.Forget();
                         MapPackages.ForgetCached(folder);
                     }
-                    UIToast.Show(local != null ? "The shared map " + m.name + " was updated." : "The map " + m.name + " was downloaded: a player shared it.", 5f);
+                    // Once per map version on this computer (2026-12-18, Anders: the ML test toast came at every start, even in the
+                    // intro): the log says why it was fetched again
+                    string toastKey = "SharedMaps.Toast." + m.id + "." + m.sharedAt;
+                    Debug.Log("SharedMaps: " + m.name + (local != null ? " updated" : " downloaded") + " (shared " + m.sharedAt + ", edited " + m.editedAt + ", built in " + MapDefinition.BuiltInVersion(m.id) + ")");
+                    if (PlayerPrefs.GetInt(toastKey, 0) == 0)
+                    {
+                        PlayerPrefs.SetInt(toastKey, 1);
+                        UIToast.Show(local != null ? "The shared map " + m.name + " was updated." : "The map " + m.name + " was downloaded: a player shared it.", 5f);
+                    }
                 }
                 catch (Exception e)
                 {
