@@ -315,7 +315,12 @@ public class RunSounds : MonoBehaviour
     static AudioClip[] ouchMan, ouchWoman;
     AudioSource people;
 
-    public void Ouch(float distance, bool child, bool man)
+    // A person's own clip and pitch from their voice number: the same every time for that person (2026-12-18, Anders:
+    // the same person must not change voice), different people get different clips and a slightly different pitch
+    static AudioClip VoiceClip(AudioClip[] clips, int voice) => clips == null || clips.Length == 0 ? null : clips[voice % clips.Length];
+    static float VoicePitch(int voice) => 0.94f + 0.03f * ((voice / 11) % 5);
+
+    public void Ouch(float distance, bool child, bool man, int voice)
     {
         if (ouchMan == null)
         {
@@ -335,13 +340,13 @@ public class RunSounds : MonoBehaviour
             ouchMan = men.ToArray();
             ouchWoman = women.ToArray();
         }
-        AudioClip clip = Pick(child || !man ? ouchWoman : ouchMan);
+        AudioClip clip = VoiceClip(child || !man ? ouchWoman : ouchMan, voice);
         if (clip == null) return;
         // Through a source of its own, like the other sounds of the race (2026-12-18, Anders heard nothing from the 3D
         // sound at the person's place): quieter the further off
         // (2026-12-18, Anders: far off it should be faint): full within 5 m, a quarter at 20 m, nearly nothing at 40 m
         if (people == null) people = Source(0.75f, RunSettings.Sound.Voice);
-        people.pitch = child ? Vary(1.35f, 0.05f) : Vary(1f, 0.05f);
+        people.pitch = (child ? 1.35f : 1f) * VoicePitch(voice);
         float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
         people.PlayOneShot(clip, Mathf.Max(0.03f, near * near));
     }
@@ -350,15 +355,15 @@ public class RunSounds : MonoBehaviour
     // boo_man_1.. / boo_woman_1.. (up to 10 each; voices made by code sounded like robots). Quieter the further off
     static AudioClip[] booMan, booWoman;
 
-    public void Boo(float distance, bool child, bool man)
+    public void Boo(float distance, bool child, bool man, int voice)
     {
         if (booMan == null) { booMan = Load("boo_man", 10); booWoman = Load("boo_woman", 10); }
         // (2026-12-18: Anders recorded "Bu!" himself; the woman's are his lighter ones pitched up a little)
         bool high = child || !man, borrowed = high && booWoman.Length == 0;
-        AudioClip clip = Pick(high && !borrowed ? booWoman : booMan);
+        AudioClip clip = VoiceClip(high && !borrowed ? booWoman : booMan, voice);
         if (clip == null) return;
         if (people == null) people = Source(0.75f, RunSettings.Sound.Voice);
-        people.pitch = Vary((child ? 1.2f : 1f) * (borrowed ? 1.2f : 1f), 0.05f);
+        people.pitch = (child ? 1.2f : 1f) * (borrowed ? 1.2f : 1f) * VoicePitch(voice);
         float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
         people.PlayOneShot(clip, Mathf.Max(0.03f, near * near) * 0.8f);
     }

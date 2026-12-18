@@ -551,13 +551,13 @@ public partial class RunSession
             float ground = world.GroundY(m.x, m.y);
             if (m.z <= ground) gone = true;
             if (!gone && f.mine && Mass) gone = HitSomeone(a, f.p);
-            if (!gone && f.mine && world.People != null && world.People.HitBy(a, f.p, out Vector3 at, out bool child, out bool man))
+            if (!gone && f.mine && world.People != null && world.People.HitBy(a, f.p, out Vector3 at, out bool child, out bool man, out int voice))
             {
                 // One of the town's people (2026-12-18, Anders): "aj!", and then cross
                 gone = true;
                 if (world.People.Booing == null) world.People.Booing = sounds.Boo;
                 sounds.SnowHit(1f);
-                sounds.Ouch(Vector3.Distance(at, player.cam.transform.position), child, man);
+                sounds.Ouch(Vector3.Distance(at, player.cam.transform.position), child, man, voice);
             }
             if (gone)
             {
