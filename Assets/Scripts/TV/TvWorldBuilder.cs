@@ -1322,6 +1322,9 @@ public partial class TvWorldBuilder
                         int nk = ek + b * M + a;
                         if (!on[nk]) continue;
                         float y = plain[nk];
+                        // Paving on another level (a street under a bridge, the square below a wall) is not this
+                        // surface (2026-12-18, Anders: two 1 m grooves along the ML test bridge, fitted to the street below)
+                        if (Math.Abs(y - plain[ek]) > 1.5f) continue;
                         dx.Add(a); dz.Add(b); hy.Add(y);
                         sx += a; sz += b; sy += y; sxx += a * a; szz += b * b; sxz += a * b; sxy += a * y; szy += b * y;
                     }
