@@ -110,7 +110,9 @@ public partial class TvWorldBuilder
                     if (p.sunk || p.deck != null) continue;     // its steps are its ramps' walls (below), or DeckSteps
                     // The walls across its mouths, holding the raised road (TunnelPortals)
                     // (a bridge's own edges are cut as the map draws them, DeckEdgeSteps)
-                    if (!p.underHouse && !(p.onStreet && p.viaductBridge && !p.viaductFitted))
+                    // (none under a bridge over open space: no road is raised there, the land runs on under the deck;
+                    // 2026-12-18, Anders on ML test: a ridge along each side of the bridge, "gör slätt och fint")
+                    if (!p.underHouse && !(p.viaductBridge && !p.viaductFitted))
                         foreach (float tEnd in new[] { 0.6f, p.len - 0.6f })
                         {
                             if (tEnd == 0.6f ? p.joinA : p.joinB) continue;     // a bend, not a mouth
@@ -119,6 +121,11 @@ public partial class TvWorldBuilder
                             // straight wall of earth across the land beside the tunnel)
                             float mx = p.ax + p.ux * tEnd, mz = p.az + p.uz * tEnd;
                             float ra = p.wayA != null ? p.half + 40f : WingReach(p, tEnd, -1f), rb = p.wayB != null ? p.half + 40f : WingReach(p, tEnd, 1f);
+                            // (never on in under the deck of a bridge over open space: the land runs on under it, smooth;
+                            // 2026-12-18, Anders on ML test: the mouth of a tunnel at the bridge's end cut a ridge 40 m
+                            // along under the bridge)
+                            ra = Math.Min(ra, ToOpenDeck(mx, mz, p.uz, -p.ux, ra));
+                            rb = Math.Min(rb, ToOpenDeck(mx, mz, -p.uz, p.ux, rb));
                             if (!p.Slant) { AddStep(mx + p.uz * ra, mz - p.ux * ra, mx - p.uz * rb, mz + p.ux * rb, id, true, 0); continue; }
                             // (along the mouth at its slant, out to where the two mouths' lines would meet and straight on)
                             float la = Math.Min(ra, p.skewReach), lb = Math.Min(rb, p.skewReach), inA = tEnd == 0.6f ? 0.6f : -0.6f;
