@@ -3796,9 +3796,26 @@ public partial class TvWorldBuilder
                 Quad(a, b, c, d, 0.69f, 0f, -1f, 0f, dark);
                 if (k == 0) Face(a, b);
                 if (k == across - 1) Face(c, d);
-                if (i == 0 && !p.joinA) Face(d, a);
-                if (i == along - 1 && !p.joinB) Face(b, c);
+                if (i == 0 && !p.joinA) { Face(d, a); MouthRailing(p, d, a, top); }
+                if (i == along - 1 && !p.joinB) { Face(b, c); MouthRailing(p, b, c, top); }
             }
+    }
+
+    // A railing along a tunnel's mouth on the street over it, where the drop to the way out of the mouth is a metre or
+    // more (2026-12-18, Anders on ML test at 2866,1538: "alla tunnlar, om det är asfalt ovanpå som man kan springa på,
+    // så ska det vara staket", the same as the town's other railings, on a kerb). A bridge's mouths have its own
+    // (ViaductRailings).
+    void MouthRailing(TunnelPlan p, float[] a, float[] b, TvColor? top)
+    {
+        if (top != null || p.hill || p.underHouse || p.viaduct && !p.onStreet && p.viaductBridge) return;
+        float ax = a[0], az = a[2], bx = b[0], bz = b[2];
+        if (!Inside((ax + bx) / 2f, (az + bz) / 2f, 0f)) return;
+        float ya = StreetTop(p, ax, az) + 0.03f, yb = StreetTop(p, bx, bz) + 0.03f;
+        // (the drop: the floor just out of the mouth)
+        float mx = (ax + bx) / 2f, mz = (az + bz) / 2f, t = (mx - p.ax) * p.ux + (mz - p.az) * p.uz, out0 = t < p.len / 2f ? -1.2f : 1.2f;
+        float below = H(mx + p.ux * out0, mz + p.uz * out0);
+        if ((ya + yb) / 2f - below < 1f) return;
+        TownRailing(townBuiltMesh, ax, ya, az, bx, yb, bz, true);
     }
 
     // The bridges of a forest map (TvBridges.Forest): footbridges over streams and lakes, and the map's own bridges
@@ -3874,7 +3891,7 @@ public partial class TvWorldBuilder
             }
             return;
         }
-        TvColor deckC = old ? TvColor.Hex("#9d968a") : AsphaltA, rail = old ? TvColor.Hex("#b9b1a1") : TvColor.Hex("#3f5e48"),
+        TvColor deckC = old ? TvColor.Hex("#9d968a") : AsphaltA, rail = TvColor.Hex("#2a2b2d"),
             concrete = old ? TvColor.Hex("#a69d8c") : TvColor.Hex("#9a9893"), dark = TvColor.Hex("#3b3936");
         int parts = Math.Max(1, (int)Math.Ceiling(len / 1.5f));
         for (int p = 0; p < parts; p++)
@@ -3927,7 +3944,7 @@ public partial class TvWorldBuilder
         if (gap < 0.08f) return;
         bool old = Old, wood = (flags & TvBridges.Wood) != 0, fenced = (flags & TvBridges.Fenced) != 0, lake = (flags & TvBridges.OverWater) != 0;
         TvColor deck = wood ? TvColor.Hex("#8a6a48") : old ? TvColor.Hex("#9d968a") : AsphaltA, dark = wood ? TvColor.Hex("#5a4632") : TvColor.Hex("#3b3936");
-        TvColor rail = wood ? TvColor.Hex("#6b5038") : old ? TvColor.Hex("#b9b1a1") : TvColor.Hex("#3f5e48");
+        TvColor rail = wood ? TvColor.Hex("#6b5038") : TvColor.Hex("#2a2b2d");   // (the town's one railing colour, as on its walls; 2026-12-18, Anders)
         float y = DeckAt(x, z), up = wood ? 0.035f : 0.03f, down = wood ? 0.06f : 0.3f;
         void Face(float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2, float z2, float nx, float ny, float nz, TvColor col)
         {
