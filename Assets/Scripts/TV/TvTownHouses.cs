@@ -700,7 +700,7 @@ public partial class TvWorldBuilder
             }
         }
         if (pitched) PitchedRoof(m, o, roofCorners, detail);
-        else FlatRoof(m, o, detail);
+        else FlatRoof(m, o, detail, all);
     }
 
     // ---- Pictures on the walls and roofs (2026-11-25, Anders: more detail on the sprint houses) ----
@@ -1106,7 +1106,7 @@ public partial class TvWorldBuilder
     }
 
     // A flat roof with a low parapet round its edge towards the street
-    void FlatRoof(TvMesh m, HouseOutline o, int detail)
+    void FlatRoof(TvMesh m, HouseOutline o, int detail, HouseOutline[] all)
     {
         TvCityShapes.Palette col = o.colour;
         TvColor felt = Old ? TvColor.Hex("#b9a58a") : TvColor.Hex("#56595a");
@@ -1131,9 +1131,12 @@ public partial class TvWorldBuilder
         foreach (var ring in o.rings)
             foreach (HouseSeg sg in ring)
             {
-                if (sg.other > 0)
+                // Against a neighbour about as high or higher: no parapet on that side (2026-12-18, Anders: the
+                // two houses' parapets stood in the same place, and the edge flickered white and grey)
+                if (sg.other > 0 && all != null && sg.other - 1 < all.Length)
                 {
-                    HouseOutline n = sg.other - 1 < 0 ? null : null;
+                    HouseOutline n = all[sg.other - 1];
+                    if (n != null && n.top > y - 0.5f) continue;
                 }
                 float dx = sg.bx - sg.ax, dz = sg.bz - sg.az, len = (float)Math.Sqrt(dx * dx + dz * dz);
                 if (len < 0.05f) continue;

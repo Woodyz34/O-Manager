@@ -3554,7 +3554,15 @@ public partial class TvWorldBuilder
                 float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
                 float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
                 if (len < 0.2f) continue;
-                if (!Inside((ax + bx) / 2f, (az + bz) / 2f, 0f)) continue;
+                if (!Inside((ax + bx) / 2f, (az + bz) / 2f, 0f))
+                {
+                    // A tunnel's slab (the street over it) reaches out past its line into the next piece of the world: that
+                    // piece builds its own part of it too. Built only by the piece of the line's middle, the slab stopped at
+                    // the edge of that piece and left a hole in the bridge (2026-12-18, Anders on ML test at 2883,1510:
+                    // "genomskinligt lager"). Each part is built by the piece it lies in (SlantSlab, BentStructures).
+                    if (l.kind == 2 && q == 0 && input.town != null) OtherPieceSlab(l.w, c, concrete, dark);
+                    continue;
+                }
                 dx /= len; dz /= len;
                 float yaw = (float)Math.Atan2(-dz, dx);
                 int parts = Math.Max(1, (int)Math.Ceiling(len / 1.5f));
@@ -3596,7 +3604,10 @@ public partial class TvWorldBuilder
                         bool decked = sp != null && sp.deck != null;
                         if (decked) y = sp.deck.floor;
                         // Under a bridge deck: from the floor up to the deck, however tall (the street on its top)
-                        if (viaduct) Top = Math.Max(2.8f, sp.RoofAt((x - sp.ax) * sp.ux + (z - sp.az) * sp.uz) - 0.6f - y);
+                        // (up to under the slab and no higher: where the land rises to the deck by a mouth, a wall 2.8 m over it
+                        // stood up through the street as a block on the bridge; 2026-12-18, Anders on ML test: "inga tunnelväggar
+                        // ovanpå bron")
+                        if (viaduct) { Top = sp.RoofAt((x - sp.ax) * sp.ux + (z - sp.az) * sp.uz) - 0.6f - y; if (Top < 0.3f) continue; }
                         // (local z runs to the left of the way, as the roof's tilt)
                         float tl = viaduct ? sp.tilt * (sp.ux * dx + sp.uz * dz >= 0f ? 1f : -1f) : 0f;
                         var b = new TvShapeBuilder(random);
@@ -3670,6 +3681,18 @@ public partial class TvWorldBuilder
         }
     }
 
+    // The part of a tunnel's slab in this piece when its line's middle lies in another (TownStructures): the same tests
+    // as there, so a piece builds only what the line's own piece would have built here
+    void OtherPieceSlab(float lineW, float[] c, TvColor concrete, TvColor dark)
+    {
+        if (tunnelPlans.Exists(tp => tp.bent != null && tp.bent.line == c)) return;
+        TunnelPlan sp = InTunnel((c[0] + c[c.Length - 2]) / 2f, (c[1] + c[c.Length - 1]) / 2f, 0f);
+        if (sp == null || sp.sunk || sp.deck != null) return;
+        if (sp.Slant) { BentStructures(sp, concrete, dark); return; }
+        float W = sp.widened ? sp.half * 2f : TunnelWidth(lineW);
+        SlantSlab(sp, W / 2f + SlabWing, concrete, dark);
+    }
+
     // One stretch of a bent tunnel (TownStructures): its walls meet the next stretch's in the bends, each side's where
     // that side turns, and its slab reaches out to the corner
     void BentStructures(TunnelPlan p, TvColor concrete, TvColor dark)
@@ -3686,7 +3709,9 @@ public partial class TvWorldBuilder
             // (past a mouth's middle, out to the far corner of a slanted one: the floor at the mouth)
             if (p.Slant) on = Math.Max(0.5f, Math.Min(p.len - 0.5f, on));
             float y = H(p.ax + p.ux * on, p.az + p.uz * on);
-            float top = p.viaduct ? Math.Max(2.8f, p.RoofAt(t) - 0.6f - y) : 2.8f, tilt = p.viaduct ? p.tilt : 0f;
+            // (under a bridge: up to under the slab and no higher, TownStructures)
+            float top = p.viaduct ? p.RoofAt(t) - 0.6f - y : 2.8f, tilt = p.viaduct ? p.tilt : 0f;
+            if (top < 0.3f) continue;
             var b = new TvShapeBuilder(random);
             foreach (float s in new[] { -1f, 1f })
             {
