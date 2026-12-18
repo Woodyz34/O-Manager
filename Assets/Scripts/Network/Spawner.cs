@@ -225,12 +225,15 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
 
     
 
+    // A private map sent straight through the lobby by its owner (PrivateMaps, 2026-12-18)
     public void OnReliableDataProgress(NetworkRunner runner, PlayerRef player, ReliableKey key, float progress)
     {
+        PrivateMaps.OnDataProgress(player, key, progress);
     }
 
     public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ArraySegment<byte> data)
     {
+        PrivateMaps.OnDataReceived(player, key, data);
     }
 
     // True from the start of a network scene change until it is done: the chat and other pages that live on between
