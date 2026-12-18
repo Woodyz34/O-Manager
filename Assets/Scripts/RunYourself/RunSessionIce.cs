@@ -18,7 +18,7 @@ public partial class RunSession
 {
     // TEST (2026-12-18, Anders: "öka risken nu så jag kan testa det lätt", lower it again when done): the ice breaks
     // after some 15 s of running on it. For the release: false (once in about 50 minutes on the ice alone).
-    const bool IceTest = true;
+    const bool IceTest = false;   // user tested 2026-12-18: risk lowered
     static float IceRiskAlone => IceTest ? 1f / 15f : 1f / 3000f;   // a second, running on the ice alone
     const float HoleRadius = 0.9f;
     // The ice works for CrackTime (short crunches), the break's crunch starts so its plunge comes as the eyes hit the
@@ -637,9 +637,9 @@ public partial class RunSession
         if (hud == null) return;
         Image back = CourseUI.Panel("Ice bar", hud.transform, new Color(0.06f, 0.1f, 0.14f, 0.82f));
         iceBarRoot = back.gameObject;
-        CourseUI.Place(back.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(620f, 92f));
+        CourseUI.Place(back.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(620f, 108f));
         iceBarText = CourseUI.Text("Ice bar text", back.transform, "", 24, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
-        CourseUI.Place(iceBarText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -22f), new Vector2(600f, 36f));
+        CourseUI.Place(iceBarText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -12f), new Vector2(600f, 36f));   // text 60-96 px, bar 16-46 px: never on the bar
         Image slot = CourseUI.Panel("Ice bar slot", back.transform, new Color(0.02f, 0.04f, 0.06f, 0.9f));
         CourseUI.Place(slot.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(580f, 30f));
         Image fill = CourseUI.Panel("Ice bar fill", slot.transform, new Color(0.45f, 0.78f, 0.98f, 1f));
