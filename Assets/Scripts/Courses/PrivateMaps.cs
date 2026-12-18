@@ -80,6 +80,7 @@ public static class PrivateMaps
     static bool packing;
     static float packRetryAt;
     static readonly Dictionary<PlayerRef, (string id, float at)> sent = new Dictionary<PlayerRef, (string, float)>();
+    static readonly Dictionary<PlayerRef, int> lastProgress = new Dictionary<PlayerRef, int>();
 
     // Shown to the host when something went wrong, or null
     public static string HostProblem { get; private set; }
@@ -107,6 +108,14 @@ public static class PrivateMaps
             all = false;
             PlayerRef target = player.Object.StateAuthority;
             if (target == PlayerRef.None) continue;
+            // Still coming in or being built there (2026-12-18 review: a big map on a slow line took longer than
+            // ResendSeconds and was sent again from the start while the first one was still arriving): the clock
+            // starts again each time the player's progress moves
+            int progress = player.privateMapProgress;
+            if (sent.TryGetValue(target, out var going) && going.id == map.id && progress > 0
+                && (!lastProgress.TryGetValue(target, out int seen) || seen != progress))
+                sent[target] = (map.id, Time.unscaledTime);
+            lastProgress[target] = progress;
             if (sent.TryGetValue(target, out var last) && last.id == map.id && Time.unscaledTime - last.at < ResendSeconds) continue;
             try
             {
@@ -134,6 +143,7 @@ public static class PrivateMaps
         package = null;
         packageId = null;
         sent.Clear();
+        lastProgress.Clear();
     }
 
     static async void PackAsync(MapDefinition map)
@@ -253,6 +263,7 @@ public static class PrivateMaps
     static readonly Dictionary<PlayerRef, byte[]> received = new Dictionary<PlayerRef, byte[]>();
     static readonly Dictionary<PlayerRef, float> arriving = new Dictionary<PlayerRef, float>();   // 0..1
     static string building;          // "owner/id" being built
+    static int generation;           // goes up when the copies are thrown away: a build still running then is dropped
     static string triedKey;
 
     // What a guest sees while the map is on its way, or null
@@ -326,11 +337,14 @@ public static class PrivateMaps
     static async void BuildAsync(string ownerId, string key, Entry entry, byte[] source, byte[] picture)
     {
         building = key;
+        int started = generation;
         try
         {
             GuestStatus = "Building the host's private map ...";
             GuestProgress = 60;
             MapDefinition map = await Build(ownerId, entry, source, picture);
+            // The player left the lobby while it was being built (2026-12-18 review): not kept
+            if (started != generation) return;   // its folder goes with the next ForgetBorrowed or game start
             copies[key] = map;
             MapDefinition.Borrow(map);
             GuestStatus = null;
@@ -339,13 +353,14 @@ public static class PrivateMaps
         }
         catch (Exception e)
         {
+            if (started != generation) return;   // thrown away while it was built (its folder deleted under it)
             // The host sends it again after a while (ResendSeconds)
             GuestStatus = "Could not build the host's private map (" + e.Message + "). Waiting for it again ...";
             Debug.LogWarning("PrivateMaps: " + e);
         }
         finally
         {
-            building = null;
+            if (started == generation) building = null;
         }
     }
 
@@ -477,12 +492,19 @@ public static class PrivateMaps
     // or closes: the copies of other players' private maps are deleted
     public static void ForgetBorrowed()
     {
+        generation++;
+        building = null;
         copies.Clear();
         received.Clear();
         arriving.Clear();
         triedKey = null;
         GuestStatus = null;
         MapDefinition.ForgetBorrowed();
+        DeleteBorrowedFolder();
+    }
+
+    static void DeleteBorrowedFolder()
+    {
         try
         {
             if (Directory.Exists(BorrowedRoot)) Directory.Delete(BorrowedRoot, true);
@@ -505,6 +527,7 @@ public static class PrivateMaps
         packageId = null;
         packing = false;
         sent.Clear();
+        lastProgress.Clear();
         HostProblem = null;
         HostReady = false;
         ForgetBorrowed();
