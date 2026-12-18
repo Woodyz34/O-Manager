@@ -696,6 +696,7 @@ public partial class TvWorldBuilder
     {
         List<ViaductDeck> v = Viaducts();
         if (v == null) return;
+        WallSegments();
         foreach (ViaductDeck d in v)
         {
             // (a lone tunnel's roof is fitted to the street: the street round it stays as the town's heights have it,
@@ -725,6 +726,14 @@ public partial class TvWorldBuilder
                     // ML test at 2877,1531: a ramp of ground rose from the slope beside the street up to the deck's end,
                     // where the map has no line along the street's edge to stop it)
                     if (Base(layer.At(e, n)) != MapImport.WorldCell.Paved) continue;
+                    // (nor past a wall the map draws across the deck's end: the bridge ends there in a drop, and the street
+                    // beyond is the low one; 2026-12-18, Anders on ML test at 2888,1494: a steep slope of torn asphalt ran
+                    // down from the deck's end beside the bridge)
+                    float sEnd = s < k0 ? k0 : k1;
+                    float endX = (float)(d.ox + d.sx * sEnd + d.dx * across - input.centerE), endZ = (float)(d.oz + d.sz * sEnd + d.dz * across - input.centerN);
+                    float px = k % N - R, pz = k / N - R, pl = Math.Max(0.01f, (float)Math.Sqrt((px - endX) * (px - endX) + (pz - endZ) * (pz - endZ)));
+                    // (from a metre further out, so a corner standing on the wall itself counts as beyond it)
+                    if (AcrossWall(px + (px - endX) / pl, pz + (pz - endZ) / pl, endX, endZ)) continue;
                     float end = d.Height(s < k0 ? k0 : k1) - baseHeight, ramp = Math.Max(3f, Math.Min(20f, Math.Abs(end - F[k]) * 6f));
                     if (ds < ramp) F[k] = Lerp(end, F[k], Sm(0f, ramp, ds));
                     continue;
@@ -744,45 +753,151 @@ public partial class TvWorldBuilder
     {
         List<ViaductDeck> v = Viaducts();
         if (v == null || townBuiltMesh == null) return;
-        TvColor rail = Old ? TvColor.Hex("#b9b1a1") : TvColor.Hex("#3f5e48");
-        const float Step = 1.5f;
+        const float Step = 0.5f, Post = 1.5f;
         foreach (ViaductDeck d in v)
         {
             if (d.fitted || d.street || !d.bridge || d.knots.Count < 2) continue;
             float k0 = d.knots[0][0], k1 = d.knots[d.knots.Count - 1][0];
-            int parts = (int)Math.Ceiling((k1 - k0) / Step);
-            if (parts < 1 || parts > 1500) continue;
+            int count = (int)Math.Ceiling((k1 - k0) / Step) + 1;
+            if (count < 2 || count > 3000) continue;
+            // Only a deck near this piece
+            double me = d.ox + d.sx * (k0 + k1) / 2f, mn = d.oz + d.sz * (k0 + k1) / 2f;
+            if (Math.Abs(me - input.centerE) > R + (k1 - k0) / 2f + 10f || Math.Abs(mn - input.centerN) > R + (k1 - k0) / 2f + 10f) continue;
+            float deckTop(float s) => d.Height(s) - baseHeight;
             for (int side = 0; side < 2; side++)
-                for (int q = 0; q < parts; q++)
+            {
+                // The bridge's top at each half metre along it: from its middle out to where its asphalt ends (the slabs
+                // over its tunnels as they are built, or the deck's own ground at its height), so the railing stands on
+                // the asphalt's edge, not on the line between the tunnels' mouth corners (2026-12-18, Anders on ML test
+                // at 2887,1495: the railing zigzagged in and out beside the asphalt's edge)
+                var edge = new float[count];
+                var ok = new bool[count];
+                for (int q = 0; q < count; q++)
                 {
-                    float sa = k0 + q * Step, sb = Math.Min(k1, sa + Step);
-                    if (!d.Edges(sa, out float loA, out float hiA) || !d.Edges(sb, out float loB, out float hiB)) continue;
-                    float acA = side == 0 ? loA : hiA, acB = side == 0 ? loB : hiB;
-                    // Map metres to this piece's
-                    float ax = (float)(d.ox + d.sx * sa + d.dx * acA - input.centerE), az = (float)(d.oz + d.sz * sa + d.dz * acA - input.centerN);
-                    float bx = (float)(d.ox + d.sx * sb + d.dx * acB - input.centerE), bz = (float)(d.oz + d.sz * sb + d.dz * acB - input.centerN);
-                    float mx = (ax + bx) / 2f, mz = (az + bz) / 2f;
-                    if (!Inside(mx, mz, 0f)) continue;
+                    float s = Math.Min(k1, k0 + q * Step);
+                    if (!d.Edges(s, out float lo, out float hi)) continue;
+                    float mid = (lo + hi) / 2f, dir = side == 0 ? -1f : 1f, last = float.NaN;
+                    for (float o = 0f; o <= (hi - lo) / 2f + 4f; o += 0.1f)
+                    {
+                        float a = mid + dir * o;
+                        float x = (float)(d.ox + d.sx * s + d.dx * a - input.centerE), z = (float)(d.oz + d.sz * s + d.dz * a - input.centerN);
+                        if (!OnBridgeTop(d, x, z, s, a, deckTop(s))) { if (o > 0.5f) break; continue; }
+                        last = a;
+                    }
+                    if (float.IsNaN(last)) continue;
+                    edge[q] = last; ok[q] = true;
+                }
+                // Smoothed along a couple of metres, never more than a hand's breadth out past the asphalt
+                var at = new float[count];
+                for (int q = 0; q < count; q++)
+                {
+                    if (!ok[q]) continue;
+                    float sum = 0f; int n = 0;
+                    for (int w = -3; w <= 3; w++)
+                        if (q + w >= 0 && q + w < count && ok[q + w]) { sum += edge[q + w]; n++; }
+                    float m = sum / n;
+                    at[q] = side == 0 ? Math.Max(m, edge[q] - 0.1f) : Math.Min(m, edge[q] + 0.1f);
+                }
+                int per = Math.Max(1, (int)Math.Round(Post / Step));
+                for (int q = 0; q + per < count; q += per)
+                {
+                    if (!ok[q] || !ok[q + per]) continue;
+                    float sa = Math.Min(k1, k0 + q * Step), sb = Math.Min(k1, k0 + (q + per) * Step);
+                    float ax = (float)(d.ox + d.sx * sa + d.dx * at[q] - input.centerE), az = (float)(d.oz + d.sz * sa + d.dz * at[q] - input.centerN);
+                    float bx = (float)(d.ox + d.sx * sb + d.dx * at[q + per] - input.centerE), bz = (float)(d.oz + d.sz * sb + d.dz * at[q + per] - input.centerN);
+                    if (!Inside((ax + bx) / 2f, (az + bz) / 2f, 0f)) continue;
+                    // (no second railing on the map's own wall or fence along the edge, none across stairs going down off it)
                     float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
                     if (len < 0.05f) continue;
-                    // (no second railing on the map's own wall or fence along the edge, none across stairs going down off it;
-                    // a wall that only meets the edge, as the walls of a way under the bridge at its mouth, leaves it: the
-                    // railing runs on over the mouths too, 2026-12-18, Anders: "räcken längs båda kanterna hela vägen")
-                    float ya = d.Height(sa) - baseHeight, yb = d.Height(sb) - baseHeight;
-                    // (a wall of the map along the edge with its top under the deck, its foot down by the way under, holds
-                    // nothing up here: where the land a metre out lies well under the deck, the railing stays)
+                    float ya = deckTop(sa), yb = deckTop(sb);
+                    float mx = (ax + bx) / 2f, mz = (az + bz) / 2f;
                     float outX = mx + d.dx * (side == 0 ? -1.2f : 1.2f), outZ = mz + d.dz * (side == 0 ? -1.2f : 1.2f);
                     bool drop = (ya + yb) / 2f - H(outX, outZ) > 1.5f;
                     if (!drop && BlockingLineAlong(mx, mz, dx / len, dz / len, 0.9f) || StairDist(mx, mz) < 1f) continue;
-                    // A post at the start, the rails from post to post following the deck's slope (2026-12-18, Anders:
-                    // level pieces stepped up the ML test bridge and did not meet)
-                    var b = new TvShapeBuilder(random);
-                    b.Box(-0.04f, 0.0f, -0.04f, 0.04f, 1.05f, 0.04f, rail);
-                    townBuiltMesh.Add(b.Done(), ax, ya, az, 1f, 1f, 1f, (float)Math.Atan2(-dz, dx));
-                    Bar(townBuiltMesh, ax, ya + 1.04f, az, bx, yb + 1.04f, bz, 0.045f, 0.045f, 4, rail);
-                    Bar(townBuiltMesh, ax, ya + 0.52f, az, bx, yb + 0.52f, bz, 0.025f, 0.025f, 4, rail);
+                    TownRailing(townBuiltMesh, ax, ya, az, bx, yb, bz, true);
                 }
+            }
         }
+    }
+
+    // On a bridge's top at (x, z) (the piece's metres; s, a: along and across the deck): on the slab over one of its
+    // tunnels, or on the deck's own ground at its height
+    bool OnBridgeTop(ViaductDeck d, float x, float z, float s, float a, float top)
+    {
+        if (tunnelPlans != null)
+            foreach (TunnelPlan p in tunnelPlans)
+            {
+                if (!p.viaduct || p.sunk || p.deck != null) continue;
+                float dx = x - p.ax, dz = z - p.az, t = dx * p.ux + dz * p.uz, o = -dx * p.uz + dz * p.ux, edge = p.half + SlabWing;
+                if (Math.Abs(o) > edge) continue;
+                float s0 = p.SideFrom(o), s1 = p.SideTo(o);
+                if (p.joinA) s0 = Math.Min(s0, 0f);
+                if (p.joinB) s1 = Math.Max(s1, p.len);
+                if (t >= s0 && t <= s1) return true;
+            }
+        if (!d.Edges(s, out float lo, out float hi) || a < lo || a > hi) return false;
+        return x > -R - 2f && x < R + 2f && z > -R - 2f && z < R + 2f && H(x, z) > top - 0.5f;
+    }
+
+    // The town's railing (as on its walls, 2026-12-03): dark steel, a post at the start, two rails following the slope;
+    // on a bridge or a tunnel's top over a low kerb along the asphalt's edge (2026-12-18, Anders: "samma staket ... och
+    // som en liten murkant typ som sticker upp")
+    void TownRailing(TvMesh m, float ax, float ya, float az, float bx, float yb, float bz, bool kerb)
+    {
+        TvColor rail = TvColor.Hex("#2a2b2d");
+        float lift = kerb ? 0.15f : 0f;
+        if (kerb)
+        {
+            float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (len > 0.05f)
+            {
+                var run = new List<float[]> { new[] { ax, az, ya + lift, ya - 0.3f }, new[] { bx, bz, yb + lift, yb - 0.3f } };
+                WallRun(m, run, 0.14f, TvColor.Hex("#9a9893"));
+            }
+        }
+        Bar(m, ax, ya + lift, az, ax, ya + lift + 1.0f, az, 0.035f, 0.03f, 4, rail);
+        foreach (float up in new[] { 0.5f, 0.98f })
+            Bar(m, ax, ya + lift + up, az, bx, yb + lift + up, bz, 0.025f, 0.025f, 4, rail);
+    }
+
+    // The ground under a bridge deck (2026-12-18, Anders on ML test at 2875,1511: under the bridge was paving, the map's
+    // own bridge, between the light green on its one side and the white forest on the other; "det ska mjukt gå ihop de här
+    // olika höger och vänster sidan om bron"). The map shows only the bridge there, so the ground under it is what lies
+    // beside it on each side, along the way under: the near side's ground by each side, the two mixed in patches in the
+    // middle. Only on the low ground well under the deck; the bridge's own street keeps the map's.
+    byte UnderDeckCell(float x, float z, float y, byte cell)
+    {
+        List<ViaductDeck> v = Viaducts();
+        if (v == null) return cell;
+        double e = input.centerE + x, n = input.centerN + z;
+        foreach (ViaductDeck d in v)
+        {
+            if (d.fitted || d.street || !d.bridge) continue;
+            float s = d.S(e, n), a = d.Across(e, n);
+            if (!d.Edges(s, out float lo, out float hi) || a < lo - 2.5f || a > hi + 2.5f) continue;
+            if (d.Height(s) - baseHeight - y < 0.8f) continue;
+            byte A = SideCell(d, s, lo, -1f), B = SideCell(d, s, hi, 1f);
+            if (Base(A) == Base(B)) return A;
+            float f = (a - lo) / Math.Max(0.5f, hi - lo) + (TvRandom.Patches((x + ox) * 0.22f, (z + oz) * 0.22f) - 0.5f) * 0.7f;
+            return f < 0.5f ? A : B;
+        }
+        return cell;
+    }
+
+    // The ground beside a deck's edge, out from it along the way under (no house, no water, no paving of the bridge)
+    byte SideCell(ViaductDeck d, float s, float edge, float side)
+    {
+        byte last = MapImport.WorldCell.Forest;
+        for (float o = 1.5f; o <= 9f; o += 1.5f)
+        {
+            float a = edge + side * o;
+            double e = d.ox + d.sx * s + d.dx * a, n = d.oz + d.sz * s + d.dz * a;
+            byte c = layer.At(e, n);
+            int k = Base(c);
+            if (k == MapImport.WorldCell.Building || k == MapImport.WorldCell.Water) continue;
+            return c;
+        }
+        return last;
     }
 
     // A wall, fence or hedge of the map near (x, z) that runs along the way (ux, uz), not across it

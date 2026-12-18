@@ -2043,6 +2043,14 @@ public partial class TvWorldBuilder
                     : CellAt(x + (TvRandom.Noise(ax * 0.4f, az * 0.4f) - 0.5f) * ragged, z + (TvRandom.Noise(ax * 0.4f + 9f, az * 0.4f) - 0.5f) * ragged);
                 // Near an edge line of the map: the ground of the line's side the corner is on
                 if (eId != null && eId[k] >= 0 && Base(cell) != WorldCell.Building) cell = eCell[k];
+                // Under a bridge: the ground of its two sides, mixed (UnderDeckCell)
+                bool underDeck = false;
+                if (input.town != null && Base(cell) != WorldCell.Building)
+                {
+                    byte under = UnderDeckCell(x, z, F[k], cell);
+                    underDeck = under != cell;
+                    cell = under;
+                }
                 int kind = Base(cell);
                 // Water where the corner is inside the water's edge (the map's bank line where near; a bridge made
                 // from a path over water: water round its deck, not the zigzag land strip of the cells)
@@ -2115,6 +2123,8 @@ public partial class TvWorldBuilder
                     }
                     // The road over a tunnel and its causeway: paved right across, up to its walls (2026-11-24, Anders)
                     if (roadLevel != null && roadLevel[k] >= 0f) level = Math.Max(level, roadLevel[k]);
+                    // (under a bridge: paved only where its sides are)
+                    if (underDeck) level = Base(cell) == WorldCell.Paved ? Math.Max(level, 0.3f) : Math.Min(level, -0.3f);
                     paveLevel[k] = level;
                     if (level >= 0f && !pavedCorner[k])
                     {
