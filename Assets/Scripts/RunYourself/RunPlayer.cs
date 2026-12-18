@@ -258,7 +258,7 @@ public class RunPlayer : MonoBehaviour
                     }
                 }
             }
-            if (terrain.Blocked(ne, nn, Reach) || TunnelBlocks(e, n, ne, nn))
+            if (MapBlocked(ne, nn) || TunnelBlocks(e, n, ne, nn))
             {
                 // Slide along whatever is in the way: first a little to either side of the way the runner goes, then
                 // more, so a slanting wall or the corner of a gap's end leads the runner along and into the gap
@@ -280,7 +280,7 @@ public class RunPlayer : MonoBehaviour
                 ne = o.x + ox / d * r;
                 nn = o.y + oz / d * r;
             }
-            if (terrain.Blocked(ne, nn, Reach) || TunnelBlocks(e, n, ne, nn)) break;
+            if (MapBlocked(ne, nn) || TunnelBlocks(e, n, ne, nn)) break;
             // On whichever level there is nearest the runner's feet: on a bridge its deck, under it the ground
             LevelAt(ne, nn, world.GroundY(e, n, overTunnel), out overTunnel);
             double de = ne - e, dn = nn - n;
@@ -294,6 +294,16 @@ public class RunPlayer : MonoBehaviour
 
     // A free step from (e, n) turned away from the way the runner goes, shorter the more it turns, the smallest turn
     // first. At most 60 degrees: a runner going straight at a wall stops there (or slides north-south/east-west)
+    // What the map blocks (walls, fences, houses on its cells), but only for a runner down on the ground: up on a
+    // bridge's deck or a tunnel's roof, more than 2.5 m over the ground under it, the map's walls and houses below are
+    // not in the way. They made the runner slide aside at every one of them, slowed, running over the bridge
+    // (2026-12-18, Anders on ML test: "man puttas åt sidorna ... du tappar också lite fart när du knuffas")
+    bool MapBlocked(double te, double tn)
+    {
+        if (overTunnel && world != null && world.GroundY(e, n, true) - world.GroundY(te, tn) > 2.5f) return false;
+        return terrain.Blocked(te, tn, Reach);
+    }
+
     static readonly float[] SlideAngles = { 20f, -20f, 40f, -40f, 60f, -60f };
 
     bool Slide(ref double ne, ref double nn, float step)
@@ -303,15 +313,15 @@ public class RunPlayer : MonoBehaviour
             float a = a0 * Mathf.Deg2Rad, c = Mathf.Cos(a), s = Mathf.Sin(a);
             float dx = moveDirX * c + moveDirZ * s, dz = -moveDirX * s + moveDirZ * c;
             double te = e + dx * step * c, tn = n + dz * step * c;
-            if (terrain.Blocked(te, tn, Reach) || TunnelBlocks(e, n, te, tn)) continue;
+            if (MapBlocked(te, tn) || TunnelBlocks(e, n, te, tn)) continue;
             if (terrain.Crosses(e, n, te, tn, out _, out bool wall, out _) && wall) continue;
             ne = te;
             nn = tn;
             return true;
         }
         // Straight north-south or east-west, as before
-        if (!terrain.Blocked(ne, n, Reach) && !TunnelBlocks(e, n, ne, n)) { nn = n; return true; }
-        if (!terrain.Blocked(e, nn, Reach) && !TunnelBlocks(e, n, e, nn)) { ne = e; return true; }
+        if (!MapBlocked(ne, n) && !TunnelBlocks(e, n, ne, n)) { nn = n; return true; }
+        if (!MapBlocked(e, nn) && !TunnelBlocks(e, n, e, nn)) { ne = e; return true; }
         return false;
     }
 
