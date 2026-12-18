@@ -16,9 +16,9 @@ MonoBehaviour:
   displayName: Bergen
   mapType: sprint
   gridName: MapPackages/bergen/grid
-  minx: 1008.2764
-  miny: 1004.0799
-  maxx: 4598.2764
+  minx: 1008.276
+  miny: 1004.08
+  maxx: 4598.276
   maxy: 5644.08
   gridSize: 2
   rows: 2321

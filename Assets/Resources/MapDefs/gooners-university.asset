@@ -17,9 +17,9 @@ MonoBehaviour:
   mapType: sprint
   gridName: MapPackages/gooners-university/grid
   minx: 1008.448
-  miny: 1007.20905
+  miny: 1007.208
   maxx: 2302.448
-  maxy: 2661.209
+  maxy: 2661.208
   gridSize: 2
   rows: 828
   cols: 648
