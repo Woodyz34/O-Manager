@@ -307,7 +307,8 @@ public class RunSounds : MonoBehaviour
     public void SnowPack() { MakeSnow(); voice.PlayOneShot(Pick(snowPack), 1f); }
     public void SnowThrow() { MakeSnow(); voice.PlayOneShot(Pick(snowThrow), 0.7f); }
     // A hit heard from the place it happened (the thrower, or anyone near); level by distance
-    public void SnowHit(float level) { MakeSnow(); if (level > 0.02f) under.PlayOneShot(Pick(snowHit), Mathf.Clamp01(level)); }
+    // (2026-12-18, Anders: the ding was too quiet beside the person's "aj": through the voice's louder source now)
+    public void SnowHit(float level) { MakeSnow(); if (level > 0.02f) voice.PlayOneShot(Pick(snowHit), Mathf.Clamp01(level)); }
     // One of the town's people hit by your ball: "aj!", heard from where they stand. Recorded voices (2026-12-18,
     // Anders: the voices made by code sounded like robots, and no grumble after it): the short grunts and groans of the
     // voice recordings; a child is a woman's voice pitched up
@@ -338,9 +339,11 @@ public class RunSounds : MonoBehaviour
         if (clip == null) return;
         // Through a source of its own, like the other sounds of the race (2026-12-18, Anders heard nothing from the 3D
         // sound at the person's place): quieter the further off
-        if (people == null) people = Source(0.95f, RunSettings.Sound.Voice);
+        // (2026-12-18, Anders: far off it should be faint): full within 5 m, a quarter at 20 m, nearly nothing at 40 m
+        if (people == null) people = Source(0.75f, RunSettings.Sound.Voice);
         people.pitch = child ? Vary(1.35f, 0.05f) : Vary(1f, 0.05f);
-        people.PlayOneShot(clip, Mathf.Clamp(1f - distance / 50f, 0.2f, 1f));
+        float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
+        people.PlayOneShot(clip, Mathf.Max(0.03f, near * near));
     }
 
     // Hit by a ball yourself: close and loud
