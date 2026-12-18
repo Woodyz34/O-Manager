@@ -53,13 +53,18 @@ public class RunPeople : MonoBehaviour
     const float UpsetSeconds = 5f, FlinchSeconds = 0.7f;
     const float WalkPace = 1.3f;   // metres a second
     const float BooEvery = 2.6f;   // seconds between one person's "Bu!"
-    // A "Bu!" heard: distance (m), child, man. Set by the session (its sounds)
-    public Action<float, bool, bool> Booing;
+    // A "Bu!" heard: distance (m), child, man, the person's voice. Set by the session (its sounds)
+    public Action<float, bool, bool, int> Booing;
+
+    // The person's own voice (2026-12-18, Anders: a random voice for each person, but always the same one for that
+    // person): a fixed number from who they are, the sounds pick the clip and pitch from it
+    static int VoiceOf(Person p) => (p.index * 7919 + p.look * 104729 + Mathf.RoundToInt(p.home.x * 13f) * 31 + Mathf.RoundToInt(p.home.z * 17f)) & 0x7fffffff;
 
     // A ball that flew from a to b (scene): the first person it hits, if any; where (scene) and whether a child
-    public bool HitBy(Vector3 a, Vector3 b, out Vector3 where, out bool child, out bool man)
+    public bool HitBy(Vector3 a, Vector3 b, out Vector3 where, out bool child, out bool man, out int voice)
     {
         where = Vector3.zero;
+        voice = 0;
         child = man = false;
         Vector3 ab = b - a;
         foreach (List<Person> list in byPiece.Values)
@@ -87,6 +92,7 @@ public class RunPeople : MonoBehaviour
                 where = body;
                 child = small;
                 man = (p.look & 1) == 0;
+                voice = VoiceOf(p);
                 return true;
             }
         }
@@ -308,7 +314,7 @@ public class RunPeople : MonoBehaviour
             if (time - p.booAt > BooEvery)
             {
                 p.booAt = time + UnityEngine.Random.Range(0f, 0.8f);
-                Booing?.Invoke(Mathf.Sqrt(d2), p.kind == 2, (p.look & 1) == 0);
+                Booing?.Invoke(Mathf.Sqrt(d2), p.kind == 2, (p.look & 1) == 0, VoiceOf(p));
             }
         }
         else if (!close)
