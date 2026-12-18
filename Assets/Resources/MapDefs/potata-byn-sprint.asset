@@ -16,9 +16,9 @@ MonoBehaviour:
   displayName: "Pot\xE4ta byn sprint"
   mapType: sprint
   gridName: MapPackages/potata-byn-sprint/grid
-  minx: 1223.2893
+  minx: 1223.288
   miny: 1011.04
-  maxx: 2877.2893
+  maxx: 2877.288
   maxy: 2115.04
   gridSize: 2
   rows: 553
