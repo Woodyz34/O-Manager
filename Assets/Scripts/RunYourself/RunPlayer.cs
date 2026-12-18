@@ -56,6 +56,10 @@ public class RunPlayer : MonoBehaviour
     public float crouch;
     public float puppetSpeed;
     public bool puppetFallen;
+    // Through the ice (RunSessionIce): held still in the water or climbing out; the eyes lowered (metres), tipped down
+    // and rolled (degrees) from outside
+    public bool held;
+    public float eyeDrop, eyePitch, eyeRoll;
 
     // Mass start: where the other runners are (map metres), so nobody runs through anyone
     public readonly List<Vector2> others = new List<Vector2>();
@@ -148,7 +152,7 @@ public class RunPlayer : MonoBehaviour
     void Move(float dt)
     {
         int fwd = 0, side = 0;
-        bool keys = controlsOn && !Fallen && !inputOff;
+        bool keys = controlsOn && !Fallen && !inputOff && !held;
         if (keys)
         {
             if (KeyBinds.Held(KeyBinds.Act.RunForward)) fwd++;
@@ -191,7 +195,7 @@ public class RunPlayer : MonoBehaviour
             rate = 2f;
         }
         speed = Mathf.MoveTowards(speed, target, rate * dt);
-        if (Fallen) speed = 0f;
+        if (Fallen || held) speed = 0f;
         if (speed < 0.01f) return;
 
         // The way in small steps, so nothing thin is jumped over between two frames
@@ -517,7 +521,7 @@ public class RunPlayer : MonoBehaviour
     void Vertical(float dt)
     {
         if (landTimer > 0f) landTimer -= dt;
-        if (controlsOn && !Fallen && !airborne && !inputOff && landTimer <= 0f && KeyBinds.Down(KeyBinds.Act.Jump))
+        if (controlsOn && !Fallen && !held && !airborne && !inputOff && landTimer <= 0f && KeyBinds.Down(KeyBinds.Act.Jump))
         {
             airborne = true;
             manualJump = true;
@@ -549,7 +553,7 @@ public class RunPlayer : MonoBehaviour
 
     public void Fall(float seconds)
     {
-        if (Fallen) return;
+        if (Fallen || held) return;
         fallTimer = fallLength = seconds;
         speed = 0f;
         airborne = false;
@@ -564,7 +568,7 @@ public class RunPlayer : MonoBehaviour
     {
         if (fallTimer > 0f) fallTimer -= dt;
         if (stumbleTimer > 0f) stumbleTimer -= dt;
-        if (!controlsOn || Fallen || airborne || stumbleTimer > 0f) return;
+        if (!controlsOn || Fallen || held || airborne || stumbleTimer > 0f) return;
         float tired = 0.03f + fatigue;
         float down = 1f + Mathf.Clamp(-gradient, 0f, 0.5f) * 10f;
         float rough = ground.rough * ground.rough;
@@ -656,6 +660,9 @@ public class RunPlayer : MonoBehaviour
             height -= 0.85f * k;
             extraPitch += 38f * k;
         }
+        height -= eyeDrop;
+        extraPitch += eyePitch;
+        roll += eyeRoll;
         transform.position = world.ToScene(e, n, groundY + height);
         cam.transform.localRotation = Quaternion.Euler(Mathf.Clamp(pitch + extraPitch, -80f, 89f), yaw, -roll);
     }
