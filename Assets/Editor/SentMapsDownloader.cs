@@ -270,9 +270,41 @@ public class SentMapsDownloader : EditorWindow
         foreach (string key in map.keys)
         {
             if (onlyInfo && !key.EndsWith("-info.json", StringComparison.Ordinal)) continue;
-            JObject detail = JObject.Parse(await Get(http, root + "/" + map.player + "/items/" + Uri.EscapeDataString(key)));
-            File.WriteAllBytes(Path.Combine(folder, key), await Download(detail));
+            File.WriteAllBytes(Path.Combine(folder, key), await DownloadFile(http, root, map.player, key));
         }
+    }
+
+    // One file. A failed download is tried once more with a fresh link; if it still fails, the message says which file
+    // it was and whether it is still in the cloud (2026-12-18: "Download failed: 404 Not Found" said neither)
+    static async Task<byte[]> DownloadFile(HttpClient http, string root, string player, string key)
+    {
+        string item = root + "/" + player + "/items/" + Uri.EscapeDataString(key);
+        Exception first = null;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                return await Download(JObject.Parse(await Get(http, item)));
+            }
+            catch (Exception e)
+            {
+                first = first ?? e;
+                await Task.Delay(1500);
+            }
+        }
+        bool listed;
+        try
+        {
+            listed = (await Pages(http, root + "/" + player + "/items", "key")).Exists(f => (string)f["key"] == key);
+        }
+        catch
+        {
+            throw new Exception(key + ": " + first.Message);
+        }
+        if (!listed)
+            throw new Exception(key + " is no longer in the cloud: the sender changed or took back the map since you looked. Press Look again.");
+        throw new Exception(key + " is listed in the cloud, but its contents could not be fetched (" + first.Message.Split('\n')[0] +
+                            "). Most likely its upload was cut off: the sender can send the map again (Edit map, Save), then press Look again.");
     }
 
     void OnGUI()
@@ -413,7 +445,12 @@ public class SentMapsDownloader : EditorWindow
             }
             using (HttpResponseMessage response = await plain.SendAsync(request))
             {
-                if (!response.IsSuccessStatusCode) throw new Exception("Download failed: " + (int)response.StatusCode + " " + response.ReasonPhrase);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string body = await response.Content.ReadAsStringAsync();
+                    if (body.Length > 200) body = body.Substring(0, 200);
+                    throw new Exception("Download failed: " + (int)response.StatusCode + " " + response.ReasonPhrase + (body.Length > 0 ? ": " + body : ""));
+                }
                 return await response.Content.ReadAsByteArrayAsync();
             }
         }
