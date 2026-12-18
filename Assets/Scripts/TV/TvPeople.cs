@@ -14,10 +14,11 @@ public static partial class TvCityShapes
     public struct Joints
     {
         public float hipL, hipR, kneeL, kneeR, armL, armR, raiseL, raiseR, elbowL, elbowR, lean, headYaw, headPitch, rise;
+        public float foreInL, foreInR;   // the forearm leaned in toward the body from the upper arm's side (radians)
         public bool sit, phone, flag;
     }
 
-    public enum Act { Idle, Walk, Clap, Cheer, Wave, Phone, Sit, Jump }
+    public enum Act { Idle, Walk, Clap, Cheer, Wave, Phone, Sit, Jump, Fist, Boo }
     public const int Frames = 8;
 
     static readonly TvColor[] Skins =
@@ -87,6 +88,20 @@ public static partial class TvCityShapes
                 j.rise = -0.12f * crouch;
                 j.armL = j.armR = 2.6f - 0.6f * crouch; j.raiseL = j.raiseR = 0.4f; j.elbowL = j.elbowR = 0.3f;
                 j.lean = 0.15f * crouch; j.headPitch = -0.15f;
+                break;
+            case Act.Fist:
+                // Shaking a fist at someone (a snowball hit them, 2026-12-18, Anders): the upper arm forward and a little
+                // out to the side, the elbow bent about a right angle, the forearm straight up, so the fist is in front of
+                // the shoulder at the height of the face, jerking; the other arm hanging
+                j.armR = 1.15f + 0.08f * s2; j.raiseR = 0.28f; j.elbowR = 1.85f + 0.22f * s2; j.foreInR = 0.28f;
+                j.armL = 0.12f; j.raiseL = 0.08f; j.elbowL = 0.3f;
+                j.lean = 0.08f; j.headPitch = 0.05f; j.kneeL = 0.08f; j.kneeR = 0.12f;
+                break;
+            case Act.Boo:
+                // Hands cupped to the mouth, leaning into a long "Bu!"
+                j.armL = j.armR = 0.95f; j.raiseL = j.raiseR = 0.55f;
+                j.elbowL = j.elbowR = 2.45f; j.foreInL = j.foreInR = 1.25f;
+                j.lean = 0.06f + 0.04f * s2; j.headPitch = -0.12f + 0.05f * s2; j.kneeL = j.kneeR = 0.08f;
                 break;
             default:
                 // Standing: shifting the weight, looking about, the arms hanging easy
@@ -197,13 +212,13 @@ public static partial class TvCityShapes
 
             float arm = i == 0 ? j.armL : j.armR, raise = i == 0 ? j.raiseL : j.raiseR, elbow = i == 0 ? j.elbowL : j.elbowR;
             V3 sh = r.chest + bodyUp * (rest.shoulder[i].y - rest.chest.y) + new V3(rest.shoulder[i].x, 0f, 0f);
-            V3 Dir(float swing)
+            V3 Dir(float swing, float out_)
             {
                 float fy = -(float)Math.Cos(swing + j.lean), fz = (float)Math.Sin(swing + j.lean);
-                return new V3(side * Math.Abs(fy) * (float)Math.Sin(raise) + side * 0.06f, fy * (float)Math.Cos(raise), fz).Normalized;
+                return new V3(side * Math.Abs(fy) * (float)Math.Sin(out_) + side * 0.06f, fy * (float)Math.Cos(out_), fz).Normalized;
             }
-            V3 el = sh + Dir(arm) * body.upper;
-            V3 fd = Dir(arm + elbow);
+            V3 el = sh + Dir(arm, raise) * body.upper;
+            V3 fd = Dir(arm + elbow, raise - (i == 0 ? j.foreInL : j.foreInR));
             V3 wr = el + fd * body.fore;
             r.shoulder[i] = sh; r.elbow[i] = el; r.wrist[i] = wr; r.hand[i] = wr + fd * body.handLen;
         }

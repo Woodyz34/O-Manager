@@ -25,6 +25,7 @@ Shader "O-Manager/TvAtlasLit"
         _FogStart ("Fog start (m)", Float) = 45
         _FogEnd ("Fog end (m)", Float) = 230
         _Fade ("Cross-fade (1 = shown)", Float) = 1
+        _Snow ("Snow (run-yourself winter)", Range(0,1)) = 0
     }
     SubShader
     {
@@ -63,6 +64,7 @@ Shader "O-Manager/TvAtlasLit"
         float _FogStart;
         float _FogEnd;
         float _Fade;
+        half _Snow;
         // The trees' levels of detail (RunTrees, 2026-11-26): x where this level starts, y over how many metres
         // before that it comes in, z where it ends, w over how many metres before that it goes (0 = no such end);
         // _TvLodCenter.xy: the runner, from whom the distances are counted
@@ -346,6 +348,28 @@ Shader "O-Manager/TvAtlasLit"
             {
                 half v = TvSurfaceGrain(IN.worldPos, IN.tvDepth);
                 c *= 1.0 + v * 0.75 * _Surface;
+            }
+            // Winter (run yourself, Snow; 2026-12-17, Anders): the leafy trees bare (their leaves gone, the twigs stay),
+            // the green undergrowth and the litter under the snow, and snow lying on whatever faces up: the needles of the
+            // pines and spruces, stones, cliffs, roofs and the tops of walls
+            if (_Snow > 0.001)
+            {
+                bool gone = (tile > 6.5 && tile < 13.5) || (tile > 15.5 && tile < 17.5) || (tile > 18.5 && tile < 19.5)
+                            || (tile > 32.5 && tile < 33.5) || (tile > 35.5 && tile < 37.5) || (tile > 38.5 && tile < 40.5);
+                if (gone) clip(-1.0);
+                float3 sn = normalize(IN.worldNormal);
+                float patch = saturate(0.5 + 0.7 * TvNoise(IN.worldPos * 0.9 + 13.0));
+                bool needles = (tile > 4.5 && tile < 6.5) || (tile > 17.5 && tile < 18.5);
+                float cover = needles ? smoothstep(-0.15, 0.55, sn.y) * (0.45 + 0.55 * patch) * 0.9
+                            : bark ? max(smoothstep(0.45, 0.9, sn.y) * 0.8,
+                                         // snow blown onto the trunks' windward side in patches, not only on top
+                                         // (2026-12-17, Anders: "trädstammarna kan också vara lite snöiga ... på sidan")
+                                         smoothstep(0.05, 0.6, dot(sn.xz, float2(-0.6, 0.8)))
+                                         * smoothstep(0.5, 0.72, TvNoise(IN.worldPos * float3(1.6, 0.7, 1.6) + 3.0)) * 0.85)
+                            : smoothstep(0.35, 0.8, sn.y) * patch;
+                if (tile > 12.5 && tile < 15.5) cover = max(cover, 0.35);   // twigs and dead twigs: frosted
+                float3 snowC = float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 3.1));
+                c = lerp(c, snowC, saturate(cover * _Snow * 1.2));
             }
             o.Albedo = c;
             o.Foliage = (tile >= 4.5 && tile < 19.5) || (tile >= 32.5 && tile < 34.5) || (tile >= 35.5 && tile < 37.5) || (tile >= 39.5 && tile < 40.5) ? 1.0 : 0.0;

@@ -22,14 +22,14 @@ public static class HostSettings
         public int movesPerLeg;         // Move a control mode: controls every player can move on every leg
     }
 
-    // The defaults the user asked for: start and finish on every leg, all runners at the finish, the first three at
-    // the TV controls, half as long TV shots as in 1.0.4 and a little faster running on TV
+    // The defaults the user asked for: start and finish on every leg, the first five at the start and at the finish
+    // (2026-12-17, Anders; was all), the first three at the TV controls, half as long TV shots as in 1.0.4 and a little faster running on TV
     public static Values Defaults => new Values
     {
         tvStartEveryLeg = true,
         tvFinishEveryLeg = true,
-        tvFinishShown = 0,
-        tvStartShown = 0,
+        tvFinishShown = 5,
+        tvStartShown = 5,
         tvControlShown = 3,
         tvShotPercent = 50,
         tvSpeedTenths = 18,
@@ -53,7 +53,20 @@ public static class HostSettings
     {
         get
         {
-            if (mine == null) mine = Decode(PlayerPrefs.GetString(PrefKey, ""));
+            if (mine == null)
+            {
+                Values v = Decode(PlayerPrefs.GetString(PrefKey, ""));
+                // Once (2026-12-17): the old default "All" at the start and finish becomes the new default, top 5
+                if (PlayerPrefs.GetInt(PrefKey + ".Top5", 0) == 0)
+                {
+                    if (v.tvStartShown == 0) v.tvStartShown = 5;
+                    if (v.tvFinishShown == 0) v.tvFinishShown = 5;
+                    PlayerPrefs.SetInt(PrefKey + ".Top5", 1);
+                    PlayerPrefs.SetString(PrefKey, Encode(v));
+                    PlayerPrefs.Save();
+                }
+                mine = v;
+            }
             return mine.Value;
         }
         set

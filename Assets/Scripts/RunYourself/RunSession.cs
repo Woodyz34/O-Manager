@@ -20,6 +20,7 @@ public partial class RunSession : MonoBehaviour
     // Metres from the punching unit (the flag) that punch it. Was 0.6 m: easy to run past a control without the punch
     // (2026-11-24, Anders: about 2 m so a control is not missed)
     const float PunchReach = 2f;
+    const float PunchHeight = 3.5f;
     const float SampleEvery = 0.25f;    // seconds between GPS points
 
     public static bool On => (ExtraModes.Is(ExtraMode.RunYourself) || ExtraModes.Is(ExtraMode.RunMass)) && RelayRace.Active == null;
@@ -256,6 +257,7 @@ public partial class RunSession : MonoBehaviour
         player.Moved = CheckPunch;
         // Online everyone runs at the same speed, so the mass start is fair and the replays line up
         if (Online) player.gameSpeed = RunSettings.GameSpeed;
+        OwnHandColours();
         handMap = RunMap.Create(player, mapDef, points, mainMask);
         handMap.transform.SetParent(transform, true);
         EnsureListener();
@@ -310,7 +312,8 @@ public partial class RunSession : MonoBehaviour
                      + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunBack, 0)) + " " + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunRight, 0));
         string one(KeyBinds.Act act) => KeyBinds.Name(KeyBinds.Get(act, 0));
         return run + ": run    Mouse: look    " + one(KeyBinds.Act.Jump) + ": jump    " + one(KeyBinds.Act.MapUpDown) + ": map up/down    "
-               + one(KeyBinds.Act.RunFacts) + ": speed and ground\n"
+               + one(KeyBinds.Act.RunFacts) + ": speed and ground"
+               + (ExtraModes.Snow ? "    " + one(KeyBinds.Act.Snowball) + ": snowball (make, then throw with it or the map key)" : "") + "\n"
                + "With the map up: scroll to zoom, hold " + one(KeyBinds.Act.MapMove) + " to move it, " + one(KeyBinds.Act.MapTurnLeft) + " / "
                + one(KeyBinds.Act.MapTurnRight) + " to turn it, " + one(KeyBinds.Act.MapNextLeg) + " / " + one(KeyBinds.Act.MapPreviousLeg)
                + " for the next / previous leg";
@@ -439,6 +442,7 @@ public partial class RunSession : MonoBehaviour
         }
 
         long p0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (ExtraModes.Snow) SnowTick(dt, phase == Phase.Running && !menuOpen);
         player.Tick(dt);
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
         // only when its piece of forest is built, and a runner already standing there, or not moving, then still punches
@@ -526,6 +530,9 @@ public partial class RunSession : MonoBehaviour
         {
             world.Flag(i, out double fe, out double fn);
             if (SegmentDistance(fe, fn, ae, an, be, bn) > PunchReach) continue;
+            // On the same level as the flag (2026-12-17, Anders: the finish under a tunnel was punched from the bridge
+            // 20 m above): a ball round the flag, not a column up through the bridge
+            if (Mathf.Abs(player.FeetY - world.GroundY(fe, fn)) > PunchHeight) continue;
             if (i == lastPunched) continue;
             bool finish = i == world.FlagCount - 1;
             // Only the control the runner is on the way to counts: running past another control of the course (control
@@ -970,6 +977,7 @@ public partial class RunSession : MonoBehaviour
             catch (System.Exception e) { Debug.LogWarning("RunSession: no DNF route (" + e.Message + ")"); }
         }
         SceneManager.sceneLoaded -= OnSceneLoaded;
+        SnowStop();
         if (Active == this) Active = null;
         PauseTwoDPhysics(false);
         RouteAnalysis.RealTimer = null;

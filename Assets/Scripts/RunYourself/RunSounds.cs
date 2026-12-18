@@ -141,6 +141,7 @@ public class RunSounds : MonoBehaviour
     public void Footstep(RunTerrain.Surface surface, float strength)
     {
         float loud = Mathf.Clamp(0.45f + 0.55f * strength, 0.25f, 1f);
+        if (ExtraModes.Snow && SnowStep(surface, loud)) { Breathing(); return; }
         AudioClip clip;
         float pitch, volume = loud, extra = 0f;
         AudioClip layer = null;
@@ -168,7 +169,12 @@ public class RunSounds : MonoBehaviour
             under.PlayOneShot(layer, Vary(extra * loud, 0.2f));
         }
 
-        // The breath follows the steps: in over a few steps, out over a few, fewer steps the harder the work
+        Breathing();
+    }
+
+    // The breath follows the steps: in over a few steps, out over a few, fewer steps the harder the work
+    void Breathing()
+    {
         stepsInBreath++;
         int stepsPerHalf = effortNow > 0.7f ? 2 : effortNow > 0.35f ? 3 : 4;
         if (stepsInBreath >= stepsPerHalf || (breathIn && stepsInBreath >= stepsPerHalf - 1 && effortNow > 0.85f))
@@ -181,6 +187,7 @@ public class RunSounds : MonoBehaviour
 
     public void Land(RunTerrain.Surface surface)
     {
+        if (ExtraModes.Snow && SnowStep(surface, 1f)) return;
         AudioClip[] set = surface == RunTerrain.Surface.Road || surface == RunTerrain.Surface.Paved || surface == RunTerrain.Surface.Rock ? landHard
                         : surface == RunTerrain.Surface.Path || surface == RunTerrain.Surface.Forest || surface == RunTerrain.Surface.Sand ? landDirt : landGrass;
         AudioClip clip = Pick(set);
@@ -233,6 +240,207 @@ public class RunSounds : MonoBehaviour
         voice.pitch = Vary(1.05f, 0.05f);
         voice.PlayOneShot(clip, 0.55f);
     }
+
+    // ---- Snow (RunSessionSnow, 2026-12-17): made by SnowSounds, no recordings ----
+    AudioClip[] snowPack, snowThrow, snowHit, snowGotHit, snowSteps, packedSteps, iceSteps;
+
+    void MakeSnow()
+    {
+        if (snowPack == null) snowPack = Made("snow pack", 3, i => SnowSounds.Pack3(SnowSounds.PackChoice, i));
+        if (snowHit == null) snowHit = Made("snow hit", 2, i => SnowSounds.Hit2(SnowSounds.HitChoice, i));
+        if (snowGotHit == null) snowGotHit = Made("snow got hit", 2, i => SnowSounds.GotHit2(SnowSounds.GotHitChoice, i));
+        if (snowThrow != null) return;
+        // The throw: a short whoosh
+        snowThrow = Made("snow throw", 2, i =>
+        {
+            var r = new System.Random(4200 + i);
+            int len = (int)(Rate * 0.3f);
+            var d = new float[len];
+            float lp = 0f, lp2 = 0f;
+            for (int s = 0; s < len; s++)
+            {
+                float t = (float)s / len, env = Mathf.Sin(Mathf.PI * t) * Mathf.Sin(Mathf.PI * t);
+                lp += ((float)r.NextDouble() * 2f - 1f - lp) * (0.08f + 0.25f * t);
+                lp2 += (lp - lp2) * 0.5f;
+                d[s] = (lp - lp2) * env * 0.9f;
+            }
+            return d;
+        });
+    }
+
+    // Steps in snow and on ice (2026-12-17, Anders: snow should sound like snow, in the forest and in town)
+    void MakeSnowSteps()
+    {
+        if (snowSteps != null) return;
+        snowSteps = Made("snow step", 8, i => SnowSounds.Step3(SnowSounds.StepChoice, false, i));
+        packedSteps = Made("packed snow step", 8, i => SnowSounds.Step3(SnowSounds.StepChoice, true, i));
+        iceSteps = Made("ice step", 6, i => SnowSounds.IceStep2(SnowSounds.IceChoice, i));
+    }
+
+    // A step when the world is under snow; false when the surface has no snow sound
+    bool SnowStep(RunTerrain.Surface surface, float loud)
+    {
+        MakeSnowSteps();
+        switch (surface)
+        {
+            case RunTerrain.Surface.Water:
+                // Frozen stream or lake: a dull knock and a little snow
+                steps.pitch = Vary(1f, 0.06f);
+                steps.PlayOneShot(Pick(iceSteps), Vary(loud * 0.5f, 0.12f));
+                return true;
+            case RunTerrain.Surface.Road: case RunTerrain.Surface.Paved: case RunTerrain.Surface.Path: case RunTerrain.Surface.Rock:
+                steps.pitch = Vary(1f, 0.07f);
+                steps.PlayOneShot(Pick(packedSteps), Vary(loud * 0.5f, 0.12f));
+                return true;
+            default:
+                steps.pitch = Vary(surface == RunTerrain.Surface.Thicket ? 0.9f : 1f, 0.07f);
+                steps.PlayOneShot(Pick(snowSteps), Vary(loud * 0.5f, 0.12f));
+                if (surface == RunTerrain.Surface.Thicket || (surface == RunTerrain.Surface.Rough && random.NextDouble() < 0.35))
+                {
+                    under.pitch = Vary(1f, 0.1f);
+                    under.PlayOneShot(Pick(brush), Vary(0.5f * loud, 0.2f));
+                }
+                return true;
+        }
+    }
+
+    public void SnowPack() { MakeSnow(); voice.PlayOneShot(Pick(snowPack), 1f); }
+    public void SnowThrow() { MakeSnow(); voice.PlayOneShot(Pick(snowThrow), 0.7f); }
+    // A hit heard from the place it happened (the thrower, or anyone near); level by distance
+    // (2026-12-18, Anders: the ding was too quiet beside the person's "aj": through the voice's louder source now)
+    public void SnowHit(float level) { MakeSnow(); if (level > 0.02f) voice.PlayOneShot(Pick(snowHit), Mathf.Clamp01(level)); }
+    // One of the town's people hit by your ball: "aj!", heard from where they stand. Recorded voices (2026-12-18,
+    // Anders: the voices made by code sounded like robots, and no grumble after it): the short grunts and groans of the
+    // voice recordings; a child is a woman's voice pitched up
+    static AudioClip[] ouchMan, ouchWoman;
+    // A few sources taken in turn (2026-12-18 review: one shared source's pitch, set for the next person, also bent the
+    // voice of the one still sounding)
+    readonly AudioSource[] people = new AudioSource[4];
+    int nextPerson;
+
+    AudioSource PersonSource(float pitch)
+    {
+        int i = nextPerson;
+        for (int k = 0; k < people.Length; k++)
+        {
+            int j = (nextPerson + k) % people.Length;
+            if (people[j] == null || !people[j].isPlaying) { i = j; break; }
+        }
+        nextPerson = (i + 1) % people.Length;
+        if (people[i] == null) people[i] = Source(0.75f, RunSettings.Sound.Voice);
+        people[i].pitch = pitch;
+        return people[i];
+    }
+
+    // A person's own clip and pitch from their voice number: the same every time for that person (2026-12-18, Anders:
+    // the same person must not change voice), different people get different clips and a slightly different pitch
+    static AudioClip VoiceClip(AudioClip[] clips, int voice) => clips == null || clips.Length == 0 ? null : clips[voice % clips.Length];
+    static float VoicePitch(int voice) => 0.94f + 0.03f * ((voice / 11) % 5);
+
+    public void Ouch(float distance, bool child, bool man, int voice)
+    {
+        if (ouchMan == null)
+        {
+            var men = new List<AudioClip>();
+            men.AddRange(Load("grunt_man1", 1)); men.AddRange(Load("grunt_man2", 1));
+            foreach (string n in new[] { "groan_man1_3", "groan_man2_2", "groan_man2_3" })
+            {
+                AudioClip c = Resources.Load<AudioClip>("RunSounds/" + n);
+                if (c != null) men.Add(c);
+            }
+            var women = new List<AudioClip>();
+            foreach (string n in new[] { "groan_woman2_1", "groan_woman2_2", "groan_woman2_3", "groan_woman1_3" })
+            {
+                AudioClip c = Resources.Load<AudioClip>("RunSounds/" + n);
+                if (c != null) women.Add(c);
+            }
+            ouchMan = men.ToArray();
+            ouchWoman = women.ToArray();
+        }
+        AudioClip clip = VoiceClip(child || !man ? ouchWoman : ouchMan, voice);
+        if (clip == null) return;
+        // Through a source of its own, like the other sounds of the race (2026-12-18, Anders heard nothing from the 3D
+        // sound at the person's place): quieter the further off
+        // (2026-12-18, Anders: far off it should be faint): full within 5 m, a quarter at 20 m, nearly nothing at 40 m
+        AudioSource person = PersonSource((child ? 1.35f : 1f) * VoicePitch(voice));
+        float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
+        person.PlayOneShot(clip, Mathf.Max(0.03f, near * near));
+    }
+
+    // One you hit boos at you when you pass again (2026-12-18, Anders: "Bu!"): recordings in Resources/RunSounds,
+    // boo_man_1.. / boo_woman_1.. (up to 10 each; voices made by code sounded like robots). Quieter the further off
+    static AudioClip[] booMan, booWoman;
+
+    public void Boo(float distance, bool child, bool man, int voice)
+    {
+        if (booMan == null) { booMan = Load("boo_man", 10); booWoman = Load("boo_woman", 10); }
+        // (2026-12-18: Anders recorded "Bu!" himself; the woman's are his lighter ones pitched up a little)
+        bool high = child || !man, borrowed = high && booWoman.Length == 0;
+        AudioClip clip = VoiceClip(high && !borrowed ? booWoman : booMan, voice);
+        if (clip == null) return;
+        AudioSource person = PersonSource((child ? 1.2f : 1f) * (borrowed ? 1.2f : 1f) * VoicePitch(voice));
+        float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
+        person.PlayOneShot(clip, Mathf.Max(0.03f, near * near) * 0.8f);
+    }
+
+    // ---- Ice (RunSessionIce, 2026-12-18, Anders: "det knakar jättemycket och sen så bara puff!") ----
+    // Recorded sounds (Oculus Audio Pack: glass, wood creaks, water) worked with sound made in code: cracks that run
+    // through the ice with the lake's falling "pew", groaning ice, the break, splashes and the water round you
+    static AudioClip[] iceCracks, iceBreaks, icePlunges, iceSplashes;
+    static AudioClip iceWater;
+    AudioSource ice, iceBreak, water;
+
+    void MakeIce()
+    {
+        if (iceCracks != null) return;
+        iceCracks = Load("ice_crack", 5);
+        icePlunges = Load("ice_plunge", 1);
+        iceBreaks = Load("ice_break", 1);
+        iceSplashes = Load("ice_splash", 3);
+        iceWater = Resources.Load<AudioClip>("RunSounds/ice_water_loop");
+        if (ice == null) ice = Source(0.9f, RunSettings.Sound.Steps);
+        // The break on a source of its own, at its own pitch (2026-12-18 review: a crack or splash of another runner on
+        // the shared source bent its pitch, and so moved the plunge away from hitting the water)
+        if (iceBreak == null) iceBreak = Source(0.9f, RunSettings.Sound.Steps);
+    }
+
+    // level: 1 under the own feet, less for another runner further off
+    public void IceCrack(float level) { MakeIce(); Play(ice, Pick(iceCracks), level, 0.15f); }
+    // (2026-12-18, Anders chose: crunching that builds to the top, then a soft plunge and bubbles; no bangs.) The break
+    // clip's plunge is BreakPlunge seconds in: started that long before the eyes reach the water
+    public const float BreakPlunge = 1.9f;
+    public void IceBreak(float level) { MakeIce(); Play(iceBreak, Pick(iceBreaks), level, 0f); }
+    // Into the water without the crunch before it (an open hole, or another runner far off)
+    public void IcePlunge(float level) { MakeIce(); Play(ice, Pick(icePlunges), level, 0.05f); }
+    // Off the ice in time: the crunch stops
+    public void IceHush() { if (ice != null) ice.Stop(); if (iceBreak != null) iceBreak.Stop(); }
+    public void IceSplash(float level) { MakeIce(); Play(ice, Pick(iceSplashes), level * 0.7f, 0.12f); }
+
+    void Play(AudioSource a, AudioClip clip, float level, float spread)
+    {
+        if (a == null || clip == null || level < 0.02f) return;
+        a.pitch = Vary(1f, spread);
+        a.PlayOneShot(clip, Mathf.Clamp01(level));
+    }
+
+    // In the water: lapping round you while you are in (0 = out)
+    public void InWater(float level)
+    {
+        MakeIce();
+        if (water == null)
+        {
+            if (iceWater == null) return;
+            water = Source(0.6f, RunSettings.Sound.Steps);
+            water.clip = iceWater;
+            water.loop = true;
+        }
+        water.mute = level <= 0.01f;
+        if (level > 0.01f && !water.isPlaying) water.Play();
+        if (level <= 0.01f && water.isPlaying) water.Stop();
+    }
+
+    // Hit by a ball yourself: close and loud
+    public void SnowGotHit() { MakeSnow(); under.PlayOneShot(Pick(snowGotHit), 1f); }
 
     public void Punch() => Beep(punch);
     public void Finish() => Beep(finish);

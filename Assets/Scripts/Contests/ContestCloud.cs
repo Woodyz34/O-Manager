@@ -310,6 +310,15 @@ public static class ContestCloud
         return ((int?)output["finished"] ?? 0, (long?)output["lastAt"] ?? 0L);
     }
 
+    // My heartbeat (2026-12-16): answers how many players have sent one in the last 3 minutes (Contests.js "online")
+    // My heartbeat (in a multiplayer lobby or race, or not); answers how many players are in a lobby right now, or -1
+    // from a script published before 2026-12-17 (it counts everyone, which is not what the menu shows)
+    public static async Task<int> OnlineAsync(bool inLobby)
+    {
+        JObject output = await Call("online", new { lobby = inLobby });
+        return (int?)output["lobby"] ?? -1;
+    }
+
     public static async Task<List<ContestPaid>> ClaimAsync()
     {
         JObject output = await Call("claim", null);

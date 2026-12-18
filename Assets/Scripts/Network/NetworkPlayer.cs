@@ -324,6 +324,18 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public Vector2 run3dMapAt { get; set; }     // the map point in the middle of the sheet (zoomed and dragged)
     [Networked] public float run3dMapSize { get; set; }     // how far the map is zoomed out
     [Networked] public int run3dPunched { get; set; }
+    // Snow (RunSessionSnow, 2026-12-17): snowballs thrown (a count; each new one is drawn by everyone from where it
+    // left the hand, map metres east, north and height, with its speed), and the snowballs that hit someone (a count,
+    // and the PlayerId of the runner hit)
+    [Networked] public int run3dBall { get; set; }
+    [Networked] public Vector3 run3dBallFrom { get; set; }
+    [Networked] public Vector3 run3dBallSpeed { get; set; }
+    [Networked] public int run3dHit { get; set; }
+    [Networked] public int run3dHitWho { get; set; }
+    // Ice (RunSessionIce, 2026-12-18): the holes this runner broke in the ice this race (map metres east, north), the
+    // newest last; kept by everyone until the race ends
+    [Networked, Capacity(8)] public NetworkArray<Vector2> run3dHoles => default;
+    [Networked] public int run3dHoleCount { get; set; }
     // Per leg (index 1 = start to control 1): the route picked and the points (RouteChoiceGame.WriteLeg / ReadLeg)
     [Networked, Capacity(52)] public NetworkArray<int> choiceLegs => default;
 
@@ -585,7 +597,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         WatchForStuckStart();
         if (Time.unscaledTime < nextSpotCheck) return;
         nextSpotCheck = Time.unscaledTime + 0.5f;
-        if (ActiveScene.Name != "Lobby") return;
+        if (ActiveScene.Name != "Lobby")
+        {
+            KeepRaceForWatchers();
+            return;
+        }
         Vector3 spot = LobbySpot(Runner, Runner.LocalPlayer);
         if ((transform.position - spot).sqrMagnitude < 0.01f) return;
         // Someone before us left: step into the free place
@@ -593,6 +609,41 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         if (trail != null) trail.Clear();
         agentMovement.NetPosition = spot;
         transform.position = spot;
+    }
+
+    // A player who joins while the race is on watches it (Spectator), and needs the race's course, which the host put on
+    // its player in the lobby. When that host has left during the race (2026-12-17, Anders: the Monday relay, whose
+    // first player in is the host and often leaves after running a leg), nobody had the course any more and the watcher
+    // waited for it for ever. The new host (Photon's master client) now puts its own copy of the race on its player.
+    float nextRaceKeep;
+
+    void KeepRaceForWatchers()
+    {
+        if (spectator || Runner == null || !Runner.IsSharedModeMasterClient || Runner.GameMode == GameMode.Single) return;
+        if (Time.unscaledTime < nextRaceKeep) return;
+        nextRaceKeep = Time.unscaledTime + 2f;
+        CourseData course = CourseLibrary.Current;
+        if (course == null) return;
+        bool courseThere = false, modesThere = false;
+        foreach (NetworkPlayer p in All())
+        {
+            if (p == this || p.Object == null || !p.Object.IsValid) continue;
+            if (p.lobbyGameMode.Length > 0 && p.lobbyCourse.Length > 0) courseThere = true;
+            if ((p.competitionModes & ExtraModes.KnownBit) != 0) modesThere = true;
+        }
+        if (!courseThere)
+        {
+            string text = course.ToLobbyString();
+            if (lobbyCourse != text) SetLobbyCourseText(text);
+            string mode = gameMode.Length > 0 ? gameMode : GameModes.YourRunners;
+            if (lobbyGameMode != mode) lobbyGameMode = mode;
+            // A private map (2026-12-18 review): watchers are told so, instead of waiting for it as a shared map for ever
+            MapDefinition map = MapDefinition.FindExact(course.mapId);
+            string owner = PrivateMaps.IsMine(map) ? CloudCourses.PlayerId : map != null && map.isBorrowed ? "private" : "";
+            if (lobbyMapOwner.ToString() != owner) lobbyMapOwner = owner;
+        }
+        if (!modesThere && (competitionModes & ExtraModes.KnownBit) == 0 && ExtraModes.Known)
+            competitionModes = (int)ExtraModes.Active | ExtraModes.KnownBit;
     }
 
     public override void Render()
@@ -1231,6 +1282,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             raceDisqualified = false;
             run3dFlags = 0;
             run3dPunched = 0;
+            run3dHoleCount = 0;
             ClearRelayResults();
             hasGuessedImposter = false;
             imposterGuess = PlayerRef.None;

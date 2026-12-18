@@ -56,6 +56,9 @@
 //   relaySubmit { id, name, seconds }   the Monday Relay (2026-11-29): my team's time when it finished the last leg.
 //                                id "m2026-11-30_relay-forest" or "..._relay-sprint"; from 21:00 that Monday (Swedish
 //                                time) until 3 hours after the day ends; once per player. Counts in the world ranking.
+//   online                       (2026-12-16) I am playing: my heartbeat; answers how many players have sent one in
+//                                the last ONLINE_MS (the main menu shows "5 players online"). Kept in private custom
+//                                data "online", key "players": { <playerId>: last heartbeat ms }
 //   relayStatus { id }           how many teams of that Monday Relay have finished, and when the last one did (the
 //                                main menu shows "Completed" when it is over)
 //
@@ -151,6 +154,7 @@ module.exports = async ({ params, context, logger }) => {
     case "rankHistory": return await rankHistory(api, context, payload);
     case "relaySubmit": return await relaySubmit(api, context, me, payload, now);
     case "relayStatus": return await relayStatus(api, context, payload);
+    case "online": return await online(api, context, me, payload, now);
     default: throw new Error("Unknown action " + action);
   }
 };
@@ -1005,4 +1009,45 @@ async function relayStatus(api, context, payload) {
     lastAt = Math.max(lastAt, e.at || 0);
   }
   return { id, finished, lastAt, startsAt: relayStartOf(id) };
+}
+
+// ---- Players online (2026-12-16, the user: "5 people online" on the New competition card) ----
+// Each game sends a heartbeat every minute while it runs; a player counts as online for ONLINE_MS after the last one.
+const ONLINE_MS = 3 * 60 * 1000;
+
+// payload.lobby: the player is in a multiplayer lobby or race right now (2026-12-17, Anders: "jag vill bara se hur
+// många som är inne i en lobby, inte totalt online"). Each player's entry is { t: last heartbeat ms, l: 1 in a lobby };
+// an older entry is the time alone (not in a lobby). The answer: online (everyone) and lobby (those in a lobby).
+async function online(api, context, me, payload, now) {
+  const inLobby = !!(payload && payload.lobby);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const item = await getItem(api, context.projectId, "online", "players");
+    let players = {};
+    if (item) {
+      const value = typeof item.value === "string" ? JSON.parse(item.value) : item.value;
+      if (value && typeof value === "object") players = value;
+    }
+    const fresh = {};
+    for (const key of Object.keys(players)) {
+      const p = players[key];
+      const t = typeof p === "number" ? p : p && typeof p.t === "number" ? p.t : 0;
+      if (now - t < ONLINE_MS) fresh[key] = typeof p === "number" ? { t: p, l: 0 } : { t: t, l: p.l ? 1 : 0 };
+    }
+    fresh[me] = { t: now, l: inLobby ? 1 : 0 };
+    const count = Object.keys(fresh).length;
+    let lobby = 0;
+    for (const key of Object.keys(fresh)) if (fresh[key].l) lobby++;
+    try {
+      const body = { key: "players", value: fresh };
+      if (item && item.writeLock) body.writeLock = item.writeLock;
+      await api.setPrivateCustomItem(context.projectId, "online", body);
+      return { online: count, lobby: lobby };
+    } catch (err) {
+      const status = err && err.response ? err.response.status : 0;
+      if (status !== 409 && status !== 412) throw err;
+      await new Promise(r => setTimeout(r, 50 + Math.random() * 150));
+    }
+  }
+  // Busy: the count without my own heartbeat written is still right enough
+  return { online: 0, lobby: -1 };
 }

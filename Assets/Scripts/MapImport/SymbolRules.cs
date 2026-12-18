@@ -47,7 +47,7 @@ namespace MapImport
         //    edges (hedges, walls, fences) run straight along them instead of the zigzag of the 2 m cells.
         // 7 (2026-11-24): forest maps: a road close beside a cliff, fence or shore it does not cross is no longer cut
         //    off by it (GridBuilder.OpenPathsAlongLines; the road over the water at Delsjön).
-        public const int RulesVersion = 21;  // 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
+        public const int RulesVersion = 23;  // 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
 
         // Stairs: up (and on the flat) as quick as a road (Anders, 2026-11-20: running up stairs is quick), down slowly.
         // Which way is down is worked out from the heights when the grid is loaded (StairsSlopes).
@@ -141,6 +141,8 @@ namespace MapImport
             if (s.oldNumbers) return ForOld(s, sprint);
             string name = (s.name ?? "").ToLowerInvariant();
             int m = s.major, minor = s.minor;
+            int byName = MajorByName(s);
+            if (byName > 0) m = byName;
             bool area = s.kind == SymbolKind.Area;
             bool line = s.kind == SymbolKind.Line;
             bool point = s.kind == SymbolKind.Point;
@@ -338,11 +340,61 @@ namespace MapImport
             return new TerrainRule(TerrainRole.SlowLine, 0.35f);
         }
 
+        // The ISOM 2017 number a point or line symbol's own name leaves no doubt about, whatever number the map gave it;
+        // 0 when the name says nothing sure. 2026-12-16, a tester on "MEGA Karta HJG till Storsjöstran" (an OOM map with
+        // a club's own numbering: 203 "Sten", 510 "Stängsel", 107 "Punkthöjd", 515 "Minsta hus", 521 "Röse"): every
+        // stone became a rocky pit (ISOM 2017 203) and every fence a power line (510) in 3D and in the map picture.
+        // A fence has slanted ticks on one side; a power line straight ticks across, on both sides; the name tells.
+        public static int MajorByName(MapSymbol s)
+        {
+            if (s == null || string.IsNullOrEmpty(s.name)) return 0;
+            string n = s.name.ToLowerInvariant();
+            bool Has(params string[] words)
+            {
+                foreach (string w in words) if (n.Contains(w)) return true;
+                return false;
+            }
+            if (s.kind == SymbolKind.Line)
+            {
+                if (Has("kraftledning", "power line", "powerline", "kraftlinje", "kraftlina"))
+                    return Has("stor", "major", "kraftig", "hög") ? 511 : 510;
+                if (Has("stängsel", "staket", "fence", "gjerde") && !Has("genomgång", "passage", "crossing", "överg"))
+                {
+                    if (Has("raser", "ruin")) return 517;
+                    if (Has("högt", "hög ", "opasserb", "high", "impassable", "uncrossable")) return 518;
+                    return 516;
+                }
+                return 0;
+            }
+            if (s.kind != SymbolKind.Point) return 0;
+            // A pit, a hollow or a cave is never a stone, whatever stone words it has ("stengrop")
+            if (Has("grop", "pit", "grotta", "cave", "sänka", "hollow", "depression")) return 0;
+            if (Has("lutning", "streck", "slope", "tick")) return 0;
+            if (Has("röse", "cairn", "varde")) return 526;
+            if (Has("torn", "tower")) return Has("högt", "hög ", "high") ? 524 : 525;
+            if (Has("brunn", "well")) return 311;
+            if (Has("ruin")) return 523;
+            if (Has("hus", "byggnad", "building", "hytt", "stuga", "lada", "bod")) return 521;
+            if (Has("punkthöjd", "knoll", "kulle", "höjd (minim")) return Has("avlång", "elongated", "long") ? 110 : 109;
+            if (Has("blockterräng", "boulder field", "stenfält")) return 208;
+            if (Has("stenig", "stony")) return 210;
+            if (Has("blockgrupp", "boulder cluster", "stengrupp")) return 207;
+            if (Has("sten", "boulder", "block") && !Has("mur", "wall", "vägg"))
+            {
+                if (Has("jättestor", "gigantic", "jättesten")) return 205;
+                if (Has("stor", "large", "big") && !Has("mellanstor", "medium")) return 205;
+                return 204;
+            }
+            return 0;
+        }
+
         // The ISOM 2017 number of a symbol. Maps drawn with the old numbering (ISOM 2000, and the line and point
         // symbols ISSOM 2007 shares with it) are translated, so the game's map reading sees every map the same way.
         public static int Isom2017Major(MapSymbol s)
         {
             if (s == null) return 0;
+            int byName = MajorByName(s);
+            if (byName > 0) return byName;
             if (!s.oldNumbers) return s.major;
             string name = (s.name ?? "").ToLowerInvariant();
             switch (s.major)

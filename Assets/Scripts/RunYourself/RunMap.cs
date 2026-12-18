@@ -43,6 +43,9 @@ public class RunMap : MonoBehaviour
     float minSize, maxSize;
 
     static Mesh cube, capsule, cylinder;
+    // The own runner's hands as the others see it in a mass start (2026-12-18, Anders: the same hand everywhere): skin,
+    // sleeve and cuff, set by RunSession before Create
+    public static Color Skin = new Color32(0xe0, 0xb1, 0x8f, 255), Sleeve = new Color32(0x24, 0x3b, 0x2c, 255), Band = new Color32(0xe8, 0x74, 0x2a, 255);
     static Material skinMaterial;
 
     public static RunMap Create(RunPlayer player, MapDefinition map, List<CoursePoint> points, int cullingMask)
@@ -73,7 +76,7 @@ public class RunMap : MonoBehaviour
         mapCam = new GameObject("Run map camera").AddComponent<Camera>();
         mapCam.transform.SetParent(transform, false);
         mapCam.orthographic = true;
-        mapCam.cullingMask = mask & ~(1 << HandLayer);
+        mapCam.cullingMask = mask & ~(1 << HandLayer) & ~(1 << 28);   // not the live GPS tracks (RunGps.GpsLayer)
         mapCam.clearFlags = CameraClearFlags.SolidColor;
         mapCam.backgroundColor = Color.white;
         mapCam.nearClipPlane = 0.01f;
@@ -148,8 +151,7 @@ public class RunMap : MonoBehaviour
         hand.SetParent(parent, false);
         float side = right ? 1f : -1f;
         hand.localPosition = HandSpot(right);
-        Color skin = new Color32(0xe0, 0xb1, 0x8f, 255);
-        Color sleeve = new Color32(0x24, 0x3b, 0x2c, 255), band = new Color32(0xe8, 0x74, 0x2a, 255);
+        Color skin = Skin, sleeve = Sleeve, band = Band;
 
         // The fingers are behind the sheet and not seen: only the thumb shows on the front (2026-11-19, Anders)
         // The palm and the wrist outside the edge, the arm going down and out of sight
@@ -306,6 +308,17 @@ public class RunMap : MonoBehaviour
         }
     }
 
+    // The part of the screen the hand is drawn in (live GPS split view, RunGps), and whether it is drawn at all
+    public void SetViewport(Rect rect, bool on)
+    {
+        if (handCam == null) return;
+        handCam.rect = rect;
+        handCam.enabled = on;
+    }
+
+    // A snowball in the hand (RunSessionSnow): the map can't be raised, and the map key throws instead
+    public bool blockUp;
+
     public void SetUp(bool up)
     {
         Up = up;
@@ -320,7 +333,7 @@ public class RunMap : MonoBehaviour
     {
         if (input)
         {
-            if (KeyBinds.Down(KeyBinds.Act.MapUpDown)) SetUp(!Up);
+            if (KeyBinds.Down(KeyBinds.Act.MapUpDown) && !(blockUp && !Up)) SetUp(!Up);
             if (Up)
             {
                 float scroll = Input.mouseScrollDelta.y;
@@ -414,6 +427,12 @@ public class RunMap : MonoBehaviour
             Vector3 north = needle.parent.InverseTransformVector(onScreen);
             if (north.x * north.x + north.y * north.y > 1e-12f) needle.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(-north.x, north.y) * Mathf.Rad2Deg);
         }
+    }
+
+    // The hands and the map out of sight for a while (in the water, through the ice)
+    public void ShowHands(bool on)
+    {
+        if (rig != null && rig.gameObject.activeSelf != on) rig.gameObject.SetActive(on);
     }
 
     public void Hide()

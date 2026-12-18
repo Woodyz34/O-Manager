@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using TMPro;
 
 // How long a tail the replays draw behind each runner (2026-12-10, the user: the whole tail covers the screen in a
 // normal replay; 1 minute by default, changeable, or none). Route choices views always show the whole leg.
@@ -24,6 +25,28 @@ public static class ReplayTail
         }
     }
 
+    // A slider for the tail, its length written over it (2026-12-17, Anders: a slider instead of the button that went
+    // round the choices one click at a time). The same steps as before: none, 15 s ... 10 min, whole; 1 min at start.
+    public static RectTransform Control(Transform parent, float height, float width, float textSize, System.Action changed)
+    {
+        RectTransform box = CourseUI.Rect("Tail", parent);
+        CourseUI.Column(box.gameObject, 0, new RectOffset(4, 4, 0, 0));
+        CourseUI.Size(box, height, width);
+        TextMeshProUGUI label = CourseUI.Text("Tail text", box, Label, textSize, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
+        CourseUI.Size(label, height * 0.45f);
+        UnityEngine.UI.Slider slider = CourseUI.SliderControl("Tail slider", box, 0f, Options.Length - 1, Index, true, v =>
+        {
+            int i = Mathf.Clamp(Mathf.RoundToInt(v), 0, Options.Length - 1);
+            if (i == Index) return;
+            PlayerPrefs.SetInt(Key, i);
+            PlayerPrefs.Save();
+            label.text = Label;
+            changed?.Invoke();
+        });
+        CourseUI.Size(slider, height * 0.55f);
+        return box;
+    }
+
     public static void Next()
     {
         PlayerPrefs.SetInt(Key, (Index + 1) % Options.Length);
@@ -31,10 +54,14 @@ public static class ReplayTail
     }
 
     // The first point to draw: the points reached no longer than the tail ago. 'from' is the first point of the
-    // runner's piece, 'last' the last point reached; 'whole' draws everything (Route choices).
-    public static int FirstIndex(List<float> times, int from, int last, float clock, bool whole)
+    // runner's piece, 'last' the last point reached; 'whole' draws everything (Route choices). The tail is in race
+    // seconds: 'gamePerUnit' is how many race seconds one unit of 'times' is (2026-12-17, Anders: "tailen med bara 15
+    // sekunder visar typ 3 minuter ... jag vill räkna sekunderna som går på tävlingen": the in-race replay keeps real
+    // seconds, 20 race seconds each, and its 15 s tail was 5 race minutes).
+    public static int FirstIndex(List<float> times, int from, int last, float clock, bool whole, float gamePerUnit = 1f)
     {
         float tail = Options[Index];
+        if (tail > 0f && gamePerUnit > 0f) tail /= gamePerUnit;
         if (whole || tail < 0f) return from;
         if (tail == 0f) return Mathf.Max(from, last);   // just the newest point, so the line reaches the runner
         float cut = clock - tail;

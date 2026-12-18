@@ -70,11 +70,22 @@ public class TvGardens
         foreach (int r in list)
         {
             WorldArea a = rings[r];
-            if (kind != WorldAreaKind.None && a.kind != kind) continue;
+            if (kind != WorldAreaKind.None ? a.kind != kind : !Closing(a.kind)) continue;
             if (x < a.minE || x > a.maxE || z < a.minN || z > a.maxN) continue;
             if (In(a.xy, x, z)) count += a.hole ? -1 : 1;
         }
         return count > 0;
+    }
+
+    // The kinds Inside(None) means: a house, a garden, out of bounds (not the impassable vegetation and water kept since
+    // RulesVersion 23, which only open the cells beside them)
+    static bool Closing(WorldAreaKind k) => k == WorldAreaKind.Garden || k == WorldAreaKind.OutOfBounds || k == WorldAreaKind.House;
+
+    // Whether the map keeps outlines of this kind at all
+    public bool Has(WorldAreaKind kind)
+    {
+        foreach (WorldArea a in rings) if (a.kind == kind) return true;
+        return false;
     }
 
     static bool In(float[] xy, float x, float z)
@@ -90,7 +101,7 @@ public class TvGardens
     }
 
     // Metres to the nearest outline (of either kind), up to the given distance (more: that distance)
-    public float EdgeDist(double e, double n, float within)
+    public float EdgeDist(double e, double n, float within, WorldAreaKind kind = WorldAreaKind.None)
     {
         float best = within, x = (float)e, z = (float)n;
         int i0 = Col(e - within), i1 = Col(e + within), j0 = Row(n - within), j1 = Row(n + within);
@@ -102,6 +113,7 @@ public class TvGardens
                 foreach (int r in list)
                 {
                     WorldArea a = rings[r];
+                    if (kind != WorldAreaKind.None && a.kind != kind) continue;
                     if (x < a.minE - best || x > a.maxE + best || z < a.minN - best || z > a.maxN + best) continue;
                     float[] xy = a.xy;
                     int c = xy.Length / 2;

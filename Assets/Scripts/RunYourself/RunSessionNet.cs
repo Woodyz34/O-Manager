@@ -11,6 +11,8 @@ using UnityEngine;
 public partial class RunSession
 {
     const int FlagMapUp = 1, FlagFallen = 2, FlagAir = 4, FlagReady = 8, FlagRightHand = 16;
+    // Snow (2026-12-18): bent down making a snowball, a ball in the hand, the ice cracking, in the water, climbing out
+    const int FlagPack = 32, FlagBall = 64, FlagIceCrack = 128, FlagInIce = 256, FlagClimb = 512;
 
     class Remote
     {
@@ -22,6 +24,8 @@ public partial class RunSession
         public RelayTrack track;
         public float finishedFor = -1f;   // seconds since this runner came in (mass start)
         public Vector2 leave;             // the way it walks off after the finish
+        // What the figure shows of falls, the ice and snowballs (eased here, from the runner's flags)
+        public float fall, sink, climb = -1f, pack, aim, throwT = -1f, struggle;
     }
 
     readonly Dictionary<NetworkPlayer, Remote> remotes = new Dictionary<NetworkPlayer, Remote>();
@@ -101,7 +105,7 @@ public partial class RunSession
                 }
             }
             local.run3dPunched = inOrder;
-            local.run3dFlags = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0);
+            local.run3dFlags = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
         }
 
         if (Time.unscaledTime >= nextPlayerScan)
@@ -151,13 +155,47 @@ public partial class RunSession
             int flags = r.player.run3dFlags;
             r.figure.readMode = (flags & FlagMapUp) != 0 ? 1 : 0;
             r.figure.mapHand = (flags & FlagRightHand) != 0 ? 1 : -1;
-            r.figure.tired = Mathf.MoveTowards(r.figure.tired, (flags & FlagFallen) != 0 ? 1f : 0f, dt * 6f);
+            r.figure.tired = 0f;
+            SpecialPose(r, flags, dt);
             r.figure.Pose(at3.x, at3.y, at3.z, moved, at3 + Vector3.up * 1000f, 0f, dt, (ahead - ground) / 2f, (flags & FlagAir) != 0 ? 0.6f : 0f);
             // Far away runners are not drawn (the forest hides them anyway)
             float far = Vector2.Distance(r.shown, new Vector2((float)player.e, (float)player.n));
             // The runner watched is not drawn: the camera is in its head
             r.figure.SetVisible(far < world.ViewDistance && r.player != watching);
         }
+    }
+
+    // Falls, the ice and snowballs on another runner (2026-12-18, Anders: "det ska se snyggt ut i multiplayer")
+    void SpecialPose(Remote r, int flags, float dt)
+    {
+        // A fall: down in a third of a second, up again a little slower when it is over
+        bool fallen = (flags & FlagFallen) != 0;
+        r.fall = Mathf.MoveTowards(r.fall, fallen ? 1f : 0f, dt * (fallen ? 3.2f : 2.6f));
+        // The ice: down fast into the water; climbing out over ClimbTime: up on the belly, then onto the feet
+        bool inIce = (flags & FlagInIce) != 0, climbing = (flags & FlagClimb) != 0;
+        if (climbing) r.climb = r.climb < 0f ? 0f : Mathf.Min(1f, r.climb + dt / ClimbTime);
+        else if (!inIce) r.climb = -1f;
+        float sink = inIce ? 1f : 0f, lying = 0f;
+        if (r.climb >= 0f)
+        {
+            float c = r.climb;
+            sink = 1f - Mathf.SmoothStep(0f, 1f, c / 0.6f);
+            lying = c < 0.6f ? Mathf.SmoothStep(0f, 1f, c / 0.6f) : 1f - Mathf.SmoothStep(0f, 1f, (c - 0.6f) / 0.4f);
+            r.sink = sink;
+        }
+        else r.sink = Mathf.MoveTowards(r.sink, sink, dt * (inIce ? 2.6f : 3f));
+        r.struggle += dt * (inIce ? 4f : 0f);
+        // Snowballs: bent down for snow, a ball held up, the throw (started when the ball is seen leaving)
+        r.pack = Mathf.MoveTowards(r.pack, (flags & FlagPack) != 0 ? 1f : 0f, dt * 5f);
+        r.aim = Mathf.MoveTowards(r.aim, (flags & FlagBall) != 0 && r.throwT < 0f ? 1f : 0f, dt * 5f);
+        if (r.throwT >= 0f) { r.throwT += dt / 0.4f; if (r.throwT > 1f) r.throwT = -1f; }
+        r.figure.fall = Mathf.Max(r.fall, lying);
+        r.figure.sink = r.sink;
+        r.figure.struggle = r.struggle;
+        r.figure.pack = r.pack;
+        r.figure.aim = r.aim;
+        r.figure.throwT = r.throwT;
+        if (r.sink > 0.01f || r.fall > 0.01f || lying > 0.01f) r.figure.readMode = 0;
     }
 
     // Mass start: a runner who is in punches the finish, stands bent over getting the breath back, walks off and is

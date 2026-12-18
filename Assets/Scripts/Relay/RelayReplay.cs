@@ -644,15 +644,8 @@ public class RelayReplayView : MonoBehaviour
             Apply();
         });
         CourseUI.Size(slider, 58, 300);
-        Button tailButton = null;
-        tailButton = CourseUI.Button("Tail", panel.transform, ReplayTail.Label, CourseUI.ButtonKind.Light, () =>
-        {
-            ReplayTail.Next();
-            CourseUI.SetButtonText(tailButton, ReplayTail.Label);
-            Apply();
-        }, 20);
-        CourseUI.Size(tailButton, 58, 190);
-        HoverTip.Add(tailButton, "How long a tail each runner draws behind them in the replay: none, 15 s up to 10 min, or the whole route. Route choices always show the whole leg.");
+        RectTransform tailButton = ReplayTail.Control(panel.transform, 58, 190, 18, Apply);
+        HoverTip.Add(tailButton, "Drag: how long a tail each runner draws behind them in the replay, from none through 15 s up to 10 min to the whole route. Route choices always show the whole leg.");
         followButton = CourseUI.Button("Follow runner", panel.transform, "Follow runner: OFF", CourseUI.ButtonKind.Light, ToggleFollow, 20);
         CourseUI.Size(followButton, 58, 250);
         HoverTip.Add(followButton, "The map follows your runner, zoomed in. Off: the whole leg on the screen.");
@@ -828,7 +821,7 @@ public class RelayReplayView : MonoBehaviour
             int last = from - 1;     // the last point reached
             while (last + 1 <= to && track.times[last + 1] <= at) last++;
             int count = last - from + 1;
-            int first = count > 0 ? ReplayTail.FirstIndex(track.times, from, last, at, routesOnly) : from;
+            int first = count > 0 ? ReplayTail.FirstIndex(track.times, from, last, at, routesOnly, PackRunning.GameSecondsPerSecond) : from;
             int drawn = count > 0 ? last - first + 1 : 0;
             LineRenderer line = lines[k];
             line.positionCount = Mathf.Max(0, drawn);

@@ -9,3 +9,7 @@ Taken from github.com/facebookincubator/Meta-open-sound (corpora/oculus-audio-pa
 The credit is shown in the game in the "3D settings" window (RunSounds.Credit).
 The breathing and the beeps are made in code. Recorded breaths can be added as breath_man_1 .. breath_man_10 and
 breath_woman_1 .. breath_woman_10 (one whole breath, in and out, per file).
+
+Ice (2026-12-18): ice_crack_*, ice_groan_*, ice_break_1, ice_splash_*, ice_water_loop are made from the same pack
+(GLASBrk glass breaks, WOODFric creaks, WOODImpt wood drop, WATRBubl bubbles, WATRLap lapping; pitched, filtered and
+mixed) with cracks, "pew" ice chirps and splashes made in code. The boo_* voices are the user's own recording.

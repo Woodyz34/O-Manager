@@ -34,6 +34,20 @@ public class LoadingScreenUI : MonoBehaviour
 
     void OnEnable()
     {
+        // Over everything else on the screen (2026-12-17, Anders: the leaderboard and an old back arrow showed on top
+        // of the loading page in the race scene, whose own page had a lower sorting order than the race's windows)
+        // A page that is a part of the race's own window gets a canvas of its own, drawn above the rest of it
+        Canvas canvas = GetComponent<Canvas>();
+        if (canvas == null && GetComponentInParent<Canvas>() != null)
+        {
+            canvas = gameObject.AddComponent<Canvas>();
+            if (GetComponent<GraphicRaycaster>() == null) gameObject.AddComponent<GraphicRaycaster>();
+        }
+        if (canvas != null)
+        {
+            if (!canvas.isRootCanvas) canvas.overrideSorting = true;
+            canvas.sortingOrder = Mathf.Max(canvas.sortingOrder, 1000);
+        }
         // A circle that always turns in the corner: when the page is busy and the rest stands still, it shows the game is alive
         if (!spinnerAdded)
         {

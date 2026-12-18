@@ -4,7 +4,8 @@ using System.IO;
 using System.Threading.Tasks;
 using MapImport;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
+using Fusion;
+using Fusion.Sockets;
 using Unity.Services.CloudSave;
 using Unity.Services.CloudSave.Models;
 using UnityEngine;
@@ -16,25 +17,27 @@ using PlayerData = Unity.Services.CloudSave.Models.Data.Player;
 //
 // The one exception is a lobby race the owner hosts on the map. Then the other players in the lobby get a copy for
 // the races in that lobby, which is deleted when they leave (back to the main menu, or when the game closes or
-// starts again). How the copy gets to them:
-//  - Owner (host): the map file (kept in the map's folder as source.<ext>) is uploaded once to the owner's own
-//    Cloud Save Player Files as private-<id>-source.<ext> (and private-<id>-picture.png for an own picture). Nobody
-//    else can read those files. The owner's Public data key "privateMaps" then lists the map with the Unity player
-//    ids of the players in the lobby ("guests") and a time it runs out ("until").
-//  - The Cloud Code script SharedMapFiles (Docs/cloud-code/SharedMapFiles.js) gives download links to private-*
-//    files only to the players on that list, until it runs out.
-//  - Each guest downloads the map file, builds the map like a shared map (MapImportPanel.BuildPackage) into
-//    <persistent data>/Borrowed/ and uses it through MapDefinition.Borrow: it is never in the map lists.
+// starts again). How the copy gets to them (2026-12-18, Anders: keep private maps out of the cloud, it has little
+// free room and the weekly and daily contests must always work):
+//  - The owner (host) sends the map file (kept in the map's folder as source.<ext>), the own picture if there is one
+//    and the map's settings straight to each other player in the lobby, through Photon (Fusion's reliable data:
+//    split into pieces and passed on by Photon's server). Nothing is stored in Unity's cloud.
+//  - Each guest takes the map only from the player who owns it (the lobby's host), builds it like a shared map
+//    (MapImportPanel.BuildPackage) into <persistent data>/Borrowed/ and uses it through MapDefinition.Borrow: it is
+//    never in the map lists.
 // The host publishes its Unity player id on its player (NetworkPlayer.lobbyMapOwner) when the lobby course is on a
-// private map of its own; each guest says when its copy is ready (privateMapReady) and the host waits for everyone
-// before it starts the race.
+// private map of its own; each guest says when its copy is ready (privateMapReady) and how far it has come
+// (privateMapProgress), and the host waits for everyone before it starts the race.
+// Before 2026-12-18 the map went through the owner's Cloud Save Files (private-<id>-*) and a Public key
+// "privateMaps": CleanCloud takes those out of the cloud once on each computer.
 public static class PrivateMaps
 {
     public const string PublicKey = "privateMaps";
     const string KeyPrefix = "private-";
-    const long GrantSeconds = 8 * 3600;          // how long the players in a lobby may download the map
-    const long RenewBeforeSeconds = 2 * 3600;    // a host who stays long renews the grant in time
+    const int Magic = 0x4F4D5031;                // "OMP1": the first number of the transfer key
+    const float ResendSeconds = 240f;            // a player who has not got the map in this time gets it again
 
+    // What goes with the map file: its name and settings
     [Serializable]
     public class Entry
     {
@@ -42,17 +45,15 @@ public static class PrivateMaps
         public string name;
         public string mapType;
         public string author;
-        public string sourceKey;          // private-<id>-source.<ext>
-        public string pictureKey;         // private-<id>-picture.png, or null when the game draws the picture
+        public string sourceName;         // source.<ext>
         public long sourceBytes;
         public double contourInterval;
         public double[] boundary;         // paper mm, or null for the whole map
         public TerrainLook look;          // ground, trees and undergrowth for the 3D view, or null for the normal look
         public TerrainSpeeds terrain;     // the terrain sliders, or null for the normal speeds
         public double[] heightAnswers;    // answers about uncertain contours (Edit map), or null
-        public long sharedAt;             // unix seconds, when the map file was uploaded
-        public List<string> guests = new List<string>();
-        public long until;                // unix seconds
+        public long sharedAt;             // unix seconds, when it was sent
+        public long editedAt;
     }
 
     static string BorrowedRoot => Path.Combine(Application.persistentDataPath, LocalPrefs.Key("Borrowed"));   // a ParrelSync clone has its own
@@ -62,85 +63,176 @@ public static class PrivateMaps
     // A private map imported on this computer (not a borrowed copy)
     public static bool IsMine(MapDefinition map) => map != null && map.isPrivate && map.isLocal && !map.isBorrowed;
 
+    static int Hash(string text)
+    {
+        unchecked
+        {
+            int h = 17;
+            foreach (char c in text ?? "") h = h * 31 + c;
+            return h;
+        }
+    }
+
     // ---- Owner: hosting a lobby race on a private map ----
 
-    static string hostedKey;          // map id + guests last saved
-    static long hostedUntil;
-    static bool hostBusy;
-    static float hostRetryAt;
+    static byte[] package;            // the map, ready to send
+    static string packageId;          // the map it is for
+    static bool packing;
+    static float packRetryAt;
+    static readonly Dictionary<PlayerRef, (string id, float at)> sent = new Dictionary<PlayerRef, (string, float)>();
+    static readonly Dictionary<PlayerRef, int> lastProgress = new Dictionary<PlayerRef, int>();
 
     // Shown to the host when something went wrong, or null
     public static string HostProblem { get; private set; }
-    // The map is uploaded and the guests are let in
+    // The map is ready to send (and has been sent to everyone who needs it)
     public static bool HostReady { get; private set; }
 
     // Called by the lobby (LobbySettingsUI) a few times a second while this player hosts a course on its own private
-    // map. guestIds: the Unity player ids of the other players. Uploads the map once and keeps the guest list current.
-    public static void HostTick(MapDefinition map, List<string> guestIds)
+    // map: sends the map to every other player who does not have it yet
+    public static void HostTick(MapDefinition map)
     {
-        guestIds.Sort(StringComparer.Ordinal);
-        string key = map.id + "|" + string.Join(",", guestIds);
-        if (key != hostedKey) HostReady = false;
-        if (hostBusy || guestIds.Count == 0) return;
-        if (key == hostedKey && Now < hostedUntil - RenewBeforeSeconds) return;
-        if (Time.unscaledTime < hostRetryAt && key == hostedKey) return;
-        HostAsync(map, guestIds, key);
+        NetworkPlayer local = NetworkPlayer.Local;
+        NetworkRunner runner = local != null ? local.Runner : null;
+        if (runner == null || !runner.IsRunning) return;
+        if (packageId != map.id || package == null)
+        {
+            HostReady = false;
+            if (!packing && Time.unscaledTime >= packRetryAt) PackAsync(map);
+            return;
+        }
+        bool all = true;
+        foreach (NetworkPlayer player in NetworkPlayer.All())
+        {
+            if (player == local || player.Object == null || !player.Object.IsValid) continue;
+            if (player.privateMapReady.ToString() == map.id) continue;
+            all = false;
+            PlayerRef target = player.Object.StateAuthority;
+            if (target == PlayerRef.None) continue;
+            // Still coming in or being built there (2026-12-18 review: a big map on a slow line took longer than
+            // ResendSeconds and was sent again from the start while the first one was still arriving): the clock
+            // starts again each time the player's progress moves
+            int progress = player.privateMapProgress;
+            if (sent.TryGetValue(target, out var going) && going.id == map.id && progress > 0
+                && (!lastProgress.TryGetValue(target, out int seen) || seen != progress))
+                sent[target] = (map.id, Time.unscaledTime);
+            lastProgress[target] = progress;
+            if (sent.TryGetValue(target, out var last) && last.id == map.id && Time.unscaledTime - last.at < ResendSeconds) continue;
+            try
+            {
+                // Quicker: the map goes in more pieces a second (at most the runner's send rate)
+                try { runner.ReliableDataSendRate = 30; }
+                catch (Exception) { }
+                runner.SendReliableDataToPlayer(target, ReliableKey.FromInts(Magic, Hash(map.id), package.Length, 0), package);
+                sent[target] = (map.id, Time.unscaledTime);
+                HostProblem = null;
+                Debug.Log($"PrivateMaps: sending {map.displayName} ({package.Length / 1024} kB) to player {target} through the lobby");
+            }
+            catch (Exception e)
+            {
+                sent[target] = (map.id, Time.unscaledTime - ResendSeconds + 10f);
+                HostProblem = "Could not send your private map to the others: " + e.Message;
+                Debug.LogWarning("PrivateMaps: " + e);
+            }
+        }
+        HostReady = all;
     }
 
-    // The owner changed the map (MapEditPanel): the lobby's entry is written again with the new details
+    // The owner changed the map (MapEditPanel): it is packed and sent again
     public static void MapChanged()
     {
-        hostedKey = null;
+        package = null;
+        packageId = null;
+        sent.Clear();
+        lastProgress.Clear();
     }
 
-    static async void HostAsync(MapDefinition map, List<string> guestIds, string key)
+    static async void PackAsync(MapDefinition map)
     {
-        hostBusy = true;
-        hostedKey = key;
+        packing = true;
         try
         {
-            await CloudCourses.SignInAsync();
             string folder = FolderOf(map);
             MapPackageInfo info = ReadInfo(folder);
             if (info == null) throw new Exception("The map's files are missing on this computer.");
-            if (string.IsNullOrEmpty(info.privateSourceKey)) await UploadAsync(info, folder);
-            long until = Now + GrantSeconds;
+            string sourcePath = SourceFile(folder, info);
+            if (!File.Exists(sourcePath)) throw new Exception("The map file is not kept with the map. Import the map again.");
             var entry = new Entry
             {
                 id = info.id,
                 name = info.name,
                 mapType = info.mapType,
                 author = info.author,
-                sourceKey = info.privateSourceKey,
-                pictureKey = info.ownPicture ? KeyPrefix + info.id + "-picture.png" : null,
-                sourceBytes = new FileInfo(SourceFile(folder, info)).Length,
+                sourceName = Path.GetFileName(sourcePath),
                 contourInterval = info.contourInterval,
                 boundary = info.boundary != null && info.boundary.Length >= 6 ? info.boundary : null,
                 terrain = info.terrain != null && !info.terrain.IsDefault() ? info.terrain.Copy() : null,
                 look = info.look != null && !info.look.IsDefault() ? info.look.Safe() : null,
                 heightAnswers = HeightAnswers.Clean(info.heightAnswers),
-                sharedAt = info.sharedAt,
-                guests = new List<string>(guestIds),
-                until = until
+                sharedAt = Now,
+                editedAt = info.editedAt
             };
-            // Only the map being hosted now is listed: guests of earlier lobbies are not let in any more
-            var data = new Dictionary<string, object> { { PublicKey, JsonConvert.SerializeObject(new List<Entry> { entry }) } };
-            await CloudSaveService.Instance.Data.Player.SaveAsync(data, new PlayerData.SaveOptions(new PlayerData.PublicWriteAccessClassOptions()));
-            hostedUntil = until;
+            string picturePath = info.ownPicture ? Path.Combine(folder, "picture.png") : null;
+            byte[] bytes = await Task.Run(() =>
+            {
+                byte[] source = File.ReadAllBytes(sourcePath);
+                byte[] picture = picturePath != null && File.Exists(picturePath) ? File.ReadAllBytes(picturePath) : null;
+                entry.sourceBytes = source.Length;
+                return Pack(entry, source, picture);
+            });
+            package = bytes;
+            packageId = map.id;
+            sent.Clear();
             HostProblem = null;
-            HostReady = key == hostedKey;
-            Debug.Log($"PrivateMaps: {info.name} ({info.id}) can be downloaded by {guestIds.Count} players in the lobby");
         }
         catch (Exception e)
         {
-            hostedUntil = 0;
-            hostRetryAt = Time.unscaledTime + 10f;
-            HostProblem = "Could not hand your private map to the others: " + CloudCourses.Describe(e);
+            packRetryAt = Time.unscaledTime + 10f;
+            HostProblem = "Could not hand your private map to the others: " + e.Message;
             Debug.LogWarning("PrivateMaps: " + e);
         }
         finally
         {
-            hostBusy = false;
+            packing = false;
+        }
+    }
+
+    // [header length][header JSON][map file length][map file][picture length][picture, or nothing]
+    static byte[] Pack(Entry entry, byte[] source, byte[] picture)
+    {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        {
+            byte[] header = System.Text.Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(entry));
+            writer.Write(header.Length); writer.Write(header);
+            writer.Write(source.Length); writer.Write(source);
+            writer.Write(picture != null ? picture.Length : 0);
+            if (picture != null) writer.Write(picture);
+            writer.Flush();
+            return stream.ToArray();
+        }
+    }
+
+    static bool Unpack(byte[] data, out Entry entry, out byte[] source, out byte[] picture)
+    {
+        entry = null; source = null; picture = null;
+        try
+        {
+            using (var reader = new BinaryReader(new MemoryStream(data)))
+            {
+                int h = reader.ReadInt32();
+                if (h <= 0 || h > 1 << 20) return false;
+                entry = JsonConvert.DeserializeObject<Entry>(System.Text.Encoding.UTF8.GetString(reader.ReadBytes(h)));
+                int n = reader.ReadInt32();
+                if (n <= 0 || n > data.Length) return false;
+                source = reader.ReadBytes(n);
+                int p = reader.ReadInt32();
+                if (p > 0 && p <= data.Length) picture = reader.ReadBytes(p);
+                return entry != null && !string.IsNullOrEmpty(entry.id) && source.Length == n;
+            }
+        }
+        catch (Exception)
+        {
+            return false;
         }
     }
 
@@ -165,35 +257,37 @@ public static class PrivateMaps
         return Path.Combine(folder, "source" + Path.GetExtension(info.sourceFile ?? "").ToLowerInvariant());
     }
 
-    // Uploads the map file (and own picture) to the owner's own Cloud Save Files, which only the owner can read
-    static async Task UploadAsync(MapPackageInfo info, string folder)
-    {
-        string sourcePath = SourceFile(folder, info);
-        if (!File.Exists(sourcePath)) throw new Exception("The map file is not kept with the map. Import the map again.");
-        byte[] source = await Task.Run(() => File.ReadAllBytes(sourcePath));
-        string sourceKey = KeyPrefix + info.id + "-source" + Path.GetExtension(sourcePath);
-        await CloudSaveService.Instance.Files.Player.SaveAsync(sourceKey, source);
-        if (info.ownPicture)
-        {
-            byte[] picture = await Task.Run(() => File.ReadAllBytes(Path.Combine(folder, "picture.png")));
-            await CloudSaveService.Instance.Files.Player.SaveAsync(KeyPrefix + info.id + "-picture.png", picture);
-        }
-        info.privateSourceKey = sourceKey;
-        info.sharedAt = Now;
-        MapPackageBuilder.WriteInfo(folder, info);
-        Debug.Log($"PrivateMaps: uploaded {info.name} ({source.Length / 1024} kB) as {sourceKey}, only for lobby races you host");
-    }
-
     // ---- Guests: getting the host's private map ----
 
     static readonly Dictionary<string, MapDefinition> copies = new Dictionary<string, MapDefinition>();   // "owner/id"
-    static string fetching;          // "owner/id" being fetched
-    static float nextTry;
+    static readonly Dictionary<PlayerRef, byte[]> received = new Dictionary<PlayerRef, byte[]>();
+    static readonly Dictionary<PlayerRef, float> arriving = new Dictionary<PlayerRef, float>();   // 0..1
+    static string building;          // "owner/id" being built
+    static int generation;           // goes up when the copies are thrown away: a build still running then is dropped
     static string triedKey;
 
     // What a guest sees while the map is on its way, or null
     public static string GuestStatus { get; private set; }
     public static int GuestProgress { get; private set; }
+
+    // Fusion (Spawner): a piece of a private map has come from another player
+    public static void OnDataProgress(PlayerRef player, ReliableKey key, float progress)
+    {
+        key.GetInts(out int a, out _, out _, out _);
+        if (a == Magic) arriving[player] = Mathf.Clamp01(progress);
+    }
+
+    // Fusion (Spawner): a whole private map has come from another player. Kept until the lobby asks for it, and only
+    // used if that player is the one whose map the lobby course is on
+    public static void OnDataReceived(PlayerRef player, ReliableKey key, ArraySegment<byte> data)
+    {
+        key.GetInts(out int a, out _, out _, out _);
+        if (a != Magic || data.Array == null) return;
+        var copy = new byte[data.Count];
+        Buffer.BlockCopy(data.Array, data.Offset, copy, 0, data.Count);
+        received[player] = copy;
+        arriving[player] = 1f;
+    }
 
     // Called by the lobby a few times a second on the other players' computers while the host's course is on the
     // host's private map. Returns the map id once the copy is ready here, else "".
@@ -207,42 +301,50 @@ public static class PrivateMaps
             GuestProgress = 100;
             return mapId;
         }
-        if (fetching != null) return "";
+        if (building != null) return "";
         if (triedKey != key)
         {
             triedKey = key;
-            nextTry = 0f;
             GuestProgress = 0;
-            GuestStatus = "Getting the host's private map ...";
         }
-        if (Time.unscaledTime >= nextTry) FetchAsync(ownerId, mapId, key);
+        // The owner: the player in the lobby with that Unity player id
+        PlayerRef owner = PlayerRef.None;
+        foreach (NetworkPlayer player in NetworkPlayer.All())
+        {
+            if (player.Object == null || !player.Object.IsValid) continue;
+            if (player.cloudId.ToString() == ownerId) { owner = player.Object.StateAuthority; break; }
+        }
+        if (owner == PlayerRef.None)
+        {
+            GuestStatus = "Waiting for the host's private map ...";
+            return "";
+        }
+        if (received.TryGetValue(owner, out byte[] data))
+        {
+            received.Remove(owner);
+            if (Unpack(data, out Entry entry, out byte[] source, out byte[] picture) && entry.id == mapId)
+            {
+                BuildAsync(ownerId, key, entry, source, picture);
+                return "";
+            }
+        }
+        float share = arriving.TryGetValue(owner, out float p) ? p : 0f;
+        GuestProgress = Mathf.RoundToInt(share * 60f);
+        GuestStatus = share > 0f ? "Getting the host's private map ..." : "Waiting for the host to send the private map ...";
         return "";
     }
 
-    static async void FetchAsync(string ownerId, string mapId, string key)
+    static async void BuildAsync(string ownerId, string key, Entry entry, byte[] source, byte[] picture)
     {
-        fetching = key;
+        building = key;
+        int started = generation;
         try
         {
-            await CloudCourses.SignInAsync();
-            Entry entry = await LoadEntry(ownerId, mapId);
-            if (entry == null || !entry.guests.Contains(CloudCourses.PlayerId) || entry.until <= Now)
-            {
-                GuestStatus = "Waiting for the host to let you in to the private map ...";
-                nextTry = Time.unscaledTime + 4f;
-                return;
-            }
-            var keys = new List<string> { entry.sourceKey };
-            if (!string.IsNullOrEmpty(entry.pictureKey)) keys.Add(entry.pictureKey);
-            JObject links = await SharedMaps.FileLinks(ownerId, keys);
-            float pictureShare = string.IsNullOrEmpty(entry.pictureKey) ? 0f : 0.3f;
-            GuestStatus = "Downloading the host's private map ...";
-            byte[] source = await SharedMaps.Download(links, entry.sourceKey, p => GuestProgress = Mathf.RoundToInt(p * (0.6f - pictureShare) * 100));
-            byte[] ownPng = string.IsNullOrEmpty(entry.pictureKey) ? null
-                : await SharedMaps.Download(links, entry.pictureKey, p => GuestProgress = Mathf.RoundToInt((0.6f - pictureShare + p * pictureShare) * 100));
             GuestStatus = "Building the host's private map ...";
             GuestProgress = 60;
-            MapDefinition map = await Build(ownerId, entry, source, ownPng);
+            MapDefinition map = await Build(ownerId, entry, source, picture);
+            // The player left the lobby while it was being built (2026-12-18 review): not kept
+            if (started != generation) return;   // its folder goes with the next ForgetBorrowed or game start
             copies[key] = map;
             MapDefinition.Borrow(map);
             GuestStatus = null;
@@ -251,34 +353,21 @@ public static class PrivateMaps
         }
         catch (Exception e)
         {
-            bool notYet = e.Message.Contains("Not let in");
-            GuestStatus = notYet ? "Waiting for the host to let you in to the private map ..."
-                : "Could not get the host's private map (" + CloudCourses.Describe(e) + "). Trying again ...";
-            nextTry = Time.unscaledTime + (notYet ? 4f : 10f);
-            if (!notYet) Debug.LogWarning("PrivateMaps: " + e);
+            if (started != generation) return;   // thrown away while it was built (its folder deleted under it)
+            // The host sends it again after a while (ResendSeconds)
+            GuestStatus = "Could not build the host's private map (" + e.Message + "). Waiting for it again ...";
+            Debug.LogWarning("PrivateMaps: " + e);
         }
         finally
         {
-            fetching = null;
+            if (started == generation) building = null;
         }
-    }
-
-    static async Task<Entry> LoadEntry(string ownerId, string mapId)
-    {
-        var loaded = await CloudSaveService.Instance.Data.Player.LoadAsync(new HashSet<string> { PublicKey },
-            new PlayerData.LoadOptions(new PlayerData.PublicReadAccessClassOptions(ownerId)));
-        if (!loaded.TryGetValue(PublicKey, out Item item)) return null;
-        List<Entry> list = JsonConvert.DeserializeObject<List<Entry>>(item.Value.GetAs<string>());
-        Entry entry = list?.Find(e => e != null && e.id == mapId);
-        if (entry == null || entry.sourceKey == null || !entry.sourceKey.StartsWith(KeyPrefix + mapId + "-source.", StringComparison.Ordinal)) return null;
-        if (entry.guests == null) entry.guests = new List<string>();
-        return entry;
     }
 
     static async Task<MapDefinition> Build(string ownerId, Entry entry, byte[] source, byte[] ownPng)
     {
         string folder = Path.Combine(BorrowedRoot, Safe(ownerId) + "-" + Safe(entry.id));
-        string sourceName = entry.sourceKey.Substring((KeyPrefix + entry.id + "-").Length);
+        string sourceName = string.IsNullOrEmpty(entry.sourceName) ? "source.ocd" : Path.GetFileName(entry.sourceName);
         MapPackageInfo info = null;
         await Task.Run(() =>
         {
@@ -312,6 +401,38 @@ public static class PrivateMaps
         map.isPrivate = true;
         map.isBorrowed = true;
         return map;
+    }
+
+    // ---- The old way, through the cloud: taken away ----
+
+    const string CleanedPref = "PrivateMaps.CloudCleaned";
+
+    // Once on each computer (from the main menu, signed in to Unity Cloud): deletes the private maps this player
+    // uploaded before 2026-12-18 (private-<id>-*) and empties the Public key "privateMaps"
+    public static async void CleanCloud()
+    {
+        if (PlayerPrefs.GetInt(LocalPrefs.Key(CleanedPref), 0) == 1) return;
+        try
+        {
+            await CloudCourses.SignInAsync();
+            List<FileItem> files = await CloudSaveService.Instance.Files.Player.ListAllAsync();
+            int gone = 0;
+            foreach (FileItem f in files)
+            {
+                if (!f.Key.StartsWith(KeyPrefix, StringComparison.Ordinal)) continue;
+                await CloudSaveService.Instance.Files.Player.DeleteAsync(f.Key);
+                gone++;
+            }
+            var data = new Dictionary<string, object> { { PublicKey, "[]" } };
+            await CloudSaveService.Instance.Data.Player.SaveAsync(data, new PlayerData.SaveOptions(new PlayerData.PublicWriteAccessClassOptions()));
+            PlayerPrefs.SetInt(LocalPrefs.Key(CleanedPref), 1);
+            PlayerPrefs.Save();
+            if (gone > 0) Debug.Log($"PrivateMaps: took {gone} old private map files out of the cloud (they go through the lobby now)");
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("PrivateMaps: could not clean the old private maps out of the cloud (trying next time): " + e.Message);
+        }
     }
 
     static string Safe(string s)
@@ -371,10 +492,19 @@ public static class PrivateMaps
     // or closes: the copies of other players' private maps are deleted
     public static void ForgetBorrowed()
     {
+        generation++;
+        building = null;
         copies.Clear();
+        received.Clear();
+        arriving.Clear();
         triedKey = null;
         GuestStatus = null;
         MapDefinition.ForgetBorrowed();
+        DeleteBorrowedFolder();
+    }
+
+    static void DeleteBorrowedFolder()
+    {
         try
         {
             if (Directory.Exists(BorrowedRoot)) Directory.Delete(BorrowedRoot, true);
@@ -389,11 +519,15 @@ public static class PrivateMaps
     static void OnGameStart()
     {
         copies.Clear();
-        fetching = null;
+        received.Clear();
+        arriving.Clear();
+        building = null;
         triedKey = null;
-        hostedKey = null;
-        hostedUntil = 0;
-        hostBusy = false;
+        package = null;
+        packageId = null;
+        packing = false;
+        sent.Clear();
+        lastProgress.Clear();
         HostProblem = null;
         HostReady = false;
         ForgetBorrowed();

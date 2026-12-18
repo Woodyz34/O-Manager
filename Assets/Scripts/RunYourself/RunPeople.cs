@@ -41,11 +41,89 @@ public class RunPeople : MonoBehaviour
         public int index;
         public float yaw, len, phase, turned;
         public int kind, look, shown = -1;
+        public float hitAt = -100f;     // when a snowball hit them (Time.time)
+        public Vector3 hitHome;         // where they stood when hit (a walker stops there)
+        public float hitWalked;         // a walker: how far along its walk it was when hit
+        public bool resume;             // a walker hit: goes on walking from where it stopped
+        public bool booer;              // hit by your ball: boos at you from now on instead of cheering
+        public float booAt = -100f;     // when the last "Bu!" was heard
+    }
+
+    // ---- Snowballs (2026-12-18, Anders: throw snowballs at the town's people; they say "aj" and get cross) ----
+    const float UpsetSeconds = 5f, FlinchSeconds = 0.7f;
+    const float WalkPace = 1.3f;   // metres a second
+    const float BooEvery = 2.6f;   // seconds between one person's "Bu!"
+    // A "Bu!" heard: distance (m), child, man, the person's voice. Set by the session (its sounds)
+    public Action<float, bool, bool, int> Booing;
+
+    // The person's own voice (2026-12-18, Anders: a random voice for each person, but always the same one for that
+    // person): a fixed number from who they are, the sounds pick the clip and pitch from it
+    static int VoiceOf(Person p) => (p.index * 7919 + p.look * 104729 + Mathf.RoundToInt(p.home.x * 13f) * 31 + Mathf.RoundToInt(p.home.z * 17f)) & 0x7fffffff;
+
+    // A ball that flew from a to b (scene): the first person it hits, if any; where (scene) and whether a child
+    public bool HitBy(Vector3 a, Vector3 b, out Vector3 where, out bool child, out bool man, out int voice)
+    {
+        where = Vector3.zero;
+        voice = 0;
+        child = man = false;
+        Vector3 ab = b - a;
+        foreach (List<Person> list in byPiece.Values)
+        {
+            foreach (Person p in list)
+            {
+                if (p.t == null || !p.renderer.enabled) continue;
+                Vector3 feet = p.t.position;
+                if ((feet - b).sqrMagnitude > 900f) continue;
+                bool small = p.kind == 2;
+                Vector3 body = feet + Vector3.up * (small ? 0.65f : 1.1f);
+                float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(body - a, ab) / ab.sqrMagnitude) : 0f;
+                Vector3 q = a + ab * t - body;
+                if (new Vector2(q.x, q.z).magnitude > (small ? 0.35f : 0.45f) || q.y < (small ? -0.65f : -1.1f) || q.y > (small ? 0.5f : 0.7f)) continue;
+                if (Time.time - p.hitAt > FlinchSeconds)
+                {
+                    p.hitHome = new Vector3(p.t.localPosition.x, 0f, p.t.localPosition.z);
+                    p.hitWalked = Time.time * WalkPace + p.phase;
+                    p.resume = p.kind == 1;
+                }
+                p.hitAt = Time.time;
+                // (2026-12-18, Anders: one you hit never cheers for you again; it boos, hands to its mouth. Only the
+                // thrower's own game knows of the hit, so other runners still get cheered)
+                p.booer = true;
+                where = body;
+                child = small;
+                man = (p.look & 1) == 0;
+                voice = VoiceOf(p);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Hit: a flinch (a shake, ducking a little), then cross: turned to the runner, shaking a fist
+    void Upset(Person p, float time, float dx, float dz)
+    {
+        float since = time - p.hitAt;
+        Vector3 at = p.kind == 1 ? p.hitHome : p.home;
+        if (since < FlinchSeconds)
+        {
+            Show(p, TvCityShapes.Act.Idle, 0);
+            Place(p, at, p.turned + Mathf.Sin(since * 45f) * 0.3f * (1f - since / FlinchSeconds), -0.06f);
+            return;
+        }
+        float want = Mathf.Atan2(-dx, -dz);
+        p.turned = Mathf.LerpAngle(p.turned * Mathf.Rad2Deg, want * Mathf.Rad2Deg, Mathf.Clamp01(Time.deltaTime * 6f)) * Mathf.Deg2Rad;
+        // Shakes a fist at the runner (2026-12-18, Anders: "hytta med näven"; children too: their stamping looked like
+        // cheering)
+        Show(p, TvCityShapes.Act.Fist, Frame(time * (p.kind == 2 ? 2.8f : 2.2f) + p.phase));
+        Place(p, at, p.turned, 0f);
     }
 
     public void Init(Material material, bool shadows)
     {
-        this.material = material;
+        // A copy without snow (2026-12-18, Anders: snow lay on the people's heads and knees; they are not out long
+        // enough for that)
+        this.material = new Material(material);
+        this.material.SetFloat("_Snow", 0f);
         this.shadows = shadows;
     }
 
@@ -206,6 +284,9 @@ public class RunPeople : MonoBehaviour
                     bool draw = d2 < DrawReach * DrawReach;
                     if (p.renderer.enabled != draw) p.renderer.enabled = draw;
                 }
+                if (time - p.hitAt < UpsetSeconds) { Upset(p, time, dx, dz); continue; }
+                // A walker goes on from where it stood (2026-12-18, Anders: it jumped to where it would have been)
+                if (p.resume) { p.resume = false; p.phase = p.hitWalked - time * WalkPace; }
                 if (d2 > AnimateReach * AnimateReach) continue;
                 // Not in the picture (behind the runner, or beside it): nobody sees them move (2026-11-26)
                 if (!p.renderer.isVisible && p.shown >= 0) continue;
@@ -226,7 +307,17 @@ public class RunPeople : MonoBehaviour
         p.turned = Mathf.LerpAngle(p.turned * Mathf.Rad2Deg, want * Mathf.Rad2Deg, Mathf.Clamp01(dt * 4f)) * Mathf.Deg2Rad;
         bool close = d2 < CheerReach * CheerReach;
         float lift = 0f;
-        if (!close)
+        if (close && p.booer)
+        {
+            // Cupped hands, leaning into a long "Bu!" (the pose sways slowly)
+            Show(p, TvCityShapes.Act.Boo, Frame(time * 0.5f + p.phase));
+            if (time - p.booAt > BooEvery)
+            {
+                p.booAt = time + UnityEngine.Random.Range(0f, 0.8f);
+                Booing?.Invoke(Mathf.Sqrt(d2), p.kind == 2, (p.look & 1) == 0, VoiceOf(p));
+            }
+        }
+        else if (!close)
         {
             // A slow loop of about five seconds
             Show(p, p.look % 4 == 3 && p.kind != 2 ? TvCityShapes.Act.Phone : TvCityShapes.Act.Idle, Frame(time * 0.2f + p.phase));
@@ -256,8 +347,8 @@ public class RunPeople : MonoBehaviour
     // Back and forth along the street at an easy pace, the steps in time with the ground covered
     void Walk(Person p, float time)
     {
-        const float Pace = 1.3f, Stride = 1.35f;   // metres a second; metres a full step cycle (two steps)
-        float len = Mathf.Max(1f, p.len), walked = time * Pace + p.phase, cycle = walked % (2f * len);
+        const float Stride = 1.35f;   // metres a full step cycle (two steps)
+        float len = Mathf.Max(1f, p.len), walked = time * WalkPace + p.phase, cycle = walked % (2f * len);
         bool back = cycle > len;
         float s = (back ? 2f * len - cycle : cycle) - len / 2f;
         // Facing: local -z along the street, the other way on the way back

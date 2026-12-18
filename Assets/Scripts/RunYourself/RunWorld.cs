@@ -47,6 +47,7 @@ public class RunWorld : MonoBehaviour
     Material plainMaterial, groundMaterial, pavedMaterial, atlasMaterial;
     int quality;                        // RunSettings.Level when the race started, 0..3
     RunPeople people;
+    public RunPeople People => people;   // the town's people (sprint maps), or null
     Light sun;
     float savedShadowDistance;
     int savedCascades;
@@ -413,6 +414,16 @@ public class RunWorld : MonoBehaviour
             m.SetFloat("_FogStart", look.view * 0.3f);
             m.SetFloat("_FogEnd", look.view * 0.96f);
         }
+        // Snow (2026-12-17): the ground white, the streets with thinner snow trodden in (TvVertexLit _Snow)
+        if (ExtraModes.Snow)
+        {
+            groundMaterial.SetFloat("_Snow", 1f);
+            if (pavedMaterial != null) pavedMaterial.SetFloat("_Snow", 0.55f);
+            // and on everything that faces up: roofs, stones, cliffs, walls' tops, cars; the trees' needles snowy, the
+            // leafy trees bare and the green undergrowth under the snow (TvAtlasLit _Snow; 2026-12-17, Anders)
+            plainMaterial.SetFloat("_Snow", 0.9f);
+            atlasMaterial.SetFloat("_Snow", 1f);
+        }
 
         // The sun in the south-east, as at the TV controls
         sun = new GameObject("Run sun").AddComponent<Light>();
@@ -582,8 +593,10 @@ public class RunWorld : MonoBehaviour
         l.intensity = NightLight.LampStrength;
         l.shadows = look.shadows == 0 ? LightShadows.None : look.shadows <= 1 ? LightShadows.Hard : LightShadows.Soft;
         l.shadowStrength = 1f;
-        l.shadowBias = 0.03f;
-        l.shadowNormalBias = 0.3f;
+        // (2026-12-18, Anders: a crackle of light and dark on the people's faces and hands at the edge of the beam: the
+        // shadow of a surface on itself where the light comes in at a slant; pushed off more)
+        l.shadowBias = 0.08f;
+        l.shadowNormalBias = 0.9f;
         l.shadowNearPlane = 0.25f;
         l.shadowResolution = look.shadows >= 3 ? LightShadowResolution.High : LightShadowResolution.Medium;
         // never the hands holding the map (they are lit as by day) nor the tree pictures being taken
@@ -732,6 +745,17 @@ public class RunWorld : MonoBehaviour
             return g;
         }
         return terrain.MapHeight(e, n) - baseHeight;
+    }
+
+    // Asphalt or paving drawn at the place (TvWorld.paved: the nearest ground corner of its piece)
+    public bool PavedAt(double e, double n)
+    {
+        int ix = (int)Math.Floor((e - anchorE) / PieceSize), iz = (int)Math.Floor((n - anchorN) / PieceSize);
+        if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null || p.world.paved == null) return false;
+        int size = p.world.size, r = (int)p.world.radius;
+        int i = (int)Math.Round(e - p.ce) + r, j = (int)Math.Round(n - p.cn) + r;
+        if (i < 0 || j < 0 || i >= size || j >= size) return false;
+        return p.world.paved[j * size + i];
     }
 
     // The height of the ground on a level: over a tunnel (upper), the top of its roof, where the road goes over
@@ -1595,7 +1619,8 @@ public class RunWorld : MonoBehaviour
             passable = passable,
             // The houses in full detail only on the High and Ultra 3D qualities; the others draw the leaner ones close by too
             townRich = quality >= (int)RunSettings.Quality.High,
-            quality = quality
+            quality = quality,
+            snow = ExtraModes.Snow
         };
     }
 
@@ -1849,6 +1874,8 @@ public class RunWorld : MonoBehaviour
         go.transform.SetParent(parent, false);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
+        // Winter: the undergrowth under the snow, on computers that draw it as meshes too
+        if (ExtraModes.Snow && source.name.StartsWith("Undergrowth", StringComparison.Ordinal)) r.enabled = false;
         r.sharedMaterial = source.HasUvs ? atlasMaterial
             : source.name == "Ground paved" && pavedMaterial != null ? pavedMaterial
             : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;
