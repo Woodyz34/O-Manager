@@ -21,7 +21,10 @@ public partial class RunSession
     const bool IceTest = true;
     static float IceRiskAlone => IceTest ? 1f / 15f : 1f / 3000f;   // a second, running on the ice alone
     const float HoleRadius = 0.9f;
-    const float CrackTime = 1.4f, DropTime = 0.45f, ClimbTime = 1.3f;
+    // The ice works for CrackTime (short crunches), the break's crunch starts so its plunge comes as the eyes hit the
+    // water (WaterAt into the drop)
+    const float CrackTime = 2.4f, DropTime = 0.45f, ClimbTime = 1.3f, WaterAt = 0.3f;
+    bool breakHeard, plungeHeard, splashed;
     const float BarPush = 0.1f, BarDrain = 0.35f;   // a press fills a tenth; it empties in about 3 s
     const float ColdSeconds = 6f, ColdSpeed = 0.8f;
     // Others close on the ice: each within CrowdReach counts up to 1 (more the closer); CrowdBreak of them and the ice
@@ -119,7 +122,7 @@ public partial class RunSession
         iceTimer = 0f;
         iceAt = at;
         nextCrackSound = 0f;
-        sounds.IceGroan(1f);
+        breakHeard = false;
         ShowCrack(at, 0f);
     }
 
@@ -128,7 +131,12 @@ public partial class RunSession
     {
         iceTimer += dt;
         float t = iceTimer / CrackTime;
-        if (iceTimer >= nextCrackSound)
+        if (!breakHeard && iceTimer >= CrackTime + WaterAt - RunSounds.BreakPlunge)
+        {
+            breakHeard = true;
+            sounds.IceBreak(1f);
+        }
+        if (!breakHeard && iceTimer >= nextCrackSound)
         {
             sounds.IceCrack(0.5f + 0.5f * t);
             nextCrackSound = iceTimer + Mathf.Lerp(0.5f, 0.18f, t) * Random.Range(0.8f, 1.2f);
@@ -140,6 +148,7 @@ public partial class RunSession
         if (!OwnOnIce)
         {
             // Off the ice in time: saved (a lucky one)
+            if (breakHeard) sounds.IceHush();
             EndCrack();
             return;
         }
@@ -160,6 +169,7 @@ public partial class RunSession
         if (crackAt != null) crackAt.gameObject.SetActive(false);
         iceStep = IceStep.Dropping;
         iceTimer = 0f;
+        splashed = false;
         iceAt = at;
         player.held = true;
         player.slowFactor = 1f;
@@ -168,8 +178,9 @@ public partial class RunSession
         handMap.blockUp = true;
         handMap.ShowHands(false);
         iceBar = 0f;
-        sounds.IceBreak(1f);
-        Splash(at, 1f);
+        // Without the crunch before it (into a hole, or pulled in by another's): the plunge when the water is reached
+        plungeHeard = breakHeard;
+        breakHeard = false;
         Hole h = newHole ? AddOwnHole(at) : HoleAt(at);
         // In the hole near its edge ahead, so both arms reach up onto the ice
         float a = player.yaw * Mathf.Deg2Rad;
@@ -183,6 +194,14 @@ public partial class RunSession
     void Dropping(float dt)
     {
         iceTimer += dt;
+        // In the water: the plunge (heard now unless the break's crunch carries it) and the splash
+        if (iceTimer >= WaterAt && !splashed)
+        {
+            splashed = true;
+            if (!plungeHeard) sounds.IcePlunge(1f);
+            plungeHeard = true;
+            Splash(iceAt, 1f);
+        }
         float t = Mathf.Clamp01(iceTimer / DropTime);
         // Down fast, a bounce in the water
         float down = t < 0.7f ? Mathf.SmoothStep(0f, 1.15f, t / 0.7f) : Mathf.Lerp(1.15f, 1f, (t - 0.7f) / 0.3f);
@@ -322,7 +341,7 @@ public partial class RunSession
                 Vector2 at = p.run3dHoles[i % 8];
                 if (HoleAt(at) != null && (HoleAt(at).at - at).sqrMagnitude < 0.04f) continue;
                 MakeHole(at);
-                sounds.IceBreak(Hear(at));
+                sounds.IcePlunge(Hear(at));
                 Splash(at, 0.8f);
                 // Close round it on the ice: in too
                 Vector2 me = new Vector2((float)player.e, (float)player.n);
