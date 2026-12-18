@@ -19,7 +19,7 @@ public partial class RunSession
     // TEST (2026-12-18, Anders: "öka risken nu så jag kan testa det lätt", lower it again when done): the ice breaks
     // after some 15 s of running on it. For the release: false (once in about 50 minutes on the ice alone).
     const bool IceTest = false;   // user tested 2026-12-18: risk lowered
-    static float IceRiskAlone => IceTest ? 1f / 15f : 1f / 3000f;   // a second, running on the ice alone
+    static float IceRiskAlone => IceTest ? 1f / 15f : 1f / 270f;   // a second, running on the ice alone (2026-12-18, Anders: about 20 % for a minute on a lake)
     const float HoleRadius = 0.9f;
     // The ice works for CrackTime (short crunches), the break's crunch starts so its plunge comes as the eyes hit the
     // water (WaterAt into the drop)
