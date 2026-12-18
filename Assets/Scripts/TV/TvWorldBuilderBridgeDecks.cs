@@ -763,11 +763,17 @@ public partial class TvWorldBuilder
                     float bx = (float)(d.ox + d.sx * sb + d.dx * acB - input.centerE), bz = (float)(d.oz + d.sz * sb + d.dz * acB - input.centerN);
                     float mx = (ax + bx) / 2f, mz = (az + bz) / 2f;
                     if (!Inside(mx, mz, 0f)) continue;
-                    // (no second railing on the map's own wall or fence, none across stairs going down off it)
-                    if (BlockingLineNear(mx, mz, 0.9f) || StairDist(mx, mz) < 1f) continue;
                     float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
                     if (len < 0.05f) continue;
+                    // (no second railing on the map's own wall or fence along the edge, none across stairs going down off it;
+                    // a wall that only meets the edge, as the walls of a way under the bridge at its mouth, leaves it: the
+                    // railing runs on over the mouths too, 2026-12-18, Anders: "räcken längs båda kanterna hela vägen")
                     float ya = d.Height(sa) - baseHeight, yb = d.Height(sb) - baseHeight;
+                    // (a wall of the map along the edge with its top under the deck, its foot down by the way under, holds
+                    // nothing up here: where the land a metre out lies well under the deck, the railing stays)
+                    float outX = mx + d.dx * (side == 0 ? -1.2f : 1.2f), outZ = mz + d.dz * (side == 0 ? -1.2f : 1.2f);
+                    bool drop = (ya + yb) / 2f - H(outX, outZ) > 1.5f;
+                    if (!drop && BlockingLineAlong(mx, mz, dx / len, dz / len, 0.9f) || StairDist(mx, mz) < 1f) continue;
                     // A post at the start, the rails from post to post following the deck's slope (2026-12-18, Anders:
                     // level pieces stepped up the ML test bridge and did not meet)
                     var b = new TvShapeBuilder(random);
@@ -777,6 +783,31 @@ public partial class TvWorldBuilder
                     Bar(townBuiltMesh, ax, ya + 0.52f, az, bx, yb + 0.52f, bz, 0.025f, 0.025f, 4, rail);
                 }
         }
+    }
+
+    // A wall, fence or hedge of the map near (x, z) that runs along the way (ux, uz), not across it
+    bool BlockingLineAlong(float x, float z, float ux, float uz, float reach)
+    {
+        if (lines == null) return false;
+        foreach (var line in lines)
+        {
+            switch (line.kind)
+            {
+                case MapImport.WorldLineKind.Wall: case MapImport.WorldLineKind.HighWall: case MapImport.WorldLineKind.Fence: case MapImport.WorldLineKind.HighFence:
+                case MapImport.WorldLineKind.Hedge: case MapImport.WorldLineKind.Barrier: break;
+                default: continue;
+            }
+            float[] c = line.xz;
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                if (Math.Min(c[q], c[q + 2]) > x + reach || Math.Max(c[q], c[q + 2]) < x - reach
+                    || Math.Min(c[q + 1], c[q + 3]) > z + reach || Math.Max(c[q + 1], c[q + 3]) < z - reach) continue;
+                float lx = c[q + 2] - c[q], lz = c[q + 3] - c[q + 1], l = (float)Math.Sqrt(lx * lx + lz * lz);
+                if (l < 0.05f || Math.Abs(lx * ux + lz * uz) / l < 0.8f) continue;
+                if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < reach) return true;
+            }
+        }
+        return false;
     }
 
     // The street on a bridge over open space is the town's own, at its full height right out to the bridge's edges, and the
