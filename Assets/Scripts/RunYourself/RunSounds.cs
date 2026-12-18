@@ -313,7 +313,24 @@ public class RunSounds : MonoBehaviour
     // Anders: the voices made by code sounded like robots, and no grumble after it): the short grunts and groans of the
     // voice recordings; a child is a woman's voice pitched up
     static AudioClip[] ouchMan, ouchWoman;
-    AudioSource people;
+    // A few sources taken in turn (2026-12-18 review: one shared source's pitch, set for the next person, also bent the
+    // voice of the one still sounding)
+    readonly AudioSource[] people = new AudioSource[4];
+    int nextPerson;
+
+    AudioSource PersonSource(float pitch)
+    {
+        int i = nextPerson;
+        for (int k = 0; k < people.Length; k++)
+        {
+            int j = (nextPerson + k) % people.Length;
+            if (people[j] == null || !people[j].isPlaying) { i = j; break; }
+        }
+        nextPerson = (i + 1) % people.Length;
+        if (people[i] == null) people[i] = Source(0.75f, RunSettings.Sound.Voice);
+        people[i].pitch = pitch;
+        return people[i];
+    }
 
     // A person's own clip and pitch from their voice number: the same every time for that person (2026-12-18, Anders:
     // the same person must not change voice), different people get different clips and a slightly different pitch
@@ -345,10 +362,9 @@ public class RunSounds : MonoBehaviour
         // Through a source of its own, like the other sounds of the race (2026-12-18, Anders heard nothing from the 3D
         // sound at the person's place): quieter the further off
         // (2026-12-18, Anders: far off it should be faint): full within 5 m, a quarter at 20 m, nearly nothing at 40 m
-        if (people == null) people = Source(0.75f, RunSettings.Sound.Voice);
-        people.pitch = (child ? 1.35f : 1f) * VoicePitch(voice);
+        AudioSource person = PersonSource((child ? 1.35f : 1f) * VoicePitch(voice));
         float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
-        people.PlayOneShot(clip, Mathf.Max(0.03f, near * near));
+        person.PlayOneShot(clip, Mathf.Max(0.03f, near * near));
     }
 
     // One you hit boos at you when you pass again (2026-12-18, Anders: "Bu!"): recordings in Resources/RunSounds,
@@ -362,10 +378,9 @@ public class RunSounds : MonoBehaviour
         bool high = child || !man, borrowed = high && booWoman.Length == 0;
         AudioClip clip = VoiceClip(high && !borrowed ? booWoman : booMan, voice);
         if (clip == null) return;
-        if (people == null) people = Source(0.75f, RunSettings.Sound.Voice);
-        people.pitch = (child ? 1.2f : 1f) * (borrowed ? 1.2f : 1f) * VoicePitch(voice);
+        AudioSource person = PersonSource((child ? 1.2f : 1f) * (borrowed ? 1.2f : 1f) * VoicePitch(voice));
         float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
-        people.PlayOneShot(clip, Mathf.Max(0.03f, near * near) * 0.8f);
+        person.PlayOneShot(clip, Mathf.Max(0.03f, near * near) * 0.8f);
     }
 
     // ---- Ice (RunSessionIce, 2026-12-18, Anders: "det knakar jättemycket och sen så bara puff!") ----
@@ -373,7 +388,7 @@ public class RunSounds : MonoBehaviour
     // through the ice with the lake's falling "pew", groaning ice, the break, splashes and the water round you
     static AudioClip[] iceCracks, iceBreaks, icePlunges, iceSplashes;
     static AudioClip iceWater;
-    AudioSource ice, water;
+    AudioSource ice, iceBreak, water;
 
     void MakeIce()
     {
@@ -384,6 +399,9 @@ public class RunSounds : MonoBehaviour
         iceSplashes = Load("ice_splash", 3);
         iceWater = Resources.Load<AudioClip>("RunSounds/ice_water_loop");
         if (ice == null) ice = Source(0.9f, RunSettings.Sound.Steps);
+        // The break on a source of its own, at its own pitch (2026-12-18 review: a crack or splash of another runner on
+        // the shared source bent its pitch, and so moved the plunge away from hitting the water)
+        if (iceBreak == null) iceBreak = Source(0.9f, RunSettings.Sound.Steps);
     }
 
     // level: 1 under the own feet, less for another runner further off
@@ -391,11 +409,11 @@ public class RunSounds : MonoBehaviour
     // (2026-12-18, Anders chose: crunching that builds to the top, then a soft plunge and bubbles; no bangs.) The break
     // clip's plunge is BreakPlunge seconds in: started that long before the eyes reach the water
     public const float BreakPlunge = 1.9f;
-    public void IceBreak(float level) { MakeIce(); Play(ice, Pick(iceBreaks), level, 0f); }
+    public void IceBreak(float level) { MakeIce(); Play(iceBreak, Pick(iceBreaks), level, 0f); }
     // Into the water without the crunch before it (an open hole, or another runner far off)
     public void IcePlunge(float level) { MakeIce(); Play(ice, Pick(icePlunges), level, 0.05f); }
     // Off the ice in time: the crunch stops
-    public void IceHush() { if (ice != null) ice.Stop(); }
+    public void IceHush() { if (ice != null) ice.Stop(); if (iceBreak != null) iceBreak.Stop(); }
     public void IceSplash(float level) { MakeIce(); Play(ice, Pick(iceSplashes), level * 0.7f, 0.12f); }
 
     void Play(AudioSource a, AudioClip clip, float level, float spread)
