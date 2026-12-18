@@ -767,12 +767,14 @@ public partial class TvWorldBuilder
                     if (BlockingLineNear(mx, mz, 0.9f) || StairDist(mx, mz) < 1f) continue;
                     float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
                     if (len < 0.05f) continue;
-                    float ya = d.Height(sa) - baseHeight, yb = d.Height(sb) - baseHeight, y = (ya + yb) / 2f, half = len / 2f + 0.02f;
+                    float ya = d.Height(sa) - baseHeight, yb = d.Height(sb) - baseHeight;
+                    // A post at the start, the rails from post to post following the deck's slope (2026-12-18, Anders:
+                    // level pieces stepped up the ML test bridge and did not meet)
                     var b = new TvShapeBuilder(random);
                     b.Box(-0.04f, 0.0f, -0.04f, 0.04f, 1.05f, 0.04f, rail);
-                    b.Box(-half, 1.0f, -0.04f, half, 1.08f, 0.04f, rail);
-                    b.Box(-half, 0.5f, -0.02f, half, 0.55f, 0.02f, rail);
-                    townBuiltMesh.Add(b.Done(), mx, y, mz, 1f, 1f, 1f, (float)Math.Atan2(-dz, dx));
+                    townBuiltMesh.Add(b.Done(), ax, ya, az, 1f, 1f, 1f, (float)Math.Atan2(-dz, dx));
+                    Bar(townBuiltMesh, ax, ya + 1.04f, az, bx, yb + 1.04f, bz, 0.045f, 0.045f, 4, rail);
+                    Bar(townBuiltMesh, ax, ya + 0.52f, az, bx, yb + 0.52f, bz, 0.025f, 0.025f, 4, rail);
                 }
         }
     }
