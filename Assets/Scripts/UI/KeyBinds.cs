@@ -78,8 +78,8 @@ public static class KeyBinds
         new Bind { act = Act.MapNextLeg, group = Run3D, label = "Map: next leg", first = KeyCode.LeftShift, second = KeyCode.RightShift, tip = "With the map up." },
         new Bind { act = Act.MapPreviousLeg, group = Run3D, label = "Map: previous leg", first = KeyCode.LeftControl, second = KeyCode.RightControl, tip = "With the map up." },
         new Bind { act = Act.RunFacts, group = Run3D, label = "Speed and ground", first = KeyCode.F4, tip = "Shows your pace and the ground under your feet." },
-        new Bind { act = Act.Snowball, group = Run3D, label = "Snowball: make", first = KeyCode.F, tip = "Snow only. Press to slow down, bend and make a snowball. A new one as soon as the last has left the hand." },
-        new Bind { act = Act.SnowballThrow, group = Run3D, label = "Snowball: throw", first = KeyCode.Mouse0, allowMouse = true, leftMouse = true, tip = "Snow only. Throws the snowball in your hand at the cross. On the same key as the map, that key throws while you hold a ball; on a key of its own, the map can go up with a ball in the hand." },
+        new Bind { act = Act.Snowball, group = Run3D, label = "Snowball: make", first = KeyCode.F, tip = "Snow only. Press to slow down, bend and make a snowball; with the ball in your hand F throws it (Snowball: throw). A new one as soon as the last has left the hand." },
+        new Bind { act = Act.SnowballThrow, group = Run3D, label = "Snowball: throw", first = KeyCode.Mouse0, second = KeyCode.F, allowMouse = true, leftMouse = true, tip = "Snow only. Throws the snowball in your hand at the cross: the left mouse button or F. On the same key as the map, that key throws while you hold a ball; on a key of its own, the map can go up with a ball in the hand." },
         new Bind { act = Act.GpsView, group = Run3D, label = "Watching: 3D / Split / GPS", first = KeyCode.G, tip = "While you watch the others (after your finish, or as a spectator): switches between the 3D view, half 3D and half live GPS, and the live GPS map." },
 
         new Bind { act = Act.BuilderFork, group = Builder, label = "New fork after the last control", first = KeyCode.G, tip = "Relay courses only." },
@@ -185,7 +185,9 @@ public static class KeyBinds
         Changed?.Invoke();
     }
 
-    static bool Shared(Act a, Act b) => (a == Act.SnowballThrow && b == Act.MapUpDown) || (a == Act.MapUpDown && b == Act.SnowballThrow);
+    // (throwing a snowball may share a key with the map and with making one: 2026-12-18, Anders: "kasta med F")
+    static bool Shared(Act a, Act b) => (a == Act.SnowballThrow && (b == Act.MapUpDown || b == Act.Snowball))
+        || (b == Act.SnowballThrow && (a == Act.MapUpDown || a == Act.Snowball));
 
     // Does a key of one action also do another (one of its two keys is one of the other's)?
     public static bool SameKey(Act a, Act b)
