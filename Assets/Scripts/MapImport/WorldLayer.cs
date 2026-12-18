@@ -82,7 +82,9 @@ namespace MapImport
     // cells; on the map they are straight): a garden (olive green, ISSprOM 520) or ground out of bounds (709, 714,
     // a map maker's own forbidden area). One ring per part of the area (holes too), in the game's map metres.
     // House (2026-11-26): a building's outline on a forest map, so the 3D world builds the house to its shape
-    public enum WorldAreaKind : byte { None = 0, Garden = 1, OutOfBounds = 2, House = 3 }
+    public enum WorldAreaKind : byte { None = 0, Garden = 1, OutOfBounds = 2, House = 3,
+        // (RulesVersion 23, sprint maps) only to open what the 2 m cells close beside them (RunTerrain)
+        Impassable = 4, Water = 5 }
 
     public class WorldArea
     {
@@ -174,6 +176,10 @@ namespace MapImport
                 // the 2 m cells to go by, and a slanting wall became a staircase
                 if (set == WorldCell.Building) w.KeepOutline(o, WorldAreaKind.House, mpm, offE, offN);
                 if (set == WorldCell.Plot) w.KeepOutline(o, SymbolRules.Isom2017Major(o.symbol) == 520 ? WorldAreaKind.Garden : WorldAreaKind.OutOfBounds, mpm, offE, offN);
+                // Sprint maps: impassable vegetation and water too, so in 3D their edge is where the map draws it, not
+                // the 2 m cells' (2026-12-17, Anders: "omöjligt att springa igenom bara om det är omöjligt på kartan")
+                if (sprint && set == WorldCell.Impassable) w.KeepOutline(o, WorldAreaKind.Impassable, mpm, offE, offN);
+                if (sprint && set == WorldCell.Water) w.KeepOutline(o, WorldAreaKind.Water, mpm, offE, offN);
             }
             areas.Sort((a, b) => a.prio != b.prio ? b.prio.CompareTo(a.prio) : a.order.CompareTo(b.order));
             double scale = mpm / w.cell;

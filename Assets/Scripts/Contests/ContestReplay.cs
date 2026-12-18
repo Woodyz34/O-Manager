@@ -922,15 +922,8 @@ public class ContestReplay : MonoBehaviour
         CourseUI.Size(slider, 60, -1, 1);
         clockText = CourseUI.Text("Clock", bar.transform, "", 28, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Size(clockText, 60, 150);
-        Button tailButton = null;
-        tailButton = CourseUI.Button("Tail", bar.transform, ReplayTail.Label, CourseUI.ButtonKind.Light, () =>
-        {
-            ReplayTail.Next();
-            CourseUI.SetButtonText(tailButton, ReplayTail.Label);
-            Apply();
-        }, 22);
-        CourseUI.Size(tailButton, 60, 190);
-        HoverTip.Add(tailButton, "How long a tail each runner draws behind them in the replay: none, 15 s up to 10 min, or the whole route. Route choices always show the whole leg.");
+        RectTransform tailButton = ReplayTail.Control(bar.transform, 60, 190, 20, Apply);
+        HoverTip.Add(tailButton, "Drag: how long a tail each runner draws behind them in the replay, from none through 15 s up to 10 min to the whole route. Route choices always show the whole leg.");
         routesButton = CourseUI.Button("Routes", bar.transform, "", CourseUI.ButtonKind.Primary, () => SetRoutesOnly(!routesOnly), 22);
         CourseUI.Size(routesButton, 60, 210);
         HoverTip.Add(routesButton, "Route choices: everyone's whole route on one leg at a time, the leg running up the screen. The arrows go to the next leg.");

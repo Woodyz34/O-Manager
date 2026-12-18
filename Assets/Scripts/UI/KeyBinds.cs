@@ -6,6 +6,8 @@ using UnityEngine;
 // Each action has a first key and maybe a second one; both are saved on this computer (PlayerPrefs "Keys.<id>.<slot>").
 // The Esc menu's Key bindings page (EscMenu) lists them in groups, with the keys that cannot be changed shown as text.
 // The Route choice game's colour keys and hide keys keep their own saved keys (RouteChoiceGame.Key / HideKey).
+// EVERY NEW KEY GOES ON THIS PAGE (2026-12-17, Anders): a changeable one in All (and KeyBinds.Down in the game), a fixed one
+// in Fixed.
 public static class KeyBinds
 {
     public enum Act
@@ -29,6 +31,7 @@ public static class KeyBinds
         MapNextLeg,
         MapPreviousLeg,
         RunFacts,
+        GpsView,
         // Course builder
         BuilderFork,
         BuilderFinish,
@@ -73,6 +76,7 @@ public static class KeyBinds
         new Bind { act = Act.MapNextLeg, group = Run3D, label = "Map: next leg", first = KeyCode.LeftShift, second = KeyCode.RightShift, tip = "With the map up." },
         new Bind { act = Act.MapPreviousLeg, group = Run3D, label = "Map: previous leg", first = KeyCode.LeftControl, second = KeyCode.RightControl, tip = "With the map up." },
         new Bind { act = Act.RunFacts, group = Run3D, label = "Speed and ground", first = KeyCode.F4, tip = "Shows your pace and the ground under your feet." },
+        new Bind { act = Act.GpsView, group = Run3D, label = "Watching: 3D / Split / GPS", first = KeyCode.G, tip = "While you watch the others (after your finish, or as a spectator): switches between the 3D view, half 3D and half live GPS, and the live GPS map." },
 
         new Bind { act = Act.BuilderFork, group = Builder, label = "New fork after the last control", first = KeyCode.G, tip = "Relay courses only." },
         new Bind { act = Act.BuilderFinish, group = Builder, label = "Last control becomes the finish", first = KeyCode.F, tip = "With the mouse over the last control." },
@@ -97,6 +101,8 @@ public static class KeyBinds
         (RouteChoice, "Back to the table", "Enter / Backspace"),
         (Run3D, "Look round", "Mouse"),
         (Run3D, "Zoom the map", "Mouse wheel (map up)"),
+        (Run3D, "Live GPS: follow a runner", "Left mouse on the dot"),
+        (Run3D, "Live GPS: zoom / move the map", "Mouse wheel / drag"),
         (Builder, "Place or drag a mark", "Left mouse"),
         (Builder, "Remove a mark / cancel a move", "Right mouse (click)"),
         (Builder, "Move the map", "Right or middle mouse (drag), arrows, W A S D"),

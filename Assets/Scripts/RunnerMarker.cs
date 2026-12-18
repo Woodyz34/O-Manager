@@ -218,26 +218,92 @@ public class RunnerMarker : MonoBehaviour
         nameShown = nameCanvas.gameObject.activeInHierarchy && (tagCanvas == null || tagCanvas.enabled)
             && nameTag != null && nameTag.gameObject.activeSelf;
         nameBase = basePosition;
-        nameWidth = nameTag != null ? nameTag.rect.width * scale : 0f;
+        // (while "+N" shows, the width of the name itself, so the crowd does not change with the shorter tag)
+        if (nameTag != null && plusText == null) fullTagWidth = nameTag.rect.width;
+        nameWidth = nameTag != null ? fullTagWidth * scale : 0f;
         nameHeight = tagHeight;
-        int slot = 0;
+        // Who came first stands lowest: the runner that has stood still the longest (at the finish, the one who
+        // finished first), then by object
+        UpdateStill();
+        int slot = 0, together = 1;
         if (nameShown && tagHeight > 0f)
         {
             Vector3 right = cam.transform.right;
             Vector3 up = cam.transform.up;
-            int me = GetInstanceID();
             foreach (RunnerMarker other in Shown)
             {
-                if (other == null || other == this || !other.nameShown || other.GetInstanceID() > me) continue;
+                if (other == null || other == this || !other.nameShown) continue;
                 Vector3 d = other.nameBase - basePosition;
                 if (Mathf.Abs(Vector3.Dot(d, right)) < (nameWidth + other.nameWidth) * 0.5f
                     && Mathf.Abs(Vector3.Dot(d, up)) < Mathf.Max(tagHeight, other.nameHeight) * 0.95f)
                 {
-                    slot++;
+                    together++;
+                    if (other.Before(this)) slot++;
                 }
             }
         }
-        nameCanvas.position = basePosition + cam.transform.up * (slot * tagHeight * 1.1f) - cam.transform.forward * 0.3f;
+        // (2026-12-17, Anders) A crowd at the finish showed every name in a tall tower: only the first three get their
+        // name, the fourth tag says how many more stand there ("+5"), the rest show only their circle. In a relay,
+        // while you draw your route, the runners at the start show no names at all (their circles stay).
+        bool hideAll = RelayRace.Active != null && OwnDrawing();
+        bool plus = !hideAll && slot == MaxStacked && together > MaxStacked + 1;
+        bool hidden = hideAll || (slot >= MaxStacked && !plus);
+        ShowPlus(plus ? "+" + (together - MaxStacked) : null);
+        nameCanvas.localScale = hidden ? Vector3.zero : new Vector3(local, local, local);
+        nameCanvas.position = basePosition + cam.transform.up * (Mathf.Min(slot, MaxStacked) * tagHeight * 1.1f) - cam.transform.forward * 0.3f;
+    }
+
+    const int MaxStacked = 3;
+    float fullTagWidth;
+    Vector3 stillAt;
+    float stillSince = -1f;
+
+    void UpdateStill()
+    {
+        Vector3 here = transform.position;
+        if (stillSince < 0f || (here - stillAt).sqrMagnitude > 0.25f)
+        {
+            stillAt = here;
+            stillSince = Time.unscaledTime;
+        }
+    }
+
+    bool Before(RunnerMarker other)
+    {
+        if (!Mathf.Approximately(stillSince, other.stillSince)) return stillSince < other.stillSince;
+        return GetInstanceID() < other.GetInstanceID();
+    }
+
+    // The local player is drawing a route right now
+    static bool OwnDrawing()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (local == null || local.agentMovement == null) return false;
+        ManualPathDrawer own = local.agentMovement.manualPathDrawer;
+        return own != null && own.timeToDraw;
+    }
+
+    string realName;
+    string plusText;
+
+    void ShowPlus(string text)
+    {
+        if (nameText == null) return;
+        // The name was changed from outside while "+N" showed: that is the real name now
+        if (plusText != null && nameText.text != plusText) { realName = null; plusText = null; }
+        if (text == null)
+        {
+            if (plusText != null)
+            {
+                nameText.text = realName;
+                plusText = null;
+                realName = null;
+            }
+            return;
+        }
+        if (plusText == null) realName = nameText.text;
+        if (nameText.text != text) nameText.text = text;
+        plusText = text;
     }
 
     Canvas tagCanvas;

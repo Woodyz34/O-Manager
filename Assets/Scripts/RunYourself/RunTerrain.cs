@@ -64,6 +64,7 @@ public class RunTerrain
 
     // The gardens and out-of-bounds areas as the map draws them (maps built from 2026-11-23), or null
     readonly TvGardens gardens;
+    readonly bool hasImpassableOutlines, hasWaterOutlines;   // the map keeps these outlines (RulesVersion 23 on)
 
     static bool IsWay(WorldLineKind k) => k == BridgeKind || k == TunnelKind || k == CourseBridgeKind || k == WorldLineKind.Bridge;
     static bool IsStairs(WorldLineKind k) => k == WorldLineKind.Stairs || k == TownStairsKind;
@@ -75,6 +76,8 @@ public class RunTerrain
         this.layer = layer;
         this.passable = passable;
         gardens = town != null ? town.gardens : null;
+        hasImpassableOutlines = gardens != null && gardens.Has(WorldAreaKind.Impassable);
+        hasWaterOutlines = gardens != null && gardens.Has(WorldAreaKind.Water);
         this.heights = heights;
         this.speeds = speeds ?? new TerrainSpeeds();
         // A sprint map's world layer from before 2026-11-20 has no Impassable cells: its dark green is ISSprOM 410
@@ -334,6 +337,26 @@ public class RunTerrain
 
     public Ground At(double e, double n) => At(e, n, true);
 
+    bool OpenBesideOutline(byte cell, double e, double n)
+    {
+        int b = cell & WorldCell.BaseMask;
+        WorldAreaKind kind = b == WorldCell.Impassable ? WorldAreaKind.Impassable
+                           : b == WorldCell.Water ? WorldAreaKind.Water : WorldAreaKind.None;
+        if (kind == WorldAreaKind.None || gardens == null) return false;
+        if (!(kind == WorldAreaKind.Impassable ? hasImpassableOutlines : hasWaterOutlines)) return false;
+        return gardens.EdgeDist(e, n, 2.6f, kind) < 2.6f && !gardens.Inside(e, n, kind);
+    }
+
+    // On asphalt the 3D world draws where the map's 2 m cell is something else (the smooth edges of streets, a tarmac
+    // road's full width, a paved path drawn as a line): the runner runs and sounds as on asphalt there (2026-12-17)
+    public void OnDrawnPaving(ref Ground g)
+    {
+        if (g.blocked || g.stairs || g.surface == Surface.Paved || g.surface == Surface.Road || g.surface == Surface.Water) return;
+        g.speed = Math.Max(g.speed, speeds.Ground(TerrainKind.Paved, 1.5f));
+        g.rough = Math.Min(g.rough, 0.3f);
+        g.surface = Surface.Paved;
+    }
+
     // tunnels false: as if there were none, the ground on top of them
     Ground At(double e, double n, bool tunnels)
     {
@@ -396,6 +419,10 @@ public class RunTerrain
                 // narrow lane (2026-12-16, Oslo: lanes open on the map could not be run through): outside every house
                 // outline the ground is open, and the house's own walls stop the runner (TvTownHouses)
                 else if ((cell & WorldCell.BaseMask) == WorldCell.Building && !passable.Purple(e, n)) closed = false;
+                // The same for impassable vegetation and water (2026-12-17, Anders: "omöjligt att springa igenom bara om det
+                // är omöjligt på kartan, och att 2 meter gridet inte bestämmer"): a closed cell of theirs, outside their
+                // outline on the map and near it, is open ground (maps saved with RulesVersion 23 on keep these outlines)
+                else if (closed && !passable.Purple(e, n) && OpenBesideOutline(cell, e, n)) closed = false;
             }
             if (g.blocked && !closed)
             {

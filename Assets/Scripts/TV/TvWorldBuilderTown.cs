@@ -156,6 +156,27 @@ public partial class TvWorldBuilder
         return best;
     }
 
+    // Under a tunnel's roof, between its mouths and inside its walls (not out past its ends)
+    bool UnderTunnelLine(float x, float z)
+    {
+        if (townLines == null) return false;
+        foreach (var l in townLines)
+        {
+            if (l.kind != 2) continue;
+            float half = Math.Min(1.8f, l.w > 0.5f ? l.w / 2f : 1.5f);
+            for (int q = 0; q + 3 < l.xz.Length; q += 2)
+            {
+                float ax = l.xz[q], az = l.xz[q + 1], dx = l.xz[q + 2] - ax, dz = l.xz[q + 3] - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
+                if (len < 0.01f) continue;
+                dx /= len; dz /= len;
+                float t = (x - ax) * dx + (z - az) * dz, o = Math.Abs(-(x - ax) * dz + (z - az) * dx);
+                bool first = q == 0, last = q + 4 >= l.xz.Length;
+                if (t >= (first ? 1f : 0f) && t <= len - (last ? 1f : 0f) && o <= half) return true;
+            }
+        }
+        return false;
+    }
+
     // Metres from the edge of the nearest stairs (their width taken off; 99 when none is near)
     float StairDist(float x, float z)
     {
@@ -437,6 +458,7 @@ public partial class TvWorldBuilder
 
     class TunnelPlan
     {
+        public bool widened;            // under a whole straight bridge: out to halfway to the next opening (ViaductOf)
         public float ax, az, ux, uz, len, half, fa, fb;
         public bool underHouse;         // a passage through a house: the house stands over it, no road is raised
         public Causeway wayA, wayB;     // the road over it running on as a causeway over water, each side (or null)
@@ -768,7 +790,7 @@ public partial class TvWorldBuilder
                     float ex = x - q.ax, ez = z - q.az, eo = -ex * q.uz + ez * q.ux, et = q.Along(ex * q.ux + ez * q.uz, eo);
                     if (et >= 0f && et <= q.len && Math.Abs(eo) <= q.half + WallMid) return;
                 }
-                float floor = WideOpening(p) ? Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - WideRoom) : p.FloorAt(t);
+                float floor = WideOpening(p) ? Math.Min(LandHeight(x, z), p.RoofAt(t) - WideRoom) : p.FloorAt(t);
                 // (a straight one: the way easing down to another's mouth just outside its own stays)
                 F[k] = p.bent != null ? floor : Math.Min(F[k], floor);
             });
@@ -1259,6 +1281,24 @@ public partial class TvWorldBuilder
     }
 
     // The tunnel whose inside (pad metres more all round) holds this point, or null
+    // A house's corner inside a tunnel moved out to the tunnel's wall, on its own side (2026-12-17, Anders on the ML test
+    // map: the corners of a house beside a tunnel stood half a metre into it, the 2 m cells reaching over its side line)
+    (float x, float z) OutOfTunnels(float x, float z)
+    {
+        if (input.town == null) return (x, z);
+        PlanTunnels();
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o);
+            float edge = p.half + 0.35f;
+            if (t <= 0.2f || t >= p.len - 0.2f || Math.Abs(o) >= edge) continue;
+            float shift = (o < 0f ? -edge : edge) - o;
+            x += -p.uz * shift;
+            z += p.ux * shift;
+        }
+        return (x, z);
+    }
+
     TunnelPlan InTunnel(float x, float z, float pad)
     {
         PlanTunnels();
@@ -1720,9 +1760,10 @@ public partial class TvWorldBuilder
                 if (WideOpening(p))
                 {
                     // (the land as the contours give it: the town's heights there are the bridge's deck over it)
-                    // (flat across: the land along its middle; 2026-12-11, Anders under the Carignano bridge: "Hela det här
-                    // området ska vara öppet ... jättefint platt golv")
-                    if (under && a <= p.half + WallMid) F[k] = Math.Min(LandHeight(p.ax + p.ux * t, p.az + p.uz * t), p.RoofAt(t) - WideRoom);
+                    // (the land at each point, not only along its middle: since the openings of a whole bridge are one wide
+                    // band each (ViaductOf), the land along the middle made the whole underside flat; 2026-12-17, Anders
+                    // under the ML test bridge: "det ska vara en höjdskillnad här, inte platt ... de här ska mergas ihop")
+                    if (under && a <= p.half + WallMid) F[k] = Math.Min(LandHeight(x, z), p.RoofAt(t) - WideRoom);
                     if (!under && (t < 0f ? p.joinA : p.joinB)) return;
                     if (!under && a <= p.half + 0.5f && !(t < 0f ? p.closedA : p.closedB))
                     {
@@ -2612,23 +2653,8 @@ public partial class TvWorldBuilder
             // The run-yourself world stops the runner by the race's own grid (TvPassable), exactly at the walls
             if (!input.chunkDetail && input.passable == null && Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = layer.cell * 0.75f });
         }
-        foreach (var a in arch)
-        {
-            if (input.chunkDetail || !Inside(a.x, a.z, 0f)) continue;
-            // The house over the passage: from the tunnel's roof up, all one colour along one tunnel (2026-11-23, Anders:
-            // the cells' boxes in many colours at many heights looked like a house cut to pieces)
-            float y = H(a.x, a.z), from = y + 3.0f;
-            TunnelPlan tp = InTunnel(a.x, a.z, 1.5f);
-            int lookKey = tp != null ? (int)Math.Floor(tp.ax + ox) * 31 + (int)Math.Floor(tp.az + oz) : (int)Math.Floor((a.x + ox) / 6f) * 31 + (int)Math.Floor((a.z + oz) / 6f);
-            if (tp != null) from = tp.RoofAt((a.x - tp.ax) * tp.ux + (a.z - tp.az) * tp.uz);
-            int look = (int)(TvRandom.Hash(lookKey, 7) * 97f);
-            TvColor wall = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look % TvCityShapes.Facades.Length];
-            float to = Math.Max(from + 2.5f, y + (Old ? 5.9f : 6.8f));
-            // With the bridges: the houses near the runner are swapped for the detail build's, which has no arches
-            townBuiltMesh.Add(Box(layer.cell + 0.04f, to - from, layer.cell + 0.04f, wall), a.x, from, a.z, 1f, 1f, 1f, 0f);
-            townFarMesh.Add(Box(layer.cell + 0.04f, to - from, layer.cell + 0.04f, wall), a.x, from, a.z, 1f, 1f, 1f, 0f);
-        }
-        if (pts.Count == 0) return;
+        int houseVerts = townMesh.positions.Count / 3;
+        if (pts.Count == 0) { Arches(arch, houseVerts); return; }
         bool isChurch = church >= 0 && group.Contains(church), isHall = !isChurch && hall >= 0 && group.Contains(hall);
         if (isChurch || isHall)
         {
@@ -2660,6 +2686,97 @@ public partial class TvWorldBuilder
             BuildBlockHouses(blockHouses);
         }
         finally { blockHouses = null; blockGroup = null; blockFloors = null; groups = null; snapHouses = null; }
+        Arches(arch, houseVerts);
+    }
+
+    // The house over a passage through it (the cells along a tunnel line): one block along the tunnel from its roof up
+    // to the eaves of the house beside it, in that house's colour (2026-12-17, Anders on the ML test map: "förläng
+    // huset så det blir en riktig byggnad"; before, a staircase of 2 m boxes in a colour of its own, lower than the
+    // house). Cells by no tunnel plan keep a box each.
+    void Arches(List<(float x, float z)> arch, int houseVerts)
+    {
+        if (arch.Count == 0 || input.chunkDetail) return;
+        var byPlan = new Dictionary<TunnelPlan, List<(float x, float z)>>();
+        foreach (var a in arch)
+        {
+            TunnelPlan tp = InTunnel(a.x, a.z, 1.5f);
+            if (tp == null)
+            {
+                if (!Inside(a.x, a.z, 0f)) continue;
+                float y0 = H(a.x, a.z), f0 = y0 + 3.0f;
+                int look0 = (int)(TvRandom.Hash((int)Math.Floor(MapE(a.x) / 6f) * 31 + (int)Math.Floor(MapN(a.z) / 6f), 7) * 97f);
+                TvColor wall0 = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look0 % TvCityShapes.Facades.Length];
+                float t0 = Math.Max(f0 + 2.5f, y0 + (Old ? 5.9f : 6.8f));
+                townBuiltMesh.Add(Box(layer.cell + 0.04f, t0 - f0, layer.cell + 0.04f, wall0), a.x, f0, a.z, 1f, 1f, 1f, 0f);
+                townFarMesh.Add(Box(layer.cell + 0.04f, t0 - f0, layer.cell + 0.04f, wall0), a.x, f0, a.z, 1f, 1f, 1f, 0f);
+                continue;
+            }
+            if (!byPlan.TryGetValue(tp, out var list)) byPlan[tp] = list = new List<(float x, float z)>();
+            list.Add(a);
+        }
+        foreach (var kv in byPlan)
+        {
+            TunnelPlan tp = kv.Key;
+            float s0 = float.MaxValue, s1 = float.MinValue, mx = 0f, mz = 0f;
+            foreach (var a in kv.Value)
+            {
+                float t = (a.x - tp.ax) * tp.ux + (a.z - tp.az) * tp.uz;
+                s0 = Math.Min(s0, t); s1 = Math.Max(s1, t);
+            }
+            s0 = Math.Max(0f, s0 - layer.cell * 0.5f);
+            s1 = Math.Min(tp.len, s1 + layer.cell * 0.5f);
+            if (s1 - s0 < 0.5f) continue;
+            float sm = (s0 + s1) / 2f;
+            mx = tp.ax + tp.ux * sm; mz = tp.az + tp.uz * sm;
+            // Built by the piece the block's middle is in
+            if (!Inside(mx, mz, 0f)) continue;
+            float from = Math.Max(tp.RoofAt(s0), tp.RoofAt(s1));
+            float y = Math.Max(H(tp.ax + tp.ux * s0, tp.az + tp.uz * s0), H(tp.ax + tp.ux * s1, tp.az + tp.uz * s1));
+            // The house beside it: its walls' colour and the height of its eaves
+            float reach = Math.Max(s1 - s0, tp.half * 2f) / 2f + 4f, eaves = float.NaN;
+            var tally = new Dictionary<int, int>();
+            var tops = new List<float>();
+            var P = townMesh.positions; var N = townMesh.normals; var C = townMesh.colors;
+            for (int v = houseVerts; v < P.Count / 3; v++)
+            {
+                float vx = P[v * 3], vy = P[v * 3 + 1], vz = P[v * 3 + 2];
+                float along = (vx - mx) * tp.ux + (vz - mz) * tp.uz, across = -(vx - mx) * tp.uz + (vz - mz) * tp.ux;
+                if (Math.Abs(along) > reach || Math.Abs(across) > tp.half + 8f) continue;
+                if (N.Count >= (v + 1) * 3 && Math.Abs(N[v * 3 + 1]) < 0.3f && C.Count >= (v + 1) * 3)
+                {
+                    tops.Add(vy);
+                    int key = (C[v * 3] << 16) | (C[v * 3 + 1] << 8) | C[v * 3 + 2];
+                    tally[key] = (tally.TryGetValue(key, out int n) ? n : 0) + 1;
+                }
+            }
+            // The eaves: high among the walls' corners, not the top of a chimney
+            if (tops.Count > 0) { tops.Sort(); eaves = tops[(int)(tops.Count * 0.85f)]; }
+            int lookKey = (int)Math.Floor(MapE(tp.ax)) * 31 + (int)Math.Floor(MapN(tp.az));
+            int look = (int)(TvRandom.Hash(lookKey, 7) * 97f);
+            TvColor wall = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look % TvCityShapes.Facades.Length];
+            int best = 0;
+            foreach (var kc in tally)
+            {
+                // a facade, not the dark plinth, a grey chimney or roof edge, or a window
+                int r = kc.Key >> 16, g = (kc.Key >> 8) & 255, b = kc.Key & 255;
+                if (r * 0.3f + g * 0.59f + b * 0.11f < 110f || Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) < 12) continue;
+                if (kc.Value > best) { best = kc.Value; wall = new TvColor((byte)r, (byte)g, (byte)b); }
+            }
+            if (Environment.GetEnvironmentVariable("ARCHDEBUG") != null)
+            {
+                Console.WriteLine($"arch {MapE(mx):0.0},{MapN(mz):0.0} from {from:0.0} eaves {eaves:0.0} y {y:0.0}");
+                foreach (var kc in tally) Console.WriteLine($"   {kc.Key:X6} {kc.Value}");
+            }
+            float to = Math.Max(from + 2.5f, y + (Old ? 5.9f : 6.8f));
+            if (!float.IsNaN(eaves) && eaves > from + 2.5f) to = Math.Min(eaves, from + 20f);
+            float yaw = (float)Math.Atan2(-tp.uz, tp.ux), width = tp.half * 2f + 0.8f;
+            // With the bridges: the houses near the runner are swapped for the detail build's, which has no arches
+            townBuiltMesh.Add(Box(s1 - s0 + 0.04f, to - from, width, wall), mx, from, mz, 1f, 1f, 1f, yaw);
+            townFarMesh.Add(Box(s1 - s0 + 0.04f, to - from, width, wall), mx, from, mz, 1f, 1f, 1f, yaw);
+            // A flat roof on it, in the colour of the roofs round it
+            townBuiltMesh.Add(Box(s1 - s0 + 0.3f, 0.25f, width + 0.3f, TvColor.Hex("#4a4c4f")), mx, to, mz, 1f, 1f, 1f, yaw);
+            if (Environment.GetEnvironmentVariable("ARCHDEBUG") != null) Console.WriteLine($"   built wall {wall.r},{wall.g},{wall.b} {mx:0.0},{mz:0.0} {from:0.0}-{to:0.0} len {s1 - s0:0.0} w {width:0.0} verts {townBuiltMesh.positions.Count / 3} piece {input.centerE:0},{input.centerN:0}");
+        }
     }
 
     // The joined parts of a set of cells
@@ -2782,7 +2899,7 @@ public partial class TvWorldBuilder
         }
         // Where to cut: across the long side a little off the middle, or along a deep block (from the place, so every
         // piece cuts alike)
-        float h = TvRandom.Hash((int)Math.Floor((f.cx + ox) * 0.5f), (int)Math.Floor((f.cz + oz) * 0.5f) + depth * 7919);
+        float h = TvRandom.Hash(KeyE(f.cx), KeyN(f.cz) + depth * 7919);
         float cut = deep ? 0f : (h - 0.5f) * 0.3f * f.len;
         var a = new List<(float x, float z)>();
         var b = new List<(float x, float z)>();
@@ -2860,7 +2977,7 @@ public partial class TvWorldBuilder
 
     void BigHouse(List<(float x, float z)> pts, Fit f, float area)
     {
-        int hx = (int)Math.Floor((f.cx + ox) * 0.5f), hz = (int)Math.Floor((f.cz + oz) * 0.5f);
+        int hx = KeyE(f.cx), hz = KeyN(f.cz);
         float h1 = TvRandom.Hash(hx + 17, hz - 5), h2 = TvRandom.Hash(hx - 3, hz + 91);
         TvCityShapes.Kind kind;
         int floors;
@@ -2882,7 +2999,7 @@ public partial class TvWorldBuilder
             int fl = floors;
             if (w != biggest && kind != TvCityShapes.Kind.Hall)
             {
-                float hw = TvRandom.Hash((int)Math.Floor((wf.cx + ox) * 0.5f) + 5, (int)Math.Floor((wf.cz + oz) * 0.5f) - 9);
+                float hw = TvRandom.Hash(KeyE(wf.cx) + 5, KeyN(wf.cz) - 9);
                 if (wingArea < 160f || hw < 0.4f) fl = Math.Max(1, floors - 1);
                 else if (hw > 0.85f && kind == TvCityShapes.Kind.Apartments) fl = floors + 1;
             }
@@ -2928,7 +3045,7 @@ public partial class TvWorldBuilder
     // A row of terraced houses: homes of 6 to 7.5 m along the row, one look for the row, one or two floors
     void RowHouses(List<(float x, float z)> pts, Fit f)
     {
-        int hx = (int)Math.Floor((f.cx + ox) * 0.5f), hz = (int)Math.Floor((f.cz + oz) * 0.5f);
+        int hx = KeyE(f.cx), hz = KeyN(f.cz);
         float h1 = TvRandom.Hash(hx + 41, hz + 7), h2 = TvRandom.Hash(hx - 19, hz - 63);
         var g = new HouseGroup { look = (int)(h1 * 997f), floors = h2 < 0.55f ? 1 : 2, kind = TvCityShapes.Kind.TownHouse, row = true };
         groups.Add(g);
@@ -2965,7 +3082,7 @@ public partial class TvWorldBuilder
         }
         if (!Inside(f.cx, f.cz, 0f)) return;
         float len = Math.Max(f.len, 4f), wid = Math.Max(f.wid, 3.5f), area = len * wid;
-        int hx = (int)Math.Floor((f.cx + ox) * 0.5f), hz = (int)Math.Floor((f.cz + oz) * 0.5f);
+        int hx = KeyE(f.cx), hz = KeyN(f.cz);
         float h1 = TvRandom.Hash(hx, hz), h2 = TvRandom.Hash(hx + 101, hz - 37), h3 = TvRandom.Hash(hx - 59, hz + 211);
         int look = (int)(h1 * 997f);
         int floors;
@@ -3136,6 +3253,7 @@ public partial class TvWorldBuilder
         EnsureTownMeshes();
         TownStructures();
         TownYards();
+        ViaductRailings();
         var style = input.town.style;
         const float Step = 2f;
         // Spots on a lattice of whole map metres, so a spot is the same in every piece that sees it
@@ -3450,6 +3568,14 @@ public partial class TvWorldBuilder
                     if (tunnelPlans.Exists(tp => tp.bent != null && tp.bent.line == c)) break;
                     TunnelPlan sp = InTunnel((c[0] + c[c.Length - 2]) / 2f, (c[1] + c[c.Length - 1]) / 2f, 0f);
                     if (sp != null && sp.sunk) continue;
+                    // Under a whole bridge: built as its plan has it, out to halfway to the next opening (ViaductOf)
+                    if (sp != null && sp.widened && c.Length == 4)
+                    {
+                        ax = sp.ax; az = sp.az; bx = sp.ax + sp.ux * sp.len; bz = sp.az + sp.uz * sp.len;
+                        dx = sp.ux; dz = sp.uz; len = sp.len;
+                        yaw = (float)Math.Atan2(-dz, dx);
+                        parts = Math.Max(1, (int)Math.Ceiling(len / 1.5f));
+                    }
                     if (sp != null && sp.Slant && sp.deck == null)
                     {
                         BentStructures(sp, concrete, dark);
@@ -3457,7 +3583,7 @@ public partial class TvWorldBuilder
                         continue;
                     }
                     // A tunnel or an underpass: walls on both sides and a slab over it
-                    float W = sp != null && sp.deck != null ? sp.half * 2f : TunnelWidth(l.w);
+                    float W = sp != null && (sp.deck != null || sp.widened) ? sp.half * 2f : TunnelWidth(l.w);
                     // Under a deck the walls reach up to the deck (DeckPlan), and the slab stays inside it
                     float Top = sp != null && sp.deck != null ? sp.rise - 0.6f : 2.8f, wing = sp != null && sp.deck != null ? 0.6f : sp != null ? SlabWing : 1.8f;
                     bool viaduct = sp != null && sp.viaduct && sp.deck == null;
@@ -4035,7 +4161,7 @@ public partial class TvWorldBuilder
         }
         var b = new TvShapeBuilder(random);
         float hl = len / 2f, hw = wid / 2f;
-        int look = (int)(TvRandom.Hash((int)Math.Floor(cx + ox), (int)Math.Floor(cz + oz)) * 97f);
+        int look = (int)(TvRandom.Hash((int)Math.Floor(MapE(cx)), (int)Math.Floor(MapN(cz))) * 97f);
         if (houses >= 2)
         {
             TvColor wall = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look % TvCityShapes.Facades.Length];

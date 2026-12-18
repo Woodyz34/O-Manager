@@ -191,7 +191,7 @@ public class LobbySettingsUI : MonoBehaviour
             if (PrivateMaps.IsMine(courseMap))
             {
                 mapOwner = CloudCourses.PlayerId;
-                PrivateMaps.HostTick(courseMap, GuestIds(local));
+                PrivateMaps.HostTick(courseMap);
             }
             if (local.lobbyMapOwner.ToString() != mapOwner) local.lobbyMapOwner = mapOwner;
             if (local.privateMapReady.Length > 0) local.privateMapReady = "";
@@ -366,18 +366,6 @@ public class LobbySettingsUI : MonoBehaviour
     {
         try { await CloudCourses.SignInAsync(); }
         catch (System.Exception e) { Debug.LogWarning("LobbySettingsUI: could not sign in to Unity Cloud: " + e.Message); }
-    }
-
-    static System.Collections.Generic.List<string> GuestIds(NetworkPlayer local)
-    {
-        var ids = new System.Collections.Generic.List<string>();
-        foreach (NetworkPlayer player in NetworkPlayer.All())
-        {
-            if (player == local || player.Object == null || !player.Object.IsValid) continue;
-            string id = player.cloudId.ToString();
-            if (id.Length > 0 && !ids.Contains(id)) ids.Add(id);
-        }
-        return ids;
     }
 
     // Not the host: when the host's course is on the host's private map, get a copy of it for this lobby and say
