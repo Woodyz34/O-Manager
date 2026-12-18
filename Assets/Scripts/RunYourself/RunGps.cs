@@ -32,6 +32,7 @@ public partial class RunSession
     bool gpsFollow = true, gpsDragging;
     Vector3 gpsDragFrom;
     Material gpsLineMaterial;
+    Button gpsFollowButton;
 
     // The three buttons, on the watch list's canvas (built when the list opens)
     void GpsButtons()
@@ -140,6 +141,24 @@ public partial class RunSession
         gpsDots.anchorMax = Vector2.one;
         gpsDots.offsetMin = gpsDots.offsetMax = Vector2.zero;
         gpsLineMaterial = new Material(Shader.Find("Sprites/Default"));
+
+        // Follow runner, at the top left of the map (2026-12-18, Anders): on, the map keeps the runner you follow in
+        // the middle; a drag of the map turns it off, a click turns it on again
+        gpsFollowButton = CourseUI.Button("Follow runner", gpsCanvas.transform, "", CourseUI.ButtonKind.Light, () =>
+        {
+            gpsFollow = !gpsFollow;
+            PaintGpsFollow();
+        }, 20);
+        CourseUI.Place((RectTransform)gpsFollowButton.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -24f), new Vector2(250f, 56f));
+        HoverTip.Add(gpsFollowButton, "The map follows the runner you watch. Dragging the map turns it off; click to follow again");
+        PaintGpsFollow();
+    }
+
+    void PaintGpsFollow()
+    {
+        if (gpsFollowButton == null) return;
+        CourseUI.SetButtonText(gpsFollowButton, gpsFollow ? "Follow runner: ON" : "Follow runner: OFF");
+        CourseUI.SetButtonColor(gpsFollowButton, gpsFollow ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
     }
 
     void CloseGps()
@@ -156,6 +175,7 @@ public partial class RunSession
         gpsCam = null;
         gpsButtons = null;
         gpsLineMaterial = null;
+        gpsFollowButton = null;
     }
 
     // Every frame while the watch list is open
@@ -190,7 +210,7 @@ public partial class RunSession
             else
             {
                 Vector3 d = mouse - gpsDragFrom;
-                if (d.sqrMagnitude > 9f) gpsFollow = false;   // moved by hand: the map stays where it is put
+                if (d.sqrMagnitude > 9f && gpsFollow) { gpsFollow = false; PaintGpsFollow(); }   // moved by hand: the map stays where it is put
                 float perPixel = 2f * gpsCam.orthographicSize / Mathf.Max(1f, px.height);
                 gpsAt -= new Vector2(d.x, d.y) * perPixel;
                 gpsDragFrom = mouse;
@@ -258,8 +278,8 @@ public partial class RunSession
             m.dot.gameObject.SetActive(inside);
             if (inside && RectTransformUtility.ScreenPointToLocalPointInRectangle(gpsDots, screen, null, out Vector2 local2))
                 m.dot.anchoredPosition = local2;
-            bool on = p == watching;
-            m.dot.localScale = Vector3.one * (on ? 1.35f : 1f);
+            // (the one followed keeps its size: 2026-12-18, Anders: a bigger circle is not needed)
+            m.dot.localScale = Vector3.one;
             string label = p.nickName.ToString();
             if (string.IsNullOrWhiteSpace(label)) label = "Player " + p.Object.StateAuthority.PlayerId;
             if (p.raceFinished) label += "  \u2713";
@@ -294,6 +314,7 @@ public partial class RunSession
         button.onClick.AddListener(() =>
         {
             gpsFollow = true;
+            PaintGpsFollow();
             if (who != NetworkPlayer.Local) Watch(who);
             else StopWatching();
             nextWatchRefresh = 0f;
@@ -334,15 +355,16 @@ public partial class RunSession
             Vector3 p = t.positions[from + i];
             tail.SetPosition(i, new Vector3(p.x, p.y, -1f));
         }
-        // Half as wide as a runner's dot's radius on the screen (2026-12-18, Anders: "svansen så himla smal ... kanske
+        // As wide as a runner's dot's radius on the screen (2026-12-18, Anders: "svansen så himla smal ... kanske
         // hälften av radien"); it was 2 pixels
         Canvas canvas = gpsDots != null ? gpsDots.GetComponentInParent<Canvas>() : null;
         float dotRadius = 11f * (canvas != null ? canvas.scaleFactor : 1f);
-        float width = Mathf.Max(2f * gpsCam.orthographicSize / Mathf.Max(1f, gpsCam.pixelRect.height) * dotRadius * 0.5f, 0.5f * gpsUnits);
+        // (twice that again: 2026-12-18, Anders: it looked like a quarter of the radius)
+        float width = Mathf.Max(2f * gpsCam.orthographicSize / Mathf.Max(1f, gpsCam.pixelRect.height) * dotRadius, 0.5f * gpsUnits);
         tail.startWidth = tail.endWidth = width;
-        Color faded = colour;
-        faded.a = 0.25f;
-        tail.startColor = faded;
+        // One solid colour the whole way, not faded (2026-12-18, Anders)
+        colour.a = 1f;
+        tail.startColor = colour;
         tail.endColor = colour;
     }
 }
