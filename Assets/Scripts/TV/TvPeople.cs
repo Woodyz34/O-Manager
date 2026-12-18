@@ -18,7 +18,7 @@ public static partial class TvCityShapes
         public bool sit, phone, flag;
     }
 
-    public enum Act { Idle, Walk, Clap, Cheer, Wave, Phone, Sit, Jump, Fist }
+    public enum Act { Idle, Walk, Clap, Cheer, Wave, Phone, Sit, Jump, Fist, Boo }
     public const int Frames = 8;
 
     static readonly TvColor[] Skins =
@@ -90,15 +90,18 @@ public static partial class TvCityShapes
                 j.lean = 0.15f * crouch; j.headPitch = -0.15f;
                 break;
             case Act.Fist:
-                // Shaking a fist at someone (a snowball hit them, 2026-12-18, Anders): the fist up by the head, the
-                // forearm jerking, leaning in; the other hand on the hip
-                // (2026-12-18, Anders: not a straight arm, the elbow bent a bit less than a right angle: the upper arm
-                // forward a little over level, the forearm up, the fist at the height of the face)
-                j.armR = 1.35f + 0.1f * s2; j.raiseR = 0.3f; j.elbowR = 1.75f + 0.25f * s2;
-                // (2026-12-18, Anders: the elbow out from the head, the fist in toward it)
-                j.foreInR = 0.8f;
-                j.armL = 0.15f; j.raiseL = 0.45f; j.elbowL = 1.5f;
-                j.lean = 0.1f; j.headPitch = 0.08f; j.kneeL = 0.08f; j.kneeR = 0.12f;
+                // Shaking a fist at someone (a snowball hit them, 2026-12-18, Anders): the upper arm forward and a little
+                // out to the side, the elbow bent about a right angle, the forearm straight up, so the fist is in front of
+                // the shoulder at the height of the face, jerking; the other arm hanging
+                j.armR = 1.15f + 0.08f * s2; j.raiseR = 0.28f; j.elbowR = 1.85f + 0.22f * s2; j.foreInR = 0.28f;
+                j.armL = 0.12f; j.raiseL = 0.08f; j.elbowL = 0.3f;
+                j.lean = 0.08f; j.headPitch = 0.05f; j.kneeL = 0.08f; j.kneeR = 0.12f;
+                break;
+            case Act.Boo:
+                // Hands cupped to the mouth, leaning into a long "Bu!"
+                j.armL = j.armR = 0.95f; j.raiseL = j.raiseR = 0.55f;
+                j.elbowL = j.elbowR = 2.45f; j.foreInL = j.foreInR = 1.25f;
+                j.lean = 0.06f + 0.04f * s2; j.headPitch = -0.12f + 0.05f * s2; j.kneeL = j.kneeR = 0.08f;
                 break;
             default:
                 // Standing: shifting the weight, looking about, the arms hanging easy
