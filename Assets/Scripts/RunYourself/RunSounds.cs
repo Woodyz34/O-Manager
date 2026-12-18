@@ -353,12 +353,12 @@ public class RunSounds : MonoBehaviour
     public void Boo(float distance, bool child, bool man)
     {
         if (booMan == null) { booMan = Load("boo_man", 10); booWoman = Load("boo_woman", 10); }
-        // (2026-12-18: Anders recorded seven "Bu!" himself; no woman's yet, so a woman or child is his voice pitched up)
+        // (2026-12-18: Anders recorded "Bu!" himself; the woman's are his lighter ones pitched up a little)
         bool high = child || !man, borrowed = high && booWoman.Length == 0;
         AudioClip clip = Pick(high && !borrowed ? booWoman : booMan);
         if (clip == null) return;
         if (people == null) people = Source(0.75f, RunSettings.Sound.Voice);
-        people.pitch = Vary((child ? 1.35f : 1f) * (borrowed ? 1.2f : 1f), 0.05f);
+        people.pitch = Vary((child ? 1.2f : 1f) * (borrowed ? 1.2f : 1f), 0.05f);
         float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
         people.PlayOneShot(clip, Mathf.Max(0.03f, near * near) * 0.8f);
     }
