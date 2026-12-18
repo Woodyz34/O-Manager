@@ -7,7 +7,7 @@ using UnityEngine;
 //  - press the Snowball key (F): the runner slows to a walk by itself, bends down, packs a ball and stands up with it in
 //    the hand (under a second); then F or the left mouse button throws it where the cross in the middle points (the ball
 //    keeps the runner's own speed too). The map stays down while a ball is in the hand;
-//  - a hit (mass start: the others are in the same forest) makes the runner hit run at half speed for 3-5 s, with a
+//  - a hit (mass start: the others are in the same forest) makes the runner hit run at half speed for 5-7 s, with a
 //    mumble; the thrower hears the thump and tick of the hit;
 //  - a new snowball can be made as soon as the last one has left the hand, never before.
 // Online: NetworkPlayer.run3dBall* (each throw, drawn by everyone) and run3dHit* (who was hit; the thrower decides).
@@ -596,7 +596,7 @@ public partial class RunSession
 
     void HitByBall()
     {
-        slowFor = Random.Range(3f, 5f);
+        slowFor = Random.Range(5f, 7f);   // (2026-12-18, Anders: 5-7 s, was 3-5)
         sounds.SnowGotHit();
         sounds.Groan();
         UIToast.Show("Hit by a snowball!", 1.5f, CourseUI.Ink);
