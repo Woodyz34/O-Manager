@@ -299,7 +299,11 @@ public class LobbyChat : MonoBehaviour
 
         input = CourseUI.Input("Message", card.transform, "Write a message...", MaxLength, null);
         inputRect = (RectTransform)input.transform;
+        // As wide as the window leaves beside the Send button, in the lobby and in a race (the race's window is
+        // narrower: the box ran in under the button there, 2026-12-18, Anders)
         CourseUI.Place(inputRect, new Vector2(0, 0), new Vector2(0, 0), new Vector2(16, 14), new Vector2(340, InputMinHeight));
+        inputRect.anchorMax = new Vector2(1, 0);
+        inputRect.sizeDelta = new Vector2(-(16 + 12 + 100 + 16), InputMinHeight);
         // Long messages wrap onto new lines (whole words) and the box grows upwards; Enter sends (2026-12-08, Anders)
         input.lineType = TMP_InputField.LineType.MultiLineSubmit;
         inputText = input.textComponent as TextMeshProUGUI;
