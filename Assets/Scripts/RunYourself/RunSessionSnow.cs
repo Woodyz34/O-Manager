@@ -49,6 +49,7 @@ public partial class RunSession
     float ballTimer, slowFor;
     bool released;
     GameObject arm, handBall;
+    float armWarm = 0.8f;
     class Flying { public Vector3 p, v; public GameObject go; public bool mine; public float age; }
     readonly List<Flying> flying = new List<Flying>();
     readonly Dictionary<NetworkPlayer, int> seenBall = new Dictionary<NetworkPlayer, int>();
@@ -70,6 +71,7 @@ public partial class RunSession
         Footprints(dt);
         Snowballs(dt, running);
         Balls(dt);
+        IceTick(dt, running);
     }
 
     void SnowStart()
@@ -133,12 +135,9 @@ public partial class RunSession
         printMaterial.SetFloat("_FogEnd", world.ViewDistance * 0.96f);
 
         ballMesh = Sphere("Snowball", new Vector3(0.065f, 0.065f, 0.065f), Vector3.zero, new Color32(238, 242, 248, 255), null);
-        // The arm from the shoulder (0) along +z: a sleeve, and a red mitten at ArmLength
-        var sleeveShape = new TvShapeBuilder(new TvRandom(8));
-        sleeveShape.Limb(0f, 0f, 0f, 0f, 0f, ArmLength - 0.05f, 0.055f, 0.045f, 8, TvColor.Hex("#2b3f6b"));
-        Mesh sleeve = TvWorldView.ToMesh(sleeveShape.Done(), "Snow sleeve");
-        armMesh = Sphere("Snow arm", new Vector3(0.055f, 0.045f, 0.075f), new Vector3(0f, 0f, ArmLength), new Color32(163, 48, 44, 255), sleeve);
-        Destroy(sleeve);
+        // The arm from the shoulder (0) along +z, as the others see the runner's arm (2026-12-18, Anders: the same hand
+        // as in a mass start): the suit's sleeve and cuff, a bare hand round the ball (RunSessionIce.OwnArmMesh)
+        armMesh = OwnArmMesh(false);
         arm = new GameObject("Snow arm", typeof(MeshFilter), typeof(MeshRenderer));
         arm.GetComponent<MeshFilter>().sharedMesh = armMesh;
         SetupRenderer(arm.GetComponent<MeshRenderer>());
@@ -189,7 +188,7 @@ public partial class RunSession
         pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 
-    const float ArmLength = 0.42f;
+    const float ArmLength = OwnArmLength;
 
     // A small round body (radii r, at c) with its own colour, added to the corners of 'with' if given
     static Mesh Sphere(string name, Vector3 r, Vector3 c, Color32 colour, Mesh with)
@@ -241,6 +240,7 @@ public partial class RunSession
         foreach (Flying f in flying) if (f.go != null) Destroy(f.go);
         flying.Clear();
         if (arm != null) Destroy(arm);
+        IceStop();
         if (snowRoot != null) Destroy(snowRoot);
         foreach (Object o in new Object[] { flakeMaterial, snowThingMaterial, printMaterial, flakeTexture, ballMesh, armMesh, printMesh })
             if (o != null) Destroy(o);
@@ -315,7 +315,7 @@ public partial class RunSession
         bool free = ballStep == BallStep.None || (ballStep == BallStep.Throwing && released);
         if (free && make)
         {
-            if (player.Airborne || player.Fallen) { }
+            if (player.Airborne || player.Fallen || player.held) { }
             else
             {
                 if (player.mapUp) handMap.SetUp(false);
@@ -395,7 +395,17 @@ public partial class RunSession
         }
         player.crouch = Mathf.Clamp01(crouch);
         bool armOn = ballStep != BallStep.None && ballStep != BallStep.Slowing;
-        if (arm.activeSelf != armOn) arm.SetActive(armOn);
+        // Drawn once, tiny, in the first moments of the race (2026-12-18, Anders: the arm was blue the first throw: the
+        // Editor shows a stand-in until its shader is ready, and that is only started when something is drawn with it)
+        bool warming = !armOn && armWarm > 0f;
+        if (armWarm > 0f) armWarm -= dt;
+        if (arm.activeSelf != (armOn || warming)) arm.SetActive(armOn || warming);
+        if (warming)
+        {
+            arm.transform.localPosition = new Vector3(0f, 0f, 0.6f);
+            arm.transform.localScale = Vector3.one * 0.002f;
+            handBall.SetActive(true);
+        }
         if (armOn)
         {
             Vector3 shoulder = new Vector3(0.3f * side, -0.42f, -0.05f), along = hand - shoulder;
@@ -512,6 +522,7 @@ public partial class RunSession
             if (ball != lastBall)
             {
                 seenBall[p] = ball;
+                r.throwT = 0f;
                 if (Mass)
                 {
                     Vector3 from = p.run3dBallFrom;

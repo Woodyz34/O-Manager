@@ -363,6 +363,53 @@ public class RunSounds : MonoBehaviour
         people.PlayOneShot(clip, Mathf.Max(0.03f, near * near) * 0.8f);
     }
 
+    // ---- Ice (RunSessionIce, 2026-12-18, Anders: "det knakar jättemycket och sen så bara puff!") ----
+    // Recorded sounds (Oculus Audio Pack: glass, wood creaks, water) worked with sound made in code: cracks that run
+    // through the ice with the lake's falling "pew", groaning ice, the break, splashes and the water round you
+    static AudioClip[] iceCracks, iceGroans, iceBreaks, iceSplashes;
+    static AudioClip iceWater;
+    AudioSource ice, water;
+
+    void MakeIce()
+    {
+        if (iceCracks != null) return;
+        iceCracks = Load("ice_crack", 5);
+        iceGroans = Load("ice_groan", 2);
+        iceBreaks = Load("ice_break", 1);
+        iceSplashes = Load("ice_splash", 3);
+        iceWater = Resources.Load<AudioClip>("RunSounds/ice_water_loop");
+        if (ice == null) ice = Source(0.9f, RunSettings.Sound.Steps);
+    }
+
+    // level: 1 under the own feet, less for another runner further off
+    public void IceCrack(float level) { MakeIce(); Play(ice, Pick(iceCracks), level, 0.15f); }
+    public void IceGroan(float level) { MakeIce(); Play(ice, Pick(iceGroans), level * 0.8f, 0.1f); }
+    public void IceBreak(float level) { MakeIce(); Play(ice, Pick(iceBreaks), level, 0.05f); }
+    public void IceSplash(float level) { MakeIce(); Play(ice, Pick(iceSplashes), level * 0.7f, 0.12f); }
+
+    void Play(AudioSource a, AudioClip clip, float level, float spread)
+    {
+        if (a == null || clip == null || level < 0.02f) return;
+        a.pitch = Vary(1f, spread);
+        a.PlayOneShot(clip, Mathf.Clamp01(level));
+    }
+
+    // In the water: lapping round you while you are in (0 = out)
+    public void InWater(float level)
+    {
+        MakeIce();
+        if (water == null)
+        {
+            if (iceWater == null) return;
+            water = Source(0.6f, RunSettings.Sound.Steps);
+            water.clip = iceWater;
+            water.loop = true;
+        }
+        water.mute = level <= 0.01f;
+        if (level > 0.01f && !water.isPlaying) water.Play();
+        if (level <= 0.01f && water.isPlaying) water.Stop();
+    }
+
     // Hit by a ball yourself: close and loud
     public void SnowGotHit() { MakeSnow(); under.PlayOneShot(Pick(snowGotHit), 1f); }
 

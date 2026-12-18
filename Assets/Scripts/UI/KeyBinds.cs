@@ -69,7 +69,7 @@ public static class KeyBinds
         new Bind { act = Act.RunBack, group = Run3D, label = "Run back", first = KeyCode.S, second = KeyCode.DownArrow },
         new Bind { act = Act.RunLeft, group = Run3D, label = "Run left", first = KeyCode.A, second = KeyCode.LeftArrow },
         new Bind { act = Act.RunRight, group = Run3D, label = "Run right", first = KeyCode.D, second = KeyCode.RightArrow },
-        new Bind { act = Act.Jump, group = Run3D, label = "Jump", first = KeyCode.Space },
+        new Bind { act = Act.Jump, group = Run3D, label = "Jump", first = KeyCode.Space, tip = "Snow: through the ice, press it fast to climb out of the water." },
         new Bind { act = Act.MapUpDown, group = Run3D, label = "Map up / down", first = KeyCode.Mouse0, allowMouse = true, leftMouse = true },
         new Bind { act = Act.MapMove, group = Run3D, label = "Move the map (hold)", first = KeyCode.Mouse1, allowMouse = true, tip = "With the map up: hold and move the mouse." },
         new Bind { act = Act.MapTurnLeft, group = Run3D, label = "Turn the map left", first = KeyCode.Q, tip = "With the map up." },

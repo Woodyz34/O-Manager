@@ -593,8 +593,10 @@ public class RunWorld : MonoBehaviour
         l.intensity = NightLight.LampStrength;
         l.shadows = look.shadows == 0 ? LightShadows.None : look.shadows <= 1 ? LightShadows.Hard : LightShadows.Soft;
         l.shadowStrength = 1f;
-        l.shadowBias = 0.03f;
-        l.shadowNormalBias = 0.3f;
+        // (2026-12-18, Anders: a crackle of light and dark on the people's faces and hands at the edge of the beam: the
+        // shadow of a surface on itself where the light comes in at a slant; pushed off more)
+        l.shadowBias = 0.08f;
+        l.shadowNormalBias = 0.9f;
         l.shadowNearPlane = 0.25f;
         l.shadowResolution = look.shadows >= 3 ? LightShadowResolution.High : LightShadowResolution.Medium;
         // never the hands holding the map (they are lit as by day) nor the tree pictures being taken

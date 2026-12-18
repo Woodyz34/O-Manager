@@ -11,11 +11,11 @@ using UnityEngine;
 // reaches for the punching unit with the other hand. (Named "stick figure" from its first version.)
 public class TvStickFigure
 {
-    static Mesh mapMesh, bibMesh;
+    static Mesh mapMesh, bibMesh, ballMesh;
     static Material paintedMaterial;
 
     readonly GameObject root;
-    readonly Transform map, bib;
+    readonly Transform map, bib, ball;
     readonly Transform[] bones = new Transform[TvHuman.BoneCount];
     readonly Mesh bodyMesh;
     readonly TvRunnerGait gait;
@@ -41,6 +41,8 @@ public class TvStickFigure
     public float leaveX, leaveZ;     // the way it walks off after the finish
     // The map stays in one hand (the left for most runners); the other hand punches
     public int mapHand { get => gait.mapHand; set => gait.mapHand = value; }
+    // A fall, the ice, snowballs (TvRunnerGait.fall/sink/struggle/pack/aim/throwT), set before Pose
+    public float fall, sink, struggle, pack, aim, throwT = -1f;
 
     public TvStickFigure(Transform parent, string name, Color color, int seed, bool? female = null)
     {
@@ -101,6 +103,9 @@ public class TvStickFigure
 
         map = Part("Map", mapMesh);
         bib = Part("Bib", bibMesh);
+        ball = Part("Snowball", ballMesh);
+        ball.localScale = Vector3.one * 0.065f;
+        ball.gameObject.SetActive(false);
     }
 
     static Vector3 V(V3 v) => new Vector3(v.x, v.y, v.z);
@@ -277,6 +282,11 @@ public class TvStickFigure
         b.Box(-0.05f, -0.012f, 0.005f, 0.05f, 0.012f, 0.008f, TvColor.Hex("#1f3d2b"));
         b.Box(-0.07f, 0.035f, 0.005f, 0.07f, 0.045f, 0.008f, TvColor.Hex("#e8742a"));
         bibMesh = TvWorldView.ToMesh(b.Done(), "Bib");
+
+        // A snowball (scaled down where it is used)
+        b = new TvShapeBuilder(new TvRandom(7));
+        b.Blob(1f, 1f, 1f, 1f, 0f, 0f, 0f, 0.08f, 1, false, TvColor.Hex("#eef2f8"));
+        ballMesh = TvWorldView.ToMesh(b.Done(), "Snowball");
     }
 
 
@@ -289,6 +299,7 @@ public class TvStickFigure
         gait.tired = tired;
         gait.walk = walk;
         gait.readMode = readMode;
+        gait.fall = fall; gait.sink = sink; gait.struggle = struggle; gait.pack = pack; gait.aim = aim; gait.throwT = throwT;
         gait.Pose(x, ground, z, moved, V(unit), near, dt, slope, hop, hurdle);
         position = V(gait.position);
         Pose(bones, TvHuman.Frames(gait.rig));
@@ -296,5 +307,7 @@ public class TvStickFigure
         map.localRotation = Quaternion.LookRotation(V(gait.mapFwd), V(gait.mapUp));
         bib.localPosition = V(gait.bibPos);
         bib.localRotation = Quaternion.LookRotation(V(gait.bibFwd), V(gait.bibUp));
+        if (ball.gameObject.activeSelf != gait.ballShown) ball.gameObject.SetActive(gait.ballShown);
+        if (gait.ballShown) ball.localPosition = V(gait.ballPos);
     }
 }

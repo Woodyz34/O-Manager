@@ -257,6 +257,7 @@ public partial class RunSession : MonoBehaviour
         player.Moved = CheckPunch;
         // Online everyone runs at the same speed, so the mass start is fair and the replays line up
         if (Online) player.gameSpeed = RunSettings.GameSpeed;
+        OwnHandColours();
         handMap = RunMap.Create(player, mapDef, points, mainMask);
         handMap.transform.SetParent(transform, true);
         EnsureListener();

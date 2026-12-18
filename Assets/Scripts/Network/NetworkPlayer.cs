@@ -332,6 +332,10 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public Vector3 run3dBallSpeed { get; set; }
     [Networked] public int run3dHit { get; set; }
     [Networked] public int run3dHitWho { get; set; }
+    // Ice (RunSessionIce, 2026-12-18): the holes this runner broke in the ice this race (map metres east, north), the
+    // newest last; kept by everyone until the race ends
+    [Networked, Capacity(8)] public NetworkArray<Vector2> run3dHoles => default;
+    [Networked] public int run3dHoleCount { get; set; }
     // Per leg (index 1 = start to control 1): the route picked and the points (RouteChoiceGame.WriteLeg / ReadLeg)
     [Networked, Capacity(52)] public NetworkArray<int> choiceLegs => default;
 
@@ -1274,6 +1278,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             raceDisqualified = false;
             run3dFlags = 0;
             run3dPunched = 0;
+            run3dHoleCount = 0;
             ClearRelayResults();
             hasGuessedImposter = false;
             imposterGuess = PlayerRef.None;

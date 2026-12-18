@@ -63,6 +63,15 @@ public class TvRunnerGait
     public float tired, walk;
     public int readMode = -1;
     public int mapHand = -1;
+    // Whole-body moves on top of the stride (2026-12-18, Anders: what the others see in a mass start should look right):
+    public float fall;       // 0..1 down on the ground, face first, caught on the hands (a fall)
+    public float sink;       // 0..1 through a hole in the ice: down to the chest in the water, the arms up on the edge
+    public float struggle;   // a clock for the arms clawing at the ice edge (radians)
+    public float pack;       // 0..1 bent down, the throwing hand scooping up snow
+    public float aim;        // 0..1 a snowball held up by the shoulder, ready
+    public float throwT = -1f;   // 0..1 through a throw (the arm whips forward), -1 none
+    public bool ballShown;   // a snowball in the throwing hand (at ballPos)
+    public V3 ballPos;
 
     // ---- The pose this frame ----
     public V3 position;
@@ -401,6 +410,186 @@ public class TvRunnerGait
         bibPos = hip + waistDir * waistUp + bodyUp * (bibY - waistUp) + front * BibDepth(body, bibY + body.rest.hip.y);
         bibFwd = front;
         bibUp = bodyUp;
+        Special(fwd, right, mapSide, dt);
+    }
+
+    // ---- Falls, the ice and snowballs: the whole body moved after the stride is posed ----
+    void Special(V3 fwd, V3 right, int mapSide, float dt)
+    {
+        float upperL = body.upper, foreL = body.fore;
+        int side = -mapSide;                      // the throwing hand: the one without the map
+        int ti = side == 1 ? 1 : 0;
+        ballShown = false;
+        float ground = position.y;
+
+        // Bent down for snow: the back forward from the hips, the knees bent, the hand down to the snow
+        if (pack > 0.001f)
+        {
+            float p = SmoothStep01(pack);
+            Bow(rig.hip, right, 0.95f * p);
+            Lower(0.3f * p, fwd, right);
+            Reach(rig.shoulder[ti], position + fwd * 0.42f + right * (0.18f * side) + V3.Up * 0.06f, side, right, p, upperL, foreL, ref rig.elbow[ti], ref rig.wrist[ti]);
+            Hand(ti, fwd);
+            if (pack > 0.6f) { ballShown = true; ballPos = rig.hand[ti]; }
+        }
+        // A ball held up by the shoulder, then thrown: back and up, then a whip forward and down across the body
+        float throwNow = throwT >= 0f ? Clamp01(throwT) : -1f;
+        if (aim > 0.001f || throwNow >= 0f)
+        {
+            V3 sh = rig.shoulder[ti];
+            V3 back = sh + V3.Up * 0.14f - fwd * 0.28f + right * (0.16f * side);
+            V3 target = back;
+            float share = SmoothStep01(aim);
+            if (throwNow >= 0f)
+            {
+                float e = SmoothStep01(throwNow / 0.45f);
+                V3 through = sh + fwd * 0.62f - V3.Up * 0.3f - right * (0.12f * side);
+                target = V3.Lerp(back, through, e);
+                share = 1f - SmoothStep01((throwNow - 0.7f) / 0.3f);
+                // The shoulders turn into the throw
+                float twist = (0.35f * e - 0.2f * (1f - e)) * share * side;
+                TurnChest(twist);
+                sh = rig.shoulder[ti];
+                if (throwNow < 0.3f) ballShown = true;
+            }
+            else ballShown = true;
+            Reach(sh, target, side, right, share, upperL, foreL, ref rig.elbow[ti], ref rig.wrist[ti]);
+            Fix(sh, ref rig.elbow[ti], ref rig.wrist[ti], upperL, foreL);
+            Hand(ti, fwd);
+            if (ballShown) ballPos = rig.hand[ti];
+        }
+        // Down through the ice: leaning in, sunk to the chest, both forearms up on the ice ahead, clawing
+        if (sink > 0.001f)
+        {
+            float k = SmoothStep01(sink);
+            Bow(rig.hip, right, 0.3f * k);
+            float drop = (rig.shoulder[0].y + rig.shoulder[1].y) * 0.5f - ground - 0.2f;
+            Shift(V3.Up * (-drop * k));
+            for (int i = 0; i < 2; i++)
+            {
+                float sd = i == 1 ? 1f : -1f;
+                float claw = 0.07f * Sin(struggle + i * 2.1f);
+                V3 to = position + fwd * (0.62f + claw) + right * (0.3f * sd) + V3.Up * 0.05f;
+                Reach(rig.shoulder[i], to, (int)sd, right, k, upperL, foreL, ref rig.elbow[i], ref rig.wrist[i]);
+                // the elbows up on the ice too, not through it
+                if (rig.elbow[i].y < ground + 0.06f) rig.elbow[i] = new V3(rig.elbow[i].x, ground + 0.06f, rig.elbow[i].z);
+                Fix(rig.shoulder[i], ref rig.elbow[i], ref rig.wrist[i], upperL, foreL);
+                Hand(i, fwd);
+            }
+            rig.headFwd = (fwd + V3.Up * 0.15f).Normalized;
+            rig.headUp = V3.Cross(rig.headFwd, V3.Cross(V3.Up, rig.headFwd)).Normalized;
+        }
+        // A fall: tipped forward over the feet to the ground, caught on the hands, the head up
+        if (fall > 0.001f)
+        {
+            float k = SmoothStep01(fall);
+            // The legs straight under the body first (they lie out behind, not one kicking up)
+            for (int i = 0; i < 2; i++)
+            {
+                V3 kn = rig.hipJ[i] - V3.Up * body.thigh + fwd * 0.03f, an = kn - V3.Up * body.shin;
+                rig.knee[i] = V3.Lerp(rig.knee[i], kn, k);
+                rig.ankle[i] = V3.Lerp(rig.ankle[i], an, k);
+                rig.toe[i] = V3.Lerp(rig.toe[i], an + (fwd * 0.3f - V3.Up * 0.95f).Normalized * body.footLen, k);
+                Fix(rig.hipJ[i], ref rig.knee[i], ref rig.ankle[i], body.thigh, body.shin);
+            }
+            V3 feet = (rig.ankle[0] + rig.ankle[1]) * 0.5f;
+            feet = new V3(feet.x, ground, feet.z);
+            Rotate(feet, right, 1.42f * k);
+            Shift(V3.Up * (0.13f * k));
+            for (int i = 0; i < 2; i++)
+            {
+                float sd = i == 1 ? 1f : -1f;
+                V3 sh = rig.shoulder[i];
+                V3 to = new V3(sh.x, ground + 0.04f, sh.z) + fwd * 0.12f + right * (0.14f * sd);
+                Reach(sh, to, (int)sd, right, k, upperL, foreL, ref rig.elbow[i], ref rig.wrist[i]);
+                Fix(sh, ref rig.elbow[i], ref rig.wrist[i], upperL, foreL);
+                Hand(i, fwd);
+            }
+            V3 look = V3.Lerp(rig.headFwd, (fwd + V3.Up * -0.3f).Normalized, k);
+            rig.headFwd = look.Normalized;
+            rig.headUp = V3.Cross(rig.headFwd, V3.Cross(V3.Up, rig.headFwd)).Normalized;
+        }
+    }
+
+    // The hand on from the wrist, along the forearm
+    void Hand(int i, V3 fwd)
+    {
+        V3 d = (rig.wrist[i] - rig.elbow[i]).Normalized;
+        rig.hand[i] = rig.wrist[i] + (d * 0.9f + fwd * 0.2f).Normalized * body.handLen;
+    }
+
+    // Everything above the hips leans forward about the hip (the back bends at the hips)
+    void Bow(V3 pivot, V3 axis, float a)
+    {
+        V3 R(V3 v) => pivot + Turn(v - pivot, axis, a);
+        rig.waist = R(rig.waist); rig.chest = R(rig.chest); rig.neckTop = R(rig.neckTop);
+        rig.chestRight = Turn(rig.chestRight, axis, a);
+        rig.headFwd = Turn(rig.headFwd, axis, a * 0.6f); rig.headUp = Turn(rig.headUp, axis, a * 0.6f);
+        for (int i = 0; i < 2; i++)
+        {
+            rig.shoulder[i] = R(rig.shoulder[i]); rig.elbow[i] = R(rig.elbow[i]); rig.wrist[i] = R(rig.wrist[i]); rig.hand[i] = R(rig.hand[i]);
+        }
+        mapPos = R(mapPos); mapFwd = Turn(mapFwd, axis, a); mapUp = Turn(mapUp, axis, a);
+        bibPos = R(bibPos); bibFwd = Turn(bibFwd, axis, a); bibUp = Turn(bibUp, axis, a);
+    }
+
+    // The shoulders turn about the back (a throw)
+    void TurnChest(float a)
+    {
+        V3 axis = (rig.neckTop - rig.waist).Normalized, pivot = rig.chest;
+        V3 R(V3 v) => pivot + Turn(v - pivot, axis, a);
+        rig.chestRight = Turn(rig.chestRight, axis, a);
+        for (int i = 0; i < 2; i++)
+        {
+            rig.shoulder[i] = R(rig.shoulder[i]); rig.elbow[i] = R(rig.elbow[i]); rig.wrist[i] = R(rig.wrist[i]); rig.hand[i] = R(rig.hand[i]);
+        }
+        mapPos = R(mapPos); mapFwd = Turn(mapFwd, axis, a); mapUp = Turn(mapUp, axis, a);
+    }
+
+    // The hips go down, the feet stay on the ground: the knees bend forward
+    void Lower(float d, V3 fwd, V3 right)
+    {
+        V3 down = V3.Up * -d;
+        V3 an0 = rig.ankle[0], an1 = rig.ankle[1], to0 = rig.toe[0], to1 = rig.toe[1];
+        Shift(down);
+        rig.ankle[0] = an0; rig.ankle[1] = an1; rig.toe[0] = to0; rig.toe[1] = to1;
+        for (int i = 0; i < 2; i++)
+        {
+            V3 a = rig.hipJ[i], c = rig.ankle[i], dv = c - a;
+            float dist = Math.Min(dv.Length, (body.thigh + body.shin) * 0.995f);
+            V3 dn = dv.Normalized;
+            float along = (body.thigh * body.thigh - body.shin * body.shin + dist * dist) / (2f * dist);
+            float out_ = (float)Math.Sqrt(Math.Max(0f, body.thigh * body.thigh - along * along));
+            V3 bend = V3.ProjectOnPlane(fwd, dn).Normalized;
+            rig.knee[i] = a + dn * along + bend * out_;
+        }
+    }
+
+    void Shift(V3 by)
+    {
+        rig.hip = rig.hip + by; rig.waist = rig.waist + by; rig.chest = rig.chest + by; rig.neckTop = rig.neckTop + by;
+        for (int i = 0; i < 2; i++)
+        {
+            rig.hipJ[i] = rig.hipJ[i] + by; rig.knee[i] = rig.knee[i] + by; rig.ankle[i] = rig.ankle[i] + by; rig.toe[i] = rig.toe[i] + by;
+            rig.shoulder[i] = rig.shoulder[i] + by; rig.elbow[i] = rig.elbow[i] + by; rig.wrist[i] = rig.wrist[i] + by; rig.hand[i] = rig.hand[i] + by;
+        }
+        mapPos = mapPos + by; bibPos = bibPos + by;
+    }
+
+    // The whole body turned about a pivot
+    void Rotate(V3 pivot, V3 axis, float a)
+    {
+        V3 R(V3 v) => pivot + Turn(v - pivot, axis, a);
+        rig.hip = R(rig.hip); rig.waist = R(rig.waist); rig.chest = R(rig.chest); rig.neckTop = R(rig.neckTop);
+        rig.right = Turn(rig.right, axis, a); rig.chestRight = Turn(rig.chestRight, axis, a);
+        rig.headFwd = Turn(rig.headFwd, axis, a); rig.headUp = Turn(rig.headUp, axis, a);
+        for (int i = 0; i < 2; i++)
+        {
+            rig.hipJ[i] = R(rig.hipJ[i]); rig.knee[i] = R(rig.knee[i]); rig.ankle[i] = R(rig.ankle[i]); rig.toe[i] = R(rig.toe[i]);
+            rig.shoulder[i] = R(rig.shoulder[i]); rig.elbow[i] = R(rig.elbow[i]); rig.wrist[i] = R(rig.wrist[i]); rig.hand[i] = R(rig.hand[i]);
+        }
+        mapPos = R(mapPos); mapFwd = Turn(mapFwd, axis, a); mapUp = Turn(mapUp, axis, a);
+        bibPos = R(bibPos); bibFwd = Turn(bibFwd, axis, a); bibUp = Turn(bibUp, axis, a);
     }
 
     // How far in front of the body's middle line the chest is at a height (for the bib)
