@@ -346,18 +346,19 @@ public class RunSounds : MonoBehaviour
         people.PlayOneShot(clip, Mathf.Max(0.03f, near * near));
     }
 
-    // One you hit boos at you when you pass again (2026-12-18, Anders: "Bu!"). There is no recorded "Bu!" yet:
-    // recordings dropped in Resources/RunSounds as boo_man_1..3 / boo_woman_1..3 are used; without them it is silent
-    // (voices made by code sounded like robots). A child is a woman's voice pitched up; quieter the further off
+    // One you hit boos at you when you pass again (2026-12-18, Anders: "Bu!"): recordings in Resources/RunSounds,
+    // boo_man_1.. / boo_woman_1.. (up to 10 each; voices made by code sounded like robots). Quieter the further off
     static AudioClip[] booMan, booWoman;
 
     public void Boo(float distance, bool child, bool man)
     {
-        if (booMan == null) { booMan = Load("boo_man", 3); booWoman = Load("boo_woman", 3); }
-        AudioClip clip = Pick(child || !man ? booWoman : booMan);
+        if (booMan == null) { booMan = Load("boo_man", 10); booWoman = Load("boo_woman", 10); }
+        // (2026-12-18: Anders recorded seven "Bu!" himself; no woman's yet, so a woman or child is his voice pitched up)
+        bool high = child || !man, borrowed = high && booWoman.Length == 0;
+        AudioClip clip = Pick(high && !borrowed ? booWoman : booMan);
         if (clip == null) return;
         if (people == null) people = Source(0.75f, RunSettings.Sound.Voice);
-        people.pitch = child ? Vary(1.35f, 0.05f) : Vary(1f, 0.05f);
+        people.pitch = Vary((child ? 1.35f : 1f) * (borrowed ? 1.2f : 1f), 0.05f);
         float near = Mathf.Clamp01(1f - (distance - 5f) / 35f);
         people.PlayOneShot(clip, Mathf.Max(0.03f, near * near) * 0.8f);
     }
