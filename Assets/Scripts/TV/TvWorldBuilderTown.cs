@@ -3554,7 +3554,15 @@ public partial class TvWorldBuilder
                 float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
                 float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
                 if (len < 0.2f) continue;
-                if (!Inside((ax + bx) / 2f, (az + bz) / 2f, 0f)) continue;
+                if (!Inside((ax + bx) / 2f, (az + bz) / 2f, 0f))
+                {
+                    // A tunnel's slab (the street over it) reaches out past its line into the next piece of the world: that
+                    // piece builds its own part of it too. Built only by the piece of the line's middle, the slab stopped at
+                    // the edge of that piece and left a hole in the bridge (2026-12-18, Anders on ML test at 2883,1510:
+                    // "genomskinligt lager"). Each part is built by the piece it lies in (SlantSlab, BentStructures).
+                    if (l.kind == 2 && q == 0 && input.town != null) OtherPieceSlab(l.w, c, concrete, dark);
+                    continue;
+                }
                 dx /= len; dz /= len;
                 float yaw = (float)Math.Atan2(-dz, dx);
                 int parts = Math.Max(1, (int)Math.Ceiling(len / 1.5f));
@@ -3668,6 +3676,18 @@ public partial class TvWorldBuilder
                 }
             }
         }
+    }
+
+    // The part of a tunnel's slab in this piece when its line's middle lies in another (TownStructures): the same tests
+    // as there, so a piece builds only what the line's own piece would have built here
+    void OtherPieceSlab(float lineW, float[] c, TvColor concrete, TvColor dark)
+    {
+        if (tunnelPlans.Exists(tp => tp.bent != null && tp.bent.line == c)) return;
+        TunnelPlan sp = InTunnel((c[0] + c[c.Length - 2]) / 2f, (c[1] + c[c.Length - 1]) / 2f, 0f);
+        if (sp == null || sp.sunk || sp.deck != null) return;
+        if (sp.Slant) { BentStructures(sp, concrete, dark); return; }
+        float W = sp.widened ? sp.half * 2f : TunnelWidth(lineW);
+        SlantSlab(sp, W / 2f + SlabWing, concrete, dark);
     }
 
     // One stretch of a bent tunnel (TownStructures): its walls meet the next stretch's in the bends, each side's where
