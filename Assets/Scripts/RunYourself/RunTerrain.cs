@@ -620,9 +620,16 @@ public class RunTerrain
         : gardens != null && gardens.Inside(e, n, WorldAreaKind.OutOfBounds);
 
     // True when a runner reach metres wide cannot stand here: impassable ground, an impassable cliff, a high fence or wall
-    public bool Blocked(double e, double n, float reach)
+    public bool Blocked(double e, double n, float reach) => Blocked(e, n, reach, null);
+
+    // reaches: given how high a thing stands over the ground at (e, n) in the 3D world, does it reach up to the runner?
+    // A wall or house down on the ground under a bridge stands far below a runner on the deck, so it is not in the way
+    // there; one drawn on the bridge itself stands on the deck and still is (2026-12-18, Anders on ML test: "de murarna
+    // ska inte sticka upp och orsaka någonting på toppen av bron", but a maze on a bridge must still work)
+    public bool Blocked(double e, double n, float reach, Func<float, bool> reaches)
     {
-        if (At(e, n).blocked) return true;
+        Ground spot = At(e, n);
+        if (spot.blocked && (reaches == null || reaches(CellHeight(spot)))) return true;
         float x = (float)(e - layer.minE), z = (float)(n - layer.minN);
         List<int> near = BucketAt(x, z);
         if (near == null) return false;
@@ -634,10 +641,24 @@ public class RunTerrain
         foreach (int index in near)
         {
             Piece p = pieces[index];
-            if (Impassable(p.kind) && Hits(x, z, p, reach))
+            if (Impassable(p.kind) && Hits(x, z, p, reach) && (reaches == null || reaches(LineHeight(p.kind))))
                 return true;
         }
         return false;
+    }
+
+    // About how high the 3D world builds what blocks the runner, over the ground it stands on
+    static float CellHeight(Ground g) => g.surface == Surface.Water ? 0.5f : g.surface == Surface.Paved ? 5f : 2f;
+
+    static float LineHeight(WorldLineKind k)
+    {
+        if (k == CourseLineKind || k == DeckWallKind) return 1000f;    // always in the way
+        switch (k)
+        {
+            case WorldLineKind.Cliff: return 2.5f;
+            case WorldLineKind.Barrier: return 1.2f;
+            default: return 2f;     // a high wall, fence or hedge
+        }
     }
 
     // How far from a line's middle the runner (reach metres to its side) stops: its own reach and about half of what

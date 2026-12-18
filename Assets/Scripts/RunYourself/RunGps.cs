@@ -7,7 +7,7 @@ using UnityEngine.UI;
 // Live GPS while watching a run-yourself race (2026-12-16, Anders: "live gps när man spectatear hade varit väldigt
 // kul"): after your own finish, or when you only watch, the screen can show
 //   - 3D:    what the runner you follow sees (as before),
-//   - Split: the 3D view squeezed into the left half and the GPS map in the right half (the view is moved, not
+//   - Split: the GPS map in the left half and the 3D view squeezed into the right half (the view is moved, not
 //            covered),
 //   - GPS:   the whole screen is the map, with every runner's dot and the last minute of their track.
 // The three buttons at the top right (or G) switch between them. On the map the scroll wheel zooms and a drag moves
@@ -86,7 +86,8 @@ public partial class RunSession
     // The cameras' parts of the screen for the view chosen
     void PlaceViews()
     {
-        Rect threeD = gpsView == GpsView.Split ? new Rect(0f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);
+        // (the GPS map on the left, the 3D view on the right: 2026-12-18, Anders)
+        Rect threeD = gpsView == GpsView.Split ? new Rect(0.5f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);
         bool show3D = gpsView != GpsView.Gps;
         if (player != null && player.cam != null)
         {
@@ -97,7 +98,7 @@ public partial class RunSession
         if (gpsCam != null)
         {
             gpsCam.enabled = gpsView != GpsView.ThreeD;
-            gpsCam.rect = gpsView == GpsView.Split ? new Rect(0.5f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);
+            gpsCam.rect = gpsView == GpsView.Split ? new Rect(0f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);
         }
         if (gpsCanvas != null) gpsCanvas.enabled = gpsView != GpsView.ThreeD;
     }
@@ -333,7 +334,11 @@ public partial class RunSession
             Vector3 p = t.positions[from + i];
             tail.SetPosition(i, new Vector3(p.x, p.y, -1f));
         }
-        float width = Mathf.Max(gpsCam.orthographicSize / Mathf.Max(1f, gpsCam.pixelRect.height) * 4f, 0.5f * gpsUnits);
+        // Half as wide as a runner's dot's radius on the screen (2026-12-18, Anders: "svansen så himla smal ... kanske
+        // hälften av radien"); it was 2 pixels
+        Canvas canvas = gpsDots != null ? gpsDots.GetComponentInParent<Canvas>() : null;
+        float dotRadius = 11f * (canvas != null ? canvas.scaleFactor : 1f);
+        float width = Mathf.Max(2f * gpsCam.orthographicSize / Mathf.Max(1f, gpsCam.pixelRect.height) * dotRadius * 0.5f, 0.5f * gpsUnits);
         tail.startWidth = tail.endWidth = width;
         Color faded = colour;
         faded.a = 0.25f;
