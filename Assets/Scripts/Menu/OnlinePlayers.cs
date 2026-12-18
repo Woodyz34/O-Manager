@@ -34,18 +34,28 @@ public class OnlinePlayers : MonoBehaviour
     {
         // A moment after start: sign-in and the menu come first
         yield return new WaitForSecondsRealtime(3f);
+        // Once a minute, and at once when this game goes into a lobby or out of one, so the count follows within
+        // seconds, not a minute late (2026-12-18, Anders: "No one in a lobby" while three were in one)
+        float last = -Every;
+        bool was = false;
         while (true)
         {
-            Beat();
-            yield return new WaitForSecondsRealtime(Every);
+            bool now = InLobby();
+            if (now != was || Time.realtimeSinceStartup - last >= Every)
+            {
+                was = now;
+                last = Time.realtimeSinceStartup;
+                Beat(now);
+            }
+            yield return new WaitForSecondsRealtime(5f);
         }
     }
 
-    static async void Beat()
+    static async void Beat(bool inLobby)
     {
         try
         {
-            int n = await ContestCloud.OnlineAsync(InLobby());
+            int n = await ContestCloud.OnlineAsync(inLobby);
             if (n < 0) return;
             Count = n;
             Changed?.Invoke();
