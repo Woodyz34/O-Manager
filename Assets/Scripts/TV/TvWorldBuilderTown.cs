@@ -3604,7 +3604,10 @@ public partial class TvWorldBuilder
                         bool decked = sp != null && sp.deck != null;
                         if (decked) y = sp.deck.floor;
                         // Under a bridge deck: from the floor up to the deck, however tall (the street on its top)
-                        if (viaduct) Top = Math.Max(2.8f, sp.RoofAt((x - sp.ax) * sp.ux + (z - sp.az) * sp.uz) - 0.6f - y);
+                        // (up to under the slab and no higher: where the land rises to the deck by a mouth, a wall 2.8 m over it
+                        // stood up through the street as a block on the bridge; 2026-12-18, Anders on ML test: "inga tunnelväggar
+                        // ovanpå bron")
+                        if (viaduct) { Top = sp.RoofAt((x - sp.ax) * sp.ux + (z - sp.az) * sp.uz) - 0.6f - y; if (Top < 0.3f) continue; }
                         // (local z runs to the left of the way, as the roof's tilt)
                         float tl = viaduct ? sp.tilt * (sp.ux * dx + sp.uz * dz >= 0f ? 1f : -1f) : 0f;
                         var b = new TvShapeBuilder(random);
@@ -3706,7 +3709,9 @@ public partial class TvWorldBuilder
             // (past a mouth's middle, out to the far corner of a slanted one: the floor at the mouth)
             if (p.Slant) on = Math.Max(0.5f, Math.Min(p.len - 0.5f, on));
             float y = H(p.ax + p.ux * on, p.az + p.uz * on);
-            float top = p.viaduct ? Math.Max(2.8f, p.RoofAt(t) - 0.6f - y) : 2.8f, tilt = p.viaduct ? p.tilt : 0f;
+            // (under a bridge: up to under the slab and no higher, TownStructures)
+            float top = p.viaduct ? p.RoofAt(t) - 0.6f - y : 2.8f, tilt = p.viaduct ? p.tilt : 0f;
+            if (top < 0.3f) continue;
             var b = new TvShapeBuilder(random);
             foreach (float s in new[] { -1f, 1f })
             {
