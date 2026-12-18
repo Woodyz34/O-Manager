@@ -933,7 +933,10 @@ public class RunWorld : MonoBehaviour
     }
 
     // Moves a point out of the trunks, stones, houses and poles of the pieces round it
-    public void PushOut(ref double e, ref double n, float reach)
+    // feet: the height the runner stands at, if known: by a tunnel or under a bridge's deck only what stands on that
+    // level keeps the runner off (2026-12-18, Anders on ML test: running straight over the bridge it jerked left and
+    // right over each opening; the posts along the openings' sides on the ground 11 m under it pushed it aside)
+    public void PushOut(ref double e, ref double n, float reach, float feet = float.NaN)
     {
         float x = (float)(e - anchorE), z = (float)(n - anchorN);
         int ix = (int)Math.Floor(x / PieceSize), iz = (int)Math.Floor(z / PieceSize);
@@ -958,6 +961,7 @@ public class RunWorld : MonoBehaviour
                             float t = len2 > 1e-6f ? Mathf.Clamp01(((x - ax) * sx + (z - az) * sz) / len2) : 0f;
                             float qx = x - (ax + sx * t), qz = z - (az + sz * t), d2 = qx * qx + qz * qz;
                             if (d2 >= wr * wr) continue;
+                            if (OtherLevel(ax + sx * t, az + sz * t, feet)) continue;
                             float d = Mathf.Sqrt(d2);
                             if (d < 0.001f)
                             {
@@ -986,6 +990,7 @@ public class RunWorld : MonoBehaviour
                         if (ox > r || ox < -r || oz > r || oz < -r) continue;
                         float d2 = ox * ox + oz * oz;
                         if (d2 >= r * r) continue;
+                        if (OtherLevel(s[i], s[i + 1], feet)) continue;
                         float d = Mathf.Sqrt(d2);
                         if (d < 0.001f) { x += r; continue; }
                         x += ox / d * (r - d);
@@ -996,6 +1001,17 @@ public class RunWorld : MonoBehaviour
         }
         e = anchorE + x;
         n = anchorN + z;
+    }
+
+    // A thing at (x, z) (metres from the anchor) on another level than feet: by a tunnel or under a deck, standing on the
+    // ground there while the runner is up on the roof (or the other way round)
+    bool OtherLevel(float x, float z, float feet)
+    {
+        if (float.IsNaN(feet)) return false;
+        double e = anchorE + x, n = anchorN + z;
+        TunnelSpot t = Tunnel(e, n);
+        if (!t.inside) return false;
+        return Mathf.Abs(GroundY(e, n) - feet) > 2f;
     }
 
     // Where the flag of a control (or the finish, last) stands; until its piece is built, the course's own point

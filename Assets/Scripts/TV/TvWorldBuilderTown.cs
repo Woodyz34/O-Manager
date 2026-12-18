@@ -1801,7 +1801,10 @@ public partial class TvWorldBuilder
                         F[k] = Math.Max(y, Lerp(level, BankBeside(x, z), Sm(0f, 2f, off)));
                         return;
                     }
-                    if (a <= p.half + WallMid || !under) return;
+                    // (and beside it no slab's top raised over walls: the deck is the town's own heights where it is,
+                    // ViaductDeckHeights; a raised cell beyond the opening hung from the deck down to the land as a
+                    // sliver of paving, 2026-12-18, Anders on ML test at 2893,1510: "kanter av asfalt som sticker ner")
+                    return;
                 }
                 if (under && a <= p.half + WallMid) { F[k] = floor; return; }
                 if (!under && a <= p.half + 0.5f)

@@ -270,7 +270,7 @@ public class RunPlayer : MonoBehaviour
                     break;
                 }
             }
-            world.PushOut(ref ne, ref nn, Reach);
+            world.PushOut(ref ne, ref nn, Reach, world.GroundY(e, n, overTunnel));
             foreach (Vector2 o in others)
             {
                 double ox = ne - o.x, oz = nn - o.y, d2 = ox * ox + oz * oz, r = BodyReach * 2f;
