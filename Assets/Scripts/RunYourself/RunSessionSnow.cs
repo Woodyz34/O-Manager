@@ -544,6 +544,7 @@ public partial class RunSession
             {
                 // One of the town's people (2026-12-18, Anders): "aj!", and then cross
                 gone = true;
+                if (world.People.Booing == null) world.People.Booing = sounds.Boo;
                 sounds.SnowHit(1f);
                 sounds.Ouch(Vector3.Distance(at, player.cam.transform.position), child, man);
             }

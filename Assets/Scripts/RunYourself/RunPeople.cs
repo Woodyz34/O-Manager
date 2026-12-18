@@ -45,11 +45,16 @@ public class RunPeople : MonoBehaviour
         public Vector3 hitHome;         // where they stood when hit (a walker stops there)
         public float hitWalked;         // a walker: how far along its walk it was when hit
         public bool resume;             // a walker hit: goes on walking from where it stopped
+        public bool booer;              // hit by your ball: boos at you from now on instead of cheering
+        public float booAt = -100f;     // when the last "Bu!" was heard
     }
 
     // ---- Snowballs (2026-12-18, Anders: throw snowballs at the town's people; they say "aj" and get cross) ----
     const float UpsetSeconds = 5f, FlinchSeconds = 0.7f;
     const float WalkPace = 1.3f;   // metres a second
+    const float BooEvery = 2.6f;   // seconds between one person's "Bu!"
+    // A "Bu!" heard: distance (m), child, man. Set by the session (its sounds)
+    public Action<float, bool, bool> Booing;
 
     // A ball that flew from a to b (scene): the first person it hits, if any; where (scene) and whether a child
     public bool HitBy(Vector3 a, Vector3 b, out Vector3 where, out bool child, out bool man)
@@ -76,6 +81,9 @@ public class RunPeople : MonoBehaviour
                     p.resume = p.kind == 1;
                 }
                 p.hitAt = Time.time;
+                // (2026-12-18, Anders: one you hit never cheers for you again; it boos, hands to its mouth. Only the
+                // thrower's own game knows of the hit, so other runners still get cheered)
+                p.booer = true;
                 where = body;
                 child = small;
                 man = (p.look & 1) == 0;
@@ -302,7 +310,17 @@ public class RunPeople : MonoBehaviour
         p.turned = Mathf.LerpAngle(p.turned * Mathf.Rad2Deg, want * Mathf.Rad2Deg, Mathf.Clamp01(dt * 4f)) * Mathf.Deg2Rad;
         bool close = d2 < CheerReach * CheerReach;
         float lift = 0f;
-        if (!close)
+        if (close && p.booer)
+        {
+            // Cupped hands, leaning into a long "Bu!" (the pose sways slowly)
+            Show(p, TvCityShapes.Act.Boo, Frame(time * 0.5f + p.phase));
+            if (time - p.booAt > BooEvery)
+            {
+                p.booAt = time + UnityEngine.Random.Range(0f, 0.8f);
+                Booing?.Invoke(Mathf.Sqrt(d2), p.kind == 2, (p.look & 1) == 0);
+            }
+        }
+        else if (!close)
         {
             // A slow loop of about five seconds
             Show(p, p.look % 4 == 3 && p.kind != 2 ? TvCityShapes.Act.Phone : TvCityShapes.Act.Idle, Frame(time * 0.2f + p.phase));
