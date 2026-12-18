@@ -106,19 +106,10 @@ public class RunPeople : MonoBehaviour
         }
         float want = Mathf.Atan2(-dx, -dz);
         p.turned = Mathf.LerpAngle(p.turned * Mathf.Rad2Deg, want * Mathf.Rad2Deg, Mathf.Clamp01(Time.deltaTime * 6f)) * Mathf.Deg2Rad;
-        if (p.kind == 2)
-        {
-            // A child stamps its feet
-            float cyc = time * 2.2f + p.phase;
-            Show(p, TvCityShapes.Act.Jump, Frame(cyc));
-            Place(p, at, p.turned, 0.08f * Mathf.Max(0f, Mathf.Cos(cyc * 2f * Mathf.PI)));
-        }
-        else
-        {
-            // A grown-up shakes a fist at the runner (2026-12-18, Anders: "hytta med näven")
-            Show(p, TvCityShapes.Act.Fist, Frame(time * 2.2f + p.phase));
-            Place(p, at, p.turned, 0f);
-        }
+        // Shakes a fist at the runner (2026-12-18, Anders: "hytta med näven"; children too: their stamping looked like
+        // cheering)
+        Show(p, TvCityShapes.Act.Fist, Frame(time * (p.kind == 2 ? 2.8f : 2.2f) + p.phase));
+        Place(p, at, p.turned, 0f);
     }
 
     public void Init(Material material, bool shadows)
