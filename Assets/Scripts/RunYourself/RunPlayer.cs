@@ -281,27 +281,8 @@ public class RunPlayer : MonoBehaviour
                 nn = o.y + oz / d * r;
             }
             if (terrain.Blocked(ne, nn, Reach) || TunnelBlocks(e, n, ne, nn)) break;
-            // Into a tunnel's inside from the road over it: up on its roof; from a mouth: in the tunnel
-            RunWorld.TunnelSpot was = world.Tunnel(e, n), now = world.Tunnel(ne, nn);
-            bool over = overTunnel;
-            if (!now.inside) over = false;
-            else if (!was.inside)
-            {
-                // On its roof or in it: whichever the runner's feet are nearer, coming from the ground beside it (from a
-                // ramp onto a deck the side is no mouth either, and the runner was taken down into the passage and could
-                // not get back to the ramp, 2026-12-04, Anders at Ängaryd)
-                float feet = world.GroundY(e, n), floor = world.GroundY(ne, nn, false);
-                // Over a deck's passage walls there is only the roof's level (a tie went to the floor, and the runner
-                // was trapped on the slope there, 2026-12-04)
-                over = (now.deck && now.edge) || Mathf.Abs(feet - now.roof) <= Mathf.Abs(feet - floor);
-            }
-            // Never through a bridge, down into the way under it or up out of it
-            if (ThroughRoof(was, now, ne, nn, ref over))
-            {
-                speed *= 0.3f;
-                break;
-            }
-            overTunnel = over;
+            // On whichever level there is nearest the runner's feet: on a bridge its deck, under it the ground
+            LevelAt(ne, nn, world.GroundY(e, n, overTunnel), out overTunnel);
             double de = ne - e, dn = nn - n;
             double pe = e, pn = n;
             e = ne;
@@ -309,33 +290,6 @@ public class RunPlayer : MonoBehaviour
             distance += (float)Math.Sqrt(de * de + dn * dn);
             Moved?.Invoke(pe, pn, e, n);
         }
-    }
-
-    // Where the runner was about a metre ago, and how high (ThroughRoof)
-    double markE, markN;
-    float markY;
-
-    // By a tunnel the runner's height never changes more than a storey's part in a metre: whatever the ground just there
-    // looks like (an edge, a corner between two walls, a seam in the grid), someone up on a bridge stays up on it and someone
-    // under it stays under it (2026-12-12, Anders: "en gång när jag sprang där uppe så ramlade jag ner i tunneln ... se till
-    // till hundra procent att det inte går"). Over a tunnel the level is put right (over); elsewhere the step is not taken.
-    // Measured from about a metre back too, so a runner who goes slowly does not slip down bit by bit.
-    bool ThroughRoof(RunWorld.TunnelSpot was, RunWorld.TunnelSpot now, double ne, double nn, ref bool over)
-    {
-        const float InStep = 1.2f, InMetre = 1.7f;
-        float feet = world.GroundY(e, n, overTunnel);
-        double back = Math.Sqrt((ne - markE) * (ne - markE) + (nn - markN) * (nn - markN));
-        if (back > 1.3)
-        {
-            markE = e; markN = n; markY = feet;
-        }
-        if (!was.inside && !now.inside && !was.between && !now.between) return false;
-        float from = markY;
-        bool Far(float y) => Mathf.Abs(y - feet) > InStep || Mathf.Abs(y - from) > InMetre;
-        if (!Far(world.GroundY(ne, nn, over))) return false;
-        if (!now.inside || Far(world.GroundY(ne, nn, !over))) return true;
-        over = !over;
-        return false;
     }
 
     // A free step from (e, n) turned away from the way the runner goes, shorter the more it turns, the smallest turn
@@ -361,123 +315,56 @@ public class RunPlayer : MonoBehaviour
         return false;
     }
 
-    // A tunnel's walls: in the tunnel the runner goes only along it, on its roof not off over a mouth, and from the
-    // ground before a mouth not up the wing walls onto the raised road (nor down them)
+    // Two levels, by one rule (2026-12-18, Anders on the ML test bridge: "det ska inte finnas osynliga murar ... ändra
+    // från grunden"). Where a tunnel, a bridge's opening or a hall is, a point has two levels one can stand on: the ground
+    // (in the tunnel, under the bridge) and the roof (the street or the deck over it). The runner always stands on the
+    // one nearest its feet, and a step is taken only if that level goes on smoothly from where it stands. So nobody goes
+    // up or down through a bridge, off its edge or up a tunnel's wall, and nothing else stops a runner: no rule about
+    // mouths, sides or which tunnel's band a point lies in (before, those rules read the land 12 m under the bridge over
+    // the piers between its openings and stopped the runner there, and stopped it dead at every change between them).
+
+    // The level at a point nearest the height y (upper: the roof's)
+    float LevelAt(double pe, double pn, float y, out bool upper)
+    {
+        upper = false;
+        float ground = world.GroundY(pe, pn);
+        RunWorld.TunnelSpot s = world.Tunnel(pe, pn);
+        if (!s.inside) return ground;
+        float roof = world.GroundY(pe, pn, true);
+        // Over a deck's passage walls there is only the roof's level (2026-12-04, Ängaryd)
+        if ((s.deck && s.edge) || Mathf.Abs(roof - y) < Mathf.Abs(ground - y))
+        {
+            upper = true;
+            return roof;
+        }
+        return ground;
+    }
+
+    // Most the level may change in one step by a tunnel, a bridge or a hall (the way is taken in steps of at most
+    // 0.35 m): never a wall nor a bridge's height. (Elsewhere a small cliff is jumped down, RunTerrain.Crosses)
+    const float LevelStep = 1.2f;
+
     bool TunnelBlocks(double ae, double an, double be, double bn)
     {
-        RunWorld.TunnelSpot a = world.Tunnel(ae, an), b = world.Tunnel(be, bn);
+        float feet = world.GroundY(ae, an, overTunnel);
+        float there = LevelAt(be, bn, feet, out bool up);
+        RunWorld.TunnelSpot b = world.Tunnel(be, bn);
         // Out of bounds drawn over a hall: never onto it on the street over the hall's roof; its floor under it is open
         // (2026-12-10, Anders on the ML test map). The same over a forest map's tunnel (2026-12-12, Bondberget)
-        if (b.inside && (b.hall ? terrain.StreetClosed(be, bn) : terrain.RoofClosed(be, bn)))
-        {
-            bool onRoof = a.inside ? overTunnel
-                : Mathf.Abs(world.GroundY(ae, an) - b.roof) <= Mathf.Abs(world.GroundY(ae, an) - world.GroundY(be, bn));
-            if (onRoof) return true;
-        }
-        // On an underpass hall's floor (or in an entrance's way into it): never up the wall that stands round it, onto
-        // the street's level (2026-12-08, Bergen: from the floor a runner walked up the 3 m wall and out over the street)
-        // (Over a metre round the step, as below: the 1 m ground grid slopes up the wall's foot, and short steps each
-        // rose less than the limit, so a runner climbed 2 m up into the wall)
-        if (!overTunnel && a.inside && b.inside && (a.hall || b.hall))
-        {
-            double se = be - ae, sn = bn - an, sl = Math.Sqrt(se * se + sn * sn);
-            if (sl < 1e-6) return false;
-            se /= sl; sn /= sl;
-            float here = world.GroundY(ae - se * 0.3, an - sn * 0.3), there = world.GroundY(be + se * 0.6, bn + sn * 0.6);
-            return there - here > 0.6f || Mathf.Abs(world.GroundY(be, bn) - world.GroundY(ae, an)) > 0.8f;
-        }
-        // Over a deck's passage walls only at the roof's level: from the deck or the roof, never from the way under
-        if (b.inside && b.deck && b.edge)
-        {
-            float from = a.inside && a.deck ? (overTunnel ? a.roof : world.GroundY(ae, an)) : world.GroundY(ae, an);
-            return Mathf.Abs(from - b.roof) > 0.8f;
-        }
-        // Out of the passage under a deck, or off its roof: anywhere the ground is at the same level (the deck and the
-        // ramp from the roof, the way out of a mouth from the floor), never down or up a wall
-        if (a.inside && !b.inside && a.deck)
-        {
-            float level = overTunnel ? a.roof : world.GroundY(ae, an);
-            return Mathf.Abs(world.GroundY(be, bn) - level) > 0.8f;
-        }
-        // Out of an underpass hall: from its roof onto the street at the roof's level, from its floor through an
-        // entrance's way at the floor's; never off the roof down into an entrance's way, nor up a wall from the floor
-        // (2026-12-10, Bergen: a runner on the street over the hall walked off the roof's edge into the north entrance)
-        if (overTunnel && a.hall && b.inside && !b.hall) return true;   // off the roof into an entrance's open way
-        if (a.inside && !b.inside && a.hall)
-        {
-            // (The roof's top where the runner stands: it follows the street, which slopes, so the hall's one roof
-            // level was up to a metre off at its edge and stopped runners stepping off it onto the street)
-            float level = world.GroundY(ae, an, overTunnel);
-            return Mathf.Abs(world.GroundY(be, bn) - level) > 0.8f;
-        }
-        if (a.inside && !b.inside)
-        {
-            bool beside = a.BesideThis(be, bn);
-            // Off the roof past a mouth onto ground at the roof's own level: the bridge's deck going on beyond a slanted
-            // mouth, not a drop (2026-12-18, Anders on the ML test bridge: stuck at an invisible wall where a tunnel
-            // under the bridge begins or ends, free again a step to the side)
-            if (overTunnel && !beside) return Mathf.Abs(world.GroundY(be, bn) - world.GroundY(ae, an, true)) > 0.8f;
-            return overTunnel ? !beside : beside;
-        }
-        if (!a.inside && !b.inside && a.between != b.between)
-        {
-            // The heights a metre either side of where the runner crosses the mouth's line, not just the two ends of
-            // this one small step: the ground drops there over a metre's slope, and with short steps (running slowly)
-            // each step dropped less than the limit, so a runner walked down beside the tags past the fences
-            // (2026-11-28, Anders: on two-level maps)
-            double de = be - ae, dn = bn - an, dl = Math.Sqrt(de * de + dn * dn);
-            if (dl < 1e-6) return false;
-            de /= dl; dn /= dl;
-            // (each height on the level nearest the runner's feet: on a bridge's deck a point a metre ahead may lie over a
-            // tunnel under it, whose floor is far below the deck the runner goes on; 2026-12-18, Anders on ML test)
-            float feet = world.GroundY(ae, an, overTunnel);
-            float Near(double pe, double pn)
-            {
-                float lo = world.GroundY(pe, pn), hi = world.GroundY(pe, pn, true);
-                return Mathf.Abs(hi - feet) < Mathf.Abs(lo - feet) ? hi : lo;
-            }
-            float drop = Mathf.Abs(Near(be + de * 1.0, bn + dn * 1.0) - Near(ae - de * 1.0, an - dn * 1.0));
-            return drop > 1.6f || Mathf.Abs(Near(be, bn) - Near(ae, an)) > 0.8f;
-        }
-        // Nobody jumps down off a deck, a ramp or a terrace, or climbs up one: where the ground drops sharply (a wall's
-        // height in under a metre) the step is not taken (2026-12-03, Anders: from the ramp over the tunnel at Ängaryd
-        // one could jump down on either side of the tags)
-        if (!a.inside && !b.inside)
-        {
-            double se = be - ae, sn = bn - an, sl = Math.Sqrt(se * se + sn * sn);
-            if (sl > 1e-6)
-            {
-                se /= sl; sn /= sl;
-                // Just in front of an underpass hall: what lies ahead is its roof (from the street over its walls) or
-                // its floor (from an entrance's way), whichever is at the runner's level (2026-12-08, Bergen: with the
-                // ground cut clean along the outline, the floor ahead stopped a runner stepping onto the roof)
-                // The same before any tunnel's roof, not only a hall's (2026-12-10, Anders: runners stopped on the slab
-                // over a tunnel's wall, crossing it on the street: ahead lay its inside, whose ground is the floor)
-                // Just off its roof onto the street, the same behind (2026-12-10, Bergen: a step off the roof's edge
-                // looked back at the floor under it and was taken for a jump 5 m up)
-                // Both measured from the runner's feet, not ahead from behind: on a bridge over the pier between two of
-                // its openings both lie over an opening, and ahead was matched to the land 12 m under the bridge behind
-                // before behind was put right, so the runner was stopped there for a jump down (2026-12-18, Anders on ML
-                // test: stuck on the bridge, "läste tunnelgolvet 10 meter under bron")
-                float feet = world.GroundY(ae, an, overTunnel);
-                float Level(double pe, double pn)
-                {
-                    float y = world.GroundY(pe, pn, overTunnel);
-                    if (overTunnel) return y;
-                    RunWorld.TunnelSpot ts = world.Tunnel(pe, pn);
-                    if (!ts.inside || ts.deck) return y;
-                    float roof = world.GroundY(pe, pn, true);
-                    return Mathf.Abs(roof - feet) < Mathf.Abs(y - feet) ? roof : y;
-                }
-                float here = Level(ae - se * 0.3, an - sn * 0.3), there = Level(be + se * 0.6, bn + sn * 0.6);
-                if (Mathf.Abs(there - here) > 1.8f) return true;
-                // By a tunnel the step itself too, as ThroughRoof would see it: off the corner of a bridge's deck the
-                // point ahead may lie over the deck again while the step goes over the edge, and ThroughRoof stopped the
-                // runner dead there instead of letting it slide along the edge (2026-12-18, ML test: "hackar")
-                if ((a.between || b.between) && Mathf.Abs(Level(be, bn) - feet) > 1.2f) return true;
-            }
-        }
-        return false;
+        if (up && b.inside && (b.hall ? terrain.StreetClosed(be, bn) : terrain.RoofClosed(be, bn))) return true;
+        // Off an underpass hall's roof into an entrance's way, which is open to the sky (2026-12-10, Bergen)
+        RunWorld.TunnelSpot a = world.Tunnel(ae, an);
+        if (overTunnel && a.hall && b.inside && !b.hall) return true;
+        if ((a.between || b.between || a.inside || b.inside) && Mathf.Abs(there - feet) > LevelStep) return true;
+        // A wall's height within a metre ahead, on the level nearest: so short steps (running slowly) never climb a wall
+        // bit by bit up the 1 m ground grid's slope at its foot, nor walk down beside a tunnel's tags (2026-11-28,
+        // 2026-12-03, 2026-12-08). Only ahead: a drop behind (the deck's edge one turns away from) stops nobody
+        double se = be - ae, sn = bn - an, sl = Math.Sqrt(se * se + sn * sn);
+        if (sl < 1e-6) return false;
+        float ahead = LevelAt(be + se / sl * 0.6, bn + sn / sl * 0.6, there, out _);
+        // On an underpass hall's floor more strictly: never up the wall round it (2026-12-08, Bergen)
+        float wall = !up && (a.hall || b.hall) ? 0.6f : 1.8f;
+        return Mathf.Abs(ahead - feet) > wall;
     }
 
     // Speed compared with flat ground on a slope (positive = uphill). Uphill from the energy it costs (Minetti); downhill

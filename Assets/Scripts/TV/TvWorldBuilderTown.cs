@@ -454,6 +454,22 @@ public partial class TvWorldBuilder
     public const float WallMid = 0.2f;
     const float SlabWing = 0.45f;            // the slab reaches just over its walls
     const float WideRoom = 3.2f;             // a wide one's floor at least this far under its roof
+
+    // The land under a bridge, smoothed over about 5 m: the slope the contours give, without the small bumps and dips
+    // between them (2026-12-18, Anders on ML test at 2889,1509: "en liten krater ... det ska vara så jämnt här")
+    float SmoothLand(float x, float z)
+    {
+        const float D = 2.5f;
+        float sum = 0f, w = 0f;
+        for (int j = -1; j <= 1; j++)
+            for (int i = -1; i <= 1; i++)
+            {
+                float k = (2 - Math.Abs(i)) * (2 - Math.Abs(j));
+                sum += k * LandHeight(x + i * D, z + j * D);
+                w += k;
+            }
+        return sum / w;
+    }
     public const float TunnelRoof = 3.4f;     // the roof's top over the floor: the walls are 2.8 m, the slab 0.6 m
 
     class TunnelPlan
@@ -790,7 +806,7 @@ public partial class TvWorldBuilder
                     float ex = x - q.ax, ez = z - q.az, eo = -ex * q.uz + ez * q.ux, et = q.Along(ex * q.ux + ez * q.uz, eo);
                     if (et >= 0f && et <= q.len && Math.Abs(eo) <= q.half + WallMid) return;
                 }
-                float floor = WideOpening(p) ? Math.Min(LandHeight(x, z), p.RoofAt(t) - WideRoom) : p.FloorAt(t);
+                float floor = WideOpening(p) ? Math.Min(SmoothLand(x, z), p.RoofAt(t) - WideRoom) : p.FloorAt(t);
                 // (a straight one: the way easing down to another's mouth just outside its own stays)
                 F[k] = p.bent != null ? floor : Math.Min(F[k], floor);
             });
@@ -1763,7 +1779,7 @@ public partial class TvWorldBuilder
                     // (the land at each point, not only along its middle: since the openings of a whole bridge are one wide
                     // band each (ViaductOf), the land along the middle made the whole underside flat; 2026-12-17, Anders
                     // under the ML test bridge: "det ska vara en höjdskillnad här, inte platt ... de här ska mergas ihop")
-                    if (under && a <= p.half + WallMid) F[k] = Math.Min(LandHeight(x, z), p.RoofAt(t) - WideRoom);
+                    if (under && a <= p.half + WallMid) F[k] = Math.Min(SmoothLand(x, z), p.RoofAt(t) - WideRoom);
                     if (!under && (t < 0f ? p.joinA : p.joinB)) return;
                     if (!under && a <= p.half + 0.5f && !(t < 0f ? p.closedA : p.closedB))
                     {
@@ -1778,7 +1794,7 @@ public partial class TvWorldBuilder
                         // (the land at the mouth straight in from here, not at the mouth's middle: the mouth of a bridge
                         // along a hillside runs up the slope, and one level for all of it dug a trench along the bridge's
                         // side; 2026-12-18, Anders on ML test: "gör slätt och fint")
-                        float level = Math.Min(LandHeight(mx - p.uz * across, mz + p.ux * across), p.RoofAt(end) - WideRoom);
+                        float level = Math.Min(SmoothLand(mx - p.uz * across, mz + p.ux * across), p.RoofAt(end) - WideRoom);
                         float land = Plain(x + p.ux * dir * (4f - off), z + p.uz * dir * (4f - off));
                         float y = Lerp(level, Math.Min(F[k], Math.Max(level, land)), Sm(0.5f, 4f, off));
                         // (stairs down past it: the bank beside them, down to that floor at the mouth)
