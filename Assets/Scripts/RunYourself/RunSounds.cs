@@ -312,8 +312,9 @@ public class RunSounds : MonoBehaviour
     // Anders: the voices made by code sounded like robots, and no grumble after it): the short grunts and groans of the
     // voice recordings; a child is a woman's voice pitched up
     static AudioClip[] ouchMan, ouchWoman;
+    AudioSource people;
 
-    public void Ouch(Vector3 where, bool child, bool man)
+    public void Ouch(float distance, bool child, bool man)
     {
         if (ouchMan == null)
         {
@@ -335,18 +336,11 @@ public class RunSounds : MonoBehaviour
         }
         AudioClip clip = Pick(child || !man ? ouchWoman : ouchMan);
         if (clip == null) return;
-        var go = new GameObject("Ouch");
-        go.transform.position = where;
-        AudioSource a = go.AddComponent<AudioSource>();
-        a.spatialBlend = 1f;
-        a.rolloffMode = AudioRolloffMode.Linear;
-        a.minDistance = 4f;
-        a.maxDistance = 60f;
-        a.pitch = child ? Vary(1.35f, 0.05f) : Vary(1f, 0.05f);
-        a.volume = Mathf.Clamp01(RunSettings.Gain(RunSettings.Sound.Voice));
-        a.clip = clip;
-        a.Play();
-        Destroy(go, clip.length / a.pitch + 0.2f);
+        // Through a source of its own, like the other sounds of the race (2026-12-18, Anders heard nothing from the 3D
+        // sound at the person's place): quieter the further off
+        if (people == null) people = Source(0.95f, RunSettings.Sound.Voice);
+        people.pitch = child ? Vary(1.35f, 0.05f) : Vary(1f, 0.05f);
+        people.PlayOneShot(clip, Mathf.Clamp(1f - distance / 50f, 0.2f, 1f));
     }
 
     // Hit by a ball yourself: close and loud

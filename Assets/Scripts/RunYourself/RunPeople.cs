@@ -107,7 +107,10 @@ public class RunPeople : MonoBehaviour
 
     public void Init(Material material, bool shadows)
     {
-        this.material = material;
+        // A copy without snow (2026-12-18, Anders: snow lay on the people's heads and knees; they are not out long
+        // enough for that)
+        this.material = new Material(material);
+        this.material.SetFloat("_Snow", 0f);
         this.shadows = shadows;
     }
 

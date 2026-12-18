@@ -421,8 +421,7 @@ public partial class RunSession
 
     // A cross in the middle of the screen, where the ball goes (a little over it far off: it falls on the way).
     // 2026-12-18, Anders: he never saw the first one (a small white cross on a canvas of its own). Now it is on the race
-    // view's own canvas (the clock's, which shows), big, thick and bright pink with a dark edge: snowball time is a
-    // comic mode
+    // view's own canvas (the clock's, which shows); white with a dark edge
     void MakeAim()
     {
         aim = new GameObject("Snowball aim", typeof(RectTransform));
@@ -453,14 +452,15 @@ public partial class RunSession
             img.color = colour;
             img.raycastTarget = false;
         }
-        Color dark = new Color(0.1f, 0f, 0.1f, 0.85f), pink = new Color(1f, 0.15f, 0.85f, 1f);
-        foreach (var (x, y, w, h) in new[] { (-30f, 0f, 30f, 9f), (30f, 0f, 30f, 9f), (0f, -30f, 9f, 30f), (0f, 30f, 9f, 30f) })
+        // (2026-12-18, Anders: seen now, but too big; white, as in most games)
+        Color dark = new Color(0f, 0f, 0f, 0.6f), white = new Color(1f, 1f, 1f, 0.95f);
+        foreach (var (x, y, w, h) in new[] { (-14f, 0f, 14f, 4f), (14f, 0f, 14f, 4f), (0f, -14f, 4f, 14f), (0f, 14f, 4f, 14f) })
         {
-            Bar(x, y, w + 5f, h + 5f, dark);
-            Bar(x, y, w, h, pink);
+            Bar(x, y, w + 3f, h + 3f, dark);
+            Bar(x, y, w, h, white);
         }
-        Bar(0f, 0f, 12f, 12f, dark);
-        Bar(0f, 0f, 7f, 7f, pink);
+        Bar(0f, 0f, 6f, 6f, dark);
+        Bar(0f, 0f, 3f, 3f, white);
         aim.SetActive(false);
     }
 
@@ -545,7 +545,7 @@ public partial class RunSession
                 // One of the town's people (2026-12-18, Anders): "aj!", and then cross
                 gone = true;
                 sounds.SnowHit(1f);
-                sounds.Ouch(at, child, man);
+                sounds.Ouch(Vector3.Distance(at, player.cam.transform.position), child, man);
             }
             if (gone)
             {

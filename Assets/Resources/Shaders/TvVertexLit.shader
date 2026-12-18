@@ -184,7 +184,8 @@ Shader "O-Manager/TvVertexLit"
                 // (few, tiny and faint, close by only: 2026-12-17, Anders: white squares all over the ground at night,
                 // "väldigt störigt")
                 float h = TvHash(floor(IN.worldPos * 90.0) + floor(toEye * 7.0) * 17.0);
-                glint = cover * step(0.9975, h) * saturate(1.0 - IN.tvDepth / 9.0) * 0.35;
+                // (2026-12-18, Anders: still dots at night: no glints at all now)
+                glint = 0.0 * h;
             }
             o.Albedo = c;
             // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the

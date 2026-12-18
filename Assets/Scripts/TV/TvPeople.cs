@@ -91,7 +91,9 @@ public static partial class TvCityShapes
             case Act.Fist:
                 // Shaking a fist at someone (a snowball hit them, 2026-12-18, Anders): the fist up by the head, the
                 // forearm jerking, leaning in; the other hand on the hip
-                j.armR = 1.95f + 0.12f * s2; j.raiseR = 0.25f; j.elbowR = 1.45f + 0.3f * s2;
+                // (2026-12-18, Anders: not a straight arm, the elbow bent a bit less than a right angle: the upper arm
+                // forward a little over level, the forearm up, the fist at the height of the face)
+                j.armR = 1.35f + 0.1f * s2; j.raiseR = 0.3f; j.elbowR = 1.75f + 0.25f * s2;
                 j.armL = 0.15f; j.raiseL = 0.45f; j.elbowL = 1.5f;
                 j.lean = 0.1f; j.headPitch = 0.08f; j.kneeL = 0.08f; j.kneeR = 0.12f;
                 break;
