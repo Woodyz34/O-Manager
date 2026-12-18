@@ -413,6 +413,10 @@ public class RunPlayer : MonoBehaviour
         if (a.inside && !b.inside)
         {
             bool beside = a.BesideThis(be, bn);
+            // Off the roof past a mouth onto ground at the roof's own level: the bridge's deck going on beyond a slanted
+            // mouth, not a drop (2026-12-18, Anders on the ML test bridge: stuck at an invisible wall where a tunnel
+            // under the bridge begins or ends, free again a step to the side)
+            if (overTunnel && !beside) return Mathf.Abs(world.GroundY(be, bn) - world.GroundY(ae, an, true)) > 0.8f;
             return overTunnel ? !beside : beside;
         }
         if (!a.inside && !b.inside && a.between != b.between)
@@ -424,8 +428,16 @@ public class RunPlayer : MonoBehaviour
             double de = be - ae, dn = bn - an, dl = Math.Sqrt(de * de + dn * dn);
             if (dl < 1e-6) return false;
             de /= dl; dn /= dl;
-            float drop = Mathf.Abs(world.GroundY(be + de * 1.0, bn + dn * 1.0) - world.GroundY(ae - de * 1.0, an - dn * 1.0));
-            return drop > 1.6f || Mathf.Abs(world.GroundY(be, bn) - world.GroundY(ae, an)) > 0.8f;
+            // (each height on the level nearest the runner's feet: on a bridge's deck a point a metre ahead may lie over a
+            // tunnel under it, whose floor is far below the deck the runner goes on; 2026-12-18, Anders on ML test)
+            float feet = world.GroundY(ae, an, overTunnel);
+            float Near(double pe, double pn)
+            {
+                float lo = world.GroundY(pe, pn), hi = world.GroundY(pe, pn, true);
+                return Mathf.Abs(hi - feet) < Mathf.Abs(lo - feet) ? hi : lo;
+            }
+            float drop = Mathf.Abs(Near(be + de * 1.0, bn + dn * 1.0) - Near(ae - de * 1.0, an - dn * 1.0));
+            return drop > 1.6f || Mathf.Abs(Near(be, bn) - Near(ae, an)) > 0.8f;
         }
         // Nobody jumps down off a deck, a ramp or a terrace, or climbs up one: where the ground drops sharply (a wall's
         // height in under a metre) the step is not taken (2026-12-03, Anders: from the ramp over the tunnel at Ängaryd

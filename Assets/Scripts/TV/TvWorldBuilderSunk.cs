@@ -314,7 +314,7 @@ public partial class TvWorldBuilder
     {
         if (townBuiltMesh == null) townBuiltMesh = new TvMesh { name = input.town != null ? "Town bridges" : "Bridges" };
         float roof = p.FloorAt(0f) + p.rise;
-        TvColor top = p.overRail ? Ballast : Asphalt, dark = TvColor.Hex("#3b3936"), rail = TvColor.Hex("#3f5e48");
+        TvColor top = p.overRail ? Ballast : Asphalt, dark = TvColor.Hex("#3b3936"), rail = TvColor.Hex("#2a2b2d");
         float W = p.half + 1.4f, yaw = (float)Math.Atan2(-p.uz, p.ux);
         // The deck, in pieces along the tunnel
         // (a bent one's reaches out to the corner of the next stretch's)
