@@ -636,7 +636,8 @@ public class AgentMovement : NetworkBehaviour
                 controlDistance = (controlPos - pos).magnitude;
             }
             // Om vi nått nästa gridcell (8 m, or less on a map with smaller cells, so a sprint runner keeps to its route)
-            if (distanceToTarget < Mathf.Min(0.08f, pathfindingManager.cellSize * 0.8f))
+            // (A route in 2 m cells keeps to its spots, so it follows a path round a bend: 3 m)
+            if (distanceToTarget < (Fine != null ? pathfindingManager.cellSize * 0.3f : Mathf.Min(0.08f, pathfindingManager.cellSize * 0.8f)))
             {
                 lastGridCell = nextGrid;
                 currentTargetIndex++;
@@ -738,6 +739,9 @@ public class AgentMovement : NetworkBehaviour
             float[,] speedGrid = pathfindingManager.speedGrid2D;
             lastGridCell = new Vector2Int(Mathf.Clamp(lastGridCell.x, 0, speedGrid.GetLength(1) - 1), Mathf.Clamp(lastGridCell.y, 0, speedGrid.GetLength(0) - 1));
             float cellSpeed = speedGrid[lastGridCell.y, lastGridCell.x];
+            // A route made in 2 m cells (FineRoute): the ground's speed on the way to the next spot
+            FineRoute.Route fineNow = Fine;
+            if (fineNow != null && currentTargetIndex >= 0 && currentTargetIndex < fineNow.speeds.Length) cellSpeed = fineNow.speeds[currentTargetIndex];
             // Never stand still for good on a closed cell (speed 0) that slipped into the route: walk off it slowly
             if (cellSpeed <= 0.01f) cellSpeed = 0.2f;
             // Skala collidern efter cellSpeed2
@@ -1050,8 +1054,9 @@ public class AgentMovement : NetworkBehaviour
             return Vector3.zero;
         }
         // A cell of the path a wall cuts into pieces: the runner goes to the piece the path comes to (2026-12-10, strips
-        // between walls narrower than a cell, GridSteps)
-        if (path != null && path.Count > 0 && pathfindingManager.HasPieces)
+        // between walls narrower than a cell, GridSteps). A route made in 2 m cells (FineRoute, forest maps): the
+        // runner goes to where the 2 m line crosses each cell.
+        if (path != null && path.Count > 0 && (pathfindingManager.HasPieces || Fine != null))
         {
             int i = currentTargetIndex;
             if (i >= 0 && i < path.Count && path[i] == gridPos) return PathSpot(i);
@@ -1063,6 +1068,18 @@ public class AgentMovement : NetworkBehaviour
     }
 
     // Where the runner stands at each cell of its path (worked out again when the path changes)
+    // The route's 2 m spots and speeds (FineRoute), looked up once per route
+    List<Vector2Int> finePath;
+    FineRoute.Route fineRoute;
+    FineRoute.Route Fine
+    {
+        get
+        {
+            if (!ReferenceEquals(finePath, path)) { finePath = path; fineRoute = FineRoute.Find(path); }
+            return fineRoute != null && path != null && fineRoute.spots.Length == path.Count ? fineRoute : null;
+        }
+    }
+
     List<Vector2Int> spotsPath;
     int spotsCount;
     Vector2Int spotsFirst, spotsLast;
