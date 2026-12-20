@@ -681,7 +681,31 @@ public static class CourseGenerator
         // parks: barriers need narrow passages to close, and an open park has none.
         float blockedWeight = barriers ? -0.3f : sprint ? 0.5f : 1.5f;
 
-        // Start somewhere with room around it (in a small drawn area: with as much room as there is)
+        // The course is a journey (2026-12-20, Anders: not always round in a ball near the start): it starts near one
+        // end of the area and heads for the other, zigzagging on the way. The ends: the two cells furthest apart
+        // (roughly, from a sample).
+        float total = 0f;
+        foreach (float leg in legs) total += leg;
+        CoursePoint endA = CellCenter(map, area.cells[random.Next(area.cells.Count)]), endB = endA;
+        for (int sweep = 0; sweep < 2; sweep++)
+        {
+            CoursePoint from = sweep == 0 ? endA : endB;
+            CoursePoint far = from;
+            float farthest = -1f;
+            for (int k = 0; k < 400; k++)
+            {
+                CoursePoint q = CellCenter(map, area.cells[random.Next(area.cells.Count)]);
+                float d = Distance(from, q);
+                if (d > farthest) { farthest = d; far = q; }
+            }
+            if (sweep == 0) endA = far; else endB = far;
+        }
+        if (random.Next(2) == 0) { CoursePoint t = endA; endA = endB; endB = t; }
+        float axis = Distance(endA, endB);
+        // How far along the course gets: about 45 % of the length run, never past the far end
+        float journey = Mathf.Min(axis * 0.85f, total * JourneyShare);
+
+        // Start somewhere with room around it (in a small drawn area: with as much room as there is), near one end
         CoursePoint start = default;
         bool found = false;
         for (int tries = 0; tries < 400 && !found; tries++)
@@ -689,6 +713,7 @@ public static class CourseGenerator
             Vector2Int cell = area.cells[random.Next(area.cells.Count)];
             float room = tries < 200 ? startRoom : tries < 300 ? startRoom / 3f : 0f;
             if (area.MetersToOutside(cell) < room || !OpenAround(area, cell)) continue;
+            if (tries < 250 && Distance(CellCenter(map, cell), endA) > Mathf.Max(axis * 0.2f, 2f * spacing)) continue;
             start = CellCenter(map, cell);
             found = true;
         }
@@ -704,13 +729,48 @@ public static class CourseGenerator
             float leg = legs[legIndex];
             remaining -= leg;
             CoursePoint from = points[points.Count - 1];
-            bool lastLeg = legIndex == legs.Count - 1;
-            bool homeward = legIndex >= legs.Count / 2;
+            // Where on the way from one end to the other the course should be after this leg
+            float done = 0f;
+            for (int i = 0; i <= legIndex; i++) done += legs[i];
+            CoursePoint aim = Lerp(start, endB, journey * done / Mathf.Max(1f, total) / Mathf.Max(1f, Distance(start, endB)));
 
             List<(double score, CoursePoint point)> options = new List<(double, CoursePoint)>();
+            double Score(CoursePoint p, Vector2Int cell, double turn)
+            {
+                float nearest = float.MaxValue;
+                for (int i = 0; i < points.Count; i++) nearest = Mathf.Min(nearest, Distance(points[i], p));
+                if (nearest < spacing) return double.NaN;
+                double score = random.NextDouble() * 0.6;
+                score += Mathf.Min(area.MetersToOutside(cell), roomWanted) / roomWanted;  // room to the map edge
+                score += Mathf.Min(nearest / (2f * leg + 1f), 1f);                        // spread out
+                score -= Distance(p, aim) / (1.5f * leg + 1f);                            // on the way to the far end
+                double turnSize = Math.Abs(turn);
+                if (turnSize < 0.2 || turnSize > 2.4) score -= 0.4;                       // no straight runs or dog-legs
+                score -= 0.5 * Crossings(points, from, p);                                // legs crossing earlier legs
+                score -= blockedWeight * BlockedShare(area, cell, blockedRadius);         // built-up areas full of plots and houses
+                return score;
+            }
+            // First the places where two ways from this control meet: a control there has two even route choices
+            // (2026-12-20, Anders: find them, do not hope to hit them)
+            if (choices != null && !choices.OutOfTime)
+            {
+                List<Vector2Int> spots = choices.generator.EvenSpots(map.ToCell(from), leg * 0.7f, leg * 1.3f, sprint ? SprintSpotApart : ForestSpotApart, 30);
+                foreach (Vector2Int spot in spots)
+                {
+                    if (!area.IsPlayable(spot) || !OpenAround(area, spot)) continue;
+                    CoursePoint p = CellCenter(map, spot);
+                    double turn = Math.Atan2(p.n - from.n, p.e - from.e) - heading;
+                    while (turn > Math.PI) turn -= 2 * Math.PI;
+                    while (turn < -Math.PI) turn += 2 * Math.PI;
+                    double score = Score(p, spot, turn);
+                    if (double.IsNaN(score)) continue;
+                    options.Add((score + SpotBonus, p));
+                }
+            }
             // 40 directions at the planned length; when none of them fits (a small drawn area, or a map with little
             // open ground) up to 160 more, with the leg up to a quarter shorter or longer
-            for (int k = 0; k < 200 && (k < 40 || options.Count == 0); k++)
+            int spotOptions = options.Count;
+            for (int k = 0; k < 200 && (k < 40 || options.Count == spotOptions); k++)
             {
                 double turn = (random.NextDouble() * 2 - 1) * Math.PI * 0.85; // not straight back
                 double angle = heading + turn;
@@ -720,26 +780,8 @@ public static class CourseGenerator
                 // Never right at the edge of a building, plot or fence: the runner must be able to stand there and
                 // the line drawn from it must start on open ground
                 if (!area.IsPlayable(cell) || !OpenAround(area, cell)) continue;
-
-                float nearest = float.MaxValue;
-                for (int i = 0; i < points.Count; i++)
-                {
-                    // Also the finish: near the start is good, on top of it is not
-                    nearest = Mathf.Min(nearest, Distance(points[i], p));
-                }
-                if (nearest < spacing) continue;
-
-                // Prefer places the rest of the legs can bring the runner back from, so the finish ends up near the start
-                float home = Distance(p, start);
-                double score = random.NextDouble() * 0.6;
-                if (!lastLeg && home > remaining + 100f) score -= 1.0;
-                score += Mathf.Min(area.MetersToOutside(cell), roomWanted) / roomWanted;  // room to the map edge
-                score += Mathf.Min(nearest / (2f * leg + 1f), 1f);                        // spread out
-                if (homeward) score -= home / Mathf.Max(remaining + leg, 1f);             // head for home
-                double turnSize = Math.Abs(turn);
-                if (turnSize < 0.2 || turnSize > 2.4) score -= 0.4;                       // no straight runs or dog-legs
-                score -= 0.5 * Crossings(points, from, p);                                // legs crossing earlier legs
-                score -= blockedWeight * BlockedShare(area, cell, blockedRadius);         // built-up areas full of plots and houses
+                double score = Score(p, cell, turn);
+                if (double.IsNaN(score)) continue;
                 options.Add((score, p));
             }
             if (options.Count == 0) return null;
@@ -862,6 +904,18 @@ public static class CourseGenerator
         Vector3 world = new Vector3(cell.x * cs + cs / 2f - map.cols * cs / 2f, cell.y * cs + cs / 2f - map.rows * cs / 2f, 0f);
         CoursePoint p = map.FromWorld(world);
         return new CoursePoint(Math.Round(p.e), Math.Round(p.n));
+    }
+
+    // The course's journey: it gets this share of its length away from the start (2026-12-20)
+    const float JourneyShare = 0.45f;
+    // A place where two ways meet scores this much better than one found by chance, and the ways must run this far apart
+    const double SpotBonus = 1.5;
+    const float SprintSpotApart = 30f, ForestSpotApart = 70f;
+
+    static CoursePoint Lerp(CoursePoint a, CoursePoint b, float t)
+    {
+        t = Mathf.Clamp01(t);
+        return new CoursePoint(a.e + (b.e - a.e) * t, a.n + (b.n - a.n) * t);
     }
 
     static float Distance(CoursePoint a, CoursePoint b)

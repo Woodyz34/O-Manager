@@ -589,6 +589,83 @@ public class RouteChoiceGenerator
         return Fine.OnWays(points, groundSpeeds, out groundSpeeds);
     }
 
+    // AI course (2026-12-20, Anders: lay controls where there are two even route choices, not by chance): places
+    // between minMeters and maxMeters (straight) from 'from' where the fastest ways from 'from' arrive from two
+    // different sides. One search from 'from' over a window round it; then, for each pair of neighbouring cells,
+    // the two fastest ways back are compared: when they run apart by apartMeters or more, the cells lie where two
+    // ways meet (round a block of houses, a hill or a lake) and a control there has two about equally fast choices.
+    // Best first (the ways furthest apart). Only a quick guide: the full route choice search still decides.
+    public List<Vector2Int> EvenSpots(Vector2Int from, float minMeters, float maxMeters, float apartMeters, int most)
+    {
+        List<Vector2Int> found = new List<Vector2Int>();
+        int margin = Mathf.CeilToInt(maxMeters * 1.3f / cellMeters);
+        int x0 = Mathf.Max(0, from.x - margin), y0 = Mathf.Max(0, from.y - margin);
+        int x1 = Mathf.Min(width - 1, from.x + margin), y1 = Mathf.Min(height - 1, from.y + margin);
+        if (x1 <= x0 || y1 <= y0) return found;
+        RouteChoiceGenerator window = new RouteChoiceGenerator(this, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        int w = window.width, h = window.height;
+        float[] cost = new float[w * h];
+        int[] next = new int[w * h];
+        Vector2Int root = from - new Vector2Int(x0, y0);
+        window.Tree(root, false, cost, next);
+
+        float min2 = (minMeters / cellMeters) * (minMeters / cellMeters), max2 = (maxMeters / cellMeters) * (maxMeters / cellMeters);
+        float apart = apartMeters / cellMeters;
+        // Every second cell is enough to find where ways meet, and keeps it quick on 2 m cells
+        int step = cellMeters < 5f ? 2 : 1;
+        List<(float apart, Vector2Int cell)> spots = new List<(float, Vector2Int)>();
+        Dictionary<int, List<int>> paths = new Dictionary<int, List<int>>();
+        List<int> PathOf(int i)
+        {
+            if (paths.TryGetValue(i, out List<int> known)) return known;
+            List<int> path = new List<int>();
+            for (int c = i, guard = 0; c >= 0 && guard < w * h; c = next[c], guard++) path.Add(c);
+            paths[i] = path;
+            return path;
+        }
+        float Apart(List<int> a, List<int> b)
+        {
+            float most2 = 0f;
+            for (int k = 1; k < 10; k++)
+            {
+                int ia = a[a.Count * k / 10], ib = b[b.Count * k / 10];
+                float dx = ia % w - ib % w, dy = ia / w - ib / w;
+                most2 = Mathf.Max(most2, dx * dx + dy * dy);
+            }
+            return Mathf.Sqrt(most2);
+        }
+        for (int y = 0; y + step < h; y += step)
+        {
+            for (int x = 0; x + step < w; x += step)
+            {
+                float dx = x - root.x, dy = y - root.y, d2 = dx * dx + dy * dy;
+                if (d2 < min2 || d2 > max2) continue;
+                int i = y * w + x;
+                if (float.IsInfinity(cost[i]) || speed[y + y0, x + x0] <= 0.01f) continue;
+                float best = 0f;
+                foreach (int j in new[] { i + step, i + step * w })
+                {
+                    if (float.IsInfinity(cost[j])) continue;
+                    float a = Apart(PathOf(i), PathOf(j));
+                    if (a > best) best = a;
+                }
+                if (best >= apart) spots.Add((best, new Vector2Int(x + x0, y + y0)));
+            }
+        }
+        spots.Sort((a, b) => b.apart.CompareTo(a.apart));
+        // Spread out: one spot per few cells
+        float keep2 = Mathf.Max(3f, apart * 0.4f) * Mathf.Max(3f, apart * 0.4f);
+        foreach (var spot in spots)
+        {
+            bool near = false;
+            foreach (Vector2Int f in found) if ((f - spot.cell).sqrMagnitude < keep2) { near = true; break; }
+            if (near) continue;
+            found.Add(spot.cell);
+            if (found.Count >= most) break;
+        }
+        return found;
+    }
+
     // Route analysis: the computer's fastest route on a leg, as the fastest choice in the route choice game (the same
     // search in a window round the leg, made smooth and timed the same way). Null when there is no way through.
     public RouteChoice Fastest(Vector2Int from, Vector2Int to)
