@@ -54,6 +54,8 @@ public class PathfindingManager : MonoBehaviour
         // The course's out-of-bounds areas are closed cells for every runner, the A* routes and the drawn routes
         ForbiddenAreas.ApplyToCompetition(this);
         MoveControlsOntoRunnableGround();
+        // Forest maps: the 2 m ground for the runners' routes (FineRoute), made in the background
+        FineRoute.Prepare(this);
 
 
     }
@@ -287,6 +289,13 @@ public class PathfindingManager : MonoBehaviour
     {
         var result = new List<Vector3>(path != null ? path.Count : 0);
         if (path == null) return result;
+        // A route made in 2 m cells (FineRoute, forest maps): where its line crosses each cell
+        FineRoute.Route fine = FineRoute.Find(path);
+        if (fine != null)
+        {
+            result.AddRange(fine.spots);
+            return result;
+        }
         GridSteps steps = speedGrid2D != null ? GridSteps.For(speedGrid2D) : null;
         if (steps == null || !steps.HasPieces)
         {

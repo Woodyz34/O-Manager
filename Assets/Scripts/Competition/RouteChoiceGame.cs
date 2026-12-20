@@ -273,8 +273,13 @@ public class RouteChoiceView : MonoBehaviour
             VariantSlower = RouteChoiceGenerator.Variants
         };
         RouteChoiceLeg[] target = results;
+        // Forest maps: each route is searched again in 2 m cells along the exact paths and forest edges (FineGround);
+        // the map's world layer is read here, and made ready in the background
+        float[,] grid = manager.speedGrid2D;
+        FineGround.Load(CourseLoader.LoadedMap, grid, manager.cellSize / MapDefinition.WorldUnitsPerMeter);
         Task.Run(() =>
         {
+            generator.Fine = FineGround.Build(grid);
             for (int k = 1; k < target.Length; k++)
             {
                 RouteChoiceLeg made;

@@ -352,6 +352,14 @@ public class ManualPathDrawer : MonoBehaviour
         {
             corridorPath = FindOptimizedPathInCorridor(gridPath, CorrectionCells);
         }
+        // Forest maps: the best way through the same corridor in 2 m cells, along the exact paths and forest edges
+        // (FineRoute; 2026-12-20). The pen does not snap to the paths: a line drawn close to one gets it anyway.
+        else if (!RouteAnalysis.On && corridorPath != null && corridorPath.Count > 1)
+        {
+            HashSet<Vector2Int> around = CorridorCells(route, corridor);
+            around.UnionWith(corridorPath);
+            corridorPath = FineRoute.Refine(manager, corridorPath, around);
+        }
         if (!RouteAnalysis.On && corridorPath != null && corridorPath.Count > 0)
         {
             // Keep the route that will be run on the map (relays keep the drawn stretches)
@@ -1456,6 +1464,26 @@ public class ManualPathDrawer : MonoBehaviour
     {
         if (drawnPath == null || drawnPath.Count == 0) return null;
         return CorridorPath(drawnPath, drawnPath[0], drawnPath[drawnPath.Count - 1], corridorRadius);
+    }
+
+    // The cells within corridorRadius cells of the drawn cells
+    HashSet<Vector2Int> CorridorCells(List<Vector2Int> cells, int corridorRadius)
+    {
+        int rows = manager.speedGrid2D.GetLength(0);
+        int cols = manager.speedGrid2D.GetLength(1);
+        var allowed = new HashSet<Vector2Int>();
+        foreach (Vector2Int p in cells)
+        {
+            for (int dy = -corridorRadius; dy <= corridorRadius; dy++)
+            {
+                for (int dx = -corridorRadius; dx <= corridorRadius; dx++)
+                {
+                    int nx = p.x + dx, ny = p.y + dy;
+                    if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) allowed.Add(new Vector2Int(nx, ny));
+                }
+            }
+        }
+        return allowed;
     }
 
     List<Vector2Int> CorridorPath(List<Vector2Int> cells, Vector2Int start, Vector2Int end, int corridorRadius)

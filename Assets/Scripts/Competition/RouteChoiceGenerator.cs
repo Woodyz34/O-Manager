@@ -118,6 +118,12 @@ public class RouteChoiceGenerator
     public float VariantSlower { get; set; } = Variants;
     const float VariantShare = 0.3f;
 
+    // Forest maps (2026-12-20, Anders: routes cut corners off the paths and through the corner of a green area): every
+    // route found on the 10 m grid is searched again in 2 m cells within a corridor round it, on the ground and the
+    // exact path lines of the map's world layer (FineGround), and shown and timed that way. Null: 10 m only.
+    public FineGround Fine { get; set; }
+    Vector2Int gridOffset;      // where this window starts in the whole grid
+
     public RouteChoiceGenerator(float[,] speedGrid, Dictionary<string, float[,]> slopeFactors, float cellSize,
                                 float baseSpeed, float gameSecondsPerSecond, bool sprint)
     {
@@ -147,6 +153,8 @@ public class RouteChoiceGenerator
         speed = Cut(full.speed, x0, y0, w, h);
         steps = full.steps;
         stepOffset = full.stepOffset + new Vector2Int(x0, y0);
+        Fine = full.Fine;
+        gridOffset = full.gridOffset + new Vector2Int(x0, y0);
         for (int d = 0; d < 8; d++)
         {
             if (full.slopes[d] == null) continue;
@@ -190,6 +198,183 @@ public class RouteChoiceGenerator
         VariantSlower = full.VariantSlower;
     }
 
+    // The 2 m search of one route (Refine): the cells of a corridor round it, with no levels or wall steps of its own
+    // (the walls are closed cells there)
+    RouteChoiceGenerator(RouteChoiceGenerator coarse, float[,] fineSpeed, float[][,] fineSlopes, float ratio)
+    {
+        speed = fineSpeed;
+        height = fineSpeed.GetLength(0);
+        width = fineSpeed.GetLength(1);
+        float fastest = 0.05f;
+        for (int d = 0; d < 8; d++) slopes[d] = fineSlopes[d];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                if (speed[y, x] <= 0.01f) continue;
+                float best = 0f;
+                for (int d = 0; d < 8; d++) best = Mathf.Max(best, slopes[d] != null ? slopes[d][y, x] : 1f);
+                fastest = Mathf.Max(fastest, speed[y, x] * best);
+            }
+        }
+        leastCost = 1f / fastest;
+        gScore = new float[width * height];
+        cameFrom = new int[width * height];
+        closed = new int[width * height];
+        cellSize = coarse.cellSize * ratio;
+        cellMeters = coarse.cellMeters * ratio;
+        baseSpeed = coarse.baseSpeed;
+        gameSecondsPerSecond = coarse.gameSecondsPerSecond;
+        MaxSlower = coarse.MaxSlower;
+        forest = coarse.forest;
+        BlockedSpeed = coarse.BlockedSpeed;
+        VariantSlower = coarse.VariantSlower;
+        straightSlack = FineStraightSlack;
+    }
+
+    public static int FineTries, FineFound, FineNoWay;     // for the log
+    const float FineReachCells = 1.5f;  // the corridor reaches this many 10 m cells to each side of the route (at least 15 m)
+    const float FineWorst = 1.3f;       // a 2 m route this much slower than the 10 m one found no way through: keep 10 m
+
+    // The route searched again in 2 m cells (Fine) within a corridor round its smooth 10 m line: points in this
+    // window's grid coordinates, timed. False when there is no fine ground or no way through the corridor.
+    bool Refine(List<Vector2Int> cells, List<Vector2> line, out List<Vector2> points, out float seconds, out float meters, out float sharpest)
+        => Refine(cells, line, null, out points, out seconds, out meters, out sharpest, out _);
+
+    // allowed: the corridor as this window's 10 m cells (a drawn route's corridor), instead of the distance from the line.
+    // groundSpeeds: for each piece of the smooth line, the ground's speed along it (slope left out), as the grid's speeds
+    bool Refine(List<Vector2Int> cells, List<Vector2> line, bool[] allowed, out List<Vector2> points, out float seconds, out float meters,
+                out float sharpest, out List<float> groundSpeeds)
+    {
+        groundSpeeds = null;
+        points = null;
+        seconds = meters = sharpest = 0f;
+        FineGround fine = Fine;
+        FineTries++;
+        if (fine == null || line == null || line.Count < 2 || cells == null || cells.Count < 2) return false;
+        // Through a tunnel or over a bridge the levels count: those routes stay on the 10 m grid
+        if (levels != null && wayCell != null)
+            foreach (Vector2Int c in cells)
+                if (c.x >= 0 && c.y >= 0 && c.x < width && c.y < height && wayCell[c.y * width + c.x]) return false;
+        float cm = cellMeters, fc = fine.cell;
+        float reach = Mathf.Max(15f, FineReachCells * cm);
+        double E(float x) => fine.gridE + (x + gridOffset.x + 0.5) * cm;
+        double N(float y) => fine.gridN + (y + gridOffset.y + 0.5) * cm;
+        double e0 = double.MaxValue, n0 = double.MaxValue, e1 = double.MinValue, n1 = double.MinValue;
+        foreach (Vector2 q in line)
+        {
+            e0 = System.Math.Min(e0, E(q.x)); e1 = System.Math.Max(e1, E(q.x));
+            n0 = System.Math.Min(n0, N(q.y)); n1 = System.Math.Max(n1, N(q.y));
+        }
+        double pad = reach + 2 * fc;
+        FineGround.Patch p = fine.Cut(e0 - pad, n0 - pad, e1 + pad, n1 + pad, (e, n) =>
+        {
+            int x = (int)System.Math.Floor((e - fine.gridE) / cm) - gridOffset.x, y = (int)System.Math.Floor((n - fine.gridN) / cm) - gridOffset.y;
+            if (x < 0 || y < 0 || x >= width || y >= height) return -1f;
+            return speed[y, x];
+        });
+        if (p == null) return false;
+        int w = p.cols, h = p.rows;
+        // Fine cell coordinates of a point of the line (cell middles on whole numbers)
+        Vector2 F(Vector2 q) => new Vector2((float)((E(q.x) - fine.layer.minE) / fc - 0.5 - p.c0), (float)((N(q.y) - fine.layer.minN) / fc - 0.5 - p.r0));
+
+        // Only the corridor is open
+        bool[] inside = new bool[w * h];
+        float rc = reach / fc, rc2 = rc * rc;
+        if (allowed != null)
+        {
+            for (int y = 0; y < h; y++)
+            {
+                double n = fine.layer.minN + (p.r0 + y + 0.5) * fc;
+                int cy = (int)System.Math.Floor((n - fine.gridN) / cm) - gridOffset.y;
+                for (int x = 0; x < w; x++)
+                {
+                    double e = fine.layer.minE + (p.c0 + x + 0.5) * fc;
+                    int cx = (int)System.Math.Floor((e - fine.gridE) / cm) - gridOffset.x;
+                    inside[y * w + x] = cx >= 0 && cy >= 0 && cx < width && cy < height && allowed[cy * width + cx];
+                }
+            }
+        }
+        for (int i = 0; i < line.Count - 1 && allowed == null; i++)
+        {
+            Vector2 a = F(line[i]), b = F(line[i + 1]), ab = b - a;
+            float len2 = ab.sqrMagnitude;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.x, b.x) - rc)), x1 = Mathf.Min(w - 1, Mathf.CeilToInt(Mathf.Max(a.x, b.x) + rc));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.y, b.y) - rc)), y1 = Mathf.Min(h - 1, Mathf.CeilToInt(Mathf.Max(a.y, b.y) + rc));
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++)
+                {
+                    if (inside[y * w + x]) continue;
+                    float t = len2 > 1e-6f ? Mathf.Clamp01(((x - a.x) * ab.x + (y - a.y) * ab.y) / len2) : 0f;
+                    float qx = a.x + ab.x * t - x, qy = a.y + ab.y * t - y;
+                    if (qx * qx + qy * qy <= rc2) inside[y * w + x] = true;
+                }
+        }
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                if (!inside[y * w + x]) p.speed[y, x] = 0f;
+
+        // Uphill and downhill as the 10 m cell the 2 m cell lies in
+        float[][,] fineSlopes = new float[8][,];
+        for (int d = 0; d < 8; d++)
+        {
+            if (slopes[d] == null) continue;
+            float[,] f = new float[h, w];
+            for (int y = 0; y < h; y++)
+            {
+                double n = fine.layer.minN + (p.r0 + y + 0.5) * fc;
+                int cy = Mathf.Clamp((int)System.Math.Floor((n - fine.gridN) / cm) - gridOffset.y, 0, height - 1);
+                for (int x = 0; x < w; x++)
+                {
+                    double e = fine.layer.minE + (p.c0 + x + 0.5) * fc;
+                    int cx = Mathf.Clamp((int)System.Math.Floor((e - fine.gridE) / cm) - gridOffset.x, 0, width - 1);
+                    f[y, x] = slopes[d][cy, cx];
+                }
+            }
+            fineSlopes[d] = f;
+        }
+
+        Vector2Int Open(Vector2 q)
+        {
+            int qx = Mathf.Clamp(Mathf.RoundToInt(q.x), 0, w - 1), qy = Mathf.Clamp(Mathf.RoundToInt(q.y), 0, h - 1);
+            Vector2Int best = new Vector2Int(-1, -1);
+            float bestD = float.MaxValue;
+            for (int r = 0; r <= 4 && best.x < 0; r++)
+                for (int y = qy - r; y <= qy + r; y++)
+                    for (int x = qx - r; x <= qx + r; x++)
+                    {
+                        if (x < 0 || y < 0 || x >= w || y >= h || p.speed[y, x] <= 0.01f) continue;
+                        float d = (x - q.x) * (x - q.x) + (y - q.y) * (y - q.y);
+                        if (d < bestD) { bestD = d; best = new Vector2Int(x, y); }
+                    }
+            return best;
+        }
+        Vector2Int start = Open(F(line[0])), goal = Open(F(line[line.Count - 1]));
+        if (start.x < 0 || goal.x < 0) return false;
+
+        RouteChoiceGenerator search2m = new RouteChoiceGenerator(this, p.speed, fineSlopes, fc / cm);
+        List<Vector2Int> path = search2m.Path(start, goal);
+        if (path == null || path.Count < 2) { FineNoWay++; return false; }
+        FineFound++;
+        List<Vector2> smooth = search2m.Smooth(path);
+        seconds = search2m.Seconds(smooth, out sharpest);
+        meters = search2m.Meters(smooth);
+        groundSpeeds = new List<float>(smooth.Count);
+        for (int i = 0; i < smooth.Count - 1; i++)
+        {
+            float cost = search2m.LineCost(smooth[i], smooth[i + 1], out _, 0f, true);
+            float len = Vector2.Distance(smooth[i], smooth[i + 1]);
+            groundSpeeds.Add(cost > 1e-6f ? Mathf.Clamp(len / cost, 0.05f, 3f) : 1f);
+        }
+        points = new List<Vector2>(smooth.Count);
+        foreach (Vector2 q in smooth)
+        {
+            double e = fine.layer.minE + (p.c0 + q.x + 0.5) * fc, n = fine.layer.minN + (p.r0 + q.y + 0.5) * fc;
+            points.Add(new Vector2((float)((e - fine.gridE) / cm - 0.5 - gridOffset.x), (float)((n - fine.gridN) / cm - 0.5 - gridOffset.y)));
+        }
+        return true;
+    }
+
     static float[,] Cut(float[,] grid, int x0, int y0, int w, int h)
     {
         float[,] part = new float[h, w];
@@ -226,6 +411,47 @@ public class RouteChoiceGenerator
         return result;
     }
 
+    // A 2D race on a forest map: the fastest way through a drawn route's corridor (allowed: its 10 m cells) in 2 m cells
+    // along the exact paths and forest edges (Fine). The smooth line in grid coordinates (cell middles on whole numbers),
+    // with the ground's speed along each of its pieces (slope left out: the runner adds it); null without fine ground
+    // or a way through.
+    public List<Vector2> FineThrough(List<Vector2Int> cells, HashSet<Vector2Int> allowed, out List<float> groundSpeeds)
+    {
+        groundSpeeds = null;
+        if (Fine == null || cells == null || cells.Count < 2 || allowed == null) return null;
+        int x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
+        foreach (Vector2Int c in allowed)
+        {
+            x0 = Mathf.Min(x0, c.x); y0 = Mathf.Min(y0, c.y); x1 = Mathf.Max(x1, c.x); y1 = Mathf.Max(y1, c.y);
+        }
+        foreach (Vector2Int c in cells)
+        {
+            x0 = Mathf.Min(x0, c.x); y0 = Mathf.Min(y0, c.y); x1 = Mathf.Max(x1, c.x); y1 = Mathf.Max(y1, c.y);
+        }
+        x0 = Mathf.Max(0, x0 - 2); y0 = Mathf.Max(0, y0 - 2);
+        x1 = Mathf.Min(width - 1, x1 + 2); y1 = Mathf.Min(height - 1, y1 + 2);
+        if (x1 <= x0 || y1 <= y0) return null;
+        Vector2Int offset = new Vector2Int(x0, y0);
+        RouteChoiceGenerator window = new RouteChoiceGenerator(this, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        bool[] open = new bool[window.width * window.height];
+        foreach (Vector2Int c in allowed)
+        {
+            int x = c.x - x0, y = c.y - y0;
+            if (x >= 0 && y >= 0 && x < window.width && y < window.height) open[y * window.width + x] = true;
+        }
+        var local = new List<Vector2Int>(cells.Count);
+        var line = new List<Vector2>(cells.Count);
+        foreach (Vector2Int c in cells)
+        {
+            local.Add(c - offset);
+            line.Add(c - offset);
+            if (c.x - x0 >= 0 && c.y - y0 >= 0 && c.x - x0 < window.width && c.y - y0 < window.height) open[(c.y - y0) * window.width + c.x - x0] = true;
+        }
+        if (!window.Refine(local, line, open, out List<Vector2> points, out _, out _, out _, out groundSpeeds)) return null;
+        for (int i = 0; i < points.Count; i++) points[i] += (Vector2)offset;
+        return points;
+    }
+
     // Route analysis: the computer's fastest route on a leg, as the fastest choice in the route choice game (the same
     // search in a window round the leg, made smooth and timed the same way). Null when there is no way through.
     public RouteChoice Fastest(Vector2Int from, Vector2Int to)
@@ -257,7 +483,15 @@ public class RouteChoiceGenerator
             LineCost(line[i], line[i + 1], out bool blocked);
             crosses = blocked;
         }
-        return new RouteChoice { cells = route, points = line, seconds = seconds, meters = Meters(line), sharpestTurn = sharpest, crossesBlocked = crosses };
+        float meters = Meters(line);
+        if (!crosses && Refine(route, line, out List<Vector2> fine, out float fineSeconds, out float fineMeters, out float fineSharpest) && fineSeconds <= seconds * FineWorst)
+        {
+            line = fine;
+            seconds = fineSeconds;
+            meters = fineMeters;
+            sharpest = fineSharpest;
+        }
+        return new RouteChoice { cells = route, points = line, seconds = seconds, meters = meters, sharpestTurn = sharpest, crossesBlocked = crosses };
     }
 
     // Route analysis: the fastest way from one control to the next that keeps within radius cells of a line (grid
@@ -1595,6 +1829,11 @@ public class RouteChoiceGenerator
     // Points are in grid coordinates (cell centres on whole numbers).
 
     const float LookAheadMeters = 120f;   // longest straight piece tried at once
+    // A straight piece may be this much slower than the cells it replaces. In 2 m cells the ground changes from cell to
+    // cell (a marsh patch, a lighter green), and nobody zigzags to win half a second, so there a straight line wins
+    // over more (FineStraightSlack)
+    float straightSlack = 1.01f;
+    const float FineStraightSlack = 1.04f;
     const float CornerMeters = 10f;       // corners are rounded over at most this distance on each side
     const float ForestCornerCells = 0.6f;
 
@@ -1630,7 +1869,7 @@ public class RouteChoiceGenerator
             {
                 float cost = LineCost(cells[at], cells[j], out bool blocked);
                 bool allowed = !blocked || blockedSteps[j] > blockedSteps[at];
-                if (allowed && cost <= (along[j] - along[at]) * 1.01f + 0.0001f) { best = j; misses = 0; }
+                if (allowed && cost <= (along[j] - along[at]) * straightSlack + 0.0001f) { best = j; misses = 0; }
                 else if (++misses > 6) break;
             }
             line.Add(cells[best]);
@@ -1685,7 +1924,7 @@ public class RouteChoiceGenerator
 
     // The A* cost (distance / ground speed / slope) of a straight line between two points, sampled about every
     // third of a cell; blocked when it touches impassable ground (or comes within margin cells of it)
-    float LineCost(Vector2 a, Vector2 b, out bool blocked, float margin = 0f)
+    float LineCost(Vector2 a, Vector2 b, out bool blocked, float margin = 0f, bool flat = false)
     {
         blocked = false;
         Vector2 ab = b - a;
@@ -1712,7 +1951,7 @@ public class RouteChoiceGenerator
                 cellSpeed = BlockedSpeed;
             }
             else if (margin > 0f && !blocked && NearBlocked(p, margin)) blocked = true;
-            float slope = slopes[d] != null ? Mathf.Max(0.05f, slopes[d][y, x]) : 1f;
+            float slope = !flat && slopes[d] != null ? Mathf.Max(0.05f, slopes[d][y, x]) : 1f;
             cost += step / cellSpeed / slope;
             px = x;
             py = y;
@@ -1747,7 +1986,15 @@ public class RouteChoiceGenerator
         route = TrimEnds(route);
         List<Vector2> line = Smooth(route);
         float seconds = Seconds(line, out float sharpest);
-        return new RouteChoice { cells = route, points = line, seconds = seconds, meters = Meters(line), sharpestTurn = sharpest };
+        float meters = Meters(line);
+        if (Refine(route, line, out List<Vector2> fine, out float fineSeconds, out float fineMeters, out float fineSharpest) && fineSeconds <= seconds * FineWorst)
+        {
+            line = fine;
+            seconds = fineSeconds;
+            meters = fineMeters;
+            sharpest = fineSharpest;
+        }
+        return new RouteChoice { cells = route, points = line, seconds = seconds, meters = meters, sharpestTurn = sharpest };
     }
 
     // A route that is pushed round a corridor, or goes through a far point, can run past a control and come back to
