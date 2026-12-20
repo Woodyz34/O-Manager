@@ -350,6 +350,10 @@ public static class CourseGenerator
         public bool Started => Interlocked.Read(ref startedTicks) > 0;
         public double Elapsed => Started ? new TimeSpan(DateTime.UtcNow.Ticks - Interlocked.Read(ref startedTicks)).TotalSeconds : 0;
         public double Budget => new TimeSpan(Interlocked.Read(ref budgetTicks)).TotalSeconds;
+        // The player pressed Cancel: the generator stops at its next check and gives no course
+        volatile bool cancelled;
+        public void Cancel() => cancelled = true;
+        public bool Cancelled => cancelled;
     }
 
     class ChoiceCheck
@@ -357,8 +361,12 @@ public static class CourseGenerator
         public RouteChoiceGenerator generator;
         public DateTime started;
         public int goodLegs;
-        public bool OutOfTime => (DateTime.UtcNow - started).TotalSeconds > ChoiceBudgetSeconds;
+        public Progress progress;
+        public bool OutOfTime => (progress != null && progress.Cancelled) || (DateTime.UtcNow - started).TotalSeconds > ChoiceBudgetSeconds;
     }
+
+    public const string CancelledText = "Cancelled. No course was made.";
+    static bool Cancelled(Settings settings) => settings.progress != null && settings.progress.Cancelled;
 
     public static float MinLengthFor(Kind kind) => kind == Kind.Sprint ? SprintMinLengthKm : MinLengthKm;
     public static float MaxLengthFor(Kind kind) => kind == Kind.Sprint ? SprintMaxLengthKm : MaxLengthKm;
@@ -432,7 +440,8 @@ public static class CourseGenerator
         choices = new ChoiceCheck
         {
             generator = new RouteChoiceGenerator(grid.speed, grid.slopes, map.CellSize, 1f, 20f, sprintKind) { VariantSlower = VariantSlower },
-            started = DateTime.UtcNow
+            started = DateTime.UtcNow,
+            progress = settings.progress
         };
         Result best = null;
         // Sprint with barriers: every course laid gets barriers on its dull legs, and the course is laid again
@@ -447,6 +456,7 @@ public static class CourseGenerator
         settings.progress?.Start(withBarriers ? barrierTotal + 4.0 : TimeBudgetSeconds + ChoiceBudgetSeconds);
         for (int attempt = 0; attempt < Attempts && (DateTime.UtcNow - started).TotalSeconds < budget; attempt++)
         {
+            if (Cancelled(settings)) return new Result { error = CancelledText };
             List<float> legs = PlanLegs(settings.kind, length, controls + 1, random);
             if (choices != null) choices.goodLegs = 0;
             List<CoursePoint> points = PlacePoints(map, area, pathfinder, legs, sprintKind, choices, random, withBarriers);
@@ -492,6 +502,7 @@ public static class CourseGenerator
             {
                 // Lay the course, then make its dull legs fun with barriers; lay it again when that is not enough
                 result = WithBarriers(map, grid, result, settings);
+                if (Cancelled(settings)) return new Result { error = CancelledText };
                 barrierCourses++;
                 // The best: the most legs with a close choice, then the most barriers (that is why they were ticked)
                 // From medium up the barriers count more: a course with many more of them wins over one with a leg or two
@@ -505,6 +516,7 @@ public static class CourseGenerator
             if (best == null || result.routeChoiceLegs > best.routeChoiceLegs) best = result;
             if (best.routeChoiceLegs >= enough || choices.OutOfTime) return best;
         }
+        if (Cancelled(settings)) return new Result { error = CancelledText };
         if (best != null) return withBarriers ? best : WithBarriers(map, grid, best, settings);
         if (settings.HasRegion) return new Result { error = "Could not fit a " + lengthText + " course with " + controls + " controls in the area you drew. Draw a bigger area, or choose a shorter course or fewer controls." };
         return new Result { error = (length / (controls + 1) > (settings.kind == Kind.Sprint ? 300f : 700f))
@@ -575,6 +587,7 @@ public static class CourseGenerator
             int room = one > CourseData.MaxLobbyChars ? 0 : 1 + (CourseData.MaxLobbyChars - one) * 9 / 10 / perLine;
 
             SprintBarriers planner = new SprintBarriers(work, generator, map.gridSize, CloseChoice, BarrierBudget(level), g => ToGrid(ToPoint(g)), level, room);
+            planner.Stop = () => Cancelled(settings);
             List<SprintBarriers.Barrier> barriers = planner.Plan(cells);
             foreach (string line in planner.Log) Debug.Log("AI course barriers: " + line);
             if (barriers.Count == 0) return result;

@@ -119,7 +119,9 @@ public class SprintBarriers
         this.snap = snap;
     }
 
-    bool OutOfTime => (DateTime.UtcNow - started).TotalSeconds > budgetSeconds;
+    // Asked now and then: true stops the planning at once (the player cancelled)
+    public Func<bool> Stop;
+    bool OutOfTime => (Stop != null && Stop()) || (DateTime.UtcNow - started).TotalSeconds > budgetSeconds;
 
     // The barriers for a course: points = start, controls and finish as grid cells
     public List<Barrier> Plan(List<Vector2Int> points)
@@ -381,7 +383,7 @@ public class SprintBarriers
         DateTime pruneStart = DateTime.UtcNow;
         for (int b = kept.Count - 1; b >= 0; b--)
         {
-            if ((DateTime.UtcNow - pruneStart).TotalSeconds > budgetSeconds * 0.5) break;
+            if ((DateTime.UtcNow - pruneStart).TotalSeconds > budgetSeconds * 0.5 || (Stop != null && Stop())) break;
             Barrier barrier = kept[b];
             // The cells this barrier closed, opened again (to the speed they had before any barrier)
             if (mark == null)
