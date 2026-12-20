@@ -47,7 +47,7 @@ namespace MapImport
         //    edges (hedges, walls, fences) run straight along them instead of the zigzag of the 2 m cells.
         // 7 (2026-11-24): forest maps: a road close beside a cliff, fence or shore it does not cross is no longer cut
         //    off by it (GridBuilder.OpenPathsAlongLines; the road over the water at Delsjön).
-        public const int RulesVersion = 23;  // 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
+        public const int RulesVersion = 24;  // 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
 
         // Stairs: up (and on the flat) as quick as a road (Anders, 2026-11-20: running up stairs is quick), down slowly.
         // Which way is down is worked out from the heights when the grid is loaded (StairsSlopes).
@@ -166,8 +166,8 @@ namespace MapImport
                     case 405: return Ground(1.0f, sprint);                                // forest
                     case 406: return Ground(0.7f, sprint);                                // slow running
                     case 407: return Ground(0.7f, sprint);                                // slow running, good visibility
-                    case 408: return Ground(0.55f, sprint);                               // difficult to run
-                    case 409: return Ground(0.55f, sprint);                               // walk, good visibility
+                    case 408: return Ground(TerrainSpeeds.NormalMid, sprint);              // difficult to run (0.45 since 2026-12-20, Anders)
+                    case 409: return Ground(TerrainSpeeds.NormalMid, sprint);              // walk, good visibility
                     case 410:
                         // ISSprOM 410 is impassable vegetation; ISOM 2017-2 410 is "Vegetation: fight" (passable, very slow)
                         if (sprint || ImpassableName(name)) return Blocked();
@@ -226,17 +226,17 @@ namespace MapImport
                     case 307: return new TerrainRule(TerrainRole.BlockingLine, 0f);       // uncrossable marsh edge
                     case 406: return GreenLine(name, sprint, 0.7f);                      // slow running, minimum width
                     case 407: return GreenLine(name, sprint, 0.7f);
-                    case 408: return GreenLine(name, sprint, 0.55f);                     // walk, minimum width
-                    case 409: return GreenLine(name, sprint, 0.55f);
+                    case 408: return GreenLine(name, sprint, TerrainSpeeds.NormalMid);    // walk, minimum width
+                    case 409: return GreenLine(name, sprint, TerrainSpeeds.NormalMid);
                     case 410: return HedgeLine(name, sprint, false);                     // hedge / impassable vegetation, minimum width
                     case 411: return HedgeLine(name, sprint, true);
-                    case 502: return Path(1.5f);                                          // wide road, cycle path
-                    case 503: return Path(1.4f);                                          // road
-                    case 504: return Path(1.35f);                                         // vehicle track
-                    case 505: return Path(1.25f);                                         // footpath
-                    case 506: return Path(1.2f);                                          // small path
-                    case 507: return Path(1.1f);                                          // less distinct path
-                    case 508: return Path(1.15f);                                         // narrow ride
+                    case 502: return Way(1.5f);                                          // wide road, cycle path
+                    case 503: return Way(1.4f);                                          // road
+                    case 504: return Way(1.35f);                                         // vehicle track
+                    case 505: return Way(1.25f);                                         // footpath
+                    case 506: return Way(1.2f);                                          // small path
+                    case 507: return Way(1.1f);                                          // less distinct path
+                    case 508: return Way(1.15f);                                         // narrow ride
                     case 509: return sprint ? TerrainRule.None : Path(1.3f);             // railway
                     case 512: return new TerrainRule(TerrainRole.Bridge, 1.4f);           // bridge / tunnel
                     case 513:
@@ -269,7 +269,7 @@ namespace MapImport
                     case 710: return new TerrainRule(TerrainRole.Bridge, 1.2f);           // crossing point (through a wall, fence, out-of-bounds area)
                 }
                 // Paved paths drawn as lines (ISSprOM "footprint" lines) and road edge lines
-                if (m == 501 && (name.Contains("footprint") || name.Contains("sidlinje") || name.Contains("road edge"))) return Path(1.45f);
+                if (m == 501 && (name.Contains("footprint") || name.Contains("sidlinje") || name.Contains("road edge"))) return Way(1.45f);
                 if (StairsName(name)) return Stairs();
                 return TerrainRule.None;
             }
@@ -527,8 +527,8 @@ namespace MapImport
                     case 405: return Ground(1.0f, sprint);
                     case 406: return Ground(0.7f, sprint);
                     case 407: return Ground(0.7f, sprint);
-                    case 408: return Ground(0.55f, sprint);
-                    case 409: return Ground(0.55f, sprint);
+                    case 408: return Ground(TerrainSpeeds.NormalMid, sprint);
+                    case 409: return Ground(TerrainSpeeds.NormalMid, sprint);
                     case 410: return impassable ? Blocked() : Ground(0.4f, sprint);       // vegetation, very difficult
                     case 411: return Ground(0.8f, sprint);
                     case 412: case 415: return Ground(sprint ? 1.3f : 1.15f, sprint);                    // cultivated land
@@ -556,15 +556,15 @@ namespace MapImport
                     case 304: return impassable ? new TerrainRule(TerrainRole.BlockingLine, 0f) : TerrainRule.None;
                     case 308: case 309: return impassable ? new TerrainRule(TerrainRole.BlockingLine, 0f) : TerrainRule.None;
                     case 421: return new TerrainRule(TerrainRole.BlockingLine, 0f);       // impassable vegetation edge
-                    case 501: return Path(1.5f);                                          // motorway (ISOM 2000)
-                    case 502: return Path(1.5f);                                          // major road
-                    case 503: return Path(1.4f);                                          // minor road
-                    case 504: return Path(1.4f);                                          // road
-                    case 505: return Path(1.35f);                                         // vehicle track
-                    case 506: return Path(1.25f);                                         // footpath
-                    case 507: return Path(1.2f);                                          // small path
-                    case 508: return Path(1.1f);                                          // less distinct path
-                    case 509: return Path(1.15f);                                         // narrow ride
+                    case 501: return Way(1.5f);                                          // motorway (ISOM 2000)
+                    case 502: return Way(1.5f);                                          // major road
+                    case 503: return Way(1.4f);                                          // minor road
+                    case 504: return Way(1.4f);                                          // road
+                    case 505: return Way(1.35f);                                         // vehicle track
+                    case 506: return Way(1.25f);                                         // footpath
+                    case 507: return Way(1.2f);                                          // small path
+                    case 508: return Way(1.1f);                                          // less distinct path
+                    case 509: return Way(1.15f);                                          // narrow ride
                     case 512: return new TerrainRule(TerrainRole.Bridge, 1.4f);           // bridge
                     case 513: case 519:                                                   // stone wall (ISOM 2000 513, ISSOM 519)
                         if (impassable) return new TerrainRule(TerrainRole.BlockingLine, 0f);
@@ -582,7 +582,7 @@ namespace MapImport
                     case 527: case 528: return new TerrainRule(TerrainRole.BlockingLine, 0f);   // out of bounds edge
                     case 529:                                                             // paved paths; paved area edges and stairs
                         if (StairsName(name)) return Stairs();
-                        if (name.Contains("stig") || name.Contains("path") || name.Contains("väg") || name.Contains("road")) return Path(1.45f);
+                        if (name.Contains("stig") || name.Contains("path") || name.Contains("väg") || name.Contains("road")) return Way(1.45f);
                         return TerrainRule.None;
                     case 533: case 534: return impassable ? new TerrainRule(TerrainRole.BlockingLine, 0f) : TerrainRule.None; // pipeline
                     case 707: return new TerrainRule(TerrainRole.BlockingLine, 0f);
@@ -610,6 +610,11 @@ namespace MapImport
         static TerrainRule Stony(float factor) => new TerrainRule(TerrainRole.SlowArea, factor);
 
         static TerrainRule Path(float speed) => new TerrainRule(TerrainRole.Path, speed);
+
+        // Roads and paths: 20 % quicker than the speeds they were given on 2026-11-13 (2026-12-20, Anders: routes left
+        // the paths to cut through white forest, where an orienteer would run the path), on every map
+        public const float WayBoost = 1.2f;
+        static TerrainRule Way(float speed) => Path(speed * WayBoost);
 
         static TerrainRule Stairs() => new TerrainRule(TerrainRole.Stairs, StairsSpeed);
 

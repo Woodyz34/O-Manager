@@ -308,6 +308,18 @@ public class RouteChoiceGenerator
         return new Vector2((float)((e - fine.gridE) / cellMeters - 0.5 - gridOffset.x), (float)((n - fine.gridN) / cellMeters - 0.5 - gridOffset.y));
     }
 
+    // A line in this window's coordinates with the parts along a road or path on the map's own line of it (FineGround.OnWays)
+    List<Vector2> OnWays(List<Vector2> line)
+    {
+        if (Fine == null || line == null || line.Count < 2) return line;
+        var whole = new List<Vector2>(line.Count);
+        foreach (Vector2 q in line) whole.Add(q + (Vector2)gridOffset);
+        List<Vector2> moved = Fine.OnWays(whole, null, out _);
+        if (moved == whole) return line;
+        for (int i = 0; i < moved.Count; i++) moved[i] -= (Vector2)gridOffset;
+        return moved;
+    }
+
     Vector2 ToFine(FineGround.Patch p, Vector2 q)
     {
         FineGround fine = Fine;
@@ -347,6 +359,7 @@ public class RouteChoiceGenerator
         foreach (RouteChoice choice in result.choices)
         {
             for (int i = 0; i < choice.points.Count; i++) choice.points[i] = FromFine(p, choice.points[i]);
+            choice.points = OnWays(choice.points);
             // The 10 m cells the route goes through (the 2 m search's own cells mean nothing outside it)
             var cells = new List<Vector2Int>();
             foreach (Vector2Int c in choice.cells)
@@ -572,7 +585,7 @@ public class RouteChoiceGenerator
         }
         if (!window.Refine(local, line, open, out List<Vector2> points, out _, out _, out _, out groundSpeeds)) return null;
         for (int i = 0; i < points.Count; i++) points[i] += (Vector2)offset;
-        return points;
+        return Fine.OnWays(points, groundSpeeds, out groundSpeeds);
     }
 
     // Route analysis: the computer's fastest route on a leg, as the fastest choice in the route choice game (the same
@@ -813,14 +826,15 @@ public class RouteChoiceGenerator
                 float apart = float.MaxValue;
                 foreach (RouteChoice p in picked)
                 {
-                    if (Mathf.Abs(c.seconds - p.seconds) < gap || !Different(c.cells, p.cells, from, to, endCells, sameCells)
+                    float pm = forest ? PairMeters(c, p, straightMeters, sameCells) : straightMeters;
+                    if (Mathf.Abs(c.seconds - p.seconds) < gap || !Different(c.cells, p.cells, from, to, endCells, sameCells, pm)
                         || Detour(c.cells, p.cells, from, to, endCells, sameCells)
                         || (VariantSlower > 0f && c.seconds > p.seconds * VariantSlower
                             && Shared(c.cells, p.cells, from, to, endCells, sameCells) >= VariantShare)
                         || (VariantSlower > 0f && c.seconds > p.seconds && Meets(c.cells, p.cells, from, to, endCells, sameCells))
-                        || (VariantSlower > 0f && NothingBetween(c.cells, p.cells))
-                        || (forest && c.seconds > p.seconds * ForestSlower(c.cells, p.cells, straightMeters))
-                        || (forest && c.seconds > p.seconds && SameWay(c, p, straightMeters)))
+                        || (VariantSlower > 0f && NothingBetween(c.cells, p.cells) && !(forest && BothOnWays(c.cells, p.cells, sameCells)))
+                        || (forest && c.seconds > p.seconds * ForestSlower(c.cells, p.cells, pm))
+                        || (forest && c.seconds > p.seconds && SameWay(c, p, pm)))
                     {
                         ok = false;
                         break;
@@ -852,10 +866,11 @@ public class RouteChoiceGenerator
                 bool ok = true;
                 foreach (RouteChoice p in picked)
                 {
-                    if (Mathf.Abs(c.seconds - p.seconds) < gap || !Different(c.cells, p.cells, from, to, endCells, sameCells)
+                    float pm = forest ? PairMeters(c, p, straightMeters, sameCells) : straightMeters;
+                    if (Mathf.Abs(c.seconds - p.seconds) < gap || !Different(c.cells, p.cells, from, to, endCells, sameCells, pm)
                         || Detour(c.cells, p.cells, from, to, endCells, sameCells)
-                        || (forest && c.seconds > p.seconds * ForestSlower(c.cells, p.cells, straightMeters) * OtherSideSlower)
-                        || (forest && c.seconds > p.seconds && SameWay(c, p, straightMeters))) { ok = false; break; }
+                        || (forest && c.seconds > p.seconds * ForestSlower(c.cells, p.cells, pm) * OtherSideSlower)
+                        || (forest && c.seconds > p.seconds && SameWay(c, p, pm))) { ok = false; break; }
                 }
                 if (!ok) continue;
                 picked.Add(c); // usable is fastest first, so this is the fastest on that side
@@ -1200,6 +1215,31 @@ public class RouteChoiceGenerator
         return route.Count > 0 ? sum / route.Count : 0f;
     }
 
+    // Forest (2026-12-20, Anders: the path along the shore against the road round a hill at the end of the leg): two
+    // choices that run on different paths or roads where they part are two ways, even when only white forest lies
+    // between them (NothingBetween looks for slow ground or water to go round, and a hill is neither)
+    const float WaySpeed = 1.2f;       // the 10 m or 2 m ground of roads and paths (white forest 1, open land 1.15)
+    const float OnWaysShare = 0.5f;    // this share of the part away from the other one must be on a road or path
+
+    bool BothOnWays(List<Vector2Int> a, List<Vector2Int> b, float sameCells)
+    {
+        return OnWays(a, b, sameCells) >= OnWaysShare && OnWays(b, a, sameCells) >= OnWaysShare;
+    }
+
+    // The share of route a's cells away from route b that are on a road or path (0 when a never leaves b)
+    float OnWays(List<Vector2Int> a, List<Vector2Int> b, float sameCells)
+    {
+        float near2 = sameCells * sameCells;
+        int away = 0, onWay = 0;
+        foreach (Vector2Int c in a)
+        {
+            if (NearbySquared(c, b) <= near2) continue;
+            away++;
+            if (speed[c.y, c.x] >= WaySpeed) onWay++;
+        }
+        return away > 0 ? (float)onWay / away : 0f;
+    }
+
     bool NothingBetween(List<Vector2Int> a, List<Vector2Int> b)
     {
         // A road round versus straight across a marsh is a choice too: the ground under the two must be alike
@@ -1450,6 +1490,52 @@ public class RouteChoiceGenerator
     bool Different(List<Vector2Int> a, List<Vector2Int> b, Vector2Int from, Vector2Int to, int endCells, float sameCells)
     {
         return Parts(a, b, from, to, endCells, sameCells) && Parts(b, a, from, to, endCells, sameCells);
+    }
+
+    // The same, with the stretch and spread measured against pairMeters (PairMeters) instead of the whole leg
+    bool Different(List<Vector2Int> a, List<Vector2Int> b, Vector2Int from, Vector2Int to, int endCells, float sameCells, float pairMeters)
+    {
+        float keepDiverge = divergeCells, keepSpread = spreadCells;
+        divergeCells = Mathf.Min(divergeCells, Mathf.Max(4f, Mathf.Max(pairMeters * DivergeShare, MinDivergeMeters) / cellMeters));
+        spreadCells = Mathf.Min(spreadCells, Mathf.Max(3f, Mathf.Max(pairMeters * SpreadShare, MinSpreadMeters) / cellMeters));
+        bool different = Different(a, b, from, to, endCells, sameCells);
+        divergeCells = keepDiverge;
+        spreadCells = keepSpread;
+        return different;
+    }
+
+    // Forest (2026-12-20, Anders on Illern: everyone runs the same path for most of a long leg and the choices only
+    // part near the end, left along the shore, the path in the middle or out on the road to take the control from
+    // behind; all three were interesting, but none was shown). How far apart two choices run, how much slower one may
+    // be and whether they are the same way were measured against the whole leg, so a choice that only parts for the
+    // last third could never be far enough apart. Now they are measured against the part where the two choices run
+    // apart (the longest stretch of either one away from the other), never less than PairFloorShare of the leg.
+    const float PairFloorShare = 0.35f;
+
+    float PairMeters(RouteChoice c, RouteChoice p, float straightMeters, float sameCells)
+    {
+        List<Vector2> lc = Dense(c.points), lp = Dense(p.points);
+        float run = Mathf.Max(LongestAway(lc, lp, sameCells), LongestAway(lp, lc, sameCells)) * cellMeters;
+        return Mathf.Clamp(run, straightMeters * PairFloorShare, straightMeters);
+    }
+
+    // The longest stretch of line a (cells, along the line) that is further than near cells from line b
+    static float LongestAway(List<Vector2> a, List<Vector2> b, float near)
+    {
+        float near2 = near * near, run = 0f, longest = 0f;
+        for (int i = 0; i < a.Count; i++)
+        {
+            float best = float.MaxValue;
+            foreach (Vector2 o in b)
+            {
+                best = Mathf.Min(best, (o - a[i]).sqrMagnitude);
+                if (best <= near2) break;
+            }
+            if (best <= near2) { run = 0f; continue; }
+            if (i > 0) run += (a[i] - a[i - 1]).magnitude;
+            longest = Mathf.Max(longest, run);
+        }
+        return longest;
     }
 
     bool Parts(List<Vector2Int> a, List<Vector2Int> b, Vector2Int from, Vector2Int to, int endCells, float sameCells)
