@@ -152,14 +152,12 @@ namespace MapImport
                 });
             }
 
-            // The time lost in the marsh and the time lost in the vegetation add up (per metre, against white
-            // forest): never quicker than the marsh alone
+            // The marsh as a share of white forest's speed, times the ground: never quicker than the marsh alone
             float forestSpeed = Math.Max(0.05f, (map.terrain ?? TerrainSpeeds.Default).ForestSpeed());
             for (int i = 0; i < n; i++)
             {
                 if (marsh[i] <= 0f || g.speed[i] <= 0f) continue;
-                float perMeter = 1f / g.speed[i] + 1f / marsh[i] - 1f / forestSpeed;
-                g.speed[i] = perMeter > 0f ? Math.Max(0.05f, Math.Min(marsh[i], 1f / perMeter)) : marsh[i];
+                g.speed[i] = Math.Max(0.05f, Math.Min(marsh[i], g.speed[i] * marsh[i] / forestSpeed));
             }
 
             // 1b. Stony ground: slower than the ground it lies on
