@@ -2330,6 +2330,12 @@ public class RouteChoiceGenerator
             blockedSteps[i] = blockedSteps[i - 1] + (stepBlocked ? 1 : 0);
         }
 
+        // The level the route is on at each cell (tunnels and bridges): a straight piece never joins two stretches on
+        // different levels. Over a tunnel the road above and the way below share cells, so a line straight from the
+        // way below to the road above found nothing in its way (ML test, 2026-12-20: from the square under the bridge
+        // straight up onto the bridge)
+        int[] level = LevelsAlong(cells);
+
         // Straight pieces, as long as they are no slower than the cells they replace
         int reach = Mathf.Clamp(Mathf.RoundToInt(LookAheadMeters / cellMeters), 8, 80);
         line.Add(cells[0]);
@@ -2340,7 +2346,7 @@ public class RouteChoiceGenerator
             for (int j = at + 2; j < n && j <= at + reach; j++)
             {
                 float cost = LineCost(cells[at], cells[j], out bool blocked);
-                bool allowed = !blocked || blockedSteps[j] > blockedSteps[at];
+                bool allowed = (!blocked || blockedSteps[j] > blockedSteps[at]) && OneLevel(level, at, j);
                 if (allowed && cost <= (along[j] - along[at]) * straightSlack + 0.0001f) { best = j; misses = 0; }
                 else if (++misses > 6) break;
             }
@@ -2387,6 +2393,41 @@ public class RouteChoiceGenerator
         }
         round.Add(line[line.Count - 1]);
         return round;
+    }
+
+    // The level at each cell of a route (0 on the ground, 1 in a tunnel or on a bridge; 2 where either could be), or
+    // null when the grid has no tunnels or bridges
+    int[] LevelsAlong(List<Vector2Int> route)
+    {
+        if (levels == null || wayCell == null || route == null || route.Count == 0) return null;
+        int[] result = new int[route.Count];
+        Vector2Int first = route[0];
+        int start = wayCell[first.y * width + first.x] ? levels.StartLevel(first.x + levelOffset.x, first.y + levelOffset.y) : 0;
+        bool on0 = start == 0, on1 = start == 1;
+        result[0] = start;
+        for (int i = 1; i < route.Count; i++)
+        {
+            Vector2Int p = route[i - 1], q = route[i];
+            bool next0 = false, next1 = false;
+            if (Mathf.Abs(p.x - q.x) <= 1 && Mathf.Abs(p.y - q.y) <= 1)
+            {
+                if (on0 && LevelStep(p.x, p.y, 0, q.x, q.y, out int a)) { if (a == 0) next0 = true; else next1 = true; }
+                if (on1 && LevelStep(p.x, p.y, 1, q.x, q.y, out int b)) { if (b == 0) next0 = true; else next1 = true; }
+            }
+            if (!next0 && !next1) { next0 = on0; next1 = on1; }
+            on0 = next0;
+            on1 = next1;
+            result[i] = on0 && on1 ? 2 : on1 ? 1 : 0;
+        }
+        return result;
+    }
+
+    // Whether the route stays on one level from cell a to cell b (always, without tunnels and bridges)
+    static bool OneLevel(int[] level, int a, int b)
+    {
+        if (level == null) return true;
+        for (int i = a + 1; i <= b; i++) if (level[i] != level[a]) return false;
+        return true;
     }
 
     // How far (in cells) a rounded corner keeps from impassable ground. A cell is open or blocked as a whole, so a

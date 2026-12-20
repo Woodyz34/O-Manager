@@ -187,14 +187,17 @@ public class AICoursePanel : MonoBehaviour
         panel.progressRow = CourseUI.Rect("Progress", left);
         CourseUI.Size(panel.progressRow, 34);
         Image track = CourseUI.Panel("Track", panel.progressRow, new Color(0.12f, 0.24f, 0.17f, 0.15f));
-        CourseUI.Place(track.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(330, 18));
+        CourseUI.Place(track.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(250, 18));
         Image fill = CourseUI.Panel("Fill", track.transform, CourseUI.Accent);
         panel.progressFill = fill.rectTransform;
         panel.progressFill.anchorMin = Vector2.zero;
         panel.progressFill.anchorMax = new Vector2(0f, 1f);
         panel.progressFill.offsetMin = panel.progressFill.offsetMax = Vector2.zero;
         panel.progressText = CourseUI.Text("Seconds", panel.progressRow, "", 20, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        CourseUI.Stretch(panel.progressText.rectTransform, 340, 0, 0, 0);
+        // The bar is short enough that "At most 12 min 59 s left" fits beside it
+        CourseUI.Stretch(panel.progressText.rectTransform, 262, 0, 0, 0);
+        panel.progressText.enableWordWrapping = false;
+        panel.progressText.overflowMode = TextOverflowModes.Overflow;
         panel.progressRow.gameObject.SetActive(false);
 
         // Right: preview and the result
