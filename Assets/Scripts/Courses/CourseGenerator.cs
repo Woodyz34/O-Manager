@@ -525,17 +525,14 @@ public static class CourseGenerator
     }
 
     const int MaxBarrierCourses = 2;             // courses laid and given barriers before the best is kept
-    static bool Better(Result a, Result b, int level)
-    {
-        if (level <= 1) return a.routeChoiceLegs > b.routeChoiceLegs || (a.routeChoiceLegs == b.routeChoiceLegs && a.barriers > b.barriers);
-        float wa = a.routeChoiceLegs + a.barriers * 0.25f * (level - 1), wb = b.routeChoiceLegs + b.barriers * 0.25f * (level - 1);
-        return wa > wb;
-    }
+    // Even legs first on every level (Anders 2026-12-20), then the most barriers
+    static bool Better(Result a, Result b, int level) =>
+        a.routeChoiceLegs > b.routeChoiceLegs || (a.routeChoiceLegs == b.routeChoiceLegs && a.barriers > b.barriers);
     // Time for the barriers of one course, and for all of it, by level (a few, medium, many, extreme). Many and extreme
     // lay one course and give all the time to its barriers: every barrier is tried with the route choice search, and on
     // ML test extreme ran out of time on the first course with only 16 barriers when it was split over two
-    static readonly double[] BarrierBudgets = { 20.0, 20.0, 45.0, 120.0, 480.0 };
-    static readonly double[] BarrierTotals = { 50.0, 50.0, 100.0, 135.0, 495.0 };
+    static readonly double[] BarrierBudgets = { 20.0, 20.0, 45.0, 60.0, 120.0 };
+    static readonly double[] BarrierTotals = { 50.0, 50.0, 100.0, 75.0, 135.0 };
     static double BarrierBudget(int level) => BarrierBudgets[Mathf.Clamp(level, 1, SprintBarriers.MaxLevel)];
     static double BarrierTotal(int level) => BarrierTotals[Mathf.Clamp(level, 1, SprintBarriers.MaxLevel)];
     static int BarrierCourses(int level) => level >= 3 ? 1 : MaxBarrierCourses;

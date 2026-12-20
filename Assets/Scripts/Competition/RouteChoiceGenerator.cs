@@ -2319,7 +2319,14 @@ public class RouteChoiceGenerator
         int[] blockedSteps = new int[n];
         for (int i = 1; i < n; i++)
         {
-            along[i] = along[i - 1] + LineCost(cells[i - 1], cells[i], out bool stepBlocked);
+            along[i] = along[i - 1] + LineCost(cells[i - 1], cells[i], out _);
+            // Counted on the grid step itself: the samples of LineCost can pass through a third cell beside a
+            // diagonal step and find a wall there that the step does not cross. Then a route found by the search
+            // looked as if it went over a wall already, and its straight pieces were let over real walls (ML test,
+            // 2026-12-20: routes over walls and fences in the route choice game)
+            Vector2Int c0 = cells[i - 1], c1 = cells[i];
+            bool stepBlocked = speed[c1.y, c1.x] <= 0.01f
+                               || (Mathf.Abs(c1.x - c0.x) <= 1 && Mathf.Abs(c1.y - c0.y) <= 1 && WallBetween(c0.x, c0.y, c1.x, c1.y));
             blockedSteps[i] = blockedSteps[i - 1] + (stepBlocked ? 1 : 0);
         }
 
@@ -2399,6 +2406,13 @@ public class RouteChoiceGenerator
         float step = length / steps;
         int d = Direction(ab);
         float cost = 0f;
+        // The samples below are a third of a cell apart and can miss a wall that the line crosses between two of
+        // them, near a cell's corner: every cell the line passes through is checked here
+        if (steps != null && CrossesWall(a, b))
+        {
+            blocked = true;
+            cost += 1f / BlockedSpeed;
+        }
         int px = int.MinValue, py = int.MinValue;
         for (int s = 0; s < steps; s++)
         {
@@ -2422,6 +2436,33 @@ public class RouteChoiceGenerator
             py = y;
         }
         return cost;
+    }
+
+    // Whether the straight line from a to b crosses a wall line (GridSteps) or enters a closed cell: every cell it passes
+    // through, in order (cells are centred on whole numbers, so their edges lie at .5)
+    bool CrossesWall(Vector2 a, Vector2 b)
+    {
+        int x = Mathf.RoundToInt(a.x), y = Mathf.RoundToInt(a.y);
+        int ex = Mathf.RoundToInt(b.x), ey = Mathf.RoundToInt(b.y);
+        Vector2 ab = b - a;
+        int sx = ab.x > 0f ? 1 : -1, sy = ab.y > 0f ? 1 : -1;
+        float tx = Mathf.Abs(ab.x) < 1e-6f ? float.MaxValue : ((x + 0.5f * sx) - a.x) / ab.x;
+        float ty = Mathf.Abs(ab.y) < 1e-6f ? float.MaxValue : ((y + 0.5f * sy) - a.y) / ab.y;
+        float dx = Mathf.Abs(ab.x) < 1e-6f ? float.MaxValue : 1f / Mathf.Abs(ab.x);
+        float dy = Mathf.Abs(ab.y) < 1e-6f ? float.MaxValue : 1f / Mathf.Abs(ab.y);
+        for (int guard = 0; guard < 4096 && (x != ex || y != ey); guard++)
+        {
+            int nx = x, ny = y;
+            if (Mathf.Abs(tx - ty) < 1e-5f) { nx += sx; ny += sy; tx += dx; ty += dy; }
+            else if (tx < ty) { nx += sx; tx += dx; }
+            else { ny += sy; ty += dy; }
+            if (tx > 1f + dx && ty > 1f + dy) break;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) return true;
+            if (WallBetween(x, y, nx, ny)) return true;
+            x = nx;
+            y = ny;
+        }
+        return false;
     }
 
     // Whether a blocked (or outside) cell lies within margin cells of the point, along x and y
