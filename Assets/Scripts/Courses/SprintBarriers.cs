@@ -2,9 +2,15 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// Sprint AI courses: out-of-bounds barriers (purple stripes, ISSprOM 709) that close the obvious way straight on,
-// as a course setter closes a passage between two houses, so the runners must choose between going round on the
-// left or on the right.
+// Sprint AI courses: barriers that close the obvious way straight on, as a course setter closes a passage between
+// two houses, so the runners must choose between going round on the left or on the right. Each barrier is an
+// uncrossable boundary (the thick purple line, ISSprOM 707) across the passage from wall to wall (2026-12-20, Anders:
+// the line instead of an out-of-bounds area, as the other barrier of the course builder).
+//
+// How many: the player's level on the AI course window (Level, 1 to 4: a few, medium, many, extreme). Level 1 is
+// what it always was (about 1.5 per control); each step up asks for that many times more, lets more of them close
+// one leg one after the other and the leg get longer round them, and takes more time. Extreme makes the ways very
+// winding and may take a few minutes.
 //
 // Never at random. Only legs with one clearly fastest way get a barrier, and only across a narrow passage that this
 // way runs through (between two houses, a gap in a fence, a narrow street): from wall to wall, so it looks like a
@@ -17,30 +23,38 @@ public class SprintBarriers
 {
     public const float MaxGapMeters = 40f;     // only passages this narrow are closed
     const float MinGapMeters = 1.5f;
-    const float DepthMeters = 4f;              // how thick a barrier is along the way it closes
-    const float IntoWallMeters = 3f;           // a barrier reaches this far into the house or fence on each side, so no gap is seen or left
+    // A barrier line reaches this far into the house or fence on each side, so no gap is left beside it: deep enough
+    // that rounding the ends to whole metres keeps them in the wall, short enough not to come out of a thin fence on
+    // its other side (where the race would see a gap between the line's end and the fence: ForbiddenAreas.OpenGaps)
+    const float IntoWallMeters = 1f;
     const float ControlRoomMeters = 25f;       // never this close to a control, the start or the finish
     const float GapSpacingMeters = 10f;        // places tried on one leg at least this far apart
-    const float MaxSlowdown = 1.6f;            // the leg at most this much slower than its straight way was
-    const float MaxMiddleSlowdown = 1.6f;      // a little more when an obvious middle or fastest way is closed too
+    readonly float MaxSlowdown;                // the leg at most this much slower than its straight way was (1.6 at level 1)
+    readonly float MaxMiddleSlowdown;          // the same when an obvious middle or fastest way is closed too
     const float SkirtMeters = 5f;              // the route choices keep this far from a barrier: they go round the houses, not round its end
     const int MinWallCells = 12;               // a barrier ends on something big (a house, a plot, a fence), not a tree or a boulder
-    const float OtherLegSlack = 1.10f;         // a leg the barrier was not for may get at most this much slower (unless it gets a close choice)
-    const int MaxPerLeg = 4;                   // barriers that close the fastest way, one after the other, on one leg
+    readonly float OtherLegSlack;              // a leg the barrier was not for may get at most this much slower (unless it gets a close choice)
+    readonly int MaxPerLeg;                    // barriers that close the fastest way, one after the other, on one leg (4 at level 1)
     const int TriesPerRound = 8;
-    const float BarriersPerControl = 1.5f;     // the course gets about this many barriers per control
-    const int MaxPlainSteps = 2;               // barriers in a row that leave a leg with no close choice, on the way to one
-    const int MaxFillTries = 40;               // passages tried for barriers that only make the map new
-    const float MinBetweenMeters = 15f;        // two barriers at least this far apart
-    const int MaxMiddle = 2;                   // extra barriers per leg that close routes between the left and the right choice
-    public const int MaxBarriers = 60;         // per course
+    const float BarriersPerControl = 1.5f;     // the course gets about this many barriers per control, times the level
+    readonly int MaxPlainSteps;                // barriers in a row that leave a leg with no close choice, on the way to one
+    readonly int MaxFillTries;                 // passages tried for barriers that only make the map new
+    readonly float MinBetweenMeters;           // two barriers at least this far apart (15 m at level 1)
+    readonly int MaxMiddle;                    // extra barriers per leg that close routes between the left and the right choice
+    public const int MaxLevel = 4;
+    const int BarriersPerLevel = 60;           // per course, times the level
+    readonly int MaxBarriers;                  // per course (also no more than fit in the course sent to the lobby)
+    readonly int level;
     const float TargetSlack = 1.05f;           // a barrier leg counts as even when its two best choices are within close x this
 
     public class Barrier
     {
-        public List<Vector2> corners;   // grid coordinates (x = column, y = row, cell j spans j to j + 1)
+        public List<Vector2> corners;   // the line's two ends, grid coordinates (x = column, y = row, cell j spans j to j + 1)
         public int leg;
     }
+
+    // Every barrier is a line (an uncrossable boundary), never an area
+    const bool AsLine = true;
 
     class LegState
     {
@@ -58,7 +72,7 @@ public class SprintBarriers
     {
         public Vector2 centre, normal, along, a, b;   // a, b: where the passage meets the walls
         public float width;               // cells
-        public List<Vector2> corners;
+        public List<Vector2> corners;     // the line's two ends
         public int leg;
     }
 
@@ -78,9 +92,20 @@ public class SprintBarriers
 
     // speed: a copy of the grid the generator searches; the kept barriers are left closed in it.
     // snap: moves a corner to where it ends up once saved (whole metres), so the barriers tried are the ones raced.
+    // level: 1 to 4 (a few, medium, many, extreme). maxBarriers: the most the course can hold (the lobby's limit).
     public SprintBarriers(float[,] speed, RouteChoiceGenerator generator, float cellMeters, float closeChoice,
-                          double budgetSeconds, Func<Vector2, Vector2> snap = null)
+                          double budgetSeconds, Func<Vector2, Vector2> snap = null, int level = 1, int maxBarriers = int.MaxValue)
     {
+        this.level = Mathf.Clamp(level, 1, MaxLevel);
+        int up = this.level - 1;
+        MaxSlowdown = MaxMiddleSlowdown = 1.6f + 0.35f * up;
+        OtherLegSlack = 1.10f + 0.05f * up;
+        MaxPerLeg = 4 + 2 * up;
+        MaxPlainSteps = 2 + up;
+        MaxFillTries = 40 * this.level;
+        MinBetweenMeters = 15f / (1f + 0.3f * up);
+        MaxMiddle = 2 + up;
+        MaxBarriers = Mathf.Max(0, Mathf.Min(BarriersPerLevel * this.level, maxBarriers));
         this.speed = speed;
         original = (float[,])speed.Clone();
         this.generator = generator;
@@ -98,7 +123,7 @@ public class SprintBarriers
         List<Barrier> kept = new List<Barrier>();
         int legs = points.Count - 1;
         int controls = Mathf.Max(1, points.Count - 2);
-        goal = Wanted(controls);
+        goal = Mathf.Min(MaxBarriers, Wanted(controls, level));
         LegState[] state = new LegState[legs + 1];
         for (int k = 1; k <= legs; k++) state[k] = Measure(points, k);
         for (int k = 1; k <= legs; k++) if (state[k].Fun(close)) FunBefore++;
@@ -138,8 +163,12 @@ public class SprintBarriers
 
     int goal;
 
-    // How many barriers a course with this many controls should get
-    public static int Wanted(int controls) => Mathf.Min(MaxBarriers, Mathf.RoundToInt(Mathf.Max(1, controls) * BarriersPerControl));
+    // How many barriers a course with this many controls should get at a level
+    public static int Wanted(int controls, int level = 1)
+    {
+        level = Mathf.Clamp(level, 1, MaxLevel);
+        return Mathf.Min(BarriersPerLevel * level, Mathf.RoundToInt(Mathf.Max(1, controls) * BarriersPerControl * level));
+    }
 
     // One leg: closes the way that is fastest now, again and again, while the leg keeps (or gets) a close choice.
     // Each barrier sends the runners further out, so the choice is no longer just left or right round the nearest
@@ -172,7 +201,7 @@ public class SprintBarriers
                 if (tried++ >= TriesPerRound || OutOfTime) break;
                 if (TooClose(gap, kept, placed)) continue;
                 List<KeyValuePair<int, float>> trial = new List<KeyValuePair<int, float>>();
-                ForbiddenRaster.Close(speed, gap.corners, false, trial);
+                ForbiddenRaster.Close(speed, gap.corners, AsLine, trial);
                 // A quick look first (one search, not the whole route choice search): a barrier the fastest way just
                 // slips past, or one that makes the leg far too long, is no use
                 RouteChoice quick = generator.Fastest(points[k - 1], points[k]);
@@ -202,7 +231,7 @@ public class SprintBarriers
             // even state at the end.
             plainSteps = bestFun ? 0 : plainSteps + 1;
             if (plainSteps > MaxPlainSteps) break;
-            ForbiddenRaster.Close(speed, best.corners, false, changed);
+            ForbiddenRaster.Close(speed, best.corners, AsLine, changed);
             placed.Add(best);
             current = bestState;
             if (bestFun) { lastFun = current; lastFunChanged = changed.Count; lastFunPlaced = placed.Count; }
@@ -234,11 +263,11 @@ public class SprintBarriers
         Log.Add($"leg {k}: {placed.Count} barrier(s), {original.fastest:0}s straight -> choices {Describe(current)}");
     }
 
-    // How many barriers a leg should get: more on long legs (one per 100 m, at least 1, at most MaxPerLeg)
+    // How many barriers a leg should get: more on long legs (one per 100 m, at least 1), times the level, at most MaxPerLeg
     int LegGoal(List<Vector2Int> points, int k)
     {
         float meters = Vector2.Distance(points[k - 1], points[k]) * cellMeters;
-        return Mathf.Clamp(Mathf.RoundToInt(meters / 100f) + 1, 1, MaxPerLeg);
+        return Mathf.Clamp((Mathf.RoundToInt(meters / 100f) + 1) * level, 1, MaxPerLeg);
     }
 
     // The other legs must not get worse: a leg with close choices keeps them, and every leg can still be run.
@@ -294,7 +323,7 @@ public class SprintBarriers
             if (TooClose(gap, kept, null)) continue;
             tries++;
             List<KeyValuePair<int, float>> trial = new List<KeyValuePair<int, float>>();
-            ForbiddenRaster.Close(speed, gap.corners, false, trial);
+            ForbiddenRaster.Close(speed, gap.corners, AsLine, trial);
             List<Gap> one = new List<Gap> { gap };
             bool ok = true;
             List<KeyValuePair<int, LegState>> again = new List<KeyValuePair<int, LegState>>();
@@ -345,7 +374,7 @@ public class SprintBarriers
                 for (int i = 0; i < rows; i++) for (int j = 0; j < cols; j++) mark[i, j] = 1f;
             }
             List<KeyValuePair<int, float>> cells = new List<KeyValuePair<int, float>>();
-            ForbiddenRaster.Close(mark, barrier.corners, false, cells);
+            ForbiddenRaster.Close(mark, barrier.corners, AsLine, cells);
             ForbiddenRaster.Undo(mark, new List<KeyValuePair<int, float>>(cells));
             List<KeyValuePair<int, float>> reopened = new List<KeyValuePair<int, float>>();
             foreach (var c in cells)
@@ -355,7 +384,7 @@ public class SprintBarriers
                 speed[i, j] = original[i, j];
             }
             // Another barrier over the same cells stays closed
-            foreach (Barrier other in kept) if (other != barrier) ForbiddenRaster.Close(speed, other.corners, false);
+            foreach (Barrier other in kept) if (other != barrier) ForbiddenRaster.Close(speed, other.corners, AsLine);
 
             Vector2 centre = Vector2.zero;
             foreach (Vector2 c in barrier.corners) centre += c;
@@ -452,7 +481,7 @@ public class SprintBarriers
                     if (tried++ >= 4 || OutOfTime) break;
                     if (t[1] != null && (Crosses(t[1].cells, gap) || Crosses(t[2].cells, gap))) continue;
                     List<KeyValuePair<int, float>> trial = new List<KeyValuePair<int, float>>();
-                    ForbiddenRaster.Close(speed, gap.corners, false, trial);
+                    ForbiddenRaster.Close(speed, gap.corners, AsLine, trial);
                     LegState after = Measure(points, k);
                     List<Gap> with = new List<Gap>(placed) { gap };
                     bool good = !after.blocked && after.Fun(target) && after.fastest <= start.fastest * MaxMiddleSlowdown
@@ -670,9 +699,9 @@ public class SprintBarriers
             Vector2 a = p + normal * right, b = p - normal * left;
             if (!BigWall(p + normal * right) || !BigWall(p - normal * left)) continue;
             Vector2 centre = (a + b) / 2f;
-            float into = IntoWallMeters / cellMeters, half = DepthMeters / cellMeters / 2f;
-            Vector2 a2 = a + normal * into, b2 = b - normal * into;
-            List<Vector2> corners = new List<Vector2> { a2 + along * half, b2 + along * half, b2 - along * half, a2 - along * half };
+            float into = IntoWallMeters / cellMeters;
+            // A line across the passage, from inside one wall to inside the other
+            List<Vector2> corners = new List<Vector2> { a + normal * into, b - normal * into };
             if (snap != null) for (int c = 0; c < corners.Count; c++) corners[c] = snap(corners[c]);
             found.Add(new Gap { centre = centre, normal = normal, along = along, width = width, corners = corners, a = a, b = b });
         }

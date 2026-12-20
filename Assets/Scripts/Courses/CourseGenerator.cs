@@ -310,7 +310,8 @@ public static class CourseGenerator
         public float lengthKm = 4f;
         public int controls = 12;
         public int seed;
-        public bool barriers;   // sprint: out-of-bounds barriers that close the obvious straight way on some legs
+        public bool barriers;   // sprint: barrier lines that close the obvious straight way on some legs
+        public int barrierLevel = 1;   // how many barriers: 1 a few (as before), 2 medium, 3 many, 4 extreme (SprintBarriers)
         public Progress progress;   // read by the AI course panel while the course is laid (another thread)
         // The part of the map the player drew round (map coordinates); null or fewer than 3 corners: the whole map
         public List<CoursePoint> region;
@@ -438,10 +439,12 @@ public static class CourseGenerator
         // (keeping the best) while too few legs are fun even with barriers
         bool withBarriers = settings.barriers && settings.kind == Kind.Sprint;
         int barrierCourses = 0;
-        double budget = withBarriers ? BarrierTotalSeconds : TimeBudgetSeconds;
+        int level = Mathf.Clamp(settings.barrierLevel, 1, SprintBarriers.MaxLevel);
+        double barrierBudget = BarrierBudget(level), barrierTotal = BarrierTotal(level);
+        double budget = withBarriers ? barrierTotal : TimeBudgetSeconds;
         // The most it takes: the budget, plus the last attempt (and its route choice checks) that started before the
         // budget ran out
-        settings.progress?.Start(withBarriers ? BarrierTotalSeconds + 4.0 : TimeBudgetSeconds + ChoiceBudgetSeconds);
+        settings.progress?.Start(withBarriers ? barrierTotal + 4.0 : TimeBudgetSeconds + ChoiceBudgetSeconds);
         for (int attempt = 0; attempt < Attempts && (DateTime.UtcNow - started).TotalSeconds < budget; attempt++)
         {
             List<float> legs = PlanLegs(settings.kind, length, controls + 1, random);
@@ -493,8 +496,8 @@ public static class CourseGenerator
                 // The best: the most legs with a close choice, then the most barriers (that is why they were ticked)
                 if (best == null || result.routeChoiceLegs > best.routeChoiceLegs
                     || (result.routeChoiceLegs == best.routeChoiceLegs && result.barriers > best.barriers)) best = result;
-                if ((best.routeChoiceLegs >= enough && best.barriers >= SprintBarriers.Wanted(controls) * 2 / 3)
-                    || barrierCourses >= MaxBarrierCourses || (DateTime.UtcNow - started).TotalSeconds > budget - BarrierBudgetSeconds) return best;
+                if ((best.routeChoiceLegs >= enough && best.barriers >= SprintBarriers.Wanted(controls, level) * 2 / 3)
+                    || barrierCourses >= MaxBarrierCourses || (DateTime.UtcNow - started).TotalSeconds > budget - barrierBudget) return best;
                 continue;
             }
             // Sprint: keep the course with the most fun legs; try again while too few are fun and there is time
@@ -508,9 +511,11 @@ public static class CourseGenerator
             : "Could not make a course with these settings. Try a shorter course or fewer controls." };
     }
 
-    const double BarrierBudgetSeconds = 20.0;    // barriers on one course (about 1.5 per control, each one tried with the route choice search)
+    const double BarrierBudgetSeconds = 20.0;    // barriers on one course (about 1.5 per control, each one tried with the route choice search), times the level
     const int MaxBarrierCourses = 2;             // courses laid and given barriers before the best is kept
-    const double BarrierTotalSeconds = 50.0;     // all of it together
+    const double BarrierTotalSeconds = 50.0;     // all of it together at level 1; each level up 50 s more (extreme: at most about 3 minutes)
+    static double BarrierBudget(int level) => BarrierBudgetSeconds * Mathf.Clamp(level, 1, SprintBarriers.MaxLevel);
+    static double BarrierTotal(int level) => BarrierTotalSeconds * Mathf.Clamp(level, 1, SprintBarriers.MaxLevel) + 10.0 * (Mathf.Clamp(level, 1, SprintBarriers.MaxLevel) - 1);
     // Same rule as the route choice game: a variant of a faster choice must be close in time to count
     const float VariantSlower = RouteChoiceGenerator.Variants;
 
@@ -538,18 +543,37 @@ public static class CourseGenerator
                 Vector3 w = map.ToWorld(p);
                 return new Vector2(w.x / cs + cols / 2f, w.y / cs + rows / 2f);
             }
-            SprintBarriers planner = new SprintBarriers(work, generator, map.gridSize, CloseChoice, BarrierBudgetSeconds, g => ToGrid(ToPoint(g)));
+            CourseData course = result.course;
+            int level = Mathf.Clamp(settings.barrierLevel, 1, SprintBarriers.MaxLevel);
+            // The course is sent to the lobby as text of at most CourseData.MaxLobbyChars: no more barriers than fit
+            ForbiddenArea Line(SprintBarriers.Barrier b)
+            {
+                ForbiddenArea area = new ForbiddenArea { line = true };
+                foreach (Vector2 corner in b.corners) area.corners.Add(ToPoint(corner));
+                return area;
+            }
+            // Corners are written as steps from the one before, so a line takes about the same room after the
+            // first: measured with two test lines a few hundred metres apart
+            course.forbidden = new List<ForbiddenArea>();
+            CoursePoint s0 = course.start;
+            course.forbidden.Add(new ForbiddenArea { line = true, corners = { new CoursePoint(s0.e + 123, s0.n - 123), new CoursePoint(s0.e + 141, s0.n - 119) } });
+            int one = PackedText.Size(course.ToLobbyString());
+            course.forbidden.Add(new ForbiddenArea { line = true, corners = { new CoursePoint(s0.e - 287, s0.n + 312), new CoursePoint(s0.e - 270, s0.n + 297) } });
+            int perLine = Math.Max(1, PackedText.Size(course.ToLobbyString()) - one);
+            course.forbidden.Clear();
+            int room = one > CourseData.MaxLobbyChars ? 0 : 1 + (CourseData.MaxLobbyChars - one) * 9 / 10 / perLine;
+
+            SprintBarriers planner = new SprintBarriers(work, generator, map.gridSize, CloseChoice, BarrierBudget(level), g => ToGrid(ToPoint(g)), level, room);
             List<SprintBarriers.Barrier> barriers = planner.Plan(cells);
             foreach (string line in planner.Log) Debug.Log("AI course barriers: " + line);
             if (barriers.Count == 0) return result;
 
-            CourseData course = result.course;
-            course.forbidden = new List<ForbiddenArea>();
-            foreach (SprintBarriers.Barrier b in barriers)
+            foreach (SprintBarriers.Barrier b in barriers) course.forbidden.Add(Line(b));
+            // Still too big (corners with more digits than the test line): the last ones out
+            while (course.forbidden.Count > 0 && PackedText.Size(course.ToLobbyString()) > CourseData.MaxLobbyChars)
             {
-                ForbiddenArea area = new ForbiddenArea();
-                foreach (Vector2 corner in b.corners) area.corners.Add(ToPoint(corner));
-                course.forbidden.Add(area);
+                course.forbidden.RemoveAt(course.forbidden.Count - 1);
+                barriers.RemoveAt(barriers.Count - 1);
             }
             // The final word, with the barriers: every control can still be reached
             if (!CourseValidator.Check(map, grid, course).ok)
