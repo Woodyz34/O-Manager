@@ -224,7 +224,7 @@ public class AICoursePanel : MonoBehaviour
         HoverTip.Add(panel.kindButtons[CourseGenerator.Kind.Sprint], "Short, fast legs through streets and parks, with route choices around buildings and fences.");
         HoverTip.Add(panel.lengthSlider, "How long the whole course is, measured as the straight line between the controls (in kilometres).");
         HoverTip.Add(panel.controlsSlider, "How many controls the course has, not counting start and finish.");
-        HoverTip.Add(panel.generateButton, "Lets the game lay a new course with these settings. Press it again for a different one.");
+        HoverTip.Add(panel.generateButton, "Lets the game lay a new course with these settings. Press it again for a different one. While it works, press it to cancel.");
         HoverTip.Add(panel.useButton, "Race on this course. It is not saved in your course list.");
         HoverTip.Add(cancel, "Close this window without a course.");
 
@@ -258,7 +258,15 @@ public class AICoursePanel : MonoBehaviour
         if (elapsed > budget) share = 0.95f + 0.05f * (1f - Mathf.Exp(-(float)(elapsed - budget) / 5f));
         else share *= 0.95f;
         int left = Mathf.CeilToInt((float)(budget - elapsed));
-        return left > 0 ? "At most " + left + " s left" : "Last checks...";
+        return left > 0 ? "At most " + Clock(left) + " left" : "Last checks...";
+    }
+
+    // 490 -> "8 min 10 s", 45 -> "45 s"
+    public static string Clock(int seconds)
+    {
+        if (seconds < 60) return seconds + " s";
+        int s = seconds % 60;
+        return seconds / 60 + " min" + (s > 0 ? " " + s + " s" : "");
     }
 
     TextMeshProUGUI kindHint;
@@ -534,9 +542,11 @@ public class AICoursePanel : MonoBehaviour
 
     async void Generate()
     {
-        if (busy || map == null || mapPicker != null || drawingArea) return;
+        // While a course is laid the button is the Cancel button
+        if (busy) { CancelGenerate(); return; }
+        if (map == null || mapPicker != null || drawingArea) return;
         busy = true;
-        generateButton.interactable = false;
+        CourseUI.SetButtonText(generateButton, "Cancel");
         useButton.interactable = false;
         resultText.color = CourseUI.Ink;
         resultText.text = kind == CourseGenerator.Kind.Sprint ? (barriers ? "Laying the course and placing barriers to turn dull legs into good route choices..." + (barrierLevel >= SprintBarriers.MaxLevel ? " Extreme barriers can take a few minutes." : "") : "Laying the course and looking for legs with good route choices...") : "Laying the course and checking every leg...";
@@ -564,7 +574,8 @@ public class AICoursePanel : MonoBehaviour
         progress = settings.progress;
         MapDefinition chosenMap = map;
         CourseGenerator.Result result = await Task.Run(() => CourseGenerator.Generate(chosenMap, grid, settings));
-        if (this == null) return;
+        // Cancelled (the panel is already back to normal), or a newer course is being laid now
+        if (this == null || settings.progress.Cancelled || progress != settings.progress) return;
 
         progressRow.gameObject.SetActive(false);
         progress = null;
@@ -587,6 +598,23 @@ public class AICoursePanel : MonoBehaviour
                           + (result.barriers > 0 ? $" {result.barriers} barrier{(result.barriers == 1 ? "" : "s")} close the straight way on some legs." : settings.barriers ? " No leg needed a barrier." : "");
         useButton.interactable = true;
     }
+
+    // Stops the course being laid: the panel is ready again at once, the generator stops at its next check
+    void CancelGenerate()
+    {
+        if (!busy) return;
+        progress?.Cancel();
+        progress = null;
+        busy = false;
+        progressRow.gameObject.SetActive(false);
+        generateButton.interactable = true;
+        CourseUI.SetButtonText(generateButton, generated != null ? "Make another" : "Make course");
+        resultText.color = CourseUI.Ink;
+        resultText.text = CourseGenerator.CancelledText;
+        if (generated != null) useButton.interactable = true;
+    }
+
+    void OnDisable() => CancelGenerate();
 
     void Use()
     {
