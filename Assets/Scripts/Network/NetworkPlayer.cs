@@ -1610,7 +1610,21 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         StartGameLocally();
     }
 
+    // Every 2D race starts with "Get ready", 3, 2, 1, GO! as in Run it yourself (2026-12-20, Anders). Until GO nothing
+    // starts: no clock, no drawing, no runner. Online every computer gets here at the same moment (RPC_StartGame).
     private void StartGameLocally()
+    {
+        GameObject waitScreen = GameObject.FindGameObjectWithTag("WaitingForPlayersToConnect");
+        if (waitScreen != null) waitScreen.SetActive(false);
+        if (RunSession.On || RaceCountdown.Busy)
+        {
+            if (!RaceCountdown.Busy) BeginGameLocally();
+            return;
+        }
+        RaceCountdown.Run(this, BeginGameLocally);
+    }
+
+    private void BeginGameLocally()
     {
         var agent = GetComponent<AgentMovement>();
         var drawer = GetComponent<ManualPathDrawer>();

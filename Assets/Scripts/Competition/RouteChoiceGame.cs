@@ -1179,6 +1179,9 @@ public class RouteChoiceView : MonoBehaviour
     {
         ClearDrawn();
         float width = cam.orthographicSize * 0.012f;
+        List<List<Vector3>> all = new List<List<Vector3>>();
+        List<Color> colours = new List<Color>();
+        List<float> widths = new List<float>();
         for (int i = 0; i < current.choices.Count; i++)
         {
             RouteChoice c = current.choices[i];
@@ -1192,7 +1195,121 @@ public class RouteChoiceView : MonoBehaviour
             // A dark edge under each line so it shows on every kind of ground
             Line("Route edge " + i, points, new Color(0.08f, 0.08f, 0.08f, highlight ? 0.75f : 0.5f), w * (highlight ? 1.6f : 1.45f), 40 + 2 * i);
             Line("Route " + i, points, colour, w, 41 + 2 * i + (fastest >= 0 && i == fastest ? 20 : 0));
+            all.Add(points);
+            colours.Add(colour);
+            widths.Add(w);
         }
+        SharedDashes(all, colours, widths, width);
+    }
+
+    // Where two or more routes run in the same place, only the top one showed and the others could not be seen at
+    // all. There the line is drawn dashed in turn in the colours of every route under it (blue, red, blue, red...).
+    const float DashWidths = 4f;     // a dash this many line widths long
+    const float SameWidths = 0.75f;  // routes this close (in line widths) lie in the same place
+    const float MinDashes = 2f;      // shared stretches shorter than this many dashes (where routes just cross) keep their colour
+
+    void SharedDashes(List<List<Vector3>> all, List<Color> colours, List<float> widths, float width)
+    {
+        if (all.Count < 2) return;
+        float dash = width * DashWidths, near = width * SameWidths, step = dash * 0.25f;
+        float near2 = near * near;
+        for (int i = 0; i < all.Count; i++)
+        {
+            List<Vector3> line = all[i];
+            float total = Length(line);
+            if (total < dash * MinDashes) continue;
+            // Which routes run here, sample by sample along this route
+            int samples = Mathf.CeilToInt(total / step) + 1;
+            int[] set = new int[samples];
+            for (int k = 0; k < samples; k++)
+            {
+                Vector3 at = PointAt(line, Mathf.Min(total, k * step));
+                int mask = 1 << i;
+                for (int j = 0; j < all.Count; j++)
+                {
+                    if (j != i && Distance2(all[j], at) <= near2) mask |= 1 << j;
+                }
+                set[k] = mask;
+            }
+            // Each shared stretch is drawn once, by the first route in it
+            int start = 0;
+            for (int k = 1; k <= samples; k++)
+            {
+                if (k < samples && set[k] == set[start]) continue;
+                int mask = set[start];
+                if ((mask & ((1 << i) - 1)) == 0 && (mask & ~(1 << i)) != 0)
+                {
+                    float a = start * step, b = Mathf.Min(total, (k - 1) * step);
+                    if (b - a >= dash * MinDashes) Dashes(line, a, b, mask, colours, widths, dash);
+                }
+                start = k;
+            }
+        }
+    }
+
+    void Dashes(List<Vector3> line, float a, float b, int mask, List<Color> colours, List<float> widths, float dash)
+    {
+        List<int> who = new List<int>();
+        float w = 0f;
+        for (int j = 0; j < colours.Count; j++)
+        {
+            if ((mask & (1 << j)) == 0) continue;
+            who.Add(j);
+            w = Mathf.Max(w, widths[j]);
+        }
+        int pieces = Mathf.Max(who.Count, Mathf.RoundToInt((b - a) / dash));
+        float each = (b - a) / pieces;
+        for (int k = 0; k < pieces; k++)
+        {
+            Color c = colours[who[k % who.Count]];
+            c.a = 1f;
+            Line("Shared route " + k, Piece(line, a + k * each, a + (k + 1) * each), c, w, 90 + k % who.Count);
+        }
+    }
+
+    static float Length(List<Vector3> line)
+    {
+        float sum = 0f;
+        for (int k = 1; k < line.Count; k++) sum += Vector2.Distance(line[k - 1], line[k]);
+        return sum;
+    }
+
+    static Vector3 PointAt(List<Vector3> line, float at)
+    {
+        for (int k = 1; k < line.Count; k++)
+        {
+            float d = Vector2.Distance(line[k - 1], line[k]);
+            if (at <= d) return d > 1e-6f ? Vector3.Lerp(line[k - 1], line[k], at / d) : line[k];
+            at -= d;
+        }
+        return line[line.Count - 1];
+    }
+
+    // The part of the line from a to b (measured along it)
+    static List<Vector3> Piece(List<Vector3> line, float a, float b)
+    {
+        List<Vector3> part = new List<Vector3> { PointAt(line, a) };
+        float run = 0f;
+        for (int k = 1; k < line.Count; k++)
+        {
+            run += Vector2.Distance(line[k - 1], line[k]);
+            if (run > a && run < b) part.Add(line[k]);
+        }
+        part.Add(PointAt(line, b));
+        return part;
+    }
+
+    static float Distance2(List<Vector3> line, Vector3 p)
+    {
+        float best = float.MaxValue;
+        for (int k = 1; k < line.Count; k++)
+        {
+            Vector2 a = line[k - 1], ab = (Vector2)line[k] - a;
+            float l2 = ab.sqrMagnitude;
+            float t = l2 > 1e-12f ? Mathf.Clamp01(Vector2.Dot((Vector2)p - a, ab) / l2) : 0f;
+            best = Mathf.Min(best, ((Vector2)p - (a + ab * t)).sqrMagnitude);
+        }
+        return best;
     }
 
     // The smooth line (grid coordinates, cell centres on whole numbers) on the map, from control to control

@@ -117,6 +117,7 @@ public class RouteChoiceGenerator
 
     public float VariantSlower { get; set; } = Variants;
     const float VariantShare = 0.3f;
+    const float MostShared = 0.75f;
 
     // Forest maps (2026-12-20, Anders: routes cut corners off the paths and through the corner of a green area): every
     // route found on the 10 m grid is searched again in 2 m cells within a corridor round it, on the ground and the
@@ -850,6 +851,27 @@ public class RouteChoiceGenerator
             if (next == null) break;
             picked.Add(next);
         }
+        // Forest: a choice picked early for running far out can be the slower one of a pair picked later. Then
+        // the same tests hold the other way round: the slower one goes when it only meets the quicker one again
+        // or is the same idea. And a slower choice that runs with a quicker one for most of the leg (MostShared) and
+        // only steps aside for a short bit, in a field beside a path, say, is no new idea either.
+        if (forest && VariantSlower > 0f)
+        {
+            for (int k = picked.Count - 1; k >= 1; k--)
+            {
+                RouteChoice c = picked[k];
+                foreach (RouteChoice p in picked)
+                {
+                    if (p == c || p.seconds >= c.seconds) continue;
+                    if (Meets(c.cells, p.cells, from, to, endCells, sameCells) || SameIdea(c.cells, p.cells, sameCells)
+                        || Shared(c.cells, p.cells, from, to, endCells, sameCells) >= MostShared)
+                    {
+                        picked.RemoveAt(k);
+                        break;
+                    }
+                }
+            }
+        }
         // No way round on one side yet? Then the fastest one there, even if a bit slower than the others
         if (picked.Count < most)
         {
@@ -918,7 +940,9 @@ public class RouteChoiceGenerator
                         if (Mathf.Abs(straight.seconds - p.seconds) < gap * 0.5f || !Different(straight.cells, p.cells, from, to, endCells, sameCells)
                             || (!wide && straight.seconds > p.seconds * ForestSlower(straight.cells, p.cells, straightMeters))
                             || (straight.seconds > p.seconds ? SameWay(straight, p, straightMeters) : SameWay(p, straight, straightMeters))
-                            || Apart(straight, p, straightMeters) < StraightCloseShare) ok = false;
+                            || Apart(straight, p, straightMeters) < StraightCloseShare
+                            // (and with two choices already, straight on is no new idea when it runs through the same ground as a quicker one)
+                            || (picked.Count >= 2 && straight.seconds > p.seconds && SameIdea(straight.cells, p.cells, sameCells))) ok = false;
                     }
                     if (ok)
                     {
@@ -1246,8 +1270,7 @@ public class RouteChoiceGenerator
     // open field and the other does not, they follow different roads or paths, or between them lies something to go
     // round (green, a marsh, water, a hill: GoRoundShare of the ground they enclose). Straight through the same
     // ground, only shifted 50 m to the side or bent, is the same idea, and only the faster one is shown.
-    const float IdeaShare = 0.3f;       // this much more of one choice's own part on a path than the other's
-    const float OpenIdeaShare = 0.4f;   // ... or on open land and fields
+    const float IdeaShare = 0.3f;       // this much more of one choice's own part on a path or open field than the other's
     const float IdeaGround = 1.12f;     // or the ground of one's own part is this much quicker on average
     const float GoRoundShare = 0.2f;    // this share of the ground between two choices is something to go round
     const float RoundSpeed = 0.8f;      // a cell this slow (any green, marsh, rough open land, water) is something to go round
@@ -1256,8 +1279,10 @@ public class RouteChoiceGenerator
     bool SameIdea(List<Vector2Int> a, List<Vector2Int> b, float sameCells)
     {
         if (BothOnWays(a, b, sameCells)) return false;
-        if (Mathf.Abs(OnWays(a, b, sameCells) - OnWays(b, a, sameCells)) >= IdeaShare) return false;
-        if (Mathf.Abs(OnOpen(a, b, sameCells) - OnOpen(b, a, sameCells)) >= OpenIdeaShare) return false;
+        // A path and an open field are both quick ground: a path beside a field is not a new idea, only a path or
+        // a field against forest is
+        float quickA = OnWays(a, b, sameCells) + OnOpen(a, b, sameCells), quickB = OnWays(b, a, sameCells) + OnOpen(b, a, sameCells);
+        if (Mathf.Abs(quickA - quickB) >= IdeaShare) return false;
         // Round the green through lighter forest, against straight through it
         float near = Mathf.Max(1.5f, spreadCells * 0.3f);
         float ga = OwnSpeed(a, b, near * near), gb = OwnSpeed(b, a, near * near);
