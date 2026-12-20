@@ -35,7 +35,7 @@ public class SprintBarriers
     const int MinWallCells = 12;               // a barrier ends on something big (a house, a plot, a fence), not a tree or a boulder
     readonly float OtherLegSlack;              // a leg the barrier was not for may get at most this much slower (unless it gets a close choice)
     readonly int MaxPerLeg;                    // barriers that close the fastest way, one after the other, on one leg (4 at level 1)
-    const int TriesPerRound = 8;
+    readonly int TriesPerRound;                // passages tried for each barrier on a leg (8 at level 1)
     const float BarriersPerControl = 1.5f;     // the course gets about this many barriers per control, times the level
     readonly int MaxPlainSteps;                // barriers in a row that leave a leg with no close choice, on the way to one
     readonly int MaxFillTries;                 // passages tried for barriers that only make the map new
@@ -110,7 +110,11 @@ public class SprintBarriers
         original = (float[,])speed.Clone();
         this.generator = generator;
         this.cellMeters = cellMeters;
-        close = closeChoice;
+        // From medium up a leg counts as even with its choices a little further apart, so more barriers can stay: the
+        // point there is many barriers and winding ways, not only the most even legs (ML test, extreme: only 16
+        // barriers on 16 legs while every leg had to stay within the close choice of level 1)
+        close = closeChoice * (1f + 0.06f * (this.level - 1));
+        TriesPerRound = 8 + 4 * (this.level - 1);
         this.budgetSeconds = budgetSeconds;
         this.snap = snap;
     }
@@ -151,11 +155,20 @@ public class SprintBarriers
             TryLeg(points, k, state, kept);
         }
         // Still short of the number wanted: more barriers that change the map without spoiling any leg
-        if (kept.Count < goal) Fill(points, state, kept);
+        // Many and extreme: again and again, since every barrier kept sends the runners along new streets with new
+        // passages to close, until a round keeps none
+        for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
+        {
+            int before = kept.Count;
+            Fill(points, state, kept);
+            if (kept.Count == before) break;
+        }
         // Last: every barrier must still change a way. One placed early can be left doing nothing once later ones
         // closed more (the runners no longer come near it), so each is opened again on its own and taken away
         // when no leg's choices change.
-        Prune(points, state, kept);
+        // (Many and extreme keep them: there the barriers are also there to make the map harder to read for the player,
+        // who may not take the way the route choice search takes)
+        if (level < 3) Prune(points, state, kept);
         FunAfter = 0;
         for (int k = 1; k <= legs; k++) if (state[k].Fun(close)) FunAfter++;
         return kept;
@@ -332,7 +345,9 @@ public class SprintBarriers
             {
                 if (!Near(state[j], one)) continue;
                 LegState now = Measure(points, j);
-                bool wasFun = state[j].Fun(close), nowFun = now.Fun(close);
+                // Many and extreme: a leg may lose its close choice to a barrier as long as its choices stay within
+                // a third more of each other (more barriers matter more there than the most even legs)
+                bool wasFun = state[j].Fun(close), nowFun = now.Fun(close) || (level >= 3 && now.Fun(close * 1.3f));
                 if (now.blocked || (wasFun && !nowFun) || (!nowFun && now.fastest > state[j].fastest * OtherLegSlack)
                     || now.fastest > state[j].fastest * MaxSlowdown || (nowFun && !KeepsAway(now, gap, one)))
                 {
@@ -344,8 +359,9 @@ public class SprintBarriers
                     if (!Same(now, state[j])) changes = true;
                 }
             }
-            // It must change some leg's choices; one that changes nothing is only clutter
-            if (!changes) ok = false;
+            // It must change some leg's choices; one that changes nothing is only clutter (extreme keeps it: it closes a
+            // passage on a way a leg takes, which a player may take too)
+            if (!changes && level < MaxLevel) ok = false;
             if (Verbose) Log.Add($"   fill gap {gap.width * cellMeters:0.0} m at ({gap.centre.x:0},{gap.centre.y:0}) near leg {gap.leg}: {(ok ? "KEPT" : "no")}");
             if (!ok || again.Count == 0)
             {

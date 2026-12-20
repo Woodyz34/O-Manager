@@ -494,10 +494,11 @@ public static class CourseGenerator
                 result = WithBarriers(map, grid, result, settings);
                 barrierCourses++;
                 // The best: the most legs with a close choice, then the most barriers (that is why they were ticked)
-                if (best == null || result.routeChoiceLegs > best.routeChoiceLegs
-                    || (result.routeChoiceLegs == best.routeChoiceLegs && result.barriers > best.barriers)) best = result;
+                // From medium up the barriers count more: a course with many more of them wins over one with a leg or two
+                // more close choices
+                if (best == null || Better(result, best, level)) best = result;
                 if ((best.routeChoiceLegs >= enough && best.barriers >= SprintBarriers.Wanted(controls, level) * 2 / 3)
-                    || barrierCourses >= MaxBarrierCourses || (DateTime.UtcNow - started).TotalSeconds > budget - barrierBudget) return best;
+                    || barrierCourses >= BarrierCourses(level) || (DateTime.UtcNow - started).TotalSeconds > budget - barrierBudget) return best;
                 continue;
             }
             // Sprint: keep the course with the most fun legs; try again while too few are fun and there is time
@@ -511,11 +512,21 @@ public static class CourseGenerator
             : "Could not make a course with these settings. Try a shorter course or fewer controls." };
     }
 
-    const double BarrierBudgetSeconds = 20.0;    // barriers on one course (about 1.5 per control, each one tried with the route choice search), times the level
     const int MaxBarrierCourses = 2;             // courses laid and given barriers before the best is kept
-    const double BarrierTotalSeconds = 50.0;     // all of it together at level 1; each level up 50 s more (extreme: at most about 3 minutes)
-    static double BarrierBudget(int level) => BarrierBudgetSeconds * Mathf.Clamp(level, 1, SprintBarriers.MaxLevel);
-    static double BarrierTotal(int level) => BarrierTotalSeconds * Mathf.Clamp(level, 1, SprintBarriers.MaxLevel) + 10.0 * (Mathf.Clamp(level, 1, SprintBarriers.MaxLevel) - 1);
+    static bool Better(Result a, Result b, int level)
+    {
+        if (level <= 1) return a.routeChoiceLegs > b.routeChoiceLegs || (a.routeChoiceLegs == b.routeChoiceLegs && a.barriers > b.barriers);
+        float wa = a.routeChoiceLegs + a.barriers * 0.25f * (level - 1), wb = b.routeChoiceLegs + b.barriers * 0.25f * (level - 1);
+        return wa > wb;
+    }
+    // Time for the barriers of one course, and for all of it, by level (a few, medium, many, extreme). Many and extreme
+    // lay one course and give all the time to its barriers: every barrier is tried with the route choice search, and on
+    // ML test extreme ran out of time on the first course with only 16 barriers when it was split over two
+    static readonly double[] BarrierBudgets = { 20.0, 20.0, 45.0, 120.0, 480.0 };
+    static readonly double[] BarrierTotals = { 50.0, 50.0, 100.0, 135.0, 495.0 };
+    static double BarrierBudget(int level) => BarrierBudgets[Mathf.Clamp(level, 1, SprintBarriers.MaxLevel)];
+    static double BarrierTotal(int level) => BarrierTotals[Mathf.Clamp(level, 1, SprintBarriers.MaxLevel)];
+    static int BarrierCourses(int level) => level >= 3 ? 1 : MaxBarrierCourses;
     // Same rule as the route choice game: a variant of a faster choice must be close in time to count
     const float VariantSlower = RouteChoiceGenerator.Variants;
 
