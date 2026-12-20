@@ -832,7 +832,7 @@ public class RouteChoiceGenerator
                         || (VariantSlower > 0f && c.seconds > p.seconds * VariantSlower
                             && Shared(c.cells, p.cells, from, to, endCells, sameCells) >= VariantShare)
                         || (VariantSlower > 0f && c.seconds > p.seconds && Meets(c.cells, p.cells, from, to, endCells, sameCells))
-                        || (VariantSlower > 0f && NothingBetween(c.cells, p.cells) && !(forest && BothOnWays(c.cells, p.cells, sameCells)))
+                        || (VariantSlower > 0f && (forest ? SameIdea(c.cells, p.cells, sameCells) : NothingBetween(c.cells, p.cells)))
                         || (forest && c.seconds > p.seconds * ForestSlower(c.cells, p.cells, pm))
                         || (forest && c.seconds > p.seconds && SameWay(c, p, pm)))
                     {
@@ -869,6 +869,7 @@ public class RouteChoiceGenerator
                     float pm = forest ? PairMeters(c, p, straightMeters, sameCells) : straightMeters;
                     if (Mathf.Abs(c.seconds - p.seconds) < gap || !Different(c.cells, p.cells, from, to, endCells, sameCells, pm)
                         || Detour(c.cells, p.cells, from, to, endCells, sameCells)
+                        || (forest && SameIdea(c.cells, p.cells, sameCells))
                         || (forest && c.seconds > p.seconds * ForestSlower(c.cells, p.cells, pm) * OtherSideSlower)
                         || (forest && c.seconds > p.seconds && SameWay(c, p, pm))) { ok = false; break; }
                 }
@@ -1238,6 +1239,113 @@ public class RouteChoiceGenerator
             if (speed[c.y, c.x] >= WaySpeed) onWay++;
         }
         return away > 0 ? (float)onWay / away : 0f;
+    }
+
+    // Forest (2026-12-20, Anders: "om det är samma idé som det bättre vägvalet ska det inte vara med"): two choices
+    // are two ideas only when something tells them apart where they run apart: one follows a road or path or an
+    // open field and the other does not, they follow different roads or paths, or between them lies something to go
+    // round (green, a marsh, water, a hill: GoRoundShare of the ground they enclose). Straight through the same
+    // ground, only shifted 50 m to the side or bent, is the same idea, and only the faster one is shown.
+    const float IdeaShare = 0.3f;       // this much more of one choice's own part on a path than the other's
+    const float OpenIdeaShare = 0.4f;   // ... or on open land and fields
+    const float IdeaGround = 1.12f;     // or the ground of one's own part is this much quicker on average
+    const float GoRoundShare = 0.2f;    // this share of the ground between two choices is something to go round
+    const float HillFactor = 0.5f;      // a cell this slow uphill (about 16 %) in some direction is part of a hill
+
+    bool SameIdea(List<Vector2Int> a, List<Vector2Int> b, float sameCells)
+    {
+        if (BothOnWays(a, b, sameCells)) return false;
+        if (Mathf.Abs(OnWays(a, b, sameCells) - OnWays(b, a, sameCells)) >= IdeaShare) return false;
+        if (Mathf.Abs(OnOpen(a, b, sameCells) - OnOpen(b, a, sameCells)) >= OpenIdeaShare) return false;
+        // Round the green through lighter forest, against straight through it
+        float near = Mathf.Max(1.5f, spreadCells * 0.3f);
+        float ga = OwnSpeed(a, b, near * near), gb = OwnSpeed(b, a, near * near);
+        if (ga > 0f && gb > 0f && Mathf.Max(ga, gb) >= Mathf.Min(ga, gb) * IdeaGround) return false;
+        return GoRoundBetween(a, b) < GoRoundShare;
+    }
+
+    // The share of route a's cells away from route b on open land or a field (quicker than white forest, slower than a path)
+    float OnOpen(List<Vector2Int> a, List<Vector2Int> b, float sameCells)
+    {
+        float near2 = sameCells * sameCells;
+        int away = 0, open = 0;
+        foreach (Vector2Int c in a)
+        {
+            if (NearbySquared(c, b) <= near2) continue;
+            away++;
+            float v = speed[c.y, c.x];
+            if (v >= 1.08f && v < WaySpeed) open++;
+        }
+        return away > 0 ? (float)open / away : 0f;
+    }
+
+    // The share of the ground between two routes that is something to go round: slow vegetation or marsh, closed
+    // ground (water, buildings) or a hill
+    float GoRoundBetween(List<Vector2Int> a, List<Vector2Int> b)
+    {
+        List<Vector2> ring = new List<Vector2>(a.Count + b.Count);
+        foreach (Vector2Int c in a) ring.Add(new Vector2(c.x + 0.5f, c.y + 0.5f));
+        for (int i = b.Count - 1; i >= 0; i--) ring.Add(new Vector2(b[i].x + 0.5f, b[i].y + 0.5f));
+        float minY = float.MaxValue, maxY = float.MinValue;
+        foreach (Vector2 v in ring) { minY = Mathf.Min(minY, v.y); maxY = Mathf.Max(maxY, v.y); }
+        int inside = 0;
+        var round = new HashSet<Vector2Int>();
+        List<float> crossings = new List<float>();
+        for (int y = Mathf.Max(0, Mathf.FloorToInt(minY)); y <= Mathf.Min(height - 1, Mathf.CeilToInt(maxY)); y++)
+        {
+            float sy = y + 0.5f;
+            crossings.Clear();
+            for (int k = 0; k < ring.Count; k++)
+            {
+                Vector2 p = ring[k], q = ring[(k + 1) % ring.Count];
+                if ((p.y <= sy && sy < q.y) || (q.y <= sy && sy < p.y)) crossings.Add(p.x + (sy - p.y) * (q.x - p.x) / (q.y - p.y));
+            }
+            crossings.Sort();
+            for (int k = 0; k + 1 < crossings.Count; k += 2)
+            {
+                int x0 = Mathf.Max(0, Mathf.CeilToInt(crossings[k] - 0.5f)), x1 = Mathf.Min(width - 1, Mathf.FloorToInt(crossings[k + 1] - 0.5f));
+                for (int x = x0; x <= x1; x++)
+                {
+                    inside++;
+                    if (speed[y, x] <= ObstacleSpeed) { round.Add(new Vector2Int(x, y)); continue; }
+                    for (int d = 0; d < 8; d++)
+                    {
+                        if (slopes[d] != null && slopes[d][y, x] < HillFactor) { round.Add(new Vector2Int(x, y)); break; }
+                    }
+                }
+            }
+        }
+        // Two routes that never part enclose nothing: nothing to tell them apart by
+        if (inside == 0 || round.Count == 0) return 0f;
+        // A strip both routes cross (a band of green, a slope running across the leg) is gone through by both, not
+        // round: only patches that do not reach both routes count
+        float touch2 = 2.25f;
+        int counted = 0;
+        var seen = new HashSet<Vector2Int>();
+        var queue = new Queue<Vector2Int>();
+        var patch = new List<Vector2Int>();
+        foreach (Vector2Int start in round)
+        {
+            if (!seen.Add(start)) continue;
+            patch.Clear();
+            queue.Enqueue(start);
+            bool touchesA = false, touchesB = false;
+            while (queue.Count > 0)
+            {
+                Vector2Int c = queue.Dequeue();
+                patch.Add(c);
+                if (!touchesA && NearbySquared(c, a) <= touch2) touchesA = true;
+                if (!touchesB && NearbySquared(c, b) <= touch2) touchesB = true;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        Vector2Int nb = new Vector2Int(c.x + dx, c.y + dy);
+                        if (round.Contains(nb) && seen.Add(nb)) queue.Enqueue(nb);
+                    }
+            }
+            if (!(touchesA && touchesB)) counted += patch.Count;
+        }
+        return (float)counted / inside;
     }
 
     bool NothingBetween(List<Vector2Int> a, List<Vector2Int> b)

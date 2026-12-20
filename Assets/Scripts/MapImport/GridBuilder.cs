@@ -122,8 +122,21 @@ namespace MapImport
                 areas.Add((TopColor(o.symbol), order++, o, rule));
             }
             areas.Sort((a, b) => a.prio != b.prio ? b.prio.CompareTo(a.prio) : a.order.CompareTo(b.order));
+            // Marsh adds to the vegetation it lies in or under (2026-12-20, Anders: a green marsh is tougher than
+            // either one alone; before, the marsh drawn on top took the green's place and made it quicker)
+            var marsh = new float[n];
             foreach (var a in areas)
             {
+                if (a.rule.role == TerrainRole.Ground && SymbolRules.KindOf(a.obj.symbol) == TerrainKind.Marsh)
+                {
+                    byte marshKind = GroundKind.Of(a.obj.symbol);
+                    FillArea(g, a.obj.parts, ox, oy, scale, (idx) =>
+                    {
+                        g.kind[idx] = marshKind;
+                        marsh[idx] = marsh[idx] > 0f ? Math.Min(marsh[idx], a.rule.speed) : a.rule.speed;
+                    });
+                    continue;
+                }
                 bool isBuilding = a.rule.role == TerrainRole.Blocked && SymbolRules.IsBuilding(a.obj.symbol);
                 bool isHard = a.rule.role == TerrainRole.Blocked && (isBuilding || SymbolRules.IsOutOfBounds(a.obj.symbol));
                 bool setsSpeed = a.rule.role == TerrainRole.Ground || a.rule.role == TerrainRole.Blocked;
@@ -137,6 +150,14 @@ namespace MapImport
                     hard[idx] = isHard;
                     building[idx] = isBuilding;
                 });
+            }
+
+            // The marsh as a share of white forest's speed, times the ground: never quicker than the marsh alone
+            float forestSpeed = Math.Max(0.05f, (map.terrain ?? TerrainSpeeds.Default).ForestSpeed());
+            for (int i = 0; i < n; i++)
+            {
+                if (marsh[i] <= 0f || g.speed[i] <= 0f) continue;
+                g.speed[i] = Math.Max(0.05f, Math.Min(marsh[i], g.speed[i] * marsh[i] / forestSpeed));
             }
 
             // 1b. Stony ground: slower than the ground it lies on
