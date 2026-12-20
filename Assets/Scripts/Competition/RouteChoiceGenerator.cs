@@ -253,25 +253,51 @@ public class RouteChoiceGenerator
         });
         if (patch == null) return null;
         int w = patch.cols, h = patch.rows;
+        float[][,] fineSlopes = FineSlopes(fine, patch.c0, patch.r0, w, h);
+        return new RouteChoiceGenerator(this, patch.speed, fineSlopes, fc / cm);
+    }
+
+    // Uphill and downhill of each 2 m cell of a patch: blended from the four nearest 10 m cells (bilinear). Taken
+    // straight from the 10 m cell the 2 m cell lies in, the slope changed in steps at the 10 m cells' edges, and the
+    // 2 m routes ran along those edges in right-angled zigzags (Anders 2026-12-20: "väldigt zigzag på slutet")
+    float[][,] FineSlopes(FineGround fine, int c0, int r0, int w, int h)
+    {
         float[][,] fineSlopes = new float[8][,];
+        float cm = cellMeters, fc = fine.cell;
+        int[] x0 = new int[w];
+        float[] tx = new float[w];
+        for (int x = 0; x < w; x++)
+        {
+            double e = fine.layer.minE + (c0 + x + 0.5) * fc;
+            float gx = (float)((e - fine.gridE) / cm) - 0.5f - gridOffset.x;
+            int fx = Mathf.FloorToInt(gx);
+            tx[x] = gx - fx;
+            x0[x] = fx;
+        }
         for (int d = 0; d < 8; d++)
         {
             if (slopes[d] == null) continue;
+            float[,] s = slopes[d];
             float[,] f = new float[h, w];
             for (int y = 0; y < h; y++)
             {
-                double n = fine.layer.minN + (patch.r0 + y + 0.5) * fc;
-                int cy = Mathf.Clamp((int)System.Math.Floor((n - fine.gridN) / cm) - gridOffset.y, 0, height - 1);
+                double n = fine.layer.minN + (r0 + y + 0.5) * fc;
+                float gy = (float)((n - fine.gridN) / cm) - 0.5f - gridOffset.y;
+                int fy = Mathf.FloorToInt(gy);
+                float ty = gy - fy;
+                int ya = Mathf.Clamp(fy, 0, height - 1), yb = Mathf.Clamp(fy + 1, 0, height - 1);
                 for (int x = 0; x < w; x++)
                 {
-                    double e = fine.layer.minE + (patch.c0 + x + 0.5) * fc;
-                    int cx = Mathf.Clamp((int)System.Math.Floor((e - fine.gridE) / cm) - gridOffset.x, 0, width - 1);
-                    f[y, x] = slopes[d][cy, cx];
+                    int xa = Mathf.Clamp(x0[x], 0, width - 1), xb = Mathf.Clamp(x0[x] + 1, 0, width - 1);
+                    float t = tx[x];
+                    float lo = s[ya, xa] + (s[ya, xb] - s[ya, xa]) * t;
+                    float hi = s[yb, xa] + (s[yb, xb] - s[yb, xa]) * t;
+                    f[y, x] = lo + (hi - lo) * ty;
                 }
             }
             fineSlopes[d] = f;
         }
-        return new RouteChoiceGenerator(this, patch.speed, fineSlopes, fc / cm);
+        return fineSlopes;
     }
 
     // A point of the 2 m patch in this window's grid coordinates, and the other way
@@ -309,11 +335,13 @@ public class RouteChoiceGenerator
 
     // The route choices of a leg found in 2 m cells over the whole window, in this window's grid coordinates; null when
     // there is no fine ground here (then the 10 m search is used)
-    RouteChoiceLeg MakeFine(int leg, Vector2Int from, Vector2Int to, int seed, float straightMeters)
+    // fromAt, toAt: where the controls really are (this window's grid coordinates), which the 2 m search starts and
+    // ends at; a 10 m cell's middle can be 7 m from the control, and the routes then ended with a hook
+    RouteChoiceLeg MakeFine(int leg, Vector2 fromAt, Vector2 toAt, int seed, float straightMeters)
     {
         RouteChoiceGenerator fine = FineWindow(out FineGround.Patch p);
         if (fine == null) return null;
-        Vector2Int a = OpenNear(p.speed, ToFine(p, from)), b = OpenNear(p.speed, ToFine(p, to));
+        Vector2Int a = OpenNear(p.speed, ToFine(p, fromAt)), b = OpenNear(p.speed, ToFine(p, toAt));
         if (a.x < 0 || b.x < 0) return null;
         RouteChoiceLeg result = fine.MakeHere(leg, a, b, seed, straightMeters);
         foreach (RouteChoice choice in result.choices)
@@ -410,25 +438,8 @@ public class RouteChoiceGenerator
             for (int x = 0; x < w; x++)
                 if (!inside[y * w + x]) p.speed[y, x] = 0f;
 
-        // Uphill and downhill as the 10 m cell the 2 m cell lies in
-        float[][,] fineSlopes = new float[8][,];
-        for (int d = 0; d < 8; d++)
-        {
-            if (slopes[d] == null) continue;
-            float[,] f = new float[h, w];
-            for (int y = 0; y < h; y++)
-            {
-                double n = fine.layer.minN + (p.r0 + y + 0.5) * fc;
-                int cy = Mathf.Clamp((int)System.Math.Floor((n - fine.gridN) / cm) - gridOffset.y, 0, height - 1);
-                for (int x = 0; x < w; x++)
-                {
-                    double e = fine.layer.minE + (p.c0 + x + 0.5) * fc;
-                    int cx = Mathf.Clamp((int)System.Math.Floor((e - fine.gridE) / cm) - gridOffset.x, 0, width - 1);
-                    f[y, x] = slopes[d][cy, cx];
-                }
-            }
-            fineSlopes[d] = f;
-        }
+        // Uphill and downhill, from the 10 m cells round the 2 m cell
+        float[][,] fineSlopes = FineSlopes(fine, p.c0, p.r0, w, h);
 
         Vector2Int Open(Vector2 q)
         {
@@ -483,7 +494,11 @@ public class RouteChoiceGenerator
     // The route choices of a leg. Only a window round the leg is searched (the straight distance to each side, at
     // least 80 m): a route that goes further out is never a real choice, and a search of the whole map would take
     // far too long on a sprint map with 2 m cells.
-    public RouteChoiceLeg Make(int leg, Vector2Int from, Vector2Int to, int seed)
+    public RouteChoiceLeg Make(int leg, Vector2Int from, Vector2Int to, int seed) => Make(leg, from, to, seed, from, to);
+
+    // fromAt, toAt: the controls' exact places in grid coordinates (cell middles on whole numbers), within the cells
+    // from and to; the 2 m search on forest maps runs from and to them
+    public RouteChoiceLeg Make(int leg, Vector2Int from, Vector2Int to, int seed, Vector2 fromAt, Vector2 toAt)
     {
         float straightMeters = Vector2.Distance(from, to) * cellMeters;
         if (straightMeters < 30f)
@@ -500,7 +515,7 @@ public class RouteChoiceGenerator
         // Forest maps: the whole search in 2 m cells, so the choices are found, compared and picked on the exact paths
         // and forest edges in one go (2026-12-20, Anders: a choice must never be left out because of a time the 10 m
         // grid got wrong)
-        RouteChoiceLeg fineLeg = window.MakeFine(leg, from - offset, to - offset, seed, straightMeters);
+        RouteChoiceLeg fineLeg = window.MakeFine(leg, fromAt - offset, toAt - offset, seed, straightMeters);
         if (fineLeg != null)
         {
             foreach (RouteChoice choice in fineLeg.choices)
@@ -897,6 +912,7 @@ public class RouteChoiceGenerator
                 }
             }
         }
+        if (forest) Settle(picked, from, to, endCells, sameCells, gap, along);
         if (picked.Count < 2)
         {
             result.skipped = "no clear route choice";
@@ -910,6 +926,37 @@ public class RouteChoiceGenerator
         for (int i = 0; i < picked.Count; i++) picked[i].colour = order[i];
         result.choices = picked;
         return result;
+    }
+
+    // Forest: each picked choice is made the fastest way of its own kind. Searched again only through the ground
+    // within SettleMeters of it, it moves onto a path running beside it, cuts a corner it went round for nothing or
+    // leaves out a bend that only kept it apart from another route while it was found (BlockParts closes parts of
+    // the map). Anders 2026-12-20: "röda vägvalet ... följer inte stigen ... kör vitt i en båge runt om". Kept only
+    // while it still runs its own way and its time stays clearly apart from the other choices.
+    const float SettleMeters = 24f;
+
+    void Settle(List<RouteChoice> picked, Vector2Int from, Vector2Int to, int endCells, float sameCells, float gap, Vector2 along)
+    {
+        int radius = Mathf.Max(1, Mathf.RoundToInt(SettleMeters / cellMeters));
+        for (int i = 0; i < picked.Count; i++)
+        {
+            RouteChoice c = picked[i];
+            if (c.cells == null || c.cells.Count < 2) continue;
+            List<Vector2> line = new List<Vector2>(c.cells.Count);
+            foreach (Vector2Int q in c.cells) line.Add(q);
+            RouteChoice settled = FastestNear(from, to, line, radius);
+            if (settled == null || settled.seconds > c.seconds - 0.5f || settled.sharpestTurn > Mathf.Max(MaxTurn, c.sharpestTurn)) continue;
+            bool ok = true;
+            for (int j = 0; j < picked.Count && ok; j++)
+            {
+                if (j == i) continue;
+                RouteChoice p = picked[j];
+                if (Mathf.Abs(settled.seconds - p.seconds) < gap * 0.5f || !Different(settled.cells, p.cells, from, to, endCells, sameCells)) ok = false;
+            }
+            if (!ok) continue;
+            settled.side = Side(settled.cells, from, along);
+            picked[i] = settled;
+        }
     }
 
     // Forest: how much slower route a may be than the faster route b, from how far a ever gets from b
