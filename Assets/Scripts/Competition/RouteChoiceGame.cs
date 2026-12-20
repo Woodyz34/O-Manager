@@ -266,6 +266,18 @@ public class RouteChoiceView : MonoBehaviour
         for (int k = 0; k <= legs; k++) picks[k] = -2;
         Vector2Int[] cells = new Vector2Int[legs + 1];
         for (int k = 0; k <= legs; k++) cells[k] = manager.WorldToGridPositionCentered(manager.controlPoints[k].position);
+        // Where the controls really are, in grid coordinates (cell middles on whole numbers): the 2 m routes run to them
+        Vector2[] spots = new Vector2[legs + 1];
+        float gridHalfW = manager.speedGrid2D.GetLength(1) * manager.cellSize / 2f, gridHalfH = manager.speedGrid2D.GetLength(0) * manager.cellSize / 2f;
+        for (int k = 0; k <= legs; k++)
+        {
+            Vector3 at = manager.controlPoints[k].position;
+            Vector2 spot = new Vector2((at.x + gridHalfW) / manager.cellSize - 0.5f, (at.y + gridHalfH) / manager.cellSize - 0.5f);
+            // (never outside the control's own cell)
+            spot.x = Mathf.Clamp(spot.x, cells[k].x - 0.5f, cells[k].x + 0.5f);
+            spot.y = Mathf.Clamp(spot.y, cells[k].y - 0.5f, cells[k].y + 0.5f);
+            spots[k] = spot;
+        }
         RouteChoiceGenerator generator = new RouteChoiceGenerator(manager.speedGrid2D, manager.slopeFactors, manager.cellSize,
             agent.originalBaseSpeed * TerrainSpeedModel.RaceSpeedScale(), PackRunning.GameSecondsPerSecond,
             CourseLoader.LoadedMap != null ? CourseLoader.LoadedMap.IsSprint : manager.cellSize / MapDefinition.WorldUnitsPerMeter < 5f)
@@ -286,7 +298,7 @@ public class RouteChoiceView : MonoBehaviour
                 try
                 {
                     int seed = k * 7919 + cells[k - 1].x * 104729 + cells[k - 1].y * 1299709 + cells[k].x * 31 + cells[k].y;
-                    made = generator.Make(k, cells[k - 1], cells[k], seed);
+                    made = generator.Make(k, cells[k - 1], cells[k], seed, spots[k - 1], spots[k]);
                 }
                 catch (System.Exception e)
                 {
