@@ -1250,6 +1250,7 @@ public class RouteChoiceGenerator
     const float OpenIdeaShare = 0.4f;   // ... or on open land and fields
     const float IdeaGround = 1.12f;     // or the ground of one's own part is this much quicker on average
     const float GoRoundShare = 0.2f;    // this share of the ground between two choices is something to go round
+    const float RoundSpeed = 0.8f;      // a cell this slow (any green, marsh, rough open land, water) is something to go round
     const float HillFactor = 0.5f;      // a cell this slow uphill (about 16 %) in some direction is part of a hill
 
     bool SameIdea(List<Vector2Int> a, List<Vector2Int> b, float sameCells)
@@ -1307,7 +1308,7 @@ public class RouteChoiceGenerator
                 for (int x = x0; x <= x1; x++)
                 {
                     inside++;
-                    if (speed[y, x] <= ObstacleSpeed) { round.Add(new Vector2Int(x, y)); continue; }
+                    if (speed[y, x] <= RoundSpeed) { round.Add(new Vector2Int(x, y)); continue; }
                     for (int d = 0; d < 8; d++)
                     {
                         if (slopes[d] != null && slopes[d][y, x] < HillFactor) { round.Add(new Vector2Int(x, y)); break; }
