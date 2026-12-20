@@ -322,6 +322,166 @@ public class FineGround
     // ---- For the loaded race ----
 
     static FineGround cached;
+    // ---- Lines on the exact path (2026-12-20, Anders: "strecket är inte helt på stigen, någon meter ifrån") ----
+    // A route searched in 2 m cells runs through the cells a path covers, so its line can lie a metre or so beside the
+    // path as drawn on the map, and a straight piece of it cuts the path's bends. Where a route runs along a road or a
+    // path, its line is moved onto the map's own line of that road or path; where it leaves or joins one, it goes
+    // straight from the path to where it was going. Only the line is moved: its time stays as searched.
+    const double SnapMeters = 3.0;        // a route this close to a path, running along it, is on it
+    const double SnapAlongMeters = 6.0;   // ... for at least this far (a route crossing a path stays as it was)
+    const double SnapCosine = 0.75;       // ... and running along it: at most about 40 degrees off its direction
+    const double SnapBucket = 25.0;       // metres: the size of the squares the path pieces are filed in
+    const double SnapStep = 1.0;          // metres between the points looked at along a route
+    const double SnapKeep = 0.25;         // metres: a point the line can do without is left out (Douglas-Peucker)
+
+    Dictionary<long, List<int>> wayBuckets;     // path pieces by square: index into wayPieces (4 floats a piece)
+    List<double> wayPieces;
+
+    static long BucketKey(long x, long y) => (x << 32) ^ (y & 0xFFFFFFFFL);
+
+    void FileWays()
+    {
+        var pieces = new List<double>();
+        var buckets = new Dictionary<long, List<int>>();
+        foreach (WorldLine line in lines)
+        {
+            int k = (int)line.kind & 0x3F;
+            if (mode[k] != Mode.Path || line.kind == WorldLineKind.Stairs) continue;
+            for (int i = 0; i + 3 < line.xy.Length; i += 2)
+            {
+                double ae = line.xy[i], an = line.xy[i + 1], be = line.xy[i + 2], bn = line.xy[i + 3];
+                if (ae == be && an == bn) continue;
+                int index = pieces.Count / 4;
+                pieces.Add(ae); pieces.Add(an); pieces.Add(be); pieces.Add(bn);
+                long x0 = (long)Math.Floor((Math.Min(ae, be) - SnapMeters) / SnapBucket), x1 = (long)Math.Floor((Math.Max(ae, be) + SnapMeters) / SnapBucket);
+                long y0 = (long)Math.Floor((Math.Min(an, bn) - SnapMeters) / SnapBucket), y1 = (long)Math.Floor((Math.Max(an, bn) + SnapMeters) / SnapBucket);
+                for (long y = y0; y <= y1; y++)
+                    for (long x = x0; x <= x1; x++)
+                    {
+                        long key = BucketKey(x, y);
+                        if (!buckets.TryGetValue(key, out List<int> list)) buckets[key] = list = new List<int>();
+                        list.Add(index);
+                    }
+            }
+        }
+        wayPieces = pieces;
+        wayBuckets = buckets;
+    }
+
+    // The nearest point on a path within SnapMeters that runs about along (de, dn) (a unit direction), or false
+    bool OnWay(double e, double n, double de, double dn, out double se, out double sn)
+    {
+        se = e; sn = n;
+        if (!wayBuckets.TryGetValue(BucketKey((long)Math.Floor(e / SnapBucket), (long)Math.Floor(n / SnapBucket)), out List<int> list)) return false;
+        double best = SnapMeters * SnapMeters;
+        bool found = false;
+        foreach (int i in list)
+        {
+            double ae = wayPieces[i * 4], an = wayPieces[i * 4 + 1], be = wayPieces[i * 4 + 2], bn = wayPieces[i * 4 + 3];
+            double ue = be - ae, un = bn - an, len2 = ue * ue + un * un;
+            double t = Math.Max(0.0, Math.Min(1.0, ((e - ae) * ue + (n - an) * un) / len2));
+            double pe = ae + ue * t, pn = an + un * t, d2 = (pe - e) * (pe - e) + (pn - n) * (pn - n);
+            if (d2 >= best) continue;
+            double along = Math.Abs(ue * de + un * dn) / Math.Sqrt(len2);
+            if (along < SnapCosine) continue;
+            best = d2; se = pe; sn = pn; found = true;
+        }
+        return found;
+    }
+
+    // The line of a route (10 m grid coordinates, cell middles on whole numbers) with the parts that run along a road
+    // or path moved onto it. values: one for each piece of the line (or null); valuesOut: the same for the new line's
+    // pieces. The line as it was when no part runs along a path.
+    public List<UnityEngine.Vector2> OnWays(List<UnityEngine.Vector2> grid, List<float> values, out List<float> valuesOut)
+    {
+        valuesOut = values;
+        if (grid == null || grid.Count < 2) return grid;
+        if (wayBuckets == null) lock (this) { if (wayBuckets == null) FileWays(); }
+        if (wayPieces.Count == 0) return grid;
+        // The line in map metres, every SnapStep, with the piece each point is on
+        var e = new List<double>(); var n = new List<double>(); var piece = new List<int>(); var keep = new List<bool>();
+        for (int i = 0; i + 1 < grid.Count; i++)
+        {
+            double ae = gridE + (grid[i].x + 0.5) * coarseMeters, an = gridN + (grid[i].y + 0.5) * coarseMeters;
+            double be = gridE + (grid[i + 1].x + 0.5) * coarseMeters, bn = gridN + (grid[i + 1].y + 0.5) * coarseMeters;
+            int steps = Math.Max(1, (int)Math.Ceiling(Math.Sqrt((be - ae) * (be - ae) + (bn - an) * (bn - an)) / SnapStep));
+            for (int s = 0; s < steps; s++)
+            {
+                double t = (double)s / steps;
+                e.Add(ae + (be - ae) * t); n.Add(an + (bn - an) * t); piece.Add(i); keep.Add(s == 0);
+            }
+        }
+        e.Add(gridE + (grid[grid.Count - 1].x + 0.5) * coarseMeters); n.Add(gridN + (grid[grid.Count - 1].y + 0.5) * coarseMeters);
+        piece.Add(grid.Count - 2); keep.Add(true);
+        int count = e.Count;
+        var se = new double[count]; var sn = new double[count]; var on = new bool[count];
+        for (int k = 1; k + 1 < count; k++)   // the ends stay where they are: at the controls
+        {
+            double de = e[k + 1] - e[k - 1], dn = n[k + 1] - n[k - 1], d = Math.Sqrt(de * de + dn * dn);
+            if (d < 1e-6) continue;
+            on[k] = OnWay(e[k], n[k], de / d, dn / d, out se[k], out sn[k]);
+        }
+        // Only runs along a path at least SnapAlongMeters long
+        bool moved = false;
+        for (int k = 0; k < count;)
+        {
+            if (!on[k]) { k++; continue; }
+            int j = k;
+            while (j + 1 < count && on[j + 1]) j++;
+            if ((j - k) * SnapStep >= SnapAlongMeters)
+            {
+                for (int m = k; m <= j; m++) { e[m] = se[m]; n[m] = sn[m]; keep[m] = false; }
+                moved = true;
+            }
+            k = j + 1;
+        }
+        if (!moved) return grid;
+        // The points the line needs (the old corners off the paths, and enough of the paths' bends)
+        var need = new bool[count];
+        need[0] = need[count - 1] = true;
+        for (int k = 0; k < count; k++) if (keep[k] && (k == 0 || !on[k - 1] || !on[k])) need[k] = true;
+        Simplify(e, n, need, 0, count - 1);
+        var line = new List<UnityEngine.Vector2>();
+        List<float> outValues = values != null ? new List<float>() : null;
+        int last = 0;
+        for (int k = 0; k < count; k++)
+        {
+            if (!need[k]) continue;
+            // (a new piece has the value of the old piece it starts on)
+            if (line.Count > 0 && outValues != null) outValues.Add(values[Math.Min(values.Count - 1, Math.Max(0, piece[last]))]);
+            last = k;
+            line.Add(new UnityEngine.Vector2((float)((e[k] - gridE) / coarseMeters - 0.5), (float)((n[k] - gridN) / coarseMeters - 0.5)));
+        }
+        valuesOut = outValues;
+        return line;
+    }
+
+    // Douglas-Peucker between points a and b (both needed): marks the points that keep the line within SnapKeep
+    static void Simplify(List<double> e, List<double> n, bool[] need, int a, int b)
+    {
+        var stack = new Stack<KeyValuePair<int, int>>();
+        stack.Push(new KeyValuePair<int, int>(a, b));
+        while (stack.Count > 0)
+        {
+            var part = stack.Pop();
+            int i0 = part.Key, i1 = part.Value;
+            if (i1 - i0 < 2) continue;
+            double ue = e[i1] - e[i0], un = n[i1] - n[i0], len = Math.Sqrt(ue * ue + un * un);
+            double worst = -1.0; int at = -1;
+            for (int k = i0 + 1; k < i1; k++)
+            {
+                double d = len < 1e-9 ? Math.Sqrt((e[k] - e[i0]) * (e[k] - e[i0]) + (n[k] - n[i0]) * (n[k] - n[i0]))
+                                      : Math.Abs((e[k] - e[i0]) * un - (n[k] - n[i0]) * ue) / len;
+                if (need[k]) { at = k; worst = double.MaxValue; break; }
+                if (d > worst) { worst = d; at = k; }
+            }
+            if (at < 0 || worst <= SnapKeep) continue;
+            need[at] = true;
+            stack.Push(new KeyValuePair<int, int>(i0, at));
+            stack.Push(new KeyValuePair<int, int>(at, i1));
+        }
+    }
+
     static object cachedGrid;
 
     // The fine ground of the loaded map, made once per grid; null for sprint maps, maps without a world layer, or
