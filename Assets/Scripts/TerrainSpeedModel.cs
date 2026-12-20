@@ -20,7 +20,7 @@ using UnityEngine;
 //   largest gain around -9 %. So the gain grows to a peak and then turns into a loss, and the ground decides how early:
 //     road or path (grid speed above 1):   +15 % at -10 %, back to flat speed at -20 %
 //     runnable forest or open land (1):     +8 % at  -7 %, back to flat speed at -14 %
-//     slow forest, thickets (below 1):      +4 % at  -5 %, back to flat speed at -10 %
+//     slow forest, thickets (below 1):      no gain at all, flat speed down to -10 % (2026-12-20; was +4 % at -5 %)
 //   Steeper than that, every extra percent of gradient costs speed, fastest in rough forest, and very steep slopes
 //   end at a quarter of the flat speed.
 // The ground's own slowness (forest, thicket, marsh) is still the grid's base speed; this factor is multiplied on top.
@@ -121,7 +121,7 @@ public static class TerrainSpeedModel
         }
         else
         {
-            peakGain = 0.04f; peakGradient = 0.05f; falloff = 3.0f;   // slow forest
+            peakGain = 0f; peakGradient = 0.05f; falloff = 3.0f;      // slow forest: no quicker downhill (2026-12-20, Anders: in green nobody gets up speed)
         }
 
         float u = down / peakGradient;
