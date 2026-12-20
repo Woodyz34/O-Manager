@@ -44,6 +44,7 @@ public class AICoursePanel : MonoBehaviour
             lengthKm = LastSettings.lengthKm,
             controls = LastSettings.controls,
             barriers = LastSettings.barriers,
+            barrierLevel = LastSettings.barrierLevel,
             region = LastSettings.region,
             seed = Environment.TickCount,
             progress = progress
@@ -60,6 +61,9 @@ public class AICoursePanel : MonoBehaviour
     const string MapPref = "AICourse.Map";
     const string BarriersPref = "AICourse.Barriers";
     bool barriers = true;
+    const string BarrierLevelPref = "AICourse.BarrierLevel";
+    int barrierLevel = 1;   // 1 a few, 2 medium, 3 many, 4 extreme (SprintBarriers)
+    static readonly string[] BarrierLevelNames = { "", "A few", "Medium", "Many", "Extreme" };
     // The area drawn on each map this session (none: the whole map, the default)
     static readonly Dictionary<string, List<CoursePoint>> regions = new Dictionary<string, List<CoursePoint>>();
     List<CoursePoint> region;
@@ -261,11 +265,16 @@ public class AICoursePanel : MonoBehaviour
     Button barriersRow;
     Image barriersBox;
     TextMeshProUGUI barriersMark;
+    TextMeshProUGUI barriersText;
+    TextMeshProUGUI barrierLevelText;
+    Slider barrierLevelSlider;
 
-    // Sprint only: a tick box for out-of-bounds barriers that close the obvious straight way on some legs
+    // Sprint only: a tick box for barrier lines that close the obvious straight way on some legs. Ticked, a slider
+    // beside it says how many: a few, medium, many or extreme (2026-12-20, Anders)
     void BuildBarriersRow(RectTransform parent)
     {
         barriers = PlayerPrefs.GetInt(BarriersPref, 1) == 1;
+        barrierLevel = Mathf.Clamp(PlayerPrefs.GetInt(BarrierLevelPref, 1), 1, SprintBarriers.MaxLevel);
         Image tile = CourseUI.Panel("Barriers", parent, CourseUI.Soft);
         CourseUI.Size(tile, 48);
         barriersRow = tile.gameObject.AddComponent<Button>();
@@ -285,11 +294,27 @@ public class AICoursePanel : MonoBehaviour
         outline.effectDistance = new Vector2(2, -2);
         barriersMark = CourseUI.Text("Mark", barriersBox.transform, "", 22, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Stretch(barriersMark.rectTransform);
-        TextMeshProUGUI text = CourseUI.Text("Text", tile.transform, "<b>Barriers</b>  <size=18><color=#5B7563>close the obvious straight way on some legs</color></size>", 22, CourseUI.Ink);
+        TextMeshProUGUI text = CourseUI.Text("Text", tile.transform, "", 22, CourseUI.Ink);
         CourseUI.Stretch(text.rectTransform, 56, 8, 4, 4);
         text.alignment = TextAlignmentOptions.MidlineLeft;
         text.richText = true;
         text.raycastTarget = false;
+        barriersText = text;
+        // How many: the name of the level and a slider with four steps, on the right of the tile
+        barrierLevelText = CourseUI.Text("Level", tile.transform, "", 20, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
+        CourseUI.Place(barrierLevelText.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-232, 0), new Vector2(100, 40));
+        barrierLevelText.raycastTarget = false;
+        barrierLevelSlider = CourseUI.SliderControl("How many", tile.transform, 1, SprintBarriers.MaxLevel, barrierLevel, true, v =>
+        {
+            if (busy) { barrierLevelSlider.SetValueWithoutNotify(barrierLevel); return; }
+            barrierLevel = Mathf.Clamp(Mathf.RoundToInt(v), 1, SprintBarriers.MaxLevel);
+            PlayerPrefs.SetInt(BarrierLevelPref, barrierLevel);
+            ShowBarriers();
+        });
+        CourseUI.Place((RectTransform)barrierLevelSlider.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-12, 0), new Vector2(200, 40));
+        // A click on the slider is the slider's: it must not reach the tile and untick the barriers
+        barrierLevelSlider.gameObject.AddComponent<KeepClick>();
+        HoverTip.Add(barrierLevelSlider, "How many barriers: a few, medium, many or extreme. More barriers make the ways more winding. Extreme fills the map with them and can take a few minutes to lay.");
         ShowBarriers();
     }
 
@@ -299,6 +324,18 @@ public class AICoursePanel : MonoBehaviour
         barriersRow.gameObject.SetActive(kind == CourseGenerator.Kind.Sprint);
         barriersBox.color = barriers ? CourseUI.Forest : Color.white;
         barriersMark.text = barriers ? "X" : "";
+        if (barriersText != null)
+        {
+            barriersText.text = barriers ? "<b>Barriers</b>"
+                                         : "<b>Barriers</b>  <size=18><color=#5B7563>close the obvious straight way on some legs</color></size>";
+        }
+        if (barrierLevelSlider != null)
+        {
+            barrierLevelSlider.gameObject.SetActive(barriers);
+            barrierLevelText.gameObject.SetActive(barriers);
+            barrierLevelSlider.SetValueWithoutNotify(barrierLevel);
+            barrierLevelText.text = BarrierLevelNames[Mathf.Clamp(barrierLevel, 1, SprintBarriers.MaxLevel)];
+        }
     }
 
     // A new map: show only the kinds of course it can have, and forget the course made on the old map
@@ -502,7 +539,7 @@ public class AICoursePanel : MonoBehaviour
         generateButton.interactable = false;
         useButton.interactable = false;
         resultText.color = CourseUI.Ink;
-        resultText.text = kind == CourseGenerator.Kind.Sprint ? (barriers ? "Laying the course and placing barriers to turn dull legs into good route choices..." : "Laying the course and looking for legs with good route choices...") : "Laying the course and checking every leg...";
+        resultText.text = kind == CourseGenerator.Kind.Sprint ? (barriers ? "Laying the course and placing barriers to turn dull legs into good route choices..." + (barrierLevel >= SprintBarriers.MaxLevel ? " Extreme barriers can take a few minutes." : "") : "Laying the course and looking for legs with good route choices...") : "Laying the course and checking every leg...";
 
         // Show the loading bar at once and let two frames draw it before the heavy loading below starts
         progressFill.anchorMax = new Vector2(0f, 1f);
@@ -519,6 +556,7 @@ public class AICoursePanel : MonoBehaviour
             lengthKm = lengthKm,
             controls = controls,
             barriers = barriers && kind == CourseGenerator.Kind.Sprint,
+            barrierLevel = barrierLevel,
             region = region,
             seed = Environment.TickCount,
             progress = new CourseGenerator.Progress()
@@ -553,9 +591,16 @@ public class AICoursePanel : MonoBehaviour
     void Use()
     {
         if (generated == null) return;
-        LastSettings = new CourseGenerator.Settings { kind = kind, lengthKm = lengthKm, controls = controls, barriers = barriers && kind == CourseGenerator.Kind.Sprint, region = region };
+        LastSettings = new CourseGenerator.Settings { kind = kind, lengthKm = lengthKm, controls = controls, barriers = barriers && kind == CourseGenerator.Kind.Sprint, barrierLevel = barrierLevel, region = region };
         lastMap = map;
         gameObject.SetActive(false);
         onUse?.Invoke(generated);
     }
+}
+
+// Takes the click on a control that lies on a clickable tile (the barrier slider on the Barriers tile), so the tile's
+// own button does not get it too
+public class KeepClick : MonoBehaviour, UnityEngine.EventSystems.IPointerClickHandler
+{
+    public void OnPointerClick(UnityEngine.EventSystems.PointerEventData eventData) { }
 }
