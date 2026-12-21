@@ -1621,6 +1621,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             if (!RaceCountdown.Busy) BeginGameLocally();
             return;
         }
+        CountdownLook.Begin(GetComponent<AgentMovement>());
         RaceCountdown.Run(this, BeginGameLocally);
     }
 
@@ -1634,6 +1635,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             WaitScreen.SetActive(false);
         }
         agent.WaitingForAllPlayersToChooseRunner = false;
+        CountdownLook.Go();
         if (RelayRace.Active != null)
         {
             RelayRace.Active.StartFirstLeg(agent);

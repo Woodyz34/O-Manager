@@ -32,6 +32,7 @@ public class SprintBarriers
     readonly float MaxSlowdown;                // the leg at most this much slower than its straight way was (1.6 at level 1)
     readonly float MaxMiddleSlowdown;          // the same when an obvious middle or fastest way is closed too
     const float SkirtMeters = 5f;              // the route choices keep this far from a barrier: they go round the houses, not round its end
+    const float LineWallMeters = 0.6f;         // a barrier's end past a wall drawn as a line
     const int MinWallCells = 12;               // a barrier ends on something big (a house, a plot, a fence), not a tree or a boulder
     readonly float OtherLegSlack;              // a leg the barrier was not for may get at most this much slower (unless it gets a close choice)
     readonly int MaxPerLeg;                    // barriers that close the fastest way, one after the other, on one leg (4 at level 1)
@@ -121,7 +122,11 @@ public class SprintBarriers
 
     // Asked now and then: true stops the planning at once (the player cancelled)
     public Func<bool> Stop;
-    bool OutOfTime => (Stop != null && Stop()) || (DateTime.UtcNow - started).TotalSeconds > budgetSeconds;
+    // The barriers are placed in the first PlanShare of the time; the rest is for taking away the ones that came to do
+    // nothing (Prune). Before, Prune came after the whole time, for up to half as long again (2026-12-21, Anders: the
+    // course was still being made after the time shown had run out)
+    bool OutOfTime => (Stop != null && Stop()) || (DateTime.UtcNow - started).TotalSeconds > budgetSeconds * PlanShare;
+    const double PlanShare = 0.85;
 
     // The barriers for a course: points = start, controls and finish as grid cells
     public List<Barrier> Plan(List<Vector2Int> points)
@@ -151,6 +156,8 @@ public class SprintBarriers
             return Vector2.Distance(points[b - 1], points[b]).CompareTo(Vector2.Distance(points[a - 1], points[a]));
         });
 
+        DateTime phase = started;
+        Phase("first measure", ref phase, 0);
         foreach (int k in order)
         {
             if (OutOfTime || kept.Count >= MaxBarriers) break;
@@ -162,6 +169,7 @@ public class SprintBarriers
         // Still short of the number wanted: more barriers that change the map without spoiling any leg
         // Many and extreme: again and again, since every barrier kept sends the runners along new streets with new
         // passages to close, until a round keeps none
+        Phase("legs", ref phase, kept.Count);
         for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
         {
             int before = kept.Count;
@@ -172,13 +180,24 @@ public class SprintBarriers
         // closed more (the runners no longer come near it), so each is opened again on its own and taken away
         // when no leg's choices change. On every level: barriers behind barriers that change nothing only clutter the
         // map (Anders 2026-12-20, extreme on ML test: a whole block of them round control 1)
+        Phase("fill", ref phase, kept.Count);
         Prune(points, state, kept);
+        Phase("prune", ref phase, kept.Count);
         FunAfter = 0;
         for (int k = 1; k <= legs; k++) if (state[k].Fun(close)) FunAfter++;
         return kept;
     }
 
     int goal;
+    // Where the time goes (written to the log): route choice searches of a whole leg, and the time they took
+    int measures;
+    double measureSeconds;
+    void Phase(string name, ref DateTime since, int before)
+    {
+        DateTime now = DateTime.UtcNow;
+        Log.Add($"time: {name} {(now - since).TotalSeconds:0.0} s, {measures} leg searches so far ({measureSeconds:0.0} s), barriers {before}");
+        since = now;
+    }
 
     // How many barriers a course with this many controls should get at a level
     public static int Wanted(int controls, int level = 1)
@@ -249,6 +268,8 @@ public class SprintBarriers
                 // Many and extreme: the ways far out from the straight line count more (Anders 2026-12-20: the
                 // choices near the line are the ones everybody sees; close the middle and send them out wide)
                 if (level >= 3) score += (level - 2) * 3f * Wide(after, legCells);
+                // ... and one choice left and one right beats two on the same side (Anders 2026-12-21)
+                if (level >= 3 && fun && after.leftRight) score += (level - 2) * 2f;
                 candidates.Add((gap, after, score));
             }
             // The best passage that leaves the other legs as good as they are: one that spoils the next leg is passed
@@ -344,7 +365,10 @@ public class SprintBarriers
                 if (Mathf.Max(p.seconds, q.seconds) > original.fastest * MaxSlowdown) continue;
                 float spread = Mathf.Abs(p.side - q.side) / legCells;
                 float wide = (Mathf.Abs(p.side) + Mathf.Abs(q.side)) / legCells;
-                pairs.Add((p, q, spread + wide));
+                // One left and one right of the straight line first (2026-12-21, Anders: two choices on the same side
+                // run close together and it is plain which is faster; left against right is hard to judge)
+                float sides = p.side * q.side < 0f ? 1f : 0f;
+                pairs.Add((p, q, spread + wide + sides));
             }
         pairs.Sort((x, y) => y.score.CompareTo(x.score));
         for (int t = 0; t < pairs.Count && t < LabyrinthPairs && !OutOfTime; t++)
@@ -371,7 +395,7 @@ public class SprintBarriers
                 // Close it where it leaves the kept ways (a passage away from them)
                 Gap pick = null;
                 // (the whole way, up to the controls' own room: it may leave the kept ways early)
-                foreach (Gap gap in FindGaps(fastest.cells, points, 0f))
+                foreach (Gap gap in FindGaps(fastest.cells, points, 0f, LabyrinthRoomMeters))
                 {
                     int gx = Mathf.FloorToInt(gap.centre.x), gy = Mathf.FloorToInt(gap.centre.y);
                     if (keep.Contains(gy * cols + gx) || TooClose(gap, kept, placed)) continue;
@@ -382,7 +406,7 @@ public class SprintBarriers
                 {
                     if (Verbose)
                     {
-                        List<Gap> all = FindGaps(fastest.cells, points, 0f);
+                        List<Gap> all = FindGaps(fastest.cells, points, 0f, LabyrinthRoomMeters);
                         int inKeep = 0, near = 0;
                         foreach (Gap gap in all)
                         {
@@ -432,8 +456,9 @@ public class SprintBarriers
         return false;
     }
 
-    const int MaxWays = 10;          // ways into a control looked for (AllWays)
-    const int LabyrinthPairs = 6;    // pairs of ways tried as the two kept open
+    const int MaxWays = 20;          // ways into a control looked for (AllWays; Anders 2026-12-21: 20, not 10)
+    const int LabyrinthPairs = 8;    // pairs of ways tried as the two kept open
+    const float LabyrinthRoomMeters = 12f;   // a labyrinth may close alleys this near a control (the end of a leg too)
     const int MaxLabyrinth = 14;     // barriers for one labyrinth at most
 
     // How many barriers a leg should get: more on long legs (one per 100 m, at least 1), times the level, at most MaxPerLeg
@@ -538,7 +563,8 @@ public class SprintBarriers
         DateTime pruneStart = DateTime.UtcNow;
         for (int b = kept.Count - 1; b >= 0; b--)
         {
-            if ((DateTime.UtcNow - pruneStart).TotalSeconds > budgetSeconds * 0.5 || (Stop != null && Stop())) break;
+            if ((DateTime.UtcNow - started).TotalSeconds > budgetSeconds && (DateTime.UtcNow - pruneStart).TotalSeconds > budgetSeconds * (1.0 - PlanShare)) break;
+            if (Stop != null && Stop()) break;
             Barrier barrier = kept[b];
             // The cells this barrier closed, opened again (to the speed they had before any barrier)
             if (mark == null)
@@ -734,8 +760,11 @@ public class SprintBarriers
     {
         LegState s = new LegState();
         RouteChoiceLeg made = null;
+        DateTime t0 = DateTime.UtcNow;
         try { made = generator.Make(k, points[k - 1], points[k], k * 7919 + points[k - 1].x * 31 + points[k].y); }
         catch (Exception) { made = null; }
+        measures++;
+        measureSeconds += (DateTime.UtcNow - t0).TotalSeconds;
         if (made != null && made.choices.Count >= 2)
         {
             s.choices = made.choices;
@@ -864,7 +893,7 @@ public class SprintBarriers
     }
 
     // Narrow passages along a route (in its middle part, away from the controls), narrowest first
-    List<Gap> FindGaps(List<Vector2Int> route, List<Vector2Int> points, float ends = 0.15f)
+    List<Gap> FindGaps(List<Vector2Int> route, List<Vector2Int> points, float ends = 0.15f, float roomMeters = ControlRoomMeters)
     {
         List<Gap> found = new List<Gap>();
         if (route == null || route.Count < 8) return found;
@@ -872,7 +901,7 @@ public class SprintBarriers
         int look = Mathf.Max(1, Mathf.RoundToInt(4f / cellMeters));
         int every = Mathf.Max(1, Mathf.RoundToInt(2f / cellMeters));
         float maxCells = MaxGapMeters / cellMeters;
-        float controlRoom = ControlRoomMeters / cellMeters;
+        float controlRoom = roomMeters / cellMeters;
         int first = Mathf.RoundToInt(route.Count * ends), last = Mathf.RoundToInt(route.Count * (1f - ends));
         for (int i = Mathf.Max(first, look); i <= Mathf.Min(last, route.Count - 1 - look); i += every)
         {
@@ -886,17 +915,18 @@ public class SprintBarriers
             Vector2 along = ((Vector2)(route[i + look] - route[i - look])).normalized;
             if (along.sqrMagnitude < 0.5f) continue;
             Vector2 normal = new Vector2(-along.y, along.x);
-            float right = Wall(p, normal, maxCells), left = Wall(p, -normal, maxCells);
+            float right = Wall(p, normal, maxCells, out bool rightLine), left = Wall(p, -normal, maxCells, out bool leftLine);
             if (right < 0f || left < 0f) continue;
             float width = right + left;
             if (width > maxCells || width * cellMeters < MinGapMeters) continue;
             // Centred in the passage
             Vector2 a = p + normal * right, b = p - normal * left;
-            if (!BigWall(p + normal * right) || !BigWall(p - normal * left)) continue;
+            if ((!rightLine && !BigWall(p + normal * right)) || (!leftLine && !BigWall(p - normal * left))) continue;
             Vector2 centre = (a + b) / 2f;
-            float into = IntoWallMeters / cellMeters;
-            // A line across the passage, from inside one wall to inside the other
-            List<Vector2> corners = new List<Vector2> { a + normal * into, b - normal * into };
+            float into = IntoWallMeters / cellMeters, onto = LineWallMeters / cellMeters;
+            // A line across the passage, from inside one wall to inside the other (just over a wall drawn as a line:
+            // the ground behind it may be a street of its own)
+            List<Vector2> corners = new List<Vector2> { a + normal * (rightLine ? onto : into), b - normal * (leftLine ? onto : into) };
             if (snap != null) for (int c = 0; c < corners.Count; c++) corners[c] = snap(corners[c]);
             found.Add(new Gap { centre = centre, normal = normal, along = along, width = width, corners = corners, a = a, b = b });
         }
@@ -913,16 +943,27 @@ public class SprintBarriers
         return spread;
     }
 
-    // How far (in cells) from p along dir the first closed cell is, or -1 when there is none within max
-    float Wall(Vector2 p, Vector2 dir, float max)
+    // How far (in cells) from p along dir the first closed cell, or wall drawn as a line, is; -1 when there is none
+    // within max. Walls, fences and house edges are lines on maps imported since 2026-12-02 (GridSteps), not closed
+    // cells: a passage between two of them is a passage too (2026-12-21, Anders on ML test: barriers before the passage
+    // instead of in it; the passage itself was not found)
+    float Wall(Vector2 p, Vector2 dir, float max, out bool line)
     {
+        line = false;
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        GridSteps steps = GridSteps.For(rows, cols);
+        int px = Mathf.FloorToInt(p.x), py = Mathf.FloorToInt(p.y);
         for (float t = 0.25f; t <= max; t += 0.25f)
         {
             Vector2 q = p + dir * t;
             int x = Mathf.FloorToInt(q.x), y = Mathf.FloorToInt(q.y);
             if (x < 0 || y < 0 || x >= cols || y >= rows) return t;
             if (speed[y, x] <= 0.01f) return t;
+            if (steps != null && (x != px || y != py))
+            {
+                if (Mathf.Abs(x - px) <= 1 && Mathf.Abs(y - py) <= 1 && steps.Blocked(px, py, x - px, y - py)) { line = true; return t; }
+                px = x; py = y;
+            }
         }
         return -1f;
     }

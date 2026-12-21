@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -91,5 +92,53 @@ public class RaceCountdown : MonoBehaviour
         AudioClip clip = AudioClip.Create("Start beep " + freq, d.Length, 1, Rate, false);
         clip.SetData(d, 0);
         return clip;
+    }
+}
+
+// The route choice game and route analysis start with the same countdown, but nobody runs in them: while it counts the
+// screen must not look like a race about to start (2026-12-21, Anders: the runner's dot and name at the start, the
+// eraser button top left and a pencil for a mouse pointer). Hidden from just before "Get ready"; at GO route analysis
+// gets them back (its players draw the course), the route choice game keeps them hidden until it ends (RouteChoiceView).
+public static class CountdownLook
+{
+    static readonly List<GameObject> hidden = new List<GameObject>();
+    static bool runnersHidden;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { hidden.Clear(); runnersHidden = false; }
+
+    public static void Begin(AgentMovement agent)
+    {
+        if (!RouteChoiceGame.On && !RouteAnalysis.On) return;
+        if (agent != null && agent.manualPathDrawer != null) agent.manualPathDrawer.timeToDraw = false;
+        RouteCompareView.HideRunners(true);
+        runnersHidden = true;
+        Hide(GameObject.Find("UndoButton"));
+        // The race clock
+        foreach (Text box in UnityEngine.Object.FindObjectsByType<Text>(FindObjectsSortMode.None))
+            if (box.name == "Sekunder" && box.transform.parent != null) Hide(box.transform.parent.gameObject);
+    }
+
+    // At GO
+    public static void Go()
+    {
+        if (RouteChoiceGame.On) return;
+        Restore();
+    }
+
+    // Everything hidden comes back (route analysis at GO, the route choice game when its view goes)
+    public static void Restore()
+    {
+        foreach (GameObject go in hidden) if (go != null) go.SetActive(true);
+        hidden.Clear();
+        if (runnersHidden) RouteCompareView.HideRunners(false);
+        runnersHidden = false;
+    }
+
+    static void Hide(GameObject go)
+    {
+        if (go == null || !go.activeSelf) return;
+        go.SetActive(false);
+        hidden.Add(go);
     }
 }
