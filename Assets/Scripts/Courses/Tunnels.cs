@@ -118,7 +118,7 @@ public static class Tunnels
         houseAreas = null;
         TwoLevels.Register(levels);
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
-            + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed" : ""));
+            + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed, {deckEdges} pairs left as deck edges" : ""));
     }
 
     // The map's house outlines (the world layer's areas), for the tunnels that go under a house (CloseUnderHouses)
@@ -919,12 +919,19 @@ public static class Tunnels
     // each other across a covered passage (no dashed side lines) make a tunnel of their own.
     static void TagTunnels(List<Tunnel> tunnels, List<Tag> tags)
     {
+        deckEdges = 0;
         for (int i = 0; i < tunnels.Count; i++)
         {
             Tunnel t = tunnels[i];
             if (!t.walls || t.a1 == t.b1) continue;
             bool first = MouthAt(tags, t.a1, t.b1, t.a2 - t.a1, out float pastFirst);
             bool last = MouthAt(tags, t.a2, t.b2, t.a1 - t.a2, out float pastLast);
+            // An end in a gap between two tag lines that go on along the same edge (the edge of a deck the tunnel
+            // goes under): that is a mouth too, so the way reaches past the deck's edge. Without it the way stopped
+            // on the deck's edge and who came out of it stood on the deck (ML test 2876,1511, 2026-12-21: from under
+            // the bridge up onto it)
+            if (!first && GapMouth(tags, (t.a1 + t.b1) / 2f)) first = true;
+            if (!last && GapMouth(tags, (t.a2 + t.b2) / 2f)) last = true;
             if (!first && !last) continue;
             t.tagged = true;
             // Reach a little past the tags, so the way goes right through the cells they close
@@ -963,6 +970,15 @@ public static class Tunnels
                 bestApart = apart;
             }
             if (best < 0) continue;
+            // Both lines go on along the same line past a short gap: they are the two edges of a deck or a bridge
+            // with the road running along between them, not the mouths of a passage under it (ML test 2880,1510,
+            // Anders 2026-12-21: the road on the bridge is the top level; ways made across the bridge from one edge
+            // to the other opened holes in its edges, and the route came up onto the bridge from under it)
+            if (GoesOn(tags, i) && GoesOn(tags, best))
+            {
+                deckEdges++;
+                continue;
+            }
             Tag other = tags[best];
             Vector2 b1 = other.from, b2 = other.to;
             if (Vector2.Distance(a.from, b1) > Vector2.Distance(a.from, b2)) { Vector2 s = b1; b1 = b2; b2 = s; }
@@ -975,6 +991,51 @@ public static class Tunnels
             tags[best] = other;
         }
     }
+
+    // Whether the ends of two tag lines lie close to this point (on either side of it): a tunnel's end in the gap
+    // between them
+    static bool GapMouth(List<Tag> tags, Vector2 end)
+    {
+        int near = 0;
+        foreach (Tag tag in tags)
+            if (Vector2.Distance(tag.from, end) < GapMouthMeters || Vector2.Distance(tag.to, end) < GapMouthMeters) near++;
+        return near >= 2;
+    }
+
+    const float GapMouthMeters = 3f;
+
+    static int deckEdges;   // facing tag lines left as the edges of a deck (GoesOn), for the log
+
+    // Whether another tag line goes on from one of this one's ends along the same line (within GoOnGap, its direction
+    // within 15 degrees and off the line by at most 1 m)
+    static bool GoesOn(List<Tag> tags, int i)
+    {
+        Tag a = tags[i];
+        float la = Vector2.Distance(a.from, a.to);
+        if (la < 0.01f) return false;
+        Vector2 u = (a.to - a.from) / la;
+        for (int j = 0; j < tags.Count; j++)
+        {
+            if (j == i) continue;
+            Tag b = tags[j];
+            float lb = Vector2.Distance(b.from, b.to);
+            if (lb < 1.5f) continue;
+            Vector2 v = (b.to - b.from) / lb;
+            if (Mathf.Abs(Vector2.Dot(u, v)) < 0.966f) continue;
+            float gap = Mathf.Min(Mathf.Min(Vector2.Distance(a.from, b.from), Vector2.Distance(a.from, b.to)),
+                                  Mathf.Min(Vector2.Distance(a.to, b.from), Vector2.Distance(a.to, b.to)));
+            if (gap > GoOnGap) continue;
+            // On the same line: b's middle off a's line by at most 1 m, and beyond a's end, not beside it
+            Vector2 mid = (b.from + b.to) / 2f - a.from;
+            float off = Mathf.Abs(mid.x * u.y - mid.y * u.x);
+            float along = Vector2.Dot(mid, u);
+            if (off > 1f || (along > 0f && along < la)) continue;
+            return true;
+        }
+        return false;
+    }
+
+    const float GoOnGap = 4f;
 
     // A tag line across the end of a tunnel (from side line point p to side line point q, the tunnel going on
     // 'inward' from there). past = how far beyond the end, outward, the tag line lies.
