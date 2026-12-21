@@ -74,6 +74,7 @@ public static class Tunnels
         var tagShut = new HashSet<Vector2Int>();
         var tagLine = new Dictionary<Vector2Int, (Vector2, Vector2)>();
         int shut = tags.Count > 0 ? CloseTags(map, speed, tags, tagShut, tagLine) : 0;
+        int tied = tags.Count > 0 ? TieTagEnds(map, speed, tags) : 0;
         int opened = 0;
         TwoLevels levels = new TwoLevels(speed.GetLength(0), speed.GetLength(1));
         houseAreas = HouseAreas(gridName);
@@ -118,7 +119,7 @@ public static class Tunnels
         houseAreas = null;
         TwoLevels.Register(levels);
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
-            + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed, {deckEdges} pairs left as deck edges" : ""));
+            + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed, {deckEdges} pairs left as deck edges, {tied} tag ends tied to walls" : ""));
     }
 
     // The map's house outlines (the world layer's areas), for the tunnels that go under a house (CloseUnderHouses)
@@ -1115,6 +1116,61 @@ public static class Tunnels
             shut++;
         }
         return shut;
+    }
+
+    // A level edge that stops just short of a wall (2026-12-21, Anders on the ML test map: a route on the street went up
+    // onto the bridge through a 0.7 m gap between the end of the deck's tag line and the impassable wall beside it; the
+    // only way up is the long way round). Where a wall crosses the tag line carried on TieMeters past its end, the steps
+    // across that piece are blocked too, so the edge meets the wall. A wall is a blocked step, between the spots of two
+    // cells, so it can lie up to a cell beyond the wall's own line: it is looked for that much further out.
+    const float TieMeters = 1.2f;
+
+    static int TieTagEnds(MapDefinition map, float[,] speed, List<Tag> tags)
+    {
+        int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        GridSteps steps = GridSteps.For(rows, cols);
+        if (steps == null) return 0;
+        float cell = Mathf.Max(0.5f, map.gridSize);
+        float reach = TieMeters / cell, look = reach + 1f;
+        Vector2 Spot(int x, int y) => new Vector2(x + 0.5f, y + 0.5f) + steps.Offset(x, y);
+        float Side(Vector2 a, Vector2 b, Vector2 c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        var crossing = new List<(int x, int y, int dx, int dy)>();
+        int tied = 0;
+        foreach (Tag tag in tags)
+        {
+            if (tag.points == null || tag.points.Length < 2) continue;
+            for (int end = 0; end < 2; end++)
+            {
+                Vector2 p = CellF(map, cols, rows, end == 0 ? tag.points[0] : tag.points[tag.points.Length - 1]);
+                Vector2 before = CellF(map, cols, rows, end == 0 ? tag.points[1] : tag.points[tag.points.Length - 2]);
+                Vector2 u = p - before;
+                if (u.sqrMagnitude < 1e-6f) continue;
+                Vector2 q = p + u.normalized * reach, far = p + u.normalized * look;
+                crossing.Clear();
+                bool wall = false;
+                int x0 = Mathf.FloorToInt(Mathf.Min(p.x, far.x)) - 2, x1 = Mathf.FloorToInt(Mathf.Max(p.x, far.x)) + 2;
+                int y0 = Mathf.FloorToInt(Mathf.Min(p.y, far.y)) - 2, y1 = Mathf.FloorToInt(Mathf.Max(p.y, far.y)) + 2;
+                for (int y = Mathf.Max(0, y0); y <= Mathf.Min(rows - 1, y1); y++)
+                    for (int x = Mathf.Max(0, x0); x <= Mathf.Min(cols - 1, x1); x++)
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                if (dx == 0 && dy == 0) continue;
+                                int tx = x + dx, ty = y + dy;
+                                if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) continue;
+                                Vector2 a = Spot(x, y), b = Spot(tx, ty);
+                                if (steps.Blocked(x, y, dx, dy))
+                                {
+                                    if (Side(a, b, p) * Side(a, b, far) < 0f && Side(p, far, a) * Side(p, far, b) < 0f) wall = true;
+                                }
+                                else if (Side(a, b, p) * Side(a, b, q) < 0f && Side(p, q, a) * Side(p, q, b) < 0f) crossing.Add((x, y, dx, dy));
+                            }
+                if (!wall || crossing.Count == 0) continue;
+                foreach (var c in crossing) steps.Block(c.x, c.y, c.dx, c.dy);
+                tied++;
+            }
+        }
+        return tied;
     }
 
     static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
