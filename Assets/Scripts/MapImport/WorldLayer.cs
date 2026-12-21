@@ -170,7 +170,7 @@ namespace MapImport
             {
                 if (o.kind != SymbolKind.Area || o.symbol == null) continue;
                 if (!AreaRule(o.symbol, sprint, out byte set, out byte flag, out bool clear)) continue;
-                areas.Add((GridBuilder.TopColor(o.symbol), order++, o, set, flag, clear));
+                areas.Add((SymbolRules.IsPurpleOutOfBounds(o.symbol) ? -1 : GridBuilder.TopColor(o.symbol), order++, o, set, flag, clear));
                 // Sprint maps too since RulesVersion 10 (2026-11-26, Anders: some town houses still had zigzag walls): a map
                 // that draws its buildings as areas without separate outline lines (Bergen, Oslo) gave the 3D town only
                 // the 2 m cells to go by, and a slanting wall became a staircase

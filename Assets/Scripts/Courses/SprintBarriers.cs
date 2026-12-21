@@ -674,10 +674,18 @@ public class SprintBarriers
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
         float[,] mark = null;
         DateTime pruneStart = DateTime.UtcNow;
-        for (int b = kept.Count - 1; b >= 0; b--)
+        // The oldest first: a barrier laid for an early leg is the one later barriers most often leave doing nothing
+        // (2026-12-21, Anders: earlier barriers that once mattered just stood there blocking)
+        int checkedCount = 0, total = kept.Count;
+        for (int b = 0; b < kept.Count; b++)
         {
-            if ((DateTime.UtcNow - started).TotalSeconds > budgetSeconds && (DateTime.UtcNow - pruneStart).TotalSeconds > budgetSeconds * (1.0 - PlanShare)) break;
+            if ((DateTime.UtcNow - started).TotalSeconds > budgetSeconds && (DateTime.UtcNow - pruneStart).TotalSeconds > budgetSeconds * (1.0 - PlanShare))
+            {
+                Log.Add($"prune: out of time after {checkedCount} of {total} barriers");
+                break;
+            }
             if (Stop != null && Stop()) break;
+            checkedCount++;
             Barrier barrier = kept[b];
             // The cells this barrier closed, opened again (to the speed they had before any barrier)
             if (mark == null)
@@ -711,7 +719,7 @@ public class SprintBarriers
                 // leg whose search window (as the route choice search) holds the barrier is looked at
                 if (!InWindow(points, k, centre, reach)) continue;
                 LegState now = Measure(points, k);
-                if (!Same(now, state[k])) changes = true;
+                if (Matters(state[k], now)) changes = true;
                 else without.Add(new KeyValuePair<int, LegState>(k, now));
             }
             if (changes)
@@ -721,7 +729,8 @@ public class SprintBarriers
             }
             foreach (var pair in without) state[pair.Key] = pair.Value;
             kept.RemoveAt(b);
-            Log.Add($"pruned a barrier by leg {barrier.leg}: no leg's choices change without it");
+            b--;
+            Log.Add($"pruned a barrier by leg {barrier.leg}: no leg is worse without it");
         }
     }
 
@@ -735,6 +744,21 @@ public class SprintBarriers
     }
 
     // The same choices: as many, and each about as fast
+    // Does a barrier really do something for a leg (with: the leg as it is, without: the barrier opened again)?
+    // Only if the leg is even with it and taking it away makes it uneven, loses its left/right pair, or gives the
+    // runners a clearly quicker way (the barrier is what sends them round). A barrier that only moves slower choices
+    // about, or stands on a leg that is uneven anyway, is taken away (2026-12-21, Anders: keep only the barriers that
+    // really add something; that also leaves room for later legs' choices)
+    bool Matters(LegState with, LegState without)
+    {
+        if (without.blocked != with.blocked) return true;
+        if (!with.Fun(close)) return false;
+        if (!without.Fun(close)) return true;
+        if (with.leftRight && !without.leftRight) return true;
+        return without.fastest < with.fastest - Mathf.Max(QuickerSeconds, QuickerShare * with.fastest);
+    }
+    const float QuickerSeconds = 1f, QuickerShare = 0.02f;
+
     static bool Same(LegState a, LegState b)
     {
         if (a.blocked != b.blocked || a.choices.Count != b.choices.Count) return false;
