@@ -76,6 +76,7 @@ public class SprintBarriers
         public Vector2 centre, normal, along, a, b;   // a, b: where the passage meets the walls
         public float width;               // cells
         public List<Vector2> corners;     // the line's two ends
+        public List<Vector2> corners2;    // a zigzag: the second line, from the other wall a little further on (else null)
         public int leg;
     }
 
@@ -387,6 +388,18 @@ public class SprintBarriers
             if (lastFun != null && lastFunPlaced >= legGoal) break;
             if (placed.Count >= MaxPerLeg) break;
             List<Gap> gaps = FindGaps(current.fastestCells, points);
+            // On a wide open street a zigzag too: the fastest way is made a little longer without closing it, so a
+            // second way about as fast can be made where nothing can be closed (Anders 2026-12-21)
+            if (level >= 2)
+            {
+                var both = new List<Gap>();
+                foreach (Gap g in gaps)
+                {
+                    both.Add(g);
+                    both.AddRange(Zigzags(new List<Gap> { g }));
+                }
+                gaps = both;
+            }
             if (Verbose) Log.Add($"   leg {k} round {round}: {gaps.Count} passages");
             Gap best = null;
             LegState bestState = null;
@@ -398,7 +411,7 @@ public class SprintBarriers
                 if (tried++ >= TriesPerRound || OutOfTime) break;
                 if (TooClose(gap, kept, placed)) continue;
                 List<KeyValuePair<int, float>> trial = new List<KeyValuePair<int, float>>();
-                ForbiddenRaster.Close(speed, gap.corners, AsLine, trial);
+                CloseGap(gap, trial);
                 // A quick look first (one search, not the whole route choice search): a barrier the fastest way just
                 // slips past, or one that makes the leg far too long, is no use
                 RouteChoice quick = generator.Fastest(points[k - 1], points[k]);
@@ -436,7 +449,7 @@ public class SprintBarriers
             for (int c = 0; c < candidates.Count && c < OthersChecked && best == null && !OutOfTime; c++)
             {
                 List<KeyValuePair<int, float>> trial = new List<KeyValuePair<int, float>>();
-                ForbiddenRaster.Close(speed, candidates[c].gap.corners, AsLine, trial);
+                CloseGap(candidates[c].gap, trial);
                 bool othersOk = true;
                 string whyNot = "";
                 OthersStillGood(points, k, state, new List<Gap>(placed) { candidates[c].gap }, ref othersOk, ref whyNot);
@@ -451,7 +464,7 @@ public class SprintBarriers
             // even state at the end.
             plainSteps = bestFun ? 0 : plainSteps + 1;
             if (plainSteps > MaxPlainSteps) break;
-            ForbiddenRaster.Close(speed, best.corners, AsLine, changed);
+            CloseGap(best, changed);
             placed.Add(best);
             current = bestState;
             if (bestFun)
@@ -492,7 +505,11 @@ public class SprintBarriers
         }
         state[k] = current;
         foreach (var pair in others) state[pair.Key] = pair.Value;
-        foreach (Gap gap in placed) kept.Add(new Barrier { corners = gap.corners, leg = k });
+        foreach (Gap gap in placed)
+        {
+            kept.Add(new Barrier { corners = gap.corners, leg = k });
+            if (gap.corners2 != null) kept.Add(new Barrier { corners = gap.corners2, leg = k });
+        }
         Log.Add($"leg {k}: {placed.Count} barrier(s), {original.fastest:0}s straight -> choices {Describe(current)}");
     }
 
@@ -1152,6 +1169,42 @@ public class SprintBarriers
             if (!closeBy) spread.Add(g);
         }
         return spread;
+    }
+
+    void CloseGap(Gap gap, List<KeyValuePair<int, float>> changed)
+    {
+        ForbiddenRaster.Close(speed, gap.corners, AsLine, changed);
+        if (gap.corners2 != null) ForbiddenRaster.Close(speed, gap.corners2, AsLine, changed);
+    }
+
+    // A zigzag across a wide passage: a barrier from one wall ZigShare of the way across, and a little further on one
+    // from the other wall, so the runners weave between them (the way stays open, only longer)
+    const float ZigMinMeters = 8f, ZigMaxMeters = 30f, ZigShare = 0.62f;
+    List<Gap> Zigzags(List<Gap> gaps)
+    {
+        var made = new List<Gap>();
+        float into = IntoWallMeters / cellMeters;
+        foreach (Gap g in gaps)
+        {
+            float width = g.width * cellMeters;
+            if (width < ZigMinMeters || width > ZigMaxMeters || g.corners2 != null) continue;
+            float step = Mathf.Max(6f, 0.7f * width) / cellMeters;
+            Vector2 on = g.centre + g.along * step;
+            float right = Wall(on, g.normal, ZigMaxMeters / cellMeters, out _), left = Wall(on, -g.normal, ZigMaxMeters / cellMeters, out _);
+            if (right < 0f || left < 0f) continue;
+            float width2 = right + left;
+            if (Mathf.Abs(width2 - g.width) > 0.35f * g.width) continue;   // not the same street any more
+            Vector2 a = g.a, b2 = on - g.normal * left;
+            var first = new List<Vector2> { a + g.normal * into, a - g.normal * (ZigShare * g.width) };
+            var second = new List<Vector2> { b2 - g.normal * into, b2 + g.normal * (ZigShare * width2) };
+            if (snap != null)
+            {
+                for (int c = 0; c < 2; c++) { first[c] = snap(first[c]); second[c] = snap(second[c]); }
+            }
+            made.Add(new Gap { centre = (g.centre + on) / 2f, normal = g.normal, along = g.along, width = g.width,
+                               a = g.a, b = g.b, corners = first, corners2 = second });
+        }
+        return made;
     }
 
     // Past a wall drawn as a line at distance at: when more closed ground (or another line) comes within

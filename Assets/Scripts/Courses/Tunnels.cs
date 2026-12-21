@@ -1145,21 +1145,27 @@ public static class Tunnels
                 Vector2 before = CellF(map, cols, rows, end == 0 ? tag.points[1] : tag.points[tag.points.Length - 2]);
                 Vector2 u = p - before;
                 if (u.sqrMagnitude < 1e-6f) continue;
-                // Straight on past the end, and also off to the sides (2026-12-21, Anders on the ML test map: a wall that
-                // goes on beside the tag line, half a metre off it, left a slit by the tag's end that a route went down)
+                // Straight on past the end, and right and left of it: any wall (whichever way it goes) or closed ground
+                // (a garden, out of bounds) just there is joined to the tag's end, so nobody gets up or down between
+                // them (2026-12-21, Anders on the ML test map: a slit between a tag's end and the wall beside it let a
+                // route through to the other level). Only at the ends, never along the middle of the tag line.
                 u = u.normalized;
                 bool any = false;
                 foreach (float turn in TieTurns)
                 {
                     Vector2 d = Turn(u, turn);
-                    if (TieOne(steps, p, p + d * reach, p + d * look, crossing, Spot, Side)) any = true;
+                    if (TieOne(steps, speed, p, p + d * reach, p + d * look, crossing, Spot, Side)) any = true;
                 }
                 if (any) tied++;
             }
         }
         return tied;
     }
-    static readonly float[] TieTurns = { 0f, 45f, -45f, 90f, -90f };
+    static readonly float[] TieTurns = { 0f, 90f, -90f };
+
+    // A closed cell right next to the tag's end is most likely the tag line's own (CloseTags): not something to tie to
+    static bool TagCell(float[,] speed, int x, int y, Vector2 end) => Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), end) < 0.75f;
+
     static Vector2 Turn(Vector2 v, float degrees)
     {
         float r = degrees * Mathf.Deg2Rad, c = Mathf.Cos(r), s = Mathf.Sin(r);
@@ -1167,7 +1173,7 @@ public static class Tunnels
     }
 
     // One look from a tag's end: if a wall's blocked step lies within 'far', every open step crossing p..q is blocked
-    static bool TieOne(GridSteps steps, Vector2 p, Vector2 q, Vector2 far, List<(int x, int y, int dx, int dy)> crossing,
+    static bool TieOne(GridSteps steps, float[,] speed, Vector2 p, Vector2 q, Vector2 far, List<(int x, int y, int dx, int dy)> crossing,
                        Func<int, int, Vector2> Spot, Func<Vector2, Vector2, Vector2, float> Side)
     {
         int rows = steps.rows, cols = steps.cols;
@@ -1175,6 +1181,15 @@ public static class Tunnels
             {
                 crossing.Clear();
                 bool wall = false;
+                // Closed ground on the way out to 'far' (not the tag's own closed cells at p) counts as a wall too
+                for (float t = 0.25f; t <= 1f && !wall; t += 0.125f)
+                {
+                    Vector2 c = Vector2.Lerp(p, far, t);
+                    int cx = Mathf.FloorToInt(c.x), cy = Mathf.FloorToInt(c.y);
+                    if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+                    if (cx == Mathf.FloorToInt(p.x) && cy == Mathf.FloorToInt(p.y)) continue;
+                    if (speed[cy, cx] <= 0.01f && !TagCell(speed, cx, cy, p)) wall = true;
+                }
                 int x0 = Mathf.FloorToInt(Mathf.Min(p.x, far.x)) - 2, x1 = Mathf.FloorToInt(Mathf.Max(p.x, far.x)) + 2;
                 int y0 = Mathf.FloorToInt(Mathf.Min(p.y, far.y)) - 2, y1 = Mathf.FloorToInt(Mathf.Max(p.y, far.y)) + 2;
                 for (int y = Mathf.Max(0, y0); y <= Mathf.Min(rows - 1, y1); y++)
