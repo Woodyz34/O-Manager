@@ -173,12 +173,14 @@ public class SprintBarriers
         // Many and extreme: again and again, since every barrier kept sends the runners along new streets with new
         // passages to close, until a round keeps none
         Phase("legs", ref phase, kept.Count);
-        for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
-        {
-            int before = kept.Count;
-            Fill(points, state, kept);
-            if (kept.Count == before) break;
-        }
+        // (No Fill any more: barriers only for the count, that make no leg better, are not wanted (2026-12-21, Anders))
+        if (UseFill)
+            for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
+            {
+                int before = kept.Count;
+                Fill(points, state, kept);
+                if (kept.Count == before) break;
+            }
         // Last: every barrier must still change a way. One placed early can be left doing nothing once later ones
         // closed more (the runners no longer come near it), so each is opened again on its own and taken away
         // when no leg's choices change. On every level: barriers behind barriers that change nothing only clutter the
@@ -192,6 +194,7 @@ public class SprintBarriers
     }
 
     int goal;
+    const bool UseFill = false;   // extra barriers on the legs' ways that spoil no leg, after the legs' own
 
     // ---- One leg at a time (2026-12-21, Anders) ----
     // The course is laid and given barriers leg by leg: a control is put out, the new leg gets its barriers, then the
@@ -285,12 +288,13 @@ public class SprintBarriers
         goal = Mathf.Min(MaxBarriers, Wanted(Mathf.Max(1, points.Count - 2), level));
         DateTime phase = started;
         Phase("legs one at a time", ref phase, kept.Count);
-        for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
-        {
-            int count = kept.Count;
-            Fill(points, state, kept);
-            if (kept.Count == count) break;
-        }
+        if (UseFill)
+            for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
+            {
+                int count = kept.Count;
+                Fill(points, state, kept);
+                if (kept.Count == count) break;
+            }
         Phase("fill", ref phase, kept.Count);
         Prune(points, state, kept);
         Phase("prune", ref phase, kept.Count);
