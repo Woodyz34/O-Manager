@@ -33,6 +33,7 @@ public class SprintBarriers
     readonly float MaxMiddleSlowdown;          // the same when an obvious middle or fastest way is closed too
     const float SkirtMeters = 5f;              // the route choices keep this far from a barrier: they go round the houses, not round its end
     const float LineWallMeters = 0.6f;         // a barrier's end past a wall drawn as a line
+    const float StripMeters = 5f;              // ground this narrow behind a wall line is closed with it
     const int MinWallCells = 12;               // a barrier ends on something big (a house, a plot, a fence), not a tree or a boulder
     readonly float OtherLegSlack;              // a leg the barrier was not for may get at most this much slower (unless it gets a close choice)
     readonly int MaxPerLeg;                    // barriers that close the fastest way, one after the other, on one leg (4 at level 1)
@@ -125,7 +126,9 @@ public class SprintBarriers
     // The barriers are placed in the first PlanShare of the time; the rest is for taking away the ones that came to do
     // nothing (Prune). Before, Prune came after the whole time, for up to half as long again (2026-12-21, Anders: the
     // course was still being made after the time shown had run out)
-    bool OutOfTime => (Stop != null && Stop()) || (DateTime.UtcNow - started).TotalSeconds > budgetSeconds * PlanShare;
+    bool OutOfTime => (Stop != null && Stop()) || (DateTime.UtcNow - started).TotalSeconds > budgetSeconds * PlanShare
+                      || DateTime.UtcNow > legStop;
+    DateTime legStop = DateTime.MaxValue;     // one leg at a time: the time for this leg's barriers runs out
     const double PlanShare = 0.85;
 
     // The barriers for a course: points = start, controls and finish as grid cells
@@ -189,6 +192,112 @@ public class SprintBarriers
     }
 
     int goal;
+
+    // ---- One leg at a time (2026-12-21, Anders) ----
+    // The course is laid and given barriers leg by leg: a control is put out, the new leg gets its barriers, then the
+    // next control. Only the legs already done are kept as good as they are; the legs to come do not exist yet, so a
+    // barrier may well change where they go. A leg that starts uneven because of the barriers before it is made even
+    // with barriers of its own (the slow way made slower too, a labyrinth); when that fails, the control is tried
+    // somewhere else (Next returns false and nothing of the try is kept).
+    List<Vector2Int> seqPoints;
+    LegState[] seqState;
+    List<Barrier> seqKept;
+    float[,] backup;
+
+    public void Begin(Vector2Int start)
+    {
+        seqPoints = new List<Vector2Int> { start };
+        seqState = new LegState[1];
+        seqKept = new List<Barrier>();
+        goal = MaxBarriers;
+    }
+
+    public int Barriers => seqKept != null ? seqKept.Count : 0;
+
+    // The places for the next control, best first: the legs to them as they are now (with the barriers so far), the
+    // even ones first, then the closest to even. Measured once; Next uses the same measure.
+    readonly Dictionary<Vector2Int, LegState> measuredNext = new Dictionary<Vector2Int, LegState>();
+    public List<int> Order(List<Vector2Int> places)
+    {
+        measuredNext.Clear();
+        var points = new List<Vector2Int>(seqPoints) { default };
+        int k = points.Count - 1;
+        var ratios = new List<(int index, float ratio)>();
+        for (int i = 0; i < places.Count; i++)
+        {
+            points[k] = places[i];
+            LegState s = Measure(points, k);
+            measuredNext[places[i]] = s;
+            if (!s.blocked) ratios.Add((i, s.ratio));
+        }
+        ratios.Sort((a, b) => a.ratio.CompareTo(b.ratio));
+        var order = new List<int>();
+        foreach (var r in ratios) order.Add(r.index);
+        return order;
+    }
+
+    // Tries next as the next control, with up to seconds for the new leg's barriers. Kept when the new leg ends even, or
+    // when keepAnyway (the last place tried) and it can be run; else the grid, the barriers and the legs are as before.
+    public bool Next(Vector2Int next, double seconds, bool keepAnyway, out bool even)
+    {
+        even = false;
+        int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        if (backup == null) backup = new float[rows, cols];
+        Buffer.BlockCopy(speed, 0, backup, 0, rows * cols * sizeof(float));
+        int keptBefore = seqKept.Count;
+        var points = new List<Vector2Int>(seqPoints) { next };
+        int k = points.Count - 1;
+        var state = new LegState[k + 1];
+        Array.Copy(seqState, state, seqState.Length);
+        state[k] = measuredNext.TryGetValue(next, out LegState known) ? known : Measure(points, k);
+        measuredNext.Clear();
+        if (state[k].blocked) return false;
+        bool before = state[k].Fun(close);
+        if (Vector2.Distance(points[k - 1], points[k]) * cellMeters >= 60f && seqKept.Count < MaxBarriers && !OutOfTime)
+        {
+            legStop = DateTime.UtcNow.AddSeconds(seconds);
+            try
+            {
+                if (!(level >= 3 && TryLabyrinth(points, k, state, seqKept))) TryLeg(points, k, state, seqKept);
+            }
+            finally { legStop = DateTime.MaxValue; }
+        }
+        even = !state[k].blocked && state[k].Fun(close);
+        if (!even && !keepAnyway)
+        {
+            Buffer.BlockCopy(backup, 0, speed, 0, rows * cols * sizeof(float));
+            seqKept.RemoveRange(keptBefore, seqKept.Count - keptBefore);
+            Log.Add($"leg {k}: control tried elsewhere ({(before ? "even" : "uneven")} at first, {Describe(state[k])} with barriers)");
+            return false;
+        }
+        if (before) FunBefore++;
+        seqPoints = points;
+        seqState = state;
+        return true;
+    }
+
+    // All legs laid: more barriers that spoil no leg, then the ones doing nothing taken away
+    public List<Barrier> Finish()
+    {
+        List<Vector2Int> points = seqPoints;
+        LegState[] state = seqState;
+        List<Barrier> kept = seqKept;
+        goal = Mathf.Min(MaxBarriers, Wanted(Mathf.Max(1, points.Count - 2), level));
+        DateTime phase = started;
+        Phase("legs one at a time", ref phase, kept.Count);
+        for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
+        {
+            int count = kept.Count;
+            Fill(points, state, kept);
+            if (kept.Count == count) break;
+        }
+        Phase("fill", ref phase, kept.Count);
+        Prune(points, state, kept);
+        Phase("prune", ref phase, kept.Count);
+        FunAfter = 0;
+        for (int k = 1; k < state.Length; k++) if (state[k].Fun(close)) FunAfter++;
+        return kept;
+    }
     // Where the time goes (written to the log): route choice searches of a whole leg, and the time they took
     int measures;
     double measureSeconds;
@@ -917,6 +1026,11 @@ public class SprintBarriers
             Vector2 normal = new Vector2(-along.y, along.x);
             float right = Wall(p, normal, maxCells, out bool rightLine), left = Wall(p, -normal, maxCells, out bool leftLine);
             if (right < 0f || left < 0f) continue;
+            // A wall drawn as a line with a strip of ground just behind it (a hedge with a private area a few metres
+            // on): the barrier goes on over the strip to what is behind, so it does not look open on the map
+            // (2026-12-21, Anders on ML test: a barrier ended at a hedge, the strip behind it looked runnable)
+            if (rightLine) Beyond(p, normal, ref right, ref rightLine);
+            if (leftLine) Beyond(p, -normal, ref left, ref leftLine);
             float width = right + left;
             if (width > maxCells || width * cellMeters < MinGapMeters) continue;
             // Centred in the passage
@@ -941,6 +1055,17 @@ public class SprintBarriers
             if (!closeBy) spread.Add(g);
         }
         return spread;
+    }
+
+    // Past a wall drawn as a line at distance at: when more closed ground (or another line) comes within
+    // StripMeters behind it, the wall is that one
+    void Beyond(Vector2 p, Vector2 dir, ref float at, ref bool line)
+    {
+        float skip = 0.3f;
+        float more = Wall(p + dir * (at + skip), dir, StripMeters / cellMeters, out bool again);
+        if (more < 0f) return;
+        at += skip + more;
+        line = again;
     }
 
     // How far (in cells) from p along dir the first closed cell, or wall drawn as a line, is; -1 when there is none
