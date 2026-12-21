@@ -35,7 +35,8 @@ public class SprintBarriers
     const int MinWallCells = 12;               // a barrier ends on something big (a house, a plot, a fence), not a tree or a boulder
     readonly float OtherLegSlack;              // a leg the barrier was not for may get at most this much slower (unless it gets a close choice)
     readonly int MaxPerLeg;                    // barriers that close the fastest way, one after the other, on one leg (4 at level 1)
-    readonly int TriesPerRound;                // passages tried for each barrier on a leg (8 at level 1)
+    readonly int TriesPerRound;
+    const int OthersChecked = 4;               // of the best passages for a leg's next barrier, this many are checked against the other legs                // passages tried for each barrier on a leg (8 at level 1)
     const float BarriersPerControl = 1.5f;     // the course gets about this many barriers per control, times the level
     readonly int MaxPlainSteps;                // barriers in a row that leave a leg with no close choice, on the way to one
     readonly int MaxFillTries;                 // passages tried for barriers that only make the map new
@@ -153,6 +154,9 @@ public class SprintBarriers
         foreach (int k in order)
         {
             if (OutOfTime || kept.Count >= MaxBarriers) break;
+            // Many and extreme: first a labyrinth (two ways far out kept open, every other way in closed), else the
+            // usual barriers on the fastest way
+            if (level >= 3 && TryLabyrinth(points, k, state, kept)) continue;
             TryLeg(points, k, state, kept);
         }
         // Still short of the number wanted: more barriers that change the map without spoiling any leg
@@ -194,9 +198,12 @@ public class SprintBarriers
         LegState current = original;
         List<KeyValuePair<int, float>> changed = new List<KeyValuePair<int, float>>();
         List<Gap> placed = new List<Gap>();
-        // The last state where the leg was even, and how much had been closed then (to go back to it)
+        // The last state where the leg was even, and how much had been closed then (to go back to it); and every even
+        // state on the way, to fall back on when the last one spoils another leg
         LegState lastFun = null;
         int lastFunChanged = 0, lastFunPlaced = 0;
+        var funStates = new List<(LegState state, int changedCount, int placedCount)>();
+        float legCells = Mathf.Max(1f, Vector2.Distance(points[k - 1], points[k]));
         int legGoal = LegGoal(points, k);
         int plainSteps = 0;
         for (int round = 0; round < MaxPerLeg + MaxPlainSteps && kept.Count + placed.Count < MaxBarriers && !OutOfTime; round++)
@@ -208,6 +215,7 @@ public class SprintBarriers
             Gap best = null;
             LegState bestState = null;
             float bestScore = float.MinValue;
+            var candidates = new List<(Gap gap, LegState state, float score)>();
             int tried = 0;
             foreach (Gap gap in gaps)
             {
@@ -218,7 +226,10 @@ public class SprintBarriers
                 // A quick look first (one search, not the whole route choice search): a barrier the fastest way just
                 // slips past, or one that makes the leg far too long, is no use
                 RouteChoice quick = generator.Fastest(points[k - 1], points[k]);
-                if (quick == null || quick.seconds < current.fastest * 1.01f || quick.seconds > original.fastest * MaxSlowdown)
+                // (a leg that already has an even choice: closing its fastest way leaves the other one, about as fast,
+                // and that is no slip past; it is a slip past only when the fastest way still goes through there)
+                if (quick == null || (quick.seconds < current.fastest * 1.01f && PassesNear(quick.cells, gap))
+                    || quick.seconds > original.fastest * MaxSlowdown)
                 {
                     ForbiddenRaster.Undo(speed, trial);
                     continue;
@@ -235,7 +246,25 @@ public class SprintBarriers
                 float slower = after.fastest / original.fastest - 1f;
                 float score = fun ? 10f - (after.ratio - 1f) * 20f + slower * 2f
                                   : after.ratio < 100f ? -(after.ratio - 1f) * 10f - slower : -5f - slower;
-                if (score > bestScore) { best = gap; bestState = after; bestScore = score; }
+                // Many and extreme: the ways far out from the straight line count more (Anders 2026-12-20: the
+                // choices near the line are the ones everybody sees; close the middle and send them out wide)
+                if (level >= 3) score += (level - 2) * 3f * Wide(after, legCells);
+                candidates.Add((gap, after, score));
+            }
+            // The best passage that leaves the other legs as good as they are: one that spoils the next leg is passed
+            // over for the next best here, while there is still a choice (before, it was taken and at the end every
+            // barrier of the leg was undone for it)
+            candidates.Sort((a, b) => b.score.CompareTo(a.score));
+            for (int c = 0; c < candidates.Count && c < OthersChecked && best == null && !OutOfTime; c++)
+            {
+                List<KeyValuePair<int, float>> trial = new List<KeyValuePair<int, float>>();
+                ForbiddenRaster.Close(speed, candidates[c].gap.corners, AsLine, trial);
+                bool othersOk = true;
+                string whyNot = "";
+                OthersStillGood(points, k, state, new List<Gap>(placed) { candidates[c].gap }, ref othersOk, ref whyNot);
+                ForbiddenRaster.Undo(speed, trial);
+                if (othersOk) { best = candidates[c].gap; bestState = candidates[c].state; bestScore = candidates[c].score; }
+                else if (Verbose) Log.Add($"   leg {k} round {round}: passage passed over, {whyNot}");
             }
             if (best == null) break;
             bool bestFun = bestState.Fun(target) && KeepsAway(bestState, best, placed);
@@ -247,23 +276,36 @@ public class SprintBarriers
             ForbiddenRaster.Close(speed, best.corners, AsLine, changed);
             placed.Add(best);
             current = bestState;
-            if (bestFun) { lastFun = current; lastFunChanged = changed.Count; lastFunPlaced = placed.Count; }
+            if (bestFun)
+            {
+                lastFun = current; lastFunChanged = changed.Count; lastFunPlaced = placed.Count;
+                funStates.Add((current, changed.Count, placed.Count));
+            }
         }
-        // Back to the last even state (later steps that did not end even are opened again)
-        if (lastFun != null && placed.Count > lastFunPlaced)
-        {
-            ForbiddenRaster.Undo(speed, changed.GetRange(lastFunChanged, changed.Count - lastFunChanged));
-            changed.RemoveRange(lastFunChanged, changed.Count - lastFunChanged);
-            placed.RemoveRange(lastFunPlaced, placed.Count - lastFunPlaced);
-            current = lastFun;
-        }
-        bool ok = lastFun != null && placed.Count > 0;
-        // Tidy up: when the leg has more choices and the slowest is much slower, close the fastest again so they
-        // are all about as good
-        if (ok) current = CloseMiddle(points, k, current, placed, changed, target, kept.Count, original);
-
+        // Back to the last even state (later steps that did not end even are opened again). When that one spoils
+        // another leg, back to the even state before it, and so on: a leg keeps the barriers it can, not none
+        // (before, one barrier too many for the next leg undid all of them)
+        bool ok = false;
         string why = placed.Count == 0 ? "no passage that keeps it even" : "no even choice";
-        List<KeyValuePair<int, LegState>> others = ok ? OthersStillGood(points, k, state, placed, ref ok, ref why) : null;
+        List<KeyValuePair<int, LegState>> others = null;
+        for (int f = funStates.Count - 1; f >= 0 && !ok; f--)
+        {
+            (LegState funState, int funChanged, int funPlaced) = funStates[f];
+            if (changed.Count > funChanged)
+            {
+                ForbiddenRaster.Undo(speed, changed.GetRange(funChanged, changed.Count - funChanged));
+                changed.RemoveRange(funChanged, changed.Count - funChanged);
+            }
+            if (placed.Count > funPlaced) placed.RemoveRange(funPlaced, placed.Count - funPlaced);
+            current = funState;
+            if (placed.Count == 0) break;
+            // Tidy up: when the leg has more choices and the slowest is much slower, close the fastest again so they
+            // are all about as good
+            current = CloseMiddle(points, k, current, placed, changed, target, kept.Count, original);
+            ok = true;
+            others = OthersStillGood(points, k, state, placed, ref ok, ref why);
+            if (!ok && OutOfTime) break;
+        }
         if (!ok)
         {
             ForbiddenRaster.Undo(speed, changed);
@@ -275,6 +317,124 @@ public class SprintBarriers
         foreach (Gap gap in placed) kept.Add(new Barrier { corners = gap.corners, leg = k });
         Log.Add($"leg {k}: {placed.Count} barrier(s), {original.fastest:0}s straight -> choices {Describe(current)}");
     }
+
+    // A labyrinth into the control (Anders 2026-12-21): every way in is found (RouteChoiceGenerator.AllWays, the streets
+    // and alleys one after the other, not only the good ones); two of them, about as fast and as far apart as can be,
+    // are kept open, and every way that is faster than them is closed where it leaves them, one passage after the
+    // other, until only the two (or ways close to them) are left. The choices then run far out from the straight line
+    // and the way in winds past closed alleys.
+    bool TryLabyrinth(List<Vector2Int> points, int k, LegState[] state, List<Barrier> kept)
+    {
+        Vector2Int a = points[k - 1], b = points[k];
+        float legCells = Mathf.Max(1f, Vector2.Distance(a, b));
+        if (legCells * cellMeters < 80f) return false;
+        LegState original = state[k];
+        if (original.blocked) return false;
+        List<RouteChoice> ways = generator.AllWays(a, b, MaxWays, MaxSlowdown);
+        if (ways.Count < 3) return false;
+        float target = close * TargetSlack;
+        // Pairs of ways about as fast, the farthest apart first
+        var pairs = new List<(RouteChoice p, RouteChoice q, float score)>();
+        for (int i = 0; i < ways.Count; i++)
+            for (int j = i + 1; j < ways.Count; j++)
+            {
+                RouteChoice p = ways[i], q = ways[j];
+                float ratio = Mathf.Max(p.seconds, q.seconds) / Mathf.Max(0.001f, Mathf.Min(p.seconds, q.seconds));
+                if (ratio > close * 0.97f) continue;
+                if (Mathf.Max(p.seconds, q.seconds) > original.fastest * MaxSlowdown) continue;
+                float spread = Mathf.Abs(p.side - q.side) / legCells;
+                float wide = (Mathf.Abs(p.side) + Mathf.Abs(q.side)) / legCells;
+                pairs.Add((p, q, spread + wide));
+            }
+        pairs.Sort((x, y) => y.score.CompareTo(x.score));
+        for (int t = 0; t < pairs.Count && t < LabyrinthPairs && !OutOfTime; t++)
+        {
+            (RouteChoice p, RouteChoice q, _) = pairs[t];
+            var keep = new HashSet<int>();
+            int cols = speed.GetLength(1);
+            foreach (RouteChoice r in new[] { p, q })
+                foreach (Vector2Int c in r.cells)
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++) keep.Add((c.y + dy) * cols + c.x + dx);
+            var changed = new List<KeyValuePair<int, float>>();
+            var placed = new List<Gap>();
+            var placedChanged = new List<int>();   // changed.Count before each barrier, to open the last ones again
+            bool done = false;
+            for (int round = 0; round < MaxLabyrinth && kept.Count + placed.Count < MaxBarriers && !OutOfTime; round++)
+            {
+                RouteChoice fastest = generator.Fastest(a, b);
+                if (fastest == null) break;
+                // Off the two kept ways: the cells of the fastest way that are not theirs
+                int off = 0;
+                foreach (Vector2Int c in fastest.cells) if (!keep.Contains(c.y * cols + c.x)) off++;
+                if (off <= Mathf.Max(3, fastest.cells.Count / 10)) { done = true; break; }
+                // Close it where it leaves the kept ways (a passage away from them)
+                Gap pick = null;
+                // (the whole way, up to the controls' own room: it may leave the kept ways early)
+                foreach (Gap gap in FindGaps(fastest.cells, points, 0f))
+                {
+                    int gx = Mathf.FloorToInt(gap.centre.x), gy = Mathf.FloorToInt(gap.centre.y);
+                    if (keep.Contains(gy * cols + gx) || TooClose(gap, kept, placed)) continue;
+                    pick = gap;
+                    break;
+                }
+                if (pick == null)
+                {
+                    if (Verbose)
+                    {
+                        List<Gap> all = FindGaps(fastest.cells, points, 0f);
+                        int inKeep = 0, near = 0;
+                        foreach (Gap gap in all)
+                        {
+                            int gx = Mathf.FloorToInt(gap.centre.x), gy = Mathf.FloorToInt(gap.centre.y);
+                            if (keep.Contains(gy * cols + gx)) inKeep++; else if (TooClose(gap, kept, placed)) near++;
+                        }
+                        Log.Add($"   leg {k} labyrinth: no passage off the kept ways ({all.Count} passages, {inKeep} on them, {near} too close; {off} of {fastest.cells.Count} cells off)");
+                    }
+                    break;
+                }
+                placedChanged.Add(changed.Count);
+                ForbiddenRaster.Close(speed, pick.corners, AsLine, changed);
+                placed.Add(pick);
+            }
+            // Even with all of them, or with the first so many: the most barriers that leave the leg even (when the
+            // kept ways could not be reached, the barriers placed on the way there may still make a good leg)
+            LegState after = null;
+            bool ok = false;
+            string why = "no even choice";
+            List<KeyValuePair<int, LegState>> others = null;
+            while (placed.Count > 0 && !OutOfTime)
+            {
+                after = Measure(points, k);
+                ok = !after.blocked && after.Fun(target) && after.fastest <= original.fastest * MaxSlowdown;
+                if (ok) others = OthersStillGood(points, k, state, placed, ref ok, ref why);
+                if (ok) break;
+                // Open the last one again
+                placed.RemoveAt(placed.Count - 1);
+                int from = placedChanged[placed.Count];
+                ForbiddenRaster.Undo(speed, changed.GetRange(from, changed.Count - from));
+                changed.RemoveRange(from, changed.Count - from);
+                placedChanged.RemoveAt(placedChanged.Count - 1);
+            }
+            if (placed.Count < (done ? 1 : 2)) ok = false;
+            if (Verbose) Log.Add($"   leg {k} labyrinth pair {t}: {placed.Count} barriers, done {done}, {(after != null ? Describe(after) : "-")}, {(ok ? "OK" : why)}");
+            if (!ok)
+            {
+                ForbiddenRaster.Undo(speed, changed);
+                continue;
+            }
+            state[k] = after;
+            foreach (var pair in others) state[pair.Key] = pair.Value;
+            foreach (Gap gap in placed) kept.Add(new Barrier { corners = gap.corners, leg = k });
+            Log.Add($"leg {k}: labyrinth, {placed.Count} barrier(s) of {ways.Count} ways in, {original.fastest:0}s straight -> choices {Describe(after)}");
+            return true;
+        }
+        return false;
+    }
+
+    const int MaxWays = 10;          // ways into a control looked for (AllWays)
+    const int LabyrinthPairs = 6;    // pairs of ways tried as the two kept open
+    const int MaxLabyrinth = 14;     // barriers for one labyrinth at most
 
     // How many barriers a leg should get: more on long legs (one per 100 m, at least 1), times the level, at most MaxPerLeg
     int LegGoal(List<Vector2Int> points, int k)
@@ -541,6 +701,28 @@ public class SprintBarriers
         return false;
     }
 
+    // Whether a route goes through (or right past) the passage
+    static bool PassesNear(List<Vector2Int> cells, Gap gap)
+    {
+        if (cells == null) return true;
+        float reach = gap.width * 0.5f + 2f;
+        float reach2 = reach * reach;
+        foreach (Vector2Int c in cells) if ((new Vector2(c.x, c.y) - gap.centre).sqrMagnitude <= reach2) return true;
+        return false;
+    }
+
+    // How far out from the straight line the two fastest choices run, on average, as a share of the leg
+    static float Wide(LegState s, float legCells)
+    {
+        if (s == null || s.choices.Count == 0) return 0f;
+        List<RouteChoice> sorted = new List<RouteChoice>(s.choices);
+        sorted.Sort((a, b) => a.seconds.CompareTo(b.seconds));
+        float sum = 0f;
+        int n = Mathf.Min(2, sorted.Count);
+        for (int i = 0; i < n; i++) sum += Mathf.Abs(sorted[i].side);
+        return Mathf.Min(1f, sum / n / legCells);
+    }
+
     static string Describe(LegState s)
     {
         List<string> parts = new List<string>();
@@ -682,7 +864,7 @@ public class SprintBarriers
     }
 
     // Narrow passages along a route (in its middle part, away from the controls), narrowest first
-    List<Gap> FindGaps(List<Vector2Int> route, List<Vector2Int> points)
+    List<Gap> FindGaps(List<Vector2Int> route, List<Vector2Int> points, float ends = 0.15f)
     {
         List<Gap> found = new List<Gap>();
         if (route == null || route.Count < 8) return found;
@@ -691,7 +873,7 @@ public class SprintBarriers
         int every = Mathf.Max(1, Mathf.RoundToInt(2f / cellMeters));
         float maxCells = MaxGapMeters / cellMeters;
         float controlRoom = ControlRoomMeters / cellMeters;
-        int first = Mathf.RoundToInt(route.Count * 0.15f), last = Mathf.RoundToInt(route.Count * 0.85f);
+        int first = Mathf.RoundToInt(route.Count * ends), last = Mathf.RoundToInt(route.Count * (1f - ends));
         for (int i = Mathf.Max(first, look); i <= Mathf.Min(last, route.Count - 1 - look); i += every)
         {
             Vector2 p = new Vector2(route[i].x + 0.5f, route[i].y + 0.5f);
