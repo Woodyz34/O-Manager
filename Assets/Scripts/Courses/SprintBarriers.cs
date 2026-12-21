@@ -301,7 +301,14 @@ public class SprintBarriers
         Phase("prune", ref phase, kept.Count);
         // The barriers taken away leave room: every leg still without two even choices is tried again, now with all the
         // legs laid (2026-12-21, Anders: at least 2 choices on every leg; earlier legs' barriers had made it impossible)
-        if (Again(points, state, kept) > 0)
+        int again = Again(points, state, kept);
+        // A leg with both its choices on one side (or none even): an earlier barrier nearby is opened again, which may
+        // give a way on the other side, and that way is then made about as long with barriers further on (Anders
+        // 2026-12-21: open the barrier at the stairs, then close at the garden and the hedge so the right-hand way
+        // winds round at the end)
+        int reopened = Reopen(points, state, kept);
+        if (reopened > 0) Phase("barriers opened for a choice on the other side", ref phase, kept.Count);
+        if (again + reopened > 0)
         {
             Phase("uneven legs again", ref phase, kept.Count);
             Prune(points, state, kept);
@@ -310,6 +317,97 @@ public class SprintBarriers
         FunAfter = 0;
         for (int k = 1; k < state.Length; k++) if (state[k].Fun(close)) FunAfter++;
         return kept;
+    }
+
+    const int ReopenTries = 3;       // barriers tried for one leg
+    const double ReopenLegSeconds = 6.0;
+    int Reopen(List<Vector2Int> points, LegState[] state, List<Barrier> kept)
+    {
+        int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        int made = 0;
+        if (backup == null) backup = new float[rows, cols];
+        for (int k = 1; k < state.Length && !OutOfTime; k++)
+        {
+            if (state[k].blocked || (state[k].Fun(close) && state[k].leftRight)) continue;
+            if (Vector2.Distance(points[k - 1], points[k]) * cellMeters < 60f) continue;
+            // The barriers in this leg's search window, nearest the straight line first
+            Vector2 a = points[k - 1], b = points[k];
+            var near = new List<(Barrier bar, float d)>();
+            foreach (Barrier bar in kept)
+            {
+                Vector2 c = Vector2.zero;
+                foreach (Vector2 q in bar.corners) c += q;
+                c /= bar.corners.Count;
+                if (!InWindow(points, k, c, 0f)) continue;
+                Vector2 ab = b - a;
+                float t = Mathf.Clamp01(Vector2.Dot(c - a, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude));
+                near.Add((bar, Vector2.Distance(c, a + ab * t)));
+            }
+            near.Sort((x, y) => x.d.CompareTo(y.d));
+            for (int n = 0; n < near.Count && n < ReopenTries && !OutOfTime; n++)
+            {
+                Barrier bar = near[n].bar;
+                Buffer.BlockCopy(speed, 0, backup, 0, rows * cols * sizeof(float));
+                var keptBefore = new List<Barrier>(kept);
+                var saved = (LegState[])state.Clone();
+                bool wasFun = state[k].Fun(close);
+                // Open it: the grid as it was, with every other barrier
+                kept.Remove(bar);
+                Buffer.BlockCopy(original, 0, speed, 0, rows * cols * sizeof(float));
+                foreach (Barrier other in kept) ForbiddenRaster.Close(speed, other.corners, AsLine);
+                // Only worth it if opening it gives this leg a way it did not have
+                LegState opened = Measure(points, k);
+                bool ok = !opened.blocked && !Same(opened, saved[k]);
+                if (!ok) Log.Add($"   leg {k}: opening a barrier by leg {bar.leg} changes nothing for it");
+                // The other legs near it: one that is no longer as even as it was gets its own new barriers (the
+                // barrier was kept because it mattered to some leg, so that leg must be made even another way)
+                var spoilt = new List<int>();
+                for (int j = 1; j < state.Length && ok; j++)
+                {
+                    if (j == k) continue;
+                    Vector2 c = Vector2.zero;
+                    foreach (Vector2 q in bar.corners) c += q;
+                    c /= bar.corners.Count;
+                    if (!InWindow(points, j, c, 0f)) continue;
+                    LegState now = Measure(points, j);
+                    state[j] = now;
+                    if (saved[j].Fun(close) && (!now.Fun(close) || (saved[j].leftRight && !now.leftRight))) spoilt.Add(j);
+                }
+                if (!ok || spoilt.Count > 2) ok = false;
+                double each = Math.Max(2.0, Math.Min(ReopenLegSeconds, budgetSeconds * PlanShare - (DateTime.UtcNow - started).TotalSeconds));
+                if (ok)
+                {
+                    state[k] = opened;
+                    if (!(state[k].Fun(close) && state[k].leftRight))
+                    {
+                        legStop = DateTime.UtcNow.AddSeconds(each);
+                        try { TryLeg(points, k, state, kept); }
+                        finally { legStop = DateTime.MaxValue; }
+                    }
+                    ok = state[k].Fun(close) && (state[k].leftRight || !wasFun);
+                }
+                foreach (int j in spoilt)
+                {
+                    if (!ok || OutOfTime) { ok = false; break; }
+                    legStop = DateTime.UtcNow.AddSeconds(each);
+                    try { TryLeg(points, j, state, kept); }
+                    finally { legStop = DateTime.MaxValue; }
+                    ok = state[j].Fun(close) && (state[j].leftRight || !saved[j].leftRight) && state[k].Fun(close);
+                }
+                if (ok)
+                {
+                    made++;
+                    Log.Add($"leg {k}: a barrier by leg {bar.leg} opened again, now {Describe(state[k])}{(state[k].leftRight ? " left/right" : "")}");
+                    break;
+                }
+                if (Verbose) Log.Add($"   leg {k}: opening a barrier by leg {bar.leg} gave {Describe(state[k])}{(state[k].leftRight ? " L/R" : "")}, others {(ok ? "ok" : "spoilt")}");
+                Buffer.BlockCopy(backup, 0, speed, 0, rows * cols * sizeof(float));
+                kept.Clear();
+                kept.AddRange(keptBefore);
+                Array.Copy(saved, state, state.Length);
+            }
+        }
+        return made;
     }
 
     // Each uneven leg once more, in the time left for planning; a leg that does not get even keeps none of its tries

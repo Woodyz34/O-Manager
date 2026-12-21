@@ -534,8 +534,8 @@ public static class CourseGenerator
     // Time for the barriers of one course, and for all of it, by level (a few, medium, many, extreme). Many and extreme
     // lay one course and give all the time to its barriers: every barrier is tried with the route choice search, and on
     // ML test extreme ran out of time on the first course with only 16 barriers when it was split over two
-    static readonly double[] BarrierBudgets = { 20.0, 20.0, 45.0, 60.0, 120.0 };
-    static readonly double[] BarrierTotals = { 50.0, 50.0, 100.0, 75.0, 135.0 };
+    static readonly double[] BarrierBudgets = { 20.0, 20.0, 45.0, 60.0, 240.0 };
+    static readonly double[] BarrierTotals = { 50.0, 50.0, 100.0, 75.0, 255.0 };
     static double BarrierBudget(int level) => BarrierBudgets[Mathf.Clamp(level, 1, SprintBarriers.MaxLevel)];
     static double BarrierTotal(int level) => BarrierTotals[Mathf.Clamp(level, 1, SprintBarriers.MaxLevel)];
     static int BarrierCourses(int level) => level >= 3 ? 1 : MaxBarrierCourses;
@@ -594,7 +594,7 @@ public static class CourseGenerator
             return Apply(map, grid, result, barriers, planner.FunAfter);
         }
     }
-    const double LegShare = 0.6;
+    const double LegShare = 0.45;
 
     // The planner for a course's barriers, on a copy of the grid with its own route choice search
     static SprintBarriers Planner(MapDefinition map, MapGrid grid, Settings settings, double budget, int room)
