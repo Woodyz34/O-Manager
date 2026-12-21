@@ -1145,7 +1145,34 @@ public static class Tunnels
                 Vector2 before = CellF(map, cols, rows, end == 0 ? tag.points[1] : tag.points[tag.points.Length - 2]);
                 Vector2 u = p - before;
                 if (u.sqrMagnitude < 1e-6f) continue;
-                Vector2 q = p + u.normalized * reach, far = p + u.normalized * look;
+                // Straight on past the end, and also off to the sides (2026-12-21, Anders on the ML test map: a wall that
+                // goes on beside the tag line, half a metre off it, left a slit by the tag's end that a route went down)
+                u = u.normalized;
+                bool any = false;
+                foreach (float turn in TieTurns)
+                {
+                    Vector2 d = Turn(u, turn);
+                    if (TieOne(steps, p, p + d * reach, p + d * look, crossing, Spot, Side)) any = true;
+                }
+                if (any) tied++;
+            }
+        }
+        return tied;
+    }
+    static readonly float[] TieTurns = { 0f, 45f, -45f, 90f, -90f };
+    static Vector2 Turn(Vector2 v, float degrees)
+    {
+        float r = degrees * Mathf.Deg2Rad, c = Mathf.Cos(r), s = Mathf.Sin(r);
+        return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c);
+    }
+
+    // One look from a tag's end: if a wall's blocked step lies within 'far', every open step crossing p..q is blocked
+    static bool TieOne(GridSteps steps, Vector2 p, Vector2 q, Vector2 far, List<(int x, int y, int dx, int dy)> crossing,
+                       Func<int, int, Vector2> Spot, Func<Vector2, Vector2, Vector2, float> Side)
+    {
+        int rows = steps.rows, cols = steps.cols;
+        {
+            {
                 crossing.Clear();
                 bool wall = false;
                 int x0 = Mathf.FloorToInt(Mathf.Min(p.x, far.x)) - 2, x1 = Mathf.FloorToInt(Mathf.Max(p.x, far.x)) + 2;
@@ -1165,12 +1192,11 @@ public static class Tunnels
                                 }
                                 else if (Side(a, b, p) * Side(a, b, q) < 0f && Side(p, q, a) * Side(p, q, b) < 0f) crossing.Add((x, y, dx, dy));
                             }
-                if (!wall || crossing.Count == 0) continue;
+                if (!wall || crossing.Count == 0) return false;
                 foreach (var c in crossing) steps.Block(c.x, c.y, c.dx, c.dy);
-                tied++;
+                return true;
             }
         }
-        return tied;
     }
 
     static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
