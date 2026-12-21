@@ -666,6 +666,71 @@ public class RouteChoiceGenerator
         return found;
     }
 
+    // Every way into the control, not only the good ones (Anders 2026-12-21, for the AI course's barriers): the
+    // fastest way, then again and again with the streets already found made very slow, so each search takes a street
+    // or an alley not run in before. A way that mostly runs where an earlier one ran is skipped. Stops after 'most'
+    // ways, when nothing new turns up, or when the next is more than maxSlower times the first. Timed on the real grid;
+    // sorted from the far left to the far right as seen from the control you leave.
+    public List<RouteChoice> AllWays(Vector2Int from, Vector2Int to, int most, float maxSlower)
+    {
+        List<RouteChoice> ways = new List<RouteChoice>();
+        float straightMeters = Vector2.Distance(from, to) * cellMeters;
+        int margin = Mathf.CeilToInt(Mathf.Max(0.6f * straightMeters, 80f) / cellMeters);
+        int x0 = Mathf.Max(0, Mathf.Min(from.x, to.x) - margin);
+        int y0 = Mathf.Max(0, Mathf.Min(from.y, to.y) - margin);
+        int x1 = Mathf.Min(width - 1, Mathf.Max(from.x, to.x) + margin);
+        int y1 = Mathf.Min(height - 1, Mathf.Max(from.y, to.y) + margin);
+        Vector2Int offset = new Vector2Int(x0, y0);
+        RouteChoiceGenerator window = new RouteChoiceGenerator(this, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        float[,] slow = (float[,])window.speed.Clone();
+        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        var used = new HashSet<int>();
+        // Near the controls every way runs the same few metres: they are left as they are
+        float endRoom = Mathf.Max(15f / cellMeters, Vector2.Distance(from, to) * 0.12f);
+        Vector2 along = ((Vector2)(to - from)).normalized;
+        float first = 0f;
+        for (int tries = 0; tries < most * 3 && ways.Count < most; tries++)
+        {
+            List<Vector2Int> path = window.Path(from - offset, to - offset, slow);
+            if (path == null || path.Count < 2) break;
+            int middle = 0, seen = 0;
+            foreach (Vector2Int c in path)
+            {
+                Vector2Int g = c + offset;
+                if (Vector2.Distance(g, from) < endRoom || Vector2.Distance(g, to) < endRoom) continue;
+                middle++;
+                if (used.Contains(c.y * w + c.x)) seen++;
+            }
+            // Its streets slow from now on (and a cell to each side, so the next way is not the same street again)
+            foreach (Vector2Int c in path)
+            {
+                Vector2Int g = c + offset;
+                if (Vector2.Distance(g, from) < endRoom || Vector2.Distance(g, to) < endRoom) continue;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int x = c.x + dx, y = c.y + dy;
+                        if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                        if (used.Add(y * w + x) && slow[y, x] > 0.01f) slow[y, x] *= WaySlowdown;
+                    }
+            }
+            if (middle > 0 && seen > middle * WayShared) continue;
+            List<Vector2Int> real = new List<Vector2Int>(path.Count);
+            foreach (Vector2Int c in path) real.Add(c + offset);
+            RouteChoice timed = Timed(real);
+            if (timed == null) continue;
+            if (ways.Count == 0) first = timed.seconds;
+            else if (timed.seconds > first * maxSlower) break;
+            timed.side = Side(real, from, along);
+            ways.Add(timed);
+        }
+        ways.Sort((a, b) => a.side.CompareTo(b.side));
+        return ways;
+    }
+
+    const float WaySlowdown = 0.2f;     // AllWays: a street already found is run at this share of its speed
+    const float WayShared = 0.5f;       // AllWays: a way with more than this share on streets found before is no new way
+
     // Route analysis: the computer's fastest route on a leg, as the fastest choice in the route choice game (the same
     // search in a window round the leg, made smooth and timed the same way). Null when there is no way through.
     public RouteChoice Fastest(Vector2Int from, Vector2Int to)
