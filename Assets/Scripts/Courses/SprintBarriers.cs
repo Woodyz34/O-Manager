@@ -173,12 +173,14 @@ public class SprintBarriers
         // Many and extreme: again and again, since every barrier kept sends the runners along new streets with new
         // passages to close, until a round keeps none
         Phase("legs", ref phase, kept.Count);
-        for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
-        {
-            int before = kept.Count;
-            Fill(points, state, kept);
-            if (kept.Count == before) break;
-        }
+        // (No Fill any more: barriers only for the count, that make no leg better, are not wanted (2026-12-21, Anders))
+        if (UseFill)
+            for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
+            {
+                int before = kept.Count;
+                Fill(points, state, kept);
+                if (kept.Count == before) break;
+            }
         // Last: every barrier must still change a way. One placed early can be left doing nothing once later ones
         // closed more (the runners no longer come near it), so each is opened again on its own and taken away
         // when no leg's choices change. On every level: barriers behind barriers that change nothing only clutter the
@@ -192,6 +194,7 @@ public class SprintBarriers
     }
 
     int goal;
+    const bool UseFill = false;   // extra barriers on the legs' ways that spoil no leg, after the legs' own
 
     // ---- One leg at a time (2026-12-21, Anders) ----
     // The course is laid and given barriers leg by leg: a control is put out, the new leg gets its barriers, then the
@@ -285,12 +288,13 @@ public class SprintBarriers
         goal = Mathf.Min(MaxBarriers, Wanted(Mathf.Max(1, points.Count - 2), level));
         DateTime phase = started;
         Phase("legs one at a time", ref phase, kept.Count);
-        for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
-        {
-            int count = kept.Count;
-            Fill(points, state, kept);
-            if (kept.Count == count) break;
-        }
+        if (UseFill)
+            for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
+            {
+                int count = kept.Count;
+                Fill(points, state, kept);
+                if (kept.Count == count) break;
+            }
         Phase("fill", ref phase, kept.Count);
         Prune(points, state, kept);
         Phase("prune", ref phase, kept.Count);
@@ -670,10 +674,18 @@ public class SprintBarriers
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
         float[,] mark = null;
         DateTime pruneStart = DateTime.UtcNow;
-        for (int b = kept.Count - 1; b >= 0; b--)
+        // The oldest first: a barrier laid for an early leg is the one later barriers most often leave doing nothing
+        // (2026-12-21, Anders: earlier barriers that once mattered just stood there blocking)
+        int checkedCount = 0, total = kept.Count;
+        for (int b = 0; b < kept.Count; b++)
         {
-            if ((DateTime.UtcNow - started).TotalSeconds > budgetSeconds && (DateTime.UtcNow - pruneStart).TotalSeconds > budgetSeconds * (1.0 - PlanShare)) break;
+            if ((DateTime.UtcNow - started).TotalSeconds > budgetSeconds && (DateTime.UtcNow - pruneStart).TotalSeconds > budgetSeconds * (1.0 - PlanShare))
+            {
+                Log.Add($"prune: out of time after {checkedCount} of {total} barriers");
+                break;
+            }
             if (Stop != null && Stop()) break;
+            checkedCount++;
             Barrier barrier = kept[b];
             // The cells this barrier closed, opened again (to the speed they had before any barrier)
             if (mark == null)
@@ -707,7 +719,7 @@ public class SprintBarriers
                 // leg whose search window (as the route choice search) holds the barrier is looked at
                 if (!InWindow(points, k, centre, reach)) continue;
                 LegState now = Measure(points, k);
-                if (!Same(now, state[k])) changes = true;
+                if (Matters(state[k], now)) changes = true;
                 else without.Add(new KeyValuePair<int, LegState>(k, now));
             }
             if (changes)
@@ -717,7 +729,8 @@ public class SprintBarriers
             }
             foreach (var pair in without) state[pair.Key] = pair.Value;
             kept.RemoveAt(b);
-            Log.Add($"pruned a barrier by leg {barrier.leg}: no leg's choices change without it");
+            b--;
+            Log.Add($"pruned a barrier by leg {barrier.leg}: no leg is worse without it");
         }
     }
 
@@ -731,6 +744,21 @@ public class SprintBarriers
     }
 
     // The same choices: as many, and each about as fast
+    // Does a barrier really do something for a leg (with: the leg as it is, without: the barrier opened again)?
+    // Only if the leg is even with it and taking it away makes it uneven, loses its left/right pair, or gives the
+    // runners a clearly quicker way (the barrier is what sends them round). A barrier that only moves slower choices
+    // about, or stands on a leg that is uneven anyway, is taken away (2026-12-21, Anders: keep only the barriers that
+    // really add something; that also leaves room for later legs' choices)
+    bool Matters(LegState with, LegState without)
+    {
+        if (without.blocked != with.blocked) return true;
+        if (!with.Fun(close)) return false;
+        if (!without.Fun(close)) return true;
+        if (with.leftRight && !without.leftRight) return true;
+        return without.fastest < with.fastest - Mathf.Max(QuickerSeconds, QuickerShare * with.fastest);
+    }
+    const float QuickerSeconds = 1f, QuickerShare = 0.02f;
+
     static bool Same(LegState a, LegState b)
     {
         if (a.blocked != b.blocked || a.choices.Count != b.choices.Count) return false;
