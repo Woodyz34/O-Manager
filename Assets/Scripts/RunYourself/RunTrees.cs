@@ -446,7 +446,7 @@ public class RunTrees
     public float farThinStart, farThinEnd, farThinShare;
 
     // The tree's own number 0..1 from where it stands (as TvAtlasLit's TvRank)
-    static float Rank(float x, float z)
+    public static float Rank(float x, float z)
     {
         float px = Frac(x * 0.1031f), py = Frac(z * 0.1031f), pz = Frac(x * 0.0973f);
         float dot = px * (py + 33.33f) + py * (pz + 33.33f) + pz * (px + 33.33f);

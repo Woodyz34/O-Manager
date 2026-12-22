@@ -1345,11 +1345,12 @@ public class RunWorld : MonoBehaviour
     // (only when there are pictures: RunTrees.UsePictures)
     float FarTreesReach => look.near;
 
-    readonly RunView treeView = new RunView(), thingView = new RunView();
+    readonly RunView treeView = new RunView(), thingView = new RunView(), tuftView = new RunView();
 
     // As pictures: the trees only while the pictures fade in over them
     static bool TreesShown(Piece p) => p.ready && !p.hidden && p.treeSet != null && !(p.treeTier == 2 && !(p.cardFadeStart >= 0f && p.cardsComing));
 
+    Vector4 Thinning => new Vector4(look.detail * 0.4f, look.detail * 0.85f, 0.33f, 1f);
     static readonly int ThinId = Shader.PropertyToID("_TvThin"), ThinCenterId = Shader.PropertyToID("_TvLodCenter");
 
     void DrawTrees()
@@ -1358,7 +1359,7 @@ public class RunWorld : MonoBehaviour
         // its reach, a third of it from 85 % on, each tuft fading out on its share of the pixels (TvAtlasLit)
         Vector3 runnerAt = transform.TransformPoint(ToScene(playerE, playerN, 0f));
         Shader.SetGlobalVector(ThinCenterId, new Vector4(runnerAt.x, runnerAt.z, 0f, 0f));
-        Shader.SetGlobalVector(ThinId, new Vector4(look.detail * 0.4f, look.detail * 0.85f, 0.33f, 1f));
+        Shader.SetGlobalVector(ThinId, Thinning);
         if (trees == null) return;
         // The same lists as in the last frame while the camera is nearly where it was and no piece's trees have changed
         long mark = 17;
@@ -1386,37 +1387,47 @@ public class RunWorld : MonoBehaviour
     }
 
     // The undergrowth's plants as copies (RunTufts): each built square whose box is in the picture
-    readonly Plane[] tuftFrustum = new Plane[6];
 
     void DrawTufts()
     {
         if (tufts == null) return;
-        tufts.Clear();
-        bool cull = viewCamera != null && viewCamera.isActiveAndEnabled;
-        if (cull) GeometryUtility.CalculateFrustumPlanes(viewCamera, tuftFrustum);
-        Matrix4x4 toWorld = transform.localToWorldMatrix;
-        bool moved = !toWorld.isIdentity;
+        // They fade out over the last 12 m of the undergrowth's reach, so a square coming or going never pops
+        float reach = Mathf.Max(8f, look.detail - 2f);
+        long mark = 17;
         foreach (Piece p in pieces.Values)
         {
             if (!p.ready || p.hidden) continue;
-            if (p.quads == null) { AddTufts(p, p, cull); continue; }
-            foreach (Piece q in p.quads) AddTufts(q, p, cull);
+            if (p.quads == null) Count(p);
+            else foreach (Piece q in p.quads) Count(q);
+        }
+        if (!tuftView.Same(viewCamera, mark))
+        {
+            tufts.Clear();
+            tuftView.Set(viewCamera, mark, transform, Vector3.down);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            Vector3 me = ToScene(playerE, playerN, 0f);
+            foreach (Piece p in pieces.Values)
+            {
+                if (!p.ready || p.hidden) continue;
+                if (p.quads == null) AddTufts(p, p);
+                else foreach (Piece q in p.quads) AddTufts(q, p);
+            }
+
+            void AddTufts(Piece q, Piece owner)
+            {
+                if (q.tuftSet == null || q.detail == null) return;
+                Vector3 c = ToScene(q.ce, q.cn, 0f);
+                if (!tuftView.Sees(c.x, owner.minY - 3f, owner.maxY + 3f, c.z, (q.parent != null ? QuadHalf : Half) * 1.42f + 2f)) return;
+                tufts.Add(q.tuftSet, toWorld, moved, tuftView, me.x, me.z, reach, Thinning);
+            }
         }
         Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
-        // They fade out over the last 12 m of the undergrowth's reach, so a square coming or going never pops
-        tufts.Draw(new Bounds(at, new Vector3(look.detail * 2f + 100f, 4000f, look.detail * 2f + 100f)), Mathf.Max(8f, look.detail - 2f), 12f);
+        tufts.Draw(new Bounds(at, new Vector3(look.detail * 2f + 100f, 4000f, look.detail * 2f + 100f)), reach, 12f);
 
-        void AddTufts(Piece q, Piece owner, bool test)
+        void Count(Piece q)
         {
-            if (q.tuftSet == null || q.detail == null) return;
-            if (test)
-            {
-                float half = q.parent != null ? QuadHalf : Half;
-                Vector3 c = transform.TransformPoint(ToScene(q.ce, q.cn, (owner.minY + owner.maxY) * 0.5f));
-                var b = new Bounds(c, new Vector3(half * 2f + 4f, owner.maxY - owner.minY + 6f, half * 2f + 4f));
-                if (!GeometryUtility.TestPlanesAABB(tuftFrustum, b)) return;
-            }
-            tufts.Add(q.tuftSet, toWorld, moved);
+            if (q.tuftSet != null && q.detail != null) mark = mark * 31 + q.tuftSet.GetHashCode();
         }
     }
 
