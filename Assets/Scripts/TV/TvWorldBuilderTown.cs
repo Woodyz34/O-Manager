@@ -3177,8 +3177,8 @@ public partial class TvWorldBuilder
     {
         if (townMesh != null) return;
         // The full houses of a piece's detail have a name of their own: RunWorld hides the leaner ones under them
-        townMesh = new TvMesh { name = input.chunkDetail ? "Town houses full" : "Town houses", group = TvMesh.Near };
-        townFarMesh = new TvMesh { name = "Town houses far", group = TvMesh.Far };
+        townMesh = new TvMesh { name = input.chunkDetail ? "Town houses full" : "Town houses", group = TvMesh.Near, ranks = new List<float>() };   // (ranks: the second number of TvTownAtlas)
+        townFarMesh = new TvMesh { name = "Town houses far", group = TvMesh.Far, ranks = new List<float>() };
         townThingMesh = new TvMesh { name = "Town things", group = TvMesh.Near };
         townBuiltMesh = new TvMesh { name = "Town bridges" };
         // The garden edges (TvWorldBuilderYards): drawn near and far, they show where the gardens are

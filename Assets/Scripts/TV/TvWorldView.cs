@@ -91,6 +91,25 @@ public class TvWorldView : MonoBehaviour
         return material;
     }
 
+    static Shader townShader;
+    static Texture2D townAtlas;
+
+    // The material of a town's houses (2026-12-22, TvTownLit): the windows and doors are drawn on the walls by the shader
+    public static Material NewTownMaterial()
+    {
+        if (townShader == null) townShader = Resources.Load<Shader>("Shaders/TvTownLit");
+        if (townShader == null) townShader = Shader.Find("O-Manager/TvTownLit");
+        if (townAtlas == null) townAtlas = Resources.Load<Texture2D>("Textures/TvTownAtlas");
+        var material = new Material(townShader != null ? townShader : Shader.Find("Legacy Shaders/Diffuse"));
+        material.mainTexture = townAtlas;
+        material.SetFloat("_Tiles", TvTownAtlas.PerSide);
+        material.SetFloat("_Pad", TvTownAtlas.Padding);
+        return material;
+    }
+
+    // The meshes that wear it
+    public static bool IsTown(MeshArrays source) => source.HasUvs && source.name.StartsWith("Town houses", StringComparison.Ordinal);
+
     static Texture2D sharpBark;
 
     // The bark pictures at twice the size (2026-11-25, Anders: up close the trees looked pixly; Docs/forest_atlas.py
@@ -481,7 +500,7 @@ public class TvWorldView : MonoBehaviour
     }
 
     Transform drawn;            // the meshes; switched off while this world is not on TV
-    Material plainMaterial, groundMaterial, atlasMaterial;
+    Material plainMaterial, groundMaterial, atlasMaterial, townMaterial;
 
     void AddMesh(MeshArrays source)
     {
@@ -493,7 +512,7 @@ public class TvWorldView : MonoBehaviour
         go.transform.SetParent(drawn, false);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
-        r.sharedMaterial = source.HasUvs ? atlasMaterial : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;
+        r.sharedMaterial = IsTown(source) ? townMaterial : source.HasUvs ? atlasMaterial : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;
         r.shadowCastingMode = source.castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
         r.receiveShadows = true;
         r.lightProbeUsage = LightProbeUsage.Off;
@@ -509,6 +528,8 @@ public class TvWorldView : MonoBehaviour
         materials.Add(groundMaterial);
         atlasMaterial = NewAtlasMaterial();
         materials.Add(atlasMaterial);
+        townMaterial = NewTownMaterial();
+        materials.Add(townMaterial);
         drawn = new GameObject("Meshes").transform;
         drawn.SetParent(transform, false);
         drawn.gameObject.SetActive(false);   // until it is on TV

@@ -1,0 +1,33 @@
+using System;
+
+// The pictures of the town's walls, roofs and paving (Resources/Textures/TvTownAtlas.png, painted by Docs/town_atlas.py:
+// 4 x 4 tiles of 512 px, each with 16 px padding), and the numbers that tell the shader TvTownLit to draw windows and
+// doors on a plain rectangle of wall (2026-12-22, Anders: finer houses that are cheaper to draw). The styles' sizes are in
+// the shader; keep the two in step.
+public static class TvTownAtlas
+{
+    public const int PerSide = 4;
+    public const float Padding = 16f / 512f;
+
+    public const int Plaster = 0, Brick = 1, Boards = 2, LapBoards = 3, Concrete = 4, Metal = 5, Rubble = 6, Granite = 7,
+        Pantiles = 8, SeamMetal = 9, Felt = 10, Slate = 11, BarrelTiles = 12, Slabs = 13, Setts = 14, Planks = 15;
+
+    // Metres one picture covers
+    static readonly float[] Sizes = { 3f, 1.92f, 1.92f, 1.92f, 3f, 2f, 2f, 1.6f, 2.0f, 2.4f, 3f, 2.4f, 2.0f, 2.4f, 1.6f, 1.2f };
+    public static float Size(int tile) => Sizes[tile];
+
+    // Windows
+    public const int TownWindow = 0, VillaWindow = 1, FlatWindow = 2, SchoolWindow = 3, HallWindow = 4, OldWindow = 5, ShopWindow = 6,
+        TallWindow = 7, BalconyWindow = 8, HomeWindow = 9;
+    // Doors: one rectangle each, frame and all
+    public const int PanelDoor = 10, GlassDoor = 11, ShopDoor = 12, GarageDoor = 13, PlankDoor = 14;
+
+    // The frames' paint
+    public const int White = 1, Cream = 2, Black = 3, Green = 4, Brown = 5, Blue = 6, Red = 7;
+
+    // The number of a storey of wall with windows, or of a door. house: 0..31, the house's own.
+    public static float Panel(int wall, int style, int frame, int house) => 32 + wall + 16 * style + 256 * frame + 2048 * (house & 31);
+
+    // Its second number: the window step and the storey height, or a door's width and height
+    public static float Measure(float across, float up) => (float)Math.Round(Math.Min(across, 9.9f) * 100f) * 128f + (float)Math.Round(Math.Min(up, 6.3f) * 20f);
+}

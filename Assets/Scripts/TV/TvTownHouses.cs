@@ -15,10 +15,11 @@ using MapImport;
 //  - each house's outline is put up as walls: towards the street a facade with a plinth, windows on every floor, a
 //    door, shop windows and awnings on the street floor, bands and a cornice; towards a lower neighbour only the wall
 //    above the neighbour's roof.
-//  - a house with four corners gets a pitched roof: the ridge along it, with gables against its neighbours (a hip
-//    roof when it stands alone); any other outline a flat roof with a low parapet.
-// The full facades are built in a piece's detail (round the runner, High quality), a leaner one (no frames, sills,
-// signs) within the near distance, plain walls and roofs further away.
+//  - the roof (TvTownRoofs.cs) slopes in from every street wall and ends in gables against the neighbours; schools, halls
+//    and some flats have flat roofs with a low parapet.
+// The windows are drawn on the walls by the shader (TvTownFacades.cs, TvTownLit). The full facades are built in a piece's
+// detail (round the runner, High quality), a leaner one (no signs, stripes) within the near distance, walls with their
+// windows and roofs further away.
 public partial class TvWorldBuilder
 {
     // While a block is cut: the houses SplitHouses makes (their cells and kind), built together afterwards
@@ -42,6 +43,8 @@ public partial class TvWorldBuilder
         public TvCityShapes.Palette colour;
         public bool flat;
         public int group = -1;          // the big house or row it belongs to (TvWorldBuilderTown.HouseGroup), -1 none
+        public RoofShape roof;          // its sloping roof (TvTownRoofs), once worked out; null: flat
+        public bool roofTried;
         public bool row;                // a home in a row of terraced houses: a front door whatever is in front
     }
 
@@ -658,63 +661,18 @@ public partial class TvWorldBuilder
         Dp(pts, at, b, keep, tolerance);
     }
 
-    // ---- Putting a house up ----
-
-    // detail: 2 the full facade, 1 lean, 0 plain walls and roof (far away)
-    void BuildHouse(HouseOutline o, HouseOutline[] all, TvMesh m, int detail)
-    {
-        TvCityShapes.Palette col = o.colour;
-        float y0 = o.baseY, top = o.top, foot = y0 + o.plinth;
-        float groundFloor = GroundFloor(o), upper = UpperFloor(o);
-
-        // The roof first: it says whether the walls get gables
-        List<(float x, float z)> roofCorners = o.rings.Count == 1 ? Corners(o.rings[0]) : null;
-        bool four = roofCorners != null && roofCorners.Count == 4 && Convex(roofCorners);
-        bool pitched = four && o.kind != TvCityShapes.Kind.Hall && o.kind != TvCityShapes.Kind.School
-                       && (o.kind != TvCityShapes.Kind.Apartments || o.look % 3 == 0);
-        o.flat = !pitched;
-
-        for (int r = 0; r < o.rings.Count; r++)
-        {
-            foreach (HouseSeg sg in o.rings[r])
-            {
-                float dx = sg.bx - sg.ax, dz = sg.bz - sg.az, len = (float)Math.Sqrt(dx * dx + dz * dz);
-                if (len < 0.05f) continue;
-                float ux = dx / len, uz = dz / len, nx = uz, nz = -ux;   // along the wall; out of the house (the house is on the left)
-                if (sg.other > 0)
-                {
-                    // Against a neighbour: only what stands above its roof
-                    HouseOutline n = all[sg.other - 1];
-                    float from = n != null ? n.top + (n.flat ? 0.4f : 0f) : y0;
-                    if (n != null && !n.flat) from = n.top;   // under its roof's slope the wall is hidden anyway
-                    if (top > from + 0.05f)
-                    {
-                        var look = WallLook(o);
-                        PaintOn(look.tile, look.size, look.size);
-                        WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, nx, nz, Math.Max(y0, from - 0.3f), top, look.color.Shade(0.95f));
-                        PaintOff();
-                    }
-                    continue;
-                }
-                Facade(m, o, sg, len, ux, uz, nx, nz, detail, groundFloor, upper);
-            }
-        }
-        if (pitched) PitchedRoof(m, o, roofCorners, detail);
-        else FlatRoof(m, o, detail, all);
-    }
+    // ---- Putting a house up: TvTownFacades.cs, TvTownRoofs.cs ----
 
     // ---- Pictures on the walls and roofs (2026-11-25, Anders: more detail on the sprint houses) ----
-    // While paint is a tile of the atlas (TvAtlas: plaster, brick, boards, roof tiles ...), every face made gets that
-    // picture, laid flat on it: u along the face, v up it (up the slope on a roof), paintSu x paintSv metres per
-    // picture, shifted by paintOu, paintOv pictures. -1: plain colour as before. Thread-static, as pieces of the
+    // While paint is a tile of the town atlas (TvTownAtlas: plaster, brick, boards, roof tiles ...), every face made gets
+    // that picture, laid flat on it: u along the face, v up it (up the slope on a roof). Thread-static, as pieces of the
     // town are built on several threads at once.
     [ThreadStatic] static int paintTile;
     [ThreadStatic] static bool painting;
-    [ThreadStatic] static float paintSu, paintSv, paintOu, paintOv;
 
-    static void PaintOn(int tile, float su, float sv, float ou = 0f, float ov = 0f)
+    static void PaintOn(int tile)
     {
-        painting = true; paintTile = tile; paintSu = su; paintSv = sv; paintOu = ou; paintOv = ov;
+        painting = true; paintTile = tile;
     }
 
     static void PaintOff() => painting = false;
@@ -724,6 +682,7 @@ public partial class TvWorldBuilder
     {
         if (!painting) return;
         m.PadUvs(first);
+        float size = 1f / TvTownAtlas.Size(paintTile);
         for (int i = first; i < m.VertexCount; i++)
         {
             float x = m.positions[i * 3], y = m.positions[i * 3 + 1], z = m.positions[i * 3 + 2];
@@ -740,8 +699,31 @@ public partial class TvWorldBuilder
                 u = x * tx + z * tz;
                 v = (x * bx + y * by + z * bz) / bl;
             }
-            m.uvs.Add(u / paintSu - paintOu); m.uvs.Add(v / paintSv - paintOv); m.uvs.Add(paintTile);
+            m.uvs.Add(u * size); m.uvs.Add(v * size); m.uvs.Add(paintTile);
         }
+    }
+
+    // A rectangle of wall from u0 to u1 along sg and y0 to y1 up, d metres out from it, on which the shader draws windows or
+    // a door (TvTownAtlas.Panel): the first window's number and how many, the storeys
+    static void Panel(TvMesh m, in Wall w, float u0, float u1, float y0, float y1, float d, TvColor c, float code, float measure, float cu0, float cu1, float cv0, float cv1)
+    {
+        float ax = w.sg.ax + w.ux * u0 + w.nx * d, az = w.sg.az + w.uz * u0 + w.nz * d, bx = w.sg.ax + w.ux * u1 + w.nx * d, bz = w.sg.az + w.uz * u1 + w.nz * d;
+        int i = m.VertexCount;
+        m.PadUvs(i);
+        m.Vertex(ax, y0, az, w.nx, 0f, w.nz, c); m.Vertex(bx, y0, bz, w.nx, 0f, w.nz, c);
+        m.Vertex(bx, y1, bz, w.nx, 0f, w.nz, c); m.Vertex(ax, y1, az, w.nx, 0f, w.nz, c);
+        m.uvs.Add(cu0); m.uvs.Add(cv0); m.uvs.Add(code); m.uvs.Add(cu1); m.uvs.Add(cv0); m.uvs.Add(code);
+        m.uvs.Add(cu1); m.uvs.Add(cv1); m.uvs.Add(code); m.uvs.Add(cu0); m.uvs.Add(cv1); m.uvs.Add(code);
+        if (m.ranks != null) for (int k = i; k < i + 4; k++) m.ranks[k] = measure;
+        // (out of the wall is on the right of a to b, seen from above: a, d, c run clockwise from the outside)
+        m.triangles.Add(i); m.triangles.Add(i + 2); m.triangles.Add(i + 1); m.triangles.Add(i); m.triangles.Add(i + 3); m.triangles.Add(i + 2);
+    }
+
+    // One outside wall of a house: its line, the way along it and out of it
+    struct Wall
+    {
+        public HouseSeg sg;
+        public float ux, uz, nx, nz, len;
     }
 
     // One flat face of a wall from a to b, from y0 to y1, set out d metres from the wall line, facing (nx, nz)
@@ -790,164 +772,6 @@ public partial class TvWorldBuilder
         // Ends
         Face(m, ax + nx * d0, y0, az + nz * d0, ax + nx * d1, y0, az + nz * d1, ax + nx * d1, y1, az + nz * d1, ax + nx * d0, y1, az + nz * d0, -ux, 0f, -uz, side);
         Face(m, bx + nx * d0, y0, bz + nz * d0, bx + nx * d1, y0, bz + nz * d1, bx + nx * d1, y1, bz + nz * d1, bx + nx * d0, y1, bz + nz * d0, ux, 0f, uz, side);
-    }
-
-    // What a house's walls are made of: the picture, its size in metres and the colour multiplied on it. Rendered
-    // walls keep the house's own colour; brick shows its own red; boards take the paint colour.
-    (int tile, float size, TvColor color) WallLook(HouseOutline o)
-    {
-        TvColor wall = o.colour.wall, brick = new TvColor(236, 230, 224);
-        switch (o.kind)
-        {
-            case TvCityShapes.Kind.Hall: return (TvAtlas.MetalSheet, 2f, wall);
-            case TvCityShapes.Kind.School: return (TvAtlas.Brick, 1.2f, brick);
-            case TvCityShapes.Kind.Villa: return Old ? (TvAtlas.Plaster, 2f, wall) : (TvAtlas.WoodPanel, 2f, wall);
-            case TvCityShapes.Kind.Apartments:
-                return o.look % 3 == 0 ? (TvAtlas.Brick, 1.2f, brick) : o.look % 3 == 1 ? (TvAtlas.Plaster, 2f, wall) : (TvAtlas.Concrete, 3f, wall);
-        }
-        if (o.row) return o.look % 2 == 0 ? (TvAtlas.WoodPanel, 2f, wall) : (TvAtlas.Brick, 1.2f, brick);
-        return !Old && o.look % 4 == 1 ? (TvAtlas.Brick, 1.2f, brick) : (TvAtlas.Plaster, 2f, wall);
-    }
-
-    // The facade of one outside wall
-    void Facade(TvMesh m, HouseOutline o, HouseSeg sg, float len, float ux, float uz, float nx, float nz, int detail, float groundFloor, float upper)
-    {
-        TvCityShapes.Palette col = o.colour;
-        float y0 = o.baseY, top = o.top, foot = y0 + o.plinth;
-        // The wall (plaster, brick, boards, sheet metal or concrete), and the stone foot of it
-        var look = WallLook(o);
-        PaintOn(look.tile, look.size, look.size);
-        WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, nx, nz, foot, top, look.color);
-        PaintOn(TvAtlas.Concrete, 2f, 2f);
-        WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, nx, nz, y0 - 0.4f, foot, Old ? col.foot : TvCityShapes.PaletteOf(0, input.town.style, o.kind).foot.Shade(0.95f));
-        PaintOff();
-        if (detail == 0) return;
-        // A dark band of splash at the foot (the old town: its painted band)
-        WallBox(m, sg, ux, uz, nx, nz, 0f, len, foot, foot + (Old ? 0.9f : 0.45f), 0f, 0.025f, Old ? col.foot : col.wall.Shade(0.75f), false);
-        // The cornice: a band that stands out under the roof, a little past the ends so the corners close
-        WallBox(m, sg, ux, uz, nx, nz, -0.2f, len + 0.2f, top - 0.35f, top, 0f, detail == 2 ? 0.22f : 0.12f, col.band);
-
-        // What the street floor looks out on: a street or square (shops and doors) or a yard
-        float midX = (sg.ax + sg.bx) / 2f + nx * 2.5f, midZ = (sg.az + sg.bz) / 2f + nz * 2.5f;
-        bool street = Base(CellAt(midX, midZ)) == WorldCell.Paved;
-        bool shops = street && !Old && o.kind == TvCityShapes.Kind.TownHouse && o.look % 3 != 0 && len >= 3.4f;
-        bool hall = o.kind == TvCityShapes.Kind.Hall, school = o.kind == TvCityShapes.Kind.School;
-        bool flats = o.kind == TvCityShapes.Kind.Apartments;
-
-        // A hall's walls of ribbed sheet metal: in its picture (WallLook)
-
-        // Windows: one every 2.4 m (a big one every 4 m on a hall, wide bands on a school), none on a wall shorter than 1.6 m
-        float spacing = hall ? 4.2f : school ? 3.0f : Old ? 2.8f : 2.4f;
-        int count = (int)((len - 0.6f) / spacing);
-        if (count < 1) return;
-        float step = len / count;
-        // The door: on the street floor of the longest street wall... one per wall that is long enough, from the place
-        // (a school, a block of flats and a terraced home have doors towards their yard and garden too)
-        bool doorHere = (street || o.row || school || (flats && len >= 8f)) && len >= 2.2f;
-        int door = doorHere ? (int)(TvRandom.Hash((int)(sg.ax + ox), (int)(sg.az + oz)) * count) : -1;
-        float ww = hall ? 2.6f : school ? 2.6f : o.row ? 1.2f : Old ? 0.85f : 1.0f, wh = hall ? 1.2f : school ? 1.65f : o.row ? 1.3f : Old ? 1.25f : 1.55f;
-        for (int f = 0; f < o.floors; f++)
-        {
-            float fy = f == 0 ? foot : foot + groundFloor + upper * (f - 1);
-            if (fy + 1.4f > top) break;
-            if (f > 0 && f > 1 && detail == 2 && !Old)
-                WallBox(m, sg, ux, uz, nx, nz, 0f, len, fy - 0.15f, fy - 0.03f, 0f, 0.05f, col.band, true);   // a thin band between floors
-            for (int k = 0; k < count; k++)
-            {
-                float u = step * (k + 0.5f);
-                if (f == 0)
-                {
-                    if (k == door)
-                    {
-                        // The front door in its own colour, with a light above and a step
-                        WallBox(m, sg, ux, uz, nx, nz, u - 0.7f, u + 0.7f, foot, foot + 2.9f, 0f, 0.06f, col.trim);
-                        WallBox(m, sg, ux, uz, nx, nz, u - 0.55f, u + 0.55f, foot, foot + 2.25f, 0f, 0.1f, col.door);
-                        if (detail == 2)
-                        {
-                            WallBox(m, sg, ux, uz, nx, nz, u - 0.45f, u + 0.45f, foot + 2.35f, foot + 2.75f, 0f, 0.09f, col.glass);
-                            WallBox(m, sg, ux, uz, nx, nz, u - 0.9f, u + 0.9f, foot - 0.3f, foot, 0f, 0.55f, TvColor.Hex("#9c968c"));
-                        }
-                        // A roof over the entrance of a school, a block of flats or a terraced home
-                        if (detail >= 1 && (school || flats || o.row))
-                            WallBox(m, sg, ux, uz, nx, nz, u - (school ? 2.2f : 1.1f), u + (school ? 2.2f : 1.1f), foot + 2.95f, foot + 3.12f, 0f, school ? 2.0f : 1.1f, TvColor.Hex("#3b3f45"));
-                        continue;
-                    }
-                    if (shops && step >= 2.6f)
-                    {
-                        // A shop window, and over it a sign and (now and then) an awning
-                        float sw = Math.Min(step - 0.6f, 2.4f);
-                        WallBox(m, sg, ux, uz, nx, nz, u - sw / 2f - 0.1f, u + sw / 2f + 0.1f, foot + 0.35f, foot + 2.75f, 0f, 0.05f, TvColor.Hex("#2a2a28"));
-                        WallBox(m, sg, ux, uz, nx, nz, u - sw / 2f, u + sw / 2f, foot + 0.45f, foot + 2.65f, 0f, 0.07f, col.shop);
-                        if (detail == 2)
-                        {
-                            TvColor board = (k + o.look) % 2 == 0 ? TvColor.Hex("#1f2422") : col.awning.Shade(0.8f);
-                            WallBox(m, sg, ux, uz, nx, nz, u - sw / 2f, u + sw / 2f, foot + 2.95f, foot + 3.3f, 0f, 0.08f, board);
-                            int letters = 4 + (k + o.look) % 4;
-                            for (int q = 0; q < letters; q++)
-                            {
-                                float lu = u - sw / 2f + 0.25f + (sw - 0.5f) * (q + 0.5f) / letters;
-                                WallBox(m, sg, ux, uz, nx, nz, lu - 0.07f, lu + 0.07f, foot + 3.03f, foot + 3.22f, 0.08f, 0.1f, board.r < 60 ? TvColor.Hex("#d4b04c") : TvColor.Hex("#f1eee6"), false);
-                            }
-                        }
-                        if ((k + o.look) % 3 != 1 && StreetAhead(sg, u, ux, uz, nx, nz, 3f))
-                        {
-                            // An awning sloping out over the pavement
-                            float ax = sg.ax + ux * (u - sw / 2f - 0.1f), az = sg.az + uz * (u - sw / 2f - 0.1f);
-                            float bx = sg.ax + ux * (u + sw / 2f + 0.1f), bz = sg.az + uz * (u + sw / 2f + 0.1f);
-                            TvColor aw = TvCityShapes.PaletteOf(o.look + k * 3, input.town.style, o.kind).awning;
-                            Face(m, ax, foot + 2.9f, az, bx, foot + 2.9f, bz, bx + nx, foot + 2.5f, bz + nz, ax + nx, foot + 2.5f, az + nz, nx * 0.4f, 0.9f, nz * 0.4f, aw);
-                            Face(m, ax, foot + 2.9f, az, bx, foot + 2.9f, bz, bx + nx, foot + 2.5f, bz + nz, ax + nx, foot + 2.5f, az + nz, -nx * 0.4f, -0.9f, -nz * 0.4f, aw.Shade(0.6f));
-                            Face(m, ax + nx, foot + 2.5f, az + nz, bx + nx, foot + 2.5f, bz + nz, bx + nx, foot + 2.3f, bz + nz, ax + nx, foot + 2.3f, az + nz, nx, 0f, nz, aw.Shade(0.9f));
-                        }
-                        continue;
-                    }
-                }
-                Window(m, sg, ux, uz, nx, nz, u, f == 0 ? foot + 0.9f : fy + 0.85f, ww, wh, col, detail, f > 0 && street && !school);
-                // A block of flats: balconies on its yard side, every other window from the first floor up
-                if (flats && f > 0 && !street && detail >= 1 && k % 2 == 0 && step >= 2.0f)
-                {
-                    float bw = Math.Min(3.2f, step * 1.3f);
-                    WallBox(m, sg, ux, uz, nx, nz, u - bw / 2f, u + bw / 2f, fy - 0.12f, fy + 0.04f, 0f, 1.4f, TvColor.Hex("#c9c6bf"));
-                    WallBox(m, sg, ux, uz, nx, nz, u - bw / 2f, u + bw / 2f, fy + 0.04f, fy + 1.05f, 1.34f, 1.4f, col.awning);
-                    if (detail == 2)
-                        foreach (float side in new[] { -1f, 1f })
-                            WallBox(m, sg, ux, uz, nx, nz, u + side * bw / 2f - 0.03f, u + side * bw / 2f + 0.03f, fy + 0.04f, fy + 1.05f, 0f, 1.4f, col.awning.Shade(0.9f));
-                }
-            }
-        }
-        // A drainpipe at each end of a long street wall
-        if (detail == 2 && street && len > 6f)
-        {
-            foreach (float u in new[] { 0.35f, len - 0.35f })
-                WallBox(m, sg, ux, uz, nx, nz, u - 0.06f, u + 0.06f, foot, top - 0.35f, 0.05f, 0.17f, TvColor.Hex("#6d7275"));
-        }
-    }
-
-    // A window: a frame, the glass, glazing bars and a sill (lean: the frame and the glass only)
-    void Window(TvMesh m, HouseSeg sg, float ux, float uz, float nx, float nz, float u, float y, float w, float h, TvCityShapes.Palette col, int detail, bool flowersMaybe)
-    {
-        WallBox(m, sg, ux, uz, nx, nz, u - w / 2f - 0.09f, u + w / 2f + 0.09f, y - 0.09f, y + h + 0.09f, 0f, 0.03f, Old ? col.trim : col.trim, false);
-        bool lit = TvRandom.Hash((int)((sg.ax + ox) * 3f + u * 7f), (int)((sg.az + oz) * 3f + y * 5f)) < 0.16f;
-        // The pane: the sky mirrored in it and the room behind (a lit room warm)
-        float left = (sg.ax + ux * (u - w / 2f)) * ux + (sg.az + uz * (u - w / 2f)) * uz;
-        PaintOn(TvAtlas.Glass, w, h, left / w, y / h);
-        WallBox(m, sg, ux, uz, nx, nz, u - w / 2f, u + w / 2f, y, y + h, 0f, 0.045f, lit ? TvColor.Hex("#f0dca0") : col.glass.Lerp(new TvColor(255, 255, 255), 0.55f), false);
-        PaintOff();
-        if (detail < 2) return;
-        // Glazing bars and a sill
-        WallBox(m, sg, ux, uz, nx, nz, u - 0.03f, u + 0.03f, y, y + h, 0.045f, 0.06f, col.trim, false);
-        WallBox(m, sg, ux, uz, nx, nz, u - w / 2f, u + w / 2f, y + h * 0.62f - 0.03f, y + h * 0.62f + 0.03f, 0.045f, 0.06f, col.trim, false);
-        WallBox(m, sg, ux, uz, nx, nz, u - w / 2f - 0.13f, u + w / 2f + 0.13f, y - 0.16f, y - 0.09f, 0f, 0.13f, col.trim);
-        if (col.shutter.HasValue)
-            foreach (float s in new[] { -1f, 1f })
-                WallBox(m, sg, ux, uz, nx, nz, u + s * (w / 2f + 0.12f) - 0.2f, u + s * (w / 2f + 0.12f) + 0.2f, y - 0.04f, y + h + 0.04f, 0f, 0.07f, col.shutter.Value);
-        // Flowers in a box under some windows towards the street
-        if (flowersMaybe && TvRandom.Hash((int)((sg.ax + ox) * 5f + u * 3f), (int)((sg.az + oz) * 5f + y * 7f)) < 0.25f)
-        {
-            WallBox(m, sg, ux, uz, nx, nz, u - w / 2f - 0.04f, u + w / 2f + 0.04f, y - 0.4f, y - 0.17f, 0f, 0.28f, TvColor.Hex("#3d5a3a"));
-            TvColor bloom = ((int)(u * 7f + y)) % 2 == 0 ? TvColor.Hex("#e23d5a") : TvColor.Hex("#f2c230");
-            WallBox(m, sg, ux, uz, nx, nz, u - w / 2f, u + w / 2f, y - 0.17f, y - 0.05f, 0.03f, 0.26f, bloom);
-        }
     }
 
     // Paving ahead of a spot on a wall for at least this far (an awning must not reach over a garden or a wall)
@@ -1009,151 +833,6 @@ public partial class TvWorldBuilder
             if (sg.other > 0) shared += l;
         }
         return total > 0f ? shared / total : 0f;
-    }
-
-    // A pitched roof on four corners (in order round the house): the ridge between the middles of two opposite sides,
-    // which become gables (walls up to the ridge) where the house meets its neighbours; a hip roof when it stands alone
-    void PitchedRoof(TvMesh m, HouseOutline o, List<(float x, float z)> q, int detail)
-    {
-        TvCityShapes.Palette col = o.colour;
-        float[] side = new float[4], shared = new float[4];
-        for (int i = 0; i < 4; i++)
-        {
-            var a = q[i]; var b = q[(i + 1) % 4];
-            side[i] = (float)Math.Sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
-            shared[i] = SharedShare(o, a, b);
-        }
-        // Gables on the pair of opposite sides that are more against neighbours; else on the shorter pair
-        float s0 = shared[0] + shared[2], s1 = shared[1] + shared[3];
-        int g = Math.Abs(s0 - s1) > 0.3f ? (s0 > s1 ? 0 : 1) : (side[0] + side[2] <= side[1] + side[3] ? 0 : 1);
-        bool alone = s0 + s1 < 0.05f;
-        var c0 = q[g]; var c1 = q[(g + 1) % 4]; var c2 = q[(g + 2) % 4]; var c3 = q[(g + 3) % 4];
-        // Gable sides: c0-c1 and c2-c3; long sides: c1-c2 and c3-c0
-        (float x, float z) mA = ((c0.x + c1.x) / 2f, (c0.z + c1.z) / 2f), mB = ((c2.x + c3.x) / 2f, (c2.z + c3.z) / 2f);
-        float depth = (side[g] + side[(g + 2) % 4]) / 2f, length = (float)Math.Sqrt((mB.x - mA.x) * (mB.x - mA.x) + (mB.z - mA.z) * (mB.z - mA.z));
-        float pitch = Old ? 0.4f : o.kind == TvCityShapes.Kind.Villa ? 0.75f : 0.65f;
-        float rise = Math.Max(1.0f, Math.Min(depth / 2f * pitch, Old ? 2.6f : 4.6f));
-        float eave = o.top, ridge = eave + rise;
-        // A house alone gets a hip roof: the ridge stops short of the ends (a point on a square house)
-        if (alone && length > 0.1f)
-        {
-            float cut = Math.Min(depth / 2f, length / 2f) / length;
-            var a2 = (mA.x + (mB.x - mA.x) * cut, mA.z + (mB.z - mA.z) * cut);
-            var b2 = (mB.x + (mA.x - mB.x) * cut, mB.z + (mA.z - mB.z) * cut);
-            mA = a2; mB = b2;
-        }
-        // The roof's slopes from the long sides to the ridge, reaching a little out over the street (not over a
-        // neighbour), with the underside dark
-        float over = detail == 0 ? 0f : 0.3f;
-        void Slope((float x, float z) a, (float x, float z) b, (float x, float z) ra, (float x, float z) rb, bool outward)
-        {
-            float dx = b.x - a.x, dz = b.z - a.z, l = (float)Math.Sqrt(dx * dx + dz * dz);
-            if (l < 1e-3f) return;
-            float nx = dz / l, nz = -dx / l;   // out of the house
-            float o2 = outward ? over : 0f, drop = o2 * rise / Math.Max(0.5f, depth / 2f);
-            float ax = a.x + nx * o2, az = a.z + nz * o2, bx = b.x + nx * o2, bz = b.z + nz * o2;
-            float ny = depth / 2f, upx = nx * rise, upz = nz * rise;
-            float len = (float)Math.Sqrt(upx * upx + ny * ny + upz * upz);
-            float rnx = upx / len, rny = ny / len, rnz = upz / len;
-            PaintOn(TvAtlas.RoofTiles, 2f, 2f);
-            Face(m, ax, eave - drop, az, bx, eave - drop, bz, rb.x, ridge, rb.z, ra.x, ridge, ra.z, rnx, rny, rnz, col.roof.Shade(1.2f));
-            PaintOff();
-            if (o2 > 0f) Face(m, ax, eave - drop - 0.02f, az, bx, eave - drop - 0.02f, bz, rb.x, ridge - 0.02f, rb.z, ra.x, ridge - 0.02f, ra.z, -rnx, -rny, -rnz, col.roof.Shade(0.5f));
-        }
-        bool Out((float x, float z) a, (float x, float z) b) => SharedShare(o, a, b) < 0.5f;
-        Slope(c1, c2, mA, mB, Out(c1, c2));
-        Slope(c3, c0, mB, mA, Out(c3, c0));
-        if (alone)
-        {
-            // The hip ends: sloping triangles
-            void Hip((float x, float z) a, (float x, float z) b, (float x, float z) r)
-            {
-                float dx = b.x - a.x, dz = b.z - a.z, l = (float)Math.Sqrt(dx * dx + dz * dz);
-                if (l < 1e-3f) return;
-                float nx = dz / l, nz = -dx / l;
-                PaintOn(TvAtlas.RoofTiles, 2f, 2f);
-                Tri(m, a.x, eave, a.z, b.x, eave, b.z, r.x, ridge, r.z, nx * 0.6f, 0.8f, nz * 0.6f, col.roof.Shade(1.12f));
-                PaintOff();
-            }
-            Hip(c0, c1, mA);
-            Hip(c2, c3, mB);
-        }
-        else
-        {
-            // Gables: the wall goes on up to the ridge
-            void Gable((float x, float z) a, (float x, float z) b, (float x, float z) r)
-            {
-                float dx = b.x - a.x, dz = b.z - a.z, l = (float)Math.Sqrt(dx * dx + dz * dz);
-                if (l < 1e-3f) return;
-                Tri(m, a.x, eave, a.z, b.x, eave, b.z, r.x, ridge, r.z, dz / l, 0f, -dx / l, col.wall.Shade(0.97f));
-            }
-            Gable(c0, c1, mA);
-            Gable(c2, c3, mB);
-        }
-        if (detail < 2) return;
-        // A chimney or two on the ridge
-        int chimneys = length > 10f ? 2 : 1;
-        for (int i = 0; i < chimneys; i++)
-        {
-            float t = chimneys == 1 ? 0.6f : 0.25f + 0.5f * i;
-            float x = mA.x + (mB.x - mA.x) * t, z = mA.z + (mB.z - mA.z) * t;
-            TvColor brick = o.look % 2 == 0 ? TvColor.Hex("#8e4a35") : col.wall.Shade(0.85f);
-            var b = new TvShapeBuilder(random);
-            b.Box(-0.4f, 0f, -0.35f, 0.4f, rise * 0.25f + 1.2f, 0.35f, brick);
-            b.Box(-0.5f, rise * 0.25f + 1.2f, -0.45f, 0.5f, rise * 0.25f + 1.35f, 0.45f, TvColor.Hex("#3a3a3a"));
-            m.Add(b.Done(), x, ridge - rise * 0.25f - 0.6f, z, 1f, 1f, 1f, -(float)Math.Atan2(mB.z - mA.z, mB.x - mA.x));
-        }
-    }
-
-    // A flat roof with a low parapet round its edge towards the street
-    void FlatRoof(TvMesh m, HouseOutline o, int detail, HouseOutline[] all)
-    {
-        TvCityShapes.Palette col = o.colour;
-        TvColor felt = Old ? TvColor.Hex("#b9a58a") : TvColor.Hex("#56595a");
-        float y = o.top;
-        // The roof: the outline cut into triangles (holes joined to the outside first)
-        var outer = new List<(float x, float z)>();
-        foreach (HouseSeg sg in o.rings[0]) outer.Add((sg.ax, sg.az));
-        var holes = new List<List<(float x, float z)>>();
-        for (int r = 1; r < o.rings.Count; r++)
-        {
-            var hole = new List<(float x, float z)>();
-            foreach (HouseSeg sg in o.rings[r]) hole.Add((sg.ax, sg.az));
-            holes.Add(hole);
-        }
-        var poly = JoinHoles(outer, holes);
-        PaintOn(TvAtlas.Concrete, 3f, 3f);
-        foreach (var (a, b, c) in EarClip(poly))
-            Tri(m, a.x, y, a.z, b.x, y, b.z, c.x, y, c.z, 0f, 1f, 0f, felt);
-        PaintOff();
-        if (detail == 0) return;
-        // The parapet: a low wall on the edge, its inside and top
-        foreach (var ring in o.rings)
-            foreach (HouseSeg sg in ring)
-            {
-                // Against a neighbour about as high or higher: no parapet on that side (2026-12-18, Anders: the
-                // two houses' parapets stood in the same place, and the edge flickered white and grey)
-                if (sg.other > 0 && all != null && sg.other - 1 < all.Length)
-                {
-                    HouseOutline n = all[sg.other - 1];
-                    if (n != null && n.top > y - 0.5f) continue;
-                }
-                float dx = sg.bx - sg.ax, dz = sg.bz - sg.az, len = (float)Math.Sqrt(dx * dx + dz * dz);
-                if (len < 0.05f) continue;
-                float ux = dx / len, uz = dz / len, nx = uz, nz = -ux;
-                TvColor edge = o.kind == TvCityShapes.Kind.School || o.kind == TvCityShapes.Kind.Hall ? col.roof : col.band;
-                WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, nx, nz, y, y + 0.45f, edge);
-                WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, -nx, -nz, y, y + 0.45f, col.wall.Shade(0.85f), -0.2f);
-                Face(m, sg.ax, y + 0.45f, sg.az, sg.bx, y + 0.45f, sg.bz, sg.bx - nx * 0.2f, y + 0.45f, sg.bz - nz * 0.2f, sg.ax - nx * 0.2f, y + 0.45f, sg.az - nz * 0.2f, 0f, 1f, 0f, edge.Shade(1.05f));
-            }
-        if (detail < 2) return;
-        // A box for the stairs or a fan, now and then
-        if (Math.Abs(o.area) > 60f && o.look % 2 == 0)
-        {
-            var b = new TvShapeBuilder(random);
-            b.Box(-1.1f, 0f, -0.9f, 1.1f, 2.2f, 0.9f, col.wall.Shade(0.8f));
-            if (Inside(o.cx, o.cz, 0f) && PointIn(outer, o.cx, o.cz)) m.Add(b.Done(), o.cx, y, o.cz, 1f, 1f, 1f, 0f);
-        }
     }
 
     static bool PointIn(List<(float x, float z)> poly, float x, float z)
