@@ -48,6 +48,7 @@ Shader "O-Manager/TvAtlasLit"
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
         #include "TvNoise.cginc"
+        #include "TvShadow.cginc"
         // The copies drawn many at a time (RunTrees, RunTufts, RunThings) get the real headlamps' light here, not in
         // the lamp pass (which does not reach them)
         #if defined(INSTANCING_ON)

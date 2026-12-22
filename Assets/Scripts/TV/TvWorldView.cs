@@ -523,7 +523,6 @@ public class TvWorldView : MonoBehaviour
         sun.intensity = 3f;   // the strongest light, so it is the one the shader gets; its colour is set in the shader
         sun.shadows = LightShadows.Soft;
         sun.shadowStrength = 1f;
-        sun.shadowResolution = UnityEngine.Rendering.LightShadowResolution.VeryHigh;
         sun.shadowBias = 0.05f;
         sun.shadowNormalBias = 0.4f;
         sun.transform.rotation = Quaternion.LookRotation(-new Vector3(55f, 70f, -48f).normalized);
@@ -599,15 +598,11 @@ public class TvWorldView : MonoBehaviour
         savedCascades = QualitySettings.shadowCascades;
         savedResolution = QualitySettings.shadowResolution;
         savedProjection = QualitySettings.shadowProjection;
-        QualitySettings.shadowDistance = 130f;
+        QualitySettings.shadowDistance = 80f;
         QualitySettings.shadows = ShadowQuality.All;
-        // On Low and Medium graphics ("Run it yourself" settings) the TV's shadows are drawn in two steps instead of
-        // four and a little coarser: the shadows are most of the TV's drawing, and the map runs beside it (2026-11-29,
-        // Anders: the race lagged a little while the TV was on)
-        bool light = RunSettings.Level <= RunSettings.Quality.Medium;
-        QualitySettings.shadowCascades = light ? 2 : 4;
-        QualitySettings.shadowResolution = light ? ShadowResolution.High : ShadowResolution.VeryHigh;
-        sun.shadowResolution = light ? LightShadowResolution.High : LightShadowResolution.VeryHigh;   // the light's own setting wins over QualitySettings
+        // One shadow map read straight by the shaders (TvShadow.cginc); on Low and Medium graphics ("Run it yourself"
+        // settings) a coarser one, for the map runs beside the TV (2026-11-29, Anders: the race lagged a little)
+        RunWorld.SunShadowMap(sun, RunSettings.Level > RunSettings.Quality.Medium);
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         sun.enabled = true;
         NightBefore();

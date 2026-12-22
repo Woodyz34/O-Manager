@@ -41,6 +41,7 @@ Shader "O-Manager/TvVertexLit"
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
         #include "TvNoise.cginc"
+        #include "TvShadow.cginc"
 
         fixed4 _Color;
         sampler2D _DetailTex;

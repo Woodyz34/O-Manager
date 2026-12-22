@@ -444,8 +444,7 @@ public class RunWorld : MonoBehaviour
         savedProjection = QualitySettings.shadowProjection;
         QualitySettings.shadowDistance = ShadowReach;
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        QualitySettings.shadowCascades = look.shadows >= 3 ? 4 : look.shadows == 2 ? 2 : 1;
-        QualitySettings.shadowResolution = look.shadows >= 3 ? ShadowResolution.VeryHigh : look.shadows == 2 ? ShadowResolution.High : ShadowResolution.Medium;
+        SunShadowMap(sun, look.shadows >= 2);
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         if (night)
         {
@@ -540,8 +539,7 @@ public class RunWorld : MonoBehaviour
             foreach (Light l in lampLights) if (l != null) SetUpLamp(l);
         }
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        QualitySettings.shadowCascades = look.shadows >= 3 ? 4 : look.shadows == 2 ? 2 : 1;
-        QualitySettings.shadowResolution = look.shadows >= 3 ? ShadowResolution.VeryHigh : look.shadows == 2 ? ShadowResolution.High : ShadowResolution.Medium;
+        SunShadowMap(sun, look.shadows >= 2);
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
         QualitySettings.anisotropicFiltering = look.aniso;
         if (people != null) people.Init(plainMaterial, look.shadows > 0);
@@ -572,6 +570,16 @@ public class RunWorld : MonoBehaviour
     LightShadows SunShadows => night || look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
     // The headlamps' shadows reach a little further than the sun's on Medium (the lamp lights 40-60 m)
     float ShadowReach => night && look.shadows > 0 ? Mathf.Max(look.shadowDistance, 50f) : look.shadowDistance;
+    // One shadow map for the whole shadow distance, read straight by the shaders (TvShadow.cginc, 2026-12-22): 4 cm a dot
+    // out to 60 m on High, where the two cascades had 5 cm close by and 14 cm further out. Every tree is drawn once
+    // into it, not once for every cascade.
+    public static void SunShadowMap(Light sun, bool sharp)
+    {
+        QualitySettings.shadowCascades = 1;
+        QualitySettings.shadowResolution = sharp ? ShadowResolution.VeryHigh : ShadowResolution.High;
+        if (sun != null) sun.shadowCustomResolution = sharp ? 4096 : 2048;
+    }
+
     // How far round the eyes lamps count, and how many the shaders sum (fewer on Low and Medium)
     const float NightLightReach = 120f;
     int NightLightCount => quality <= (int)RunSettings.Quality.Low ? 6 : quality == (int)RunSettings.Quality.Medium ? 10 : NightLight.MaxLights;
