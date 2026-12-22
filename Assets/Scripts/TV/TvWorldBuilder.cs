@@ -2361,7 +2361,7 @@ public partial class TvWorldBuilder
 
     // ---- The low-poly shapes everything is put together from ----
 
-    TvShape[] rocks, rocksLow, bushShapes, youngSpruce, youngLeafy;
+    TvShape[] rocks, rocksLow, boulders, bushShapes, youngSpruce, youngLeafy;
     TvShape rootPlate, logShape, bigTree, poolShape, spruceFar;
     TvShape[] pineNear, pineFar, pine2Near, pine2Far, spruceShape, birchNear, birchFar, beechNear, beechFar;
     TvShape tuftBerry, tuftHeath, tuftGrass, tuftDry, tuftShort, tuftFern, tuftBerryNear, tuftHeathNear;
@@ -2484,6 +2484,24 @@ public partial class TvWorldBuilder
             RockShape(1.35f, 0.42f, 1.05f, 0.16f, 1, 5, granite), RockShape(0.8f, 1.05f, 0.85f, 0.42f, 1, 10, granite2),
             RockShape(1.1f, 0.7f, 0.75f, 0.27f, 1, 12, granite), RockShape(1f, 0.62f, 1.1f, 0.25f, 1, 3, granite2)
         };
+        // The big boulders rounder (2026-12-22), from random numbers of their own so nothing else in the world moves
+        if (input.quality >= 1)
+        {
+            var own = new TvRandom(77);
+            TvShape Boulder(float sx, float sy, float sz, float oy, int cuts, TvColor c)
+            {
+                var b = new TvShapeBuilder(own);
+                b.Rock(sx, sy, sz, oy, 1, cuts, 0.3f, c, mossG, mossy, 0.12f, -0.35f, true, true);
+                return b.Done();
+            }
+            boulders = new[]
+            {
+                Boulder(1f, 0.75f, 1f, 0.3f, 6, granite), Boulder(1.15f, 0.62f, 0.85f, 0.24f, 8, granite2),
+                Boulder(0.9f, 0.88f, 1f, 0.33f, 5, granite2), Boulder(1.2f, 0.55f, 0.95f, 0.2f, 7, granite),
+                Boulder(0.85f, 1.02f, 0.9f, 0.4f, 9, granite2), Boulder(1.1f, 0.7f, 0.8f, 0.27f, 4, granite)
+            };
+        }
+        else boulders = rocks;
         rocksLow = new[] { RockShape(1f, 0.7f, 1f, 0.28f, 0, 3, granite), RockShape(1.1f, 0.55f, 0.9f, 0.22f, 0, 3, granite2), RockShape(0.95f, 0.8f, 1f, 0.3f, 0, 3, granite) };
         var s = new TvShapeBuilder(random);
         // The root plate of a fallen tree: earth and roots, standing on edge
@@ -2625,6 +2643,7 @@ public partial class TvWorldBuilder
     TvShape RockFor(float x, float z, float size)
     {
         bool near = chunk ? size > 0.5f : size > 0.3f && x * x + z * z < 60f * 60f;
+        if (near && size > 0.9f) return boulders[(int)(random.Value() * boulders.Length) % boulders.Length];
         return near ? rocks[(int)(random.Value() * rocks.Length) % rocks.Length] : rocksLow[(int)(random.Value() * rocksLow.Length) % rocksLow.Length];
     }
 
