@@ -232,8 +232,13 @@ public static class ContestCloud
         return (string)output["course"];
     }
 
+    // As MAX_REPLAY_CHARS in Contests.js: a longer route is left out, so the result itself is never refused for it
+    const int MaxReplayChars = 400000;
+    static string Fitting(string replay) => replay != null && replay.Length > MaxReplayChars ? "" : replay;
+
     public static async Task<List<ContestRow>> SubmitAsync(string id, int score, int seconds, string replay)
     {
+        replay = Fitting(replay);
         JObject output = await Call("submit", new { id, score, seconds, replay });
         return Rows(output);
     }
@@ -242,7 +247,7 @@ public static class ContestCloud
     // (2026-12-03, the user: "DNF ... deras path också ska sparas")
     public static async Task DnfAsync(string id, string replay)
     {
-        await Call("dnf", new { id, replay });
+        await Call("dnf", new { id, replay = Fitting(replay) });
     }
 
     public static async Task<ContestBoard> BoardAsync(string id)
