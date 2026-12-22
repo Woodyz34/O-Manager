@@ -388,6 +388,7 @@ public class RunWorld : MonoBehaviour
         // relief and no grain, Medium relief out to 15 m, High the sharp bark and relief to 30 m, Ultra to 50 m
         TvWorldView.SharpBark(atlasMaterial, quality >= 2);
         atlasMaterial.SetFloat("_BumpFar", look.reliefFar);
+        groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
         surfaceGrain = atlasMaterial.GetFloat("_Surface");
         if (quality == 0) atlasMaterial.SetFloat("_Surface", 0f);
         if (data.town != null)
@@ -524,6 +525,7 @@ public class RunWorld : MonoBehaviour
         atlasMaterial.SetFloat("_Wind", quality == 0 ? 0f : 1f);
         TvWorldView.SharpBark(atlasMaterial, quality >= 2);
         atlasMaterial.SetFloat("_BumpFar", look.reliefFar);
+        groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
         atlasMaterial.SetFloat("_Surface", quality == 0 ? 0f : surfaceGrain);
         foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial })
         {
