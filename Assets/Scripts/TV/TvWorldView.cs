@@ -107,6 +107,15 @@ public class TvWorldView : MonoBehaviour
         return material;
     }
 
+    // A town's streets: pavements along the houses, kerbs, patches and manholes, or setts all over (TvVertexLit _Paving)
+    public static void TownPaving(Material material, bool cobbles)
+    {
+        if (townAtlas == null) townAtlas = Resources.Load<Texture2D>("Textures/TvTownAtlas");
+        if (townAtlas == null) return;
+        material.SetTexture("_PaveTex", townAtlas);
+        material.SetFloat("_Paving", cobbles ? 2f : 1f);
+    }
+
     // The meshes that wear it
     public static bool IsTown(MeshArrays source) => source.HasUvs && source.name.StartsWith("Town houses", StringComparison.Ordinal);
 
@@ -271,7 +280,12 @@ public class TvWorldView : MonoBehaviour
                 float rank = s.ranks != null && from < s.ranks.Count ? s.ranks[from] : 0f;
                 textured[to] = new TexturedCorner { p = pos, n = nor, c = col, uv = new Vector4(u[a], u[a + 1], u[a + 2], rank) };
             }
-            else plain[to] = new PlainCorner { p = pos, n = nor, c = col };
+            else
+            {
+                // (a plain mesh's ranks go in the corner's alpha: the paving's distance to the houses)
+                if (s.ranks != null && from < s.ranks.Count) col.a = (byte)Mathf.Clamp(Mathf.RoundToInt(s.ranks[from] * 255f), 0, 255);
+                plain[to] = new PlainCorner { p = pos, n = nor, c = col };
+            }
         }
 
         void Bound()

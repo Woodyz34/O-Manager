@@ -110,6 +110,7 @@ public partial class TvWorldBuilder
 
         float spacing = hall ? 4.2f : school ? 3.0f : Old ? 2.8f : flats ? 3.0f : 2.4f;
         int count = (int)((len - 0.6f) / spacing);
+        if (count < 1 && !hall && len >= 1.9f) count = 1;   // a short wall gets its one window, no blank front
         if (count < 1)
         {
             PaintOn(tile);
@@ -122,6 +123,8 @@ public partial class TvWorldBuilder
         // The door: on the street floor, one per wall that is long enough, from the place
         // (a school, a block of flats and a terraced home have doors towards their yard and garden too)
         bool doorHere = (street || o.row || school || (flats && len >= 8f)) && len >= 2.2f;
+        // (a short bit of front only now and then: a bay with a door in every side looked like a row of booths)
+        if (doorHere && count == 1 && !o.row && o.rings[0].Count > 4 && TvRandom.Hash((int)(sg.bx + ox) + 31, (int)(sg.bz + oz) + 7) > 0.25f) doorHere = false;
         int door = doorHere ? (int)(TvRandom.Hash((int)(sg.ax + ox), (int)(sg.az + oz)) * count) : -1;
 
         // ---- The street floor: runs of windows, shop windows, and the door on plain wall ----

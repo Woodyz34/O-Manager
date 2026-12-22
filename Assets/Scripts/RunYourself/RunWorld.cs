@@ -396,7 +396,9 @@ public class RunWorld : MonoBehaviour
             pavedMaterial = TvWorldView.NewMaterial(Color.white);
             bool cobbles = data.town.style == TvCityShapes.Style.OldStone;
             pavedMaterial.SetTexture("_DetailTex", cobbles ? RunPeople.Cobbles() : RunPeople.Asphalt());
-            pavedMaterial.SetFloat("_Detail", cobbles ? 0.9f : 0.75f);
+            pavedMaterial.SetFloat("_Detail", cobbles ? 0f : 0.75f);
+            // Pavements along the houses, kerbs, patches, manholes; setts in the old town (2026-12-22)
+            TvWorldView.TownPaving(pavedMaterial, cobbles);
             people = gameObject.AddComponent<RunPeople>();
             people.Init(plainMaterial, look.shadows > 0);
             // The houses' own shader; no relief and no rooms behind the panes on Low

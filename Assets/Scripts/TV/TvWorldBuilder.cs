@@ -2184,7 +2184,8 @@ public partial class TvWorldBuilder
                 }
                 float slope = (float)Math.Sqrt(sx * sx + sz * sz) / 2f;
                 if (kind != WorldCell.Water) c = c.Lerp(RockDark, Math.Max(rock[k] * 0.95f, Sm(0.75f, 1.3f, slope)));
-                c = c.Shade(0.86f + f2 * 0.24f);
+                // (a town's streets keep nearly one shade: the light and dark waves looked like stains, 2026-12-22)
+                c = c.Shade(input.town != null && pavedCorner != null && pavedCorner[k] ? 0.95f + f2 * 0.06f : 0.86f + f2 * 0.24f);
 
                 float nx = -sx / 2f, nz = -sz / 2f, nl = (float)Math.Sqrt(nx * nx + 1f + nz * nz);
                 // Under a bridge's deck the ground is drawn well below it (the runner still walks on F, the deck's

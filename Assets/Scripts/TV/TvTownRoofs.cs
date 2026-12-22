@@ -273,8 +273,8 @@ public partial class TvWorldBuilder
     {
         int k = (o.look % 420 + 420) % 420;
         if (Old) return (TvTownAtlas.BarrelTiles, o.colour.roof.Lerp(TvColor.Hex("#d08a62"), 0.4f));
-        TvColor[] clay = { TvColor.Hex("#b5573a"), TvColor.Hex("#c46a45"), TvColor.Hex("#9c4a35"), TvColor.Hex("#5b5654"), TvColor.Hex("#ad5d42") };
-        TvColor[] sheet = { TvColor.Hex("#6f9484"), TvColor.Hex("#4b5054"), TvColor.Hex("#8a8f91"), TvColor.Hex("#7c3d31"), TvColor.Hex("#3a3d40") };
+        TvColor[] clay = { TvColor.Hex("#96604c"), TvColor.Hex("#a36c55"), TvColor.Hex("#82503f"), TvColor.Hex("#575350"), TvColor.Hex("#8c6251") };
+        TvColor[] sheet = { TvColor.Hex("#76928a"), TvColor.Hex("#4b5054"), TvColor.Hex("#8a8f91"), TvColor.Hex("#704339"), TvColor.Hex("#3a3d40") };
         if (o.kind == TvCityShapes.Kind.Villa || o.row) return (TvTownAtlas.Pantiles, clay[k % 5]);
         if (o.kind == TvCityShapes.Kind.Apartments) return k % 2 == 0 ? (TvTownAtlas.SeamMetal, sheet[k / 2 % 5]) : (TvTownAtlas.Pantiles, clay[k % 5]);
         switch (k % 7)

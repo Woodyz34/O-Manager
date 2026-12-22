@@ -27,6 +27,9 @@ public partial class TvWorldBuilder
     // While a block is cut: the map's houses (TvMapHouses) its cells belong to; null when the map has no outlines
     HashSet<int> snapHouses;
 
+    // The houses' outside walls in and round this piece: the pavements run along them (KeepTown)
+    readonly List<HouseSeg> streetWalls = new List<HouseSeg>();
+
     struct HouseSeg
     {
         public float ax, az, bx, bz;
@@ -372,7 +375,12 @@ public partial class TvWorldBuilder
         for (int h = 0; h < outlines.Length; h++)
         {
             HouseOutline o = outlines[h];
-            if (o == null || !Inside(o.cx, o.cz, 0f)) continue;
+            if (o == null) continue;
+            if (!input.chunkDetail)
+                foreach (var ring in o.rings)
+                    foreach (var sg in ring)
+                        if (sg.other == 0) streetWalls.Add(sg);
+            if (!Inside(o.cx, o.cz, 0f)) continue;
             random.Reseed(KeyE(o.cx), KeyN(o.cz), 4300);
             if (input.chunkDetail) BuildHouse(o, outlines, townMesh, 2);
             else

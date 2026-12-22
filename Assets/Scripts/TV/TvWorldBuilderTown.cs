@@ -4274,6 +4274,43 @@ public partial class TvWorldBuilder
         return into.Vertex(x, y, z, nx / nl, ny / nl, nz / nl, c);
     }
 
+    public const float PavementReach = 8f;
+
+    // How far each corner of the paving is from the nearest house wall, 0 (at the wall) to 1 (8 m or more), in the
+    // corner's alpha: the shader (TvVertexLit _Paving) lays the pavement, its kerb and the gutter by it
+    void HouseDistances()
+    {
+        const float Cell = 8f;
+        var near = new Dictionary<long, List<int>>();
+        long Key(int i, int j) => ((long)i << 32) ^ (uint)j;
+        for (int s = 0; s < streetWalls.Count; s++)
+        {
+            HouseSeg w = streetWalls[s];
+            int i0 = (int)Math.Floor(Math.Min(w.ax, w.bx) / Cell) - 1, i1 = (int)Math.Floor(Math.Max(w.ax, w.bx) / Cell) + 1;
+            int j0 = (int)Math.Floor(Math.Min(w.az, w.bz) / Cell) - 1, j1 = (int)Math.Floor(Math.Max(w.az, w.bz) / Cell) + 1;
+            for (int j = j0; j <= j1; j++)
+                for (int i = i0; i <= i1; i++)
+                {
+                    if (!near.TryGetValue(Key(i, j), out var list)) near[Key(i, j)] = list = new List<int>();
+                    list.Add(s);
+                }
+        }
+        int count = pavedMesh.VertexCount;
+        var ranks = new List<float>(count);
+        for (int v = 0; v < count; v++)
+        {
+            float x = pavedMesh.positions[v * 3], z = pavedMesh.positions[v * 3 + 2], best = PavementReach;
+            if (near.TryGetValue(Key((int)Math.Floor(x / Cell), (int)Math.Floor(z / Cell)), out var list))
+                foreach (int s in list)
+                {
+                    HouseSeg w = streetWalls[s];
+                    best = Math.Min(best, DistSeg(x, z, w.ax, w.az, w.bx, w.bz, out _, out _));
+                }
+            ranks.Add(best / PavementReach);
+        }
+        pavedMesh.ranks = ranks;
+    }
+
     void KeepTown()
     {
         if (pavedCorner != null && groundMesh != null)
@@ -4353,11 +4390,12 @@ public partial class TvWorldBuilder
                 int Corner((float x, float y, float z) v)
                 {
                     float f2 = TvRandom.Noise((v.x + ox) * 0.9f, (v.z + oz) * 0.9f);
-                    return pavedMesh.Vertex(v.x, v.y, v.z, nx / nl, ny / nl, nz / nl, TownPaved(v.x + ox, v.z + oz).Shade(0.95f + f2 * 0.08f).Shade(0.86f + f2 * 0.24f));
+                    return pavedMesh.Vertex(v.x, v.y, v.z, nx / nl, ny / nl, nz / nl, TownPaved(v.x + ox, v.z + oz).Shade(0.95f + f2 * 0.08f).Shade(0.95f + f2 * 0.06f));
                 }
                 int i0 = Corner(a), i1 = Corner(b), i2 = Corner(c);
                 pavedMesh.triangles.Add(i0); pavedMesh.triangles.Add(i1); pavedMesh.triangles.Add(i2);
             }
+            if (input.town != null) HouseDistances();
             Keep(pavedMesh);
         }
         if (townMesh != null)

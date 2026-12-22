@@ -18,13 +18,13 @@ public static partial class TvCityShapes
     // next to each other (2026-11-20, Anders: the first town was too much one colour)
     public static readonly TvColor[] Facades =
     {
-        TvColor.Hex("#e0ad48"), TvColor.Hex("#c8714c"), TvColor.Hex("#ecdfc0"), TvColor.Hex("#97b98f"),
-        TvColor.Hex("#e39c98"), TvColor.Hex("#9fbfd8"), TvColor.Hex("#f1df98"), TvColor.Hex("#b4523e"),
-        TvColor.Hex("#7fa9a2"), TvColor.Hex("#d9895a"), TvColor.Hex("#c7b5d9"), TvColor.Hex("#f2ece0")
+        TvColor.Hex("#c9a566"), TvColor.Hex("#a8705a"), TvColor.Hex("#e2d8c0"), TvColor.Hex("#a0aa92"),
+        TvColor.Hex("#c8a698"), TvColor.Hex("#a8b4ba"), TvColor.Hex("#dccfa2"), TvColor.Hex("#8a4a3c"),
+        TvColor.Hex("#8b9b93"), TvColor.Hex("#bb8c6c"), TvColor.Hex("#b8b2a8"), TvColor.Hex("#e6e1d6")
     };
     static readonly TvColor[] Trims = { White, White, TvColor.Hex("#f3e4c0"), TvColor.Hex("#2f4a3a"), White, TvColor.Hex("#6e2b25"), TvColor.Hex("#2c3e56") };
     static readonly TvColor[] Doors =
-        { TvColor.Hex("#2f6b4c"), TvColor.Hex("#9a2f2a"), TvColor.Hex("#2c4a7b"), TvColor.Hex("#5b3a26"), TvColor.Hex("#d6a42c"), TvColor.Hex("#3b3f45") };
+        { TvColor.Hex("#36544a"), TvColor.Hex("#74342d"), TvColor.Hex("#38495a"), TvColor.Hex("#5b3f2c"), TvColor.Hex("#97793f"), TvColor.Hex("#3b3f45") };
     static readonly TvColor[] Roofs =
         { TvColor.Hex("#43484b"), TvColor.Hex("#9a442f"), TvColor.Hex("#5f9a86"), TvColor.Hex("#6b2e24"), TvColor.Hex("#2f3336"), TvColor.Hex("#b0583a") };
     static readonly TvColor[] Flowers =
