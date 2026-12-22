@@ -80,6 +80,7 @@ public class TvWorldView : MonoBehaviour
     // The material of the trees, plants and litter with bark, needles and leaves (TvAtlasLit, TV/TvFlora.cs)
     public static Material NewAtlasMaterial()
     {
+        TvNoiseTexture.Ensure();
         if (atlasShader == null) atlasShader = Resources.Load<Shader>("Shaders/TvAtlasLit");
         if (atlasShader == null) atlasShader = Shader.Find("O-Manager/TvAtlasLit");
         if (atlas == null) atlas = Resources.Load<Texture2D>("Textures/TvForestAtlas");
@@ -127,6 +128,7 @@ public class TvWorldView : MonoBehaviour
 
     public static Material NewMaterial(Color color)
     {
+        TvNoiseTexture.Ensure();
         if (shader == null) shader = Resources.Load<Shader>("Shaders/TvVertexLit");
         if (shader == null) shader = Shader.Find("O-Manager/TvVertexLit");
         var material = new Material(shader != null ? shader : Shader.Find("Diffuse"));

@@ -38,12 +38,16 @@ Shader "O-Manager/TvAtlasLit"
         #pragma target 3.0
         // The run-yourself world draws its trees as many copies of a few (RunTrees, Graphics.RenderMeshInstanced)
         #pragma multi_compile_instancing
+        // The copies are stood up, turned and scaled nearly alike all ways, so their normals can go by the same matrix as
+        // their corners: no inverse matrix for every copy (half the data a copy sends each frame, 1023 a draw and not 511)
+        #pragma instancing_options assumeuniformscaling
 
         #define TV_SUN half3(1.75, 1.54, 1.18)
         #define TV_SKY_LIGHT half3(0.592, 0.708, 0.812)
         #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
+        #include "TvNoise.cginc"
         // The copies drawn many at a time (RunTrees, RunTufts, RunThings) get the real headlamps' light here, not in
         // the lamp pass (which does not reach them)
         #if defined(INSTANCING_ON)
@@ -155,7 +159,10 @@ Shader "O-Manager/TvAtlasLit"
                 float tip = saturate(v.texcoord.y + 0.25);
                 float t = _Time.y;
                 float sway = sin(t * 1.7 + w.x * 0.35 + w.z * 0.27) * 0.6 + sin(t * 3.1 + w.x * 1.3 - w.z * 0.9) * 0.4;
-                v.vertex.xyz += mul((float3x3)unity_WorldToObject, float3(sway, sway * 0.4, sway * 0.7)) * 0.018 * tip * _Wind;
+                // back into the copy's own space: turned the other way and divided by its scale (there is no inverse
+                // matrix, see assumeuniformscaling above)
+                float3x3 m = (float3x3)unity_ObjectToWorld;
+                v.vertex.xyz += mul(float3(sway, sway * 0.4, sway * 0.7), m) * (0.018 * tip * _Wind / dot(m[0], m[0]));
             }
             o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
         }
@@ -181,37 +188,6 @@ Shader "O-Manager/TvAtlasLit"
             return c;
         }
 
-        float TvHash (float3 p)
-        {
-            p = frac(p * 0.1031);
-            p += dot(p, p.zyx + 31.32);
-            return frac((p.x + p.y) * p.z);
-        }
-
-        float TvNoise (float3 p)
-        {
-            float3 i = floor(p), f = frac(p);
-            f = f * f * (3.0 - 2.0 * f);
-            float a = TvHash(i), b = TvHash(i + float3(1, 0, 0)), c = TvHash(i + float3(0, 1, 0)), d = TvHash(i + float3(1, 1, 0));
-            float e = TvHash(i + float3(0, 0, 1)), g = TvHash(i + float3(1, 0, 1)), h = TvHash(i + float3(0, 1, 1)), k = TvHash(i + float3(1, 1, 1));
-            return lerp(lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y), lerp(lerp(e, g, f.x), lerp(h, k, f.x), f.y), f.z);
-        }
-
-        // Fine noise that fades to its middle when its spots get smaller than about two pixels (fw = metres per
-        // pixel), so it never sparkles into white and dark specks (2026-11-25, Anders: specks on the trunks)
-        float TvNoiseAA (float3 p, float fw)
-        {
-            return lerp(0.5, TvNoise(p), saturate(2.0 - fw * 2.5));
-        }
-
-        half TvSurfaceGrain (float3 p, float depth)
-        {
-            float fine = saturate(1.0 - depth / 40.0), finest = saturate(1.0 - depth / 14.0);
-            float big = TvNoise(p * 0.83) * 0.6 + TvNoise(p * 2.31 + 17.3) * 0.4;
-            float small = (TvNoise(p * 6.17 + 41.9) - 0.5) * 0.55 * fine + (TvNoise(p * 15.3 + 7.7) - 0.5) * 0.45 * finest;
-            return (big - 0.5) * 0.06 + small * 0.4 + 0.02;
-        }
-
         // A tile's picture at u, v (repeating inside the tile). Bark on High and Ultra comes from the sharp bark atlas
         // (2026-11-25, Anders: the trees looked pixly up close): the same pictures at twice the size, 3 x 2 tiles in
         // the order 0-4, 35, the same padding share.
@@ -219,18 +195,23 @@ Shader "O-Manager/TvAtlasLit"
         {
             float inner = 1.0 - 2.0 * _Pad;
             float2 f = frac(uv);
-            bool hd = _BarkHDOn > 0.5 && ((tile < 4.5 && tile > -0.5) || (tile > 34.5 && tile < 35.5));
-            if (hd)
+            half4 picture;
+            UNITY_BRANCH
+            if (_BarkHDOn > 0.5 && ((tile < 4.5 && tile > -0.5) || (tile > 34.5 && tile < 35.5)))
             {
                 float k = tile > 4.5 ? 5.0 : tile;
                 float2 cellH = float2(fmod(k, 3.0), floor(k / 3.0));
                 float2 per = float2(3.0, 2.0);
                 float2 topH = (cellH + _Pad + float2(f.x, 1.0 - f.y) * inner) / per;
-                return tex2Dgrad(_BarkHD, float2(topH.x, 1.0 - topH.y), duvx * inner / per, duvy * inner / per);
+                picture = tex2Dgrad(_BarkHD, float2(topH.x, 1.0 - topH.y), duvx * inner / per, duvy * inner / per);
             }
-            float2 cell = float2(fmod(max(tile, 0.0), _Tiles), floor(max(tile, 0.0) / _Tiles));
-            float2 fromTop = float2(cell.x + _Pad + f.x * inner, cell.y + _Pad + (1.0 - f.y) * inner) / _Tiles;
-            return tex2Dgrad(_MainTex, float2(fromTop.x, 1.0 - fromTop.y), duvx * inner / _Tiles, duvy * inner / _Tiles);
+            else
+            {
+                float2 cell = float2(fmod(max(tile, 0.0), _Tiles), floor(max(tile, 0.0) / _Tiles));
+                float2 fromTop = float2(cell.x + _Pad + f.x * inner, cell.y + _Pad + (1.0 - f.y) * inner) / _Tiles;
+                picture = tex2Dgrad(_MainTex, float2(fromTop.x, 1.0 - fromTop.y), duvx * inner / _Tiles, duvy * inner / _Tiles);
+            }
+            return picture;
         }
 
         void surf (Input IN, inout SurfaceOutputTv o)
@@ -252,11 +233,13 @@ Shader "O-Manager/TvAtlasLit"
             // The tile's picture: u, v repeat inside the tile's inner part (its padding keeps the neighbours out)
             float tile = floor(IN.atlas.z + 0.5);
             float2 duvx = ddx(IN.atlas.xy), duvy = ddy(IN.atlas.xy);
-            float fw = length(fwidth(IN.worldPos));
+            float3 dpx = ddx(IN.worldPos), dpy = ddy(IN.worldPos);
+            float fw = length(abs(dpx) + abs(dpy));
             half4 tex = TvTile(tile, IN.atlas.xy, duvx, duvy);
             // Stones and cliffs never show the picture's repeat (2026-11-25, Anders: a pattern of black lines on the
             // cliffs; every part of every 3D object its own): the same picture at another scale and place is blended
             // in by a slow noise of the world position, so no two metres of rock look alike
+            UNITY_BRANCH
             if (tile > 19.5 && tile < 21.5)
             {
                 half4 tex2 = TvTile(tile, IN.atlas.xy * 0.41 + float2(0.37, 0.71), duvx * 0.41, duvy * 0.41);
@@ -269,6 +252,7 @@ Shader "O-Manager/TvAtlasLit"
             // TvTownHouses.Window), shine at night
             half glow = 0.0;
             half3 glowCol = half3(0, 0, 0);
+            UNITY_BRANCH
             if (_TvNight > 0.001)
             {
                 if (tile < -0.5 && TvIsLampGlass(IN.color.rgb)) { glow = 1.0; glowCol = TV_GLOW_LAMP; }
@@ -283,6 +267,7 @@ Shader "O-Manager/TvAtlasLit"
             // side, pale crust lichen in patches, all from the tree's own place in the world so no two look alike
             float code = IN.atlas.z - tile;
             bool bark = (tile < 4.5 && tile > -0.5) || (tile > 34.5 && tile < 35.5);
+            UNITY_BRANCH
             if (bark)
             {
                 float3 wp = IN.worldPos;
@@ -318,6 +303,7 @@ Shader "O-Manager/TvAtlasLit"
             // patches of warmer, colder and darker rock from the world position, dark streaks running down a cliff,
             // and moss where the rock faces up (a stone's own amount rides in its tile fraction, StoneLife; a cliff
             // has some everywhere)
+            UNITY_BRANCH
             if (tile > 19.5 && tile < 21.5)
             {
                 float3 wp = IN.worldPos;
@@ -344,7 +330,10 @@ Shader "O-Manager/TvAtlasLit"
                 c = lerp(c, float3(0.6, 0.61, 0.53) * (0.9 + 0.2 * TvNoise(wp * 9.0)), lw * 0.4);
                 c = lerp(c, mc, mm);
             }
-            if (_Surface > 0.001)
+            // (not on leaves and needles: at most 2 % on colours that vary far more by themselves)
+            bool foliage = (tile >= 4.5 && tile < 19.5) || (tile >= 32.5 && tile < 34.5) || (tile >= 35.5 && tile < 37.5) || (tile >= 39.5 && tile < 40.5);
+            UNITY_BRANCH
+            if (_Surface > 0.001 && !foliage)
             {
                 half v = TvSurfaceGrain(IN.worldPos, IN.tvDepth);
                 c *= 1.0 + v * 0.75 * _Surface;
@@ -352,6 +341,7 @@ Shader "O-Manager/TvAtlasLit"
             // Winter (run yourself, Snow; 2026-12-17, Anders): the leafy trees bare (their leaves gone, the twigs stay),
             // the green undergrowth and the litter under the snow, and snow lying on whatever faces up: the needles of the
             // pines and spruces, stones, cliffs, roofs and the tops of walls
+            UNITY_BRANCH
             if (_Snow > 0.001)
             {
                 bool gone = (tile > 6.5 && tile < 13.5) || (tile > 15.5 && tile < 17.5) || (tile > 18.5 && tile < 19.5)
@@ -372,19 +362,19 @@ Shader "O-Manager/TvAtlasLit"
                 c = lerp(c, snowC, saturate(cover * _Snow * 1.2));
             }
             o.Albedo = c;
-            o.Foliage = (tile >= 4.5 && tile < 19.5) || (tile >= 32.5 && tile < 34.5) || (tile >= 35.5 && tile < 37.5) || (tile >= 39.5 && tile < 40.5) ? 1.0 : 0.0;
+            o.Foliage = foliage ? 1.0 : 0.0;
             // Relief (2026-11-25, Anders: the bark looked flat, like a picture): the picture's light and dark read
             // as height, bent into the normal from the screen's own slopes (no tangents needed); fades out far away
             float3 n = normalize(IN.worldNormal);
             bool solid = tile > -0.5 && (tile < 4.5 || (tile > 19.5 && tile < 32.5) || (tile > 34.5 && tile < 35.5) || (tile > 37.5 && tile < 39.5) || tile > 40.5);
             float bump = solid && _BumpFar > 0.5 ? _Bump * saturate(1.0 - IN.tvDepth / _BumpFar) : 0.0;
+            UNITY_BRANCH
             if (bump > 0.0)
             {
                 // (2026-11-25, Anders: still specks on the trunks) the relief from the picture a little blurred (a mip
                 // level or two up), so only real cracks and plates stand out, not each texel's grain
                 float2 bx = duvx * 3.0, by = duvy * 3.0;
                 float hgt = dot(TvTile(tile, IN.atlas.xy, bx, by).rgb, float3(0.3, 0.5, 0.2));
-                float3 dpx = ddx(IN.worldPos), dpy = ddy(IN.worldPos);
                 // the picture's slope from two more looks one pixel over, not ddx/ddy of the height (those are the
                 // same for 2 x 2 pixels, which showed as square specks up close)
                 float hx = dot(TvTile(tile, IN.atlas.xy + duvx * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
