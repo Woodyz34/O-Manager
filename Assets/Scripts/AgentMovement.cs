@@ -1903,9 +1903,21 @@ public class AgentMovement : NetworkBehaviour
             return;
         }
         path = new List<Vector2Int>(relaySegments[segment]);
+        ComputeTurns();   // this stretch's own corners (they used to stay those of the leg's first stretch)
         currentTargetIndex = 0;
+        ApplyTurn(0);     // the turn at the control, from the way the runner came in
         currentTargetPosition = GridToWorldPosition(path[0]);
         lastGridCell = path[0];
+        if (forestMistakes != null) forestMistakes.StartLeg();   // each control has its own mistakes, as in individual races
+    }
+
+    // Hanging on to a runner: the path follows the leader, whose pace decides, so no corners of an older path count
+    public void FollowLeaderPath(List<Vector2Int> cells)
+    {
+        path = cells;
+        turnFactor = null;
+        turnRecovering = false;
+        currentTargetIndex = cells.Count > 1 ? 1 : 0;
     }
 
     // After letting go of a runner: find the control we are heading for with A*, then go on with our own line
@@ -1922,6 +1934,7 @@ public class AgentMovement : NetworkBehaviour
     IEnumerator FindControlAloneRoutine()
     {
         findingControl = true;
+        int control = currentKontroll;
         Vector2Int controlCell = WorldToGridPositionCentered(pathfindingManager.controlPoints[currentKontroll].position);
         List<Vector2Int> newPath = null;
         yield return StartCoroutine(CalculatePathAsync(WorldToGridPositionCentered(transform.position), controlCell, result => newPath = result, true));
@@ -1930,6 +1943,9 @@ public class AgentMovement : NetworkBehaviour
         {
             yield break; // started hanging on to someone else meanwhile
         }
+        // Punched it (and went on along the own line) or finished while the way there was worked out: the runner used
+        // to turn back to the control it had just taken
+        if (control != currentKontroll || hasFinished) yield break;
         if (newPath == null || newPath.Count == 0)
         {
             Debug.LogWarning("AgentMovement: no route to control " + currentKontroll + " after letting go, running straight to it");
