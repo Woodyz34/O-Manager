@@ -461,7 +461,7 @@ public static class CourseGenerator
             if (choices != null) choices.goodLegs = 0;
             // With barriers the course is laid one leg at a time, each leg given its barriers before the next control
             // is put out (2026-12-21, Anders)
-            LegByLeg legByLeg = withBarriers ? new LegByLeg(map, grid, settings, BarrierBudget(level), legs.Count) : null;
+            LegByLeg legByLeg = withBarriers ? new LegByLeg(map, grid, settings, BarrierBudget(level), legs.Count, area) : null;
             List<CoursePoint> points = PlacePoints(map, area, pathfinder, legs, sprintKind, choices, random, withBarriers, legByLeg);
             if (points == null)
             {
@@ -554,12 +554,14 @@ public static class CourseGenerator
         readonly double legSeconds;
         public bool LastEven { get; private set; }
 
-        public LegByLeg(MapDefinition map, MapGrid grid, Settings settings, double budget, int legs)
+        public LegByLeg(MapDefinition map, MapGrid grid, Settings settings, double budget, int legs, MapPlayArea area)
         {
             this.map = map;
             this.grid = grid;
             this.settings = settings;
             planner = Planner(map, grid, settings, budget, int.MaxValue);
+            // Where a control may be moved to (extreme): as when it was laid, and saved as whole metres in the same cell
+            planner.PlaceOk = (number, cell) => area.IsPlayable(cell) && OpenAround(area, cell) && map.ToCell(CellCenter(map, cell)) == cell;
             // The legs share most of the time; the rest is for Fill and Prune at the end
             legSeconds = budget * LegShare / Math.Max(1, legs);
         }
@@ -591,7 +593,47 @@ public static class CourseGenerator
         {
             List<SprintBarriers.Barrier> barriers = planner.Finish();
             foreach (string line in planner.Log) Debug.Log("AI course barriers: " + line);
+            // (a course that no longer checks out keeps its old controls, and no barriers: they were made for the new ones)
+            if (!TakePoints(result, planner.Points)) return result;
             return Apply(map, grid, result, barriers, planner.FunAfter);
+        }
+
+        // The controls that were moved (SprintBarriers.MoveControls) into the course; false when it is not a good course then
+        bool TakePoints(Result result, List<Vector2Int> cells)
+        {
+            CourseData course = result.course;
+            List<CoursePoint> points = course.AllPoints();
+            if (cells == null || cells.Count != points.Count) return true;
+            bool moved = false;
+            for (int i = 0; i < points.Count; i++)
+            {
+                if (map.ToCell(points[i]) == cells[i]) continue;
+                points[i] = CellCenter(map, cells[i]);
+                moved = true;
+            }
+            if (!moved) return true;
+            CoursePoint start = course.start, finish = course.finish;
+            List<CoursePoint> controls = course.controls;
+            course.start = points[0];
+            course.finish = points[points.Count - 1];
+            course.controls = points.GetRange(1, points.Count - 2);
+            if (!CourseValidator.Check(map, grid, course).ok)
+            {
+                Debug.LogWarning("AI course barriers: the course with moved controls did not check out");
+                course.start = start;
+                course.finish = finish;
+                course.controls = controls;
+                return false;
+            }
+            result.shortestLeg = float.MaxValue;
+            result.longestLeg = 0f;
+            for (int i = 1; i < points.Count; i++)
+            {
+                float leg = Distance(points[i - 1], points[i]);
+                result.shortestLeg = Mathf.Min(result.shortestLeg, leg);
+                result.longestLeg = Mathf.Max(result.longestLeg, leg);
+            }
+            return true;
         }
     }
     const double LegShare = 0.45;

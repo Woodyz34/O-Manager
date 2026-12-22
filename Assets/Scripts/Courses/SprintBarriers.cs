@@ -299,6 +299,9 @@ public class SprintBarriers
         Phase("fill", ref phase, kept.Count);
         Prune(points, state, kept);
         Phase("prune", ref phase, kept.Count);
+        // Extreme: a leg without a choice (or with two that mostly run together) gets one of its controls moved to where
+        // both legs at it have one. Before more barriers are tried: it is quicker and helps far more often
+        if (level >= MaxLevel && MoveControls(points, state, kept, true) > 0) Phase("controls moved", ref phase, kept.Count);
         // The barriers taken away leave room: every leg still without two even choices is tried again, now with all the
         // legs laid (2026-12-21, Anders: at least 2 choices on every leg; earlier legs' barriers had made it impossible)
         int again = Again(points, state, kept);
@@ -314,10 +317,219 @@ public class SprintBarriers
             Prune(points, state, kept);
             Phase("prune again", ref phase, kept.Count);
         }
+        // Extreme, in the time left: once more with the barriers as they are now, then the barriers that the moved
+        // controls left doing nothing are taken away
+        if (level >= MaxLevel)
+        {
+            int moved = MoveControls(points, state, kept, true);
+            if (moved > 0)
+            {
+                Phase("controls moved at the end", ref phase, kept.Count);
+                Prune(points, state, kept);
+                Phase("prune at the end", ref phase, kept.Count);
+            }
+        }
         FunAfter = 0;
         for (int k = 1; k < state.Length; k++) if (state[k].Fun(close)) FunAfter++;
         return kept;
     }
+
+    // ---- Moving controls (2026-12-22, Anders: on extreme every leg should have a choice; move the control more times,
+    // or the one before it, when barriers do not help) ----
+    // The course's points as they are after Finish (MoveControls may have moved some)
+    public List<Vector2Int> Points => seqPoints;
+    // Whether a control (the point with this number) may stand on a cell: set by the course generator. Null: no moving.
+    public Func<int, Vector2Int, bool> PlaceOk;
+
+    const float SpotApartMeters = 30f;       // EvenSpots: the two ways run at least this far apart
+    const float BesideMeters = 8f;           // places this far beside a spot where two ways are exactly as fast
+    const float SpacingMeters = 45f;         // to every other control
+    const float MoveBarrierMeters = 12f;     // and to every barrier
+    const int MoveTries = 80;                // places measured for one control
+    const float AlikeShare = 0.4f;           // two choices on the same side that share this much of the way are dull
+
+    // 0: no choice, 1: two choices about as fast, 2: and they really are different ways
+    int Quality(LegState s)
+    {
+        if (s == null || !s.Fun(close)) return 0;
+        return s.leftRight || Together(s) < AlikeShare ? 2 : 1;
+    }
+
+    // The share of the second fastest choice that runs where the fastest does
+    float Together(LegState s)
+    {
+        if (s.choices.Count < 2) return 1f;
+        var byTime = new List<RouteChoice>(s.choices);
+        byTime.Sort((x, y) => x.seconds.CompareTo(y.seconds));
+        float near2 = (BesideMeters / cellMeters) * (BesideMeters / cellMeters);
+        int shared = 0;
+        foreach (Vector2Int c in byTime[1].cells)
+            foreach (Vector2Int d in byTime[0].cells)
+                if ((c - d).sqrMagnitude <= near2) { shared++; break; }
+        return shared / (float)Mathf.Max(1, byTime[1].cells.Count);
+    }
+
+    // How good a leg is, to compare places: its quality, a little more for three or four choices
+    float Worth(LegState s)
+    {
+        int quality = Quality(s);
+        return quality == 0 ? 0f : quality + 0.15f * (s.choices.Count - 2);
+    }
+
+    // Every leg without a choice (dull: also those whose choices are alike) has the control at its end, then the one at
+    // its start, tried in other places. Moved only when this leg gets better and no other leg gets worse.
+    int MoveControls(List<Vector2Int> points, LegState[] state, List<Barrier> kept, bool dull)
+    {
+        if (PlaceOk == null) return 0;
+        if (laidCells <= 0f) laidCells = TotalCells(points);
+        int all = 0;
+        // Again while it helps: a control moved for one leg gives the next one new places to try
+        for (int round = 0; round < MoveRounds; round++)
+        {
+            int moved = MoveRound(points, state, kept, 1);
+            if (dull) moved += MoveRound(points, state, kept, 2);
+            all += moved;
+            if (moved == 0 || OutOfTime) break;
+        }
+        return all;
+    }
+
+    // The course keeps about the length it was asked for: at most this much longer once controls are moved, more for a leg
+    // without any choice than for one with two dull ones
+    const float LongerForChoice = 1.3f, LongerForDull = 1.12f;
+    float laidCells;                         // the course's straight length as it was laid
+    float mostCells;
+
+    static float TotalCells(List<Vector2Int> points)
+    {
+        float sum = 0f;
+        for (int i = 1; i < points.Count; i++) sum += Vector2.Distance(points[i - 1], points[i]);
+        return sum;
+    }
+
+    int MoveRound(List<Vector2Int> points, LegState[] state, List<Barrier> kept, int wanted)
+    {
+        int moved = 0;
+        mostCells = laidCells * (wanted > 1 ? LongerForDull : LongerForChoice);
+        for (int k = 1; k < state.Length && !OutOfTime; k++)
+        {
+            if (Quality(state[k]) >= wanted) continue;
+            string before = Describe(state[k]);
+            // The start stays where it is
+            bool ok = MoveOne(points, k, k, state, kept, wanted, MoveChain) || (k > 1 && MoveOne(points, k, k - 1, state, kept, wanted, MoveChain));
+            if (ok) moved++;
+            Log.Add($"leg {k}: {(ok ? "control moved" : "no better place for its controls")}, {before} -> {Describe(state[k])}");
+        }
+        return moved;
+    }
+
+    // Tries other places for control c, an end of leg k. The barriers stay, so only the legs to and from c change. When
+    // every place that helps this leg spoils the other leg at c, the control at that leg's far end is moved too
+    // (chain: how many times that may go on), and all of it is kept only when no leg ended worse than it was.
+    bool MoveOne(List<Vector2Int> points, int k, int c, LegState[] state, List<Barrier> kept, int wanted, int chain)
+    {
+        Vector2Int old = points[c];
+        int other = c == k ? k + 1 : k - 1;      // the other leg at c (none after the finish)
+        if (other >= state.Length) other = 0;
+        Vector2Int far = c == k ? points[k - 1] : points[k];
+        float meters = Vector2.Distance(far, old) * cellMeters;
+        // Where two ways from the leg's other end meet, and just beside: right on such a spot the two are exactly as
+        // fast, and choices that cannot be told apart in time are no question
+        var places = new List<Vector2Int>();
+        int beside = Mathf.Max(1, Mathf.RoundToInt(BesideMeters / cellMeters));
+        List<Vector2Int> spots = generator.EvenSpots(far, Mathf.Max(MoveMinMeters, meters * MoveShorter), Mathf.Max(MoveMaxMeters, meters * MoveLonger), SpotApartMeters, MoveSpots);
+        // The spots where the two ways run furthest apart (EvenSpots has them first), as many as there is time to measure...
+        foreach (Vector2Int spot in spots)
+        {
+            if (places.Count >= MoveTries) break;
+            foreach (Vector2Int step in new[] { new Vector2Int(beside, 0), new Vector2Int(-beside, 0), new Vector2Int(0, beside), new Vector2Int(0, -beside) })
+                if (PlaceFits(points, c, spot + step, kept)) places.Add(spot + step);
+        }
+        // ... and of them the nearest to where the control stood first: the course keeps its shape
+        places.Sort((a, b) => (a - old).sqrMagnitude.CompareTo((b - old).sqrMagnitude));
+
+        int otherQuality = other > 0 ? Quality(state[other]) : 0;
+        float best = 0f;
+        Vector2Int bestPlace = old;
+        LegState bestLeg = null, bestOther = null;
+        var spoils = new List<(Vector2Int place, LegState leg, LegState next)>();
+        int tries = 0;
+        foreach (Vector2Int place in places)
+        {
+            if (OutOfTime) break;
+            tries++;
+            points[c] = place;
+            LegState leg = Measure(points, k);
+            if (Quality(leg) < wanted) continue;
+            LegState next = other > 0 ? Measure(points, other) : null;
+            if (next != null && next.blocked) continue;
+            if (next != null && Quality(next) < otherQuality) { spoils.Add((place, leg, next)); continue; }
+            float worth = Worth(leg) + (next != null ? Worth(next) : 0f);
+            if (worth <= best) continue;
+            best = worth;
+            bestPlace = place;
+            bestLeg = leg;
+            bestOther = next;
+            // Both legs with really different choices: no need to look further
+            if (Quality(leg) == 2 && (next == null || Quality(next) == 2)) break;
+        }
+        if (Verbose) Log.Add($"   leg {k} control {c}: {spots.Count} spots, {places.Count} places, {tries} tried, {spoils.Count} spoil leg {other}, best {best:0.0}");
+        points[c] = bestPlace;
+        if (bestLeg != null)
+        {
+            state[k] = bestLeg;
+            if (other > 0) state[other] = bestOther;
+            return true;
+        }
+        int end = other > k ? other : other - 1;  // the far end of the other leg
+        if (chain <= 0 || other == 0 || end < 1) return false;
+        LegState wasLeg = state[k], wasOther = state[other];
+        for (int i = 0; i < spoils.Count && i < ChainTries && !OutOfTime; i++)
+        {
+            points[c] = spoils[i].place;
+            state[k] = spoils[i].leg;
+            state[other] = spoils[i].next;
+            if (MoveOne(points, other, end, state, kept, otherQuality, chain - 1)) return true;
+        }
+        points[c] = old;
+        state[k] = wasLeg;
+        state[other] = wasOther;
+        return false;
+    }
+    const float MoveMinMeters = 60f, MoveMaxMeters = 280f, MoveShorter = 0.4f, MoveLonger = 1.8f;
+    const int MoveChain = 2, ChainTries = 3, MoveSpots = 250, MoveRounds = 3;
+    const float SharpestDegrees = 15f;       // no sharper turn at a control (out and back the same way)
+
+    bool PlaceFits(List<Vector2Int> points, int c, Vector2Int cell, List<Barrier> kept)
+    {
+        if (cell.x < 0 || cell.y < 0 || cell.x >= speed.GetLength(1) || cell.y >= speed.GetLength(0) || speed[cell.y, cell.x] <= 0.01f) return false;
+        if (!PlaceOk(c, cell)) return false;
+        for (int i = 0; i < points.Count; i++)
+            if (i != c && Vector2.Distance(points[i], cell) * cellMeters < SpacingMeters) return false;
+        Vector2 p = new Vector2(cell.x + 0.5f, cell.y + 0.5f);
+        foreach (Barrier b in kept)
+            for (int i = 0; i + 1 < b.corners.Count; i++)
+            {
+                Vector2 a = b.corners[i], ab = b.corners[i + 1] - a;
+                float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude));
+                if (Vector2.Distance(p, a + ab * t) * cellMeters < MoveBarrierMeters) return false;
+            }
+        // No out and back at the control, unless the course turned as sharply there already
+        if (c + 1 < points.Count)
+        {
+            float now = Vector2.Angle((Vector2)(points[c - 1] - cell), (Vector2)(points[c + 1] - cell));
+            if (now < SharpestDegrees && now < Vector2.Angle((Vector2)(points[c - 1] - points[c]), (Vector2)(points[c + 1] - points[c]))) return false;
+        }
+        float longer = Vector2.Distance(points[c - 1], cell) - Vector2.Distance(points[c - 1], points[c]);
+        if (c + 1 < points.Count) longer += Vector2.Distance(points[c + 1], cell) - Vector2.Distance(points[c + 1], points[c]);
+        if (longer > 0f && TotalCells(points) + longer > mostCells) return false;
+        // The leg on the control's far side not much longer or shorter than it was
+        if (c + 1 < points.Count && !LengthOk(Vector2.Distance(points[c + 1], cell), Vector2.Distance(points[c + 1], points[c]))) return false;
+        return LengthOk(Vector2.Distance(points[c - 1], cell), Vector2.Distance(points[c - 1], points[c]));
+    }
+
+    bool LengthOk(float now, float was) => now * cellMeters >= Mathf.Max(MoveMinMeters, was * cellMeters * MoveShorter)
+                                           && now * cellMeters <= Mathf.Max(MoveMaxMeters, was * cellMeters * MoveLonger);
 
     const int ReopenTries = 3;       // barriers tried for one leg
     const double ReopenLegSeconds = 6.0;
@@ -538,6 +750,8 @@ public class SprintBarriers
                 if (level >= 3) score += (level - 2) * 3f * Wide(after, legCells);
                 // ... and one choice left and one right beats two on the same side (Anders 2026-12-21)
                 if (level >= 3 && fun && after.leftRight) score += (level - 2) * 2f;
+                // ... and on extreme three or four choices beat two (Anders 2026-12-22: more ways are always more fun)
+                if (level >= MaxLevel && fun) score += 1.5f * (after.choices.Count - 2);
                 candidates.Add((gap, after, score));
             }
             // The best passage that leaves the other legs as good as they are: one that spoils the next leg is passed

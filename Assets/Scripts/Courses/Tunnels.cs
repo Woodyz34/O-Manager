@@ -275,6 +275,8 @@ public static class Tunnels
         // Tunnel lines with tags of their own (ISSprOM 512.2 drawn with its triangles): two facing each other are the
         // mouths of a covered passage, the way runs from one to the other under the deck between them
         bool multiLevel = map.IsSprint && tags.Count > 0;
+        int overhead = DropOverhead(map, tags);
+        if (overhead > 0) Debug.Log($"Tunnels: {overhead} tag lines are the edges of a deck on pillars, open ground under it");
         // A ring of dashed arcs round an underpass hall: no tunnels of their own (TwoLevels.AddHall)
         if (map.IsSprint && sides.Count >= 2) FindHalls(map, sides, sideLines, halls, tags);
         if (map.IsSprint && sides.Count >= 2) TaggedMouths(map, sides, tags, tunnels);
@@ -683,6 +685,59 @@ public static class Tunnels
             }
             tunnels.Add(tunnel);
         }
+    }
+
+    // A tag line with pillars behind it (on the covered side, away from its triangles) is the edge of a deck that stands
+    // on them: the map draws the ground under the deck, pillars and all, so the runner is on the lower level on both
+    // sides of the line and runs straight through under it (2026-12-22, Anders on the ML test map: the elevated road
+    // along Genoa's harbour stood as a wall across the town, and no leg could go under it). A deck without pillars drawn
+    // is a bridge whose top is the map's own ground (2878,1511): its tags stay level edges.
+    const float PillarBehind = 20f;     // m: a pillar at most this far behind the line, beside it
+
+    static int DropOverhead(MapDefinition map, List<Tag> tags)
+    {
+        if (tags.Count == 0 || string.IsNullOrEmpty(map.pointsPath)) return 0;
+        byte[] bytes = MapPackages.LoadBytes(map.pointsPath, ".json");
+        if (bytes == null) return 0;
+        var pillars = new List<Vector2>();
+        try
+        {
+            JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
+            foreach (JToken feature in root["features"] ?? new JArray())
+            {
+                string layer = ((string)feature["properties"]?["Layer"] ?? "").ToLowerInvariant();
+                if (!layer.StartsWith("522") && !layer.Contains("pillar")) continue;
+                JArray c = feature["geometry"]?["coordinates"] as JArray;
+                if (c == null || c.Count < 2 || c[0] is JArray) continue;
+                pillars.Add(new Vector2((float)c[0], (float)c[1]));
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("Tunnels: could not read " + map.pointsPath + ": " + e.Message);
+            return 0;
+        }
+        return tags.RemoveAll(tag => pillars.Exists(p => Behind(tag, p)));
+    }
+
+    // Whether p lies beside the tag line, on its covered side (right of the line), within PillarBehind
+    static bool Behind(Tag tag, Vector2 p)
+    {
+        float nearest = PillarBehind;
+        bool behind = false;
+        for (int i = 0; i + 1 < tag.points.Length; i++)
+        {
+            Vector2 a = tag.points[i], ab = tag.points[i + 1] - a;
+            float l2 = ab.sqrMagnitude;
+            if (l2 < 1e-6f) continue;
+            float t = Vector2.Dot(p - a, ab) / l2;
+            if (t < 0f || t > 1f) continue;
+            float off = (ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / Mathf.Sqrt(l2);
+            if (Mathf.Abs(off) >= nearest) continue;
+            nearest = Mathf.Abs(off);
+            behind = off < 0f;
+        }
+        return behind;
     }
 
     // Tunnel point symbols in pairs, each the nearest other one within PointPairMax: a 3 m way from one to the other
