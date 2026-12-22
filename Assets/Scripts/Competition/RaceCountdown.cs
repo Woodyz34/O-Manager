@@ -22,6 +22,7 @@ public class RaceCountdown : MonoBehaviour
     Action go;
     TextMeshProUGUI big;
     AudioSource source;
+    AudioClip shortBeep, longBeep;
 
     public static void Run(MonoBehaviour owner, Action go)
     {
@@ -55,7 +56,8 @@ public class RaceCountdown : MonoBehaviour
 
     IEnumerator Count()
     {
-        AudioClip shortBeep = Tone(1000f, 0.18f, 0.5f), longBeep = Tone(1400f, 0.75f, 0.55f);
+        shortBeep = Tone(1000f, 0.18f, 0.5f);
+        longBeep = Tone(1400f, 0.75f, 0.55f);
         big.text = "Get ready";
         yield return new WaitForSecondsRealtime(ReadySeconds);
         for (int second = From; second >= 1; second--)
@@ -76,6 +78,9 @@ public class RaceCountdown : MonoBehaviour
     {
         // Left the race during the countdown (back to the lobby): the next race counts down again
         if (Busy && go != null) Busy = false;
+        // Made for this countdown only
+        if (shortBeep != null) Destroy(shortBeep);
+        if (longBeep != null) Destroy(longBeep);
     }
 
     // A short square-ish sine, as a small piezo beeper sounds (the same as RunSounds' start beeps)

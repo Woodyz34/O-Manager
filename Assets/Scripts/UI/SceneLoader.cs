@@ -18,6 +18,7 @@ public class SceneLoader : MonoBehaviour
     static GameObject cachedPage;
     static SceneLoader runner;      // on its own object that is always active (the page is hidden between uses)
     static bool loading;
+    static bool leaving;            // on the way out of a session (a second press on the button does nothing)
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
@@ -25,6 +26,7 @@ public class SceneLoader : MonoBehaviour
         cachedPage = null;
         runner = null;
         loading = false;
+        leaving = false;
         SceneManager.sceneLoaded -= RememberPage;
         SceneManager.sceneLoaded += RememberPage;
     }
@@ -80,6 +82,8 @@ public class SceneLoader : MonoBehaviour
     // are cleared a few thousand a frame so the page keeps moving, and the new scene loads in the background.
     public static void LeaveSession(NetworkRunner runner, string scene, string message = "Leaving")
     {
+        if (leaving) return;
+        leaving = true;
         loading = true;
         Runner().StartCoroutine(Leave(runner, scene, message));
     }
@@ -116,6 +120,7 @@ public class SceneLoader : MonoBehaviour
 
         yield return ClearActiveScene(ui);
         yield return runner.Run(page, scene, message, LoadSceneMode.Single, null);
+        leaving = false;
     }
 
     // Switches the open scene off and destroys it a few thousand objects a frame, so the loading page keeps turning

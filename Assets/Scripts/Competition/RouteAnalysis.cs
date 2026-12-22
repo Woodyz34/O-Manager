@@ -877,6 +877,13 @@ public class RouteCompareView : MonoBehaviour
         if (source != null && Time.unscaledTime > nextPoll)
         {
             nextPoll = Time.unscaledTime + 1f;
+            // The host may have left, and this player be the host now: then the button has to work
+            bool host = CompetitionFlow.LocalIsHost();
+            if (back != null && back.interactable != host)
+            {
+                back.interactable = host;
+                CourseUI.SetButtonText(back, host ? CompetitionFlow.BackButtonText : "The host takes everyone back to the lobby");
+            }
             List<RouteEntry> fresh = source();
             if (fresh.Count != entries.Count)
             {

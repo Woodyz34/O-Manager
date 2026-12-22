@@ -253,6 +253,8 @@ public class MondayRelayLobby : MonoBehaviour
     // ---- What the host's game does on the clock ----
 
     static bool fetching;
+    float nextFetch;                 // a fetch that found nothing is not repeated at once (it reads the whole cloud list)
+    float chosenMissingSince = -1f;
 
     void HostTick(NetworkPlayer local)
     {
@@ -288,9 +290,18 @@ public class MondayRelayLobby : MonoBehaviour
             {
                 hostNote = "Getting the relay...";
                 if (!fetching) FindCandidates();   // this game took over from a host who left: fetch the relays again
+                // Not among them after a while (a relay only the old host had): one that can be got is run instead
+                if (chosenMissingSince < 0f) chosenMissingSince = Time.unscaledTime;
+                else if (Time.unscaledTime - chosenMissingSince > 20f)
+                {
+                    chosenMissingSince = -1f;
+                    for (int i = 0; i < choices.Count; i++)
+                        if (found.ContainsKey(choices[i].id)) { pick = i + 1; break; }
+                }
             }
             else
             {
+                chosenMissingSince = -1f;
                 MapHandler mapHandler = FindObjectOfType<MapHandler>();
                 if (mapHandler != null && (CourseLibrary.Current == null || CourseLibrary.Current.id != course.id)) mapHandler.Select(course);
                 if (now >= ev.startUtc && ready != null) TryStart(ready, course, now);
@@ -359,12 +370,17 @@ public class MondayRelayLobby : MonoBehaviour
     CourseData ChosenCourse()
     {
         if (pick < 1 || pick > choices.Count) return null;
-        found.TryGetValue(choices[pick - 1].id, out CourseData course);
-        return course;
+        string id = choices[pick - 1].id;
+        if (found.TryGetValue(id, out CourseData course)) return course;
+        // The host who left had set it already: every game in the lobby has it then, also a relay that was never published
+        CourseData lobby = CourseLibrary.Current;
+        return lobby != null && lobby.id == id ? lobby : null;
     }
 
     async void FindCandidates()
     {
+        if (Time.unscaledTime < nextFetch) return;
+        nextFetch = Time.unscaledTime + 10f;
         fetching = true;
         string key = ev.Key;
         try
