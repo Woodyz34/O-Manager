@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 
 // The pictures of the forest's texture atlas (Resources/Textures/TvForestAtlas.png, painted by Docs/forest_atlas.py):
-// 7 x 7 tiles of 512 px, each with 16 px padding round its picture. A textured corner carries u, v (0..1 over the
+// 8 x 8 tiles of 512 px (the plants rendered by Docs/plant_tiles.py), each with 16 px padding round its picture. A textured corner carries u, v (0..1 over the
 // tile's picture; bark and stone repeat past 1) and the tile's number. The shader (TvAtlasLit) cuts the leaves, needles
 // and stems out of their tile by its alpha. Tiles 0-4 are bark, 20-24 stone and wood, 25-31 the town's walls, roofs and windows; 5-19 are leaves and plants.
 public static class TvAtlas
 {
-    public const int PerSide = 7;
+    public const int PerSide = 8;
     public const float Padding = 16f / 512f;
 
     public const int PineBarkLow = 0, PineBarkHigh = 1, SpruceBark = 2, BirchBark = 3, BeechBark = 4,
@@ -19,7 +19,10 @@ public static class TvAtlas
         // 2026-11-25 (Anders' photos of clear-cuts and heather): logging slash, a heather bush from above, churned soil
         Slash = 36, HeatherTop = 37, Soil = 38, ReindeerLichen = 39,
         // 2026-11-25 (Anders: bilberry was still pictures, not 3D): one sprig of a few leaves, set all round 3D stems
-        BilberrySprig = 40;
+        BilberrySprig = 40,
+        // 2026-12-23: rendered from real models (Docs/plant_tiles.py). 41-47 are kept for solid things, 48-63 are plants
+        // (cut out, lit through, moving in the wind, under the snow from 49 on: TvAtlasLit)
+        SpruceHang = 48, Rowan = 49, Crowberry = 50, BogShrub = 51, MossFringe = 52, Herbs = 53, Meadow = 54, LingonTop = 55, CrowTop = 56;
 
     // Tiles from this one on are leaves and plants: lit softly through, as light comes through a leaf
     public const int FirstFoliage = 5;

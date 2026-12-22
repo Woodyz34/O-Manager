@@ -9,7 +9,7 @@ using UnityEngine.Rendering;
 // Before, every 32 m square of undergrowth was one big mesh made on a background thread: a million corners for a whole
 // piece, tens of MB of arrays that became garbage once handed to the graphics card. Now each plant shape (bilberry,
 // heather, grass, fern ...) is made once, in a few shades, and a square only says where each plant stands (TvWorld.
-// tuftRecords, seven numbers a plant); the graphics card draws the copies (instancing), like the trees (RunTrees).
+// tuftRecords, a few numbers a plant); the graphics card draws the copies (instancing), like the trees (RunTrees).
 // The thinning with distance (TvAtlasLit's _TvThin) works on the copies too: each plant's own number comes from where
 // it stands (the uv.w of these meshes is -1, "work it out in the shader"), and the plants fade out on their share of
 // the pixels towards the end of the undergrowth's reach (_TvLod), so a square coming or going never pops.
@@ -45,7 +45,9 @@ public class RunTufts
             {
                 var m = new TvMesh { name = "Plant " + s + "." + k, ranks = new List<float>() };
                 m.Add(shapes[s], 0f, 0f, 0f, 1f, 1f, 1f, 0f, Tint(k));
-                for (int i = 0; i < m.ranks.Count; i++) m.ranks[i] = -1f;   // the shader works out each copy's own number
+                // -1: the shader works out each copy's own number; 0: a thicket's young tree, never thinned out
+                float rank = TvWorldBuilder.TuftStays(quality, shapes[s]) ? 0f : -1f;
+                for (int i = 0; i < m.ranks.Count; i++) m.ranks[i] = rank;
                 Mesh mesh = TvWorldView.ToMesh(m);
                 mesh.name = m.name;
                 mesh.UploadMeshData(true);
@@ -110,6 +112,9 @@ public class RunTufts
             var m = new Matrix4x4();
             // scaled, turned and moved, as TvMesh.Add does it
             m.m00 = s * c; m.m02 = s * sn; m.m11 = s; m.m20 = -s * sn; m.m22 = s * c;
+            // up and down with the ground's slope (upright all the same: sheared, not tipped)
+            float gx = records[o + 7], gz = records[o + 8];
+            m.m10 = s * (c * gx - sn * gz); m.m12 = s * (sn * gx + c * gz);
             m.m03 = offset.x + x; m.m13 = offset.y + y; m.m23 = offset.z + z;
             m.m33 = 1f;
             set.byMesh[i][fill[i]++] = m;
