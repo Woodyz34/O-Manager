@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 // Sprint AI courses: barriers that close the obvious way straight on, as a course setter closes a passage between
@@ -48,6 +50,7 @@ public class SprintBarriers
     const int BarriersPerLevel = 60;           // per course, times the level
     readonly int MaxBarriers;                  // per course (also no more than fit in the course sent to the lobby)
     readonly int level;
+    readonly bool forest;
     const float TargetSlack = 1.05f;           // a barrier leg counts as even when its two best choices are within close x this
 
     public class Barrier
@@ -96,12 +99,15 @@ public class SprintBarriers
 
     // speed: a copy of the grid the generator searches; the kept barriers are left closed in it.
     // snap: moves a corner to where it ends up once saved (whole metres), so the barriers tried are the ones raced.
-    // level: 1 to 4 (a few, medium, many, extreme). maxBarriers: the most the course can hold (the lobby's limit).
+    // level: 1 to 4 (a few, medium, many, extreme), 0 for a course without barriers (sprint or forest: only the controls
+    // are put, and moved, where the legs have route choices). maxBarriers: the most the course can hold (the lobby's limit).
     public SprintBarriers(float[,] speed, RouteChoiceGenerator generator, float cellMeters, float closeChoice,
                           double budgetSeconds, Func<Vector2, Vector2> snap = null, int level = 1, int maxBarriers = int.MaxValue)
     {
-        this.level = Mathf.Clamp(level, 1, MaxLevel);
-        int up = this.level - 1;
+        this.level = Mathf.Clamp(level, 0, MaxLevel);
+        int up = Mathf.Max(0, this.level - 1);
+        forest = cellMeters >= 4f;
+        MoveTries = MoveTriesPerLevel[this.level];
         MaxSlowdown = MaxMiddleSlowdown = 1.6f + 0.35f * up;
         OtherLegSlack = 1.10f + 0.05f * up;
         MaxPerLeg = 4 + 2 * up;
@@ -117,7 +123,7 @@ public class SprintBarriers
         // Every level keeps the legs as even as the route choice game wants them (Anders 2026-12-20: never fewer even
         // choices for more barriers; a looser rule on extreme made legs the route choice game found no choice on)
         close = closeChoice;
-        TriesPerRound = 8 + 4 * (this.level - 1);
+        TriesPerRound = 8 + 4 * up;
         this.budgetSeconds = budgetSeconds;
         this.snap = snap;
     }
@@ -132,77 +138,13 @@ public class SprintBarriers
     DateTime legStop = DateTime.MaxValue;     // one leg at a time: the time for this leg's barriers runs out
     const double PlanShare = 0.85;
 
-    // The barriers for a course: points = start, controls and finish as grid cells
-    public List<Barrier> Plan(List<Vector2Int> points)
-    {
-        List<Barrier> kept = new List<Barrier>();
-        int legs = points.Count - 1;
-        int controls = Mathf.Max(1, points.Count - 2);
-        goal = Mathf.Min(MaxBarriers, Wanted(controls, level));
-        LegState[] state = new LegState[legs + 1];
-        for (int k = 1; k <= legs; k++) state[k] = Measure(points, k);
-        for (int k = 1; k <= legs; k++) if (state[k].Fun(close)) FunBefore++;
-
-        // Every leg long enough: first the ones with one clear way, then the ones that already have a close choice
-        // (they get barriers too, so the choice is not just round the nearest house); longest first (on a short leg
-        // a detour is soon too much)
-        List<int> order = new List<int>();
-        for (int k = 1; k <= legs; k++)
-        {
-            if (state[k].blocked) continue;
-            if (Vector2.Distance(points[k - 1], points[k]) * cellMeters < 60f) continue;
-            order.Add(k);
-        }
-        order.Sort((a, b) =>
-        {
-            int funA = state[a].Fun(close) ? 1 : 0, funB = state[b].Fun(close) ? 1 : 0;
-            if (funA != funB) return funA.CompareTo(funB);
-            return Vector2.Distance(points[b - 1], points[b]).CompareTo(Vector2.Distance(points[a - 1], points[a]));
-        });
-
-        DateTime phase = started;
-        Phase("first measure", ref phase, 0);
-        foreach (int k in order)
-        {
-            if (OutOfTime || kept.Count >= MaxBarriers) break;
-            // Many and extreme: first a labyrinth (two ways far out kept open, every other way in closed), else the
-            // usual barriers on the fastest way
-            if (level >= 3 && TryLabyrinth(points, k, state, kept)) continue;
-            TryLeg(points, k, state, kept);
-        }
-        // Still short of the number wanted: more barriers that change the map without spoiling any leg
-        // Many and extreme: again and again, since every barrier kept sends the runners along new streets with new
-        // passages to close, until a round keeps none
-        Phase("legs", ref phase, kept.Count);
-        // (No Fill any more: barriers only for the count, that make no leg better, are not wanted (2026-12-21, Anders))
-        if (UseFill)
-            for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
-            {
-                int before = kept.Count;
-                Fill(points, state, kept);
-                if (kept.Count == before) break;
-            }
-        // Last: every barrier must still change a way. One placed early can be left doing nothing once later ones
-        // closed more (the runners no longer come near it), so each is opened again on its own and taken away
-        // when no leg's choices change. On every level: barriers behind barriers that change nothing only clutter the
-        // map (Anders 2026-12-20, extreme on ML test: a whole block of them round control 1)
-        Phase("fill", ref phase, kept.Count);
-        Prune(points, state, kept);
-        Phase("prune", ref phase, kept.Count);
-        FunAfter = 0;
-        for (int k = 1; k <= legs; k++) if (state[k].Fun(close)) FunAfter++;
-        return kept;
-    }
-
     int goal;
     const bool UseFill = false;   // extra barriers on the legs' ways that spoil no leg, after the legs' own
 
     // ---- One leg at a time (2026-12-21, Anders) ----
-    // The course is laid and given barriers leg by leg: a control is put out, the new leg gets its barriers, then the
-    // next control. Only the legs already done are kept as good as they are; the legs to come do not exist yet, so a
-    // barrier may well change where they go. A leg that starts uneven because of the barriers before it is made even
-    // with barriers of its own (the slow way made slower too, a labyrinth); when that fails, the control is tried
-    // somewhere else (Next returns false and nothing of the try is kept).
+    // The course is laid leg by leg without barriers, each control where its leg is most even. Then the controls are moved
+    // until as many legs as possible have a choice, and only then the legs get their barriers (Finish). Barriers laid
+    // before the controls had found their places were mostly left doing nothing, and took most of the time (2026-12-22)
     List<Vector2Int> seqPoints;
     LegState[] seqState;
     List<Barrier> seqKept;
@@ -224,13 +166,15 @@ public class SprintBarriers
     public List<int> Order(List<Vector2Int> places)
     {
         measuredNext.Clear();
-        var points = new List<Vector2Int>(seqPoints) { default };
-        int k = points.Count - 1;
+        var points = seqPoints;
+        int k = points.Count;
         var ratios = new List<(int index, float ratio)>();
+        var looks = new Look[places.Count];
+        for (int i = 0; i < places.Count; i++) looks[i] = Ask(points[k - 1], places[i], k);
+        AtOnce(looks.Length, i => Search(looks[i]));
         for (int i = 0; i < places.Count; i++)
         {
-            points[k] = places[i];
-            LegState s = Measure(points, k);
+            LegState s = looks[i].state;
             measuredNext[places[i]] = s;
             if (!s.blocked) ratios.Add((i, s.ratio));
         }
@@ -240,47 +184,26 @@ public class SprintBarriers
         return order;
     }
 
-    // Tries next as the next control, with up to seconds for the new leg's barriers. Kept when the new leg ends even, or
-    // when keepAnyway (the last place tried) and it can be run; else the grid, the barriers and the legs are as before.
-    public bool Next(Vector2Int next, double seconds, bool keepAnyway, out bool even)
+    // Puts out the next control. False (and nothing changed) when there is no way to it.
+    public bool Next(Vector2Int next, out bool even)
     {
         even = false;
-        int rows = speed.GetLength(0), cols = speed.GetLength(1);
-        if (backup == null) backup = new float[rows, cols];
-        Buffer.BlockCopy(speed, 0, backup, 0, rows * cols * sizeof(float));
-        int keptBefore = seqKept.Count;
         var points = new List<Vector2Int>(seqPoints) { next };
         int k = points.Count - 1;
+        LegState leg = measuredNext.TryGetValue(next, out LegState known) ? known : Measure(points, k);
+        measuredNext.Clear();
+        if (leg.blocked) return false;
+        even = leg.Fun(close);
+        if (even) FunBefore++;
         var state = new LegState[k + 1];
         Array.Copy(seqState, state, seqState.Length);
-        state[k] = measuredNext.TryGetValue(next, out LegState known) ? known : Measure(points, k);
-        measuredNext.Clear();
-        if (state[k].blocked) return false;
-        bool before = state[k].Fun(close);
-        if (Vector2.Distance(points[k - 1], points[k]) * cellMeters >= 60f && seqKept.Count < MaxBarriers && !OutOfTime)
-        {
-            legStop = DateTime.UtcNow.AddSeconds(seconds);
-            try
-            {
-                if (!(level >= 3 && TryLabyrinth(points, k, state, seqKept))) TryLeg(points, k, state, seqKept);
-            }
-            finally { legStop = DateTime.MaxValue; }
-        }
-        even = !state[k].blocked && state[k].Fun(close);
-        if (!even && !keepAnyway)
-        {
-            Buffer.BlockCopy(backup, 0, speed, 0, rows * cols * sizeof(float));
-            seqKept.RemoveRange(keptBefore, seqKept.Count - keptBefore);
-            Log.Add($"leg {k}: control tried elsewhere ({(before ? "even" : "uneven")} at first, {Describe(state[k])} with barriers)");
-            return false;
-        }
-        if (before) FunBefore++;
+        state[k] = leg;
         seqPoints = points;
         seqState = state;
         return true;
     }
 
-    // All legs laid: more barriers that spoil no leg, then the ones doing nothing taken away
+    // All legs laid: the controls moved, the legs given barriers, then the ones doing nothing taken away
     public List<Barrier> Finish()
     {
         List<Vector2Int> points = seqPoints;
@@ -289,6 +212,12 @@ public class SprintBarriers
         goal = Mathf.Min(MaxBarriers, Wanted(Mathf.Max(1, points.Count - 2), level));
         DateTime phase = started;
         Phase("legs one at a time", ref phase, kept.Count);
+        // A leg without a choice (or with two that mostly run together) gets one of its controls moved to where both legs
+        // at it have one (2026-12-22, Anders: on every level, and without barriers too)
+        if (MoveControls(points, state, kept, true) > 0) Phase("controls moved", ref phase, kept.Count);
+        if (level == 0) return Done(state, kept);
+        int given = More(points, state, kept);
+        Phase($"barriers for {given} legs", ref phase, kept.Count);
         if (UseFill)
             for (int round = 0; round < (level >= 3 ? 3 * level : 1) && kept.Count < goal && !OutOfTime; round++)
             {
@@ -299,9 +228,6 @@ public class SprintBarriers
         Phase("fill", ref phase, kept.Count);
         Prune(points, state, kept);
         Phase("prune", ref phase, kept.Count);
-        // Extreme: a leg without a choice (or with two that mostly run together) gets one of its controls moved to where
-        // both legs at it have one. Before more barriers are tried: it is quicker and helps far more often
-        if (level >= MaxLevel && MoveControls(points, state, kept, true) > 0) Phase("controls moved", ref phase, kept.Count);
         // The barriers taken away leave room: every leg still without two even choices is tried again, now with all the
         // legs laid (2026-12-21, Anders: at least 2 choices on every leg; earlier legs' barriers had made it impossible)
         int again = Again(points, state, kept);
@@ -317,20 +243,27 @@ public class SprintBarriers
             Prune(points, state, kept);
             Phase("prune again", ref phase, kept.Count);
         }
-        // Extreme, in the time left: once more with the barriers as they are now, then the barriers that the moved
-        // controls left doing nothing are taken away
-        if (level >= MaxLevel)
+        // Barriers may have left two choices running mostly together: the controls once more
+        int moved = MoveControls(points, state, kept, true);
+        if (moved > 0)
         {
-            int moved = MoveControls(points, state, kept, true);
-            if (moved > 0)
-            {
-                Phase("controls moved at the end", ref phase, kept.Count);
-                Prune(points, state, kept);
-                Phase("prune at the end", ref phase, kept.Count);
-            }
+            Phase("controls moved at the end", ref phase, kept.Count);
+            Prune(points, state, kept);
+            Phase("prune at the end", ref phase, kept.Count);
         }
+        return Done(state, kept);
+    }
+
+    List<Barrier> Done(LegState[] state, List<Barrier> kept)
+    {
         FunAfter = 0;
-        for (int k = 1; k < state.Length; k++) if (state[k].Fun(close)) FunAfter++;
+        int different = 0;
+        for (int k = 1; k < state.Length; k++)
+        {
+            if (state[k].Fun(close)) FunAfter++;
+            if (Quality(state[k]) == 2) different++;
+        }
+        Log.Add($"{FunAfter} of {state.Length - 1} legs have even choices, {different} of them really different ways, {kept.Count} barriers, {(DateTime.UtcNow - started).TotalSeconds:0} s");
         return kept;
     }
 
@@ -341,11 +274,12 @@ public class SprintBarriers
     // Whether a control (the point with this number) may stand on a cell: set by the course generator. Null: no moving.
     public Func<int, Vector2Int, bool> PlaceOk;
 
-    const float SpotApartMeters = 30f;       // EvenSpots: the two ways run at least this far apart
+    float SpotApartMeters => forest ? 70f : 30f;   // EvenSpots: the two ways run at least this far apart
     const float BesideMeters = 8f;           // places this far beside a spot where two ways are exactly as fast
-    const float SpacingMeters = 45f;         // to every other control
+    float SpacingMeters => forest ? 60f : 45f;     // to every other control
     const float MoveBarrierMeters = 12f;     // and to every barrier
-    const int MoveTries = 80;                // places measured for one control
+    readonly int MoveTries;                  // places measured for one control, by level (0: no barriers)
+    static readonly int[] MoveTriesPerLevel = { 24, 40, 48, 80, 80 };
     const float AlikeShare = 0.4f;           // two choices on the same side that share this much of the way are dull
 
     // 0: no choice, 1: two choices about as fast, 2: and they really are different ways
@@ -361,7 +295,7 @@ public class SprintBarriers
         if (s.choices.Count < 2) return 1f;
         var byTime = new List<RouteChoice>(s.choices);
         byTime.Sort((x, y) => x.seconds.CompareTo(y.seconds));
-        float near2 = (BesideMeters / cellMeters) * (BesideMeters / cellMeters);
+        float near2 = Mathf.Max(2f, (BesideMeters / cellMeters) * (BesideMeters / cellMeters));
         int shared = 0;
         foreach (Vector2Int c in byTime[1].cells)
             foreach (Vector2Int d in byTime[0].cells)
@@ -396,7 +330,8 @@ public class SprintBarriers
 
     // The course keeps about the length it was asked for: at most this much longer once controls are moved, more for a leg
     // without any choice than for one with two dull ones
-    const float LongerForChoice = 1.3f, LongerForDull = 1.12f;
+    const float LongerForChoice = 1.3f;
+    const float LongerForDull = 1.12f;
     float laidCells;                         // the course's straight length as it was laid
     float mostCells;
 
@@ -437,7 +372,7 @@ public class SprintBarriers
         // fast, and choices that cannot be told apart in time are no question
         var places = new List<Vector2Int>();
         int beside = Mathf.Max(1, Mathf.RoundToInt(BesideMeters / cellMeters));
-        List<Vector2Int> spots = generator.EvenSpots(far, Mathf.Max(MoveMinMeters, meters * MoveShorter), Mathf.Max(MoveMaxMeters, meters * MoveLonger), SpotApartMeters, MoveSpots);
+        List<Vector2Int> spots = SpotsFrom(far, Mathf.Max(MoveMinMeters, meters * MoveShorter), Mathf.Max(MoveMaxMeters, meters * MoveLonger));
         // The spots where the two ways run furthest apart (EvenSpots has them first), as many as there is time to measure...
         foreach (Vector2Int spot in spots)
         {
@@ -454,14 +389,30 @@ public class SprintBarriers
         LegState bestLeg = null, bestOther = null;
         var spoils = new List<(Vector2Int place, LegState leg, LegState next)>();
         int tries = 0;
-        foreach (Vector2Int place in places)
+        // As many places at a time as there are cores: this leg to each, and where it is good enough the other leg too
+        var asked = new (LegState leg, LegState next)[places.Count];
+        LegState Between(int leg, Vector2Int place)
+        {
+            Look look = Ask(leg == c ? points[leg - 1] : place, leg == c ? place : points[leg], leg);
+            Search(look);
+            return look.state;
+        }
+        for (int p = 0; p < places.Count; p++)
         {
             if (OutOfTime) break;
+            if (p % Workers == 0)
+            {
+                int first = p;
+                AtOnce(Mathf.Min(Workers, places.Count - p), i =>
+                {
+                    LegState to = Between(k, places[first + i]);
+                    asked[first + i] = (to, other > 0 && Quality(to) >= wanted ? Between(other, places[first + i]) : null);
+                });
+            }
             tries++;
-            points[c] = place;
-            LegState leg = Measure(points, k);
+            Vector2Int place = places[p];
+            (LegState leg, LegState next) = asked[p];
             if (Quality(leg) < wanted) continue;
-            LegState next = other > 0 ? Measure(points, other) : null;
             if (next != null && next.blocked) continue;
             if (next != null && Quality(next) < otherQuality) { spoils.Add((place, leg, next)); continue; }
             float worth = Worth(leg) + (next != null ? Worth(next) : 0f);
@@ -496,7 +447,19 @@ public class SprintBarriers
         state[other] = wasOther;
         return false;
     }
-    const float MoveMinMeters = 60f, MoveMaxMeters = 280f, MoveShorter = 0.4f, MoveLonger = 1.8f;
+    // EvenSpots, kept: the same leg is asked about again every round
+    readonly Dictionary<(Vector2Int, float, float, long), List<Vector2Int>> knownSpots = new Dictionary<(Vector2Int, float, float, long), List<Vector2Int>>();
+    List<Vector2Int> SpotsFrom(Vector2Int far, float minMeters, float maxMeters)
+    {
+        var key = (far, minMeters, maxMeters, generator.GroundKey(far, maxMeters));
+        if (!knownSpots.TryGetValue(key, out List<Vector2Int> spots))
+            knownSpots[key] = spots = generator.EvenSpots(far, minMeters, maxMeters, SpotApartMeters, MoveSpots);
+        return spots;
+    }
+
+    float MoveMinMeters => forest ? 100f : 60f;
+    float MoveMaxMeters => forest ? 600f : 280f;
+    const float MoveShorter = 0.4f, MoveLonger = 1.8f;
     const int MoveChain = 2, ChainTries = 3, MoveSpots = 250, MoveRounds = 3;
     const float SharpestDegrees = 15f;       // no sharper turn at a control (out and back the same way)
 
@@ -574,14 +537,13 @@ public class SprintBarriers
                 // The other legs near it: one that is no longer as even as it was gets its own new barriers (the
                 // barrier was kept because it mattered to some leg, so that leg must be made even another way)
                 var spoilt = new List<int>();
-                for (int j = 1; j < state.Length && ok; j++)
+                Vector2 middle = Vector2.zero;
+                foreach (Vector2 q in bar.corners) middle += q;
+                middle /= bar.corners.Count;
+                var around = new List<int>();
+                for (int j = 1; j < state.Length && ok; j++) if (j != k && InWindow(points, j, middle, 0f)) around.Add(j);
+                foreach ((int j, LegState now) in MeasureAll(points, around))
                 {
-                    if (j == k) continue;
-                    Vector2 c = Vector2.zero;
-                    foreach (Vector2 q in bar.corners) c += q;
-                    c /= bar.corners.Count;
-                    if (!InWindow(points, j, c, 0f)) continue;
-                    LegState now = Measure(points, j);
                     state[j] = now;
                     if (saved[j].Fun(close) && (!now.Fun(close) || (saved[j].leftRight && !now.leftRight))) spoilt.Add(j);
                 }
@@ -621,6 +583,54 @@ public class SprintBarriers
         }
         return made;
     }
+
+    // The legs get barriers, each only when it is at least as good a leg with them: the weakest legs first, then evenly
+    // over the course. A few and medium stop when a share of the legs have them, which also makes them quicker
+    static readonly float[] LegsWithBarriers = { 0f, 0.35f, 0.65f, 1f, 1f };
+    int More(List<Vector2Int> points, LegState[] state, List<Barrier> kept)
+    {
+        int rows = speed.GetLength(0), cols = speed.GetLength(1), made = 0;
+        if (backup == null) backup = new float[rows, cols];
+        int legs = Mathf.CeilToInt((state.Length - 1) * LegsWithBarriers[level]);
+        var order = new List<int>();
+        for (int start = 1; start <= 3; start++)
+            for (int k = start; k < state.Length; k += 3) order.Add(k);
+        var quality = new int[state.Length];
+        for (int k = 1; k < state.Length; k++) quality[k] = Quality(state[k]);
+        var place = new int[state.Length];
+        for (int i = 0; i < order.Count; i++) place[order[i]] = i;
+        if (legs < order.Count) order.Sort((a, b) => quality[a] != quality[b] ? quality[a].CompareTo(quality[b]) : place[a].CompareTo(place[b]));
+        else order.Sort();
+        foreach (int k in order)
+        {
+            if (made >= legs || kept.Count >= MaxBarriers || OutOfTime) break;
+            if (state[k].blocked || Vector2.Distance(points[k - 1], points[k]) * cellMeters < 60f) continue;
+            Buffer.BlockCopy(speed, 0, backup, 0, rows * cols * sizeof(float));
+            int keptBefore = kept.Count;
+            var saved = (LegState[])state.Clone();
+            legStop = DateTime.UtcNow.AddSeconds(MoreLegSeconds);
+            floor = Quality(state[k]);
+            try
+            {
+                if (!(level >= 3 && TryLabyrinth(points, k, state, kept))) TryLeg(points, k, state, kept);
+            }
+            finally { legStop = DateTime.MaxValue; floor = 0; }
+            // A labyrinth with two far-apart ways is as good as a leg with three. The other legs keep their choices
+            // (OthersStillGood); one whose choices came to run together gets its control moved after this
+            bool good = kept.Count > keptBefore && Quality(state[k]) >= Quality(saved[k]) && state[k].choices.Count >= Mathf.Min(saved[k].choices.Count, 3) - 1;
+            int worse = 0;
+            for (int j = 1; j < state.Length; j++) if (j != k && Quality(state[j]) < Quality(saved[j])) worse++;
+            if (worse > 1) good = false;
+            if (good) { made++; continue; }
+            if (kept.Count > keptBefore) Log.Add($"leg {k}: its {kept.Count - keptBefore} new barriers taken back ({Describe(saved[k])}, quality {Quality(saved[k])} -> {Describe(state[k])}, quality {Quality(state[k])}; {worse} other legs duller)");
+            Buffer.BlockCopy(backup, 0, speed, 0, rows * cols * sizeof(float));
+            kept.RemoveRange(keptBefore, kept.Count - keptBefore);
+            Array.Copy(saved, state, state.Length);
+        }
+        return made;
+    }
+    const double MoreLegSeconds = 4.0;
+    int floor;          // the least Quality a leg's new barriers may leave it with (More)
 
     // Each uneven leg once more, in the time left for planning; a leg that does not get even keeps none of its tries
     int Again(List<Vector2Int> points, LegState[] state, List<Barrier> kept)
@@ -670,7 +680,7 @@ public class SprintBarriers
     // How many barriers a course with this many controls should get at a level
     public static int Wanted(int controls, int level = 1)
     {
-        level = Mathf.Clamp(level, 1, MaxLevel);
+        level = Mathf.Clamp(level, 0, MaxLevel);
         return Mathf.Min(BarriersPerLevel * level, Mathf.RoundToInt(Mathf.Max(1, controls) * BarriersPerControl * level));
     }
 
@@ -716,28 +726,33 @@ public class SprintBarriers
             float bestScore = float.MinValue;
             var candidates = new List<(Gap gap, LegState state, float score)>();
             int tried = 0;
+            var looks = new List<(Gap gap, Look look)>();
             foreach (Gap gap in gaps)
             {
                 if (tried++ >= TriesPerRound || OutOfTime) break;
                 if (TooClose(gap, kept, placed)) continue;
                 List<KeyValuePair<int, float>> trial = new List<KeyValuePair<int, float>>();
                 CloseGap(gap, trial);
-                // A quick look first (one search, not the whole route choice search): a barrier the fastest way just
-                // slips past, or one that makes the leg far too long, is no use
-                RouteChoice quick = generator.Fastest(points[k - 1], points[k]);
-                // (a leg that already has an even choice: closing its fastest way leaves the other one, about as fast,
-                // and that is no slip past; it is a slip past only when the fastest way still goes through there)
-                if (quick == null || (quick.seconds < current.fastest * 1.01f && PassesNear(quick.cells, gap))
-                    || quick.seconds > original.fastest * MaxSlowdown)
-                {
-                    ForbiddenRaster.Undo(speed, trial);
-                    continue;
-                }
-                LegState after = Measure(points, k);
+                looks.Add((gap, Ask(points[k - 1], points[k], k)));
                 ForbiddenRaster.Undo(speed, trial);
+            }
+            // A quick look first (one search, not the whole route choice search): a barrier the fastest way just
+            // slips past, or one that makes the leg far too long, is no use
+            // (a leg that already has an even choice: closing its fastest way leaves the other one, about as fast,
+            // and that is no slip past; it is a slip past only when the fastest way still goes through there)
+            bool Worth(Gap gap, float seconds, List<Vector2Int> cells) =>
+                !(seconds < current.fastest * 1.01f && PassesNear(cells, gap)) && seconds <= original.fastest * MaxSlowdown;
+            AtOnce(looks.Count, i =>
+            {
+                if (!OutOfTime) Search(looks[i].look, quick => quick != null && Worth(looks[i].gap, quick.seconds, quick.cells));
+            });
+            foreach ((Gap gap, Look look) in looks)
+            {
+                LegState after = look.state;
+                if (after == null || after.blocked || !Worth(gap, after.fastest, after.fastestCells)) continue;
                 if (after.blocked || after.fastest > original.fastest * MaxSlowdown) continue;
                 bool away = KeepsAway(after, gap, placed);
-                bool fun = after.Fun(target) && away;
+                bool fun = after.Fun(target) && away && Quality(after) >= floor;
                 if (Verbose) Log.Add($"   leg {k} round {round} gap {gap.width * cellMeters:0.0} m at ({gap.centre.x:0},{gap.centre.y:0}): "
                                      + $"{after.fastest / original.fastest:0.00}x slower, {Describe(after)}, away {away}");
                 // Even choices first; of those the most even, a little in favour of a longer way round (harder to see)
@@ -770,7 +785,7 @@ public class SprintBarriers
                 else if (Verbose) Log.Add($"   leg {k} round {round}: passage passed over, {whyNot}");
             }
             if (best == null) break;
-            bool bestFun = bestState.Fun(target) && KeepsAway(bestState, best, placed);
+            bool bestFun = bestState.Fun(target) && KeepsAway(bestState, best, placed) && Quality(bestState) >= floor;
             // One that leaves no close choice is a step on the way: the next barrier may give one (the way that is
             // fastest now is closed too). At most MaxPlainSteps such steps in a row; the leg goes back to its last
             // even state at the end.
@@ -916,7 +931,7 @@ public class SprintBarriers
             while (placed.Count > 0 && !OutOfTime)
             {
                 after = Measure(points, k);
-                ok = !after.blocked && after.Fun(target) && after.fastest <= original.fastest * MaxSlowdown;
+                ok = !after.blocked && after.Fun(target) && Quality(after) >= floor && after.fastest <= original.fastest * MaxSlowdown;
                 if (ok) others = OthersStillGood(points, k, state, placed, ref ok, ref why);
                 if (ok) break;
                 // Open the last one again
@@ -960,10 +975,10 @@ public class SprintBarriers
                                                       ref bool ok, ref string why)
     {
         List<KeyValuePair<int, LegState>> others = new List<KeyValuePair<int, LegState>>();
-        for (int j = 1; j < state.Length && ok; j++)
+        var near = new List<int>();
+        for (int j = 1; j < state.Length; j++) if (j != k && Near(state[j], placed)) near.Add(j);
+        foreach ((int j, LegState again) in MeasureAll(points, near))
         {
-            if (j == k || !Near(state[j], placed)) continue;
-            LegState again = Measure(points, j);
             // Another leg may get close choices from it, but must not lose them, and a leg that stays plain must
             // keep its way (a barrier for one leg should not quietly close the best way of the next)
             bool wasFun = state[j].Fun(close), nowFun = again.Fun(close);
@@ -972,6 +987,7 @@ public class SprintBarriers
             {
                 ok = false;
                 why = "it would spoil leg " + j;
+                break;
             }
             else others.Add(new KeyValuePair<int, LegState>(j, again));
         }
@@ -1091,13 +1107,13 @@ public class SprintBarriers
             bool hugs = false;
             for (int k = 1; k < state.Length && !hugs; k++) hugs = Hugs(state[k], barrier.corners);
             List<KeyValuePair<int, LegState>> without = new List<KeyValuePair<int, LegState>>();
-            for (int k = 1; k < state.Length && !changes; k++)
+            // Opening can give a leg back a way it had before, which its present choices may not pass near, so every
+            // leg whose search window (as the route choice search) holds the barrier is looked at
+            var near = new List<int>();
+            for (int k = 1; k < state.Length; k++) if (InWindow(points, k, centre, reach)) near.Add(k);
+            foreach ((int k, LegState now) in MeasureAll(points, near))
             {
-                // Opening can give a leg back a way it had before, which its present choices may not pass near, so every
-                // leg whose search window (as the route choice search) holds the barrier is looked at
-                if (!InWindow(points, k, centre, reach)) continue;
-                LegState now = Measure(points, k);
-                if (Matters(state[k], now, hugs)) changes = true;
+                if (Matters(state[k], now, hugs)) { changes = true; break; }
                 else without.Add(new KeyValuePair<int, LegState>(k, now));
             }
             if (changes)
@@ -1133,6 +1149,8 @@ public class SprintBarriers
         if (!with.Fun(close)) return false;
         if (!without.Fun(close)) return true;
         if (with.leftRight && !without.leftRight) return true;
+        // A third or fourth choice, or two that no longer run together, is something added too
+        if (with.choices.Count > without.choices.Count || Quality(with) > Quality(without)) return true;
         return !hugs && without.fastest < with.fastest - Mathf.Max(QuickerSeconds, QuickerShare * with.fastest);
     }
     const float QuickerSeconds = 1f, QuickerShare = 0.02f;
@@ -1210,26 +1228,29 @@ public class SprintBarriers
             {
                 if (closed || OutOfTime) break;
                 int tried = 0;
+                var looks = new List<(Gap gap, Look look)>();
                 foreach (Gap gap in FindGaps(t[0].cells, points))
                 {
                     if (tried++ >= 4 || OutOfTime) break;
                     if (t[1] != null && (Crosses(t[1].cells, gap) || Crosses(t[2].cells, gap))) continue;
-                    List<KeyValuePair<int, float>> trial = new List<KeyValuePair<int, float>>();
+                    var trial = new List<KeyValuePair<int, float>>();
                     ForbiddenRaster.Close(speed, gap.corners, AsLine, trial);
-                    LegState after = Measure(points, k);
+                    looks.Add((gap, Ask(points[k - 1], points[k], k)));
+                    ForbiddenRaster.Undo(speed, trial);
+                }
+                AtOnce(looks.Count, i => Search(looks[i].look));
+                foreach ((Gap gap, Look look) in looks)
+                {
+                    LegState after = look.state;
                     List<Gap> with = new List<Gap>(placed) { gap };
-                    bool good = !after.blocked && after.Fun(target) && after.fastest <= start.fastest * MaxMiddleSlowdown
+                    bool good = !after.blocked && after.Fun(target) && Quality(after) >= floor && after.fastest <= start.fastest * MaxMiddleSlowdown
                                 && after.choices.Count >= 2 && Spread(after) < Spread(current)
                                 && KeepsAway(after, gap, with)
                                 && (t[1] == null || after.leftRight || BothSides(after, gap, with));
                     if (Verbose) Log.Add($"   leg {k} middle {t[0].seconds:0}s gap {gap.width * cellMeters:0.0} m at ({gap.centre.x:0},{gap.centre.y:0}): "
                                          + (after.blocked ? "blocked" : Describe(after) + (after.leftRight ? " L/R" : "") + (KeepsAway(after, gap, with) ? "" : " near")) + (good ? " KEPT" : ""));
-                    if (!good)
-                    {
-                        ForbiddenRaster.Undo(speed, trial);
-                        continue;
-                    }
-                    changed.AddRange(trial);
+                    if (!good) continue;
+                    ForbiddenRaster.Close(speed, gap.corners, AsLine, changed);
                     placed.Add(gap);
                     current = after;
                     closed = true;
@@ -1291,15 +1312,86 @@ public class SprintBarriers
         return string.Join(" / ", parts) + " (" + ((s.ratio - 1f) * 100f).ToString("0") + " %)";
     }
 
+    // ---- Measuring legs (2026-12-22, Anders: the same course in much less time) ----
+    // Nearly all the time goes to the route choice search of a leg. A leg whose ground has not changed since it was last
+    // measured is not searched again, and legs that do not depend on each other are searched at the same time, one on
+    // each processor core. The answers are gone through in the same order as before, so the course does not depend on
+    // how many cores the computer has.
+    class Look
+    {
+        public int k;
+        public Vector2Int from, to;
+        public long ground;
+        public RouteChoiceGenerator.Leg window;   // the ground as it was when asked; null when the leg is known already
+        public LegState state;                    // the answer; null when it was not worth searching to the end
+    }
+    readonly ConcurrentDictionary<(Vector2Int, Vector2Int, long), LegState> measured = new ConcurrentDictionary<(Vector2Int, Vector2Int, long), LegState>();
+    // One core is left for the game itself
+    static readonly int Workers = Mathf.Max(1, Environment.ProcessorCount - 1);
+
+    // A leg to measure on the grid as it is now (the grid may be changed before Search)
+    Look Ask(Vector2Int from, Vector2Int to, int k)
+    {
+        var look = new Look { k = k, from = from, to = to, ground = generator.GroundKey(from, to) };
+        if (!measured.TryGetValue((from, to, look.ground), out look.state)) look.window = new RouteChoiceGenerator.Leg(generator, from, to);
+        return look;
+    }
+
+    void AtOnce(int count, Action<int> work)
+    {
+        if (count == 1 || Workers == 1) { for (int i = 0; i < count; i++) work(i); return; }
+        Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = Workers }, work);
+    }
+
     LegState Measure(List<Vector2Int> points, int k)
     {
+        Look look = Ask(points[k - 1], points[k], k);
+        Search(look);
+        return look.state;
+    }
+
+    // These legs on the grid as it is now, in order. A few are searched ahead, so the grid must not change until the
+    // caller is done
+    IEnumerable<(int k, LegState state)> MeasureAll(List<Vector2Int> points, List<int> legs)
+    {
+        for (int first = 0; first < legs.Count; first += Workers)
+        {
+            var looks = new Look[Mathf.Min(Workers, legs.Count - first)];
+            for (int i = 0; i < looks.Length; i++) looks[i] = Ask(points[legs[first + i] - 1], points[legs[first + i]], legs[first + i]);
+            AtOnce(looks.Length, i => Search(looks[i]));
+            foreach (Look look in looks) yield return (look.k, look.state);
+        }
+    }
+
+    // worth: a first look at the leg's fastest way; false when the leg need not be searched any further
+    void Search(Look look, Func<RouteChoice, bool> worth = null)
+    {
+        if (look.window == null) return;
+        DateTime t0 = DateTime.UtcNow;
+        RouteChoice only = null;
+        if (worth != null)
+        {
+            only = look.window.Fastest();
+            if (!worth(only)) return;
+        }
         LegState s = new LegState();
         RouteChoiceLeg made = null;
-        DateTime t0 = DateTime.UtcNow;
-        try { made = generator.Make(k, points[k - 1], points[k], k * 7919 + points[k - 1].x * 31 + points[k].y); }
+        int k = look.k;
+        try { made = look.window.Choices(k, k * 7919 + look.from.x * 31 + look.to.y, look.from, look.to); }
         catch (Exception) { made = null; }
-        measures++;
-        measureSeconds += (DateTime.UtcNow - t0).TotalSeconds;
+        Answer(s, made, only, look);
+        look.state = s;
+        look.window = null;
+        measured[(look.from, look.to, look.ground)] = s;
+        lock (measured)
+        {
+            measures++;
+            measureSeconds += (DateTime.UtcNow - t0).TotalSeconds;
+        }
+    }
+
+    static void Answer(LegState s, RouteChoiceLeg made, RouteChoice only, Look look)
+    {
         if (made != null && made.choices.Count >= 2)
         {
             s.choices = made.choices;
@@ -1314,14 +1406,13 @@ public class SprintBarriers
             List<RouteChoice> sorted = new List<RouteChoice>(made.choices);
             sorted.Sort((x, y) => x.seconds.CompareTo(y.seconds));
             s.leftRight = sorted[0].side * sorted[1].side < 0f;
-            return s;
+            return;
         }
-        RouteChoice only = generator.Fastest(points[k - 1], points[k]);
-        if (only == null) { s.blocked = true; return s; }
+        if (only == null) only = look.window.Fastest();
+        if (only == null) { s.blocked = true; return; }
         s.fastest = only.seconds;
         s.fastestCells = only.cells;
         s.choices.Add(only);
-        return s;
     }
 
     // The two fastest choices pass the barrier on different sides (or round different barriers)

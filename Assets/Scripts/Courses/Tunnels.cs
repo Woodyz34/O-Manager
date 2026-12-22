@@ -66,6 +66,17 @@ public static class Tunnels
             if (m != null && m.gridName == gridName) { map = m; break; }
         }
         if (map == null || string.IsNullOrEmpty(map.linesPath)) return;
+        MapImport.WorldLayer layer = WallLines.Layer(map, speed);
+        Load(map);
+        List<Vector2[]> flights = stairsCache.TryGetValue(map.linesPath, out List<Vector2[]> drawn) ? drawn : new List<Vector2[]>();
+        int corners = WallLines.CloseCorners(map, layer, flights, speed);
+        if (corners > 0) Debug.Log($"Walls: closed at {corners} places beside stairs on {map.displayName}");
+        OpenWays(map, gridName, speed);
+        WallLines.Make(map, layer, flights, speed);
+    }
+
+    static void OpenWays(MapDefinition map, string gridName, float[,] speed)
+    {
         List<Tunnel> tunnels = Load(map);
         List<Tag> tags = tagCache.TryGetValue(map.linesPath, out List<Tag> t) ? t : new List<Tag>();
         List<List<Vector2[]>> halls = hallCache.TryGetValue(map.linesPath, out List<List<Vector2[]>> h) ? h : new List<List<Vector2[]>>();

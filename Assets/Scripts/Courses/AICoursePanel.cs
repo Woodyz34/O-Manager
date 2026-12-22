@@ -325,7 +325,7 @@ public class AICoursePanel : MonoBehaviour
         CourseUI.Place((RectTransform)barrierLevelSlider.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-12, 0), new Vector2(200, 40));
         // A click on the slider is the slider's: it must not reach the tile and untick the barriers
         barrierLevelSlider.gameObject.AddComponent<KeepClick>();
-        HoverTip.Add(barrierLevelSlider, "How many barriers: a few, medium, many or extreme. More barriers make the ways more winding. Extreme fills the map with them and can take a few minutes to lay.");
+        HoverTip.Add(barrierLevelSlider, "How many barriers: a few, medium, many or extreme. More barriers make the ways more winding. Extreme fills the map with them and can take a minute or two to lay.");
         ShowBarriers();
     }
 
@@ -552,7 +552,7 @@ public class AICoursePanel : MonoBehaviour
         CourseUI.SetButtonText(generateButton, "Cancel");
         useButton.interactable = false;
         resultText.color = CourseUI.Ink;
-        resultText.text = kind == CourseGenerator.Kind.Sprint ? (barriers ? "Laying the course and placing barriers to turn dull legs into good route choices..." + (barrierLevel >= SprintBarriers.MaxLevel ? " Extreme barriers can take a few minutes." : "") : "Laying the course and looking for legs with good route choices...") : "Laying the course and checking every leg...";
+        resultText.text = kind == CourseGenerator.Kind.Sprint ? (barriers ? "Laying the course and placing barriers to turn dull legs into good route choices..." + (barrierLevel >= SprintBarriers.MaxLevel ? " Extreme barriers can take a minute or two." : "") : "Laying the course and looking for legs with good route choices...") : "Laying the course and checking every leg...";
 
         // Show the loading bar at once and let two frames draw it before the heavy loading below starts
         progressFill.anchorMax = new Vector2(0f, 1f);
