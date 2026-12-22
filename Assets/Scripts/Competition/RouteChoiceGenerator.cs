@@ -798,7 +798,26 @@ public class RouteChoiceGenerator
 
     // Route analysis: a route the player drew (already made into grid cells) as a smooth line, timed. Unlike
     // Evaluate, the ends are left as drawn.
-    public RouteChoice Timed(List<Vector2Int> route)
+    // legal: the cells come from a search that crosses nothing closed (the drawing in every game mode). Where the smooth
+    // line still seems to touch a wall, between two cells in a tight place, that is only the measuring, and it costs no
+    // more than open ground there (2026-12-22, Anders: a leg of one minute was given almost nine)
+    public RouteChoice Timed(List<Vector2Int> route, bool legal = false)
+    {
+        legalRoute = legal;
+        RouteChoice timed = TimedAsDrawn(route);
+        legalRoute = false;
+        if (!legal || timed == null || !timed.crossesBlocked) return timed;
+        float was = BlockedSpeed;
+        BlockedSpeed = 1f;
+        timed.seconds = Seconds(timed.points, out float sharpest);
+        timed.sharpestTurn = sharpest;
+        timed.crossesBlocked = false;
+        BlockedSpeed = was;
+        return timed;
+    }
+    bool legalRoute;     // Smooth: no straight piece may go over anything closed, not even where a cell step seems to
+
+    RouteChoice TimedAsDrawn(List<Vector2Int> route)
     {
         if (route == null || route.Count == 0) return null;
         List<Vector2> line = Smooth(route);
@@ -2649,7 +2668,7 @@ public class RouteChoiceGenerator
             for (int j = at + 2; j < n && j <= at + reach; j++)
             {
                 float cost = LineCost(spot[at], spot[j], out bool blocked);
-                bool allowed = (!blocked || blockedSteps[j] > blockedSteps[at]) && OneLevel(level, at, j);
+                bool allowed = (!blocked || (!legalRoute && blockedSteps[j] > blockedSteps[at])) && OneLevel(level, at, j);
                 if (allowed && cost <= (along[j] - along[at]) * straightSlack + 0.0001f) { best = j; misses = 0; }
                 else if (++misses > 6) break;
             }

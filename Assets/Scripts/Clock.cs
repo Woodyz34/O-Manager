@@ -74,6 +74,13 @@ public class Clock : MonoBehaviour
         }
     }
 
+    // Route analysis: nobody runs, so no clock in the corner
+    public void HideClock()
+    {
+        Text box = secoundBox != null ? secoundBox : minuterBox;
+        if (box != null && box.transform.parent != null) box.transform.parent.gameObject.SetActive(false);
+    }
+
     public void Start()
     {
         endScreenRequested = false;

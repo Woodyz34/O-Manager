@@ -11,7 +11,7 @@ public class FlatLine : MonoBehaviour
 {
     Mesh mesh;
 
-    public static GameObject Make(string name, List<Vector3> points, Color color, float width, int order, Material material, float z = -1.3f)
+    public static GameObject Make(string name, List<Vector3> points, Color color, float width, int order, Material material, float z = -1.3f, float cleanWidth = 0f)
     {
         GameObject go = new GameObject(name);
         FlatLine line = go.AddComponent<FlatLine>();
@@ -21,7 +21,7 @@ public class FlatLine : MonoBehaviour
         renderer.sortingOrder = order;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         renderer.receiveShadows = false;
-        line.mesh = Build(points, color, width * 0.5f, z);
+        line.mesh = Build(points, color, width * 0.5f, z, cleanWidth > 0f ? cleanWidth : width);
         line.mesh.name = name;
         filter.sharedMesh = line.mesh;
         return go;
@@ -34,9 +34,9 @@ public class FlatLine : MonoBehaviour
 
     const float ArcStep = Mathf.PI / 10f;
 
-    static Mesh Build(List<Vector3> input, Color color, float h, float z)
+    static Mesh Build(List<Vector3> input, Color color, float h, float z, float cleanWidth)
     {
-        List<Vector2> p = Clean(input, h * 2f);
+        List<Vector2> p = Clean(input, cleanWidth);
         List<Vector3> v = new List<Vector3>();
         List<int> t = new List<int>();
 
@@ -163,6 +163,13 @@ public class FlatLine : MonoBehaviour
         }
     }
 
+    static float FromPiece(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        float t = ab.sqrMagnitude > 1e-10f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+        return Vector2.Distance(p, a + ab * t);
+    }
+
     // Points closer than a part of the line width to the one before are dropped, and so are short pieces that turn
     // back sharply (the tiny step from the control's exact place to its cell centre), so the line runs smoothly
     static List<Vector2> Clean(List<Vector3> points, float width)
@@ -191,7 +198,9 @@ public class FlatLine : MonoBehaviour
             {
                 Vector2 into = kept[i] - kept[i - 1];
                 Vector2 outOf = kept[i + 1] - kept[i];
-                if (Mathf.Min(into.magnitude, outOf.magnitude) < shortPiece && Vector2.Angle(into, outOf) > 100f)
+                // (only when the line hardly moves: before, a point far out could go, and the line cut through houses)
+                if (Mathf.Min(into.magnitude, outOf.magnitude) < shortPiece && Vector2.Angle(into, outOf) > 100f
+                    && FromPiece(kept[i], kept[i - 1], kept[i + 1]) < width)
                 {
                     kept.RemoveAt(i);
                     changed = true;

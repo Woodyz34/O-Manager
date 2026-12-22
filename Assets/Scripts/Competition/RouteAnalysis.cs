@@ -9,6 +9,7 @@ using UnityEngine.UI;
 // When everyone has drawn, the routes are compared leg by leg on the map (RouteCompareView): every drawn route with
 // the time a standard runner would need on it, and the computer's fastest route. Played on its own.
 //
+// The drawing follows the same rules as in a race (ManualPathDrawer): no lines through walls, houses or barriers.
 // Each player works out their own routes (the drawn line made into a route with A*, as in a race) and shares a
 // simplified copy and the times on their NetworkPlayer, so everyone can draw everyone's routes.
 public static class RouteAnalysis
@@ -45,6 +46,10 @@ public static class RouteAnalysis
     public static void StartDrawing(AgentMovement agent)
     {
         agent.relaySegments = new List<List<Vector2Int>>();
+        ownLines = null;
+        // No race clock: it only showed how long the drawing took (2026-12-22, Anders: this is no contest)
+        NetworkPlayer np = agent.GetComponent<NetworkPlayer>();
+        if (np != null && np.clock != null) np.clock.HideClock();
         agent.manualPathDrawer.BeginRelayLeg();
         agent.startView();
     }
@@ -67,19 +72,21 @@ public static class RouteAnalysis
         List<List<Vector2>> lines = new List<List<Vector2>>();
         for (int k = 0; k < count; k++)
         {
-            RouteChoice timed = generator.Timed(legs[k]);
+            RouteChoice timed = generator.Timed(legs[k], true);
             lines.Add(timed != null ? timed.points : new List<Vector2>());
             // A route over ground nobody can run on is shared with its time made negative, so it can be marked
             int seconds = timed != null ? Mathf.Max(1, Mathf.RoundToInt(timed.seconds)) : 0;
             np.analysisLegTimes.Set(k, timed != null && timed.crossesBlocked ? -seconds : seconds);
         }
 
+        ownLines = lines;
+
         // The lines, made simpler until they fit in what is shared
         int scale = Scale(manager);
         int cols = manager.speedGrid2D.GetLength(1) * scale;
         float tolerance = 0.15f;
         List<List<Vector2>> simple = null;
-        for (int attempt = 0; attempt < 14; attempt++)
+        for (int attempt = 0; attempt < 24; attempt++)
         {
             simple = new List<List<Vector2>>();
             int total = 0;
@@ -90,7 +97,7 @@ public static class RouteAnalysis
                 total += s.Count;
             }
             if (total <= np.analysisPoints.Length) break;
-            tolerance *= 1.6f;
+            tolerance *= 1.3f;
         }
         int at = 0;
         for (int k = 0; k < count; k++)
@@ -105,6 +112,9 @@ public static class RouteAnalysis
         np.analysisLegCount = count;
         np.analysisDone = true;
     }
+
+    // The local player's own lines, whole: what is shared is made simpler, and could cut a corner of a wall
+    static List<List<Vector2>> ownLines;
 
     // The shared points are grid coordinates in quarter cells (whole cells on a very big grid, so they fit in an int)
     static int Scale(PathfindingManager manager)
@@ -144,14 +154,6 @@ public static class RouteAnalysis
     {
         Vector3 origin = manager.GridToWorldPosition(0, 0);
         return new Vector3(origin.x + p.x * manager.cellSize, origin.y + p.y * manager.cellSize, origin.z);
-    }
-
-    // How far from the drawn line its route may run: about 4 m, so a line drawn roughly along a road or a path
-    // follows it (one cell on a forest map, two on a sprint map)
-    public static int CorridorCells(PathfindingManager manager)
-    {
-        float cellMeters = manager.cellSize / MapDefinition.WorldUnitsPerMeter;
-        return Mathf.Clamp(Mathf.CeilToInt(4f / Mathf.Max(0.1f, cellMeters)), 1, 3);
     }
 
     // Douglas-Peucker: keeps the corners of a route, drops the cells in between
@@ -250,7 +252,9 @@ public static class RouteAnalysis
             {
                 int end = player.analysisLegEnds[k];
                 List<Vector3> points = new List<Vector3>();
-                for (int i = start; i < end; i++)
+                bool own = entry.isLocal && ownLines != null && k < ownLines.Count;
+                if (own) foreach (Vector2 p in ownLines[k]) points.Add(GridToWorld(manager, p));
+                for (int i = start; i < end && !own; i++)
                 {
                     int packed = player.analysisPoints[i];
                     points.Add(GridToWorld(manager, new Vector2((float)(packed % cols) / scale, (float)(packed / cols) / scale)));
@@ -840,7 +844,7 @@ public class RouteCompareView : MonoBehaviour
             {
                 List<Vector3> points = entry.legs[i];
                 if (points == null || points.Count < 2) continue;
-                drawn.Add(Line("Route edge " + entry.label + " leg " + i, points, new Color(0.08f, 0.08f, 0.08f, clear ? 0.75f : 0.2f), width * 1.6f, order));
+                drawn.Add(Line("Route edge " + entry.label + " leg " + i, points, new Color(0.08f, 0.08f, 0.08f, clear ? 0.75f : 0.2f), width * 1.6f, order, width));
                 drawn.Add(Line("Route " + entry.label + " leg " + i, points, colour, width, order + 1));
             }
         }
@@ -858,7 +862,7 @@ public class RouteCompareView : MonoBehaviour
                 List<Vector3> points = new List<Vector3> { manager.controlPoints[i - 1].position };
                 foreach (Vector2 p in c.points) points.Add(RouteAnalysis.GridToWorld(manager, p));
                 points.Add(manager.controlPoints[i].position);
-                drawn.Add(Line("Computer's route edge leg " + i, points, new Color(1f, 1f, 1f, clear ? 0.95f : 0.3f), width * 2.9f, order));
+                drawn.Add(Line("Computer's route edge leg " + i, points, new Color(1f, 1f, 1f, clear ? 0.95f : 0.3f), width * 2.9f, order, width * 1.9f));
                 drawn.Add(Line("Computer's route leg " + i, points, new Color(0.08f, 0.08f, 0.08f, clear ? 1f : 0.3f), width * 1.9f, order + 1));
             }
         }
@@ -884,6 +888,12 @@ public class RouteCompareView : MonoBehaviour
         }
         if (KeyBinds.Down(KeyBinds.Act.NextLeg)) Show(leg + 1);
         if (KeyBinds.Down(KeyBinds.Act.PreviousLeg)) Show(leg - 1);
+        // Hold the right mouse button (or the other hide key of the route choice game) to see the map without the routes
+        bool hide = RouteChoiceGame.HideHeld();
+        foreach (GameObject go in drawn)
+        {
+            if (go != null && go.activeSelf == hide) go.SetActive(!hide);
+        }
     }
 
     int TimeOf(RouteEntry entry)
@@ -949,9 +959,9 @@ public class RouteCompareView : MonoBehaviour
         string note = (shared
             ? "Times are what the same standard runner would need on each drawn route, so only the route choice counts."
             : "The runners have different speed and technique, so compare the lines more than the times.")
-            + " Click a route to see it on its own.";
+            + " Click a route to see it on its own. Hold " + RouteChoiceGame.KeyName(RouteChoiceGame.HideKey(0)) + " to hide the routes.";
         TextMeshProUGUI noteText = CourseUI.Text("Note", list, note, 18, CourseUI.InkMuted);
-        CourseUI.Size(noteText, 80);
+        CourseUI.Size(noteText, 104);
     }
 
     void AddRow(Color color, string name, string time, bool local, bool focused, System.Action onClick)
@@ -986,9 +996,10 @@ public class RouteCompareView : MonoBehaviour
 
     // Drawn as a flat mesh (FlatLine), not a LineRenderer: that one narrowed whole pieces to a thin wedge where the
     // route starts and ends at the controls
-    GameObject Line(string name, List<Vector3> points, Color color, float width, int order)
+    // clean: the width of the line an edge belongs to, so both get the same points and lie on top of each other
+    GameObject Line(string name, List<Vector3> points, Color color, float width, int order, float clean = 0f)
     {
-        return FlatLine.Make(name, points, color, width, order, material);
+        return FlatLine.Make(name, points, color, width, order, material, -1.3f, clean);
     }
 
     // The runners stand on the map; they are hidden so the routes can be seen
