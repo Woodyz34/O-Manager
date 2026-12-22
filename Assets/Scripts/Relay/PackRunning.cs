@@ -372,8 +372,7 @@ public class PackRunning : MonoBehaviour
         leader = candidate;
         leaderStoppedFor = 0f;
         lastHangCell = cells[cells.Count - 1];
-        agent.path = cells;
-        agent.currentTargetIndex = cells.Count > 1 ? 1 : 0;
+        agent.FollowLeaderPath(cells);
         Status = "Hanging on to " + leader.RunnerLabel;
         Debug.Log("PackRunning: hanging on to " + leader.RunnerLabel);
     }
