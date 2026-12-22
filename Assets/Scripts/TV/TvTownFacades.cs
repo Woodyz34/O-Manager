@@ -245,7 +245,7 @@ public partial class TvWorldBuilder
             WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - (school ? 2.2f : 1.1f), u + (school ? 2.2f : 1.1f), foot + ht + 0.12f, foot + ht + 0.28f, 0f, school ? 2.0f : 1.1f, Dark);
         else if (detail == 2 && street && !Old && !hall)
             // a lamp over the door
-            WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - 0.07f, u + 0.07f, foot + ht + 0.12f, foot + ht + 0.38f, 0.02f, 0.18f, TvColor.Hex("#2b2e30"));
+            WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - 0.05f, u + 0.05f, foot + ht + 0.16f, foot + ht + 0.34f, 0.03f, 0.13f, TvColor.Hex("#2b2e30"));
     }
 
     // A shop window's own things: the painted board with its letters over it, and now and then an awning

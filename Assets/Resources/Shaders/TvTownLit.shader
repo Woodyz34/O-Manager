@@ -12,6 +12,7 @@
 //   z -1       no picture, the corner's colour only
 //   z 0..15    a picture of the town atlas (Resources/Textures/TvTownAtlas.png, painted by Docs/town_atlas.py), u, v in
 //              pictures; its alpha is the height, read as relief
+//   z 16       a clipped hedge or a shrub: its leaves worked out from the place, its edge ragged (v = metres in from it)
 //   z 32 up    a storey of wall with windows: 32 + picture + 16 * window style + 256 * frame colour + 2048 * the house's
 //              own number (TvTownAtlas.Panel). u counts windows along the wall, v storeys up it;
 //              w = the window step in cm * 128 + the storey height in 5 cm. Style 10 up: a door, u and v 0..1 over it;
@@ -204,9 +205,47 @@ Shader "O-Manager/TvTownLit"
             bool door = style > 9.5;
             float fw = max(length(dpx), length(dpy));
 
-            if (code > -0.5 && !door)
+            if (code > 15.5 && code < 16.5)
+            {
+                // Leaves: the nearest of scattered points, 6 cm apart, on the face's own plane; each leaf its own shade
+                // and tilt, dark in between. Far off only their mean is left.
+                float3 an = abs(n);
+                float2 lp = (an.y > an.x && an.y > an.z ? wp.xz : an.x > an.z ? wp.zy : wp.xy) * 17.0;
+                float2 li = floor(lp), lf = frac(lp);
+                float d1 = 9.0, d2 = 9.0, who = 0.0;
+                float leafy = saturate(1.6 - fw * 17.0 * 1.6);
+                if (leafy > 0.0)
+                {
+                    for (int ly = -1; ly <= 1; ly++)
+                        for (int lx = -1; lx <= 1; lx++)
+                        {
+                            float2 o2 = float2(lx, ly);
+                            float h0 = TvHash(float3(li + o2, 1.0)), h9 = TvHash(float3(li + o2, 5.0));
+                            float2 r0 = o2 + float2(h0, h9) - lf;
+                            // long narrow leaves, each turned its own way
+                            float ca = cos(h0 * 40.0), sa = sin(h0 * 40.0);
+                            r0 = float2(r0.x * ca - r0.y * sa, (r0.x * sa + r0.y * ca) * 1.7);
+                            float dd = dot(r0, r0) + h9 * 0.25;
+                            if (dd < d1) { d2 = d1; d1 = dd; who = h0; }
+                            else if (dd < d2) d2 = dd;
+                        }
+                }
+                float gap = saturate((d2 - d1) * 3.2);
+                float ragged = (0.5 + 0.5 * who) * 0.07 + 0.05 * TvNoise(wp * 4.0);
+                clip(IN.atlas.y - ragged * leafy);
+                float clump = TvNoise(wp * 2.3) * 0.6 + TvNoise(wp * 6.1) * 0.4;
+                c *= lerp(0.80, (0.35 + 0.65 * gap) * (0.70 + 0.65 * who), leafy) * (0.68 + 0.6 * clump);
+                c = lerp(c, c * float3(1.35, 1.12, 0.6), saturate(who * 3.0 - 2.2) * leafy);
+                float3 lean = float3(TvHash(float3(who, 1.0, 2.0)), TvHash(float3(who, 2.0, 3.0)), TvHash(float3(who, 3.0, 4.0))) - 0.5;
+                n = normalize(n + lean * 1.1 * leafy + (clump - 0.5) * 0.6 * float3(1, 1, 1));
+            }
+            else if (code > -0.5 && !door)
             {
                 half4 tex = TvTile(mat, uv, duvx, duvy);
+                // plaster, concrete, sheet and felt have no courses: a second look at another size, by patches, so
+                // the picture's repeat never shows
+                if (mat < 0.5 || (mat > 3.5 && mat < 4.5) || (mat > 9.5 && mat < 10.5))
+                    tex = lerp(tex, TvTile(mat, uv.yx * 0.43 + 0.31, duvx.yx * 0.43, duvy.yx * 0.43), smoothstep(0.35, 0.65, TvNoise(wp * 0.7 + 3.0)));
                 // brick and natural stone: the mortar keeps its own pale colour whatever the stones' is
                 if (mat > 0.5 && mat < 1.5)
                 {
@@ -285,6 +324,7 @@ Shader "O-Manager/TvTownLit"
                                : style > 0.5 && style < 1.5 ? trim : style > 5.5 && style < 6.5 ? trim * 0.9 : lerp(base, float3(0.80, 0.78, 0.72), 0.72);
                 if (door) bandCol = trim;
                 c = lerp(c, bandCol, band);
+                n = normalize(lerp(n, fn, band));     // (its own smooth face, not the boards behind it)
                 // the band stands out a little: a dark line under and outside it
                 float lineOut = TvIn(p.x, -W * 0.5 - outer - 0.025, W * 0.5 + outer + 0.025, wx) * TvIn(p.y, -0.02, head + outer * 1.25 + 0.0, wy);
                 if (outer > 0.001) c *= 1.0 - 0.35 * saturate(lineOut - sideBand);
@@ -298,6 +338,7 @@ Shader "O-Manager/TvTownLit"
                     c *= 1.0 - 0.16 * streak * TvIn(p.x, -sillW, sillW, wx) * saturate(1.0 + p.y / 1.1) * (p.y < 0.0 ? 1.0 : 0.0);
                     o.Sun *= 1.0 - 0.65 * under;
                     c = lerp(c, sillCol * 1.15, sill);
+                    n = normalize(lerp(n, fn, sill));
                 }
                 wall = 1.0 - hole;
 
@@ -387,7 +428,7 @@ Shader "O-Manager/TvTownLit"
                         {
                             float2 q2 = float2(h2.x + (r2h - 0.5) * 1.2, h2.y - floorY);
                             float thing = shop ? (frac(q2.y / 0.45) < 0.80 && q2.y < 2.1 ? 1.0 : 0.0) : (abs(q2.x) < 0.45 + 0.3 * r3h && q2.y < 1.1 + r1h && q2.y > (r3h < 0.5 ? 0.0 : 0.9) ? 1.0 : 0.0);
-                            float3 things = shop ? 0.15 + 0.6 * float3(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 2.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 3.0)))
+                            float3 things = shop ? 0.05 + lerp(float3(0.30, 0.22, 0.14), float3(0.42, 0.40, 0.36), r2h) * float3(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 2.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 3.0)))
                                                  : lerp(float3(0.10, 0.06, 0.035), float3(0.25, 0.10, 0.07), r2h);
                             inner = lerp(inner, things, thing);
                         }

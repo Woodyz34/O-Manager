@@ -272,7 +272,7 @@ public partial class TvWorldBuilder
     (int tile, TvColor color) RoofLook(HouseOutline o)
     {
         int k = (o.look % 420 + 420) % 420;
-        if (Old) return (TvTownAtlas.BarrelTiles, o.colour.roof.Lerp(TvColor.Hex("#d08a62"), 0.4f));
+        if (Old) return (TvTownAtlas.BarrelTiles, o.colour.roof.Lerp(TvColor.Hex("#a9775c"), 0.7f));
         TvColor[] clay = { TvColor.Hex("#96604c"), TvColor.Hex("#a36c55"), TvColor.Hex("#82503f"), TvColor.Hex("#575350"), TvColor.Hex("#8c6251") };
         TvColor[] sheet = { TvColor.Hex("#76928a"), TvColor.Hex("#4b5054"), TvColor.Hex("#8a8f91"), TvColor.Hex("#704339"), TvColor.Hex("#3a3d40") };
         if (o.kind == TvCityShapes.Kind.Villa || o.row) return (TvTownAtlas.Pantiles, clay[k % 5]);
@@ -524,7 +524,7 @@ public partial class TvWorldBuilder
             foreach (var h in holes) if (PointIn(h, x, z)) return false;
             return true;
         }
-        if (o.look % 2 == 0 && Free(o.cx, o.cz, 1.8f)) Upright(m, o.cx, o.cz, ax2, az2, 1.5f, 1.1f, y, y + 2.2f, look.tile, look.color.Shade(0.95f));
+        if (o.look % 2 == 0 && area > 140f && look.tile != TvTownAtlas.Boards && look.tile != TvTownAtlas.LapBoards && Free(o.cx, o.cz, 1.8f)) Upright(m, o.cx, o.cz, ax2, az2, 1.5f, 1.1f, y, y + 2.2f, look.tile, look.color.Shade(0.95f));
         if (detail < 2) return;
         int things = Math.Min(6, (int)(area / 90f));
         for (int i = 0; i < things; i++)

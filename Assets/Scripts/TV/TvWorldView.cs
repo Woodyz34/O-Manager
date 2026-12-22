@@ -117,7 +117,7 @@ public class TvWorldView : MonoBehaviour
     }
 
     // The meshes that wear it
-    public static bool IsTown(MeshArrays source) => source.HasUvs && source.name.StartsWith("Town houses", StringComparison.Ordinal);
+    public static bool IsTown(MeshArrays source) => source.HasUvs && (source.name.StartsWith("Town houses", StringComparison.Ordinal) || source.name == "Town gardens" || source.name == "Town bridges");
 
     static Texture2D sharpBark;
 

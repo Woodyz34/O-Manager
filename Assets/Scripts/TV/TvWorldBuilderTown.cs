@@ -1509,9 +1509,10 @@ public partial class TvWorldBuilder
     }
 
     // A straight wall through points (x, z, top, foot), half as thick as given, its top and sides flat between them
-    static void WallRun(TvMesh m, List<float[]> pts, float half, TvColor c)
+    void WallRun(TvMesh m, List<float[]> pts, float half, TvColor c, int tile = TvTownAtlas.Concrete)
     {
         if (pts.Count < 2) return;
+        int first = m.VertexCount;
         TvColor side = c.Shade(0.93f), top = c.Shade(1.06f);
         void Quad(float[] a, float[] b, float[] cc, float[] d, float nx, float ny, float nz, TvColor col)
         {
@@ -1539,6 +1540,8 @@ public partial class TvWorldBuilder
             if (i == 0) Quad(l0b, l0t, r0t, r0b, -dx / l, 0f, -dz / l, side);
             if (i + 2 == pts.Count) Quad(l1t, l1b, r1b, r1t, dx / l, 0f, dz / l, side);
         }
+        // (a town's walls get the town atlas's picture; a forest map draws them plain)
+        if (input.town != null) PaintFrom(m, first, tile);
     }
 
     // The tunnel's floor, and the road over it raised to its roof. The floor reaches in under the walls and the raised

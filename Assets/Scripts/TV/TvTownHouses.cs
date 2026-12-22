@@ -685,6 +685,15 @@ public partial class TvWorldBuilder
 
     static void PaintOff() => painting = false;
 
+    // The corners from `first` on, made without a picture, given this one
+    static void PaintFrom(TvMesh m, int first, int tile)
+    {
+        if (m.uvs.Count > first * 3) m.uvs.RemoveRange(first * 3, m.uvs.Count - first * 3);
+        PaintOn(tile);
+        Paint(m, first);
+        PaintOff();
+    }
+
     // The u, v of the corners from `first` on, from their place and normal
     static void Paint(TvMesh m, int first)
     {

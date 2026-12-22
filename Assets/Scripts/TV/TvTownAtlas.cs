@@ -22,6 +22,9 @@ public static class TvTownAtlas
     // Doors: one rectangle each, frame and all
     public const int PanelDoor = 10, GlassDoor = 11, ShopDoor = 12, GarageDoor = 13, PlankDoor = 14;
 
+    // No picture but leaves the shader works out: a clipped hedge, a shrub
+    public const int Leaves = 16;
+
     // The frames' paint
     public const int White = 1, Cream = 2, Black = 3, Green = 4, Brown = 5, Blue = 6, Red = 7;
 
