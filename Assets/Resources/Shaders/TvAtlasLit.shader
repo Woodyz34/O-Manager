@@ -1,7 +1,7 @@
 // The trees, bushes, undergrowth, forest-floor litter and town walls of the 3D world with real pictures on them (2026-11-25):
 // bark, needles, leaves, bilberry, grass, ferns, twigs (the forest atlas, TV/TvFlora.cs). Lit like TvVertexLit (its
 // own sun, sky and ground light, ACES tone mapping, fog), so it sits in the same picture.
-// Each corner carries u, v and the atlas tile in its first uv (x, y, z); tile -1 = no picture (the corner's colour only).
+// Each corner carries u, v in its first uv and the atlas tile (and its rank) in the second; tile -1 = no picture (the corner's colour only).
 // Tiles 36-37 (slash, heather from above) are plants too, 38 churned soil is solid; 20-21 stone and cliff get their
 // own colours and moss (StoneLife). Tiles 0-4 (and 35) are bark (a fraction on a bark tile number carries the tree's moss and lichen, TreeLife), 20-24 stone and wood, 25-31 walls, roofs and glass, 32 moss at a trunk's foot (lit as solid
 // things, with relief); 5-19 and 33-35 are leaves and plants.
@@ -77,7 +77,7 @@ Shader "O-Manager/TvAtlasLit"
         float4 _TvLodCenter;
         // The undergrowth thinned out with distance (RunWorld, 2026-11-26, Anders: Ultra lagged): all of it up to x
         // metres from the runner, only the share z of it from y metres on; w > 0.5: on. Each tuft has its own number
-        // 0..1 in the fourth uv (TvMesh.ranks; 0: never thinned) and shows while it is below the share there.
+        // 0..1 (TvMesh.ranks; 0: never thinned) and shows while it is below the share there.
         float4 _TvThin;
         // The far trees thinned out (RunTrees, 2026-11-26): all up to x metres, the share z of them from y on; w > 0.5: on
         float4 _TvFarThin;
@@ -116,7 +116,9 @@ Shader "O-Manager/TvAtlasLit"
         void tvVert (inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
-            o.atlas = float4(v.texcoord.xyz, _Fade);
+            // The tile with its fraction, and the rank, packed in 16 bits each (TvWorldView.TexturedCorner)
+            float tile = v.texcoord1.x * 128.0 - 1.0, rank = v.texcoord1.y * 2.0 - 1.0;
+            o.atlas = float4(v.texcoord.xy, tile, _Fade);
             // A tree near the change to its next level: on its share of the pixels only (no pops)
             if (_TvLod.x > 0.001 || _TvLod.z > 0.001)
             {
@@ -134,7 +136,7 @@ Shader "O-Manager/TvAtlasLit"
             // Thinned undergrowth: a tuft past its share fades out on its share of the pixels, and one well past it is
             // folded to a point, so the graphics card draws nothing for it
             // (a plant drawn as a copy, RunTufts, has -1 there: its number comes from where the copy stands)
-            float tuftRank = v.texcoord.w < -0.5 ? max(TvRank(mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xz), 0.002) : v.texcoord.w;
+            float tuftRank = rank < -0.5 ? max(TvRank(mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xz), 0.002) : rank;
             if (_TvThin.w > 0.5 && tuftRank > 0.0005)
             {
                 float2 wp = mul(unity_ObjectToWorld, v.vertex).xz;
@@ -154,7 +156,7 @@ Shader "O-Manager/TvAtlasLit"
             }
             // Leaves and needles stir a little in the wind: more at the tip of a card (v near 1) than at its base
             // (not the cards lying flat on the ground, litter and leaf tops: 2026-11-25, Anders: the litter moved)
-            if (_Wind > 0.001 && abs(v.normal.y) < 0.85 && ((v.texcoord.z >= 4.5 && v.texcoord.z < 19.5) || (v.texcoord.z >= 32.5 && v.texcoord.z < 34.5) || (v.texcoord.z >= 36.5 && v.texcoord.z < 37.5) || (v.texcoord.z >= 39.5 && v.texcoord.z < 40.5)))
+            if (_Wind > 0.001 && abs(v.normal.y) < 0.85 && ((tile >= 4.5 && tile < 19.5) || (tile >= 32.5 && tile < 34.5) || (tile >= 36.5 && tile < 37.5) || (tile >= 39.5 && tile < 40.5)))
             {
                 float3 w = mul(unity_ObjectToWorld, v.vertex).xyz;
                 float tip = saturate(v.texcoord.y + 0.25);

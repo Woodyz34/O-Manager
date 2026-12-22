@@ -1810,6 +1810,7 @@ public class RunWorld : MonoBehaviour
         foreach (TvMesh m in meshes)
         {
             bool cut = detail && m.name != "Town houses full";
+            TvMeshOrder.Reorder(m);
             // the undergrowth in 16 m squares, whatever size the build
             list.AddRange(TvWorldView.MeshArrays.Split(m, radius, cut ? Math.Max(1, radius / 8) : 1, MaxCorners));
             m.Recycle();
