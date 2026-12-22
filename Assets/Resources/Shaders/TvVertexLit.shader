@@ -40,6 +40,8 @@ Shader "O-Manager/TvVertexLit"
         #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
+        #include "TvNoise.cginc"
+        #include "TvShadow.cginc"
 
         fixed4 _Color;
         sampler2D _DetailTex;
@@ -77,8 +79,6 @@ Shader "O-Manager/TvVertexLit"
             // spot lights count; any other light in the scene stays out of the 3D world, as before.
             #if defined(SPOT)
             c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
-            // Snow's glints in the own headlamp's beam (Gloss carries them from surf)
-            c.rgb += s.Gloss * _LightColor0.rgb * (atten * 2.0);
             #else
             c.rgb = 0;
             #endif
@@ -87,36 +87,6 @@ Shader "O-Manager/TvVertexLit"
             #endif
             c.a = s.Alpha;
             return c;
-        }
-
-        // Noise worked out from the place itself, so it never repeats (Anders, 2026-11-20: no pattern, not even
-        // diagonally). A hash of a whole-number corner (no sin, so it holds far from the origin) ...
-        float TvHash (float3 p)
-        {
-            p = frac(p * 0.1031);
-            p += dot(p, p.zyx + 31.32);
-            return frac((p.x + p.y) * p.z);
-        }
-
-        // ... and smooth value noise between the corners
-        float TvNoise (float3 p)
-        {
-            float3 i = floor(p), f = frac(p);
-            f = f * f * (3.0 - 2.0 * f);
-            float a = TvHash(i), b = TvHash(i + float3(1, 0, 0)), c = TvHash(i + float3(0, 1, 0)), d = TvHash(i + float3(1, 1, 0));
-            float e = TvHash(i + float3(0, 0, 1)), g = TvHash(i + float3(1, 0, 1)), h = TvHash(i + float3(0, 1, 1)), k = TvHash(i + float3(1, 1, 1));
-            return lerp(lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y), lerp(lerp(e, g, f.x), lerp(h, k, f.x), f.y), f.z);
-        }
-
-        // Grain on a surface: fine and clean, mostly a little lighter than the colour (Anders, 2026-11-20: no dirt),
-        // with only a faint large patch under it. About -0.1 .. +0.13 round the colour. The finest sizes fade out with
-        // distance, where they would only flicker.
-        half TvSurfaceGrain (float3 p, float depth)
-        {
-            float fine = saturate(1.0 - depth / 40.0), finest = saturate(1.0 - depth / 14.0);
-            float big = TvNoise(p * 0.83) * 0.6 + TvNoise(p * 2.31 + 17.3) * 0.4;
-            float small = (TvNoise(p * 6.17 + 41.9) - 0.5) * 0.55 * fine + (TvNoise(p * 15.3 + 7.7) - 0.5) * 0.45 * finest;
-            return (big - 0.5) * 0.06 + small * 0.4 + 0.02;
         }
 
         void surf (Input IN, inout SurfaceOutput o)
@@ -146,6 +116,7 @@ Shader "O-Manager/TvVertexLit"
             // The forest floor (2026-11-25): moss cushions, needles, twigs and leaves, every 2.5 m, about 1 on average
             // (not on steep faces such as cliffs, where it would run down in stripes)
             if (_Floor > 0.001) c *= lerp((half3)1.0, tex2D(_FloorTex, g * 0.4).rgb * 1.1, _Floor * saturate(IN.worldNormal.y * 2.5 - 1.25));
+            UNITY_BRANCH
             if (_Surface > 0.001)
             {
                 half v = TvSurfaceGrain(IN.worldPos, IN.tvDepth);
@@ -156,9 +127,8 @@ Shader "O-Manager/TvVertexLit"
                 c = max(0.0, lerp(l.xxx, c, 1.0 + _Surface * (0.14 + max(v, 0.0) * 1.4)));
             }
             // Snow (2026-12-17, Anders: a winter theme, "fina reflektioner på natten"): the level ground white, a little
-            // blue in its hollows, thinner in patches; and glints of light that come and go as the eye moves, bright in
-            // the sun and in the headlamp's beam at night
-            half glint = 0.0;
+            // blue in its hollows, thinner in patches (no glints: 2026-12-18, Anders: white dots at night)
+            UNITY_BRANCH
             if (_Snow > 0.001)
             {
                 half flatness = saturate(IN.worldNormal.y * 4.0 - 2.6);
@@ -180,12 +150,6 @@ Shader "O-Manager/TvVertexLit"
                 }
                 half cover = saturate(_Snow * flatness * patch * 1.25);
                 c = lerp(c, snow, cover);
-                float3 toEye = normalize(_WorldSpaceCameraPos - IN.worldPos);
-                // (few, tiny and faint, close by only: 2026-12-17, Anders: white squares all over the ground at night,
-                // "väldigt störigt")
-                float h = TvHash(floor(IN.worldPos * 90.0) + floor(toEye * 7.0) * 17.0);
-                // (2026-12-18, Anders: still dots at night: no glints at all now)
-                glint = 0.0 * h;
             }
             o.Albedo = c;
             // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the
@@ -193,8 +157,6 @@ Shader "O-Manager/TvVertexLit"
             half up = IN.worldNormal.y * 0.5 + 0.5;
             half3 lamps = TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night, false);
             o.Emission = c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
-            if (glint > 0.0) o.Emission += glint * (TvSunNow(night) * 0.6 + lamps * 2.0);
-            o.Gloss = glint;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }

@@ -80,6 +80,7 @@ public class TvWorldView : MonoBehaviour
     // The material of the trees, plants and litter with bark, needles and leaves (TvAtlasLit, TV/TvFlora.cs)
     public static Material NewAtlasMaterial()
     {
+        TvNoiseTexture.Ensure();
         if (atlasShader == null) atlasShader = Resources.Load<Shader>("Shaders/TvAtlasLit");
         if (atlasShader == null) atlasShader = Shader.Find("O-Manager/TvAtlasLit");
         if (atlas == null) atlas = Resources.Load<Texture2D>("Textures/TvForestAtlas");
@@ -127,6 +128,7 @@ public class TvWorldView : MonoBehaviour
 
     public static Material NewMaterial(Color color)
     {
+        TvNoiseTexture.Ensure();
         if (shader == null) shader = Resources.Load<Shader>("Shaders/TvVertexLit");
         if (shader == null) shader = Shader.Find("O-Manager/TvVertexLit");
         var material = new Material(shader != null ? shader : Shader.Find("Diffuse"));
@@ -153,24 +155,49 @@ public class TvWorldView : MonoBehaviour
     // (2026-11-26, Anders on Fossum Ultra: one undergrowth mesh of a million corners cost 200 ms with the corners,
     // normals, colours and pictures set one after another)
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    public struct PlainCorner { public Vector3 p, n; public Color32 c; }
+    public struct PlainCorner { public Vector3 p; public PackedNormal n; public Color32 c; }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    public struct TexturedCorner { public Vector3 p, n; public Color32 c; public Vector4 uv; }   // uv.w: TvMesh.ranks
+    public struct TexturedCorner { public Vector3 p; public PackedNormal n; public Color32 c; public Vector2 uv; public ushort tile, rank; }
+
+    // 2026-12-22: 20 and 32 bytes a corner instead of 28 and 44, a third less to keep and to read for every triangle.
+    // The normal in three signed bytes; the atlas tile with its fraction (TreeLife, StoneLife) and the rank
+    // (TvMesh.ranks, -1 .. 1) in 16 bits each, unpacked in TvAtlasLit's tvVert.
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    public struct PackedNormal
+    {
+        public sbyte x, y, z, w;
+
+        public PackedNormal(float nx, float ny, float nz)
+        {
+            x = Pack(nx);
+            y = Pack(ny);
+            z = Pack(nz);
+            w = 0;
+        }
+
+        static sbyte Pack(float v) => (sbyte)(v >= 1f ? 127f : v <= -1f ? -127f : v * 127f + (v < 0f ? -0.5f : 0.5f));
+    }
+
+    const float TileRange = 128f;   // (tiles -1 .. 126; the same in TvAtlasLit)
+    static ushort PackTile(float tile) => (ushort)(Mathf.Clamp01((tile + 1f) / TileRange) * 65535f + 0.5f);
+    static ushort PackRank(float rank) => (ushort)(Mathf.Clamp01((rank + 1f) * 0.5f) * 65535f + 0.5f);
+    public static int CornerBytes(bool textured) => textured ? 32 : 20;
 
     static readonly VertexAttributeDescriptor[] PlainLayout =
     {
         new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
-        new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3),
+        new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4),
         new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4),
     };
 
     static readonly VertexAttributeDescriptor[] TexturedLayout =
     {
         new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
-        new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3),
+        new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4),
         new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4),
-        new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 4),
+        new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2),
+        new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.UNorm16, 2),
     };
 
     // A mesh's corners as Unity wants them. Made on a background thread, so the main thread only hands them over.
@@ -222,19 +249,27 @@ public class TvWorldView : MonoBehaviour
 
         public MeshArrays(TvMesh source) : this(source, source.VertexCount)
         {
-            for (int i = 0; i < count; i++) Put(source, i, i);
+            // The corners in the order the triangles use them, so the graphics card reads them one after another
             List<int> t = source.triangles;
             indexCount = t.Count;
-            if (count <= 65535)
+            int[] place = System.Buffers.ArrayPool<int>.Shared.Rent(Math.Max(1, count));
+            Array.Clear(place, 0, count);
+            bool few = count <= 65535;
+            if (few) small = System.Buffers.ArrayPool<ushort>.Shared.Rent(Math.Max(1, indexCount));
+            else big = System.Buffers.ArrayPool<int>.Shared.Rent(Math.Max(1, indexCount));
+            int used = 0;
+            for (int i = 0; i < indexCount; i++)
             {
-                small = System.Buffers.ArrayPool<ushort>.Shared.Rent(Math.Max(1, indexCount));
-                for (int i = 0; i < indexCount; i++) small[i] = (ushort)t[i];
+                int v = t[i];
+                if (place[v] == 0)
+                {
+                    Put(source, v, used);
+                    place[v] = ++used;
+                }
+                if (few) small[i] = (ushort)(place[v] - 1); else big[i] = place[v] - 1;
             }
-            else
-            {
-                big = System.Buffers.ArrayPool<int>.Shared.Rent(Math.Max(1, indexCount));
-                t.CopyTo(big);
-            }
+            System.Buffers.ArrayPool<int>.Shared.Return(place);
+            count = used;
             Bound();
         }
 
@@ -244,13 +279,13 @@ public class TvWorldView : MonoBehaviour
             List<byte> c = s.colors;
             int a = from * 3;
             var pos = new Vector3(p[a], p[a + 1], p[a + 2]);
-            var nor = new Vector3(n[a], n[a + 1], n[a + 2]);
+            var nor = new PackedNormal(n[a], n[a + 1], n[a + 2]);
             var col = new Color32(c[a], c[a + 1], c[a + 2], 255);
             if (textured != null)
             {
                 List<float> u = s.uvs;
                 float rank = s.ranks != null && from < s.ranks.Count ? s.ranks[from] : 0f;
-                textured[to] = new TexturedCorner { p = pos, n = nor, c = col, uv = new Vector4(u[a], u[a + 1], u[a + 2], rank) };
+                textured[to] = new TexturedCorner { p = pos, n = nor, c = col, uv = new Vector2(u[a], u[a + 1]), tile = PackTile(u[a + 2]), rank = PackRank(rank) };
             }
             else plain[to] = new PlainCorner { p = pos, n = nor, c = col };
         }
@@ -443,7 +478,11 @@ public class TvWorldView : MonoBehaviour
         {
             TvWorld w = TvWorldBuilder.Build(input);
             arrays = new List<MeshArrays>(w.meshes.Count);
-            foreach (TvMesh m in w.meshes) arrays.Add(new MeshArrays(m));
+            foreach (TvMesh m in w.meshes)
+            {
+                TvMeshOrder.Reorder(m);
+                arrays.Add(new MeshArrays(m));
+            }
             return w;
         });
         long built = watch.ElapsedMilliseconds;
@@ -456,7 +495,7 @@ public class TvWorldView : MonoBehaviour
         view.world = world;
         view.Make();
         long bytes = 0;
-        foreach (MeshArrays m in arrays) bytes += (long)m.count * (m.HasUvs ? 44 : 28) + (long)m.IndexCount * (m.count <= 65535 ? 2 : 4);
+        foreach (MeshArrays m in arrays) bytes += (long)m.count * CornerBytes(m.HasUvs) + (long)m.IndexCount * (m.count <= 65535 ? 2 : 4);
         view.GpuBytes = bytes;
         // The meshes go to the graphics card a few at a time, a little every frame, so the race never stops for it
         var frame = System.Diagnostics.Stopwatch.StartNew();
@@ -521,7 +560,6 @@ public class TvWorldView : MonoBehaviour
         sun.intensity = 3f;   // the strongest light, so it is the one the shader gets; its colour is set in the shader
         sun.shadows = LightShadows.Soft;
         sun.shadowStrength = 1f;
-        sun.shadowResolution = UnityEngine.Rendering.LightShadowResolution.VeryHigh;
         sun.shadowBias = 0.05f;
         sun.shadowNormalBias = 0.4f;
         sun.transform.rotation = Quaternion.LookRotation(-new Vector3(55f, 70f, -48f).normalized);
@@ -597,15 +635,11 @@ public class TvWorldView : MonoBehaviour
         savedCascades = QualitySettings.shadowCascades;
         savedResolution = QualitySettings.shadowResolution;
         savedProjection = QualitySettings.shadowProjection;
-        QualitySettings.shadowDistance = 130f;
+        QualitySettings.shadowDistance = 80f;
         QualitySettings.shadows = ShadowQuality.All;
-        // On Low and Medium graphics ("Run it yourself" settings) the TV's shadows are drawn in two steps instead of
-        // four and a little coarser: the shadows are most of the TV's drawing, and the map runs beside it (2026-11-29,
-        // Anders: the race lagged a little while the TV was on)
-        bool light = RunSettings.Level <= RunSettings.Quality.Medium;
-        QualitySettings.shadowCascades = light ? 2 : 4;
-        QualitySettings.shadowResolution = light ? ShadowResolution.High : ShadowResolution.VeryHigh;
-        sun.shadowResolution = light ? LightShadowResolution.High : LightShadowResolution.VeryHigh;   // the light's own setting wins over QualitySettings
+        // One shadow map read straight by the shaders (TvShadow.cginc); on Low and Medium graphics ("Run it yourself"
+        // settings) a coarser one, for the map runs beside the TV (2026-11-29, Anders: the race lagged a little)
+        RunWorld.SunShadowMap(sun, RunSettings.Level > RunSettings.Quality.Medium);
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         sun.enabled = true;
         NightBefore();

@@ -105,11 +105,16 @@ half3 TvNightLights(float3 wp, half3 n, half foliage, half night, bool withReal)
     if (_TvLampPos.w > 0.0 && (withReal || _TvLampReal < 0.5))
         sum += TvLampLight(wp, n, foliage, _TvLampPos.xyz, 70.0, TV_LAMP_COLOR * _TvLampPos.w, 1.0, _TvLampDir.xyz, _TvLampDir.w);
     int count = (int)_TvLightCount;
+    UNITY_LOOP
     for (int i = 0; i < TV_NIGHT_LIGHTS; i++)
     {
         if (i >= count) break;
         if (_TvLightCol[i].w > 1.5 && !withReal) continue;
-        sum += TvLampLight(wp, n, foliage, _TvLightPos[i].xyz, _TvLightPos[i].w, _TvLightCol[i].rgb, min(_TvLightCol[i].w, 1.0), _TvLightDir[i].xyz, _TvLightDir[i].w);
+        // out of its reach: nothing to work out (most of the 16 are, for any one pixel)
+        float3 off = _TvLightPos[i].xyz - wp;
+        UNITY_BRANCH
+        if (dot(off, off) < _TvLightPos[i].w * _TvLightPos[i].w)
+            sum += TvLampLight(wp, n, foliage, _TvLightPos[i].xyz, _TvLightPos[i].w, _TvLightCol[i].rgb, min(_TvLightCol[i].w, 1.0), _TvLightDir[i].xyz, _TvLightDir[i].w);
     }
     return sum * night;
 }
