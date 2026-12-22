@@ -15,7 +15,7 @@ using UnityEngine.Rendering;
 public class RunThings
 {
     readonly Material source;
-    Material material;
+    Material material, smallMaterial;
     readonly bool shadows;
     readonly List<Mesh> meshes = new List<Mesh>();              // by the shape's number (TvWorldBuilder.CopyShape)
     readonly List<List<Matrix4x4>> lists = new List<List<Matrix4x4>>();
@@ -46,6 +46,8 @@ public class RunThings
     {
         foreach (Mesh m in meshes) if (m != null) UnityEngine.Object.Destroy(m);
         meshes.Clear();
+        sizes.Clear();
+        if (smallMaterial != null) UnityEngine.Object.Destroy(smallMaterial);
         if (material != null) UnityEngine.Object.Destroy(material);
     }
 
@@ -101,19 +103,41 @@ public class RunThings
     int drawn;
     public int Drawn => drawn;
 
-    // A piece's things (toWorld: when the run world is moved from the scene's origin)
-    public void Add(Set set, Matrix4x4 toWorld, bool moved)
+    // Small things (a bin, a bollard, a flower pot) are only a few dots high long before the reach ends: this share of it
+    const float SmallShare = 0.62f, SmallSize = 1.6f;
+
+    // A piece's things that the runner sees, or whose shadow falls into the picture (toWorld: when the run world is moved
+    // from the scene's origin; px, pz: the runner)
+    public void Add(Set set, Matrix4x4 toWorld, bool moved, RunView view, float px, float pz, float reach, float shadowReach)
     {
         if (set == null || set.from != this) return;
         for (int k = 0; k < set.shapes.Length; k++)
         {
             int i = set.shapes[k];
-            while (lists.Count <= i) { lists.Add(new List<Matrix4x4>()); meshes.Add(null); }
+            while (lists.Count <= i) { lists.Add(new List<Matrix4x4>()); meshes.Add(null); sizes.Add(Vector3.zero); }
+            if (MeshOf(i) == null) continue;
             List<Matrix4x4> l = lists[i];
-            if (!moved) l.AddRange(set.where[k]);
-            else foreach (Matrix4x4 m in set.where[k]) l.Add(toWorld * m);
+            Vector3 size = sizes[i];
+            float out2 = (Small(i) ? reach * SmallShare : reach) + 1f, shadow2 = Mathf.Min(shadowReach, out2);
+            out2 *= out2;
+            shadow2 *= shadow2;
+            Matrix4x4[] where = set.where[k];
+            for (int t = 0; t < where.Length; t++)
+            {
+                float x = where[t].m03, y = where[t].m13, z = where[t].m23, up = where[t].m11;
+                float d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+                if (d2 > out2) continue;
+                float wide = size.z * Mathf.Max(Mathf.Abs(where[t].m00) + Mathf.Abs(where[t].m20), Mathf.Abs(where[t].m02) + Mathf.Abs(where[t].m22));
+                float low = y + size.x * up, high = y + size.y * up;
+                if (!(d2 < shadow2 ? view.SeesShadow(x, low, high, z, wide) : view.Sees(x, low, high, z, wide))) continue;
+                l.Add(moved ? toWorld * where[t] : where[t]);
+            }
         }
     }
+
+    // Each shape's lowest and highest corner and how far out it reaches, when its mesh is made
+    readonly List<Vector3> sizes = new List<Vector3>();
+    bool Small(int i) => sizes[i].y < SmallSize && sizes[i].z * 2f < SmallSize;
 
     // The shape's mesh, made the first time it is drawn. A shape without a picture gets "no picture" (tile -1) on
     // every corner, so the atlas material draws it in its own colours.
@@ -129,6 +153,9 @@ public class RunThings
         mesh.name = m.name;
         mesh.UploadMeshData(true);
         meshes[i] = mesh;
+        Bounds b = mesh.bounds;
+        float wideX = Mathf.Max(Mathf.Abs(b.min.x), Mathf.Abs(b.max.x)), wideZ = Mathf.Max(Mathf.Abs(b.min.z), Mathf.Abs(b.max.z));
+        sizes[i] = new Vector3(Mathf.Min(0f, b.min.y), b.max.y, Mathf.Sqrt(wideX * wideX + wideZ * wideZ));
         return mesh;
     }
 
@@ -137,10 +164,17 @@ public class RunThings
     // reach: where the things end (they fade out over band metres before that)
     public void Draw(Bounds around, float reach, float band)
     {
-        if (material == null) material = new Material(source) { name = "Town things copies" };
-        material.CopyPropertiesFromMaterial(source);
-        material.enableInstancing = true;
-        material.SetVector(LodId, new Vector4(0f, 1f, reach, band));
+        if (material == null)
+        {
+            material = new Material(source) { name = "Town things copies" };
+            smallMaterial = new Material(source) { name = "Small town things copies" };
+        }
+        foreach (Material m in new[] { material, smallMaterial })
+        {
+            m.CopyPropertiesFromMaterial(source);
+            m.enableInstancing = true;
+            m.SetVector(LodId, new Vector4(0f, 1f, m == material ? reach : reach * SmallShare, band));
+        }
         var rp = new RenderParams(material)
         {
             worldBounds = around,
@@ -159,6 +193,7 @@ public class RunThings
             Mesh mesh = MeshOf(i);
             if (mesh == null) continue;
             drawn += l.Count;
+            rp.material = Small(i) ? smallMaterial : material;
             for (int start = 0; start < l.Count; start += Batch)
                 Graphics.RenderMeshInstanced(rp, mesh, 0, l, Math.Min(Batch, l.Count - start), start);
         }
