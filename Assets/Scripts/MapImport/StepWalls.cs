@@ -74,7 +74,8 @@ namespace MapImport
 
             // ---- 1. Impassable lines, with openings ----
             var lineSegs = new List<double[]>();
-            var crossers = new List<(double[] seg, double half)>();
+            var crossers = new List<(double[] seg, double half, double[] stairs)>();   // stairs: the ends of the stairs' line, else null
+            var lineEnds = new List<double[]>();                                       // per wall segment, the ends of its whole line
             var discs = new List<double[]>();   // x, y, radius (cells): an opening
             foreach (MapObject o in map.objects)
             {
@@ -95,11 +96,13 @@ namespace MapImport
                 double half = crosses ? GridBuilder.LineWidthMm(o.symbol) * scale / 2 : 0;
                 foreach (double[] p in o.parts)
                 {
+                    if (p.Length < 4) continue;
+                    double[] ends = { (p[0] - ox) * scale, (p[1] - oy) * scale, (p[p.Length - 2] - ox) * scale, (p[p.Length - 1] - oy) * scale };
                     for (int i = 0; i + 3 < p.Length; i += 2)
                     {
                         double[] seg = { (p[i] - ox) * scale, (p[i + 1] - oy) * scale, (p[i + 2] - ox) * scale, (p[i + 3] - oy) * scale };
-                        if (blocking) lineSegs.Add(seg);
-                        else crossers.Add((seg, half));
+                        if (blocking) { lineSegs.Add(seg); lineEnds.Add(ends); }
+                        else crossers.Add((seg, half, rule.role == TerrainRole.Stairs ? ends : null));
                     }
                 }
             }
@@ -107,7 +110,7 @@ namespace MapImport
             {
                 var byCell = new SegmentGrid(rows, cols, lineSegs);
                 var seen = new HashSet<int>();
-                foreach (var (seg, half) in crossers)
+                foreach (var (seg, half, stairs) in crossers)
                 {
                     seen.Clear();
                     double r = Math.Max(half + 0.3 * metre, 0.75);
@@ -116,7 +119,11 @@ namespace MapImport
                         foreach (int k in byCell.At(c, rr))
                         {
                             if (!seen.Add(k)) continue;
-                            if (Cross(seg, lineSegs[k], out double x, out double y)) discs.Add(new[] { x, y, r });
+                            if (!Cross(seg, lineSegs[k], out double x, out double y)) continue;
+                            // A corner where the stairs' line only touches the wall, at the end of both: nothing goes
+                            // through there (2026-12-22, Anders on ML test: routes ran through the wall beside the stairs)
+                            if (stairs != null && AtEnd(stairs, x, y, CornerMeters * metre) && AtEnd(lineEnds[k], x, y, CornerMeters * metre)) continue;
+                            discs.Add(new[] { x, y, r });
                         }
                     });
                 }
@@ -693,6 +700,13 @@ namespace MapImport
 
         static bool OnSegment(double[] s, double x, double y) =>
             x >= Math.Min(s[0], s[2]) - 1e-12 && x <= Math.Max(s[0], s[2]) + 1e-12 && y >= Math.Min(s[1], s[3]) - 1e-12 && y <= Math.Max(s[1], s[3]) + 1e-12;
+
+        // Stairs and a wall that meet this close to the end of both make a corner, not a way through
+        public const float CornerMeters = 0.6f;
+
+        static bool AtEnd(double[] ends, double x, double y, double within) =>
+            (ends[0] - x) * (ends[0] - x) + (ends[1] - y) * (ends[1] - y) <= within * within
+            || (ends[2] - x) * (ends[2] - x) + (ends[3] - y) * (ends[3] - y) <= within * within;
 
         // Where two segments cross, if they do
         static bool Cross(double[] a, double[] b, out double x, out double y)

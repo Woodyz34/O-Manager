@@ -195,6 +195,9 @@ public class GridSteps
         return (blocked[y * cols + x] & (1 << Direction(dx, dy))) != 0;
     }
 
+    // All eight steps from (x, y) at once: bit d (Direction) = blocked
+    public int BlockedSteps(int x, int y) => x < 0 || y < 0 || x >= cols || y >= rows ? 0 : blocked[y * cols + x];
+
     public bool Blocked(Vector2Int from, Vector2Int to) => Blocked(from.x, from.y, to.x - from.x, to.y - from.y);
 
     // Opens the step from (x, y) by (dx, dy) both ways: a tunnel or a bridge through the wall (Tunnels, when the grid
@@ -216,6 +219,69 @@ public class GridSteps
         if (x < 0 || y < 0 || x >= cols || y >= rows || tx < 0 || ty < 0 || tx >= cols || ty >= rows) return;
         blocked[y * cols + x] |= (byte)(1 << Direction(dx, dy));
         blocked[ty * cols + tx] |= (byte)(1 << Direction(-dx, -dy));
+    }
+
+    // Closes every step that crosses the line from a to b (in cells; a cell spans x .. x + 1): a wall the import left
+    // open by mistake (WallLines.CloseCorners)
+    public void BlockAcross(Vector2 a, Vector2 b)
+    {
+        foreach (int cell in Round(a, b))
+        {
+            int x = cell % cols, y = cell / cols;
+            Vector2 at = SpotOf(cell);
+            for (int d = 0; d < 8; d++)
+            {
+                int nx = x + StepX[d], ny = y + StepY[d];
+                if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+                if (WallLines.Cross(at, SpotOf(ny * cols + nx), a, b, out _)) Block(x, y, StepX[d], StepY[d]);
+            }
+            // The spots of a cell's other pieces: a link is taken away by letting it lead back to its own spot
+            foreach (int e in ExtrasIn(cell))
+            {
+                ExtraLinks(e, out int[] to, out int from, out int until);
+                for (int i = from; i < until; i++)
+                {
+                    int other = to[i];
+                    if (other == e || !WallLines.Cross(SpotOf(e), SpotOf(other), a, b, out _)) continue;
+                    to[i] = e;
+                    if (IsExtra(other))
+                    {
+                        ExtraLinks(other, out _, out int back, out int end);
+                        for (int j = back; j < end; j++) if (to[j] == e) to[j] = other;
+                    }
+                    else if (extrasBeside.TryGetValue(other, out int[] beside)) extrasBeside[other] = System.Array.FindAll(beside, n => n != e);
+                }
+            }
+        }
+    }
+
+    // Whether any step that is allowed crosses the line from a to b
+    public bool AnyStepAcross(Vector2 a, Vector2 b, float[,] speed)
+    {
+        foreach (int cell in Round(a, b))
+        {
+            int x = cell % cols, y = cell / cols;
+            if (speed[y, x] <= 0.01f) continue;
+            Vector2 at = SpotOf(cell);
+            for (int d = 0; d < 4; d++)      // (the other four are the same steps the other way)
+            {
+                int nx = x + StepX[d], ny = y + StepY[d];
+                if (nx < 0 || ny < 0 || nx >= cols || ny >= rows || speed[ny, nx] <= 0.01f || (blocked[cell] & (1 << d)) != 0) continue;
+                if (WallLines.Cross(at, SpotOf(ny * cols + nx), a, b, out _)) return true;
+            }
+        }
+        return false;
+    }
+
+    static readonly int[] StepX = { 0, 1, 1, 1, 0, -1, -1, -1 }, StepY = { 1, 1, 0, -1, -1, -1, 0, 1 };
+
+    // The cells whose steps can reach a short line
+    IEnumerable<int> Round(Vector2 a, Vector2 b)
+    {
+        int x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.x, b.x)) - 1), x1 = Mathf.Min(cols - 1, Mathf.FloorToInt(Mathf.Max(a.x, b.x)) + 1);
+        int y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.y, b.y)) - 1), y1 = Mathf.Min(rows - 1, Mathf.FloorToInt(Mathf.Max(a.y, b.y)) + 1);
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++) yield return y * cols + x;
     }
 
     // Where in cell (x, y) the runner stands, in cells from its middle (zero for most cells)

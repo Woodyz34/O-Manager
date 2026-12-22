@@ -302,7 +302,6 @@ public static class CourseGenerator
     const float MaxDetour = 2.0f;               // a leg's shortest route at most this many times the straight line
     const float SprintMaxDetour = 2.5f;         // houses and fences make sprint routes wind more
     const int Attempts = 60;
-    const double TimeBudgetSeconds = 8.0;
 
     public class Settings
     {
@@ -331,9 +330,7 @@ public static class CourseGenerator
     // Sprint: a leg is fun when it has at least two route choices and the second fastest is at most this much
     // slower than the fastest (about 60-40 to 45-55: both are worth thinking about)
     public const float CloseChoice = 1.10f;
-    const int ChoiceTriesPerLeg = 8;            // places for a control checked for route choices on each leg
     const float GoodShare = 0.6f;               // a sprint course is good enough when this share of its legs is fun
-    const double ChoiceBudgetSeconds = 12.0;    // all route choice checks of one course together
 
     // What PlacePoints needs to check route choices on sprint legs
     // How far the laying has got, for the loading bar. The generator works against a time budget, so the time it
@@ -354,15 +351,6 @@ public static class CourseGenerator
         volatile bool cancelled;
         public void Cancel() => cancelled = true;
         public bool Cancelled => cancelled;
-    }
-
-    class ChoiceCheck
-    {
-        public RouteChoiceGenerator generator;
-        public DateTime started;
-        public int goodLegs;
-        public Progress progress;
-        public bool OutOfTime => (progress != null && progress.Cancelled) || (DateTime.UtcNow - started).TotalSeconds > ChoiceBudgetSeconds;
     }
 
     public const string CancelledText = "Cancelled. No course was made.";
@@ -432,36 +420,26 @@ public static class CourseGenerator
         System.Random random = new System.Random(settings.seed);
         AStarPathfinder pathfinder = new AStarPathfinder(grid.speed, grid.slopes);
         DateTime started = DateTime.UtcNow;
-        ChoiceCheck choices = null;
         // Sprint and forest alike: the same route choices as the route choice game (speed and clock do not matter:
         // only how much slower one choice is than the other). In the forest the generator uses its forest rules
         // (path round or straight through, left or right of a hill or a marsh); no barriers there.
         bool sprintKind = settings.kind == Kind.Sprint;
-        choices = new ChoiceCheck
-        {
-            generator = new RouteChoiceGenerator(grid.speed, grid.slopes, map.CellSize, 1f, 20f, sprintKind) { VariantSlower = VariantSlower },
-            started = DateTime.UtcNow,
-            progress = settings.progress
-        };
+        var choices = new RouteChoiceGenerator(grid.speed, grid.slopes, map.CellSize, 1f, 20f, sprintKind) { VariantSlower = VariantSlower };
         Result best = null;
         // Sprint with barriers: every course laid gets barriers on its dull legs, and the course is laid again
         // (keeping the best) while too few legs are fun even with barriers
         bool withBarriers = settings.barriers && settings.kind == Kind.Sprint;
-        int barrierCourses = 0;
-        int level = Mathf.Clamp(settings.barrierLevel, 1, SprintBarriers.MaxLevel);
-        double barrierBudget = BarrierBudget(level), barrierTotal = BarrierTotal(level);
-        double budget = withBarriers ? barrierTotal : TimeBudgetSeconds;
-        // The most it takes: the budget, plus the last attempt (and its route choice checks) that started before the
-        // budget ran out
-        settings.progress?.Start(withBarriers ? barrierTotal + 4.0 : TimeBudgetSeconds + ChoiceBudgetSeconds);
-        for (int attempt = 0; attempt < Attempts && (DateTime.UtcNow - started).TotalSeconds < budget; attempt++)
+        int level = LevelOf(settings);
+        double budget = BarrierBudgets[level];
+        // The most it takes: the course that is kept starts within StartShare of the budget and is given all of it
+        settings.progress?.Start(budget * (1.0 + StartShare) + 4.0);
+        for (int attempt = 0; attempt < Attempts && (DateTime.UtcNow - started).TotalSeconds < budget * StartShare; attempt++)
         {
             if (Cancelled(settings)) return new Result { error = CancelledText };
             List<float> legs = PlanLegs(settings.kind, length, controls + 1, random);
-            if (choices != null) choices.goodLegs = 0;
-            // With barriers the course is laid one leg at a time, each leg given its barriers before the next control
-            // is put out (2026-12-21, Anders)
-            LegByLeg legByLeg = withBarriers ? new LegByLeg(map, grid, settings, BarrierBudget(level), legs.Count, area) : null;
+            // The course is laid one leg at a time (2026-12-21, Anders): each control where its leg has even route choices.
+            // Then the controls are moved until every leg has a choice, and the legs are given their barriers
+            LegByLeg legByLeg = new LegByLeg(map, grid, settings, budget, area);
             List<CoursePoint> points = PlacePoints(map, area, pathfinder, legs, sprintKind, choices, random, withBarriers, legByLeg);
             if (points == null)
             {
@@ -490,8 +468,7 @@ public static class CourseGenerator
             {
                 continue;
             }
-            Result result = new Result { course = course, shortestLeg = float.MaxValue, legCount = legs.Count,
-                                         routeChoiceLegs = choices != null ? choices.goodLegs : -1 };
+            Result result = new Result { course = course, shortestLeg = float.MaxValue, legCount = legs.Count, routeChoiceLegs = legByLeg.EvenLegs };
             List<CoursePoint> all = course.AllPoints();
             for (int i = 1; i < all.Count; i++)
             {
@@ -499,92 +476,67 @@ public static class CourseGenerator
                 result.shortestLeg = Mathf.Min(result.shortestLeg, leg);
                 result.longestLeg = Mathf.Max(result.longestLeg, leg);
             }
-            if (choices == null) return result;
-            int enough = Mathf.CeilToInt(GoodShare * result.legCount);
-            if (withBarriers)
-            {
-                // Lay the course, then make its dull legs fun with barriers; lay it again when that is not enough
-                result = legByLeg != null ? legByLeg.Finish(result) : WithBarriers(map, grid, result, settings);
-                if (Cancelled(settings)) return new Result { error = CancelledText };
-                barrierCourses++;
-                // The best: the most legs with a close choice, then the most barriers (that is why they were ticked)
-                // From medium up the barriers count more: a course with many more of them wins over one with a leg or two
-                // more close choices
-                if (best == null || Better(result, best, level)) best = result;
-                if ((best.routeChoiceLegs >= enough && best.barriers >= SprintBarriers.Wanted(controls, level) * 2 / 3)
-                    || barrierCourses >= BarrierCourses(level) || (DateTime.UtcNow - started).TotalSeconds > budget - barrierBudget) return best;
-                continue;
-            }
-            // Sprint: keep the course with the most fun legs; try again while too few are fun and there is time
-            if (best == null || result.routeChoiceLegs > best.routeChoiceLegs) best = result;
-            if (best.routeChoiceLegs >= enough || choices.OutOfTime) return best;
+            // Controls moved until every leg has a choice (all kinds of courses), and the barriers
+            result = legByLeg.Finish(result);
+            if (Cancelled(settings)) return new Result { error = CancelledText };
+            if (best == null || Better(result, best)) best = result;
+            // Laid again only while too few legs have a choice and there is time
+            if (best.routeChoiceLegs >= Mathf.CeilToInt(GoodShare * result.legCount)) return best;
         }
         if (Cancelled(settings)) return new Result { error = CancelledText };
-        if (best != null) return withBarriers ? best : WithBarriers(map, grid, best, settings);
+        if (best != null) return best;
         if (settings.HasRegion) return new Result { error = "Could not fit a " + lengthText + " course with " + controls + " controls in the area you drew. Draw a bigger area, or choose a shorter course or fewer controls." };
         return new Result { error = (length / (controls + 1) > (settings.kind == Kind.Sprint ? 300f : 700f))
             ? "Could not make a course with these settings: the legs are too long to fit on this map. Try more controls or a shorter course."
             : "Could not make a course with these settings. Try a shorter course or fewer controls." };
     }
 
-    const int MaxBarrierCourses = 2;             // courses laid and given barriers before the best is kept
     // Even legs first on every level (Anders 2026-12-20), then the most barriers
-    static bool Better(Result a, Result b, int level) =>
+    static bool Better(Result a, Result b) =>
         a.routeChoiceLegs > b.routeChoiceLegs || (a.routeChoiceLegs == b.routeChoiceLegs && a.barriers > b.barriers);
-    // Time for the barriers of one course, and for all of it, by level (a few, medium, many, extreme). Many and extreme
-    // lay one course and give all the time to its barriers: every barrier is tried with the route choice search, and on
-    // ML test extreme ran out of time on the first course with only 16 barriers when it was split over two
-    static readonly double[] BarrierBudgets = { 20.0, 20.0, 45.0, 60.0, 240.0 };
-    static readonly double[] BarrierTotals = { 50.0, 50.0, 100.0, 75.0, 255.0 };
-    static double BarrierBudget(int level) => BarrierBudgets[Mathf.Clamp(level, 1, SprintBarriers.MaxLevel)];
-    static double BarrierTotal(int level) => BarrierTotals[Mathf.Clamp(level, 1, SprintBarriers.MaxLevel)];
-    static int BarrierCourses(int level) => level >= 3 ? 1 : MaxBarrierCourses;
+    // The most time for one course, by level (no barriers, a few, medium, many, extreme). It is done sooner as soon as
+    // there is nothing more to try, which is the usual thing since the leg search got much quicker (2026-12-22)
+    static readonly double[] BarrierBudgets = { 20.0, 30.0, 45.0, 75.0, 120.0 };
+    const double StartShare = 0.4;               // another course is started only this early in the time
+    // 0: no barriers (a sprint course without them, or a forest course)
+    static int LevelOf(Settings settings) =>
+        settings.barriers && settings.kind == Kind.Sprint ? Mathf.Clamp(settings.barrierLevel, 1, SprintBarriers.MaxLevel) : 0;
     // Same rule as the route choice game: a variant of a faster choice must be close in time to count
     const float VariantSlower = RouteChoiceGenerator.Variants;
 
-    // A course laid one leg at a time with barriers (SprintBarriers.Begin / Next / Finish), see PlacePoints
+    // A course laid one leg at a time, then its controls moved and barriers added (SprintBarriers), see PlacePoints
     class LegByLeg
     {
-        public const int Places = 3;               // places for a control given barriers, the most even first
         public const int Looked = 8;               // places for a control measured
         readonly MapDefinition map;
         readonly MapGrid grid;
         readonly Settings settings;
         readonly SprintBarriers planner;
-        readonly double legSeconds;
-        public bool LastEven { get; private set; }
+        public int EvenLegs { get; private set; }
 
-        public LegByLeg(MapDefinition map, MapGrid grid, Settings settings, double budget, int legs, MapPlayArea area)
+        public LegByLeg(MapDefinition map, MapGrid grid, Settings settings, double budget, MapPlayArea area)
         {
             this.map = map;
             this.grid = grid;
             this.settings = settings;
-            planner = Planner(map, grid, settings, budget, int.MaxValue);
-            // Where a control may be moved to (extreme): as when it was laid, and saved as whole metres in the same cell
+            planner = Planner(map, grid, settings, budget);
+            // Where a control may be moved to: as when it was laid, and saved as whole metres in the same cell
             planner.PlaceOk = (number, cell) => area.IsPlayable(cell) && OpenAround(area, cell) && map.ToCell(CellCenter(map, cell)) == cell;
-            // The legs share most of the time; the rest is for Fill and Prune at the end
-            legSeconds = budget * LegShare / Math.Max(1, legs);
         }
 
         public void Begin(CoursePoint start) => planner.Begin(map.ToCell(start));
 
-        // The first of the places whose leg can be made even (its barriers kept); the last one tried is kept anyway
+        // The place whose leg has the most even route choices
         public int Pick(CoursePoint from, List<CoursePoint> usable)
         {
             var cells = new List<Vector2Int>();
             foreach (CoursePoint p in usable) cells.Add(map.ToCell(p));
-            // Even (with the barriers so far) or closest to it first
-            List<int> order = planner.Order(cells);
-            int n = Math.Min(Places, order.Count);
-            for (int t = 0; t < n; t++)
+            if (Cancelled(settings)) return -1;
+            foreach (int i in planner.Order(cells))
             {
-                if (Cancelled(settings)) return -1;
-                int i = order[t];
-                if (planner.Next(cells[i], legSeconds, t == n - 1, out bool even))
-                {
-                    LastEven = even;
-                    return i;
-                }
+                if (!planner.Next(cells[i], out bool even)) continue;
+                if (even) EvenLegs++;
+                return i;
             }
             return -1;
         }
@@ -595,6 +547,7 @@ public static class CourseGenerator
             foreach (string line in planner.Log) Debug.Log("AI course barriers: " + line);
             // (a course that no longer checks out keeps its old controls, and no barriers: they were made for the new ones)
             if (!TakePoints(result, planner.Points)) return result;
+            result.routeChoiceLegs = planner.FunAfter;
             return Apply(map, grid, result, barriers, planner.FunAfter);
         }
 
@@ -636,17 +589,15 @@ public static class CourseGenerator
             return true;
         }
     }
-    const double LegShare = 0.45;
 
     // The planner for a course's barriers, on a copy of the grid with its own route choice search
-    static SprintBarriers Planner(MapDefinition map, MapGrid grid, Settings settings, double budget, int room)
+    static SprintBarriers Planner(MapDefinition map, MapGrid grid, Settings settings, double budget)
     {
         float cs = map.CellSize;
         int rows = grid.Rows, cols = grid.Cols;
         float[,] work = (float[,])grid.speed.Clone();
-        RouteChoiceGenerator generator = new RouteChoiceGenerator(work, grid.slopes, cs, 1f, 20f, true) { VariantSlower = VariantSlower };
-        int level = Mathf.Clamp(settings.barrierLevel, 1, SprintBarriers.MaxLevel);
-        SprintBarriers planner = new SprintBarriers(work, generator, map.gridSize, CloseChoice, budget, g => ToGrid(map, rows, cols, ToPoint(map, rows, cols, g)), level, room);
+        RouteChoiceGenerator generator = new RouteChoiceGenerator(work, grid.slopes, cs, 1f, 20f, settings.kind == Kind.Sprint) { VariantSlower = VariantSlower };
+        SprintBarriers planner = new SprintBarriers(work, generator, map.gridSize, CloseChoice, budget, g => ToGrid(map, rows, cols, ToPoint(map, rows, cols, g)), LevelOf(settings));
         planner.Stop = () => Cancelled(settings);
         return planner;
     }
@@ -694,80 +645,6 @@ public static class CourseGenerator
             }
             result.barriers = count;
             result.routeChoiceLegs = funAfter;
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning("AI course barriers failed: " + e.Message);
-            if (result.course != null) result.course.forbidden = new List<ForbiddenArea>();
-        }
-        return result;
-    }
-
-    // Sprint with barriers ticked: closes the obvious straight way on legs with one clear route (SprintBarriers),
-    // so they get a choice left or right. The course is kept without barriers when they would break it.
-    static Result WithBarriers(MapDefinition map, MapGrid grid, Result result, Settings settings)
-    {
-        if (!settings.barriers || settings.kind != Kind.Sprint || result?.course == null) return result;
-        try
-        {
-            float cs = map.CellSize;
-            int rows = grid.Rows, cols = grid.Cols;
-            float[,] work = (float[,])grid.speed.Clone();
-            RouteChoiceGenerator generator = new RouteChoiceGenerator(work, grid.slopes, cs, 1f, 20f, true) { VariantSlower = VariantSlower };
-            List<Vector2Int> cells = new List<Vector2Int>();
-            foreach (CoursePoint p in result.course.AllPoints()) cells.Add(map.ToCell(p));
-            // Grid coordinates (cell j spans j to j + 1) to the map's whole metres and back, as the corners are saved
-            CoursePoint ToPoint(Vector2 g)
-            {
-                CoursePoint p = map.FromWorld(new Vector3(g.x * cs - cols * cs / 2f, g.y * cs - rows * cs / 2f, 0f));
-                return new CoursePoint(Math.Round(p.e), Math.Round(p.n));
-            }
-            Vector2 ToGrid(CoursePoint p)
-            {
-                Vector3 w = map.ToWorld(p);
-                return new Vector2(w.x / cs + cols / 2f, w.y / cs + rows / 2f);
-            }
-            CourseData course = result.course;
-            int level = Mathf.Clamp(settings.barrierLevel, 1, SprintBarriers.MaxLevel);
-            // The course is sent to the lobby as text of at most CourseData.MaxLobbyChars: no more barriers than fit
-            ForbiddenArea Line(SprintBarriers.Barrier b)
-            {
-                ForbiddenArea area = new ForbiddenArea { line = true };
-                foreach (Vector2 corner in b.corners) area.corners.Add(ToPoint(corner));
-                return area;
-            }
-            // Corners are written as steps from the one before, so a line takes about the same room after the
-            // first: measured with two test lines a few hundred metres apart
-            course.forbidden = new List<ForbiddenArea>();
-            CoursePoint s0 = course.start;
-            course.forbidden.Add(new ForbiddenArea { line = true, corners = { new CoursePoint(s0.e + 123, s0.n - 123), new CoursePoint(s0.e + 141, s0.n - 119) } });
-            int one = PackedText.Size(course.ToLobbyString());
-            course.forbidden.Add(new ForbiddenArea { line = true, corners = { new CoursePoint(s0.e - 287, s0.n + 312), new CoursePoint(s0.e - 270, s0.n + 297) } });
-            int perLine = Math.Max(1, PackedText.Size(course.ToLobbyString()) - one);
-            course.forbidden.Clear();
-            int room = one > CourseData.MaxLobbyChars ? 0 : 1 + (CourseData.MaxLobbyChars - one) * 9 / 10 / perLine;
-
-            SprintBarriers planner = new SprintBarriers(work, generator, map.gridSize, CloseChoice, BarrierBudget(level), g => ToGrid(ToPoint(g)), level, room);
-            planner.Stop = () => Cancelled(settings);
-            List<SprintBarriers.Barrier> barriers = planner.Plan(cells);
-            foreach (string line in planner.Log) Debug.Log("AI course barriers: " + line);
-            if (barriers.Count == 0) return result;
-
-            foreach (SprintBarriers.Barrier b in barriers) course.forbidden.Add(Line(b));
-            // Still too big (corners with more digits than the test line): the last ones out
-            while (course.forbidden.Count > 0 && PackedText.Size(course.ToLobbyString()) > CourseData.MaxLobbyChars)
-            {
-                course.forbidden.RemoveAt(course.forbidden.Count - 1);
-                barriers.RemoveAt(barriers.Count - 1);
-            }
-            // The final word, with the barriers: every control can still be reached
-            if (!CourseValidator.Check(map, grid, course).ok)
-            {
-                course.forbidden = new List<ForbiddenArea>();
-                return result;
-            }
-            result.barriers = barriers.Count;
-            result.routeChoiceLegs = planner.FunAfter;
         }
         catch (Exception e)
         {
@@ -855,7 +732,7 @@ public static class CourseGenerator
     // Each leg is also checked for route choices (sprint and forest): of the best few places for the control, the first that
     // gives a close route choice is taken (else the best place), so most legs are fun and a few may be plain.
     static List<CoursePoint> PlacePoints(MapDefinition map, MapPlayArea area, AStarPathfinder pathfinder, List<float> legs, bool sprint,
-                                         ChoiceCheck choices, System.Random random, bool barriers = false, LegByLeg legByLeg = null)
+                                         RouteChoiceGenerator choices, System.Random random, bool barriers, LegByLeg legByLeg)
     {
         float startRoom = sprint ? 40f : 150f;        // the start this far inside the map edge
         float roomWanted = sprint ? 60f : 250f;       // controls further inside than this score no better
@@ -903,7 +780,7 @@ public static class CourseGenerator
             found = true;
         }
         if (!found) return null;
-        legByLeg?.Begin(start);
+        legByLeg.Begin(start);
 
         List<CoursePoint> points = new List<CoursePoint> { start };
         float remaining = 0f;
@@ -938,9 +815,8 @@ public static class CourseGenerator
             }
             // First the places where two ways from this control meet: a control there has two even route choices
             // (2026-12-20, Anders: find them, do not hope to hit them)
-            if (choices != null && !choices.OutOfTime)
             {
-                List<Vector2Int> spots = choices.generator.EvenSpots(map.ToCell(from), leg * 0.7f, leg * 1.3f, sprint ? SprintSpotApart : ForestSpotApart, 30);
+                List<Vector2Int> spots = choices.EvenSpots(map.ToCell(from), leg * 0.7f, leg * 1.3f, sprint ? SprintSpotApart : ForestSpotApart, 30);
                 foreach (Vector2Int spot in spots)
                 {
                     if (!area.IsPlayable(spot) || !OpenAround(area, spot)) continue;
@@ -974,10 +850,8 @@ public static class CourseGenerator
             options.Sort((a, b) => b.score.CompareTo(a.score));
 
             // The best options whose shortest route is not a big detour (e.g. round a lake)
-            bool checkChoices = choices != null && !choices.OutOfTime && legByLeg == null;
-            int wanted = legByLeg != null ? LegByLeg.Looked : checkChoices ? ChoiceTriesPerLeg : 1;
             List<CoursePoint> usable = new List<CoursePoint>();
-            for (int k = 0; k < Math.Min(checkChoices || legByLeg != null ? 16 : 4, options.Count) && usable.Count < wanted; k++)
+            for (int k = 0; k < Math.Min(16, options.Count) && usable.Count < LegByLeg.Looked; k++)
             {
                 CoursePoint p = options[k].point;
                 List<List<Vector2Int>> paths = pathfinder.FindKShortestPaths(map.ToCell(from), map.ToCell(p), 1);
@@ -991,28 +865,10 @@ public static class CourseGenerator
             }
             if (usable.Count == 0) return null;
 
-            CoursePoint chosen = usable[0];
-            if (legByLeg != null)
-            {
-                // The new leg gets its barriers; a place where it cannot be made even is left for the next one
-                int pick = legByLeg.Pick(from, usable);
-                if (pick < 0) return null;
-                chosen = usable[pick];
-                if (legByLeg.LastEven && choices != null) choices.goodLegs++;
-            }
-            else if (checkChoices)
-            {
-                // The first place (best score first) with a close route choice; else the place whose choices are closest
-                float bestRatio = float.MaxValue;
-                foreach (CoursePoint p in usable)
-                {
-                    if (choices.OutOfTime) break;
-                    float ratio = ChoiceRatio(choices.generator, map.ToCell(from), map.ToCell(p), legIndex);
-                    if (ratio < bestRatio) { bestRatio = ratio; chosen = p; }
-                    if (ratio <= CloseChoice) break;
-                }
-                if (bestRatio <= CloseChoice) choices.goodLegs++;
-            }
+            // The place whose leg is most even (controls are moved and barriers added when the whole course is laid)
+            int pick = legByLeg.Pick(from, usable);
+            if (pick < 0) return null;
+            CoursePoint chosen = usable[pick];
             heading = Math.Atan2(chosen.n - from.n, chosen.e - from.e);
             points.Add(chosen);
         }
@@ -1028,29 +884,6 @@ public static class CourseGenerator
             for (int dx = -r; dx <= r; dx++)
                 if (!area.IsPlayable(new Vector2Int(cell.x + dx, cell.y + dy))) return false;
         return true;
-    }
-
-    // How much slower the second fastest route choice is than the fastest (1.05 = 5 % slower).
-    // Max value when the leg has fewer than two clear route choices.
-    static float ChoiceRatio(RouteChoiceGenerator generator, Vector2Int from, Vector2Int to, int leg)
-    {
-        RouteChoiceLeg made;
-        try
-        {
-            made = generator.Make(leg, from, to, leg * 7919 + from.x * 31 + to.y);
-        }
-        catch (Exception)
-        {
-            return float.MaxValue;
-        }
-        if (made == null || made.choices.Count < 2) return float.MaxValue;
-        float fastest = float.MaxValue, second = float.MaxValue;
-        foreach (RouteChoice c in made.choices)
-        {
-            if (c.seconds < fastest) { second = fastest; fastest = c.seconds; }
-            else if (c.seconds < second) second = c.seconds;
-        }
-        return fastest > 0f && second < float.MaxValue ? second / fastest : float.MaxValue;
     }
 
     // How many earlier legs the new leg from 'from' to 'to' crosses

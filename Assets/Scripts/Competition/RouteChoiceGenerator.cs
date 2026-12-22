@@ -83,7 +83,26 @@ public class RouteChoiceGenerator
 
     readonly float[,] speed;
     readonly float[][,] slopes = new float[8][,];
-    float leastCost = 1f;              // the lowest cost of one cell step in the window, for the A* estimate
+    readonly Vector2Int slopeAt;       // where this window starts in the slopes
+    float leastCost = 1f;              // the lowest cost of one cell step in the window, for the A* estimate (0: not yet known)
+
+    // The fastest ground and the best slope in the window: the estimate in Path must never be more than the real cost,
+    // or A* can open the same cells again and again (sprint ground goes up to 1.5)
+    float LeastCost()
+    {
+        float fastest = 0.05f;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                if (speed[y, x] <= 0.01f) continue;
+                float best = 0f;
+                for (int d = 0; d < 8; d++) best = Mathf.Max(best, slopes[d] != null ? slopes[d][y + slopeAt.y, x + slopeAt.x] : 1f);
+                fastest = Mathf.Max(fastest, speed[y, x] * best);
+            }
+        }
+        return 1f / fastest;
+    }
     readonly float cellSize;     // world units
     readonly float cellMeters;
     readonly float baseSpeed;    // world units per real second for the speed-100 runner
@@ -111,6 +130,8 @@ public class RouteChoiceGenerator
     // The walls as lines (GridSteps, maps imported since 2026-12-02): a step that crosses one is not taken
     GridSteps steps;
     Vector2Int stepOffset;      // where the window starts in the whole grid
+    // The same walls as they are drawn (sprint maps): the shown lines keep beside them. Null: only the steps are known
+    WallLines walls;
 
     bool WallBetween(int cx, int cy, int nx, int ny) =>
         steps != null && steps.Blocked(cx + stepOffset.x, cy + stepOffset.y, nx - cx, ny - cy);
@@ -144,6 +165,7 @@ public class RouteChoiceGenerator
         TwoLevels twoLevels = TwoLevels.For(height, width);
         levels = twoLevels != null && twoLevels.Any ? twoLevels : null;
         steps = GridSteps.For(height, width);
+        walls = steps != null ? WallLines.For(height, width) : null;
     }
 
     // A copy of a part of the grid
@@ -153,27 +175,14 @@ public class RouteChoiceGenerator
         height = h;
         speed = Cut(full.speed, x0, y0, w, h);
         steps = full.steps;
+        walls = full.walls;
         stepOffset = full.stepOffset + new Vector2Int(x0, y0);
         Fine = full.Fine;
         gridOffset = full.gridOffset + new Vector2Int(x0, y0);
-        for (int d = 0; d < 8; d++)
-        {
-            if (full.slopes[d] == null) continue;
-            slopes[d] = Cut(full.slopes[d], x0, y0, w, h);
-        }
-        // The fastest ground and the best slope in the window: the estimate in Path must never be more than the
-        // real cost, or A* can open the same cells again and again (sprint ground goes up to 1.5)
-        float fastest = 0.05f;
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                float best = 0f;
-                for (int d = 0; d < 8; d++) best = Mathf.Max(best, slopes[d] != null ? slopes[d][y, x] : 1f);
-                fastest = Mathf.Max(fastest, speed[y, x] * best);
-            }
-        }
-        leastCost = 1f / fastest;
+        // (the slopes never change, so they are not copied: the window reads them in the whole grid)
+        for (int d = 0; d < 8; d++) slopes[d] = full.slopes[d];
+        slopeAt = full.slopeAt + new Vector2Int(x0, y0);
+        leastCost = 0f;   // worked out when a search asks for it (LeastCost)
         if (full.levels != null)
         {
             levelOffset = full.levelOffset + new Vector2Int(x0, y0);
@@ -214,7 +223,7 @@ public class RouteChoiceGenerator
             {
                 if (speed[y, x] <= 0.01f) continue;
                 float best = 0f;
-                for (int d = 0; d < 8; d++) best = Mathf.Max(best, slopes[d] != null ? slopes[d][y, x] : 1f);
+                for (int d = 0; d < 8; d++) best = Mathf.Max(best, slopes[d] != null ? slopes[d][y + slopeAt.y, x + slopeAt.x] : 1f);
                 fastest = Mathf.Max(fastest, speed[y, x] * best);
             }
         }
@@ -286,10 +295,10 @@ public class RouteChoiceGenerator
                 float gy = (float)((n - fine.gridN) / cm) - 0.5f - gridOffset.y;
                 int fy = Mathf.FloorToInt(gy);
                 float ty = gy - fy;
-                int ya = Mathf.Clamp(fy, 0, height - 1), yb = Mathf.Clamp(fy + 1, 0, height - 1);
+                int ya = Mathf.Clamp(fy, 0, height - 1) + slopeAt.y, yb = Mathf.Clamp(fy + 1, 0, height - 1) + slopeAt.y;
                 for (int x = 0; x < w; x++)
                 {
-                    int xa = Mathf.Clamp(x0[x], 0, width - 1), xb = Mathf.Clamp(x0[x] + 1, 0, width - 1);
+                    int xa = Mathf.Clamp(x0[x], 0, width - 1) + slopeAt.x, xb = Mathf.Clamp(x0[x] + 1, 0, width - 1) + slopeAt.x;
                     float t = tx[x];
                     float lo = s[ya, xa] + (s[ya, xb] - s[ya, xa]) * t;
                     float hi = s[yb, xa] + (s[yb, xb] - s[yb, xa]) * t;
@@ -498,10 +507,8 @@ public class RouteChoiceGenerator
     static float[,] Cut(float[,] grid, int x0, int y0, int w, int h)
     {
         float[,] part = new float[h, w];
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++) part[y, x] = grid[y0 + y, x0 + x];
-        }
+        int cols = grid.GetLength(1);
+        for (int y = 0; y < h; y++) System.Buffer.BlockCopy(grid, ((y + y0) * cols + x0) * sizeof(float), part, y * w * sizeof(float), w * sizeof(float));
         return part;
     }
 
@@ -512,40 +519,86 @@ public class RouteChoiceGenerator
 
     // fromAt, toAt: the controls' exact places in grid coordinates (cell middles on whole numbers), within the cells
     // from and to; the 2 m search on forest maps runs from and to them
-    public RouteChoiceLeg Make(int leg, Vector2Int from, Vector2Int to, int seed, Vector2 fromAt, Vector2 toAt)
+    public RouteChoiceLeg Make(int leg, Vector2Int from, Vector2Int to, int seed, Vector2 fromAt, Vector2 toAt) =>
+        new Leg(this, from, to).Choices(leg, seed, fromAt, toAt);
+
+    // The part of the grid a leg is searched in, as it was when this was made: the grid may be changed afterwards (the AI
+    // course closes a passage, takes the leg and opens it again), and several legs can be searched at the same time on
+    // different threads. One leg itself is for one thread.
+    public class Leg
     {
-        float straightMeters = Vector2.Distance(from, to) * cellMeters;
-        if (straightMeters < 30f)
+        readonly RouteChoiceGenerator window;
+        readonly Vector2Int from, to, offset;
+        readonly float straightMeters;
+
+        public Leg(RouteChoiceGenerator whole, Vector2Int from, Vector2Int to)
         {
-            return new RouteChoiceLeg { leg = leg, skipped = "too short for a route choice" };
+            this.from = from;
+            this.to = to;
+            straightMeters = Vector2.Distance(from, to) * whole.cellMeters;
+            whole.LegWindow(from, to, out offset, out int w, out int h);
+            window = new RouteChoiceGenerator(whole, offset.x, offset.y, w, h);
         }
-        int margin = Mathf.CeilToInt(Mathf.Max(0.6f * straightMeters, 80f) / cellMeters);
-        int x0 = Mathf.Max(0, Mathf.Min(from.x, to.x) - margin);
-        int y0 = Mathf.Max(0, Mathf.Min(from.y, to.y) - margin);
-        int x1 = Mathf.Min(width - 1, Mathf.Max(from.x, to.x) + margin);
-        int y1 = Mathf.Min(height - 1, Mathf.Max(from.y, to.y) + margin);
-        Vector2Int offset = new Vector2Int(x0, y0);
-        RouteChoiceGenerator window = new RouteChoiceGenerator(this, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-        // Forest maps: the whole search in 2 m cells, so the choices are found, compared and picked on the exact paths
-        // and forest edges in one go (2026-12-20, Anders: a choice must never be left out because of a time the 10 m
-        // grid got wrong)
-        RouteChoiceLeg fineLeg = window.MakeFine(leg, fromAt - offset, toAt - offset, seed, straightMeters);
-        if (fineLeg != null)
+
+        // The fastest way, as RouteChoiceGenerator.Fastest
+        public RouteChoice Fastest()
         {
-            foreach (RouteChoice choice in fineLeg.choices)
-            {
-                for (int i = 0; i < choice.cells.Count; i++) choice.cells[i] += offset;
-                for (int i = 0; i < choice.points.Count; i++) choice.points[i] += (Vector2)offset;
-            }
-            return fineLeg;
+            window.BuildGraph();
+            List<Vector2Int> best = window.Path(from - offset, to - offset);
+            if (best == null || best.Count < 2) return null;
+            RouteChoice way = window.Timed(best);
+            Move(way);
+            return way;
         }
-        RouteChoiceLeg result = window.MakeHere(leg, from - offset, to - offset, seed, straightMeters);
-        foreach (RouteChoice choice in result.choices)
+
+        public RouteChoiceLeg Choices(int leg, int seed, Vector2 fromAt, Vector2 toAt)
+        {
+            if (straightMeters < 30f) return new RouteChoiceLeg { leg = leg, skipped = "too short for a route choice" };
+            // Forest maps: the whole search in 2 m cells, so the choices are found, compared and picked on the exact paths
+            // and forest edges in one go (2026-12-20, Anders: a choice must never be left out because of a time the 10 m
+            // grid got wrong)
+            RouteChoiceLeg result = window.MakeFine(leg, fromAt - offset, toAt - offset, seed, straightMeters)
+                                    ?? window.MakeHere(leg, from - offset, to - offset, seed, straightMeters);
+            foreach (RouteChoice choice in result.choices) Move(choice);
+            return result;
+        }
+
+        // From the window's coordinates to the whole grid's
+        void Move(RouteChoice choice)
         {
             for (int i = 0; i < choice.cells.Count; i++) choice.cells[i] += offset;
             for (int i = 0; i < choice.points.Count; i++) choice.points[i] += (Vector2)offset;
         }
-        return result;
+    }
+
+    void LegWindow(Vector2Int from, Vector2Int to, out Vector2Int offset, out int w, out int h)
+    {
+        int margin = Mathf.CeilToInt(Mathf.Max(0.6f * Vector2.Distance(from, to) * cellMeters, 80f) / cellMeters);
+        int x0 = Mathf.Max(0, Mathf.Min(from.x, to.x) - margin);
+        int y0 = Mathf.Max(0, Mathf.Min(from.y, to.y) - margin);
+        w = Mathf.Min(width - 1, Mathf.Max(from.x, to.x) + margin) - x0 + 1;
+        h = Mathf.Min(height - 1, Mathf.Max(from.y, to.y) + margin) - y0 + 1;
+        offset = new Vector2Int(x0, y0);
+    }
+
+    // A number for the ground in a leg's window as it is now: the same as long as no cell in it changes, so a leg
+    // measured before need not be searched again
+    public long GroundKey(Vector2Int from, Vector2Int to)
+    {
+        LegWindow(from, to, out Vector2Int offset, out int w, out int h);
+        return GroundKey(offset.x, offset.y, w, h);
+    }
+
+    long GroundKey(int x0, int y0, int w, int h)
+    {
+        unchecked
+        {
+            ulong key = 14695981039346656037UL;
+            for (int y = y0; y < y0 + h; y++)
+                for (int x = x0; x < x0 + w; x++)
+                    if (speed[y, x] <= 0.01f) key = (key ^ (ulong)(y * width + x)) * 1099511628211UL;
+            return (long)key;
+        }
     }
 
     // A 2D race on a forest map: the fastest way through a drawn route's corridor (allowed: its 10 m cells) in 2 m cells
@@ -589,6 +642,20 @@ public class RouteChoiceGenerator
         return Fine.OnWays(points, groundSpeeds, out groundSpeeds);
     }
 
+    void SpotsWindow(Vector2Int from, float maxMeters, out int x0, out int y0, out int x1, out int y1)
+    {
+        int margin = Mathf.CeilToInt(maxMeters * 1.3f / cellMeters);
+        x0 = Mathf.Max(0, from.x - margin); y0 = Mathf.Max(0, from.y - margin);
+        x1 = Mathf.Min(width - 1, from.x + margin); y1 = Mathf.Min(height - 1, from.y + margin);
+    }
+
+    // As the other GroundKey, for EvenSpots
+    public long GroundKey(Vector2Int from, float maxMeters)
+    {
+        SpotsWindow(from, maxMeters, out int x0, out int y0, out int x1, out int y1);
+        return GroundKey(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    }
+
     // AI course (2026-12-20, Anders: lay controls where there are two even route choices, not by chance): places
     // between minMeters and maxMeters (straight) from 'from' where the fastest ways from 'from' arrive from two
     // different sides. One search from 'from' over a window round it; then, for each pair of neighbouring cells,
@@ -598,9 +665,7 @@ public class RouteChoiceGenerator
     public List<Vector2Int> EvenSpots(Vector2Int from, float minMeters, float maxMeters, float apartMeters, int most)
     {
         List<Vector2Int> found = new List<Vector2Int>();
-        int margin = Mathf.CeilToInt(maxMeters * 1.3f / cellMeters);
-        int x0 = Mathf.Max(0, from.x - margin), y0 = Mathf.Max(0, from.y - margin);
-        int x1 = Mathf.Min(width - 1, from.x + margin), y1 = Mathf.Min(height - 1, from.y + margin);
+        SpotsWindow(from, maxMeters, out int x0, out int y0, out int x1, out int y1);
         if (x1 <= x0 || y1 <= y0) return found;
         RouteChoiceGenerator window = new RouteChoiceGenerator(this, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
         int w = window.width, h = window.height;
@@ -674,16 +739,12 @@ public class RouteChoiceGenerator
     public List<RouteChoice> AllWays(Vector2Int from, Vector2Int to, int most, float maxSlower)
     {
         List<RouteChoice> ways = new List<RouteChoice>();
-        float straightMeters = Vector2.Distance(from, to) * cellMeters;
-        int margin = Mathf.CeilToInt(Mathf.Max(0.6f * straightMeters, 80f) / cellMeters);
-        int x0 = Mathf.Max(0, Mathf.Min(from.x, to.x) - margin);
-        int y0 = Mathf.Max(0, Mathf.Min(from.y, to.y) - margin);
-        int x1 = Mathf.Min(width - 1, Mathf.Max(from.x, to.x) + margin);
-        int y1 = Mathf.Min(height - 1, Mathf.Max(from.y, to.y) + margin);
-        Vector2Int offset = new Vector2Int(x0, y0);
-        RouteChoiceGenerator window = new RouteChoiceGenerator(this, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-        float[,] slow = (float[,])window.speed.Clone();
-        int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        LegWindow(from, to, out Vector2Int offset, out int w, out int h);
+        RouteChoiceGenerator window = new RouteChoiceGenerator(this, offset.x, offset.y, w, h);
+        window.BuildGraph();
+        window.GuideTo(to - offset);
+        float[] slow = new float[window.width * window.height];     // how many times slower each cell is
+        for (int i = 0; i < slow.Length; i++) slow[i] = 1f;
         var used = new HashSet<int>();
         // Near the controls every way runs the same few metres: they are left as they are
         float endRoom = Mathf.Max(15f / cellMeters, Vector2.Distance(from, to) * 0.12f);
@@ -691,7 +752,7 @@ public class RouteChoiceGenerator
         float first = 0f;
         for (int tries = 0; tries < most * 3 && ways.Count < most; tries++)
         {
-            List<Vector2Int> path = window.Path(from - offset, to - offset, slow);
+            List<Vector2Int> path = window.GraphPath(from - offset, to - offset, slow, float.PositiveInfinity);
             if (path == null || path.Count < 2) break;
             int middle = 0, seen = 0;
             foreach (Vector2Int c in path)
@@ -711,7 +772,7 @@ public class RouteChoiceGenerator
                     {
                         int x = c.x + dx, y = c.y + dy;
                         if (x < 0 || y < 0 || x >= w || y >= h) continue;
-                        if (used.Add(y * w + x) && slow[y, x] > 0.01f) slow[y, x] *= WaySlowdown;
+                        if (used.Add(y * w + x)) slow[y * w + x] /= WaySlowdown;
                     }
             }
             if (middle > 0 && seen > middle * WayShared) continue;
@@ -733,21 +794,7 @@ public class RouteChoiceGenerator
 
     // Route analysis: the computer's fastest route on a leg, as the fastest choice in the route choice game (the same
     // search in a window round the leg, made smooth and timed the same way). Null when there is no way through.
-    public RouteChoice Fastest(Vector2Int from, Vector2Int to)
-    {
-        float straightMeters = Vector2.Distance(from, to) * cellMeters;
-        int margin = Mathf.CeilToInt(Mathf.Max(0.6f * straightMeters, 80f) / cellMeters);
-        int x0 = Mathf.Max(0, Mathf.Min(from.x, to.x) - margin);
-        int y0 = Mathf.Max(0, Mathf.Min(from.y, to.y) - margin);
-        int x1 = Mathf.Min(width - 1, Mathf.Max(from.x, to.x) + margin);
-        int y1 = Mathf.Min(height - 1, Mathf.Max(from.y, to.y) + margin);
-        Vector2Int offset = new Vector2Int(x0, y0);
-        RouteChoiceGenerator window = new RouteChoiceGenerator(this, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-        List<Vector2Int> best = window.Path(from - offset, to - offset);
-        if (best == null || best.Count < 2) return null;
-        for (int i = 0; i < best.Count; i++) best[i] += offset;
-        return Timed(best);
-    }
+    public RouteChoice Fastest(Vector2Int from, Vector2Int to) => new Leg(this, from, to).Fastest();
 
     // Route analysis: a route the player drew (already made into grid cells) as a smooth line, timed. Unlike
     // Evaluate, the ends are left as drawn.
@@ -770,7 +817,9 @@ public class RouteChoiceGenerator
             meters = fineMeters;
             sharpest = fineSharpest;
         }
-        return new RouteChoice { cells = route, points = line, seconds = seconds, meters = meters, sharpestTurn = sharpest, crossesBlocked = crosses };
+        var timed = new RouteChoice { cells = route, points = line, seconds = seconds, meters = meters, sharpestTurn = sharpest, crossesBlocked = crosses };
+        if (!crosses) Soften(timed);
+        return timed;
     }
 
     // Route analysis: the fastest way from one control to the next that keeps within radius cells of a line (grid
@@ -828,13 +877,7 @@ public class RouteChoiceGenerator
     {
         RouteChoiceLeg result = new RouteChoiceLeg { leg = leg };
         bucketed.Clear();
-        List<Vector2Int> best = Path(from, to);
-        if (best == null || best.Count < 2)
-        {
-            result.skipped = "no way through";
-            return result;
-        }
-
+        lastRoute = null;
         // The corridor round a route, and how close two routes may run and still count as different
         // (and never closer than MinSpreadMeters: two ways a few metres apart, say both sides of a street, are the same choice)
         divergeCells = Mathf.Max(4f, Mathf.Max(straightMeters * DivergeShare, MinDivergeMeters) / cellMeters);
@@ -851,12 +894,14 @@ public class RouteChoiceGenerator
         // route already taken adds nothing new, so each new one gives a route that is somewhere else. Together
         // that is every sensible way: left, right, straight on, along a road or across the open.
         int cellCount = width * height;
+        BuildGraph();
         float[] fromStart, toGoal;
         int[] backToStart, onToGoal;
         Trees(from, to, out fromStart, out toGoal, out backToStart, out onToGoal);
         int goalIndex = to.y * width + to.x;
         float bestCost = fromStart[goalIndex];
-        if (float.IsInfinity(bestCost))
+        List<Vector2Int> best = float.IsInfinity(bestCost) ? null : Through(goalIndex, backToStart, onToGoal);
+        if (best == null || best.Count < 2)
         {
             result.skipped = "no way through";
             return result;
@@ -882,9 +927,7 @@ public class RouteChoiceGenerator
 
         // First the way an orienteer looks for choices: take the fastest route, close off a part of it and see
         // which way is fastest then (BlockParts). Then the points round the leg, for ways that closing off missed.
-        if (levels == null) { guide = toGoal; guideGoal = to; }
         List<RouteChoice> candidates = BlockParts(best, from, to, bestCost, endCells, sameMeters / cellMeters);
-        guide = null;
         bool[] covered = new bool[cellCount];
         foreach (RouteChoice c in candidates) Cover(covered, c.cells, corridor);
         int tried = 0;
@@ -1100,6 +1143,8 @@ public class RouteChoiceGenerator
             result.skipped = "no clear route choice";
             return result;
         }
+
+        foreach (RouteChoice choice in picked) Soften(choice);
 
         // Choices are in order from left to right (as seen running the leg), and the colours always go the same way:
         // left is blue, right is red, green and then yellow in between. So key 1 is always the left one.
@@ -1478,7 +1523,7 @@ public class RouteChoiceGenerator
                     if (speed[y, x] <= RoundSpeed) { round.Add(new Vector2Int(x, y)); continue; }
                     for (int d = 0; d < 8; d++)
                     {
-                        if (slopes[d] != null && slopes[d][y, x] < HillFactor) { round.Add(new Vector2Int(x, y)); break; }
+                        if (slopes[d] != null && slopes[d][y + slopeAt.y, x + slopeAt.x] < HillFactor) { round.Add(new Vector2Int(x, y)); break; }
                     }
                 }
             }
@@ -1667,19 +1712,25 @@ public class RouteChoiceGenerator
     {
         List<RouteChoice> found = new List<RouteChoice> { Evaluate(best) };
         float limit = found[0].seconds * MaxSlower * OtherSideSlower + 3f;
-        float[,] grid = new float[height, width];
+        // A way this much longer can not come within the limit even when its line is made straight
+        float longest = Farthest(bestCost);
+        float[] factor = new float[width * height];
+        // The parts of the route closed so far and the way each gave (null: none short enough)
+        var before = new List<(float from, float to, int radius, List<Vector2Int> way)>();
         for (int done = 0; done < found.Count && done < BlockedRoutes; done++)
         foreach (float radiusShare in BlockRadiusShares)
         {
+            if (radiusShare == BlockRadiusShares[0]) before.Clear();
             int radius = Mathf.Max(2, Mathf.RoundToInt(spreadCells * radiusShare));
             int e2 = (endCells + radius) * (endCells + radius);
             List<Vector2Int> route = found[done].cells;
             float[] along = new float[route.Count];
             for (int i = 1; i < route.Count; i++) along[i] = along[i - 1] + (route[i] - route[i - 1]).magnitude;
             float total = Mathf.Max(1f, along[route.Count - 1]);
+            int[] half = Disc(radius);
             foreach (float[] part in BlockedParts)
             {
-                System.Array.Copy(speed, grid, speed.Length);
+                for (int i = 0; i < factor.Length; i++) factor[i] = 1f;
                 bool any = false;
                 for (int i = 0; i < route.Count; i++)
                 {
@@ -1691,15 +1742,29 @@ public class RouteChoiceGenerator
                     any = true;
                     for (int dy = -radius; dy <= radius; dy++)
                     {
-                        for (int dx = -radius; dx <= radius; dx++)
-                        {
-                            int x = c.x + dx, y = c.y + dy;
-                            if (x >= 0 && y >= 0 && x < width && y < height && dx * dx + dy * dy <= radius * radius) grid[y, x] = 0f;
-                        }
+                        int y = c.y + dy;
+                        if (y < 0 || y >= height) continue;
+                        int w = half[dy < 0 ? -dy : dy];
+                        int until = y * width + Mathf.Min(width - 1, c.x + w);
+                        for (int k = y * width + Mathf.Max(0, c.x - w); k <= until; k++) factor[k] = float.PositiveInfinity;
                     }
                 }
                 if (!any) continue;
-                List<Vector2Int> other = Path(from, to, grid);
+                // A smaller part closed before gave a way that does not touch this one either: it is the fastest now too,
+                // and it has been looked at. And where no way was short enough then, there is none now
+                bool known = false;
+                foreach ((float a, float b, int r, List<Vector2Int> way) in before)
+                {
+                    if (a < part[0] || b > part[1] || r > radius) continue;
+                    known = true;
+                    if (way != null)
+                        foreach (Vector2Int c in way)
+                            if (float.IsPositiveInfinity(factor[c.y * width + c.x])) { known = false; break; }
+                    if (known) break;
+                }
+                if (known) continue;
+                List<Vector2Int> other = GraphPath(from, to, factor, longest);
+                before.Add((part[0], part[1], radius, other));
                 if (other == null || other.Count < 2) continue;
                 other = RemoveLoops(other);
                 bool fresh = true;
@@ -1734,27 +1799,36 @@ public class RouteChoiceGenerator
     }
 
     // (A tunnel's or bridge's cell may be passed twice, over and under: that is no loop.)
+    int[] loopAt;    // per cell, 1 + where in the route it is; all 0 between calls
     List<Vector2Int> RemoveLoops(List<Vector2Int> route)
     {
+        if (loopAt == null) loopAt = new int[width * height];
         List<Vector2Int> result = new List<Vector2Int>(route.Count);
-        Dictionary<Vector2Int, int> seen = new Dictionary<Vector2Int, int>();
         foreach (Vector2Int c in route)
         {
-            if (wayCell != null && c.x >= 0 && c.y >= 0 && c.x < width && c.y < height && wayCell[c.y * width + c.x])
+            int cell = c.y * width + c.x;
+            if (c.x < 0 || c.y < 0 || c.x >= width || c.y >= height || (wayCell != null && wayCell[cell]))
             {
                 result.Add(c);
                 continue;
             }
-            if (seen.TryGetValue(c, out int at))
+            int at = loopAt[cell];
+            if (at > 0)
             {
-                for (int i = at + 1; i < result.Count; i++) seen.Remove(result[i]);
-                result.RemoveRange(at + 1, result.Count - at - 1);
+                for (int i = at; i < result.Count; i++) Forget(result[i]);
+                result.RemoveRange(at, result.Count - at);
                 continue;
             }
-            seen[c] = result.Count;
             result.Add(c);
+            loopAt[cell] = result.Count;
         }
+        foreach (Vector2Int c in result) Forget(c);
         return result;
+
+        void Forget(Vector2Int c)
+        {
+            if (c.x >= 0 && c.y >= 0 && c.x < width && c.y < height) loopAt[c.y * width + c.x] = 0;
+        }
     }
 
     float divergeCells;  // see DivergeShare, in cells, for the leg being worked out
@@ -1839,37 +1913,57 @@ public class RouteChoiceGenerator
 
     // Squared distance from a cell to the nearest cell of a route, looked up in buckets as big as spreadCells
     // (anything further than that is "far enough", float.MaxValue)
-    readonly Dictionary<List<Vector2Int>, Dictionary<long, List<Vector2Int>>> bucketed = new Dictionary<List<Vector2Int>, Dictionary<long, List<Vector2Int>>>();
+    class Buckets
+    {
+        public int size, across, down;
+        public int[] start;       // per bucket, where its cells begin in x and y
+        public int[] x, y;
+    }
+    readonly Dictionary<List<Vector2Int>, Buckets> bucketed = new Dictionary<List<Vector2Int>, Buckets>();
+    List<Vector2Int> lastRoute;   // the route asked about last, and its buckets
+    Buckets lastBuckets;
+
+    Buckets BucketsOf(List<Vector2Int> route, int size)
+    {
+        var b = new Buckets { size = size, across = width / size + 1, down = height / size + 1 };
+        b.start = new int[b.across * b.down + 1];
+        b.x = new int[route.Count];
+        b.y = new int[route.Count];
+        foreach (Vector2Int c in route) b.start[c.y / size * b.across + c.x / size + 1]++;
+        for (int i = 1; i < b.start.Length; i++) b.start[i] += b.start[i - 1];
+        int[] at = (int[])b.start.Clone();
+        foreach (Vector2Int c in route)
+        {
+            int k = at[c.y / size * b.across + c.x / size]++;
+            b.x[k] = c.x;
+            b.y[k] = c.y;
+        }
+        return b;
+    }
 
     float NearbySquared(Vector2Int c, List<Vector2Int> route)
     {
-        int size = Mathf.Max(1, Mathf.CeilToInt(spreadCells));
-        if (!bucketed.TryGetValue(route, out Dictionary<long, List<Vector2Int>> buckets))
+        if (route != lastRoute)
         {
-            buckets = new Dictionary<long, List<Vector2Int>>();
-            foreach (Vector2Int r in route)
-            {
-                long key = Key(Floor(r.x, size), Floor(r.y, size));
-                if (!buckets.TryGetValue(key, out List<Vector2Int> list)) buckets[key] = list = new List<Vector2Int>();
-                list.Add(r);
-            }
-            bucketed[route] = buckets;
+            if (!bucketed.TryGetValue(route, out Buckets made)) bucketed[route] = made = BucketsOf(route, Mathf.Max(1, Mathf.CeilToInt(spreadCells)));
+            lastRoute = route;
+            lastBuckets = made;
         }
-        int bx = Floor(c.x, size), by = Floor(c.y, size);
-        float best = float.MaxValue;
-        for (int dy = -1; dy <= 1; dy++)
+        Buckets b = lastBuckets;
+        int bx = c.x / b.size, by = c.y / b.size, best = int.MaxValue;
+        int x1 = Mathf.Min(b.across - 1, bx + 1), y1 = Mathf.Min(b.down - 1, by + 1);
+        for (int y = Mathf.Max(0, by - 1); y <= y1; y++)
         {
-            for (int dx = -1; dx <= 1; dx++)
+            // (the buckets of a row lie one after the other)
+            int until = b.start[y * b.across + x1 + 1];
+            for (int k = b.start[y * b.across + Mathf.Max(0, bx - 1)]; k < until; k++)
             {
-                if (!buckets.TryGetValue(Key(bx + dx, by + dy), out List<Vector2Int> list)) continue;
-                foreach (Vector2Int o in list) best = Mathf.Min(best, (o - c).sqrMagnitude);
+                int dx = b.x[k] - c.x, dy = b.y[k] - c.y, d = dx * dx + dy * dy;
+                if (d < best) best = d;
             }
         }
-        return best;
+        return best == int.MaxValue ? float.MaxValue : best;
     }
-
-    static int Floor(int v, int size) => v >= 0 ? v / size : (v - size + 1) / size;
-    static long Key(int x, int y) => ((long)x << 32) ^ (uint)y;
 
     // Squared distance from a cell to the nearest cell of a route; stops early once within "enough"
     static int NearestSquared(Vector2Int c, List<Vector2Int> route, int enough)
@@ -1913,15 +2007,22 @@ public class RouteChoiceGenerator
             viaState = null;
             fromStart = new float[cellCount]; toGoal = new float[cellCount];
             backToStart = new int[cellCount]; onToGoal = new int[cellCount];
-            Tree(from, false, fromStart, backToStart);
-            Tree(to, true, toGoal, onToGoal);
+            GraphTree(to, true, toGoal, onToGoal, from.y * width + from.x);
+            GraphTree(from, false, fromStart, backToStart, -1, toGoal, Farthest(toGoal[from.y * width + from.x]));
+            guide = toGoal;
+            guideGoal = to;
             return;
         }
         float[] forward = new float[2 * cellCount], backward = new float[2 * cellCount];
         backToStart = new int[2 * cellCount];
         onToGoal = new int[2 * cellCount];
-        LevelTree(from, false, forward, backToStart);
-        LevelTree(to, true, backward, onToGoal);
+        // The start counts as reached on the level the runner stands on there
+        int start = from.y * width + from.x;
+        if (wayCell[start]) start += levels.StartLevel(from.x + levelOffset.x, from.y + levelOffset.y) * cellCount;
+        GraphTree(to, true, backward, onToGoal, start);
+        GraphTree(from, false, forward, backToStart, -1, backward, Farthest(backward[start]));
+        guide = backward;
+        guideGoal = to;
         fromStart = new float[cellCount];
         toGoal = new float[cellCount];
         viaState = new int[cellCount];
@@ -1979,80 +2080,212 @@ public class RouteChoiceGenerator
         return true;
     }
 
-    // Tree over the states (cell, level). Forward from the start on the level it stands on; backward from the goal on
-    // either level, stepping back from a state to every state that steps into it.
-    void LevelTree(Vector2Int root, bool backwards, float[] cost, int[] next)
+    // ---- The window as a graph (2026-12-22, Anders: the extreme courses take too long to make) ----
+    // The searches of one leg (two trees over the whole window, then up to a hundred with parts closed off) all asked the
+    // same things about the same steps: closed cells, corners, walls, slopes and, near tunnels, the levels. Each step's
+    // cost and what it does to the level is worked out once here. A search with parts closed off or slowed down gives
+    // each cell a factor (1: as it is, infinite: closed).
+    float[] edge;       // cell * 8 + direction: the cost of that step, infinite when it cannot be taken
+    byte[] onLevel;     // the same step by level: bit 0 it can be taken from level 0, bit 1 it ends on level 1 then;
+                        // bits 2 and 3 the same from level 1. Null without levels
+    float[] guide;      // the fastest time from every state to guideGoal with nothing closed (Trees)
+    Vector2Int guideGoal;
+
+    void BuildGraph()
+    {
+        if (edge != null) return;
+        int cellCount = width * height;
+        edge = new float[cellCount * 8];
+        float least = float.PositiveInfinity;
+        if (levels != null) onLevel = new byte[cellCount * 8];
+        for (int cy = 0; cy < height; cy++)
+        {
+            for (int cx = 0; cx < width; cx++)
+            {
+                int cell = cy * width + cx, at = cell * 8;
+                int walls = steps != null ? steps.BlockedSteps(cx + stepOffset.x, cy + stepOffset.y) : 0;
+                for (int d = 0; d < 8; d++)
+                {
+                    edge[at + d] = float.PositiveInfinity;
+                    int nx = cx + DirX[d], ny = cy + DirY[d];
+                    if (nx < 0 || ny < 0 || nx >= width || ny >= height || (walls & (1 << d)) != 0) continue;
+                    float cellSpeed = speed[ny, nx];
+                    if (cellSpeed <= 0.01f) continue;
+                    // No cutting a corner past a closed cell (a fence drawn diagonally across the grid), as AStarPathfinder
+                    bool diagonal = (d & 1) != 0;
+                    if (diagonal && (speed[cy, nx] <= 0.01f || speed[ny, cx] <= 0.01f)) continue;
+                    float slope = slopes[d] != null ? slopes[d][cy + slopeAt.y, cx + slopeAt.x] : 1f;
+                    if (slope <= 0f) continue;
+                    if (levels != null)
+                    {
+                        int bits = 0;
+                        if (LevelStep(cx, cy, 0, nx, ny, out int to0)) bits |= 1 | (to0 << 1);
+                        if (LevelStep(cx, cy, 1, nx, ny, out int to1)) bits |= 4 | (to1 << 3);
+                        if (bits == 0) continue;
+                        onLevel[at + d] = (byte)bits;
+                    }
+                    float perCell = 1f / cellSpeed / slope;
+                    if (perCell < least) least = perCell;
+                    edge[at + d] = (diagonal ? 1.414f : 1f) / cellSpeed / slope;
+                }
+            }
+        }
+        leastCost = float.IsPositiveInfinity(least) ? 1f : least * 0.9999f;
+    }
+
+    // Dijkstra over the graph: the fastest time from the root to every state (a cell, and with levels cell + cellCount on
+    // a tunnel or a bridge) or, backwards, from every state to the root (on either level), and the next one on the way.
+    // stopState: once it is reached, only what lies within Farthest of its time is searched. rest and limit: a state is
+    // left out when its time and rest (the time from there on) are more than limit together.
+    void GraphTree(Vector2Int root, bool backwards, float[] cost, int[] next, int stopState = -1, float[] rest = null, float limit = float.PositiveInfinity)
     {
         int cellCount = width * height;
         for (int i = 0; i < cost.Length; i++) { cost[i] = float.PositiveInfinity; next[i] = -1; }
         bool[] done = new bool[cost.Length];
         int rootCell = root.y * width + root.x;
+        bool twoLevels = onLevel != null;
+        float farthest = float.PositiveInfinity;
         heapCount = 0;
-        if (!backwards)
-        {
-            int rootLevel = wayCell[rootCell] ? levels.StartLevel(root.x + levelOffset.x, root.y + levelOffset.y) : 0;
-            cost[rootCell + rootLevel * cellCount] = 0f;
-            Push(rootCell + rootLevel * cellCount, 0f);
-        }
-        else
-        {
-            cost[rootCell] = 0f;
-            Push(rootCell, 0f);
-            if (wayCell[rootCell]) { cost[rootCell + cellCount] = 0f; Push(rootCell + cellCount, 0f); }
-        }
+        int first = rootCell;
+        if (twoLevels && !backwards && wayCell[rootCell]) first += levels.StartLevel(root.x + levelOffset.x, root.y + levelOffset.y) * cellCount;
+        cost[first] = 0f;
+        Push(first, 0f);
+        if (twoLevels && backwards && wayCell[rootCell]) { cost[rootCell + cellCount] = 0f; Push(rootCell + cellCount, 0f); }
         while (heapCount > 0)
         {
             int current = Pop();
             if (done[current]) continue;
+            float so = cost[current];
+            if (so > farthest) break;
             done[current] = true;
             int level = current >= cellCount ? 1 : 0;
             int cell = current - level * cellCount;
             int cx = cell % width, cy = cell / width;
+            if (current == stopState) { farthest = Mathf.Min(farthest, Farthest(so)); stopState = -1; }
             for (int d = 0; d < 8; d++)
             {
                 int nx = cx + DirX[d], ny = cy + DirY[d];
                 if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
                 int otherCell = ny * width + nx;
-                if (speed[ny, nx] <= 0.01f) continue;
-                // No cutting a corner past a closed cell (a fence drawn diagonally across the grid), as AStarPathfinder
-                if (DirX[d] != 0 && DirY[d] != 0 && (speed[cy, nx] <= 0.01f || speed[ny, cx] <= 0.01f)) continue;
-                if (WallBetween(cx, cy, nx, ny)) continue;
-                float step = (DirX[d] != 0 && DirY[d] != 0) ? 1.414f : 1f;
+                // Forward current -> other, backwards other -> current (in the opposite direction)
+                int step = backwards ? otherCell * 8 + ((d + 4) & 7) : cell * 8 + d;
+                float c = edge[step];
+                if (float.IsPositiveInfinity(c)) continue;
+                if (backwards && speed[ny, nx] <= 0.01f) continue;
+                float total = so + c;
+                if (!twoLevels)
+                {
+                    if (done[otherCell] || total >= cost[otherCell] || (rest != null && total + rest[otherCell] > limit)) continue;
+                    cost[otherCell] = total;
+                    next[otherCell] = current;
+                    Push(otherCell, total);
+                    continue;
+                }
+                int bits = onLevel[step];
                 if (!backwards)
                 {
-                    // current -> other
-                    if (!LevelStep(cx, cy, level, nx, ny, out int nextLevel)) continue;
-                    float slope = slopes[d] != null ? slopes[d][cy, cx] : 1f;
-                    if (slope <= 0f) continue;
-                    int other = otherCell + nextLevel * cellCount;
-                    if (done[other]) continue;
-                    float total = cost[current] + step / speed[ny, nx] / slope;
-                    if (total >= cost[other]) continue;
+                    bits >>= 2 * level;
+                    if ((bits & 1) == 0) continue;
+                    int other = otherCell + ((bits >> 1) & 1) * cellCount;
+                    if (done[other] || total >= cost[other] || (rest != null && total + rest[other] > limit)) continue;
+                    cost[other] = total;
+                    next[other] = current;
+                    Push(other, total);
+                    continue;
+                }
+                for (int otherLevel = 0; otherLevel <= (wayCell[otherCell] ? 1 : 0); otherLevel++)
+                {
+                    int b = bits >> (2 * otherLevel);
+                    if ((b & 1) == 0 || ((b >> 1) & 1) != level) continue;
+                    int other = otherCell + otherLevel * cellCount;
+                    if (done[other] || total >= cost[other]) continue;
                     cost[other] = total;
                     next[other] = current;
                     Push(other, total);
                 }
-                else
-                {
-                    // other -> current, in the opposite direction, from either level there
-                    int back = (d + 4) % 8;
-                    float slope = slopes[back] != null ? slopes[back][ny, nx] : 1f;
-                    if (slope <= 0f) continue;
-                    float c = step / Mathf.Max(0.01f, speed[cy, cx]) / slope;
-                    for (int otherLevel = 0; otherLevel <= (wayCell[otherCell] ? 1 : 0); otherLevel++)
-                    {
-                        if (!LevelStep(nx, ny, otherLevel, cx, cy, out int arrives) || arrives != level) continue;
-                        int other = otherCell + otherLevel * cellCount;
-                        if (done[other]) continue;
-                        float total = cost[current] + c;
-                        if (total >= cost[other]) continue;
-                        cost[other] = total;
-                        next[other] = current;
-                        Push(other, total);
-                    }
-                }
             }
         }
+    }
+
+    // The longest way (as search cost) that can matter on a leg whose fastest way costs best: the slowest choice there
+    // may be (see limit in BlockParts), and some more because its line is made straight
+    float Farthest(float best) =>
+        (best * MaxSlower * OtherSideSlower + 3f * baseSpeed / Mathf.Max(1e-6f, cellSize * gameSecondsPerSecond)) * 1.15f;
+
+    // The estimate for searches to this goal
+    void GuideTo(Vector2Int goal)
+    {
+        int states = levels != null ? 2 * width * height : width * height;
+        guide = new float[states];
+        GraphTree(goal, true, guide, new int[states]);
+        guideGoal = goal;
+    }
+
+    // The fastest path over the graph (A*), each cell's cost times its factor; null when there is none or it costs more
+    // than limit. Towards guideGoal the estimate is the fastest time with nothing closed: with cells closed or slowed
+    // it can only take longer, so it never overshoots, and the search goes straight to where the way has to turn off.
+    List<Vector2Int> GraphPath(Vector2Int start, Vector2Int goal, float[] factor, float limit)
+    {
+        search++;
+        int cellCount = width * height;
+        int goalCell = goal.y * width + goal.x;
+        bool twoLevels = onLevel != null;
+        float[] toGoal = guide != null && goal == guideGoal ? guide : null;
+        int first = start.y * width + start.x;
+        if (twoLevels && wayCell[first]) first += levels.StartLevel(start.x + levelOffset.x, start.y + levelOffset.y) * cellCount;
+        heapCount = 0;
+        gScore[first] = 0f;
+        cameFrom[first] = -1;
+        closed[first] = -search; // negative: seen in this search, not finished
+        Push(first, 0f);
+        while (heapCount > 0)
+        {
+            int current = Pop();
+            if (closed[current] == search) continue;
+            closed[current] = search;
+            int level = current >= cellCount ? 1 : 0;
+            int cell = current - level * cellCount;
+            int cx = cell % width, cy = cell / width;
+            if (cell == goalCell)
+            {
+                List<Vector2Int> path = new List<Vector2Int>();
+                for (int c = current; c >= 0; c = cameFrom[c]) { int k = c >= cellCount ? c - cellCount : c; path.Add(new Vector2Int(k % width, k / width)); }
+                path.Reverse();
+                return path;
+            }
+            float g = gScore[current];
+            for (int d = 0; d < 8; d++)
+            {
+                float c = edge[cell * 8 + d];
+                if (float.IsPositiveInfinity(c)) continue;   // (off the window too)
+                int nx = cx + DirX[d], ny = cy + DirY[d];
+                int nextCell = ny * width + nx;
+                if (factor != null)
+                {
+                    float f = factor[nextCell];
+                    if (float.IsPositiveInfinity(f)) continue;
+                    if ((d & 1) != 0 && (float.IsPositiveInfinity(factor[cy * width + nx]) || float.IsPositiveInfinity(factor[ny * width + cx]))) continue;
+                    c *= f;
+                }
+                int next = nextCell;
+                if (twoLevels)
+                {
+                    int bits = onLevel[cell * 8 + d] >> (2 * level);
+                    if ((bits & 1) == 0) continue;
+                    next += ((bits >> 1) & 1) * cellCount;
+                }
+                if (closed[next] == search) continue;
+                float cost = g + c;
+                if (closed[next] == -search && cost >= gScore[next]) continue;
+                float estimate = toGoal != null ? toGoal[next] : Estimate(nx, ny, goal);
+                if (cost + estimate > limit || float.IsPositiveInfinity(estimate)) continue;
+                closed[next] = -search;
+                gScore[next] = cost;
+                cameFrom[next] = current;
+                Push(next, cost + estimate);
+            }
+        }
+        return null;
     }
 
     // Dijkstra over the whole window: the fastest time from the root to every cell (or, backwards, from every cell
@@ -2085,7 +2318,7 @@ public class RouteChoiceGenerator
                 if (!backwards)
                 {
                     // current -> other
-                    float slope = slopes[d] != null ? slopes[d][cy, cx] : 1f;
+                    float slope = slopes[d] != null ? slopes[d][cy + slopeAt.y, cx + slopeAt.x] : 1f;
                     if (slope <= 0f) continue;
                     c = step / speed[ny, nx] / slope;
                 }
@@ -2093,7 +2326,7 @@ public class RouteChoiceGenerator
                 {
                     // other -> current, in the opposite direction
                     int back = (d + 4) % 8;
-                    float slope = slopes[back] != null ? slopes[back][ny, nx] : 1f;
+                    float slope = slopes[back] != null ? slopes[back][ny + slopeAt.y, nx + slopeAt.x] : 1f;
                     if (slope <= 0f) continue;
                     c = step / Mathf.Max(0.01f, speed[cy, cx]) / slope;
                 }
@@ -2120,7 +2353,8 @@ public class RouteChoiceGenerator
         float back = own;
         while (b < route.Count - 1 && own - back < reach / 2f) { own += StepCost(route[b], route[b + 1]); b++; }
         if (b - a < 2) return true;
-        List<Vector2Int> shortcut = Path(route[a], route[b]);
+        // (only a way quicker than this one counts, so the search need go no further)
+        List<Vector2Int> shortcut = GraphPath(route[a], route[b], null, own);
         if (shortcut == null) return true;
         float fastest = 0f;
         for (int i = 0; i + 1 < shortcut.Count; i++) fastest += StepCost(shortcut[i], shortcut[i + 1]);
@@ -2134,7 +2368,7 @@ public class RouteChoiceGenerator
         int d = 0;
         for (int k = 0; k < 8; k++) if (DirX[k] == dx && DirY[k] == dy) { d = k; break; }
         float step = (dx != 0 && dy != 0) ? 1.414f : 1f;
-        float slope = slopes[d] != null ? slopes[d][p.y, p.x] : 1f;
+        float slope = slopes[d] != null ? slopes[d][p.y + slopeAt.y, p.x + slopeAt.x] : 1f;
         if (slope <= 0f || speed[q.y, q.x] <= 0.01f) return 1000f;
         return step / speed[q.y, q.x] / slope;
     }
@@ -2156,21 +2390,31 @@ public class RouteChoiceGenerator
     // Marks the cells round a route
     void Cover(bool[] covered, List<Vector2Int> route, int radius)
     {
-        int r2 = radius * radius;
+        int[] half = Disc(radius);
         foreach (Vector2Int c in route)
         {
             for (int dy = -radius; dy <= radius; dy++)
             {
                 int y = c.y + dy;
                 if (y < 0 || y >= height) continue;
-                for (int dx = -radius; dx <= radius; dx++)
-                {
-                    int x = c.x + dx;
-                    if (x < 0 || x >= width || dx * dx + dy * dy > r2) continue;
-                    covered[y * width + x] = true;
-                }
+                int w = half[dy < 0 ? -dy : dy];
+                int from = y * width + Mathf.Max(0, c.x - w), until = y * width + Mathf.Min(width - 1, c.x + w);
+                for (int i = from; i <= until; i++) covered[i] = true;
             }
         }
+    }
+
+    // How far a disc of this radius reaches to each side, by the distance up or down from its middle
+    static int[] Disc(int radius)
+    {
+        int[] half = new int[radius + 1];
+        for (int dy = 0; dy <= radius; dy++)
+        {
+            int w = 0;
+            while ((w + 1) * (w + 1) + dy * dy <= radius * radius) w++;
+            half[dy] = w;
+        }
+        return half;
     }
 
     // ---- A* ----
@@ -2190,6 +2434,7 @@ public class RouteChoiceGenerator
         grid = grid ?? speed;
         if (start.x < 0 || start.y < 0 || start.x >= width || start.y >= height) return null;
         if (goal.x < 0 || goal.y < 0 || goal.x >= width || goal.y >= height) return null;
+        if (edge != null && grid == speed) return GraphPath(start, goal, null, float.PositiveInfinity);
         if (levels != null) return PathOnLevels(start, goal, grid);
         search++;
         int startIndex = start.y * width + start.x;
@@ -2224,7 +2469,7 @@ public class RouteChoiceGenerator
                 if (WallBetween(cx, cy, nx, ny)) continue;
                 int next = ny * width + nx;
                 if (closed[next] == search) continue;
-                float slope = slopes[d] != null ? slopes[d][cy, cx] : 1f;
+                float slope = slopes[d] != null ? slopes[d][cy + slopeAt.y, cx + slopeAt.x] : 1f;
                 if (slope <= 0f) continue;
                 float cost = g + ((DirX[d] != 0 && DirY[d] != 0) ? 1.414f : 1f) / cellSpeed / slope;
                 if (closed[next] == -search && cost >= gScore[next]) continue;
@@ -2278,7 +2523,7 @@ public class RouteChoiceGenerator
                 if (!LevelStep(cx, cy, level, nx, ny, out int nextLevel)) continue;
                 int next = ny * width + nx + nextLevel * cellCount;
                 if (closed[next] == search) continue;
-                float slope = slopes[d] != null ? slopes[d][cy, cx] : 1f;
+                float slope = slopes[d] != null ? slopes[d][cy + slopeAt.y, cx + slopeAt.x] : 1f;
                 if (slope <= 0f) continue;
                 float cost = g + ((DirX[d] != 0 && DirY[d] != 0) ? 1.414f : 1f) / cellSpeed / slope;
                 if (closed[next] == -search && cost >= gScore[next]) continue;
@@ -2296,19 +2541,9 @@ public class RouteChoiceGenerator
     {
         int dx = Mathf.Abs(x - goal.x), dy = Mathf.Abs(y - goal.y);
         int small = Mathf.Min(dx, dy), big = Mathf.Max(dx, dy);
-        float octile = (big - small + 1.414f * small) * leastCost;
-        // The fastest time to the goal on the open grid: with cells closed it can only take longer, so it is a far
-        // better estimate that still never overshoots (BlockParts in 2 m cells searched half the window each time)
-        if (guide != null && goal == guideGoal)
-        {
-            float g = guide[y * width + x];
-            if (!float.IsInfinity(g) && g > octile) return g;
-        }
-        return octile;
+        if (leastCost <= 0f) leastCost = LeastCost();
+        return (big - small + 1.414f * small) * leastCost;
     }
-
-    float[] guide;          // toGoal of the open grid while BlockParts searches, or null
-    Vector2Int guideGoal;
 
     void Push(int item, float key)
     {
@@ -2376,6 +2611,9 @@ public class RouteChoiceGenerator
             foreach (Vector2Int c in cells) line.Add(c);
             return line;
         }
+        // Where the runner stands in each cell: its middle, or beside the wall when a wall runs through it
+        Vector2[] spot = new Vector2[n];
+        for (int i = 0; i < n; i++) spot[i] = SpotIn(cells[i]);
         // The cost along the cell route, from its start
         float[] along = new float[n];
         // How many steps of the cell route touch impassable ground, up to each cell. A route the player drew over
@@ -2384,7 +2622,7 @@ public class RouteChoiceGenerator
         int[] blockedSteps = new int[n];
         for (int i = 1; i < n; i++)
         {
-            along[i] = along[i - 1] + LineCost(cells[i - 1], cells[i], out _);
+            along[i] = along[i - 1] + LineCost(spot[i - 1], spot[i], out _);
             // Counted on the grid step itself: the samples of LineCost can pass through a third cell beside a
             // diagonal step and find a wall there that the step does not cross. Then a route found by the search
             // looked as if it went over a wall already, and its straight pieces were let over real walls (ML test,
@@ -2403,19 +2641,19 @@ public class RouteChoiceGenerator
 
         // Straight pieces, as long as they are no slower than the cells they replace
         int reach = Mathf.Clamp(Mathf.RoundToInt(LookAheadMeters / cellMeters), 8, 80);
-        line.Add(cells[0]);
+        line.Add(spot[0]);
         int at = 0;
         while (at < n - 1)
         {
             int best = at + 1, misses = 0;
             for (int j = at + 2; j < n && j <= at + reach; j++)
             {
-                float cost = LineCost(cells[at], cells[j], out bool blocked);
+                float cost = LineCost(spot[at], spot[j], out bool blocked);
                 bool allowed = (!blocked || blockedSteps[j] > blockedSteps[at]) && OneLevel(level, at, j);
                 if (allowed && cost <= (along[j] - along[at]) * straightSlack + 0.0001f) { best = j; misses = 0; }
                 else if (++misses > 6) break;
             }
-            line.Add(cells[best]);
+            line.Add(spot[best]);
             at = best;
         }
 
@@ -2458,6 +2696,123 @@ public class RouteChoiceGenerator
         }
         round.Add(line[line.Count - 1]);
         return round;
+    }
+
+    // Where the runner stands in a cell of this window (cell middles on whole numbers)
+    Vector2 SpotIn(Vector2Int c) => steps != null ? c + steps.Offset(c.x + stepOffset.x, c.y + stepOffset.y) : (Vector2)c;
+
+    // From this window's coordinates to the walls' (the whole grid, cells spanning x .. x + 1)
+    Vector2 OnWalls(Vector2 p) => new Vector2(p.x + stepOffset.x + 0.5f, p.y + stepOffset.y + 0.5f);
+
+    bool OverWall(Vector2 a, Vector2 b) => walls != null && walls.Crosses(OnWalls(a), OnWalls(b));
+
+    // Whether a line that goes from one cell to the next goes over a wall there. Where the walls are known as they are
+    // drawn, OverWall says that: the step between the two cells' spots may cross a wall's end that the line passes beside.
+    // Then only a step closed for another reason (a tag line tied to a wall, the edge of a level) counts here
+    bool ShutBetween(int cx, int cy, int nx, int ny)
+    {
+        if (!WallBetween(cx, cy, nx, ny)) return false;
+        if (walls == null || Mathf.Abs(cx - nx) > 1 || Mathf.Abs(cy - ny) > 1) return true;
+        return !OverWall(SpotIn(new Vector2Int(cx, cy)), SpotIn(new Vector2Int(nx, ny)));
+    }
+
+    // ---- Soft lines (2026-12-22, Anders: follow exactly how one has to run, softer lines, not so many straight strokes) ----
+    // The line of a finished route as a runner takes it: evenly spaced points that are pulled towards the middle of their
+    // neighbours again and again, which rounds every bend, and pushed off the walls. A point only moves where the line
+    // still crosses no wall and no closed ground, onto ground that is as quick, and at most SoftReachMeters from where it was.
+    const float SoftStepCells = 0.5f;
+    const int SoftRounds = 36, SoftLastRounds = 10;   // (the last ones without the push from the walls, for an even curve)
+    const float SoftReachMeters = 3f;
+    const float WallRoomMeters = 1.4f;       // kept to a wall where there is room for it
+
+    List<Vector2> Soften(List<Vector2> line)
+    {
+        if (walls == null || line == null || line.Count < 3) return line;
+        var p = new List<Vector2> { line[0] };
+        for (int i = 0; i + 1 < line.Count; i++)
+        {
+            int pieces = Mathf.Max(1, Mathf.RoundToInt(Vector2.Distance(line[i], line[i + 1]) / SoftStepCells));
+            for (int k = 1; k <= pieces; k++) p.Add(Vector2.Lerp(line[i], line[i + 1], (float)k / pieces));
+        }
+        int n = p.Count;
+        Vector2[] was = p.ToArray();
+        float reach2 = (SoftReachMeters / cellMeters) * (SoftReachMeters / cellMeters), room = WallRoomMeters / cellMeters;
+        // In a tunnel or on a bridge the line stays as it is
+        bool[] still = new bool[n];
+        for (int i = 0; i < n; i++) still[i] = i == 0 || i == n - 1 || NearWay(p[i]);
+        // Only where something moved in the round before is there anything to do in the next
+        int[] movedIn = new int[n];
+        for (int round = 0; round < SoftRounds; round++)
+        {
+            bool moved = false, fresh = round == 0 || round == SoftRounds - SoftLastRounds;
+            for (int i = 1; i < n - 1; i++)
+            {
+                if (still[i] || (!fresh && movedIn[i - 1] < round && movedIn[i] < round && movedIn[i + 1] < round)) continue;
+                Vector2 to = (p[i - 1] + p[i + 1]) * 0.25f + p[i] * 0.5f;
+                if (round < SoftRounds - SoftLastRounds && walls.Nearest(OnWalls(p[i]), room, out Vector2 wall))
+                {
+                    Vector2 off = OnWalls(p[i]) - wall;
+                    float d = off.magnitude;
+                    if (d > 1e-4f) to += off / d * (0.5f * (room - d));
+                }
+                if ((to - p[i]).sqrMagnitude < 0.0004f || (to - was[i]).sqrMagnitude > reach2) continue;
+                int x = Mathf.RoundToInt(to.x), y = Mathf.RoundToInt(to.y), ox = Mathf.RoundToInt(p[i].x), oy = Mathf.RoundToInt(p[i].y);
+                if (x < 0 || y < 0 || x >= width || y >= height || speed[y, x] <= 0.01f) continue;
+                if (speed[y, x] < speed[oy, ox] * 0.95f) continue;
+                LineCost(p[i - 1], to, out bool before);
+                LineCost(to, p[i + 1], out bool after);
+                if (before || after) continue;
+                p[i] = to;
+                movedIn[i] = round + 1;
+                moved = true;
+            }
+            if (!moved && round < SoftRounds - SoftLastRounds) round = SoftRounds - SoftLastRounds - 1;
+            else if (!moved) break;
+        }
+        // Points on a straight piece are left out again
+        var soft = new List<Vector2> { p[0] };
+        int last = 0;
+        for (int i = 1; i < n; i++)
+        {
+            bool straight = i + 1 < n && i + 1 - last <= 16;
+            for (int k = last + 1; k <= i && straight; k++) straight = OffLine(p[k], p[last], p[i + 1]) < 0.03f;
+            if (straight)
+            {
+                LineCost(p[last], p[i + 1], out bool blocked);
+                if (!blocked) continue;
+            }
+            soft.Add(p[i]);
+            last = i;
+        }
+        return soft;
+    }
+
+    static float OffLine(Vector2 p, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        float length = ab.magnitude;
+        return length < 1e-5f ? Vector2.Distance(p, a) : Mathf.Abs(ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / length;
+    }
+
+    // Whether a cell of a tunnel or a bridge is at the point or next to it
+    bool NearWay(Vector2 p)
+    {
+        if (wayCell == null) return false;
+        int cx = Mathf.RoundToInt(p.x), cy = Mathf.RoundToInt(p.y);
+        for (int y = Mathf.Max(0, cy - 1); y <= cy + 1 && y < height; y++)
+            for (int x = Mathf.Max(0, cx - 1); x <= cx + 1 && x < width; x++)
+                if (wayCell[y * width + x]) return true;
+        return false;
+    }
+
+    // The choice with its line soft, and its time and length along that line
+    void Soften(RouteChoice choice)
+    {
+        List<Vector2> soft = Soften(choice.points);
+        if (soft == choice.points) return;
+        choice.points = soft;
+        choice.seconds = Seconds(soft, out choice.sharpestTurn);
+        choice.meters = Meters(soft);
     }
 
     // The level at each cell of a route (0 on the ground, 1 in a tunnel or on a bridge; 2 where either could be), or
@@ -2514,7 +2869,7 @@ public class RouteChoiceGenerator
         float cost = 0f;
         // The samples below are a third of a cell apart and can miss a wall that the line crosses between two of
         // them, near a cell's corner: every cell the line passes through is checked here
-        if (steps != null && CrossesWall(a, b))
+        if (steps != null && (CrossesWall(a, b) || OverWall(a, b)))
         {
             blocked = true;
             cost += 1f / BlockedSpeed;
@@ -2530,13 +2885,13 @@ public class RouteChoiceGenerator
             // A line that goes from one cell to the next only through their corners slips through a fence drawn
             // diagonally across the grid (its cells only touch at the corners): that counts as going over it
             else if (px != int.MinValue && ((x != px && y != py && (speed[py, x] <= 0.01f || speed[y, px] <= 0.01f))
-                                            || ((x != px || y != py) && WallBetween(px, py, x, y))))
+                                            || ((x != px || y != py) && ShutBetween(px, py, x, y))))
             {
                 blocked = true;
                 cellSpeed = BlockedSpeed;
             }
             else if (margin > 0f && !blocked && NearBlocked(p, margin)) blocked = true;
-            float slope = !flat && slopes[d] != null ? Mathf.Max(0.05f, slopes[d][y, x]) : 1f;
+            float slope = !flat && slopes[d] != null ? Mathf.Max(0.05f, slopes[d][y + slopeAt.y, x + slopeAt.x]) : 1f;
             cost += step / cellSpeed / slope;
             px = x;
             py = y;
@@ -2564,7 +2919,7 @@ public class RouteChoiceGenerator
             else { ny += sy; ty += dy; }
             if (tx > 1f + dx && ty > 1f + dy) break;
             if (nx < 0 || ny < 0 || nx >= width || ny >= height) return true;
-            if (WallBetween(x, y, nx, ny)) return true;
+            if (ShutBetween(x, y, nx, ny)) return true;
             x = nx;
             y = ny;
         }
@@ -2682,7 +3037,7 @@ public class RouteChoiceGenerator
             {
                 Vector2 p = line[i] + ab * ((float)s / steps);
                 int x = Mathf.Clamp(Mathf.RoundToInt(p.x), 0, width - 1), y = Mathf.Clamp(Mathf.RoundToInt(p.y), 0, height - 1);
-                float slope = slopes[d] != null ? Mathf.Max(0.05f, slopes[d][y, x]) : 1f;
+                float slope = slopes[d] != null ? Mathf.Max(0.05f, slopes[d][y + slopeAt.y, x + slopeAt.x]) : 1f;
                 pts.Add(p);
                 v.Add(baseSpeed * Mathf.Max(0.05f, speed[y, x]) * slope);
             }
