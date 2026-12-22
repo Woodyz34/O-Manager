@@ -53,6 +53,15 @@ public static class Tunnels
     // Underpass halls (FindHalls): each one's arcs in order round it, each the way round (map metres)
     static readonly Dictionary<string, List<List<Vector2[]>>> hallCache = new Dictionary<string, List<List<Vector2[]>>>();
 
+    // After a map has been built again (its objects may have changed)
+    public static void Forget(string linesPath)
+    {
+        cache.Remove(linesPath);
+        tagCache.Remove(linesPath);
+        stairsCache.Remove(linesPath);
+        hallCache.Remove(linesPath);
+    }
+
     // gridName is "<package root>grid"; the map objects are in "<package root>lines"
     public static void Apply(string gridName, float[,] speed)
     {
