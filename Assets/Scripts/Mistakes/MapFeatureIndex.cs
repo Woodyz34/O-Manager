@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 // Everything on the map a runner can read itself in on (stones, knolls, paths, streams ...), in metres, for the
@@ -29,9 +27,11 @@ public static class MapFeatureIndex
 
     // Spatial hash, 25 m buckets
     const float Bucket = 25f;
-    static readonly Dictionary<long, List<int>> pointBuckets = new Dictionary<long, List<int>>();
-    static readonly Dictionary<long, List<int>> sampleBuckets = new Dictionary<long, List<int>>();
-    static readonly Dictionary<long, List<int>> areaBuckets = new Dictionary<long, List<int>>();
+    // A place in a bucket, with its position beside its number: a search looks at very many of them
+    struct Near { public Vector2 p; public int i; }
+    static readonly Dictionary<long, List<Near>> pointBuckets = new Dictionary<long, List<Near>>();
+    static readonly Dictionary<long, List<Near>> sampleBuckets = new Dictionary<long, List<Near>>();
+    static readonly Dictionary<long, List<Near>> areaBuckets = new Dictionary<long, List<Near>>();
     public const int LineGroupOffset = 10000;   // signature keys: points by group, lines by group + this
 
     // World position <-> metres (1 world unit = metresPerUnit metres, the grid's cell size times 100)
@@ -159,34 +159,34 @@ public static class MapFeatureIndex
     }
 
     // Runs in a background thread
-    public static void Build(List<byte[]> files, Mapping map, float mpu, float[,] speedGrid, float[,] heightGrid, byte[] kinds = null, int generation = -1)
+    public static void Build(List<MapFeatures> files, Mapping map, float mpu, float[,] speedGrid, float[,] heightGrid, byte[] kinds = null, int generation = -1)
     {
         if (generation >= 0 && generation != Generation) return;   // another map has been loaded since
         Ready = false;
         var pts = new List<Point>(); var smp = new List<Sample>();
         int lineId = 0;
-        foreach (byte[] data in files)
+        foreach (MapFeatures data in files)
         {
-            JObject geo;
-            using (var reader = new JsonTextReader(new StreamReader(new MemoryStream(data)))) geo = JObject.Load(reader);
-            foreach (var f in (JArray)geo["features"])
+            for (int f = 0; f < data.Count; f++)
             {
-                string type = f["geometry"]?["type"]?.ToString();
-                string layer = f["properties"]?["Layer"]?.ToString();
-                JArray c = f["geometry"]?["coordinates"] as JArray;
-                if (c == null) continue;
-                if (type == "Point" && Classify(layer, false, out int g, out float cl, out float _))
+                MapFeatures.Kind type = data.KindOf(f);
+                if ((type != MapFeatures.Kind.Point && type != MapFeatures.Kind.Line) || data.PartEnd(f) == data.FirstPart(f)) continue;
+                string layer = data.Layer(f);
+                int first0 = data.PartStart(data.FirstPart(f)), count = data.PartStart(data.PartEnd(f)) - first0;
+                if (type == MapFeatures.Kind.Point && Classify(layer, false, out int g, out float cl, out float _))
                 {
-                    pts.Add(new Point { p = map.ToMetres((float)c[0], (float)c[1], mpu), group = g, clarity = cl });
+                    Vector2 at = data.At(first0);
+                    pts.Add(new Point { p = map.ToMetres(at.x, at.y, mpu), group = g, clarity = cl });
                 }
-                else if (type == "LineString" && c.Count >= 2 && Classify(layer, true, out int lg, out float lc, out float see))
+                else if (type == MapFeatures.Kind.Line && count >= 2 && Classify(layer, true, out int lg, out float lc, out float see))
                 {
                     int id = lineId++;
-                    var corners = new List<Vector2>(c.Count);
+                    var corners = new List<Vector2>(count);
                     float length = 0f;
-                    for (int i = 0; i < c.Count; i++)
+                    for (int i = 0; i < count; i++)
                     {
-                        corners.Add(map.ToMetres((float)c[i][0], (float)c[i][1], mpu));
+                        Vector2 at = data.At(first0 + i);
+                        corners.Add(map.ToMetres(at.x, at.y, mpu));
                         if (i > 0) length += Vector2.Distance(corners[i - 1], corners[i]);
                     }
                     // A big cliff is something else than the many small ones
@@ -284,12 +284,18 @@ public static class MapFeatureIndex
                 if (sure || junction) { Sample q = smp[i]; q.roadSure = sure; q.junction = junction; smp[i] = q; }
             }
             // A junction with no other junction within 300 m: you know which one it is
+            // (looked for among the junctions only: every place on a line within 300 m took 6 s in the middle of Tranås)
+            var junctions = new List<Vector2>();
+            for (int i = 0; i < smp.Count; i++) if (smp[i].junction) junctions.Add(smp[i].p);
             for (int i = 0; i < smp.Count; i++)
             {
                 if (!smp[i].junction || smp[i].roadSure) continue;
-                QuerySamples(smp[i].p, 300f, near);
                 bool other = false;
-                foreach (int j in near) if (smp[j].junction && (smp[j].p - smp[i].p).sqrMagnitude > 40f * 40f) { other = true; break; }
+                foreach (Vector2 p in junctions)
+                {
+                    float d = (p - smp[i].p).sqrMagnitude;
+                    if (d > 40f * 40f && d <= 300f * 300f) { other = true; break; }
+                }
                 if (!other) { Sample q = smp[i]; q.roadSure = true; smp[i] = q; }
             }
             // A place on a line next to a house or a plot is one you can be sure of too
@@ -383,7 +389,7 @@ public static class MapFeatureIndex
     public static List<Zone> zones = new List<Zone>();
     public const int ZoneKeyOffset = 20000;   // signature keys of zones: this + the class
     static int[,] zoneOf;
-    static readonly Dictionary<long, List<int>> zoneBuckets = new Dictionary<long, List<int>>();
+    static readonly Dictionary<long, List<Near>> zoneBuckets = new Dictionary<long, List<Near>>();
 
     // Kinds that read as the same thing on the map (0 = nothing to read: forest, and closed ground which has its own rules)
     static int ZoneClass(byte kind)
@@ -525,7 +531,7 @@ public static class MapFeatureIndex
         zoneOf = id;
         Fill(zoneBuckets, zoneEdges.Count, i => zoneEdges[i].p);
     }
-    public static void QueryZones(Vector2 c, float r, List<int> result) => Query(zoneBuckets, i => zoneEdges[i].p, c, r, result);
+    public static void QueryZones(Vector2 c, float r, List<int> result) => Query(zoneBuckets, c, r, result);
     // The zone you stand in (0 = none)
     public static int ZoneAt(Vector2 m)
     {
@@ -717,18 +723,18 @@ public static class MapFeatureIndex
     }
 
     static long Key(int x, int y) => ((long)x << 32) ^ (uint)y;
-    static void Fill(Dictionary<long, List<int>> buckets, int n, Func<int, Vector2> pos)
+    static void Fill(Dictionary<long, List<Near>> buckets, int n, Func<int, Vector2> pos)
     {
         buckets.Clear();
         for (int i = 0; i < n; i++)
         {
             Vector2 p = pos(i);
             long k = Key(Mathf.FloorToInt(p.x / Bucket), Mathf.FloorToInt(p.y / Bucket));
-            if (!buckets.TryGetValue(k, out var list)) buckets[k] = list = new List<int>();
-            list.Add(i);
+            if (!buckets.TryGetValue(k, out var list)) buckets[k] = list = new List<Near>();
+            list.Add(new Near { p = p, i = i });
         }
     }
-    static void Query(Dictionary<long, List<int>> buckets, Func<int, Vector2> pos, Vector2 c, float r, List<int> result)
+    static void Query(Dictionary<long, List<Near>> buckets, Vector2 c, float r, List<int> result)
     {
         result.Clear();
         int x0 = Mathf.FloorToInt((c.x - r) / Bucket), x1 = Mathf.FloorToInt((c.x + r) / Bucket);
@@ -737,12 +743,15 @@ public static class MapFeatureIndex
         for (int x = x0; x <= x1; x++)
             for (int y = y0; y <= y1; y++)
                 if (buckets.TryGetValue(Key(x, y), out var list))
-                    foreach (int i in list)
-                        if ((pos(i) - c).sqrMagnitude <= r2) result.Add(i);
+                    foreach (Near n in list)
+                        {
+                        float dx = n.p.x - c.x, dy = n.p.y - c.y;
+                        if (dx * dx + dy * dy <= r2) result.Add(n.i);
+                    }
     }
-    public static void QueryPoints(Vector2 c, float r, List<int> result) => Query(pointBuckets, i => points[i].p, c, r, result);
-    public static void QuerySamples(Vector2 c, float r, List<int> result) => Query(sampleBuckets, i => samples[i].p, c, r, result);
-    public static void QueryAreas(Vector2 c, float r, List<int> result) => Query(areaBuckets, i => areas[i].p, c, r, result);
+    public static void QueryPoints(Vector2 c, float r, List<int> result) => Query(pointBuckets, c, r, result);
+    public static void QuerySamples(Vector2 c, float r, List<int> result) => Query(sampleBuckets, c, r, result);
+    public static void QueryAreas(Vector2 c, float r, List<int> result) => Query(areaBuckets, c, r, result);
 
     // ---- how easy the ground round a place is to read (clear, unique things within 40 m) ----
     static readonly Dictionary<long, float> readability = new Dictionary<long, float>();

@@ -2066,12 +2066,11 @@ public static class RunContourField
         var contours = new List<double[]>();
         var indexes = new List<double[]>();
         var forms = new List<double[]>();
-        foreach (var (code, xy, _, _) in Features(json))
+        foreach (var (code, xy, _, _) in Features(json, (code, name) => Major(code, "101", "102", "103")))
         {
-            if (code.Length < 3 || xy.Count < 4) continue;
+            if (xy.Length < 4) continue;
             string major = code.Substring(0, 3);
-            if (major != "101" && major != "102" && major != "103") continue;
-            (major == "103" ? forms : major == "102" ? indexes : contours).Add(xy.ToArray());
+            (major == "103" ? forms : major == "102" ? indexes : contours).Add(xy);
         }
         // A contour is often drawn as several lines (cut at a tick, a text or a cliff): joined end to end again, so a
         // ring round a knoll or a hollow is known as closed (2026-11-20, as ContourHeights does at the import). Index
@@ -2265,20 +2264,11 @@ public static class RunContourField
     {
         var list = new List<double[]>();
         if (linesJson != null)
-            foreach (var (code, xy, _, _) in Features(linesJson))
-            {
-                if (code.Length < 3 || xy.Count < 4) continue;
-                string major = code.Substring(0, 3);
-                if (major == "301" || major == "302" || major == "304" || major == "305" || major == "306" || major == "309")
-                    list.Add(xy.ToArray());
-            }
+            foreach (var (_, xy, _, _) in Features(linesJson, (code, name) => Major(code, "301", "302", "304", "305", "306", "309")))
+                if (xy.Length >= 4) list.Add(xy);
         if (pointsJson != null)
-            foreach (var (code, xy, _, _) in Features(pointsJson))
-            {
-                if (code.Length < 3 || xy.Count < 2) continue;
-                string major = code.Substring(0, 3);
-                if (major == "308" || major == "303" || major == "312") list.Add(new[] { xy[0], xy[1] });
-            }
+            foreach (var (_, xy, _, _) in Features(pointsJson, (code, name) => Major(code, "308", "303", "312")))
+                if (xy.Length >= 2) list.Add(new[] { xy[0], xy[1] });
         return list;
     }
 
@@ -2288,9 +2278,9 @@ public static class RunContourField
     {
         var list = new List<double[]>();
         if (json == null) return list;
-        foreach (var (code, xy, down, _) in Features(json))
+        foreach (var (code, xy, down, _) in Features(json, (code, name) => Major(code, "101", "102", "103")))
         {
-            if (code.Length < 6 || xy.Count < 2) continue;
+            if (code.Length < 6 || xy.Length < 2) continue;
             string major = code.Substring(0, 3);
             // Any point of the contour symbols is a tick: most maps number it 101.1 or 103.1, but some (Stora Stöeryd,
             // Ängaryd) draw it as a point of 101.0 itself, and those ticks were not read before (2026-11-22)
@@ -2308,8 +2298,8 @@ public static class RunContourField
     {
         var list = new List<double[]>();
         if (json == null) return list;
-        foreach (var (_, xy, _, name) in Features(json))
-            if (xy.Count >= 4 && SymbolRules.MultiLevelTag(name.ToLowerInvariant())) list.Add(xy.ToArray());
+        foreach (var (_, xy, _, _) in Features(json, (code, name) => SymbolRules.MultiLevelTag(name.ToLowerInvariant())))
+            if (xy.Length >= 4) list.Add(xy);
         return list;
     }
 
@@ -2318,59 +2308,45 @@ public static class RunContourField
     {
         var list = new List<double[]>();
         if (json == null) return list;
-        foreach (var (code, xy, _, _) in Features(json))
-            if (xy.Count >= 4 && code.StartsWith("515")) list.Add(xy.ToArray());
+        foreach (var (_, xy, _, _) in Features(json, (code, name) => code.StartsWith("515", StringComparison.Ordinal)))
+            if (xy.Length >= 4) list.Add(xy);
         return list;
     }
 
-    // Every feature's symbol number ("101000"), coordinates and symbol name, from the GeoJSON the import writes
-    static IEnumerable<(string code, List<double> xy, double[] down, string name)> Features(byte[] bytes)
+    static bool Major(string code, params string[] majors)
     {
-        string text = System.Text.Encoding.UTF8.GetString(bytes);
-        int at = 0;
-        while (true)
+        if (code.Length < 3) return false;
+        foreach (string m in majors) if (string.CompareOrdinal(code, 0, m, 0, 3) == 0) return true;
+        return false;
+    }
+
+    // The symbol number ("101000"), coordinates (x, y, x, y ...), way downhill (a slope tick's "Down", written by imports
+    // from 2026-11-23, else null) and symbol name of every feature whose number and name the caller wants, from the
+    // GeoJSON the import writes. The text is only read once (MapFeatures).
+    static IEnumerable<(string code, double[] xy, double[] down, string name)> Features(byte[] bytes, Func<string, string, bool> want)
+    {
+        MapFeatures features = MapFeatures.Of(bytes);
+        var codes = new string[features.LayerCount];    // null: not wanted
+        for (int i = 0; i < codes.Length; i++)
         {
-            at = text.IndexOf("\"Layer\":\"", at, StringComparison.Ordinal);
-            if (at < 0) yield break;
-            at += 9;
-            int stop = at;
-            while (stop < text.Length && text[stop] >= '0' && text[stop] <= '9') stop++;
-            string code = text.Substring(at, stop - at);
-            int quote = text.IndexOf('"', at);
-            string name = quote > at ? text.Substring(at, quote - at) : code;
-            int coords = text.IndexOf("\"coordinates\":", at, StringComparison.Ordinal);
-            if (coords < 0) yield break;
-            int next = text.IndexOf("\"Layer\":\"", at, StringComparison.Ordinal);
-            if (next >= 0 && coords > next) continue;
-            int end = next >= 0 ? next : text.Length;
-            // A tick's way downhill ("Down":[x, y], written by imports from 2026-11-23)
-            double[] down = null;
-            // Only looked for up to this feature's coordinates: searching the rest of the file for a "Down" that
-            // isn't there took minutes on a big map (Fossum, 40 MB of lines: 2026-11-25)
-            int d = text.IndexOf("\"Down\":[", at, coords - at, StringComparison.Ordinal);
-            if (d >= 0 && d < coords)
+            string name = features.LayerName(i);
+            int digits = 0;
+            while (digits < name.Length && name[digits] >= '0' && name[digits] <= '9') digits++;
+            string code = name.Substring(0, digits);
+            if (want(code, name)) codes[i] = code;
+        }
+        for (int f = 0; f < features.Count; f++)
+        {
+            string code = codes[features.LayerIndex(f)];
+            if (code == null) continue;
+            int from = features.PartStart(features.FirstPart(f)), to = features.PartStart(features.PartEnd(f));
+            var xy = new double[(to - from) * 2];
+            for (int i = from; i < to; i++)
             {
-                int close = text.IndexOf(']', d);
-                string[] parts = close > d ? text.Substring(d + 8, close - d - 8).Split(',') : new string[0];
-                if (parts.Length == 2 && double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double dx)
-                    && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double dy))
-                    down = new[] { dx, dy };
+                xy[(i - from) * 2] = features.X(i);
+                xy[(i - from) * 2 + 1] = features.Y(i);
             }
-            var xy = new List<double>();
-            int i = coords + 14;
-            while (i < end)
-            {
-                char ch = text[i];
-                if (ch == '-' || ch == '.' || (ch >= '0' && ch <= '9'))
-                {
-                    int s = i;
-                    while (i < end && (text[i] == '-' || text[i] == '.' || text[i] == 'e' || text[i] == 'E' || text[i] == '+' || (text[i] >= '0' && text[i] <= '9'))) i++;
-                    if (double.TryParse(text.Substring(s, i - s), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) xy.Add(v);
-                }
-                else i++;
-            }
-            at = end;
-            yield return (code, xy, down, name);
+            yield return (code, xy, features.Down(f), features.Layer(f));
         }
     }
 }
