@@ -296,8 +296,12 @@ public class ContestsPage : MonoBehaviour
         moneyText.transform.parent.gameObject.SetActive(Money.Instance != null);
     }
 
+    // The try is being used right now: closing the page here would lose it without a race
+    bool starting;
+
     public void Close()
     {
+        if (starting) return;
         Destroy(gameObject);
     }
 
@@ -776,7 +780,7 @@ public class ContestsPage : MonoBehaviour
                 while (!laying.IsCompleted)
                 {
                     await Task.Yield();
-                    if (this == null) return;
+                    if (this == null) { card.Close(); return; }
                     card.Set(AICoursePanel.DescribeProgress(progress, out float share), share);
                 }
                 courseJson = await laying;
@@ -786,7 +790,15 @@ public class ContestsPage : MonoBehaviour
 
             card = UIProgressCard.Show("Starting the contest...");
             card.Set("Asking Unity Cloud", 0.9f);
-            string startedJson = await ContestCloud.StartAsync(c.id, name, courseJson, ContestRun.AllMapIds());
+            starting = true;
+            string startedJson;
+            try { startedJson = await ContestCloud.StartAsync(c.id, name, courseJson, ContestRun.AllMapIds()); }
+            catch (ContestException e) when (!e.Message.StartsWith("You have already run"))
+            {
+                // The answer can get lost on the way although the cloud has used the try: then the race starts anyway
+                startedJson = await StartedAnyway(c.id);
+                if (string.IsNullOrEmpty(startedJson)) throw;
+            }
             CourseData started = ContestRun.ReadCourse(startedJson);
             if (this == null) { card.Close(); return; }
             string problem = started == null ? "The contest course could not be read. Update the game." : CourseLibrary.StartProblem(started);
@@ -802,8 +814,20 @@ public class ContestsPage : MonoBehaviour
             if (card != null) card.Close();
             UIToast.Show(e.Message);
             busy = false;
+            starting = false;
             if (this != null) Reload();
         }
+    }
+
+    // The course of a contest this player has just started, or null when the cloud knows of no start
+    static async Task<string> StartedAnyway(string id)
+    {
+        try
+        {
+            ContestInfo now = (await ContestCloud.StatusAsync()).Find(x => x.id == id);
+            return now != null && now.Started && !now.Done ? now.course : null;
+        }
+        catch (Exception) { return null; }
     }
 
     // ---- Leaderboard ----
