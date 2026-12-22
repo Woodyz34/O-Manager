@@ -25,6 +25,13 @@ public static class RoadsBesideLines
 
     static readonly Dictionary<string, List<Change>> cache = new Dictionary<string, List<Change>>();
 
+    // After a map has been built again (its objects may have changed)
+    public static void Forget(string linesPath)
+    {
+        foreach (string key in new List<string>(cache.Keys))
+            if (key.StartsWith(linesPath + "|", StringComparison.Ordinal)) cache.Remove(key);
+    }
+
     // gridName is "<package root>grid"; call after the speeds are final (slope model, passages)
     public static void Apply(string gridName, float[,] speed)
     {
