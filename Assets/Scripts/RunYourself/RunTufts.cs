@@ -28,6 +28,7 @@ public class RunTufts
     public class Set
     {
         public Matrix4x4[][] byMesh;
+        public float[][] rank;            // each plant's own number 0..1, by which they thin out with distance
         public int count;
         public RunTufts from;             // made for these copies (a set from before a change of graphics level is skipped)
     }
@@ -99,9 +100,9 @@ public class RunTufts
             which[t] = shape * Shades + k;
             counts[which[t]]++;
         }
-        var set = new Set { byMesh = new Matrix4x4[meshes.Length][], count = count, from = this };
+        var set = new Set { byMesh = new Matrix4x4[meshes.Length][], rank = new float[meshes.Length][], count = count, from = this };
         var fill = new int[meshes.Length];
-        for (int i = 0; i < meshes.Length; i++) if (counts[i] > 0) set.byMesh[i] = new Matrix4x4[counts[i]];
+        for (int i = 0; i < meshes.Length; i++) if (counts[i] > 0) { set.byMesh[i] = new Matrix4x4[counts[i]]; set.rank[i] = new float[counts[i]]; }
         for (int t = 0; t < count; t++)
         {
             int i = which[t];
@@ -117,6 +118,7 @@ public class RunTufts
             m.m10 = s * (c * gx - sn * gz); m.m12 = s * (sn * gx + c * gz);
             m.m03 = offset.x + x; m.m13 = offset.y + y; m.m23 = offset.z + z;
             m.m33 = 1f;
+            set.rank[i][fill[i]] = RunTrees.Rank(m.m03, m.m23);
             set.byMesh[i][fill[i]++] = m;
         }
         TvMesh.GiveFloats(records);
@@ -133,16 +135,28 @@ public class RunTufts
     int drawn;
     public int Drawn => drawn;
 
-    // A square's plants (toWorld: when the run world is moved from the scene's origin)
-    public void Add(Set set, Matrix4x4 toWorld, bool moved)
+    // A square's plants that are in the picture and not thinned out where they stand (toWorld: when the run world is moved
+    // from the scene's origin; px, pz: the runner; thin: as the shader's _TvThin)
+    public void Add(Set set, Matrix4x4 toWorld, bool moved, RunView view, float px, float pz, float reach, Vector4 thin)
     {
         if (set == null || set.from != this) return;
+        float reach2 = (reach + 1f) * (reach + 1f), all2 = thin.x * thin.x, perMetre = (1f - thin.z) / Mathf.Max(0.01f, thin.y - thin.x);
         for (int i = 0; i < set.byMesh.Length; i++)
         {
             Matrix4x4[] where = set.byMesh[i];
             if (where == null) continue;
-            if (!moved) lists[i].AddRange(where);
-            else foreach (Matrix4x4 m in where) lists[i].Add(toWorld * m);
+            List<Matrix4x4> l = lists[i];
+            float[] rank = set.rank[i];
+            for (int t = 0; t < where.Length; t++)
+            {
+                float x = where[t].m03, z = where[t].m23, dx = x - px, dz = z - pz, d2 = dx * dx + dz * dz;
+                if (d2 > reach2) continue;
+                // Past its share the shader would only fold it to a point (a little margin: the runner moves on)
+                if (d2 > all2 && !moved && rank[t] > Mathf.Max(thin.z, 1f - (Mathf.Sqrt(d2) - 1f - thin.x) * perMetre) + 0.05f) continue;
+                float y = where[t].m13, s = where[t].m11;
+                if (!view.Sees(x, y - 0.3f, y + 1.6f * s, z, 1.3f * s)) continue;
+                l.Add(moved ? toWorld * where[t] : where[t]);
+            }
         }
     }
 

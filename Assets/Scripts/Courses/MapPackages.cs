@@ -305,8 +305,11 @@ public static class MapPackages
         try
         {
             if (!Directory.Exists(LocalRoot)) return list;
+            RescueRebuilt();
             foreach (string folder in Directory.GetDirectories(LocalRoot))
             {
+                // Being built, or left over from a build that was cut off: the same map a second time
+                if (folder.EndsWith(RebuildSuffix) || folder.EndsWith(DownloadSuffix)) continue;
                 string json = Path.Combine(folder, "map.json");
                 if (!File.Exists(json)) continue;
                 try
@@ -331,6 +334,31 @@ public static class MapPackages
             Debug.LogWarning("MapPackages: could not list " + LocalRoot + ": " + e.Message);
         }
         return list;
+    }
+
+    // A map is built in a folder of its own beside the real one and then moved in
+    public const string RebuildSuffix = ".rebuild";      // an imported map being built again (MapUpdates)
+    public const string DownloadSuffix = ".download";    // another player's map being fetched (SharedMaps)
+
+    // The game was closed between taking the old folder away and moving the new one in (MapUpdates.SwapIn):
+    // the map is only in its .rebuild folder, so it is moved in now
+    static void RescueRebuilt()
+    {
+        foreach (string built in Directory.GetDirectories(LocalRoot, "*" + RebuildSuffix))
+        {
+            string folder = built.Substring(0, built.Length - RebuildSuffix.Length);
+            if (File.Exists(Path.Combine(folder, "map.json")) || !File.Exists(Path.Combine(built, "map.json"))) continue;
+            try
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                Directory.Move(built, folder);
+                Debug.Log("MapPackages: moved in " + folder + ", which was left half updated");
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("MapPackages: could not move in " + built + ": " + e.Message);
+            }
+        }
     }
 
     // ---- Saving ----
@@ -360,7 +388,7 @@ public static class MapPackages
         }
         string id = chars.ToString().Trim('-');
         if (id.Length == 0) id = "map";
-        if (id.Length > 40) id = id.Substring(0, 40);
+        if (id.Length > 40) id = id.Substring(0, 40).TrimEnd('-');
         return id;
     }
 

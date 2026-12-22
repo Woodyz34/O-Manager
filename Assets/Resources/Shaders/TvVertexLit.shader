@@ -18,6 +18,7 @@ Shader "O-Manager/TvVertexLit"
         _Surface ("Surface grain strength", Range(0,1)) = 0
         _FloorTex ("Forest floor", 2D) = "white" {}
         _Floor ("Forest floor strength", Range(0,1)) = 0
+        _ReliefFar ("Ground relief out to (m); 0 = none (Low)", Float) = 0
         _FogStart ("Fog start (m)", Float) = 45
         _FogEnd ("Fog end (m)", Float) = 230
         _Fade ("Cross-fade (1 = shown)", Float) = 1
@@ -48,6 +49,7 @@ Shader "O-Manager/TvVertexLit"
         half _Detail;
         sampler2D _FloorTex;
         half _Floor;
+        float _ReliefFar;
         half _Surface;
         // The TV's fog starts at 45 m and the sky takes over at 230 m; the run-yourself world sets its own (RunWorld)
         float _FogStart;
@@ -64,15 +66,26 @@ Shader "O-Manager/TvVertexLit"
             float tvDepth;
         };
 
+        struct SurfaceOutputTv
+        {
+            fixed3 Albedo;
+            fixed3 Normal;
+            fixed3 Emission;
+            half Specular;
+            fixed Gloss;
+            fixed Alpha;
+            half3 WNormal;     // the world normal with the ground's relief on it
+        };
+
         void tvVert (inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
             o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
         }
 
-        half4 LightingTv (SurfaceOutput s, half3 lightDir, half atten)
+        half4 LightingTv (SurfaceOutputTv s, half3 lightDir, half atten)
         {
-            half nl = saturate(dot(s.Normal, lightDir));
+            half nl = saturate(dot(s.WNormal, lightDir));
             half4 c;
             #ifdef UNITY_PASS_FORWARDADD
             // Night-O: a headlamp (a Unity spot light with shadows, RunWorld) adds its light in a pass of its own. Only
@@ -89,7 +102,13 @@ Shader "O-Manager/TvVertexLit"
             return c;
         }
 
-        void surf (Input IN, inout SurfaceOutput o)
+        // The forest floor's own height (0..1) at a place: moss cushions half a metre and 15 cm across
+        float TvCushions (float3 p)
+        {
+            return TvNoise(p * 2.3 + 9.0) * 0.5 + TvNoise(p * 8.1 + 2.0) * 0.5;
+        }
+
+        void surf (Input IN, inout SurfaceOutputTv o)
         {
             // Cross-fade between two levels of detail of a piece (RunWorld, 2026-11-26): the coming one shows on a share
             // _Fade (0..1) of the pixels, the going one (_Fade -1..-2) on exactly the other pixels, so nothing pops
@@ -115,7 +134,25 @@ Shader "O-Manager/TvVertexLit"
             c *= lerp(1.0, grain, _Detail);
             // The forest floor (2026-11-25): moss cushions, needles, twigs and leaves, every 2.5 m, about 1 on average
             // (not on steep faces such as cliffs, where it would run down in stripes)
-            if (_Floor > 0.001) c *= lerp((half3)1.0, tex2D(_FloorTex, g * 0.4).rgb * 1.1, _Floor * saturate(IN.worldNormal.y * 2.5 - 1.25));
+            float3 wn = normalize(IN.worldNormal);
+            float fw = length(fwidth(IN.worldPos));
+            half level = saturate(wn.y * 2.5 - 1.25);
+            if (_Floor > 0.001) c *= lerp((half3)1.0, tex2D(_FloorTex, g * 0.4).rgb * 1.1, _Floor * level);
+            // The floor is not flat as a carpet (2026-12-22): cushions of moss and grass that catch the light on one side
+            // and are darker down between them, near the runner. Green ground most, paths and bare earth less.
+            half relief = _ReliefFar > 0.5 ? _Floor * level * saturate(1.6 - IN.tvDepth * 1.6 / _ReliefFar) : 0.0;
+            UNITY_BRANCH
+            if (relief > 0.01)
+            {
+                relief *= 0.3 + 0.7 * saturate((IN.color.g - max(IN.color.r, IN.color.b)) * 12.0);
+                float3 q = IN.worldPos;
+                float h0 = TvCushions(q);
+                float2 slope = float2(TvCushions(q + float3(0.04, 0, 0)), TvCushions(q + float3(0, 0, 0.04))) - h0;
+                wn = normalize(wn - float3(slope.x, 0, slope.y) * (3.2 * relief));
+                // ... and the moss's own stalks and the grass between them, a centimetre or two
+                float fine = TvNoiseAA(q * 34.0, fw * 34.0) * 0.6 + TvNoiseAA(q * 83.0, fw * 83.0) * 0.4;
+                c *= max(0.2, 1.0 + relief * ((h0 - 0.5) * 1.1 + (fine - 0.5) * 1.5));
+            }
             UNITY_BRANCH
             if (_Surface > 0.001)
             {
@@ -154,8 +191,9 @@ Shader "O-Manager/TvVertexLit"
             o.Albedo = c;
             // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the
             // glow of a lamp's glass
-            half up = IN.worldNormal.y * 0.5 + 0.5;
-            half3 lamps = TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night, false);
+            o.WNormal = wn;
+            half up = wn.y * 0.5 + 0.5;
+            half3 lamps = TvNightLights(IN.worldPos, wn, 0.0, night, false);
             o.Emission = c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
@@ -184,7 +222,7 @@ Shader "O-Manager/TvVertexLit"
             return saturate(o);
         }
 
-        void tvFinal (Input IN, SurfaceOutput o, inout fixed4 color)
+        void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog

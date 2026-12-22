@@ -50,6 +50,8 @@ public class RunTrees
     {
         public int[] near, far;
         public Matrix4x4[] where;
+        // For the test against the picture: each tree's foot, how high it reaches and how far out from its foot
+        public float[] low, high, wide;
         public Vector3[] cardFeet;            // the picture cards (Views): four corners each
         public Vector2[] cardCorner, cardBelow;
         public Vector4[] card;
@@ -65,6 +67,8 @@ public class RunTrees
         TvShape[] near = TvWorldBuilder.TreeShapes(quality, true), far = TvWorldBuilder.TreeShapes(quality, false);
         nearCount = near.Length;
         farCount = far.Length;
+        Measure(near, ref nearSize);
+        Measure(far, ref farSize);
         nearMeshes = Copies(near, "Tree");
         farMeshes = Copies(far, "Tree far");
         TvShape[] mid = quality >= 2 ? TvWorldBuilder.TreeShapes(1, true) : null;
@@ -73,6 +77,26 @@ public class RunTrees
         farLists = Lists(farMeshes.Length);
         midLists = Lists(nearMeshes.Length);
         midPlainLists = Lists(nearMeshes.Length);
+    }
+
+    // Each shape's lowest and highest corner and how far out it reaches
+    Vector3[] nearSize, farSize;
+
+    static void Measure(TvShape[] shapes, ref Vector3[] sizes)
+    {
+        sizes = new Vector3[shapes.Length];
+        for (int s = 0; s < shapes.Length; s++)
+        {
+            float[] p = shapes[s].positions;
+            float low = 0f, high = 1f, wide = 0f;
+            for (int i = 0; i + 2 < p.Length; i += 3)
+            {
+                low = Mathf.Min(low, p[i + 1]);
+                high = Mathf.Max(high, p[i + 1]);
+                wide = Mathf.Max(wide, p[i] * p[i] + p[i + 2] * p[i + 2]);
+            }
+            sizes[s] = new Vector3(low, high, Mathf.Sqrt(wide));
+        }
     }
 
     static List<Matrix4x4>[] Lists(int n)
@@ -316,7 +340,7 @@ public class RunTrees
     {
         int size = TvWorld.RecordSize;
         int count = records.Count / size;
-        var set = new Set { near = new int[count], far = new int[count], where = new Matrix4x4[count] };
+        var set = new Set { near = new int[count], far = new int[count], where = new Matrix4x4[count], low = new float[count], high = new float[count], wide = new float[count] };
         bool cards = cardH != null;
         if (cards)
         {
@@ -348,6 +372,12 @@ public class RunTrees
             m.m03 = offset.x + x; m.m13 = offset.y + y; m.m23 = offset.z + z;
             m.m33 = 1f;
             set.where[t] = m;
+            Vector3 a = nearShape >= 0 && nearShape < nearCount ? nearSize[nearShape] : Vector3.zero;
+            Vector3 f = farShape >= 0 && farShape < farCount ? farSize[farShape] : Vector3.zero;
+            float top = Mathf.Max(a.y, f.y) * sy;
+            set.low[t] = m.m13 + Mathf.Min(a.x, f.x) * sy;
+            set.high[t] = m.m13 + top;
+            set.wide[t] = Mathf.Max(a.z, f.z) * s + (Mathf.Abs(tx) + Mathf.Abs(tz)) * top + 0.3f;
             if (!cards) continue;
             int row = farShape >= 0 && farShape < farCount ? farShape : 0;
             float w = cardW[row] * s, h = cardH[row] * sy, below = cardBelow[row] * sy;
@@ -391,7 +421,7 @@ public class RunTrees
     // ---- Every frame ----
     //
     // 2026-11-26 (Anders: Fossum still lagged, even on Low, and the leaves popped a step away):
-    //  - only the trees inside the picture are drawn (each tree tested against the camera's view), plus, as shadows only,
+    //  - only the trees inside the picture are drawn (each tree tested against the camera's view, RunView), plus, as shadows only,
     //    the close ones just outside it whose shadows may fall into the picture; before, every tree all round the runner
     //    out to the shadow distance (114 m on Ultra) was drawn, with its shadows;
     //  - no pops between the levels: over a few metres before each change both levels are drawn, each on its share of
@@ -416,7 +446,7 @@ public class RunTrees
     public float farThinStart, farThinEnd, farThinShare;
 
     // The tree's own number 0..1 from where it stands (as TvAtlasLit's TvRank)
-    static float Rank(float x, float z)
+    public static float Rank(float x, float z)
     {
         float px = Frac(x * 0.1031f), py = Frac(z * 0.1031f), pz = Frac(x * 0.0973f);
         float dot = px * (py + 33.33f) + py * (pz + 33.33f) + pz * (px + 33.33f);
@@ -430,101 +460,72 @@ public class RunTrees
     bool FarKept(float x, float z, float d2)
     {
         if (farThinShare <= 0f || farThinShare >= 1f) return true;
-        float start2 = farThinStart * farThinStart;
-        if (d2 <= start2) return true;
+        if (d2 <= farThinStart * farThinStart) return true;
         float d = Mathf.Sqrt(d2);
         float share = Mathf.Lerp(1f, farThinShare, Mathf.Clamp01((d - farThinStart) / Mathf.Max(1f, farThinEnd - farThinStart)));
-        return Rank(x, z) < share + 0.12f;
+        return Rank(x, z) < share + 0.13f;
     }
     // How many metres before each change both levels are drawn (RunWorld sets them for its quality: longer on Ultra)
     public float fullBand = 5f, nearBand = 12f;
     bool HasMid => midMeshes != nearMeshes;
 
-    // The camera's view, set every frame (SetView); null: everything is drawn
-    readonly float[] planes = new float[24];
-    bool viewSet;
-    Vector3 shadowShift;
-    float shadowWiden;
     List<Matrix4x4>[] shadowLists;
-
-    // planes: the camera's six; sunForward: the way the sunlight goes (the shadows fall that way)
-    public void SetView(Plane[] view, Vector3 sunForward)
-    {
-        viewSet = view != null;
-        if (!viewSet) return;
-        for (int i = 0; i < 6; i++)
-        {
-            planes[i * 4] = view[i].normal.x; planes[i * 4 + 1] = view[i].normal.y; planes[i * 4 + 2] = view[i].normal.z; planes[i * 4 + 3] = view[i].distance;
-        }
-        // A tree's shadow reaches out from it along the light, the longer the lower the sun
-        Vector2 flat = new Vector2(sunForward.x, sunForward.z);
-        float up = Mathf.Max(0.2f, -sunForward.y);
-        float length = Mathf.Min(30f, 22f * flat.magnitude / up);
-        Vector2 dir = flat.sqrMagnitude > 1e-6f ? flat.normalized : Vector2.zero;
-        shadowShift = new Vector3(dir.x, 0f, dir.y) * (length * 0.5f);
-        shadowWiden = length * 0.5f;
-    }
-
-    bool InView(float x, float y, float z, float r)
-    {
-        if (!viewSet) return true;
-        for (int i = 0; i < 24; i += 4)
-            if (planes[i] * x + planes[i + 1] * y + planes[i + 2] * z + planes[i + 3] < -r) return false;
-        return true;
-    }
 
     // How many trees were drawn at each level in the last frame (for the RunPerf line)
     int countFull, countMid, countFar, countShadow;
     public string Stats => "trees drawn: full " + countFull + ", plainer " + countMid + ", far " + countFar + ", shadows only " + countShadow;
 
-    // A piece's trees, each at the level its own distance from the runner (x, z in the run world's space) gives.
+    // The lists hold a little while the runner moves on (RunView.Same), so each level starts and ends this much wider;
+    // the shader counts from the runner's place in this very frame
+    const float Ahead = 0.7f;
+
+    // A piece's trees, each at the level its own distance from the runner (px, pz in the run world's space) gives.
     // farOnly: the whole piece is well past the near distance (no need to look at each tree's distance).
-    public void Add(Set set, bool farOnly, float px, float pz, Matrix4x4 toWorld, bool moved)
+    public void Add(Set set, bool farOnly, float px, float pz, Matrix4x4 toWorld, bool moved, RunView view)
     {
         if (set == null) return;
         if (shadowLists == null) shadowLists = Lists(nearMeshes.Length);
         Matrix4x4[] where = set.where;
-        if (farOnly)
-        {
-            for (int t = 0; t < set.far.Length; t++)
-            {
-                int i = set.far[t];
-                if (i < 0) continue;
-                Matrix4x4 m = moved ? toWorld * where[t] : where[t];
-                if (!InView(m.m03, m.m13 + 10f * m.m11, m.m23, 14f * Mathf.Max(m.m11, 1f))) continue;
-                float fx = where[t].m03 - px, fz = where[t].m23 - pz;
-                if (!FarKept(m.m03, m.m23, fx * fx + fz * fz)) continue;
-                farLists[i].Add(m);
-            }
-            return;
-        }
         bool mid = HasMid;
         // Without a plainer level (Low, Medium) the trees go straight from the full shapes to the far ones
         float fullIn = mid ? fullReach - fullBand : fullReach >= nearReach ? nearReach - nearBand : fullReach;
-        float full2 = fullReach * fullReach, fullIn2 = fullIn * fullIn;
-        float near2 = nearReach * nearReach, nearIn = nearReach - nearBand, nearIn2 = nearIn * nearIn;
+        float full2 = Square(fullReach + Ahead), fullIn2 = Square(fullIn - Ahead), straight2 = fullReach * fullReach;
+        float near2 = Square(nearReach + Ahead), nearIn2 = Square(nearReach - nearBand - Ahead);
         float shadow2 = shadows ? shadowReach * shadowReach : -1f;
         for (int t = 0; t < where.Length; t++)
         {
-            Matrix4x4 m = moved ? toWorld * where[t] : where[t];
-            float dx = where[t].m03 - px, dz = where[t].m23 - pz, d2 = dx * dx + dz * dz;
-            float cy = m.m13 + 10f * m.m11, r = 14f * Mathf.Max(m.m11, 1f);
-            if (!InView(m.m03, cy, m.m23, r))
+            float x = where[t].m03, z = where[t].m23, low = set.low[t], high = set.high[t], wide = set.wide[t];
+            bool seen = view.Sees(x, low, high, z, wide);
+            if (!seen && farOnly) continue;
+            float dx = x - px, dz = z - pz, d2 = dx * dx + dz * dz;
+            int ni = set.near[t], fi = set.far[t];
+            if (!seen)
             {
                 // Outside the picture: only its shadow can show, when it is close and falls into the picture
-                if (d2 < shadow2 && set.near[t] >= 0 && InView(m.m03 + shadowShift.x, cy, m.m23 + shadowShift.z, r + shadowWiden))
-                    shadowLists[set.near[t]].Add(m);
+                if (d2 < shadow2 && ni >= 0 && view.SeesShadow(x, low, high, z, wide)) shadowLists[ni].Add(moved ? toWorld * where[t] : where[t]);
                 continue;
             }
-            int ni = set.near[t], fi = set.far[t];
+            Matrix4x4 m = moved ? toWorld * where[t] : where[t];
+            if (farOnly)
+            {
+                if (fi >= 0 && FarKept(m.m03, m.m23, d2)) farLists[fi].Add(m);
+                continue;
+            }
             if (d2 < near2 && ni >= 0)
             {
-                if (d2 < full2) nearLists[ni].Add(m);
-                if (d2 >= fullIn2 && (mid || d2 >= full2)) (d2 < shadow2 ? midLists : midPlainLists)[ni].Add(m);
+                if (mid)
+                {
+                    if (d2 < full2) nearLists[ni].Add(m);
+                    if (d2 >= fullIn2) (d2 < shadow2 ? midLists : midPlainLists)[ni].Add(m);
+                }
+                else if (d2 < straight2) nearLists[ni].Add(m);
+                else (d2 < shadow2 ? midLists : midPlainLists)[ni].Add(m);
             }
             if (d2 >= nearIn2 && fi >= 0 && FarKept(m.m03, m.m23, d2)) farLists[fi].Add(m);
         }
     }
+
+    static float Square(float v) => v > 0f ? v * v : 0f;
 
     static readonly int LodId = Shader.PropertyToID("_TvLod"), LodCenterId = Shader.PropertyToID("_TvLodCenter"), FarThinId = Shader.PropertyToID("_TvFarThin");
     // One copy of the trees' material per level, each with its own _TvLod (2026-11-26: a property block per draw made

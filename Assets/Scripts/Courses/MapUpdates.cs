@@ -121,7 +121,7 @@ public static class MapUpdates
         i.contact = old.contact;
         i.editedAt = old.editedAt;
         i.heightAnswers = HeightAnswers.Clean(answers);
-        string building = folder + ".rebuild";
+        string building = folder + MapPackages.RebuildSuffix;
         if (Directory.Exists(building)) Directory.Delete(building, true);
         MapPackageBuilder.WriteFolder(building, package, ownPng,
             progress == null ? null : (Action<string, float>)((step, share) => progress(step, 0.85f + share * 0.15f)));
@@ -142,12 +142,15 @@ public static class MapUpdates
     // Main thread, after BuildNextTo: the new folder takes the old one's place and the game forgets what it had loaded
     public static void SwapIn(MapDefinition map, string folder, byte[] ownPng)
     {
-        string building = folder + ".rebuild";
+        string building = folder + MapPackages.RebuildSuffix;
         if (ownPng != null)
         {
             try { MapPackages.WriteThumbnail(building, ownPng); }
             catch (Exception e) { Debug.LogWarning("MapUpdates: no thumbnail: " + e.Message); }
         }
+        // map.json first: if the rest of the old folder can't be deleted (a file in use) or the game is closed here,
+        // the finished new folder is moved in at the next start (MapPackages.RescueRebuilt)
+        File.Delete(Path.Combine(folder, "map.json"));
         Directory.Delete(folder, true);
         Directory.Move(building, folder);
         if (map != null)

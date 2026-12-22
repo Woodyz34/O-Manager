@@ -135,7 +135,8 @@ Shader "O-Manager/TvAtlasLit"
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
             // The tile with its fraction, and the rank, packed in 16 bits each (TvWorldView.TexturedCorner)
-            float tile = v.texcoord1.x * 128.0 - 1.0, rank = v.texcoord1.y * 2.0 - 1.0;
+            float tile = v.texcoord1.x * 128.0 - 1.0;
+            float rank = v.texcoord1.y * 2.0 - 1.0;
             o.atlas = float4(v.texcoord.xy, tile, _Fade);
             // A tree near the change to its next level: on its share of the pixels only (no pops)
             if (_TvLod.x > 0.001 || _TvLod.z > 0.001)
@@ -238,13 +239,19 @@ Shader "O-Manager/TvAtlasLit"
                     if (uv.x > -0.05 && uv.x < 1.05) f.x = saturate(uv.x);
                     if (uv.y > -0.05 && uv.y < 1.05) f.y = saturate(uv.y);
                 }
-                float2 wide = max(abs(duvx) + abs(duvy), max(length(duvx), length(duvy)) * 0.15);
-                f = clamp(f, min(wide * 0.6, 0.5), 1.0 - min(wide * 0.6, 0.5));
+                float2 wide = max(abs(duvx) + abs(duvy), max(length(duvx), length(duvy)) * 0.3);
+                f = clamp(f, min(wide, 0.5), 1.0 - min(wide, 0.5));
                 float2 cell = float2(fmod(max(tile, 0.0), _Tiles), floor(max(tile, 0.0) / _Tiles));
                 float2 fromTop = float2(cell.x + _Pad + f.x * inner, cell.y + _Pad + (1.0 - f.y) * inner) / _Tiles;
                 picture = tex2Dgrad(_MainTex, float2(fromTop.x, 1.0 - fromTop.y), duvx * inner / _Tiles, duvy * inner / _Tiles);
             }
             return picture;
+        }
+
+        // The height of a rock's own unevenness (0..1): lumps of about 20 cm, 6 cm and 2 cm
+        float TvLumps (float3 p, float fw)
+        {
+            return TvNoise(p * 4.7 + 3.0) * 0.55 + TvNoiseAA(p * 13.0, fw * 13.0) * 0.3 + TvNoiseAA(p * 41.0, fw * 41.0) * 0.15;
         }
 
         void surf (Input IN, inout SurfaceOutputTv o)
@@ -354,9 +361,13 @@ Shader "O-Manager/TvAtlasLit"
                 float upf = saturate((wn.y - 0.1) * 1.4);
                 float m = upf * (0.35 + mossAmt * 0.7) + (n3 - 0.5) * 0.8 + mossAmt * 0.25 - 0.32;
                 float mm = mossAmt > 0.01 ? smoothstep(0.0, 0.08, m) : 0.0;
-                float3 mc = lerp(float3(0.36, 0.48, 0.13), float3(0.62, 0.72, 0.24), TvNoiseAA(wp * 31.0, fw * 31.0));
-                mc *= 0.7 + 0.45 * TvNoiseAA(wp * 80.0, fw * 80.0);
-                mc = mc * mc;
+                // The moss as dark and as green as the ground's round the stone (2026-12-22: it shone like paint), browner
+                // and yellower in patches, in small tufts with shade between them
+                float tufts = TvNoiseAA(wp * 24.0, fw * 24.0) * 0.6 + TvNoiseAA(wp * 71.0, fw * 71.0) * 0.4;
+                float3 mc = lerp(float3(0.085, 0.125, 0.022), float3(0.205, 0.225, 0.045), smoothstep(0.3, 0.75, TvNoise(wp * 1.9 + 30.0)));
+                mc *= 0.35 + 1.3 * tufts;
+                // rock in the shade and damp along the moss's edge
+                c *= 1.0 - 0.35 * smoothstep(-0.18, 0.0, m) * step(0.01, mossAmt);
                 // pale crust lichen in big patches where there is no moss (2026-11-25, Anders' photos: white parts)
                 float ln2 = TvNoise(wp * 1.3 + 21.0) * 0.65 + TvNoise(wp * 4.1 + 6.0) * 0.35;
                 float lw = smoothstep(0.6, 0.66, ln2) * (1.0 - mm);
@@ -407,11 +418,21 @@ Shader "O-Manager/TvAtlasLit"
                 // level or two up), so only real cracks and plates stand out, not each texel's grain
                 float2 bx = duvx * 3.0, by = duvy * 3.0;
                 float hgt = dot(TvTile(tile, IN.atlas.xy, bx, by).rgb, float3(0.3, 0.5, 0.2));
+                bool rock = tile > 19.5 && tile < 21.5;
                 // the picture's slope from two more looks one pixel over, not ddx/ddy of the height (those are the
                 // same for 2 x 2 pixels, which showed as square specks up close)
                 float hx = dot(TvTile(tile, IN.atlas.xy + duvx * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
                 float hy = dot(TvTile(tile, IN.atlas.xy + duvy * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
                 float dhx = (hx - hgt) * 0.5, dhy = (hy - hgt) * 0.5;
+                // Rock and the moss on it are uneven by themselves too, lumps of a few centimetres and grains between
+                // them, so the light breaks over a stone and its faces do not read as flat paper
+                if (rock)
+                {
+                    float3 q = IN.worldPos;
+                    float h0 = TvLumps(q, fw);
+                    dhx = dhx * 0.6 + (TvLumps(q + dpx, fw) - h0) * 6.0;
+                    dhy = dhy * 0.6 + (TvLumps(q + dpy, fw) - h0) * 6.0;
+                }
                 float3 r1 = cross(dpy, n), r2 = cross(n, dpx);
                 float det = dot(dpx, r1);
                 float3 grad = sign(det) * (dhx * r1 + dhy * r2);

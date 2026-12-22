@@ -121,10 +121,11 @@ public static class PrizePacks
     // ---- Opening them all, one show after another ----
 
     static bool opening;
+    static PackOpening showing;     // gone when its scene was left in the middle of the show
 
     public static void OpenAll(Action done = null)
     {
-        if (opening) return;
+        if (opening && showing != null) return;   // (the button used to stay dead after a show that was cut off)
         opening = true;
         OpenNext(done);
     }
@@ -161,6 +162,7 @@ public static class PrizePacks
         }
         int after = waiting.Count - 1;
         PackOpening show = UnityEngine.Object.Instantiate(prefab);
+        showing = show;
         // The runner is the player's the moment the pack is opened, like a bought pack
         show.Opened = () =>
         {
