@@ -1340,11 +1340,15 @@ public class RunWorld : MonoBehaviour
     RunThings things;
     // The runner's eyes (RunSession sets it): pieces with far trees outside its picture are not drawn
     public Camera viewCamera;
-    readonly Plane[] frustum = new Plane[6];
 
     // Out to here the far tree shapes; beyond, the pictures
     // (only when there are pictures: RunTrees.UsePictures)
     float FarTreesReach => look.near;
+
+    readonly RunView treeView = new RunView(), thingView = new RunView();
+
+    // As pictures: the trees only while the pictures fade in over them
+    static bool TreesShown(Piece p) => p.ready && !p.hidden && p.treeSet != null && !(p.treeTier == 2 && !(p.cardFadeStart >= 0f && p.cardsComing));
 
     static readonly int ThinId = Shader.PropertyToID("_TvThin"), ThinCenterId = Shader.PropertyToID("_TvLodCenter");
 
@@ -1356,29 +1360,26 @@ public class RunWorld : MonoBehaviour
         Shader.SetGlobalVector(ThinCenterId, new Vector4(runnerAt.x, runnerAt.z, 0f, 0f));
         Shader.SetGlobalVector(ThinId, new Vector4(look.detail * 0.4f, look.detail * 0.85f, 0.33f, 1f));
         if (trees == null) return;
-        trees.Clear();
-        bool cull = viewCamera != null && viewCamera.isActiveAndEnabled;
-        if (cull) GeometryUtility.CalculateFrustumPlanes(viewCamera, frustum);
-        // Each tree is tested against the picture too (RunTrees), and close ones outside it give only their shadows
-        trees.SetView(cull ? frustum : null, sun != null ? sun.transform.forward : Vector3.down);
-        Matrix4x4 toWorld = transform.localToWorldMatrix;
-        bool moved = !toWorld.isIdentity;
-        Vector3 me = ToScene(playerE, playerN, 0f);
+        // The same lists as in the last frame while the camera is nearly where it was and no piece's trees have changed
+        long mark = 17;
         foreach (Piece p in pieces.Values)
+            if (TreesShown(p)) mark = mark * 31 + (p.ix * 7919L + p.iz) * 4 + p.treeTier;
+        if (!treeView.Same(viewCamera, mark))
         {
-            if (!p.ready || p.hidden || p.treeSet == null) continue;
-            // As pictures: the trees only while the pictures fade in over them
-            if (p.treeTier == 2 && !(p.cardFadeStart >= 0f && p.cardsComing)) continue;
-            // The full trees close by are always drawn (their shadows fall into the picture from behind too)
-            // (and pieces whose trees are all beyond the shadows: nothing of them reaches the picture from outside it)
-            if (cull && (p.treeTier == 1 || p.dist > trees.shadowReach))
+            trees.Clear();
+            treeView.Set(viewCamera, mark, transform, sun != null ? sun.transform.forward : Vector3.down);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            Vector3 me = ToScene(playerE, playerN, 0f);
+            foreach (Piece p in pieces.Values)
             {
-                Vector3 c = transform.TransformPoint(ToScene(p.ce, p.cn, (p.minY + p.maxY) * 0.5f + 10f));
-                var b = new Bounds(c, new Vector3(PieceSize + 16f, p.maxY - p.minY + 50f, PieceSize + 16f));
-                if (!GeometryUtility.TestPlanesAABB(frustum, b)) continue;
+                if (!TreesShown(p)) continue;
+                // A piece outside the picture whose trees are all beyond the shadows: nothing of it is seen
+                Vector3 c = ToScene(p.ce, p.cn, 0f);
+                if ((p.treeTier == 1 || p.dist > trees.shadowReach) && !treeView.Sees(c.x, p.minY - 5f, p.maxY + 35f, c.z, PieceSize * 0.71f + 8f)) continue;
+                // (a piece only just past the near distance looks at each tree: the runner may have come closer since)
+                trees.Add(p.treeSet, p.treeTier == 1 && p.dist > trees.nearReach + 12f, me.x, me.z, toWorld, moved, treeView);
             }
-            // (a piece only just past the near distance looks at each tree: the runner may have come closer since)
-            trees.Add(p.treeSet, p.treeTier == 1 && p.dist > trees.nearReach + 12f, me.x, me.z, toWorld, moved);
         }
         Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
         trees.Draw(new Bounds(at, new Vector3(look.view * 2f + 200f, 4000f, look.view * 2f + 200f)));
@@ -1426,23 +1427,21 @@ public class RunWorld : MonoBehaviour
     void DrawThings()
     {
         if (things == null) return;
-        things.Clear();
-        bool cull = viewCamera != null && viewCamera.isActiveAndEnabled;
-        if (cull) GeometryUtility.CalculateFrustumPlanes(viewCamera, tuftFrustum);
-        Matrix4x4 toWorld = transform.localToWorldMatrix;
-        bool moved = !toWorld.isIdentity;
         float reach = ThingsReach;
+        long mark = 17;
         foreach (Piece p in pieces.Values)
+            if (p.ready && !p.hidden && p.thingSet != null && p.dist <= reach) mark = mark * 31 + p.ix * 7919L + p.iz;
+        if (!thingView.Same(viewCamera, mark))
         {
-            if (!p.ready || p.hidden || p.thingSet == null || p.dist > reach) continue;
-            if (cull)
-            {
-                Vector3 c = transform.TransformPoint(ToScene(p.ce, p.cn, (p.minY + p.maxY) * 0.5f + 6f));
-                var b = new Bounds(c, new Vector3(PieceSize + 8f, p.maxY - p.minY + 40f, PieceSize + 8f));
-                // (with shadows a thing just outside the picture can still throw its shadow into it)
-                if (look.shadows == 0 && !GeometryUtility.TestPlanesAABB(tuftFrustum, b)) continue;
-            }
-            things.Add(p.thingSet, toWorld, moved);
+            things.Clear();
+            thingView.Set(viewCamera, mark, transform, sun != null ? sun.transform.forward : Vector3.down);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            Vector3 me = ToScene(playerE, playerN, 0f);
+            float shadowReach = night || look.shadows == 0 ? 0f : look.shadowDistance;
+            foreach (Piece p in pieces.Values)
+                if (p.ready && !p.hidden && p.thingSet != null && p.dist <= reach)
+                    things.Add(p.thingSet, toWorld, moved, thingView, me.x, me.z, reach, shadowReach);
         }
         Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
         things.Draw(new Bounds(at, new Vector3(reach * 2f + 100f, 4000f, reach * 2f + 100f)), reach, 12f);
