@@ -271,6 +271,9 @@ public class ImposterOverlay : MonoBehaviour
     // Plays the reveal. "decide" is called at the moment of truth, so the last votes are counted.
     public IEnumerator PlayReveal(List<string> names, string imposterName, Func<RevealResult> decide)
     {
+        // "You are now the imposter" (or the intro) can still be playing when the race ends: it would fade and hide
+        // the same stage in the middle of the reveal
+        StopAllCoroutines();
         HideRoleChip();
         ResetStage();
         pulseSpeed = 0.8f;

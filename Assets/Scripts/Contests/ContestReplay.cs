@@ -1110,10 +1110,18 @@ public class ContestReplay : MonoBehaviour
             r.ends = new int[raceLegs + 1];
             r.legSeconds = new float[raceLegs + 1];
             int from = 0;
+            // Someone who did not finish: the punches say how far they came. The leg they gave up on is shown to the
+            // end of their track but has no time, and the legs after it are empty
+            bool byTimes = r.controlTimes.Count >= raceLegs || (r.dnf && r.controlTimes.Count > 0);
             for (int k = 1; k <= raceLegs; k++)
             {
                 int end;
-                if (r.controlTimes.Count >= raceLegs)
+                if (byTimes && k > r.controlTimes.Count)
+                {
+                    r.ends[k] = from = Mathf.Max(from, n - 1);
+                    continue;
+                }
+                if (byTimes)
                 {
                     float at = r.controlTimes[k - 1];
                     end = from;
@@ -1289,7 +1297,7 @@ public class ContestReplay : MonoBehaviour
             shownLeg = r.legs.Find(l => l.leg == number);
             if (shownLeg != null) break;
         }
-        if (shownLeg == null) return;
+        if (shownLeg == null || shownLeg.routes.Count == 0) return;
         List<CoursePoint> controls = course.AllPoints();
         for (int i = 0; i < shownLeg.routes.Count; i++)
         {

@@ -46,6 +46,22 @@ public class ReadyUIHandler : NetworkBehaviour
     async void RemakeAICourseThenStart()
     {
         remaking = true;
+        bool ready = false;
+        try { ready = await RemakeAICourse(); }
+        catch (System.Exception e)
+        {
+            // Start game used to stay dead until the lobby was left if anything went wrong here
+            Debug.LogException(e);
+            UIToast.Show("Could not lay a new AI course. Press Start game to run the same course again.");
+            AICoursePanel.RacedCourseId = null;
+        }
+        finally { remaking = false; }
+        if (ready && this != null) StartGame();
+    }
+
+    // True when the lobby is still there and the race can be started
+    async Task<bool> RemakeAICourse()
+    {
         // A card with a loading bar and the time left, as in the AI course window: laying a sprint course with
         // barriers can take up to about 50 s, and a plain message that went away after 4 s looked like nothing happened
         CourseGenerator.Progress progress = new CourseGenerator.Progress();
@@ -54,14 +70,14 @@ public class ReadyUIHandler : NetworkBehaviour
         while (!making.IsCompleted)
         {
             await Task.Yield();
-            if (this == null) { card.Close(); return; }
+            if (this == null) { card.Close(); return false; }
             card.Set(AICoursePanel.DescribeProgress(progress, out float share), share);
         }
         CourseGenerator.Result result;
         try { result = await making; }
         catch (System.Exception e) { result = new CourseGenerator.Result { error = e.Message }; }
         card.Close();
-        if (this == null) return;
+        if (this == null) return false;
         if (result.course != null) UIToast.Show("New AI course laid. Starting...", 3f, CourseUI.Forest);
         if (result.course != null)
         {
@@ -71,7 +87,7 @@ public class ReadyUIHandler : NetworkBehaviour
             while (Time.realtimeSinceStartup < until)
             {
                 await Task.Yield();
-                if (this == null) return;
+                if (this == null) return false;
             }
         }
         else
@@ -85,10 +101,9 @@ public class ReadyUIHandler : NetworkBehaviour
         while (Time.realtimeSinceStartup < waitUntil && LobbySettingsUI.CourseStartProblem(Runner) != null)
         {
             await Task.Yield();
-            if (this == null) return;
+            if (this == null) return false;
         }
-        remaking = false;
-        StartGame();
+        return true;
     }
 
     void PublishCourseNow()

@@ -120,6 +120,9 @@ public class ManualPathDrawer : MonoBehaviour
             worldPos.z = -1;
             // Kolla om musen är över UI
             bool overUI = IsPointerOverTaggedCanvas() || EscMenu.IsOpen; // no drawing behind the Esc menu
+            // Let go of the button anywhere, also over a button or the chat: the line is not being drawn any more.
+            // (It used to count only over the map, and the next click anywhere then drew a straight line to it.)
+            if (!Input.GetMouseButton(0)) isDrawing = false;
             // Placing a bear or moving a control takes the clicks on the map instead
             if (GameModeTools.TakesMouse)
             {
@@ -158,8 +161,6 @@ public class ManualPathDrawer : MonoBehaviour
                             : "Start drawing at the control you are at.", 3f);
                     }
                 }
-                if (Input.GetMouseButtonUp(0)) isDrawing = false;
-
                 if (isDrawing && Input.GetMouseButton(0))
                 {
                     // Sprint maps have 2 m cells, so points are kept at least once a cell there
@@ -303,7 +304,7 @@ public class ManualPathDrawer : MonoBehaviour
         if (smoothPath.Count < 2)
         {
             Debug.LogWarning("För kort path ritad.");
-            if (relayMode) timeToDraw = true; // draw the stretch again
+            timeToDraw = true; // draw the stretch again
             return;
         }
 
@@ -748,6 +749,7 @@ public class ManualPathDrawer : MonoBehaviour
         cellNode.Clear();
         cellNodeId.Clear();
         cellWay.Clear();
+        cellLevel.Clear();
         smoothPath.Clear();
         cellPoint.Clear();
         detours.Clear();
