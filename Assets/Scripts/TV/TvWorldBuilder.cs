@@ -936,6 +936,7 @@ public partial class TvWorldBuilder
         Keep(hallRoofMesh);
         CutGroundEdges();
         if (input.town == null) Keep(townBuiltMesh);
+        BogOfCuts();
         Keep(groundMesh);
         Keep(GroundFar());
         Keep(waterMesh);
@@ -1105,6 +1106,7 @@ public partial class TvWorldBuilder
         }
 
         cliffStep = new float[N * N];
+        streams.Clear();
         foreach (var line in lines)
         {
             float[] c = line.xz;
@@ -1123,9 +1125,9 @@ public partial class TvWorldBuilder
                 case WorldLineKind.Gully: Groove(c, -0.9f, 2.6f, 0.5f, false); break;
                 // Every stream and water channel has some water in it, more in some places and less in others
                 // (2026-11-26, Anders: the small ones were only dug out; something blue in all of them)
-                case WorldLineKind.Ditch: Groove(c, -0.45f, 1.3f, 0.6f, true, 0.55f); break;
-                case WorldLineKind.SmallStream: Groove(c, -0.4f, 1.5f, 0.3f, true, 0.7f); break;
-                case WorldLineKind.Stream: Groove(c, -0.6f, 2.6f, 0.3f, true, 1.2f); break;
+                case WorldLineKind.Ditch: Groove(c, -0.45f, 1.3f, 0.6f, true, 0.55f); Stream(c, -0.45f, 1.3f, 0.55f); break;
+                case WorldLineKind.SmallStream: Groove(c, -0.4f, 1.5f, 0.3f, true, 0.7f); Stream(c, -0.4f, 1.5f, 0.7f); break;
+                case WorldLineKind.Stream: Groove(c, -0.6f, 2.6f, 0.3f, true, 1.2f); Stream(c, -0.6f, 2.6f, 1.2f); break;
                 case WorldLineKind.NarrowMarsh:
                     // A narrow marsh: a shallow wet strip with pools here and there
                     Groove(c, -0.12f, 1.6f, 0f, false);
@@ -1192,7 +1194,8 @@ public partial class TvWorldBuilder
                     }
                 }
                 // Pools in a marsh are hollows with water in them
-                else if (Base(cell) != WorldCell.Water && MarshPool(i - R - 0.5f, j - R - 0.5f, (cell & WorldCell.Marsh) != 0, bog[k])) F[k] -= 0.3f;
+                // (their banks slope in over a metre or so) and hummocks of bog moss between them
+                else if (Base(cell) != WorldCell.Water) F[k] += BogGround(i - R, j - R, (cell & WorldCell.Marsh) != 0, bog[k]);
             }
         }
         // The town's bridges, tunnels and stairs; on a forest map its footbridges (TvBridges)
@@ -2092,7 +2095,7 @@ public partial class TvWorldBuilder
                 case WorldCell.Green: return MidGreen;
                 case WorldCell.DarkGreen: case WorldCell.Impassable: return DarkGreen;
                 case WorldCell.Cultivated: return Field.Lerp(Field2, Sm(0.4f, 0.6f, TvRandom.Noise(ax * 0.05f, az * 0.6f)));
-                case WorldCell.Water: return Water.Lerp(WaterDeep, f);
+                case WorldCell.Water: return input.snow ? Water.Lerp(WaterDeep, f) : LakeBed.Lerp(LakeBedStone, f2 * 0.6f);
                 case WorldCell.BareRock: return Rock.Lerp(LichenRock, f2 * 0.6f);
                 case WorldCell.Sand: return SandColor.Shade(0.94f + f2 * 0.1f);
                 case WorldCell.Paved: case WorldCell.Building: return (input.town == null ? Paved : TownPaved(ax, az)).Shade(0.95f + f2 * 0.08f);
@@ -2107,6 +2110,7 @@ public partial class TvWorldBuilder
             paveLevel = new float[N * N];
         }
         gKind = input.town != null ? new byte[N * N] : null;
+        if (AnyBog()) groundMesh.ranks = chunk ? TvMesh.PooledFloats() : new List<float>();
         for (int j = 0; j < N; j++)
         {
             for (int i = 0; i < N; i++)
@@ -2214,7 +2218,8 @@ public partial class TvWorldBuilder
                     if ((cell & (WorldCell.Stony | WorldCell.Boulders)) != 0) c = c.Lerp(Rock, 0.25f + f2 * 0.3f);
                     if (soil[k] > 0f) c = c.Lerp(Soil, soil[k]);
                     if (trackBlend[k] > 0f) c = c.Lerp(trackColor[k], trackBlend[k]);
-                    if (water[k] > 0f) c = c.Lerp(WaterDeep, water[k]);
+                    if (water[k] > 0f) c = c.Lerp(StreamBed, water[k]);
+                    c = LakeBank(c, k, f2);
                     // A frozen lake (Snow): the water's colour, which the snow shader draws as ice with drifts
                     if (input.snow && lakeLevel != null && !float.IsNaN(lakeLevel[k]) && wLvl[k] > -0.05f) c = Water;
                 }
@@ -2249,6 +2254,7 @@ public partial class TvWorldBuilder
                 float gy = F[k];
                 if (UnderBridgeDeck(x, z) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = float.IsNaN(lakeLevel[k]) ? gy - 1.6f : Math.Min(gy - 1.6f, lakeLevel[k] - 0.6f);
                 groundMesh.Vertex(x, gy, z, nx / nl, 1f / nl, nz / nl, c);
+                if (groundMesh.ranks != null) groundMesh.ranks[groundMesh.ranks.Count - 1] = hard ? 1f : 1f - BogShare(k, cell);
             }
         }
         // What the runner's feet stand on, as drawn (2026-12-17, Anders: on some maps the runner on asphalt sounded
@@ -2263,127 +2269,6 @@ public partial class TvWorldBuilder
                 groundMesh.triangles.Add(a + 1); groundMesh.triangles.Add(a + N); groundMesh.triangles.Add(a + N + 1);
             }
         }
-    }
-
-    // ---- Water: a still surface on lakes, ponds and streams; pools of open water in marshes and along marsh strips ----
-
-    TvMesh waterMesh;
-
-    void Waters()
-    {
-        TvColor deep = TvColor.Hex("#34495a"), sky = TvColor.Hex("#6c8594"), bogC = TvColor.Hex("#3a4848");
-        // Which 1 m squares hold water, and what kind: 1 lake, 2 stream, 3 marsh pool
-        var kind = new byte[N * N];
-        for (int j = 0; j < N - 1; j++)
-        {
-            for (int i = 0; i < N - 1; i++)
-            {
-                int a = j * N + i;
-                float x = i - R, z = j - R;
-                byte cell = CellAt(x + 0.5f, z + 0.5f);
-                // A lake: where a corner is inside the water's edge (a little beyond it, under the bank; the surface
-                // is cut along the edge below)
-                float inside = Math.Max(Math.Max(wLvl[a], wLvl[a + 1]), Math.Max(wLvl[a + N], wLvl[a + N + 1]));
-                if (inside >= -WaterMargin) { kind[a] = input.snow && !float.IsNaN(lakeLevel[a]) ? (byte)0 : (byte)1; continue; }
-                if (Base(cell) == WorldCell.Water) cell = (byte)(cell & ~WorldCell.BaseMask);
-                float wet = Math.Max(Math.Max(water[a], water[a + 1]), Math.Max(water[a + N], water[a + N + 1]));
-                if (wet > 0.55f) { kind[a] = 2; continue; }
-                float strip = Math.Max(Math.Max(bog[a], bog[a + 1]), Math.Max(bog[a + N], bog[a + N + 1]));
-                if (MarshPool(x, z, (cell & WorldCell.Marsh) != 0 && Base(cell) != WorldCell.Building, strip)) kind[a] = 3;
-            }
-        }
-        // One level for every corner: the lowest ground round it, so the surface is smooth and lies below the banks
-        var level = new float[N * N];
-        // Under a bridge's deck the ground is drawn low (Ground): the deck's own height must not lift the water over
-        // the deck (2026-11-23: blue patches on the Tranås bridge)
-        var low = new float[N * N];
-        for (int k = 0; k < low.Length; k++) low[k] = UnderBridgeDeck(k % N - R, k / N - R) && !OnTunnelWay(k % N - R, k / N - R) && !RoadOverDeck(k % N - R, k / N - R) ? F[k] - 1.6f : F[k];
-        for (int j = 0; j < N; j++)
-        {
-            for (int i = 0; i < N; i++)
-            {
-                float lo = float.MaxValue;
-                for (int dj = -2; dj <= 2; dj++)
-                    for (int di = -2; di <= 2; di++)
-                    {
-                        int ii = i + di, jj = j + dj;
-                        if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue;
-                        lo = Math.Min(lo, low[jj * N + ii]);
-                    }
-                // By a bridge (not under its deck, where the ground is drawn low): never up to the deck's ends,
-                // which lie on the ground (2026-11-23, Anders: water showed through the deck near the land)
-                int kk = j * N + i;
-                if (BridgeWater(i - R, j - R) && !UnderBridgeDeck(i - R, j - R)) lo = Math.Min(lo, F[kk] - 0.7f);
-                level[kk] = lo;
-            }
-        }
-        var corner = new int[N * N];
-        for (int i = 0; i < corner.Length; i++) corner[i] = -1;
-        waterTop = new float[N * N];
-        for (int i = 0; i < waterTop.Length; i++) waterTop[i] = float.NaN;
-        for (int j = 0; j < N - 1; j++)
-        {
-            for (int i = 0; i < N - 1; i++)
-            {
-                int a = j * N + i;
-                byte k = kind[a];
-                if (k == 0) continue;
-                float lift = k == 1 ? 0.3f : k == 2 ? 0.12f : 0.12f;
-                bool flat = k == 1;
-                int V(int ci, int cj)
-                {
-                    int q = cj * N + ci;
-                    if (corner[q] >= 0) return corner[q];
-                    float x = ci - R, z = cj - R;
-                    // The sky shows in the water in broad streaks; marsh pools are dark and brown
-                    float glint = TvRandom.Noise((x + ox) * 0.12f + 3f, (z + oz) * 0.05f);
-                    TvColor c = k == 3 ? bogC.Shade(0.9f + 0.2f * glint) : deep.Lerp(sky, 0.15f + 0.45f * glint);
-                    float top = flat && !float.IsNaN(lakeLevel[q]) ? lakeLevel[q] : level[q] + lift;
-                    corner[q] = waterMesh.Vertex(x, top, z, 0f, 1f, 0f, c);
-                    if (k == 1) waterTop[q] = top;
-                    return corner[q];
-                }
-                int v0 = V(i, j), v1 = V(i + 1, j), v2 = V(i, j + 1), v3 = V(i + 1, j + 1);
-                int q0 = a, q1 = a + 1, q2 = a + N, q3 = a + N + 1;
-                if (k != 1 || (wLvl[q0] >= -WaterMargin && wLvl[q1] >= -WaterMargin && wLvl[q2] >= -WaterMargin && wLvl[q3] >= -WaterMargin))
-                {
-                    waterMesh.triangles.Add(v0); waterMesh.triangles.Add(v2); waterMesh.triangles.Add(v1);
-                    waterMesh.triangles.Add(v1); waterMesh.triangles.Add(v2); waterMesh.triangles.Add(v3);
-                    continue;
-                }
-                // The lake's edge square: only the part inside the edge (the map's bank line where near)
-                WaterPart(v0, v2, v1, q0, q2, q1);
-                WaterPart(v1, v2, v3, q1, q2, q3);
-            }
-        }
-    }
-
-    const float WaterMargin = 0.6f;     // the lake's surface reaches this far beyond its edge, under the bank
-
-    // The part of a triangle of the water's surface inside the lake's edge (vertices a, b, c at corners qa, qb, qc)
-    void WaterPart(int a, int b, int c, int qa, int qb, int qc)
-    {
-        int[] vs = { a, b, c };
-        float[] ls = { wLvl[qa] + WaterMargin, wLvl[qb] + WaterMargin, wLvl[qc] + WaterMargin };
-        var poly = new List<int>(4);
-        for (int e = 0; e < 3; e++)
-        {
-            int u = vs[e], v = vs[(e + 1) % 3];
-            float lu = ls[e], lv = ls[(e + 1) % 3];
-            if (lu >= 0f) poly.Add(u);
-            if ((lu >= 0f) != (lv >= 0f))
-                poly.Add(CopyVertex(waterMesh, u, waterMesh, v, lu >= 0f ? u : v, Math.Max(0.02f, Math.Min(0.98f, lu / (lu - lv)))));
-        }
-        for (int m = 1; m + 1 < poly.Count; m++) { waterMesh.triangles.Add(poly[0]); waterMesh.triangles.Add(poly[m]); waterMesh.triangles.Add(poly[m + 1]); }
-    }
-
-    // Open water in a marsh or a narrow marsh strip: where the noise is high
-    bool MarshPool(float x, float z, bool marsh, float strip)
-    {
-        x += ox;
-        z += oz;
-        float n = TvRandom.Patches(x * 0.13f + 11f, z * 0.13f - 4f) + TvRandom.Noise(x * 0.6f, z * 0.6f) * 0.1f;
-        return (marsh && n > 0.6f) || (strip > 0.55f && TvRandom.Patches(x * 0.3f + 11f, z * 0.3f - 4f) > 0.38f);
     }
 
     // A fence post's foot in a town: on the high side where the fence stands on a step (a quay, the road over a
@@ -4206,7 +4091,8 @@ public partial class TvWorldBuilder
             if (cx * cx + cz * cz < 6.25f) continue;   // nothing in front of the TV camera's lens
             int gi = (int)Math.Round(x) + R, gj = (int)Math.Round(z) + R;
             float strip = gi >= 0 && gj >= 0 && gi < N && gj < N ? bog[gj * N + gi] : 0f;
-            if (MarshPool((float)Math.Floor(x), (float)Math.Floor(z), (cell & WorldCell.Marsh) != 0, strip) && !Shore(x, z)) continue;   // open water
+            if (PoolLevel(x, z, (cell & WorldCell.Marsh) != 0, strip) > -0.012f) continue;   // open water
+            if (InStream(x, z)) continue;
             bool marsh = (cell & WorldCell.Marsh) != 0 || strip > 0.4f, open = kind == WorldCell.Open || kind == WorldCell.OpenTrees || kind == WorldCell.Plot;
             bool roughOpen = kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees;
             float rough = TvRandom.Patches((x + ox) * 0.07f + 20f, (z + oz) * 0.07f + 11f) + amount + ((cell & WorldCell.Undergrowth) != 0 ? 0.3f : 0f);
@@ -4354,18 +4240,7 @@ public partial class TvWorldBuilder
         return (a + (b - a) * fx) * (1f - fz) + (c + (d - c) * fx) * fz;
     }
 
-    // The bank in a marsh pool's own squares: ground that stands up out of its water (Waters: the lowest ground within 2 m and 12 cm)
-    bool Shore(float x, float z)
-    {
-        int i = (int)Math.Round(x) + R, j = (int)Math.Round(z) + R;
-        float low = float.MaxValue;
-        for (int dj = -2; dj <= 2; dj++)
-            for (int di = -2; di <= 2; di++)
-                if (i + di >= 0 && j + dj >= 0 && i + di < N && j + dj < N) low = Math.Min(low, F[(j + dj) * N + i + di]);
-        return H(x, z) > low + 0.17f;
-    }
-
-    // Within a couple of metres of a marsh's open water (MarshPool)
+    // Within a couple of metres of a marsh's open water (PoolLevel)
     bool NearPool(float x, float z)
     {
         x += ox;
