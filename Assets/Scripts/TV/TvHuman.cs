@@ -352,6 +352,7 @@ public static class TvHuman
     public static void Own(Look l, Random r)
     {
         l.eyes = l.skin.r < 190 ? EyeColours[4] : EyeColours[r.Next(EyeColours.Length)];
+        if (l.skin.r < 212 && l.hair.r > 90) l.hair = l.hair.Lerp(TvColor.Hex("#1e1a18"), 0.8f);   // dark skin, dark hair
         l.face = new float[TvPeopleData.Morphs.Length];
         for (int i = 0; i < l.face.Length; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 0.95f;
         void Set(string name, float v) { int i = TvPeopleData.MorphIndex(name); if (i >= 0) l.face[i] = v; }

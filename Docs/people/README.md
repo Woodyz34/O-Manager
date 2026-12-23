@@ -15,7 +15,7 @@ Do not use `shoes06`: it shows a real brand's logo.
 
 - `People.bytes`: a man, a woman and a child in pieces (head, hands, clothes, hair, shoes ...), each at three levels of
   detail, with the shapes that make faces and bodies differ. Read by `TvPeopleData.cs`, put together by `TvHuman.cs`.
-- `PeopleAtlas.png`, `PeopleRelief.png`: the pictures and the relief, drawn by `TvPeople.shader`. A picture's colour is a
+- `PeopleAtlas.png`, `PeopleRelief.png`, `PeopleHair.png` (strands drawn along the hair, their relief, and where there is hair): the pictures and the relief, drawn by `TvPeople.shader`. A picture's colour is a
   ratio to the person's own colour, so one picture serves every skin, hair and club colour.
 - The hands are a loose fist; the shape `open` opens them (people who clap and wave).
 - How the town's people move (clapping, waving, filming ...) is in `TvPeople.cs` (`Move`); near the runner they are bodies
