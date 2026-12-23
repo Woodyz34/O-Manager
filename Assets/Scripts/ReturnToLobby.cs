@@ -57,6 +57,9 @@ public class ReturnToLobby : MonoBehaviour
             return;
         }
 
+        // Pressed twice: the lobby is already being loaded
+        if (Spawner.SceneLoading) return;
+
         SessionRacing.Set(runner, false);
         // Se till att alla spelare inte förstörs
         GameObject[] players = GameObject.FindGameObjectsWithTag("Player");

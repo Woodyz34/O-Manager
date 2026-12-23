@@ -39,6 +39,9 @@ public class LobbyChat : MonoBehaviour
     public static bool Typing => instance != null && instance.input != null && instance.root != null && instance.root.activeSelf
         && instance.window != null && instance.window.activeInHierarchy && instance.input.isFocused;
 
+    // Also the frame a message is sent in: the Enter that sent it is not a key press for the game
+    public static bool HasKeyboard => Typing || (instance != null && Time.frameCount <= instance.submittedFrame + 1);
+
     GameObject root;
     GameObject window;
     Image dot;
@@ -224,12 +227,12 @@ public class LobbyChat : MonoBehaviour
             if (dirty) Refresh();
             // Enter starts writing (the message itself is sent by the field's own Enter, OnSubmit)
             if ((Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && !input.isFocused
-                && Time.frameCount > submittedFrame + 1 && !AnotherFieldFocused())
+                && Time.frameCount > submittedFrame + 1 && !AnotherFieldFocused() && !RouteChoiceView.UsesEnter)
             {
                 Focus();
             }
         }
-        else if (race && raceTucked && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && !AnotherFieldFocused())
+        else if (race && raceTucked && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) && !AnotherFieldFocused() && !RouteChoiceView.UsesEnter)
         {
             // Enter while tucked in: out it comes, ready to write
             SetTucked(false);
