@@ -1412,6 +1412,8 @@ def write_meshes(out, bodies, allp, sheets, at, col):
             P = place(body.V0)
             tri = p.tri[:, [0, 2, 1]]                               # mirrored: turned the other way
             N = corner_normals(P, tri, p.src)
+            if p.kind == "hair":                                    # lit as the head it lies on, with some of each lock's own shape
+                N = norm(norm(N) * 0.45 + norm(P - (J[3] + (0, 0.05, 0))) * 0.75)
             uv = sheets[sheet].local(p.uv)
             if p.sheet == "hands" or p.sheet == "head":             # a few corners reach onto the body's skin: any plain skin
                 far = (uv < -0.02).any(1) | (uv > 1.02).any(1)
