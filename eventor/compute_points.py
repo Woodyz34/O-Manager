@@ -83,7 +83,7 @@ COUNTRIES = {
     "CRO": "CROATIA", "BEL": "BELGIUM", "POR": "PORTUGAL", "JPN": "JAPAN", "ISL": "ICELAND",
     "IRL": "IRELAND", "SLO": "SLOVENIA", "BUL": "BULGARIA", "ROU": "ROMANIA", "RUS": "RUSSIA",
     "BLR": "BELARUS", "ISR": "ISRAEL", "TUR": "TURKEY", "SRB": "SERBIA", "CHN": "CHINA",
-    "HKG": "HONG KONG", "KOR": "SOUTH KOREA", "RSA": "SOUTH AFRICA", "BRA": "BRAZIL",
+    "HKG": "HONG KONG CHINA", "KOR": "SOUTH KOREA", "RSA": "SOUTH AFRICA", "BRA": "BRAZIL",
 }
 
 WINDOW_DAYS = 365
@@ -186,6 +186,13 @@ class Identities:
             inf["country"] = r["country"]
         return key
 
+    def same_club(self, cands, club):
+        """Several runners with the same name: the one in the same club, if exactly one is. (Emil Åberg in OK Linné
+        and Emil Åberg in OK Kåre: O-Ringen from WinSplits fitted both, so OK Linné's had two cards.)"""
+        c = emblem_key(club or "")
+        same = {k for k in cands if c and emblem_key(self.info[k].get("club") or "") == c}
+        return same if len(same) == 1 else cands
+
     def peek(self, r, is_ws):
         """The key a runner would get, without adding anything. For runners who are only shown in a
         results list (their course had too few runners to be rated)."""
@@ -195,6 +202,8 @@ class Identities:
             found = self.person_ids.get((match_name(r["name"]), r.get("sex")), ())
             return next(iter(found)) if len(found) == 1 else f"n:{norm_name(r['name'])}:{r.get('sex')}"
         cands = self.by_name.get((match_name(r["name"]), r.get("sex")), set())
+        if len(cands) > 1:
+            cands = self.same_club(cands, r.get("club"))
         return next(iter(cands)) if len(cands) == 1 else f"w:{norm_name(r['name'])}:{r.get('sex')}"
 
     def match_winsplits(self, r, source):
@@ -205,6 +214,8 @@ class Identities:
             if len(short) == 1:
                 cands = short
                 self.merged[f"w:{norm_name(r['name'])}:{r.get('sex')}"] = next(iter(short))
+        if len(cands) > 1:
+            cands = self.same_club(cands, r.get("club"))
         if len(cands) == 1:
             key = next(iter(cands))
         else:
@@ -738,14 +749,22 @@ def write_game_file(runners, today, groups, merged_ids=None):
     now = {c["id"] for c in cards}
     by_id = {c["id"]: c for c in cards}
     merged_ids = merged_ids or {}
-    by_match = {(match_name(c["name"]), c["man"]): c for c in cards}
+    by_match = {}
+    for c in cards:
+        by_match.setdefault((match_name(c["name"]), c["man"]), []).append(c)
+
+    def same_name(old):
+        """The card with the old card's name; with several, the one in the same club."""
+        found = by_match.get((match_name(old["name"].split(" (")[0]), old["man"]), [])
+        return next((c for c in found if c["club"] == old.get("club")), found[0] if found else None)
+
     merged = []
     frozen = 0
     for cid, old in previous.items():
         if cid not in now:
             # The same person found under another spelling is now one card: the old card goes,
             # and the game moves it in players' collections to the new name ("renamed" below)
-            same = by_id.get(merged_ids.get(cid)) or by_match.get((match_name(old["name"].split(" (")[0]), old["man"]))
+            same = by_id.get(merged_ids.get(cid)) or same_name(old)
             if same is not None and not cid.startswith("e"):
                 merged.append((old["name"], same))
                 continue
@@ -767,8 +786,22 @@ def write_game_file(runners, today, groups, merged_ids=None):
             for c in same:
                 extra = c["club"] or str(info.get(c["id"], {}).get("birth_year") or c["id"])
                 c["name"] = f"{base} ({extra})"
+            # The same club too: the birth year (or the id) tells them apart, a name is only ever one card
+            clubs = collections.Counter(c["name"] for c in same)
+            for c in same:
+                if clubs[c["name"]] > 1:
+                    c["name"] = f"{c['name'][:-1]}, {info.get(c['id'], {}).get('birth_year') or c['id']})"
+    # The same runner under another name than last time (someone with the same name came or went, so the club was
+    # added or taken away; a new club in it; a new surname): players' saved cards must move with it, or they are lost
+    for c in cards:
+        old = previous.get(c["id"])
+        if old is not None and old["name"] != c["name"]:
+            merged.append((old["name"], c))
     for old_name, card in merged:
         renamed = [r for r in renamed if r["from"] != old_name]
+        for r in renamed:
+            if r["to"] == old_name:
+                r["to"] = card["name"]
         if old_name != card["name"]:
             renamed.append({"from": old_name, "to": card["name"]})
     # A name that was renamed earlier and is a card again is no longer moved
