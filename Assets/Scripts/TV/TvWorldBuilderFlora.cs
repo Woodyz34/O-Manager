@@ -93,7 +93,7 @@ public partial class TvWorldBuilder
         var f = new Flora();
         TvColor green = White;
         TvColor beechBark = Tint(0.95f, 0.95f, 0.93f), oakBark = Tint(0.62f, 0.6f, 0.58f), aspenBark = Tint(0.9f, 0.9f, 0.78f), greyBark = Tint(0.62f, 0.58f, 0.54f);
-        TvColor birchLeaf = White, aspenLeaf = Tint(0.86f, 0.98f, 0.9f), alderLeaf = Tint(0.68f, 0.8f, 0.7f), oakLeaf = Tint(0.8f, 0.86f, 0.62f), sallowLeaf = Tint(0.86f, 0.92f, 0.86f);
+        TvColor birchLeaf = Tint(0.86f, 0.88f, 0.88f), aspenLeaf = Tint(0.86f, 0.98f, 0.9f), alderLeaf = Tint(0.68f, 0.8f, 0.7f), oakLeaf = Tint(0.8f, 0.86f, 0.62f), sallowLeaf = Tint(0.86f, 0.92f, 0.86f);
 
         // ---- The trees, the same ones at every distance (TvPlants: the detail only says how many cards a branch gets).
         // Every tree is turned, sized, tinted and mossed its own way where it stands (TvMesh.Add, TreeLife)
@@ -642,10 +642,13 @@ public partial class TvWorldBuilder
                 // Fallen leaves (the picture's lower half), more under broad-leaved trees; ragged edges, so the cards melt
                 // into each other and the ground. The needles and cones are in the ground's own picture since 2026-12-23
                 // (Docs/floor_tile.py), which costs no triangles
-                bool leafy = look.forest == TerrainLook.Birch || look.forest == TerrainLook.Beech ? random.Value() < 0.7f : random.Value() < 0.12f;
+                bool leafWood = look.forest == TerrainLook.Birch || look.forest == TerrainLook.Beech;
+                bool leafy = random.Value() < (leafWood ? 0.7f : 0.07f);
                 bool broad = look.forest == TerrainLook.Beech ? random.Value() < 0.85f : random.Value() < 0.1f;
                 float s = Rr(0.45f, 0.85f);
-                if (leafy) b.GroundCard(x, z, s, s * 0.5f, Rr(0f, 6.283f), Height, TvAtlas.Litter, c.Shade(0.82f), broad ? 0.5f : 0f, broad ? 1f : 0.5f, 0.02f);
+                float gx = H(x + 0.4f, z) - H(x - 0.4f, z), gz = H(x, z + 0.4f) - H(x, z - 0.4f);
+                if (gx * gx + gz * gz > 0.6f) continue;   // (not up a cliff)
+                if (leafy) b.GroundCard(x, z, s, s * 0.5f, Rr(0f, 6.283f), Height, TvAtlas.Litter, leafWood ? c.Shade(0.8f) : Tint(0.62f * tint, 0.58f * tint, 0.6f * tint), broad ? 0.5f : 0f, broad ? 1f : 0.5f, 0.02f);
             }
         }
         if (b.Empty) return;

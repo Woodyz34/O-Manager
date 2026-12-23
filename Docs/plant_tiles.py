@@ -469,28 +469,29 @@ def leafy_twigs(m, twigs, leaf, gap, size, colours, out=(0.5, 1.1), nz=0.75, sta
     n = len(B)
     C = shades(colours[0], colours[1], n, 0.1)
     if len(colours) > 2:
-        odd = rng.random(n) < 0.02
+        odd = rng.random(n) < 0.006
         C[odd] = rgb(colours[2])
     L = np.array(L)
     m.leaves(np.array(B), np.array(D), np.array(N), L, L * leaf[1], C, profile=leaf[0], **kw)
 
 
 def birch_leaves():
-    """Hanging birch twigs (v = 1 is where they hang from), 0.75 m of them side by side"""
+    """Hanging birch twigs (v = 1 is where they hang from), 0.75 m of them side by side: a branch's worth, since the card is
+    hung up 1.5 m wide. Long thin twigs of unlike length with sky between their ends, small leaves."""
     seed(71)
     m = Model()
     tw = []
-    for k in range(20):
-        x = -0.35 + 0.7 * (k + U(0.1, 0.9)) / 20
-        ln = U(0.36, 0.78) * (1 - 1.6 * x * x)
-        main = curve((x, 0.735 - 1.5 * x * x - U(0, 0.09), U(-0.12, 0.12)), (U(-0.35, 0.35) - x * 0.5, -1, U(-0.2, 0.2)), ln, 12, 0.07, (0, -0.6, 0))
+    for k in range(30):
+        x = -0.31 + 0.62 * (k + U(0.0, 1.0)) / 30
+        ln = U(0.3, 0.76) * (1 - 2.6 * x * x) * (1.0 if k % 3 else 0.72)
+        main = curve((x * 0.8, 0.735 - 1.7 * x * x - U(0, 0.1), U(-0.16, 0.16)), (U(-0.3, 0.3) + x * 0.8, -1, U(-0.2, 0.2)), ln, 12, 0.06, (0, -0.7, 0))
         tw.append(main)
-        for j in range(4):
-            p, d = along(main, U(0.1, 0.8))
-            tw.append(curve(p, d + np.array([U(-0.9, 0.9), 0, U(-0.5, 0.5)]), U(0.1, 0.22), 6, 0.08, (0, -0.8, 0)))
-    leafy_twigs(m, tw, ('heart', 0.78), 0.023, 0.041, ('#3f6322', '#6b8a36', '#a8983c'), teeth=0.1, steps=9, fold=0.15, curl=0.15, r=0.0014)
+        for j in range(5):
+            p, d = along(main, U(0.08, 0.75))
+            tw.append(curve(p, d + np.array([U(-0.8, 0.8), 0, U(-0.5, 0.5)]), U(0.07, 0.2), 6, 0.08, (0, -0.8, 0)))
+    leafy_twigs(m, tw, ('heart', 0.76), 0.0165, 0.0265, ('#34561f', '#668433', '#9c8f3c'), out=(0.35, 1.0), teeth=0.1, steps=7, fold=0.2, curl=0.2, r=0.0012, stalk=0.008)
     c, a = picture(m, -0.4, 0.4, -0.05, 0.75)
-    return finish(c, a, 1.35)
+    return finish(c, a, 1.3)
 
 
 def broad_leaves():
@@ -498,16 +499,16 @@ def broad_leaves():
     seed(81)
     m = Model()
     tw = []
-    for k in range(17):
+    for k in range(26):
         a = k * 2.4
         d = np.array([math.cos(a), math.sin(a), 0.25])
-        p = np.array([0, 0, 0.0]) + d * 0.03 - np.array([0, 0, 0.12 * (k % 3)])
-        main = curve(p, d, U(0.3, 0.42) if k < 9 else U(0.12, 0.24), 9, 0.08)
+        p = np.array([0, 0, 0.0]) + d * 0.02 - np.array([0, 0, 0.11 * (k % 3)])
+        main = curve(p, d, U(0.24, 0.36) if k < 15 else U(0.1, 0.22), 9, 0.08)
         tw.append(main)
-        for j in range(4):
-            q, dq = along(main, U(0.2, 0.8))
-            tw.append(curve(q, dq + np.array([U(-1, 1), U(-1, 1), U(-0.2, 0.3)]), U(0.1, 0.2), 6, 0.08))
-    leafy_twigs(m, tw, ('oval', 0.62), 0.032, 0.075, ('#365a20', '#5f8233'), nz=1.4, steps=8, fold=0.12, curl=0.18, r=0.003)
+        for j in range(5):
+            q, dq = along(main, U(0.15, 0.85))
+            tw.append(curve(q, dq + np.array([U(-1, 1), U(-1, 1), U(-0.2, 0.3)]), U(0.06, 0.13), 6, 0.08))
+    leafy_twigs(m, tw, ('oval', 0.62), 0.022, 0.05, ('#32551e', '#5c7e32'), nz=1.4, steps=7, fold=0.14, curl=0.2, r=0.0022)
     c, a = picture(m, -0.4, 0.4, -0.4, 0.4)
     return finish(c, a, 1.3)
 
