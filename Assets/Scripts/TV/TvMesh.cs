@@ -331,6 +331,7 @@ public class TvShape
     public int[] triangles;
     public float[] uvs;          // u, v, atlas tile for each corner (TvAtlas), or null for a plain coloured shape
     public TvShape far;          // a simpler one that looks the same from some way off (RunThings), or null
+    public volatile int tree = -1, tuft = -1;   // its number among the copies (TvWorldBuilder.TreeShapes, TuftShapes), or -1
 }
 
 // Puts a shape together from blobs, cylinders and cones

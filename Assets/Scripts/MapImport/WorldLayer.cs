@@ -146,6 +146,9 @@ namespace MapImport
             return cells[r * cols + c];
         }
 
+        // The same by the cell's own numbers
+        public byte Cell(int c, int r) => c < 0 || r < 0 || c >= cols || r >= rows ? WorldCell.Forest : cells[r * cols + c];
+
         // ---- From a map file ----
 
         // extent: the part of the paper the map's grid covers (after the map edge); offE/offN: what the package adds
