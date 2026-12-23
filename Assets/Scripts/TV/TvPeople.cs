@@ -115,37 +115,70 @@ public static partial class TvCityShapes
         return j;
     }
 
-    // A person of a look in the given joints. child: a child of about 1.2 m. detail: 0 for crowds far off, 1 near.
+    // A person of a look in the given joints. child: a child of about 1.2 m. level: TvHuman.Town near .. TvHuman.Far.
     // (2026-11-25) The body is TvHuman's smooth skinned body, the same kind of person as the runners: the joints
-    // below are turned into a pose of its bones and the skin follows.
-    public static TvShape Figure(TvRandom random, int look, bool child, Joints j, int detail = 1)
+    // below are turned into a pose of its bones and the skin follows. Drawn with TvPeople.shader.
+    public static TvPeopleShape Person(TvRandom random, int look, bool child, Joints j, int level = TvHuman.Town)
     {
-        int l = Math.Abs(look);
-        TvHuman.Look lk = TownLook(l, child, j.sit, detail);
-        TvHuman.Body body = TvHuman.Make(lk, "town/" + l + "/" + (child ? 1 : 0) + "/" + (j.sit ? 1 : 0) + "/" + detail);
+        TvHuman.Body body = TownBody(Math.Abs(look), child, j.sit);
         TvHuman.Rig rig = TownRig(body, j);
-        TvShape shape = TvHuman.Skin(body, rig);
-        // Things in the right hand: a phone, a flag
-        if (j.phone || j.flag)
-        {
-            var b = new TvShapeBuilder(random);
-            V3 h = rig.wrist[1] + (rig.hand[1] - rig.wrist[1]) * 0.5f;
-            if (j.phone)
-                b.Box(h.x - 0.04f, h.y - 0.02f, h.z + 0.01f, h.x + 0.04f, h.y + 0.12f, h.z + 0.025f, TvColor.Hex("#1c1d22"));
-            if (j.flag)
-            {
-                Beam(b, h.x, h.y - 0.05f, h.z, h.x, h.y + 0.5f, h.z, 0.02f, 0.02f, Wood);
-                SwedishFlag(b, h.x, h.y + 0.5f, h.z, 0.4f, 0f);
-            }
-            shape = TvHuman.Join(shape, b.Done());
-        }
-        // The town's shapes face -z
-        TvHuman.TurnAround(shape);
+        TvPeopleData.Skin skin = body.Skin(level);
+        TvHuman.Posed(body, level, rig, out float[] pos, out float[] nrm);
+        var shape = new TvPeopleShape { positions = pos, normals = nrm, colors = skin.col, uvs = skin.uv, tints = skin.tint, triangles = skin.tri };
+        if (j.phone || j.flag) shape = shape.With(Held(random, rig, j));
+        shape.TurnAround();     // the town's shapes face -z
         return shape;
     }
 
+    // The same person as a plain coloured shape (people who are part of the street: on benches, in crowds)
+    public static TvShape Figure(TvRandom random, int look, bool child, Joints j, int level = TvHuman.Mid)
+    {
+        // (without the game's files, in a tool or a test, the benches are empty)
+        if (!TvPeopleData.Ready) return new TvShape { positions = new float[0], normals = new float[0], colors = new byte[0], triangles = new int[0] };
+        TvHuman.Body body = TownBody(Math.Abs(look), child, j.sit);
+        TvHuman.Rig rig = TownRig(body, j);
+        TvPeopleData.Skin skin = body.Skin(level);
+        TvHuman.Posed(body, level, rig, out float[] pos, out float[] nrm);
+        var shape = new TvShape { positions = pos, normals = nrm, colors = (byte[])skin.plain.Clone(), triangles = (int[])skin.tri.Clone() };
+        if (j.phone || j.flag) shape = Join(shape, Held(random, rig, j));
+        for (int i = 0; i < pos.Length; i += 3)
+        {
+            shape.positions[i] = -shape.positions[i]; shape.positions[i + 2] = -shape.positions[i + 2];
+            shape.normals[i] = -shape.normals[i]; shape.normals[i + 2] = -shape.normals[i + 2];
+        }
+        return shape;
+    }
+
+    static TvHuman.Body TownBody(int l, bool child, bool sit) => TvHuman.Make(TownLook(l, child, sit), "town/" + l + "/" + (child ? 1 : 0) + "/" + (sit ? 1 : 0));
+
+    // Things in the right hand: a phone, a flag
+    static TvShape Held(TvRandom random, TvHuman.Rig rig, Joints j)
+    {
+        var b = new TvShapeBuilder(random);
+        V3 h = rig.wrist[1] + (rig.hand[1] - rig.wrist[1]) * 0.5f;
+        if (j.phone)
+            b.Box(h.x - 0.04f, h.y - 0.02f, h.z + 0.01f, h.x + 0.04f, h.y + 0.12f, h.z + 0.025f, TvColor.Hex("#1c1d22"));
+        if (j.flag)
+        {
+            Beam(b, h.x, h.y - 0.05f, h.z, h.x, h.y + 0.5f, h.z, 0.02f, 0.02f, Wood);
+            SwedishFlag(b, h.x, h.y + 0.5f, h.z, 0.4f, 0f);
+        }
+        return b.Done();
+    }
+
+    // Two shapes as one
+    static TvShape Join(TvShape a, TvShape b)
+    {
+        int va = a.positions.Length / 3;
+        var tri = new int[a.triangles.Length + b.triangles.Length];
+        Array.Copy(a.triangles, tri, a.triangles.Length);
+        for (int i = 0; i < b.triangles.Length; i++) tri[a.triangles.Length + i] = b.triangles[i] + va;
+        T[] Cat<T>(T[] x, T[] y) { var r = new T[x.Length + y.Length]; Array.Copy(x, r, x.Length); Array.Copy(y, 0, r, x.Length, y.Length); return r; }
+        return new TvShape { positions = Cat(a.positions, b.positions), normals = Cat(a.normals, b.normals), colors = Cat(a.colors, b.colors), triangles = tri };
+    }
+
     // What a person of a look wears and how they are built (the same mapping as the first town people)
-    public static TvHuman.Look TownLook(int l, bool child, bool sit, int detail)
+    public static TvHuman.Look TownLook(int l, bool child, bool sit)
     {
         bool female = l % 2 == 1;
         var lk = new TvHuman.Look
@@ -159,17 +192,28 @@ public static partial class TvCityShapes
             top = Clothes[(l * 7 + 1) % Clothes.Length],
             bottom = Trousers[(l / 3) % Trousers.Length],
             shoe = l % 4 == 1 ? TvColor.Hex("#e8e6e0") : l % 4 == 2 ? TvColor.Hex("#5a3a28") : Shoe,
-            sole = TvColor.Hex("#3a3532"),
-            detail = detail
+            sole = TvColor.Hex("#3a3532")
         };
         if (!child && !female && l % 9 == 4) lk.hair = Hairs[4];   // some grey
-        lk.top2 = lk.top.Shade(0.8f);
+        var own = new Random(l * 7919 + (child ? 31 : 7));
         lk.sleeves = l % 3 == 2 ? 1 : 2;
+        lk.leather = !child && l % 4 == 2;
+        // A jacket over a shirt, a striped shirt, a jumper or a plain top with other sleeves; a T-shirt (a jacket does not go with a skirt: they grow into each other)
         bool skirt = female && !sit && !child && l % 3 == 0;
+        int kind = own.Next(100);
+        lk.topPiece = lk.sleeves == 1 ? "tee" : child || skirt || kind < 45 ? "shirt" : kind < 75 ? "jacket" : "buttoned";
+        lk.design = child ? own.Next(5) : own.Next(100) < 60 ? 0 : 4;
+        lk.top2 = lk.topPiece == "buttoned" ? lk.top.Lerp(TvColor.Hex("#f2efe8"), 0.6f) : own.Next(2) == 0 ? lk.top.Shade(0.6f) : lk.top.Lerp(TvColor.Hex("#f2efe8"), 0.7f);
+        if (lk.topPiece == "jacket") lk.top = new[] { TvColor.Hex("#4a5240"), TvColor.Hex("#2f3a4c"), TvColor.Hex("#5b4b3c"), TvColor.Hex("#6e2f2c"), TvColor.Hex("#3a3b3e") }[own.Next(5)];
         lk.legs = skirt ? 2 : (l % 7 == 3 && !female ? 1 : 0);
         if (skirt) { lk.skirt = Clothes[(l * 3 + 4) % Clothes.Length].Shade(0.9f); lk.bottom = TvColor.Hex("#2a2a30"); }
-        lk.beard = !female && !child && l % 5 == 1;
-        lk.hairStyle = female ? 4 + (l / 2) % 4 : (l / 2) % 4;
+        lk.sock = own.Next(2) == 0 ? TvColor.Hex("#e8e6e0") : TvColor.Hex("#2b2e36");
+        lk.beard = female || child ? 0f : l % 5 == 1 ? 1f : own.Next(3) == 0 ? 0.35f : 0f;
+        string[] women = { "long", "pony", "bun", "bob", "bangs", "braid" }, men = { "short", "messy", "swept", "side" };
+        string[] girls = { "long", "pony", "bob", "bangs", "braid" }, boys = { "short", "messy", "swept" };
+        string[] hair = child ? (female ? girls : boys) : female ? women : men;
+        lk.hairPiece = hair[(l / 2 + own.Next(2)) % hair.Length];
+        TvHuman.Own(lk, own);
         return lk;
     }
 
@@ -223,5 +267,47 @@ public static partial class TvCityShapes
             r.shoulder[i] = sh; r.elbow[i] = el; r.wrist[i] = wr; r.hand[i] = wr + fd * body.handLen;
         }
         return r;
+    }
+}
+
+// A person as a mesh for TvPeople.shader
+public class TvPeopleShape
+{
+    public float[] positions, normals;
+    public byte[] colors;        // r, g, b and the kind (TvPeopleData)
+    public float[] uvs;          // u, v in the people's picture
+    public float[] tints;        // the second colour
+    public int[] triangles;
+
+    // With a plain coloured thing held in the hand
+    public TvPeopleShape With(TvShape b)
+    {
+        int n = tints.Length, m = b.positions.Length / 3;
+        T[] Cat<T>(T[] x, T[] y) { var r = new T[x.Length + y.Length]; Array.Copy(x, r, x.Length); Array.Copy(y, 0, r, x.Length, y.Length); return r; }
+        var col = new byte[m * 4];
+        var uv = new float[m * 2];
+        TvPeopleData.Plain(out float pu, out float pv);
+        for (int i = 0; i < m; i++)
+        {
+            col[i * 4] = b.colors[i * 3]; col[i * 4 + 1] = b.colors[i * 3 + 1]; col[i * 4 + 2] = b.colors[i * 3 + 2]; col[i * 4 + 3] = 60;
+            uv[i * 2] = pu; uv[i * 2 + 1] = pv;
+        }
+        var tri = new int[b.triangles.Length];
+        for (int i = 0; i < tri.Length; i++) tri[i] = b.triangles[i] + n;
+        return new TvPeopleShape
+        {
+            positions = Cat(positions, b.positions), normals = Cat(normals, b.normals), colors = Cat(colors, col), uvs = Cat(uvs, uv),
+            tints = Cat(tints, new float[m]), triangles = Cat(triangles, tri)
+        };
+    }
+
+    // Half round, to face -z as the town's shapes do
+    public void TurnAround()
+    {
+        for (int i = 0; i < positions.Length; i += 3)
+        {
+            positions[i] = -positions[i]; positions[i + 2] = -positions[i + 2];
+            normals[i] = -normals[i]; normals[i + 2] = -normals[i + 2];
+        }
     }
 }
