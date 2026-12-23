@@ -421,29 +421,36 @@ def pine_needles():
         dr[:, 2] = np.where(dr[:, 2] < -0.3, -dr[:, 2] * 0.5, dr[:, 2])
         c0 = shades('#33502c', '#466536', n) * old
         c1 = shades('#5f8246', '#8aa862', n) * old
-        nl = U(0.024, 0.042, n)
+        nl = U(0.024, 0.041, n)
         m.needles(q, dr, nl, 0.0019, c0, c1, 0.06)
         m.needles(q, around(dr, U(0.05, 0.2, n)), nl * U(0.9, 1.05, n), 0.0019, c0, c1, -0.05)
         if rng.random() < 0.15:
             m.balls(pts[-1:] + unit(pts[-1] - pts[-2]) * 0.004, 0.005, rgb('#a5673f'))
 
-    # Side branches fan out to a rounded cloud of many small brushes, so that the crown reads as needles far away too
-    # (2026-12-23: fewer and longer shoots looked like an oak's lobed leaves)
-    for k in range(30):
-        t = 0.16 + 0.78 * (k + U(0, 0.7)) / 30
-        p, d = along(main, t)
-        s = 1 if k % 2 else -1
-        a = U(0.75, 1.2) * (1.1 - 0.45 * t)
-        reach = 0.4 * U(0.5, 1.12) * math.sqrt(max(0.05, 1 - ((t - 0.48) / 0.5) ** 2))
-        dd = np.array([s * math.sin(a), math.cos(a), U(-0.3, 0.3)])
-        br = curve(p, dd, reach, 8, 0.09, (0, 0.3, 0.1))
-        m.tube(br, 0.0045, 0.0022, bark)
-        # (short needles in small brushes with sky between them: long ones ran together to an oak's leaf far off)
-        for j in range(8):
-            q, dq = along(br, min(1, 0.3 + 0.7 * (j + U(0.3, 1)) / 8))
-            shoot(q, dq + np.array([U(-0.9, 0.9), U(-0.3, 0.7), U(-0.4, 0.6)]), U(0.035, 0.07), U(0.55, 1.2))
-    for k in range(5):
-        shoot(*along(main, 0.8 + 0.04 * k), 0.07, 1.05)
+    # A rounded cloud of many small brushes, each standing for itself with sky between, on thin side branches (2026-12-23:
+    # brushes in rows along the branches ran together to fingers far off, and the pine got an oak's lobed leaves)
+    pts = []
+    for _ in range(9000):
+        q = np.array([U(-0.42, 0.42), U(0.2, 0.92)])
+        r = math.hypot(q[0] / 0.42, (q[1] - 0.56) / 0.36)
+        ragged = 0.86 + 0.1 * math.sin(5 * math.atan2(q[1] - 0.56, q[0]) + 1.3) + 0.06 * math.sin(11 * math.atan2(q[1] - 0.56, q[0]))
+        if r > ragged or all(math.hypot(*(q - o)) > 0.047 for o in pts) is False:
+            continue
+        pts.append(q)
+        if len(pts) >= 210:
+            break
+    for q in pts:
+        if rng.random() < 0.14:
+            continue
+        t = min(0.92, max(0.12, (q[1] - 0.1 - abs(q[0]) * 0.75) / 0.8))
+        p, _ = along(main, t)
+        end = np.array([q[0], q[1], U(-0.12, 0.14)])
+        out = end - p
+        ln = np.linalg.norm(out)
+        if ln > 0.05 and rng.random() < 0.28:
+            m.tube(curve(p, out + np.array([0, -0.1 * ln, 0]) - np.array([0, 0, 0.1]), ln * 0.95, 6, 0.05, (0, 0.25, 0)), 0.003, 0.0012, rgb('#5d4a34'))
+        d = unit(out) + np.array([U(-0.5, 0.5), U(0.1, 0.8), U(-0.2, 0.7)])
+        shoot(end - unit(d) * 0.02, d, U(0.04, 0.07), U(0.55, 1.2) * (0.8 + 0.2 * (end[2] > 0)))
     c, a = picture(m, -0.46, 0.46, 0.03, 0.95)
     return finish(c, a, 1.8)
 
@@ -502,8 +509,10 @@ def broad_leaves():
     for k in range(26):
         a = k * 2.4
         d = np.array([math.cos(a), math.sin(a), 0.25])
-        p = np.array([0, 0, 0.0]) + d * 0.02 - np.array([0, 0, 0.11 * (k % 3)])
-        main = curve(p, d, U(0.24, 0.36) if k < 15 else U(0.1, 0.22), 9, 0.08)
+        # (spread over the whole round, not all from the middle: the arms looked like one big lobed leaf far off)
+        r0 = 0.0 if k < 7 else 0.27 * math.sqrt((k - 6) / 20)
+        p = np.array([0, 0, 0.0]) + d * (0.02 + r0) - np.array([0, 0, 0.11 * (k % 3)])
+        main = curve(p, d + np.array([U(-0.7, 0.7), U(-0.7, 0.7), 0]) * (r0 > 0), min(U(0.2, 0.32), 0.375 - r0), 9, 0.08)
         tw.append(main)
         for j in range(5):
             q, dq = along(main, U(0.15, 0.85))

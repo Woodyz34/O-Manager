@@ -135,7 +135,7 @@ public partial class TvWorldBuilder
         TvShape[] SmallBirches(int d) => new[]
         {
             TvPlants.Light(321, d, 14f, 0.16f, 2.9f, 13, 2.3f, true, TvAtlas.BirchLeaves, TvAtlas.BirchBark, Grey(0.85f), 0.09f, 0.6f, birchLeaf),
-            TvPlants.Light(322, d, 13f, 0.2f, 3f, 12, 2.2f, false, TvAtlas.Rowan, TvAtlas.BeechBark, greyBark, 0.09f, 0.7f, White)
+            TvPlants.Light(322, d, 13f, 0.2f, 3f, 12, 2.2f, false, TvAtlas.Rowan, TvAtlas.BeechBark, greyBark, 0.09f, 0.7f, Tint(0.76f, 0.82f, 0.78f))
         };
         TvShape[] Beeches(int d) => new[]
         {

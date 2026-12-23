@@ -384,9 +384,9 @@ Shader "O-Manager/TvAtlasLit"
                         float cr = TvNoise(float3(wp.x * 14.0, wp.y * 1.6, wp.z * 14.0)) * 0.7 + TvNoiseAA(wp * 40.0, fw * 40.0) * 0.3;
                         float bm = smoothstep(1.0 - moss * 0.9, 1.12 - moss * 0.9, n * 0.6 + cr * 0.4 + 0.05);
                         // (corky grey ridges with black furrows between them, broken off here and there; 2026-12-23: it was one flat grey)
-                        float fu = abs(TvNoise(float3(wp.x * 31.0 + 4.0, wp.y * 5.0, wp.z * 31.0 + 1.0)) + (cr - 0.5) * 0.3 - 0.5);
-                        float cork = smoothstep(0.015, 0.10, fu);
-                        float3 bc = lerp(float3(0.012, 0.010, 0.009), float3(0.082, 0.072, 0.064) * (0.55 + 0.9 * TvNoiseAA(wp * 33.0 + 8.0, fw * 33.0)), cork);
+                        float fu = abs(TvNoise(float3(wp.x * 31.0 + 4.0, wp.y * 5.0, wp.z * 31.0 + 1.0)) + (cr - 0.5) * 0.9 - 0.5);
+                        float cork = smoothstep(0.0, 0.24, fu);
+                        float3 bc = lerp(float3(0.016, 0.014, 0.012), float3(0.082, 0.072, 0.064) * (0.55 + 0.9 * TvNoiseAA(wp * 33.0 + 8.0, fw * 33.0)), cork);
                         // ... and here and there higher up a rough black diamond where the bark has burst, wider than high
                         float bu = TvNoise(float3(wp.x * 5.3 + 31.0, wp.y * 8.0, wp.z * 5.3 + 7.0)) + (cr - 0.5) * 0.35;
                         bm = max(bm, smoothstep(0.80, 0.85, bu));
