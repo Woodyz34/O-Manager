@@ -1050,25 +1050,30 @@ def bracken():
 
 
 def horsetail():
-    """Wood horsetail, 0.4 m: a green mist of thin drooping branches in whorls, in damp spruce forest"""
+    """Wood horsetail, 0.4 m: thin stems, each with whorls of fine drooping branches and air between them, in damp spruce
+    forest (few stems and clear whorls: a close mist of them became green curtains, 2026-12-23)"""
     seed(35)
     m = Model()
-    for k in range(13):
-        x = U(-0.19, 0.19)
-        st = curve((x, 0, U(-0.1, 0.1)), (U(-0.15, 0.15), 1, U(-0.1, 0.1)), U(0.22, 0.39), 10, 0.03)
-        m.tube(st, 0.0013, 0.0006, rgb('#8a9a5a'), 4)
-        for j in range(11):
-            p, d = along(st, 0.22 + 0.76 * j / 10)
-            nb = 13
-            l = 0.075 * (1.05 - 0.75 * j / 10)
+    for k in range(8):
+        x = -0.175 + 0.05 * k + U(-0.015, 0.015)
+        tall = U(0.2, 0.39)
+        st = curve((x, 0, U(-0.1, 0.1)), (U(-0.18, 0.18), 1, U(-0.1, 0.1)), tall, 12, 0.03)
+        m.tube(st, 0.0026, 0.0013, rgb('#8c9660'), 5)
+        n = int(5 + tall * 8)
+        green = U(0.8, 1.12)
+        for j in range(n):
+            f = j / (n - 1)
+            p, d = along(st, 0.34 + 0.64 * f)
+            nb = int(U(7, 10))
+            l = tall * 0.17 * (1.1 - 0.85 * f)
             for e in range(nb):
-                a = e / nb * 6.283 + j
-                br = curve(p, (math.cos(a), 0.45, math.sin(a)), l * U(0.85, 1.15), 5, 0.03, (0, -1.1, 0))
-                m.tube(br, 0.0008, 0.0005, shades('#6f9a34', '#98bc58', 1)[0], 3)
-                q, dq = along(br, U(0.2, 0.9, 5))
-                m.needles(q, dq + rng.normal(size=(5, 3)) * 0.5, 0.016, 0.0011, rgb('#7ba540'), rgb('#a5c768'))
+                a = e / nb * 6.283 + j * 0.7
+                br = curve(p, (math.cos(a), 0.55, math.sin(a)), l * U(0.8, 1.2), 6, 0.03, (0, -1.5, 0))
+                m.tube(br, 0.0019, 0.001, shades('#64902f', '#94b953', 1)[0] * green, 3)
+                q, dq = along(br, U(0.35, 0.95, 3))
+                m.needles(q, dq + rng.normal(size=(3, 3)) * 0.4 + np.array((0, -0.5, 0)), 0.013, 0.0017, rgb('#6f9b38') * green, rgb('#9cc05e') * green)
     c, a = picture(m, -0.21, 0.21, 0.0, 0.42, top_light=0.7)
-    return finish(c, a, 1.2, cut=1.8)
+    return finish(c, a, 1.1, cut=1.8)
 
 
 # name: (tile number in TvAtlas, painter)

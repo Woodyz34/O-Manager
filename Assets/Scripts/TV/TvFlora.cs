@@ -52,7 +52,7 @@ public static class TvAtlas
         { 58, new[] { 0f, 0.809f, 0f, 1f, 0f, 1f } },
         { 59, new[] { 0f, 0.911f, 0f, 1f, 0f, 1f } },
         { 60, new[] { 0f, 0.971f, 0f, 1f, 0.0577f, 0.857f } },
-        { 61, new[] { 0f, 0.873f, 0f, 1f, 0.0255f, 1f } },
+        { 61, new[] { 0f, 0.871f, 0f, 1f, 0f, 1f } },
         // </trims>
     };
 

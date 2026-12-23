@@ -153,7 +153,7 @@ Shader "O-Manager/TvVertexLit"
                 float3 q = IN.worldPos;
                 float h0 = TvCushions(q);
                 float2 slope = float2(TvCushions(q + float3(0.04, 0, 0)), TvCushions(q + float3(0, 0, 0.04))) - h0;
-                wn = normalize(wn - float3(slope.x, 0, slope.y) * (3.2 * relief));
+                wn = normalize(wn - float3(slope.x, 0, slope.y) * (3.2 * relief * (1.0 - 0.55 * night)));    // (a headlamp's light comes in low: gentler, or black holes)
                 c *= max(0.2, 1.0 + relief * (h0 - 0.5) * 1.3);
             }
             UNITY_BRANCH

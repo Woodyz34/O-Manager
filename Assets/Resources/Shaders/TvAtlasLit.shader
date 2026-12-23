@@ -321,7 +321,7 @@ Shader "O-Manager/TvAtlasLit"
                     float th = 1.02 - min(moss, 0.8) * 0.75;   // never the whole trunk green
                     float mm = moss > 0.02 ? smoothstep(th - 0.05, th + 0.05, n) : 0.0;
                     // (the ground's own moss, not lime green)
-                    float3 mc = lerp(float3(0.085, 0.125, 0.022), float3(0.205, 0.225, 0.045), TvNoiseAA(wp * 37.0, fw * 37.0));
+                    float3 mc = lerp(float3(0.060, 0.110, 0.020), float3(0.140, 0.185, 0.038), TvNoiseAA(wp * 37.0, fw * 37.0));
                     mc *= 0.7 + 0.45 * TvNoiseAA(wp * 90.0, fw * 90.0);
                     float ln = TvNoise(wp * 9.0 + 11.0) * 0.6 + TvNoiseAA(wp * 26.0 + 5.0, fw * 26.0) * 0.4;
                     float lm = li > 1.5 ? smoothstep(0.68 - li * 0.03, 0.72 - li * 0.03, ln) * (0.12 + 0.08 * li) : 0.0;
@@ -368,8 +368,8 @@ Shader "O-Manager/TvAtlasLit"
                 // The moss as dark and as green as the ground's round the stone (2026-12-22: it shone like paint), browner
                 // and yellower in patches, in small tufts with shade between them
                 float tufts = TvNoiseAA(wp * 24.0, fw * 24.0) * 0.6 + TvNoiseAA(wp * 71.0, fw * 71.0) * 0.4;
-                float3 mc = lerp(float3(0.085, 0.125, 0.022), float3(0.205, 0.225, 0.045), smoothstep(0.3, 0.75, TvNoise(wp * 1.9 + 30.0)));
-                mc *= 0.35 + 1.3 * tufts;
+                float3 mc = lerp(float3(0.060, 0.110, 0.020), float3(0.140, 0.185, 0.038), smoothstep(0.3, 0.75, TvNoise(wp * 1.9 + 30.0)));
+                mc *= (0.15 + 1.6 * tufts) * (0.6 + 0.8 * TvNoise(wp * 8.0 + 14.0));     // tufts on small cushions
                 // rock in the shade and damp along the moss's edge
                 c *= 1.0 - 0.35 * smoothstep(-0.18, 0.0, m) * step(0.01, mossAmt);
                 // pale crust lichen in big patches where there is no moss (2026-11-25, Anders' photos: white parts)
