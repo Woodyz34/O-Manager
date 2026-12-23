@@ -199,7 +199,7 @@ Shader "O-Manager/TvWater"
                         float f = TvStreak(pa * 9.0, s) * wa + TvStreak(pb * 9.0, s) * wb;
                         float g = TvNoise(pa * 27.0) * wa + TvNoise(pb * 27.0) * wb, big2 = TvNoise(pa * 2.1 + 60.0) * wa + TvNoise(pb * 2.1 + 60.0) * wb;
                         // white where it falls steeply, thin lines along the current elsewhere
-                        float level = 0.70 - 0.16 * froth;
+                        float level = 0.76 - 0.18 * froth;
                         foam = smoothstep(level, level + 0.22, f + (g - 0.5) * 0.30 * _Fine * fine + (big2 - 0.5) * 0.45) * saturate(0.30 + 0.6 * froth) * edge;
                     }
                 }
@@ -233,7 +233,7 @@ Shader "O-Manager/TvWater"
                 float3 r2 = reflect(-view, n);
                 half3 mirror = TvMirror(r2, wp, max(stream * 0.8, pool * 0.45), night);
                 half cover = 1.0 - (1.0 - hide) * (1.0 - fresnel);
-                half3 foamC = half3(0.62, 0.66, 0.66);
+                half3 foamC = half3(0.44, 0.48, 0.48);
                 half a1 = cover + (1.0 - cover) * foam;
                 half k = 1.0 / max(a1, 0.01);
                 // (divided by the cover, as the blending multiplies by it again)

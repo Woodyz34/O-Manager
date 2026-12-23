@@ -252,18 +252,10 @@ public partial class TvWorldBuilder
         }
         float length = (float)Math.Sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az));
         b.Limb(pts, rad, Q >= 2 ? 9 : 6, tile, 2f, 1.2f, shade, 0.15f);
-        // Moss on the top: small mats of moss shoots lying along it
+        // (the moss on its top is painted by the shader, TvAtlasLit)
         if (Q >= 1)
         {
             float dx = (bx - ax) / Math.Max(0.01f, length), dz = (bz - az) / Math.Max(0.01f, length);
-            for (float d = 0.4f; d < length - 0.4f; d += Rr(0.7f, 1.4f))
-            {
-                float t = d / length, r = r0 + (r1 - r0) * t;
-                float px = ax + (bx - ax) * t, py = ay + (by - ay) * t + r * 0.93f, pz = az + (bz - az) * t;
-                float half = Rr(0.25f, 0.45f);
-                if (mossPads != null) for (float k = -half; k <= half; k += 0.15f)
-                    woodMesh.Add(One(mossPads), px + dx * k, py + (by - ay) / Math.Max(0.01f, length) * k - 0.02f, pz + dz * k, Rr(0.5f, 0.8f) * Math.Min(1f, r / 0.14f), 0.8f, Rr(0.5f, 0.8f) * Math.Min(1f, r / 0.14f), Rr(0f, 6.283f), Rr(0.8f, 1f));
-            }
             // Broken branch stubs
             for (int k = 0; k < (int)(length / 1.5f); k++)
             {
@@ -356,6 +348,50 @@ public partial class TvWorldBuilder
         woodMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
     }
 
+    // A stump: sawn flat, the bark on, its roots running out into the ground; an old one grey on top with moss creeping
+    // up over it (2026-12-23)
+    void Stump(float x, float y, float z, float r, float h, int bark, bool fresh)
+    {
+        var b = new TvShapeBuilder(random);
+        int sides = Q >= 2 ? 9 : 6;
+        float around = Math.Max(2f, (float)Math.Round(6.2832f * r / 0.4f));
+        b.Limb(new[] { 0f, -0.15f, 0f, 0f, Math.Min(0.08f, h * 0.3f), 0f, 0f, h * 0.6f, 0f, 0f, h, 0f }, new[] { r * 1.5f, r * 1.24f, r * 1.04f, r }, sides,
+               bark, around, 0.8f, new[] { Grey(0.55f), Grey(0.68f), Grey(0.84f), Grey(0.9f) });
+        b.Disk(0f, h, 0f, r, sides, TvAtlas.StumpTop, fresh ? Tint(1.1f, 1.03f, 0.9f) : Tint(0.62f, 0.62f, 0.58f), r * 1.09f);
+        if (Q >= 1)
+        {
+            int roots = 3 + (int)(random.Value() * 3f);
+            float turn = Rr(0f, 6.283f);
+            for (int k = 0; k < roots; k++)
+            {
+                float a = turn + (k + Rr(-0.25f, 0.25f)) * 6.283f / roots, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a), reach = r * Rr(1.9f, 2.7f), bend = r * Rr(-0.5f, 0.5f);
+                b.Limb(new[] { ca * r * 0.75f, Math.Min(0.16f, h * 0.6f), sa * r * 0.75f, ca * r * 1.45f, 0.03f, sa * r * 1.45f, ca * reach - sa * bend, -0.1f, sa * reach + ca * bend },
+                       new[] { r * 0.34f, r * 0.26f, r * 0.1f }, 5, bark, 1f, 0.8f, new[] { Grey(0.72f), Grey(0.66f), Grey(0.55f) });
+            }
+        }
+        float yaw = Rr(0f, 6.283f);
+        woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw, 1f, Rr(-0.05f, 0.05f), Rr(-0.05f, 0.05f));
+    }
+
+    // The root plate of a fallen tree, standing on edge: a ragged cake of earth with the roots spread over it and torn off
+    // round it. The trunk lies away from it along (sin yaw, cos yaw)
+    void RootPlate(float x, float y, float z, float yaw)
+    {
+        var b = new TvShapeBuilder(random);
+        float r = Rr(1f, 1.35f), mid = 0.62f;
+        b.EarthPlate(mid, r, Q >= 2 ? 14 : 9, Q >= 2 ? 4 : 3, TvAtlas.PathSoil, Grey(1f), Grey(1.25f));
+        int roots = Q >= 2 ? 15 : Q == 1 ? 10 : 6;
+        for (int k = 0; k < roots; k++)
+        {
+            float a = (k + Rr(-0.35f, 0.35f)) * 6.283f / roots, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a);
+            float reach = r * Rr(1f, 1.4f), bend = Rr(-0.3f, 0.3f) * r, thick = Rr(0.022f, 0.06f), back = Rr(-0.25f, 0.2f);
+            b.Limb(new[] { ca * r * 0.12f, mid + sa * r * 0.12f, -0.2f * r, ca * r * 0.55f - sa * bend * 0.3f, mid + sa * r * 0.55f + ca * bend * 0.3f, -0.21f * r,
+                           ca * r * 0.92f, mid + sa * r * 0.92f, -0.1f * r, ca * reach - sa * bend, mid + sa * reach + ca * bend, back },
+                   new[] { thick * 1.5f, thick * 1.1f, thick * 0.7f, 0.008f }, Q >= 2 ? 5 : 3, TvAtlas.DeadWood, 1f, 0.7f, new[] { Tint(0.62f, 0.5f, 0.4f), Tint(0.78f, 0.62f, 0.5f), Tint(0.85f, 0.7f, 0.57f), Tint(0.6f, 0.5f, 0.42f) });
+        }
+        woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw, 1f, Rr(-0.12f, 0.12f));
+    }
+
     // Stumps of felled trees in a managed forest, now and then a dead standing pine, and dead sticks on the ground
     void Stumps()
     {
@@ -378,15 +414,11 @@ public partial class TvWorldBuilder
                 float roll = random.Value();
                 if (roll > 0.24f || Blocked(x, z, 1.2f)) continue;
                 float y = H(x, z);
-                var b = new TvShapeBuilder(random);
                 if (roll < 0.11f)
                 {
                     // A stump: sawn flat, the bark on, sunk a little into the moss
                     float r = Rr(0.16f, 0.3f), h = Rr(0.2f, 0.5f);
-                    b.Limb(new[] { 0f, -0.15f, 0f, 0f, h * 0.5f, 0f, 0f, h, 0f }, new[] { r * 1.35f, r * 1.05f, r }, Q >= 2 ? 9 : 6,
-                           TvAtlas.PineBarkLow, Math.Max(2f, (float)Math.Round(6.2832f * r / 0.4f)), 0.8f, new[] { Grey(0.7f), Grey(0.85f), Grey(0.9f) });
-                    b.Disk(0f, h, 0f, r, Q >= 2 ? 9 : 6, TvAtlas.StumpTop, Tint(0.9f, 0.88f, 0.84f), r * 1.09f);
-                    woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, Rr(0f, 6.283f), 1f, Rr(-0.05f, 0.05f), Rr(-0.05f, 0.05f));
+                    Stump(x, y, z, r, h, TvAtlas.PineBarkLow, false);
                     world.solids.Add(new TvSolid { x = x, z = z, r = r });
                 }
                 else if (roll < 0.2f)
@@ -402,6 +434,7 @@ public partial class TvWorldBuilder
                 else if (Q >= 1)
                 {
                     // A dead pine, still standing: grey bare wood, broken top, a few dead branches
+                    var b = new TvShapeBuilder(random);
                     float h = Rr(5f, 11f);
                     float[] pts = { 0f, -0.3f, 0f, Rr(-0.1f, 0.1f), h * 0.5f, Rr(-0.1f, 0.1f), Rr(-0.25f, 0.25f), h, Rr(-0.25f, 0.25f) };
                     b.Limb(pts, new[] { 0.2f, 0.13f, 0.05f }, Q >= 2 ? 8 : 5, TvAtlas.DeadWood, 2f, 1.4f, new[] { Grey(0.75f), Grey(0.9f), Grey(1f) });
@@ -457,12 +490,8 @@ public partial class TvWorldBuilder
                     // A stump: low, sawn flat; fresh ones pale yellow on top, old ones grey and cracked
                     bool fresh = random.Value() < 0.55f;
                     float r = Rr(0.13f, 0.32f), h = Rr(0.1f, 0.42f);
-                    var b = new TvShapeBuilder(random);
                     int bark = random.Value() < 0.5f ? TvAtlas.PineBarkLow : TvAtlas.SpruceBark;
-                    b.Limb(new[] { 0f, -0.15f, 0f, 0f, h * 0.5f, 0f, 0f, h, 0f }, new[] { r * 1.4f, r * 1.05f, r }, Q >= 2 ? 9 : 6,
-                           bark, Math.Max(2f, (float)Math.Round(6.2832f * r / 0.4f)), 0.8f, new[] { Grey(0.65f), Grey(0.82f), Grey(0.9f) });
-                    b.Disk(0f, h, 0f, r, Q >= 2 ? 9 : 6, TvAtlas.StumpTop, fresh ? Tint(1.1f, 1.03f, 0.9f) : Tint(0.66f, 0.67f, 0.68f), r * 1.09f);
-                    woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, Rr(0f, 6.283f), 1f, Rr(-0.06f, 0.06f), Rr(-0.06f, 0.06f));
+                    Stump(x, y, z, r, h, bark, fresh);
                     world.solids.Add(new TvSolid { x = x, z = z, r = r });
                 }
                 else if (roll < 0.55f)
