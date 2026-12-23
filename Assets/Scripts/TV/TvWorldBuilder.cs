@@ -167,8 +167,8 @@ public class TvWorld
     public readonly List<float> treeRecords = new List<float>();
 
     // TvWorldInput.tuftRecords: the undergrowth, TuftRecordSize numbers each: the shape (TuftShapes(quality)), x, y, z,
-    // scale, yaw, tint. null when not asked for. A pooled list: give it back (TvMesh.GiveFloats) when read.
-    public const int TuftRecordSize = 7;
+    // scale, yaw, tint, the ground's slope along x and z. null when not asked for. A pooled list: give it back (TvMesh.GiveFloats) when read.
+    public const int TuftRecordSize = 10;
     public List<float> tuftRecords;
 
     // TvWorldInput.thingRecords: a town's street things, ThingRecordSize numbers each: the shape (TvWorldBuilder.
@@ -387,6 +387,7 @@ public partial class TvWorldBuilder
     float[] trackBlend;                 // how much of a path or road shows
     TvColor[] trackColor;
     float[] clear;                      // metres to the nearest path, road, wall or stream edge (large = none near)
+    float[] trod, hollow;               // the same to the trodden lines alone, and to the others (power lines, fences, rides)
     float[] water;                      // how much stream water shows
     float[] bog;                        // how wet a narrow marsh strip makes the ground
     float[] soil;                       // bare earth (banks, ditches)
@@ -729,10 +730,12 @@ public partial class TvWorldBuilder
         eCell = null;
         gKind = null;
         clear = new float[N * N];
+        trod = new float[N * N];
+        hollow = new float[N * N];
         water = new float[N * N];
         bog = new float[N * N];
         soil = new float[N * N];
-        for (int i = 0; i < clear.Length; i++) clear[i] = 99f;
+        for (int i = 0; i < clear.Length; i++) clear[i] = trod[i] = hollow[i] = 99f;
 
         groundMesh = new TvMesh { name = "Ground", castShadows = false };
         pebbleMesh = rockMesh = new TvMesh { name = "Rocks" };
@@ -843,10 +846,12 @@ public partial class TvWorldBuilder
         eCell = null;
         gKind = null;
         clear = new float[N * N];
+        trod = new float[N * N];
+        hollow = new float[N * N];
         water = new float[N * N];
         bog = new float[N * N];
         soil = new float[N * N];
-        for (int i = 0; i < clear.Length; i++) clear[i] = 99f;
+        for (int i = 0; i < clear.Length; i++) clear[i] = trod[i] = hollow[i] = 99f;
         groundMesh = new TvMesh(true) { name = "Ground", castShadows = false, group = TvMesh.Near };
         rockMesh = new TvMesh(true) { name = "Rocks" };
         cliffMesh = new TvMesh(true) { name = "Ground cliffs" };
@@ -1738,6 +1743,9 @@ public partial class TvWorldBuilder
                 {
                     if (sunkAny && OverSunk(k % N - R, k / N - R, rail, sx, sz)) return;
                     clear[k] = Math.Min(clear[k], d - half);
+                    // Undergrowth stands under a power line, by a fence and (low) on a ride too: it asks for the trodden ones only
+                    if (strength > 0.5f) trod[k] = Math.Min(trod[k], d - half);
+                    else { hollow[k] = Math.Min(hollow[k], d - half); if (strength > 0f) trod[k] = Math.Min(trod[k], Math.Max(0.3f, d - half)); }
                     if (tarmac) AsphaltAt(k, half - d);
                     if (strength <= 0f) return;
                     float blend = (1f - Sm(half * 0.45f, half + 0.35f, d)) * strength;
@@ -1817,7 +1825,7 @@ public partial class TvWorldBuilder
 
     // (open ground in a town: grass a little longer and drier than a garden's, 2026-12-23)
     static readonly TvColor TownGrass = TvColor.Hex("#7a7c45");
-    static readonly TvColor Open = TvColor.Hex("#a39a58"), OpenGreen = TvColor.Hex("#8a9a4e"), Rough = TvColor.Hex("#4f4530"),
+    static readonly TvColor Open = TvColor.Hex("#86884a"), OpenGreen = TvColor.Hex("#6f8a42"), Rough = TvColor.Hex("#4f4530"),
         RoughGreen = TvColor.Hex("#4a5630"), LightGreen = TvColor.Hex("#48642f"), MidGreen = TvColor.Hex("#3a5428"), DarkGreen = TvColor.Hex("#2f4722"),
         Field = TvColor.Hex("#b8a85a"), Field2 = TvColor.Hex("#a39a50"), Water = TvColor.Hex("#4c6a7c"), WaterDeep = TvColor.Hex("#3c5566"),
         Rock = TvColor.Hex("#a3a39f"), RockDark = TvColor.Hex("#8d8d89"), LichenRock = TvColor.Hex("#b9bba6"), SandColor = TvColor.Hex("#c2ad7c"),
@@ -2409,8 +2417,8 @@ public partial class TvWorldBuilder
     // ---- The low-poly shapes everything is put together from ----
 
     TvShape[] rocks, rocksLow, boulders, bushShapes, youngSpruce, youngLeafy;
-    TvShape rootPlate, logShape, bigTree, poolShape, spruceFar;
-    TvShape[] pineNear, pineFar, pine2Near, pine2Far, spruceShape, birchNear, birchFar, beechNear, beechFar;
+    TvShape rootPlate, logShape, bigTree, poolShape;
+    TvShape[] pineNear, pineFar, pine2Near, pine2Far, spruceShape, spruceFar, birchNear, birchFar, beechNear, beechFar;
     TvShape tuftBerry, tuftHeath, tuftGrass, tuftDry, tuftShort, tuftFern, tuftBerryNear, tuftHeathNear;
 
     void MakeShapes()
@@ -2506,7 +2514,7 @@ public partial class TvWorldBuilder
             b.Cone(2.4f, 5.6f, 2.2f, 5, spruceG);
             b.Cone(1.8f, 5f, 6f, 5, spruceG2);
             b.Cone(1.1f, 4.4f, 9.6f, 5, spruceG);
-            spruceFar = b.Done();
+            spruceFar = new[] { b.Done() };
         }
         birchNear = new[] { Birch(true), Birch(true) };
         birchFar = new[] { Birch(false), Birch(false) };
@@ -4183,9 +4191,17 @@ public partial class TvWorldBuilder
                     if (!Blocked(yx, yz, 0.6f) && !PavedNear(yx, yz, 0.8f) && (townLines == null || townLines.Count == 0 || !BridgeWater(yx, yz)))
                     {
                         float yh = Rr(0.6f, 2.8f) / 2.5f;
-                        (chunk ? thicketMesh : treeMeshes[Tile(yx, yz)]).Add(youngSpruce[(int)(random.Value() * youngSpruce.Length) % youngSpruce.Length],
-                            yx, H(yx, yz) - 0.05f, yz, yh * Rr(0.85f, 1.2f), yh, yh * Rr(0.85f, 1.2f), Rr(0f, 6.283f), Rr(0.8f, 1.1f),
-                            Rr(-0.04f, 0.04f), Rr(-0.04f, 0.04f));
+                        float ya = Rr(0f, 6.283f), yt = Rr(0.8f, 1.1f), yl = Rr(-0.04f, 0.04f), yk = Rr(-0.04f, 0.04f);
+                        if (chunk && input.treeRecords && flora != null)
+                        {
+                            // (a copy like the other trees, cheaper with distance: 18 m high in its own metres)
+                            int which = (int)(random.Value() * flora.spruceSmall.Length) % flora.spruceSmall.Length;
+                            float ys = yh * 2.5f / 18f;
+                            foreach (float v in new[] { TreeIndex(flora.spruceSmall[which], true), TreeIndex(flora.spruceSmallFar[which], false), yx, H(yx, yz) - 0.05f, yz, ys, ys, ya, yt, yl, yk })
+                                world.treeRecords.Add(v);
+                        }
+                        else (chunk ? thicketMesh : treeMeshes[Tile(yx, yz)]).Add(youngSpruce[(int)(random.Value() * youngSpruce.Length) % youngSpruce.Length],
+                            yx, H(yx, yz) - 0.05f, yz, yh, yh, yh, ya, yt, yl, yk);
                         world.trees++;
                     }
                 }
@@ -4199,17 +4215,20 @@ public partial class TvWorldBuilder
 
                 bool near = chunk || x * x + z * z < 70f * 70f;
                 float pickAt = random.Value();
-                int Pick(TvShape[] set) => set == null ? 0 : Math.Min(set.Length - 1, (int)(pickAt * set.Length));
-                TvShape shape, far;
+                // The trees that stand small (green areas, marshes, pastures) are half-grown ones, not shrunken old trees
+                TvShape[] nearSet, farSet;
                 float trunk;
+                bool small = s < 0.62f && flora != null;
                 switch (tree)
                 {
-                    case Tree.Pine: shape = (near ? pineNear : pineFar)[Pick(near ? pineNear : pineFar)]; far = pineFar?[Pick(pineFar)]; trunk = 0.3f; break;
-                    case Tree.Pine2: shape = (near ? pine2Near : pine2Far)[Pick(near ? pine2Near : pine2Far)]; far = pine2Far?[Pick(pine2Far)]; trunk = 0.28f; break;
-                    case Tree.Spruce: shape = spruceShape[Pick(spruceShape)]; far = spruceFar; trunk = 0.45f; break;   // the low branches are in the way too
-                    case Tree.Birch: shape = (near ? birchNear : birchFar)[Pick(near ? birchNear : birchFar)]; far = birchFar?[Pick(birchFar)]; trunk = 0.22f; break;
-                    default: shape = (near ? beechNear : beechFar)[Pick(near ? beechNear : beechFar)]; far = beechFar?[Pick(beechFar)]; trunk = 0.42f; break;
+                    case Tree.Pine: nearSet = pineNear; farSet = pineFar; trunk = 0.3f; break;
+                    case Tree.Pine2: nearSet = small ? flora.pineSmall : pine2Near; farSet = small ? flora.pineSmallFar : pine2Far; trunk = 0.28f; break;
+                    case Tree.Spruce: nearSet = small ? flora.spruceSmall : spruceShape; farSet = small ? flora.spruceSmallFar : spruceFar; trunk = 0.45f; break;   // the low branches are in the way too
+                    case Tree.Birch: nearSet = small ? flora.birchSmall : birchNear; farSet = small ? flora.birchSmallFar : birchFar; trunk = 0.22f; break;
+                    default: nearSet = beechNear; farSet = beechFar; trunk = 0.42f; break;
                 }
+                TvShape Pick(TvShape[] set) => set == null ? null : set[Math.Min(set.Length - 1, (int)(pickAt * set.Length))];
+                TvShape far = Pick(farSet), shape = near ? Pick(nearSet) : far;
                 float y = H(x, z) - 0.15f, sy = s * Rr(0.9f, 1.12f), yaw = Rr(0f, 6.283f), tint = Rr(0.82f, 1.12f), tx = Rr(-0.03f, 0.03f), tz = Rr(-0.03f, 0.03f);
                 if (chunk && input.treeRecords)
                 {
@@ -4262,7 +4281,12 @@ public partial class TvWorldBuilder
                 bool spruce = ThicketTree(kind != WorldCell.LightGreen) != Tree.Birch;
                 TvShape[] set = spruce ? youngSpruce : youngLeafy;
                 float sc = h / 2.5f;
-                (target ?? treeMeshes[Tile(x, z)]).Add(set[(int)(random.Value() * set.Length) % set.Length], x, H(x, z) - 0.05f, z,
+                TvShape shape = set[(int)(random.Value() * set.Length) % set.Length];
+                // In the run-yourself world as copies with the undergrowth (RunTufts): a green area was the dearest thing
+                // to draw in the forest, a mesh of its own for every square (2026-12-23)
+                int copy = chunk && world.tuftRecords != null ? TuftIndex(shape) : -1;
+                if (copy >= 0) { AddTuft(copy, x, H(x, z) - 0.05f, z, sc * Rr(0.92f, 1.1f), Rr(0f, 6.283f), Rr(0.8f, 1.1f), Rr(-0.04f, 0.04f), Rr(-0.04f, 0.04f)); world.trees++; continue; }
+                (target ?? treeMeshes[Tile(x, z)]).Add(shape, x, H(x, z) - 0.05f, z,
                     sc * Rr(0.85f, 1.2f), sc, sc * Rr(0.85f, 1.2f), Rr(0f, 6.283f), Rr(0.8f, 1.1f), Rr(-0.04f, 0.04f), Rr(-0.04f, 0.04f));
                 world.trees++;
             }
@@ -4271,145 +4295,225 @@ public partial class TvWorldBuilder
 
     // ---- Undergrowth: what covers the ground between the trees ----
 
-    static readonly float[] UndergrowthDensity = { 0.7f, 1.2f, 2.2f, 3.2f };
+    // Plants on a square metre at each quality: round a TV control, and in a run-yourself piece before the player's own
+    // share (undergrowthShare). A patch is about a metre across
+    static readonly float[] UndergrowthTv = { 2.2f, 2.2f, 2.4f, 2.8f }, UndergrowthRun = { 8.6f, 5.9f, 3.7f, 2.8f };
 
+    // Something grows on every metre, low here and high there (2026-12-23, Anders: no bare spots): a plant in each square of
+    // a fine grid, a little out of step, instead of plants thrown out by chance. The slider makes it higher everywhere, still uneven.
     void Undergrowth()
     {
         const float Reach = 75f;
         // How much grows: the player's slider, and the kind of ground
-        float amount = (look.undergrowth - 0.5f) * 0.5f;
+        float more = look.undergrowth, amount = (more - 0.5f) * 0.8f;
         switch (look.ground)
         {
             case TerrainLook.Heather: amount += 0.12f; break;
             case TerrainLook.Grass: amount += 0.16f; break;
-            case TerrainLook.Hard: amount -= 0.16f; break;
-            case TerrainLook.Sand: amount -= 0.2f; break;
+            case TerrainLook.Hard: amount -= 0.12f; break;
+            case TerrainLook.Sand: amount -= 0.16f; break;
             case TerrainLook.Stone: amount -= 0.1f; break;
-            case TerrainLook.Lichen: amount -= 0.16f; break;
+            case TerrainLook.Lichen: amount -= 0.14f; break;
         }
         if (look.forest == TerrainLook.Beech) amount -= 0.12f;
-        // Thicker on the higher 3D qualities (the plants are cards now, cheap to draw; 2026-11-25)
-        int tries = (int)(36000f * (0.6f + look.undergrowth * 0.8f) * UndergrowthDensity[Q]);
-        // A run-yourself piece: as many per square metre as round a TV control, times the player's 3D quality
-        if (chunk) tries = (int)(tries * (2f * R) * (2f * R) / (Math.PI * Reach * Reach) * Math.Max(0f, input.undergrowthShare));
-        for (int i = 0; i < tries; i++)
+        float side = chunk ? R : Reach, each = chunk ? UndergrowthRun[Q] * Math.Max(0f, input.undergrowthShare) : UndergrowthTv[Q];
+        if (each < 0.01f) return;
+        int across = Math.Max(1, (int)Math.Ceiling(2f * side * (float)Math.Sqrt(each)));
+        float step = 2f * side / across;
+        // (fewer plants on the lighter qualities, so each a little wider)
+        float wide = Math.Max(1f, Math.Min(1.3f, step / 0.72f));
+        for (int i = 0; i < across * across; i++)
         {
-            float x, z;
-            if (chunk)
-            {
-                x = Rr(-R, R);
-                z = Rr(-R, R);
-            }
-            else
-            {
-                float a = Rr(0f, 6.283f), d = (float)Math.Sqrt(random.Value()) * Reach;
-                x = (float)Math.Cos(a) * d;
-                z = (float)Math.Sin(a) * d;
-            }
+            float x = -side + (i % across + 0.5f + Rr(-0.46f, 0.46f)) * step, z = -side + (i / across + 0.5f + Rr(-0.46f, 0.46f)) * step;
+            if (!chunk && x * x + z * z > Reach * Reach) continue;
             if (!Inside(x, z, 2f)) continue;
             byte cell = CellAt(x, z);
             int kind = Base(cell);
             if (kind == WorldCell.Water || kind == WorldCell.BareRock || kind == WorldCell.Paved || kind == WorldCell.Building
                 || kind == WorldCell.Sand || kind == WorldCell.Cultivated) continue;
-            if (ClearAt(x, z) < 0.3f) continue;
+            // Right up to a path's edge, only low there
+            float verge = Verge(x, z);
+            if (verge < -0.3f) continue;
             if (input.town != null && TownBare(x, z)) continue;
             float cx = x - world.camX, cz = z - world.camZ;
             if (cx * cx + cz * cz < 6.25f) continue;   // nothing in front of the TV camera's lens
             int gi = (int)Math.Round(x) + R, gj = (int)Math.Round(z) + R;
             float strip = gi >= 0 && gj >= 0 && gi < N && gj < N ? bog[gj * N + gi] : 0f;
-            if (MarshPool((float)Math.Floor(x), (float)Math.Floor(z), (cell & WorldCell.Marsh) != 0, strip)) continue;   // open water
+            if (MarshPool((float)Math.Floor(x), (float)Math.Floor(z), (cell & WorldCell.Marsh) != 0, strip) && !Shore(x, z)) continue;   // open water
             bool marsh = (cell & WorldCell.Marsh) != 0 || strip > 0.4f, open = kind == WorldCell.Open || kind == WorldCell.OpenTrees || kind == WorldCell.Plot;
             bool roughOpen = kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees;
             float rough = TvRandom.Patches((x + ox) * 0.07f + 20f, (z + oz) * 0.07f + 11f) + amount + ((cell & WorldCell.Undergrowth) != 0 ? 0.3f : 0f);
             TvShape shape;
             float s, tint;
+            bool under = false;            // thin above: something low under it too
+            // How high it stands here: slow swells of some metres and smaller ones in them
+            float level = 0.6f * TvRandom.Patches((x + ox) * 0.11f + 51f, (z + oz) * 0.11f + 23f) + 0.4f * TvRandom.Patches((x + ox) * 0.45f + 7f, (z + oz) * 0.45f + 37f);
+            float high = (0.5f + 0.95f * Sm(0.25f, 0.75f, level)) * (0.72f + 0.6f * more);
             if (open || marsh)
             {
-                if (random.Value() > 0.54f) continue;   // as many as before the tries grew (2026-11-25)
-                float r = random.Value();
-                // Sedge tussocks in the marsh; grass with flowers here and there and now and then a juniper in the open
-                shape = marsh ? (r < 0.7f ? tuftSedge : tuftGrass) : r < 0.12f ? tuftFlowers : r < 0.125f && kind != WorldCell.Plot ? tuftJuniper : r < 0.45f ? tuftShort : tuftGrass;
-                s = Rr(0.7f, 1.5f) * (marsh ? 1.25f : 1f);
-                tint = Rr(0.8f, 1.15f);
-                if (shape == tuftJuniper) { s = Rr(0.6f, 1.3f); tint = Rr(0.75f, 1f); }
-                else if (shape == tuftShort) s *= 1.4f;
+                float r = random.Value(), damp = TvRandom.Patches((x + ox) * 0.12f + 3f, (z + oz) * 0.12f + 27f);
+                // The marsh: sedge and cotton grass in the wet, heather, crowberry, marsh tea and bog bilberry on the drier
+                // hummocks between; the open: grass with flowers here and there and now and then a juniper
+                // (reed in stands of its own along the open water, 2026-12-23)
+                if (marsh && NearPool(x, z) && TvRandom.Patches((x + ox) * 0.06f + 71f, (z + oz) * 0.06f + 45f) > 0.5f) shape = r < 0.7f ? One(flora.reedSet) : One(flora.sedgeSet);
+                else if (marsh) shape = damp < 0.55f ? (r < 0.6f ? One(flora.sedgeSet) : r < 0.85f ? tuftSedge : One(flora.grassSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.55f ? One(flora.bogSet) : r < 0.75f ? One(flora.crowSet) : tuftSedge;
+                else shape = r < 0.07f ? tuftFlowers : r < 0.073f && kind != WorldCell.Plot ? tuftJuniper : r < 0.55f ? One(flora.turfSet) : r < 0.88f ? One(flora.meadowSet) : One(flora.grassSet);
+                // A town's lawns: short grass
+                if (input.town != null && open && !marsh) { if (shape != tuftFlowers) shape = One(flora.turfSet); high *= 0.6f; }
+                s = Rr(0.75f, 1.35f);
+                tint = Rr(0.8f, 1.1f);
+                if (shape == tuftJuniper) { s = Rr(0.6f, 1.3f); tint = Rr(0.8f, 1f); }
             }
             else if (roughOpen)
             {
                 // A clear-cut (2026-11-25, Anders' photos): grass, much of it dry, between the slash and stumps
                 // (ClearCut), some heather, bilberry and lingonberry left from the forest, now and then fireweed
-                if (random.Value() > 0.5f) continue;
-                float r = random.Value();
-                shape = r < 0.3f ? tuftGrass : r < 0.58f ? tuftDry : r < 0.68f ? tuftShort : r < 0.76f ? tuftHeath : r < 0.84f ? tuftBerry
-                      : r < 0.94f ? tuftLingon : tuftFlowers;
-                s = Rr(0.6f, 1.25f);
-                tint = Rr(0.6f, 0.9f);
+                float r = random.Value(), wet = TvRandom.Patches((x + ox) * 0.09f + 31f, (z + oz) * 0.09f + 2f);
+                shape = wet > 0.5f ? (r < 0.4f ? One(flora.grassSet) : r < 0.7f ? tuftDry : r < 0.85f ? One(flora.meadowSet) : r < 0.93f ? tuftFlowers : One(flora.berrySet))
+                      : r < 0.28f ? tuftDry : r < 0.42f ? One(flora.grassSet) : r < 0.6f ? One(flora.heathSet) : r < 0.78f ? One(flora.lingonSet) : r < 0.92f ? One(flora.berrySet) : One(flora.turfSet);
+                // Thickets of wild raspberry and stands of fireweed, each in its own places (2026-12-23)
+                float tall = TvRandom.Patches((x + ox) * 0.065f + 61f, (z + oz) * 0.065f + 17f);
+                if (tall > 0.6f && r > 0.45f) shape = One(flora.raspberrySet);
+                else if (tall < 0.38f && r > 0.5f) shape = One(flora.fireweedSet);
+                s = Rr(0.7f, 1.25f);
+                tint = Rr(0.72f, 0.98f);
             }
             else
             {
-                bool spruceWood = look.forest == TerrainLook.Spruce;
-                // (2026-11-25, Anders: the moss cushions floated, flat and without detail, like green heaps: taken out;
-                // the moss is the ground itself)
-                if (rough <= 0.42f || random.Value() > Sm(0.42f, 0.62f, rough)) continue;
-                // Inside a carpet: thick in some spots, thinner in others, moss showing between the bushes
-                // (2026-11-25, Anders' photos of bilberry)
-                float thick = TvRandom.Patches((x + ox) * 0.32f + 3f, (z + oz) * 0.32f + 8f);
-                if (random.Value() > 0.08f + Sm(0.3f, 0.72f, thick)) continue;
-                // A spruce forest's floor is mostly bare moss: few plants, more thin grass than bilberry
-                if (spruceWood && random.Value() < 0.8f) continue;
-                float r = random.Value();
-                // Wide, low clumps that grow together into a carpet. Plants grow in patches (2026-11-25, Anders: the
-                // mix of everything everywhere looked chaotic): a slow noise says which plant a place has, and the
-                // light a slower one, so a carpet of bilberry is one calm colour that only shifts from place to place
+                // The forest's floor. Plants grow in patches (2026-11-25, Anders: the mix of everything everywhere looked
+                // chaotic): a slow noise says which kinds a place has, a slower one its light, so a carpet of bilberry is
+                // one calm colour that shifts from place to place. Where no bushes grow the moss still has its tall
+                // shoots, a few herbs and single lingonberry sprigs (2026-12-23: the ground was bare between the bushes)
                 float patch = TvRandom.Patches((x + ox) * 0.05f + 40f, (z + oz) * 0.05f + 13f);
                 float light = TvRandom.Patches((x + ox) * 0.15f + 5f, (z + oz) * 0.15f + 9f);
-                s = Rr(0.85f, 1.25f);
-                tint = 0.8f + 0.36f * light;
-                switch (look.ground)
+                float thick = TvRandom.Patches((x + ox) * 0.32f + 3f, (z + oz) * 0.32f + 8f);
+                bool spruceWood = look.forest == TerrainLook.Spruce, leafWood = look.forest == TerrainLook.Beech || look.forest == TerrainLook.Birch;
+                bool bushes = rough > 0.36f && random.Value() < Sm(0.36f, 0.56f, rough) && random.Value() < 0.15f + Sm(0.28f, 0.62f, thick);
+                if (spruceWood && random.Value() < 0.6f) bushes = false;       // a spruce forest's floor is mostly moss
+                if (look.forest == TerrainLook.Beech && random.Value() < 0.5f) bushes = false;
+                float r = random.Value();
+                s = Rr(0.8f, 1.25f);
+                tint = 0.78f + 0.3f * light;
+                bool dry = look.ground == TerrainLook.Lichen || look.ground == TerrainLook.Hard || look.ground == TerrainLook.Stone || look.ground == TerrainLook.Sand;
+                if (!bushes)
                 {
-                    case TerrainLook.Heather: shape = patch < 0.6f ? (r < 0.9f ? tuftHeath : tuftLingon) : (r < 0.85f ? tuftBerry : tuftHeath); s *= 1.15f; break;
-                    case TerrainLook.Grass: shape = patch < 0.7f ? tuftGrass : (r < 0.6f ? tuftFern : tuftGrass); s = Rr(0.9f, 1.8f); tint = Rr(0.85f, 1.05f); break;
-                    case TerrainLook.Hard: shape = patch < 0.6f ? (r < 0.92f ? tuftBerry : tuftLingon) : (r < 0.6f ? tuftLingon : tuftDry); break;
-                    case TerrainLook.Sand: shape = r < 0.6f ? tuftDry : tuftHeath; tint = Rr(0.8f, 1.05f); break;
-                    case TerrainLook.Stone: shape = r < 0.8f ? tuftShort : tuftDry; tint = Rr(0.8f, 1.05f); break;
-                    case TerrainLook.Lichen: shape = patch < 0.5f ? (r < 0.8f ? tuftHeath : tuftLingon) : (r < 0.7f ? tuftLingon : tuftBerry); s *= 0.8f; break;
-                    // Moss forest: mostly bilberry carpets; drier patches of lingonberry, a few of heather, ferns where
-                    // it is moist
-                    default:
-                        shape = patch < 0.56f ? (r < 0.96f ? tuftBerry : tuftLingon)
-                              : patch < 0.66f ? (r < 0.65f ? tuftLingon : tuftBerry)
-                              : patch < 0.69f ? (r < 0.6f ? tuftHeath : tuftLingon)
-                              : (r < 0.55f ? tuftFern : r < 0.85f ? tuftBerry : tuftGrass);
-                        break;
+                    if (look.ground == TerrainLook.Grass) shape = r < 0.6f ? One(flora.turfSet) : One(flora.herbSet);
+                    else if (leafWood) shape = r < 0.6f ? One(flora.herbSet) : r < 0.85f ? One(flora.turfSet) : One(flora.mossSet);
+                    else if (dry) shape = r < 0.5f ? One(flora.lingonSet) : r < 0.8f ? One(flora.crowSet) : One(flora.turfSet);
+                    else shape = r < 0.66f ? One(flora.mossSet) : r < 0.76f && patch > 0.45f ? One(flora.herbSet) : r < 0.86f ? One(flora.lingonSet) : r < 0.93f ? One(flora.turfSet) : One(flora.mossSet);
                 }
-                if (spruceWood && look.ground == TerrainLook.Moss && r < 0.65f) { shape = r < 0.1f ? tuftFern : tuftGrass; tint = Rr(0.7f, 0.95f); s = Rr(0.6f, 1.1f); }
-                else if (spruceWood) tint *= 0.85f;   // the bilberry in a spruce forest's shade
-                // Under broad-leaved trees: ferns and grass more than blueberry
-                if ((look.forest == TerrainLook.Beech || look.forest == TerrainLook.Birch) && look.ground == TerrainLook.Moss && r < 0.5f)
+                else
                 {
-                    shape = r < 0.3f ? tuftFern : tuftGrass;
-                    tint = Rr(0.75f, 1f);
+                    TvShape[] berry = flora.berrySet, heath = flora.heathSet, lingon = flora.lingonSet, crow = flora.crowSet, grass = flora.grassSet, fern = flora.fernSet, herb = flora.herbSet;
+                    switch (look.ground)
+                    {
+                        case TerrainLook.Heather: shape = patch < 0.6f ? (r < 0.72f ? One(heath) : r < 0.88f ? One(lingon) : One(crow)) : (r < 0.7f ? One(berry) : One(heath)); break;
+                        case TerrainLook.Grass:
+                            shape = patch < 0.6f ? (r < 0.5f ? One(flora.meadowSet) : r < 0.85f ? One(grass) : r < 0.93f ? One(fern) : tuftFlowers) : (r < 0.45f ? One(fern) : One(flora.meadowSet));
+                            s *= 1.15f; break;
+                        case TerrainLook.Hard: shape = patch < 0.55f ? (r < 0.6f ? One(lingon) : r < 0.85f ? One(berry) : One(crow)) : (r < 0.5f ? One(crow) : r < 0.8f ? One(lingon) : tuftDry); break;
+                        case TerrainLook.Sand: shape = r < 0.4f ? tuftDry : r < 0.75f ? One(heath) : One(crow); break;
+                        case TerrainLook.Stone: shape = r < 0.4f ? One(flora.turfSet) : r < 0.7f ? One(lingon) : One(crow); s *= 0.85f; break;
+                        case TerrainLook.Lichen: shape = patch < 0.5f ? (r < 0.5f ? One(heath) : r < 0.8f ? One(crow) : One(lingon)) : (r < 0.6f ? One(lingon) : One(berry)); s *= 0.85f; break;
+                        // Moss forest: mostly bilberry; drier patches of lingonberry, crowberry and heather, ferns, herbs
+                        // and thin grass where it is moist
+                        default:
+                            shape = patch < 0.52f ? (r < 0.86f ? One(berry) : r < 0.94f ? One(lingon) : One(grass))
+                                  : patch < 0.61f ? (r < 0.55f ? One(lingon) : r < 0.72f ? One(crow) : r < 0.88f ? One(berry) : One(heath))
+                                  : patch < 0.66f ? (r < 0.5f ? One(heath) : r < 0.75f ? One(crow) : One(lingon))
+                                  : (r < 0.3f ? One(fern) : r < 0.55f ? One(berry) : r < 0.8f ? One(herb) : One(grass));
+                            break;
+                    }
+                    if (leafWood && look.ground == TerrainLook.Moss && random.Value() < 0.6f) shape = r < 0.35f ? One(fern) : r < 0.75f ? One(herb) : One(flora.meadowSet);
+                    if (spruceWood) tint *= 0.92f;
+                }
+                // Bracken stands high in its own glades, wood horsetail like a green mist where the spruces are damp (2026-12-23)
+                if (!dry && look.ground != TerrainLook.Heather)
+                {
+                    float glade = TvRandom.Patches((x + ox) * 0.045f + 83f, (z + oz) * 0.045f + 29f);
+                    if (glade > 0.66f && !spruceWood && random.Value() < 0.4f) { shape = One(flora.brackenSet); s = Rr(0.75f, 1.15f); }
+                    else if (glade < (spruceWood ? 0.32f : 0.27f) && random.Value() < 0.28f) { shape = One(flora.horsetailSet); s = Rr(0.8f, 1.2f); under = true; }
                 }
             }
-            bool bushy = shape == tuftBerry || shape == tuftHeath;
-            if (!chunk && x * x + z * z < 18f * 18f)
-            {
-                if (shape == tuftBerry) shape = tuftBerryNear;
-                else if (shape == tuftHeath) shape = tuftHeathNear;
-            }
-            else if (shape == tuftBerry && berrySet != null) shape = berrySet[(int)(random.Value() * berrySet.Length) % berrySet.Length];
-            else if (shape == tuftHeath && heathSet != null) shape = heathSet[(int)(random.Value() * heathSet.Length) % heathSet.Length];
-            // Every bush its own shade and size (2026-11-25, Anders: each single bush clear)
-            if (bushy) { tint *= Rr(0.7f, 1f); s *= Rr(0.8f, 1.3f); }
+            // Every patch its own shade and size
+            tint *= Rr(0.86f, 1.06f);
             float yaw = Rr(0f, 6.283f);
+            // ... and a couple of small ones more there, for the small ones cover less
+            if (verge < 1.3f && world.tuftRecords != null)
+                for (int k = 0; k < (verge < 0.9f ? 4 : 2); k++)
+                {
+                    float ex = x + Rr(-0.5f, 0.5f) * step, ez = z + Rr(-0.5f, 0.5f) * step;
+                    if (Verge(ex, ez) < -0.35f || !Inside(ex, ez, 2f)) continue;
+                    AddTuft(TuftIndex(open || marsh || random.Value() < 0.4f ? One(flora.turfSet) : random.Value() < 0.6f ? One(flora.mossSet) : One(flora.herbSet)), ex, H(ex, ez) - 0.02f, ez, Rr(0.5f, 0.75f),
+                            Rr(0f, 6.283f), tint * Rr(0.9f, 1.05f), (H(ex + 0.4f, ez) - H(ex - 0.4f, ez)) / 0.8f, (H(ex, ez + 0.4f) - H(ex, ez - 0.4f)) / 0.8f, Rr(0.6f, 0.9f));
+                }
+            if (under && verge > 1f && world.tuftRecords != null)
+                AddTuft(TuftIndex(One(flora.mossSet)), x, H(x, z) - 0.02f, z, 1.1f, yaw + 2f, tint, (H(x + 0.4f, z) - H(x - 0.4f, z)) / 0.8f, (H(x, z + 0.4f) - H(x, z - 0.4f)) / 0.8f);
+            // At a path's edge small and low, whatever grows there
+            if (verge < 0.75f)
+            {
+                if (shape != tuftDry) shape = roughOpen || open ? One(flora.turfSet) : random.Value() < 0.5f ? One(flora.mossSet) : random.Value() < 0.5f ? One(flora.lingonSet) : One(flora.turfSet);
+                s = 0.5f + 0.4f * Math.Max(0f, verge);
+                high = Math.Min(high, 0.9f);
+            }
+            else s *= wide;
             int copy = world.tuftRecords != null ? TuftIndex(shape) : -1;
             if (copy >= 0)
             {
-                List<float> rec = world.tuftRecords;
-                rec.Add(copy); rec.Add(x); rec.Add(H(x, z) - 0.02f); rec.Add(z); rec.Add(s); rec.Add(yaw); rec.Add(tint);
+                // Along the slope: the patches are a metre across, so on a hillside a level one would stick out of the ground
+                float sx = (H(x + 0.4f, z) - H(x - 0.4f, z)) / 0.8f, sz = (H(x, z + 0.4f) - H(x, z - 0.4f)) / 0.8f;
+                AddTuft(copy, x, H(x, z) - 0.02f, z, s, yaw, tint, Math.Max(-1f, Math.Min(1f, sx)), Math.Max(-1f, Math.Min(1f, sz)), high);
             }
-            else tuftMeshes[Tile(x, z)].Add(shape, x, H(x, z) - 0.02f, z, s, s, s, yaw, tint);
+            else tuftMeshes[Tile(x, z)].Add(shape, x, H(x, z) - 0.02f, z, s, s * high, s, yaw, tint);
             world.tufts++;
         }
+    }
+
+    // ClearAt without the lines the undergrowth does not mind (Tracks)
+    float TrodAt(int x, int z)
+    {
+        int i = x + R, j = z + R;
+        if (i < 0 || j < 0 || i >= N || j >= N) return 3f;
+        int k = j * N + i;
+        return Math.Min(3f, clear[k] < hollow[k] ? clear[k] : trod[k]);
+    }
+
+    // How far a place is from the nearest path's edge, evenly between the metres of the ground (ClearAt goes by whole ones); at most 3
+    float Verge(float x, float z)
+    {
+        int i = (int)Math.Floor(x), j = (int)Math.Floor(z);
+        float fx = x - i, fz = z - j;
+        float a = TrodAt(i, j), b = TrodAt(i + 1, j), c = TrodAt(i, j + 1), d = TrodAt(i + 1, j + 1);
+        return (a + (b - a) * fx) * (1f - fz) + (c + (d - c) * fx) * fz;
+    }
+
+    // The bank in a marsh pool's own squares: ground that stands up out of its water (Waters: the lowest ground within 2 m and 12 cm)
+    bool Shore(float x, float z)
+    {
+        int i = (int)Math.Round(x) + R, j = (int)Math.Round(z) + R;
+        float low = float.MaxValue;
+        for (int dj = -2; dj <= 2; dj++)
+            for (int di = -2; di <= 2; di++)
+                if (i + di >= 0 && j + dj >= 0 && i + di < N && j + dj < N) low = Math.Min(low, F[(j + dj) * N + i + di]);
+        return H(x, z) > low + 0.17f;
+    }
+
+    // Within a couple of metres of a marsh's open water (MarshPool)
+    bool NearPool(float x, float z)
+    {
+        x += ox;
+        z += oz;
+        return TvRandom.Patches(x * 0.13f + 11f, z * 0.13f - 4f) > 0.52f;
+    }
+
+    // One of a kind's shapes
+    TvShape One(TvShape[] set) => set[Math.Min(set.Length - 1, (int)(random.Value() * set.Length))];
+
+    // A plant as a copy (RunTufts): its shape's number, where it stands, its size, turn and shade, the ground's slope, and how
+    // high it is for its size
+    void AddTuft(int shape, float x, float y, float z, float s, float yaw, float tint, float slopeX, float slopeZ, float high = 1f)
+    {
+        List<float> rec = world.tuftRecords;
+        rec.Add(shape); rec.Add(x); rec.Add(y); rec.Add(z); rec.Add(s); rec.Add(yaw); rec.Add(tint); rec.Add(slopeX); rec.Add(slopeZ); rec.Add(high);
     }
 }
