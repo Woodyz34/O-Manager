@@ -462,6 +462,10 @@ public class RunPeople : MonoBehaviour
         alive.Add(p);
     }
 
+    // The world is being closed: nothing can be hung under this object any more
+    bool closing;
+    public void Closing() { closing = true; }
+
     void Release(Person p)
     {
         if (p.live == null) return;
@@ -469,7 +473,7 @@ public class RunPeople : MonoBehaviour
         p.live = null;
         alive.Remove(p);
         if (p.t != null) p.renderer.forceRenderingOff = false;
-        if (l.root == null) return;     // went with its piece of the world
+        if (l.root == null || closing) return;     // went with its piece of the world, or the whole world is on its way out
         l.root.SetActive(false);
         l.root.transform.SetParent(transform, false);
         spare.Push(l);

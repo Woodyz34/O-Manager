@@ -31,7 +31,7 @@ public class RunWorld : MonoBehaviour
     public const float PieceSize = 64f;
     const int Half = 32;
     // The 3D world lies far below the 2D map of the competition scene, so neither camera sees the other's things
-    public static readonly Vector3 Origin = new Vector3(0f, -6000f, 0f);
+    public static readonly Vector3 Origin = new Vector3(0f, -2000f, 0f);
     static readonly Color Sky = new Color32(0xc7, 0xd6, 0xda, 255);
 
     public RunTerrain terrain;
@@ -68,7 +68,8 @@ public class RunWorld : MonoBehaviour
         public readonly List<Mesh> meshes = new List<Mesh>();
         public TvWorld world;
         public float[] solids;              // x, z, r for each, in metres from Origin
-        public float[] walls;               // ax, az, bx, bz for each house wall, in metres from Origin
+        public float[] walls;               // the houses' walls and everything built like a wall (TakeWalls), in metres from Origin
+        public float wallMinX, wallMinZ, wallMaxX, wallMaxZ;    // the box they lie in
         public List<int> flags;             // which flags stand in it, in the order given to the builder
         public bool ready, building, gone;
         public int failures;                // builds that went wrong; after MaxFailures the piece is left as it is
@@ -469,7 +470,7 @@ public class RunWorld : MonoBehaviour
         savedProjection = QualitySettings.shadowProjection;
         QualitySettings.shadowDistance = ShadowReach;
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        SunShadowMap(sun, look.shadows >= 2);
+        SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         if (night)
         {
@@ -484,7 +485,28 @@ public class RunWorld : MonoBehaviour
         MakeTrees();
         savedAniso = QualitySettings.anisotropicFiltering;
         anisoSaved = true;
+        SlantedTextures();
+    }
+
+    // Forced on, every texture got 9 to 16 looks for each dot, leaves and needles too, the dearest thing there is for graphics
+    // built into the processor; 4 look the same here (2026-12-23)
+    void SlantedTextures()
+    {
         QualitySettings.anisotropicFiltering = look.aniso;
+        Texture.SetGlobalAnisotropicFilteringLimits(look.anisoMost, look.anisoMost);
+    }
+
+    // The sun's shadow map with a quarter of the dots, while the graphics card is behind (RunSmooth)
+    bool plainShadows;
+    public bool PlainShadows
+    {
+        get => plainShadows;
+        set
+        {
+            if (plainShadows == value) return;
+            plainShadows = value;
+            SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
+        }
     }
 
     float surfaceGrain = 1f;
@@ -573,9 +595,9 @@ public class RunWorld : MonoBehaviour
             foreach (Light l in lampLights) if (l != null) SetUpLamp(l);
         }
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        SunShadowMap(sun, look.shadows >= 2);
+        SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
-        QualitySettings.anisotropicFiltering = look.aniso;
+        SlantedTextures();
         if (people != null) people.Init(look.shadows > 0);
         if (viewCamera != null)
         {
@@ -768,7 +790,12 @@ public class RunWorld : MonoBehaviour
         QualitySettings.shadowCascades = savedCascades;
         QualitySettings.shadowResolution = savedResolution;
         QualitySettings.shadowProjection = savedProjection;
-        if (anisoSaved) QualitySettings.anisotropicFiltering = savedAniso;
+        if (anisoSaved)
+        {
+            QualitySettings.anisotropicFiltering = savedAniso;
+            Texture.SetGlobalAnisotropicFilteringLimits(-1, -1);
+        }
+        if (people != null) people.Closing();
         foreach (Piece p in pieces.Values) Drop(p);
         pieces.Clear();
         if (plainMaterial != null) Destroy(plainMaterial);
@@ -862,6 +889,7 @@ public class RunWorld : MonoBehaviour
         public bool edge;                      // beside a deck's passage, over its wall: only the roof's level is there
         public float floor;                    // a deck's passage: the height of its floor there
         public float roof;
+        public float under;                    // the top of the slab itself (the roof may be the street or the land over it)
         // The tunnel the runner is inside (inside only): its mouth A in map metres, direction, length and half width
         public double ae, an;
         public float ux, uz, len, half;
@@ -911,7 +939,7 @@ public class RunWorld : MonoBehaviour
                 {
                     s.inside = true;
                     s.between = true;
-                    s.roof = top;
+                    s.roof = s.under = top;
                     return s;
                 }
         for (int i = 0; i + 15 < t.Count; i += 16)
@@ -933,7 +961,7 @@ public class RunWorld : MonoBehaviour
                 s.inside = true;
                 s.edge = across > half + 0.1f;
                 s.floor = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len));
-                s.roof = s.floor + t[i + 8];
+                s.roof = s.under = s.floor + t[i + 8];
                 return s;
             }
             s.between = true;
@@ -946,6 +974,7 @@ public class RunWorld : MonoBehaviour
                 s.ae = p.ce + t[i]; s.an = p.cn + t[i + 1]; s.ux = t[i + 2]; s.uz = t[i + 3]; s.len = len; s.half = half;
                 s.skewA = t[i + 13]; s.skewB = t[i + 14]; s.skewReach = t[i + 15];
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], share) + t[i + 8] + t[i + 10] * left;
+                s.under = s.roof;
                 // (through a hill: the land over it)
                 if (t[i + 9] < -0.5f) s.roof = OverRoof(s.roof, t[i + 9] < -1.5f, e, n);
                 return s;
@@ -963,9 +992,18 @@ public class RunWorld : MonoBehaviour
             s.between = true;
             s.hall = true;
             s.slab = false;
-            s.roof = HallTop(hall, x, z);
+            s.roof = s.under = HallTop(hall, x, z);
         }
         return s;
+    }
+
+    // The highest the eye may be in a tunnel, a hall or under a bridge at a point: a little under its ceiling (the slab is 0.69 m).
+    // Where the ground under a bridge climbs up to it the camera was inside the concrete and saw it from within (2026-12-23,
+    // Anders on ML test at 2889,1519: "kan se insidan liksom. Det vill jag inte heller man ska kunna göra med kameran")
+    public float EyeUnder(double e, double n)
+    {
+        TunnelSpot s = Tunnel(e, n);
+        return s.inside && !s.edge ? s.under - 0.69f - 0.22f : float.MaxValue;
     }
 
     // On a bridge deck (TvWorldBuilder.ExportDecks), and the deck's top there
@@ -1020,49 +1058,37 @@ public class RunWorld : MonoBehaviour
     // feet: the height the runner stands at, if known: by a tunnel or under a bridge's deck only what stands on that
     // level keeps the runner off (2026-12-18, Anders on ML test: running straight over the bridge it jerked left and
     // right over each opening; the posts along the openings' sides on the ground 11 m under it pushed it aside)
-    public void PushOut(ref double e, ref double n, float reach, float feet = float.NaN)
+    // Everything built keeps the runner off by its own foot and top (TvWorld.blocks), not by which level the ground there is
+    // thought to be: solid all the way up, free only over its top (2026-12-23, Anders on ML test at 2900,1509). Returns how
+    // deep in a wall the point still lies afterwards (a corner too narrow to stand in); 0: free of them all.
+    public float PushOut(ref double e, ref double n, float reach, float feet = float.NaN)
     {
         float x = (float)(e - anchorE), z = (float)(n - anchorN);
         int ix = (int)Math.Floor(x / PieceSize), iz = (int)Math.Floor(z / PieceSize);
-        float wr = reach + 0.15f;
-        for (int pass = 0; pass < 2; pass++)
+        float deep = 0f;
+        for (int pass = 0; pass < 3; pass++)
         {
+            bool moved = false;
             // A house is built by the piece its middle is in, so a long one reaches two pieces away
             for (int dz = -2; dz <= 2; dz++)
             {
                 for (int dx = -2; dx <= 2; dx++)
                 {
-                    if (!pieces.TryGetValue(Key(ix + dx, iz + dz), out Piece p)) continue;
-                    // The house walls: kept at reach and a little more (the plinth stands out), on whichever side the runner is
+                    if (!pieces.TryGetValue(Key(ix + dx, iz + dz), out Piece p) || p.walls == null) continue;
+                    if (x < p.wallMinX - 1f || x > p.wallMaxX + 1f || z < p.wallMinZ - 1f || z > p.wallMaxZ + 1f) continue;
                     float[] w = p.walls;
-                    if (w != null)
-                        for (int i = 0; i + 3 < w.Length; i += 4)
-                        {
-                            float ax = w[i], az = w[i + 1], bx = w[i + 2], bz = w[i + 3];
-                            if (x < Mathf.Min(ax, bx) - wr || x > Mathf.Max(ax, bx) + wr
-                                || z < Mathf.Min(az, bz) - wr || z > Mathf.Max(az, bz) + wr) continue;
-                            float sx = bx - ax, sz = bz - az, len2 = sx * sx + sz * sz;
-                            float t = len2 > 1e-6f ? Mathf.Clamp01(((x - ax) * sx + (z - az) * sz) / len2) : 0f;
-                            float qx = x - (ax + sx * t), qz = z - (az + sz * t), d2 = qx * qx + qz * qz;
-                            if (d2 >= wr * wr) continue;
-                            if (OtherLevel(ax + sx * t, az + sz * t, feet)) continue;
-                            float d = Mathf.Sqrt(d2);
-                            if (d < 0.001f)
-                            {
-                                // On the wall: out to the outside (the wall turns left round the house, so right of it)
-                                float l = Mathf.Sqrt(len2);
-                                if (l < 1e-4f) continue;
-                                qx = sz / l; qz = -sx / l; d = 0f;
-                                x += qx * wr;
-                                z += qz * wr;
-                                continue;
-                            }
-                            x += qx / d * (wr - d);
-                            z += qz / d * (wr - d);
-                        }
+                    for (int i = 0; i + WallSize <= w.Length; i += WallSize)
+                    {
+                        if (!WallPush(w, i, x, z, reach, feet, out float px, out float pz, out float depth)) continue;
+                        // (the last time round it only looks: is the runner free of them all now?)
+                        if (pass == 2) { deep = Mathf.Max(deep, depth); continue; }
+                        x += px;
+                        z += pz;
+                        moved = true;
+                    }
                 }
             }
-            for (int dz = -1; dz <= 1; dz++)
+            for (int dz = -1; dz <= 1 && pass < 2; dz++)
             {
                 for (int dx = -1; dx <= 1; dx++)
                 {
@@ -1075,6 +1101,7 @@ public class RunWorld : MonoBehaviour
                         float d2 = ox * ox + oz * oz;
                         if (d2 >= r * r) continue;
                         if (OtherLevel(s[i], s[i + 1], feet)) continue;
+                        moved = true;
                         float d = Mathf.Sqrt(d2);
                         if (d < 0.001f) { x += r; continue; }
                         x += ox / d * (r - d);
@@ -1082,9 +1109,90 @@ public class RunWorld : MonoBehaviour
                     }
                 }
             }
+            if (!moved) break;
         }
         e = anchorE + x;
         n = anchorN + z;
+        return deep;
+    }
+
+    // A piece's walls for PushOut, WallSize numbers each: ax, az, bx, bz, half its thickness, how far off its face the runner
+    // keeps besides its reach, foot at a and b, top at a and b (foot NaN: not known, it stands on the ground there)
+    const int WallSize = 10;
+
+    // How high a runner steps up on a wall's top without being stopped by it, and how high the head is
+    const float StepUp = 0.45f, HeadHeight = 1.8f;
+
+    // Whether the runner at (x, z) stands too close to wall i of w, and the shortest way out of it. depth: how far in under
+    // the reach it is
+    bool WallPush(float[] w, int i, float x, float z, float reach, float feet, out float px, out float pz, out float depth)
+    {
+        px = pz = depth = 0f;
+        float ax = w[i], az = w[i + 1], bx = w[i + 2], bz = w[i + 3], half = w[i + 4], keep = reach + w[i + 5], far = half + keep;
+        if (x < Mathf.Min(ax, bx) - far || x > Mathf.Max(ax, bx) + far
+            || z < Mathf.Min(az, bz) - far || z > Mathf.Max(az, bz) + far) return false;
+        float sx = bx - ax, sz = bz - az, len = Mathf.Sqrt(sx * sx + sz * sz);
+        if (len < 1e-4f) return false;
+        sx /= len; sz /= len;
+        // Along the wall and out from it (left of a to b)
+        float along = (x - ax) * sx + (z - az) * sz, off = -(x - ax) * sz + (z - az) * sx;
+        float t = Mathf.Clamp(along, 0f, len), o = Mathf.Clamp(off, -half, half);
+        float da = along - t, dof = off - o, d2 = da * da + dof * dof;
+        if (d2 >= keep * keep) return false;
+        if (float.IsNaN(w[i + 6]))
+        {
+            if (OtherLevel(ax + sx * t, az + sz * t, feet)) return false;
+        }
+        else if (!float.IsNaN(feet))
+        {
+            float f = t / len, foot = w[i + 6] + (w[i + 7] - w[i + 6]) * f, top = w[i + 8] + (w[i + 9] - w[i + 8]) * f;
+            if (top <= feet + StepUp || foot >= feet + HeadHeight) return false;
+        }
+        float ga, go;     // the way out, along and off the wall
+        if (d2 > 1e-6f)
+        {
+            float d = Mathf.Sqrt(d2);
+            depth = keep - d;
+            ga = da / d * depth;
+            go = dof / d * depth;
+        }
+        else
+        {
+            // In the wall itself: out by its nearest face (a house's wall, half 0, turns left round the house: right of it)
+            float side = half - Mathf.Abs(off), end = Mathf.Min(along, len - along);
+            ga = go = 0f;
+            if (half < 1e-3f || side <= end) { depth = side + keep; go = half < 1e-3f || off < 0f ? -depth : depth; }
+            else { depth = end + keep; ga = along < len / 2f ? -depth : depth; }
+        }
+        px = sx * ga - sz * go;
+        pz = sz * ga + sx * go;
+        return true;
+    }
+
+    // A built piece's walls and blocks as PushOut reads them, in metres from the anchor, and the box they lie in
+    static void TakeWalls(Piece p, float ox, float oz)
+    {
+        List<float> walls = p.world.walls, levels = p.world.wallLevels, blocks = p.world.blocks;
+        int houses = walls.Count / 4, built = blocks.Count / TvWorld.BlockSize;
+        var w = new float[(houses + built) * WallSize];
+        p.wallMinX = p.wallMinZ = float.MaxValue;
+        p.wallMaxX = p.wallMaxZ = float.MinValue;
+        for (int k = 0; k < houses + built; k++)
+        {
+            int i = k * WallSize, a = k * 4, b = (k - houses) * TvWorld.BlockSize;
+            bool house = k < houses;
+            for (int q = 0; q < 4; q++) w[i + q] = (house ? walls[a + q] : blocks[b + q]) + (q % 2 == 0 ? ox : oz);
+            w[i + 4] = house ? 0f : blocks[b + 4];
+            // (a house's plinth stands out from its wall)
+            w[i + 5] = house ? 0.15f : -0.03f;
+            for (int q = 0; q < 4; q++) w[i + 6 + q] = house ? levels[k * 2 + q / 2] : blocks[b + 5 + q];
+            float half = w[i + 4];
+            p.wallMinX = Mathf.Min(p.wallMinX, Mathf.Min(w[i], w[i + 2]) - half);
+            p.wallMaxX = Mathf.Max(p.wallMaxX, Mathf.Max(w[i], w[i + 2]) + half);
+            p.wallMinZ = Mathf.Min(p.wallMinZ, Mathf.Min(w[i + 1], w[i + 3]) - half);
+            p.wallMaxZ = Mathf.Max(p.wallMaxZ, Mathf.Max(w[i + 1], w[i + 3]) + half);
+        }
+        p.walls = w;
     }
 
     // A thing at (x, z) (metres from the anchor) on another level than feet: by a tunnel or under a deck, standing on the
@@ -1251,6 +1359,30 @@ public class RunWorld : MonoBehaviour
     int savedMipLimit = -1;
     RunPerf probe;   // the rest of the frame: Unity's own profiler markers (RunPerf.cs)
 
+    // How the race runs as a whole, every 15 s: the slow frames above say nothing about the rest (2026-12-23)
+    double sumFrame, sumMain, sumGraphics;
+    int countFrame, countMain, countGraphics, countSlow;
+    float nextAverage;
+
+    void Average(double frame)
+    {
+        if (Loading || frame > 250.0) return;
+        sumFrame += frame;
+        countFrame++;
+        if (frame > 25.0) countSlow++;
+        if (probe.LastMainMs > 0.0) { sumMain += probe.LastMainMs; countMain++; }
+        if (probe.LastGraphicsMs > 0.0) { sumGraphics += probe.LastGraphicsMs; countGraphics++; }
+        if (Time.unscaledTime < nextAverage || countFrame < 60) return;
+        nextAverage = Time.unscaledTime + 15f;
+        Debug.Log("RunPerf average: " + (1000.0 * countFrame / sumFrame).ToString("0") + " FPS, " + (sumFrame / countFrame).ToString("0.0") + " ms a frame, "
+                  + (100.0 * countSlow / countFrame).ToString("0") + " % of the frames over 25 ms; processor "
+                  + (countMain > 0 ? (sumMain / countMain).ToString("0.0") : "?") + " ms, graphics card "
+                  + (countGraphics > 0 ? (sumGraphics / countGraphics).ToString("0.0") : "?") + " ms; picture " + Screen.width + " x " + Screen.height
+                  + " at " + RunSmooth.State + ", quality " + RunSettings.QualityName((RunSettings.Quality)quality) + ", view " + look.view.ToString("0") + " m");
+        sumFrame = sumMain = sumGraphics = 0.0;
+        countFrame = countMain = countGraphics = countSlow = 0;
+    }
+
     void Watch(long plan, long hand, long tree)
     {
         double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -1261,6 +1393,7 @@ public class RunWorld : MonoBehaviour
         bool slow = !Loading && frame >= 50.0;
         if (probe == null) probe = new RunPerf();
         probe.Frame(frame, slow);
+        Average(frame);
         if (!slow) return;
         slowFrames++;
         if (frame > worstFrame) { worstFrame = frame; worstPlan = plan * ms; worstPlanParts = lastPlanParts; worstHand = hand * ms; worstTrees = tree * ms; }
@@ -2153,22 +2286,16 @@ public class RunWorld : MonoBehaviour
         // The solids, in metres from Origin
         List<TvSolid> list = p.world.solids;
         float ox = (float)(p.ce - anchorE), oz = (float)(p.cn - anchorN);
-        p.solids = new float[list.Count * 3];
-        for (int i = 0; i < list.Count; i++)
+        var free = new List<float>(list.Count * 3);
+        foreach (TvSolid t in list)
         {
-            p.solids[i * 3] = list[i].x + ox;
-            p.solids[i * 3 + 1] = list[i].z + oz;
-            p.solids[i * 3 + 2] = list[i].r;
+            if (t.walled) continue;     // (its wall's block keeps the runner off, TakeWalls)
+            free.Add(t.x + ox);
+            free.Add(t.z + oz);
+            free.Add(t.r);
         }
-        List<float> walls = p.world.walls;
-        p.walls = new float[walls.Count];
-        for (int i = 0; i + 3 < walls.Count; i += 4)
-        {
-            p.walls[i] = walls[i] + ox;
-            p.walls[i + 1] = walls[i + 1] + oz;
-            p.walls[i + 2] = walls[i + 2] + ox;
-            p.walls[i + 3] = walls[i + 3] + oz;
-        }
+        p.solids = free.ToArray();
+        TakeWalls(p, ox, oz);
         // Where the flags really stand (beside the stone or knoll they mark)
         for (int i = 0; i < p.flags.Count && i * 2 + 1 < p.world.flagSpots.Count; i++)
         {
@@ -2270,6 +2397,7 @@ public class RunWorld : MonoBehaviour
         p.root = null;
         p.world = null;
         p.solids = null;
+        p.walls = null;
         p.ready = false;
     }
 }
