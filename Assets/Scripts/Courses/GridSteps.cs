@@ -130,8 +130,8 @@ public class GridSteps
     // own spot when it can, else the spot of one of its pieces). Cells where nothing fits get their own spot.
     public List<int> NodesAlong(List<Vector2Int> path)
     {
-        var result = new List<int>(path.Count);
-        if (path == null) return result;
+        var result = new List<int>();
+        if (path == null || path.Count == 0) return result;
         if (!HasPieces)
         {
             foreach (Vector2Int p in path) result.Add(p.y * cols + p.x);

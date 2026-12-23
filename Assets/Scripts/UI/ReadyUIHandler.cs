@@ -19,7 +19,7 @@ public class ReadyUIHandler : NetworkBehaviour
     public GameModeHandler gameModeHandler;
 
 
-    bool isStarting = false;
+    float startingUntil = -1f;
 
     // Knappar som bara värden ska se: de som öppnar kart- och spelläges-väljaren
     private List<GameObject> hostOnlyButtons = new List<GameObject>();
@@ -138,6 +138,8 @@ public class ReadyUIHandler : NetworkBehaviour
         // Bara värden (master client i Shared Mode) får starta spelet
         if (!IsHost()) return false;
         if (remaking) return false;
+        // Already on the way to the race: a second press would load it twice and pick another imposter
+        if (Spawner.SceneLoading || Time.unscaledTime < startingUntil) return false;
         // No course chosen: tell the host instead of starting a race that can't be set up
         string courseProblem = CourseLibrary.StartProblem(CourseLibrary.Current);
         if (courseProblem != null)
@@ -266,6 +268,7 @@ public class ReadyUIHandler : NetworkBehaviour
         if (MapSelectUI.IsAICourse(CourseLibrary.Current)) AICoursePanel.RacedCourseId = CourseLibrary.Current.id;
 
         // Every course is run in the same scene; CourseLoader sets it up for the course picked in the lobby
+        startingUntil = Time.unscaledTime + 10f;
         Runner.LoadScene(CourseScenes.Competition);
         return true;
     }
