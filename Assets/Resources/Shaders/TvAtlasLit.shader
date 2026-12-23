@@ -99,7 +99,7 @@ Shader "O-Manager/TvAtlasLit"
         // Which tiles are what (TvAtlas), in one place: 48-63 are plants (Docs/plant_tiles.py), 41-47 solid things
         bool TvIsPlant (float t)     // lit softly through, cut out
         {
-            return (t >= 4.5 && t < 13.5) || (t >= 14.5 && t < 19.5) || (t >= 32.5 && t < 34.5) || (t >= 35.5 && t < 37.5) || (t >= 38.5 && t < 40.5) || (t >= 47.5 && t < 63.5) || (t > 23.5 && t < 24.5);
+            return (t >= 4.5 && t < 13.5) || (t >= 14.5 && t < 19.5) || (t >= 32.5 && t < 34.5) || (t >= 35.5 && t < 37.5) || (t >= 38.5 && t < 42.5) || (t >= 47.5 && t < 63.5) || (t > 23.5 && t < 24.5);
         }
         bool TvIsWindy (float t) { return TvIsPlant(t) && !(t >= 35.5 && t < 36.5) && !(t > 23.5 && t < 24.5) && !(t > 38.5 && t < 39.5); }        // (slash, moss and lichen lie still)
         bool TvIsNeedles (float t) { return (t > 4.5 && t < 6.5) || (t > 17.5 && t < 18.5) || (t > 47.5 && t < 48.5); }
@@ -110,7 +110,10 @@ Shader "O-Manager/TvAtlasLit"
                 || (t > 38.5 && t < 40.5) || (t > 23.5 && t < 24.5) || (t > 48.5 && t < 63.5);
         }
         // Never cut out: bark, stone, wood, walls (a path, 23, has frayed edges: drawn whole, the picture's cut-out edge showed as a hard rim with dots)
-        bool TvIsOpaque (float t) { return t < 4.5 || (t > 13.5 && t < 14.5) || (t > 19.5 && t < 22.5) || (t > 24.5 && t < 32.5) || (t > 34.5 && t < 35.5) || (t > 40.5 && t < 47.5) || (t > 61.5 && t < 62.5); }
+        bool TvIsOpaque (float t) { return t < 4.5 || (t > 13.5 && t < 14.5) || (t > 19.5 && t < 22.5) || (t > 24.5 && t < 32.5) || (t > 34.5 && t < 35.5) || (t > 42.5 && t < 47.5) || (t > 61.5 && t < 62.5); }
+        // In winter the leafy trees' and bushes' cards carry bare twigs instead of leaves (2026-12-23: only the thickest
+        // limbs were left, like sticks): 41 for oak, aspen and rowan, 42 the birches' hanging ones (Docs/winter_twigs.py)
+        float TvInWinter (float t) { return (t > 7.5 && t < 8.5) || (t > 48.5 && t < 49.5) ? 41.0 : t > 6.5 && t < 7.5 ? 42.0 : t; }
         // With relief: those, and the moss at a trunk's foot (32), churned soil (38)
         bool TvIsSolid (float t) { return t > -0.5 && t < 61.5 && (TvIsOpaque(t) || (t > 22.5 && t < 23.5) || (t > 37.5 && t < 38.5)); }
 
@@ -302,6 +305,7 @@ Shader "O-Manager/TvAtlasLit"
             float shade = floor(IN.atlas.z + 0.5);
             float2 shx = ddx(IN.atlas.xy), shy = ddy(IN.atlas.xy);
             o.Alpha = 1.0;
+            if (_Snow > 0.001) shade = TvInWinter(shade);
             if (_Snow > 0.001 && TvIsGone(shade)) clip(-1.0);
             UNITY_BRANCH
             if (shade > 4.5 && !TvIsOpaque(shade))
@@ -322,6 +326,9 @@ Shader "O-Manager/TvAtlasLit"
             #endif
             // The tile's picture: u, v repeat inside the tile's inner part (its padding keeps the neighbours out)
             float tile = floor(IN.atlas.z + 0.5);
+            if (_Snow > 0.001) tile = TvInWinter(tile);
+            bool twigs = tile > 40.5 && tile < 42.5;
+            if (twigs) c = float3(0.85, 0.85, 0.85);
             float2 duvx = ddx(IN.atlas.xy), duvy = ddy(IN.atlas.xy);
             float3 dpx = ddx(IN.tvRel), dpy = ddy(IN.tvRel);
             float fw = length(abs(dpx) + abs(dpy));
@@ -487,6 +494,7 @@ Shader "O-Manager/TvAtlasLit"
                                          * smoothstep(0.5, 0.72, TvNoise(IN.worldPos * float3(1.6, 0.7, 1.6) + 3.0)) * 0.85)
                             : smoothstep(0.35, 0.8, sn.y) * patch;
                 if (tile > 14.5 && tile < 15.5) cover = max(cover, 0.35);   // dead twigs: frosted
+                if (twigs) cover = 0.05 + 0.2 * cover;
                 float3 snowC = float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 3.1));
                 c = lerp(c, snowC, saturate(cover * _Snow * 1.2));
             }

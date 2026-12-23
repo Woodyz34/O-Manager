@@ -839,6 +839,7 @@ public partial class TvWorldBuilder
             world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { townMesh }, "Town houses", true, R, DrawTiles));
             world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { townThingMesh }, "Town things", true, R, DrawTiles));
             world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { townBuiltMesh }, "Town bridges", true, R, DrawTiles));
+            HedgeEndsDone();
             if (yardMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { yardMesh }, "Town gardens", true, R, DrawTiles));
             if (hallRoofMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { hallRoofMesh }, "Ground paved", false, R, DrawTiles));
         }
@@ -3093,12 +3094,6 @@ public partial class TvWorldBuilder
             wallPiece = Box(1f, 1f, 0.55f, WallStone);
             wallCap = Box(1f, 0.14f, 0.68f, WallStone);
         }
-        void Stone(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw, float shade, int tile)
-        {
-            int first = wallMesh.VertexCount;
-            wallMesh.Add(shape, x, y, z, sx, sy, sz, yaw, shade);
-            if (input.town != null) PaintFrom(wallMesh, first, tile);
-        }
 
         foreach (var line in lines)
         {
@@ -3112,6 +3107,8 @@ public partial class TvWorldBuilder
                     bool leafy = input.town != null;
                     Along(c, 1f, (x, z, yaw, len) =>
                     {
+                        float bx = (float)Math.Cos(yaw) * len / 2f, bz = (float)Math.Sin(yaw) * len / 2f;
+                        WayBlock(x - bx, H(x - bx, z - bz), z - bz, x + bx, H(x + bx, z + bz), z + bz, 0.45f, 1.75f);
                         // A town's hedge has leaves, a ragged edge and a waving top (TvTownLit, 2026-12-22)
                         if (leafy)
                         {
@@ -3155,7 +3152,7 @@ public partial class TvWorldBuilder
                     var run = new List<float[]>();
                     float TopAt(int k) => plan.top[Math.Max(0, Math.Min(plan.top.Length - 1, k))];
                     float LoAt(int k) => plan.lo[Math.Max(0, Math.Min(plan.lo.Length - 1, k))];
-                    void Flush() { if (run.Count >= 2) WallRun(wallMesh, run, 0.34f, input.town != null ? WallStone : stone, TvTownAtlas.Granite); run = new List<float[]>(); }
+                    void Flush() { if (run.Count >= 2 && !smooth && input.town != null) CappedWall(run, 0.275f, 0.34f, TvTownAtlas.Granite, TvTownAtlas.Concrete); else if (run.Count >= 2) WallRun(wallMesh, run, 0.34f, input.town != null ? WallStone : stone, TvTownAtlas.Granite); run = new List<float[]>(); }
                     int idx = 0;
                     for (int q = 0; q + 3 < c.Length; q += 2)
                     {
@@ -3173,7 +3170,7 @@ public partial class TvWorldBuilder
                             if (input.town != null && StairsThrough(x, z, (bx - ax) / seg, (bz - az) / seg)) { Flush(); continue; }
                             float lo = plan.lo[idx], top = plan.top[idx];
                             float tall = Math.Max(0.5f, top - (lo - 0.1f));
-                            if (smooth)
+                            if (smooth || input.town != null)
                             {
                                 // From where this piece starts to where it ends, each end shared with the piece beside it
                                 float f0 = (float)i / pieces, f1 = (float)(i + 1) / pieces;
@@ -3181,11 +3178,15 @@ public partial class TvWorldBuilder
                                     run.Add(new[] { Lerp(ax, bx, f0), Lerp(az, bz, f0), (TopAt(idx - 1) + top) / 2f, Math.Min(LoAt(idx - 1), lo) - 0.1f });
                                 run.Add(new[] { Lerp(ax, bx, f1), Lerp(az, bz, f1), (TopAt(idx + 1) + top) / 2f, Math.Min(LoAt(idx + 1), lo) - 0.1f });
                             }
-                            else
+                            if (!smooth)
                             {
+                                float tone = Rr(0.94f, 1.04f);      // (drawn for in a town too: what comes after keeps its place)
                                 // (the mesh copy turns its x axis to (cos, -sin) of the angle given, so the angle goes in negated)
-                                Stone(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f), TvTownAtlas.Granite);
-                                Stone(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw, 1f, TvTownAtlas.Concrete);
+                                if (input.town == null)
+                                {
+                                    wallMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, tone);
+                                    wallMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw, 1f);
+                                }
                                 float bx2 = (float)Math.Cos(yaw) * len / 2f, bz2 = (float)Math.Sin(yaw) * len / 2f;
                                 world.AddBlock(x - bx2, z - bz2, x + bx2, z + bz2, 0.34f, lo - 0.1f, lo - 0.1f, top + 0.12f, top + 0.12f);
                             }
@@ -3220,14 +3221,30 @@ public partial class TvWorldBuilder
                     // ground cut up to a step along most of them buried the heap)
                     if (input.town != null && !ruined)
                     {
+                        // One wall following the ground from end to end (2026-12-23: boxes of 1.2 m side by side, a step up
+                        // or down between each two on a slope, and twice the triangles)
+                        var low = new List<float[]>();
+                        float lastX = float.NaN, lastZ = 0f;
+                        void EndLow() { CappedWall(low, 0.206f, 0.255f, TvTownAtlas.Rubble, TvTownAtlas.Granite); low = new List<float[]>(); }
                         Along(c, 1.2f, (x, z, yaw, len) =>
                         {
-                            float wnx = (float)Math.Sin(yaw), wnz = -(float)Math.Cos(yaw);
-                            float g0 = H(x + wnx * 0.6f, z + wnz * 0.6f), g1 = H(x - wnx * 0.6f, z - wnz * 0.6f);
-                            float lo = Math.Min(Math.Min(g0, g1), H(x, z)), top = Math.Max(g0, g1) + 0.6f;
-                            Stone(wallPiece, x, lo - 0.1f, z, len + 0.05f, top - (lo - 0.1f), 0.75f, -yaw, Rr(0.94f, 1.04f), TvTownAtlas.Rubble);
-                            Stone(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 0.75f, -yaw, 1f, TvTownAtlas.Granite);
+                            float wux = (float)Math.Cos(yaw), wuz = (float)Math.Sin(yaw), wnx = wuz, wnz = -wux;
+                            float[] At(float s)
+                            {
+                                float px = x + wux * s, pz = z + wuz * s;
+                                float g0 = H(px + wnx * 0.6f, pz + wnz * 0.6f), g1 = H(px - wnx * 0.6f, pz - wnz * 0.6f);
+                                return new[] { px, pz, Math.Max(g0, g1) + 0.6f, Math.Min(Math.Min(g0, g1), H(px, pz)) - 0.1f };
+                            }
+                            float[] from = At(-len / 2f);
+                            if (float.IsNaN(lastX) || Math.Abs(from[0] - lastX) > 0.05f || Math.Abs(from[1] - lastZ) > 0.05f) { EndLow(); low.Add(from); }
+                            // (at a bend the higher of what the two stretches give)
+                            else if (low.Count > 0) { float[] b = low[low.Count - 1]; b[2] = Math.Max(b[2], from[2]); b[3] = Math.Min(b[3], from[3]); }
+                            float[] to = At(len / 2f);
+                            low.Add(to);
+                            lastX = to[0]; lastZ = to[1];
+                            Rr(0f, 1f);         // (as many draws as before)
                         });
+                        EndLow();
                         for (int q = 0; q + 3 < c.Length; q += 2) world.AddHurdle(c[q], c[q + 1], c[q + 2], c[q + 3], 0.8f);
                         break;
                     }
@@ -3276,6 +3293,7 @@ public partial class TvWorldBuilder
                             float sag = ruined ? Rr(0.2f, 0.6f) : 0f;
                             foreach (float up in ruined ? new[] { 0.5f } : new[] { 0.48f, 0.98f })
                                 Bar(thingMesh, lastX, lastY + up, lastZ, x, y + up - sag, z, 0.04f, 0.035f, 4, grey.Shade(Rr(0.9f, 1.1f)));
+                            if (!ruined) WayBlock(lastX, lastY, lastZ, x, y, z, 0.05f, 1.1f);
                         }
                         lastX = x; lastY = y; lastZ = z;
                     });
@@ -3293,6 +3311,7 @@ public partial class TvWorldBuilder
                         Bar(thingMesh, x, y - 0.2f, z, x, y + 2.1f, z, 0.07f, 0.06f, 5, grey.Shade(Rr(0.85f, 1.05f)));
                         if (!float.IsNaN(lastX) && (x - lastX) * (x - lastX) + (z - lastZ) * (z - lastZ) < 25f)
                         {
+                            WayBlock(lastX, lastY, lastZ, x, y, z, 0.05f, 2.1f);
                             bool near = chunk || x * x + z * z < 55f * 55f;
                             foreach (float up in near ? new[] { 0.1f, 0.35f, 0.65f, 1f, 1.4f, 1.95f } : new[] { 0.1f, 1f, 1.95f })
                                 Bar(wireMesh, lastX, lastY + up, lastZ, x, y + up, z, 0.008f, 0.008f, 3, wireC);
