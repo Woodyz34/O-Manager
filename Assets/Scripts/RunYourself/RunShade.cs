@@ -17,8 +17,8 @@ using UnityEngine.Rendering;
 public class RunShade
 {
     // How far the runner gets from the middle of a map before the next one is begun, and how far ahead of the runner
-    // the middle is put; the map reaches Spare metres further than the shadows are seen
-    const float Move = 5.5f, AheadBy = 3.5f, Spare = 11f;
+    // the middle is put at most; the map reaches Spare metres further than the shadows are seen
+    const float Move = 5.5f, AheadMost = 9f, Spare = 11f;
     const float Deep = 170f;                // metres towards the sun and away from it that the map holds
     const float Push = 0.05f, In = 0.035f;  // see TvShade: along the light, and in along the normal
     const int Frames = 24;                  // a map is drawn over about this many frames
@@ -150,6 +150,8 @@ public class RunShade
     public bool Wants(Vector3 at, long what)
     {
         if (front != null && !front.IsCreated()) has = false;       // (the graphics card lost it)
+        // Somewhere else altogether (watching another runner): a whole new map at once, or all would stand in the sun meanwhile
+        if (has && Square(at.x - middle.x) + Square(at.z - middle.z) > Reach * Reach * 0.25f) has = false;
         if (!has) return !making || !Near(at, nextMiddle);
         if (making) return false;
         if (!Near(at, middle)) return true;
@@ -169,7 +171,8 @@ public class RunShade
         left = 0;
         Vector3 way = at - lastAt;
         way.y = 0f;
-        nextMiddle = at + (has && way.sqrMagnitude > 0.5f && way.sqrMagnitude < 400f ? way.normalized * AheadBy : Vector3.zero);
+        // (further ahead the faster it goes: a slow computer needs most of a second for a map, some ten metres of running)
+        nextMiddle = at + (has && way.sqrMagnitude > 0.5f && way.sqrMagnitude < 900f ? way.normalized * Mathf.Min(way.magnitude * 0.6f, AheadMost) : Vector3.zero);
         lastAt = at;
         nextMark = what;
         making = true;

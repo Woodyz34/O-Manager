@@ -31,6 +31,7 @@ Shader "O-Manager/TvShade"
             #pragma instancing_options assumeuniformscaling
             #include "UnityCG.cginc"
             #include "TvTiles.cginc"
+            #include "TvNoise.cginc"
 
             sampler2D _MainTex;
             float _Tiles, _Pad, _Snow, _Kind;
@@ -51,6 +52,7 @@ Shader "O-Manager/TvShade"
             {
                 float4 pos : SV_POSITION;
                 float3 at : TEXCOORD0;      // u, v, tile
+                float2 ray : TEXCOORD1;     // the sun ray through here: where it meets a level plane
             };
 
             Dot vert (Corner v)
@@ -69,6 +71,7 @@ Shader "O-Manager/TvShade"
                 wp += _TvShadeSun.xyz * _TvShadeSun.w - n * (leaf ? 0.0 : _TvShadeIn * sqrt(saturate(1.0 - c * c)));
                 o.pos = mul(_TvShadeClip, float4(wp, 1.0));
                 o.at = float3(v.texcoord.xy, tile);
+                o.ray = wp.xz - _TvShadeSun.xz * (wp.y / _TvShadeSun.y);
                 return o;
             }
 
@@ -89,7 +92,11 @@ Shader "O-Manager/TvShade"
                         float2 f = clamp(frac(i.at.xy * 0.9999 + 0.00005), wide, 1.0 - wide);
                         float row = floor(tile / _Tiles);
                         float2 at = float2(tile - row * _Tiles + _Pad + f.x * inner, _Tiles - row - _Pad - (1.0 - f.y) * inner) / _Tiles;
-                        clip(tex2Dgrad(_MainTex, at, dx * inner / _Tiles, dy * inner / _Tiles).a - 0.5);
+                        float leaf = tex2Dgrad(_MainTex, at, dx * inner / _Tiles, dy * inner / _Tiles).a;
+                        // Spots of sun on the forest floor (2026-12-23): here and there every crown along a ray lets the light
+                        // through, since a drawn crown has none of a real one's many small gaps. Trunks and houses never do
+                        float gap = TvNoise(float3(i.ray.x * 1.9, 0.37, i.ray.y * 1.9)) * 0.65 + TvNoise(float3(i.ray.x * 0.41 + 7.3, 0.71, i.ray.y * 0.41)) * 0.35;
+                        clip(min(leaf - 0.5, 0.63 - gap));
                     }
                 }
                 else if (_Kind > 1.5)
