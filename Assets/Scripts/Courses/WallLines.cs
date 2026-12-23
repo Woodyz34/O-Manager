@@ -47,16 +47,37 @@ public class WallLines
         Set(speed.GetLength(0), speed.GetLength(1), null);
         if (map == null || map.gridSize >= 4f || GridSteps.For(speed) == null) return null;
         if (string.IsNullOrEmpty(map.linesPath) || !map.linesPath.EndsWith("lines")) return null;
+        return LayerOf(map.linesPath.Substring(0, map.linesPath.Length - 5));
+    }
+
+    static string layerRoot;
+    static WorldLayer layerRead;
+
+    // The world layer in a map package (root is its folder, ending in '/'); null when there is none. The grid's rules ask
+    // for it five times while a race loads: it is unpacked the first time. Only to be read, not changed. The last map's is
+    // kept until ForgetLayer (when its grid is ready). Main thread.
+    public static WorldLayer LayerOf(string root)
+    {
+        if (string.IsNullOrEmpty(root)) return null;
+        if (layerRoot == root) return layerRead;
+        layerRead = null;
+        layerRoot = root;
         try
         {
-            byte[] bytes = MapPackages.LoadBytes(map.linesPath.Substring(0, map.linesPath.Length - 5) + "world", ".bytes");
-            return bytes != null ? WorldLayer.FromBytes(bytes) : null;
+            byte[] bytes = MapPackages.LoadBytes(root + "world", ".bytes");
+            if (bytes != null) layerRead = WorldLayer.FromBytes(bytes);
         }
         catch (Exception e)
         {
             Debug.LogWarning("WallLines: " + e.Message);
-            return null;
         }
+        return layerRead;
+    }
+
+    public static void ForgetLayer()
+    {
+        layerRoot = null;
+        layerRead = null;
     }
 
     // Map metres to cells: minx and miny are the middle of the first cell

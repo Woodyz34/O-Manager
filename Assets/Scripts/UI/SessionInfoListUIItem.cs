@@ -21,7 +21,7 @@ public class SessionInfoListUIItem : MonoBehaviour
     {
         this.sessionInfo = sessionInfo;
 
-        sessionNameText.text = sessionInfo.Name;
+        sessionNameText.text = CourseData.SafeText(sessionInfo.Name, 40);
         playerCountText.text = $"{sessionInfo.PlayerCount.ToString()}/{sessionInfo.MaxPlayers.ToString()}";
 
         bool isJoinButtonActive = true;

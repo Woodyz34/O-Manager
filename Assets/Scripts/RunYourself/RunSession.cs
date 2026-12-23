@@ -179,6 +179,17 @@ public partial class RunSession : MonoBehaviour
 
     async void Load()
     {
+        // Whatever goes wrong, the player gets a message and a way out instead of a loading card that never ends
+        try { await LoadWorld(); }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            if (this != null && phase == Phase.Loading) Fail("The 3D world could not be built on this computer.");
+        }
+    }
+
+    async Task LoadWorld()
+    {
         course = CourseLoader.Loaded;
         mapDef = CourseLoader.LoadedMap;
         if (course == null || mapDef == null)
