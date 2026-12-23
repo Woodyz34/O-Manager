@@ -31,7 +31,7 @@ public class RunWorld : MonoBehaviour
     public const float PieceSize = 64f;
     const int Half = 32;
     // The 3D world lies far below the 2D map of the competition scene, so neither camera sees the other's things
-    public static readonly Vector3 Origin = new Vector3(0f, -6000f, 0f);
+    public static readonly Vector3 Origin = new Vector3(0f, -2000f, 0f);
     static readonly Color Sky = new Color32(0xc7, 0xd6, 0xda, 255);
 
     public RunTerrain terrain;
@@ -470,7 +470,7 @@ public class RunWorld : MonoBehaviour
         savedProjection = QualitySettings.shadowProjection;
         QualitySettings.shadowDistance = ShadowReach;
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        SunShadowMap(sun, look.shadows >= 2);
+        SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         if (night)
         {
@@ -485,7 +485,28 @@ public class RunWorld : MonoBehaviour
         MakeTrees();
         savedAniso = QualitySettings.anisotropicFiltering;
         anisoSaved = true;
+        SlantedTextures();
+    }
+
+    // Forced on, every texture got 9 to 16 looks for each dot, leaves and needles too, the dearest thing there is for graphics
+    // built into the processor; 4 look the same here (2026-12-23)
+    void SlantedTextures()
+    {
         QualitySettings.anisotropicFiltering = look.aniso;
+        Texture.SetGlobalAnisotropicFilteringLimits(look.anisoMost, look.anisoMost);
+    }
+
+    // The sun's shadow map with a quarter of the dots, while the graphics card is behind (RunSmooth)
+    bool plainShadows;
+    public bool PlainShadows
+    {
+        get => plainShadows;
+        set
+        {
+            if (plainShadows == value) return;
+            plainShadows = value;
+            SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
+        }
     }
 
     float surfaceGrain = 1f;
@@ -574,9 +595,9 @@ public class RunWorld : MonoBehaviour
             foreach (Light l in lampLights) if (l != null) SetUpLamp(l);
         }
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        SunShadowMap(sun, look.shadows >= 2);
+        SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
-        QualitySettings.anisotropicFiltering = look.aniso;
+        SlantedTextures();
         if (people != null) people.Init(look.shadows > 0);
         if (viewCamera != null)
         {
@@ -769,7 +790,12 @@ public class RunWorld : MonoBehaviour
         QualitySettings.shadowCascades = savedCascades;
         QualitySettings.shadowResolution = savedResolution;
         QualitySettings.shadowProjection = savedProjection;
-        if (anisoSaved) QualitySettings.anisotropicFiltering = savedAniso;
+        if (anisoSaved)
+        {
+            QualitySettings.anisotropicFiltering = savedAniso;
+            Texture.SetGlobalAnisotropicFilteringLimits(-1, -1);
+        }
+        if (people != null) people.Closing();
         foreach (Piece p in pieces.Values) Drop(p);
         pieces.Clear();
         if (plainMaterial != null) Destroy(plainMaterial);
@@ -1333,6 +1359,30 @@ public class RunWorld : MonoBehaviour
     int savedMipLimit = -1;
     RunPerf probe;   // the rest of the frame: Unity's own profiler markers (RunPerf.cs)
 
+    // How the race runs as a whole, every 15 s: the slow frames above say nothing about the rest (2026-12-23)
+    double sumFrame, sumMain, sumGraphics;
+    int countFrame, countMain, countGraphics, countSlow;
+    float nextAverage;
+
+    void Average(double frame)
+    {
+        if (Loading || frame > 250.0) return;
+        sumFrame += frame;
+        countFrame++;
+        if (frame > 25.0) countSlow++;
+        if (probe.LastMainMs > 0.0) { sumMain += probe.LastMainMs; countMain++; }
+        if (probe.LastGraphicsMs > 0.0) { sumGraphics += probe.LastGraphicsMs; countGraphics++; }
+        if (Time.unscaledTime < nextAverage || countFrame < 60) return;
+        nextAverage = Time.unscaledTime + 15f;
+        Debug.Log("RunPerf average: " + (1000.0 * countFrame / sumFrame).ToString("0") + " FPS, " + (sumFrame / countFrame).ToString("0.0") + " ms a frame, "
+                  + (100.0 * countSlow / countFrame).ToString("0") + " % of the frames over 25 ms; processor "
+                  + (countMain > 0 ? (sumMain / countMain).ToString("0.0") : "?") + " ms, graphics card "
+                  + (countGraphics > 0 ? (sumGraphics / countGraphics).ToString("0.0") : "?") + " ms; picture " + Screen.width + " x " + Screen.height
+                  + " at " + RunSmooth.State + ", quality " + RunSettings.QualityName((RunSettings.Quality)quality) + ", view " + look.view.ToString("0") + " m");
+        sumFrame = sumMain = sumGraphics = 0.0;
+        countFrame = countMain = countGraphics = countSlow = 0;
+    }
+
     void Watch(long plan, long hand, long tree)
     {
         double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -1343,6 +1393,7 @@ public class RunWorld : MonoBehaviour
         bool slow = !Loading && frame >= 50.0;
         if (probe == null) probe = new RunPerf();
         probe.Frame(frame, slow);
+        Average(frame);
         if (!slow) return;
         slowFrames++;
         if (frame > worstFrame) { worstFrame = frame; worstPlan = plan * ms; worstPlanParts = lastPlanParts; worstHand = hand * ms; worstTrees = tree * ms; }

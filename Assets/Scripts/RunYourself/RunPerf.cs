@@ -55,22 +55,17 @@ public class RunPerf : IDisposable
     // The main thread's own work in the latest finished frame, without waiting for the next frame (-1: not known)
     public double LastMainMs { get; private set; } = -1.0;
 
+    // The graphics card's, or -1 (it often says 0)
+    public double LastGraphicsMs { get; private set; } = -1.0;
+
     // The worst frame since the last line, as text
     double worstFrame;
     string worstText;
 
-#if UNITY_EDITOR
-    bool profilerWasOn;
-#endif
-
     public RunPerf()
     {
-#if UNITY_EDITOR
-        // In the Editor each script's own time ("RunWorld.Update() [Invoke]") is only measured while the profiler
-        // records (2026-11-26: the log said "scripts Update 120 ms" but could not say which script)
-        profilerWasOn = UnityEngine.Profiling.Profiler.enabled;
-        try { UnityEngine.Profiling.Profiler.enabled = true; } catch (Exception) { }
-#endif
+        // (The Editor's own profiler stays off since 2026-12-23: recording every frame made testing there slower. The log then
+        // has no script names, but the race's own parts are still timed by hand below.)
         AddTime(ProfilerCategory.Scripts, "Update.ScriptRunBehaviourUpdate", "scripts Update");
         AddTime(ProfilerCategory.Scripts, "PreLateUpdate.ScriptRunBehaviourLateUpdate", "scripts LateUpdate");
         AddTime(ProfilerCategory.Scripts, "FixedUpdate.ScriptRunBehaviourFixedUpdate", "scripts FixedUpdate");
@@ -114,6 +109,7 @@ public class RunPerf : IDisposable
     {
         FrameTimingManager.CaptureFrameTimings();
         LastMainMs = FrameTimingManager.GetLatestTimings(1, timing) > 0 ? timing[0].cpuMainThreadFrameTime : -1.0;
+        LastGraphicsMs = LastMainMs >= 0.0 && timing[0].gpuFrameTime > 0.5 ? timing[0].gpuFrameTime : -1.0;
         Rotate();
         // Scripts are looked for again every 10 s: each script's own marker only exists once it has run
         if (UnityEngine.Time.unscaledTime >= nextLook)
@@ -220,9 +216,6 @@ public class RunPerf : IDisposable
 
     public void Dispose()
     {
-#if UNITY_EDITOR
-        try { UnityEngine.Profiling.Profiler.enabled = profilerWasOn; } catch (Exception) { }
-#endif
         foreach (Probe p in times) p.rec.Dispose();
         foreach (Probe p in counts) p.rec.Dispose();
         foreach (Probe p in scripts) p.rec.Dispose();

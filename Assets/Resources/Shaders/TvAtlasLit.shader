@@ -119,7 +119,7 @@ Shader "O-Manager/TvAtlasLit"
             float4 color : COLOR;
             float3 worldPos;
             float3 worldNormal;
-            float tvDepth;
+            float3 tvRel;      // the place counted from the eyes (its slopes: see tvVert)
             float4 atlas;      // xyz: u, v, tile; w: the cross-fade of this corner's tree or piece (as _Fade)
         };
 
@@ -135,6 +135,9 @@ Shader "O-Manager/TvAtlasLit"
             half3 WNormal;     // the world normal with the picture's relief on it
             half Glow;         // Night-O: how much it glows by itself (a lamp's glass, a lit window), less fogged
         };
+
+        // How far in front of the eyes
+        float TvDepth (Input IN) { return -dot(IN.tvRel, UNITY_MATRIX_V[2].xyz); }
 
         void tvVert (inout appdata_full v, out Input o)
         {
@@ -200,7 +203,10 @@ Shader "O-Manager/TvAtlasLit"
                 v.vertex.xyz += mul(float3(sway, sway * 0.4, sway * 0.7), m) * (0.018 * tip * _Wind / dot(m[0], m[0]));
             }
             #endif
-            o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
+            // Where the corner is seen from the eyes, not in the world: the world lies kilometres down, and there a place holds
+            // no finer steps than a tenth of a millimetre or more. A surface right in front of the camera has several pixels
+            // on each step, so its slopes came out as nought and black stripes ran over it (2026-12-23, Anders)
+            o.tvRel = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz - _WorldSpaceCameraPos;
         }
 
         half4 LightingTv (SurfaceOutputTv s, half3 lightDir, half atten)
@@ -317,11 +323,11 @@ Shader "O-Manager/TvAtlasLit"
             // The tile's picture: u, v repeat inside the tile's inner part (its padding keeps the neighbours out)
             float tile = floor(IN.atlas.z + 0.5);
             float2 duvx = ddx(IN.atlas.xy), duvy = ddy(IN.atlas.xy);
-            float3 dpx = ddx(IN.worldPos), dpy = ddy(IN.worldPos);
+            float3 dpx = ddx(IN.tvRel), dpy = ddy(IN.tvRel);
             float fw = length(abs(dpx) + abs(dpy));
             // A card close by seen so edge-on that its picture is squeezed twelve times showed as long green stripes: gone
             // (2026-12-23)
-            if (IN.tvDepth < 30.0 && tile < 61.5 && TvIsPlant(tile)) clip(abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 - max(dot(duvx, duvx), dot(duvy, duvy)));
+            if (TvDepth(IN) < 30.0 && tile < 61.5 && TvIsPlant(tile)) clip(abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 - max(dot(duvx, duvx), dot(duvy, duvy)));
             half4 tex = TvTile(tile, IN.atlas.xy, duvx, duvy);
             // Stones and cliffs never show the picture's repeat (2026-11-25, Anders: a pattern of black lines on the
             // cliffs; every part of every 3D object its own): the same picture at another scale and place is blended
@@ -440,7 +446,7 @@ Shader "O-Manager/TvAtlasLit"
             UNITY_BRANCH
             if (_Surface > 0.001 && !foliage)
             {
-                half v = TvSurfaceGrain(IN.worldPos, IN.tvDepth);
+                half v = TvSurfaceGrain(IN.worldPos, TvDepth(IN));
                 c *= 1.0 + v * 0.75 * _Surface;
             }
             // Winter (run yourself, Snow; 2026-12-17, Anders): the leafy trees bare (their leaves gone, the twigs stay),
@@ -473,7 +479,7 @@ Shader "O-Manager/TvAtlasLit"
             // as height, bent into the normal from the screen's own slopes (no tangents needed); fades out far away
             float3 n = normalize(IN.worldNormal);
             bool solid = TvIsSolid(tile);
-            float bump = solid && _BumpFar > 0.5 ? _Bump * saturate(1.0 - IN.tvDepth / _BumpFar) : 0.0;
+            float bump = solid && _BumpFar > 0.5 ? _Bump * saturate(1.0 - TvDepth(IN) / _BumpFar) : 0.0;
             UNITY_BRANCH
             if (bump > 0.0)
             {
@@ -492,14 +498,16 @@ Shader "O-Manager/TvAtlasLit"
                 if (rock)
                 {
                     float3 q = IN.worldPos;
-                    float h0 = TvLumps(q, fw);
-                    dhx = dhx * 0.6 + (TvLumps(q + dpx, fw) - h0) * 6.0;
-                    dhy = dhy * 0.6 + (TvLumps(q + dpy, fw) - h0) * 6.0;
+                    // (at least 3 mm apart: closer the place itself has too few steps)
+                    float h0 = TvLumps(q, fw), kx = max(1.0, 0.003 / max(length(dpx), 1e-7)), ky = max(1.0, 0.003 / max(length(dpy), 1e-7));
+                    dhx = dhx * 0.6 + (TvLumps(q + dpx * kx, fw) - h0) * 6.0 / kx;
+                    dhy = dhy * 0.6 + (TvLumps(q + dpy * ky, fw) - h0) * 6.0 / ky;
                 }
                 float3 r1 = cross(dpy, n), r2 = cross(n, dpx);
                 float det = dot(dpx, r1);
                 float3 grad = sign(det) * (dhx * r1 + dhy * r2);
-                n = normalize(abs(det) * n - grad * bump);
+                float3 bent = abs(det) * n - grad * bump;
+                if (dot(bent, bent) > 1e-30) n = normalize(bent);
             }
             o.WNormal = n;
             half up = n.y * 0.5 + 0.5;
@@ -541,10 +549,10 @@ Shader "O-Manager/TvAtlasLit"
         {
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
-            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth));
+            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, TvDepth(IN)));
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Glow));
+            float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN)) * (1.0 - 0.75 * saturate(o.Glow));
             color.rgb = lerp(c, TvFogNow(_TvNight), fog);
             #endif
         }
