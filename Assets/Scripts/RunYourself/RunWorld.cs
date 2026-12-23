@@ -797,6 +797,20 @@ public class RunWorld : MonoBehaviour
         return p.world.paved[j * size + i];
     }
 
+    // Out in a town's lake, where the ground lies well under its surface (TvWorld.lake). Beside a bridge the 2D grid's 2 m
+    // cells are open a little way out from the deck, and a runner stood in the water there (2026-12-23, Anders)
+    public bool InLake(double e, double n)
+    {
+        int ix = (int)Math.Floor((e - anchorE) / PieceSize), iz = (int)Math.Floor((n - anchorN) / PieceSize);
+        if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null || p.world.lake == null) return false;
+        float x = (float)(e - p.ce), z = (float)(n - p.cn);
+        int size = p.world.size, r = (int)p.world.radius;
+        int i = (int)Math.Round(x) + r, j = (int)Math.Round(z) + r;
+        if (i < 0 || j < 0 || i >= size || j >= size) return false;
+        float top = p.world.lake[j * size + i];
+        return !float.IsNaN(top) && p.world.HeightAt(x, z) < top - 0.3f && !Tunnel(e, n).inside;
+    }
+
     // The height of the ground on a level: over a tunnel (upper), the top of its roof, where the road goes over
     public float GroundY(double e, double n, bool upper)
     {

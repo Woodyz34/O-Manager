@@ -76,6 +76,9 @@ public static class RunGround
                     }
                 }
                 if (town != null) detailed = town;
+                // The streets between two waters level from bank to bank, the lakes flat (not kept with the map: quick to make)
+                TvHeights streets = detailed;
+                detailed = await Task.Run(() => RunCauseways.Apply(streets, plain.layer, plain.town, m => Debug.Log("RunGround: " + m)));
             }
             catch (Exception e) { Debug.LogWarning("RunGround: town ground: " + e); }
         }

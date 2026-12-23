@@ -52,6 +52,30 @@ public partial class TvWorldBuilder
         return wl == wr ? (sbyte)0 : wl ? (sbyte)1 : (sbyte)-1;
     }
 
+    // Whether a water's edge at a point (nx, nz across it, the water on side w of that) is a street's quay, sharp, and not a
+    // shore that slopes into the water: the paving comes up to it, most of the way for 8 m along it both ways (deciding for
+    // each short stretch by itself left blocks between slopes, 2026-12-23). bank: only a bank line, no fence: there a
+    // narrow park path along the water makes no quay, only a street or a square does.
+    bool QuayAlong(float x, float z, float nx, float nz, float w, bool bank)
+    {
+        int paved = 0, all = 0;
+        for (int i = -4; i <= 4; i++)
+        {
+            float px = x + nz * i * 2f, pz = z - nx * i * 2f;
+            int near = Base(SideCell(px - nx * w * 1.6f, pz - nz * w * 1.6f));
+            if (near == WorldCell.Water) continue;      // the edge bends away
+            all++;
+            if (near != WorldCell.Paved && near != WorldCell.Building) continue;
+            if (bank)
+            {
+                int far = Base(CellAt(px - nx * w * 5.5f, pz - nz * w * 5.5f));
+                if (far != WorldCell.Paved && far != WorldCell.Building) continue;
+            }
+            paved++;
+        }
+        return all > 0 && paved * 10 >= all * 6;
+    }
+
     void GatherSteps()
     {
         stepSegs = new List<StepSeg>();
@@ -75,8 +99,8 @@ public partial class TvWorldBuilder
                     if (w != 0)
                     {
                         float sx = bx - ax, sz = bz - az, sl = Math.Max(0.05f, (float)Math.Sqrt(sx * sx + sz * sz));
-                        float lx = (ax + bx) / 2f + sz / sl * w * 1.3f, lz = (az + bz) / 2f - sx / sl * w * 1.3f;
-                        AddStep(ax, az, bx, bz, id, Base(SideCell(lx, lz)) == WorldCell.Paved, w);
+                        AddStep(ax, az, bx, bz, id, input.town == null ? Base(SideCell((ax + bx) / 2f + sz / sl * w * 1.3f, (az + bz) / 2f - sx / sl * w * 1.3f)) == WorldCell.Paved
+                                                                       : QuayAlong((ax + bx) / 2f, (az + bz) / 2f, -sz / sl, sx / sl, w, true), w);
                     }
                 }
             }
@@ -97,7 +121,17 @@ public partial class TvWorldBuilder
                 for (int q = 0; q + 3 < c.Length; q += 2)
                 {
                     sbyte w = WaterSideOf(c[q], c[q + 1], c[q + 2], c[q + 3], 1.6f);
-                    if (w != 0 || wall) AddStep(c[q], c[q + 1], c[q + 2], c[q + 3], id, true, w);
+                    if (w == 0 && !wall) continue;
+                    // A natural shore the map draws as an uncrossable bank slopes softly into the water, as the other banks
+                    // (Heights): a step there stood up as blocks of grass (2026-12-23, Anders on Tranås by 1588,2099:
+                    // "jag vet inte vad det är för typ av rektanglar"). Sharp only by a wall or along a street
+                    bool sharp = wall;
+                    if (!sharp)
+                    {
+                        float sx = c[q + 2] - c[q], sz = c[q + 3] - c[q + 1], sl = Math.Max(0.05f, (float)Math.Sqrt(sx * sx + sz * sz));
+                        sharp = QuayAlong((c[q] + c[q + 2]) / 2f, (c[q + 1] + c[q + 3]) / 2f, -sz / sl, sx / sl, w, line.kind == WorldLineKind.Barrier);
+                    }
+                    AddStep(c[q], c[q + 1], c[q + 2], c[q + 3], id, sharp, w);
                 }
             }
             // The far end of a ledge out from a bridge's street, by its house (LevelBays)
@@ -468,6 +502,8 @@ public partial class TvWorldBuilder
         var cand = new List<int>();
         var seen = new HashSet<int>();
         var skirts = new List<PV>();
+        stepped.Clear();
+        sloped.Clear();
         for (int q = 0; q + 2 < t.Count; q += 3)
         {
             int v0 = t[q], v1 = t[q + 1], v2 = t[q + 2];
@@ -528,6 +564,7 @@ public partial class TvWorldBuilder
             }
             if (!changed && pieces.Count == 1) continue;
         }
+        CloseCracks(skirts);
         // The vertical faces of the steps, seen from both sides
         for (int m = 0; m + 3 < skirts.Count; m += 4)
         {
@@ -647,7 +684,8 @@ public partial class TvWorldBuilder
                 if (left[k] == left[m]) continue;
                 int c = cross[0].edge == k ? 0 : 1;
                 PV cv = CutOn(k, cross[c].x, cross[c].z, side);
-                if (side) cutL[c] = cv; else cutR[c] = cv;
+                if (side) cutL[c] = cv;
+                else { cutR[c] = cv; stepped[CrackKey(cv.x, cv.z)] = (cutL[c].y, cv.y); }
                 part.Add(cv);
                 // Leaving this side: the corner comes next, before the way back in
                 if (left[k] == side) part.Add(MeanOf(side));
@@ -705,6 +743,49 @@ public partial class TvWorldBuilder
             if (Math.Abs(d) < best) { best = Math.Abs(d); side = Math.Sign(d) == g.water ? 1 : -1; }
         }
         return side < 0;
+    }
+
+    // Where a stepped triangle meets one that slopes (a step line's end, or where a street's sharp edge goes over into a
+    // soft shore), the edge between them is a step on the one side and a slope on the other: a see-through triangle at each
+    // (2026-12-23, Anders on Tranås by 1588,2099). Those are filled with a standing piece of ground.
+    readonly Dictionary<long, (float y0, float y1)> stepped = new Dictionary<long, (float y0, float y1)>();
+    readonly List<(PV a, PV b, PV mid)> sloped = new List<(PV a, PV b, PV mid)>();
+
+    static long CrackKey(float x, float z, int dx = 0, int dz = 0) => ((long)((int)Math.Round(x * 50f) + dx) << 32) ^ (uint)((int)Math.Round(z * 50f) + dz);
+
+    void CloseCracks(List<PV> skirts)
+    {
+        if (stepped.Count == 0) return;
+        foreach (var (a, b, mid) in sloped)
+        {
+            (float y0, float y1) ys = default;
+            bool met = false;
+            for (int dz = -1; dz <= 1 && !met; dz++)
+                for (int dx = -1; dx <= 1 && !met; dx++) met = stepped.TryGetValue(CrackKey(mid.x, mid.z, dx, dz), out ys);
+            if (!met) continue;
+            float ya = ys.y0, yb = ys.y1;
+            if (Math.Abs(ya - a.y) + Math.Abs(yb - b.y) > Math.Abs(yb - a.y) + Math.Abs(ya - b.y)) (ya, yb) = (yb, ya);
+            float ex = b.x - a.x, ez = b.z - a.z, el = Math.Max(1e-4f, (float)Math.Sqrt(ex * ex + ez * ez));
+            // (lit as the slope beside it: a standing face straight across the shore)
+            PV Face(PV v, PV colour)
+            {
+                v.idx = -1; v.nx = (a.nx + b.nx) / 2f - ez / el * 0.3f; v.ny = (a.ny + b.ny) / 2f; v.nz = (a.nz + b.nz) / 2f + ex / el * 0.3f;
+                v.r = colour.r; v.g = colour.g; v.b = colour.b; v.lvl = -9f;
+                return v;
+            }
+            void Fill(PV end, float y)
+            {
+                if (Math.Abs(y - mid.y) < 0.004f) return;
+                PV top = mid;
+                top.y = y;
+                PV e = Face(end, end), t0 = Face(top, end), m0 = Face(mid, end);
+                skirts.Add(e); skirts.Add(t0); skirts.Add(m0); skirts.Add(m0);
+            }
+            Fill(a, ya);
+            Fill(b, yb);
+        }
+        stepped.Clear();
+        sloped.Clear();
     }
 
     // Split a piece along a segment's line where the segment passes through it: the two parts into "into"
@@ -790,6 +871,20 @@ public partial class TvWorldBuilder
                 }
             }
             if (part.Count >= 3) into.Add(part);
+        }
+        if (!water && found == 2)
+        {
+            // What each crossing became, for the triangle on the other side of the edge (CloseCracks)
+            int cross = 0;
+            for (int i = 0; i < n && cross < 2; i++)
+            {
+                int k = (i + 1) % n;
+                if ((d[i] >= 0f) == (d[k] >= 0f)) continue;
+                PV c = cuts[cross, 0];
+                if (step) stepped[CrackKey(c.x, c.z)] = (cuts[cross, 0].y, cuts[cross, 1].y);
+                else sloped.Add((piece[i], piece[k], c));
+                cross++;
+            }
         }
         if (step && found == 2)
         {
