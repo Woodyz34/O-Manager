@@ -432,11 +432,11 @@ public partial class TvWorldBuilder
                     ground = q < 3 ? cell == WorldCell.Plot || cell == WorldCell.Building : cell == WorldCell.Plot;
                     low = Math.Min(low, y); high = Math.Max(high, y);
                 }
-                if (!ground || high - low > 0.24f || OnPathLine(x + nx * 0.4f, z + nz * 0.4f, 0.5f) || NearFlag(x, z, 3f) || TownLineDist(x, z, 1) < 3f || StairDist(x, z) < 1.5f) continue;
+                if (!ground || high - low > 0.15f || OnPathLine(x + nx * 0.4f, z + nz * 0.4f, 0.5f) || NearFlag(x, z, 3f) || TownLineDist(x, z, 1) < 3f || StairDist(x, z) < 1.5f) continue;
                 int key = 4096 + look * 4 + (KeyE(x) + KeyN(z) + k & 3);
                 TvShape shape = gardenShapes.GetOrAdd(key, k2 => TvCityShapes.HouseBed(k2 * 31 + 7, (k2 - 4096) / 4));
                 // (it comes out along +z: turned so that this is away from the wall)
-                TownThing(shape, x, (low + high) / 2f, z, 1f, 1f, 1f, (float)Math.Atan2(nx, nz));
+                TownThing(shape, x, low * 0.7f + high * 0.3f, z, 1f, 1f, 1f, (float)Math.Atan2(nx, nz));
                 Mark(x + nx * 0.4f, z + nz * 0.4f, 0.8f, 9);
             }
         }

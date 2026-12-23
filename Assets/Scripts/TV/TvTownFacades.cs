@@ -377,6 +377,12 @@ public partial class TvWorldBuilder
         if ((own + o.look) % 3 == 1 || !StreetAhead(sg, u, w.ux, w.uz, w.nx, w.nz, 3f)) return;
         // An awning sloping out over the pavement, in stripes
         float x0 = u - sw / 2f - 0.1f, x1 = u + sw / 2f + 0.1f, reach = 1.05f, yb = foot + 2.84f, yf = foot + 2.42f;
+        // (not where the pavement climbs so that it would hang at a runner's head: one ran through it there, 2026-12-23)
+        for (int q = 0; q <= 2; q++)
+        {
+            float s = x0 + (x1 - x0) * q / 2f;
+            if (yf - 0.2f - H(sg.ax + w.ux * s + w.nx * reach, sg.az + w.uz * s + w.nz * reach) < 2f) return;
+        }
         TvColor aw = TvCityShapes.PaletteOf(o.look + own * 3, input.town.style, o.kind).awning, white = TvColor.Hex("#ece8de");
         int stripes = detail == 2 && o.look % 4 != 2 ? Math.Max(3, (int)((x1 - x0) / 0.3f) | 1) : 1;
         for (int q = 0; q < stripes; q++)

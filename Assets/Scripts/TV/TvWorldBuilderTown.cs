@@ -199,6 +199,20 @@ public partial class TvWorldBuilder
         return false;
     }
 
+    // A fence or a hedge beside a tunnel, a bridge or stairs as a solid of its own: the map leaves the whole band of such a
+    // way open, its fences too (RunTerrain.Crosses), and a runner went through the railing down the steps (2026-12-23)
+    void WayBlock(float ax, float ay, float az, float bx, float by, float bz, float half, float high)
+    {
+        if (input.town == null) return;
+        float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz), mx = (ax + bx) / 2f, mz = (az + bz) / 2f;
+        if (len < 0.05f || !Inside(mx, mz, 1f)) return;
+        TownLines();
+        bool steps = StairDist(mx, mz) < 1.6f;
+        if (!steps && InTunnel(mx, mz, 1.6f) == null && TownLineDist(mx, mz, 1) > 1.6f) return;
+        if (steps && StairsThrough(mx, mz, dx / len, dz / len)) return;
+        world.AddBlock(ax, az, bx, bz, half, ay - 0.3f, by - 0.3f, ay + high, by + high);
+    }
+
     // Metres from the edge of the nearest stairs (their width taken off; 99 when none is near)
     float StairDist(float x, float z)
     {
@@ -3554,6 +3568,14 @@ public partial class TvWorldBuilder
         townBuiltMesh = new TvMesh { name = "Town bridges" };
         // The garden edges (TvWorldBuilderYards): drawn near and far, they show where the gardens are
         yardMesh = new TvMesh { name = "Town gardens" };
+        // (and what of them is drawn finer close by and plainer further off, 2026-12-23: every picket of a fence, some
+        // 130 triangles a stretch, was drawn to the end of the view)
+        yardTo = yardNear = yardFar = yardMesh;
+        if (chunk)
+        {
+            yardNear = new TvMesh { name = "Town gardens near", group = TvMesh.Near };
+            yardFar = new TvMesh { name = "Town gardens far", group = TvMesh.Far, castShadows = false };
+        }
     }
 
     // ---- The town's small things, made once and shared by every piece ----
@@ -4970,7 +4992,9 @@ public partial class TvWorldBuilder
             Keep(townFarMesh);
             Keep(townThingMesh);
             Keep(townBuiltMesh);
+            HedgeEndsDone();
             Keep(yardMesh);
+            if (chunk) { Keep(yardNear); Keep(yardFar); }
         }
     }
 }
