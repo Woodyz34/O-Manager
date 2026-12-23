@@ -51,6 +51,7 @@ FOOT_O = "1"
 INDIVIDUAL_FORMS = {"IndSingleDay", "IndMultiDay"}
 WANTED_DISTANCES = {"Long", "Middle", "Sprint"}
 CANCELLED_STATUS = "10"
+LIST_DAYS = 3                    # a saved list of events this new is used again instead of a new call
 
 EXTRA_EVENTS_FILE = os.path.join(HERE, "extra_events.txt")
 DM_RE = re.compile(r"(^|[^A-Za-zÅÄÖåäö])DM([^A-Za-zÅÄÖåäö]|$)|distriktsmästerskap", re.I)
@@ -310,7 +311,10 @@ def main():
     cached_list = None
     if args.mode == "once" and os.path.isdir(CACHE_DIR):
         lists = sorted(n for n in os.listdir(CACHE_DIR) if n.startswith("events_once_"))
-        cached_list = load_raw(lists[-1]) if lists else None
+        # Only a list from the last days: an older one (they are carried along from run to run) has none of the
+        # races since then, so running "once" again found nothing new
+        recent = lists and lists[-1][len("events_once_"):-len(".xml")].split("_")[-1] >= (today - dt.timedelta(days=LIST_DAYS)).isoformat()
+        cached_list = load_raw(lists[-1]) if recent else None
     if args.events_file:
         with open(args.events_file, "rb") as f:
             events_xml = f.read()
