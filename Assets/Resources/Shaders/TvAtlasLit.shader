@@ -503,19 +503,25 @@ Shader "O-Manager/TvAtlasLit"
                 float3 sn = normalize(IN.worldNormal);
                 float patch = saturate(0.5 + 0.7 * TvNoise(IN.worldPos * 0.9 + 13.0));
                 bool needles = TvIsNeedles(tile);
+                // (far off the edge is smaller than a pixel: there the branch is a blend of both, or the whole forest is white
+                // and black specks, 2026-12-24)
+                float soft = 0.04 + 0.20 * saturate(TvDepth(IN) / 35.0), light = dot(tex.rgb, float3(0.3, 0.5, 0.2));
                 // lumps of snow on the branches with the green showing between and under them
                 // (their edge follows the needles, which stick out of it: a soft edge looked like fog on the branch, 2026-12-23)
-                float cover = needles ? smoothstep(0.52, 0.62, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.5 + TvNoise(IN.worldPos * 9.0) * 0.22 + sn.y * 0.3 + (dot(tex.rgb, float3(0.3, 0.5, 0.2)) - 0.13) * 1.3) * 0.95
+                float cover = needles ? smoothstep(0.56 - soft * 0.5, 0.56 + soft * 1.6, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.5 + TvNoise(IN.worldPos * 9.0) * 0.22 + sn.y * 0.3 + (light - 0.13) * 1.3) * 0.95
                             : bark ? max(smoothstep(0.45, 0.9, sn.y) * 0.8,
                                          // snow blown onto the trunks' windward side in patches, not only on top
                                          // (2026-12-17, Anders: "trädstammarna kan också vara lite snöiga ... på sidan")
                                          smoothstep(0.05, 0.6, dot(sn.xz, float2(-0.6, 0.8)))
-                                         * smoothstep(0.5, 0.72, TvNoise(IN.worldPos * float3(1.6, 0.7, 1.6) + 3.0)) * 0.85)
+                                         * smoothstep(0.5, 0.72, TvNoise(IN.worldPos * float3(1.6, 0.7, 1.6) + 3.0)
+                                             + (TvNoise(IN.worldPos * 11.0) - 0.5) * 0.22 + (light - 0.2) * 0.5) * 0.85)     // it holds in the bark's cracks and edges
                             : smoothstep(0.35, 0.8, sn.y) * patch;
                 if (tile > 14.5 && tile < 15.5) cover = max(cover, 0.35);   // dead twigs: frosted
                 cover = max(cover, smoothstep(0.35, 0.6, shelf * (0.4 + patch) * (1.9 * TvNoise(IN.worldPos * 3.1))));
                 if (twigs) cover = 0.05 + 0.2 * cover;
                 float3 snowC = float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 3.1));
+                // the needles under it make it uneven, and it is greyer low in the lump
+                if (needles) snowC *= saturate(0.72 + light * 1.1) * (0.82 + 0.18 * saturate(sn.y * 1.5));
                 c = lerp(c, snowC, saturate(cover * _Snow * 1.2));
             }
             o.Albedo = c;
