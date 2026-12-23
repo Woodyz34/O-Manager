@@ -340,7 +340,7 @@ public partial class TvWorldBuilder
             x -= ox;
             z -= oz;
             float sx = BaseHeight(x + 2f, z) - BaseHeight(x - 2f, z), sz = BaseHeight(x, z + 2f) - BaseHeight(x, z - 2f);
-            level -= 0.4f * Sm(0.03f, 0.10f, (float)Math.Sqrt(sx * sx + sz * sz) * 0.25f);
+            level -= 0.4f * Sm(0.015f, 0.05f, (float)Math.Sqrt(sx * sx + sz * sz) * 0.25f);
         }
         return level;
     }

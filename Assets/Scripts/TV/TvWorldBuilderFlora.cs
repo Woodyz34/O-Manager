@@ -203,7 +203,7 @@ public partial class TvWorldBuilder
         f.lawnSet = new TvShape[4];
         for (int k = 0; k < 4; k++) f.lawnSet[k] = LawnPatch(k, false, 0.72f, 14, 3);
         f.grass = f.grassSet[0];
-        f.dry = TvPlants.Tussock(561, 0.55f, 0.5f, few, 0.45f, TvAtlas.Grass, Tint(0.74f, 0.54f, 0.46f), Tint(1f, 0.77f, 0.72f));
+        f.dry = TvPlants.Tussock(561, 0.55f, 0.5f, few, 0.45f, TvAtlas.Grass, Tint(0.76f, 0.60f, 0.50f), Tint(1f, 0.82f, 0.76f));
         f.shortGrass = f.turfSet[0];
         f.sedge = TvPlants.Tussock(563, 0.6f, 0.6f, few + 1, 0.3f, TvAtlas.Sedge, Grey(0.6f), Tint(0.95f, 0.95f, 0.88f));
         f.flowers = TvPlants.Tussock(564, 0.5f, 0.48f, few, 0.35f, TvAtlas.Flowers, Grey(0.62f), White);
