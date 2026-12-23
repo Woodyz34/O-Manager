@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using MapImport;
 
@@ -2413,108 +2414,41 @@ public partial class TvWorldBuilder
     TvShape[] pineNear, pineFar, pine2Near, pine2Far, spruceShape, spruceFar, birchNear, birchFar, beechNear, beechFar;
     TvShape tuftBerry, tuftHeath, tuftGrass, tuftDry, tuftShort, tuftFern, tuftBerryNear, tuftHeathNear;
 
+    // The stones, roots, logs and pools. Made once and shared: every piece used to make its own, and low-poly trees and plants
+    // nobody saw any more besides, a fifth of the whole time it took to build a piece of forest (2026-12-23). StoneSets
+    // different sets, so stones near each other are still never the same ones.
+    class StoneSet
+    {
+        public TvShape[] rocks, rocksLow, boulders;
+        public TvShape rootPlate, logShape, poolShape;
+    }
+
+    const int StoneSets = 8;
+    static readonly ConcurrentDictionary<int, Lazy<StoneSet>> stoneSets = new ConcurrentDictionary<int, Lazy<StoneSet>>();
+
     void MakeShapes()
     {
-        TvColor bark = TvColor.Hex("#5b4a3c"), barkHigh = TvColor.Hex("#b0683a"), pineG = TvColor.Hex("#3f5a2e"), pineG2 = TvColor.Hex("#4f6b33"),
-            spruceG = TvColor.Hex("#2c4526"), spruceG2 = TvColor.Hex("#3a5630"), birchW = TvColor.Hex("#d9d6c8"), birchG = TvColor.Hex("#86a045"),
-            birchG2 = TvColor.Hex("#9fb04e"), beechBark = TvColor.Hex("#8a8a80"), beechG = TvColor.Hex("#5d8a3a"), beechG2 = TvColor.Hex("#6f9a42");
+        // moss on top where the ground is mossy
+        int moss = look.ground == TerrainLook.Moss ? 2 : look.ground == TerrainLook.Stone || look.ground == TerrainLook.Lichen || look.ground == TerrainLook.Sand ? 0 : 1;
+        int set = (int)(random.Value() * StoneSets) % StoneSets;
+        bool round = input.quality >= 1;
+        StoneSet s = stoneSets.GetOrAdd((set * 3 + moss) * 2 + (round ? 1 : 0), key => new Lazy<StoneSet>(() => MakeStones(set, moss == 2 ? 0.5f : moss == 0 ? 0.18f : 0.4f, round))).Value;
+        rocks = s.rocks;
+        rocksLow = s.rocksLow;
+        boulders = s.boulders;
+        rootPlate = s.rootPlate;
+        logShape = s.logShape;
+        poolShape = s.poolShape;
+        // The trees, bushes and undergrowth with bark, needles and leaves (TvWorldBuilderFlora.cs)
+        MakeFlora();
+    }
 
-        TvShape Pine(bool near)
-        {
-            var b = new TvShapeBuilder(random);
-            b.Tube(0.19f, 0.1f, 15.5f, 0f, near ? 6 : 4, bark, barkHigh, 4f, 10f);
-            b.Blob(2.3f, 1f, 0.55f, 1f, 0f, 14.6f, 0f, 0.35f, 1, near, pineG);
-            b.Blob(1.7f, 1f, 0.55f, 1f, 1.2f, 13.2f, 0.6f, 0.35f, near ? 1 : 0, near, pineG2);
-            b.Blob(1.5f, 1f, 0.5f, 1f, -1.1f, 12.6f, -0.7f, 0.35f, near ? 1 : 0, near, pineG);
-            b.Blob(1.2f, 1f, 0.5f, 1f, 0.2f, 16f, -0.3f, 0.3f, near ? 1 : 0, near, pineG2);
-            return b.Done();
-        }
-        TvShape Pine2(bool near)
-        {
-            var b = new TvShapeBuilder(random);
-            b.Tube(0.17f, 0.09f, 13f, 0f, near ? 6 : 4, bark, barkHigh, 3f, 8f);
-            b.Blob(2f, 1f, 0.5f, 1f, 0.3f, 12.2f, 0f, 0.4f, 1, near, pineG2);
-            b.Blob(1.6f, 1f, 0.5f, 1f, -1f, 10.8f, 0.8f, 0.35f, near ? 1 : 0, near, pineG);
-            b.Blob(1.3f, 1f, 0.5f, 1f, 0.9f, 10.2f, -0.9f, 0.35f, near ? 1 : 0, near, pineG);
-            return b.Done();
-        }
-        TvShape Spruce()
-        {
-            var b = new TvShapeBuilder(random);
-            b.Tube(0.17f, 0.06f, 13f, 0f, 5, bark);
-            b.Cone(2.5f, 4.2f, 2.2f, 7, spruceG);
-            b.Cone(2.15f, 4f, 4.6f, 7, spruceG2);
-            b.Cone(1.75f, 3.8f, 7f, 7, spruceG);
-            b.Cone(1.3f, 3.4f, 9.3f, 7, spruceG2);
-            b.Cone(0.8f, 3f, 11.6f, 7, spruceG);
-            return b.Done();
-        }
-        TvShape Birch(bool near)
-        {
-            var b = new TvShapeBuilder(random);
-            b.Tube(0.12f, 0.05f, 11f, 0f, near ? 5 : 4, birchW);
-            b.Blob(1.9f, 1f, 0.9f, 1f, 0f, 9.6f, 0f, 0.4f, 1, near, birchG);
-            b.Blob(1.4f, 1f, 0.8f, 1f, 1f, 8f, 0.5f, 0.4f, near ? 1 : 0, near, birchG2);
-            b.Blob(1.3f, 1f, 0.8f, 1f, -0.9f, 7.4f, -0.6f, 0.4f, near ? 1 : 0, near, birchG);
-            return b.Done();
-        }
-        // Beech and other broad-leaved trees: a smooth grey trunk and a wide, high crown
-        TvShape Beech(bool near)
-        {
-            var b = new TvShapeBuilder(random);
-            b.Tube(0.3f, 0.16f, 12f, 0f, near ? 7 : 4, beechBark);
-            b.Blob(3.6f, 1f, 0.7f, 1f, 0f, 15f, 0f, 0.35f, 1, near, beechG);
-            b.Blob(2.6f, 1f, 0.7f, 1f, 2.2f, 13f, 1f, 0.35f, near ? 1 : 0, near, beechG2);
-            b.Blob(2.5f, 1f, 0.7f, 1f, -2f, 12.6f, -1.2f, 0.35f, near ? 1 : 0, near, beechG);
-            b.Blob(2.2f, 1f, 0.65f, 1f, 0.4f, 17.4f, -0.6f, 0.3f, near ? 1 : 0, near, beechG2);
-            return b.Done();
-        }
-        // Young trees for thickets, 2.5 m tall: spruces with branches down to the ground, and leafy saplings
-        TvShape YoungSpruce()
-        {
-            var b = new TvShapeBuilder(random);
-            TvColor c1 = spruceG.Shade(Rr(0.9f, 1.15f)), c2 = spruceG2.Shade(Rr(0.9f, 1.15f));
-            b.Tube(0.05f, 0.02f, 2.5f, 0f, 4, bark);
-            b.Cone(0.8f, 1.1f, 0.05f, 6, c1);
-            b.Cone(0.62f, 1f, 0.72f, 6, c2);
-            b.Cone(0.44f, 0.9f, 1.35f, 6, c1);
-            b.Cone(0.25f, 0.65f, 1.9f, 5, c2);
-            return b.Done();
-        }
-        TvShape YoungLeafy()
-        {
-            var b = new TvShapeBuilder(random);
-            b.Tube(0.035f, 0.02f, 1.8f, 0f, 4, birchW);
-            b.Blob(0.6f, 1f, 1.15f, 1f, 0f, 1.55f, 0f, 0.5f, 0, true, birchG.Shade(0.8f), birchG2, 0.9f, 2.1f);
-            b.Blob(0.42f, 1f, 1f, 1f, 0.3f, 0.95f, 0.25f, 0.5f, 0, true, birchG.Shade(0.75f), birchG, 0.6f, 1.4f);
-            return b.Done();
-        }
-        youngSpruce = new[] { YoungSpruce(), YoungSpruce(), YoungSpruce() };
-        youngLeafy = new[] { YoungLeafy(), YoungLeafy() };
-
-        // Two of each, so a forest is not one tree copied
-        pineNear = new[] { Pine(true), Pine(true) };
-        pineFar = new[] { Pine(false), Pine(false) };
-        pine2Near = new[] { Pine2(true), Pine2(true) };
-        pine2Far = new[] { Pine2(false), Pine2(false) };
-        spruceShape = new[] { Spruce(), Spruce() };
-        if (chunk)
-        {
-            // A spruce for far away: fewer and plainer layers
-            var b = new TvShapeBuilder(random);
-            b.Tube(0.17f, 0.06f, 13f, 0f, 3, bark);
-            b.Cone(2.4f, 5.6f, 2.2f, 5, spruceG);
-            b.Cone(1.8f, 5f, 6f, 5, spruceG2);
-            b.Cone(1.1f, 4.4f, 9.6f, 5, spruceG);
-            spruceFar = new[] { b.Done() };
-        }
-        birchNear = new[] { Birch(true), Birch(true) };
-        birchFar = new[] { Birch(false), Birch(false) };
-        beechNear = new[] { Beech(true), Beech(true) };
-        beechFar = new[] { Beech(false), Beech(false) };
-
+    // round: the big boulders with more faces (not on Low)
+    static StoneSet MakeStones(int set, float mossy, bool round)
+    {
+        var made = new StoneSet();
+        var random = new TvRandom(9001 + set * 131);
         // Rocks: granite broken by flat planes, moss on top where the ground is mossy, pale lichen spots
-        float mossy = look.ground == TerrainLook.Moss ? 0.5f : look.ground == TerrainLook.Stone || look.ground == TerrainLook.Lichen || look.ground == TerrainLook.Sand ? 0.18f : 0.4f;
         TvColor granite = TvColor.Hex("#9e9e99"), granite2 = TvColor.Hex("#94948f"), mossG = TvColor.Hex("#667a3a");
         TvShape RockShape(float sx, float sy, float sz, float oy, int detail, int cuts, TvColor c)
         {
@@ -2524,127 +2458,44 @@ public partial class TvWorldBuilder
         }
         // Every stone its own (2026-11-25, Anders): rounded and angular, flat slabs and tall blocks, split ones; each
         // gets its own colour and moss where it lies (StoneLife)
-        rocks = new[]
+        made.rocks = new[]
         {
             RockShape(1f, 0.75f, 1f, 0.3f, 1, 7, granite), RockShape(1.15f, 0.6f, 0.85f, 0.24f, 1, 8, granite2),
             RockShape(0.9f, 0.85f, 1f, 0.33f, 1, 6, granite2), RockShape(1.2f, 0.5f, 0.95f, 0.2f, 1, 8, granite),
             RockShape(1.35f, 0.42f, 1.05f, 0.16f, 1, 5, granite), RockShape(0.8f, 1.05f, 0.85f, 0.42f, 1, 10, granite2),
             RockShape(1.1f, 0.7f, 0.75f, 0.27f, 1, 12, granite), RockShape(1f, 0.62f, 1.1f, 0.25f, 1, 3, granite2)
         };
-        // The big boulders rounder (2026-12-22), from random numbers of their own so nothing else in the world moves
-        if (input.quality >= 1)
+        // The big boulders rounder (2026-12-22)
+        if (round)
         {
-            var own = new TvRandom(77);
             TvShape Boulder(float sx, float sy, float sz, float oy, int cuts, TvColor c)
             {
-                var b = new TvShapeBuilder(own);
+                var b = new TvShapeBuilder(random);
                 b.Rock(sx, sy, sz, oy, 1, cuts, 0.3f, c, mossG, mossy, 0.12f, -0.35f, true, true);
                 return b.Done();
             }
-            boulders = new[]
+            made.boulders = new[]
             {
                 Boulder(1f, 0.75f, 1f, 0.3f, 6, granite), Boulder(1.15f, 0.62f, 0.85f, 0.24f, 8, granite2),
                 Boulder(0.9f, 0.88f, 1f, 0.33f, 5, granite2), Boulder(1.2f, 0.55f, 0.95f, 0.2f, 7, granite),
                 Boulder(0.85f, 1.02f, 0.9f, 0.4f, 9, granite2), Boulder(1.1f, 0.7f, 0.8f, 0.27f, 4, granite)
             };
         }
-        else boulders = rocks;
-        rocksLow = new[] { RockShape(1f, 0.7f, 1f, 0.28f, 0, 3, granite), RockShape(1.1f, 0.55f, 0.9f, 0.22f, 0, 3, granite2), RockShape(0.95f, 0.8f, 1f, 0.3f, 0, 3, granite) };
+        else made.boulders = made.rocks;
+        made.rocksLow = new[] { RockShape(1f, 0.7f, 1f, 0.28f, 0, 3, granite), RockShape(1.1f, 0.55f, 0.9f, 0.22f, 0, 3, granite2), RockShape(0.95f, 0.8f, 1f, 0.3f, 0, 3, granite) };
         var s = new TvShapeBuilder(random);
         // The root plate of a fallen tree: earth and roots, standing on edge
         s.Rock(1f, 1f, 0.3f, 0.75f, 1, 4, 0.45f, TvColor.Hex("#5a4636"), TvColor.Hex("#4a3a2c"), 0.3f, 0f, -0.75f);
-        rootPlate = s.Done();
-
-        // Bilberry: a low tangle of small leafy clumps, lit lighter on top
-        TvShape Berry(bool near, int clumps)
-        {
-            var b = new TvShapeBuilder(random);
-            TvColor[] leaf = { TvColor.Hex("#3f5f2a"), TvColor.Hex("#4b6c2e"), TvColor.Hex("#456628") };
-            for (int i = 0; i < clumps; i++)
-            {
-                float a = i * 2.4f + random.Value(), d = i == 0 ? 0f : 0.12f + 0.22f * random.Value(), r = 0.13f + 0.08f * random.Value();
-                TvColor c = leaf[i % leaf.Length];
-                b.Blob(r, 1f, 0.75f, 1f, (float)Math.Cos(a) * d, 0.1f + 0.08f * random.Value(), (float)Math.Sin(a) * d, 0.55f, 0, near, c.Shade(0.8f), c.Lerp(TvColor.Hex("#7d9a3e"), 0.45f), 0f, 0.3f);
-            }
-            return b.Done();
-        }
-        // Heather: olive-brown cushions with a purple tinge on top
-        TvShape Heath(bool near, int clumps)
-        {
-            var b = new TvShapeBuilder(random);
-            for (int i = 0; i < clumps; i++)
-            {
-                float a = i * 2.4f + random.Value(), d = i == 0 ? 0f : 0.1f + 0.18f * random.Value(), r = 0.12f + 0.07f * random.Value();
-                b.Blob(r, 1f, 0.7f, 1f, (float)Math.Cos(a) * d, 0.08f + 0.05f * random.Value(), (float)Math.Sin(a) * d, 0.55f, 0, near,
-                    TvColor.Hex("#4e4a2c"), i % 2 == 0 ? TvColor.Hex("#7a5868") : TvColor.Hex("#6d6a3c"), 0.02f, 0.24f);
-            }
-            return b.Done();
-        }
-        tuftBerry = Berry(false, 4);
-        tuftHeath = Heath(false, 3);
-        s = new TvShapeBuilder(random);
-        // A tussock: a low mound with many thin blades
-        s.Blob(0.2f, 1f, 0.45f, 1f, 0f, 0.03f, 0f, 0.3f, 0, false, TvColor.Hex("#7f8a48"));
-        TvColor[] blades = { TvColor.Hex("#a7a35a"), TvColor.Hex("#8f9a4c"), TvColor.Hex("#b4a860"), TvColor.Hex("#99a052") };
-        for (int i = 0; i < 9; i++)
-        {
-            float a = i * 2.4f, d = 0.04f + 0.02f * i;
-            s.Cone(0.045f + 0.004f * (i % 3), 0.3f + 0.035f * ((i * 5) % 7), 0.02f, 3, blades[i % blades.Length], (float)Math.Cos(a) * d, (float)Math.Sin(a) * d);
-        }
-        tuftGrass = s.Done();
-        // The same undergrowth with hard facets and more clumps, for the tufts near the control
-        tuftBerryNear = Berry(true, 6);
-        tuftHeathNear = Heath(true, 5);
-        s = new TvShapeBuilder(random);
-        s.Cone(0.12f, 0.36f, 0f, 4, TvColor.Hex("#b9ab72"));
-        s.Cone(0.09f, 0.3f, 0f, 4, TvColor.Hex("#a39a62"), 0.13f, -0.06f);
-        tuftDry = s.Done();
-        s = new TvShapeBuilder(random);
-        s.Blob(0.2f, 1f, 0.3f, 1f, 0f, 0.03f, 0f, 0.5f, 0, false, TvColor.Hex("#7d9148"));
-        tuftShort = s.Done();
-        s = new TvShapeBuilder(random);
-        s.Cone(0.34f, 0.5f, 0f, 5, TvColor.Hex("#5f8a3a"));
-        s.Cone(0.22f, 0.62f, 0f, 5, TvColor.Hex("#6d9a40"), 0.1f, 0.1f);
-        tuftFern = s.Done();
-
-        // A bush: several leafy lumps, dark and dense inside, lighter where the sun reaches, a few stems at the foot
-        TvShape Bush()
-        {
-            var b = new TvShapeBuilder(random);
-            TvColor low = TvColor.Hex("#2f4824"), high = TvColor.Hex("#5f7f37");
-            for (int i = 0; i < 4; i++)
-            {
-                float a = i * 1.7f + random.Value(), d = 0.15f + 0.3f * random.Value();
-                b.Tube(0.035f, 0.02f, 0.55f, -0.05f, 4, TvColor.Hex("#4a3e30"), null, 0f, 1f, (float)Math.Cos(a) * d, (float)Math.Sin(a) * d);
-            }
-            b.Blob(0.62f, 1f, 0.78f, 1f, 0f, 0.82f, 0f, 0.42f, 1, true, low, high, 0.35f, 1.35f);
-            for (int i = 0; i < 6; i++)
-            {
-                float a = i * 1.05f + random.Value() * 0.6f, d = 0.38f + 0.2f * random.Value(), r = 0.32f + 0.14f * random.Value();
-                b.Blob(r, 1f, 0.8f, 1f, (float)Math.Cos(a) * d, 0.45f + 0.45f * random.Value(), (float)Math.Sin(a) * d, 0.45f, 0, true, low, high, 0.3f, 1.3f);
-            }
-            return b.Done();
-        }
-        bushShapes = new[] { Bush(), Bush() };
-
-        // A distinct big tree: an old oak
-        s = new TvShapeBuilder(random);
-        s.Tube(0.45f, 0.28f, 6f, 0f, 7, TvColor.Hex("#5a4c3e"));
-        s.Blob(4.2f, 1f, 0.75f, 1f, 0f, 9f, 0f, 0.35f, 1, true, TvColor.Hex("#4f7a34"));
-        s.Blob(3f, 1f, 0.7f, 1f, 2.6f, 7.4f, 1.2f, 0.35f, 1, true, TvColor.Hex("#5d8a3a"));
-        s.Blob(2.9f, 1f, 0.7f, 1f, -2.4f, 7.2f, -1.4f, 0.35f, 1, true, TvColor.Hex("#4a7230"));
-        bigTree = s.Done();
+        made.rootPlate = s.Done();
 
         s = new TvShapeBuilder(random);
         s.Tube(0.17f, 0.12f, 1f, 0f, 6, TvColor.Hex("#5e5346"));
-        logShape = s.Done();
+        made.logShape = s.Done();
 
         s = new TvShapeBuilder(random);
         s.Blob(1f, 1f, 0.06f, 1f, 0f, 0.02f, 0f, 0.15f, 1, false, TvColor.Hex("#3f5a6c"));
-        poolShape = s.Done();
-
-        // The trees, bushes and undergrowth with bark, needles and leaves (TvWorldBuilderFlora.cs)
-        MakeFlora();
+        made.poolShape = s.Done();
+        return made;
     }
 
     // ---- Stones, boulder clusters, stony ground, cairns: exactly where the map has them ----
