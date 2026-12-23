@@ -1424,7 +1424,7 @@ public class RunWorld : MonoBehaviour
                 if (!TreesShown(p)) continue;
                 // A piece outside the picture whose trees are all beyond the shadows: nothing of it is seen
                 Vector3 c = ToScene(p.ce, p.cn, 0f);
-                if ((p.treeTier == 1 || p.dist > trees.shadowReach) && !treeView.Sees(c.x, p.minY - 5f, p.maxY + 35f, c.z, PieceSize * 0.71f + 8f)) continue;
+                if ((p.treeTier == 1 || p.dist > trees.shadowReach) && !treeView.Sees(c.x, c.y + p.minY - 5f, c.y + p.maxY + 35f, c.z, PieceSize * 0.71f + 8f)) continue;
                 // (a piece only just past the near distance looks at each tree: the runner may have come closer since)
                 trees.Add(p.treeSet, p.treeTier == 1 && p.dist > trees.nearReach + 12f, me.x, me.z, toWorld, moved, treeView);
             }
@@ -1464,8 +1464,10 @@ public class RunWorld : MonoBehaviour
             void AddTufts(Piece q, Piece owner)
             {
                 if (q.tuftSet == null || q.detail == null) return;
+                // (minY and maxY are the ground's own heights, counted from the world's floor c.y, 6000 m down: without it
+                // every square was outside the picture and no undergrowth was drawn, 2026-12-23)
                 Vector3 c = ToScene(q.ce, q.cn, 0f);
-                if (!tuftView.Sees(c.x, owner.minY - 3f, owner.maxY + 3f, c.z, (q.parent != null ? QuadHalf : Half) * 1.42f + 2f)) return;
+                if (!tuftView.Sees(c.x, c.y + owner.minY - 3f, c.y + owner.maxY + 3f, c.z, (q.parent != null ? QuadHalf : Half) * 1.42f + 2f)) return;
                 tufts.Add(q.tuftSet, toWorld, moved, tuftView, me.x, me.z, reach, Thinning);
             }
         }
