@@ -31,6 +31,10 @@ public static class TvTownAtlas
     // A painted board over a shop (2026-12-23): u, v = 0..1 over the word's own field, more outside it; its second number
     // is the word (Resources/Textures/TvTownSigns.png, painted by Docs/town_signs.py)
     public const int Sign = 18;
+    // A church's arched window and a belfry's louvred opening (u, v in metres from the middle of the sill, a band of stone
+    // 0.16 m round it, nothing outside that; the second number: its width and height), and a clock face (u, v = -1..1; the
+    // second number: the hour)
+    public const int ArchWindow = 19, Louvres = 20, Clock = 21;
     public const int NordicWords = 24, Words = 32;
 
     // The frames' paint

@@ -322,6 +322,64 @@ Shader "O-Manager/TvTownLit"
                 c = lerp(c, paint, ink);
                 extra += paint * ink * _TvNight * 0.10;
             }
+            else if (code > 18.5 && code < 20.5)
+            {
+                // A church's arched window (19) or a belfry's louvres (20), in a band of stone; the wall shows outside it
+                float q = floor(IN.atlas.w + 0.5);
+                float W = floor(q / 128.0) * 0.02, Hh = fmod(q, 128.0) * 0.05, px = max(max(length(float2(duvx.x, duvy.x)), length(float2(duvx.y, duvy.y))), 1e-4);
+                float spring = Hh - W * 0.5;
+                float2 g = uv;
+                // how far inside the arch a point is (metres; below 0 outside)
+                float in0 = min(uv.y > spring ? W * 0.5 - length(float2(uv.x, uv.y - spring)) : W * 0.5 - abs(uv.x), uv.y);
+                clip(in0 + 0.16);
+                float hole = saturate(in0 / px + 0.5);
+                // its depth in the wall, 0.25 m
+                float3 fn = normalize(IN.worldNormal), t = normalize(float3(-fn.z, 0.0, fn.x)), see = normalize(wp - _WorldSpaceCameraPos);
+                float into = max(-dot(see, fn), 0.05);
+                g += float2(dot(see, t) * sign(dot(dpx, t) * duvx.x + dot(dpy, t) * duvy.x + 1e-9), see.y) / into * 0.25;
+                float in1 = min(g.y > spring ? W * 0.5 - length(float2(g.x, g.y - spring)) : W * 0.5 - abs(g.x), g.y);
+                float glass = saturate(in1 / px + 0.5);
+                float3 side = base * 0.55;
+                float3 pane;
+                if (code > 19.5)
+                {
+                    float slat = frac(g.y / 0.22);
+                    pane = lerp(float3(0.045, 0.05, 0.048), float3(0.15, 0.16, 0.15), lerp(smoothstep(0.35, 0.95, slat), 0.45, saturate(px * 6.0)));
+                }
+                else
+                {
+                    // leaded panes, most of them pale, some in colour
+                    float2 cell = float2(W / 3.0, 0.42), pc = float2(g.x + W * 0.5, g.y) / cell, id = floor(pc), e = min(frac(pc), 1.0 - frac(pc)) * cell;
+                    float lead = 1.0 - saturate((min(e.x, e.y) - 0.012) / px + 0.5);
+                    float h1 = TvHash(float3(id, 3.0 + floor(wp.x * 0.2))), h2 = TvHash(float3(id.yx, 7.0));
+                    float3 tint = h1 < 0.62 ? float3(0.13, 0.14, 0.13) : h1 < 0.72 ? float3(0.20, 0.05, 0.04) : h1 < 0.82 ? float3(0.04, 0.08, 0.20) : h1 < 0.92 ? float3(0.22, 0.15, 0.04) : float3(0.05, 0.14, 0.08);
+                    float3 mir = TvMirror(reflect(see, normalize(fn + (float3(h1, h2, frac(h1 * 7.0)) - 0.5) * 0.09)), 3.0);
+                    float fres = 0.12 + 0.88 * pow(1.0 - saturate(-dot(see, fn)), 4.0);
+                    pane = tint = lerp(tint, float3(0.12, 0.13, 0.12), 0.35); pane *= 0.55;
+                    extra += (mir * fres * (1.0 - _TvNight) + tint * 2.6 * TV_GLOW_WINDOW * _TvNight) * hole * glass * (1.0 - lead);
+                    glow = hole * glass * (1.0 - lead);
+                    pane = lerp(pane, float3(0.03, 0.03, 0.032), lead);
+                }
+                c *= 0.9 + 0.2 * TvNoise(wp * 5.0);
+                c = lerp(c, lerp(side, pane, glass), hole);
+            }
+            else if (code > 20.5 && code < 21.5)
+            {
+                // A clock face: a dark ring, twelve marks and two hands (its hour, twenty past or ten to)
+                float r = length(uv), px = max(length(float2(duvx.x, duvy.x)), 1e-4);
+                clip(1.0 - r);
+                float ang = atan2(uv.x, uv.y) / 6.2831853;
+                float mark = saturate((0.10 - abs(frac(ang * 12.0 + 0.5) - 0.5)) / max(px * 2.0, 0.02)) * TvIn(r, 0.66, 0.84, px);
+                float hour = floor(IN.atlas.w + 0.5), late = fmod(hour, 2.0) < 0.5 ? 0.3333 : 0.8333;
+                float t1 = (hour + late) / 12.0 * 6.2831853, t2 = late * 6.2831853;
+                float2 d1 = float2(sin(t1), cos(t1)), d2 = float2(sin(t2), cos(t2));
+                float a1 = dot(uv, d1), a2 = dot(uv, d2);
+                float hands = max(TvIn(uv.x * d1.y - uv.y * d1.x, -0.055, 0.055, px) * TvIn(a1, -0.12, 0.48, px), TvIn(uv.x * d2.y - uv.y * d2.x, -0.035, 0.035, px) * TvIn(a2, -0.15, 0.74, px));
+                float ink = saturate(max(max(mark, hands), TvIn(r, 0.90, 1.1, px)));
+                c = lerp(c, float3(0.045, 0.05, 0.06), ink);
+                extra += c * 0.35 * _TvNight;
+                glow = 0.4;
+            }
             else if (code > -0.5 && !door && !within)
             {
                 half4 tex = TvTile(mat, uv, duvx, duvy);
