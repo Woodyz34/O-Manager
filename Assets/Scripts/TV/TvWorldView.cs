@@ -93,6 +93,21 @@ public class TvWorldView : MonoBehaviour
         return material;
     }
 
+    static Shader waterShader;
+
+    // The material of the water: lakes, streams that run down their slope, the pools of the bogs (2026-12-23, TvWater)
+    public static Material NewWaterMaterial()
+    {
+        TvNoiseTexture.Ensure();
+        if (waterShader == null) waterShader = Resources.Load<Shader>("Shaders/TvWater");
+        if (waterShader == null) waterShader = Shader.Find("O-Manager/TvWater");
+        var material = new Material(waterShader != null ? waterShader : Shader.Find("Legacy Shaders/Transparent/Diffuse"));
+        material.renderQueue = AfterGround;
+        return material;
+    }
+
+    public static bool IsWater(MeshArrays source) => source.name.StartsWith("Water", StringComparison.Ordinal);
+
     static Shader townShader;
     static Texture2D townAtlas, townSigns;
 
@@ -148,6 +163,9 @@ public class TvWorldView : MonoBehaviour
     // The ground is drawn after the trees and the undergrowth (AlphaTest, 2450): what they cover is then never worked out
     // (2026-12-23, measured: 5 to 27 % fewer pixels shaded in all). Still among the solid things (under 2500).
     public const int AfterPlants = 2460;
+    // The water lies on the ground's picture and lets its shallow bottom through (still among the solid things, up to
+    // 2500, so the sun's shadows fall on it)
+    public const int AfterGround = 2465;
     // The rest of what the atlas draws, nearest first for the same reason: the trees close by, the undergrowth, the trees
     // further out (2026-12-23, measured in six forests: 2.4 pixels shaded for each one shown, against 4.4 in the worst order)
     public const int NearFirst = 2448, NearPlants = 2452, MidTrees = 2454, FarTrees = 2456;
@@ -570,7 +588,7 @@ public class TvWorldView : MonoBehaviour
     }
 
     Transform drawn;            // the meshes; switched off while this world is not on TV
-    Material plainMaterial, groundMaterial, atlasMaterial, townMaterial;
+    Material plainMaterial, groundMaterial, atlasMaterial, townMaterial, waterMaterial;
 
     void AddMesh(MeshArrays source)
     {
@@ -582,7 +600,7 @@ public class TvWorldView : MonoBehaviour
         go.transform.SetParent(drawn, false);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
-        r.sharedMaterial = IsTown(source) ? townMaterial : source.HasUvs ? atlasMaterial : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;
+        r.sharedMaterial = IsTown(source) ? townMaterial : source.HasUvs ? atlasMaterial : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : IsWater(source) ? waterMaterial : plainMaterial;
         r.shadowCastingMode = source.castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
         r.receiveShadows = true;
         r.lightProbeUsage = LightProbeUsage.Off;
@@ -600,6 +618,8 @@ public class TvWorldView : MonoBehaviour
         materials.Add(atlasMaterial);
         townMaterial = NewTownMaterial();
         materials.Add(townMaterial);
+        waterMaterial = NewWaterMaterial();
+        materials.Add(waterMaterial);
         drawn = new GameObject("Meshes").transform;
         drawn.SetParent(transform, false);
         drawn.gameObject.SetActive(false);   // until it is on TV
