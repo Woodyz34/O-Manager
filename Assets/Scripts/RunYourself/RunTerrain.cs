@@ -590,6 +590,8 @@ public class RunTerrain
         {
             Piece p = pieces[index];
             if (p.kind == TownPathKind && Dist(x, z, p) <= p.way) return true;
+            // (stairs too: the 2D grid opens them over a garden just the same, 2026-12-23, Oslo at 1833,3090)
+            if (IsStairs(p.kind) && Dist(x, z, p) <= 1.2f) return true;
         }
         return false;
     }
