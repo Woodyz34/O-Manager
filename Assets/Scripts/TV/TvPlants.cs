@@ -271,7 +271,9 @@ public class TvPlants
                 float light = Mix(0.74f, 1f, Pow(rel, 0.7f)) * r.Range(0.9f, 1.05f);
                 float ux = a.dx * Cos(a.rise), uy = Sin(a.rise), uz = a.dz * Cos(a.rise);
                 // The branch's flat spray from above
-                Spray(a.x, a.y, a.z, ux, uy, uz, r.Range(-0.3f, 0.3f), a.l, a.l * 0.62f * wide, a.dx * 0.65f, 1f, a.dz * 0.65f, TvAtlas.SpruceSpray,
+                // (far away the trees are seen from the side: every other one is enough)
+                float turn = r.Range(-0.3f, 0.3f);
+                if (d > 0 || young || i % 2 == 0) Spray(a.x, a.y, a.z, ux, uy, uz, turn, a.l, a.l * 0.62f * wide, a.dx * 0.65f, 1f, a.dz * 0.65f, TvAtlas.SpruceSpray,
                       Grey(light * 0.55f), Grey(light), d >= 2 && !young ? -a.curve : 0f);
                 // The curtain of twigs hanging under it, seen from the side; turned a little off the branch, every
                 // other to each side, so the tree is closed from every direction

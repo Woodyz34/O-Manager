@@ -334,6 +334,9 @@ Shader "O-Manager/TvAtlasLit"
                         float cr = TvNoise(float3(wp.x * 14.0, wp.y * 1.6, wp.z * 14.0)) * 0.7 + TvNoiseAA(wp * 40.0, fw * 40.0) * 0.3;
                         float bm = smoothstep(1.0 - moss * 0.9, 1.12 - moss * 0.9, n * 0.6 + cr * 0.4 + 0.05);
                         float3 bc = float3(0.05, 0.045, 0.04) * (0.5 + 1.5 * cr);
+                        // ... and here and there higher up a rough black diamond where the bark has burst, wider than high
+                        float bu = TvNoise(float3(wp.x * 5.3 + 31.0, wp.y * 8.0, wp.z * 5.3 + 7.0)) + (cr - 0.5) * 0.35;
+                        bm = max(bm, smoothstep(0.80, 0.85, bu));
                         c = lerp(c, bc, bm);
                     }
                     else c = lerp(c, mc, mm);

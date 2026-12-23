@@ -143,8 +143,8 @@ def spruce(seed=400):
         ids = np.where(lay, k + i * 1000, ids)
         top = np.where(lay, e, top)
     tone = rnd(ids, seed + 11)
-    rgb = mix(col('#75685d'), col('#a19488'), np.clip(tone * 0.7 + noise(seed + 12, 5, 6, 5) * 0.4, 0, 1))
-    rgb = mix(rgb, col('#8d6450'), smooth(0.7, 0.95, rnd(ids, seed + 13)) * 0.6)
+    rgb = mix(col('#5c5148'), col('#93887d'), np.clip(tone * 0.7 + noise(seed + 12, 5, 6, 5) * 0.4, 0, 1))
+    rgb = mix(rgb, col('#8d6450'), smooth(0.6, 0.9, rnd(ids, seed + 13)) * 0.45)
     rgb = mix(col('#3d302a'), rgb, smooth(0.05, 0.4, h))
     rgb = mix(rgb, col('#a9ab9e'), smooth(0.6, 0.72, noise(seed + 14, 4, 5, 6, 0.6)) * 0.5)      # crust lichen
     rgb = rgb * (0.86 + 0.28 * noise(seed + 15, 50, 50, 3, 0.8))[..., None]
@@ -152,8 +152,8 @@ def spruce(seed=400):
 
 
 def birch(seed=500):
-    """Silver birch, 0.5 m round and 1 m up: warm white paper, fine dark pores in level rows, grey bands, now and then a
-    rough black diamond where the bark has burst"""
+    """Silver birch, 0.5 m round and 1 m up: warm white paper, fine dark pores in level rows, grey bands. (The black
+    burst diamonds are in the shader, TvAtlasLit: in the picture they came back every metre up the trunk)"""
     n = noise(seed, 4, 8, 5)
     rgb = mix(col('#e2ddd2'), col('#f0ece2'), n)
     rgb = mix(rgb, col('#cdb9a2'), smooth(0.6, 0.85, noise(seed + 1, 4, 7, 5)) * 0.35)           # salmon under the paper
@@ -181,22 +181,12 @@ def birch(seed=500):
         spot(g.random() * S, y, 6 + g.random() ** 3 * 70, 0.8 + g.random() * 1.6, 0.4 + 0.5 * g.random())
     for _ in range(2):                                      # an old branch: a soft arch, never a drawn line
         spot(g.random() * S, g.random() * S, 60 + 50 * g.random(), 3 + 4 * g.random(), 0.8, 16 + 14 * g.random(), 1.0)
-    # burst diamonds: black, cracked, wider than high in the picture's metres
-    burst = np.zeros((S, S), np.float32)
-    big = noise(seed + 6, 20, 20, 4, 0.6)
-    for _ in range(4):
-        cx, cy, w, t = g.random(), g.random(), 0.05 + 0.08 * g.random(), 0.02 + 0.035 * g.random()
-        dx, dy = np.abs((X - cx + 0.5) % 1 - 0.5) / w, np.abs((Y - cy + 0.5) % 1 - 0.5) / t
-        burst = np.maximum(burst, smooth(1.15, 0.65, dx + dy + (big - 0.5) * 1.8))
-    e, k = cells(seed + 7, 22, 16, X + (big - 0.5) * 0.05, Y + (big - 0.5) * 0.04)
-    crack = smooth(0.0, 0.16, e)
-    rgb = mix(rgb, mix(col('#1d1916'), col('#5b514a'), crack * (0.3 + 0.7 * rnd(k, seed + 8))), burst)
-    rgb = mix(rgb, col('#2f2a27'), dark * (1 - burst))
+    rgb = mix(rgb, col('#2f2a27'), dark)
     # paper edges peeling: a light rim over a shadow
     lv = noise(seed + 9, 3, 26, 4) * 6
     fr = lv - np.floor(lv)
     rgb = rgb * (1 + 0.05 * smooth(0.1, 0.0, fr) - 0.12 * smooth(0.93, 1.0, fr))[..., None]
-    h = h + 0.12 * np.floor(lv) / 6 - dark * 0.1 + burst * (crack * 0.35 - 0.1)
+    h = h + 0.12 * np.floor(lv) / 6 - dark * 0.1
     return light(rgb, blur(h, 0.8), 4.0, 0.4, 2.0)
 
 

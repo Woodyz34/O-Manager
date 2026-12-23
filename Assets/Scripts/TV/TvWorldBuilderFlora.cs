@@ -610,11 +610,12 @@ public partial class TvWorldBuilder
             }
             else
             {
-                // Needles, twigs and cones (the picture's upper half) or fallen leaves (its lower half), more leaves
-                // under broad-leaved trees; ragged edges, so the cards melt into each other and the ground
+                // Fallen leaves (the picture's lower half), more under broad-leaved trees; ragged edges, so the cards melt
+                // into each other and the ground. The needles and cones are in the ground's own picture since 2026-12-23
+                // (Docs/floor_tile.py), which costs no triangles
                 bool leafy = look.forest == TerrainLook.Birch || look.forest == TerrainLook.Beech ? random.Value() < 0.7f : random.Value() < 0.12f;
-                float s = Rr(0.55f, 1f);
-                b.GroundCard(x, z, s, s * 0.5f, Rr(0f, 6.283f), Height, TvAtlas.Litter, c, leafy ? 0f : 0.5f, leafy ? 0.5f : 1f, 0.02f);
+                float s = Rr(0.45f, 0.85f);
+                if (leafy) b.GroundCard(x, z, s, s * 0.5f, Rr(0f, 6.283f), Height, TvAtlas.Litter, c, 0f, 0.5f, 0.02f);
             }
         }
         if (b.Empty) return;
