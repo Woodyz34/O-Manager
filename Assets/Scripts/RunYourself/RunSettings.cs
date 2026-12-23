@@ -62,8 +62,8 @@ public static class RunSettings
     // ---- Sound levels (2026-11-19, Anders: good sounds but a bit loud; one slider per kind and one for all, 50 % to
     // start with so they can go both up and down) ----
 
-    public enum Sound { All = 0, Steps = 1, Breathing = 2, Voice = 3, Beeps = 4 }
-    static readonly float[] cachedVolume = { -1f, -1f, -1f, -1f, -1f };
+    public enum Sound { All = 0, Steps = 1, Breathing = 2, Voice = 3, Beeps = 4, Nature = 5 }
+    static readonly float[] cachedVolume = { -1f, -1f, -1f, -1f, -1f, -1f };
 
     public static float Volume(Sound kind)
     {
@@ -86,7 +86,7 @@ public static class RunSettings
     // The sliders for the 3D sounds, for the Esc menu's "Your settings": a name, the share, and the slider on one line
     public static void SoundRows(Transform parent)
     {
-        foreach (Sound kind in new[] { Sound.Steps, Sound.Voice, Sound.Beeps })
+        foreach (Sound kind in new[] { Sound.Steps, Sound.Nature, Sound.Voice, Sound.Beeps })
         {
             Sound k = kind;
             RectTransform row = CourseUI.Rect(kind + " row", parent);
@@ -105,11 +105,12 @@ public static class RunSettings
         }
     }
 
-    static readonly string[] ShortNames = { "All", "Footsteps", "Breathing", "Voice", "Beeps" };
+    static readonly string[] ShortNames = { "All", "Footsteps", "Breathing", "Voice", "Beeps", "Nature" };
     static readonly string[] SoundTips =
     {
         "", "Your footsteps in \"Run it yourself\" (3D).", "", "Your groans and landings when you fall or jump in \"Run it yourself\" (3D).",
-        "The beeps at the start, at the controls and at the finish in \"Run it yourself\" (3D)."
+        "The beeps at the start, at the controls and at the finish in \"Run it yourself\" (3D).",
+        "Wind, birds, streams and the town around you in \"Run it yourself\" (3D)."
     };
 
     // The mouse speed for turning the head in "Run it yourself", for the Esc menu's "Your settings"
@@ -184,7 +185,7 @@ public static class RunSettings
         Image dim = CourseUI.Panel("Dim", open.transform, new Color(0f, 0f, 0f, 0.45f), false);
         CourseUI.Stretch(dim.rectTransform);
         Image card = CourseUI.CardPanel("Card", open.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 690));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 710));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "3D settings", 40, CourseUI.Ink, FontStyles.Bold);
@@ -209,7 +210,7 @@ public static class RunSettings
         Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, () => Object.Destroy(open), 24);
         CourseUI.Size(done, 58);
         TextMeshProUGUI credit = CourseUI.Text("Credit", card.transform, RunSounds.Credit, 15, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
-        CourseUI.Size(credit, 22);
+        CourseUI.Size(credit, 40);   // two lines
     }
 
     static void Chips(Transform parent, string label, string[] names, int chosen, System.Action<int> pick, string tip)
