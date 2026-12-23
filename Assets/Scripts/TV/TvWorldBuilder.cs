@@ -4351,11 +4351,13 @@ public partial class TvWorldBuilder
             float s, tint;
             if (open || marsh)
             {
-                if (random.Value() > (marsh ? 0.65f : 0.8f)) continue;
+                if (random.Value() > (marsh ? 0.85f : 0.8f)) continue;
                 float r = random.Value(), damp = TvRandom.Patches((x + ox) * 0.12f + 3f, (z + oz) * 0.12f + 27f);
                 // The marsh: sedge and cotton grass in the wet, heather, crowberry, marsh tea and bog bilberry on the drier
                 // hummocks between; the open: grass with flowers here and there and now and then a juniper
-                if (marsh) shape = damp < 0.5f ? (r < 0.75f ? tuftSedge : One(flora.grassSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.55f ? One(flora.bogSet) : r < 0.75f ? One(flora.crowSet) : tuftSedge;
+                // (reed in stands of its own along the open water, 2026-12-23)
+                if (marsh && NearPool(x, z) && TvRandom.Patches((x + ox) * 0.06f + 71f, (z + oz) * 0.06f + 45f) > 0.5f) shape = r < 0.7f ? One(flora.reedSet) : One(flora.sedgeSet);
+                else if (marsh) shape = damp < 0.55f ? (r < 0.6f ? One(flora.sedgeSet) : r < 0.85f ? tuftSedge : One(flora.grassSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.55f ? One(flora.bogSet) : r < 0.75f ? One(flora.crowSet) : tuftSedge;
                 else shape = r < 0.07f ? tuftFlowers : r < 0.073f && kind != WorldCell.Plot ? tuftJuniper : r < 0.55f ? One(flora.turfSet) : r < 0.88f ? One(flora.meadowSet) : One(flora.grassSet);
                 s = Rr(0.75f, 1.35f);
                 tint = Rr(0.8f, 1.1f);
@@ -4369,6 +4371,10 @@ public partial class TvWorldBuilder
                 float r = random.Value(), wet = TvRandom.Patches((x + ox) * 0.09f + 31f, (z + oz) * 0.09f + 2f);
                 shape = wet > 0.5f ? (r < 0.4f ? One(flora.grassSet) : r < 0.7f ? tuftDry : r < 0.85f ? One(flora.meadowSet) : r < 0.93f ? tuftFlowers : One(flora.berrySet))
                       : r < 0.28f ? tuftDry : r < 0.42f ? One(flora.grassSet) : r < 0.6f ? One(flora.heathSet) : r < 0.78f ? One(flora.lingonSet) : r < 0.92f ? One(flora.berrySet) : One(flora.turfSet);
+                // Thickets of wild raspberry and stands of fireweed, each in its own places (2026-12-23)
+                float tall = TvRandom.Patches((x + ox) * 0.065f + 61f, (z + oz) * 0.065f + 17f);
+                if (tall > 0.6f && r > 0.45f) shape = One(flora.raspberrySet);
+                else if (tall < 0.38f && r > 0.5f) shape = One(flora.fireweedSet);
                 s = Rr(0.7f, 1.25f);
                 tint = Rr(0.72f, 0.98f);
             }
@@ -4423,6 +4429,13 @@ public partial class TvWorldBuilder
                     if (leafWood && look.ground == TerrainLook.Moss && random.Value() < 0.6f) shape = r < 0.35f ? One(fern) : r < 0.75f ? One(herb) : One(flora.meadowSet);
                     if (spruceWood) tint *= 0.92f;
                 }
+                // Bracken stands high in its own glades, wood horsetail like a green mist where the spruces are damp (2026-12-23)
+                if (!dry && look.ground != TerrainLook.Heather)
+                {
+                    float glade = TvRandom.Patches((x + ox) * 0.045f + 83f, (z + oz) * 0.045f + 29f);
+                    if (glade > 0.66f && !spruceWood && random.Value() < 0.4f) { shape = One(flora.brackenSet); s = Rr(0.75f, 1.15f); }
+                    else if (glade < (spruceWood ? 0.32f : 0.27f) && random.Value() < 0.5f) { shape = One(flora.horsetailSet); s = Rr(0.8f, 1.2f); }
+                }
             }
             // Every patch its own shade and size
             tint *= Rr(0.86f, 1.06f);
@@ -4437,6 +4450,14 @@ public partial class TvWorldBuilder
             else tuftMeshes[Tile(x, z)].Add(shape, x, H(x, z) - 0.02f, z, s, s, s, yaw, tint);
             world.tufts++;
         }
+    }
+
+    // Within a couple of metres of a marsh's open water (MarshPool)
+    bool NearPool(float x, float z)
+    {
+        x += ox;
+        z += oz;
+        return TvRandom.Patches(x * 0.13f + 11f, z * 0.13f - 4f) > 0.52f;
     }
 
     // One of a kind's shapes

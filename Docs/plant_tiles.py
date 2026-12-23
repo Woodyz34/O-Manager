@@ -923,6 +923,151 @@ def flowers():
     return finish(c, a, 1.2, cut=1.4)
 
 
+def fireweed():
+    """Fireweed of the clear-cuts, 1.2 m high: upright stems with narrow leaves all round and a pink spire on top"""
+    seed(31)
+    m = Model()
+    blades(m, 60, 0.4, 0.3, 0.005, ('#3c6420', '#5a862c'), ('#79a238', '#a8a45a'), 0.7, 0.2)
+    for k in range(11):
+        x = (k - 5) * 0.062 + U(-0.02, 0.02)
+        st = curve((x * 0.9, 0, U(-0.15, 0.15)), (x * 0.5, 1, U(-0.1, 0.1)), U(0.8, 1.17), 14, 0.025)
+        m.tube(st, 0.0035, 0.0012, rgb('#8a5a48'), 5)
+        q, d = along(st, np.linspace(0.12, 0.72, 44))
+        dr = around(d, U(0.7, 1.15, 44))
+        m.leaves(q, dr, d * 0.4 + np.array([0, 0.2, 1.0]), 0.12 * np.linspace(1.05, 0.6, 44), 0.026, shades('#3f6a2a', '#6d9440', 44, 0.1), vein=rgb('#a9b878'), profile='lance', fold=0.15, curl=0.35, steps=6)
+        n = 42
+        t = np.linspace(0.73, 0.94, n)
+        q, d = along(st, t)
+        dr = around(d, np.linspace(1.5, 0.9, n))
+        p = q + dr * np.linspace(0.024, 0.008, n)[:, None]
+        for j in range(4):                                      # four petals to a flower
+            m.leaves(p, unit(dr * 0.6 + rng.normal(size=(n, 3)) * 0.8), dr, np.linspace(0.019, 0.011, n), 0.014, shades('#a8347c', '#d468a8', n, 0.1), profile='round', steps=4, through=0.4)
+        q, d = along(st, U(0.93, 1, 16))
+        m.needles(q, around(d, U(0.3, 0.9, 16)), 0.018, 0.0035, rgb('#8a2f5c'), rgb('#a8446f'))
+    c, a = picture(m, -0.4, 0.4, 0.0, 1.2, top_light=0.7)
+    return finish(c, a, 1.25, cut=1.4)
+
+
+def raspberry():
+    """Wild raspberry, 1 m: arching prickly canes, leaves of three or five toothed leaflets, a few red berries"""
+    seed(32)
+    m = Model()
+    B, D, N, L, R = [], [], [], [], []
+    for k in range(17):
+        x = U(-0.3, 0.3)
+        st = curve((x * 0.7, 0, U(-0.2, 0.2)), (x * 1.2, 1, U(-0.3, 0.3)), U(0.6, 1.0), 14, 0.05, (np.sign(x) * 0.5, -0.5, 0))
+        m.tube(st, 0.0035, 0.0015, rgb('#8d6a48'), 5)
+        for j in range(15):
+            p, d = along(st, 0.12 + 0.86 * j / 14)
+            b = around(d[None], np.array([U(0.8, 1.3)]))[0] + np.array([0, 0.15, 0.25])
+            pt = curve(p, b, U(0.05, 0.085), 4, 0.05, (0, -0.2, 0))
+            m.tube(pt, 0.0011, 0.0008, rgb('#8f8a4c'), 3)
+            q, dq = pt[-1], unit(pt[-1] - pt[-2])
+            up = np.array([U(-0.35, 0.35), U(0.2, 0.7), 1])
+            sd = unit(np.cross(dq, up))
+            for (f, side, l) in ((0.0, 0, 0.072), (-0.012, 1, 0.056), (-0.012, -1, 0.056)):
+                B.append(q + dq * f); D.append(dq * (1 if side == 0 else 0.35) + sd * side); N.append(up); L.append(l * U(0.85, 1.15))
+            if rng.random() < 0.09:
+                R.append(q + np.array([0, -0.01, 0.03]))
+    n = len(B); L = np.array(L)
+    m.leaves(np.array(B), np.array(D), np.array(N), L, L * 0.66, shades('#38591f', '#658a38', n, 0.12), vein=shades('#7d9a4c', '#93ac60', n), profile='egg', teeth=0.09, steps=11, fold=0.18, curl=0.25)
+    for r in R:
+        m.balls(r + rng.normal(size=(16, 3)) * 0.0045, 0.0036, shades('#b3202c', '#d23c40', 16, 0.08), 6)
+    c, a = picture(m, -0.5, 0.5, 0.0, 1.0, top_light=0.7)
+    return finish(c, a, 1.3)
+
+
+def reed():
+    """Common reed at the water's edge, 1.9 m: straight stalks, long leaves all blown a little one way, brown plumes"""
+    seed(33)
+    m = Model()
+    for k in range(30):
+        x = U(-0.42, 0.42)
+        h = U(1.2, 1.78)
+        st = curve((x, 0, U(-0.2, 0.2)), (U(-0.07, 0.07), 1, U(-0.07, 0.07)), h, 14, 0.012)
+        m.tube(st, 0.0045, 0.002, rgb('#a89a5c') if k % 3 == 0 else rgb('#8a9a50'), 5)
+        n = 9
+        t = np.linspace(0.18, 0.9, n) + U(-0.03, 0.03, n)
+        for j in range(n):
+            p, d = along(st, t[j])
+            s = 1 if (j + k) % 2 else -1
+            lf = curve(p, (s * 0.55 + 0.15, 1.0, U(-0.5, 0.5)), U(0.26, 0.42), 9, 0.03, (0.3 + s * 0.6, -0.9, 0))
+            w = np.sin(np.pi * np.linspace(0.12, 1, 10) ** 0.6)[:, None] * 0.0105
+            tg = unit(np.gradient(lf, axis=0))
+            sd = unit(np.cross(tg, np.array([0.1, 0.2, 1.0])))
+            nn = np.cross(sd, tg)
+            nn *= np.sign(nn[:, 2:3] + 1e-6)
+            a_, b_ = lf - sd * w, lf + sd * w
+            c = shades('#5c7c34', '#94ab54', 1, 0.12)[0]
+            if rng.random() < 0.12:
+                c = rgb('#b8a468')
+            m.tris(np.concatenate([np.stack([a_[:-1], b_[:-1], b_[1:]], 1), np.stack([a_[:-1], b_[1:], a_[1:]], 1)]),
+                   np.concatenate([np.stack([nn[:-1], nn[:-1], nn[1:]], 1), np.stack([nn[:-1], nn[1:], nn[1:]], 1)]), c, 0.45)
+        if k % 2 == 0:
+            q, d = along(st, U(0.9, 1.0, 260))
+            q = q + np.array([0.02, 0, 0])
+            m.needles(q, d * 0.8 + rng.normal(size=(260, 3)) * 0.33 + np.array([0.35, 0, 0]), U(0.03, 0.075, 260), 0.003, rgb('#6f5644'), shades('#8f7560', '#b39c84', 260))
+    c, a = picture(m, -0.68, 0.68, 0.0, 1.9, top_light=0.75)
+    return finish(c, a, 1.25, cut=1.4)
+
+
+def bracken():
+    """One frond of bracken from above, 1 x 1 m: a broad triangle, three times feathered"""
+    seed(34)
+    m = Model()
+    main = curve((0, 0, 0), (0.0, 1, 0), 0.97, 24, 0.015, (0.05, 0, 0))
+    m.tube(main, 0.005, 0.0014, rgb('#8a8a44'))
+    B, D, N, S = [], [], [], []
+    for i in range(10):
+        k0 = i / 9
+        t = 0.22 + 0.76 * k0 ** 0.8
+        w = 0.47 * (1 - k0) ** 0.9 + 0.02
+        p, d = along(main, t)
+        for s in (-1, 1):
+            a = 1.22 - 0.45 * k0
+            side = curve(p, (s * math.sin(a), math.cos(a), U(-0.1, 0.05)), w * U(0.93, 1.05), 12, 0.012, (0, 0.25, -0.15))
+            m.tube(side, 0.0022, 0.0007, rgb('#8a9648'), 3)
+            nn = max(3, int(w / 0.031))
+            for j in range(nn):
+                kk = (j + 0.5) / nn
+                q, dq = along(side, 0.08 + 0.92 * kk)
+                lw = (0.105 * (1 - kk) ** 0.6 + 0.008) * min(1, 0.35 + w / 0.32)
+                for s2 in (-1, 1):
+                    pe = np.array([-dq[1], dq[0], U(-0.1, 0.1)]) * s2 + dq * 0.45
+                    tw = curve(q, pe, lw, 5, 0.02)
+                    c = max(2, int(lw / 0.0115))
+                    for e in range(c):
+                        z, dz = along(tw, (e + 0.5) / c)
+                        for s3 in (-1, 1):
+                            B.append(z); D.append(np.array([-dz[1], dz[0], 0]) * s3 + dz * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0155 * (1.05 - 0.6 * e / c) * min(1, 0.55 + lw / 0.1))
+    n = len(B); S = np.array(S)
+    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.5, shades('#3f661f', '#6f9436', n, 0.1), profile='oval', steps=4, fold=0.12, curl=0.1)
+    c, a = picture(m, -0.5, 0.5, 0.0, 1.0)
+    return finish(c, a, 1.2)
+
+
+def horsetail():
+    """Wood horsetail, 0.4 m: a green mist of thin drooping branches in whorls, in damp spruce forest"""
+    seed(35)
+    m = Model()
+    for k in range(13):
+        x = U(-0.19, 0.19)
+        st = curve((x, 0, U(-0.1, 0.1)), (U(-0.15, 0.15), 1, U(-0.1, 0.1)), U(0.22, 0.39), 10, 0.03)
+        m.tube(st, 0.0013, 0.0006, rgb('#8a9a5a'), 4)
+        for j in range(11):
+            p, d = along(st, 0.22 + 0.76 * j / 10)
+            nb = 13
+            l = 0.075 * (1.05 - 0.75 * j / 10)
+            for e in range(nb):
+                a = e / nb * 6.283 + j
+                br = curve(p, (math.cos(a), 0.45, math.sin(a)), l * U(0.85, 1.15), 5, 0.03, (0, -1.1, 0))
+                m.tube(br, 0.0008, 0.0005, shades('#6f9a34', '#98bc58', 1)[0], 3)
+                q, dq = along(br, U(0.2, 0.9, 5))
+                m.needles(q, dq + rng.normal(size=(5, 3)) * 0.5, 0.016, 0.0011, rgb('#7ba540'), rgb('#a5c768'))
+    c, a = picture(m, -0.21, 0.21, 0.0, 0.42, top_light=0.7)
+    return finish(c, a, 1.2, cut=1.8)
+
+
 # name: (tile number in TvAtlas, painter)
 TILES = {
     'pine': (5, pine_needles), 'spruce': (6, spruce_spray), 'birch': (7, birch_leaves), 'broad': (8, broad_leaves),
@@ -931,6 +1076,7 @@ TILES = {
     'heathertop': (37, heather_top), 'sprig': (40, bilberry_sprig),
     'sprucehang': (48, spruce_hang), 'rowan': (49, rowan_leaves), 'crowberry': (50, crowberry), 'bogshrub': (51, bog_shrub),
     'mossfringe': (52, moss_fringe), 'herbs': (53, herbs), 'meadow': (54, meadow), 'lingontop': (55, lingon_top), 'crowtop': (56, crow_top),
+    'fireweed': (57, fireweed), 'raspberry': (58, raspberry), 'reed': (59, reed), 'bracken': (60, bracken), 'horsetail': (61, horsetail),
 }
 
 def paint(name):

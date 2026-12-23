@@ -22,7 +22,8 @@ public static class TvAtlas
         BilberrySprig = 40,
         // 2026-12-23: rendered from real models (Docs/plant_tiles.py). 41-47 are kept for solid things, 48-63 are plants
         // (cut out, lit through, moving in the wind, under the snow from 49 on: TvAtlasLit)
-        SpruceHang = 48, Rowan = 49, Crowberry = 50, BogShrub = 51, MossFringe = 52, Herbs = 53, Meadow = 54, LingonTop = 55, CrowTop = 56;
+        SpruceHang = 48, Rowan = 49, Crowberry = 50, BogShrub = 51, MossFringe = 52, Herbs = 53, Meadow = 54, LingonTop = 55, CrowTop = 56,
+        Fireweed = 57, Raspberry = 58, Reed = 59, Bracken = 60, Horsetail = 61;
 
     // Tiles from this one on are leaves and plants: lit softly through, as light comes through a leaf
     public const int FirstFoliage = 5;

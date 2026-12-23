@@ -538,6 +538,22 @@ public class TvPlants
         return p.b.Done();
     }
 
+    // Bracken: a few stalks half a man high, each with one broad frond leaning out nearly level
+    public static TvShape Bracken(int seed, int stalks, float h, bool bent)
+    {
+        var p = new TvPlants(seed, 2);
+        float az0 = p.Rr(0f, 6.283f);
+        for (int i = 0; i < stalks; i++)
+        {
+            TvRandom q = p.Own(i);
+            float az = az0 + i * 6.283f / stalks + q.Range(-0.5f, 0.5f), up = q.Range(0.45f, 0.75f), l = h * q.Range(1f, 1.3f), o = q.Range(0.05f, 0.3f) * h;
+            float ux = Cos(az) * Cos(up), uy = Sin(up), uz = Sin(az) * Cos(up);
+            float bx = Cos(az + 1.7f) * o, bz = Sin(az + 1.7f) * o;
+            p.Spray(bx, -0.02f, bz, ux, uy, uz, q.Range(-0.2f, 0.2f), l, l * 0.98f, ux * 0.4f, 1f, uz * 0.4f, TvAtlas.Bracken, Grey(0.6f), Grey(1f), bent ? q.Range(0.55f, 0.8f) : 0.0001f);
+        }
+        return p.b.Done();
+    }
+
     // Small herbs seen from above: a leafy sheet just over the moss (a few cards at a slant, so it is not one flat plate)
     public static TvShape Herbs(int seed, float r, int cards, int tile, float unit, float y)
     {

@@ -16,7 +16,8 @@ public partial class TvWorldBuilder
         public TvShape[] pineSmall, pineSmallFar, spruceSmall, spruceSmallFar, birchSmall, birchSmallFar;   // half grown, for the trees drawn small
         public TvShape bigTree;
         public TvShape[] youngSpruce, youngLeafy, bushes;
-        public TvShape[] mounds, berrySet, heathSet, lichens, lingonSet, crowSet, bogSet, grassSet, meadowSet, turfSet, fernSet, herbSet, mossSet;
+        public TvShape[] mounds, berrySet, heathSet, lichens, lingonSet, crowSet, bogSet, grassSet, meadowSet, turfSet, fernSet, herbSet, mossSet,
+                         sedgeSet, fireweedSet, raspberrySet, reedSet, horsetailSet, brackenSet;
         public List<TvShape> thicket;
         public TvShape berry, berryNear, heath, heathNear, grass, dry, shortGrass, fern, lingon, sedge, flowers, juniper;
     }
@@ -198,6 +199,14 @@ public partial class TvWorldBuilder
         f.juniper = TvPlants.Juniper(571, q, 1.7f, 0.55f);
         f.fernSet = new[] { TvPlants.Fern(581, q >= 2 ? 7 : 5, 0.8f, q >= 1), TvPlants.Fern(582, q >= 2 ? 8 : 6, 0.65f, q >= 1) };
         f.fern = f.fernSet[0];
+        // Taller plants (2026-12-23): fireweed and raspberry on the clear-cuts, reed and sedge in the marsh, bracken and
+        // wood horsetail in the forest
+        f.sedgeSet = Patches(601, 3, 0.7f, 0.5f, TvAtlas.Sedge, 0.6f, -1, 1f, 0.6f, 1);
+        f.fireweedSet = Patches(611, 3, 0.62f, 1.15f, TvAtlas.Fireweed, 0.8f, -1, 1f, 0.6f);
+        f.raspberrySet = Patches(621, 3, 0.75f, 0.9f, TvAtlas.Raspberry, 1f, -1, 1f, 0.5f);
+        f.reedSet = Patches(631, 3, 0.75f, 1.7f, TvAtlas.Reed, 1.36f, -1, 1f, 0.65f);
+        f.horsetailSet = Patches(641, 3, 0.55f, 0.38f, TvAtlas.Horsetail, 0.42f, -1, 1f, 0.7f, 1);
+        f.brackenSet = new[] { TvPlants.Bracken(651, 3, 0.85f, q >= 1), TvPlants.Bracken(652, 4, 0.75f, q >= 1) };
         // The small herbs (wood sorrel, may lily, chickweed wintergreen) and the tallest mosses, just over the ground
         f.herbSet = new[] { TvPlants.Herbs(591, 0.5f, q >= 2 ? 3 : 2, TvAtlas.Herbs, 0.36f, 0.06f), TvPlants.Herbs(592, 0.62f, q >= 2 ? 3 : 2, TvAtlas.Herbs, 0.36f, 0.07f) };
         f.mossSet = new[] { TvPlants.Patch(595, 0.5f, 0.085f, sides, TvAtlas.MossFringe, 0.3f, 0, -1, 1f, 0.75f), TvPlants.Patch(596, 0.62f, 0.1f, sides, TvAtlas.MossFringe, 0.3f, 0, -1, 1f, 0.75f) };
@@ -645,7 +654,8 @@ public partial class TvWorldBuilder
         }
         var list = new List<TvShape>();
         void Put(TvShape s) { if (s != null && !list.Contains(s)) list.Add(s); }
-        foreach (TvShape[] set in new[] { f.berrySet, f.heathSet, f.lingonSet, f.crowSet, f.bogSet, f.grassSet, f.meadowSet, f.turfSet, f.fernSet, f.herbSet, f.mossSet })
+        foreach (TvShape[] set in new[] { f.berrySet, f.heathSet, f.lingonSet, f.crowSet, f.bogSet, f.grassSet, f.meadowSet, f.turfSet, f.fernSet, f.herbSet, f.mossSet,
+                                       f.sedgeSet, f.fireweedSet, f.raspberrySet, f.reedSet, f.horsetailSet, f.brackenSet })
             foreach (TvShape s in set) Put(s);
         foreach (TvShape s in new[] { f.dry, f.shortGrass, f.sedge, f.flowers, f.juniper }) Put(s);
         foreach (TvShape s in f.thicket) Put(s);
