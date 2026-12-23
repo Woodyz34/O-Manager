@@ -228,6 +228,8 @@ Shader "O-Manager/TvAtlasLit"
             #endif
             #else
             c.rgb = s.Albedo * TvSunNow(_TvNight) * (nl * atten);
+            // (the light that comes through a leaf is yellower than the light off it)
+            c.rgb *= 1.0 + saturate(s.Foliage - 1.0) * half3(1.5, 1.35, 0.5);
             #endif
             c.a = s.Alpha;
             return c;
@@ -501,6 +503,14 @@ Shader "O-Manager/TvAtlasLit"
             }
             o.Albedo = c;
             o.Foliage = foliage ? 1.0 : 0.0;
+            #ifdef UNITY_PASS_FORWARDBASE
+            // Seen towards the sun, leaves and needles shine: 1 to 2 (2026-12-23)
+            if (foliage)
+            {
+                half thru = saturate(dot(normalize(IN.tvRel), _WorldSpaceLightPos0.xyz));
+                o.Foliage += thru * thru;
+            }
+            #endif
             // Relief (2026-11-25, Anders: the bark looked flat, like a picture): the picture's light and dark read
             // as height, bent into the normal from the screen's own slopes (no tangents needed); fades out far away
             float3 n = normalize(IN.worldNormal);
