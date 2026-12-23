@@ -123,6 +123,9 @@ public class TvWorldInput
     // The run-yourself undergrowth as copies too (RunTufts, 2026-11-26, Anders chose it): the detail build makes no
     // undergrowth mesh, only a list of where each plant stands (TvWorld.tuftRecords)
     public bool tuftRecords;
+    // The green areas' young trees with the piece itself and not with its detail, as copies near and far (RunCover,
+    // TvWorldBuilderCover.cs): the base build lists them in TvWorld.tuftRecords, the detail build leaves them out
+    public bool cover;
     // And a town's street things (lamps, benches, cars, bicycles, street trees ...) as copies (RunThings, 2026-11-26,
     // Anders: the sprint lagged now and then, the copies worked so well in the forest): the base build makes no
     // "Town things" mesh, only a list of where each thing stands (TvWorld.thingRecords)
@@ -896,7 +899,7 @@ public partial class TvWorldBuilder
             if (input.tuftRecords) world.tuftRecords = TvMesh.PooledFloats(true);
             if (input.baseSolids != null) world.solids.AddRange(input.baseSolids);
             int thicketSolids = world.solids.Count;
-            Thickets();
+            if (!input.cover) Thickets();
             OpenPassages(thicketSolids, world.solids.Count);
             Undergrowth();
             Litter();
@@ -955,6 +958,12 @@ public partial class TvWorldBuilder
         Keep(wireMesh);
         Keep(treeMeshes[0]);
         Keep(treeFarMesh);
+        // Last, so nothing else of the piece changes by it
+        if (input.cover)
+        {
+            world.tuftRecords = TvMesh.PooledFloats(true);
+            Cover();
+        }
     }
 
     // A run-yourself sprint: the runner is kept to the 2D race's grid and lines (RunTerrain), so the trunks, walls and
@@ -4090,7 +4099,8 @@ public partial class TvWorldBuilder
 
     // Thickets near the camera: green areas packed with young trees, as hard to see through as they are to run through.
     // A run-yourself piece has them over the whole piece, in its near detail.
-    void Thickets()
+    // place: takes each young tree instead of it being put into a mesh here (Cover): x, z, the ground, spruce or leafy, size, yaw, tint
+    void Thickets(Action<float, float, int, bool, float, float, float> place = null)
     {
         const float Near = 75f, Fine = 0.95f;
         TvMesh target = chunk ? thicketMesh : null;
@@ -4117,6 +4127,7 @@ public partial class TvWorldBuilder
                 bool spruce = ThicketTree(kind != WorldCell.LightGreen) != Tree.Birch;
                 TvShape[] set = spruce ? youngSpruce : youngLeafy;
                 float sc = h / 2.5f;
+                if (place != null) { place(x, z, kind, spruce, sc * Rr(0.92f, 1.1f), Rr(0f, 6.283f), Rr(0.8f, 1.1f)); continue; }
                 TvShape shape = set[(int)(random.Value() * set.Length) % set.Length];
                 // In the run-yourself world as copies with the undergrowth (RunTufts): a green area was the dearest thing
                 // to draw in the forest, a mesh of its own for every square (2026-12-23)
@@ -4209,7 +4220,7 @@ public partial class TvWorldBuilder
                 shape = wet > 0.5f ? (r < 0.4f ? One(flora.grassSet) : r < 0.7f ? tuftDry : r < 0.85f ? One(flora.meadowSet) : r < 0.93f ? tuftFlowers : One(flora.berrySet))
                       : r < 0.28f ? tuftDry : r < 0.42f ? One(flora.grassSet) : r < 0.6f ? One(flora.heathSet) : r < 0.78f ? One(flora.lingonSet) : r < 0.92f ? One(flora.berrySet) : One(flora.turfSet);
                 // Thickets of wild raspberry and stands of fireweed, each in its own places (2026-12-23)
-                float tall = TvRandom.Patches((x + ox) * 0.065f + 61f, (z + oz) * 0.065f + 17f);
+                float tall = TallStand(x, z);
                 if (tall > 0.6f && r > 0.45f) shape = One(flora.raspberrySet);
                 else if (tall < 0.38f && r > 0.5f) shape = One(flora.fireweedSet);
                 s = Rr(0.7f, 1.25f);
@@ -4267,7 +4278,7 @@ public partial class TvWorldBuilder
                 // Bracken stands high in its own glades, wood horsetail like a green mist where the spruces are damp (2026-12-23)
                 if (!dry && look.ground != TerrainLook.Heather)
                 {
-                    float glade = TvRandom.Patches((x + ox) * 0.045f + 83f, (z + oz) * 0.045f + 29f);
+                    float glade = Glade(x, z);
                     if (glade > 0.66f && !spruceWood && random.Value() < 0.4f) { shape = One(flora.brackenSet); s = Rr(0.75f, 1.15f); }
                     else if (glade < (spruceWood ? 0.32f : 0.27f) && random.Value() < 0.28f) { shape = One(flora.horsetailSet); s = Rr(0.8f, 1.2f); under = true; }
                 }
