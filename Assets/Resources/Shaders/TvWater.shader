@@ -207,7 +207,9 @@ Shader "O-Manager/TvWater"
                     float big = saturate(1.6 - seen * 1.3), mid = saturate(1.6 - seen * 4.0), fine = saturate(1.6 - seen * 11.0) * _Fine;
                     float2 r = float2(wp.x * 0.8 + wp.z * 0.6, wp.z * 0.8 - wp.x * 0.6);
                     slope = TvWave(float3(wp.x * 0.9 + t * 0.42, t * 0.10, wp.z * 1.5 + t * 0.55)) * (0.10 * big);
-                    slope += TvWave(float3(r.x * 2.6 - t * 0.55, t * 0.22 + 7.0, r.y * 3.9 + t * 0.65)) * (0.14 * mid);
+                    // (far out only the big waves are left: nothing more is read there)
+                    UNITY_BRANCH
+                    if (mid > 0.01) slope += TvWave(float3(r.x * 2.6 - t * 0.55, t * 0.22 + 7.0, r.y * 3.9 + t * 0.65)) * (0.14 * mid);
                     UNITY_BRANCH
                     if (fine > 0.01) slope += TvWave(float3(wp.x * 8.5 + t * 0.9, t * 0.5 + 3.0, wp.z * 10.0 - t * 1.1)) * (0.11 * fine);
                     slope *= calm;
