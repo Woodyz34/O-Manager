@@ -80,6 +80,7 @@ public class RunWorld : MonoBehaviour
         public Piece[] quads;
         public Piece parent;
         public RunTufts.Set tuftSet;        // the undergrowth's plants as copies (RunTufts), with the detail
+        public RunCover.Set coverSet;       // the green areas' young trees, near and far (RunCover), with the base
         public RunThings.Set thingSet;      // a town's street things as copies (RunThings), with the base
         public Vector3[] lamps;             // a town's street lamps: where each one's glass hangs (in this object's space)
         public float dist;
@@ -117,6 +118,7 @@ public class RunWorld : MonoBehaviour
         public RunTrees.Set treeSet;
         public RunTufts.Set tuftSet;
         public RunThings.Set thingSet;
+        public RunCover.Set coverSet;
         public int made;            // how many of arrays have their mesh made (HandOver, one at a time)
     }
 
@@ -135,7 +137,7 @@ public class RunWorld : MonoBehaviour
     // pieces far away can wait and come slowly, a little now and then) ----
     List<CoursePoint> courseLine = new List<CoursePoint>();   // the start, the controls and the finish
     const float CourseCorridor = 90f;    // a piece this close to a leg counts as on the course
-    const float FarCalm = 0.35f;         // seconds between two far pieces started while running
+    const float FarCalm = 0.35f;         // seconds between two far pieces started while running (fewer with a longer view: more pieces come into it)
     float lastFarStart = -10f;
 
     float CourseDistance(Piece p)
@@ -416,6 +418,15 @@ public class RunWorld : MonoBehaviour
             pavedMaterial.renderQueue = TvWorldView.AfterPlants;
             pavedMaterial.SetTexture("_DetailTex", RunPeople.Asphalt());
             pavedMaterial.SetFloat("_Detail", 0.75f);
+            if (data.suburbs != null)
+            {
+                // Its built-up areas as a sprint town: pavements along the houses, and people (2026-12-23). No manhole covers
+                // out on the forest roads (_Paving over 1.1)
+                TvWorldView.TownPaving(pavedMaterial, false);
+                pavedMaterial.SetFloat("_Paving", 1.25f);
+                people = gameObject.AddComponent<RunPeople>();
+                people.Init(look.shadows > 0);
+            }
         }
         // The houses' own shader, in towns and for the cottages of the forest (2026-12-23); no relief and no rooms behind the
         // panes on Low
@@ -424,14 +435,7 @@ public class RunWorld : MonoBehaviour
         waterMaterial = TvWorldView.NewWaterMaterial();
         waterMaterial.SetFloat("_Fine", quality == 0 ? 0f : 1f);
         townMaterial.SetFloat("_BumpFar", look.reliefFar);
-        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial })
-        {
-            if (m == null) continue;
-            // The fog thickens towards the view distance, where the world ends
-            m.SetFloat("_FogStart", look.view * 0.3f);
-            m.SetFloat("_FogEnd", look.view * 0.96f);
-        }
-        if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
+        SetFogs();
         // Snow (2026-12-17): the ground white, the streets with thinner snow trodden in (TvVertexLit _Snow)
         if (ExtraModes.Snow)
         {
@@ -491,45 +495,51 @@ public class RunWorld : MonoBehaviour
         trees = RunTrees.Create(quality, atlasMaterial, look.shadows > 0, sun);
         tufts?.Destroy();
         tufts = RunTufts.Create(quality, atlasMaterial);
+        cover?.Destroy();
+        cover = RunCover.Create(quality, atlasMaterial);
         things?.Destroy();
-        things = data.town != null ? RunThings.Create(atlasMaterial, look.shadows > 0) : null;
+        things = data.town != null || data.suburbs != null ? RunThings.Create(atlasMaterial, look.shadows > 0) : null;
         if (trees != null)
         {
-            // The finest trees only right round the runner; shadows only as far as they are drawn (RunTrees)
-            // 2026-11-26: the finest trees to 20 m on Ultra, 15 m on High (Anders: Ultra need not have full detail at 20 m) (on Low and Medium the trees are one level
-            // out to the near distance anyway); the trees' shadows only to 50 m (70 on Ultra)
-            trees.shadowReach = Mathf.Min(look.shadowDistance + 4f, quality >= (int)RunSettings.Quality.Ultra ? 70f : 50f);
-            // The changes between the levels are gradual over a stretch: longest on Ultra (2026-11-26, Anders: start
-            // a little earlier and take a longer stretch)
-            trees.fullBand = quality >= (int)RunSettings.Quality.Ultra ? 14f : 10f;
-            trees.nearBand = quality >= (int)RunSettings.Quality.Ultra ? 35f : quality >= (int)RunSettings.Quality.High ? 25f : quality >= 1 ? 15f : 10f;
-            trees.fullReach = quality >= (int)RunSettings.Quality.Ultra ? 24f : quality >= (int)RunSettings.Quality.High ? 18f
-                : Mathf.Min(look.near, look.shadows > 0 ? trees.shadowReach : look.near);
-            // The plainer trees out to 70 m on High, 100 on Ultra (2026-12-23: were 96 and 130; pictures of both compared, no
-            // difference to be seen since each tree is the same one at every level), the plainest where a tree is some
-            // hundred dots high
-            trees.nearReach = Mathf.Min(look.near, quality >= (int)RunSettings.Quality.Ultra ? 100f : 70f);
-            if (quality > (int)RunSettings.Quality.Low)
-                trees.distantReach = quality >= (int)RunSettings.Quality.Ultra ? 180f : quality >= (int)RunSettings.Quality.High ? 130f : 110f;
-            // On Low the full trees reach 20 m past the near distance, so the change to the plain far shapes (which lack
-            // the side sprays and thin branches) comes where the fog has begun, not right in front of the runner
-            // (2026-11-26, Anders: on Low some branches were half see-through at first and then came)
-            if (quality <= (int)RunSettings.Quality.Low)
-            {
-                trees.nearReach = look.near + 20f;
-                trees.nearBand = 15f;
-            }
-            // Fewer far trees further out (2026-11-26, Anders: 8 000-10 000 far trees on Ultra): all of them up to
-            // 40 % of the view, a third of them at 90 %, each fading out on its share of the pixels
-            trees.farThinStart = Mathf.Max(look.near + 30f, look.view * 0.4f);
-            trees.farThinEnd = Mathf.Max(trees.farThinStart + 20f, look.view * 0.9f);
-            trees.farThinShare = 0.33f;
-        }
-        if (trees != null)
-        {
-            trees.SetFog(look.view * 0.3f, look.view * 0.96f);
+            ReachTrees();
             Debug.Log("RunWorld: trees drawn as copies" + (trees.HasImpostors ? ", pictures beyond " + FarTreesReach.ToString("0") + " m" : " (no pictures)"));
         }
+    }
+
+    // How far each level of the trees goes, by the graphics level and the view distance
+    void ReachTrees()
+    {
+        // The finest trees only right round the runner; shadows only as far as they are drawn (RunTrees)
+        // 2026-11-26: the finest trees to 20 m on Ultra, 15 m on High (Anders: Ultra need not have full detail at 20 m) (on Low and Medium the trees are one level
+        // out to the near distance anyway); the trees' shadows only to 50 m (70 on Ultra)
+        trees.shadowReach = Mathf.Min(look.shadowDistance + 4f, quality >= (int)RunSettings.Quality.Ultra ? 70f : 50f);
+        // The changes between the levels are gradual over a stretch: longest on Ultra (2026-11-26, Anders: start
+        // a little earlier and take a longer stretch)
+        trees.fullBand = quality >= (int)RunSettings.Quality.Ultra ? 14f : 10f;
+        trees.nearBand = quality >= (int)RunSettings.Quality.Ultra ? 35f : quality >= (int)RunSettings.Quality.High ? 25f : quality >= 1 ? 15f : 10f;
+        trees.fullReach = quality >= (int)RunSettings.Quality.Ultra ? 24f : quality >= (int)RunSettings.Quality.High ? 18f
+            : Mathf.Min(look.near, look.shadows > 0 ? trees.shadowReach : look.near);
+        // The plainer trees out to 70 m on High, 100 on Ultra (2026-12-23: were 96 and 130; pictures of both compared, no
+        // difference to be seen since each tree is the same one at every level), the plainest where a tree is some
+        // hundred dots high
+        trees.nearReach = Mathf.Min(look.near, quality >= (int)RunSettings.Quality.Ultra ? 100f : 70f);
+        trees.distantReach = quality >= (int)RunSettings.Quality.Ultra ? 180f : quality >= (int)RunSettings.Quality.High ? 130f : 110f;
+        // On Low the full trees reach 20 m past the near distance, so the change to the plain far shapes (which lack
+        // the side sprays and thin branches) comes where the fog has begun, not right in front of the runner
+        // (2026-11-26, Anders: on Low some branches were half see-through at first and then came)
+        if (quality <= (int)RunSettings.Quality.Low)
+        {
+            trees.nearReach = look.near + 20f;
+            trees.nearBand = 15f;
+        }
+        // Fewer far trees further out (2026-11-26, Anders: 8 000-10 000 far trees on Ultra): all of them up to
+        // 40 % of the view, a third of them at 90 %, each fading out on its share of the pixels
+        // (2026-12-23: as many on every graphics level, and none taken away within 130 m: on Low they thinned out from 60 m,
+        // which let a control be seen through the forest earlier than on High)
+        trees.farThinStart = Mathf.Max(130f, look.view * 0.4f);
+        trees.farThinEnd = Mathf.Max(trees.farThinStart + 60f, look.view * 0.9f);
+        trees.farThinShare = 0.33f;
+        trees.SetFog(look.view * 0.3f, look.view * 0.96f);
     }
 
     // ---- A new graphics level in the middle of a race (2026-11-26, Anders: changing it did nothing until the next
@@ -553,13 +563,7 @@ public class RunWorld : MonoBehaviour
         atlasMaterial.SetFloat("_Surface", quality == 0 ? 0f : surfaceGrain);
         if (townMaterial != null) townMaterial.SetFloat("_BumpFar", look.reliefFar);
         if (waterMaterial != null) waterMaterial.SetFloat("_Fine", quality == 0 ? 0f : 1f);
-        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial })
-        {
-            if (m == null) continue;
-            m.SetFloat("_FogStart", look.view * 0.3f);
-            m.SetFloat("_FogEnd", look.view * 0.96f);
-        }
-        if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
+        SetFogs();
         if (sun != null) sun.shadows = SunShadows;
         QualitySettings.shadowDistance = ShadowReach;
         if (night)
@@ -585,6 +589,31 @@ public class RunWorld : MonoBehaviour
         Loading = true;
         nextPlan = 0f;
         Debug.Log("RunWorld: graphics changed to " + RunSettings.QualityName((RunSettings.Quality)quality) + " during the race");
+    }
+
+    // Only the view distance changed: the pieces that are there stay, the fog and what is thinned out far off go by the
+    // new one, and Plan builds the pieces further out or drops them
+    float lastWantedView = -1f;
+
+    void ChangeView()
+    {
+        look = RunSettings.Current;
+        SetFogs();
+        if (viewCamera != null) viewCamera.farClipPlane = look.view + 20f;
+        if (trees != null) ReachTrees();
+        nextPlan = 0f;
+    }
+
+    void SetFogs()
+    {
+        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial })
+        {
+            if (m == null) continue;
+            // The fog thickens towards the view distance, where the world ends
+            m.SetFloat("_FogStart", look.view * 0.3f);
+            m.SetFloat("_FogEnd", look.view * 0.96f);
+        }
+        if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
     }
 
     // The sky behind the world: nearly black in a night race (Night-O)
@@ -749,6 +778,7 @@ public class RunWorld : MonoBehaviour
         if (waterMaterial != null) Destroy(waterMaterial);
         trees?.Destroy();
         tufts?.Destroy();
+        cover?.Destroy();
         things?.Destroy();
     }
 
@@ -795,6 +825,20 @@ public class RunWorld : MonoBehaviour
         int i = (int)Math.Round(e - p.ce) + r, j = (int)Math.Round(n - p.cn) + r;
         if (i < 0 || j < 0 || i >= size || j >= size) return false;
         return p.world.paved[j * size + i];
+    }
+
+    // Out in a town's lake, where the ground lies well under its surface (TvWorld.lake). Beside a bridge the 2D grid's 2 m
+    // cells are open a little way out from the deck, and a runner stood in the water there (2026-12-23, Anders)
+    public bool InLake(double e, double n)
+    {
+        int ix = (int)Math.Floor((e - anchorE) / PieceSize), iz = (int)Math.Floor((n - anchorN) / PieceSize);
+        if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null || p.world.lake == null) return false;
+        float x = (float)(e - p.ce), z = (float)(n - p.cn);
+        int size = p.world.size, r = (int)p.world.radius;
+        int i = (int)Math.Round(x) + r, j = (int)Math.Round(z) + r;
+        if (i < 0 || j < 0 || i >= size || j >= size) return false;
+        float top = p.world.lake[j * size + i];
+        return !float.IsNaN(top) && p.world.HeightAt(x, z) < top - 0.3f && !Tunnel(e, n).inside;
     }
 
     // The height of the ground on a level: over a tunnel (upper), the top of its roof, where the road goes over
@@ -1147,7 +1191,11 @@ public class RunWorld : MonoBehaviour
         if (Time.unscaledTime >= nextLevelCheck)
         {
             nextLevelCheck = Time.unscaledTime + 0.5f;
+            float wanted = RunSettings.ViewDistance;
             if ((int)RunSettings.Level != quality) ChangeQuality();
+            // (once the slider has stood still for half a second)
+            else if (wanted != look.view && wanted == lastWantedView) ChangeView();
+            lastWantedView = wanted;
         }
         // After a change of graphics: quick building until the pieces round the runner are there again
         if (rebuilding && Ready(playerE, playerN, Mathf.Min(look.view, 90f)) >= 1f)
@@ -1173,6 +1221,7 @@ public class RunWorld : MonoBehaviour
         Reveal();
         DrawTrees();
         DrawTufts();
+        DrawCover();
         DrawThings();
         Fades();
         long t3 = perf.ElapsedTicks;
@@ -1347,7 +1396,7 @@ public class RunWorld : MonoBehaviour
                 // less garbage at once, so the memory clean-up does not stop the game
                 if (!Urgent(nextBase))
                 {
-                    if (jobs > 0 || Time.unscaledTime - lastFarStart < FarCalm)
+                    if (jobs > 0 || Time.unscaledTime - lastFarStart < Mathf.Min(FarCalm, 110f / look.view))
                     {
                         nextBase = null;
                         continue;
@@ -1370,6 +1419,7 @@ public class RunWorld : MonoBehaviour
 
     RunTrees trees;
     RunTufts tufts;
+    RunCover cover;
     RunThings things;
     // The runner's eyes (RunSession sets it): pieces with far trees outside its picture are not drawn
     public Camera viewCamera;
@@ -1378,7 +1428,7 @@ public class RunWorld : MonoBehaviour
     // (only when there are pictures: RunTrees.UsePictures)
     float FarTreesReach => look.near;
 
-    readonly RunView treeView = new RunView(), thingView = new RunView(), tuftView = new RunView();
+    readonly RunView treeView = new RunView(), thingView = new RunView(), tuftView = new RunView(), coverView = new RunView();
 
     // As pictures: the trees only while the pictures fade in over them
     static bool TreesShown(Piece p) => p.ready && !p.hidden && p.treeSet != null && !(p.treeTier == 2 && !(p.cardFadeStart >= 0f && p.cardsComing));
@@ -1464,6 +1514,27 @@ public class RunWorld : MonoBehaviour
         {
             if (q.tuftSet != null && q.detail != null) mark = mark * 31 + q.tuftSet.GetHashCode();
         }
+    }
+
+    // The green areas' young trees (RunCover), as far as the world is drawn
+    void DrawCover()
+    {
+        if (cover == null) return;
+        long mark = 17;
+        foreach (Piece p in pieces.Values)
+            if (p.ready && !p.hidden && p.coverSet != null) mark = mark * 31 + p.coverSet.GetHashCode();
+        if (!coverView.Same(viewCamera, mark))
+        {
+            cover.Clear();
+            coverView.Set(viewCamera, mark, transform, Vector3.down);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            Vector3 me = ToScene(playerE, playerN, 0f);
+            foreach (Piece p in pieces.Values)
+                if (p.ready && !p.hidden && p.coverSet != null) cover.Add(p.coverSet, toWorld, moved, coverView, me.x, me.z, look.view);
+        }
+        Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
+        cover.Draw(new Bounds(at, new Vector3(look.view * 2f + 200f, 4000f, look.view * 2f + 200f)));
     }
 
     // A town's street things as copies (RunThings): each piece in reach whose box is in the picture. They reach a
@@ -1555,7 +1626,7 @@ public class RunWorld : MonoBehaviour
         if (p.dist < HideFrom || p.world == null) return false;
         // The eyes, a little high (the head bobs, the runner jumps)
         float eye = HillY(playerE, playerN) + 2.8f;
-        float top = p.maxY + (data.town != null ? 45f : 32f);
+        float top = p.maxY + (data.town != null || data.suburbs != null ? 45f : 32f);
         for (int a = -1; a <= 1; a++)
         {
             for (int b = -1; b <= 1; b++)
@@ -1718,6 +1789,7 @@ public class RunWorld : MonoBehaviour
             baseHeight = baseHeight,
             seed = 1,
             town = data.town,
+            suburbs = data.suburbs,
             passable = passable,
             // The houses in full detail only on the High and Ultra 3D qualities; the others draw the leaner ones close by too
             townRich = quality >= (int)RunSettings.Quality.High,
@@ -1735,6 +1807,8 @@ public class RunWorld : MonoBehaviour
         RunTrees copies = trees;
         RunThings thingCopies = things;
         input.thingRecords = thingCopies != null;
+        RunCover coverCopies = cover;
+        input.cover = coverCopies != null;
         Vector3 offset = ToScene(p.ce, p.cn, 0f);
         // The flags that stand in this piece
         input.flags = new List<float>();
@@ -1757,6 +1831,8 @@ public class RunWorld : MonoBehaviour
                 if (copies != null) done.treeSet = copies.Prepare(done.world.treeRecords, offset);
                 if (thingCopies != null) done.thingSet = thingCopies.Prepare(done.world.thingRecords, offset);
                 done.world.thingRecords = null;
+                if (coverCopies != null) done.coverSet = coverCopies.Prepare(done.world.tuftRecords, offset);
+                done.world.tuftRecords = null;
                 done.arrays = Parts(done.world.meshes, false);
                 done.world.meshes.Clear();
             }
@@ -1794,6 +1870,7 @@ public class RunWorld : MonoBehaviour
         input.undergrowthShare = look.undergrowth;
         RunTufts copies = tufts;
         input.tuftRecords = copies != null;
+        input.cover = cover != null;
         Vector3 offset = ToScene(p.ce, p.cn, 0f);
         jobs++;
         Task.Run(() =>
@@ -2033,6 +2110,7 @@ public class RunWorld : MonoBehaviour
         }
         ShowTier(p);
         p.thingSet = things != null ? done.thingSet : null;
+        p.coverSet = cover != null ? done.coverSet : null;
         // The street lamps, for the night's light
         List<float> lampList = p.world.lamps;
         if (lampList.Count >= 3)

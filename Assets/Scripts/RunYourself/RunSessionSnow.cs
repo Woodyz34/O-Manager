@@ -17,6 +17,7 @@ public partial class RunSession
     GameObject snowRoot;
     ParticleSystem snowfall;
     Material flakeMaterial, snowThingMaterial, printMaterial;
+    float printView;
     Texture2D flakeTexture;
     Mesh ballMesh, armMesh, printMesh;
 
@@ -131,8 +132,7 @@ public partial class RunSession
         snowThingMaterial = TvWorldView.NewObjectMaterial(0.3f);
         snowThingMaterial.SetFloat("_DayAlways", 1f);   // the own arm is seen, as the hand holding the map
         printMaterial = TvWorldView.NewMaterial(Color.white);
-        printMaterial.SetFloat("_FogStart", world.ViewDistance * 0.3f);
-        printMaterial.SetFloat("_FogEnd", world.ViewDistance * 0.96f);
+        printView = 0f;
 
         ballMesh = Sphere("Snowball", new Vector3(0.065f, 0.065f, 0.065f), Vector3.zero, new Color32(238, 242, 248, 255), null);
         // The arm from the shoulder (0) along +z, as the others see the runner's arm (2026-12-18, Anders: the same hand
@@ -250,6 +250,13 @@ public partial class RunSession
     // ---- The snowfall follows the camera ----
     void Snowfall()
     {
+        // (the view distance can be changed during the race)
+        if (printMaterial != null && world != null && printView != world.ViewDistance)
+        {
+            printView = world.ViewDistance;
+            printMaterial.SetFloat("_FogStart", printView * 0.3f);
+            printMaterial.SetFloat("_FogEnd", printView * 0.96f);
+        }
         if (snowfall == null) return;
         Transform eye = player.cam.transform;
         snowfall.transform.position = eye.position + Vector3.up * 7.5f + new Vector3(eye.forward.x, 0f, eye.forward.z) * 6f;

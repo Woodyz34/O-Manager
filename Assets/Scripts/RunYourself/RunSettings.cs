@@ -12,6 +12,7 @@ public static class RunSettings
     public enum Quality { Low = 0, Medium = 1, High = 2, Ultra = 3 }
 
     const string QualityKey = "RunYourself.Quality", WomanKey = "RunYourself.Woman",
+        ViewKey = "RunYourself.View",
         MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand";
 
 
@@ -19,6 +20,20 @@ public static class RunSettings
     {
         get => (Quality)Mathf.Clamp(PlayerPrefs.GetInt(LocalPrefs.Key(QualityKey), (int)DefaultQuality()), 0, 3);
         set => PlayerPrefs.SetInt(LocalPrefs.Key(QualityKey), (int)value);
+    }
+
+    // How far the world is drawn, metres: a choice of its own since 2026-12-23 (Anders: two sliders, so that plain graphics
+    // can go with a long view and the other way round). Until it is chosen it follows the graphics level.
+    public const float ViewMin = 90f, ViewMax = 600f, ViewStep = 10f;
+
+    public static float ViewDistance
+    {
+        get
+        {
+            float chosen = PlayerPrefs.GetFloat(LocalPrefs.Key(ViewKey), 0f);
+            return chosen > 0f ? Mathf.Clamp(chosen, ViewMin, ViewMax) : For(Level).view;
+        }
+        set => PlayerPrefs.SetFloat(LocalPrefs.Key(ViewKey), Mathf.Clamp(value, ViewMin, ViewMax));
     }
 
     // How many times quicker than real life the runner moves and the race clock runs. The race time shown is still
@@ -134,7 +149,7 @@ public static class RunSettings
 
     public struct Look
     {
-        public float view;            // metres: the world is built and drawn this far out; the fog hides the edge
+        public float view;            // metres: the world is built and drawn this far out; the fog hides the edge (the level's own; Current has the player's)
         public float near;            // metres: closer than this, the full trees and ground are drawn
         public float detail;          // metres: closer than this, undergrowth and thickets are drawn
         public float undergrowth;     // share of the undergrowth a TV control has (1 = as much)
@@ -145,7 +160,18 @@ public static class RunSettings
         public AnisotropicFiltering aniso;   // sharp textures on slanted ground and trunks
     }
 
-    public static Look Current => For(Level);
+    // The graphics level with the player's own view distance
+    public static Look Current
+    {
+        get
+        {
+            Look look = For(Level);
+            look.view = ViewDistance;
+            // (a short view: nothing is drawn fine past it)
+            look.near = Mathf.Min(look.near, look.view * 0.7f);
+            return look;
+        }
+    }
 
     public static Look For(Quality q)
     {
@@ -185,7 +211,7 @@ public static class RunSettings
         Image dim = CourseUI.Panel("Dim", open.transform, new Color(0f, 0f, 0f, 0.45f), false);
         CourseUI.Stretch(dim.rectTransform);
         Image card = CourseUI.CardPanel("Card", open.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 710));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 730));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "3D settings", 40, CourseUI.Ink, FontStyles.Bold);
@@ -196,10 +222,15 @@ public static class RunSettings
         CourseUI.Size(hint, 30);
 
         Transform left = card.transform;
-        Chips(left, "Graphics", new[] { "Low", "Medium", "High", "Ultra" }, (int)Level, i => { Level = (Quality)i; changed?.Invoke(); },
-            "Low: shorter view, no shadows, little undergrowth, flat bark. For weak computers. Medium: hard shadows, relief on bark and stones close by. "
-            + "High: long view, soft shadows and sharp bark pictures twice the size. "
-            + "Ultra: for strong computers: the most detailed trees, thick bilberry and litter everywhere, the longest view, the sharpest shadows and relief furthest out.");
+        System.Action showView = null;
+        SliderRow(left, "Graphics", 0f, 3f, (int)Level, v => QualityName((Quality)Mathf.RoundToInt(v)), v => { Level = (Quality)Mathf.RoundToInt(v); showView?.Invoke(); changed?.Invoke(); },
+            "Low: no shadows, plainer plants, flat bark. For weak computers. Medium: hard shadows, relief on bark and stones close by. "
+            + "High: soft shadows and sharp bark pictures twice the size. "
+            + "Ultra: for strong computers: the most detailed trees and plants, the sharpest shadows and relief furthest out. "
+            + "The green areas hide just as much on every level.");
+        showView = SliderRow(left, "View distance", ViewMin / ViewStep, ViewMax / ViewStep, ViewDistance / ViewStep, v => Mathf.RoundToInt(v * ViewStep) + " m", v => { ViewDistance = v * ViewStep; changed?.Invoke(); },
+            "How far you see before the haze. A longer view takes more of the computer: shorten it first if the game lags.",
+            () => ViewDistance / ViewStep);
         Chips(left, "Your runner", new[] { "Man", "Woman" }, Woman ? 1 : 0, i => { Woman = i == 1; changed?.Invoke(); },
             "Your groans when you fall.");
         Chips(left, "Map hand", new[] { "Left hand", "Right hand" }, RightHand ? 1 : 0, i => { RightHand = i == 1; changed?.Invoke(); },
@@ -211,6 +242,27 @@ public static class RunSettings
         CourseUI.Size(done, 58);
         TextMeshProUGUI credit = CourseUI.Text("Credit", card.transform, RunSounds.Credit, 15, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
         CourseUI.Size(credit, 40);   // two lines
+    }
+
+    // A caption with the value beside it and a slider in whole steps under. Returns what sets the slider to now() again without
+    // it counting as the player's choice.
+    static System.Action SliderRow(Transform parent, string label, float min, float max, float value, System.Func<float, string> say, System.Action<float> pick, string tip, System.Func<float> now = null)
+    {
+        RectTransform head = CourseUI.Rect(label + " head", parent);
+        CourseUI.Row(head.gameObject, 12, new RectOffset(0, 0, 0, 0)).childAlignment = TextAnchor.MiddleLeft;
+        CourseUI.Size(head, 32);
+        TextMeshProUGUI caption = CourseUI.Text(label, head, label, 24, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        CourseUI.Size(caption, -1, -1, 1);
+        TextMeshProUGUI shown = CourseUI.Text("Value", head, say(value), 24, CourseUI.Accent, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
+        CourseUI.Size(shown, -1, 160);
+        RectTransform row = CourseUI.Rect(label + " row", parent);
+        CourseUI.Row(row.gameObject, 12, new RectOffset(4, 4, 0, 0)).childAlignment = TextAnchor.MiddleLeft;
+        CourseUI.Size(row, 44);
+        Slider slider = CourseUI.SliderControl(label, row, min, max, value, true, v => { shown.text = say(v); pick(v); });
+        CourseUI.Size(slider, -1, -1, 1);
+        HoverTip.Add(head, tip);
+        HoverTip.Add(row, tip);
+        return () => { if (now == null) return; slider.SetValueWithoutNotify(now()); shown.text = say(now()); };
     }
 
     static void Chips(Transform parent, string label, string[] names, int chosen, System.Action<int> pick, string tip)
