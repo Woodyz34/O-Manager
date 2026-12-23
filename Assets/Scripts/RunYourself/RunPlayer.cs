@@ -270,7 +270,18 @@ public class RunPlayer : MonoBehaviour
                     break;
                 }
             }
-            world.PushOut(ref ne, ref nn, Reach, world.GroundY(e, n, overTunnel));
+            float feet = world.GroundY(e, n, overTunnel);
+            float deep = world.PushOut(ref ne, ref nn, Reach, feet);
+            if (deep > 0.08f)
+            {
+                // Into a corner too narrow to stand in: no further (one already in it may still get out of it)
+                double se = e, sn = n;
+                if (world.PushOut(ref se, ref sn, Reach, feet) <= deep)
+                {
+                    speed *= 0.3f;
+                    break;
+                }
+            }
             foreach (Vector2 o in others)
             {
                 double ox = ne - o.x, oz = nn - o.y, d2 = ox * ox + oz * oz, r = BodyReach * 2f;
@@ -588,7 +599,9 @@ public class RunPlayer : MonoBehaviour
         height -= eyeDrop;
         extraPitch += eyePitch;
         roll += eyeRoll;
-        transform.position = world.ToScene(e, n, groundY + height);
+        float eye = groundY + height;
+        if (!overTunnel) eye = Mathf.Min(eye, Mathf.Max(world.EyeUnder(e, n), groundY + 0.5f));
+        transform.position = world.ToScene(e, n, eye);
         cam.transform.localRotation = Quaternion.Euler(Mathf.Clamp(pitch + extraPitch, -80f, 89f), yaw, -roll);
     }
 }
