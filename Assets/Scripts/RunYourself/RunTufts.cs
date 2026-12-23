@@ -108,6 +108,15 @@ public class RunTufts
     public Set Prepare(List<float> records, Vector3 offset)
     {
         if (records == null) return null;
+        Set set = Arrange(records, offset, 0, shapeCount, CellSize);
+        set.from = this;
+        TvMesh.GiveFloats(records);
+        return set;
+    }
+
+    // The records of the shapes from firstShape up to endShape, in cells of cellSize metres (RunCover too)
+    internal static Set Arrange(List<float> records, Vector3 offset, int firstShape, int endShape, float cellSize)
+    {
         int size = TvWorld.TuftRecordSize, all = records.Count / size, count = 0;
         // Which cell each plant is in and its number there: sorted by both
         var order = new int[all];
@@ -115,12 +124,12 @@ public class RunTufts
         for (int t = 0; t < all; t++)
         {
             int o = t * size, shape = (int)records[o];
-            if (shape < 0 || shape >= shapeCount) continue;
+            if (shape < firstShape || shape >= endShape) continue;
             order[count] = t;
-            keys[count++] = CellOf(records[o + 1], records[o + 3]) + (double)RunTrees.Rank(offset.x + records[o + 1], offset.z + records[o + 3]) * 0.999;
+            keys[count++] = CellOf(records[o + 1], records[o + 3], cellSize) + (double)RunTrees.Rank(offset.x + records[o + 1], offset.z + records[o + 3]) * 0.999;
         }
         Array.Sort(keys, order, 0, count);
-        var set = new Set { where = new Matrix4x4[count], shape = new ushort[count], rank = new float[count], spots = new Spot[count], count = count, from = this };
+        var set = new Set { where = new Matrix4x4[count], shape = new ushort[count], rank = new float[count], spots = new Spot[count], count = count };
         var cells = new List<Cell>();
         var cell = new Cell();
         int at = -1;
@@ -143,7 +152,7 @@ public class RunTufts
             set.shape[k] = (ushort)records[o];
             set.rank[k] = RunTrees.Rank(m.m03, m.m23);
             set.spots[k] = spot;
-            int here = CellOf(x, z);
+            int here = CellOf(x, z, cellSize);
             if (here != at)
             {
                 if (at >= 0) cells.Add(cell);
@@ -158,12 +167,11 @@ public class RunTufts
         }
         if (at >= 0) cells.Add(cell);
         set.cells = cells.ToArray();
-        TvMesh.GiveFloats(records);
         return set;
     }
 
     // (a town's piece is 64 m, a forest's square 32 m; both have their middle at 0)
-    static int CellOf(float x, float z) => Mathf.Clamp((int)((z + 64f) / CellSize), 0, 15) * 16 + Mathf.Clamp((int)((x + 64f) / CellSize), 0, 15);
+    static int CellOf(float x, float z, float size) => Mathf.Clamp((int)((z + 64f) / size), 0, 15) * 16 + Mathf.Clamp((int)((x + 64f) / size), 0, 15);
 
     // ---- Every frame ----
 
