@@ -17,7 +17,7 @@ public partial class TvWorldBuilder
         public TvShape bigTree, bigTreeFar;
         public TvShape[] bushesPlain, bushesFar;     // the same bushes for further away
         public TvShape[] youngSpruce, youngLeafy, bushes;
-        public TvShape[] mossPads, berrySet, heathSet, lichens, lingonSet, crowSet, bogSet, grassSet, meadowSet, turfSet, fernSet, herbSet, mossSet,
+        public TvShape[] mossPads, berrySet, heathSet, lichens, lingonSet, crowSet, bogSet, grassSet, meadowSet, turfSet, lawnSet, fernSet, herbSet, mossSet,
                          sedgeSet, fireweedSet, raspberrySet, reedSet, horsetailSet, brackenSet;
         public List<TvShape> thicket;
         public TvShape berry, berryNear, heath, heathNear, grass, dry, shortGrass, fern, lingon, sedge, flowers, juniper;
@@ -197,6 +197,10 @@ public partial class TvWorldBuilder
         f.grassSet = Tussocks(551, 3, 0.6f, 0.52f, 0.45f, TvAtlas.Grass, Grey(0.62f), White);
         f.meadowSet = Patches(555, 4, 0.72f, 0.4f, TvAtlas.Meadow, 0.56f, -1, 1f, 0.65f, 1);
         f.turfSet = Patches(565, 3, 0.7f, 0.2f, TvAtlas.Meadow, 0.62f, -1, 1f, 0.72f, 1);
+        // A town's mown lawns (2026-12-23): far off only a few short sprigs a patch, the ground's own colour does the rest. The
+        // standing pictures of the tall grass, cut low, lay on a lawn like dropped sticks
+        f.lawnSet = new TvShape[4];
+        for (int k = 0; k < 4; k++) f.lawnSet[k] = LawnPatch(k, false, 0.72f, 14, 3);
         f.grass = f.grassSet[0];
         f.dry = TvPlants.Tussock(561, 0.55f, 0.5f, few, 0.45f, TvAtlas.Grass, Tint(0.95f, 0.8f, 0.55f), Tint(1f, 0.92f, 0.72f));
         f.shortGrass = f.turfSet[0];
@@ -675,7 +679,7 @@ public partial class TvWorldBuilder
         }
         var list = new List<TvShape>();
         void Put(TvShape s) { if (s != null && !list.Contains(s)) list.Add(s); }
-        foreach (TvShape[] set in new[] { f.berrySet, f.heathSet, f.lingonSet, f.crowSet, f.bogSet, f.grassSet, f.meadowSet, f.turfSet, f.fernSet, f.herbSet, f.mossSet,
+        foreach (TvShape[] set in new[] { f.berrySet, f.heathSet, f.lingonSet, f.crowSet, f.bogSet, f.grassSet, f.meadowSet, f.turfSet, f.lawnSet, f.fernSet, f.herbSet, f.mossSet,
                                        f.sedgeSet, f.fireweedSet, f.raspberrySet, f.reedSet, f.horsetailSet, f.brackenSet })
             foreach (TvShape s in set) Put(s);
         foreach (TvShape s in new[] { f.dry, f.shortGrass, f.sedge, f.flowers, f.juniper }) Put(s);
@@ -722,6 +726,7 @@ public partial class TvWorldBuilder
             Set(f.grassSet, 0.36f, 0.5f, (k, r, h) => TvUndergrowth.Grass(551 + k, full, r, h, 40, 0.006f, 0.35f, 0.55f, 1.1f, "#5a6e2c", "#9aa850", new[] { "#a8946a" }, 0.2f, 0.016f, 26, White));
             Set(f.meadowSet, 0.72f, 0.42f, (k, r, h) => TvUndergrowth.Grass(555 + k, full, r, h, 45, 0.005f, 1f, 0.3f, 0.8f, "#56702a", "#93ab4c", new[] { "#a8946a", "#cfae32", "#8a5a94" }, 0.25f, 0.014f, 80, White));
             Set(f.turfSet, 0.7f, 0.22f, (k, r, h) => TvUndergrowth.Grass(565 + k, full, r, h, 30, 0.005f, 1f, 0.4f, 1f, "#546b2a", "#8ba046", null, 0f, 0f, 105, Tint(0.92f, 0.96f, 0.9f)));
+            for (int k = 0; k < f.lawnSet.Length; k++) close[f.lawnSet[k]] = LawnPatch(k, full, 0.72f, full ? 230 : 190, full ? 110 : 60);
             Set(f.fernSet, 0.72f, 0.5f, (k, r, h) => TvUndergrowth.Fern(581 + k, full, k == 0 ? 9 : 10, k == 0 ? 0.8f : 0.65f, 0.17f, 0.95f, 0f, "#3f6a24", "#7ba33e"));
             Set(f.herbSet, 0.56f, 0.1f, (k, r, h) => TvUndergrowth.Herbs(591 + k, full, r, h, 60, 36, 0.024f, "#4c7a26", "#83aa46"));
             Set(f.mossSet, 0.56f, 0.05f, (k, r, h) => TvUndergrowth.Moss(595 + k, full, r, h, k % 3 == 2 ? 2 : 0, 130, 60));
@@ -743,6 +748,11 @@ public partial class TvWorldBuilder
             return done;
         }
     }
+
+    // A patch of mown lawn: short, even, thick, light down to the foot; in some a few daisies or clover heads
+    static TvShape LawnPatch(int k, bool full, float radius, int tufts, int blades) =>
+        TvUndergrowth.Grass(661 + k, full, radius, 0.095f, blades, 0.004f, 1f, 0.45f, 1f, "#5c7434", "#8ea34e", k == 3 && blades > 10 ? new[] { "#ece9dc", "#ece9dc", "#b87a9a" } : null, 0.12f, 0.011f,
+                            tufts, new TvColor(208, 218, 196), 0.8f);
 
     // The cushions of reindeer lichen: half their length and width, their height, how many small pictures lie on them
     static readonly float[][] LichenSizes = { new[] { 0.3f, 0.2f, 0.06f, 26f }, new[] { 0.42f, 0.26f, 0.08f, 46f }, new[] { 0.2f, 0.16f, 0.05f, 14f }, new[] { 0.5f, 0.36f, 0.07f, 70f } };

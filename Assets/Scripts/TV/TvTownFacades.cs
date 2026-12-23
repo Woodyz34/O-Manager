@@ -113,9 +113,7 @@ public partial class TvWorldBuilder
         if (count < 1 && !hall && len >= 1.9f) count = 1;   // a short wall gets its one window, no blank front
         if (count < 1)
         {
-            PaintOn(tile);
-            WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, w.nx, w.nz, foot, top, wall);
-            PaintOff();
+            PlainPanel(m, w, 0f, len, foot, top, wall, tile, own);
             if (detail > 0) Cornice(m, o, w, detail);
             return;
         }
@@ -137,9 +135,7 @@ public partial class TvWorldBuilder
             while (to < count && Sort(to) == sort) to++;
             if (sort == 2)
             {
-                PaintOn(tile);
-                WallQuad(m, sg.ax + w.ux * step * k, sg.az + w.uz * step * k, sg.ax + w.ux * step * to, sg.az + w.uz * step * to, w.nx, w.nz, foot, first, wall);
-                PaintOff();
+                PlainPanel(m, w, step * k, step * to, foot, first, wall, tile, own);
                 Door(m, o, w, step * (k + 0.5f), foot, step, detail, street, tile, win.frame, own);
             }
             else
@@ -196,22 +192,74 @@ public partial class TvWorldBuilder
             WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, w.nx, w.nz, foot, foot + 0.72f, col.foot, 0.012f);
             PaintOff();
         }
-        // A drainpipe at each end of a long street wall
-        if (street && len > 6f)
-            foreach (float u in new[] { 0.3f, len - 0.3f })
-                Pipe(m, w, u, foot + 0.15f, top - 0.2f);
+        // A drainpipe at each end of a long street wall, one at the end of the others, where a gutter runs above it
+        bool gutter = o.flat;
+        float eaves = 0f;
+        if (!o.flat)
+            foreach (var e in o.roof.edges)
+                if (!e.gable && e.nx * w.nx + e.nz * w.nz > 0.99f && Math.Abs((sg.ax - e.ax) * e.nx + (sg.az - e.az) * e.nz) < 0.3f
+                    && (e.ax - midX) * (e.bx - midX) + (e.az - midZ) * (e.bz - midZ) < 7f) { gutter = true; eaves = o.roof.over; break; }
+        if (gutter && (street ? len > 6f : len > 4.5f))
+        {
+            float u1 = len - 0.3f, down = eaves > 0f ? eaves * o.roof.slope : 0f;
+            // (not over the door, which stands in the middle of its bit of wall)
+            Pipe(m, o, w, u1, eaves, top - down - 0.1f, detail);
+            if (street) Pipe(m, o, w, 0.3f, eaves, top - down - 0.1f, detail);
+        }
     }
+
+    // Wall without a window, its picture and its weather running on from the panels beside it (2026-12-23: the boards round
+    // a door did not meet the wall's). To the shader it is a strip at the very side of a wide window step, away from the window
+    static void PlainPanel(TvMesh m, in Wall w, float u0, float u1, float y0, float y1, TvColor c, int tile, int own) =>
+        Panel(m, w, u0, u1, y0, y1, 0f, c, TvTownAtlas.Panel(tile, TvTownAtlas.VillaWindow, TvTownAtlas.White, own), TvTownAtlas.Measure(10f, Math.Min(6f, y1 - y0)), 0.01f, 0.012f, 0f, 1f);
 
     static readonly TvColor Zinc = TvColor.Hex("#7d8386");
 
-    // A drainpipe: three narrow faces
-    static void Pipe(TvMesh m, in Wall w, float u, float y0, float y1)
+    // A drainpipe (2026-12-23: round, from the gutter in to the wall and down to a bend just over the ground; from a
+    // little farther off three narrow faces)
+    void Pipe(TvMesh m, HouseOutline o, in Wall w, float u, float eaves, float y1, int detail)
     {
-        float r = 0.05f, d0 = 0.04f, d1 = 0.14f;
+        TvColor c = GutterColour(o);
+        float r = 0.05f, d0 = 0.04f, d1 = 0.14f, gx = w.sg.ax + w.ux * u + w.nx * 0.2f, gz = w.sg.az + w.uz * u + w.nz * 0.2f;
+        float y0 = Math.Max(H(gx, gz), o.baseY - 0.4f) + 0.12f;
+        if (y0 > y1 - 1f) return;
+        if (detail > 1)
+        {
+            const int Sides = 6;
+            const float R = 0.045f, In = 0.12f;
+            float ox = w.sg.ax + w.ux * u, oz = w.sg.az + w.uz * u;
+            // The pipe's middle line: out from the wall, and up
+            var line = new List<(float d, float y)>();
+            if (eaves > 0f) { line.Add((eaves + 0.05f, y1)); line.Add((eaves + 0.05f, y1 - 0.08f)); line.Add((In, y1 - 0.42f)); }
+            else line.Add((In, y1));
+            line.Add((In, y0 + 0.12f)); line.Add((In + 0.16f, y0));
+            for (int k = 0; k + 1 < line.Count; k++)
+            {
+                var (da, ya) = line[k]; var (db, yb) = line[k + 1];
+                for (int i = 0; i < Sides; i++)
+                {
+                    float a0 = i * 6.2832f / Sides, a1 = a0 + 6.2832f / Sides, am = (a0 + a1) / 2f;
+                    float s0 = (float)Math.Cos(a0) * R, t0 = (float)Math.Sin(a0) * R, s1 = (float)Math.Cos(a1) * R, t1 = (float)Math.Sin(a1) * R, sm = (float)Math.Cos(am), tm = (float)Math.Sin(am);
+                    if (k == line.Count - 3 && tm < -0.7f) continue;      // (the side towards the wall is never seen)
+                    Face(m, ox + w.ux * s0 + w.nx * (da + t0), ya, oz + w.uz * s0 + w.nz * (da + t0), ox + w.ux * s1 + w.nx * (da + t1), ya, oz + w.uz * s1 + w.nz * (da + t1),
+                            ox + w.ux * s1 + w.nx * (db + t1), yb, oz + w.uz * s1 + w.nz * (db + t1), ox + w.ux * s0 + w.nx * (db + t0), yb, oz + w.uz * s0 + w.nz * (db + t0),
+                            w.ux * sm + w.nx * tm, 0f, w.uz * sm + w.nz * tm, c);
+                }
+            }
+            // The clamps that hold it
+            for (float y = y0 + 0.9f; y < y1 - 0.6f; y += 1.9f)
+                foreach (float s in new[] { -1f, 0f, 1f })
+                {
+                    if (s == 0f) WallQuad(m, ox - w.ux * 0.06f, oz - w.uz * 0.06f, ox + w.ux * 0.06f, oz + w.uz * 0.06f, w.nx, w.nz, y, y + 0.045f, c.Shade(0.75f), In + 0.055f);
+                    else Face(m, ox + w.ux * 0.06f * s, y, oz + w.uz * 0.06f * s, ox + w.ux * 0.06f * s + w.nx * (In + 0.055f), y, oz + w.uz * 0.06f * s + w.nz * (In + 0.055f),
+                              ox + w.ux * 0.06f * s + w.nx * (In + 0.055f), y + 0.045f, oz + w.uz * 0.06f * s + w.nz * (In + 0.055f), ox + w.ux * 0.06f * s, y + 0.045f, oz + w.uz * 0.06f * s, w.ux * s, 0f, w.uz * s, c.Shade(0.75f));
+                }
+            return;
+        }
         float ax = w.sg.ax + w.ux * (u - r), az = w.sg.az + w.uz * (u - r), bx = w.sg.ax + w.ux * (u + r), bz = w.sg.az + w.uz * (u + r);
-        WallQuad(m, ax, az, bx, bz, w.nx, w.nz, y0, y1, Zinc, d1);
-        WallQuad(m, ax + w.nx * d0, az + w.nz * d0, ax + w.nx * d1, az + w.nz * d1, -w.ux, -w.uz, y0, y1, Zinc);
-        WallQuad(m, bx + w.nx * d1, bz + w.nz * d1, bx + w.nx * d0, bz + w.nz * d0, w.ux, w.uz, y0, y1, Zinc);
+        WallQuad(m, ax, az, bx, bz, w.nx, w.nz, y0, y1, c, d1);
+        WallQuad(m, ax + w.nx * d0, az + w.nz * d0, ax + w.nx * d1, az + w.nz * d1, -w.ux, -w.uz, y0, y1, c);
+        WallQuad(m, bx + w.nx * d1, bz + w.nz * d1, bx + w.nx * d0, bz + w.nz * d0, w.ux, w.uz, y0, y1, c);
     }
 
     // A band along a wall that stands out d: its front, its top and its underside
