@@ -90,7 +90,7 @@ def mh_verts(p):
         new = H.body(p["mh_gender"], p["mh_muscle"], p["mh_weight"], p["mh_race"], cup=0.35, firm=0.8)
         V += (old - new) * head * p["age"]
     # a real person's measures
-    FACES.solve(V, FACES.aims(random.Random(p["seed"] * 7919 + p["woman"]), p["woman"], 1.2))
+    FACES.solve(V, FACES.aims(random.Random(p["seed"] * 7919 + p["woman"]), p["woman"], 1.2 if p["woman"] else 0.9))
     H.add(V, "neck/neck-scale-horiz-decr", 0.55)
     express(V, p)
     J = mh_data()["joints"]
@@ -596,17 +596,20 @@ def person(seed, woman):
     p["eye_file"] = "eyes_grey.png"                                 # (its see-through front; the colours are iris.py's)
     p["iris"] = rnd.choice(IRISES[p["eye"]])
     p["lash"] = rnd.choice(("eyelashes01", "eyelashes02", "eyelashes04") if woman else ("eyelashes03",))
-    p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 1, 12, 10) if woman else (1, 9, 12, 12))
+    p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 1, 10, 10) if woman else (1, 9, 12, 12))
     a = "eyebrows/eyebrows-angle"                                   # brows that slope inwards look angry
-    p["mh_sliders"][a] = min(max(p["mh_sliders"].get(a, 0.0), 0.15 if woman else 0.06), 0.32 if woman else 0.16)
+    p["mh_sliders"][a] = min(max(p["mh_sliders"].get(a, 0.0), 0.15 if woman else 0.06), 0.22 if woman else 0.16)
     p["face_mix"] = 1.0
     p["age"] = rnd.uniform(0.0, 0.12) if woman else rnd.uniform(0.0, 0.22)
     p["brows_up"] = rnd.uniform(0.0, 0.15)
     p["teeth"] = False
     if not os.environ.get("STYLE"):                                 # two styles that never look natural
-        p["hair"] = {"bald": "buzz", "braids": rnd.choice(("wavy", "side_pony")), "middle": ("messy", "fluffy", "quiff")[seed % 3]}.get(p["hair"], p["hair"])
+        p["hair"] = {"bald": "buzz", "braids": rnd.choice(("wavy", "side_pony")), "middle": ("messy", "messy", "quiff")[seed % 3], "fluffy": "side" if not woman else "fluffy"}.get(p["hair"], p["hair"])
+        if woman and p["hair"] == "curly":                          # (stood out like a mop)
+            p["hair"] = "long_side"
         if not woman and race == "african":                         # what grows on them
-            p["hair"] = ("fade_crop", "curly", "buzz")[seed % 3]
+            p["hair"] = ("fade_crop", "buzz")[seed % 2]
+            p["hair_col"], p["hair_rgb"] = (0.92, 0.25, (0.07, 0.05, 0.04)), (0.07, 0.05, 0.04)
     if os.environ.get("TEETH"):
         p["teeth"] = os.environ["TEETH"] == "1"
     return p
@@ -617,7 +620,7 @@ _light = bb.light
 
 def light(name, loc, energy, size, color=(1, 1, 1), target=(0, 0, 0.1)):
     """The lamps behind only draw a thin edge of light on the hair, not a halo; the front ones are softer."""
-    gain = {"Rim": 0.32, "Rim2": 0.36, "Fill": 1.0, "Bounce": 0.3}.get(name, 1.7)
+    gain = {"Rim": 0.18, "Rim2": 0.20, "Fill": 1.0, "Bounce": 0.3}.get(name, 1.7)
     if name == "Key":                                               # from above, so nose, lids, lips and chin throw their shade
         loc = (loc[0] * 0.85, loc[1], loc[2] + 1.9)
     ob = _light(name, loc, energy * gain, size * (0.85 if name == "Key" else 1.0), color, target)
