@@ -34,6 +34,36 @@ public static partial class TvCityShapes
     static readonly TvColor GTimber = TvColor.Hex("#8f7a5e"), GGrey = TvColor.Hex("#8b867b"), GDark = TvColor.Hex("#2f3132"), GSteel = TvColor.Hex("#9da2a3"),
         GWhite = TvColor.Hex("#e9e6dc"), GEarth = TvColor.Hex("#44362a");
 
+    // A bed along a house wall, 1.5 m of it: dark soil inside a row of stones, sheet edging or none, with low flowers in
+    // front and bushes behind them. The wall is on the -z side
+    public static TvShape HouseBed(int seed, int look)
+    {
+        TvShape Make(bool far)
+        {
+            var r = new TvRandom(seed);
+            var b = new TvShapeBuilder(r);
+            const float Half = 0.76f, Deep = 0.62f;
+            b.Box(-Half, -0.3f, 0f, Half, 0.05f, Deep, GEarth.Shade(look % 2 == 0 ? 1f : 0.85f));
+            int edge = look % 3;
+            if (edge == 0)
+                for (int i = 0; i < (far ? 1 : 7); i++)
+                {
+                    float w = far ? 2f * Half : 2f * Half / 7f, x = -Half + w * i;
+                    b.Box(x + 0.008f, -0.3f, Deep, x + w - 0.008f, 0.08f + (far ? 0f : r.Range(-0.02f, 0.03f)), Deep + r.Range(0.10f, 0.15f), TvColor.Hex("#938f88").Shade(r.Range(0.78f, 1.12f)));
+                }
+            else if (edge == 1) b.Box(-Half, -0.3f, Deep, Half, 0.12f, Deep + 0.035f, GTimber.Shade(0.8f));
+            TvColor one = Blooms[look % Blooms.Length], two = Blooms[(look * 3 + 1) % Blooms.Length];
+            for (int i = 0; i < (far ? 2 : 3); i++)
+                FlowerBush(b, r, -0.5f + i * (far ? 1f : 0.5f) + r.Range(-0.08f, 0.08f), 0.03f, r.Range(0.20f, 0.28f), r.Range(0.17f, 0.25f), r.Range(0.45f, 0.95f), one, far ? 3 : 6 + look % 4);
+            for (int i = 0; i < (far ? 2 : 5); i++)
+                FlowerBush(b, r, -0.6f + i * (far ? 1.2f : 0.3f) + r.Range(-0.06f, 0.06f), 0.03f, r.Range(0.44f, 0.54f), r.Range(0.09f, 0.13f), r.Range(0.13f, 0.24f), i % 2 == 0 ? two : one, far ? 0 : 4);
+            return b.Done();
+        }
+        TvShape shape = Make(false);
+        shape.far = Make(true);
+        return shape;
+    }
+
     // Its foot goes a little down into the ground, for a lawn is never quite level
     public static TvShape GardenThing(int seed, Garden kind, int look)
     {
@@ -314,6 +344,43 @@ public static partial class TvCityShapes
 public partial class TvWorldBuilder
 {
     static readonly System.Collections.Concurrent.ConcurrentDictionary<int, TvShape> gardenShapes = new System.Collections.Concurrent.ConcurrentDictionary<int, TvShape>();
+
+    // Flower beds along a home's walls where its garden comes right up to them: here and there, some metres long
+    void HouseBeds(HouseOutline o)
+    {
+        if (Old || input.snow || o.row || (o.kind != TvCityShapes.Kind.Villa && o.kind != TvCityShapes.Kind.TownHouse)) return;
+        const float Long = 1.5f;
+        foreach (HouseSeg sg in o.rings[0])
+        {
+            float dx = sg.bx - sg.ax, dz = sg.bz - sg.az, len = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (sg.other > 0 || len < 3.4f) continue;
+            float ux = dx / len, uz = dz / len, nx = uz, nz = -ux;
+            float h = TvRandom.Hash(KeyE(sg.ax) * 3 + 11, KeyN(sg.az) * 5 + 7), h2 = TvRandom.Hash(KeyE(sg.bx) + 91, KeyN(sg.bz) * 3 + 2);
+            if (h > 0.6f) continue;
+            // (clear of the wall's ends, where the drainpipes come down)
+            int most = (int)((len - 1.1f) / Long), n = Math.Max(1, (int)(most * (0.35f + 0.65f * h2) + 0.5f)), look = (int)(TvRandom.Hash(o.look + 5, KeyE(sg.ax)) * 12f);
+            float from = 0.55f + (len - 1.1f - n * Long) * (h / 0.6f);
+            for (int k = 0; k < n; k++)
+            {
+                float u = from + (k + 0.5f) * Long, x = sg.ax + ux * u + nx * 0.07f, z = sg.az + uz * u + nz * 0.07f;
+                float low = float.MaxValue, high = float.MinValue;
+                bool ground = true;
+                for (int q = 0; q < 6 && ground; q++)
+                {
+                    float px = x + ux * (q % 3 - 1) * 0.75f + nx * (q < 3 ? 0.25f : 0.9f), pz = z + uz * (q % 3 - 1) * 0.75f + nz * (q < 3 ? 0.25f : 0.9f), y = H(px, pz);
+                    int cell = Base(CellAt(px, pz));
+                    ground = q < 3 ? cell == WorldCell.Plot || cell == WorldCell.Building : cell == WorldCell.Plot;
+                    low = Math.Min(low, y); high = Math.Max(high, y);
+                }
+                if (!ground || high - low > 0.24f || OnPathLine(x + nx * 0.4f, z + nz * 0.4f, 0.5f) || NearFlag(x, z, 3f) || TownLineDist(x, z, 1) < 3f || StairDist(x, z) < 1.5f) continue;
+                int key = 4096 + look * 4 + (KeyE(x) + KeyN(z) + k & 3);
+                TvShape shape = gardenShapes.GetOrAdd(key, k2 => TvCityShapes.HouseBed(k2 * 31 + 7, (k2 - 4096) / 4));
+                // (it comes out along +z: turned so that this is away from the wall)
+                TownThing(shape, x, (low + high) / 2f, z, 1f, 1f, 1f, (float)Math.Atan2(nx, nz));
+                Mark(x + nx * 0.4f, z + nz * 0.4f, 0.8f, 9);
+            }
+        }
+    }
 
     // The things on the lawns. Spots on a lattice of whole map metres, so each is the same in every piece that sees it;
     // only well inside a garden, clear of its edge, its house, the trees and the paths
