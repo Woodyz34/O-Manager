@@ -3772,6 +3772,7 @@ public partial class TvWorldBuilder
                 }
             }
         }
+        GardenThings();
     }
 
     bool NearFlag(float x, float z, float gap)
