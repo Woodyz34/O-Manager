@@ -500,7 +500,12 @@ public class RunWorld : MonoBehaviour
             trees.nearBand = quality >= (int)RunSettings.Quality.Ultra ? 35f : quality >= (int)RunSettings.Quality.High ? 25f : quality >= 1 ? 15f : 10f;
             trees.fullReach = quality >= (int)RunSettings.Quality.Ultra ? 24f : quality >= (int)RunSettings.Quality.High ? 18f
                 : Mathf.Min(look.near, look.shadows > 0 ? trees.shadowReach : look.near);
-            trees.nearReach = look.near;
+            // The plainer trees out to 70 m on High, 100 on Ultra (2026-12-23: were 96 and 130; pictures of both compared, no
+            // difference to be seen since each tree is the same one at every level), the plainest where a tree is some
+            // hundred dots high
+            trees.nearReach = Mathf.Min(look.near, quality >= (int)RunSettings.Quality.Ultra ? 100f : 70f);
+            if (quality > (int)RunSettings.Quality.Low)
+                trees.distantReach = quality >= (int)RunSettings.Quality.Ultra ? 180f : quality >= (int)RunSettings.Quality.High ? 130f : 110f;
             // On Low the full trees reach 20 m past the near distance, so the change to the plain far shapes (which lack
             // the side sprays and thin branches) comes where the fog has begun, not right in front of the runner
             // (2026-11-26, Anders: on Low some branches were half see-through at first and then came)
