@@ -404,6 +404,19 @@ Shader "O-Manager/TvAtlasLit"
                     else c = lerp(c, mc, mm);
                 }
             }
+            // Wood that lies in the forest (fallen trunks, stumps' roots: no tree's own life in their tile): the forest floor's
+            // moss creeping over what faces up, in patches (2026-12-23)
+            UNITY_BRANCH
+            if (code < 0.01 && (bark || (tile > 21.5 && tile < 22.5) || (tile > 13.5 && tile < 14.5 && IN.color.r < 0.7)))
+            {
+                float3 wp = IN.worldPos;
+                float up = normalize(IN.worldNormal).y;
+                float n = TvNoise(wp * 1.7 + 3.0) * 0.6 + TvNoise(wp * 7.0) * 0.28 + TvNoiseAA(wp * 23.0, fw * 23.0) * 0.12 - (tile > 13.5 && tile < 14.5 ? 0.12 : 0.0);     // (an old stump's top: less)
+                float mm = smoothstep(0.80, 0.90, n + saturate(up) * 0.42) * smoothstep(0.15, 0.45, up);
+                float shoots = tex2Dgrad(_FloorTex, wp.xz * 0.62, dpx.xz * 0.62, dpy.xz * 0.62).a * 2.2;
+                float3 mc = lerp(float3(0.070, 0.108, 0.014), float3(0.150, 0.185, 0.032), TvNoise(wp * 1.9 + 30.0));
+                c = lerp(c * (1.0 - 0.3 * smoothstep(0.70, 0.80, n + saturate(up) * 0.42) * (1.0 - mm)), mc * (0.25 + 0.9 * shoots) * (0.6 + 0.7 * TvNoiseAA(wp * 41.0, fw * 41.0)), mm);
+            }
             // Stones and cliffs alive (2026-11-25, Anders: layers, cracks, different colours, moss on the stones): big
             // patches of warmer, colder and darker rock from the world position, dark streaks running down a cliff,
             // and moss where the rock faces up (a stone's own amount rides in its tile fraction, StoneLife; a cliff

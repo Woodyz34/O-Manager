@@ -339,6 +339,9 @@ Shader "O-Manager/TvVertexLit"
                 half shoots = max(0.18, 1.0 + (bed.a - 1.0) * 1.5) * max(0.35, 1.0 + (tufts - 1.0) * 1.1);
                 // (lawns and pastures, lighter green than any moss, are grass: that picture only faintly)
                 shoots = lerp(shoots, 0.85 + 0.15 * bed.a, saturate((IN.color.g - 0.455) * 40.0) * 0.75);
+                // (a forest map's meadow: dark down among the grass near by, as seen between its tufts; further off the ground
+                // stands for the grass itself)
+                shoots *= lerp(1.0, lerp(0.50, 1.0, smoothstep(5.0, 26.0, IN.tvDepth)), saturate((IN.color.g - 0.43) * 30.0) * (1.0 - _Lawn));
                 half3 moss = shoots * lerp(half3(0.90, 0.97, 0.95), half3(1.16, 1.06, 0.92), saturate(tufts - 0.5));
                 c *= lerp((half3)1.0, lerp(bed.rgb, moss, mossy), _Floor * level);
             }

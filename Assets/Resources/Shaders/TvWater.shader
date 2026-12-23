@@ -102,10 +102,15 @@ Shader "O-Manager/TvWater"
             float3 q = float3(way.x, 0.0, way.y);
             float tops = TvNoise(q * 3.7 + 3.0) * 0.35 + TvNoise(q * 11.0 + 5.0) * 0.3 + TvNoise(q * 41.0 + 8.0) * 0.35;
             float height = lerp(0.03 + 0.13 * tops, 0.02 + 0.95 * saturate(tops * 2.4 - 0.80), close);
+            // Crowns with holes and ragged edges, not smooth cones (2026-12-23)
+            float3 rq = float3(way.x * 27.0, el * 15.0, way.y * 27.0);
+            float rag = TvNoise(rq + 13.0) * 0.6 + TvNoise(rq * 2.7 + 31.0) * 0.4;
+            height *= 0.62 + 0.76 * rag;
             half3 sky = lerp(TV_FOG, half3(0.26, 0.40, 0.60), saturate(el * 1.5));
             sky *= 0.9 + 0.35 * smoothstep(0.45, 0.75, TvNoise(float3(r.x, 0.0, r.z) / (el + 0.25) * 1.3 + 21.0));
             half3 wood = lerp(half3(0.030, 0.046, 0.022), half3(0.075, 0.100, 0.045), tops * el / max(height, 0.01));
-            half trees = 1.0 - smoothstep(height * 0.8, height * 1.1 + 0.01, el);
+            wood *= 0.55 + 0.9 * rag;
+            half trees = (1.0 - smoothstep(height * 0.8, height * 1.1 + 0.01, el)) * (1.0 - 0.75 * close * smoothstep(0.60, 0.70, rag) * smoothstep(0.05, 0.3, el));
             half3 day = lerp(sky, wood, trees);
             return lerp(day, lerp(half3(0.006, 0.009, 0.017), half3(0.001, 0.0015, 0.002), trees), night);
         }
@@ -194,7 +199,7 @@ Shader "O-Manager/TvWater"
                         float f = TvStreak(pa * 9.0, s) * wa + TvStreak(pb * 9.0, s) * wb;
                         float g = TvNoise(pa * 27.0) * wa + TvNoise(pb * 27.0) * wb, big2 = TvNoise(pa * 2.1 + 60.0) * wa + TvNoise(pb * 2.1 + 60.0) * wb;
                         // white where it falls steeply, thin lines along the current elsewhere
-                        float level = 0.70 - 0.16 * froth;
+                        float level = 0.76 - 0.18 * froth;
                         foam = smoothstep(level, level + 0.22, f + (g - 0.5) * 0.30 * _Fine * fine + (big2 - 0.5) * 0.45) * saturate(0.30 + 0.6 * froth) * edge;
                     }
                 }
@@ -228,7 +233,7 @@ Shader "O-Manager/TvWater"
                 float3 r2 = reflect(-view, n);
                 half3 mirror = TvMirror(r2, wp, max(stream * 0.8, pool * 0.45), night);
                 half cover = 1.0 - (1.0 - hide) * (1.0 - fresnel);
-                half3 foamC = half3(0.62, 0.66, 0.66);
+                half3 foamC = half3(0.44, 0.48, 0.48);
                 half a1 = cover + (1.0 - cover) * foam;
                 half k = 1.0 / max(a1, 0.01);
                 // (divided by the cover, as the blending multiplies by it again)
