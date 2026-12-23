@@ -13,6 +13,7 @@
 //   z 0..15    a picture of the town atlas (Resources/Textures/TvTownAtlas.png, painted by Docs/town_atlas.py), u, v in
 //              pictures; its alpha is the height, read as relief
 //   z 16       a clipped hedge or a shrub: its leaves worked out from the place, its edge ragged (v = metres in from it)
+//   z 17       an iron railing 0.95 m high, its bars drawn and the rest see-through (u, v in metres; w 1: old, with rings)
 //   z 32768 up a storey of wall with windows: 32768 + picture + 16 * window style + 256 * frame colour + 2048 * the
 //              house's own number (TvTownAtlas.Panel). u counts windows along the wall, v storeys up it;
 //              w = the window step in 2 cm * 128 + the storey height in 5 cm. Style 10 up: a door, u and v 0..1 over
@@ -23,6 +24,7 @@ Shader "O-Manager/TvTownLit"
     Properties
     {
         _MainTex ("Town atlas", 2D) = "white" {}
+        _Signs ("Words over the shops", 2D) = "black" {}
         _Tiles ("Tiles per side", Float) = 4
         _Pad ("Padding share of a tile", Float) = 0.03125
         _Bump ("Relief (m)", Range(0,0.05)) = 0.012
@@ -51,6 +53,7 @@ Shader "O-Manager/TvTownLit"
         #include "TvShadow.cginc"
 
         sampler2D _MainTex;
+        sampler2D _Signs;
         float _Tiles;
         float _Pad;
         float _Bump;
@@ -197,18 +200,18 @@ Shader "O-Manager/TvTownLit"
                 duvx = float2(dot(dpx.xz, t), dpx.y) * s;
                 duvy = float2(dot(dpy.xz, t), dpy.y) * s;
             }
-            bool door = style > 9.5;
+            bool door = style > 9.5 && style < 14.5;
             float fw = max(length(dpx), length(dpy));
 
             UNITY_BRANCH
             if (code > 15.5 && code < 16.5)
             {
-                // Leaves: the nearest of scattered points, 6 cm apart, on the face's own plane; each leaf its own shade
-                // and tilt, dark in between. Far off only their mean is left.
+                // Leaves: pointed ones round scattered points, 6 cm apart, on the face's own plane, the topmost seen; each its
+                // own shade and tilt with a midrib, dark in between. Far off only their mean is left.
                 float3 an = abs(n);
                 float2 lp = (an.y > an.x && an.y > an.z ? wp.xz : an.x > an.z ? wp.zy : wp.xy) * 17.0;
                 float2 li = floor(lp), lf = frac(lp);
-                float d1 = 9.0, d2 = 9.0, who = 0.0;
+                float topmost = -1.0, who = 0.35, gap = 0.0, rib = 0.0, across = 0.0;
                 float leafy = saturate(1.6 - fw * 17.0 * 1.6);
                 if (leafy > 0.0)
                 {
@@ -218,22 +221,64 @@ Shader "O-Manager/TvTownLit"
                             float2 o2 = float2(lx, ly);
                             float h0 = TvHash(float3(li + o2, 1.0)), h9 = TvHash(float3(li + o2, 5.0));
                             float2 r0 = o2 + float2(h0, h9) - lf;
-                            // long narrow leaves, each turned its own way
+                            // each turned its own way
                             float ca = cos(h0 * 40.0), sa = sin(h0 * 40.0);
-                            r0 = float2(r0.x * ca - r0.y * sa, (r0.x * sa + r0.y * ca) * 1.7);
-                            float dd = dot(r0, r0) + h9 * 0.25;
-                            if (dd < d1) { d2 = d1; d1 = dd; who = h0; }
-                            else if (dd < d2) d2 = dd;
+                            r0 = float2(r0.x * ca - r0.y * sa, r0.x * sa + r0.y * ca);
+                            float y1 = r0.y * 1.08;
+                            float in0 = 0.50 * (1.0 - y1 * y1) * (1.0 - 0.25 * y1) - abs(r0.x);
+                            if (in0 > 0.0 && h9 > topmost && abs(y1) < 1.0)
+                            {
+                                topmost = h9; who = h0;
+                                gap = saturate(in0 * 9.0) * (0.55 + 0.45 * h9);
+                                rib = saturate(1.0 - abs(r0.x) * 22.0);
+                                across = r0.x;
+                            }
                         }
                 }
-                float gap = saturate((d2 - d1) * 3.2);
                 float ragged = (0.5 + 0.5 * who) * 0.07 + 0.05 * TvNoise(wp * 4.0);
                 clip(IN.atlas.y - ragged * leafy);
                 float clump = TvNoise(wp * 2.3) * 0.6 + TvNoise(wp * 6.1) * 0.4;
-                c *= lerp(0.80, (0.35 + 0.65 * gap) * (0.70 + 0.65 * who), leafy) * (0.68 + 0.6 * clump);
+                c *= lerp(0.80, (0.24 + 0.80 * gap) * (0.72 + 0.6 * who) * (1.0 + 0.22 * rib + 0.35 * across), leafy) * (0.68 + 0.6 * clump);
                 c = lerp(c, c * float3(1.35, 1.12, 0.6), saturate(who * 3.0 - 2.2) * leafy);
                 float3 lean = float3(TvHash(float3(who, 1.0, 2.0)), TvHash(float3(who, 2.0, 3.0)), TvHash(float3(who, 3.0, 4.0))) - 0.5;
                 n = normalize(n + lean * 1.1 * leafy + (clump - 0.5) * 0.6 * float3(1, 1, 1));
+            }
+            else if (code > 16.5 && code < 17.5)
+            {
+                // A railing: two rails and thin bars between them; an old one has a row of rings under the top rail.
+                // Far off, where a bar is less than a pixel, its share of the pixels
+                float rw = max(length(float2(duvx.x, duvy.x)), 1e-4), rh = max(length(float2(duvx.y, duvy.y)), 1e-4);
+                bool old = IN.atlas.w > 0.5;
+                float gapW = old ? 0.12 : 0.10, bx = (frac(uv.x / gapW) - 0.5) * gapW, up0 = old ? 0.79 : 0.91;
+                float cover = max(TvIn(uv.y, 0.905, 0.95, rh), TvIn(uv.y, 0.05, 0.075, rh));
+                cover = max(cover, TvIn(bx, -0.007, 0.007, rw) * TvIn(uv.y, 0.05, up0, rh));
+                if (old)
+                {
+                    cover = max(cover, TvIn(uv.y, 0.775, 0.79, rh));
+                    float ring = abs(length(float2(bx, uv.y - 0.848)) - 0.045);
+                    cover = max(cover, saturate((0.009 + max(rw, rh) * 0.5 - ring) / max(rw, rh)) * min(1.0, 0.018 / max(rw, rh)));
+                }
+                float4 cp = mul(UNITY_MATRIX_VP, float4(wp, 1.0));
+                float2 cpx = floor((cp.xy / max(abs(cp.w), 1e-5) * 0.5 + 0.5) * _ScreenParams.xy);
+                float dith = frac(52.9829189 * frac(dot(cpx, float2(0.06711056, 0.00583715))));
+                clip(cover - lerp(0.5, 0.08 + 0.84 * dith, saturate(max(rw, rh) * 90.0 - 0.3)));
+            }
+            else if (code > 17.5 && code < 18.5)
+            {
+                // A painted board: its word (the picture says how far it is to the letter's edge), and a thin line round it
+                float word = floor(IN.atlas.w + 0.5);
+                float2 cell = float2(floor(word / 16.0), fmod(word, 16.0));
+                float2 inside = saturate(uv);
+                float2 q = float2((cell.x + clamp(uv.x, 0.004, 0.996)) / 2.0, 1.0 - (cell.y + 1.0 - clamp(uv.y, 0.03, 0.97)) / 16.0);
+                float far = tex2Dgrad(_Signs, q, duvx / float2(2.0, 16.0), duvy / float2(2.0, 16.0)).r;
+                // (the picture's grey goes from 0 to 1 over 12 of the field's 64 px)
+                float px = max(length(float2(duvx.y, duvy.y)), length(float2(duvx.x, duvy.x)) * 8.0) * 64.0 / 12.0;
+                float ink = saturate((far - 0.5) / max(px, 0.02) + 0.5) * (inside.x == uv.x && inside.y == uv.y ? 1.0 : 0.0);
+                bool pale = dot(c, float3(0.3, 0.6, 0.1)) > 0.35;
+                float3 paint = pale ? float3(0.05, 0.055, 0.06) : TvHash(float3(word, 4.0, 9.0)) < 0.5 ? float3(0.62, 0.44, 0.14) : float3(0.78, 0.75, 0.66);
+                c *= 0.92 + 0.16 * TvNoise(wp * float3(3.0, 9.0, 3.0));
+                c = lerp(c, paint, ink);
+                extra += paint * ink * _TvNight * 0.10;
             }
             else if (code > -0.5 && !door)
             {
@@ -294,6 +339,7 @@ Shader "O-Manager/TvTownLit"
                 if (style > 6.5) { a = float4(1.0, 1.95, 0.75, 0.15); b = float4(0.13, 2.0, 4.0, 0.04); }      // 7 tall, arched
                 if (style > 7.5) { a = float4(2.1, 2.10, 0.12, 0.10); b = float4(0.0, 3.0, 1.0, 0.06); }       // 8 onto a balcony
                 if (style > 8.5) { a = float4(1.1, 1.05, 1.0, 0.08); b = float4(0.10, 2.0, 1.0, 0.045); }      // 9 small home
+                if (style > 14.5) { a = float4(0.95, 2.15, 0.04, 0.20); b = float4(0.15, 2.0, 3.0, 0.045); }   // 15 old, a glass door onto a small balcony
                 float2 id = floor(at);
                 float2 p;
                 float W = min(a.x, size.x - 0.35), Hh = a.y;
@@ -318,7 +364,8 @@ Shader "O-Manager/TvTownLit"
                 float outer = b.x;
                 float sideBand = TvIn(p.x, -W * 0.5 - outer, W * 0.5 + outer, wx) * TvIn(p.y, door ? 0.0 : -0.02, head + outer * 1.25, wy);
                 float band = outer > 0.001 ? saturate(sideBand - hole) : 0.0;
-                float3 bandCol = style > 4.5 && style < 5.5 ? float3(0.27, 0.255, 0.23) * (0.85 + 0.3 * TvNoise(wp * 9.0))
+                bool stone = (style > 4.5 && style < 5.5) || style > 14.5;
+                float3 bandCol = stone ? float3(0.27, 0.255, 0.23) * (0.85 + 0.3 * TvNoise(wp * 9.0))
                                : style > 0.5 && style < 1.5 ? trim : style > 5.5 && style < 6.5 ? trim * 0.9 : lerp(base, float3(0.80, 0.78, 0.72), 0.72);
                 if (door) bandCol = trim;
                 c = lerp(c, bandCol, band);
@@ -331,7 +378,7 @@ Shader "O-Manager/TvTownLit"
                     float sillW = W * 0.5 + outer + 0.05;
                     float sill = TvIn(p.x, -sillW, sillW, wx) * TvIn(p.y, -0.075, 0.0, wy);
                     float under = TvIn(p.x, -sillW + 0.02, sillW + 0.02, wx) * TvIn(p.y, -0.19, -0.075, wy);
-                    float3 sillCol = style > 4.5 && style < 5.5 ? bandCol : lerp(trim, float3(0.33, 0.34, 0.35), style > 1.5 ? 0.85 : 0.0);
+                    float3 sillCol = stone ? bandCol : lerp(trim, float3(0.33, 0.34, 0.35), style > 1.5 ? 0.85 : 0.0);
                     float streak = TvNoise(float3(wp.x * 7.0, wp.y * 0.6, wp.z * 7.0));
                     c *= 1.0 - 0.16 * streak * TvIn(p.x, -sillW, sillW, wx) * saturate(1.0 + p.y / 1.1) * (p.y < 0.0 ? 1.0 : 0.0);
                     o.Sun *= 1.0 - 0.65 * under;
@@ -391,7 +438,7 @@ Shader "O-Manager/TvTownLit"
                         if (style < 0.5 || arch || (style > 5.5 && style < 6.5)) bars = max(bars, TvIn(g.y, tr - bar, tr + bar, wy));
                         pane = float2(g.x > 0.0 ? 1.0 : 0.0, g.y > tr ? 1.0 : 0.0);
                         // the thin bars: rows of small panes in some houses
-                        bool thin = style > 0.5 && style < 1.5 ? true : style > 4.5 && style < 5.5 ? true : style < 0.5 || arch ? fmod(seed, 3.0) < 0.5 : false;
+                        bool thin = style > 0.5 && style < 1.5 ? true : stone ? true : style < 0.5 || arch ? fmod(seed, 3.0) < 0.5 : false;
                         if (thin)
                         {
                             float low = tr < Hh ? tr : Hh;
@@ -422,19 +469,63 @@ Shader "O-Manager/TvTownLit"
                         float hit = min(tz, min(abs(tx), abs(ty)));
                         float2 h2 = g + slope * hit;
                         float3 paint = lerp(float3(0.42, 0.38, 0.30), float3(0.30, 0.36, 0.38), r2h) * (0.75 + 0.35 * r3h);
+                        if (shop) paint = lerp(paint, float3(0.40, 0.29, 0.18), 0.5) * 0.8;
                         float3 inner = hit >= tz - 0.001 ? paint : abs(ty) < abs(tx) ? (dir.y > 0.0 ? float3(0.52, 0.51, 0.48) : float3(0.16, 0.10, 0.06)) : paint * 0.8;
                         // a shelf, a picture or a cupboard on the far wall
                         if (hit >= tz - 0.001)
                         {
                             float2 q2 = float2(h2.x + (r2h - 0.5) * 1.2, h2.y - floorY);
                             float thing = shop ? (frac(q2.y / 0.45) < 0.80 && q2.y < 2.1 ? 1.0 : 0.0) : (abs(q2.x) < 0.45 + 0.3 * r3h && q2.y < 1.1 + r1h && q2.y > (r3h < 0.5 ? 0.0 : 0.9) ? 1.0 : 0.0);
-                            float3 things = shop ? 0.05 + lerp(float3(0.30, 0.22, 0.14), float3(0.42, 0.40, 0.36), r2h) * float3(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 2.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 3.0)))
+                            float3 things = shop ? 0.03 + lerp(float3(0.52, 0.36, 0.22), float3(0.55, 0.50, 0.42), r2h) * lerp(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)) * float3(1, 1, 1), float3(1, 1, 1), 0.2) * float3(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 2.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 3.0)))
                                                  : lerp(float3(0.10, 0.06, 0.035), float3(0.25, 0.10, 0.07), r2h);
                             inner = lerp(inner, things, thing);
                         }
+                        // what the shop shows: things on a low shelf just inside the pane, each its own size and colour
+                        float lit0 = 1.0;
+                        if (shop)
+                        {
+                            float2 q3 = g + slope * 0.45;
+                            float slot = 0.42 + 0.22 * r3h, sx = q3.x / slot + r1h * 5.0, sid = floor(sx);
+                            float hA = TvHash(float3(sid, r1h * 57.0, seed)), hB = TvHash(float3(sid, r2h * 91.0, seed + 2.0));
+                            float2 lq = float2((sx - sid - 0.5) * slot, q3.y - 0.16);
+                            float high = 0.18 + 0.38 * hA, aa = max(wx, wy) * 1.5;
+                            float3 wares = lerp(float3(0.5, 0.45, 0.38), float3(TvHash(float3(sid, hA * 31.0, 1.0)), TvHash(float3(sid, hA * 31.0, 2.0)), TvHash(float3(sid, hA * 31.0, 3.0))), 0.45);
+                            wares = lerp(dot(wares, float3(0.3, 0.6, 0.1)) * float3(1.08, 1.0, 0.86), wares, 0.75) * (0.5 + 0.7 * hB);
+                            float solid = 0.0, round_ = 0.0;
+                            if (r2h < 0.35)
+                            {
+                                // a tailor's dummy with its clothes on
+                                float up1 = lq.y / 1.15, wide = 0.15 + 0.05 * sin(up1 * 5.5 + 0.6) - 0.10 * smoothstep(0.80, 0.92, up1);
+                                solid = hB < 0.7 && up1 < 1.0 ? saturate((wide - abs(lq.x)) / aa + 0.5) * saturate((lq.y - 0.12) / aa) : saturate((0.012 - abs(lq.x)) / aa + 0.5) * (hB < 0.7 && up1 < 0.2 ? 1.0 : 0.0);
+                                round_ = lq.x / max(wide, 0.02);
+                            }
+                            else if (r2h < 0.7)
+                            {
+                                // boxes and books in piles, two or three on each other
+                                float row = floor(lq.y / 0.14), jog = (TvHash(float3(sid, row, seed + 7.0)) - 0.5) * 0.08, half_ = slot * (0.28 + 0.12 * TvHash(float3(row, sid, 3.0)));
+                                solid = lq.y < 0.14 * floor(1.5 + 3.4 * hA) ? saturate((half_ - abs(lq.x - jog)) / aa + 0.5) : 0.0;
+                                wares *= 0.65 + 0.6 * TvHash(float3(row, sid, 11.0));
+                                wares *= 1.0 - 0.5 * TvIn(frac(lq.y / 0.14), 0.9, 1.0, max(wy * 7.0, 0.05));
+                            }
+                            else
+                            {
+                                // pots, jars and bottles
+                                float up2 = saturate(lq.y / high), wide2 = (0.07 + 0.07 * hB) * (0.55 + 0.6 * sin(0.5 + up2 * 2.6)) * (up2 > 0.86 ? 0.75 : 1.0);
+                                solid = lq.y < high ? saturate((wide2 - abs(lq.x)) / aa + 0.5) : 0.0;
+                                round_ = lq.x / max(wide2, 0.02);
+                            }
+                            wares *= 1.05 - 0.55 * round_ * round_ + 0.2 * round_;
+                            float shelf = q3.y < 0.16 ? 1.0 : 0.0;
+                            wares = shelf > 0.5 ? paint * (q3.y > 0.12 ? 1.1 : 0.6) : wares;
+                            solid = lq.y < 0.0 ? shelf : solid;
+                            float nearer = hit > 0.45 ? 1.0 : 0.0;
+                            inner = lerp(inner, wares, solid * nearer);
+                            lit0 = lerp(1.0, 1.25, solid * nearer);
+                            hit = lerp(hit, 0.45, solid * nearer);
+                        }
                         // darker further in from the window; a lit room warm all through
                         float day = 0.42 / (1.0 + hit * hit * 0.45);
-                        inner *= lerp(day, 0.75, litDay * (shop ? 0.55 : 0.8));
+                        inner *= shop ? lerp(0.62 / (1.0 + hit * 0.45), 0.75, _TvNight) * lit0 : lerp(day, 0.75, litDay * 0.8);
                         room = lerp(room, inner, near);
                     }
                     else if (shop) room = float3(0.13, 0.11, 0.09);
@@ -510,6 +601,23 @@ Shader "O-Manager/TvTownLit"
                         frame = 0.0;
                         veil = 0.0;
                         float3 dk = lerp(float3(0.05, 0.045, 0.04), float3(0.14, 0.12, 0.09), style > 11.5 ? 1.0 : 0.3);
+                        UNITY_BRANCH
+                        if (near > 0.0 && style > 10.5 && style < 12.5)
+                        {
+                            // The hall behind a glass door: pale walls, a tiled floor, lamps in the ceiling, an inner door far in
+                            float3 into = float3(slope, 1.0);
+                            float wideH = W * 0.5 + 0.9, sideAt = (sign(into.x) * wideH - g.x) / (abs(into.x) > 1e-3 ? into.x : 1e-3);
+                            float flatAt = ((into.y > 0.0 ? Hh + 0.25 : 0.0) - g.y) / (abs(into.y) > 1e-3 ? into.y : 1e-3);
+                            float far_ = 5.0, met = min(far_, min(abs(sideAt), abs(flatAt)));
+                            float2 on = g + slope * met;
+                            float3 hallCol = lerp(float3(0.46, 0.43, 0.36), float3(0.36, 0.42, 0.40), r2h);
+                            if (met > far_ - 0.001) hallCol = lerp(hallCol * 0.85, lerp(float3(0.20, 0.12, 0.07), float3(0.12, 0.18, 0.20), r3h), TvIn(on.x, -0.55, 0.55, 0.02) * TvIn(on.y, 0.0, 2.1, 0.02));
+                            else if (abs(flatAt) < abs(sideAt))
+                                hallCol = into.y > 0.0 ? lerp(float3(0.42, 0.41, 0.38), float3(1.6, 1.5, 1.3), TvIn(on.x, -0.15, 0.15, 0.03) * TvIn(frac(met / 1.6), 0.3, 0.6, 0.05))
+                                                       : float3(0.24, 0.23, 0.21) * (fmod(floor(on.x / 0.4 + 40.0) + floor(met / 0.4), 2.0) < 0.5 ? 1.0 : 0.7);
+                            else hallCol *= on.y < 1.1 ? 0.62 : 1.0;
+                            dk = lerp(dk, hallCol * (0.60 / (1.0 + met * met * 0.05)), near);
+                        }
                         paneCol = dk * (1.0 - fres) + mir * fres;
                         float gl = glassy * (1.0 - bars);
                         c = lerp(c, lerp(lerp(leaf, trim, bars), float3(0, 0, 0), gl), hole * onPane);
@@ -535,6 +643,8 @@ Shader "O-Manager/TvTownLit"
                     if (_TvNight > 0.001 && glow > 0.0)
                     {
                         float3 warm = TV_GLOW_WINDOW * (door ? 0.7 : lerp(0.35 + 1.4 * dot(room, float3(0.3, 0.5, 0.2)), 0.55 + 0.4 * veilCol.r, veil)) * (0.55 + 0.6 * r2h);
+                        // a shop's lamps show its wares in their own colours
+                        if (style > 5.5 && style < 6.5) warm = TV_GLOW_WINDOW * (0.10 + 2.3 * room);
                         extra += warm * glow * _TvNight;
                     }
                     n = lerp(n, fn, door ? hole : 0.0);
@@ -546,8 +656,11 @@ Shader "O-Manager/TvTownLit"
             {
                 float3 sn = normalize(IN.worldNormal);
                 float patch = saturate(0.5 + 0.7 * TvNoise(wp * 0.9 + 13.0));
-                float cover = smoothstep(0.35, 0.8, sn.y) * patch;
-                c = lerp(c, float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(wp * 3.1)), saturate(cover * _Snow * 1.2));
+                bool leaves = code > 15.5 && code < 16.5;      // a hedge carries a whole cap of it
+                if (leaves) patch = 0.80 + 0.2 * patch;
+                float cover = saturate(smoothstep(0.35, 0.8, sn.y) * patch * _Snow * (leaves ? 1.35 : 1.2));
+                c = lerp(c, float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(wp * 3.1)), cover);
+                n = normalize(lerp(n, sn + 0.12 * (TvNoise(wp * 2.3 + 5.0) - 0.5) * float3(1, 0, 1), cover * 0.85));   // its own soft face
             }
             o.Albedo = c;
             o.WNormal = n;

@@ -408,9 +408,6 @@ public class RunWorld : MonoBehaviour
             TvWorldView.TownPaving(pavedMaterial, cobbles);
             people = gameObject.AddComponent<RunPeople>();
             people.Init(plainMaterial, look.shadows > 0);
-            // The houses' own shader; no relief and no rooms behind the panes on Low
-            townMaterial = TvWorldView.NewTownMaterial();
-            townMaterial.SetFloat("_BumpFar", look.reliefFar);
         }
         else
         {
@@ -420,6 +417,10 @@ public class RunWorld : MonoBehaviour
             pavedMaterial.SetTexture("_DetailTex", RunPeople.Asphalt());
             pavedMaterial.SetFloat("_Detail", 0.75f);
         }
+        // The houses' own shader, in towns and for the cottages of the forest (2026-12-23); no relief and no rooms behind the
+        // panes on Low
+        townMaterial = TvWorldView.NewTownMaterial();
+        townMaterial.SetFloat("_BumpFar", look.reliefFar);
         foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial })
         {
             if (m == null) continue;
@@ -1850,6 +1851,7 @@ public class RunWorld : MonoBehaviour
                 {
                     TvMesh o = meshes[k];
                     if (o == null || !Joinable(o) || o.group != m.group || o.castShadows != m.castShadows || o.Textured != m.Textured
+                        || TvWorldView.IsTownName(o.name) != TvWorldView.IsTownName(m.name)      // (the town's own shader and corners)
                         || m.VertexCount + o.VertexCount > MaxCorners) continue;
                     m.Append(o);
                     o.Recycle();

@@ -21,9 +21,17 @@ public static class TvTownAtlas
         TallWindow = 7, BalconyWindow = 8, HomeWindow = 9;
     // Doors: one rectangle each, frame and all
     public const int PanelDoor = 10, GlassDoor = 11, ShopDoor = 12, GarageDoor = 13, PlankDoor = 14;
+    // A glass door in an old stone house, out to a small balcony
+    public const int OldBalcony = 15;
 
     // No picture but leaves the shader works out: a clipped hedge, a shrub
     public const int Leaves = 16;
+    // An iron railing 0.95 m high, see-through between its bars (u, v in metres; its second number 1: an old one with rings)
+    public const int Railing = 17;
+    // A painted board over a shop (2026-12-23): u, v = 0..1 over the word's own field, more outside it; its second number
+    // is the word (Resources/Textures/TvTownSigns.png, painted by Docs/town_signs.py)
+    public const int Sign = 18;
+    public const int NordicWords = 24, Words = 32;
 
     // The frames' paint
     public const int White = 1, Cream = 2, Black = 3, Green = 4, Brown = 5, Blue = 6, Red = 7;

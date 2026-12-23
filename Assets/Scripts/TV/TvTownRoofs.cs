@@ -383,10 +383,11 @@ public partial class TvWorldBuilder
             }
             if (score <= 0f) break;
             float y = eave + best * slope;
-            TvColor brick = o.look % 2 == 0 ? Bricks[0] : new TvColor(214, 206, 192);
-            int with = o.look % 2 == 0 ? TvTownAtlas.Brick : TvTownAtlas.Plaster;
+            bool bricks = o.look % 2 == 0 && !Old;      // (the old town's are whitewashed)
+            TvColor brick = bricks ? Bricks[0] : new TvColor(214, 206, 192);
+            int with = bricks ? TvTownAtlas.Brick : TvTownAtlas.Plaster;
             Upright(m, x, z, ax, az, 0.42f, 0.32f, y - 1.4f, y + 0.95f, with, brick);
-            Upright(m, x, z, ax, az, 0.5f, 0.4f, y + 0.95f, y + 1.07f, -1, TvColor.Hex("#4a4b4c"));
+            Upright(m, x, z, ax, az, 0.5f, 0.4f, y + 0.95f, y + 1.07f, -1, Old ? TvColor.Hex("#8a6a58") : TvColor.Hex("#4a4b4c"));
             if (detail == 2) Upright(m, x, z, ax, az, 0.14f, 0.14f, y + 1.07f, y + 1.4f, -1, TvColor.Hex("#8c4a35"));
         }
     }

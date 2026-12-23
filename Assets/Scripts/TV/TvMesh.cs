@@ -330,6 +330,7 @@ public class TvShape
     public byte[] colors;
     public int[] triangles;
     public float[] uvs;          // u, v, atlas tile for each corner (TvAtlas), or null for a plain coloured shape
+    public TvShape far;          // a simpler one that looks the same from some way off (RunThings), or null
 }
 
 // Puts a shape together from blobs, cylinders and cones
