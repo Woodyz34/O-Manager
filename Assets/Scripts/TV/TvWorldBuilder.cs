@@ -4206,7 +4206,7 @@ public partial class TvWorldBuilder
             if (cx * cx + cz * cz < 6.25f) continue;   // nothing in front of the TV camera's lens
             int gi = (int)Math.Round(x) + R, gj = (int)Math.Round(z) + R;
             float strip = gi >= 0 && gj >= 0 && gi < N && gj < N ? bog[gj * N + gi] : 0f;
-            if (MarshPool((float)Math.Floor(x), (float)Math.Floor(z), (cell & WorldCell.Marsh) != 0, strip)) continue;   // open water
+            if (MarshPool((float)Math.Floor(x), (float)Math.Floor(z), (cell & WorldCell.Marsh) != 0, strip) && !Shore(x, z)) continue;   // open water
             bool marsh = (cell & WorldCell.Marsh) != 0 || strip > 0.4f, open = kind == WorldCell.Open || kind == WorldCell.OpenTrees || kind == WorldCell.Plot;
             bool roughOpen = kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees;
             float rough = TvRandom.Patches((x + ox) * 0.07f + 20f, (z + oz) * 0.07f + 11f) + amount + ((cell & WorldCell.Undergrowth) != 0 ? 0.3f : 0f);
@@ -4350,6 +4350,17 @@ public partial class TvWorldBuilder
         float fx = x - i, fz = z - j;
         float a = TrodAt(i, j), b = TrodAt(i + 1, j), c = TrodAt(i, j + 1), d = TrodAt(i + 1, j + 1);
         return (a + (b - a) * fx) * (1f - fz) + (c + (d - c) * fx) * fz;
+    }
+
+    // The bank in a marsh pool's own squares: ground that stands up out of its water (Waters: the lowest ground within 2 m and 12 cm)
+    bool Shore(float x, float z)
+    {
+        int i = (int)Math.Round(x) + R, j = (int)Math.Round(z) + R;
+        float low = float.MaxValue;
+        for (int dj = -2; dj <= 2; dj++)
+            for (int di = -2; di <= 2; di++)
+                if (i + di >= 0 && j + dj >= 0 && i + di < N && j + dj < N) low = Math.Min(low, F[(j + dj) * N + i + di]);
+        return H(x, z) > low + 0.17f;
     }
 
     // Within a couple of metres of a marsh's open water (MarshPool)
