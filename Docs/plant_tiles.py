@@ -338,7 +338,7 @@ def spruce_twig(m, pts, tip_len=0.05, per_m=1700, nl=0.018, light=1.0, flat=0.45
     p, d = along(pts, t)
     dr = around(d, U(0.6, 1.15, n))
     dr[:, 2] = np.abs(dr[:, 2]) * 0.9 - 0.25 * flat        # most needles show on the upper side
-    fresh = np.clip((t * ln - (ln - tip_len)) / tip_len, 0, 1)[:, None]
+    fresh = np.clip((t * ln - (ln - tip_len)) / tip_len, 0, 1)[:, None] * (0.8 if n % 7 == 0 else 0.15 + 0.05 * (n % 5))     # (all of them light looked like small leaves, 2026-12-23)
     c0 = shades('#22391f', '#34502a', n) * light
     c1 = shades('#3a5a30', '#52733c', n) * light
     f0, f1 = shades('#55782f', '#6a8f3a', n) * light, shades('#7ea04a', '#98b85c', n) * light
@@ -379,7 +379,7 @@ def spruce_spray():
     m = Model()
     spruce_branch(m)
     c, a = picture(m, -0.5, 0.5, -0.01, 0.99)
-    return finish(c, a, 2.3)
+    return finish(c, a, 2.7)
 
 
 def spruce_hang():
@@ -399,7 +399,7 @@ def spruce_hang():
             q, dq = along(tw, U(0.1, 0.85))
             spruce_twig(m, curve(q, dq + np.array([U(-0.7, 0.7), 0, U(-0.5, 0.5)]), U(0.04, 0.13), 4, 0.05), 0.03, flat=0)
     c, a = picture(m, -0.5, 0.5, -0.02, 0.98)
-    return finish(c, a, 2.4)
+    return finish(c, a, 2.8)
 
 
 def pine_needles():
@@ -407,13 +407,13 @@ def pine_needles():
     seed(51)
     m = Model()
     bark = rgb('#8a5a3c')
-    main = curve((0, 0, 0), (0.05, 1, 0), 0.78, 12, 0.07)
+    main = curve((0, 0, 0), (0.05, 1, 0), 0.74, 12, 0.07)
     m.tube(main, 0.011, 0.005, bark)
 
     def shoot(p, d, ln, old):
         pts = curve(p, d, ln, 7, 0.05, (0, 0.2, 0.25))
         m.tube(pts, 0.004, 0.003, bark)
-        n = int(ln * 2100)
+        n = int(ln * 1900)
         t = U(0.05, 1, n) ** 0.8
         q, dq = along(pts, t)
         lean = U(0.35, 1.25, n) * (1.1 - 0.45 * t)
@@ -421,7 +421,7 @@ def pine_needles():
         dr[:, 2] = np.where(dr[:, 2] < -0.3, -dr[:, 2] * 0.5, dr[:, 2])
         c0 = shades('#33502c', '#466536', n) * old
         c1 = shades('#5f8246', '#8aa862', n) * old
-        nl = U(0.05, 0.085, n)
+        nl = U(0.032, 0.056, n)
         m.needles(q, dr, nl, 0.0021, c0, c1, 0.06)
         m.needles(q, around(dr, U(0.05, 0.2, n)), nl * U(0.9, 1.05, n), 0.0021, c0, c1, -0.05)
         if rng.random() < 0.15:
@@ -429,23 +429,23 @@ def pine_needles():
 
     # Side branches fan out to a rounded cloud of many small brushes, so that the crown reads as needles far away too
     # (2026-12-23: fewer and longer shoots looked like an oak's lobed leaves)
-    for k in range(18):
-        t = 0.2 + 0.76 * (k + U(0, 0.7)) / 18
+    for k in range(24):
+        t = 0.16 + 0.78 * (k + U(0, 0.7)) / 24
         p, d = along(main, t)
         s = 1 if k % 2 else -1
         a = U(0.75, 1.2) * (1.1 - 0.45 * t)
-        reach = 0.40 * math.sqrt(max(0.05, 1 - ((t - 0.52) / 0.52) ** 2))
+        reach = 0.385 * U(0.72, 1.1) * math.sqrt(max(0.05, 1 - ((t - 0.48) / 0.5) ** 2))
         dd = np.array([s * math.sin(a), math.cos(a), U(-0.3, 0.3)])
         br = curve(p, dd, reach, 8, 0.09, (0, 0.3, 0.1))
         m.tube(br, 0.0045, 0.0022, bark)
+        # (short needles in small brushes with sky between them: long ones ran together to an oak's leaf far off)
         for j in range(6):
-            q, dq = along(br, 0.4 + 0.6 * (j + U(0.2, 1)) / 6)
-            ln = U(0.055, 0.115)
-            shoot(q, dq + np.array([U(-0.9, 0.9), U(-0.3, 0.7), U(-0.4, 0.6)]), ln, U(0.78, 1.12))
+            q, dq = along(br, min(1, 0.34 + 0.66 * (j + U(0.3, 1)) / 6))
+            shoot(q, dq + np.array([U(-0.9, 0.9), U(-0.3, 0.7), U(-0.4, 0.6)]), U(0.045, 0.085), U(0.62, 1.2))
     for k in range(5):
-        shoot(*along(main, 0.8 + 0.04 * k), 0.09, 1.05)
-    c, a = picture(m, -0.48, 0.48, 0.0, 0.96)
-    return finish(c, a, 1.55)
+        shoot(*along(main, 0.8 + 0.04 * k), 0.07, 1.05)
+    c, a = picture(m, -0.46, 0.46, 0.03, 0.95)
+    return finish(c, a, 1.8)
 
 
 def leafy_twigs(m, twigs, leaf, gap, size, colours, out=(0.5, 1.1), nz=0.75, stalk=0.01, twig_c='#5a4334', r=0.0022, **kw):
@@ -1050,25 +1050,30 @@ def bracken():
 
 
 def horsetail():
-    """Wood horsetail, 0.4 m: a green mist of thin drooping branches in whorls, in damp spruce forest"""
+    """Wood horsetail, 0.4 m: thin stems, each with whorls of fine drooping branches and air between them, in damp spruce
+    forest (few stems and clear whorls: a close mist of them became green curtains, 2026-12-23)"""
     seed(35)
     m = Model()
-    for k in range(13):
-        x = U(-0.19, 0.19)
-        st = curve((x, 0, U(-0.1, 0.1)), (U(-0.15, 0.15), 1, U(-0.1, 0.1)), U(0.22, 0.39), 10, 0.03)
-        m.tube(st, 0.0013, 0.0006, rgb('#8a9a5a'), 4)
-        for j in range(11):
-            p, d = along(st, 0.22 + 0.76 * j / 10)
-            nb = 13
-            l = 0.075 * (1.05 - 0.75 * j / 10)
+    for k in range(8):
+        x = -0.175 + 0.05 * k + U(-0.015, 0.015)
+        tall = U(0.2, 0.39)
+        st = curve((x, 0, U(-0.1, 0.1)), (U(-0.18, 0.18), 1, U(-0.1, 0.1)), tall, 12, 0.03)
+        m.tube(st, 0.0026, 0.0013, rgb('#8c9660'), 5)
+        n = int(5 + tall * 8)
+        green = U(0.8, 1.12)
+        for j in range(n):
+            f = j / (n - 1)
+            p, d = along(st, 0.34 + 0.64 * f)
+            nb = int(U(7, 10))
+            l = tall * 0.17 * (1.1 - 0.85 * f)
             for e in range(nb):
-                a = e / nb * 6.283 + j
-                br = curve(p, (math.cos(a), 0.45, math.sin(a)), l * U(0.85, 1.15), 5, 0.03, (0, -1.1, 0))
-                m.tube(br, 0.0008, 0.0005, shades('#6f9a34', '#98bc58', 1)[0], 3)
-                q, dq = along(br, U(0.2, 0.9, 5))
-                m.needles(q, dq + rng.normal(size=(5, 3)) * 0.5, 0.016, 0.0011, rgb('#7ba540'), rgb('#a5c768'))
+                a = e / nb * 6.283 + j * 0.7
+                br = curve(p, (math.cos(a), 0.55, math.sin(a)), l * U(0.8, 1.2), 6, 0.03, (0, -1.5, 0))
+                m.tube(br, 0.0019, 0.001, shades('#64902f', '#94b953', 1)[0] * green, 3)
+                q, dq = along(br, U(0.35, 0.95, 3))
+                m.needles(q, dq + rng.normal(size=(3, 3)) * 0.4 + np.array((0, -0.5, 0)), 0.013, 0.0017, rgb('#6f9b38') * green, rgb('#9cc05e') * green)
     c, a = picture(m, -0.21, 0.21, 0.0, 0.42, top_light=0.7)
-    return finish(c, a, 1.2, cut=1.8)
+    return finish(c, a, 1.1, cut=1.8)
 
 
 # name: (tile number in TvAtlas, painter)

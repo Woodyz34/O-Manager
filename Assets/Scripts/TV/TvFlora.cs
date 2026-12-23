@@ -30,7 +30,7 @@ public static class TvAtlas
     public static readonly System.Collections.Generic.Dictionary<int, float[]> Trims = new System.Collections.Generic.Dictionary<int, float[]>
     {
         // <trims>
-        { 5, new[] { 0f, 1f, 0f, 0.93f, 0f, 0.996f } },
+        { 5, new[] { 0f, 0.954f, 0.12f, 0.89f, 0.0751f, 0.942f } },
         { 6, new[] { 0f, 0.931f, 0.11f, 0.79f, 0.00377f, 0.968f } },
         { 7, new[] { 0f, 0.89f, 0f, 1f, 0f, 1f } },
         { 8, new[] { 0f, 0.973f, 0f, 1f, 0f, 1f } },
@@ -52,7 +52,7 @@ public static class TvAtlas
         { 58, new[] { 0f, 0.809f, 0f, 1f, 0f, 1f } },
         { 59, new[] { 0f, 0.911f, 0f, 1f, 0f, 1f } },
         { 60, new[] { 0f, 0.971f, 0f, 1f, 0.0577f, 0.857f } },
-        { 61, new[] { 0f, 0.873f, 0f, 1f, 0.0255f, 1f } },
+        { 61, new[] { 0f, 0.871f, 0f, 1f, 0f, 1f } },
         // </trims>
     };
 
