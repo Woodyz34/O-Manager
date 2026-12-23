@@ -226,11 +226,11 @@ public class TvUndergrowth
             if (which == Cotton)
             {
                 // cotton grass: a soft tuft hanging to one side
-                int hairs = full ? 5 : 2;
+                int hairs = full ? 8 : 3;
                 for (int k = 0; k < hairs; k++)
                 {
-                    float la = az + r.Range(-1.3f, 1.3f), size = headSize * (full ? 1.25f : 1.6f) * r.Range(0.8f, 1.2f);
-                    p.b.Needle(ex, ey, ez, Cos(la) * 0.8f, r.Range(-1.1f, 0.5f), Sin(la) * 0.8f, size, size * 0.8f, ch, ch.Shade(0.9f));
+                    float la = az + r.Range(-1.3f, 1.3f), size = headSize * (full ? 1.1f : 1.25f) * r.Range(0.75f, 1.2f);
+                    p.b.Needle(ex, ey, ez, Cos(la) * 0.8f, r.Range(-1.1f, 0.5f), Sin(la) * 0.8f, size, size * (full ? 0.34f : 0.5f), ch, ch.Shade(0.9f));
                 }
                 continue;
             }
