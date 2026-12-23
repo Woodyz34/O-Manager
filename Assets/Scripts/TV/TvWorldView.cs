@@ -147,6 +147,9 @@ public class TvWorldView : MonoBehaviour
     // The ground is drawn after the trees and the undergrowth (AlphaTest, 2450): what they cover is then never worked out
     // (2026-12-23, measured: 5 to 27 % fewer pixels shaded in all). Still among the solid things (under 2500).
     public const int AfterPlants = 2460;
+    // The rest of what the atlas draws, nearest first for the same reason: the trees close by, the undergrowth, the trees
+    // further out (2026-12-23, measured in six forests: 2.4 pixels shaded for each one shown, against 4.4 in the worst order)
+    public const int NearFirst = 2448, NearPlants = 2452, MidTrees = 2454, FarTrees = 2456;
 
     // The ground's material: its colours, the fine grain, and (forest = 1, a town's lawns less) the forest floor
     public static Material NewGroundMaterial(float forestFloor)

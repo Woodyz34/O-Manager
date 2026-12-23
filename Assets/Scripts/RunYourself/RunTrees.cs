@@ -550,6 +550,10 @@ public class RunTrees
             m.CopyPropertiesFromMaterial(material);
             m.enableInstancing = true;
         }
+        // Nearest first (TvWorldView.NearFirst); the copying above takes the source's place in the queue along
+        nearMat.renderQueue = TvWorldView.NearFirst;
+        midMat.renderQueue = TvWorldView.MidTrees;
+        farMat.renderQueue = TvWorldView.FarTrees;
     }
 
     // around: the runner's place in the middle (the levels' distances are counted from it)

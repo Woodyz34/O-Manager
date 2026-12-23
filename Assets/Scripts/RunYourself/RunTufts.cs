@@ -170,6 +170,7 @@ public class RunTufts
         if (ExtraModes.Snow) { foreach (var l in lists) l.Clear(); return; }
         if (material == null) material = new Material(source) { name = "Undergrowth copies" };
         material.CopyPropertiesFromMaterial(source);
+        material.renderQueue = TvWorldView.NearPlants;
         material.enableInstancing = true;
         material.SetVector(LodId, new Vector4(0f, 1f, reach, band));
         var rp = new RenderParams(material)
