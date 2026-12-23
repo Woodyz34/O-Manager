@@ -143,10 +143,10 @@ def spruce(seed=400):
         ids = np.where(lay, k + i * 1000, ids)
         top = np.where(lay, e, top)
     tone = rnd(ids, seed + 11)
-    rgb = mix(col('#5c5148'), col('#93887d'), np.clip(tone * 0.7 + noise(seed + 12, 5, 6, 5) * 0.4, 0, 1))
+    rgb = mix(col('#5c5148'), col('#93887d'), np.clip(tone * 0.75 + noise(seed + 12, 11, 12, 4) * 0.35, 0, 1))
     rgb = mix(rgb, col('#8d6450'), smooth(0.6, 0.9, rnd(ids, seed + 13)) * 0.45)
     rgb = mix(col('#3d302a'), rgb, smooth(0.05, 0.4, h))
-    rgb = mix(rgb, col('#a9ab9e'), smooth(0.6, 0.72, noise(seed + 14, 4, 5, 6, 0.6)) * 0.5)      # crust lichen
+    rgb = mix(rgb, col('#a9ab9e'), smooth(0.6, 0.72, noise(seed + 14, 11, 12, 5, 0.6)) * 0.4)      # crust lichen
     rgb = rgb * (0.86 + 0.28 * noise(seed + 15, 50, 50, 3, 0.8))[..., None]
     return light(rgb, blur(h + 0.12 * r, 0.8), 3.5, 0.75)
 
@@ -191,21 +191,22 @@ def birch(seed=500):
 
 
 def beech(seed=600):
-    """Beech and aspen, 0.6 m: smooth grey, faint level wrinkles, pale crust lichen, small dark warts"""
-    n = noise(seed, 4, 6, 6)
-    rgb = mix(col('#7e7f77'), col('#a5a59b'), n)
-    w = noise(seed + 1, 9, 26, 4)
-    h = 0.4 * w + 0.3 * noise(seed + 2, 9, 9, 4)
-    li = noise(seed + 3, 5, 5, 6, 0.62)
-    m = smooth(0.58, 0.64, li)
-    rgb = mix(rgb, col('#bdbfb2'), m * 0.6)
-    rgb = mix(rgb, col('#8d9573'), smooth(0.62, 0.8, noise(seed + 4, 3, 4, 6, 0.6)) * 0.5)
-    rgb = mix(rgb, col('#5f5f58'), smooth(0.64, 0.84, noise(seed + 5, 3, 7, 5)) * 0.5)
-    e, k = cells(seed + 6, 26, 26, X, Y)
-    wart = smooth(0.40, 0.5, e + (w - 0.5) * 0.12) * (rnd(k, seed + 7) > 0.7)
-    rgb = mix(rgb, col('#4a4841'), wart * 0.7)
-    rgb = rgb * (0.9 + 0.2 * noise(seed + 8, 60, 60, 3, 0.8))[..., None]
-    return light(rgb, blur(h + m * 0.05 + wart * 0.1, 0.9), 2.2, 0.3)
+    """Beech and aspen, 0.6 m: smooth grey, faint level wrinkles, specks of crust lichen, small dark lenticels. Nothing big:
+    a patch would come back every 0.6 m up the trunk (the big patches are in the shader, from the tree's place)"""
+    fine = noise(seed, 14, 18, 5, 0.6)
+    rgb = mix(col('#85867e'), col('#a0a096'), fine)
+    wrinkle = noise(seed + 1, 12, 44, 4)
+    spots = noise(seed + 3, 22, 22, 4, 0.6)
+    m = smooth(0.62, 0.72, spots)
+    rgb = mix(rgb, col('#b4b6a9'), m * 0.45)
+    rgb = mix(rgb, col('#6c6d64'), smooth(0.62, 0.8, noise(seed + 4, 18, 26, 4)) * 0.4)
+    g = np.random.default_rng(seed + 5)
+    dots = np.zeros((S, S), np.float32)
+    dots[g.integers(0, S, 420), g.integers(0, S, 420)] = 1                 # lenticels: short level dashes
+    dots = np.clip(blur(dots, 1.1, 3.2) * 34, 0, 1)
+    rgb = mix(rgb, col('#4c4a42'), dots * 0.7)
+    rgb = rgb * (0.92 + 0.16 * noise(seed + 8, 60, 60, 3, 0.8))[..., None]
+    return light(rgb, blur(0.35 * wrinkle + 0.3 * fine + m * 0.05, 0.9), 1.6, 0.3)
 
 
 def tile(rgb):

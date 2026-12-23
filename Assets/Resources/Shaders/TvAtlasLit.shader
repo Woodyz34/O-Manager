@@ -311,7 +311,7 @@ Shader "O-Manager/TvAtlasLit"
             if (bark)
             {
                 float3 wp = IN.worldPos;
-                c *= 0.84 + 0.32 * TvNoise(float3(wp.x * 5.0, wp.y * 0.45, wp.z * 5.0));
+                c *= 0.72 + 0.56 * TvNoise(float3(wp.x * 5.0, wp.y * 0.9, wp.z * 5.0));
                 if (code > 0.01)
                 {
                     float a = (code - 0.02) / 0.47;
@@ -327,7 +327,8 @@ Shader "O-Manager/TvAtlasLit"
                     float lm = li > 1.5 ? smoothstep(0.68 - li * 0.03, 0.72 - li * 0.03, ln) * (0.12 + 0.08 * li) : 0.0;
                     float3 lc = float3(0.6, 0.62, 0.56) * (0.8 + 0.3 * TvNoiseAA(wp * 50.0, fw * 50.0));
                     lc = lc * lc;
-                    c = lerp(c, lc, lm * 0.85);
+                    lm *= smoothstep(0.25, 0.6, TvNoiseAA(wp * 63.0 + 2.0, fw * 63.0));   // a crust of small scales, not a painted patch
+                    c = lerp(c, lc, lm * 0.75);
                     // A birch's foot: black, cracked up and down
                     if (tile > 2.5 && tile < 3.5)
                     {

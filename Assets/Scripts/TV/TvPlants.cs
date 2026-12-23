@@ -166,12 +166,13 @@ public class TvPlants
         // Thick grey-brown plates low down, thin orange bark higher up (the orange starts 4-9 m up)
         float split = h * Rr(0.25f, 0.48f), top = h * 0.97f;
         int bark = random.Value() < 0.5f ? TvAtlas.PineBarkLow : TvAtlas.PineBarkLow2;
+        // (redder upwards, so that the plates run over into the orange without a line round the trunk)
         float lum = Rr(0.78f, 0.95f), warm = Rr(-0.04f, 0.05f);
         TvColor tint = Tint(lum * (1f + warm), lum, lum * (1f - warm));
         int sides = By(3, 6, 8, 10);
-        Trunk(-0.35f, split + 0.4f, By(2, 3, 5, 6), sides, bark, 0.4f, 0.8f, tint.Shade(0.86f), tint, d >= 2 ? 0.05f : 0f);
+        Trunk(-0.35f, split + 0.4f, By(2, 3, 5, 6), sides, bark, 0.4f, 0.8f, tint.Shade(0.86f), Tint(lum * 1.03f, lum * 0.92f, lum * 0.84f), d >= 2 ? 0.05f : 0f);
         b.LimbShift = 0f;
-        Trunk(split, top, By(2, 3, 5, 6), Math.Max(3, sides - 2), TvAtlas.PineBarkHigh, 0.45f, 0.45f, Tint(0.9f, 0.88f, 0.85f), Grey(1f), 0f, 0.985f);
+        Trunk(split, top, By(2, 3, 5, 6), Math.Max(3, sides - 2), TvAtlas.PineBarkHigh, 0.45f, 0.45f, Tint(0.8f, 0.78f, 0.79f), Grey(1f), 0f, 0.985f);
 
         float y0 = h * crown, ch = top - y0, az0 = Rr(0f, 6.283f), side = Rr(0f, 6.283f);
         for (int i = 0; i < pads; i++)

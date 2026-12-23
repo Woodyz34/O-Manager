@@ -88,7 +88,7 @@ public partial class TvWorldBuilder
         var random = new TvRandom(4711 + q);
         var f = new Flora();
         TvColor green = White;
-        TvColor beechBark = Tint(0.95f, 0.95f, 0.93f), oakBark = Tint(0.62f, 0.6f, 0.58f), aspenBark = Tint(0.86f, 0.9f, 0.72f), greyBark = Tint(0.62f, 0.58f, 0.54f);
+        TvColor beechBark = Tint(0.95f, 0.95f, 0.93f), oakBark = Tint(0.62f, 0.6f, 0.58f), aspenBark = Tint(0.9f, 0.9f, 0.78f), greyBark = Tint(0.62f, 0.58f, 0.54f);
         TvColor birchLeaf = White, aspenLeaf = Tint(0.86f, 0.98f, 0.9f), alderLeaf = Tint(0.68f, 0.8f, 0.7f), oakLeaf = Tint(0.8f, 0.86f, 0.62f), sallowLeaf = Tint(0.86f, 0.92f, 0.86f);
 
         // ---- The trees, the same ones at every distance (TvPlants: the detail only says how many cards a branch gets).
