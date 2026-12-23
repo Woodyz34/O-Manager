@@ -444,7 +444,7 @@ Shader "O-Manager/TvAtlasLit"
                 float3 wp = IN.worldPos;
                 float3 wn = normalize(IN.worldNormal);
                 float3 bare = c;
-                c *= 0.84 + 0.3 * TvNoise(wp * 0.35 + 5.0);
+                c *= (tile < 20.5 ? 0.66 : 0.84) + 0.3 * TvNoise(wp * 0.35 + 5.0);     // (boulders in the sun were white as chalk, 2026-12-24)
                 c = lerp(c, c * float3(1.14, 0.98, 0.88), smoothstep(0.55, 0.75, TvNoise(wp * 0.6 + 17.0)));
                 c = lerp(c, c * float3(0.88, 0.9, 0.93), smoothstep(0.6, 0.8, TvNoise(wp * 0.45 + 40.0)));
                 // A cliff in layers and blocks, and the moss sits along the cracks and hangs from them instead of lying in
@@ -481,7 +481,7 @@ Shader "O-Manager/TvAtlasLit"
                 // pale crust lichen in big patches where there is no moss (2026-11-25, Anders' photos: white parts)
                 float ln2 = TvNoise(wp * 1.3 + 21.0) * 0.65 + TvNoise(wp * 4.1 + 6.0) * 0.35;
                 float lw = smoothstep(0.6, wall ? 0.8 : 0.66, ln2 + (wall ? (TvNoiseAA(wp * 31.0, fw * 31.0) - 0.5) * 0.12 : 0.0)) * (1.0 - mm);
-                c = lerp(c, float3(0.6, 0.61, 0.53) * (0.9 + 0.2 * TvNoise(wp * 9.0)), lw * 0.4);
+                c = lerp(c, float3(0.6, 0.61, 0.53) * (0.9 + 0.2 * TvNoise(wp * 9.0)), lw * (tile < 20.5 ? 0.28 : 0.4));
                 c = cap ? mc * bare * 1.25 : lerp(c, mc, mm);
             }
             // (not on leaves and needles: at most 2 % on colours that vary far more by themselves)

@@ -234,11 +234,15 @@ public class TvUndergrowth
                 }
                 continue;
             }
-            int petals = full ? 5 : 2;
+            int petals = full ? 5 : 3;
+            float round = r.Range(0f, 6.283f), open = r.Range(0.15f, 0.6f);
+            // (a daisy's yellow eye; the rest darker in the middle)
+            TvColor eye = ch.r > 200 && ch.b > 170 ? Hex("#c9992a") : ch.Shade(0.6f);
             for (int k = 0; k < petals; k++)
             {
-                float la = k * 6.283f / petals + r.Range(0f, 0.8f);
-                p.b.Needle(ex, ey, ez, Cos(la), 0.55f, Sin(la), headSize * (full ? 1f : 1.3f), headSize * (full ? 0.55f : 0.85f), ch.Shade(0.8f), ch);
+                float la = round + k * 6.283f / petals + r.Range(-0.12f, 0.12f);
+                if (full) p.b.Petal(ex, ey, ez, Cos(la), open + r.Range(-0.12f, 0.12f), Sin(la), headSize * 0.85f, headSize * 0.8f, eye, ch);
+                else p.b.Petal(ex, ey, ez, Cos(la), 0.25f, Sin(la), headSize * 0.9f, headSize * 1.3f, eye, ch);
             }
         }
         return p.b.Done();
@@ -484,6 +488,20 @@ public partial class TvShapeBuilder
         int a = VT(x - hx, y, z - hz, nx, ny, nz, low, 0.6f, 0.04f, TvAtlas.LeafSheet), b = VT(x + hx, y, z + hz, nx, ny, nz, low, 0.9f, 0.04f, TvAtlas.LeafSheet);
         int e = VT(x + dx * len, y + dy * len, z + dz * len, nx, ny, nz, high, 0.75f, 0.96f, TvAtlas.LeafSheet);
         t.Add(a); t.Add(b); t.Add(e);
+    }
+
+    // A petal: narrow at the flower's middle, broad and round further out
+    public void Petal(float x, float y, float z, float dx, float dy, float dz, float len, float wide, TvColor low, TvColor high)
+    {
+        float l = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz), sl = Math.Max(0.01f, (float)Math.Sqrt(dx * dx + dz * dz));
+        float hx = -dz / sl * wide * 0.5f, hz = dx / sl * wide * 0.5f;
+        dx *= len / l; dy *= len / l; dz *= len / l;
+        float nx = dx / len * 0.4f, ny = 0.9f, nz = dz / len * 0.4f;
+        int a = VT(x, y, z, nx, ny, nz, low, 0.75f, 0.04f, TvAtlas.LeafSheet);
+        int b = VT(x + dx * 0.68f - hx, y + dy * 0.68f, z + dz * 0.68f - hz, nx, ny, nz, high, 0.6f, 0.6f, TvAtlas.LeafSheet), c = VT(x + dx * 0.68f + hx, y + dy * 0.68f, z + dz * 0.68f + hz, nx, ny, nz, high, 0.9f, 0.6f, TvAtlas.LeafSheet);
+        int e = VT(x + dx, y + dy * 0.9f, z + dz, nx, ny, nz, high, 0.75f, 0.96f, TvAtlas.LeafSheet);
+        t.Add(a); t.Add(b); t.Add(c);
+        t.Add(b); t.Add(e); t.Add(c);
     }
 
     // A berry: eight small sides
