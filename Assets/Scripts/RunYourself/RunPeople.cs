@@ -18,7 +18,7 @@ public class RunPeople : MonoBehaviour
     // 2026-11-26 (Anders: sprint still lagged, fewer or simpler people is fine): half the people, 16 looks instead
     // of 64 (a quarter of the bodies to make), moving only within 50 m (far ones a third of the frames), and
     // nobody drawn further than 110 m away.
-    const float AnimateReach = 50f, TurnReach = 25f, CheerReach = 12f, NearEveryFrame = 25f, DrawReach = 110f;
+    const float AnimateReach = 50f, TurnReach = 25f, CheerReach = 12f, FilmReach = 17f, NearEveryFrame = 25f, DrawReach = 110f;
     const int Looks = 16;
     int frameNo;
 
@@ -48,6 +48,8 @@ public class RunPeople : MonoBehaviour
         public bool resume;             // a walker hit: goes on walking from where it stopped
         public bool booer;              // hit by your ball: boos at you from now on instead of cheering
         public float booAt = -100f;     // when the last "Bu!" was heard
+        public Live live;               // near the runner: moves smoothly (below)
+        public float face;              // how far the head is turned to the runner (radians)
     }
 
     // ---- Snowballs (2026-12-18, Anders: throw snowballs at the town's people; they say "aj" and get cross) ----
@@ -107,7 +109,7 @@ public class RunPeople : MonoBehaviour
         Vector3 at = p.kind == 1 ? p.hitHome : p.home;
         if (since < FlinchSeconds)
         {
-            Show(p, TvCityShapes.Act.Idle, 0);
+            Show(p, TvCityShapes.Act.Idle, p.phase);
             Place(p, at, p.turned + Mathf.Sin(since * 45f) * 0.3f * (1f - since / FlinchSeconds), -0.06f);
             return;
         }
@@ -115,7 +117,7 @@ public class RunPeople : MonoBehaviour
         p.turned = Mathf.LerpAngle(p.turned * Mathf.Rad2Deg, want * Mathf.Rad2Deg, Mathf.Clamp01(Time.deltaTime * 6f)) * Mathf.Deg2Rad;
         // Shakes a fist at the runner (2026-12-18, Anders: "hytta med näven"; children too: their stamping looked like
         // cheering)
-        Show(p, TvCityShapes.Act.Fist, Frame(time * (p.kind == 2 ? 2.8f : 2.2f) + p.phase));
+        Show(p, TvCityShapes.Act.Fist, time * (p.kind == 2 ? 2.8f : 2.2f) + p.phase);
         Place(p, at, p.turned, 0f);
     }
 
@@ -241,7 +243,7 @@ public class RunPeople : MonoBehaviour
             r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
             person.renderer = r;
             AskAhead(person);
-            Show(person, person.kind == 1 ? TvCityShapes.Act.Walk : TvCityShapes.Act.Idle, 0);
+            Show(person, person.kind == 1 ? TvCityShapes.Act.Walk : TvCityShapes.Act.Idle, 0f);
             Place(person, person.home, person.yaw, 0f);
             list.Add(person);
         }
@@ -251,12 +253,18 @@ public class RunPeople : MonoBehaviour
     public void Despawn(long key)
     {
         if (!byPiece.TryGetValue(key, out List<Person> list)) return;
-        foreach (Person p in list) if (p.t != null) Destroy(p.t.gameObject);
+        foreach (Person p in list)
+        {
+            Release(p);
+            if (p.t != null) Destroy(p.t.gameObject);
+        }
         byPiece.Remove(key);
     }
 
-    void Show(Person p, TvCityShapes.Act act, int frame)
+    void Show(Person p, TvCityShapes.Act act, float cycles)
     {
+        if (p.live != null) { Move(p.live, p, act, cycles); return; }
+        int frame = Frame(cycles);
         int shown = ((int)act * TvCityShapes.Frames + frame) * Levels.Length + p.level;
         if (p.shown == shown) return;
         // The level for the distance or, until that is made, a simpler one of the same pose
@@ -266,6 +274,267 @@ public class RunPeople : MonoBehaviour
         if (mesh == null) return;     // not made yet: the pose shown stays (none at first: not drawn)
         p.shown = shown - p.level + level - 1;
         p.filter.sharedMesh = mesh;
+    }
+
+    // ---- The ones nearest the runner move smoothly (2026-12-23, Anders: clapping, waving and filming looked odd) ----
+    // Eight still pictures a loop are fine from afar but jerky close by. The nearest few are bodies on bones instead, as
+    // the runners are: posed every frame, going softly from one thing they do to the next, never quite repeating a loop.
+
+    const int MostLive = 12;
+    const float LiveReach = 20f, LiveLeave = 24f;    // metres: becomes one within, stops being one beyond
+    const float Blend = 0.4f;                        // seconds from one act to the next
+
+    // A look's body on bones, shared by everyone with that look
+    class Model
+    {
+        public TvHuman.Body body;
+        public volatile bool ready;     // the slow part, done on a background thread
+        public Mesh near, mid;
+        public Matrix4x4[] bind;
+    }
+
+    class Live
+    {
+        public GameObject root;
+        public readonly Transform[] bones = new Transform[TvHuman.BoneCount];
+        public SkinnedMeshRenderer skin;
+        public Model model;
+        public Transform thing;         // the phone or flag in the hand
+        public MeshFilter thingMesh;
+        public TvHuman.Rig from, rig;   // the pose it left, and the one shown
+        public TvCityShapes.Act act;
+        public float since;             // when it began this act
+        public bool begun, holds, phone;
+        public Vector3 heldFrom, held;
+        public Quaternion heldTurnFrom, heldTurn;
+    }
+
+    readonly Dictionary<int, Model> models = new Dictionary<int, Model>();
+    readonly Stack<Live> spare = new Stack<Live>();
+    readonly List<Person> nearest = new List<Person>();
+    readonly List<Person> alive = new List<Person>();
+    Mesh phoneMesh, flagMesh;
+
+    static bool Seen(Person p) => p.live != null ? p.live.skin.isVisible : p.renderer.isVisible;
+
+    float Far2(Person p)
+    {
+        Vector3 at = p.t.position;
+        float dx = player.x - at.x, dz = player.z - at.z;
+        return dx * dx + dz * dz;
+    }
+
+    void ChooseLive()
+    {
+        for (int i = alive.Count - 1; i >= 0; i--)
+        {
+            Person p = alive[i];
+            if (p.t == null || p.live == null) { alive.RemoveAt(i); continue; }
+            if (Far2(p) > LiveLeave * LiveLeave) Release(p);
+        }
+        nearest.Clear();
+        foreach (List<Person> list in byPiece.Values)
+            foreach (Person p in list)
+                if (p.live == null && p.t != null && p.shown >= 0 && Far2(p) < LiveReach * LiveReach) nearest.Add(p);
+        if (nearest.Count == 0) return;
+        nearest.Sort((a, b) => Far2(a).CompareTo(Far2(b)));
+        foreach (Person p in nearest)
+        {
+            if (alive.Count >= MostLive)
+            {
+                // Full: takes the place of the furthest one, when clearly nearer
+                Person last = alive[0];
+                foreach (Person q in alive) if (Far2(q) > Far2(last)) last = q;
+                if (Far2(p) > Far2(last) * 0.6f) return;
+                Release(last);
+            }
+            Model m = ModelOf(p);
+            if (m == null) continue;    // being made
+            Enliven(p, m);
+            return;                     // one at a time
+        }
+    }
+
+    Model ModelOf(Person p)
+    {
+        bool child = p.kind == 2;
+        int key = p.look * 2 + (child ? 1 : 0), look = p.look;
+        if (!models.TryGetValue(key, out Model m))
+        {
+            models[key] = m = new Model();
+            Model making = m;
+            Task.Run(() =>
+            {
+                try
+                {
+                    making.body = TvCityShapes.TownBody(look, child, false);
+                    making.body.Skin(Levels[0]);
+                    making.body.Skin(Levels[1]);
+                    making.ready = true;
+                }
+                catch (Exception e) { Debug.LogWarning("RunPeople: " + e.Message); }
+            });
+        }
+        if (!m.ready) return null;
+        if (m.near == null)
+        {
+            m.bind = new Matrix4x4[TvHuman.BoneCount];
+            for (int b = 0; b < m.bind.Length; b++)
+            {
+                TvHuman.Frame f = m.body.restFrames[b];
+                m.bind[b] = Matrix4x4.TRS(V(f.o), Turn(f), Vector3.one).inverse;
+            }
+            m.near = TvPeopleMaterial.Skinned(m.body, Levels[0], m.bind);
+            m.mid = TvPeopleMaterial.Skinned(m.body, Levels[1], m.bind);
+        }
+        return m;
+    }
+
+    static Vector3 V(V3 v) => new Vector3(v.x, v.y, v.z);
+    static Quaternion Turn(TvHuman.Frame f) => Quaternion.LookRotation(V(f.z), V(f.y));
+
+    Live NewLive()
+    {
+        var l = new Live { root = new GameObject("Live person") };
+        for (int b = 0; b < l.bones.Length; b++)
+        {
+            l.bones[b] = new GameObject("Bone " + b).transform;
+            l.bones[b].SetParent(l.root.transform, false);
+        }
+        var body = new GameObject("Body");
+        body.transform.SetParent(l.root.transform, false);
+        l.skin = body.AddComponent<SkinnedMeshRenderer>();
+        l.skin.bones = l.bones;
+        l.skin.rootBone = l.bones[TvHuman.Pelvis];
+        l.skin.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.6f, 2.4f));
+        l.skin.quality = SkinQuality.Bone2;
+        Plain(l.skin);
+        if (phoneMesh == null)
+        {
+            phoneMesh = ThingMesh(true);
+            flagMesh = ThingMesh(false);
+        }
+        var thing = new GameObject("Held");
+        l.thing = thing.transform;
+        l.thing.SetParent(l.root.transform, false);
+        l.thingMesh = thing.AddComponent<MeshFilter>();
+        Plain(thing.AddComponent<MeshRenderer>());
+        return l;
+    }
+
+    Mesh ThingMesh(bool phone)
+    {
+        var none = new TvPeopleShape { positions = new float[0], normals = new float[0], colors = new byte[0], uvs = new float[0], tints = new float[0], triangles = new int[0] };
+        Mesh mesh = TvPeopleMaterial.ToMesh(new TvPeopleMaterial.Arrays(none.With(TvCityShapes.HeldShape(new TvRandom(3), phone, false))), phone ? "Phone" : "Flag");
+        mesh.UploadMeshData(true);
+        return mesh;
+    }
+
+    void Plain(Renderer r)
+    {
+        r.sharedMaterial = material;
+        r.shadowCastingMode = ShadowCastingMode.Off;
+        r.receiveShadows = shadows;
+        r.lightProbeUsage = LightProbeUsage.Off;
+        r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+        r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+    }
+
+    void Enliven(Person p, Model m)
+    {
+        Live l = spare.Count > 0 ? spare.Pop() : NewLive();
+        l.model = m;
+        l.root.layer = p.t.gameObject.layer;
+        l.root.transform.SetParent(p.t, false);
+        l.root.transform.localPosition = Vector3.zero;
+        l.root.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);   // the town's shapes face -z
+        l.skin.sharedMesh = p.level == 0 ? m.near : m.mid;
+        l.begun = l.holds = false;
+        l.thing.gameObject.SetActive(false);
+        // It starts in the pose that was shown
+        int shown = p.shown / Levels.Length;
+        var act = (TvCityShapes.Act)(shown / TvCityShapes.Frames);
+        p.live = l;
+        p.face = 0f;
+        Move(l, p, act, shown % TvCityShapes.Frames / (float)TvCityShapes.Frames);
+        l.root.SetActive(true);
+        p.renderer.forceRenderingOff = true;
+        alive.Add(p);
+    }
+
+    void Release(Person p)
+    {
+        if (p.live == null) return;
+        Live l = p.live;
+        p.live = null;
+        alive.Remove(p);
+        if (p.t != null) p.renderer.forceRenderingOff = false;
+        if (l.root == null) return;     // went with its piece of the world
+        l.root.SetActive(false);
+        l.root.transform.SetParent(transform, false);
+        spare.Push(l);
+    }
+
+    // One frame of a live person: the act's pose now, on the way from the last act's
+    void Move(Live l, Person p, TvCityShapes.Act act, float cycles)
+    {
+        float time = Time.time;
+        Mesh mesh = p.level == 0 ? l.model.near : l.model.mid;
+        if (l.skin.sharedMesh != mesh) l.skin.sharedMesh = mesh;
+        if (!l.begun || act != l.act)
+        {
+            l.from = l.begun ? l.rig : null;
+            l.heldFrom = l.held;
+            l.heldTurnFrom = l.heldTurn;
+            l.act = act;
+            l.since = time;
+        }
+        TvCityShapes.Joints j = TvCityShapes.Move(act, cycles, p.look, time + p.phase + 1f);
+        // The head follows the runner, as far as a neck turns
+        if (act != TvCityShapes.Act.Phone)
+        {
+            Vector3 at = p.t.position;
+            float dx = player.x - at.x, dz = player.z - at.z, off = Mathf.DeltaAngle(p.turned * Mathf.Rad2Deg, Mathf.Atan2(-dx, -dz) * Mathf.Rad2Deg) * Mathf.Deg2Rad;
+            float want = dx * dx + dz * dz < 14f * 14f && Mathf.Abs(off) < 1.9f ? Mathf.Clamp(off, -0.95f, 0.95f) : 0f;
+            p.face = Mathf.Lerp(p.face, want, Mathf.Clamp01(Time.deltaTime * 5f));
+            j.headYaw = Mathf.Lerp(j.headYaw, p.face, Mathf.Clamp01(Mathf.Abs(p.face) * 3f));
+        }
+        TvHuman.Rig rig = TvCityShapes.TownRig(l.model.body, j);
+        float k = l.from == null ? 1f : Mathf.Clamp01((time - l.since) / Blend);
+        k = k * k * (3f - 2f * k);
+        if (k < 1f) rig = TvCityShapes.Between(l.from, rig, k);
+        else l.from = null;
+        l.rig = rig;
+        l.begun = true;
+        TvHuman.Frame[] frames = TvHuman.Frames(rig);
+        for (int b = 0; b < frames.Length; b++)
+        {
+            l.bones[b].localPosition = V(frames[b].o);
+            l.bones[b].localRotation = Turn(frames[b]);
+        }
+
+        bool holds = j.phone || j.flag;
+        if (l.holds != holds) l.thing.gameObject.SetActive(holds);
+        if (holds)
+        {
+            Mesh thing = j.phone ? phoneMesh : flagMesh;
+            if (l.thingMesh.sharedMesh != thing) l.thingMesh.sharedMesh = thing;
+            TvHuman.Frame f = TvCityShapes.HeldAt(rig, j);
+            Vector3 at = V(f.o);
+            Quaternion turn = Turn(f);
+            if (j.film) turn *= Quaternion.Euler(0f, 0f, 90f);       // held lying down to film
+            if (k < 1f && l.holds && l.phone == j.phone)
+            {
+                at = Vector3.Lerp(l.heldFrom, at, k);
+                turn = Quaternion.Slerp(l.heldTurnFrom, turn, k);
+            }
+            l.held = at;
+            l.heldTurn = turn;
+            l.phone = j.phone;
+            l.thing.localPosition = at;
+            l.thing.localRotation = turn;
+        }
+        l.holds = holds;
     }
 
     // The level of detail at a distance (squared); a little further out than in, so nobody flickers at the border
@@ -296,6 +565,7 @@ public class RunPeople : MonoBehaviour
         float time = Time.time, dt = Time.deltaTime;
         frameNo++;
         bool drawCheck = frameNo % 10 == 0;
+        if (frameNo % 6 == 0) ChooseLive();
         foreach (List<Person> list in byPiece.Values)
         {
             foreach (Person p in list)
@@ -314,7 +584,7 @@ public class RunPeople : MonoBehaviour
                 if (p.resume) { p.resume = false; p.phase = p.hitWalked - time * WalkPace; }
                 if (d2 > AnimateReach * AnimateReach) continue;
                 // Not in the picture (behind the runner, or beside it): nobody sees them move (2026-11-26)
-                if (!p.renderer.isVisible && p.shown >= 0) continue;
+                if (!Seen(p) && p.shown >= 0) continue;
                 // Far ones move a third of the frames (each on its own frame, so the work is spread out)
                 if (d2 > NearEveryFrame * NearEveryFrame && (frameNo + p.index) % 3 != 0) continue;
                 if (p.kind == 1) Walk(p, time);
@@ -330,40 +600,45 @@ public class RunPeople : MonoBehaviour
         float want = p.yaw + Mathf.Sin(time * 0.4f + p.phase) * 0.25f;
         if (d2 < TurnReach * TurnReach) want = Mathf.Atan2(-dx, -dz);
         p.turned = Mathf.LerpAngle(p.turned * Mathf.Rad2Deg, want * Mathf.Rad2Deg, Mathf.Clamp01(dt * 4f)) * Mathf.Deg2Rad;
-        bool close = d2 < CheerReach * CheerReach;
+        // Not all of them start at the same moment
+        float cheer = CheerReach + (p.index * 7 + p.look * 3) % 6 - 2f;
+        bool close = d2 < cheer * cheer, phone = p.look % 4 == 3 && p.kind != 2;
         float lift = 0f;
         if (close && p.booer)
         {
             // Cupped hands, leaning into a long "Bu!" (the pose sways slowly)
-            Show(p, TvCityShapes.Act.Boo, Frame(time * 0.5f + p.phase));
+            Show(p, TvCityShapes.Act.Boo, time * 0.5f + p.phase);
             if (time - p.booAt > BooEvery)
             {
                 p.booAt = time + UnityEngine.Random.Range(0f, 0.8f);
                 Booing?.Invoke(Mathf.Sqrt(d2), p.kind == 2, (p.look & 1) == 0, VoiceOf(p));
             }
         }
+        else if (phone && d2 < FilmReach * FilmReach && !p.booer)
+        {
+            // The ones with a phone film the runner going by
+            Show(p, TvCityShapes.Act.Photo, time * 0.2f + p.phase);
+        }
         else if (!close)
         {
             // A slow loop of about five seconds
-            Show(p, p.look % 4 == 3 && p.kind != 2 ? TvCityShapes.Act.Phone : TvCityShapes.Act.Idle, Frame(time * 0.2f + p.phase));
+            Show(p, phone ? TvCityShapes.Act.Phone : TvCityShapes.Act.Idle, time * 0.2f + p.phase);
         }
         else if (p.kind == 2)
         {
             float cyc = time * 1.4f + p.phase;
-            Show(p, TvCityShapes.Act.Jump, Frame(cyc));
+            Show(p, TvCityShapes.Act.Jump, cyc);
             lift = 0.3f * Mathf.Max(0f, Mathf.Cos(cyc * 2f * Mathf.PI));
         }
         else
         {
+            // Each at their own pace (loops a second: one clap, one wave to and fro)
+            float own = 0.9f + 0.2f * (p.index * 0.37f % 1f);
             switch (p.look % 3)
             {
-                case 0:
-                    float cyc = time * 1.2f + p.phase;
-                    Show(p, TvCityShapes.Act.Cheer, Frame(cyc));
-                    lift = Mathf.Abs(Mathf.Sin(cyc * 2f * Mathf.PI)) * 0.07f;
-                    break;
-                case 1: Show(p, TvCityShapes.Act.Clap, Frame(time * 1.1f + p.phase)); break;
-                default: Show(p, TvCityShapes.Act.Wave, Frame(time * 1.0f + p.phase)); break;
+                case 0: Show(p, TvCityShapes.Act.Cheer, time * 1.05f * own + p.phase); break;
+                case 1: Show(p, TvCityShapes.Act.Clap, time * 3.1f * own + p.phase); break;
+                default: Show(p, TvCityShapes.Act.Wave, time * 1.5f * own + p.phase); break;
             }
         }
         Place(p, p.home, p.turned, lift);
@@ -379,14 +654,20 @@ public class RunPeople : MonoBehaviour
         // Facing: local -z along the street, the other way on the way back
         float fx = -Mathf.Sin(p.yaw), fz = -Mathf.Cos(p.yaw);
         Vector3 at = p.home + new Vector3(fx, 0f, fz) * s;
-        Show(p, TvCityShapes.Act.Walk, Frame(walked / Stride));
-        Place(p, at, back ? p.yaw + Mathf.PI : p.yaw, 0f);
+        // Turning round at the ends takes a moment
+        float way = back ? p.yaw + Mathf.PI : p.yaw;
+        p.turned = p.live == null ? way : Mathf.LerpAngle(p.turned * Mathf.Rad2Deg, way * Mathf.Rad2Deg, Mathf.Clamp01(Time.deltaTime * 6f)) * Mathf.Deg2Rad;
+        Show(p, TvCityShapes.Act.Walk, walked / Stride);
+        Place(p, at, p.turned, 0f);
     }
 
     void OnDestroy()
     {
         foreach (Mesh m in meshes.Values) if (m != null) Destroy(m);
         meshes.Clear();
+        foreach (Model m in models.Values) if (m.near != null) { Destroy(m.near); Destroy(m.mid); }
+        models.Clear();
+        if (phoneMesh != null) { Destroy(phoneMesh); Destroy(flagMesh); }
         if (material != null) Destroy(material);
     }
 
