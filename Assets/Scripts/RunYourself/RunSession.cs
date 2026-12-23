@@ -264,6 +264,7 @@ public partial class RunSession : MonoBehaviour
         sounds = RunSounds.Create(transform, RunSettings.Woman, UnityEngine.Random.Range(0, int.MaxValue));
         player = RunPlayer.Create(world, terrain, sounds, se, sn, yaw, UnityEngine.Random.Range(0, int.MaxValue));
         world.viewCamera = player.cam;
+        RunSmooth.Create(player.cam, world);
         player.transform.SetParent(transform, true);
         player.Moved = CheckPunch;
         // Online everyone runs at the same speed, so the mass start is fair and the replays line up
