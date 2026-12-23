@@ -173,7 +173,7 @@ public class SprintBarriers
     // even ones first, then the closest to even. Measured once; Next uses the same measure.
     readonly Dictionary<Vector2Int, LegState> measuredNext = new Dictionary<Vector2Int, LegState>();
     // mostMeters: a place whose way there is longer than this (round a lake, say) is left out.
-    public List<int> Order(List<Vector2Int> places, float mostMeters = float.MaxValue)
+    public List<int> Order(List<Vector2Int> places, float mostMeters = float.MaxValue, bool onlyEven = false)
     {
         measuredNext.Clear();
         var points = seqPoints;
@@ -186,7 +186,9 @@ public class SprintBarriers
         {
             LegState s = looks[i].state;
             measuredNext[places[i]] = s;
-            if (!s.blocked && s.meters <= mostMeters) ratios.Add((i, s.ratio));
+            if (s.blocked || s.meters > mostMeters || (onlyEven && !s.Fun(close))) continue;
+            // Among the even ones, really different ways come before two that run together, left/right before one-sided
+            ratios.Add((i, s.Fun(close) ? s.ratio - Quality(s) - (s.leftRight ? 0.5f : 0f) : s.ratio));
         }
         ratios.Sort((a, b) => a.ratio.CompareTo(b.ratio));
         var order = new List<int>();
@@ -339,7 +341,7 @@ public class SprintBarriers
     int MoveControls(List<Vector2Int> points, LegState[] state, List<Barrier> kept, bool dull)
     {
         if (PlaceOk == null) return 0;
-        if (laidCells <= 0f) laidCells = TotalCells(points);
+        if (laidCells <= 0f) laidCells = AskedMeters > 0f ? Mathf.Min(TotalCells(points), AskedMeters / cellMeters) : TotalCells(points);
         int all = 0;
         // Again while it helps: a control moved for one leg gives the next one new places to try
         for (int round = 0; round < MoveRounds; round++)
@@ -356,7 +358,8 @@ public class SprintBarriers
     // without any choice than for one with two dull ones
     const float LongerForChoice = 1.3f;
     const float LongerForDull = 1.12f;
-    float laidCells;                         // the course's straight length as it was laid
+    float laidCells;                         // the course's straight length as it was laid, or as asked for if that is shorter
+    public float AskedMeters;
     float mostCells;
 
     static float TotalCells(List<Vector2Int> points)
@@ -1647,6 +1650,17 @@ public class SprintBarriers
     void Search(Look look, Func<RouteChoice, bool> worth = null)
     {
         if (look.window == null) return;
+        RouteChoiceGenerator.Leg window = look.window;
+        try { SearchHere(look, worth); }
+        finally
+        {
+            window.Done();
+            look.window = null;
+        }
+    }
+
+    void SearchHere(Look look, Func<RouteChoice, bool> worth)
+    {
         DateTime t0 = DateTime.UtcNow;
         RouteChoice only = null;
         if (worth != null)
@@ -1661,7 +1675,6 @@ public class SprintBarriers
         catch (Exception) { made = null; }
         Answer(s, made, only, look);
         look.state = s;
-        look.window = null;
         measured[(look.from, look.to, look.ground)] = s;
         lock (measured)
         {
