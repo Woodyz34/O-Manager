@@ -200,7 +200,7 @@ public partial class TvWorldBuilder
         // A town's mown lawns (2026-12-23): far off only a few short sprigs a patch, the ground's own colour does the rest. The
         // standing pictures of the tall grass, cut low, lay on a lawn like dropped sticks
         f.lawnSet = new TvShape[4];
-        for (int k = 0; k < 4; k++) f.lawnSet[k] = LawnPatch(k, false, 0.72f, 18, 4);
+        for (int k = 0; k < 4; k++) f.lawnSet[k] = LawnPatch(k, false, 0.72f, 14, 3);
         f.grass = f.grassSet[0];
         f.dry = TvPlants.Tussock(561, 0.55f, 0.5f, few, 0.45f, TvAtlas.Grass, Tint(0.95f, 0.8f, 0.55f), Tint(1f, 0.92f, 0.72f));
         f.shortGrass = f.turfSet[0];
@@ -715,7 +715,7 @@ public partial class TvWorldBuilder
             Set(f.grassSet, 0.36f, 0.5f, (k, r, h) => TvUndergrowth.Grass(551 + k, full, r, h, 40, 0.006f, 0.35f, 0.55f, 1.1f, "#5a6e2c", "#9aa850", new[] { "#a8946a" }, 0.2f, 0.016f, 26, White));
             Set(f.meadowSet, 0.72f, 0.42f, (k, r, h) => TvUndergrowth.Grass(555 + k, full, r, h, 45, 0.005f, 1f, 0.3f, 0.8f, "#56702a", "#93ab4c", new[] { "#a8946a", "#cfae32", "#8a5a94" }, 0.25f, 0.014f, 80, White));
             Set(f.turfSet, 0.7f, 0.22f, (k, r, h) => TvUndergrowth.Grass(565 + k, full, r, h, 30, 0.005f, 1f, 0.4f, 1f, "#546b2a", "#8ba046", null, 0f, 0f, 105, Tint(0.92f, 0.96f, 0.9f)));
-            for (int k = 0; k < f.lawnSet.Length; k++) close[f.lawnSet[k]] = LawnPatch(k, full, 0.72f, full ? 230 : 260, full ? 110 : 90);
+            for (int k = 0; k < f.lawnSet.Length; k++) close[f.lawnSet[k]] = LawnPatch(k, full, 0.72f, full ? 230 : 190, full ? 110 : 60);
             Set(f.fernSet, 0.72f, 0.5f, (k, r, h) => TvUndergrowth.Fern(581 + k, full, k == 0 ? 9 : 10, k == 0 ? 0.8f : 0.65f, 0.17f, 0.95f, 0f, "#3f6a24", "#7ba33e"));
             Set(f.herbSet, 0.56f, 0.1f, (k, r, h) => TvUndergrowth.Herbs(591 + k, full, r, h, 60, 36, 0.024f, "#4c7a26", "#83aa46"));
             Set(f.mossSet, 0.56f, 0.09f, (k, r, h) => TvUndergrowth.Bush(595 + k, full, r, h, Mos, 120, 0.1f, 1.1f, 0f, Tint(0.9f, 0.92f, 0.85f)));

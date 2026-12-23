@@ -64,6 +64,55 @@ public static partial class TvCityShapes
         return shape;
     }
 
+    // The plants and stones along a garden's edge: 1 a shrub, 2 a flowering plant, 3 a big stone, 5 a thuja
+    public static TvShape GardenPlant(int seed, int what, int look)
+    {
+        TvShape Make(bool far)
+        {
+            var r = new TvRandom(seed);
+            var b = new TvShapeBuilder(r);
+            TvColor bloom = Blooms[look % Blooms.Length];
+            switch (what)
+            {
+                case 1:
+                {
+                    // leaves in several tufts round a middle, some in bloom (currant, rose, hydrangea, spirea)
+                    int tile = new[] { TvAtlas.BogShrub, TvAtlas.Raspberry, TvAtlas.Rowan, TvAtlas.BogShrub }[look % 4];
+                    TvColor low = new TvColor(135, 140, 125), top = new TvColor(232, 236, 222);
+                    b.Star(0f, -0.04f, 0f, far ? 2 : 4, 1.05f, 0.92f, 0.3f, tile, low, top, r.Value() * 3f, 0.05f);
+                    for (int i = 0; i < (far ? 0 : 5); i++)
+                    {
+                        float a = i * 1.2566f + r.Range(-0.3f, 0.3f), d = r.Range(0.2f, 0.32f);
+                        b.Star((float)Math.Cos(a) * d, -0.04f, (float)Math.Sin(a) * d, 2, r.Range(0.5f, 0.7f), r.Range(0.5f, 0.8f), 0.3f, tile, low, top.Shade(r.Range(0.85f, 1f)), r.Value() * 3f, 0.05f);
+                    }
+                    if (look % 2 == 0) FlowerBush(b, r, 0f, 0.05f, 0f, 0.42f, 0.78f, bloom, far ? 5 : 16);
+                    break;
+                }
+                case 2:
+                    FlowerBush(b, r, 0f, 0f, 0f, r.Range(0.18f, 0.25f), r.Range(0.28f, 0.5f), bloom, far ? 3 : 10);
+                    break;
+                case 3:
+                    b.Rock(r.Range(0.4f, 0.56f), r.Range(0.28f, 0.42f), r.Range(0.34f, 0.46f), 0.12f, far ? 0 : 1, 5 + look % 4, 0.3f, TvColor.Hex(look % 2 == 0 ? "#a5a29b" : "#97938c"), TvColor.Hex("#667a3a"), 0.08f, 0.15f, -0.35f, true, !far);
+                    break;
+                default:
+                    // a thuja: narrow, thick, a little uneven
+                    b.Cone(0.2f, 1.7f, 0f, far ? 5 : 8, TvColor.Hex("#1b3018"));
+                    for (int i = 0; i < 6; i++)
+                        for (int k = 0; k < (far ? 1 : 3); k++)
+                        {
+                            float a = i * 0.9f + k * 2.094f, d = far ? 0f : 0.24f - 0.034f * i;
+                            b.Star((float)Math.Cos(a) * d, i * 0.3f - 0.08f, (float)Math.Sin(a) * d, 2, (far ? 1.1f : 0.72f) - 0.08f * i, 0.72f, 0.1f, TvAtlas.SpruceSpray,
+                                   new TvColor(120, 145, 100).Shade(0.75f + 0.07f * i), new TvColor(190, 220, 150), a + r.Value(), 0.05f);
+                        }
+                    break;
+            }
+            return b.Done();
+        }
+        TvShape shape = Make(false);
+        shape.far = Make(true);
+        return shape;
+    }
+
     // Its foot goes a little down into the ground, for a lawn is never quite level
     public static TvShape GardenThing(int seed, Garden kind, int look)
     {
