@@ -198,13 +198,13 @@ public static partial class TvCityShapes
         var own = new Random(l * 7919 + (child ? 31 : 7));
         lk.sleeves = l % 3 == 2 ? 1 : 2;
         lk.leather = !child && l % 4 == 2;
-        // A jacket over a shirt, a striped shirt, a jumper or a plain top with other sleeves; a T-shirt
+        // A jacket over a shirt, a striped shirt, a jumper or a plain top with other sleeves; a T-shirt (a jacket does not go with a skirt: they grow into each other)
+        bool skirt = female && !sit && !child && l % 3 == 0;
         int kind = own.Next(100);
-        lk.topPiece = lk.sleeves == 1 ? "tee" : child || kind < 45 ? "shirt" : kind < 75 ? "jacket" : "buttoned";
+        lk.topPiece = lk.sleeves == 1 ? "tee" : child || skirt || kind < 45 ? "shirt" : kind < 75 ? "jacket" : "buttoned";
         lk.design = child ? own.Next(5) : own.Next(100) < 60 ? 0 : 4;
         lk.top2 = lk.topPiece == "buttoned" ? lk.top.Lerp(TvColor.Hex("#f2efe8"), 0.6f) : own.Next(2) == 0 ? lk.top.Shade(0.6f) : lk.top.Lerp(TvColor.Hex("#f2efe8"), 0.7f);
         if (lk.topPiece == "jacket") lk.top = new[] { TvColor.Hex("#4a5240"), TvColor.Hex("#2f3a4c"), TvColor.Hex("#5b4b3c"), TvColor.Hex("#6e2f2c"), TvColor.Hex("#3a3b3e") }[own.Next(5)];
-        bool skirt = female && !sit && !child && l % 3 == 0;
         lk.legs = skirt ? 2 : (l % 7 == 3 && !female ? 1 : 0);
         if (skirt) { lk.skirt = Clothes[(l * 3 + 4) % Clothes.Length].Shade(0.9f); lk.bottom = TvColor.Hex("#2a2a30"); }
         lk.sock = own.Next(2) == 0 ? TvColor.Hex("#e8e6e0") : TvColor.Hex("#2b2e36");
