@@ -178,7 +178,7 @@ public class TvUndergrowth
     // Grass, sedge, reed: blades. spread: how much of the patch the roots cover (0.2 a tussock, 1 a lawn); heads: seed heads
     // or flowers on some of the stems
     public static TvShape Grass(int seed, bool full, float radius, float height, int blades, float wide, float spread, float lean, float bend, string low, string high,
-                                string[] heads = null, float share = 0f, float headSize = 0.02f, int tufts = 0, TvColor tint = default)
+                                string[] heads = null, float share = 0f, float headSize = 0.02f, int tufts = 0, TvColor tint = default, float foot = 0.5f)
     {
         var p = new TvUndergrowth(seed, full, radius, height);
         TvRandom r = p.r;
@@ -190,7 +190,7 @@ public class TvUndergrowth
             p.Spot(i, many, out float x, out float z, out float away);
             float a = (float)Math.Atan2(z, x) + r.Range(-0.9f, 0.9f), out_ = lean * (spread < 0.6f ? 1.6f : 0.8f) * away * r.Range(0.5f, 1.2f);
             float size = (spread > 0.6f ? p.Top(x, z, away * 0.6f, seed) * 1.15f : height * 1.1f) * r.Range(0.8f, 1.2f) * (full ? 1f : 1.15f), shade = r.Range(0.82f, 1.1f);
-            p.Twig(Sprig.Grass, x * spread, -0.015f, z * spread, Cos(a) * out_, 1f, Sin(a) * out_, size, r.Range(0f, 3.1416f), tint.Shade(0.5f * shade), tint.Shade(shade));
+            p.Twig(Sprig.Grass, x * spread, -0.015f, z * spread, Cos(a) * out_, 1f, Sin(a) * out_, size, r.Range(0f, 3.1416f), tint.Shade(foot * shade), tint.Shade(shade));
         }
         int n = full ? blades : blades * 2 / 5;
         for (int i = 0; i < n; i++)
@@ -200,7 +200,7 @@ public class TvUndergrowth
             x *= spread; z *= spread;
             float tall = height * (spread > 0.6f ? 0.5f + 0.55f * TvRandom.Noise(x * 3.7f + seed * 2.3f, z * 3.7f + 5f) : 0.72f) + height * r.Range(-0.12f, 0.3f);
             float shade = r.Range(0.8f, 1.12f);
-            TvColor lo = c0.Shade(0.5f), hi = c0.Lerp(c1, r.Range(0.3f, 1f)).Shade(shade);
+            TvColor lo = c0.Shade(foot), hi = c0.Lerp(c1, r.Range(0.3f, 1f)).Shade(shade);
             bool head = heads != null && r.Value() < share;
             float l = lean * (0.25f + away) * r.Range(0.6f, 1.2f), be = head ? bend * 0.25f : bend * r.Range(0.5f, 1.3f);
             if (head) { tall *= 1.25f; l *= 0.5f; }

@@ -729,6 +729,7 @@ public partial class TvWorldBuilder
         pavedCorner = null;
         roofTops.Clear();
         paveLevel = null;
+        pavedSide = null;
         eDist = eLvl = wLvl = pDist = pLvl = null;
         eId = null;
         eCell = null;
@@ -845,6 +846,7 @@ public partial class TvWorldBuilder
         pavedCorner = null;
         roofTops.Clear();
         paveLevel = null;
+        pavedSide = null;
         eDist = eLvl = wLvl = pDist = pLvl = null;
         eId = null;
         eCell = null;
@@ -1850,7 +1852,7 @@ public partial class TvWorldBuilder
     }
 
     // (open ground in a town: grass a little longer and drier than a garden's, 2026-12-23)
-    static readonly TvColor TownGrass = TvColor.Hex("#7a7c45");
+    static readonly TvColor TownGrass = TvColor.Hex("#6d7b41");
     static readonly TvColor Open = TvColor.Hex("#86884a"), OpenGreen = TvColor.Hex("#6f8a42"), Rough = TvColor.Hex("#4f4530"),
         RoughGreen = TvColor.Hex("#4a5630"), LightGreen = TvColor.Hex("#48642f"), MidGreen = TvColor.Hex("#3a5428"), DarkGreen = TvColor.Hex("#2f4722"),
         Field = TvColor.Hex("#b8a85a"), Field2 = TvColor.Hex("#a39a50"), Water = TvColor.Hex("#4c6a7c"), WaterDeep = TvColor.Hex("#3c5566"),
@@ -4165,12 +4167,22 @@ public partial class TvWorldBuilder
             if (!Inside(x, z, 2f)) continue;
             byte cell = CellAt(x, z);
             int kind = Base(cell);
+            // (a town's street ends where its edge is drawn, not where the map's square cells do: else a strip of the lawn
+            // along it stayed bare)
+            if (input.town != null && kind == WorldCell.Paved && PavedSide(x, z) < -0.05f) kind = WorldCell.Open;
             if (kind == WorldCell.Water || kind == WorldCell.BareRock || kind == WorldCell.Paved || kind == WorldCell.Building
                 || kind == WorldCell.Sand || kind == WorldCell.Cultivated) continue;
             // Right up to a path's edge, only low there
             float verge = Verge(x, z);
+            // (a lawn grows right up to its street: there the paving itself says where it ends, below, not the middle line of a
+            // path the map draws in it; only where that is trodden earth the grass stays off)
+            if (input.town != null && verge < 1.3f && (kind == WorldCell.Open || kind == WorldCell.OpenTrees || kind == WorldCell.Plot))
+            {
+                int ti = (int)Math.Round(x) + R, tj = (int)Math.Round(z) + R;
+                if (ti >= 0 && tj >= 0 && ti < N && tj < N && trackBlend[tj * N + ti] < 0.05f) verge = 1.3f;
+            }
             if (verge < -0.3f) continue;
-            if (input.town != null && TownBare(x, z)) continue;
+            if (input.town != null && TownBare(x, z, 0.05f)) continue;
             float cx = x - world.camX, cz = z - world.camZ;
             if (cx * cx + cz * cz < 6.25f) continue;   // nothing in front of the TV camera's lens
             int gi = (int)Math.Round(x) + R, gj = (int)Math.Round(z) + R;
@@ -4182,6 +4194,7 @@ public partial class TvWorldBuilder
             float rough = TvRandom.Patches((x + ox) * 0.07f + 20f, (z + oz) * 0.07f + 11f) + amount + ((cell & WorldCell.Undergrowth) != 0 ? 0.3f : 0f);
             TvShape shape;
             float s, tint;
+            bool lawn = false;
             bool under = false;            // thin above: something low under it too
             // How high it stands here: slow swells of some metres and smaller ones in them
             float level = 0.6f * TvRandom.Patches((x + ox) * 0.11f + 51f, (z + oz) * 0.11f + 23f) + 0.4f * TvRandom.Patches((x + ox) * 0.45f + 7f, (z + oz) * 0.45f + 37f);
@@ -4196,9 +4209,10 @@ public partial class TvWorldBuilder
                 else if (marsh) shape = damp < 0.55f ? (r < 0.6f ? One(flora.sedgeSet) : r < 0.85f ? tuftSedge : One(flora.grassSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.55f ? One(flora.bogSet) : r < 0.75f ? One(flora.crowSet) : tuftSedge;
                 else shape = r < 0.07f ? tuftFlowers : r < 0.073f && kind != WorldCell.Plot ? tuftJuniper : r < 0.55f ? One(flora.turfSet) : r < 0.88f ? One(flora.meadowSet) : One(flora.grassSet);
                 // A town's lawns: short grass (a forest map's built-up areas too)
-                if (open && !marsh && (input.town != null || input.suburbs != null && input.suburbs.Has(input.centerE + x, input.centerN + z))) { if (shape != tuftFlowers) shape = One(flora.turfSet); high *= 0.6f; }
+                if (open && !marsh && (input.town != null || input.suburbs != null && input.suburbs.Has(input.centerE + x, input.centerN + z))) { lawn = true; shape = One(flora.lawnSet); }
                 s = Rr(0.75f, 1.35f);
                 tint = Rr(0.8f, 1.1f);
+                if (lawn) { s = Rr(0.95f, 1.1f); if (input.town != null) s = Math.Min(s, Math.Max(0.2f, (0.1f - PavedSide(x, z)) / 0.75f)); tint = Rr(0.94f, 1.04f); high = Rr(0.85f, 1.15f) * (0.8f + 0.4f * more); }
                 if (shape == tuftJuniper) { s = Rr(0.6f, 1.3f); tint = Rr(0.8f, 1f); }
             }
             else if (roughOpen)
@@ -4281,7 +4295,7 @@ public partial class TvWorldBuilder
                 {
                     float ex = x + Rr(-0.5f, 0.5f) * step, ez = z + Rr(-0.5f, 0.5f) * step;
                     if (Verge(ex, ez) < -0.35f || !Inside(ex, ez, 2f)) continue;
-                    AddTuft(TuftIndex(open || marsh || random.Value() < 0.4f ? One(flora.turfSet) : random.Value() < 0.6f ? One(flora.mossSet) : One(flora.herbSet)), ex, H(ex, ez) - 0.02f, ez, Rr(0.5f, 0.75f),
+                    AddTuft(TuftIndex(lawn ? One(flora.lawnSet) : open || marsh || random.Value() < 0.4f ? One(flora.turfSet) : random.Value() < 0.6f ? One(flora.mossSet) : One(flora.herbSet)), ex, H(ex, ez) - 0.02f, ez, Rr(0.5f, 0.75f),
                             Rr(0f, 6.283f), tint * Rr(0.9f, 1.05f), (H(ex + 0.4f, ez) - H(ex - 0.4f, ez)) / 0.8f, (H(ex, ez + 0.4f) - H(ex, ez - 0.4f)) / 0.8f, Rr(0.6f, 0.9f));
                 }
             if (under && verge > 1f && world.tuftRecords != null)
@@ -4289,7 +4303,7 @@ public partial class TvWorldBuilder
             // At a path's edge small and low, whatever grows there
             if (verge < 0.75f)
             {
-                if (shape != tuftDry) shape = roughOpen || open ? One(flora.turfSet) : random.Value() < 0.5f ? One(flora.mossSet) : random.Value() < 0.5f ? One(flora.lingonSet) : One(flora.turfSet);
+                if (shape != tuftDry) shape = lawn ? One(flora.lawnSet) : roughOpen || open ? One(flora.turfSet) : random.Value() < 0.5f ? One(flora.mossSet) : random.Value() < 0.5f ? One(flora.lingonSet) : One(flora.turfSet);
                 s = 0.5f + 0.4f * Math.Max(0f, verge);
                 high = Math.Min(high, 0.9f);
             }

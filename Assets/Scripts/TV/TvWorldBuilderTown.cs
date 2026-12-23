@@ -193,7 +193,8 @@ public partial class TvWorldBuilder
 
     // Town ground where no plant, moss cushion or litter belongs (2026-11-25, Anders: bushes on the stairs and on the
     // asphalt): stairs, bridge decks, tunnels, basins and paving
-    bool TownBare(float x, float z)
+    // (edge: how near the paving's drawn edge something may stand)
+    bool TownBare(float x, float z, float edge = 0.25f)
     {
         if (input.town == null) return false;
         TownLines();
@@ -201,7 +202,24 @@ public partial class TvWorldBuilder
         if (TownLineDist(x, z, 1) < 3f || TownLineDist(x, z, 2) < 3f) return true;
         if (OnSunkWay(x, z, 0.5f)) return true;
         if (InPool(x, z, 1f) != null) return true;
-        return PavedWeight(x, z) > 0.3f;
+        return PavedSide(x, z) > -edge;
+    }
+
+    float[] pavedSide;                  // PavedSide at the ground's corners, worked out as they are asked for (NaN: not yet)
+
+    // How far inside the paving a place is, by the edge that is drawn (Ground's paveLevel; metres, below 0 outside)
+    float PavedSide(float x, float z)
+    {
+        int i = Math.Max(0, Math.Min(N - 2, (int)Math.Floor(x) + R)), j = Math.Max(0, Math.Min(N - 2, (int)Math.Floor(z) + R));
+        float fx = Math.Max(0f, Math.Min(1f, x + R - i)), fz = Math.Max(0f, Math.Min(1f, z + R - j));
+        if (pavedSide == null) { pavedSide = new float[N * N]; for (int k = 0; k < pavedSide.Length; k++) pavedSide[k] = float.NaN; }
+        float At(int k)
+        {
+            if (float.IsNaN(pavedSide[k])) pavedSide[k] = pDist != null && pDist[k] < EdgeReach ? pLvl[k] : (PavedWeight(k % N - R, k / N - R) - 0.42f) * 2.5f;
+            return pavedSide[k];
+        }
+        int a = j * N + i;
+        return (At(a) * (1f - fx) + At(a + 1) * fx) * (1f - fz) + (At(a + N) * (1f - fx) + At(a + N + 1) * fx) * fz;
     }
 
     // Inside the outline of a canopy (a roof on posts, or a passage under a house)

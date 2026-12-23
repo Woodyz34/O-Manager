@@ -394,6 +394,7 @@ public class RunWorld : MonoBehaviour
         TvWorldView.SharpBark(atlasMaterial, quality >= 2);
         atlasMaterial.SetFloat("_BumpFar", look.reliefFar);
         groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
+        groundMaterial.SetFloat("_Lawn", data.town != null ? 1f : 0f);
         surfaceGrain = atlasMaterial.GetFloat("_Surface");
         if (quality == 0) atlasMaterial.SetFloat("_Surface", 0f);
         if (data.town != null)
