@@ -2834,28 +2834,51 @@ public partial class TvWorldBuilder
     List<List<(float x, float z)>> Parts(List<(float x, float z)> pts)
     {
         var parts = new List<List<(float, float)>>();
-        float c2 = layer.cell * 1.1f;
-        // The cells left, as a chain from the last to the first (index + 1; 0: the end): taking one out moves nothing
         int n = pts.Count;
-        var before = new int[n + 1];
-        for (int j = 1; j <= n; j++) before[j] = j - 1;
-        int last = n;
-        while (last > 0)
+        if (n == 0) return parts;
+        // Which cell is where (index + 1; 0: none, or already in a part)
+        double cell = layer.cell;
+        var ci = new int[n];
+        var cj = new int[n];
+        int i0 = int.MaxValue, j0 = int.MaxValue, i1 = int.MinValue, j1 = int.MinValue;
+        for (int k = 0; k < n; k++)
         {
-            var part = new List<(float x, float z)> { pts[last - 1] };
-            last = before[last];
-            for (int i = 0; i < part.Count && last > 0; i++)
+            ci[k] = (int)Math.Floor((pts[k].x + input.centerE - layer.minE) / cell);
+            cj[k] = (int)Math.Floor((pts[k].z + input.centerN - layer.minN) / cell);
+            i0 = Math.Min(i0, ci[k]); i1 = Math.Max(i1, ci[k]);
+            j0 = Math.Min(j0, cj[k]); j1 = Math.Max(j1, cj[k]);
+        }
+        int w = i1 - i0 + 3;            // (with a border of nothing)
+        var at = new int[w * (j1 - j0 + 3)];
+        int Place(int k) => (cj[k] - j0 + 1) * w + ci[k] - i0 + 1;
+        for (int k = 0; k < n; k++) at[Place(k)] = k + 1;
+        var line = new List<int>();
+        Span<int> round = stackalloc int[4];
+        for (int last = n - 1; last >= 0; last--)
+        {
+            int start = Place(last);
+            if (at[start] != last + 1) continue;
+            at[start] = 0;
+            line.Clear();
+            line.Add(last);
+            var part = new List<(float x, float z)> { pts[last] };
+            for (int i = 0; i < line.Count; i++)
             {
-                (float x, float z) = part[i];
-                for (int j = last, after = 0; j > 0; j = before[j])
+                int here = Place(line[i]), found = 0;
+                for (int d = 0; d < 4; d++)
                 {
-                    var p = pts[j - 1];
-                    if (Math.Abs(p.x - x) + Math.Abs(p.z - z) <= c2)
-                    {
-                        part.Add(p);
-                        if (after > 0) before[after] = before[j]; else last = before[j];
-                    }
-                    else after = j;
+                    int q = here + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? w : -w);
+                    if (at[q] == 0) continue;
+                    // (the last of the list first)
+                    int f = found++;
+                    for (; f > 0 && round[f - 1] < at[q]; f--) round[f] = round[f - 1];
+                    round[f] = at[q];
+                    at[q] = 0;
+                }
+                for (int f = 0; f < found; f++)
+                {
+                    line.Add(round[f] - 1);
+                    part.Add(pts[round[f] - 1]);
                 }
             }
             parts.Add(part);
