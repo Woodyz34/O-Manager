@@ -1,4 +1,4 @@
-# Poäng 2026-11-23
+# Poäng 2026-12-23
 
 Grupper (klass/bana per lopp): 383, justerade: 369, ojusterade: 14. Varv: 106.
 Löpare: 3440, med betyg: 3014, synliga i spelet: 985 (582 herrar, 403 damer). Frysta kort (inte längre med i paketen): 0.
