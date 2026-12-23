@@ -13,6 +13,7 @@ public class GridSteps
     public readonly int rows, cols;
     readonly byte[] blocked;                                   // per cell, bit d = the step in direction d is blocked
     readonly Dictionary<int, Vector2> offsets;                 // cell -> where in it the runner stands (cells from the middle)
+    readonly ulong[] hasOffset;                                // a bit per cell: it is in offsets (most are not)
 
     GridSteps(int rows, int cols, byte[] blocked, Dictionary<int, Vector2> offsets)
     {
@@ -20,6 +21,9 @@ public class GridSteps
         this.cols = cols;
         this.blocked = blocked;
         this.offsets = offsets;
+        hasOffset = new ulong[(rows * cols + 63) / 64];
+        foreach (int cell in offsets.Keys)
+            if (cell >= 0 && cell < rows * cols) hasOffset[cell >> 6] |= 1UL << (cell & 63);
     }
 
     // ---- Cells cut into pieces (MapImport.StepWalls, 2026-12-10) ----
@@ -130,8 +134,8 @@ public class GridSteps
     // own spot when it can, else the spot of one of its pieces). Cells where nothing fits get their own spot.
     public List<int> NodesAlong(List<Vector2Int> path)
     {
-        var result = new List<int>(path.Count);
-        if (path == null) return result;
+        var result = new List<int>();
+        if (path == null || path.Count == 0) return result;
         if (!HasPieces)
         {
             foreach (Vector2Int p in path) result.Add(p.y * cols + p.x);
@@ -195,6 +199,9 @@ public class GridSteps
         return (blocked[y * cols + x] & (1 << Direction(dx, dy))) != 0;
     }
 
+    // All eight steps from (x, y) at once: bit d (Direction) = blocked
+    public int BlockedSteps(int x, int y) => x < 0 || y < 0 || x >= cols || y >= rows ? 0 : blocked[y * cols + x];
+
     public bool Blocked(Vector2Int from, Vector2Int to) => Blocked(from.x, from.y, to.x - from.x, to.y - from.y);
 
     // Opens the step from (x, y) by (dx, dy) both ways: a tunnel or a bridge through the wall (Tunnels, when the grid
@@ -218,11 +225,91 @@ public class GridSteps
         blocked[ty * cols + tx] |= (byte)(1 << Direction(-dx, -dy));
     }
 
+    // Closes every step that crosses the line from a to b (in cells; a cell spans x .. x + 1): a wall the import left
+    // open by mistake (WallLines.CloseCorners)
+    public void BlockAcross(Vector2 a, Vector2 b)
+    {
+        foreach (int cell in Round(a, b))
+        {
+            int x = cell % cols, y = cell / cols;
+            Vector2 at = SpotOf(cell);
+            for (int d = 0; d < 8; d++)
+            {
+                int nx = x + StepX[d], ny = y + StepY[d];
+                if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+                if (WallLines.Cross(at, SpotOf(ny * cols + nx), a, b, out _)) Block(x, y, StepX[d], StepY[d]);
+            }
+            // The spots of a cell's other pieces: a link is taken away by letting it lead back to its own spot
+            foreach (int e in ExtrasIn(cell))
+            {
+                ExtraLinks(e, out int[] to, out int from, out int until);
+                for (int i = from; i < until; i++)
+                {
+                    int other = to[i];
+                    if (other == e || !WallLines.Cross(SpotOf(e), SpotOf(other), a, b, out _)) continue;
+                    to[i] = e;
+                    if (IsExtra(other))
+                    {
+                        ExtraLinks(other, out _, out int back, out int end);
+                        for (int j = back; j < end; j++) if (to[j] == e) to[j] = other;
+                    }
+                    else if (extrasBeside.TryGetValue(other, out int[] beside)) extrasBeside[other] = System.Array.FindAll(beside, n => n != e);
+                }
+            }
+        }
+    }
+
+    // Whether any step that is allowed crosses the line from a to b
+    public bool AnyStepAcross(Vector2 a, Vector2 b, float[,] speed)
+    {
+        // Asked for every half metre of wall on the map (400 000 times on Oslo) while a race loads: the steps whose cells
+        // lie clear of the line are left out before anything is worked out. Reads only, so any thread may ask.
+        float loX = Mathf.Min(a.x, b.x) - BoxMargin, hiX = Mathf.Max(a.x, b.x) + BoxMargin;
+        float loY = Mathf.Min(a.y, b.y) - BoxMargin, hiY = Mathf.Max(a.y, b.y) + BoxMargin;
+        RoundBox(a, b, out int x0, out int x1, out int y0, out int y1);
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                int cell = y * cols + x;
+                if (speed[y, x] <= 0.01f) continue;
+                Vector2 at = default;
+                bool known = false;
+                for (int d = 0; d < 4; d++)      // (the other four are the same steps the other way)
+                {
+                    int nx = x + StepX[d], ny = y + StepY[d];
+                    // (nx is x or x + 1; a runner's spot is inside its cell)
+                    if (nx + 1 < loX || x > hiX || (ny > y ? ny : y) + 1 < loY || (ny < y ? ny : y) > hiY) continue;
+                    if (ny < 0 || nx >= cols || ny >= rows || (blocked[cell] & (1 << d)) != 0 || speed[ny, nx] <= 0.01f) continue;
+                    if (!known) { at = SpotOf(cell); known = true; }
+                    if (WallLines.Cross(at, SpotOf(cell + StepY[d] * cols + StepX[d]), a, b, out _)) return true;
+                }
+            }
+        return false;
+    }
+    const float BoxMargin = 0.05f;
+
+    static readonly int[] StepX = { 0, 1, 1, 1, 0, -1, -1, -1 }, StepY = { 1, 1, 0, -1, -1, -1, 0, 1 };
+
+    // The cells whose steps can reach a short line
+    void RoundBox(Vector2 a, Vector2 b, out int x0, out int x1, out int y0, out int y1)
+    {
+        x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.x, b.x)) - 1); x1 = Mathf.Min(cols - 1, Mathf.FloorToInt(Mathf.Max(a.x, b.x)) + 1);
+        y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.y, b.y)) - 1); y1 = Mathf.Min(rows - 1, Mathf.FloorToInt(Mathf.Max(a.y, b.y)) + 1);
+    }
+
+    IEnumerable<int> Round(Vector2 a, Vector2 b)
+    {
+        RoundBox(a, b, out int x0, out int x1, out int y0, out int y1);
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++) yield return y * cols + x;
+    }
+
     // Where in cell (x, y) the runner stands, in cells from its middle (zero for most cells)
     public Vector2 Offset(int x, int y)
     {
-        if (offsets.Count == 0) return Vector2.zero;
-        return offsets.TryGetValue(y * cols + x, out Vector2 o) ? o : Vector2.zero;
+        int cell = y * cols + x;
+        if (cell < 0 || cell >= rows * cols || (hasOffset[cell >> 6] & (1UL << (cell & 63))) == 0) return Vector2.zero;
+        return offsets[cell];
     }
 
     // ---- The grids loaded so far, by size ----

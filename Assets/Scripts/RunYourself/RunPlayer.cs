@@ -302,6 +302,8 @@ public class RunPlayer : MonoBehaviour
     bool MapBlocked(double te, double tn)
     {
         if (world == null) return terrain.Blocked(te, tn, Reach);
+        // (one that stands in the water already may walk out of it)
+        if (!overTunnel && world.InLake(te, tn) && !world.InLake(e, n)) return true;
         float feet = world.GroundY(e, n, overTunnel), ground = world.GroundY(te, tn);
         return terrain.Blocked(te, tn, Reach, h => ground + h > feet + 0.3f);
     }

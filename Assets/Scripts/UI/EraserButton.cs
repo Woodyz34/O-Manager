@@ -41,8 +41,8 @@ public class EraserButton : MonoBehaviour
         }
         UpdateCursor();
         if (button == null || drawer == null) return;
-        // These modes hide the button themselves
-        if (RouteChoiceGame.On || RouteAnalysis.On) return;
+        // The route choice game hides the button itself
+        if (RouteChoiceGame.On) return;
         bool show = drawer.timeToDraw;
         if (button.activeSelf != show) button.SetActive(show);
         if (image != null)

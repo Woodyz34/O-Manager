@@ -44,6 +44,7 @@ public class AICoursePanel : MonoBehaviour
             lengthKm = LastSettings.lengthKm,
             controls = LastSettings.controls,
             barriers = LastSettings.barriers,
+            barrierLevel = LastSettings.barrierLevel,
             region = LastSettings.region,
             seed = Environment.TickCount,
             progress = progress
@@ -60,6 +61,9 @@ public class AICoursePanel : MonoBehaviour
     const string MapPref = "AICourse.Map";
     const string BarriersPref = "AICourse.Barriers";
     bool barriers = true;
+    const string BarrierLevelPref = "AICourse.BarrierLevel";
+    int barrierLevel = 1;   // 1 a few, 2 medium, 3 many, 4 extreme (SprintBarriers)
+    static readonly string[] BarrierLevelNames = { "", "A few", "Medium", "Many", "Extreme" };
     // The area drawn on each map this session (none: the whole map, the default)
     static readonly Dictionary<string, List<CoursePoint>> regions = new Dictionary<string, List<CoursePoint>>();
     List<CoursePoint> region;
@@ -85,6 +89,7 @@ public class AICoursePanel : MonoBehaviour
     Button generateButton;
     Button useButton;
     CourseData generated;
+    CourseGenerator.Settings generatedWith;
     bool busy;
 
     public static void Open(Transform parent, Action<CourseData> onUse)
@@ -183,14 +188,17 @@ public class AICoursePanel : MonoBehaviour
         panel.progressRow = CourseUI.Rect("Progress", left);
         CourseUI.Size(panel.progressRow, 34);
         Image track = CourseUI.Panel("Track", panel.progressRow, new Color(0.12f, 0.24f, 0.17f, 0.15f));
-        CourseUI.Place(track.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(330, 18));
+        CourseUI.Place(track.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(250, 18));
         Image fill = CourseUI.Panel("Fill", track.transform, CourseUI.Accent);
         panel.progressFill = fill.rectTransform;
         panel.progressFill.anchorMin = Vector2.zero;
         panel.progressFill.anchorMax = new Vector2(0f, 1f);
         panel.progressFill.offsetMin = panel.progressFill.offsetMax = Vector2.zero;
         panel.progressText = CourseUI.Text("Seconds", panel.progressRow, "", 20, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        CourseUI.Stretch(panel.progressText.rectTransform, 340, 0, 0, 0);
+        // The bar is short enough that "At most 12 min 59 s left" fits beside it
+        CourseUI.Stretch(panel.progressText.rectTransform, 262, 0, 0, 0);
+        panel.progressText.enableWordWrapping = false;
+        panel.progressText.overflowMode = TextOverflowModes.Overflow;
         panel.progressRow.gameObject.SetActive(false);
 
         // Right: preview and the result
@@ -220,7 +228,7 @@ public class AICoursePanel : MonoBehaviour
         HoverTip.Add(panel.kindButtons[CourseGenerator.Kind.Sprint], "Short, fast legs through streets and parks, with route choices around buildings and fences.");
         HoverTip.Add(panel.lengthSlider, "How long the whole course is, measured as the straight line between the controls (in kilometres).");
         HoverTip.Add(panel.controlsSlider, "How many controls the course has, not counting start and finish.");
-        HoverTip.Add(panel.generateButton, "Lets the game lay a new course with these settings. Press it again for a different one.");
+        HoverTip.Add(panel.generateButton, "Lets the game lay a new course with these settings. Press it again for a different one. While it works, press it to cancel.");
         HoverTip.Add(panel.useButton, "Race on this course. It is not saved in your course list.");
         HoverTip.Add(cancel, "Close this window without a course.");
 
@@ -254,18 +262,31 @@ public class AICoursePanel : MonoBehaviour
         if (elapsed > budget) share = 0.95f + 0.05f * (1f - Mathf.Exp(-(float)(elapsed - budget) / 5f));
         else share *= 0.95f;
         int left = Mathf.CeilToInt((float)(budget - elapsed));
-        return left > 0 ? "At most " + left + " s left" : "Last checks...";
+        return left > 0 ? "At most " + Clock(left) + " left" : "Last checks...";
+    }
+
+    // 490 -> "8 min 10 s", 45 -> "45 s"
+    public static string Clock(int seconds)
+    {
+        if (seconds < 60) return seconds + " s";
+        int s = seconds % 60;
+        return seconds / 60 + " min" + (s > 0 ? " " + s + " s" : "");
     }
 
     TextMeshProUGUI kindHint;
     Button barriersRow;
     Image barriersBox;
     TextMeshProUGUI barriersMark;
+    TextMeshProUGUI barriersText;
+    TextMeshProUGUI barrierLevelText;
+    Slider barrierLevelSlider;
 
-    // Sprint only: a tick box for out-of-bounds barriers that close the obvious straight way on some legs
+    // Sprint only: a tick box for barrier lines that close the obvious straight way on some legs. Ticked, a slider
+    // beside it says how many: a few, medium, many or extreme (2026-12-20, Anders)
     void BuildBarriersRow(RectTransform parent)
     {
         barriers = PlayerPrefs.GetInt(BarriersPref, 1) == 1;
+        barrierLevel = Mathf.Clamp(PlayerPrefs.GetInt(BarrierLevelPref, 1), 1, SprintBarriers.MaxLevel);
         Image tile = CourseUI.Panel("Barriers", parent, CourseUI.Soft);
         CourseUI.Size(tile, 48);
         barriersRow = tile.gameObject.AddComponent<Button>();
@@ -285,11 +306,27 @@ public class AICoursePanel : MonoBehaviour
         outline.effectDistance = new Vector2(2, -2);
         barriersMark = CourseUI.Text("Mark", barriersBox.transform, "", 22, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Stretch(barriersMark.rectTransform);
-        TextMeshProUGUI text = CourseUI.Text("Text", tile.transform, "<b>Barriers</b>  <size=18><color=#5B7563>close the obvious straight way on some legs</color></size>", 22, CourseUI.Ink);
+        TextMeshProUGUI text = CourseUI.Text("Text", tile.transform, "", 22, CourseUI.Ink);
         CourseUI.Stretch(text.rectTransform, 56, 8, 4, 4);
         text.alignment = TextAlignmentOptions.MidlineLeft;
         text.richText = true;
         text.raycastTarget = false;
+        barriersText = text;
+        // How many: the name of the level and a slider with four steps, on the right of the tile
+        barrierLevelText = CourseUI.Text("Level", tile.transform, "", 20, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
+        CourseUI.Place(barrierLevelText.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-232, 0), new Vector2(100, 40));
+        barrierLevelText.raycastTarget = false;
+        barrierLevelSlider = CourseUI.SliderControl("How many", tile.transform, 1, SprintBarriers.MaxLevel, barrierLevel, true, v =>
+        {
+            if (busy) { barrierLevelSlider.SetValueWithoutNotify(barrierLevel); return; }
+            barrierLevel = Mathf.Clamp(Mathf.RoundToInt(v), 1, SprintBarriers.MaxLevel);
+            PlayerPrefs.SetInt(BarrierLevelPref, barrierLevel);
+            ShowBarriers();
+        });
+        CourseUI.Place((RectTransform)barrierLevelSlider.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-12, 0), new Vector2(200, 40));
+        // A click on the slider is the slider's: it must not reach the tile and untick the barriers
+        barrierLevelSlider.gameObject.AddComponent<KeepClick>();
+        HoverTip.Add(barrierLevelSlider, "How many barriers: a few, medium, many or extreme. More barriers make the ways more winding. Extreme fills the map with them and can take a minute or two to lay.");
         ShowBarriers();
     }
 
@@ -299,6 +336,18 @@ public class AICoursePanel : MonoBehaviour
         barriersRow.gameObject.SetActive(kind == CourseGenerator.Kind.Sprint);
         barriersBox.color = barriers ? CourseUI.Forest : Color.white;
         barriersMark.text = barriers ? "X" : "";
+        if (barriersText != null)
+        {
+            barriersText.text = barriers ? "<b>Barriers</b>"
+                                         : "<b>Barriers</b>  <size=18><color=#5B7563>close the obvious straight way on some legs</color></size>";
+        }
+        if (barrierLevelSlider != null)
+        {
+            barrierLevelSlider.gameObject.SetActive(barriers);
+            barrierLevelText.gameObject.SetActive(barriers);
+            barrierLevelSlider.SetValueWithoutNotify(barrierLevel);
+            barrierLevelText.text = BarrierLevelNames[Mathf.Clamp(barrierLevel, 1, SprintBarriers.MaxLevel)];
+        }
     }
 
     // A new map: show only the kinds of course it can have, and forget the course made on the old map
@@ -497,12 +546,14 @@ public class AICoursePanel : MonoBehaviour
 
     async void Generate()
     {
-        if (busy || map == null || mapPicker != null || drawingArea) return;
+        // While a course is laid the button is the Cancel button
+        if (busy) { CancelGenerate(); return; }
+        if (map == null || mapPicker != null || drawingArea) return;
         busy = true;
-        generateButton.interactable = false;
+        CourseUI.SetButtonText(generateButton, "Cancel");
         useButton.interactable = false;
         resultText.color = CourseUI.Ink;
-        resultText.text = kind == CourseGenerator.Kind.Sprint ? (barriers ? "Laying the course and placing barriers to turn dull legs into good route choices..." : "Laying the course and looking for legs with good route choices...") : "Laying the course and checking every leg...";
+        resultText.text = kind == CourseGenerator.Kind.Sprint ? (barriers ? "Laying the course and placing barriers to turn dull legs into good route choices..." + (barrierLevel >= SprintBarriers.MaxLevel ? " Extreme barriers can take a minute or two." : "") : "Laying the course and looking for legs with good route choices...") : "Laying the course and checking every leg...";
 
         // Show the loading bar at once and let two frames draw it before the heavy loading below starts
         progressFill.anchorMax = new Vector2(0f, 1f);
@@ -510,7 +561,7 @@ public class AICoursePanel : MonoBehaviour
         progressRow.gameObject.SetActive(true);
         await Awaitable.NextFrameAsync();
         await Awaitable.NextFrameAsync();
-        if (this == null) return;
+        if (this == null || !busy) return;   // closed or cancelled already
 
         MapGrid grid = MapGrid.Load(map.gridName); // Resources has to be used on the main thread
         CourseGenerator.Settings settings = new CourseGenerator.Settings
@@ -519,14 +570,25 @@ public class AICoursePanel : MonoBehaviour
             lengthKm = lengthKm,
             controls = controls,
             barriers = barriers && kind == CourseGenerator.Kind.Sprint,
+            barrierLevel = barrierLevel,
             region = region,
             seed = Environment.TickCount,
             progress = new CourseGenerator.Progress()
         };
         progress = settings.progress;
         MapDefinition chosenMap = map;
-        CourseGenerator.Result result = await Task.Run(() => CourseGenerator.Generate(chosenMap, grid, settings));
-        if (this == null) return;
+        CourseGenerator.Result result;
+        try
+        {
+            result = await Task.Run(() => CourseGenerator.Generate(chosenMap, grid, settings));
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            result = new CourseGenerator.Result { error = "Something went wrong while the course was laid. Try again, or change the settings." };
+        }
+        // Cancelled (the panel is already back to normal), or a newer course is being laid now
+        if (this == null || settings.progress.Cancelled || progress != settings.progress) return;
 
         progressRow.gameObject.SetActive(false);
         progress = null;
@@ -541,6 +603,7 @@ public class AICoursePanel : MonoBehaviour
             return;
         }
         generated = result.course;
+        generatedWith = settings;
         preview.texture = CourseThumbnail.Get(generated);
         preview.enabled = preview.texture != null;
         resultText.text = $"<b>{generated.name}</b>\n{generated.controls.Count} controls  ·  {generated.LengthText()}  ·  legs {Mathf.RoundToInt(result.shortestLeg)} to {Mathf.RoundToInt(result.longestLeg)} m\nEvery control can be reached."
@@ -550,12 +613,36 @@ public class AICoursePanel : MonoBehaviour
         useButton.interactable = true;
     }
 
+    // Stops the course being laid: the panel is ready again at once, the generator stops at its next check
+    void CancelGenerate()
+    {
+        if (!busy) return;
+        progress?.Cancel();
+        progress = null;
+        busy = false;
+        progressRow.gameObject.SetActive(false);
+        generateButton.interactable = true;
+        CourseUI.SetButtonText(generateButton, generated != null ? "Make another" : "Make course");
+        resultText.color = CourseUI.Ink;
+        resultText.text = CourseGenerator.CancelledText;
+        if (generated != null) useButton.interactable = true;
+    }
+
+    void OnDisable() => CancelGenerate();
+
     void Use()
     {
         if (generated == null) return;
-        LastSettings = new CourseGenerator.Settings { kind = kind, lengthKm = lengthKm, controls = controls, barriers = barriers && kind == CourseGenerator.Kind.Sprint, region = region };
+        LastSettings = generatedWith;   // what it was made with, even if a slider was moved after that
         lastMap = map;
         gameObject.SetActive(false);
         onUse?.Invoke(generated);
     }
+}
+
+// Takes the click on a control that lies on a clickable tile (the barrier slider on the Barriers tile), so the tile's
+// own button does not get it too
+public class KeepClick : MonoBehaviour, UnityEngine.EventSystems.IPointerClickHandler
+{
+    public void OnPointerClick(UnityEngine.EventSystems.PointerEventData eventData) { }
 }

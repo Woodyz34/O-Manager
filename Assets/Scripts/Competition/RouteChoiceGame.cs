@@ -215,6 +215,10 @@ public class RouteChoiceView : MonoBehaviour
     int right;
     bool failed;
     float answeredAt;
+    static int enterFrame = -10;
+
+    // Enter goes on to the next leg or back to the table right now, so it does not open the chat
+    public static bool UsesEnter => enterFrame <= Time.frameCount && Time.frameCount - enterFrame <= 1;
     int[] picks;       // per leg: the route picked, -1 time ran out, -2 no question
     Page page;
     bool paid;
@@ -266,6 +270,18 @@ public class RouteChoiceView : MonoBehaviour
         for (int k = 0; k <= legs; k++) picks[k] = -2;
         Vector2Int[] cells = new Vector2Int[legs + 1];
         for (int k = 0; k <= legs; k++) cells[k] = manager.WorldToGridPositionCentered(manager.controlPoints[k].position);
+        // Where the controls really are, in grid coordinates (cell middles on whole numbers): the 2 m routes run to them
+        Vector2[] spots = new Vector2[legs + 1];
+        float gridHalfW = manager.speedGrid2D.GetLength(1) * manager.cellSize / 2f, gridHalfH = manager.speedGrid2D.GetLength(0) * manager.cellSize / 2f;
+        for (int k = 0; k <= legs; k++)
+        {
+            Vector3 at = manager.controlPoints[k].position;
+            Vector2 spot = new Vector2((at.x + gridHalfW) / manager.cellSize - 0.5f, (at.y + gridHalfH) / manager.cellSize - 0.5f);
+            // (never outside the control's own cell)
+            spot.x = Mathf.Clamp(spot.x, cells[k].x - 0.5f, cells[k].x + 0.5f);
+            spot.y = Mathf.Clamp(spot.y, cells[k].y - 0.5f, cells[k].y + 0.5f);
+            spots[k] = spot;
+        }
         RouteChoiceGenerator generator = new RouteChoiceGenerator(manager.speedGrid2D, manager.slopeFactors, manager.cellSize,
             agent.originalBaseSpeed * TerrainSpeedModel.RaceSpeedScale(), PackRunning.GameSecondsPerSecond,
             CourseLoader.LoadedMap != null ? CourseLoader.LoadedMap.IsSprint : manager.cellSize / MapDefinition.WorldUnitsPerMeter < 5f)
@@ -273,15 +289,22 @@ public class RouteChoiceView : MonoBehaviour
             VariantSlower = RouteChoiceGenerator.Variants
         };
         RouteChoiceLeg[] target = results;
+        // Forest maps: each route is searched again in 2 m cells along the exact paths and forest edges (FineGround);
+        // the map's world layer is read here, and made ready in the background
+        float[,] grid = manager.speedGrid2D;
+        FineGround.Load(CourseLoader.LoadedMap, grid, manager.cellSize / MapDefinition.WorldUnitsPerMeter);
         Task.Run(() =>
         {
+            // (the 10 m grid still gives questions if the 2 m ground can not be made; the game used to wait for ever)
+            try { generator.Fine = FineGround.Build(grid); }
+            catch (System.Exception e) { Debug.LogException(e); }
             for (int k = 1; k < target.Length; k++)
             {
                 RouteChoiceLeg made;
                 try
                 {
                     int seed = k * 7919 + cells[k - 1].x * 104729 + cells[k - 1].y * 1299709 + cells[k].x * 31 + cells[k].y;
-                    made = generator.Make(k, cells[k - 1], cells[k], seed);
+                    made = generator.Make(k, cells[k - 1], cells[k], seed, spots[k - 1], spots[k]);
                 }
                 catch (System.Exception e)
                 {
@@ -374,6 +397,9 @@ public class RouteChoiceView : MonoBehaviour
         ClearBody();
         if (heading != null) heading.text = "Route choice game";
         if (info != null) info.text = message;
+        // The others do not wait for this player, so they get their prize money
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (local != null && local.Object != null && local.Object.IsValid) local.choiceDone = true;
         ShowBackButton();
     }
 
@@ -407,7 +433,10 @@ public class RouteChoiceView : MonoBehaviour
     {
         if (failed) return;
         ApplyPeek();
-        bool keysOpen = EscMenu.IsOpen; // while the Esc menu is open (keys being changed), key presses do not answer
+        // While the Esc menu is open (keys being changed) or the player writes in the chat, key presses do not answer
+        // (a "1" in a message used to pick the blue route, and any letter went on to the next leg)
+        bool keysOpen = EscMenu.IsOpen || LobbyChat.HasKeyboard;
+        if (step == Step.Answered || (step == Step.Done && legShown > 0)) enterFrame = Time.frameCount;
         switch (step)
         {
             case Step.Loading:
@@ -448,12 +477,13 @@ public class RouteChoiceView : MonoBehaviour
                     // Backspace back to the table (other keys do nothing, so a stray key does not throw you out)
                     if (KeyBinds.Down(KeyBinds.Act.PreviousLeg) || Input.GetKeyDown(KeyCode.UpArrow)) StepLeg(-1);
                     else if (KeyBinds.Down(KeyBinds.Act.NextLeg) || Input.GetKeyDown(KeyCode.DownArrow)) StepLeg(1);
-                    else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Backspace)) ShowOverlay(Page.Legs);
+                    else if (!keysOpen && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Backspace))) ShowOverlay(Page.Legs);
                     break;
                 }
                 if (Time.unscaledTime > nextRefresh)
                 {
                     nextRefresh = Time.unscaledTime + 0.5f;
+                    RefreshOverlayButtons();   // the host may have left, and this player be the host now
                     if (overlay == null || !overlay.activeSelf) ReadStandings();
                     else if (page == Page.Legs) FillTable();
                     else if (!paid) FillMoney();
@@ -1162,6 +1192,9 @@ public class RouteChoiceView : MonoBehaviour
     {
         ClearDrawn();
         float width = cam.orthographicSize * 0.012f;
+        List<List<Vector3>> all = new List<List<Vector3>>();
+        List<Color> colours = new List<Color>();
+        List<float> widths = new List<float>();
         for (int i = 0; i < current.choices.Count; i++)
         {
             RouteChoice c = current.choices[i];
@@ -1175,7 +1208,121 @@ public class RouteChoiceView : MonoBehaviour
             // A dark edge under each line so it shows on every kind of ground
             Line("Route edge " + i, points, new Color(0.08f, 0.08f, 0.08f, highlight ? 0.75f : 0.5f), w * (highlight ? 1.6f : 1.45f), 40 + 2 * i);
             Line("Route " + i, points, colour, w, 41 + 2 * i + (fastest >= 0 && i == fastest ? 20 : 0));
+            all.Add(points);
+            colours.Add(colour);
+            widths.Add(w);
         }
+        SharedDashes(all, colours, widths, width);
+    }
+
+    // Where two or more routes run in the same place, only the top one showed and the others could not be seen at
+    // all. There the line is drawn dashed in turn in the colours of every route under it (blue, red, blue, red...).
+    const float DashWidths = 4f;     // a dash this many line widths long
+    const float SameWidths = 0.75f;  // routes this close (in line widths) lie in the same place
+    const float MinDashes = 2f;      // shared stretches shorter than this many dashes (where routes just cross) keep their colour
+
+    void SharedDashes(List<List<Vector3>> all, List<Color> colours, List<float> widths, float width)
+    {
+        if (all.Count < 2) return;
+        float dash = width * DashWidths, near = width * SameWidths, step = dash * 0.25f;
+        float near2 = near * near;
+        for (int i = 0; i < all.Count; i++)
+        {
+            List<Vector3> line = all[i];
+            float total = Length(line);
+            if (total < dash * MinDashes) continue;
+            // Which routes run here, sample by sample along this route
+            int samples = Mathf.CeilToInt(total / step) + 1;
+            int[] set = new int[samples];
+            for (int k = 0; k < samples; k++)
+            {
+                Vector3 at = PointAt(line, Mathf.Min(total, k * step));
+                int mask = 1 << i;
+                for (int j = 0; j < all.Count; j++)
+                {
+                    if (j != i && Distance2(all[j], at) <= near2) mask |= 1 << j;
+                }
+                set[k] = mask;
+            }
+            // Each shared stretch is drawn once, by the first route in it
+            int start = 0;
+            for (int k = 1; k <= samples; k++)
+            {
+                if (k < samples && set[k] == set[start]) continue;
+                int mask = set[start];
+                if ((mask & ((1 << i) - 1)) == 0 && (mask & ~(1 << i)) != 0)
+                {
+                    float a = start * step, b = Mathf.Min(total, (k - 1) * step);
+                    if (b - a >= dash * MinDashes) Dashes(line, a, b, mask, colours, widths, dash);
+                }
+                start = k;
+            }
+        }
+    }
+
+    void Dashes(List<Vector3> line, float a, float b, int mask, List<Color> colours, List<float> widths, float dash)
+    {
+        List<int> who = new List<int>();
+        float w = 0f;
+        for (int j = 0; j < colours.Count; j++)
+        {
+            if ((mask & (1 << j)) == 0) continue;
+            who.Add(j);
+            w = Mathf.Max(w, widths[j]);
+        }
+        int pieces = Mathf.Max(who.Count, Mathf.RoundToInt((b - a) / dash));
+        float each = (b - a) / pieces;
+        for (int k = 0; k < pieces; k++)
+        {
+            Color c = colours[who[k % who.Count]];
+            c.a = 1f;
+            Line("Shared route " + k, Piece(line, a + k * each, a + (k + 1) * each), c, w, 90 + k % who.Count);
+        }
+    }
+
+    static float Length(List<Vector3> line)
+    {
+        float sum = 0f;
+        for (int k = 1; k < line.Count; k++) sum += Vector2.Distance(line[k - 1], line[k]);
+        return sum;
+    }
+
+    static Vector3 PointAt(List<Vector3> line, float at)
+    {
+        for (int k = 1; k < line.Count; k++)
+        {
+            float d = Vector2.Distance(line[k - 1], line[k]);
+            if (at <= d) return d > 1e-6f ? Vector3.Lerp(line[k - 1], line[k], at / d) : line[k];
+            at -= d;
+        }
+        return line[line.Count - 1];
+    }
+
+    // The part of the line from a to b (measured along it)
+    static List<Vector3> Piece(List<Vector3> line, float a, float b)
+    {
+        List<Vector3> part = new List<Vector3> { PointAt(line, a) };
+        float run = 0f;
+        for (int k = 1; k < line.Count; k++)
+        {
+            run += Vector2.Distance(line[k - 1], line[k]);
+            if (run > a && run < b) part.Add(line[k]);
+        }
+        part.Add(PointAt(line, b));
+        return part;
+    }
+
+    static float Distance2(List<Vector3> line, Vector3 p)
+    {
+        float best = float.MaxValue;
+        for (int k = 1; k < line.Count; k++)
+        {
+            Vector2 a = line[k - 1], ab = (Vector2)line[k] - a;
+            float l2 = ab.sqrMagnitude;
+            float t = l2 > 1e-12f ? Mathf.Clamp01(Vector2.Dot((Vector2)p - a, ab) / l2) : 0f;
+            best = Mathf.Min(best, ((Vector2)p - (a + ab * t)).sqrMagnitude);
+        }
+        return best;
     }
 
     // The smooth line (grid coordinates, cell centres on whole numbers) on the map, from control to control
@@ -1307,6 +1454,7 @@ public class RouteChoiceView : MonoBehaviour
         foreach (GameObject hidden in hiddenHud) if (hidden != null) hidden.SetActive(true);
         RouteChoiceGame.KeysChanged -= RefreshChoiceKeys;
         RouteCompareView.HideRunners(false);
+        CountdownLook.Restore();
         // Start() switched the player's camera control off; the player lives on into the next race
         NetworkPlayer local = NetworkPlayer.Local;
         CameraController controller = local != null ? local.GetComponent<CameraController>() : null;

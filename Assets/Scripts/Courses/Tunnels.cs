@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 // Tunnels and underpasses (ISSprOM 512.2 "Tunnel el. genomgång under mark"), 2026-11-15.
@@ -53,6 +52,15 @@ public static class Tunnels
     // Underpass halls (FindHalls): each one's arcs in order round it, each the way round (map metres)
     static readonly Dictionary<string, List<List<Vector2[]>>> hallCache = new Dictionary<string, List<List<Vector2[]>>>();
 
+    // After a map has been built again (its objects may have changed)
+    public static void Forget(string linesPath)
+    {
+        cache.Remove(linesPath);
+        tagCache.Remove(linesPath);
+        stairsCache.Remove(linesPath);
+        hallCache.Remove(linesPath);
+    }
+
     // gridName is "<package root>grid"; the map objects are in "<package root>lines"
     public static void Apply(string gridName, float[,] speed)
     {
@@ -66,6 +74,18 @@ public static class Tunnels
             if (m != null && m.gridName == gridName) { map = m; break; }
         }
         if (map == null || string.IsNullOrEmpty(map.linesPath)) return;
+        MapImport.WorldLayer layer = WallLines.Layer(map, speed);
+        Load(map);
+        List<Vector2[]> flights = stairsCache.TryGetValue(map.linesPath, out List<Vector2[]> drawn) ? drawn : new List<Vector2[]>();
+        int corners = WallLines.CloseCorners(map, layer, flights, speed);
+        if (corners > 0) Debug.Log($"Walls: closed at {corners} places beside stairs on {map.displayName}");
+        OpenWays(map, gridName, speed);
+        WallLines.Make(map, layer, flights, speed);
+        WallLines.ForgetLayer();
+    }
+
+    static void OpenWays(MapDefinition map, string gridName, float[,] speed)
+    {
         List<Tunnel> tunnels = Load(map);
         List<Tag> tags = tagCache.TryGetValue(map.linesPath, out List<Tag> t) ? t : new List<Tag>();
         List<List<Vector2[]>> halls = hallCache.TryGetValue(map.linesPath, out List<List<Vector2[]>> h) ? h : new List<List<Vector2[]>>();
@@ -74,6 +94,7 @@ public static class Tunnels
         var tagShut = new HashSet<Vector2Int>();
         var tagLine = new Dictionary<Vector2Int, (Vector2, Vector2)>();
         int shut = tags.Count > 0 ? CloseTags(map, speed, tags, tagShut, tagLine) : 0;
+        int tied = tags.Count > 0 ? TieTagEnds(map, speed, tags) : 0;
         int opened = 0;
         TwoLevels levels = new TwoLevels(speed.GetLength(0), speed.GetLength(1));
         houseAreas = HouseAreas(gridName);
@@ -118,7 +139,7 @@ public static class Tunnels
         houseAreas = null;
         TwoLevels.Register(levels);
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
-            + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed" : ""));
+            + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed, {deckEdges} pairs left as deck edges, {tied} tag ends tied to walls" : ""));
     }
 
     // The map's house outlines (the world layer's areas), for the tunnels that go under a house (CloseUnderHouses)
@@ -127,14 +148,10 @@ public static class Tunnels
     static List<MapImport.WorldArea> HouseAreas(string gridName)
     {
         var list = new List<MapImport.WorldArea>();
-        try
-        {
-            byte[] world = MapPackages.LoadBytes(gridName.Substring(0, gridName.Length - 4) + "world", ".bytes");
-            if (world != null)
-                foreach (MapImport.WorldArea a in MapImport.WorldLayer.FromBytes(world).areas)
-                    if (a.kind == MapImport.WorldAreaKind.House && !a.hole) { a.Bounds(); list.Add(a); }
-        }
-        catch (Exception) { }
+        MapImport.WorldLayer world = WallLines.LayerOf(gridName.Substring(0, gridName.Length - 4));
+        if (world != null)
+            foreach (MapImport.WorldArea a in world.areas)
+                if (a.kind == MapImport.WorldAreaKind.House && !a.hole) { a.Bounds(); list.Add(a); }
         return list;
     }
 
@@ -157,14 +174,10 @@ public static class Tunnels
         if (kinds != null && kinds.Length != speed.Length) kinds = null;
         // The map's out-of-bounds outlines (the world layer's areas, as the 3D town reads them: TvGardens)
         var purple = new List<MapImport.WorldArea>();
-        try
-        {
-            byte[] world = MapPackages.LoadBytes(pkg + "world", ".bytes");
-            if (world != null)
-                foreach (MapImport.WorldArea a in MapImport.WorldLayer.FromBytes(world).areas)
-                    if (a.kind == MapImport.WorldAreaKind.OutOfBounds && !a.hole) purple.Add(a);
-        }
-        catch (Exception) { }
+        MapImport.WorldLayer world = WallLines.LayerOf(pkg);
+        if (world != null)
+            foreach (MapImport.WorldArea a in world.areas)
+                if (a.kind == MapImport.WorldAreaKind.OutOfBounds && !a.hole) purple.Add(a);
         int rows = speed.GetLength(0);
         float sum = 0f;
         int open = 0;
@@ -225,40 +238,36 @@ public static class Tunnels
         hallCache[map.linesPath] = halls;
         var sideLines = new List<Vector2[]>();
         stairsCache[map.linesPath] = stairs;
-        byte[] bytes = MapPackages.LoadBytes(map.linesPath, ".json");
-        if (bytes == null) return tunnels;
         List<(Vector2 from, Vector2 to)> sides = new List<(Vector2, Vector2)>();
         List<(Vector2 from, Vector2 to)> bridgeSides = new List<(Vector2, Vector2)>();
         try
         {
-            JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
-            foreach (JToken feature in root["features"] ?? new JArray())
+            MapFeatures features = MapFeatures.Load(map.linesPath);
+            if (features == null) return tunnels;
+            // What each layer is: 1 tag, 2 stairs, 3 tunnel, 4 bridge, 0 nothing to do with levels
+            var levelOf = new byte[features.LayerCount];
+            for (int l = 0; l < levelOf.Length; l++)
             {
-                string layer = (string)feature["properties"]?["Layer"] ?? "";
-                bool tag = IsTag(layer);
-                bool stair = !tag && IsStairs(layer);
-                bool tunnel = !tag && IsTunnel(layer);
-                if (!tag && !stair && !tunnel && !IsBridge(layer)) continue;
-                JArray coords = feature["geometry"]?["coordinates"] as JArray;
-                if (coords == null || coords.Count < 2 || !(coords[0] is JArray)) continue;
+                string layer = features.LayerName(l);
+                levelOf[l] = (byte)(IsTag(layer) ? 1 : IsStairs(layer) ? 2 : IsTunnel(layer) ? 3 : IsBridge(layer) ? 4 : 0);
+            }
+            for (int f = 0; f < features.Count; f++)
+            {
+                byte level = levelOf[features.LayerIndex(f)];
+                if (level == 0 || features.KindOf(f) != MapFeatures.Kind.Line || features.PartEnd(f) == features.FirstPart(f)) continue;
+                Vector2[] line = features.Line(features.FirstPart(f));
+                if (line == null) continue;
+                bool tag = level == 1, stair = level == 2, tunnel = level == 3;
                 if (tag || stair)
                 {
-                    Vector2[] line = new Vector2[coords.Count];
-                    for (int i = 0; i < coords.Count; i++) line[i] = new Vector2((float)coords[i][0], (float)coords[i][1]);
                     if (stair) stairs.Add(line);
                     else tags.Add(new Tag { from = line[0], to = line[line.Length - 1], points = line });
                     continue;
                 }
-                Vector2 first = new Vector2((float)coords[0][0], (float)coords[0][1]);
-                Vector2 last = new Vector2((float)coords[coords.Count - 1][0], (float)coords[coords.Count - 1][1]);
+                Vector2 first = line[0], last = line[line.Length - 1];
                 if (Vector2.Distance(first, last) < 1f) continue;
                 (tunnel ? sides : bridgeSides).Add((first, last));
-                if (tunnel)
-                {
-                    var full = new Vector2[coords.Count];
-                    for (int i = 0; i < coords.Count; i++) full[i] = new Vector2((float)coords[i][0], (float)coords[i][1]);
-                    sideLines.Add(full);
-                }
+                if (tunnel) sideLines.Add(line);
             }
         }
         catch (Exception e)
@@ -274,6 +283,8 @@ public static class Tunnels
         // Tunnel lines with tags of their own (ISSprOM 512.2 drawn with its triangles): two facing each other are the
         // mouths of a covered passage, the way runs from one to the other under the deck between them
         bool multiLevel = map.IsSprint && tags.Count > 0;
+        int overhead = DropOverhead(map, tags);
+        if (overhead > 0) Debug.Log($"Tunnels: {overhead} tag lines are the edges of a deck on pillars, open ground under it");
         // A ring of dashed arcs round an underpass hall: no tunnels of their own (TwoLevels.AddHall)
         if (map.IsSprint && sides.Count >= 2) FindHalls(map, sides, sideLines, halls, tags);
         if (map.IsSprint && sides.Count >= 2) TaggedMouths(map, sides, tags, tunnels);
@@ -320,12 +331,7 @@ public static class Tunnels
     {
         MapImport.WorldLayer layer = null;
         if (!string.IsNullOrEmpty(map.linesPath) && map.linesPath.EndsWith("lines"))
-        {
-            byte[] bytes = MapPackages.LoadBytes(map.linesPath.Substring(0, map.linesPath.Length - 5) + "world", ".bytes");
-            if (bytes != null)
-                try { layer = MapImport.WorldLayer.FromBytes(bytes); }
-                catch (Exception) { layer = null; }
-        }
+            layer = WallLines.LayerOf(map.linesPath.Substring(0, map.linesPath.Length - 5));
         int n = lines.Count;
         if (n != sides.Count || n < 2) return;
         var ends = new Vector2[2 * n];
@@ -684,24 +690,76 @@ public static class Tunnels
         }
     }
 
+    // A tag line with pillars behind it (on the covered side, away from its triangles) is the edge of a deck that stands
+    // on them: the map draws the ground under the deck, pillars and all, so the runner is on the lower level on both
+    // sides of the line and runs straight through under it (2026-12-22, Anders on the ML test map: the elevated road
+    // along Genoa's harbour stood as a wall across the town, and no leg could go under it). A deck without pillars drawn
+    // is a bridge whose top is the map's own ground (2878,1511): its tags stay level edges.
+    const float PillarBehind = 20f;     // m: a pillar at most this far behind the line, beside it
+
+    static int DropOverhead(MapDefinition map, List<Tag> tags)
+    {
+        if (tags.Count == 0 || string.IsNullOrEmpty(map.pointsPath)) return 0;
+        var pillars = new List<Vector2>();
+        try
+        {
+            MapFeatures features = MapFeatures.Load(map.pointsPath);
+            if (features == null) return 0;
+            var isPillar = new bool[features.LayerCount];
+            for (int l = 0; l < isPillar.Length; l++)
+            {
+                string layer = features.LayerName(l).ToLowerInvariant();
+                isPillar[l] = layer.StartsWith("522") || layer.Contains("pillar");
+            }
+            for (int f = 0; f < features.Count; f++)
+                if (isPillar[features.LayerIndex(f)] && features.KindOf(f) == MapFeatures.Kind.Point && features.PartEnd(f) > features.FirstPart(f))
+                    pillars.Add(features.At(features.PartStart(features.FirstPart(f))));
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("Tunnels: could not read " + map.pointsPath + ": " + e.Message);
+            return 0;
+        }
+        return tags.RemoveAll(tag => pillars.Exists(p => Behind(tag, p)));
+    }
+
+    // Whether p lies beside the tag line, on its covered side (right of the line), within PillarBehind
+    static bool Behind(Tag tag, Vector2 p)
+    {
+        float nearest = PillarBehind;
+        bool behind = false;
+        for (int i = 0; i + 1 < tag.points.Length; i++)
+        {
+            Vector2 a = tag.points[i], ab = tag.points[i + 1] - a;
+            float l2 = ab.sqrMagnitude;
+            if (l2 < 1e-6f) continue;
+            float t = Vector2.Dot(p - a, ab) / l2;
+            if (t < 0f || t > 1f) continue;
+            float off = (ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / Mathf.Sqrt(l2);
+            if (Mathf.Abs(off) >= nearest) continue;
+            nearest = Mathf.Abs(off);
+            behind = off < 0f;
+        }
+        return behind;
+    }
+
     // Tunnel point symbols in pairs, each the nearest other one within PointPairMax: a 3 m way from one to the other
     const float PointPairMax = 40f;
 
     static void PointTunnels(MapDefinition map, List<Tunnel> tunnels)
     {
-        byte[] bytes = MapPackages.LoadBytes(map.pointsPath, ".json");
-        if (bytes == null) return;
         var points = new List<Vector2>();
         try
         {
-            JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
-            foreach (JToken feature in root["features"] ?? new JArray())
+            MapFeatures features = MapFeatures.Load(map.pointsPath);
+            if (features == null) return;
+            var isTunnel = new bool[features.LayerCount];
+            for (int l = 0; l < isTunnel.Length; l++)
+                isTunnel[l] = IsTunnel(features.LayerName(l)) || TvUnderpasses.PointTunnel(features.LayerName(l));
+            for (int f = 0; f < features.Count; f++)
             {
-                string layer = (string)feature["properties"]?["Layer"] ?? "";
-                if (!IsTunnel(layer) && !TvUnderpasses.PointTunnel(layer)) continue;
-                JArray c = feature["geometry"]?["coordinates"] as JArray;
-                if (c == null || c.Count < 2 || c[0] is JArray) continue;
-                var at = new Vector2((float)c[0], (float)c[1]);
+                if (!isTunnel[features.LayerIndex(f)] || features.KindOf(f) != MapFeatures.Kind.Point || features.PartEnd(f) == features.FirstPart(f)) continue;
+                Vector2 at = features.At(features.PartStart(features.FirstPart(f)));
                 // (a symbol drawn twice on the same place is one: the second took another tunnel's mouth; 2026-12-12)
                 if (!points.Exists(p => Vector2.Distance(p, at) < 2f)) points.Add(at);
             }
@@ -760,11 +818,7 @@ public static class Tunnels
     static void TaggedMouths(MapDefinition map, List<(Vector2 from, Vector2 to)> sides, List<Tag> tags, List<Tunnel> tunnels)
     {
         if (string.IsNullOrEmpty(map.linesPath) || !map.linesPath.EndsWith("lines")) return;
-        byte[] bytes = MapPackages.LoadBytes(map.linesPath.Substring(0, map.linesPath.Length - 5) + "world", ".bytes");
-        if (bytes == null) return;
-        MapImport.WorldLayer layer;
-        try { layer = MapImport.WorldLayer.FromBytes(bytes); }
-        catch (Exception) { return; }
+        MapImport.WorldLayer layer = WallLines.LayerOf(map.linesPath.Substring(0, map.linesPath.Length - 5));
         if (layer?.lines == null) return;
         // Each side line's outward direction (where its triangles point), or zero
         int n = sides.Count;
@@ -919,12 +973,19 @@ public static class Tunnels
     // each other across a covered passage (no dashed side lines) make a tunnel of their own.
     static void TagTunnels(List<Tunnel> tunnels, List<Tag> tags)
     {
+        deckEdges = 0;
         for (int i = 0; i < tunnels.Count; i++)
         {
             Tunnel t = tunnels[i];
             if (!t.walls || t.a1 == t.b1) continue;
             bool first = MouthAt(tags, t.a1, t.b1, t.a2 - t.a1, out float pastFirst);
             bool last = MouthAt(tags, t.a2, t.b2, t.a1 - t.a2, out float pastLast);
+            // An end in a gap between two tag lines that go on along the same edge (the edge of a deck the tunnel
+            // goes under): that is a mouth too, so the way reaches past the deck's edge. Without it the way stopped
+            // on the deck's edge and who came out of it stood on the deck (ML test 2876,1511, 2026-12-21: from under
+            // the bridge up onto it)
+            if (!first && GapMouth(tags, (t.a1 + t.b1) / 2f)) first = true;
+            if (!last && GapMouth(tags, (t.a2 + t.b2) / 2f)) last = true;
             if (!first && !last) continue;
             t.tagged = true;
             // Reach a little past the tags, so the way goes right through the cells they close
@@ -963,6 +1024,15 @@ public static class Tunnels
                 bestApart = apart;
             }
             if (best < 0) continue;
+            // Both lines go on along the same line past a short gap: they are the two edges of a deck or a bridge
+            // with the road running along between them, not the mouths of a passage under it (ML test 2880,1510,
+            // Anders 2026-12-21: the road on the bridge is the top level; ways made across the bridge from one edge
+            // to the other opened holes in its edges, and the route came up onto the bridge from under it)
+            if (GoesOn(tags, i) && GoesOn(tags, best))
+            {
+                deckEdges++;
+                continue;
+            }
             Tag other = tags[best];
             Vector2 b1 = other.from, b2 = other.to;
             if (Vector2.Distance(a.from, b1) > Vector2.Distance(a.from, b2)) { Vector2 s = b1; b1 = b2; b2 = s; }
@@ -975,6 +1045,51 @@ public static class Tunnels
             tags[best] = other;
         }
     }
+
+    // Whether the ends of two tag lines lie close to this point (on either side of it): a tunnel's end in the gap
+    // between them
+    static bool GapMouth(List<Tag> tags, Vector2 end)
+    {
+        int near = 0;
+        foreach (Tag tag in tags)
+            if (Vector2.Distance(tag.from, end) < GapMouthMeters || Vector2.Distance(tag.to, end) < GapMouthMeters) near++;
+        return near >= 2;
+    }
+
+    const float GapMouthMeters = 3f;
+
+    static int deckEdges;   // facing tag lines left as the edges of a deck (GoesOn), for the log
+
+    // Whether another tag line goes on from one of this one's ends along the same line (within GoOnGap, its direction
+    // within 15 degrees and off the line by at most 1 m)
+    static bool GoesOn(List<Tag> tags, int i)
+    {
+        Tag a = tags[i];
+        float la = Vector2.Distance(a.from, a.to);
+        if (la < 0.01f) return false;
+        Vector2 u = (a.to - a.from) / la;
+        for (int j = 0; j < tags.Count; j++)
+        {
+            if (j == i) continue;
+            Tag b = tags[j];
+            float lb = Vector2.Distance(b.from, b.to);
+            if (lb < 1.5f) continue;
+            Vector2 v = (b.to - b.from) / lb;
+            if (Mathf.Abs(Vector2.Dot(u, v)) < 0.966f) continue;
+            float gap = Mathf.Min(Mathf.Min(Vector2.Distance(a.from, b.from), Vector2.Distance(a.from, b.to)),
+                                  Mathf.Min(Vector2.Distance(a.to, b.from), Vector2.Distance(a.to, b.to)));
+            if (gap > GoOnGap) continue;
+            // On the same line: b's middle off a's line by at most 1 m, and beyond a's end, not beside it
+            Vector2 mid = (b.from + b.to) / 2f - a.from;
+            float off = Mathf.Abs(mid.x * u.y - mid.y * u.x);
+            float along = Vector2.Dot(mid, u);
+            if (off > 1f || (along > 0f && along < la)) continue;
+            return true;
+        }
+        return false;
+    }
+
+    const float GoOnGap = 4f;
 
     // A tag line across the end of a tunnel (from side line point p to side line point q, the tunnel going on
     // 'inward' from there). past = how far beyond the end, outward, the tag line lies.
@@ -1054,6 +1169,102 @@ public static class Tunnels
             shut++;
         }
         return shut;
+    }
+
+    // A level edge that stops just short of a wall (2026-12-21, Anders on the ML test map: a route on the street went up
+    // onto the bridge through a 0.7 m gap between the end of the deck's tag line and the impassable wall beside it; the
+    // only way up is the long way round). Where a wall crosses the tag line carried on TieMeters past its end, the steps
+    // across that piece are blocked too, so the edge meets the wall. A wall is a blocked step, between the spots of two
+    // cells, so it can lie up to a cell beyond the wall's own line: it is looked for that much further out.
+    const float TieMeters = 1.2f;
+
+    static int TieTagEnds(MapDefinition map, float[,] speed, List<Tag> tags)
+    {
+        int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        GridSteps steps = GridSteps.For(rows, cols);
+        if (steps == null) return 0;
+        float cell = Mathf.Max(0.5f, map.gridSize);
+        float reach = TieMeters / cell, look = reach + 1f;
+        Vector2 Spot(int x, int y) => new Vector2(x + 0.5f, y + 0.5f) + steps.Offset(x, y);
+        float Side(Vector2 a, Vector2 b, Vector2 c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        var crossing = new List<(int x, int y, int dx, int dy)>();
+        int tied = 0;
+        foreach (Tag tag in tags)
+        {
+            if (tag.points == null || tag.points.Length < 2) continue;
+            for (int end = 0; end < 2; end++)
+            {
+                Vector2 p = CellF(map, cols, rows, end == 0 ? tag.points[0] : tag.points[tag.points.Length - 1]);
+                Vector2 before = CellF(map, cols, rows, end == 0 ? tag.points[1] : tag.points[tag.points.Length - 2]);
+                Vector2 u = p - before;
+                if (u.sqrMagnitude < 1e-6f) continue;
+                // Straight on past the end, and right and left of it: any wall (whichever way it goes) or closed ground
+                // (a garden, out of bounds) just there is joined to the tag's end, so nobody gets up or down between
+                // them (2026-12-21, Anders on the ML test map: a slit between a tag's end and the wall beside it let a
+                // route through to the other level). Only at the ends, never along the middle of the tag line.
+                u = u.normalized;
+                bool any = false;
+                foreach (float turn in TieTurns)
+                {
+                    Vector2 d = Turn(u, turn);
+                    if (TieOne(steps, speed, p, p + d * reach, p + d * look, crossing, Spot, Side)) any = true;
+                }
+                if (any) tied++;
+            }
+        }
+        return tied;
+    }
+    static readonly float[] TieTurns = { 0f, 90f, -90f };
+
+    // A closed cell right next to the tag's end is most likely the tag line's own (CloseTags): not something to tie to
+    static bool TagCell(float[,] speed, int x, int y, Vector2 end) => Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), end) < 0.75f;
+
+    static Vector2 Turn(Vector2 v, float degrees)
+    {
+        float r = degrees * Mathf.Deg2Rad, c = Mathf.Cos(r), s = Mathf.Sin(r);
+        return new Vector2(v.x * c - v.y * s, v.x * s + v.y * c);
+    }
+
+    // One look from a tag's end: if a wall's blocked step lies within 'far', every open step crossing p..q is blocked
+    static bool TieOne(GridSteps steps, float[,] speed, Vector2 p, Vector2 q, Vector2 far, List<(int x, int y, int dx, int dy)> crossing,
+                       Func<int, int, Vector2> Spot, Func<Vector2, Vector2, Vector2, float> Side)
+    {
+        int rows = steps.rows, cols = steps.cols;
+        {
+            {
+                crossing.Clear();
+                bool wall = false;
+                // Closed ground on the way out to 'far' (not the tag's own closed cells at p) counts as a wall too
+                for (float t = 0.25f; t <= 1f && !wall; t += 0.125f)
+                {
+                    Vector2 c = Vector2.Lerp(p, far, t);
+                    int cx = Mathf.FloorToInt(c.x), cy = Mathf.FloorToInt(c.y);
+                    if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) continue;
+                    if (cx == Mathf.FloorToInt(p.x) && cy == Mathf.FloorToInt(p.y)) continue;
+                    if (speed[cy, cx] <= 0.01f && !TagCell(speed, cx, cy, p)) wall = true;
+                }
+                int x0 = Mathf.FloorToInt(Mathf.Min(p.x, far.x)) - 2, x1 = Mathf.FloorToInt(Mathf.Max(p.x, far.x)) + 2;
+                int y0 = Mathf.FloorToInt(Mathf.Min(p.y, far.y)) - 2, y1 = Mathf.FloorToInt(Mathf.Max(p.y, far.y)) + 2;
+                for (int y = Mathf.Max(0, y0); y <= Mathf.Min(rows - 1, y1); y++)
+                    for (int x = Mathf.Max(0, x0); x <= Mathf.Min(cols - 1, x1); x++)
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                if (dx == 0 && dy == 0) continue;
+                                int tx = x + dx, ty = y + dy;
+                                if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) continue;
+                                Vector2 a = Spot(x, y), b = Spot(tx, ty);
+                                if (steps.Blocked(x, y, dx, dy))
+                                {
+                                    if (Side(a, b, p) * Side(a, b, far) < 0f && Side(p, far, a) * Side(p, far, b) < 0f) wall = true;
+                                }
+                                else if (Side(a, b, p) * Side(a, b, q) < 0f && Side(p, q, a) * Side(p, q, b) < 0f) crossing.Add((x, y, dx, dy));
+                            }
+                if (!wall || crossing.Count == 0) return false;
+                foreach (var c in crossing) steps.Block(c.x, c.y, c.dx, c.dy);
+                return true;
+            }
+        }
     }
 
     static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)

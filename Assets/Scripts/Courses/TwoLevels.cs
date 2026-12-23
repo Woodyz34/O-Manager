@@ -46,6 +46,19 @@ public class TwoLevels
             float t = Along(x, y);
             return t <= lo + endZone || t >= hi - endZone;
         }
+        // A step out of (or in at) a strict way's mouth: mostly along the way, outwards at the end it is at (or
+        // inwards), never out sideways past the tag line onto the ground beside the mouth (2026-12-21, Anders on the
+        // ML test bridge: routes came out of the tunnel's mouth below sideways onto the deck above, between the tag
+        // and the wall)
+        public bool Endwise(int fx, int fy, int tx, int ty, bool outwards)
+        {
+            Vector2 step = new Vector2(tx - fx, ty - fy).normalized;
+            float d = Vector2.Dot(step, dir.normalized);
+            bool hiEnd = Along(outwards ? fx : tx, outwards ? fy : ty) > (lo + hi) * 0.5f;
+            if (!outwards) d = -d;
+            return hiEnd ? d >= EndwiseCos : d <= -EndwiseCos;
+        }
+        const float EndwiseCos = 0.5f;
     }
 
     readonly List<Way> ways = new List<Way>();
@@ -179,13 +192,19 @@ public class TwoLevels
 
     public static void Register(TwoLevels levels)
     {
-        known.RemoveAll(l => l.rows == levels.rows && l.cols == levels.cols);
-        if (levels.Any) known.Add(levels);
+        lock (known)   // asked for by searches on other threads
+        {
+            known.RemoveAll(l => l.rows == levels.rows && l.cols == levels.cols);
+            if (levels.Any) known.Add(levels);
+        }
     }
 
     public static TwoLevels For(int rows, int cols)
     {
-        foreach (TwoLevels l in known) if (l.rows == rows && l.cols == cols) return l;
+        lock (known)
+        {
+            foreach (TwoLevels l in known) if (l.rows == rows && l.cols == cols) return l;
+        }
         return null;
     }
 
@@ -314,7 +333,7 @@ public class TwoLevels
         // into a covered passage beside it, under a house): out of the one as onto open ground, then into the other
         if (toOn && toWay != fromWay && !ways[fromWay].Within(tx, ty) && !ways[toWay].Within(fx, fy))
         {
-            if (!(onWay ? OutOf(fromWay, tx, ty) : OffTop(fromWay, tx, ty))) return false;
+            if (!(onWay ? OutOf(fromWay, fx, fy, tx, ty) : OffTop(fromWay, tx, ty))) return false;
             // ...on the same level as before: nobody comes out of a way below and is up on the other one's top in the
             // same step, or the other way round (2026-12-10, ML test map: out of a short passage at the end of a deck
             // straight up onto the deck's top)
@@ -328,7 +347,7 @@ public class TwoLevels
             return OffTop(fromWay, tx, ty) && InsideEdge(fromKey, tx, ty);
         }
         // Out of a tagged tunnel only at its mouths, through its tags, never out of its side (its dotted outline)
-        if (!toOn) return OutOf(fromWay, tx, ty);
+        if (!toOn) return OutOf(fromWay, fx, fy, tx, ty);
         next = 1;
         return true;
     }
@@ -342,7 +361,7 @@ public class TwoLevels
         // way over it and could not be drawn out through the tags at the other end): at its mouth, always the
         // tunnel below, whatever lies over its first cells. (Not from beside the mouth: that is the road above going
         // on past the passage, 2026-12-10.)
-        if (way.strict && way.AtEnd(fx, fy) && !way.Lateral(fx, fy))
+        if (way.strict && way.AtEnd(fx, fy) && !way.Lateral(fx, fy) && way.Endwise(fx, fy, toKey % cols, toKey / cols, false))
         {
             next = 1;
             return true;
@@ -350,7 +369,7 @@ public class TwoLevels
         // From the ground: onto the road over a tunnel, but not up from beside its mouth (the road is on a bank,
         // the mouth below it: 2026-12-04, Anders at Ängaryd Forest), or into the way at its end
         if (!own.Contains(toKey)) return !way.Beyond(fx, fy) && Top(toKey);
-        if (way.Beyond(fx, fy))
+        if (way.Beyond(fx, fy) && (!way.strict || way.Endwise(fx, fy, toKey % cols, toKey / cols, false)))
         {
             next = 1;
             return true;
@@ -375,5 +394,7 @@ public class TwoLevels
     }
 
     // Out of the way itself (the tunnel, the bridge) onto the ground
-    bool OutOf(int fromWay, int tx, int ty) => ways[fromWay].strict ? ways[fromWay].AtEnd(tx, ty) : ways[fromWay].Beyond(tx, ty);
+    bool OutOf(int fromWay, int fx, int fy, int tx, int ty) => ways[fromWay].strict
+        ? ways[fromWay].AtEnd(tx, ty) && ways[fromWay].Endwise(fx, fy, tx, ty, true)
+        : ways[fromWay].Beyond(tx, ty);
 }

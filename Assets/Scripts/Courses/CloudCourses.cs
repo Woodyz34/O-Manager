@@ -110,7 +110,9 @@ public static class CloudCourses
                 if (item.Key == SharedMaps.SharedKey)
                 {
                     if (entity.Id == me) continue;   // my own maps are on this computer already
-                    SharedMaps.AddListed(entity.Id, item.Value.GetAs<string>());
+                    // One player's unreadable list must not take everybody's courses with it
+                    try { SharedMaps.AddListed(entity.Id, item.Value.GetAs<string>()); }
+                    catch (Exception e) { Debug.LogWarning("CloudCourses: could not read a player's shared maps: " + e.Message); }
                     continue;
                 }
                 if (item.Key != CoursesKey)

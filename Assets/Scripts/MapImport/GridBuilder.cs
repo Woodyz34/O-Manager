@@ -103,6 +103,7 @@ namespace MapImport
             var hard = new bool[n];           // buildings, out of bounds, impassable lines: paths don't open them
             var path = new bool[n];
             var building = new bool[n];
+            var purple = new bool[n];         // the course setter's out-of-bounds area: no street under it opens it
             for (int i = 0; i < n; i++) g.speed[i] = 1f;
 
             // Paper mm -> cell coordinates
@@ -119,14 +120,29 @@ namespace MapImport
                 // Areas that only tell what the ground looks like (broken ground, a boulder field) are kept for the
                 // runners' map reading even when they do not change the speed
                 if (rule.role != TerrainRole.Ground && rule.role != TerrainRole.Blocked && GroundKind.Of(o.symbol) == GroundKind.Forest) continue;
-                areas.Add((TopColor(o.symbol), order++, o, rule));
+                // The purple out-of-bounds area on top of every other area, whatever the map's colour order says
+                areas.Add((SymbolRules.IsPurpleOutOfBounds(o.symbol) ? -1 : TopColor(o.symbol), order++, o, rule));
             }
             areas.Sort((a, b) => a.prio != b.prio ? b.prio.CompareTo(a.prio) : a.order.CompareTo(b.order));
+            // Marsh adds to the vegetation it lies in or under (2026-12-20, Anders: a green marsh is tougher than
+            // either one alone; before, the marsh drawn on top took the green's place and made it quicker)
+            var marsh = new float[n];
             foreach (var a in areas)
             {
+                if (a.rule.role == TerrainRole.Ground && SymbolRules.KindOf(a.obj.symbol) == TerrainKind.Marsh)
+                {
+                    byte marshKind = GroundKind.Of(a.obj.symbol);
+                    FillArea(g, a.obj.parts, ox, oy, scale, (idx) =>
+                    {
+                        g.kind[idx] = marshKind;
+                        marsh[idx] = marsh[idx] > 0f ? Math.Min(marsh[idx], a.rule.speed) : a.rule.speed;
+                    });
+                    continue;
+                }
                 bool isBuilding = a.rule.role == TerrainRole.Blocked && SymbolRules.IsBuilding(a.obj.symbol);
                 bool isHard = a.rule.role == TerrainRole.Blocked && (isBuilding || SymbolRules.IsOutOfBounds(a.obj.symbol));
                 bool setsSpeed = a.rule.role == TerrainRole.Ground || a.rule.role == TerrainRole.Blocked;
+                bool isPurple = a.rule.role == TerrainRole.Blocked && SymbolRules.IsPurpleOutOfBounds(a.obj.symbol);
                 byte kind = GroundKind.Of(a.obj.symbol);
                 FillArea(g, a.obj.parts, ox, oy, scale, (idx) =>
                 {
@@ -136,7 +152,16 @@ namespace MapImport
                     g.speed[idx] = a.rule.speed;
                     hard[idx] = isHard;
                     building[idx] = isBuilding;
+                    purple[idx] = isPurple;
                 });
+            }
+
+            // The marsh as a share of white forest's speed, times the ground: never quicker than the marsh alone
+            float forestSpeed = Math.Max(0.05f, (map.terrain ?? TerrainSpeeds.Default).ForestSpeed());
+            for (int i = 0; i < n; i++)
+            {
+                if (marsh[i] <= 0f || g.speed[i] <= 0f) continue;
+                g.speed[i] = Math.Max(0.05f, Math.Min(marsh[i], g.speed[i] * marsh[i] / forestSpeed));
             }
 
             // 1b. Stony ground: slower than the ground it lies on
@@ -159,10 +184,11 @@ namespace MapImport
 
             // 3. Paths
             // A path drawn over an out-of-bounds area is a way through it (sprint maps draw streets as wide lines
-            // on top of the olive green), so only buildings and impassable lines keep a path out.
+            // on top of the olive green), so only buildings, impassable lines and the purple out-of-bounds area keep a
+            // path out.
             ForLines(map, sprint, TerrainRole.Path, g, ox, oy, scale, (idx, rule) =>
             {
-                if (building[idx]) return;
+                if (building[idx] || purple[idx]) return;
                 g.speed[idx] = Math.Max(g.speed[idx], rule.speed);
                 hard[idx] = false;
                 path[idx] = true;
@@ -172,7 +198,7 @@ namespace MapImport
             var stairs = new bool[n];
             ForLines(map, sprint, TerrainRole.Stairs, g, ox, oy, scale, (idx, rule) =>
             {
-                if (building[idx]) return;
+                if (building[idx] || purple[idx]) return;
                 g.speed[idx] = rule.speed;
                 g.kind[idx] = GroundKind.Stairs;
                 hard[idx] = false;
@@ -184,6 +210,7 @@ namespace MapImport
             // 5. Bridges and crossing points
             ForLines(map, sprint, TerrainRole.Bridge, g, ox, oy, scale, (idx, rule) =>
             {
+                if (purple[idx]) return;
                 g.speed[idx] = Math.Max(g.speed[idx], rule.speed);
                 hard[idx] = false;
             });

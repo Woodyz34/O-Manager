@@ -14,13 +14,20 @@ public class TvGardens
 {
     public readonly List<WorldArea> rings = new List<WorldArea>();
     const float Bucket = 16f;
+    readonly WorldLayer layer;
     readonly double minE, minN;
     readonly int cols, rows;
     readonly List<int>[] buckets;
+    // The outlines' sides in small squares, for EdgeDist (2026-12-23: a sixth of a town piece's building time went to
+    // walking round whole outlines): the side k of ring r as ring << 32 | k
+    const float SideBucket = 8f;
+    readonly int sideCols, sideRows;
+    readonly List<long>[] sides;
 
     TvGardens(WorldLayer layer, List<WorldArea> keep)
     {
         rings = keep;
+        this.layer = layer;
         minE = layer.minE;
         minN = layer.minN;
         cols = Math.Max(1, (int)Math.Ceiling(layer.cols * layer.cell / Bucket) + 1);
@@ -36,8 +43,27 @@ public class TvGardens
                 for (int i = i0; i <= i1; i++)
                     (buckets[j * cols + i] ?? (buckets[j * cols + i] = new List<int>())).Add(r);
         }
+        sideCols = Math.Max(1, (int)Math.Ceiling(layer.cols * layer.cell / SideBucket) + 1);
+        sideRows = Math.Max(1, (int)Math.Ceiling(layer.rows * layer.cell / SideBucket) + 1);
+        sides = new List<long>[sideCols * sideRows];
+        for (int r = 0; r < rings.Count; r++)
+        {
+            float[] xy = rings[r].xy;
+            int c = xy.Length / 2;
+            for (int k = 0; k < c; k++)
+            {
+                int q = (k + 1) % c;
+                int i0 = SideCol(Math.Min(xy[2 * k], xy[2 * q])), i1 = SideCol(Math.Max(xy[2 * k], xy[2 * q]));
+                int j0 = SideRow(Math.Min(xy[2 * k + 1], xy[2 * q + 1])), j1 = SideRow(Math.Max(xy[2 * k + 1], xy[2 * q + 1]));
+                for (int j = j0; j <= j1; j++)
+                    for (int i = i0; i <= i1; i++)
+                        (sides[j * sideCols + i] ?? (sides[j * sideCols + i] = new List<long>())).Add(((long)r << 32) | (uint)k);
+            }
+        }
     }
 
+    int SideCol(double e) => Math.Max(0, Math.Min(sideCols - 1, (int)Math.Floor((e - minE) / SideBucket)));
+    int SideRow(double n) => Math.Max(0, Math.Min(sideRows - 1, (int)Math.Floor((n - minN) / SideBucket)));
     int Col(double e) => Math.Max(0, Math.Min(cols - 1, (int)Math.Floor((e - minE) / Bucket)));
     int Row(double n) => Math.Max(0, Math.Min(rows - 1, (int)Math.Floor((n - minN) / Bucket)));
 
@@ -65,16 +91,51 @@ public class TvGardens
     {
         List<int> list = buckets[Row(n) * cols + Col(e)];
         if (list == null) return false;
-        int count = 0;
+        int count = 0, garden = 0;
         float x = (float)e, z = (float)n;
         foreach (int r in list)
         {
             WorldArea a = rings[r];
             if (kind != WorldAreaKind.None ? a.kind != kind : !Closing(a.kind)) continue;
             if (x < a.minE || x > a.maxE || z < a.minN || z > a.maxN) continue;
-            if (In(a.xy, x, z)) count += a.hole ? -1 : 1;
+            if (!In(a.xy, x, z)) continue;
+            if (a.kind == WorldAreaKind.Garden) garden += a.hole ? -1 : 1;
+            else count += a.hole ? -1 : 1;
         }
-        return count > 0;
+        return count > 0 || (garden > 0 && !PaintedOver(e, n));
+    }
+
+    // Other ground lies on top of the garden here: the map maker drew a street or a yard over the olive green, whose
+    // outline goes on under it (2026-12-23, Ängaryd sprint at 1076,3189: half a street was lawn and shut in 3D). Told by
+    // the 2 m cells, which have the ground on top at their middles: open ground although the middle is in a garden. A cell
+    // that only reaches in over the outline has its middle outside: then the cells next to the point tell.
+    bool PaintedOver(double e, double n)
+    {
+        double fc = (e - layer.minE) / layer.cell, fr = (n - layer.minN) / layer.cell;
+        int c = (int)Math.Floor(fc), r = (int)Math.Floor(fr);
+        int own = OnTop(c, r);
+        if (own != 0) return own > 0;
+        int dc = fc - c < 0.5 ? -1 : 1, dr = fr - r < 0.5 ? -1 : 1;
+        int a = OnTop(c + dc, r), b = OnTop(c, r + dr), d = OnTop(c + dc, r + dr);
+        return a >= 0 && b >= 0 && d >= 0 && a + b + d > 0;
+    }
+
+    // A cell with its middle in a garden: 1 open ground on top of it, -1 the garden itself (or a house, water); 0: no garden
+    int OnTop(int c, int r)
+    {
+        double e = layer.minE + (c + 0.5) * layer.cell, n = layer.minN + (r + 0.5) * layer.cell;
+        List<int> list = buckets[Row(n) * cols + Col(e)];
+        if (list == null) return 0;
+        int garden = 0;
+        foreach (int k in list)
+        {
+            WorldArea a = rings[k];
+            if (a.kind != WorldAreaKind.Garden || e < a.minE || e > a.maxE || n < a.minN || n > a.maxN) continue;
+            if (In(a.xy, (float)e, (float)n)) garden += a.hole ? -1 : 1;
+        }
+        if (garden <= 0) return 0;
+        int top = layer.At(e, n) & WorldCell.BaseMask;
+        return top == WorldCell.Plot || top == WorldCell.Building || top == WorldCell.Water || top == WorldCell.Impassable ? -1 : 1;
     }
 
     // The kinds Inside(None) means: a house, a garden, out of bounds (not the impassable vegetation and water kept since
@@ -104,25 +165,22 @@ public class TvGardens
     public float EdgeDist(double e, double n, float within, WorldAreaKind kind = WorldAreaKind.None)
     {
         float best = within, x = (float)e, z = (float)n;
-        int i0 = Col(e - within), i1 = Col(e + within), j0 = Row(n - within), j1 = Row(n + within);
+        int i0 = SideCol(e - within), i1 = SideCol(e + within), j0 = SideRow(n - within), j1 = SideRow(n + within);
         for (int j = j0; j <= j1; j++)
             for (int i = i0; i <= i1; i++)
             {
-                List<int> list = buckets[j * cols + i];
+                List<long> list = sides[j * sideCols + i];
                 if (list == null) continue;
-                foreach (int r in list)
+                foreach (long side in list)
                 {
-                    WorldArea a = rings[r];
+                    WorldArea a = rings[(int)(side >> 32)];
                     if (kind != WorldAreaKind.None && a.kind != kind) continue;
-                    if (x < a.minE - best || x > a.maxE + best || z < a.minN - best || z > a.maxN + best) continue;
                     float[] xy = a.xy;
-                    int c = xy.Length / 2;
-                    for (int k = 0; k < c; k++)
-                    {
-                        int q = (k + 1) % c;
-                        float d = Seg(x, z, xy[2 * k], xy[2 * k + 1], xy[2 * q], xy[2 * q + 1]);
-                        if (d < best) best = d;
-                    }
+                    int k = (int)(side & 0xffffffff), q = 2 * k + 2 < xy.Length ? k + 1 : 0;
+                    float ax = xy[2 * k], az = xy[2 * k + 1], bx = xy[2 * q], bz = xy[2 * q + 1];
+                    if ((ax < x - best && bx < x - best) || (ax > x + best && bx > x + best) || (az < z - best && bz < z - best) || (az > z + best && bz > z + best)) continue;
+                    float d = Seg(x, z, ax, az, bx, bz);
+                    if (d < best) best = d;
                 }
             }
         return best;

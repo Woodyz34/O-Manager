@@ -144,7 +144,8 @@ public class RunnerFilterBar : MonoBehaviour
         string[] sortTips =
         {
             "Sort by overall rating, the runner's stats put together.",
-            "Sort by the runner's speed stat.",
+            "Sort by physics: how quickly the runner runs in the forest.",
+            "Sort by speed: how quickly the runner runs on hard ground, from the sprint races.",
             "Sort by technique: how few mistakes the runner makes.",
             "Sort by name, A to Z.",
         };

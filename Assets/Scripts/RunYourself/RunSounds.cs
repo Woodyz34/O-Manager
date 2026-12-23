@@ -12,7 +12,8 @@ using UnityEngine;
 public class RunSounds : MonoBehaviour
 {
     const int Rate = 44100;
-    public const string Credit = "Footsteps and voices: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0";
+    public const string Credit = "Footsteps and voices: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0. "
+        + "Woodpecker by Benboncan and water splashes by AGFX (freesound.org), CC BY 4.0, shortened.";
 
     AudioSource steps, under, breath, voice;
     // The beeps have their own sources, each playing one beep at a time on the audio clock (PlayScheduled), so a beep
@@ -85,8 +86,11 @@ public class RunSounds : MonoBehaviour
         landGrass = Load("land_grass", 2);
         landHard = Load("land_hard", 2);
         brush = Load("brush", 4);
-        squelch = Made("squelch", 4, Squelch);
-        splash = Made("splash", 4, Splash);
+        // Recorded wet mud and water (2026-12-22); made in code only if the recordings are taken out
+        squelch = Load("squelch", 4);
+        if (squelch.Length == 0) squelch = Made("squelch", 4, Squelch);
+        splash = Load("splash", 4);
+        if (splash.Length == 0) splash = Made("splash", 4, Splash);
 
         // Two recorded voices for each, one picked at random for the race
         string who = (woman ? "woman" : "man") + (1 + random.Next(2));
@@ -392,12 +396,16 @@ public class RunSounds : MonoBehaviour
 
     void MakeIce()
     {
-        if (iceCracks != null) return;
-        iceCracks = Load("ice_crack", 5);
-        icePlunges = Load("ice_plunge", 1);
-        iceBreaks = Load("ice_break", 1);
-        iceSplashes = Load("ice_splash", 3);
-        iceWater = Resources.Load<AudioClip>("RunSounds/ice_water_loop");
+        // The recordings are shared by all races, the sources below are this race's own (the second race in the snow
+        // had no ice sounds: it returned here without making them)
+        if (iceCracks == null)
+        {
+            iceCracks = Load("ice_crack", 5);
+            icePlunges = Load("ice_plunge", 1);
+            iceBreaks = Load("ice_break", 1);
+            iceSplashes = Load("ice_splash", 3);
+            iceWater = Resources.Load<AudioClip>("RunSounds/ice_water_loop");
+        }
         if (ice == null) ice = Source(0.9f, RunSettings.Sound.Steps);
         // The break on a source of its own, at its own pitch (2026-12-18 review: a crack or splash of another runner on
         // the shared source bent its pitch, and so moved the plunge away from hitting the water)

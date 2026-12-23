@@ -17,7 +17,7 @@ public static class CourseThumbnail
 
     public static Texture2D Get(CourseData course)
     {
-        MapDefinition map = MapDefinition.Find(course.mapId);
+        MapDefinition map = MapDefinition.FindExact(course.mapId);   // (never another map's picture)
         MapBackground background = map != null ? map.GetBackground(course.background) : null;
         if (background == null)
         {
@@ -85,6 +85,14 @@ public static class CourseThumbnail
         return texture;
     }
 
+    // After a map has been built again: the pictures made of it show the old map. Those still on the screen are not
+    // destroyed here, only left to be made again
+    public static void Forget()
+    {
+        cache.Clear();
+        recent.Clear();
+    }
+
     static byte Mix(byte a, byte b, byte c, byte d, float tx, float ty)
     {
         float top = a + (b - a) * tx, bottom = c + (d - c) * tx;
@@ -109,7 +117,7 @@ public static class CourseThumbnail
     // The part of the picture around the course (0..1 UV rect), widened to the given width/height ratio
     public static Rect CourseArea(CourseData course, float aspect)
     {
-        MapDefinition map = MapDefinition.Find(course.mapId);
+        MapDefinition map = MapDefinition.FindExact(course.mapId);   // (never another map's picture)
         MapBackground background = map != null ? map.GetBackground(course.background) : null;
         if (background == null || background.pixelSize.x <= 0)
         {

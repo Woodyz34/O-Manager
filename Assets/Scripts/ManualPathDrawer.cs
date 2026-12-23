@@ -120,6 +120,9 @@ public class ManualPathDrawer : MonoBehaviour
             worldPos.z = -1;
             // Kolla om musen är över UI
             bool overUI = IsPointerOverTaggedCanvas() || EscMenu.IsOpen; // no drawing behind the Esc menu
+            // Let go of the button anywhere, also over a button or the chat: the line is not being drawn any more.
+            // (It used to count only over the map, and the next click anywhere then drew a straight line to it.)
+            if (!Input.GetMouseButton(0)) isDrawing = false;
             // Placing a bear or moving a control takes the clicks on the map instead
             if (GameModeTools.TakesMouse)
             {
@@ -158,8 +161,6 @@ public class ManualPathDrawer : MonoBehaviour
                             : "Start drawing at the control you are at.", 3f);
                     }
                 }
-                if (Input.GetMouseButtonUp(0)) isDrawing = false;
-
                 if (isDrawing && Input.GetMouseButton(0))
                 {
                     // Sprint maps have 2 m cells, so points are kept at least once a cell there
@@ -303,56 +304,59 @@ public class ManualPathDrawer : MonoBehaviour
         if (smoothPath.Count < 2)
         {
             Debug.LogWarning("För kort path ritad.");
-            if (relayMode) timeToDraw = true; // draw the stretch again
+            timeToDraw = true; // draw the stretch again
             return;
         }
 
         // The level the line got to the control on (in a tunnel or an underpass hall, or on the street over it): the
         // next stretch starts from this control on the same level
-        int endLevel = !RouteAnalysis.On && cellLevel.Count > 0 ? LevelAt(Mathf.Min(gridPath.Count, cellLevel.Count) - 1) : -1;
+        int endLevel = cellLevel.Count > 0 ? LevelAt(Mathf.Min(gridPath.Count, cellLevel.Count) - 1) : -1;
         routeStartLevel = -1;
 
         // The runner follows the drawn line; where it crossed ground nobody can run on (a building, private land,
-        // a lake ...) it takes the way round that was found while drawing. Route analysis keeps such lines as they
-        // are (that ground then counts as very slow).
+        // a lake ...) it takes the way round that was found while drawing. The same in every game mode, route analysis
+        // too (2026-12-22, Anders: there lines could be drawn straight through walls, and got a time of many minutes).
         var route = new List<Vector2Int>();
         for (int i = 0; i < gridPath.Count; i++)
         {
-            if (RouteAnalysis.On) { route.Add(gridPath[i]); continue; }
             if (!OpenAt(i)) continue;
             route.Add(NodeAt(i));
             if (i < cellWay.Count && cellWay[i] != null) route.AddRange(cellWay[i]);
         }
         foreach (List<Vector2Int> d in detours) route.AddRange(d);
-        // (Route analysis lets the route run a few metres from the line, so a line drawn roughly along a road follows it)
-        int corridor = RouteAnalysis.On ? RouteAnalysis.CorridorCells(manager) : 1;
+        const int corridor = 1;
         // The line may start or end a few metres from the control on closed ground (inside a building or a plot);
         // the route then starts and ends at the first and last open cells of the line, or no route is found
         Vector2Int first = gridPath[0], last = gridPath[gridPath.Count - 1];
-        if (!RouteAnalysis.On)
-        {
-            foreach (Vector2Int c in gridPath) if (Passable(c)) { first = c; break; }
-            for (int i = gridPath.Count - 1; i >= 0; i--) if (OpenAt(i)) { last = NodeAt(i); break; }
-            // The runner stands at the control it starts from and must get to the control it goes to: a line that
-            // starts or ends on the other side of a fence or a wall next to the control (a few metres from it) is
-            // joined to the control's own side the way round, so nobody punches through a fence.
-            int firstIndex = gridPath.IndexOf(first);
-            int lineStart = firstIndex >= 0 ? LevelAt(firstIndex) : -1;
-            boxStartLevel = LineStartLevel(WorldToGrid(ThisControll.position));
-            first = JoinToControl(ThisControll, first, route, true);
-            if (first != gridPath[Mathf.Max(0, firstIndex)]) lineStart = LineStartLevel(first);
-            routeStartLevel = lineStart;
-            boxStartLevel = LevelAt(gridPath.Count - 1);
-            last = JoinToControl(targetControl, last, route, false);
-            carriedAt = targetControl;
-            carriedLevel = endLevel;
-        }
+        foreach (Vector2Int c in gridPath) if (Passable(c)) { first = c; break; }
+        for (int i = gridPath.Count - 1; i >= 0; i--) if (OpenAt(i)) { last = NodeAt(i); break; }
+        // The runner stands at the control it starts from and must get to the control it goes to: a line that
+        // starts or ends on the other side of a fence or a wall next to the control (a few metres from it) is
+        // joined to the control's own side the way round, so nobody punches through a fence.
+        int firstIndex = gridPath.IndexOf(first);
+        int lineStart = firstIndex >= 0 ? LevelAt(firstIndex) : -1;
+        boxStartLevel = LineStartLevel(WorldToGrid(ThisControll.position));
+        first = JoinToControl(ThisControll, first, route, true);
+        if (first != gridPath[Mathf.Max(0, firstIndex)]) lineStart = LineStartLevel(first);
+        routeStartLevel = lineStart;
+        boxStartLevel = LevelAt(gridPath.Count - 1);
+        last = JoinToControl(targetControl, last, route, false);
+        carriedAt = targetControl;
+        carriedLevel = endLevel;
         List<Vector2Int> corridorPath = CorridorPath(route, first, last, corridor);
-        if ((corridorPath == null || corridorPath.Count == 0) && CrossesBlocked(gridPath) && !RouteAnalysis.On)
+        if ((corridorPath == null || corridorPath.Count == 0) && CrossesBlocked(gridPath))
         {
             corridorPath = FindOptimizedPathInCorridor(gridPath, CorrectionCells);
         }
-        if (!RouteAnalysis.On && corridorPath != null && corridorPath.Count > 0)
+        // Forest maps: the best way through the same corridor in 2 m cells, along the exact paths and forest edges
+        // (FineRoute; 2026-12-20). The pen does not snap to the paths: a line drawn close to one gets it anyway.
+        else if (corridorPath != null && corridorPath.Count > 1)
+        {
+            HashSet<Vector2Int> around = CorridorCells(route, corridor);
+            around.UnionWith(corridorPath);
+            corridorPath = FineRoute.Refine(manager, corridorPath, around);
+        }
+        if (corridorPath != null && corridorPath.Count > 0)
         {
             // Keep the route that will be run on the map (relays keep the drawn stretches)
             smoothPath.Clear();
@@ -363,12 +367,6 @@ public class ManualPathDrawer : MonoBehaviour
             if (corridorPath == null || corridorPath.Count == 0)
             {
                 corridorPath = FindOptimizedPathInCorridor(gridPath, 10);
-            }
-            // Route analysis: a line over ground nobody can run on (a lake) has no route round it, so the drawn
-            // line itself is kept; that ground then counts as very slow
-            if ((corridorPath == null || corridorPath.Count == 0) && RouteAnalysis.On)
-            {
-                corridorPath = new List<Vector2Int>(gridPath);
             }
             // No route near the line at all (straight over a lake): the way round, so the runner never stands still
             if (corridorPath == null || corridorPath.Count == 0)
@@ -558,7 +556,7 @@ public class ManualPathDrawer : MonoBehaviour
         List<Vector2Int> way = null;
         GridSteps steps = Steps;
         int nodeId = CellNode(g);
-        if (steps != null && !RouteAnalysis.On)
+        if (steps != null)
         {
             // In a cell a wall cuts into pieces: the piece the line is drawn in (2026-12-10)
             int exact = DrawnNode(g, drawnAt, steps);
@@ -751,6 +749,7 @@ public class ManualPathDrawer : MonoBehaviour
         cellNode.Clear();
         cellNodeId.Clear();
         cellWay.Clear();
+        cellLevel.Clear();
         smoothPath.Clear();
         cellPoint.Clear();
         detours.Clear();
@@ -799,7 +798,7 @@ public class ManualPathDrawer : MonoBehaviour
             int sc = 0;
             TwoLevels levels = Levels;
             int level = LevelAt(gridPath.Count - 1);
-            if (levels != null && level >= 0 && !RouteAnalysis.On)
+            if (levels != null && level >= 0)
             {
                 // (and on the level a runner stepping straight across would be on)
                 if (!levels.Step(last.x, last.y, level, c.x, c.y, out int mid) || !levels.Step(c.x, c.y, mid, g.x, g.y, out int end)) sc += 8;
@@ -925,7 +924,6 @@ public class ManualPathDrawer : MonoBehaviour
         {
             gridPath.Add(g);
             cellPoint.Add(pointIndex);
-            if (RouteAnalysis.On) return true;
             if (!LevelStep())
             {
                 blockedFrom = gridPath.Count - 2;
@@ -1001,7 +999,7 @@ public class ManualPathDrawer : MonoBehaviour
 
     FenceLines.Fences CurrentFences()
     {
-        if (RouteAnalysis.On || manager == null || manager.speedGrid2D == null) return null;
+        if (manager == null || manager.speedGrid2D == null) return null;
         MapDefinition map = CourseLoader.LoadedMap;
         if (map == null || map.IsSprint) return null;
         // Only when the grid on the screen is this map's own (as SoftCell)
@@ -1224,11 +1222,11 @@ public class ManualPathDrawer : MonoBehaviour
         blockedFrom = -1;
         firstOpen = -1;
         if (fenceLine >= 0 && fenceKeep >= count) fenceLine = -1;
-        for (int i = 0; i < cells && !RouteAnalysis.On; i++)
+        for (int i = 0; i < cells; i++)
         {
             if (OpenAt(i)) { firstOpen = i; break; }
         }
-        for (int i = cells - 1; i > firstOpen && firstOpen >= 0 && !RouteAnalysis.On; i--)
+        for (int i = cells - 1; i > firstOpen && firstOpen >= 0; i--)
         {
             if (OpenAt(i)) break;
             blockedFrom = i - 1;
@@ -1456,6 +1454,26 @@ public class ManualPathDrawer : MonoBehaviour
     {
         if (drawnPath == null || drawnPath.Count == 0) return null;
         return CorridorPath(drawnPath, drawnPath[0], drawnPath[drawnPath.Count - 1], corridorRadius);
+    }
+
+    // The cells within corridorRadius cells of the drawn cells
+    HashSet<Vector2Int> CorridorCells(List<Vector2Int> cells, int corridorRadius)
+    {
+        int rows = manager.speedGrid2D.GetLength(0);
+        int cols = manager.speedGrid2D.GetLength(1);
+        var allowed = new HashSet<Vector2Int>();
+        foreach (Vector2Int p in cells)
+        {
+            for (int dy = -corridorRadius; dy <= corridorRadius; dy++)
+            {
+                for (int dx = -corridorRadius; dx <= corridorRadius; dx++)
+                {
+                    int nx = p.x + dx, ny = p.y + dy;
+                    if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) allowed.Add(new Vector2Int(nx, ny));
+                }
+            }
+        }
+        return allowed;
     }
 
     List<Vector2Int> CorridorPath(List<Vector2Int> cells, Vector2Int start, Vector2Int end, int corridorRadius)

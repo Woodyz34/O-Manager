@@ -117,7 +117,7 @@ public class RunTerrain
             foreach (TvBridges.PathLine path in town.paths)
             {
                 all.Add((TownPathKind, path.xy));
-                wayHalf[path.xy] = Math.Max(1f, Math.Min(4f, path.width / 2f));
+                wayHalf[path.xy] = Math.Max(1f, Math.Min(8f, path.width / 2f));
             }
         }
         else
@@ -375,7 +375,7 @@ public class RunTerrain
             case WorldCell.RoughOpen: g.speed = speeds.Ground(TerrainKind.RoughOpen, 0.8f); g.rough = 1.3f; g.surface = Surface.Rough; break;
             case WorldCell.RoughOpenTrees: g.speed = speeds.Ground(TerrainKind.RoughOpen, 0.8f); g.rough = 1.25f; g.surface = Surface.Rough; break;
             case WorldCell.LightGreen: g.speed = speeds.Ground(TerrainKind.LightGreen, 0.7f); g.rough = 1.35f; g.surface = Surface.Thicket; break;
-            case WorldCell.Green: g.speed = speeds.Ground(TerrainKind.MidGreen, 0.55f); g.rough = 1.55f; g.surface = Surface.Thicket; break;
+            case WorldCell.Green: g.speed = speeds.Ground(TerrainKind.MidGreen, TerrainSpeeds.NormalMid); g.rough = 1.55f; g.surface = Surface.Thicket; break;
             case WorldCell.DarkGreen:
                 g.speed = speeds.Ground(TerrainKind.DarkGreen, 0.35f); g.rough = 1.7f; g.surface = Surface.Thicket;
                 if (oldSprintGreen) g.blocked = true;   // ISSprOM 410: impassable vegetation (maps imported before the Impassable cell)
@@ -402,6 +402,10 @@ public class RunTerrain
             // house, water or a garden (a passage the 2D game opens), the runner runs on paving.
             bool onWay = OnWay(e, n);
             bool closed = passable.Closed(e, n) && !onWay;
+            // A street or path the map draws over a garden is a way through it, as in the 2D grid (GridBuilder), though the
+            // garden's outline goes on under it (2026-12-23, Ängaryd at 1546,2682: a street 8 m wide shut in its middle)
+            bool street = !onWay && StreetOverGarden(cell, e, n);
+            if (street) closed = false;
             // A frozen lake (Snow) is open, though the 2D race keeps it closed
             if (closed && ExtraModes.Snow && (cell & WorldCell.BaseMask) == WorldCell.Water && !passable.Purple(e, n)) closed = false;
             // Right beside an open cell, where the 3D ground itself is open (no house, water or garden) and the course
@@ -410,7 +414,7 @@ public class RunTerrain
                 && (passable.NearOpen(e, n, passable.CellSize * 0.8) || OnTownPath(e, n) || passable.ClosedByLine(e, n))) closed = false;
             // Along a garden's edge the map's own straight line decides, not the zigzag of the 2 m cells (2026-11-23,
             // Anders): the hedge, wall or fence stands on the line, and the runner stops at it
-            if (gardens != null && !passable.Purple(e, n) && gardens.Near(e, n, 2.6f))
+            if (gardens != null && !street && !passable.Purple(e, n) && gardens.Near(e, n, 2.6f))
             {
                 // A house's outline too, but not over a tunnel or passage through it (2026-12-03, Anders: the passage
                 // under the house at Tranås 1327,1968 had an invisible wall: it lies inside the house's outline)
@@ -497,13 +501,13 @@ public class RunTerrain
             float d = Dist(x, z, p);
             switch (p.kind)
             {
-                case WorldLineKind.WideRoad: OnTrack(ref g, d, 3f, speeds.Line(TerrainKind.Road, 1.5f), 0.3f, Surface.Road); break;
-                case WorldLineKind.Road: OnTrack(ref g, d, 2.2f, speeds.Line(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
-                case WorldLineKind.Track: OnTrack(ref g, d, 1.7f, speeds.Line(TerrainKind.Road, 1.35f), 0.4f, Surface.Path); break;
-                case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, speeds.Line(TerrainKind.Path, 1.25f), 0.5f, Surface.Path); break;
-                case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, speeds.Line(TerrainKind.Path, 1.2f), 0.55f, Surface.Path); break;
-                case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, speeds.Line(TerrainKind.Path, 1.1f), 0.65f, Surface.Path); break;
-                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, speeds.Line(TerrainKind.Path, 1.05f), 0.7f, Surface.Open); break;
+                case WorldLineKind.WideRoad: OnTrack(ref g, d, 3f, speeds.Line(TerrainKind.Road, 1.5f * SymbolRules.WayBoost), 0.3f, Surface.Road); break;
+                case WorldLineKind.Road: OnTrack(ref g, d, 2.2f, speeds.Line(TerrainKind.Road, 1.4f * SymbolRules.WayBoost), 0.32f, Surface.Road); break;
+                case WorldLineKind.Track: OnTrack(ref g, d, 1.7f, speeds.Line(TerrainKind.Road, 1.35f * SymbolRules.WayBoost), 0.4f, Surface.Path); break;
+                case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, speeds.Line(TerrainKind.Path, 1.25f * SymbolRules.WayBoost), 0.5f, Surface.Path); break;
+                case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, speeds.Line(TerrainKind.Path, 1.2f * SymbolRules.WayBoost), 0.55f, Surface.Path); break;
+                case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, speeds.Line(TerrainKind.Path, 1.1f * SymbolRules.WayBoost), 0.65f, Surface.Path); break;
+                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, speeds.Line(TerrainKind.Path, 1.05f * SymbolRules.WayBoost), 0.7f, Surface.Open); break;
                 case WorldLineKind.Railway: OnTrack(ref g, d, 2.4f, 1.1f, 0.9f, Surface.Rock); break;
                 // Tram rails lie flush in the street: as fast as the road
                 case WorldLineKind.Tram: OnTrack(ref g, d, 1.6f, speeds.Line(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
@@ -565,6 +569,17 @@ public class RunTerrain
         return false;
     }
 
+    // On a street or path drawn over a garden (olive green), where the 2D grid lets a runner through. Not where a house or
+    // an out-of-bounds area lies there too, nor where the course has closed it.
+    bool StreetOverGarden(byte cell, double e, double n)
+    {
+        int b = cell & WorldCell.BaseMask;
+        if (gardens == null || b == WorldCell.Building || b == WorldCell.Water || b == WorldCell.Impassable) return false;
+        if (passable.Purple(e, n) || !gardens.Inside(e, n, WorldAreaKind.Garden) || !OnTownPath(e, n)) return false;
+        if (gardens.Inside(e, n, WorldAreaKind.House) || gardens.Inside(e, n, WorldAreaKind.OutOfBounds)) return false;
+        return !passable.Closed(e, n) || passable.NearOpen(e, n, passable.CellSize * 0.8);
+    }
+
     // On a path or paved way of a town, as the map draws it
     bool OnTownPath(double e, double n)
     {
@@ -575,6 +590,8 @@ public class RunTerrain
         {
             Piece p = pieces[index];
             if (p.kind == TownPathKind && Dist(x, z, p) <= p.way) return true;
+            // (stairs too: the 2D grid opens them over a garden just the same, 2026-12-23, Oslo at 1833,3090)
+            if (IsStairs(p.kind) && Dist(x, z, p) <= 1.2f) return true;
         }
         return false;
     }

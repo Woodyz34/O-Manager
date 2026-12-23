@@ -6,14 +6,18 @@ using UnityEngine;
 
 // Builds maps into the game from map files (OCAD .ocd, OpenOrienteering Mapper .omap/.xmap):
 //  - Import map file: reads a file, makes the grid, the map objects and the picture, and puts them in
-//    Assets/Resources/MapPackages/<id>/ with a MapDefinition in Resources/MapDefs.
+//    MapPackages/<id>/ beside Assets (the thumb in Resources/MapPackages/<id>/), with a MapDefinition in Resources/MapDefs.
 //  - Build imported maps into the game: does the same for the maps imported in the game on this computer
 //    (<persistent data>/Maps), for instance maps players have sent in.
 // The pictures are made at full resolution (up to 16384 pixels, the most Unity allows) and moved to
 // MapPictures/<id>/picture.png outside Assets, so Unity never imports them (MapPictureFiles, MapPictureCache).
 public static class MapImportMenu
 {
-    const string PackagesFolder = "Assets/Resources/MapPackages";
+    static string PackagesFolder => MapPack.SourceRoot;                  // MapPackages, beside Assets
+    const string ThumbsFolder = "Assets/Resources/MapPackages";          // the thumbs are textures in the game
+
+    // The package folders there are
+    static string[] PackageFolders() => Directory.Exists(PackagesFolder) ? Directory.GetDirectories(PackagesFolder) : new string[0];
     const string MapDefsFolder = "Assets/Resources/MapDefs";
     const double PixelsPerMm = 12;      // about 300 dpi like a printed map; 600 dpi used 4x the memory (2026-11-24)
     const int MaxPictureSide = 16384;
@@ -410,7 +414,7 @@ public static class MapImportMenu
     public static int EnsureAllGround()
     {
         int made = 0;
-        foreach (string folder in Directory.GetDirectories(PackagesFolder))
+        foreach (string folder in PackageFolders())
         {
             string json = Path.Combine(folder, "map.json"), file = Path.Combine(folder, "runheights.bytes");
             if (!File.Exists(json)) continue;
@@ -434,7 +438,7 @@ public static class MapImportMenu
     static void MakeTownGroundAgain()
     {
         var done = new List<string>();
-        foreach (string folder in Directory.GetDirectories(PackagesFolder))
+        foreach (string folder in PackageFolders())
         {
             string json = Path.Combine(folder, "map.json");
             if (!File.Exists(json)) continue;
@@ -461,7 +465,7 @@ public static class MapImportMenu
         return to;
     }
 
-    // Imports the files in a package folder under Assets/Resources and makes its MapDefinition
+    // Sees to the picture and thumb of a package folder and makes its MapDefinition
     static string Bake(string folder, MapPackageInfo info)
     {
         if (MovePictureOut(folder, info.id) == null) Debug.LogWarning("Import map: " + info.name + " has no picture.png.");
@@ -472,7 +476,14 @@ public static class MapImportMenu
         if (problem != null) Debug.LogWarning("Import map: the ready picture of " + info.name + " could not be made now (" + problem +
                                               "); Build release tries again.");
         AssetDatabase.Refresh();
-        string thumb = folder + "/thumb.png";
+        string thumb = ThumbsFolder + "/" + info.id + "/thumb.png";
+        if (File.Exists(Path.Combine(folder, "thumb.png")))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(thumb));
+            File.Copy(Path.Combine(folder, "thumb.png"), thumb, true);
+            File.Delete(Path.Combine(folder, "thumb.png"));
+            AssetDatabase.ImportAsset(thumb);
+        }
         var thumbImporter = (TextureImporter)AssetImporter.GetAtPath(thumb);
         if (thumbImporter != null)
         {

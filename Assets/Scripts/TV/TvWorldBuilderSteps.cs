@@ -52,6 +52,30 @@ public partial class TvWorldBuilder
         return wl == wr ? (sbyte)0 : wl ? (sbyte)1 : (sbyte)-1;
     }
 
+    // Whether a water's edge at a point (nx, nz across it, the water on side w of that) is a street's quay, sharp, and not a
+    // shore that slopes into the water: the paving comes up to it, most of the way for 8 m along it both ways (deciding for
+    // each short stretch by itself left blocks between slopes, 2026-12-23). bank: only a bank line, no fence: there a
+    // narrow park path along the water makes no quay, only a street or a square does.
+    bool QuayAlong(float x, float z, float nx, float nz, float w, bool bank)
+    {
+        int paved = 0, all = 0;
+        for (int i = -4; i <= 4; i++)
+        {
+            float px = x + nz * i * 2f, pz = z - nx * i * 2f;
+            int near = Base(SideCell(px - nx * w * 1.6f, pz - nz * w * 1.6f));
+            if (near == WorldCell.Water) continue;      // the edge bends away
+            all++;
+            if (near != WorldCell.Paved && near != WorldCell.Building) continue;
+            if (bank)
+            {
+                int far = Base(CellAt(px - nx * w * 5.5f, pz - nz * w * 5.5f));
+                if (far != WorldCell.Paved && far != WorldCell.Building) continue;
+            }
+            paved++;
+        }
+        return all > 0 && paved * 10 >= all * 6;
+    }
+
     void GatherSteps()
     {
         stepSegs = new List<StepSeg>();
@@ -75,8 +99,8 @@ public partial class TvWorldBuilder
                     if (w != 0)
                     {
                         float sx = bx - ax, sz = bz - az, sl = Math.Max(0.05f, (float)Math.Sqrt(sx * sx + sz * sz));
-                        float lx = (ax + bx) / 2f + sz / sl * w * 1.3f, lz = (az + bz) / 2f - sx / sl * w * 1.3f;
-                        AddStep(ax, az, bx, bz, id, Base(SideCell(lx, lz)) == WorldCell.Paved, w);
+                        AddStep(ax, az, bx, bz, id, input.town == null ? Base(SideCell((ax + bx) / 2f + sz / sl * w * 1.3f, (az + bz) / 2f - sx / sl * w * 1.3f)) == WorldCell.Paved
+                                                                       : QuayAlong((ax + bx) / 2f, (az + bz) / 2f, -sz / sl, sx / sl, w, true), w);
                     }
                 }
             }
@@ -94,10 +118,33 @@ public partial class TvWorldBuilder
                 bool edge = wall || line.kind == WorldLineKind.Barrier || line.kind == WorldLineKind.HighFence || line.kind == WorldLineKind.Fence;
                 if (!edge) continue;
                 float[] c = line.xz;
+                int quayBefore = -9, landBefore = -9;
                 for (int q = 0; q + 3 < c.Length; q += 2)
                 {
                     sbyte w = WaterSideOf(c[q], c[q + 1], c[q + 2], c[q + 3], 1.6f);
-                    if (w != 0 || wall) AddStep(c[q], c[q + 1], c[q + 2], c[q + 3], id, true, w);
+                    if (w == 0 && !wall)
+                    {
+                        // (the stretch after a quay's end is cut too, and the one before its start: the ground's slope from
+                        // the street down to the water began inside the quay's last triangle and stood out of the wall there)
+                        if (quayBefore == q - 2) AddStep(c[q], c[q + 1], c[q + 2], c[q + 3], id, true, 0);
+                        landBefore = q;
+                        continue;
+                    }
+                    // A natural shore the map draws as an uncrossable bank slopes softly into the water, as the other banks
+                    // (Heights): a step there stood up as blocks of grass (2026-12-23, Anders on Tranås by 1588,2099:
+                    // "jag vet inte vad det är för typ av rektanglar"). Sharp only by a wall or along a street
+                    bool sharp = wall;
+                    if (!sharp)
+                    {
+                        float sx = c[q + 2] - c[q], sz = c[q + 3] - c[q + 1], sl = Math.Max(0.05f, (float)Math.Sqrt(sx * sx + sz * sz));
+                        sharp = QuayAlong((c[q] + c[q + 2]) / 2f, (c[q + 1] + c[q + 3]) / 2f, -sz / sl, sx / sl, w, line.kind == WorldLineKind.Barrier);
+                    }
+                    if (sharp && !wall)
+                    {
+                        if (landBefore == q - 2 && quayBefore != q - 4) AddStep(c[landBefore], c[landBefore + 1], c[landBefore + 2], c[landBefore + 3], id, true, 0);
+                        quayBefore = q;
+                    }
+                    AddStep(c[q], c[q + 1], c[q + 2], c[q + 3], id, sharp, w);
                 }
             }
             // The far end of a ledge out from a bridge's street, by its house (LevelBays)
@@ -242,7 +289,8 @@ public partial class TvWorldBuilder
             foreach (int o in near)
             {
                 StepSeg h = stepSegs[o];
-                if (o == s || !h.step || h.id == g.id) continue;
+                // (and at a quay's own bends: a sloping wedge of earth stood out through the wall at each, 2026-12-23)
+                if (o == s || !h.step || h.id == g.id && g.water == 0) continue;
                 bool aMeets = Near(g.ax, g.az, h.ax, h.az) || Near(g.ax, g.az, h.bx, h.bz);
                 bool bMeets = Near(g.bx, g.bz, h.ax, h.az) || Near(g.bx, g.bz, h.bx, h.bz);
                 if (aMeets) g.joinA = true;
@@ -468,6 +516,7 @@ public partial class TvWorldBuilder
         var cand = new List<int>();
         var seen = new HashSet<int>();
         var skirts = new List<PV>();
+        cracks = water || mesh != groundMesh ? null : new Dictionary<(int a, int b), List<CrackSpan>>();
         for (int q = 0; q + 2 < t.Count; q += 3)
         {
             int v0 = t[q], v1 = t[q + 1], v2 = t[q + 2];
@@ -510,14 +559,19 @@ public partial class TvWorldBuilder
                     if (CutPiece(piece, g, water, next, skirts)) changed = true;
                     else next.Add(piece);
                 }
-                pieces.Clear();
-                pieces.AddRange(next);
+                (pieces, next) = (next, pieces);
+            }
+            if (cracks != null)
+            {
+                foreach (List<PV> piece in pieces)
+                    if (piece.Count >= 3) { MendSliver(piece, cand, mesh, v0, v1, v2); BridgeLevels(piece); }
+                if (pieces.Count > 1) CloseBetween(pieces, skirts);
             }
             foreach (List<PV> piece in pieces)
             {
                 if (water && OnLandSide(piece, cand)) { changed = true; continue; }
                 if (piece.Count < 3) continue;
-                if (!water && mesh == groundMesh) { MendSliver(piece, cand, mesh, v0, v1, v2); BridgeLevels(piece); }
+                if (cracks != null) NoteEdges(piece, mesh, v0, v1, v2, q);
                 int first = Emit(mesh, piece[0]);
                 int prev = Emit(mesh, piece[1]);
                 for (int m = 2; m < piece.Count; m++)
@@ -529,6 +583,7 @@ public partial class TvWorldBuilder
             }
             if (!changed && pieces.Count == 1) continue;
         }
+        CloseCracks(mesh, skirts);
         // The vertical faces of the steps, seen from both sides
         for (int m = 0; m + 3 < skirts.Count; m += 4)
         {
@@ -547,6 +602,7 @@ public partial class TvWorldBuilder
     {
         if (pieces.Count != 1 || pieces[0].Count != 3) return false;
         List<PV> tri = pieces[0];
+        into.Clear();       // (what the triangle before left there was laid out once more, 2026-12-23)
         for (int i = 0; i < cand.Count; i++)
         {
             StepSeg g1 = stepSegs[cand[i]];
@@ -647,7 +703,8 @@ public partial class TvWorldBuilder
                 if (left[k] == left[m]) continue;
                 int c = cross[0].edge == k ? 0 : 1;
                 PV cv = CutOn(k, cross[c].x, cross[c].z, side);
-                if (side) cutL[c] = cv; else cutR[c] = cv;
+                if (side) cutL[c] = cv;
+                else cutR[c] = cv;
                 part.Add(cv);
                 // Leaving this side: the corner comes next, before the way back in
                 if (left[k] == side) part.Add(MeanOf(side));
@@ -705,6 +762,137 @@ public partial class TvWorldBuilder
             if (Math.Abs(d) < best) { best = Math.Abs(d); side = Math.Sign(d) == g.water ? 1 : -1; }
         }
         return side < 0;
+    }
+
+    // Where a stepped triangle meets one that slopes (a step line's end, or where a street's sharp edge goes over into a
+    // soft shore), or one cut by other lines, the edge between them runs at one height on the one side and another on the
+    // other: a see-through hole (2026-12-23, Anders on Tranås by 1588,2099 and by the tunnel at the north roundabout).
+    // Every edge of the ground's squares beside a cut is followed on both its sides, and what differs is filled with a
+    // standing piece of ground.
+    struct CrackSpan
+    {
+        public int tri;                 // the triangle it belongs to
+        public float t0, y0, t1, y1;    // along the edge from its lower corner number to its higher (0..1)
+        public byte r, g, b;
+    }
+
+    Dictionary<(int a, int b), List<CrackSpan>> cracks;
+
+    void NoteEdges(List<PV> piece, TvMesh m, int v0, int v1, int v2, int tri)
+    {
+        List<float> p = m.positions;
+        for (int e = 0; e < 3; e++)
+        {
+            int a = e == 0 ? v0 : e == 1 ? v1 : v2, b = e == 0 ? v1 : e == 1 ? v2 : v0;
+            if (a > b) (a, b) = (b, a);
+            if (b >= N * N) continue;
+            // (the rim of this piece of the world: the next piece's ground is on the other side)
+            int ai = a % N, aj = a / N, bi = b % N, bj = b / N;
+            if (ai == bi && (ai == 0 || ai == N - 1) || aj == bj && (aj == 0 || aj == N - 1)) continue;
+            float ax = p[a * 3], az = p[a * 3 + 2], ex = p[b * 3] - ax, ez = p[b * 3 + 2] - az, l2 = ex * ex + ez * ez;
+            if (l2 < 1e-6f) continue;
+            float l = (float)Math.Sqrt(l2);
+            for (int i = 0; i < piece.Count; i++)
+            {
+                PV c = piece[i], d = piece[(i + 1) % piece.Count];
+                if (Math.Abs((c.x - ax) * ez - (c.z - az) * ex) > 0.003f * l || Math.Abs((d.x - ax) * ez - (d.z - az) * ex) > 0.003f * l) continue;
+                float tc = ((c.x - ax) * ex + (c.z - az) * ez) / l2, td = ((d.x - ax) * ex + (d.z - az) * ez) / l2;
+                if (Math.Abs(tc - td) < 0.002f) continue;
+                if (tc > td) { (c, d) = (d, c); (tc, td) = (td, tc); }
+                if (!cracks.TryGetValue((a, b), out List<CrackSpan> list)) cracks[(a, b)] = list = new List<CrackSpan>(4);
+                list.Add(new CrackSpan { tri = tri, t0 = tc, y0 = c.y, t1 = td, y1 = d.y, r = (byte)((c.r + d.r) / 2), g = (byte)((c.g + d.g) / 2), b = (byte)((c.b + d.b) / 2) });
+            }
+        }
+    }
+
+    // The same inside one triangle cut by several lines: a later cut moves the heights where it meets an earlier one, and
+    // the face made at the earlier one no longer reaches
+    static void CloseBetween(List<List<PV>> pieces, List<PV> skirts)
+    {
+        for (int i = 0; i < pieces.Count; i++)
+            for (int j = i + 1; j < pieces.Count; j++)
+                for (int a = 0; a < pieces[i].Count; a++)
+                {
+                    PV a0 = pieces[i][a], a1 = pieces[i][(a + 1) % pieces[i].Count];
+                    float ex = a1.x - a0.x, ez = a1.z - a0.z, l2 = ex * ex + ez * ez;
+                    if (l2 < 1e-5f) continue;
+                    float l = (float)Math.Sqrt(l2);
+                    for (int b = 0; b < pieces[j].Count; b++)
+                    {
+                        PV b0 = pieces[j][b], b1 = pieces[j][(b + 1) % pieces[j].Count];
+                        if (Math.Abs((b0.x - a0.x) * ez - (b0.z - a0.z) * ex) > 0.003f * l || Math.Abs((b1.x - a0.x) * ez - (b1.z - a0.z) * ex) > 0.003f * l) continue;
+                        float t0 = ((b0.x - a0.x) * ex + (b0.z - a0.z) * ez) / l2, t1 = ((b1.x - a0.x) * ex + (b1.z - a0.z) * ez) / l2;
+                        if (Math.Abs(t1 - t0) < 0.002f) continue;
+                        float lo = Math.Max(0f, Math.Min(t0, t1)), hi = Math.Min(1f, Math.Max(t0, t1));
+                        if (hi - lo < 0.002f) continue;
+                        float Ya(float t) => a0.y + (a1.y - a0.y) * t;
+                        float Yb(float t) => b0.y + (b1.y - b0.y) * (t - t0) / (t1 - t0);
+                        if (Math.Abs(Ya(lo) - Yb(lo)) < 0.01f && Math.Abs(Ya(hi) - Yb(hi)) < 0.01f) continue;
+                        PV top = Ya(lo) + Ya(hi) >= Yb(lo) + Yb(hi) ? a0 : b0;
+                        TvColor face = new TvColor(top.r, top.g, top.b).Shade(0.78f);
+                        PV At(float t, float y) => new PV { idx = -1, x = a0.x + ex * t, y = y, z = a0.z + ez * t, lvl = -9f, r = face.r, g = face.g, b = face.b, nx = -ez / l * 0.7f, ny = 0.7f, nz = ex / l * 0.7f };
+                        skirts.Add(At(lo, Ya(lo))); skirts.Add(At(hi, Ya(hi))); skirts.Add(At(hi, Yb(hi))); skirts.Add(At(lo, Yb(lo)));
+                    }
+                }
+    }
+
+    void CloseCracks(TvMesh m, List<PV> skirts)
+    {
+        if (cracks == null) return;
+        var ts = new List<float>();
+        foreach (var kv in cracks)
+        {
+            int a = kv.Key.a, b = kv.Key.b;
+            List<CrackSpan> spans = kv.Value;
+            List<float> p = m.positions, n = m.normals;
+            float ax = p[a * 3], ay = p[a * 3 + 1], az = p[a * 3 + 2], bx = p[b * 3], by = p[b * 3 + 1], bz = p[b * 3 + 2];
+            int first = spans[0].tri;
+            ts.Clear();
+            ts.Add(0f);
+            ts.Add(1f);
+            foreach (CrackSpan s in spans) { ts.Add(s.t0); ts.Add(s.t1); }
+            ts.Sort();
+            // The height just inside a stretch (mid) at t, on the first triangle's side or the other's (a triangle left
+            // whole runs straight from corner to corner)
+            float Height(bool one, float mid, float t, out CrackSpan on)
+            {
+                float near = float.MaxValue, level = ay + (by - ay) * t;
+                on = default;
+                foreach (CrackSpan s in spans)
+                {
+                    if ((s.tri == first) != one) continue;
+                    if (mid < s.t0 || mid > s.t1)
+                    {
+                        // (a sliver left out there: the stretch beside it goes on)
+                        float d = mid < s.t0 ? s.t0 - mid : mid - s.t1;
+                        if (d < near) { near = d; level = mid < s.t0 ? s.y0 : s.y1; on = s; }
+                        continue;
+                    }
+                    on = s;
+                    return s.y0 + (s.y1 - s.y0) * (t - s.t0) / (s.t1 - s.t0);
+                }
+                return level;
+            }
+            for (int i = 0; i + 1 < ts.Count; i++)
+            {
+                float t0 = ts[i], t1 = ts[i + 1], mid = (t0 + t1) / 2f;
+                if (t1 - t0 < 0.002f) continue;
+                float p0 = Height(true, mid, t0, out CrackSpan sp), p1 = Height(true, mid, t1, out _);
+                float q0 = Height(false, mid, t0, out CrackSpan sq), q1 = Height(false, mid, t1, out _);
+                if (Math.Abs(p0 - q0) < 0.01f && Math.Abs(p1 - q1) < 0.01f) continue;
+                // (coloured as the ground above it, and lit much as it: a standing face straight across the slope)
+                CrackSpan top = p0 + p1 >= q0 + q1 ? sp : sq;
+                if (top.t1 <= top.t0) top = sp.t1 > sp.t0 ? sp : sq;
+                float ex = bx - ax, ez = bz - az, el = Math.Max(1e-4f, (float)Math.Sqrt(ex * ex + ez * ez));
+                PV At(float t, float y) => new PV
+                {
+                    idx = -1, x = ax + ex * t, y = y, z = az + ez * t, lvl = -9f, r = top.r, g = top.g, b = top.b,
+                    nx = (n[a * 3] + n[b * 3]) / 2f - ez / el * 0.3f, ny = (n[a * 3 + 1] + n[b * 3 + 1]) / 2f, nz = (n[a * 3 + 2] + n[b * 3 + 2]) / 2f + ex / el * 0.3f
+                };
+                skirts.Add(At(t0, p0)); skirts.Add(At(t1, p1)); skirts.Add(At(t1, q1)); skirts.Add(At(t0, q0));
+            }
+        }
+        cracks = null;
     }
 
     // Split a piece along a segment's line where the segment passes through it: the two parts into "into"
@@ -779,6 +967,8 @@ public partial class TvWorldBuilder
                     };
                     // Each side's paving as its own corner has it
                     c.lvl = own.lvl >= 0f ? Math.Max(c.lvl, 0.02f) : Math.Min(c.lvl, -0.02f);
+                    // (a soft shore: no paving down at the water, Ground's strip of grass and earth)
+                    if (!g.step && g.water != 0 && input.town != null) c.lvl = Math.Min(c.lvl, -1.1f);
                     // The land beside the water: never below the water's surface (else the water's edge would hang in the air)
                     if (step && g.water != 0 && (plus ? 1 : -1) != g.water)
                     {

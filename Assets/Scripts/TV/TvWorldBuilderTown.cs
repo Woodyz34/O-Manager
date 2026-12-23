@@ -329,6 +329,9 @@ public partial class TvWorldBuilder
         int i0 = (int)Math.Floor((input.centerE - R - 14 - layer.minE) / c), i1 = (int)Math.Floor((input.centerE + R + 14 - layer.minE) / c);
         int j0 = (int)Math.Floor((input.centerN - R - 14 - layer.minN) / c), j1 = (int)Math.Floor((input.centerN + R + 14 - layer.minN) / c);
         var seen = new HashSet<long>();
+        // Cells of a water too big for a basin: whatever touches one is part of it. (Each piece by the shore used to walk
+        // over the whole lake, half the time it took to build the old town, 2026-12-23.)
+        var lake = new HashSet<long>();
         for (int cj = j0; cj <= j1; cj++)
             for (int ci = i0; ci <= i1; ci++)
             {
@@ -339,22 +342,33 @@ public partial class TvWorldBuilder
                 q.Enqueue((ci, cj)); seen.Add(key);
                 int paved = 0, rim = 0;
                 bool big = false;
-                while (q.Count > 0)
+                while (q.Count > 0 && !big)
                 {
                     var at = q.Dequeue();
                     cells.Add(at);
-                    if (cells.Count > 40) { big = true; }
+                    if (cells.Count > 40) big = true;
                     foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
                     {
                         int ni = at.i + di, nj = at.j + dj;
                         long nk = ((long)ni << 32) ^ (uint)nj;
-                        if (IsWater(ni, nj)) { if (seen.Add(nk)) q.Enqueue((ni, nj)); continue; }
+                        if (IsWater(ni, nj))
+                        {
+                            if (seen.Add(nk)) q.Enqueue((ni, nj));
+                            else if (lake.Contains(nk)) big = true;
+                            continue;
+                        }
                         rim++;
                         int b = Base(layer.At(layer.minE + (ni + 0.5) * c, layer.minN + (nj + 0.5) * c));
                         if (b == WorldCell.Paved || b == WorldCell.Building) paved++;
                     }
                 }
-                if (big || cells.Count < 2 || paved * 10 < rim * 6) continue;
+                if (big)
+                {
+                    foreach (var cl in cells) lake.Add(((long)cl.i << 32) ^ (uint)cl.j);
+                    foreach (var cl in q) lake.Add(((long)cl.i << 32) ^ (uint)cl.j);
+                    continue;
+                }
+                if (cells.Count < 2 || paved * 10 < rim * 6) continue;
                 // The rectangle: along the cells' long axis, as big as the cells together
                 double mx = 0, mz = 0;
                 foreach (var cl in cells) { mx += cl.i; mz += cl.j; }
@@ -1357,8 +1371,15 @@ public partial class TvWorldBuilder
             }
             if (parts.Count == 1 && parts[0] == lines[i].xz) continue;
             var kind = lines[i].kind;
+            // (a cliff's tags still say which side of what is left of it is the low one)
+            bool tagged = tagSides.TryGetValue(lines[i].xz, out int low);
             lines.RemoveAt(i);
-            foreach (float[] part in parts) if (part.Length >= 4) lines.Insert(i, (kind, part));
+            foreach (float[] part in parts)
+            {
+                if (part.Length < 4) continue;
+                lines.Insert(i, (kind, part));
+                if (tagged) tagSides[part] = low;
+            }
         }
         points.RemoveAll(q => InTunnel(q.x, q.z, 0.8f) != null);
     }
@@ -1508,10 +1529,118 @@ public partial class TvWorldBuilder
         }
     }
 
+    // A stone quay along every street that stands over the water without a wall of its own on the map (2026-12-23: the streets
+    // between two waters lie level now, RunCauseways, and their sides showed as the ground's own cut edge, striped and with
+    // holes). It follows the street's fence, or the bank where there is none: from the street's height down under the water.
+    void QuayWalls()
+    {
+        if (lines == null || lakeLevel == null) return;
+        var ways = new List<(float[] xz, bool bank)>();
+        foreach (var line in lines)
+            if (line.kind == WorldLineKind.Barrier || line.kind == WorldLineKind.HighFence || line.kind == WorldLineKind.Fence) ways.Add((line.xz, line.kind == WorldLineKind.Barrier));
+        TvEdges edges = TvEdges.Of(layer);
+        if (edges != null)
+            for (int i = 0; i < edges.lines.Count; i++)
+            {
+                float[] b = edges.bounds[i];
+                if (b[2] - cE < -R - 3f || b[0] - cE > R + 3f || b[3] - cN < -R - 3f || b[1] - cN > R + 3f) continue;
+                float[] xy = edges.lines[i];
+                var xz = new float[xy.Length];
+                for (int q = 0; q + 1 < xy.Length; q += 2) { xz[q] = (float)(xy[q] - input.centerE); xz[q + 1] = (float)(xy[q + 1] - input.centerN); }
+                ways.Add((xz, true));
+            }
+        // Whether a fence or wall stands by the water's edge here (then the bank line beside it makes no quay)
+        bool Edged(float x, float z)
+        {
+            foreach (var line in lines)
+            {
+                if (line.kind != WorldLineKind.Fence && line.kind != WorldLineKind.HighFence && line.kind != WorldLineKind.Wall && line.kind != WorldLineKind.HighWall) continue;
+                float[] c = line.xz;
+                for (int q = 0; q + 3 < c.Length; q += 2)
+                    if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < 2.2f) return true;
+            }
+            return false;
+        }
+        foreach (var (c, bank) in ways)
+        {
+            var run = new List<float[]>();
+            int missed = 0;
+            void Flush()
+            {
+                missed = 0;
+                // The top evened out along the street
+                if (run.Count >= 2)
+                {
+                    var even = new List<float[]>();
+                    for (int i = 0; i < run.Count; i++)
+                    {
+                        float sum = 0f;
+                        int n = 0;
+                        for (int k = Math.Max(0, i - 1); k <= Math.Min(run.Count - 1, i + 1); k++) { sum += run[k][2]; n++; }
+                        even.Add(new[] { run[i][0], run[i][1], Math.Max(sum / n, run[i][2] - 0.05f), run[i][3] });
+                    }
+                    WallRun(townBuiltMesh, even, 0.22f, TvColor.Hex("#a7a39a"), TvTownAtlas.Granite);
+                }
+                run.Clear();
+            }
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                float ax = c[q], az = c[q + 1], sx = c[q + 2] - ax, sz = c[q + 3] - az, sl = (float)Math.Sqrt(sx * sx + sz * sz);
+                if (sl < 0.05f) continue;
+                if (Math.Max(ax, ax + sx) < -R - 2f || Math.Min(ax, ax + sx) > R + 2f || Math.Max(az, az + sz) < -R - 2f || Math.Min(az, az + sz) > R + 2f) { Flush(); continue; }
+                float nx = -sz / sl, nz = sx / sl;
+                int steps = Math.Max(1, (int)Math.Ceiling(sl));
+                for (int i = run.Count == 0 ? 0 : 1; i <= steps; i++)
+                {
+                    float x = ax + sx * i / steps, z = az + sz * i / steps;
+                    bool own = Inside(x, z, 0f);
+                    float[] p = own || run.Count > 0 && Math.Abs(x) < R + 1.5f && Math.Abs(z) < R + 1.5f ? QuayAt(x, z, nx, nz, bank) : null;
+                    // Each metre belongs to one piece; one point further on, where the next piece's goes on
+                    if (!own)
+                    {
+                        if (p != null) { p[2] = run[run.Count - 1][2]; p[3] = run[run.Count - 1][3]; run.Add(p); }
+                        Flush();
+                        continue;
+                    }
+                    if (p == null || bank && Edged(x, z))
+                    {
+                        // (a point or two where the map's cells are unclear make no gap in the wall)
+                        if (run.Count > 0 && ++missed <= 3 && !OnTunnelWay(x, z) && float.IsNaN(BridgeDeckAt(x, z))) continue;
+                        Flush();
+                        continue;
+                    }
+                    missed = 0;
+                    run.Add(p);
+                }
+            }
+            Flush();
+        }
+
+        // The quay's point here (x, z, top, foot), or null: no street with water beside and below it
+        float[] QuayAt(float x, float z, float nx, float nz, bool bank)
+        {
+            float w = 0f;
+            foreach (float reach in new[] { 1.6f, 2.6f })
+            {
+                bool l = Base(SideCell(x + nx * reach, z + nz * reach)) == WorldCell.Water, r = Base(SideCell(x - nx * reach, z - nz * reach)) == WorldCell.Water;
+                if (l != r) { w = l ? 1f : -1f; break; }
+            }
+            if (w == 0f || !QuayAlong(x, z, nx, nz, w, bank)) return null;
+            if (OnTunnelWay(x, z) || !float.IsNaN(BridgeDeckAt(x, z)) || !float.IsNaN(BridgeDeckAt(x - nx * w, z - nz * w))) return null;
+            int k = Math.Max(0, Math.Min(N - 1, (int)Math.Round(z + nz * w) + R)) * N + Math.Max(0, Math.Min(N - 1, (int)Math.Round(x + nx * w) + R));
+            float lake = lakeLevel[k];
+            if (float.IsNaN(lake)) return null;
+            float street = Math.Max(H(x - nx * w * 0.8f, z - nz * w * 0.8f), H(x - nx * w * 1.4f, z - nz * w * 1.4f));
+            if (street - lake < 0.6f) return null;
+            return new[] { x + nx * w * 0.12f, z + nz * w * 0.12f, street + 0.1f, lake - 1.4f };
+        }
+    }
+
     // A straight wall through points (x, z, top, foot), half as thick as given, its top and sides flat between them
-    static void WallRun(TvMesh m, List<float[]> pts, float half, TvColor c)
+    void WallRun(TvMesh m, List<float[]> pts, float half, TvColor c, int tile = TvTownAtlas.Concrete)
     {
         if (pts.Count < 2) return;
+        int first = m.VertexCount;
         TvColor side = c.Shade(0.93f), top = c.Shade(1.06f);
         void Quad(float[] a, float[] b, float[] cc, float[] d, float nx, float ny, float nz, TvColor col)
         {
@@ -1539,6 +1668,8 @@ public partial class TvWorldBuilder
             if (i == 0) Quad(l0b, l0t, r0t, r0b, -dx / l, 0f, -dz / l, side);
             if (i + 2 == pts.Count) Quad(l1t, l1b, r1b, r1t, dx / l, 0f, dz / l, side);
         }
+        // (a town's walls get the town atlas's picture; a forest map draws them plain)
+        if (input.town != null) PaintFrom(m, first, tile);
     }
 
     // The tunnel's floor, and the road over it raised to its roof. The floor reaches in under the walls and the raised
@@ -1590,9 +1721,10 @@ public partial class TvWorldBuilder
         rr.h = (int)Math.Ceiling(hiZ + pad) - rr.z0 + 1;
         int n = rr.w * rr.h;
         var dist = new float[n];
-        var open = new bool[n];
+        // Which corners the road can run over: 0 not, 1 where the ground is paved (looked up when the road gets there), 2 yes
+        var open = new byte[n];
+        var line = new Queue<int>();
         rr.target = new float[n];
-        bool any = false;
         for (int j = 0; j < rr.h; j++)
             for (int i = 0; i < rr.w; i++)
             {
@@ -1608,64 +1740,60 @@ public partial class TvWorldBuilder
                     // with the road (2026-11-26, Anders: the road ran on straight at the roof's height over the open
                     // land past the water, with asphalt over the grass)
                     if (a <= cw.ext - 0.5f) continue;
+                    if (a > cw.ext + 1.2f) { open[k] = 1; continue; }
                     if (Base(CellAt(x, z)) == WorldCell.Building || Base(CellAt(x, z)) == WorldCell.Water) continue;
                     cw.Edges(cw.ext, out float elo, out float ehi);
                     float qe = t - p.len / 2f;
-                    if (a <= cw.ext + 1.2f && qe >= elo - 0.3f && qe <= ehi + 0.3f) { dist[k] = 0f; open[k] = true; any = true; continue; }
-                    if (a <= cw.ext + 1.2f) continue;
-                    open[k] = Base(SmoothCell(x, z)) == WorldCell.Paved;
+                    if (qe >= elo - 0.3f && qe <= ehi + 0.3f) { dist[k] = 0f; open[k] = 2; line.Enqueue(k); }
                     continue;
                 }
                 if (bent != null)
                 {
                     int spot = BentSpot(x, z);
-                    if (spot == 1 || Base(CellAt(x, z)) == WorldCell.Building) continue;
-                    if (spot == 2) { dist[k] = 0f; open[k] = true; any = true; continue; }
-                    open[k] = Base(SmoothCell(x, z)) == WorldCell.Paved;
+                    if (spot == 1) continue;
+                    if (spot == 0) { open[k] = 1; continue; }
+                    if (Base(CellAt(x, z)) != WorldCell.Building) { dist[k] = 0f; open[k] = 2; line.Enqueue(k); }
                     continue;
                 }
                 bool band = t >= 0.6f && t <= p.len - 0.6f;
                 // The tunnel's own way in front of its mouths stays down
                 if (!band && a <= p.half + 1.5f) continue;
                 if (band && a < p.half + 1.6f) continue;
-                if (Base(CellAt(x, z)) == WorldCell.Building) continue;
-                bool paved = Base(SmoothCell(x, z)) == WorldCell.Paved;
-                if (band && a <= p.half + 2.6f) { dist[k] = 0f; open[k] = true; any = true; continue; }
-                open[k] = paved;
+                if (!band || a > p.half + 2.6f) { open[k] = 1; continue; }
+                if (Base(CellAt(x, z)) != WorldCell.Building) { dist[k] = 0f; open[k] = 2; line.Enqueue(k); }
             }
-        if (!any) return rr;
-        // Distances along the paving (chamfer sweeps until nothing changes)
-        const float D1 = 1f, D2 = 1.4142f;
-        for (int pass = 0; pass < 24; pass++)
+        if (line.Count == 0) return rr;
+        // Distances along the paving, out from the tunnel as far as a ramp can reach
+        const float D1 = 1f, D2 = 1.4142f, Longest = 40f;
+        while (line.Count > 0)
         {
-            bool changed = false;
-            for (int dir = 0; dir < 2; dir++)
-            {
-                int js = dir == 0 ? 0 : rr.h - 1, je = dir == 0 ? rr.h : -1, jd = dir == 0 ? 1 : -1;
-                int is0 = dir == 0 ? 0 : rr.w - 1, ie = dir == 0 ? rr.w : -1, id = dir == 0 ? 1 : -1;
-                for (int j = js; j != je; j += jd)
-                    for (int i = is0; i != ie; i += id)
+            int k = line.Dequeue(), ki = k % rr.w, kj = k / rr.w;
+            if (dist[k] >= Longest) continue;
+            for (int dj = -1; dj <= 1; dj++)
+                for (int di = -1; di <= 1; di++)
+                {
+                    int ii = ki + di, jj = kj + dj;
+                    if (ii < 0 || jj < 0 || ii >= rr.w || jj >= rr.h) continue;
+                    int q = jj * rr.w + ii;
+                    float to = dist[k] + (di != 0 && dj != 0 ? D2 : D1);
+                    if (open[q] == 0 || to >= dist[q] - 1e-4f) continue;
+                    if (open[q] == 1)
                     {
-                        int k = j * rr.w + i;
-                        if (!open[k]) continue;
-                        float best = dist[k];
-                        void Try(int ii, int jj, float c)
-                        {
-                            if (ii < 0 || jj < 0 || ii >= rr.w || jj >= rr.h) return;
-                            int q = jj * rr.w + ii;
-                            if (open[q] && dist[q] + c < best) best = dist[q] + c;
-                        }
-                        Try(i - id, j, D1); Try(i, j - jd, D1); Try(i - id, j - jd, D2); Try(i + id, j - jd, D2);
-                        if (best < dist[k] - 1e-4f) { dist[k] = best; changed = true; }
+                        float x = rr.x0 + ii, z = rr.z0 + jj;
+                        int here = Base(CellAt(x, z));
+                        bool shut = here == WorldCell.Building || here == WorldCell.Water && (-(x - p.ax) * p.uz + (z - p.az) * p.ux < 0f ? p.wayA : p.wayB) != null;
+                        open[q] = !shut && Base(SmoothCell(x, z)) == WorldCell.Paved ? (byte)2 : (byte)0;
+                        if (open[q] == 0) continue;
                     }
-            }
-            if (!changed) break;
+                    dist[q] = to;
+                    line.Enqueue(q);
+                }
         }
         for (int j = 0; j < rr.h; j++)
             for (int i = 0; i < rr.w; i++)
             {
                 int k = j * rr.w + i;
-                if (dist[k] > Far) continue;
+                if (dist[k] >= Longest) continue;
                 float x = rr.x0 + i, z = rr.z0 + j;
                 TunnelPlan near = bent != null ? bent.Near(x, z) : p;
                 float t = (x - near.ax) * near.ux + (z - near.az) * near.uz;
@@ -1678,30 +1806,36 @@ public partial class TvWorldBuilder
         // A soft bank down from the raised paving to the land beside it (about 1 in 1.2, 5 m at most)
         var bank = (float[])rr.target.Clone();
         const int Reach = 5;
+        // (each raised corner lifts those round it; the highest counts)
+        var lift = new float[n];
+        for (int k = 0; k < n; k++) lift[k] = float.NaN;
         for (int j = 0; j < rr.h; j++)
             for (int i = 0; i < rr.w; i++)
             {
-                int k = j * rr.w + i;
-                if (!float.IsNaN(rr.target[k])) continue;
-                float x = rr.x0 + i, z = rr.z0 + j;
-                float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o), a = Math.Abs(o);
-                if (bent != null ? BentSpot(x, z) == 1 : (t < 0.6f || t > p.len - 0.6f) && a <= p.half + 1.5f) continue;
-                if (Base(CellAt(x, z)) == WorldCell.Building || Base(CellAt(x, z)) == WorldCell.Water) continue;
-                float best = float.NaN;
+                float v = rr.target[j * rr.w + i];
+                if (float.IsNaN(v)) continue;
                 for (int dj = -Reach; dj <= Reach; dj++)
                     for (int di = -Reach; di <= Reach; di++)
                     {
                         int ii = i + di, jj = j + dj;
                         if (ii < 0 || jj < 0 || ii >= rr.w || jj >= rr.h) continue;
-                        float v = rr.target[jj * rr.w + ii];
-                        if (float.IsNaN(v)) continue;
+                        int k = jj * rr.w + ii;
+                        if (!float.IsNaN(rr.target[k])) continue;
                         float d = (float)Math.Sqrt(di * di + dj * dj);
                         if (d > Reach) continue;
                         float h2 = v - d / 1.2f;
-                        if (float.IsNaN(best) || h2 > best) best = h2;
+                        if (float.IsNaN(lift[k]) || h2 > lift[k]) lift[k] = h2;
                     }
-                if (!float.IsNaN(best) && best > Plain(x, z)) bank[k] = best;
             }
+        for (int k = 0; k < n; k++)
+        {
+            if (float.IsNaN(lift[k])) continue;
+            float x = rr.x0 + k % rr.w, z = rr.z0 + k / rr.w;
+            float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o), a = Math.Abs(o);
+            if (bent != null ? BentSpot(x, z) == 1 : (t < 0.6f || t > p.len - 0.6f) && a <= p.half + 1.5f) continue;
+            if (Base(CellAt(x, z)) == WorldCell.Building || Base(CellAt(x, z)) == WorldCell.Water) continue;
+            if (lift[k] > Plain(x, z)) bank[k] = lift[k];
+        }
         rr.target = bank;
         return rr;
     }
@@ -1913,12 +2047,14 @@ public partial class TvWorldBuilder
 
     // ---- Walls in a town: a step in the ground, not a slope down to their foot ----
 
-    List<float[]> wallSegs;             // the walls and fences near the piece (ax, az, bx, bz): the stairs' digging stops at them
+    // (with the box round each, tested first)
+    struct WallSeg { public float ax, az, bx, bz, minX, maxX, minZ, maxZ; }
+    WallSeg[] wallSegs;             // the walls and fences near the piece (ax, az, bx, bz): the stairs' digging stops at them
 
     void WallSegments()
     {
         if (wallSegs != null) return;
-        wallSegs = new List<float[]>();
+        var segs = new List<WallSeg>();
         foreach (var line in lines)
         {
             switch (line.kind)
@@ -1930,18 +2066,23 @@ public partial class TvWorldBuilder
                     continue;
             }
             float[] c = line.xz;
-            for (int q = 0; q + 3 < c.Length; q += 2) wallSegs.Add(new[] { c[q], c[q + 1], c[q + 2], c[q + 3] });
+            for (int q = 0; q + 3 < c.Length; q += 2)
+                segs.Add(new WallSeg { ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3],
+                    minX = Math.Min(c[q], c[q + 2]), maxX = Math.Max(c[q], c[q + 2]), minZ = Math.Min(c[q + 1], c[q + 3]), maxZ = Math.Max(c[q + 1], c[q + 3]) });
         }
+        wallSegs = segs.ToArray();
     }
 
     // A wall, fence, hedge or cliff runs within gap of here (no lamp or bench stands on one)
     bool NearWallLine(float x, float z, float gap)
     {
         WallSegments();
-        foreach (float[] w in wallSegs)
+        float x0 = x - gap, x1 = x + gap, z0 = z - gap, z1 = z + gap;
+        for (int i = 0; i < wallSegs.Length; i++)
         {
-            if (Math.Min(w[0], w[2]) > x + gap || Math.Max(w[0], w[2]) < x - gap || Math.Min(w[1], w[3]) > z + gap || Math.Max(w[1], w[3]) < z - gap) continue;
-            if (DistSeg(x, z, w[0], w[1], w[2], w[3], out _, out _) < gap) return true;
+            ref WallSeg w = ref wallSegs[i];
+            if (w.minX > x1 || w.maxX < x0 || w.minZ > z1 || w.maxZ < z0) continue;
+            if (DistSeg(x, z, w.ax, w.az, w.bx, w.bz, out _, out _) < gap) return true;
         }
         return false;
     }
@@ -1950,14 +2091,15 @@ public partial class TvWorldBuilder
     bool AcrossWall(float ax, float az, float bx, float bz)
     {
         if (wallSegs == null) return false;
-        foreach (float[] w in wallSegs)
+        float x0 = Math.Min(ax, bx), x1 = Math.Max(ax, bx), z0 = Math.Min(az, bz), z1 = Math.Max(az, bz);
+        for (int i = 0; i < wallSegs.Length; i++)
         {
-            if (Math.Max(w[0], w[2]) < Math.Min(ax, bx) || Math.Min(w[0], w[2]) > Math.Max(ax, bx)
-                || Math.Max(w[1], w[3]) < Math.Min(az, bz) || Math.Min(w[1], w[3]) > Math.Max(az, bz)) continue;
-            float d1x = bx - ax, d1z = bz - az, d2x = w[2] - w[0], d2z = w[3] - w[1];
+            ref WallSeg w = ref wallSegs[i];
+            if (w.maxX < x0 || w.minX > x1 || w.maxZ < z0 || w.minZ > z1) continue;
+            float d1x = bx - ax, d1z = bz - az, d2x = w.bx - w.ax, d2z = w.bz - w.az;
             float den = d1x * d2z - d1z * d2x;
             if (Math.Abs(den) < 1e-6f) continue;
-            float t = ((w[0] - ax) * d2z - (w[1] - az) * d2x) / den, u = ((w[0] - ax) * d1z - (w[1] - az) * d1x) / den;
+            float t = ((w.ax - ax) * d2z - (w.az - az) * d2x) / den, u = ((w.ax - ax) * d1z - (w.az - az) * d1x) / den;
             if (t > 0.02f && t < 0.98f && u >= 0f && u <= 1f) return true;
         }
         return false;
@@ -2564,6 +2706,9 @@ public partial class TvWorldBuilder
     }
     Dictionary<float[], BridgeProfile> bridgeProfiles;
 
+    // How high over the water a bridge's deck lies: a path's footbridge, a street's bridge (RunCauseways too)
+    public static float BridgeClear(int flags) => (flags & TvBridges.Wood) != 0 ? 0.9f : 1.2f;
+
     BridgeProfile ProfileOf(float[] c, int flags)
     {
         if (bridgeProfiles == null) bridgeProfiles = new Dictionary<float[], BridgeProfile>();
@@ -2577,7 +2722,7 @@ public partial class TvWorldBuilder
         bp.h1 = Plain(c[c.Length - 2], c[c.Length - 1]);
         // Over water the deck stands clear of it (2026-11-25, Anders: a bridge lay right on the water; a metre or a
         // metre and a half up looks right): it climbs from its ends at about 1 in 6 to that height
-        float clear = (flags & TvBridges.Wood) != 0 ? 0.9f : 1.2f, top = float.NaN;
+        float clear = BridgeClear(flags), top = float.NaN;
         for (int q = 0; q + 3 < c.Length; q += 2)
         {
             float sl = Math.Max(0.01f, bp.along[q / 2 + 1] - bp.along[q / 2]);
@@ -2673,7 +2818,7 @@ public partial class TvWorldBuilder
             if (TownLineDist(x, z, 2) < 1.8f) { arch.Add((x, z)); continue; }
             pts.Add((x, z));
             // The run-yourself world stops the runner by the race's own grid (TvPassable), exactly at the walls
-            if (!input.chunkDetail && input.passable == null && Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = layer.cell * 0.75f });
+            if (!input.chunkDetail && input.passable == null && Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = layer.cell * (suburbPass ? 0.45f : 0.75f) });
         }
         int houseVerts = townMesh.positions.Count / 3;
         if (pts.Count == 0) { Arches(arch, houseVerts); return; }
@@ -2687,7 +2832,7 @@ public partial class TvWorldBuilder
         // Only the outlines of this block's own houses: the wall of the house across a narrow lane is nearer to some of
         // the cells' corners than the block's own wall, and the house grew over the lane to it (2026-12-16, Oslo)
         snapHouses = null;
-        TvMapHouses mapHouses = TvMapHouses.For(layer);
+        TvMapHouses mapHouses = MapHouses();
         if (mapHouses != null)
         {
             snapHouses = new HashSet<int>();
@@ -2784,11 +2929,6 @@ public partial class TvWorldBuilder
                 if (r * 0.3f + g * 0.59f + b * 0.11f < 110f || Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) < 12) continue;
                 if (kc.Value > best) { best = kc.Value; wall = new TvColor((byte)r, (byte)g, (byte)b); }
             }
-            if (Environment.GetEnvironmentVariable("ARCHDEBUG") != null)
-            {
-                Console.WriteLine($"arch {MapE(mx):0.0},{MapN(mz):0.0} from {from:0.0} eaves {eaves:0.0} y {y:0.0}");
-                foreach (var kc in tally) Console.WriteLine($"   {kc.Key:X6} {kc.Value}");
-            }
             float to = Math.Max(from + 2.5f, y + (Old ? 5.9f : 6.8f));
             if (!float.IsNaN(eaves) && eaves > from + 2.5f) to = Math.Min(eaves, from + 20f);
             float yaw = (float)Math.Atan2(-tp.uz, tp.ux), width = tp.half * 2f + 0.8f;
@@ -2797,7 +2937,6 @@ public partial class TvWorldBuilder
             townFarMesh.Add(Box(s1 - s0 + 0.04f, to - from, width, wall), mx, from, mz, 1f, 1f, 1f, yaw);
             // A flat roof on it, in the colour of the roofs round it
             townBuiltMesh.Add(Box(s1 - s0 + 0.3f, 0.25f, width + 0.3f, TvColor.Hex("#4a4c4f")), mx, to, mz, 1f, 1f, 1f, yaw);
-            if (Environment.GetEnvironmentVariable("ARCHDEBUG") != null) Console.WriteLine($"   built wall {wall.r},{wall.g},{wall.b} {mx:0.0},{mz:0.0} {from:0.0}-{to:0.0} len {s1 - s0:0.0} w {width:0.0} verts {townBuiltMesh.positions.Count / 3} piece {input.centerE:0},{input.centerN:0}");
         }
     }
 
@@ -2805,21 +2944,51 @@ public partial class TvWorldBuilder
     List<List<(float x, float z)>> Parts(List<(float x, float z)> pts)
     {
         var parts = new List<List<(float, float)>>();
-        var left = new List<(float x, float z)>(pts);
-        float c2 = layer.cell * 1.1f;
-        while (left.Count > 0)
+        int n = pts.Count;
+        if (n == 0) return parts;
+        // Which cell is where (index + 1; 0: none, or already in a part)
+        double cell = layer.cell;
+        var ci = new int[n];
+        var cj = new int[n];
+        int i0 = int.MaxValue, j0 = int.MaxValue, i1 = int.MinValue, j1 = int.MinValue;
+        for (int k = 0; k < n; k++)
         {
-            var part = new List<(float x, float z)> { left[left.Count - 1] };
-            left.RemoveAt(left.Count - 1);
-            for (int i = 0; i < part.Count; i++)
+            ci[k] = (int)Math.Floor((pts[k].x + input.centerE - layer.minE) / cell);
+            cj[k] = (int)Math.Floor((pts[k].z + input.centerN - layer.minN) / cell);
+            i0 = Math.Min(i0, ci[k]); i1 = Math.Max(i1, ci[k]);
+            j0 = Math.Min(j0, cj[k]); j1 = Math.Max(j1, cj[k]);
+        }
+        int w = i1 - i0 + 3;            // (with a border of nothing)
+        var at = new int[w * (j1 - j0 + 3)];
+        int Place(int k) => (cj[k] - j0 + 1) * w + ci[k] - i0 + 1;
+        for (int k = 0; k < n; k++) at[Place(k)] = k + 1;
+        var line = new List<int>();
+        Span<int> round = stackalloc int[4];
+        for (int last = n - 1; last >= 0; last--)
+        {
+            int start = Place(last);
+            if (at[start] != last + 1) continue;
+            at[start] = 0;
+            line.Clear();
+            line.Add(last);
+            var part = new List<(float x, float z)> { pts[last] };
+            for (int i = 0; i < line.Count; i++)
             {
-                for (int j = left.Count - 1; j >= 0; j--)
+                int here = Place(line[i]), found = 0;
+                for (int d = 0; d < 4; d++)
                 {
-                    if (Math.Abs(left[j].x - part[i].x) + Math.Abs(left[j].z - part[i].z) <= c2)
-                    {
-                        part.Add(left[j]);
-                        left.RemoveAt(j);
-                    }
+                    int q = here + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? w : -w);
+                    if (at[q] == 0) continue;
+                    // (the last of the list first)
+                    int f = found++;
+                    for (; f > 0 && round[f - 1] < at[q]; f--) round[f] = round[f - 1];
+                    round[f] = at[q];
+                    at[q] = 0;
+                }
+                for (int f = 0; f < found; f++)
+                {
+                    line.Add(round[f] - 1);
+                    part.Add(pts[round[f] - 1]);
                 }
             }
             parts.Add(part);
@@ -3132,9 +3301,18 @@ public partial class TvWorldBuilder
         float yaw = -f.angle;
         if (PavedFront(f, -1f) > PavedFront(f, 1f) + 0.1f || (Math.Abs(PavedFront(f, -1f) - PavedFront(f, 1f)) <= 0.1f && h3 < 0.5f)) yaw += (float)Math.PI;
         random.Reseed(hx, hz, 4100 + (int)kind);
+        if (kind == TvCityShapes.Kind.Church || kind == TvCityShapes.Kind.TownHall)
+        {
+            bool isChurch = kind == TvCityShapes.Kind.Church;
+            Landmark(townMesh, isChurch, f.cx, f.cz, len, wid, yaw, lowest - 0.25f, plinth, look, FullHouses ? 2 : 1);
+            if (input.chunkDetail) return;
+            Landmark(townFarMesh, isChurch, f.cx, f.cz, len, wid, yaw, lowest - 0.25f, plinth, look, 0);
+            townPlaced.Add((f.cx, f.cz, 0f, -1));
+            return;
+        }
         // Three looks: in full right round the runner (the piece's detail), a little leaner within the near distance,
         // a box with a roof further away
-        TvShapeBuilder.Lean = !input.chunkDetail;
+        TvShapeBuilder.Lean = !FullHouses;
         try
         {
             TvShape shape = TvCityShapes.Building(random, kind, len, wid, floors, look, input.town.style, plinth);
@@ -3155,7 +3333,7 @@ public partial class TvWorldBuilder
         {
             float u = i * f.len * 0.2f, v = side * (f.wid / 2f + 3f);
             float x = f.cx + f.ux * u - f.uz * v, z = f.cz + f.uz * u + f.ux * v;
-            if (Base(CellAt(x, z)) == WorldCell.Paved) hits++;
+            if (Street(x, z)) hits++;
         }
         return hits / 5f;
     }
@@ -3173,12 +3351,40 @@ public partial class TvWorldBuilder
         return plots >= all / 2;
     }
 
+    // ---- The built-up areas of a forest map (TvSuburbs, 2026-12-23) ----
+
+    bool suburbPass;                    // building them now
+
+    // Something built as in a town, in a piece of a forest map that a built-up area reaches into. The ground, the roads, the
+    // water and the trees stay the forest map's; only what stands on them is the town's.
+    void InSuburb(Action build)
+    {
+        if (!chunk || input.town != null || input.suburbs == null || !input.suburbs.Near(input.centerE, input.centerN, R + 2f)) return;
+        TownLines();                    // (the forest map's bridges, before there is a town to ask)
+        input.town = input.suburbs.town;
+        suburbPass = true;
+        try { build(); }
+        finally { input.town = null; suburbPass = false; }
+    }
+
+    // The houses in full detail: a sprint town's pieces build them once more close by; a built-up area has them at once
+    bool FullHouses => input.chunkDetail || suburbPass && input.townRich && input.quality >= 2;
+
+    // Paving, or in a forest map's built-up area also a road drawn as a line
+    bool Street(float x, float z)
+    {
+        if (Base(CellAt(x, z)) == WorldCell.Paved) return !suburbPass || input.suburbs.Has(input.centerE + x, input.centerN + z);
+        if (!suburbPass || asphaltLevel == null) return false;
+        int i = (int)Math.Round(x) + R, j = (int)Math.Round(z) + R;
+        return i >= 0 && j >= 0 && i < N && j < N && asphaltLevel[j * N + i] >= 0f && input.suburbs.Has(input.centerE + x, input.centerN + z);
+    }
+
     void EnsureTownMeshes()
     {
         if (townMesh != null) return;
         // The full houses of a piece's detail have a name of their own: RunWorld hides the leaner ones under them
-        townMesh = new TvMesh { name = input.chunkDetail ? "Town houses full" : "Town houses", group = TvMesh.Near };
-        townFarMesh = new TvMesh { name = "Town houses far", group = TvMesh.Far };
+        townMesh = new TvMesh { name = input.chunkDetail ? "Town houses full" : "Town houses", group = TvMesh.Near, ranks = new List<float>() };   // (ranks: the second number of TvTownAtlas)
+        townFarMesh = new TvMesh { name = "Town houses far", group = TvMesh.Far, ranks = new List<float>() };
         townThingMesh = new TvMesh { name = "Town things", group = TvMesh.Near };
         townBuiltMesh = new TvMesh { name = "Town bridges" };
         // The garden edges (TvWorldBuilderYards): drawn near and far, they show where the gardens are
@@ -3207,8 +3413,75 @@ public partial class TvWorldBuilder
     static readonly List<TvShape> copyShapes = new List<TvShape>();
     static readonly Dictionary<TvShape, int> copyIndex = new Dictionary<TvShape, int>();
 
+    // The plainer copies of each: [0] from RunThings.PlainFrom on, [1] from FarFrom on; null: no plainer one, the level
+    // before goes on (2026-12-23: a sitting person of 3100 triangles was drawn whole a hundred metres away). Made one at a
+    // time in the background after a shape is first laid out, so no piece waits for them.
+    static readonly ConcurrentDictionary<TvShape, TvShape[]> copyPlain = new ConcurrentDictionary<TvShape, TvShape[]>();
+    static readonly TvShape[] notYet = new TvShape[2];
+    static System.Threading.Tasks.Task plainWork = System.Threading.Tasks.Task.CompletedTask;
+    const float PlainError = 0.015f, FarError = 0.04f;      // metres the outline may move: less than a dot at those distances
+
+    // False while they are being made
+    public static bool CopyPlain(int index, out TvShape plain, out TvShape far)
+    {
+        plain = far = null;
+        TvShape shape = CopyShape(index);
+        if (shape == null || !copyPlain.TryGetValue(shape, out TvShape[] made) || made == notYet) return false;
+        plain = made[0];
+        far = made[1];
+        return true;
+    }
+
+    static void MakePlain(TvShape shape)
+    {
+        if (!copyPlain.TryAdd(shape, notYet)) return;
+        lock (notYet)
+            plainWork = plainWork.ContinueWith(_ =>
+            {
+                TvShape plain = null, far = null;
+                try
+                {
+                    plain = TvPlainer.Make(shape, PlainError);
+                    far = TvPlainer.Make(plain ?? shape, FarError);
+                    // A shape with a simpler one of its own (TvTownThings: a car, a bench with fewer parts): that, when it is lighter
+                    if (shape.far != null && shape.far.triangles.Length < (far ?? plain ?? shape).triangles.Length) far = shape.far;
+                }
+                catch (Exception) { }
+                copyPlain[shape] = new[] { plain, far };
+            }, System.Threading.Tasks.TaskScheduler.Default);
+    }
+
+    // A tree along a street: further away the forest's own plainer ones
+    TvShape StreetTree(TvShape[] near, TvShape[] far, int pick)
+    {
+        int i = pick % near.Length;
+        TvShape shape = near[i];
+        if (world.thingRecords != null && !copyPlain.ContainsKey(shape))
+        {
+            TvShape mid = null;
+            if (input.quality > 1)
+            {
+                TvShape[] full = TreeShapes(input.quality, true), plainer = TreeShapes(1, true);
+                int at = Array.IndexOf(full, shape);
+                if (at >= 0 && plainer.Length == full.Length) mid = plainer[at];
+            }
+            copyPlain.TryAdd(shape, new[] { mid, far != null && far.Length > 0 ? far[i % far.Length] : null });
+        }
+        return shape;
+    }
+
+    // A single bush of the map: further away plainer ones of the same kind
+    TvShape TownBush(int kind)
+    {
+        TvShape shape = bushShapes[kind];
+        if (!copyPlain.ContainsKey(shape))
+            copyPlain.TryAdd(shape, new[] { input.quality > 1 ? bushesPlain?[kind] : null, bushesFar?[kind] });
+        return shape;
+    }
+
     public static int CopyIndex(TvShape shape)
     {
+        MakePlain(shape);
         lock (copyShapes)
         {
             if (!copyIndex.TryGetValue(shape, out int i))
@@ -3234,16 +3507,19 @@ public partial class TvWorldBuilder
             var r = new TvRandom(key * 7 + 3);
             switch (thing)
             {
-                case Thing.Lamp: return TvCityShapes.StreetLamp(r, style == TvCityShapes.Style.OldStone ? -1 : look);
-                case Thing.Bench: return TvCityShapes.Bench(r);
+                case Thing.Lamp: return TvCityShapes.StreetLamp(r, style == TvCityShapes.Style.OldStone || look > 5 ? -1 : look);
+                case Thing.Bench: return TvCityShapes.Bench(r, look);
                 case Thing.Bin: return TvCityShapes.Bin(r);
                 case Thing.Tree: return style == TvCityShapes.Style.OldStone ? TvCityShapes.OrangeTree(r, look) : TvCityShapes.StreetTree(r, look);
                 case Thing.Car: return TvCityShapes.Car(r, look);
                 case Thing.Bike: return TvCityShapes.Bicycle(r, look);
                 case Thing.Cafe: return TvCityShapes.CafeSet(r, look);
-                case Thing.Planter: return TvCityShapes.Planter(r);
+                case Thing.Planter: return TvCityShapes.Planter(r, look > 5 ? -1 : look);
                 case Thing.Pots: return TvCityShapes.PotCluster(r, look);
-                case Thing.Sitter: return TvCityShapes.Person(r, TvCityShapes.Pose.Sit, look);
+                case Thing.Sitter:
+                    TvShape sitter = TvCityShapes.Person(r, TvCityShapes.Pose.Sit, look);
+                    sitter.far = TvCityShapes.Figure(r, look, false, TvCityShapes.Animate(TvCityShapes.Act.Sit, 0, look), 0);
+                    return sitter;
                 case Thing.Bollard: return TvCityShapes.Bollard(r);
                 default: return TvCityShapes.StreetLamp(r, -1);
             }
@@ -3262,7 +3538,7 @@ public partial class TvWorldBuilder
             for (float c = -2.1f; c <= 0.51f; c += 0.65f)
             {
                 float px = x - ez * a + ex * c, pz = z + ex * a + ez * c;
-                if (Base(CellAt(px, pz)) != WorldCell.Paved || ShutAt(px, pz)) return false;
+                if (!Street(px, pz) || ShutAt(px, pz)) return false;
             }
         return true;
     }
@@ -3273,9 +3549,9 @@ public partial class TvWorldBuilder
     {
         TownLines();
         EnsureTownMeshes();
-        TownStructures();
+        if (!suburbPass) TownStructures();
         TownYards();
-        ViaductRailings();
+        if (!suburbPass) ViaductRailings();
         var style = input.town.style;
         const float Step = 2f;
         // Spots on a lattice of whole map metres, so a spot is the same in every piece that sees it
@@ -3290,7 +3566,7 @@ public partial class TvWorldBuilder
             {
                 float x = i * Step + 1f - ox, z = j * Step + 1f - oz;
                 if (!Inside(x, z, 0f)) continue;
-                if (Base(CellAt(x, z)) != WorldCell.Paved) continue;
+                if (!Street(x, z)) continue;
                 // Nothing on the paving under an out-of-bounds area (TvTown.RevealUnderOutOfBounds): a road nobody may run on
                 if (input.town != null && input.town.gardens != null && input.town.gardens.Inside(input.centerE + x, input.centerN + z, WorldAreaKind.OutOfBounds)) continue;
                 // Clear of the course's flags and the bridges, tunnels and stairs
@@ -3310,7 +3586,7 @@ public partial class TvWorldBuilder
                     for (float s = 0.7f; s < 14f; s += 0.7f)
                     {
                         int b = Base(CellAt(x + dx * s, z + dz * s));
-                        if (b != WorldCell.Paved || ShutAt(x + dx * s, z + dz * s))
+                        if (!Street(x + dx * s, z + dz * s) || ShutAt(x + dx * s, z + dz * s))
                         {
                             d[k] = s;
                             hitHouse[k] = b == WorldCell.Building;
@@ -3369,7 +3645,7 @@ public partial class TvWorldBuilder
                 {
                     if (h < 0.4f && FarFrom(x, z, 12f, 0) && Free(x, z, 1f) && LevelAt(x, z, y, 0.4f))
                     {
-                        TownThing(Shape(Thing.Lamp, look % 5, style), x, y, z, 1f, 1f, 1f, alongEdge);
+                        TownThing(Shape(Thing.Lamp, input.snow ? 9 : look % 10, style), x, y, z, 1f, 1f, 1f, alongEdge);
                         // Its glass hangs at the end of the arm, 0.85 m out and about 4.2 m up (TvCityShapes.StreetLamp),
                         // turned as TvMesh.Add turns it
                         world.lamps.Add(x + (float)Math.Cos(alongEdge) * 0.85f); world.lamps.Add(y + 4.2f); world.lamps.Add(z - (float)Math.Sin(alongEdge) * 0.85f);
@@ -3379,7 +3655,7 @@ public partial class TvWorldBuilder
                     }
                     if (!wall && h > 0.55f && h < 0.75f && FarFrom(x, z, 14f, 1) && Free(x, z, 1.4f) && LevelAt(x, z, y, 1.1f))
                     {
-                        TownThing(Shape(Thing.Bench, 0, style), x, y, z, 1f, 1f, 1f, faceOut);
+                        TownThing(Shape(Thing.Bench, look % 6, style), x, y, z, 1f, 1f, 1f, faceOut);
                         world.solids.Add(new TvSolid { x = x, z = z, r = 0.55f });
                         // (Not in winter, 2026-12-18: nobody sits long on a snowy bench, and the snow lay on them)
                         if (h2 < 0.45f && !input.snow)
@@ -3404,7 +3680,7 @@ public partial class TvWorldBuilder
                     if (!Old && !wall && across >= 10f && d[(minDir + 4) % 8] >= 6f && h > 0.82f && h < 0.95f && FarFrom(x, z, 7f, 3) && Free(x, z, 3f) && LevelAt(x, z, y, 2.4f)
                         && RoomForCar(x, z, ex, ez))
                     {
-                        TownThing(Shape(Thing.Car, look % 12, style), x, y, z, 1f, 1f, 1f, alongEdge + (h2 < 0.5f ? 0f : (float)Math.PI));
+                        TownThing(Shape(Thing.Car, look % 24, style), x, y, z, 1f, 1f, 1f, alongEdge + (h2 < 0.5f ? 0f : (float)Math.PI));
                         foreach (float s in new[] { -1.4f, 0f, 1.4f })
                             world.solids.Add(new TvSolid { x = x - ez * s, z = z + ex * s, r = 0.95f });
                         Mark(x, z, 2.6f, 3);
@@ -3429,7 +3705,7 @@ public partial class TvWorldBuilder
                     }
                     if (min < 1.3f && h > 0.6f && h < 0.7f && FarFrom(x, z, 5f, 6) && Free(x, z, 0.8f))
                     {
-                        TownThing(Old ? Shape(Thing.Pots, look % 6, style) : Shape(Thing.Planter, 0, style), x, y, z, 1f, 1f, 1f, faceOut);
+                        TownThing(Old ? Shape(Thing.Pots, look % 6, style) : Shape(Thing.Planter, input.snow ? 9 : look % 6, style), x, y, z, 1f, 1f, 1f, faceOut);
                         world.solids.Add(new TvSolid { x = x, z = z, r = 0.4f });
                         Mark(x, z, 0.6f, 6);
                         continue;
@@ -3441,8 +3717,8 @@ public partial class TvWorldBuilder
                     // A real tree with bark and leaves (2026-11-25): a lime-like broad-leaved tree, now and then a birch;
                     // the old town keeps its orange trees in pots
                     if (Old || beechNear == null) TownThing(Shape(Thing.Tree, look % 4, style), x, y, z, 1f, 1f, 1f, h2 * 6.28f);
-                    else if (look % 4 == 2) TownThing(birchNear[(int)(h2 * 97f) % birchNear.Length], x, y, z, 0.62f, 0.62f, 0.62f, h2 * 6.28f);
-                    else TownThing(beechNear[(int)(h2 * 97f) % beechNear.Length], x, y, z, 0.5f, 0.52f, 0.5f, h2 * 6.28f);
+                    else if (look % 4 == 2) TownThing(StreetTree(birchNear, birchFar, (int)(h2 * 97f)), x, y, z, 0.62f, 0.62f, 0.62f, h2 * 6.28f);
+                    else TownThing(StreetTree(beechNear, beechFar, (int)(h2 * 97f)), x, y, z, 0.5f, 0.52f, 0.5f, h2 * 6.28f);
                     world.solids.Add(new TvSolid { x = x, z = z, r = 0.3f });
                     Mark(x, z, 1.5f, 7);
                     continue;
@@ -3493,7 +3769,7 @@ public partial class TvWorldBuilder
 
     bool StandClear(float x, float z, float px, float pz, float y)
     {
-        if (Base(CellAt(px, pz)) != WorldCell.Paved || ShutAt(px, pz)) return false;
+        if (!Street(px, pz) || ShutAt(px, pz)) return false;
         if ((px != x || pz != z) && AcrossWall(x, z, px, pz)) return false;
         if (NearWallLine(px, pz, 0.6f)) return false;
         if (Math.Abs(H(px, pz) - y) > 0.25f) return false;
@@ -3537,9 +3813,9 @@ public partial class TvWorldBuilder
         for (float s = 0.7f; s < 12f; s += 0.7f)
         {
             float px = x + dx * s, pz = z + dz * s;
-            if (Base(CellAt(px, pz)) != WorldCell.Paved || !Inside(px, pz, 0f)) return s - 0.7f;
+            if (!Street(px, pz) || !Inside(px, pz, 0f)) return s - 0.7f;
             // Keep a step off the edge
-            if (Base(CellAt(px - dz * 0.8f, pz + dx * 0.8f)) != WorldCell.Paved || Base(CellAt(px + dz * 0.8f, pz - dx * 0.8f)) != WorldCell.Paved) return s - 0.7f;
+            if (!Street(px - dz * 0.8f, pz + dx * 0.8f) || !Street(px + dz * 0.8f, pz - dx * 0.8f)) return s - 0.7f;
         }
         return 12f;
     }
@@ -3557,6 +3833,7 @@ public partial class TvWorldBuilder
             PoolShapes();
             PlanTunnels();
             foreach (TunnelPlan p in tunnelPlans) CausewayWalls(p, concrete);
+            QuayWalls();
             foreach (TunnelPlan p in tunnelPlans) if (p.sunk) SunkStructures(p, concrete);
             HallStructures(concrete);
             foreach (TunnelPlan p in tunnelPlans) if (p.deck != null) DeckStructures(p, concrete);
@@ -3872,6 +4149,15 @@ public partial class TvWorldBuilder
         if (townBuiltMesh == null) townBuiltMesh = new TvMesh { name = "Town bridges" };
         bool old = Old, wood = (flags & TvBridges.Wood) != 0, fenced = (flags & TvBridges.Fenced) != 0, lake = (flags & TvBridges.OverWater) != 0;
         float W = BridgeWidth(w);
+        // Its railings keep a runner on it (2026-12-23, Anders on Tranås by 1588,2099: "kolla varför jag kunde springa ner
+        // från bron"): the way is open by the 2D grid's 2 m cells, wider than the deck. Over water only: elsewhere a street
+        // under the bridge would be shut
+        if (!fenced && !float.IsNaN(ProfileOf(BridgeLine(ax, az, bx, bz), flags).top))
+            foreach (float s in new[] { -1f, 1f })
+            {
+                float o = s * (W / 2f + 0.12f), rx = -dz * o, rz = dx * o;
+                world.AddWall(ax + rx, az + rz, bx + rx, bz + rz);
+            }
         if (wood)
         {
             TvColor plank = TvColor.Hex("#8a6a48"), beam = TvColor.Hex("#5a4632"), post = TvColor.Hex("#6b5038");
@@ -3995,6 +4281,16 @@ public partial class TvWorldBuilder
         townBuiltMesh.Add(b.Done(), (px + sx) / 2f, y, (pz + sz) / 2f, 1f, 1f, 1f, (float)Math.Atan2(-gz, gx));
     }
 
+    // The bridge's own line that a stretch of it belongs to (ProfileOf keeps its heights by that line)
+    float[] BridgeLine(float ax, float az, float bx, float bz)
+    {
+        foreach (var l in townLines)
+            if (l.kind == 1)
+                for (int q = 0; q + 3 < l.xz.Length; q += 2)
+                    if (l.xz[q] == ax && l.xz[q + 1] == az && l.xz[q + 2] == bx && l.xz[q + 3] == bz) return l.xz;
+        return new[] { ax, az, bx, bz };
+    }
+
     void BridgePier(float x, float z, float yaw, float w, TvColor color)
     {
         float y = DeckAt(x, z);
@@ -4096,7 +4392,7 @@ public partial class TvWorldBuilder
     // where the ground is, along the slope where the ground slopes, never far up in the air (2026-12-03, Anders: some
     // roofs were very high). Against a house it hangs from the house; standing free it rests on posts along its edges.
     // passage: a passage under a house (a deck of concrete, no posts)
-    void CanopyRoof(List<(float x, float z)> poly, TvColor roof, TvColor concrete, TvColor post, bool passage)
+    void CanopyRoof(List<(float x, float z)> poly, TvColor roof, TvColor concrete, TvColor post, bool passage, bool posts = true)
     {
         int n = poly.Count;
         if (n < 3) return;
@@ -4146,12 +4442,16 @@ public partial class TvWorldBuilder
         lift = Math.Min(lift, 4.5f);
         float Roof(float x, float z) => Plane(x, z) + lift;
         float thick = passage ? 0.45f : 0.2f;
-        TvColor top = passage ? concrete : roof, under = TvColor.Hex("#3e3a36");
+        TvColor top = passage ? concrete : roof, under = passage ? TvColor.Hex("#8d8a84") : TvColor.Hex("#a08f76");
         TvMesh m = townBuiltMesh;
+        // (underneath: a ceiling of planks, or bare concrete under a passage; it was all but black, 2026-12-23)
         foreach (var (a, b, c) in EarClip(poly))
         {
+            PaintOn(passage ? TvTownAtlas.Concrete : TvTownAtlas.SeamMetal);
             Tri(m, a.x, Roof(a.x, a.z) + thick, a.z, b.x, Roof(b.x, b.z) + thick, b.z, c.x, Roof(c.x, c.z) + thick, c.z, 0f, 1f, 0f, top);
+            PaintOn(passage ? TvTownAtlas.Concrete : TvTownAtlas.Planks);
             Tri(m, a.x, Roof(a.x, a.z), a.z, b.x, Roof(b.x, b.z), b.z, c.x, Roof(c.x, c.z), c.z, 0f, -1f, 0f, under);
+            PaintOff();
         }
         for (int i = 0; i < n; i++)
         {
@@ -4161,7 +4461,7 @@ public partial class TvWorldBuilder
             float nx = dz / len, nz = -dx / len;   // outward (the outline turns left)
             float ya = Roof(a.x, a.z), yb = Roof(b.x, b.z);
             Face(m, a.x, ya, a.z, b.x, yb, b.z, b.x, yb + thick, b.z, a.x, ya + thick, a.z, nx, 0f, nz, top.Shade(0.85f));
-            if (passage) continue;
+            if (passage || !posts) continue;
             // Posts along an edge that stands free (no house just outside it), at its ends and about every 4 m
             float ox = (a.x + b.x) / 2f + nx * 0.9f, oz = (a.z + b.z) / 2f + nz * 0.9f;
             if (Base(CellAt(ox, oz)) == WorldCell.Building) continue;
@@ -4216,27 +4516,76 @@ public partial class TvWorldBuilder
         // Room to run under the roof everywhere (2026-11-23, Anders: a long bicycle shelter's roof was below head height)
         float roofAt = Math.Max(2.9f, highest - lowest + 2.6f);
         // Houses on two sides: a passage under a house
-        int houses = 0;
+        int houses = 0, along0 = 0, across0 = 0;
         foreach (float s in new[] { -1f, 1f })
         {
             float x = cx - uz * s * (wid / 2f + 1.5f), z = cz + ux * s * (wid / 2f + 1.5f);
             float x2 = cx + ux * s * (len / 2f + 1.5f), z2 = cz + uz * s * (len / 2f + 1.5f);
-            if (Base(CellAt(x, z)) == WorldCell.Building) houses++;
-            if (Base(CellAt(x2, z2)) == WorldCell.Building) houses++;
+            if (Base(CellAt(x, z)) == WorldCell.Building) { houses++; across0++; }
+            if (Base(CellAt(x2, z2)) == WorldCell.Building) { houses++; along0++; }
         }
         var b = new TvShapeBuilder(random);
         float hl = len / 2f, hw = wid / 2f;
         int look = (int)(TvRandom.Hash((int)Math.Floor(MapE(cx)), (int)Math.Floor(MapN(cz))) * 97f);
+        // A roof in the corner of a house (a wall behind it and one beside it) is a roof over an entrance, hung on the
+        // walls; only between two houses facing each other is there a passage (2026-12-23: a green box hung on a wall)
+        if (houses >= 2 && along0 < 2 && across0 < 2)
+        {
+            var porch = new List<(float x, float z)>(pts);
+            if (porch.Count > 3 && Math.Abs(porch[0].x - porch[porch.Count - 1].x) < 0.6f && Math.Abs(porch[0].z - porch[porch.Count - 1].z) < 0.6f)
+                porch.RemoveAt(porch.Count - 1);
+            CanopyRoof(porch, Old ? TvColor.Hex("#b4663f") : TvColor.Hex("#6d7476"), TvColor.Hex("#b7b4ad"), Zinc, false, false);
+            return;
+        }
         if (houses >= 2)
         {
             TvColor wall = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look % TvCityShapes.Facades.Length];
             float top = Old ? 6.2f : 7.1f;
-            b.Box(-hl, 3.0f, -hw, hl, top, hw, wall);
-            b.Box(-hl, 2.92f, -hw, hl, 3.0f, hw, TvColor.Hex("#3e3a36"));
-            b.Box(-hl - 0.2f, top, -hw - 0.2f, hl + 0.2f, top + 0.35f, hw + 0.2f, Old ? TvColor.Hex("#b85a3a") : TvColor.Hex("#4e5254"));
+            // Walls with windows as on the houses beside it, a ceiling of planks over the passage and a tiled or sheet
+            // metal roof sloping both ways (2026-12-23; it was a box in one colour)
+            TvMesh pm = townBuiltMesh;
+            float y0 = lowest + 3.0f, y1 = lowest + top;
+            (float x, float z) At(float u, float v) => (cx + ux * u - uz * v, cz + uz * u + ux * v);
+            var corner = new[] { At(-hl, -hw), At(hl, -hw), At(hl, hw), At(-hl, hw) };
+            int skin = Old ? TvTownAtlas.Plaster : look % 3 == 0 ? TvTownAtlas.Boards : TvTownAtlas.Plaster;
+            for (int k = 0; k < 4; k++)
+            {
+                var p0 = corner[k]; var p1 = corner[(k + 1) % 4];
+                float dx = p1.x - p0.x, dz = p1.z - p0.z, wl = (float)Math.Sqrt(dx * dx + dz * dz);
+                var w = new Wall { ux = dx / wl, uz = dz / wl, nx = dz / wl, nz = -dx / wl, len = wl };
+                w.sg = new HouseSeg { ax = p0.x, az = p0.z, bx = p1.x, bz = p1.z };
+                int count = Math.Max(1, (int)(wl / 2.4f));
+                if (wl >= 1.8f)
+                    Panel(pm, w, 0f, wl, y0, y1, 0f, wall, TvTownAtlas.Panel(skin, Old ? TvTownAtlas.OldWindow : TvTownAtlas.TownWindow, Old ? TvTownAtlas.Brown : TvTownAtlas.White, look & 15),
+                          TvTownAtlas.Measure(wl / count, y1 - y0), 0f, count, 0f, 1f);
+                else { PaintOn(skin); WallQuad(pm, p0.x, p0.z, p1.x, p1.z, w.nx, w.nz, y0, y1, wall); PaintOff(); }
+                Ledge(pm, w, 0f, wl, y0 - 0.06f, y0 + 0.12f, 0.04f, wall.Lerp(new TvColor(255, 255, 255), 0.4f));
+            }
+            PaintOn(TvTownAtlas.Planks);
+            Face(pm, corner[0].x, y0, corner[0].z, corner[1].x, y0, corner[1].z, corner[2].x, y0, corner[2].z, corner[3].x, y0, corner[3].z, 0f, -1f, 0f, TvColor.Hex("#a08f76"));
+            // The roof: its ridge along the longer way, its ends closed with wall
+            bool along = len >= wid;
+            float half = along ? hw : hl, run = along ? hl : hw, rise = half * (Old ? 0.4f : 0.6f), eave = 0.25f, drop = rise / half * eave;
+            (float x, float z) R(float r, float q) => along ? At(r, q) : At(q, r);
+            TvColor tile = Old ? TvColor.Hex("#b85a3a") : look % 2 == 0 ? TvColor.Hex("#a4553c") : TvColor.Hex("#5a5e60");
+            foreach (float q in new[] { -1f, 1f })
+            {
+                var e0 = R(-run, q * (half + eave)); var e1 = R(run, q * (half + eave)); var r0 = R(-run, 0f); var r1 = R(run, 0f);
+                var o0 = R(0f, q); var c0 = R(0f, 0f);
+                float slope = rise / half, nl = (float)Math.Sqrt(1f + slope * slope), nx = (o0.x - c0.x) * slope / nl, nz = (o0.z - c0.z) * slope / nl;
+                PaintOn(Old ? TvTownAtlas.BarrelTiles : look % 2 == 0 ? TvTownAtlas.Pantiles : TvTownAtlas.SeamMetal);
+                Face(pm, e0.x, y1 - drop, e0.z, e1.x, y1 - drop, e1.z, r1.x, y1 + rise, r1.z, r0.x, y1 + rise, r0.z, nx, 1f / nl, nz, tile);
+                PaintOff();
+                Face(pm, e0.x, y1 - drop - 0.04f, e0.z, e1.x, y1 - drop - 0.04f, e1.z, r1.x, y1 + rise - 0.04f, r1.z, r0.x, y1 + rise - 0.04f, r0.z, -nx, -1f / nl, -nz, tile.Shade(0.6f));
+                // the end wall under the ridge
+                var g0 = R(q * run, -half); var g1 = R(q * run, half); var g2 = R(q * run, 0f); var i0 = R(0f, 0f);
+                float ex = g2.x - i0.x, ez = g2.z - i0.z, el = (float)Math.Sqrt(ex * ex + ez * ez);
+                PaintOn(skin);
+                Tri(pm, g0.x, y1, g0.z, g1.x, y1, g1.z, g2.x, y1 + rise, g2.z, ex / el, 0f, ez / el, wall);
+                PaintOff();
+            }
             // With the bridges, not the houses: the houses near the runner are swapped for the full ones of the
             // detail build, which has no canopies, so the house over the passage went with them (2026-11-20)
-            townBuiltMesh.Add(b.Done(), cx, lowest, cz, 1f, 1f, 1f, -angle);
             return;
         }
         TvColor post = Old ? TvColor.Hex("#5b3a26") : TvColor.Hex("#3c3f42"), roof = Old ? TvColor.Hex("#b4663f") : TvColor.Hex("#6d7476");
@@ -4272,6 +4621,43 @@ public partial class TvWorldBuilder
         if (nl < 1e-5f) { nx = 0f; ny = 1f; nz = 0f; nl = 1f; }
         var c = new TvColor(from.colors[colour * 3], from.colors[colour * 3 + 1], from.colors[colour * 3 + 2]);
         return into.Vertex(x, y, z, nx / nl, ny / nl, nz / nl, c);
+    }
+
+    public const float PavementReach = 8f;
+
+    // How far each corner of the paving is from the nearest house wall, 0 (at the wall) to 1 (8 m or more), in the
+    // corner's alpha: the shader (TvVertexLit _Paving) lays the pavement, its kerb and the gutter by it
+    void HouseDistances()
+    {
+        const float Cell = 8f;
+        var near = new Dictionary<long, List<int>>();
+        long Key(int i, int j) => ((long)i << 32) ^ (uint)j;
+        for (int s = 0; s < streetWalls.Count; s++)
+        {
+            HouseSeg w = streetWalls[s];
+            int i0 = (int)Math.Floor(Math.Min(w.ax, w.bx) / Cell) - 1, i1 = (int)Math.Floor(Math.Max(w.ax, w.bx) / Cell) + 1;
+            int j0 = (int)Math.Floor(Math.Min(w.az, w.bz) / Cell) - 1, j1 = (int)Math.Floor(Math.Max(w.az, w.bz) / Cell) + 1;
+            for (int j = j0; j <= j1; j++)
+                for (int i = i0; i <= i1; i++)
+                {
+                    if (!near.TryGetValue(Key(i, j), out var list)) near[Key(i, j)] = list = new List<int>();
+                    list.Add(s);
+                }
+        }
+        int count = pavedMesh.VertexCount;
+        var ranks = new List<float>(count);
+        for (int v = 0; v < count; v++)
+        {
+            float x = pavedMesh.positions[v * 3], z = pavedMesh.positions[v * 3 + 2], best = PavementReach;
+            if (near.TryGetValue(Key((int)Math.Floor(x / Cell), (int)Math.Floor(z / Cell)), out var list))
+                foreach (int s in list)
+                {
+                    HouseSeg w = streetWalls[s];
+                    best = Math.Min(best, DistSeg(x, z, w.ax, w.az, w.bx, w.bz, out _, out _));
+                }
+            ranks.Add(best / PavementReach);
+        }
+        pavedMesh.ranks = ranks;
     }
 
     void KeepTown()
@@ -4353,11 +4739,12 @@ public partial class TvWorldBuilder
                 int Corner((float x, float y, float z) v)
                 {
                     float f2 = TvRandom.Noise((v.x + ox) * 0.9f, (v.z + oz) * 0.9f);
-                    return pavedMesh.Vertex(v.x, v.y, v.z, nx / nl, ny / nl, nz / nl, TownPaved(v.x + ox, v.z + oz).Shade(0.95f + f2 * 0.08f).Shade(0.86f + f2 * 0.24f));
+                    return pavedMesh.Vertex(v.x, v.y, v.z, nx / nl, ny / nl, nz / nl, TownPaved(v.x + ox, v.z + oz).Shade(0.95f + f2 * 0.08f).Shade(0.95f + f2 * 0.06f));
                 }
                 int i0 = Corner(a), i1 = Corner(b), i2 = Corner(c);
                 pavedMesh.triangles.Add(i0); pavedMesh.triangles.Add(i1); pavedMesh.triangles.Add(i2);
             }
+            if (input.town != null || input.suburbs != null) HouseDistances();
             Keep(pavedMesh);
         }
         if (townMesh != null)

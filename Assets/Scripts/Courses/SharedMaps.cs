@@ -421,7 +421,7 @@ public static class SharedMaps
             progress == null ? null : (Action<float>)(p => progress("Downloading the map picture", 0.3f + p * 0.1f)), MaxPictureBytes);
 
         string target = Path.Combine(MapPackages.LocalRoot, m.id);
-        string building = target + ".download";
+        string building = target + MapPackages.DownloadSuffix;
         string sourceName = m.sourceKey.Substring(("map-" + m.id + "-").Length);
         await Task.Run(() =>
         {
@@ -467,7 +467,7 @@ public static class SharedMaps
             foreach (string folder in Directory.GetDirectories(MapPackages.LocalRoot))
             {
                 string name = Path.GetFileName(folder);
-                if (name.EndsWith(".download"))
+                if (name.EndsWith(MapPackages.DownloadSuffix))
                 {
                     Directory.Delete(folder, true);   // left over from a download that was cut off
                     continue;

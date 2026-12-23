@@ -18,6 +18,7 @@ public static class TvWorldData
         public TerrainLook look;
         public TerrainSpeeds speeds;     // the map's terrain sliders (run-yourself game mode); never null
         public TvTown town;              // sprint maps in the run-yourself game mode: the town; null on forest maps
+        public TvSuburbs suburbs;        // forest maps in that mode: their built-up areas, or null
     }
 
     static Data cached;
@@ -89,6 +90,12 @@ public static class TvWorldData
         }
     }
 
+    static TvSuburbs Suburbs(WorldLayer layer, TerrainLook look)
+    {
+        try { return TvSuburbs.Find(layer, look); }
+        catch (Exception e) { Debug.LogWarning("TvWorldData: built-up areas: " + e.Message); return null; }
+    }
+
     // True when a TV control can be shown on the map. town: a sprint map counts too (the run-yourself game mode
     // builds it as a town; TV controls are for forest maps only).
     public static bool HasWorld(MapDefinition map, bool town = false)
@@ -102,10 +109,7 @@ public static class TvWorldData
             if (File.Exists(root.Substring(MapPackages.FilePrefix.Length) + "world.bytes")) return true;
             return LocalSource(map, out _) != null;
         }
-        TextAsset asset = Resources.Load<TextAsset>(root + "world");
-        if (asset == null) return false;
-        Resources.UnloadAsset(asset);
-        return true;
+        return MapPackages.Exists(root + "world", ".bytes");
     }
 
     // Reads (or makes) the map's world data. Call on the main thread; the heavy part runs in the background.
@@ -137,16 +141,16 @@ public static class TvWorldData
         if (known && (!sprint || cached.town != null))
         {
             TerrainLook now = (look ?? new TerrainLook()).Safe();
-            return new Data { mapId = map.id, layer = cached.layer, heights = cached.heights, look = now, speeds = speeds, town = sprint ? cached.town.WithLook(now) : null };
+            return new Data { mapId = map.id, layer = cached.layer, heights = cached.heights, look = now, speeds = speeds, town = sprint ? cached.town.WithLook(now) : null, suburbs = cached.suburbs?.WithLook(now) };
         }
         if (known)
         {
             // A forest-only read before: the town is still to be worked out
-            WorldLayer had = cached.layer;
+            Data had = cached;   // (cached can be emptied or changed while the town is made)
             TerrainLook now = (look ?? new TerrainLook()).Safe();
-            TvTown made = await Task.Run(() => TvTown.Make(had, linesJson, now));
-            cached.town = made;
-            return new Data { mapId = map.id, layer = had, heights = cached.heights, look = now, speeds = speeds, town = made };
+            TvTown made = await Task.Run(() => TvTown.Make(had.layer, linesJson, now));
+            had.town = made;
+            return new Data { mapId = map.id, layer = had.layer, heights = had.heights, look = now, speeds = speeds, town = made };
         }
         string source = world == null ? LocalSource(map, out _) : null;
         string folder = map.folder;
@@ -178,7 +182,7 @@ public static class TvWorldData
             }
             layer.tunnelPoints = TvUnderpasses.ReadPoints(pointsJson);
             TerrainLook safe = (look ?? new TerrainLook()).Safe();
-            return new Data { mapId = map.id, layer = layer, heights = TvHeights.Read(grid), look = safe, speeds = speeds, town = sprint ? TvTown.Make(layer, linesJson, safe) : null };
+            return new Data { mapId = map.id, layer = layer, heights = TvHeights.Read(grid), look = safe, speeds = speeds, town = sprint ? TvTown.Make(layer, linesJson, safe) : null, suburbs = sprint ? null : Suburbs(layer, safe) };
         });
         cached = data;
         return data;

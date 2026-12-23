@@ -18,10 +18,13 @@ Shader "O-Manager/TvVertexLit"
         _Surface ("Surface grain strength", Range(0,1)) = 0
         _FloorTex ("Forest floor", 2D) = "white" {}
         _Floor ("Forest floor strength", Range(0,1)) = 0
+        _ReliefFar ("Ground relief out to (m); 0 = none (Low)", Float) = 0
         _FogStart ("Fog start (m)", Float) = 45
         _FogEnd ("Fog end (m)", Float) = 230
         _Fade ("Cross-fade (1 = shown)", Float) = 1
         _DayAlways ("Lit as by day even at night (the hand holding the map)", Float) = 0
+        _Paving ("Town paving: 0 none, 1 asphalt with pavements, 2 the old stone town's cobbles", Float) = 0
+        _PaveTex ("Town atlas (slabs, setts)", 2D) = "white" {}
         _Snow ("Snow cover (run-yourself Snow)", Range(0,1)) = 0
     }
     SubShader
@@ -40,12 +43,15 @@ Shader "O-Manager/TvVertexLit"
         #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
+        #include "TvNoise.cginc"
+        #include "TvShadow.cginc"
 
         fixed4 _Color;
         sampler2D _DetailTex;
         half _Detail;
         sampler2D _FloorTex;
         half _Floor;
+        float _ReliefFar;
         half _Surface;
         // The TV's fog starts at 45 m and the sky takes over at 230 m; the run-yourself world sets its own (RunWorld)
         float _FogStart;
@@ -53,6 +59,8 @@ Shader "O-Manager/TvVertexLit"
         float _Fade;
         half _DayAlways;
         half _Snow;
+        half _Paving;
+        sampler2D _PaveTex;
 
         struct Input
         {
@@ -62,23 +70,32 @@ Shader "O-Manager/TvVertexLit"
             float tvDepth;
         };
 
+        struct SurfaceOutputTv
+        {
+            fixed3 Albedo;
+            fixed3 Normal;
+            fixed3 Emission;
+            half Specular;
+            fixed Gloss;
+            fixed Alpha;
+            half3 WNormal;     // the world normal with the ground's relief on it
+        };
+
         void tvVert (inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
             o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
         }
 
-        half4 LightingTv (SurfaceOutput s, half3 lightDir, half atten)
+        half4 LightingTv (SurfaceOutputTv s, half3 lightDir, half atten)
         {
-            half nl = saturate(dot(s.Normal, lightDir));
+            half nl = saturate(dot(s.WNormal, lightDir));
             half4 c;
             #ifdef UNITY_PASS_FORWARDADD
             // Night-O: a headlamp (a Unity spot light with shadows, RunWorld) adds its light in a pass of its own. Only
             // spot lights count; any other light in the scene stays out of the 3D world, as before.
             #if defined(SPOT)
             c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
-            // Snow's glints in the own headlamp's beam (Gloss carries them from surf)
-            c.rgb += s.Gloss * _LightColor0.rgb * (atten * 2.0);
             #else
             c.rgb = 0;
             #endif
@@ -89,8 +106,13 @@ Shader "O-Manager/TvVertexLit"
             return c;
         }
 
-        // Noise worked out from the place itself, so it never repeats (Anders, 2026-11-20: no pattern, not even
-        // diagonally). A hash of a whole-number corner (no sin, so it holds far from the origin) ...
+        // The forest floor's own height (0..1) at a place: moss cushions half a metre and 15 cm across
+        float TvCushions (float3 p)
+        {
+            return TvNoise(p * 2.3 + 9.0) * 0.5 + TvNoise(p * 8.1 + 2.0) * 0.5;
+        }
+
+        // A hash of a whole-number place (no sin, so it holds far from the origin)
         float TvHash (float3 p)
         {
             p = frac(p * 0.1031);
@@ -98,28 +120,138 @@ Shader "O-Manager/TvVertexLit"
             return frac((p.x + p.y) * p.z);
         }
 
-        // ... and smooth value noise between the corners
-        float TvNoise (float3 p)
+        // A picture of the town atlas (4 x 4, TvTownAtlas) on the ground
+        half4 TvPave (float tile, float2 uv, float2 dx, float2 dy)
         {
-            float3 i = floor(p), f = frac(p);
-            f = f * f * (3.0 - 2.0 * f);
-            float a = TvHash(i), b = TvHash(i + float3(1, 0, 0)), c = TvHash(i + float3(0, 1, 0)), d = TvHash(i + float3(1, 1, 0));
-            float e = TvHash(i + float3(0, 0, 1)), g = TvHash(i + float3(1, 0, 1)), h = TvHash(i + float3(0, 1, 1)), k = TvHash(i + float3(1, 1, 1));
-            return lerp(lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y), lerp(lerp(e, g, f.x), lerp(h, k, f.x), f.y), f.z);
+            float2 f = frac(uv);
+            float2 cell = float2(fmod(tile, 4.0), floor(tile / 4.0));
+            float2 q = float2(cell.x + 0.03125 + f.x * 0.9375, cell.y + 0.03125 + (1.0 - f.y) * 0.9375) * 0.25;
+            return tex2Dgrad(_PaveTex, float2(q.x, 1.0 - q.y), dx * 0.234375, dy * 0.234375);
         }
 
-        // Grain on a surface: fine and clean, mostly a little lighter than the colour (Anders, 2026-11-20: no dirt),
-        // with only a faint large patch under it. About -0.1 .. +0.13 round the colour. The finest sizes fade out with
-        // distance, where they would only flicker.
-        half TvSurfaceGrain (float3 p, float depth)
+        // How much of a pixel w wide round x lies between a and b
+        float TvBetween (float x, float a, float b, float w)
         {
-            float fine = saturate(1.0 - depth / 40.0), finest = saturate(1.0 - depth / 14.0);
-            float big = TvNoise(p * 0.83) * 0.6 + TvNoise(p * 2.31 + 17.3) * 0.4;
-            float small = (TvNoise(p * 6.17 + 41.9) - 0.5) * 0.55 * fine + (TvNoise(p * 15.3 + 7.7) - 0.5) * 0.45 * finest;
-            return (big - 0.5) * 0.06 + small * 0.4 + 0.02;
+            return saturate((min(x + w * 0.5, b) - max(x - w * 0.5, a)) / w);
         }
 
-        void surf (Input IN, inout SurfaceOutput o)
+        // A town's streets (2026-12-22): asphalt with mended patches and manhole covers, and along the houses a
+        // pavement of slabs with a granite kerb and a gutter. house = metres to the nearest house wall (the corners'
+        // alpha, up to 8 m). In a lane narrower than two pavements they meet, so lanes are paved right across. The old
+        // stone town: setts all over, worn smooth in the middle, with a row of slabs along the walls.
+        float3 TvPaving (float3 c, float3 wp, float house, float depth)
+        {
+            float2 g = wp.xz;
+            float2 dx = ddx(g), dy = ddy(g);
+            float w = max(max(length(dx), length(dy)), 1e-4), dw = max(abs(ddx(house)) + abs(ddy(house)), 1e-4);
+            // the houses' foot: a little darker where the sky does not reach
+            float foot = 1.0 - 0.35 * saturate(1.0 - house / 0.9) * saturate(1.0 - house / 0.9);
+            bool old = _Paving > 1.5;
+            if (old)
+            {
+                float2 r = float2(g.x * 0.921 + g.y * 0.389, g.y * 0.921 - g.x * 0.389);
+                float2 rx = float2(dx.x * 0.921 + dx.y * 0.389, dx.y * 0.921 - dx.x * 0.389), ry = float2(dy.x * 0.921 + dy.y * 0.389, dy.y * 0.921 - dy.x * 0.389);
+                half4 setts = TvPave(14.0, r / 1.6, rx / 1.6, ry / 1.6);
+                float edge = TvBetween(house, 0.0, 0.75, dw);
+                float3 s = c * setts.rgb * 1.75;
+                UNITY_BRANCH
+                if (edge > 0.0) s = lerp(s, c * TvPave(13.0, r / 2.4, rx / 2.4, ry / 2.4).rgb * 1.15, edge);
+                return s * foot * (0.88 + 0.24 * TvNoise(wp * 0.35));
+            }
+            // Only what a pixel shows is worked out: the slabs or the asphalt, both just where they meet in one pixel
+            const float Walk = 1.9;
+            float walk = TvBetween(house, 0.0, Walk, dw);
+            float kerb = TvBetween(house, Walk, Walk + 0.16, dw);
+            float3 road = c, pave = c;
+            UNITY_BRANCH
+            if (walk > 0.0)
+            {
+                // The pavement: slabs, their colour a little warmer and lighter than the street
+                half4 slabs = TvPave(13.0, float2(g.x * 0.94 + g.y * 0.342, g.y * 0.94 - g.x * 0.342) / 2.4, dx / 2.4, dy / 2.4);
+                pave = c * float3(1.42, 1.38, 1.30) * slabs.rgb;
+            }
+            UNITY_BRANCH
+            if (walk + kerb < 0.999)
+            {
+                // The asphalt: mended patches a shade apart with a dark tar seam round them, and a manhole here and there
+                float2 cell = floor(g / 9.0);
+                float h2 = TvHash(float3(cell, 7.0));
+                float2 at = g - (cell + 0.5) * 9.0;
+                UNITY_BRANCH
+                if (h2 < 0.45)
+                {
+                    float h1 = TvHash(float3(cell, 3.0)), h3 = TvHash(float3(cell, 13.0));
+                    float2 turn = float2(cos(h1 * 6.28), sin(h1 * 6.28));
+                    float2 q = float2(at.x * turn.x + at.y * turn.y, at.y * turn.x - at.x * turn.y);
+                    float2 half_ = float2(0.6 + 2.6 * h3, 0.4 + 0.9 * frac(h3 * 7.0));
+                    float inside = TvBetween(q.x, -half_.x, half_.x, w) * TvBetween(q.y, -half_.y, half_.y, w);
+                    float inner = TvBetween(q.x, -half_.x + 0.05, half_.x - 0.05, w) * TvBetween(q.y, -half_.y + 0.05, half_.y - 0.05, w);
+                    road *= 1.0 - inside * (0.16 * frac(h3 * 13.0) + 0.05) - (inside - inner) * 0.28;
+                }
+                else if (h2 > 0.72 && (_Paving < 1.1 || house < 7.9))
+                {
+                    float2 a2 = at - (float2(TvHash(float3(cell, 3.0)), TvHash(float3(cell, 13.0))) - 0.5) * 4.0;
+                    float r = length(a2);
+                    float lid = TvBetween(r, -1.0, 0.33, w), rim = TvBetween(r, 0.30, 0.36, w);
+                    float grid = saturate(TvBetween(frac(a2.x * 11.0), 0.0, 0.35, w * 11.0) + TvBetween(frac(a2.y * 11.0), 0.0, 0.35, w * 11.0));
+                    road = lerp(road, float3(0.045, 0.043, 0.040) * (1.0 + 0.9 * grid), lid);
+                    road *= 1.0 - 0.45 * rim;
+                }
+                // thin cracks, close by only
+                UNITY_BRANCH
+                if (w < 0.025)
+                {
+                    float crack = abs(TvNoise(float3(g * 0.55, 2.0)) - 0.5 + (TvNoise(float3(g * 4.0, 5.0)) - 0.5) * 0.05);
+                    road *= 1.0 - 0.35 * saturate(1.0 - crack / max(0.004, w * 0.35)) * saturate(1.0 - w * 40.0) * step(0.55, TvNoise(float3(g * 0.12, 9.0)));
+                }
+                road *= 1.0 - 0.14 * TvBetween(house, Walk + 0.16, Walk + 0.55, dw);
+            }
+            c = lerp(road, pave, walk);
+            UNITY_BRANCH
+            if (kerb > 0.0)
+            {
+                // The kerb: granite, in lengths, lit along its top and dark against the street
+                float3 stone = float3(0.25, 0.247, 0.238) * (0.85 + 0.3 * TvNoise(wp * 7.0));
+                stone *= 1.0 - 0.45 * TvBetween(house, Walk + 0.12, Walk + 0.16, dw);
+                c = lerp(c, stone, kerb);
+            }
+            return c * foot * (0.93 + 0.14 * TvNoise(wp * 0.35));
+        }
+
+        // The ground of a bog (2026-12-23, Anders: "även mosse ska se mer verklig ut"): a carpet of bog moss in yellow-green,
+        // wine red and straw, each in patches of its own, swelling into soft cushions, with dark wet peat between them that
+        // mirrors a little of the sky. share: how much bog the place is. wet: how much water stands there.
+        float3 TvBog (float3 c, float3 wp, half share, float depth, float2 dx, float2 dy, out half wet)
+        {
+            float a = TvNoise(wp * 0.55 + 31.0), b = TvNoise(wp * 1.7 + 12.0);
+            float close = saturate(1.4 - depth * 0.035);
+            float h = b * 0.55 + a * 0.45, m = 0.5;
+            UNITY_BRANCH
+            if (close > 0.0)
+            {
+                m = TvNoise(wp * 5.3 + 4.0);
+                h = lerp(h, h * 0.62 + m * 0.38, close);
+            }
+            // the small heads of the moss, close by
+            float dots = lerp(0.5, TvNoise(wp * 41.0) * 0.65 + TvNoise(wp * 17.0) * 0.35, saturate(1.15 - depth * 0.11));
+            float edge = 0.5 + (m - 0.5) * 0.45 + (dots - 0.5) * 0.55;
+            half red = smoothstep(edge + 0.05, edge + 0.21, TvNoise(wp * 0.41 + 77.0) * 0.6 + b * 0.4);
+            half straw = smoothstep(edge + 0.04, edge + 0.20, TvNoise(wp * 0.73 + 50.0));
+            float3 moss = lerp(float3(0.130, 0.150, 0.030), float3(0.205, 0.215, 0.060), m);
+            moss = lerp(moss, float3(0.235, 0.165, 0.065), straw * 0.75);
+            moss = lerp(moss, float3(0.165, 0.050, 0.034), red * 0.70);
+            wet = smoothstep(0.43, 0.33, h);
+            // (the forest floor's picture of moss shoots, twice as fine as in the forest)
+            half shoots = tex2Dgrad(_FloorTex, wp.xz * 0.83 + 0.37, dx * 0.83, dy * 0.83).a * 2.2;
+            moss *= (0.45 + 1.1 * saturate(h * 1.5 - 0.15)) * (0.45 + 0.75 * dots) * (0.15 + 0.85 * shoots);
+            moss = lerp(moss, float3(0.020, 0.016, 0.009), wet * 0.9);
+            // (the corner's own light and dark goes along: shade under trees, the edge of the bog)
+            moss *= 0.75 + 1.6 * dot(c, float3(0.2126, 0.7152, 0.0722));
+            wet *= share;
+            return lerp(c, moss, share);
+        }
+
+        void surf (Input IN, inout SurfaceOutputTv o)
         {
             // Cross-fade between two levels of detail of a piece (RunWorld, 2026-11-26): the coming one shows on a share
             // _Fade (0..1) of the pixels, the going one (_Fade -1..-2) on exactly the other pixels, so nothing pops
@@ -143,9 +275,43 @@ Shader "O-Manager/TvVertexLit"
             float2 g = IN.worldPos.xz;
             half grain = tex2D(_DetailTex, g * 0.2).r * 0.5 + tex2D(_DetailTex, float2(g.x * 0.4161 + g.y * 0.9093, g.y * 0.4161 - g.x * 0.9093) * 0.1367 + 0.3).r * 0.5;
             c *= lerp(1.0, grain, _Detail);
-            // The forest floor (2026-11-25): moss cushions, needles, twigs and leaves, every 2.5 m, about 1 on average
+            UNITY_BRANCH
+            if (_Paving > 0.5) c = TvPaving(c, IN.worldPos, IN.color.a * 8.0, IN.tvDepth);
+            // The forest floor (2026-11-25), every 2.5 m, about 1 on average: needles, twigs and leaves where the ground is
+            // brown (rgb), shoots of moss where it is green (a) (2026-12-23, Docs/floor_tile.py; 2.2 is full white)
             // (not on steep faces such as cliffs, where it would run down in stripes)
-            if (_Floor > 0.001) c *= lerp((half3)1.0, tex2D(_FloorTex, g * 0.4).rgb * 1.1, _Floor * saturate(IN.worldNormal.y * 2.5 - 1.25));
+            float3 wn = normalize(IN.worldNormal);
+            half level = saturate(wn.y * 2.5 - 1.25);
+            half mossy = saturate((IN.color.g - max(IN.color.r, IN.color.b)) * 12.0);
+            if (_Floor > 0.001)
+            {
+                half4 bed = tex2D(_FloorTex, g * 0.4) * 2.2;
+                c *= lerp((half3)1.0, lerp(bed.rgb, bed.aaa, mossy), _Floor * level);
+            }
+            // The floor is not flat as a carpet (2026-12-22): cushions of moss and grass that catch the light on one side
+            // and are darker down between them, near the runner. Green ground most, paths and bare earth less.
+            half bog = _Paving < 0.5 ? (1.0 - IN.color.a) * saturate(_Floor * 4.0) * (1.0 - _Snow) : 0.0, wet = 0.0;
+            float2 gx = ddx(g), gy = ddy(g);
+            UNITY_BRANCH
+            if (bog > 0.004)
+            {
+                // (torn along the edge, not faded: tongues of moss reach into the forest)
+                bog = smoothstep(0.25, 0.60, bog + (TvNoise(IN.worldPos * 1.3 + 3.0) - 0.5) * 0.45);
+                c = TvBog(c, IN.worldPos, bog, IN.tvDepth, gx, gy, wet);
+                mossy = max(mossy, bog);
+            }
+            half relief = _ReliefFar > 0.5 ? _Floor * level * saturate(1.6 - IN.tvDepth * 1.6 / _ReliefFar) : 0.0;
+            UNITY_BRANCH
+            if (relief > 0.01)
+            {
+                relief *= 0.3 + 0.7 * mossy;
+                float3 q = IN.worldPos;
+                float h0 = TvCushions(q);
+                float2 slope = float2(TvCushions(q + float3(0.04, 0, 0)), TvCushions(q + float3(0, 0, 0.04))) - h0;
+                wn = normalize(wn - float3(slope.x, 0, slope.y) * (3.2 * relief * (1.0 - 0.55 * night)));    // (a headlamp's light comes in low: gentler, or black holes)
+                c *= max(0.2, 1.0 + relief * (h0 - 0.5) * 1.3);
+            }
+            UNITY_BRANCH
             if (_Surface > 0.001)
             {
                 half v = TvSurfaceGrain(IN.worldPos, IN.tvDepth);
@@ -156,9 +322,8 @@ Shader "O-Manager/TvVertexLit"
                 c = max(0.0, lerp(l.xxx, c, 1.0 + _Surface * (0.14 + max(v, 0.0) * 1.4)));
             }
             // Snow (2026-12-17, Anders: a winter theme, "fina reflektioner på natten"): the level ground white, a little
-            // blue in its hollows, thinner in patches; and glints of light that come and go as the eye moves, bright in
-            // the sun and in the headlamp's beam at night
-            half glint = 0.0;
+            // blue in its hollows, thinner in patches (no glints: 2026-12-18, Anders: white dots at night)
+            UNITY_BRANCH
             if (_Snow > 0.001)
             {
                 half flatness = saturate(IN.worldNormal.y * 4.0 - 2.6);
@@ -180,21 +345,22 @@ Shader "O-Manager/TvVertexLit"
                 }
                 half cover = saturate(_Snow * flatness * patch * 1.25);
                 c = lerp(c, snow, cover);
-                float3 toEye = normalize(_WorldSpaceCameraPos - IN.worldPos);
-                // (few, tiny and faint, close by only: 2026-12-17, Anders: white squares all over the ground at night,
-                // "väldigt störigt")
-                float h = TvHash(floor(IN.worldPos * 90.0) + floor(toEye * 7.0) * 17.0);
-                // (2026-12-18, Anders: still dots at night: no glints at all now)
-                glint = 0.0 * h;
             }
             o.Albedo = c;
             // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the
             // glow of a lamp's glass
-            half up = IN.worldNormal.y * 0.5 + 0.5;
-            half3 lamps = TvNightLights(IN.worldPos, normalize(IN.worldNormal), 0.0, night, false);
-            o.Emission = c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
-            if (glint > 0.0) o.Emission += glint * (TvSunNow(night) * 0.6 + lamps * 2.0);
-            o.Gloss = glint;
+            o.WNormal = wn;
+            half up = wn.y * 0.5 + 0.5;
+            half3 lamps = TvNightLights(IN.worldPos, wn, 0.0, night, false);
+            UNITY_BRANCH
+            if (wet > 0.01)
+            {
+                // water standing in the moss: the sky in it, seen along the ground
+                half f = 1.0 - saturate(dot(wn, normalize(_WorldSpaceCameraPos - IN.worldPos)));
+                o.Emission = TvFogNow(night) * (wet * (0.03 + 0.42 * f * f * f * f));
+            }
+            else o.Emission = half3(0.0, 0.0, 0.0);
+            o.Emission += c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }
@@ -222,7 +388,7 @@ Shader "O-Manager/TvVertexLit"
             return saturate(o);
         }
 
-        void tvFinal (Input IN, SurfaceOutput o, inout fixed4 color)
+        void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog

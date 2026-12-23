@@ -50,15 +50,15 @@ namespace MapImport
         // The game's normal speeds (white forest = 1), the middle of each slider
         public const float NormalForest = 1.0f;
         public const float NormalLight = 0.7f;
-        public const float NormalMid = 0.55f;
+        public const float NormalMid = 0.45f;       // 0.55 until 2026-12-20 (Anders: mid green a bit tougher)
         public const float NormalDark = 0.35f;
         public const float NormalMarsh = 0.8f;
         public const float NormalOpen = 1.15f;
         public const float NormalRoughOpen = 0.8f;    // felled areas (hygge): branches and stumps
         public const float NormalPaved = 1.5f;
-        public const float NormalRoad = 1.4f;      // a road (gravel); wide roads 1.5, vehicle tracks 1.35
-        public const float NormalPath = 1.2f;      // a small path; footpaths 1.25
-        public const float NormalTrack = 1.35f;    // a vehicle track: the quick end of the small path slider
+        public const float NormalRoad = 1.4f * SymbolRules.WayBoost;   // a road (gravel); wide roads 1.5, vehicle tracks 1.35, all x WayBoost (1.2) since 2026-12-20
+        public const float NormalPath = 1.2f * SymbolRules.WayBoost;   // a small path; footpaths 1.25 (x WayBoost)
+        public const float NormalTrack = 1.35f * SymbolRules.WayBoost; // a vehicle track: the quick end of the small path slider
         public const float NormalStony = 0.8f;     // stony ground: 20 % slower than the ground under it
 
         public static TerrainSpeeds Default => new TerrainSpeeds();

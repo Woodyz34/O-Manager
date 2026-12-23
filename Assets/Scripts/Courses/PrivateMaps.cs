@@ -78,6 +78,7 @@ public static class PrivateMaps
     static byte[] package;            // the map, ready to send
     static string packageId;          // the map it is for
     static bool packing;
+    static int changes;   // counts MapChanged: a package begun before the map was changed is not used
     static float packRetryAt;
     static readonly Dictionary<PlayerRef, (string id, float at)> sent = new Dictionary<PlayerRef, (string, float)>();
     static readonly Dictionary<PlayerRef, int> lastProgress = new Dictionary<PlayerRef, int>();
@@ -144,11 +145,13 @@ public static class PrivateMaps
         packageId = null;
         sent.Clear();
         lastProgress.Clear();
+        changes++;
     }
 
     static async void PackAsync(MapDefinition map)
     {
         packing = true;
+        int begun = changes;
         try
         {
             string folder = FolderOf(map);
@@ -179,6 +182,7 @@ public static class PrivateMaps
                 entry.sourceBytes = source.Length;
                 return Pack(entry, source, picture);
             });
+            if (begun != changes) return;   // changed meanwhile: packed again with the new files
             package = bytes;
             packageId = map.id;
             sent.Clear();

@@ -184,21 +184,21 @@ public static class MapPictureFiles
     // An editor clone (ParrelSync, "O-Manager_clone_0") shares only Assets, Packages and ProjectSettings with the real
     // project, so its own MapPictures folder is missing: then the real project's folder next to it is used
     // (2026-11-30: the second player in a Monday relay test got no map picture)
-    public static string SourceFolder
+    public static string SourceFolder => FolderBesideAssets(FolderName);
+
+    // (also for the maps' other files, MapPack)
+    public static string FolderBesideAssets(string name)
     {
-        get
+        string own = Path.Combine(ProjectRoot, name);
+        if (Directory.Exists(own)) return own;
+        string root = ProjectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var clone = System.Text.RegularExpressions.Regex.Match(root, @"^(.*)_clone_\d+$");
+        if (clone.Success)
         {
-            string own = Path.Combine(ProjectRoot, FolderName);
-            if (Directory.Exists(own)) return own;
-            string root = ProjectRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var clone = System.Text.RegularExpressions.Regex.Match(root, @"^(.*)_clone_\d+$");
-            if (clone.Success)
-            {
-                string original = Path.Combine(clone.Groups[1].Value, FolderName);
-                if (Directory.Exists(original)) return original;
-            }
-            return own;
+            string original = Path.Combine(clone.Groups[1].Value, name);
+            if (Directory.Exists(original)) return original;
         }
+        return own;
     }
     public static string SourcePng(string id) => Path.Combine(SourceFolder, id, "picture.png");
 

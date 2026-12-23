@@ -74,6 +74,13 @@ public class Clock : MonoBehaviour
         }
     }
 
+    // Route analysis: nobody runs, so no clock in the corner
+    public void HideClock()
+    {
+        Text box = secoundBox != null ? secoundBox : minuterBox;
+        if (box != null && box.transform.parent != null) box.transform.parent.gameObject.SetActive(false);
+    }
+
     public void Start()
     {
         endScreenRequested = false;
@@ -108,7 +115,7 @@ public class Clock : MonoBehaviour
         }
         else if(DashBoard != null)
         {
-            instantiatedDashboard = DashBoard.GetComponent<GameObject>();
+            instantiatedDashboard = DashBoard;
         }
         else
         {
@@ -135,6 +142,7 @@ public class Clock : MonoBehaviour
             EndScreen = instantiatedDashboard.transform.Find("EndScreen")?.gameObject;
            
             multiplayerEndScreen = instantiatedDashboard.transform.Find("Retrurn To Lobby")?.gameObject;
+            multiplayerEndScreen.GetComponent<Button>().onClick.RemoveAllListeners();   // a dashboard already in the scene has it
             multiplayerEndScreen.GetComponent<Button>().onClick.AddListener(() => FindObjectOfType<ReturnToLobby>().GoToLobby());
 
             finishTime = instantiatedDashboard.transform.Find("Your time")?.GetComponent<Text>();

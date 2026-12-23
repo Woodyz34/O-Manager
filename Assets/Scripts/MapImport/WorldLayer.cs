@@ -111,6 +111,7 @@ namespace MapImport
     {
         public const float CellSize = 2f;
         const int Magic = 0x444C574F;   // "OWLD"
+        const int PlainMagic = 0x504C574F;   // "OWLP": the same, not deflated (Unpacked)
         // 2 (2026-11-20): built with the passability rules of the 2D grid (Impassable cells, Hedge, Barrier, Stairs, Bridge)
         // 3 (2026-11-23): the outlines of gardens and out-of-bounds areas (areas)
         // 4 (2026-11-28): which side a cliff's tags are on (WorldLine.tags), in the line kind's two top bits
@@ -145,6 +146,9 @@ namespace MapImport
             return cells[r * cols + c];
         }
 
+        // The same by the cell's own numbers
+        public byte Cell(int c, int r) => c < 0 || r < 0 || c >= cols || r >= rows ? WorldCell.Forest : cells[r * cols + c];
+
         // ---- From a map file ----
 
         // extent: the part of the paper the map's grid covers (after the map edge); offE/offN: what the package adds
@@ -170,7 +174,7 @@ namespace MapImport
             {
                 if (o.kind != SymbolKind.Area || o.symbol == null) continue;
                 if (!AreaRule(o.symbol, sprint, out byte set, out byte flag, out bool clear)) continue;
-                areas.Add((GridBuilder.TopColor(o.symbol), order++, o, set, flag, clear));
+                areas.Add((SymbolRules.IsPurpleOutOfBounds(o.symbol) ? -1 : GridBuilder.TopColor(o.symbol), order++, o, set, flag, clear));
                 // Sprint maps too since RulesVersion 10 (2026-11-26, Anders: some town houses still had zigzag walls): a map
                 // that draws its buildings as areas without separate outline lines (Bergen, Oslo) gave the 3D town only
                 // the 2 m cells to go by, and a slanting wall became a staircase
@@ -480,15 +484,30 @@ namespace MapImport
         }
 
         // null when the bytes are not a world layer this version of the game reads
+        // The same without the deflating, for the game's own maps (MapPack): the installer presses it smaller by itself,
+        // and it reads faster. FromBytes takes both.
+        public static byte[] Unpacked(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length < 12 || BitConverter.ToInt32(bytes, 0) != Magic) return bytes;
+            using (var plain = new MemoryStream(bytes.Length * 4))
+            {
+                plain.Write(BitConverter.GetBytes(PlainMagic), 0, 4);
+                plain.Write(bytes, 4, 4);
+                using (var zip = new DeflateStream(new MemoryStream(bytes, 8, bytes.Length - 8), CompressionMode.Decompress)) zip.CopyTo(plain);
+                return plain.ToArray();
+            }
+        }
+
         public static WorldLayer FromBytes(byte[] bytes)
         {
             if (bytes == null || bytes.Length < 12) return null;
             try
             {
                 int fileVersion = BitConverter.ToInt32(bytes, 4);
-                if (BitConverter.ToInt32(bytes, 0) != Magic || fileVersion < 1 || fileVersion > Version) return null;
+                int magic = BitConverter.ToInt32(bytes, 0);
+                if ((magic != Magic && magic != PlainMagic) || fileVersion < 1 || fileVersion > Version) return null;
                 using (var ms = new MemoryStream(bytes, 8, bytes.Length - 8))
-                using (var zip = new DeflateStream(ms, CompressionMode.Decompress))
+                using (Stream zip = magic == PlainMagic ? (Stream)ms : new DeflateStream(ms, CompressionMode.Decompress))
                 using (var r = new BinaryReader(zip))
                 {
                     var w = new WorldLayer { version = fileVersion, cell = r.ReadSingle(), cols = r.ReadInt32(), rows = r.ReadInt32(), minE = r.ReadDouble(), minN = r.ReadDouble() };

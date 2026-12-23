@@ -20,6 +20,8 @@ using UnityEngine;
 //        Linux   -> Builds/Linux, packed as Builds/Release/O-Manager-Linux.tar.gz
 //      Mac and Linux need "Mac Build Support (Mono)" and "Linux Build Support (Mono)" added to this Unity version
 //      in Unity Hub (Installs > the gear > Add modules). Without them those boxes are greyed out.
+//      Also a patch for each (O-Manager-Windows-from-<versions>.patch): the small download the game's updater uses from
+//      the last three versions (GamePatch). Put them on the release too.
 //   3. opens that folder and the "new release" page on GitHub with the version and notes filled in.
 // Then drag the files onto the GitHub page and press Publish release.
 //
@@ -209,10 +211,22 @@ public class ReleaseBuilder : EditorWindow
             return;
         }
 
+        // The maps' other files, pressed into one per map (MapPack): only new or changed maps again
+        MapPackCache.Result packs = MapPackCache.PrepareAll();
+        times.Add("Map files (" + packs.reused.Count + " unchanged, " + packs.made.Count + " made again): " + Took(clock));
+        if (packs.failed.Count > 0)
+        {
+            EditorUtility.DisplayDialog("Build release", "Some maps' files could not be prepared, so those maps would not work " +
+                                        "in the game. Nothing was built.\n\n" + packs.Summary(), "OK");
+            return;
+        }
+
         // 1. Version
+        string before = PlayerSettings.bundleVersion;
         PlayerSettings.bundleVersion = version;
         AssetDatabase.SaveAssets();
         Directory.CreateDirectory(ReleaseDir);
+        if (before != version) SetAsideOldFiles();
 
         BuildTarget activeBefore = EditorUserBuildSettings.activeBuildTarget;
         var made = new List<string>();
@@ -224,8 +238,8 @@ public class ReleaseBuilder : EditorWindow
             // goes last: then there is no switching back afterwards.
             var steps = new List<KeyValuePair<BuildTarget, Action>>();
             if (windows) steps.Add(new KeyValuePair<BuildTarget, Action>(BuildTarget.StandaloneWindows64, () => BuildWindows(version, made, problems, times, clock)));
-            if (mac) steps.Add(new KeyValuePair<BuildTarget, Action>(BuildTarget.StandaloneOSX, () => BuildMac(made, problems, times, clock)));
-            if (linux) steps.Add(new KeyValuePair<BuildTarget, Action>(BuildTarget.StandaloneLinux64, () => BuildLinux(made, problems, times, clock)));
+            if (mac) steps.Add(new KeyValuePair<BuildTarget, Action>(BuildTarget.StandaloneOSX, () => BuildMac(version, made, problems, times, clock)));
+            if (linux) steps.Add(new KeyValuePair<BuildTarget, Action>(BuildTarget.StandaloneLinux64, () => BuildLinux(version, made, problems, times, clock)));
             foreach (var step in steps.Where(s => s.Key != activeBefore).Concat(steps.Where(s => s.Key == activeBefore)).ToList())
             {
                 step.Value();
@@ -276,6 +290,31 @@ public class ReleaseBuilder : EditorWindow
         EditorUtility.DisplayDialog("Build release", message, "OK");
     }
 
+    // The last version's files leave Builds/Release before a new version is made. The files have the same names in every
+    // version, so when one computer type was not ticked, or its build failed, the old file lay among the new ones; put on
+    // the new release it would give those players the old game and "The update did not finish" (2026-12-23). They are kept
+    // in a folder beside, until the next version. (The same version built again keeps what is there: one computer type
+    // may be built now and another later.)
+    static void SetAsideOldFiles()
+    {
+        string aside = Path.Combine(ReleaseDir, "Last version");
+        try
+        {
+            var old = new List<string> { SetupPath, MacZipPath, LinuxTarPath };
+            old.AddRange(Directory.GetFiles(ReleaseDir, "*" + GamePatch.Extension));
+            old.RemoveAll(f => !File.Exists(f));
+            if (old.Count == 0) return;
+            if (Directory.Exists(aside)) Directory.Delete(aside, true);
+            Directory.CreateDirectory(aside);
+            foreach (string file in old) File.Move(file, Path.Combine(aside, Path.GetFileName(file)));
+        }
+        catch (Exception e)
+        {
+            UnityEngine.Debug.LogWarning("Build release: the last version's files could not be moved to " + aside + ": " + e.Message +
+                                         ". Put only the files listed at the end on the release.");
+        }
+    }
+
     // Empties folder and builds the game there. Returns false (and notes why) when it did not work.
     static bool BuildGame(BuildTarget target, string folder, string fileName, string label, List<string> problems)
     {
@@ -316,6 +355,13 @@ public class ReleaseBuilder : EditorWindow
         if (pictureFiles < expected)
         {
             problems.Add(label + ": only " + pictureFiles + " of " + expected + " map pictures got into the game.");
+            return false;
+        }
+        int packFiles = Directory.GetFiles(folder, "*" + MapPack.Extension, SearchOption.AllDirectories).Length;
+        int packsExpected = Directory.Exists(MapPack.ReadyFolder) ? Directory.GetFiles(MapPack.ReadyFolder, "*" + MapPack.Extension).Length : 0;
+        if (packFiles < packsExpected)
+        {
+            problems.Add(label + ": the files of only " + packFiles + " of " + packsExpected + " maps got into the game.");
             return false;
         }
         UnityEngine.Debug.Log("Release: " + label + " game built in " + folder + " (" + pictureFiles + " map pictures)");
@@ -388,10 +434,11 @@ public class ReleaseBuilder : EditorWindow
             return;
         }
         made.Add(GameUpdater.SetupAssetName + " (" + SizeText(SetupPath) + ")");
+        StartPacking("Windows patch", null, null, () => MakePatch(BuildDir, Path.Combine(BuildDir, PlayerSettings.productName + "_Data"), GameUpdater.SetupAssetName, SetupPath, version));
         UnityEngine.Debug.Log("Release: " + SetupPath + " (" + SizeText(SetupPath) + ")");
     }
 
-    static void BuildMac(List<string> made, List<string> problems, List<string> times, Stopwatch clock)
+    static void BuildMac(string version, List<string> made, List<string> problems, List<string> times, Stopwatch clock)
     {
         SetMacUniversal();
         string app = PlayerSettings.productName + ".app";
@@ -399,16 +446,20 @@ public class ReleaseBuilder : EditorWindow
         times.Add("Mac game (with switching the editor to Mac): " + Took(clock));
         if (!built) return;
         string appPath = Path.Combine(MacBuildDir, app);
-        StartPacking("Mac zip", GameUpdater.MacAssetName, MacZipPath, () => ReleaseArchives.ZipMacApp(appPath, MacZipPath));
+        StartPacking("Mac zip and patch", GameUpdater.MacAssetName, MacZipPath, () =>
+        {
+            ReleaseArchives.ZipMacApp(appPath, MacZipPath);
+            MakePatch(appPath, Path.Combine(appPath, "Contents", "Resources", "Data"), GameUpdater.MacAssetName, MacZipPath, version);
+        });
     }
 
-    static void BuildLinux(List<string> made, List<string> problems, List<string> times, Stopwatch clock)
+    static void BuildLinux(string version, List<string> made, List<string> problems, List<string> times, Stopwatch clock)
     {
         string product = PlayerSettings.productName;
         bool built = BuildGame(BuildTarget.StandaloneLinux64, LinuxBuildDir, product + ".x86_64", "Linux", problems);
         times.Add("Linux game (with switching the editor to Linux): " + Took(clock));
         if (!built) return;
-        StartPacking("Linux tar.gz", GameUpdater.LinuxAssetName, LinuxTarPath, () =>
+        StartPacking("Linux tar.gz and patch", GameUpdater.LinuxAssetName, LinuxTarPath, () =>
         {
             // Leave out Unity's debug symbol files, players do not need them
             foreach (string debug in Directory.GetFiles(LinuxBuildDir, "*.debug", SearchOption.TopDirectoryOnly))
@@ -416,7 +467,53 @@ public class ReleaseBuilder : EditorWindow
                 File.Delete(debug);
             }
             ReleaseArchives.TarGzFolder(LinuxBuildDir, product, LinuxTarPath);
+            MakePatch(LinuxBuildDir, Path.Combine(LinuxBuildDir, product + "_Data"), GameUpdater.LinuxAssetName, LinuxTarPath, version);
         });
+    }
+
+    // ---- Patches: small updates from the last few versions (GamePatch) ----
+    // Every build leaves an index of its files in Builds/Release/History (a few MB). Do not delete that folder: without
+    // it the next release has no patches, and every player downloads the whole game.
+
+    static string HistoryDir => Path.Combine(ReleaseDir, "History");
+    const int PatchVersions = 3;          // from this many versions back
+    const int IndexesKept = 8;            // per kind of computer
+
+    static readonly List<string> patches = new List<string>();      // made in this run, for the last dialog
+    static readonly List<string> patchTrouble = new List<string>();
+
+    // folder: the game as players have it. A release without patches still works, so trouble here only makes a note.
+    static void MakePatch(string folder, string data, string asset, string wholeGame, string version)
+    {
+        string name = Path.GetFileNameWithoutExtension(asset).Replace(".tar", "");
+        try
+        {
+            foreach (string old in Directory.GetFiles(ReleaseDir, "*" + GamePatch.Extension))
+                if (Path.GetFileName(old).StartsWith(GamePatch.FileName(asset, new string[0]).Replace(GamePatch.Extension, ""), StringComparison.OrdinalIgnoreCase)) File.Delete(old);
+            Directory.CreateDirectory(HistoryDir);
+            string index = Path.Combine(HistoryDir, name + "_" + version + ".index");
+            GamePatch.WriteIndex(folder, data, version, index);
+
+            string VersionOf(string file) => Path.GetFileNameWithoutExtension(file).Substring(name.Length + 1);
+            List<string> earlier = Directory.GetFiles(HistoryDir, name + "_*.index").Where(f => GameUpdater.IsNewer(version, VersionOf(f)))
+                                            .OrderByDescending(File.GetLastWriteTimeUtc).ToList();
+            foreach (string old in earlier.Skip(IndexesKept)) File.Delete(old);
+            earlier = earlier.Take(PatchVersions).ToList();
+            if (earlier.Count == 0) return;   // the first release with patches
+
+            string patch = Path.Combine(ReleaseDir, GamePatch.FileName(asset, earlier.Select(VersionOf)));
+            GamePatch.Make(folder, index, earlier, patch);
+            if (new FileInfo(patch).Length > new FileInfo(wholeGame).Length * 0.7)
+            {
+                File.Delete(patch);   // nearly everything is new: the whole game is as quick
+                return;
+            }
+            lock (patches) patches.Add(patch);
+        }
+        catch (Exception e)
+        {
+            lock (patches) patchTrouble.Add("No patch for " + asset + " (players download the whole game): " + e.Message);
+        }
     }
 
     // ---- Packing in the background ----
@@ -453,7 +550,7 @@ public class ReleaseBuilder : EditorWindow
             }
         });
         packing.Add(job);
-        UnityEngine.Debug.Log("Release: packing " + assetName + " in the background");
+        UnityEngine.Debug.Log("Release: packing " + (assetName ?? label) + " in the background");
     }
 
     static void FinishPacking(List<string> made, List<string> problems, List<string> times)
@@ -462,10 +559,11 @@ public class ReleaseBuilder : EditorWindow
         {
             while (!job.task.Wait(500))
             {
-                EditorUtility.DisplayProgressBar("Build release", "Waiting for " + job.assetName + " to be packed…", 0.9f);
+                EditorUtility.DisplayProgressBar("Build release", "Waiting for " + (job.assetName ?? job.label) + " to be packed…", 0.9f);
             }
             Exception error = job.task.Result;
             times.Add(job.label + " (in the background): " + (int)job.took.TotalMinutes + ":" + job.took.Seconds.ToString("00"));
+            if (error == null && job.path == null) continue;
             if (error == null && File.Exists(job.path))
             {
                 made.Add(job.assetName + " (" + SizeText(job.path) + ")");
@@ -478,6 +576,10 @@ public class ReleaseBuilder : EditorWindow
             }
         }
         packing.Clear();
+        foreach (string patch in patches) made.Add(Path.GetFileName(patch) + " (" + SizeText(patch) + ", the small update)");
+        problems.AddRange(patchTrouble);
+        patches.Clear();
+        patchTrouble.Clear();
     }
 
     // One Mac game that runs on both Intel and Apple silicon Macs. The setting lives in the Mac build module,

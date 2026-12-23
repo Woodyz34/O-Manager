@@ -246,6 +246,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     public void OnSceneLoadDone(NetworkRunner runner)
     {
         SceneLoading = false;
+        SceneLoader.HurryLoading(false);
         if (loadingScreenInstance != null)
         {
             StartCoroutine(HideLoadingScreen());
@@ -277,6 +278,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     public void OnSceneLoadStart(NetworkRunner runner)
     {
         SceneLoading = true;
+        SceneLoader.HurryLoading(true);
         // Om prefab finns och inte redan är instansierad, skapa en instans
         if (loadingScreenPrefab != null && loadingScreenInstance == null)
         {
@@ -315,6 +317,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
         // The list has arrived, so a lobby can be created now. (This was only done when the list was empty,
         // so nobody could create a lobby while someone else had one open.)
         sessionListUIHandler.dontCreateGame = false;
+        sessionListUIHandler.SetOpenLobbies(sessionList);
 
         if(sessionList.Count == 0)
         {
@@ -352,6 +355,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     public void OnShutdown(NetworkRunner runner, ShutdownReason shutdownReason)
     {
         SceneLoading = false;
+        SceneLoader.HurryLoading(false);
         Debug.Log("OnShoutDown" + " " + shutdownReason);
         // A lost connection or a lobby that could not be joined: take the player to a page that works
         SessionGuard.OnShutdown(runner, shutdownReason);
