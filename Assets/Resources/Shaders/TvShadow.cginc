@@ -50,6 +50,10 @@ half TvShade (float3 wp)
 
 half TvSunShadow (float3 wp)
 {
+    #ifdef TV_GONE
+    UNITY_BRANCH
+    if (TV_GONE) return 1.0;            // (a pixel that is cut away)
+    #endif
     // Fades out over the last part of the shadow distance, as Unity's own
     float z = dot(_WorldSpaceCameraPos - wp, UNITY_MATRIX_V[2].xyz);
     half gone = UnityComputeShadowFade(UnityComputeShadowFadeDistance(wp, z));
@@ -89,6 +93,10 @@ half TvSunShadow (float3 wp)
 // Nothing that moves throws a shadow just now (Unity then leaves its own map out)
 half TvSunShadow (float3 wp)
 {
+    #ifdef TV_GONE
+    UNITY_BRANCH
+    if (TV_GONE) return 1.0;            // (a pixel that is cut away)
+    #endif
     half lit = 1.0;
     UNITY_BRANCH
     if (_TvShadeOn > 0.5) lit = TvShade(wp);

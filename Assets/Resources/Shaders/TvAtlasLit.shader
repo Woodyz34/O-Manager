@@ -49,6 +49,10 @@ Shader "O-Manager/TvAtlasLit"
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
         #include "TvNoise.cginc"
+        // Set where the pixel is cut away (between the leaves, faded out): nothing more is worked out for it. In a forest two of
+        // three pixels the trees and plants are drawn over are such ones (2026-12-23)
+        static half tvGone = 0.0;
+        #define TV_GONE (tvGone > 0.5)
         #include "TvShadow.cginc"
         #include "TvTiles.cginc"
         // The copies drawn many at a time (RunTrees, RunTufts, RunThings) get the real headlamps' light here, not in
@@ -194,6 +198,8 @@ Shader "O-Manager/TvAtlasLit"
 
         half4 LightingTv (SurfaceOutputTv s, half3 lightDir, half atten)
         {
+            UNITY_BRANCH
+            if (tvGone > 0.5) return half4(0.0, 0.0, 0.0, 0.0);
             half d = dot(s.WNormal, lightDir);
             // Leaves: light wraps round them and comes through them
             half nl = s.Foliage > 0.5 ? saturate((d + 0.45) / 1.45) : saturate(d);
@@ -271,19 +277,25 @@ Shader "O-Manager/TvAtlasLit"
             #else
             float close = TvIsPlant(floor(IN.atlas.z + 0.5)) ? saturate((distance(IN.worldPos, _WorldSpaceCameraPos) - 0.3) / 0.7) : 1.0;
             #endif
+            // (all slopes up here, before any way out)
+            float2 duvx = ddx(IN.atlas.xy), duvy = ddy(IN.atlas.xy);
+            float3 dpx = ddx(IN.tvRel), dpy = ddy(IN.tvRel);
             if (min(fade, close) < 0.999)
             {
                 float4 clipPos = mul(UNITY_MATRIX_VP, float4(IN.worldPos, 1.0));
                 float2 px = floor((clipPos.xy / max(abs(clipPos.w), 1e-5) * 0.5 + 0.5) * _ScreenParams.xy);
                 float dither = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
+                #ifdef UNITY_PASS_SHADOWCASTER
                 clip(fade >= 0 ? fade - dither : dither + fade + 1.0);
-                clip(close - dither);
+                #else
+                if (min(fade >= 0 ? fade - dither : dither + fade + 1.0, close - dither) < 0.0) tvGone = 1.0;
+                #endif
             }
             #ifdef UNITY_PASS_SHADOWCASTER
             // A shadow only asks whether anything is here: the leaves' and needles' picture, nothing more (2026-12-23). The
             // trees fill the shadow map about three times over, so this is a good share of a forest picture
             float shade = floor(IN.atlas.z + 0.5);
-            float2 shx = ddx(IN.atlas.xy), shy = ddy(IN.atlas.xy);
+            float2 shx = duvx, shy = duvy;
             o.Alpha = 1.0;
             if (_Snow > 0.001 && TvIsGone(shade)) clip(-1.0);
             UNITY_BRANCH
@@ -299,19 +311,23 @@ Shader "O-Manager/TvAtlasLit"
             }
             return;
             #endif
+            UNITY_BRANCH
+            if (tvGone > 0.5) { o.Alpha = 0.0; return; }
             float3 c = IN.color.rgb;
             #ifndef UNITY_COLORSPACE_GAMMA
             c = GammaToLinearSpace(c);
             #endif
             // The tile's picture: u, v repeat inside the tile's inner part (its padding keeps the neighbours out)
             float tile = floor(IN.atlas.z + 0.5);
-            float2 duvx = ddx(IN.atlas.xy), duvy = ddy(IN.atlas.xy);
-            float3 dpx = ddx(IN.tvRel), dpy = ddy(IN.tvRel);
             float fw = length(abs(dpx) + abs(dpy));
             // A card close by seen so edge-on that its picture is squeezed twelve times showed as long green stripes: gone
             // (2026-12-23)
-            if (TvDepth(IN) < 30.0 && tile < 61.5 && TvIsPlant(tile)) clip(abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 - max(dot(duvx, duvx), dot(duvy, duvy)));
+            UNITY_BRANCH
+            if (TvDepth(IN) < 30.0 && tile < 61.5 && TvIsPlant(tile) && abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 < max(dot(duvx, duvx), dot(duvy, duvy))) { tvGone = 1.0; o.Alpha = 0.0; return; }
             half4 tex = TvTile(tile, IN.atlas.xy, duvx, duvy);
+            UNITY_BRANCH
+            if (!TvIsOpaque(tile) && tex.a < 0.5) {             // (as _Cutoff, whose own test comes after all of this)
+                tvGone = 1.0; o.Alpha = 0.0; return; }
             // Stones and cliffs never show the picture's repeat (2026-11-25, Anders: a pattern of black lines on the
             // cliffs; every part of every 3D object its own): the same picture at another scale and place is blended
             // in by a slow noise of the world position, so no two metres of rock look alike
@@ -530,6 +546,8 @@ Shader "O-Manager/TvAtlasLit"
 
         void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
+            UNITY_BRANCH
+            if (tvGone > 0.5) return;
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, TvDepth(IN)));
