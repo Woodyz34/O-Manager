@@ -413,7 +413,7 @@ def pine_needles():
     def shoot(p, d, ln, old):
         pts = curve(p, d, ln, 7, 0.05, (0, 0.2, 0.25))
         m.tube(pts, 0.004, 0.003, bark)
-        n = int(ln * 3000)
+        n = int(ln * 2100)
         t = U(0.05, 1, n) ** 0.8
         q, dq = along(pts, t)
         lean = U(0.35, 1.25, n) * (1.1 - 0.45 * t)
@@ -421,26 +421,29 @@ def pine_needles():
         dr[:, 2] = np.where(dr[:, 2] < -0.3, -dr[:, 2] * 0.5, dr[:, 2])
         c0 = shades('#33502c', '#466536', n) * old
         c1 = shades('#5f8246', '#8aa862', n) * old
-        nl = U(0.045, 0.07, n)
-        m.needles(q, dr, nl, 0.0019, c0, c1, 0.06)
-        m.needles(q, around(dr, U(0.05, 0.2, n)), nl * U(0.9, 1.05, n), 0.0019, c0, c1, -0.05)
-        if rng.random() < 0.5:
+        nl = U(0.05, 0.085, n)
+        m.needles(q, dr, nl, 0.0021, c0, c1, 0.06)
+        m.needles(q, around(dr, U(0.05, 0.2, n)), nl * U(0.9, 1.05, n), 0.0021, c0, c1, -0.05)
+        if rng.random() < 0.15:
             m.balls(pts[-1:] + unit(pts[-1] - pts[-2]) * 0.004, 0.005, rgb('#a5673f'))
 
-    for k in range(17):
-        t = 0.14 + 0.82 * (k + U(0, 0.7)) / 17
+    # Side branches fan out to a rounded cloud of many small brushes, so that the crown reads as needles far away too
+    # (2026-12-23: fewer and longer shoots looked like an oak's lobed leaves)
+    for k in range(18):
+        t = 0.2 + 0.76 * (k + U(0, 0.7)) / 18
         p, d = along(main, t)
         s = 1 if k % 2 else -1
-        a = U(0.6, 1.15)
-        ln = U(0.27, 0.42) * (1.2 - 0.6 * t) * min(1, 0.55 + 1.6 * t)
-        dd = np.array([s * math.sin(a), math.cos(a), U(-0.25, 0.3)])
-        br = curve(p, dd, ln, 7, 0.08, (0, 0.3, 0.15))
-        m.tube(br, 0.006, 0.003, bark)
-        shoot(*along(br, 0.45), ln * 0.75, 0.92)
-        for j in range(4):
-            q, dq = along(br, U(0.3, 0.95))
-            shoot(q, dq + np.array([U(-0.9, 0.9), U(-0.2, 0.6), U(-0.4, 0.5)]), U(0.09, 0.17), U(0.85, 1.08))
-    shoot(*along(main, 0.8), 0.2, 1.05)
+        a = U(0.75, 1.2) * (1.1 - 0.45 * t)
+        reach = 0.40 * math.sqrt(max(0.05, 1 - ((t - 0.52) / 0.52) ** 2))
+        dd = np.array([s * math.sin(a), math.cos(a), U(-0.3, 0.3)])
+        br = curve(p, dd, reach, 8, 0.09, (0, 0.3, 0.1))
+        m.tube(br, 0.0045, 0.0022, bark)
+        for j in range(6):
+            q, dq = along(br, 0.4 + 0.6 * (j + U(0.2, 1)) / 6)
+            ln = U(0.055, 0.115)
+            shoot(q, dq + np.array([U(-0.9, 0.9), U(-0.3, 0.7), U(-0.4, 0.6)]), ln, U(0.78, 1.12))
+    for k in range(5):
+        shoot(*along(main, 0.8 + 0.04 * k), 0.09, 1.05)
     c, a = picture(m, -0.48, 0.48, 0.0, 0.96)
     return finish(c, a, 1.55)
 
