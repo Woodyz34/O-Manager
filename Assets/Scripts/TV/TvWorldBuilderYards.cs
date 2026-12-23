@@ -34,11 +34,11 @@ public partial class TvWorldBuilder
 
     static readonly TvColor HedgeA = TvColor.Hex("#4a6636"), HedgeB = TvColor.Hex("#5c7540"), HedgeTop = TvColor.Hex("#6d8649"),
         PicketWhite = TvColor.Hex("#f1efe8"), BrickPost = TvColor.Hex("#8a4a3a"), StoneA = TvColor.Hex("#9b958c"), StoneB = TvColor.Hex("#7e7a72"),
-        BlockA = TvColor.Hex("#a39a8c"), BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#5a3e2c"), YardGravel = TvColor.Hex("#8c8781"),
+        BlockA = TvColor.Hex("#a39a8c"), BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#4a382c"), YardGravel = TvColor.Hex("#8c8781"),
         PlankA = TvColor.Hex("#8a7a66"), PlankB = TvColor.Hex("#6e6152"), Edging = TvColor.Hex("#a8a59f");
-    static readonly TvColor[] PicketColours = { TvColor.Hex("#8f2f2a"), TvColor.Hex("#2f4a3a"), TvColor.Hex("#2c3e56"), TvColor.Hex("#d9c27a") };
+    static readonly TvColor[] PicketColours = { TvColor.Hex("#7a352d"), TvColor.Hex("#3a4d42"), TvColor.Hex("#7d776c"), TvColor.Hex("#b5a47c") };
     static readonly TvColor[] YardFlowers =
-        { TvColor.Hex("#e23d5a"), TvColor.Hex("#f2c230"), TvColor.Hex("#f4f0f2"), TvColor.Hex("#c04fb0"), TvColor.Hex("#ff8fb0"), TvColor.Hex("#e86a2a") };
+        { TvColor.Hex("#a93040"), TvColor.Hex("#c8a63a"), TvColor.Hex("#dcd6d2"), TvColor.Hex("#7d4b8c"), TvColor.Hex("#c77a93"), TvColor.Hex("#c07a35") };
 
     const float YardUnit = 2f, YardLattice = 20f;
 
@@ -64,11 +64,11 @@ public partial class TvWorldBuilder
                     break;
                 case 2:
                     b.Blob(0.22f, 1f, 0.8f, 1f, 0f, 0.18f, 0f, 0.2f, 0, true, TvColor.Hex("#4c7d34"));
-                    for (int k = 0; k < 4; k++)
+                    // small flower heads all over it, in one colour, at times two
+                    for (int k = 0; k < 9; k++)
                     {
-                        float a = k * 1.57f + look;
-                        b.Box((float)Math.Cos(a) * 0.15f - 0.05f, 0.32f, (float)Math.Sin(a) * 0.15f - 0.05f,
-                              (float)Math.Cos(a) * 0.15f + 0.05f, 0.42f, (float)Math.Sin(a) * 0.15f + 0.05f, YardFlowers[(look + k) % YardFlowers.Length]);
+                        float a = k * 2.4f + look, d = 0.19f * (float)Math.Sqrt((k + 0.5f) / 9f), s = 0.03f + 0.018f * r.Value();
+                        b.Cone(s, s * 0.8f, 0.36f - d * 0.6f + 0.05f * r.Value(), 4, YardFlowers[(look % 5 == 0 ? look + k % 2 : look) % YardFlowers.Length].Shade(0.85f + 0.25f * r.Value()), (float)Math.Cos(a) * d, (float)Math.Sin(a) * d);
                     }
                     break;
                 case 3:

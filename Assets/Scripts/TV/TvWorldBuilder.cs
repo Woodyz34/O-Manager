@@ -775,6 +775,7 @@ public partial class TvWorldBuilder
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh>(treeMeshes), "Trees", true, R, DrawTiles));
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh>(tuftMeshes), "Undergrowth", false, R, DrawTiles));
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { litterMesh }, "Litter", false, R, DrawTiles));
+        if (cabinMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { cabinMesh }, "Town cabins", true, R, DrawTiles));
         if (townMesh != null)
         {
             // A sprint map's town (TV controls on sprint maps, 2026-11-20)
@@ -921,6 +922,7 @@ public partial class TvWorldBuilder
         if (pebbleMesh != rockMesh) Keep(pebbleMesh);
         Keep(cliffMesh);
         Keep(thingMesh);
+        Keep(cabinMesh);
         Keep(woodMesh);
         Keep(pathMesh);
         Keep(wireMesh);
@@ -3737,9 +3739,9 @@ public partial class TvWorldBuilder
     // A pitched roof along x: two thick slabs meeting at the ridge, reaching out over the walls by over
     // A red forest house: plank walls on a stone plinth, a door and a window, white corners, a pitched roof. hl, hw: half
     // its length and width; yaw: which way its length goes. Solid: the runner keeps off its walls.
+    // (drawn by TvForestHouses.Cottage)
     void Hut(float x, float z, float hl, float hw, float yaw)
     {
-        TvColor house = TvColor.Hex("#b4472f"), roof = TvColor.Hex("#3f3b38"), stone = TvColor.Hex("#7e7b74");
         float cos = (float)Math.Cos(yaw), sin = (float)Math.Sin(yaw);
         // The corners as the mesh puts them (TvMesh.Add: x' = x cos + z sin, z' = -x sin + z cos)
         float CornerX(float lx, float lz) => x + lx * cos + lz * sin;
@@ -3755,26 +3757,7 @@ public partial class TvWorldBuilder
             }
         float y = hi + 0.05f, foot = lo - y - 0.3f;
         // A bigger house stands taller
-        float eaves = hw > 3f ? 2.8f : 2.2f, ridge = eaves + Math.Min(hw * 0.8f, 3.2f);
-        var t = new TvShapeBuilder(random);
-        t.Box(-hl, foot, -hw, hl, eaves, hw, house);
-        t.Box(-hl - 0.02f, foot, -hw - 0.02f, hl + 0.02f, 0.05f, hw + 0.02f, stone);   // the plinth
-        t.Box(-0.45f, 0.05f, -hw - 0.04f, 0.45f, 1.95f, -hw + 0.02f, house.Shade(0.6f));   // the door
-        t.Box(hl * 0.45f, 0.95f, -hw - 0.04f, hl * 0.45f + 0.7f, 1.6f, -hw + 0.02f, TvColor.Hex("#2c3238"));   // a window
-        if (hl > 3f) t.Box(-hl * 0.45f - 0.7f, 0.95f, -hw - 0.04f, -hl * 0.45f, 1.6f, -hw + 0.02f, TvColor.Hex("#2c3238"));
-        // The white corners and the gable ends up to the ridge
-        foreach (float sx in new[] { -1f, 1f })
-            foreach (float sz in new[] { -1f, 1f })
-                t.Box(sx * hl - 0.06f, foot, sz * hw - 0.06f, sx * hl + 0.06f, eaves, sz * hw + 0.06f, TvColor.Hex("#e8e4da"));
-        for (int k = 0; k < 6; k++)
-        {
-            float f0 = k / 6f, f1 = (k + 1) / 6f, yy0 = eaves + (ridge - eaves) * f0, yy1 = eaves + (ridge - eaves) * f1;
-            float half = hw * (1f - f1 * 0.98f);
-            foreach (float sx in new[] { -1f, 1f })
-                t.Box(sx * hl - 0.05f, yy0, -half, sx * hl + 0.05f, yy1, half, house);
-        }
-        Roof(t, hl, hw, eaves, ridge, 0.3f, roof);
-        thingMesh.Add(t.Done(), x, y, z, 1f, 1f, 1f, yaw);
+        Cottage(x, z, cos, -sin, hl, hw, y, foot + y, hw > 3f ? 2.8f : 2.25f, 0f);
         // The walls (the runner keeps its reach from them), and a solid in the middle for the people and the trees
         float ax = CornerX(-hl, -hw), az = CornerZ(-hl, -hw), bx = CornerX(hl, -hw), bz = CornerZ(hl, -hw);
         float cx = CornerX(hl, hw), cz = CornerZ(hl, hw), dx = CornerX(-hl, hw), dz = CornerZ(-hl, hw);
@@ -3910,12 +3893,6 @@ public partial class TvWorldBuilder
 
         float big = len * wid;
         bool shed = big > 260f || len > 24f;
-        int look = (int)(TvRandom.Hash((int)(cx * 7f), (int)(cz * 7f)) * 4f);
-        TvColor wall = shed ? TvColor.Hex("#8d877b") : look == 3 ? TvColor.Hex("#d9cfb4") : TvColor.Hex("#8f3426");
-        TvColor trim = TvColor.Hex("#e9e5da"), glass = TvColor.Hex("#26313a"), plinth = TvColor.Hex("#6b6964"),
-            roofC = shed ? TvColor.Hex("#5a5e60") : look == 1 ? TvColor.Hex("#7b3a2b") : TvColor.Hex("#363331"), door = TvColor.Hex("#3d4f5e");
-        if (look == 3) trim = TvColor.Hex("#ffffff");
-
         float hl = len / 2f, hw = wid / 2f;
         float lowest = float.MaxValue, highest = float.MinValue;
         foreach (float su in new[] { -1f, 0f, 1f })
@@ -3924,60 +3901,8 @@ public partial class TvWorldBuilder
                 float x = cx + ux * su * hl - uz * sv * hw, z = cz + uz * su * hl + ux * sv * hw, y = StandH(x, z);
                 lowest = Math.Min(lowest, y); highest = Math.Max(highest, y);
             }
-        float floor = highest - lowest + 0.35f;           // the plinth takes up the slope
-        float eaves = floor + (shed ? 4.2f : 2.5f);
-        float pitch = shed ? 0.22f : 0.7f;                 // rise per metre
-        float ridge = eaves + hw * pitch;
-        float over = 0.35f;
-
-        var b = new TvShapeBuilder(random);
-        b.Box(-hl - 0.05f, 0f, -hw - 0.05f, hl + 0.05f, floor, hw + 0.05f, plinth);
-        b.Box(-hl, floor, -hw, hl, eaves, hw, wall);
-        // The gables
-        foreach (float end in new[] { -hl, hl })
-            b.Triangle(end, eaves, -hw, end, eaves, hw, end, ridge, 0f, 0f, eaves, 0f, wall);
-        // White corner boards and windows with frames
-        if (!shed)
-        {
-            foreach (float su in new[] { -1f, 1f })
-                foreach (float sv in new[] { -1f, 1f })
-                    b.Box(su * hl - 0.09f, floor, sv * hw - 0.09f, su * hl + 0.09f, eaves, sv * hw + 0.09f, trim);
-        }
-        float winY = floor + 0.85f, winH = shed ? 0.7f : 1.1f, winW = shed ? 1.6f : 0.95f, spacing = shed ? 4.5f : 2.6f;
-        int perSide = Math.Max(1, (int)((len - 1.2f) / spacing));
-        int doorAt = perSide > 1 ? perSide / 2 : -1;
-        foreach (float sv in new[] { -1f, 1f })
-        {
-            for (int i = 0; i < perSide; i++)
-            {
-                float u = -hl + len * (i + 0.5f) / perSide, wv = sv * hw;
-                if (sv > 0f && i == doorAt)
-                {
-                    b.Box(u - 0.55f, floor - 0.05f, wv - 0.02f * sv - 0.05f, u + 0.55f, floor + 2.15f, wv + 0.05f * sv + 0.05f, trim);
-                    b.Box(u - 0.45f, floor, wv - 0.02f, u + 0.45f, floor + 2.05f, wv + 0.09f * sv, door);
-                    continue;
-                }
-                b.Box(u - winW / 2f - 0.08f, winY - 0.08f, wv - 0.03f, u + winW / 2f + 0.08f, winY + winH + 0.08f, wv + 0.03f, trim);
-                b.Box(u - winW / 2f, winY, wv - 0.05f, u + winW / 2f, winY + winH, wv + 0.05f, glass);
-                // The cross bars of an old window
-                if (!shed) b.Box(u - 0.03f, winY, wv - 0.06f, u + 0.03f, winY + winH, wv + 0.06f, trim);
-            }
-        }
-        if (!shed)
-            foreach (float su in new[] { -1f, 1f })
-            {
-                float wu = su * hl, y = eaves + 0.15f;
-                b.Box(wu - 0.03f, y - 0.08f, -0.4f, wu + 0.03f, y + 0.82f, 0.4f, trim);
-                b.Box(wu - 0.05f, y, -0.32f, wu + 0.05f, y + 0.74f, 0.32f, glass);
-            }
-        Roof(b, hl, hw, eaves, ridge, over, roofC);
-        if (!shed && len > 5f)
-        {
-            float u = hl * 0.4f;
-            b.Box(u - 0.3f, ridge - 0.9f, -0.75f, u + 0.3f, ridge + 0.75f, -0.15f, TvColor.Hex("#7d746c"));
-            b.Box(u - 0.36f, ridge + 0.75f, -0.81f, u + 0.36f, ridge + 0.85f, -0.09f, TvColor.Hex("#4a4644"));
-        }
-        thingMesh.Add(b.Done(), cx, lowest - 0.25f, cz, 1f, 1f, 1f, -angle);
+        // The plinth takes up the slope
+        Cottage(cx, cz, ux, uz, hl, hw, highest + 0.1f, lowest - 0.25f, shed ? 4.2f : 2.6f, shed ? 0.35f : 0f);
     }
 
     // ---- The control: a stand with the punching unit on top and the flag under it ----
