@@ -204,12 +204,12 @@ Shader "O-Manager/TvTownLit"
             UNITY_BRANCH
             if (code > 15.5 && code < 16.5)
             {
-                // Leaves: the nearest of scattered points, 6 cm apart, on the face's own plane; each leaf its own shade
-                // and tilt, dark in between. Far off only their mean is left.
+                // Leaves: pointed ones round scattered points, 6 cm apart, on the face's own plane, the topmost seen; each its
+                // own shade and tilt with a midrib, dark in between. Far off only their mean is left.
                 float3 an = abs(n);
                 float2 lp = (an.y > an.x && an.y > an.z ? wp.xz : an.x > an.z ? wp.zy : wp.xy) * 17.0;
                 float2 li = floor(lp), lf = frac(lp);
-                float d1 = 9.0, d2 = 9.0, who = 0.0;
+                float topmost = -1.0, who = 0.35, gap = 0.0, rib = 0.0, across = 0.0;
                 float leafy = saturate(1.6 - fw * 17.0 * 1.6);
                 if (leafy > 0.0)
                 {
@@ -219,19 +219,24 @@ Shader "O-Manager/TvTownLit"
                             float2 o2 = float2(lx, ly);
                             float h0 = TvHash(float3(li + o2, 1.0)), h9 = TvHash(float3(li + o2, 5.0));
                             float2 r0 = o2 + float2(h0, h9) - lf;
-                            // long narrow leaves, each turned its own way
+                            // each turned its own way
                             float ca = cos(h0 * 40.0), sa = sin(h0 * 40.0);
-                            r0 = float2(r0.x * ca - r0.y * sa, (r0.x * sa + r0.y * ca) * 1.7);
-                            float dd = dot(r0, r0) + h9 * 0.25;
-                            if (dd < d1) { d2 = d1; d1 = dd; who = h0; }
-                            else if (dd < d2) d2 = dd;
+                            r0 = float2(r0.x * ca - r0.y * sa, r0.x * sa + r0.y * ca);
+                            float y1 = r0.y * 1.08;
+                            float in0 = 0.50 * (1.0 - y1 * y1) * (1.0 - 0.25 * y1) - abs(r0.x);
+                            if (in0 > 0.0 && h9 > topmost && abs(y1) < 1.0)
+                            {
+                                topmost = h9; who = h0;
+                                gap = saturate(in0 * 9.0) * (0.55 + 0.45 * h9);
+                                rib = saturate(1.0 - abs(r0.x) * 22.0);
+                                across = r0.x;
+                            }
                         }
                 }
-                float gap = saturate((d2 - d1) * 3.2);
                 float ragged = (0.5 + 0.5 * who) * 0.07 + 0.05 * TvNoise(wp * 4.0);
                 clip(IN.atlas.y - ragged * leafy);
                 float clump = TvNoise(wp * 2.3) * 0.6 + TvNoise(wp * 6.1) * 0.4;
-                c *= lerp(0.80, (0.35 + 0.65 * gap) * (0.70 + 0.65 * who), leafy) * (0.68 + 0.6 * clump);
+                c *= lerp(0.80, (0.24 + 0.80 * gap) * (0.72 + 0.6 * who) * (1.0 + 0.22 * rib + 0.35 * across), leafy) * (0.68 + 0.6 * clump);
                 c = lerp(c, c * float3(1.35, 1.12, 0.6), saturate(who * 3.0 - 2.2) * leafy);
                 float3 lean = float3(TvHash(float3(who, 1.0, 2.0)), TvHash(float3(who, 2.0, 3.0)), TvHash(float3(who, 3.0, 4.0))) - 0.5;
                 n = normalize(n + lean * 1.1 * leafy + (clump - 0.5) * 0.6 * float3(1, 1, 1));

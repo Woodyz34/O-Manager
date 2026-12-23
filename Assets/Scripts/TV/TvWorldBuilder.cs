@@ -1803,7 +1803,7 @@ public partial class TvWorldBuilder
     }
 
     bool[] asphaltCorner;               // the ground corners on a tarmac road (Tracks), kept with the paved ground
-    static readonly TvColor Lawn = TvColor.Hex("#5f8a36"), LawnLight = TvColor.Hex("#76a043");
+    static readonly TvColor Lawn = TvColor.Hex("#5c7038"), LawnLight = TvColor.Hex("#74854c");
 
     // What lies beside a garden's cells where the map's straight edge leaves them out of the garden: the nearest cell
     // round about that is no garden (a street, a lawn), else open land
