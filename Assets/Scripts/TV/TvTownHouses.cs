@@ -440,10 +440,22 @@ public partial class TvWorldBuilder
 
     // ---- The map's building outlines ----
 
+    TvMapHouses mapHousesHere;
+    bool mapHousesKnown;
+
+    // The map's houses, looked up once for the piece (the lookup is locked, and asked for at every wall)
+    TvMapHouses MapHouses()
+    {
+        if (mapHousesKnown) return mapHousesHere;
+        mapHousesHere = TvMapHouses.For(layer);
+        mapHousesKnown = true;
+        return mapHousesHere;
+    }
+
     // A wall of the map (the piece's metres) lies on the outline of one of the block's own houses
     bool OwnWall(float ax, float az, float bx, float bz)
     {
-        TvMapHouses mh = TvMapHouses.For(layer);
+        TvMapHouses mh = MapHouses();
         if (mh == null) return true;
         double e = input.centerE + (ax + bx) * 0.5, n = input.centerN + (az + bz) * 0.5;
         foreach (int h in snapHouses)
@@ -465,8 +477,12 @@ public partial class TvWorldBuilder
         // The map's straight walls near the block: segments on one line are one wall
         var segs = new List<(float ax, float az, float bx, float bz, int line)>();
         var walls = new List<(float px, float pz, float ux, float uz)>();
-        foreach (float[] xy in town.houseEdges)
+        float[] boxes = town.HouseEdgeBoxes();
+        double mapX0 = lx + input.centerE - 0.01, mapX1 = hx + input.centerE + 0.01, mapZ0 = lz + input.centerN - 0.01, mapZ1 = hz + input.centerN + 0.01;
+        for (int h = 0; h < town.houseEdges.Count; h++)
         {
+            if (boxes[4 * h] > mapX1 || boxes[4 * h + 2] < mapX0 || boxes[4 * h + 1] > mapZ1 || boxes[4 * h + 3] < mapZ0) continue;
+            float[] xy = town.houseEdges[h];
             for (int i = 0; i + 3 < xy.Length; i += 2)
             {
                 float ax = (float)(xy[i] - input.centerE), az = (float)(xy[i + 1] - input.centerN);
