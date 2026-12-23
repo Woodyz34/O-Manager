@@ -650,9 +650,6 @@ public partial class TvWorldBuilder
 // piece can say which shape each tree is by a number
 public partial class TvWorldBuilder
 {
-    static readonly Dictionary<TvShape, int> treeIndex = new Dictionary<TvShape, int>();
-    static readonly Dictionary<TvShape, int> tuftIndex = new Dictionary<TvShape, int>();
-
     // The undergrowth's plants for a 3D quality, always in the same order (RunTufts draws them as copies)
     public static TvShape[] TuftShapes(int quality)
     {
@@ -675,8 +672,7 @@ public partial class TvWorldBuilder
         foreach (TvShape s in f.thicket) Put(s);
         foreach (TvShape s in f.lichens) Put(s);
         TvShape[] shapes = list.ToArray();
-        lock (tuftIndex)
-            for (int i = 0; i < shapes.Length; i++) tuftIndex[shapes[i]] = i;
+        for (int i = 0; i < shapes.Length; i++) shapes[i].tuft = i;
         return shapes;
     }
 
@@ -741,10 +737,7 @@ public partial class TvWorldBuilder
     public const float TuftBand = 2.5f;     // ... and over how many metres one turns into the next
 
     // A plant's number in TuftShapes, or -1 (then it is made into the mesh as before)
-    static int TuftIndex(TvShape shape)
-    {
-        lock (tuftIndex) return tuftIndex.TryGetValue(shape, out int i) ? i : -1;
-    }
+    static int TuftIndex(TvShape shape) => shape.tuft;
 
     // The full trees (near) or their far copies for a 3D quality, always in the same order: pines, young pines,
     // spruces, birches, broad-leaved, each with its half-grown ones. Far shape i is the same tree as full shape i.
@@ -766,8 +759,7 @@ public partial class TvWorldBuilder
             list.AddRange(set);
         list.Add(near ? f.bigTree : f.bigTreeFar);
         TvShape[] shapes = list.ToArray();
-        lock (treeIndex)
-            for (int i = 0; i < shapes.Length; i++) treeIndex[shapes[i]] = i;
+        for (int i = 0; i < shapes.Length; i++) shapes[i].tree = i;
         return shapes;
     }
 
@@ -777,12 +769,7 @@ public partial class TvWorldBuilder
     float TreeIndex(TvShape shape, bool near)
     {
         if (shape == null) return -1f;
-        int i;
-        lock (treeIndex)
-        {
-            if (treeIndex.TryGetValue(shape, out i)) return i;
-        }
-        TreeShapes(input.quality, near);
-        lock (treeIndex) return treeIndex.TryGetValue(shape, out i) ? i : -1f;
+        if (shape.tree < 0) TreeShapes(input.quality, near);
+        return shape.tree;
     }
 }

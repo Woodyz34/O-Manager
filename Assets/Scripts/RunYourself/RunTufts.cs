@@ -30,14 +30,26 @@ public class RunTufts
     readonly int shapeCount;
     readonly float full, light;                     // how far from the runner the first two levels go
 
-    // What one square's plants are: for each plant shape, where its copies stand (null: none of that one)
+    // What one square's plants are. They lie in cells of a few metres, and in a cell by their own numbers, so that a look
+    // through them leaves out a cell beside the picture as a whole and ends where the thinned-out ones begin (2026-12-23:
+    // every plant of every square was looked at, some 50 000 on High, a dozen times a second)
     public class Set
     {
-        public Matrix4x4[][] byShape;
-        public float[][] rank;            // each plant's own number 0..1, by which they thin out with distance
+        public Matrix4x4[] where;
+        public ushort[] shape;            // which plant (TvWorldBuilder.TuftShapes)
+        public float[] rank;              // each plant's own number 0..1, by which they thin out with distance
+        public Spot[] spots;              // where it stands and how big it is, side by side for the look through
+        public Cell[] cells;
         public int count;
         public RunTufts from;             // made for these copies (a set from before a change of graphics level is skipped)
     }
+
+    public struct Spot { public float x, y, z, high; }
+
+    // The plants from first up to end, and the box they stand in (high: the biggest one's scale)
+    public struct Cell { public int first, end; public float x0, x1, y0, y1, z0, z1, high; }
+
+    const float CellSize = 8f;
 
     RunTufts(int quality, Material atlas)
     {
@@ -96,20 +108,25 @@ public class RunTufts
     public Set Prepare(List<float> records, Vector3 offset)
     {
         if (records == null) return null;
-        int size = TvWorld.TuftRecordSize, count = records.Count / size;
-        var counts = new int[shapeCount];
-        for (int t = 0; t < count; t++)
+        int size = TvWorld.TuftRecordSize, all = records.Count / size, count = 0;
+        // Which cell each plant is in and its number there: sorted by both
+        var order = new int[all];
+        var keys = new double[all];
+        for (int t = 0; t < all; t++)
         {
-            int shape = (int)records[t * size];
-            if (shape >= 0 && shape < shapeCount) counts[shape]++;
+            int o = t * size, shape = (int)records[o];
+            if (shape < 0 || shape >= shapeCount) continue;
+            order[count] = t;
+            keys[count++] = CellOf(records[o + 1], records[o + 3]) + (double)RunTrees.Rank(offset.x + records[o + 1], offset.z + records[o + 3]) * 0.999;
         }
-        var set = new Set { byShape = new Matrix4x4[shapeCount][], rank = new float[shapeCount][], count = count, from = this };
-        var fill = new int[shapeCount];
-        for (int i = 0; i < shapeCount; i++) if (counts[i] > 0) { set.byShape[i] = new Matrix4x4[counts[i]]; set.rank[i] = new float[counts[i]]; }
-        for (int t = 0; t < count; t++)
+        Array.Sort(keys, order, 0, count);
+        var set = new Set { where = new Matrix4x4[count], shape = new ushort[count], rank = new float[count], spots = new Spot[count], count = count, from = this };
+        var cells = new List<Cell>();
+        var cell = new Cell();
+        int at = -1;
+        for (int k = 0; k < count; k++)
         {
-            int o = t * size, i = (int)records[o];
-            if (i < 0 || i >= shapeCount) continue;
+            int o = order[k] * size;
             float x = records[o + 1], y = records[o + 2], z = records[o + 3], s = records[o + 4], yaw = records[o + 5];
             float c = Mathf.Cos(yaw), sn = Mathf.Sin(yaw), high = s * records[o + 9];
             float sz = s * (1f + Mathf.Clamp(records[o + 6], 0.3f, 1.4f) * TintStretch);
@@ -121,12 +138,32 @@ public class RunTufts
             m.m10 = s * (c * gx - sn * gz); m.m12 = s * (sn * gx + c * gz);
             m.m03 = offset.x + x; m.m13 = offset.y + y; m.m23 = offset.z + z;
             m.m33 = 1f;
-            set.rank[i][fill[i]] = RunTrees.Rank(m.m03, m.m23);
-            set.byShape[i][fill[i]++] = m;
+            var spot = new Spot { x = m.m03, y = m.m13, z = m.m23, high = high };
+            set.where[k] = m;
+            set.shape[k] = (ushort)records[o];
+            set.rank[k] = RunTrees.Rank(m.m03, m.m23);
+            set.spots[k] = spot;
+            int here = CellOf(x, z);
+            if (here != at)
+            {
+                if (at >= 0) cells.Add(cell);
+                at = here;
+                cell = new Cell { first = k, x0 = spot.x, x1 = spot.x, y0 = spot.y, y1 = spot.y, z0 = spot.z, z1 = spot.z };
+            }
+            cell.end = k + 1;
+            cell.x0 = Mathf.Min(cell.x0, spot.x); cell.x1 = Mathf.Max(cell.x1, spot.x);
+            cell.y0 = Mathf.Min(cell.y0, spot.y); cell.y1 = Mathf.Max(cell.y1, spot.y);
+            cell.z0 = Mathf.Min(cell.z0, spot.z); cell.z1 = Mathf.Max(cell.z1, spot.z);
+            cell.high = Mathf.Max(cell.high, high);
         }
+        if (at >= 0) cells.Add(cell);
+        set.cells = cells.ToArray();
         TvMesh.GiveFloats(records);
         return set;
     }
+
+    // (a town's piece is 64 m, a forest's square 32 m; both have their middle at 0)
+    static int CellOf(float x, float z) => Mathf.Clamp((int)((z + 64f) / CellSize), 0, 15) * 16 + Mathf.Clamp((int)((x + 64f) / CellSize), 0, 15);
 
     // ---- Every frame ----
 
@@ -149,20 +186,27 @@ public class RunTufts
         float full2 = full > 0f ? (full + Spare) * (full + Spare) : -1f, light2 = (light + Spare) * (light + Spare);
         float lightFrom = full - Band - Spare, cardsFrom = light - Band - Spare;
         float lightFrom2 = full > 0f && lightFrom > 0f ? lightFrom * lightFrom : 0f, cardsFrom2 = cardsFrom > 0f ? cardsFrom * cardsFrom : 0f;
-        for (int i = 0; i < set.byShape.Length; i++)
+        foreach (Cell cell in set.cells)
         {
-            Matrix4x4[] where = set.byShape[i];
-            if (where == null) continue;
-            float[] rank = set.rank[i];
-            for (int t = 0; t < where.Length; t++)
+            // The cell's nearest point to the runner: past the reach, or beside the picture, none of it is looked at
+            float nx = Mathf.Max(0f, Mathf.Max(cell.x0 - px, px - cell.x1)), nz = Mathf.Max(0f, Mathf.Max(cell.z0 - pz, pz - cell.z1)), near2 = nx * nx + nz * nz;
+            if (near2 > reach2) continue;
+            float wide = Mathf.Max(cell.x1 - cell.x0, cell.z1 - cell.z0) * 0.7072f;
+            if (!view.Sees((cell.x0 + cell.x1) * 0.5f, cell.y0 - 0.3f, cell.y1 + 1.9f * cell.high, (cell.z0 + cell.z1) * 0.5f, wide + 1.3f * Mathf.Max(cell.high, 1f))) continue;
+            // The highest number still shown at that nearest point: the plants after it are all thinned out
+            float most = near2 > all2 && !moved ? Mathf.Max(thin.z, 1f - (Mathf.Sqrt(near2) - 1f - thin.x) * perMetre) + 0.05f : 2f;
+            for (int t = cell.first; t < cell.end; t++)
             {
-                float x = where[t].m03, z = where[t].m23, dx = x - px, dz = z - pz, d2 = dx * dx + dz * dz;
+                float rank = set.rank[t];
+                if (rank > most) break;
+                Spot at = set.spots[t];
+                float dx = at.x - px, dz = at.z - pz, d2 = dx * dx + dz * dz;
                 if (d2 > reach2) continue;
                 // Past its share the shader would only fold it to a point (a little margin: the runner moves on)
-                if (d2 > all2 && !moved && rank[t] > Mathf.Max(thin.z, 1f - (Mathf.Sqrt(d2) - 1f - thin.x) * perMetre) + 0.05f) continue;
-                float y = where[t].m13, s = where[t].m11;
-                if (!view.Sees(x, y - 0.3f, y + 1.9f * s, z, 1.3f * Mathf.Max(s, 1f))) continue;
-                Matrix4x4 m = moved ? toWorld * where[t] : where[t];
+                if (d2 > all2 && !moved && rank > Mathf.Max(thin.z, 1f - (Mathf.Sqrt(d2) - 1f - thin.x) * perMetre) + 0.05f) continue;
+                if (!view.Sees(at.x, at.y - 0.3f, at.y + 1.9f * at.high, at.z, 1.3f * Mathf.Max(at.high, 1f))) continue;
+                Matrix4x4 m = moved ? toWorld * set.where[t] : set.where[t];
+                int i = set.shape[t];
                 if (d2 < full2) lists[0][i].Add(m);
                 if (d2 < light2 && d2 >= lightFrom2) lists[1][i].Add(m);
                 if (d2 >= cardsFrom2) lists[2][i].Add(m);
