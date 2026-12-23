@@ -73,7 +73,19 @@ public partial class TvWorldBuilder
     // A mouth is closed when the land outside it lies less than this under the deck
     const float ViaductClosed = 1.5f;
 
+    // This piece's own copy: asked for at every corner of the ground (2026-12-23: the lock was a tenth of the building time)
+    List<ViaductDeck> viaducts;
+    bool viaductsKnown;
+
     List<ViaductDeck> Viaducts()
+    {
+        if (viaductsKnown) return viaducts;
+        viaducts = SharedViaducts();
+        viaductsKnown = true;
+        return viaducts;
+    }
+
+    List<ViaductDeck> SharedViaducts()
     {
         TvTown town = input.town;
         if (town == null || input.heights == null) return null;

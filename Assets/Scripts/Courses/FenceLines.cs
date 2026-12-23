@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using MapImport;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 // Fences nobody can cross, as the lines the map draws them with (2026-11-30, Ängaryd forest test).
@@ -217,16 +216,15 @@ public static class FenceLines
 
     static Fences Build(MapDefinition map)
     {
-        byte[] bytes = MapPackages.LoadBytes(map.linesPath, ".json");
-        if (bytes == null) return null;
+        MapFeatures features = MapFeatures.Load(map.linesPath);
+        if (features == null) return null;
         var fences = new Fences { originE = map.minx, originN = map.miny };
         var paths = new List<Vector2[]>();
         var blocking = new List<Vector2[]>();   // every blocking line (walls, cliffs, houses ... and the fences)
         var role = new Dictionary<string, (TerrainRole role, bool fence)>();
-        JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
-        foreach (JToken feature in root["features"] ?? new JArray())
+        for (int f = 0; f < features.Count; f++)
         {
-            string layer = (string)feature["properties"]?["Layer"] ?? "";
+            string layer = features.Layer(f);
             if (!role.TryGetValue(layer, out var r))
             {
                 TerrainRole rr = Passages.Rule(layer, false).role;
@@ -237,7 +235,7 @@ public static class FenceLines
             bool isBridge = r.role == TerrainRole.Bridge;
             bool isBlocking = r.role == TerrainRole.BlockingLine;
             if (!isPath && !isBridge && !isBlocking) continue;
-            foreach (Vector2[] line in Lines(feature["geometry"], fences))
+            foreach (Vector2[] line in Lines(features, f, fences))
             {
                 if (r.fence) fences.lines.Add(line);
                 if (isBlocking) blocking.Add(line);
@@ -251,23 +249,22 @@ public static class FenceLines
         // Gates, crossing points and tunnels drawn as points
         if (!string.IsNullOrEmpty(map.pointsPath))
         {
-            byte[] pointBytes = MapPackages.LoadBytes(map.pointsPath, ".json");
-            if (pointBytes != null)
+            MapFeatures points = MapFeatures.Load(map.pointsPath);
+            if (points != null)
             {
-                JObject points = JObject.Parse(System.Text.Encoding.UTF8.GetString(pointBytes));
                 var pointRole = new Dictionary<string, bool>();
-                foreach (JToken feature in points["features"] ?? new JArray())
+                for (int f = 0; f < points.Count; f++)
                 {
-                    string layer = (string)feature["properties"]?["Layer"] ?? "";
+                    string layer = points.Layer(f);
                     if (!pointRole.TryGetValue(layer, out bool opens))
                     {
                         opens = PointOpens(layer);
                         pointRole[layer] = opens;
                     }
                     if (!opens) continue;
-                    JArray c = feature["geometry"]?["coordinates"] as JArray;
-                    if (c == null || c.Count < 2 || c[0] is JArray) continue;
-                    var p = new Vector2((float)((double)c[0] - fences.originE), (float)((double)c[1] - fences.originN));
+                    if (points.KindOf(f) != MapFeatures.Kind.Point || points.PartEnd(f) == points.FirstPart(f)) continue;
+                    int c = points.PartStart(points.FirstPart(f));
+                    var p = new Vector2((float)(points.X(c) - fences.originE), (float)(points.Y(c) - fences.originN));
                     fences.openings.Add((p, p, PointReach));
                 }
             }
@@ -362,32 +359,17 @@ public static class FenceLines
         }
     }
 
-    static IEnumerable<Vector2[]> Lines(JToken geometry, Fences f)
+    static IEnumerable<Vector2[]> Lines(MapFeatures features, int f, Fences fences)
     {
-        string type = (string)geometry?["type"] ?? "";
-        JArray coords = geometry?["coordinates"] as JArray;
-        if (coords == null) yield break;
-        if (type == "LineString")
+        if (features.KindOf(f) != MapFeatures.Kind.Line && features.KindOf(f) != MapFeatures.Kind.MultiLine) yield break;
+        for (int p = features.FirstPart(f); p < features.PartEnd(f); p++)
         {
-            Vector2[] line = Line(coords, f);
-            if (line != null) yield return line;
+            int from = features.PartStart(p), n = features.PartStart(p + 1) - from;
+            if (n < 2) continue;
+            var points = new Vector2[n];
+            for (int i = 0; i < n; i++)
+                points[i] = new Vector2((float)(features.X(from + i) - fences.originE), (float)(features.Y(from + i) - fences.originN));
+            yield return points;
         }
-        else if (type == "MultiLineString")
-        {
-            foreach (JToken part in coords)
-            {
-                Vector2[] line = Line(part as JArray, f);
-                if (line != null) yield return line;
-            }
-        }
-    }
-
-    static Vector2[] Line(JArray coords, Fences f)
-    {
-        if (coords == null || coords.Count < 2 || !(coords[0] is JArray)) return null;
-        var points = new Vector2[coords.Count];
-        for (int i = 0; i < coords.Count; i++)
-            points[i] = new Vector2((float)((double)coords[i][0] - f.originE), (float)((double)coords[i][1] - f.originN));
-        return points;
     }
 }

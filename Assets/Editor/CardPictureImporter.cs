@@ -8,7 +8,7 @@ public class CardPictureImporter : AssetPostprocessor
     const int EmblemMaxSize = 512;
 
     // Raised when the settings below change, so Unity imports the pictures again
-    public override uint GetVersion() { return 2; }
+    public override uint GetVersion() { return 3; }
 
     static readonly string[] Folders =
     {
@@ -31,6 +31,12 @@ public class CardPictureImporter : AssetPostprocessor
         importer.spriteImportMode = SpriteImportMode.Single;
         importer.alphaIsTransparency = true;
         importer.mipmapEnabled = false;
-        if (assetPath.StartsWith("Assets/Resources/Emblem/")) importer.maxTextureSize = EmblemMaxSize;
+        if (assetPath.StartsWith("Assets/Resources/Emblem/")) {
+            importer.maxTextureSize = EmblemMaxSize;
+            // Only a picture with sides that are multiples of 4 can be compressed: the club badges were 143 MB in the game
+            // and in memory, all read when the cards were first needed. The files were given such sides 2026-12-23
+            // (a new one should have them too); high quality keeps the small text on a badge clear.
+            importer.textureCompression = TextureImporterCompression.CompressedHQ;
+        }
     }
 }

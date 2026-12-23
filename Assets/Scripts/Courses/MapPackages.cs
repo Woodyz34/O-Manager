@@ -14,10 +14,12 @@ using UnityEngine;
 //   picture      the map picture, covering the grid exactly
 //   thumb        a small copy of the picture for menus
 //
-// Built-in maps live in Resources/MapPackages/<id>/ (made in the editor with Tools > O-Manager > Import map file)
-// and have a MapDefinition asset in Resources/MapDefs. Their pictures are not in Resources: see MapPictureFiles.
+// Built-in maps are made in the editor with Tools > O-Manager > Import map file and have a MapDefinition asset in
+// Resources/MapDefs. Their files are in MapPackages/<id>/ beside Assets, and in one pressed file per map in the built game
+// (MapPack); their pictures in MapPictures/<id>/ (MapPictureFiles); only the thumb is in Resources/MapPackages/<id>/.
+// Their paths are still "MapPackages/<id>/grid" and so on.
 // Maps a player imports in the game are saved in <persistent data>/Maps/<id>/ and only exist on that computer until they are built into the game.
-// Paths that start with "file:" point at those files on disk; anything else is a Resources path.
+// Paths that start with "file:" point at those files on disk.
 public static class MapPackages
 {
     public const string FilePrefix = "file:";
@@ -43,7 +45,7 @@ public static class MapPackages
     // Grids of imported maps are given as a path; the old grids by a name in Resources/2d-gridJson
     public static bool IsPackagePath(string gridName) => gridName != null && (IsFile(gridName) || gridName.Contains("/"));
 
-    // The bytes of a package file, without extension in the path (Resources) or with it (disk)
+    // The bytes of a package file (path without extension), or null when there is none. Any thread.
     public static byte[] LoadBytes(string path, string extension)
     {
         if (string.IsNullOrEmpty(path)) return null;
@@ -52,11 +54,77 @@ public static class MapPackages
             string file = path.Substring(FilePrefix.Length) + extension;
             return File.Exists(file) ? Unpack(File.ReadAllBytes(file)) : null;
         }
+        if (BuiltInFile(path, extension, out string id, out string name))
+        {
+            byte[] found = LoadBuiltIn(id, name);
+            if (found != null) return found;
+            if (File.Exists(MapPack.ReadyFile(id))) return null;   // the map is there, without this file
+        }
         TextAsset asset = Resources.Load<TextAsset>(path);
         if (asset == null) return null;
         byte[] bytes = asset.bytes;
         Resources.UnloadAsset(asset);
         return Unpack(bytes);
+    }
+
+    // True when the package has the file
+    public static bool Exists(string path, string extension)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        if (IsFile(path)) return File.Exists(path.Substring(FilePrefix.Length) + extension);
+        if (!BuiltInFile(path, extension, out string id, out string name)) return false;
+#if UNITY_EDITOR
+        if (Directory.Exists(MapPack.SourceFolder(id))) return File.Exists(Path.Combine(MapPack.SourceFolder(id), name));
+#endif
+        return MapPack.Has(MapPack.ReadyFile(id), name);
+    }
+
+    // lines.json or points.json of a built-in map as numbers, when they are ready as such (much quicker than the text)
+    public static MapFeatures LoadFeatures(string path)
+    {
+        if (!BuiltInFile(path, ".json", out string id, out string name)) return null;
+#if UNITY_EDITOR
+        if (Directory.Exists(MapPack.SourceFolder(id))) return null;   // the files themselves count in the editor
+#endif
+        try { return MapPack.Features(MapPack.ReadyFile(id), name); }
+        catch (Exception e)
+        {
+            Debug.LogError("MapPackages: " + name + " of " + id + " could not be read: " + e.Message);
+            return null;
+        }
+    }
+
+    // "MapPackages/<id>/grid" -> the map's id and "grid.bytes"
+    static bool BuiltInFile(string path, string extension, out string id, out string name)
+    {
+        id = name = null;
+        if (path == null || !path.StartsWith(ResourcesFolder + "/", StringComparison.Ordinal)) return false;
+        int slash = path.IndexOf('/', ResourcesFolder.Length + 1);
+        if (slash < 0 || path.IndexOf('/', slash + 1) >= 0) return false;
+        id = path.Substring(ResourcesFolder.Length + 1, slash - ResourcesFolder.Length - 1);
+        name = path.Substring(slash + 1) + extension;
+        return id.Length > 0;
+    }
+
+    static byte[] LoadBuiltIn(string id, string name)
+    {
+#if UNITY_EDITOR
+        // In the editor the files themselves are read, so a map imported just now is there without preparing anything
+        string source = Path.Combine(MapPack.SourceFolder(id), name);
+        if (File.Exists(source))
+        {
+            byte[] bytes = Unpack(File.ReadAllBytes(source));
+            return name == "grid.bytes" ? MapPack.RoundHeights(bytes) : bytes;
+        }
+        // (not from an older pack of the map: Exists says no too)
+        if (Directory.Exists(MapPack.SourceFolder(id))) return null;
+#endif
+        try { return MapPack.Read(MapPack.ReadyFile(id), name); }
+        catch (Exception e)
+        {
+            Debug.LogError("MapPackages: " + name + " of " + id + " could not be read: " + e.Message);
+            return null;
+        }
     }
 
     // Built-in package files over GitHub's 100 MB limit are kept gzipped (MapImportMenu, 2026-11-25):

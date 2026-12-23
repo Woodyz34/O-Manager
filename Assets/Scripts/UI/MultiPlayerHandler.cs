@@ -142,7 +142,8 @@ public class MultiPlayerHandler : MonoBehaviour
 
     public void OnStartNewSessionClicked()
     {
-        if(FindObjectOfType<SessionListUIHandler>(true).dontCreateGame == true)
+        SessionListUIHandler lobbies = FindObjectOfType<SessionListUIHandler>(true);
+        if (lobbies.dontCreateGame)
         {
             return;
         }
@@ -160,7 +161,7 @@ public class MultiPlayerHandler : MonoBehaviour
             PlayerPrefs.SetString(LocalPrefs.Key("LobbyName"), sessionName);
             PlayerPrefs.Save();
         }
-        networkRunnerHandler.CreateGame(sessionName, "Lobby");
+        networkRunnerHandler.CreateGame(lobbies.FreeName(sessionName), "Lobby");
         GameAnalytics.Record("lobby_created");
 
         HideAllPanels();

@@ -249,31 +249,18 @@ public partial class TvTown
     void ReadLines(byte[] json)
     {
         if (json == null || json.Length == 0) return;
-        string s = System.Text.Encoding.UTF8.GetString(json);
-        int at = 0;
-        while (true)
+        MapFeatures features = MapFeatures.Of(json);
+        var kinds = new int[features.LayerCount];
+        for (int i = 0; i < kinds.Length; i++) kinds[i] = Kind(features.LayerName(i));
+        for (int f = 0; f < features.Count; f++)
         {
-            int layerAt = s.IndexOf("\"Layer\"", at, StringComparison.Ordinal);
-            if (layerAt < 0) break;
-            int q0 = s.IndexOf('"', s.IndexOf(':', layerAt) + 1);
-            int q1 = q0 < 0 ? -1 : s.IndexOf('"', q0 + 1);
-            if (q1 < 0) break;
-            string name = s.Substring(q0 + 1, q1 - q0 - 1);
-            int coords = s.IndexOf("\"coordinates\"", q1, StringComparison.Ordinal);
-            if (coords < 0) break;
-            int open = s.IndexOf('[', coords);
-            int next = s.IndexOf("\"Layer\"", q1, StringComparison.Ordinal);
-            at = open + 1;
-            if (open < 0) break;
-            if (next >= 0 && open > next) continue;
-            int kind = Kind(name);
-            if (kind == 0) { at = next < 0 ? s.Length : next; continue; }
-            List<List<float>> parts = Parse(s, open, out int end);
-            at = end;
-            foreach (List<float> part in parts)
+            int kind = kinds[features.LayerIndex(f)];
+            if (kind == 0) continue;
+            string name = features.Layer(f);
+            for (int p = features.FirstPart(f); p < features.PartEnd(f); p++)
             {
-                if (part.Count < 4) continue;
-                float[] xy = part.ToArray();
+                float[] xy = features.Floats(p);
+                if (xy.Length < 4) continue;
                 switch (kind)
                 {
                     case 1: bridges.Add(xy); break;
@@ -366,6 +353,28 @@ public partial class TvTown
     // The outlines of the buildings (ISSprOM 521, "Byggnad (konturlinje)"): the houses' outside walls stand on them
     // (2026-11-24, Anders: a straight house front on the map was a zigzag of the 2 m cells in 3D)
     public readonly List<float[]> houseEdges = new List<float[]>();
+
+    // The box round each of the house edges (min x, min z, max x, max z), worked out the first time it is asked for
+    volatile float[] houseEdgeBoxes;
+    public float[] HouseEdgeBoxes()
+    {
+        float[] boxes = houseEdgeBoxes;
+        if (boxes != null && boxes.Length == houseEdges.Count * 4) return boxes;
+        boxes = new float[houseEdges.Count * 4];
+        for (int k = 0; k < houseEdges.Count; k++)
+        {
+            float x0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, z1 = float.MinValue;
+            float[] xy = houseEdges[k];
+            for (int i = 0; i + 1 < xy.Length; i += 2)
+            {
+                x0 = Math.Min(x0, xy[i]); x1 = Math.Max(x1, xy[i]);
+                z0 = Math.Min(z0, xy[i + 1]); z1 = Math.Max(z1, xy[i + 1]);
+            }
+            boxes[4 * k] = x0; boxes[4 * k + 1] = z0; boxes[4 * k + 2] = x1; boxes[4 * k + 3] = z1;
+        }
+        houseEdgeBoxes = boxes;
+        return boxes;
+    }
 
     static TvBridges.PathLine Path(float[] xy, string name)
     {
@@ -1792,51 +1801,6 @@ public partial class TvTown
         }
         string rest = name.Substring(colon + 1).Replace("m", "").Replace(")", "").Trim().Replace(',', '.');
         return float.TryParse(rest, NumberStyles.Float, CultureInfo.InvariantCulture, out float w) && w > 0.5f && w < 20f ? w : 0f;
-    }
-
-    // The arrays of [x, y] pairs from an opening bracket: a LineString's points, or each line of a MultiLineString
-    internal static List<List<float>> Parse(string s, int open, out int end)
-    {
-        var parts = new List<List<float>>();
-        List<float> current = null;
-        int depth = 0, i = open;
-        var number = new System.Text.StringBuilder();
-        var pair = new List<float>(2);
-        int pointDepth = -1;
-        for (; i < s.Length; i++)
-        {
-            char ch = s[i];
-            if (ch == '[')
-            {
-                depth++;
-                pair.Clear();
-            }
-            else if (ch == ']' || ch == ',')
-            {
-                if (number.Length > 0)
-                {
-                    if (float.TryParse(number.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out float v)) pair.Add(v);
-                    number.Clear();
-                    pointDepth = depth;
-                }
-                if (ch == ']')
-                {
-                    if (depth == pointDepth && pair.Count >= 2)
-                    {
-                        if (current == null) { current = new List<float>(); parts.Add(current); }
-                        current.Add(pair[0]);
-                        current.Add(pair[1]);
-                        pair.Clear();
-                    }
-                    else if (depth == pointDepth - 1) current = null;   // a line of points ended
-                    depth--;
-                    if (depth == 0) { i++; break; }
-                }
-            }
-            else if ((ch >= '0' && ch <= '9') || ch == '-' || ch == '.' || ch == 'e' || ch == 'E' || ch == '+') number.Append(ch);
-        }
-        end = i;
-        return parts;
     }
 
     // ---- The church and the town hall ----

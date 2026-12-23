@@ -63,7 +63,8 @@ public partial class RunSession
         if (coldFor > 0f)
         {
             coldFor -= dt;
-            if (coldFor <= 0f) player.slowFactor = 1f;
+            // (Snowballs has just set slowFactor for this frame, so the cold must be laid on every frame)
+            if (coldFor > 0f) player.slowFactor = Mathf.Min(player.slowFactor, ColdSpeed);
         }
 
         if (iceStep == IceStep.Dropping || iceStep == IceStep.InWater || iceStep == IceStep.Climbing) handMap.blockUp = true;
@@ -141,7 +142,7 @@ public partial class RunSession
             sounds.IceCrack(0.5f + 0.5f * t);
             nextCrackSound = iceTimer + Mathf.Lerp(0.5f, 0.18f, t) * Random.Range(0.8f, 1.2f);
         }
-        player.slowFactor = Mathf.Lerp(1f, 0.35f, t);
+        player.slowFactor = Mathf.Min(player.slowFactor, Mathf.Lerp(1f, 0.35f, t));
         player.eyeRoll = Mathf.Sin(iceTimer * 40f) * 0.8f * t;
         ShowCrack(iceAt, t);
         Vector2 me = new Vector2((float)player.e, (float)player.n);
@@ -172,6 +173,7 @@ public partial class RunSession
         splashed = false;
         iceAt = at;
         player.held = true;
+        ballStep = BallStep.None;   // a snowball in the hand is lost: both arms are needed on the edge of the ice
         player.slowFactor = 1f;
         player.eyeRoll = 0f;
         if (player.mapUp) handMap.SetUp(false);
