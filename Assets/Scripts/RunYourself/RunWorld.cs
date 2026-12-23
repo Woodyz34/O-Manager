@@ -1851,6 +1851,7 @@ public class RunWorld : MonoBehaviour
         input.chunkDetail = true;
         Piece owner = p.parent ?? p;
         input.baseSolids = owner.world.solids;
+        input.stoneMoss = owner.world.stoneMoss;
         int radius = Half;
         if (p.parent != null)
         {
@@ -1866,6 +1867,8 @@ public class RunWorld : MonoBehaviour
                 near.Add(new TvSolid { x = x, z = z, r = t.r });
             }
             input.baseSolids = near;
+            input.stoneMossX = sx;
+            input.stoneMossZ = sz;
         }
         input.undergrowthShare = look.undergrowth;
         RunTufts copies = tufts;
