@@ -421,27 +421,27 @@ def pine_needles():
         dr[:, 2] = np.where(dr[:, 2] < -0.3, -dr[:, 2] * 0.5, dr[:, 2])
         c0 = shades('#33502c', '#466536', n) * old
         c1 = shades('#5f8246', '#8aa862', n) * old
-        nl = U(0.032, 0.056, n)
-        m.needles(q, dr, nl, 0.0021, c0, c1, 0.06)
-        m.needles(q, around(dr, U(0.05, 0.2, n)), nl * U(0.9, 1.05, n), 0.0021, c0, c1, -0.05)
+        nl = U(0.024, 0.042, n)
+        m.needles(q, dr, nl, 0.0019, c0, c1, 0.06)
+        m.needles(q, around(dr, U(0.05, 0.2, n)), nl * U(0.9, 1.05, n), 0.0019, c0, c1, -0.05)
         if rng.random() < 0.15:
             m.balls(pts[-1:] + unit(pts[-1] - pts[-2]) * 0.004, 0.005, rgb('#a5673f'))
 
     # Side branches fan out to a rounded cloud of many small brushes, so that the crown reads as needles far away too
     # (2026-12-23: fewer and longer shoots looked like an oak's lobed leaves)
-    for k in range(24):
-        t = 0.16 + 0.78 * (k + U(0, 0.7)) / 24
+    for k in range(30):
+        t = 0.16 + 0.78 * (k + U(0, 0.7)) / 30
         p, d = along(main, t)
         s = 1 if k % 2 else -1
         a = U(0.75, 1.2) * (1.1 - 0.45 * t)
-        reach = 0.385 * U(0.72, 1.1) * math.sqrt(max(0.05, 1 - ((t - 0.48) / 0.5) ** 2))
+        reach = 0.4 * U(0.5, 1.12) * math.sqrt(max(0.05, 1 - ((t - 0.48) / 0.5) ** 2))
         dd = np.array([s * math.sin(a), math.cos(a), U(-0.3, 0.3)])
         br = curve(p, dd, reach, 8, 0.09, (0, 0.3, 0.1))
         m.tube(br, 0.0045, 0.0022, bark)
         # (short needles in small brushes with sky between them: long ones ran together to an oak's leaf far off)
-        for j in range(6):
-            q, dq = along(br, min(1, 0.34 + 0.66 * (j + U(0.3, 1)) / 6))
-            shoot(q, dq + np.array([U(-0.9, 0.9), U(-0.3, 0.7), U(-0.4, 0.6)]), U(0.045, 0.085), U(0.62, 1.2))
+        for j in range(8):
+            q, dq = along(br, min(1, 0.3 + 0.7 * (j + U(0.3, 1)) / 8))
+            shoot(q, dq + np.array([U(-0.9, 0.9), U(-0.3, 0.7), U(-0.4, 0.6)]), U(0.035, 0.07), U(0.55, 1.2))
     for k in range(5):
         shoot(*along(main, 0.8 + 0.04 * k), 0.07, 1.05)
     c, a = picture(m, -0.46, 0.46, 0.03, 0.95)

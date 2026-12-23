@@ -286,7 +286,12 @@ Shader "O-Manager/TvVertexLit"
             if (_Floor > 0.001)
             {
                 half4 bed = tex2D(_FloorTex, g * 0.4) * 2.2;
-                c *= lerp((half3)1.0, lerp(bed.rgb, bed.aaa, mossy), _Floor * level);
+                // (moss a few metres off ran together to smooth green paint, 2026-12-23: its shoots with more shade between
+                // them, and the same picture once more, turned and three times as large, as tufts and hollows that last further)
+                half tufts = tex2D(_FloorTex, float2(g.x * 0.119 + g.y * 0.067, g.y * 0.119 - g.x * 0.067) + 0.37).a * 2.2;
+                half shoots = max(0.18, 1.0 + (bed.a - 1.0) * 1.5) * max(0.35, 1.0 + (tufts - 1.0) * 1.1);
+                half3 moss = shoots * lerp(half3(0.90, 0.97, 0.95), half3(1.16, 1.06, 0.92), saturate(tufts - 0.5));
+                c *= lerp((half3)1.0, lerp(bed.rgb, moss, mossy), _Floor * level);
             }
             // The floor is not flat as a carpet (2026-12-22): cushions of moss and grass that catch the light on one side
             // and are darker down between them, near the runner. Green ground most, paths and bare earth less.

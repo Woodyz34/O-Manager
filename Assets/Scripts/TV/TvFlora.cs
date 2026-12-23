@@ -35,7 +35,7 @@ public static class TvAtlas
     public static readonly System.Collections.Generic.Dictionary<int, float[]> Trims = new System.Collections.Generic.Dictionary<int, float[]>
     {
         // <trims>
-        { 5, new[] { 0f, 0.954f, 0.12f, 0.89f, 0.0751f, 0.942f } },
+        { 5, new[] { 0f, 0.921f, 0.31f, 0.68f, 0.00787f, 0.997f } },
         { 6, new[] { 0f, 0.931f, 0.11f, 0.79f, 0.00377f, 0.968f } },
         { 7, new[] { 0f, 0.894f, 0f, 1f, 0f, 1f } },
         { 8, new[] { 0.0727f, 0.942f, 0.01f, 0.86f, 0.00138f, 0.998f } },
