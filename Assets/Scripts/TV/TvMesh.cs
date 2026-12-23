@@ -189,6 +189,30 @@ public class TvMesh
         else if (uvs.Count > 0) PadUvs(VertexCount);
     }
 
+    // Another mesh's corners and triangles after this one's own (drawn together: one call to the graphics card, not two)
+    public void Append(TvMesh other)
+    {
+        int first = VertexCount, more = other.VertexCount;
+        if (more == 0) return;
+        if (other.uvs.Count > 0 || uvs.Count > 0)
+        {
+            PadUvs(first);
+            other.PadUvs(more);
+            uvs.AddRange(other.uvs);
+        }
+        if (ranks != null || other.ranks != null)
+        {
+            if (ranks == null) ranks = new List<float>();
+            while (ranks.Count < first) ranks.Add(0f);
+            if (other.ranks != null) ranks.AddRange(other.ranks);
+        }
+        positions.AddRange(other.positions);
+        normals.AddRange(other.normals);
+        colors.AddRange(other.colors);
+        List<int> t = other.triangles;
+        for (int i = 0; i < t.Count; i++) triangles.Add(first + t[i]);
+    }
+
     // Cuts meshes into square tiles (tiles x tiles over the square of 2 x radius round the control), each triangle to
     // the tile its middle is in. The TV camera stands still and sees only a narrow slice of the world, and the
     // graphics card skips every tile outside the picture (and its shadow), so less is drawn. The picture is the same:
