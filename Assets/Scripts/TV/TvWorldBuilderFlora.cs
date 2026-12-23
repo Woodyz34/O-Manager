@@ -164,7 +164,7 @@ public partial class TvWorldBuilder
 
         // ---- Undergrowth: patches of low bushes about a metre across, a few of each kind so neighbours differ. The
         // pictures hold whole bushes side by side, so a patch is only a handful of cards
-        int sides = q >= 3 ? 7 : q == 2 ? 6 : 4, tops = 1;
+        int sides = 4, tops = 1;       // (seen from 12 m on only: nearer they are 3D plants, TuftClose)
         TvShape[] Patches(int seed, int n, float r, float h, int tile, float unit, int top, float topUnit, float dark, int more = 0)
         {
             var set = new TvShape[n];
