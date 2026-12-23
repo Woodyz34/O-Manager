@@ -397,6 +397,9 @@ public class RouteChoiceView : MonoBehaviour
         ClearBody();
         if (heading != null) heading.text = "Route choice game";
         if (info != null) info.text = message;
+        // The others do not wait for this player, so they get their prize money
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (local != null && local.Object != null && local.Object.IsValid) local.choiceDone = true;
         ShowBackButton();
     }
 

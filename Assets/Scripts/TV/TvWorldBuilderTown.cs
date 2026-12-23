@@ -1357,8 +1357,15 @@ public partial class TvWorldBuilder
             }
             if (parts.Count == 1 && parts[0] == lines[i].xz) continue;
             var kind = lines[i].kind;
+            // (a cliff's tags still say which side of what is left of it is the low one)
+            bool tagged = tagSides.TryGetValue(lines[i].xz, out int low);
             lines.RemoveAt(i);
-            foreach (float[] part in parts) if (part.Length >= 4) lines.Insert(i, (kind, part));
+            foreach (float[] part in parts)
+            {
+                if (part.Length < 4) continue;
+                lines.Insert(i, (kind, part));
+                if (tagged) tagSides[part] = low;
+            }
         }
         points.RemoveAll(q => InTunnel(q.x, q.z, 0.8f) != null);
     }

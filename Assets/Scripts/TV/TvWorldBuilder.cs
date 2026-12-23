@@ -3369,7 +3369,11 @@ public partial class TvWorldBuilder
                     bool major = line.kind == WorldLineKind.MajorPowerLine;
                     float top = major ? 19f : 11f, spread = major ? 4.5f : 2.8f;
                     int count = c.Length / 2;
-                    float Top(int i) => H(Math.Max(-R, Math.Min(R, c[i * 2])), Math.Max(-R, Math.Min(R, c[i * 2 + 1]))) + top;
+                    // A run-yourself piece takes every pole's height from the map's own heights, its own poles' too: a wire
+                    // reaches over several pieces, and each must hang it from the same two heights, or it breaks at
+                    // the pieces' edges on a hillside (2026-12-23)
+                    float Top(int i) => (chunk ? BaseHeight(c[i * 2], c[i * 2 + 1]) - baseHeight
+                        : H(Math.Max(-R, Math.Min(R, c[i * 2])), Math.Max(-R, Math.Min(R, c[i * 2 + 1])))) + top;
                     for (int i = 0; i < count; i++)
                     {
                         float x = c[i * 2], z = c[i * 2 + 1];
@@ -3377,14 +3381,14 @@ public partial class TvWorldBuilder
                         int other = i + 1 < count ? i + 1 : i - 1;
                         float dx = c[other * 2] - x, dz = c[other * 2 + 1] - z, l = (float)Math.Sqrt(dx * dx + dz * dz);
                         if (l < 0.01f) continue;
-                        float px = -dz / l, pz = dx / l, y = H(x, z);
+                        float px = -dz / l, pz = dx / l, y = H(x, z), high = Top(i);
                         foreach (float side in new[] { -1f, 1f })
                         {
                             float sx = x + px * spread * 0.57f * side, sz = z + pz * spread * 0.57f * side;
-                            Bar(thingMesh, sx, y - 0.3f, sz, sx, y + top + 0.5f, sz, major ? 0.24f : 0.17f, major ? 0.17f : 0.13f, 6, major ? steel : pole);
+                            Bar(thingMesh, sx, y - 0.3f, sz, sx, high + 0.5f, sz, major ? 0.24f : 0.17f, major ? 0.17f : 0.13f, 6, major ? steel : pole);
                             world.solids.Add(new TvSolid { x = sx, z = sz, r = 0.35f });
                         }
-                        Bar(thingMesh, x - px * spread * 1.15f, y + top - 0.3f, z - pz * spread * 1.15f, x + px * spread * 1.15f, y + top - 0.3f, z + pz * spread * 1.15f,
+                        Bar(thingMesh, x - px * spread * 1.15f, high - 0.3f, z - pz * spread * 1.15f, x + px * spread * 1.15f, high - 0.3f, z + pz * spread * 1.15f,
                             0.09f, 0.09f, 4, major ? steel : pole);
                     }
                     for (int i = 0; i + 1 < count; i++)
