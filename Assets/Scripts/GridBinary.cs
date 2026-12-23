@@ -36,6 +36,10 @@ public static class GridBinary
         }
     }
 
+    // A map package's grid (speed and ground height per cell)
+    public static bool IsVersion2(byte[] bytes) =>
+        bytes != null && bytes.Length > 36 && BitConverter.ToInt32(bytes, 0) == Magic && BitConverter.ToInt32(bytes, 4) == 2;
+
     // Fyller i bounds och grid_size i gridData. De stora rutnäten returneras direkt som 2D-arrayer.
     public static bool TryRead(byte[] bytes, out GridData gridData, out float[,] speedGrid, out Dictionary<string, float[,]> slopeFactors)
     {
