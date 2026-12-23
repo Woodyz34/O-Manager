@@ -188,6 +188,7 @@ public class RunTufts
             Material material = materials[level];
             if (material == null) material = materials[level] = new Material(source) { name = "Undergrowth copies " + level };
             material.CopyPropertiesFromMaterial(source);
+            material.renderQueue = TvWorldView.NearPlants;
             material.enableInstancing = true;
             material.SetFloat(TintId, 1f);
             if (level == 2) material.SetFloat(WindId, 0f);      // (a centimetre or two that far off is less than a dot)

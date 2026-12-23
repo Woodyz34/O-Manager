@@ -152,49 +152,69 @@ Shader "O-Manager/TvVertexLit"
                 float2 r = float2(g.x * 0.921 + g.y * 0.389, g.y * 0.921 - g.x * 0.389);
                 float2 rx = float2(dx.x * 0.921 + dx.y * 0.389, dx.y * 0.921 - dx.x * 0.389), ry = float2(dy.x * 0.921 + dy.y * 0.389, dy.y * 0.921 - dy.x * 0.389);
                 half4 setts = TvPave(14.0, r / 1.6, rx / 1.6, ry / 1.6);
-                half4 slab = TvPave(13.0, r / 2.4, rx / 2.4, ry / 2.4);
                 float edge = TvBetween(house, 0.0, 0.75, dw);
                 float3 s = c * setts.rgb * 1.75;
-                return lerp(s, c * slab.rgb * 1.15, edge) * foot * (0.88 + 0.24 * TvNoise(wp * 0.35));
+                UNITY_BRANCH
+                if (edge > 0.0) s = lerp(s, c * TvPave(13.0, r / 2.4, rx / 2.4, ry / 2.4).rgb * 1.15, edge);
+                return s * foot * (0.88 + 0.24 * TvNoise(wp * 0.35));
             }
+            // Only what a pixel shows is worked out: the slabs or the asphalt, both just where they meet in one pixel
             const float Walk = 1.9;
             float walk = TvBetween(house, 0.0, Walk, dw);
             float kerb = TvBetween(house, Walk, Walk + 0.16, dw);
-            float gutter = TvBetween(house, Walk + 0.16, Walk + 0.55, dw);
-            // The asphalt: mended patches a shade apart with a dark tar seam round them, and a manhole here and there
-            float3 road = c;
-            float2 cell = floor(g / 9.0);
-            float h1 = TvHash(float3(cell, 3.0)), h2 = TvHash(float3(cell, 7.0)), h3 = TvHash(float3(cell, 13.0));
-            float2 at = g - (cell + 0.5) * 9.0;
-            float2 turn = float2(cos(h1 * 6.28), sin(h1 * 6.28));
-            float2 q = float2(at.x * turn.x + at.y * turn.y, at.y * turn.x - at.x * turn.y);
-            if (h2 < 0.45)
+            float3 road = c, pave = c;
+            UNITY_BRANCH
+            if (walk > 0.0)
             {
-                float2 half_ = float2(0.6 + 2.6 * h3, 0.4 + 0.9 * frac(h3 * 7.0));
-                float inside = TvBetween(q.x, -half_.x, half_.x, w) * TvBetween(q.y, -half_.y, half_.y, w);
-                float inner = TvBetween(q.x, -half_.x + 0.05, half_.x - 0.05, w) * TvBetween(q.y, -half_.y + 0.05, half_.y - 0.05, w);
-                road *= 1.0 - inside * (0.16 * frac(h3 * 13.0) + 0.05) - (inside - inner) * 0.28;
+                // The pavement: slabs, their colour a little warmer and lighter than the street
+                half4 slabs = TvPave(13.0, float2(g.x * 0.94 + g.y * 0.342, g.y * 0.94 - g.x * 0.342) / 2.4, dx / 2.4, dy / 2.4);
+                pave = c * float3(1.42, 1.38, 1.30) * slabs.rgb;
             }
-            else if (h2 > 0.72)
+            UNITY_BRANCH
+            if (walk + kerb < 0.999)
             {
-                float r = length(at - (float2(h1, h3) - 0.5) * 4.0);
-                float2 a2 = at - (float2(h1, h3) - 0.5) * 4.0;
-                float lid = TvBetween(r, -1.0, 0.33, w), rim = TvBetween(r, 0.30, 0.36, w);
-                float grid = saturate(TvBetween(frac(a2.x * 11.0), 0.0, 0.35, w * 11.0) + TvBetween(frac(a2.y * 11.0), 0.0, 0.35, w * 11.0));
-                road = lerp(road, float3(0.045, 0.043, 0.040) * (1.0 + 0.9 * grid), lid);
-                road *= 1.0 - 0.45 * rim;
+                // The asphalt: mended patches a shade apart with a dark tar seam round them, and a manhole here and there
+                float2 cell = floor(g / 9.0);
+                float h2 = TvHash(float3(cell, 7.0));
+                float2 at = g - (cell + 0.5) * 9.0;
+                UNITY_BRANCH
+                if (h2 < 0.45)
+                {
+                    float h1 = TvHash(float3(cell, 3.0)), h3 = TvHash(float3(cell, 13.0));
+                    float2 turn = float2(cos(h1 * 6.28), sin(h1 * 6.28));
+                    float2 q = float2(at.x * turn.x + at.y * turn.y, at.y * turn.x - at.x * turn.y);
+                    float2 half_ = float2(0.6 + 2.6 * h3, 0.4 + 0.9 * frac(h3 * 7.0));
+                    float inside = TvBetween(q.x, -half_.x, half_.x, w) * TvBetween(q.y, -half_.y, half_.y, w);
+                    float inner = TvBetween(q.x, -half_.x + 0.05, half_.x - 0.05, w) * TvBetween(q.y, -half_.y + 0.05, half_.y - 0.05, w);
+                    road *= 1.0 - inside * (0.16 * frac(h3 * 13.0) + 0.05) - (inside - inner) * 0.28;
+                }
+                else if (h2 > 0.72)
+                {
+                    float2 a2 = at - (float2(TvHash(float3(cell, 3.0)), TvHash(float3(cell, 13.0))) - 0.5) * 4.0;
+                    float r = length(a2);
+                    float lid = TvBetween(r, -1.0, 0.33, w), rim = TvBetween(r, 0.30, 0.36, w);
+                    float grid = saturate(TvBetween(frac(a2.x * 11.0), 0.0, 0.35, w * 11.0) + TvBetween(frac(a2.y * 11.0), 0.0, 0.35, w * 11.0));
+                    road = lerp(road, float3(0.045, 0.043, 0.040) * (1.0 + 0.9 * grid), lid);
+                    road *= 1.0 - 0.45 * rim;
+                }
+                // thin cracks, close by only
+                UNITY_BRANCH
+                if (w < 0.025)
+                {
+                    float crack = abs(TvNoise(float3(g * 0.55, 2.0)) - 0.5 + (TvNoise(float3(g * 4.0, 5.0)) - 0.5) * 0.05);
+                    road *= 1.0 - 0.35 * saturate(1.0 - crack / max(0.004, w * 0.35)) * saturate(1.0 - w * 40.0) * step(0.55, TvNoise(float3(g * 0.12, 9.0)));
+                }
+                road *= 1.0 - 0.14 * TvBetween(house, Walk + 0.16, Walk + 0.55, dw);
             }
-            // thin cracks, close by only
-            float crack = abs(TvNoise(float3(g * 0.55, 2.0)) - 0.5 + (TvNoise(float3(g * 4.0, 5.0)) - 0.5) * 0.05);
-            road *= 1.0 - 0.35 * saturate(1.0 - crack / max(0.004, w * 0.35)) * saturate(1.0 - w * 40.0) * step(0.55, TvNoise(float3(g * 0.12, 9.0)));
-            road *= 1.0 - 0.14 * gutter;
-            // The pavement: slabs, their colour a little warmer and lighter than the street
-            half4 slabs = TvPave(13.0, float2(g.x * 0.94 + g.y * 0.342, g.y * 0.94 - g.x * 0.342) / 2.4, dx / 2.4, dy / 2.4);
-            float3 pave = c * float3(1.42, 1.38, 1.30) * slabs.rgb;
-            // The kerb: granite, in lengths, lit along its top and dark against the street
-            float3 stone = float3(0.25, 0.247, 0.238) * (0.85 + 0.3 * TvNoise(wp * 7.0));
-            stone *= 1.0 - 0.45 * TvBetween(house, Walk + 0.12, Walk + 0.16, dw);
-            c = lerp(lerp(road, pave, walk), stone, kerb);
+            c = lerp(road, pave, walk);
+            UNITY_BRANCH
+            if (kerb > 0.0)
+            {
+                // The kerb: granite, in lengths, lit along its top and dark against the street
+                float3 stone = float3(0.25, 0.247, 0.238) * (0.85 + 0.3 * TvNoise(wp * 7.0));
+                stone *= 1.0 - 0.45 * TvBetween(house, Walk + 0.12, Walk + 0.16, dw);
+                c = lerp(c, stone, kerb);
+            }
             return c * foot * (0.93 + 0.14 * TvNoise(wp * 0.35));
         }
 

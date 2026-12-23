@@ -61,6 +61,9 @@ public static class TvAtlas
 
     // Tiles from this one on are leaves and plants: lit softly through, as light comes through a leaf
     public const int FirstFoliage = 5;
+
+    // As TvIsPlant in the shader: cards cut out by their picture
+    public static bool IsPlant(int tile) => (tile >= 5 && tile < 20) || tile == 33 || tile == 34 || tile == 36 || tile == 37 || tile == 40 || (tile >= 48 && tile < 64);
 }
 
 // Textured parts of trees and plants: bark round a bent limb, flat cards with a picture of needles, leaves or a whole

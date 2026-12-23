@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 //
 // Before, every piece of the world made its own big tree meshes (about 250 000 corners a piece on High), kept them and
 // handed them to the graphics card, which cost time on the main thread and a lot of memory. Now:
-//  - every tree shape is made once, in four shades (each with its own moss and lichen on the bark), and a piece only
+//  - every tree shape is made once (the near ones in four shades, each with its own moss and lichen on the bark), and a piece only
 //    says where each tree stands (TvWorld.treeRecords); the graphics card draws the copies (instancing), the full
 //    trees close by and the plainer far shapes further out;
 //  - beyond that every tree is one upright card with a picture of its kind (an impostor), taken of the real trees
@@ -19,7 +19,7 @@ using UnityEngine.Rendering;
 // circle round the runner instead of a whole 64 m piece at once:
 //  - closest (FullReach: 30 m on High, 40 m on Ultra): the trees of the chosen quality;
 //  - then out to the near distance: the plainer Medium trees (about a third of the triangles on High);
-//  - then the far shapes (about a tenth), then the pictures.
+//  - then the far shapes (about a fifth), and beyond distantReach those with every third leaf card.
 // Only trees within the shadow distance cast shadows: before, every full tree out to the near distance was drawn into
 // the shadow maps again although no shadow is drawn that far out.
 public class RunTrees
@@ -33,6 +33,15 @@ public class RunTrees
     readonly Mesh[] nearMeshes, farMeshes;
     readonly Mesh[] midMeshes;                  // the Medium quality's trees, same order; = nearMeshes on Low and Medium
     readonly List<Matrix4x4>[] nearLists, farLists, midLists;
+    // From distantReach out: the far shapes with every third leaf card, larger (TvPlainer.Thin). More than half
+    // of the forest's triangles were far trees that nearly all stand hidden behind nearer ones (2026-12-23).
+    readonly Mesh[] distantMeshes;
+    readonly List<Matrix4x4>[] distantLists;
+    // The far and the distant trees are one mesh each whatever their shade (2026-12-23: every shade was a mesh and a call of
+    // its own, 150 a picture): each copy carries its shade in its matrix, as how much longer its z axis is than its x
+    // axis (under half a percent, nothing to see), and the shader reads it there (TvAtlasLit, _TvTint)
+    public const float TintStretch = 0.004f;
+    static readonly float[] Plain = { 1f };
     // The trees' shadows are drawn apart from the trees: the plainer trees close by, the far shapes further out, one shade
     // of each (a shadow has no colour). A third of the triangles and an eighth of the calls (2026-12-23).
     readonly List<Matrix4x4>[] shadowNear, shadowFar;
@@ -73,11 +82,13 @@ public class RunTrees
         Measure(near, ref nearSize);
         Measure(far, ref farSize);
         nearMeshes = Copies(near, "Tree");
-        farMeshes = Copies(far, "Tree far");
+        farMeshes = Copies(far, "Tree far", Plain);
         TvShape[] mid = quality >= 2 ? TvWorldBuilder.TreeShapes(1, true) : null;
         midMeshes = mid != null && mid.Length == near.Length ? Copies(mid, "Tree mid") : nearMeshes;
         nearLists = Lists(nearMeshes.Length);
         farLists = Lists(farMeshes.Length);
+        distantMeshes = Copies(Array.ConvertAll(far, s => TvPlainer.Thin(s, 3, TvAtlas.IsPlant)), "Tree distant", Plain);
+        distantLists = Lists(distantMeshes.Length);
         midLists = Lists(nearMeshes.Length);
         shadowNear = Lists(nearCount);
         shadowFar = Lists(farCount);
@@ -136,20 +147,22 @@ public class RunTrees
         }
     }
 
-    Mesh[] Copies(TvShape[] shapes, string name)
+    Mesh[] Copies(TvShape[] shapes, string name, float[] tints = null)
     {
-        var meshes = new Mesh[shapes.Length * Shades];
+        tints ??= ShadeTint;
+        int shades = tints.Length;
+        var meshes = new Mesh[shapes.Length * shades];
         for (int s = 0; s < shapes.Length; s++)
         {
-            for (int k = 0; k < Shades; k++)
+            for (int k = 0; k < shades; k++)
             {
                 var m = new TvMesh { name = name + " " + s + "." + k };
                 // Each shade its own moss and lichen and bark start (TreeLife) from a place of its own
-                m.Add(shapes[s], 0f, 0f, 0f, 1f, 1f, 1f, 0f, ShadeTint[k], 0f, 0f, 37.3f * k + 5.1f + s * 3.7f, 11.9f * k + 2.3f + s * 1.3f);
+                m.Add(shapes[s], 0f, 0f, 0f, 1f, 1f, 1f, 0f, tints[k], 0f, 0f, 37.3f * k + 5.1f + s * 3.7f, 11.9f * k + 2.3f + s * 1.3f);
                 Mesh mesh = TvWorldView.ToMesh(m);
                 mesh.name = m.name;
                 mesh.UploadMeshData(true);
-                meshes[s * Shades + k] = mesh;
+                meshes[s * shades + k] = mesh;
             }
         }
         return meshes;
@@ -159,9 +172,10 @@ public class RunTrees
     {
         foreach (Mesh m in nearMeshes) if (m != null) UnityEngine.Object.Destroy(m);
         foreach (Mesh m in farMeshes) if (m != null) UnityEngine.Object.Destroy(m);
+        foreach (Mesh m in distantMeshes) if (m != null) UnityEngine.Object.Destroy(m);
         if (midMeshes != nearMeshes) foreach (Mesh m in midMeshes) if (m != null) UnityEngine.Object.Destroy(m);
         if (impostorMaterial != null) UnityEngine.Object.Destroy(impostorMaterial);
-        foreach (Material m in new[] { nearMat, midMat, farMat }) if (m != null) UnityEngine.Object.Destroy(m);
+        foreach (Material m in new[] { nearMat, midMat, farMat, distantMat }) if (m != null) UnityEngine.Object.Destroy(m);
         if (impostorTexture != null) UnityEngine.Object.Destroy(impostorTexture);
     }
 
@@ -366,13 +380,14 @@ public class RunTrees
             int hash = (int)((uint)(Mathf.FloorToInt(wx * 3.1f) * 73856093 ^ Mathf.FloorToInt(wz * 2.7f) * 19349663) % 1000u);
             int shade = Mathf.Clamp(Mathf.RoundToInt((tint - 0.82f) / 0.30f * (Shades - 1) + (hash / 1000f - 0.5f) * 1.2f), 0, Shades - 1);
             set.near[t] = nearShape >= 0 && nearShape < nearCount ? nearShape * Shades + shade : -1;
-            set.far[t] = farShape >= 0 && farShape < farCount ? farShape * Shades + shade : -1;
+            set.far[t] = farShape >= 0 && farShape < farCount ? farShape : -1;
             float c = Mathf.Cos(yaw), sn = Mathf.Sin(yaw);
             var m = new Matrix4x4();
             // the shape scaled, leaning (tilt), turned and moved, as TvMesh.Add does it
             m.m00 = s * c; m.m10 = 0f; m.m20 = -s * sn;
             m.m01 = (tx * c + tz * sn) * sy; m.m11 = sy; m.m21 = (-tx * sn + tz * c) * sy;
-            m.m02 = s * sn; m.m12 = 0f; m.m22 = s * c;
+            float sz = s * (1f + ShadeTint[shade] * TintStretch);
+            m.m02 = sz * sn; m.m12 = 0f; m.m22 = sz * c;
             m.m03 = offset.x + x; m.m13 = offset.y + y; m.m23 = offset.z + z;
             m.m33 = 1f;
             set.where[t] = m;
@@ -437,6 +452,7 @@ public class RunTrees
     {
         foreach (List<Matrix4x4> l in nearLists) l.Clear();
         foreach (List<Matrix4x4> l in farLists) l.Clear();
+        foreach (List<Matrix4x4> l in distantLists) l.Clear();
         foreach (List<Matrix4x4> l in midLists) l.Clear();
         foreach (List<Matrix4x4> l in shadowNear) l.Clear();
         foreach (List<Matrix4x4> l in shadowFar) l.Clear();
@@ -469,13 +485,16 @@ public class RunTrees
         float share = Mathf.Lerp(1f, farThinShare, Mathf.Clamp01((d - farThinStart) / Mathf.Max(1f, farThinEnd - farThinStart)));
         return Rank(x, z) < share + 0.13f;
     }
+    // From here out the plainest trees (RunWorld sets it for its quality; a change over distantBand metres before it)
+    public float distantReach = 1e6f;
+    const float distantBand = 20f;
     // How many metres before each change both levels are drawn (RunWorld sets them for its quality: longer on Ultra)
     public float fullBand = 5f, nearBand = 12f;
     bool HasMid => midMeshes != nearMeshes;
 
     // How many trees were drawn at each level in the last frame (for the RunPerf line)
-    int countFull, countMid, countFar, countShadow;
-    public string Stats => "trees drawn: full " + countFull + ", plainer " + countMid + ", far " + countFar + ", shadows " + countShadow;
+    int countFull, countMid, countFar, countDistant, countShadow;
+    public string Stats => "trees drawn: full " + countFull + ", plainer " + countMid + ", far " + countFar + ", distant " + countDistant + ", shadows " + countShadow;
 
     // The lists hold a little while the runner moves on (RunView.Same), so each level starts and ends this much wider;
     // the shader counts from the runner's place in this very frame
@@ -494,6 +513,7 @@ public class RunTrees
         float fullIn = mid ? fullReach - fullBand : fullReach >= nearReach ? nearReach - nearBand : fullReach;
         float full2 = Square(fullReach + Ahead), fullIn2 = Square(fullIn - Ahead), straight2 = fullReach * fullReach;
         float near2 = Square(nearReach + Ahead), nearIn2 = Square(nearReach - nearBand - Ahead);
+        float farOut2 = Square(distantReach + Ahead), distantIn2 = Square(distantReach - distantBand - Ahead);
         float shadow2 = shadows ? shadowReach * shadowReach : -1f;
         for (int t = 0; t < where.Length; t++)
         {
@@ -505,14 +525,14 @@ public class RunTrees
             // A tree outside the picture can still throw its shadow into it
             if (d2 < shadow2 && ni >= 0 && (seen || view.SeesShadow(x, low, high, z, wide)))
             {
-                List<Matrix4x4> l = fi >= 0 && d2 > PlainShadow * PlainShadow ? shadowFar[fi / Shades] : shadowNear[ni / Shades];
+                List<Matrix4x4> l = fi >= 0 && d2 > PlainShadow * PlainShadow ? shadowFar[fi] : shadowNear[ni / Shades];
                 l.Add(moved ? toWorld * where[t] : where[t]);
             }
             if (!seen) continue;
             Matrix4x4 m = moved ? toWorld * where[t] : where[t];
             if (farOnly)
             {
-                if (fi >= 0 && FarKept(m.m03, m.m23, d2)) farLists[fi].Add(m);
+                if (fi >= 0 && FarKept(m.m03, m.m23, d2)) AddFar(fi, d2, m);
                 continue;
             }
             if (d2 < near2 && ni >= 0)
@@ -525,16 +545,23 @@ public class RunTrees
                 else if (d2 < straight2) nearLists[ni].Add(m);
                 else midLists[ni].Add(m);
             }
-            if (d2 >= nearIn2 && fi >= 0 && FarKept(m.m03, m.m23, d2)) farLists[fi].Add(m);
+            if (d2 >= nearIn2 && fi >= 0 && FarKept(m.m03, m.m23, d2)) AddFar(fi, d2, m);
+        }
+
+        void AddFar(int fi, float d2, in Matrix4x4 m)
+        {
+            if (d2 < farOut2) farLists[fi].Add(m);
+            if (d2 >= distantIn2) distantLists[fi].Add(m);
         }
     }
 
     static float Square(float v) => v > 0f ? v * v : 0f;
 
-    static readonly int LodId = Shader.PropertyToID("_TvLod"), LodCenterId = Shader.PropertyToID("_TvLodCenter"), FarThinId = Shader.PropertyToID("_TvFarThin");
+    static readonly int LodId = Shader.PropertyToID("_TvLod"), LodCenterId = Shader.PropertyToID("_TvLodCenter"), FarThinId = Shader.PropertyToID("_TvFarThin"),
+        WindId = Shader.PropertyToID("_Wind"), TintId = Shader.PropertyToID("_TvTint");
     // One copy of the trees' material per level, each with its own _TvLod (2026-11-26: a property block per draw made
     // the graphics card switch state for every draw, 600-800 "set-pass" a frame instead of 50-140)
-    Material nearMat, midMat, farMat;
+    Material nearMat, midMat, farMat, distantMat;
 
     // The copies take the trees' material's settings again (fog, wind, bark): after it changed
     public void SyncMaterials()
@@ -544,12 +571,22 @@ public class RunTrees
             nearMat = new Material(material) { name = "Trees near" };
             midMat = new Material(material) { name = "Trees plainer" };
             farMat = new Material(material) { name = "Trees far" };
+            distantMat = new Material(material) { name = "Trees distant" };
         }
-        foreach (Material m in new[] { nearMat, midMat, farMat })
+        foreach (Material m in new[] { nearMat, midMat, farMat, distantMat })
         {
             m.CopyPropertiesFromMaterial(material);
             m.enableInstancing = true;
         }
+        // Nearest first (TvWorldView.NearFirst); the copying above takes the source's place in the queue along
+        nearMat.renderQueue = TvWorldView.NearFirst;
+        midMat.renderQueue = TvWorldView.MidTrees;
+        farMat.renderQueue = distantMat.renderQueue = TvWorldView.FarTrees;
+        // The wind moves a leaf two centimetres: nothing to see out there, and a third of the work for each corner
+        farMat.SetFloat(WindId, 0f);
+        distantMat.SetFloat(WindId, 0f);
+        farMat.SetFloat(TintId, 1f);
+        distantMat.SetFloat(TintId, 1f);
     }
 
     // around: the runner's place in the middle (the levels' distances are counted from it)
@@ -561,8 +598,11 @@ public class RunTrees
         // and over how many metres before that it goes
         nearMat.SetVector(LodId, mid ? new Vector4(0f, 1f, fullReach, fullBand) : straight ? new Vector4(0f, 1f, nearReach, nearBand) : Vector4.zero);
         midMat.SetVector(LodId, new Vector4(mid ? fullReach : 0f, fullBand, nearReach, nearBand));
-        farMat.SetVector(LodId, new Vector4(nearReach, nearBand, 0f, 1f));
-        farMat.SetVector(FarThinId, new Vector4(farThinStart, farThinEnd, farThinShare, farThinShare > 0f && farThinShare < 1f ? 1f : 0f));
+        farMat.SetVector(LodId, new Vector4(nearReach, nearBand, distantReach, distantBand));
+        distantMat.SetVector(LodId, new Vector4(distantReach, distantBand, 0f, 1f));
+        var thin = new Vector4(farThinStart, farThinEnd, farThinShare, farThinShare > 0f && farThinShare < 1f ? 1f : 0f);
+        farMat.SetVector(FarThinId, thin);
+        distantMat.SetVector(FarThinId, thin);
         Shader.SetGlobalVector(LodCenterId, new Vector4(around.center.x, around.center.z, 0f, 0f));
         var plain = new RenderParams(nearMat)
         {
@@ -578,11 +618,13 @@ public class RunTrees
         countMid = DrawAll(plain, midMeshes, midLists);
         plain.material = farMat;
         countFar = DrawAll(plain, farMeshes, farLists);
+        plain.material = distantMat;
+        countDistant = DrawAll(plain, distantMeshes, distantLists);
         countShadow = 0;
         if (!shadows) return;
         plain.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
         plain.material = material;
-        countShadow = DrawAll(plain, midMeshes, shadowNear, Shades) + DrawAll(plain, farMeshes, shadowFar, Shades);
+        countShadow = DrawAll(plain, midMeshes, shadowNear, Shades) + DrawAll(plain, farMeshes, shadowFar);
     }
 
     // step: how many meshes there are for each list (the first of them is drawn)

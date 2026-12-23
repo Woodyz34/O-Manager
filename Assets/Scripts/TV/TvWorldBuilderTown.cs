@@ -329,6 +329,9 @@ public partial class TvWorldBuilder
         int i0 = (int)Math.Floor((input.centerE - R - 14 - layer.minE) / c), i1 = (int)Math.Floor((input.centerE + R + 14 - layer.minE) / c);
         int j0 = (int)Math.Floor((input.centerN - R - 14 - layer.minN) / c), j1 = (int)Math.Floor((input.centerN + R + 14 - layer.minN) / c);
         var seen = new HashSet<long>();
+        // Cells of a water too big for a basin: whatever touches one is part of it. (Each piece by the shore used to walk
+        // over the whole lake, half the time it took to build the old town, 2026-12-23.)
+        var lake = new HashSet<long>();
         for (int cj = j0; cj <= j1; cj++)
             for (int ci = i0; ci <= i1; ci++)
             {
@@ -339,22 +342,33 @@ public partial class TvWorldBuilder
                 q.Enqueue((ci, cj)); seen.Add(key);
                 int paved = 0, rim = 0;
                 bool big = false;
-                while (q.Count > 0)
+                while (q.Count > 0 && !big)
                 {
                     var at = q.Dequeue();
                     cells.Add(at);
-                    if (cells.Count > 40) { big = true; }
+                    if (cells.Count > 40) big = true;
                     foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
                     {
                         int ni = at.i + di, nj = at.j + dj;
                         long nk = ((long)ni << 32) ^ (uint)nj;
-                        if (IsWater(ni, nj)) { if (seen.Add(nk)) q.Enqueue((ni, nj)); continue; }
+                        if (IsWater(ni, nj))
+                        {
+                            if (seen.Add(nk)) q.Enqueue((ni, nj));
+                            else if (lake.Contains(nk)) big = true;
+                            continue;
+                        }
                         rim++;
                         int b = Base(layer.At(layer.minE + (ni + 0.5) * c, layer.minN + (nj + 0.5) * c));
                         if (b == WorldCell.Paved || b == WorldCell.Building) paved++;
                     }
                 }
-                if (big || cells.Count < 2 || paved * 10 < rim * 6) continue;
+                if (big)
+                {
+                    foreach (var cl in cells) lake.Add(((long)cl.i << 32) ^ (uint)cl.j);
+                    foreach (var cl in q) lake.Add(((long)cl.i << 32) ^ (uint)cl.j);
+                    continue;
+                }
+                if (cells.Count < 2 || paved * 10 < rim * 6) continue;
                 // The rectangle: along the cells' long axis, as big as the cells together
                 double mx = 0, mz = 0;
                 foreach (var cl in cells) { mx += cl.i; mz += cl.j; }
@@ -1600,9 +1614,10 @@ public partial class TvWorldBuilder
         rr.h = (int)Math.Ceiling(hiZ + pad) - rr.z0 + 1;
         int n = rr.w * rr.h;
         var dist = new float[n];
-        var open = new bool[n];
+        // Which corners the road can run over: 0 not, 1 where the ground is paved (looked up when the road gets there), 2 yes
+        var open = new byte[n];
+        var line = new Queue<int>();
         rr.target = new float[n];
-        bool any = false;
         for (int j = 0; j < rr.h; j++)
             for (int i = 0; i < rr.w; i++)
             {
@@ -1618,64 +1633,60 @@ public partial class TvWorldBuilder
                     // with the road (2026-11-26, Anders: the road ran on straight at the roof's height over the open
                     // land past the water, with asphalt over the grass)
                     if (a <= cw.ext - 0.5f) continue;
+                    if (a > cw.ext + 1.2f) { open[k] = 1; continue; }
                     if (Base(CellAt(x, z)) == WorldCell.Building || Base(CellAt(x, z)) == WorldCell.Water) continue;
                     cw.Edges(cw.ext, out float elo, out float ehi);
                     float qe = t - p.len / 2f;
-                    if (a <= cw.ext + 1.2f && qe >= elo - 0.3f && qe <= ehi + 0.3f) { dist[k] = 0f; open[k] = true; any = true; continue; }
-                    if (a <= cw.ext + 1.2f) continue;
-                    open[k] = Base(SmoothCell(x, z)) == WorldCell.Paved;
+                    if (qe >= elo - 0.3f && qe <= ehi + 0.3f) { dist[k] = 0f; open[k] = 2; line.Enqueue(k); }
                     continue;
                 }
                 if (bent != null)
                 {
                     int spot = BentSpot(x, z);
-                    if (spot == 1 || Base(CellAt(x, z)) == WorldCell.Building) continue;
-                    if (spot == 2) { dist[k] = 0f; open[k] = true; any = true; continue; }
-                    open[k] = Base(SmoothCell(x, z)) == WorldCell.Paved;
+                    if (spot == 1) continue;
+                    if (spot == 0) { open[k] = 1; continue; }
+                    if (Base(CellAt(x, z)) != WorldCell.Building) { dist[k] = 0f; open[k] = 2; line.Enqueue(k); }
                     continue;
                 }
                 bool band = t >= 0.6f && t <= p.len - 0.6f;
                 // The tunnel's own way in front of its mouths stays down
                 if (!band && a <= p.half + 1.5f) continue;
                 if (band && a < p.half + 1.6f) continue;
-                if (Base(CellAt(x, z)) == WorldCell.Building) continue;
-                bool paved = Base(SmoothCell(x, z)) == WorldCell.Paved;
-                if (band && a <= p.half + 2.6f) { dist[k] = 0f; open[k] = true; any = true; continue; }
-                open[k] = paved;
+                if (!band || a > p.half + 2.6f) { open[k] = 1; continue; }
+                if (Base(CellAt(x, z)) != WorldCell.Building) { dist[k] = 0f; open[k] = 2; line.Enqueue(k); }
             }
-        if (!any) return rr;
-        // Distances along the paving (chamfer sweeps until nothing changes)
-        const float D1 = 1f, D2 = 1.4142f;
-        for (int pass = 0; pass < 24; pass++)
+        if (line.Count == 0) return rr;
+        // Distances along the paving, out from the tunnel as far as a ramp can reach
+        const float D1 = 1f, D2 = 1.4142f, Longest = 40f;
+        while (line.Count > 0)
         {
-            bool changed = false;
-            for (int dir = 0; dir < 2; dir++)
-            {
-                int js = dir == 0 ? 0 : rr.h - 1, je = dir == 0 ? rr.h : -1, jd = dir == 0 ? 1 : -1;
-                int is0 = dir == 0 ? 0 : rr.w - 1, ie = dir == 0 ? rr.w : -1, id = dir == 0 ? 1 : -1;
-                for (int j = js; j != je; j += jd)
-                    for (int i = is0; i != ie; i += id)
+            int k = line.Dequeue(), ki = k % rr.w, kj = k / rr.w;
+            if (dist[k] >= Longest) continue;
+            for (int dj = -1; dj <= 1; dj++)
+                for (int di = -1; di <= 1; di++)
+                {
+                    int ii = ki + di, jj = kj + dj;
+                    if (ii < 0 || jj < 0 || ii >= rr.w || jj >= rr.h) continue;
+                    int q = jj * rr.w + ii;
+                    float to = dist[k] + (di != 0 && dj != 0 ? D2 : D1);
+                    if (open[q] == 0 || to >= dist[q] - 1e-4f) continue;
+                    if (open[q] == 1)
                     {
-                        int k = j * rr.w + i;
-                        if (!open[k]) continue;
-                        float best = dist[k];
-                        void Try(int ii, int jj, float c)
-                        {
-                            if (ii < 0 || jj < 0 || ii >= rr.w || jj >= rr.h) return;
-                            int q = jj * rr.w + ii;
-                            if (open[q] && dist[q] + c < best) best = dist[q] + c;
-                        }
-                        Try(i - id, j, D1); Try(i, j - jd, D1); Try(i - id, j - jd, D2); Try(i + id, j - jd, D2);
-                        if (best < dist[k] - 1e-4f) { dist[k] = best; changed = true; }
+                        float x = rr.x0 + ii, z = rr.z0 + jj;
+                        int here = Base(CellAt(x, z));
+                        bool shut = here == WorldCell.Building || here == WorldCell.Water && (-(x - p.ax) * p.uz + (z - p.az) * p.ux < 0f ? p.wayA : p.wayB) != null;
+                        open[q] = !shut && Base(SmoothCell(x, z)) == WorldCell.Paved ? (byte)2 : (byte)0;
+                        if (open[q] == 0) continue;
                     }
-            }
-            if (!changed) break;
+                    dist[q] = to;
+                    line.Enqueue(q);
+                }
         }
         for (int j = 0; j < rr.h; j++)
             for (int i = 0; i < rr.w; i++)
             {
                 int k = j * rr.w + i;
-                if (dist[k] > Far) continue;
+                if (dist[k] >= Longest) continue;
                 float x = rr.x0 + i, z = rr.z0 + j;
                 TunnelPlan near = bent != null ? bent.Near(x, z) : p;
                 float t = (x - near.ax) * near.ux + (z - near.az) * near.uz;
@@ -1688,30 +1699,36 @@ public partial class TvWorldBuilder
         // A soft bank down from the raised paving to the land beside it (about 1 in 1.2, 5 m at most)
         var bank = (float[])rr.target.Clone();
         const int Reach = 5;
+        // (each raised corner lifts those round it; the highest counts)
+        var lift = new float[n];
+        for (int k = 0; k < n; k++) lift[k] = float.NaN;
         for (int j = 0; j < rr.h; j++)
             for (int i = 0; i < rr.w; i++)
             {
-                int k = j * rr.w + i;
-                if (!float.IsNaN(rr.target[k])) continue;
-                float x = rr.x0 + i, z = rr.z0 + j;
-                float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o), a = Math.Abs(o);
-                if (bent != null ? BentSpot(x, z) == 1 : (t < 0.6f || t > p.len - 0.6f) && a <= p.half + 1.5f) continue;
-                if (Base(CellAt(x, z)) == WorldCell.Building || Base(CellAt(x, z)) == WorldCell.Water) continue;
-                float best = float.NaN;
+                float v = rr.target[j * rr.w + i];
+                if (float.IsNaN(v)) continue;
                 for (int dj = -Reach; dj <= Reach; dj++)
                     for (int di = -Reach; di <= Reach; di++)
                     {
                         int ii = i + di, jj = j + dj;
                         if (ii < 0 || jj < 0 || ii >= rr.w || jj >= rr.h) continue;
-                        float v = rr.target[jj * rr.w + ii];
-                        if (float.IsNaN(v)) continue;
+                        int k = jj * rr.w + ii;
+                        if (!float.IsNaN(rr.target[k])) continue;
                         float d = (float)Math.Sqrt(di * di + dj * dj);
                         if (d > Reach) continue;
                         float h2 = v - d / 1.2f;
-                        if (float.IsNaN(best) || h2 > best) best = h2;
+                        if (float.IsNaN(lift[k]) || h2 > lift[k]) lift[k] = h2;
                     }
-                if (!float.IsNaN(best) && best > Plain(x, z)) bank[k] = best;
             }
+        for (int k = 0; k < n; k++)
+        {
+            if (float.IsNaN(lift[k])) continue;
+            float x = rr.x0 + k % rr.w, z = rr.z0 + k / rr.w;
+            float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o), a = Math.Abs(o);
+            if (bent != null ? BentSpot(x, z) == 1 : (t < 0.6f || t > p.len - 0.6f) && a <= p.half + 1.5f) continue;
+            if (Base(CellAt(x, z)) == WorldCell.Building || Base(CellAt(x, z)) == WorldCell.Water) continue;
+            if (lift[k] > Plain(x, z)) bank[k] = lift[k];
+        }
         rr.target = bank;
         return rr;
     }
@@ -2817,28 +2834,51 @@ public partial class TvWorldBuilder
     List<List<(float x, float z)>> Parts(List<(float x, float z)> pts)
     {
         var parts = new List<List<(float, float)>>();
-        float c2 = layer.cell * 1.1f;
-        // The cells left, as a chain from the last to the first (index + 1; 0: the end): taking one out moves nothing
         int n = pts.Count;
-        var before = new int[n + 1];
-        for (int j = 1; j <= n; j++) before[j] = j - 1;
-        int last = n;
-        while (last > 0)
+        if (n == 0) return parts;
+        // Which cell is where (index + 1; 0: none, or already in a part)
+        double cell = layer.cell;
+        var ci = new int[n];
+        var cj = new int[n];
+        int i0 = int.MaxValue, j0 = int.MaxValue, i1 = int.MinValue, j1 = int.MinValue;
+        for (int k = 0; k < n; k++)
         {
-            var part = new List<(float x, float z)> { pts[last - 1] };
-            last = before[last];
-            for (int i = 0; i < part.Count && last > 0; i++)
+            ci[k] = (int)Math.Floor((pts[k].x + input.centerE - layer.minE) / cell);
+            cj[k] = (int)Math.Floor((pts[k].z + input.centerN - layer.minN) / cell);
+            i0 = Math.Min(i0, ci[k]); i1 = Math.Max(i1, ci[k]);
+            j0 = Math.Min(j0, cj[k]); j1 = Math.Max(j1, cj[k]);
+        }
+        int w = i1 - i0 + 3;            // (with a border of nothing)
+        var at = new int[w * (j1 - j0 + 3)];
+        int Place(int k) => (cj[k] - j0 + 1) * w + ci[k] - i0 + 1;
+        for (int k = 0; k < n; k++) at[Place(k)] = k + 1;
+        var line = new List<int>();
+        Span<int> round = stackalloc int[4];
+        for (int last = n - 1; last >= 0; last--)
+        {
+            int start = Place(last);
+            if (at[start] != last + 1) continue;
+            at[start] = 0;
+            line.Clear();
+            line.Add(last);
+            var part = new List<(float x, float z)> { pts[last] };
+            for (int i = 0; i < line.Count; i++)
             {
-                (float x, float z) = part[i];
-                for (int j = last, after = 0; j > 0; j = before[j])
+                int here = Place(line[i]), found = 0;
+                for (int d = 0; d < 4; d++)
                 {
-                    var p = pts[j - 1];
-                    if (Math.Abs(p.x - x) + Math.Abs(p.z - z) <= c2)
-                    {
-                        part.Add(p);
-                        if (after > 0) before[after] = before[j]; else last = before[j];
-                    }
-                    else after = j;
+                    int q = here + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? w : -w);
+                    if (at[q] == 0) continue;
+                    // (the last of the list first)
+                    int f = found++;
+                    for (; f > 0 && round[f - 1] < at[q]; f--) round[f] = round[f - 1];
+                    round[f] = at[q];
+                    at[q] = 0;
+                }
+                for (int f = 0; f < found; f++)
+                {
+                    line.Add(round[f] - 1);
+                    part.Add(pts[round[f] - 1]);
                 }
             }
             parts.Add(part);
@@ -3289,6 +3329,15 @@ public partial class TvWorldBuilder
             }
             copyPlain.TryAdd(shape, new[] { mid, far != null && far.Length > 0 ? far[i % far.Length] : null });
         }
+        return shape;
+    }
+
+    // A single bush of the map: further away plainer ones of the same kind
+    TvShape TownBush(int kind)
+    {
+        TvShape shape = bushShapes[kind];
+        if (!copyPlain.ContainsKey(shape))
+            copyPlain.TryAdd(shape, new[] { input.quality > 1 ? bushesPlain?[kind] : null, bushesFar?[kind] });
         return shape;
     }
 
