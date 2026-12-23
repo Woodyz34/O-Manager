@@ -47,8 +47,8 @@ public static class TvAtlas
         { 17, new[] { 0f, 0.946f, 0f, 0.98f, 0f, 0.999f } },
         { 18, new[] { 0f, 1f, 0.04f, 0.56f, 0.233f, 0.967f } },
         { 19, new[] { 0f, 0.925f, 0f, 1f, 0f, 1f } },
-        { 48, new[] { 0.181f, 0.977f, 0f, 1f, 0f, 1f } },
-        { 49, new[] { 0f, 0.988f, 0.05f, 1f, 0.0918f, 1f } },
+        { 48, new[] { 0.154f, 0.977f, 0f, 0.98f, 0f, 0.998f } },
+        { 49, new[] { 0f, 0.979f, 0.03f, 1f, 0.00132f, 1f } },
         { 50, new[] { 0f, 0.886f, 0f, 1f, 0f, 1f } },
         { 51, new[] { 0f, 0.881f, 0f, 1f, 0f, 1f } },
         { 52, new[] { 0f, 0.811f, 0f, 1f, 0f, 1f } },
@@ -184,6 +184,41 @@ public partial class TvShapeBuilder
         t.Add(a); t.Add(b); t.Add(q);
     }
 
+    // The torn-up root plate of a fallen tree, standing on edge with the trunk along +z: a lumpy, ragged cake of earth,
+    // hollow at the front (-z), thick at the trunk, wide radius r, its middle at height y
+    public void EarthPlate(float y, float r, int sides, int rings, int tile, TvColor middle, TvColor rim)
+    {
+        var edge = new float[sides];
+        for (int i = 0; i < sides; i++) edge[i] = random.Range(0.72f, 1.08f);
+        for (int face = 0; face < 2; face++)
+        {
+            float way = face == 0 ? -1f : 1f;
+            int first = p.Count / 3;
+            for (int k = 0; k <= rings; k++)
+                for (int i = 0; i <= sides; i++)
+                {
+                    float a = i / (float)sides * 6.2831853f, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a), share = k / (float)rings;
+                    float d = r * share * (1f + (edge[i % sides] - 1f) * share);
+                    float thick = 0.30f * r * (1f - share * share) * (k == rings ? 0f : 1f);
+                    // (the same lumps where the ring closes)
+                    float lump = k == rings ? 0f : 0.055f * r * (float)(Math.Sin(a * 3f + k * 2.1f + face) + Math.Sin(a * 5f - k * 1.3f));
+                    float z = face == 0 ? -(1f - share * share) * 0.12f * r + lump : thick + lump;
+                    float nx = ca * share * 0.75f, ny = sa * share * 0.75f;
+                    float l = (float)Math.Sqrt(nx * nx + ny * ny + 1f);
+                    // (the path's earth, inside its ragged edges)
+                    VT(ca * d, y + sa * d, z, nx / l, ny / l, way / l, k == rings ? rim : middle, 0.5f + ca * d / r * 0.32f, 0.5f + sa * d / r * 0.32f, tile);
+                }
+            int row = sides + 1;
+            for (int k = 0; k < rings; k++)
+                for (int i = 0; i < sides; i++)
+                {
+                    int a = first + k * row + i, b = a + 1, c = a + row, e = c + 1;
+                    if (face == 1) { t.Add(a); t.Add(c); t.Add(e); if (k > 0) { t.Add(a); t.Add(e); t.Add(b); } }
+                    else { t.Add(a); t.Add(e); t.Add(c); if (k > 0) { t.Add(a); t.Add(b); t.Add(e); } }
+                }
+        }
+    }
+
     // A round flat disc facing up (the cut top of a stump): the picture laid across it
     public void Disk(float x, float y, float z, float r, int sides, int tile, TvColor col, float scale)
     {
@@ -192,7 +227,7 @@ public partial class TvShapeBuilder
         for (int i = 0; i <= sides; i++)
         {
             float a = i / (float)sides * 6.2831853f, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a);
-            VT(x + ca * r, y, z + sa * r, 0f, 1f, 0f, col, 0.5f + ca * r / scale, 0.5f + sa * r / scale, tile);
+            VT(x + ca * r, y, z + sa * r, 0f, 1f, 0f, col, 0.5f + ca * r * 0.5f / scale, 0.5f + sa * r * 0.5f / scale, tile);
         }
         for (int i = 0; i < sides; i++) { t.Add(centre); t.Add(first + i + 1); t.Add(first + i); }
     }

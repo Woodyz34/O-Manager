@@ -2386,8 +2386,8 @@ public partial class TvWorldBuilder
                 if (chunk)
                 {
                     // At a piece's edge the slope is taken over the edge too, so the light has no seam
-                    if (i == 0 || i == N - 1) sx = (i < N - 1 ? F[k + 1] : Plain(x + 1f, z)) - (i > 0 ? F[k - 1] : Plain(x - 1f, z));
-                    if (j == 0 || j == N - 1) sz = (j < N - 1 ? F[k + N] : Plain(x, z + 1f)) - (j > 0 ? F[k - N] : Plain(x, z - 1f));
+                    if (i == 0 || i == N - 1) sx = (i < N - 1 ? F[k + 1] : Over(x + 1f, z)) - (i > 0 ? F[k - 1] : Over(x - 1f, z));
+                    if (j == 0 || j == N - 1) sz = (j < N - 1 ? F[k + N] : Over(x, z + 1f)) - (j > 0 ? F[k - N] : Over(x, z - 1f));
                 }
                 float slope = (float)Math.Sqrt(sx * sx + sz * sz) / 2f;
                 if (kind != WorldCell.Water) c = c.Lerp(RockDark, Math.Max(rock[k] * 0.95f, Sm(0.75f, 1.3f, slope)));
@@ -2437,10 +2437,20 @@ public partial class TvWorldBuilder
         return best - h > 0.25f ? best : h;
     }
 
+    // The ground just over the edge, for the slope at it (grey rock showed along pieces' edges by lakes, 2026-12-23)
+    float Over(float x, float z) => input.town != null ? Plain(x, z) : H(x, z);
+
     float H(float x, float z)
     {
         // Beyond a piece's edge: the map's own heights (a wire or a wall reaching over to the next piece)
-        if (chunk && (x < -R || x > R || z < -R || z > R)) return BaseHeight(x, z) - baseHeight;
+        if (chunk && (x < -R || x > R || z < -R || z > R))
+        {
+            if (input.town != null) return BaseHeight(x, z) - baseHeight;
+            // ... and what this piece's edge there is above or below them (a lake's shore, a knoll), less and less over 10 m:
+            // a path along the edge by a lake stood up like a torn curtain where it went over (2026-12-23)
+            float ex = Math.Max(-R, Math.Min(R, x)), ez = Math.Max(-R, Math.Min(R, z)), off = Math.Max(Math.Abs(x - ex), Math.Abs(z - ez));
+            return Plain(x, z) + (off >= 10f ? 0f : (H(ex, ez) - Plain(ex, ez)) * (1f - off * 0.1f));
+        }
         float fx = x + R, fz = z + R;
         fx = fx < 0f ? 0f : fx > N - 1.001f ? N - 1.001f : fx;
         fz = fz < 0f ? 0f : fz > N - 1.001f ? N - 1.001f : fz;
@@ -2454,7 +2464,7 @@ public partial class TvWorldBuilder
 
     TvShape[] rocks, rocksLow, boulders, bushShapes, youngSpruce, youngLeafy;
     TvShape[] bushesPlain, bushesFar;
-    TvShape rootPlate, logShape, bigTree, bigTreeFar, poolShape;
+    TvShape bigTree, bigTreeFar, poolShape;
     TvShape[] pineNear, pineFar, pine2Near, pine2Far, spruceShape, spruceFar, birchNear, birchFar, beechNear, beechFar;
     TvShape tuftBerry, tuftHeath, tuftGrass, tuftDry, tuftShort, tuftFern, tuftBerryNear, tuftHeathNear;
 
@@ -2464,7 +2474,7 @@ public partial class TvWorldBuilder
     class StoneSet
     {
         public TvShape[] rocks, rocksLow, boulders;
-        public TvShape rootPlate, logShape, poolShape;
+        public TvShape poolShape;
     }
 
     const int StoneSets = 8;
@@ -2480,8 +2490,6 @@ public partial class TvWorldBuilder
         rocks = s.rocks;
         rocksLow = s.rocksLow;
         boulders = s.boulders;
-        rootPlate = s.rootPlate;
-        logShape = s.logShape;
         poolShape = s.poolShape;
         // The trees, bushes and undergrowth with bark, needles and leaves (TvWorldBuilderFlora.cs)
         MakeFlora();
@@ -2528,15 +2536,6 @@ public partial class TvWorldBuilder
         else made.boulders = made.rocks;
         made.rocksLow = new[] { RockShape(1f, 0.7f, 1f, 0.28f, 0, 3, granite), RockShape(1.1f, 0.55f, 0.9f, 0.22f, 0, 3, granite2), RockShape(0.95f, 0.8f, 1f, 0.3f, 0, 3, granite) };
         var s = new TvShapeBuilder(random);
-        // The root plate of a fallen tree: earth and roots, standing on edge
-        s.Rock(1f, 1f, 0.3f, 0.75f, 1, 4, 0.45f, TvColor.Hex("#5a4636"), TvColor.Hex("#4a3a2c"), 0.3f, 0f, -0.75f);
-        made.rootPlate = s.Done();
-
-        s = new TvShapeBuilder(random);
-        s.Tube(0.17f, 0.12f, 1f, 0f, 6, TvColor.Hex("#5e5346"));
-        made.logShape = s.Done();
-
-        s = new TvShapeBuilder(random);
         s.Blob(1f, 1f, 0.06f, 1f, 0f, 0.02f, 0f, 0.15f, 1, false, TvColor.Hex("#3f5a6c"));
         made.poolShape = s.Done();
         return made;
@@ -3504,7 +3503,7 @@ public partial class TvWorldBuilder
                 {
                     // The root plate of a fallen tree, standing on edge
                     float yaw = Rr(0f, 6.283f);
-                    thingMesh.Add(rootPlate, x, y - 0.3f, z, 1.2f, 1.1f, 1.2f, yaw);
+                    RootPlate(x, y, z, yaw);
                     // The trunk lies away from the plate
                     float tx = (float)Math.Sin(yaw), tz = (float)Math.Cos(yaw);
                     Log(x + tx * 0.3f, y + 0.55f, z + tz * 0.3f, x + tx * 7f, H(x + tx * 7f, z + tz * 7f) + 0.2f, z + tz * 7f, 0.2f, 0.12f);
