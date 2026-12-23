@@ -216,7 +216,7 @@ MORPHS = {
     "narrow": add(("head/head-scale-horiz-decr", 0.7), ("head/head-oval", 0.5)),
     "noselong": add(("nose/nose-scale-vert-incr", 0.55), ("nose/nose-scale-depth-incr", 0.55), ("nose/nose-hump-incr", 0.4)),
     "nosewide": add(("nose/nose-scale-horiz-incr", 0.6), ("nose/nose-volume-incr", 0.5)),
-    "nosetip": add(("nose/nose-point-up", 0.7), ("nose/nose-curve-concave", 0.5)),
+    "nosetip": add(("nose/nose-point-width-decr", 0.5), ("nose/nose-curve-concave", 0.25)),
     "chin": add(("chin/chin-prominent-incr", 0.6), ("chin/chin-height-incr", 0.6)),
     "cheeks": add(("cheek/x-cheek-volume-incr", 0.7), ("cheek/x-cheek-bones-incr", 0.6)),
     "eyes": add(("eyes/x-eye-scale-incr", 0.45), ("eyes/x-eye-corner2-up", 0.5)),
@@ -253,7 +253,7 @@ class Body:
                 for side in "lr":                                   # full cheeks
                     H.add(V, f"cheek/{side}-cheek-volume-incr", 0.25)
                 if name == "woman":                                 # Anders' favourite nose and mouth of the portraits
-                    for t, k in (("nose/nose-point-up", 0.2), ("nose/nose-curve-concave", 0.15), ("nose/nose-scale-vert-decr", 0.12), ("nose/nose-volume-decr", 0.12),
+                    for t, k in (("nose/nose-septumangle-incr", 0.4), ("nose/nose-nostrils-angle-up", 0.25), ("nose/nose-scale-vert-incr", 0.1), ("nose/nose-trans-down", 0.12), ("nose/nose-volume-decr", 0.1),
                                  ("mouth/mouth-lowerlip-volume-incr", 0.2), ("mouth/mouth-upperlip-volume-incr", 0.2)):
                         H.add(V, t, k)
             smile(V, 0.6)

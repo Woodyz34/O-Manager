@@ -594,9 +594,9 @@ IRISES = {(0.20, 0.38, 0.58): ["blue", "greyblue", "blue"], (0.25, 0.40, 0.22): 
           (0.30, 0.17, 0.08): ["brown", "hazel"], (0.12, 0.07, 0.04): ["darkbrown", "brown"], (0.38, 0.45, 0.50): ["grey", "greyblue"]}
 
 
-# Anders' favourites: the nose of the old Dam 20 (small, soft, turned up a little) and the mouth of Dam 21
-NOSE = {"scale-horiz": -0.12, "scale-vert": -0.15, "scale-depth": -0.19, "hump": -0.18, "point-width": -0.18, "flaring": -0.03, "nostrils-width": -0.05, "point": 0.27,
-        "greek": 0.11, "curve": -0.23, "trans": 0.11, "volume": -0.17, "width1": 0.0, "width2": 0.0, "septumangle": 0.2}
+# Anders' favourites: the nose of the old Dam 20 (small and soft; never short and turned up: that is a snout) and the mouth of Dam 21
+NOSE = {"scale-horiz": -0.05, "scale-vert": 0.16, "scale-depth": -0.10, "hump": -0.08, "point-width": 0.0, "flaring": -0.10, "nostrils-width": -0.10, "point": -0.05,
+        "nostrils-angle": 0.7, "greek": 0.11, "curve": -0.10, "trans": -0.20, "volume": -0.05, "width1": 0.0, "width2": 0.0, "septumangle": 0.85}
 MOUTH = {"scale-horiz": -0.09, "lowerlip-volume": 0.41, "upperlip-volume": 0.39, "cupidsbow": 0.1, "trans": 0.0, "angles": 0.16, "lowerlip-height": 0.0,
          "upperlip-height": 0.2, "philtrum-volume": 0.15, "laugh-lines": -0.31}
 
@@ -621,7 +621,7 @@ def person(seed, woman):
     if woman:
         for part, liked in (("nose/nose-", NOSE), ("mouth/mouth-", MOUTH)):
             for k, v in liked.items():
-                p["mh_sliders"][part + k] = p["mh_sliders"].get(part + k, 0.0) * 0.9 + v * 0.9
+                p["mh_sliders"][part + k] = p["mh_sliders"].get(part + k, 0.0) * (0.45 if part[0] == "n" else 0.9) + v * (1.2 if part[0] == "n" else 0.9)
     p["face_mix"] = 0.6                                             # near the people the body was measured on
     p["mh_weight"] = 0.52 + (p["mh_weight"] - 0.25) * 0.9           # nobody is skinny
     p["full"] = rnd.uniform(0.1, 0.4)
