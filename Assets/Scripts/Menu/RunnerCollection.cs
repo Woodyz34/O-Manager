@@ -23,11 +23,13 @@ public static class RunnerCollection
     }
 
     static SaveData data;
+    static Dictionary<string, int> counts;   // name -> copies, made from data when first asked for
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void Init()
     {
         data = null;
+        counts = null;
         Changed = null;
     }
 
@@ -104,6 +106,7 @@ public static class RunnerCollection
 
     static void Save()
     {
+        counts = null;
         PlayerPrefs.SetString(Key(), JsonUtility.ToJson(Data()));
         PlayerPrefs.Save();
         Changed?.Invoke();
@@ -117,14 +120,18 @@ public static class RunnerCollection
     // How many copies of this runner the player has
     public static int Count(string runnerName)
     {
-        foreach (Entry entry in Data().runners)
+        if (string.IsNullOrEmpty(runnerName)) return 0;
+        SaveData save = Data();
+        if (counts == null)
         {
-            if (entry.name == runnerName)
+            counts = new Dictionary<string, int>();
+            foreach (Entry entry in save.runners)
             {
-                return entry.count;
+                if (!counts.ContainsKey(entry.name)) counts[entry.name] = entry.count;
             }
         }
-        return 0;
+        int count;
+        return counts.TryGetValue(runnerName, out count) ? count : 0;
     }
 
     public static bool Owns(string runnerName)

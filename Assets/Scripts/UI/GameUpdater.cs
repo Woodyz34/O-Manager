@@ -120,9 +120,26 @@ public class GameUpdater : MonoBehaviour
 
     // ---------- Checking and downloading ----------
 
+    // The installers of versions already installed are large (GB) and Windows never empties the temp folder by itself
+    static void DeleteOldDownloads()
+    {
+        const string prefix = "O-Manager-Update-";
+        try
+        {
+            foreach (string file in Directory.GetFiles(Path.GetTempPath(), prefix + "*"))
+            {
+                string version = Path.GetFileNameWithoutExtension(file).Substring(prefix.Length);
+                if (ParseVersion(version) == null || IsNewer(version, Application.version)) continue;
+                try { File.Delete(file); } catch (Exception) { }   // in use: next time
+            }
+        }
+        catch (Exception e) { UnityEngine.Debug.Log("Old update files were not removed: " + e.Message); }
+    }
+
     IEnumerator CheckAndDownload()
     {
         state = State.Checking;
+        DeleteOldDownloads();
         using (UnityWebRequest request = UnityWebRequest.Get("https://api.github.com/repos/" + ReleasesRepo + "/releases/latest"))
         {
             request.SetRequestHeader("Accept", "application/vnd.github+json");
