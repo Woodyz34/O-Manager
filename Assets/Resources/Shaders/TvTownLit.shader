@@ -776,6 +776,14 @@ Shader "O-Manager/TvTownLit"
                 bool leaves = code > 15.5 && code < 16.5;      // a hedge carries a whole cap of it
                 if (leaves) patch = 0.80 + 0.2 * patch;
                 float cover = saturate(smoothstep(0.35, 0.8, sn.y) * patch * _Snow * (leaves ? 1.35 : 1.2));
+                if (leaves)
+                {
+                    // Its sides (2026-12-23: summer green under the cap): dull winter leaves, rimed, and snow caught among
+                    // them, most just under the top (the lit leaves, not the dark between them)
+                    float rime = TvNoise(wp * 5.0 + 3.0) * 0.6 + TvNoise(wp * 1.1) * 0.4, lum = dot(c, float3(0.3, 0.6, 0.1));
+                    c = lerp(c, lum * float3(1.12, 1.0, 0.80), 0.50 * _Snow);
+                    cover = max(cover, _Snow * (0.10 + 0.55 * smoothstep(0.54, 0.80, rime)) * smoothstep(0.02, 0.12, lum));
+                }
                 c = lerp(c, float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(wp * 3.1)), cover);
                 n = normalize(lerp(n, sn + 0.12 * (TvNoise(wp * 2.3 + 5.0) - 0.5) * float3(1, 0, 1), cover * 0.85));   // its own soft face
             }
