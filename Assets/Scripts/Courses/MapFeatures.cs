@@ -76,7 +76,7 @@ public sealed class MapFeatures
     static readonly ConditionalWeakTable<byte[], MapFeatures> byBytes = new ConditionalWeakTable<byte[], MapFeatures>();
 
     // The file at a map package path (MapDefinition.linesPath or pointsPath, without extension); null when there is none.
-    // Throws when it can't be read. Any thread for maps on disk, the main thread for a map in Resources.
+    // Throws when it can't be read. Any thread.
     public static MapFeatures Load(string path)
     {
         if (string.IsNullOrEmpty(path)) return null;
@@ -92,9 +92,13 @@ public sealed class MapFeatures
                 return known.features;
             }
         }
-        byte[] bytes = MapPackages.LoadBytes(path, ".json");
-        if (bytes == null) return null;
-        MapFeatures features = Of(bytes);
+        MapFeatures features = MapPackages.LoadFeatures(path);
+        if (features == null)
+        {
+            byte[] bytes = MapPackages.LoadBytes(path, ".json");
+            if (bytes == null) return null;
+            features = Of(bytes);
+        }
         Keep(path, stamp, features);
         return features;
     }
@@ -136,6 +140,189 @@ public sealed class MapFeatures
         MapFeatures read = new Reader(json).Read();
         // (two threads may have read it at the same time: the first one's is kept)
         return byBytes.GetValue(json, _ => read);
+    }
+
+    // ---- Pressed small, for the game's own maps (MapPack) ----
+    //
+    // Layers, points per feature, where every line starts (from where the one before it did), then all x and all y as
+    // the change of direction from corner to corner: a third of what the text takes in the download, and read in a tenth
+    // of the time. Only for files as Import map file writes them: one point or one line per feature, two decimals.
+
+    // null when the file has something else in it
+    public byte[] ToPacked()
+    {
+        if (exact != null || partStart.Length != Count + 1) return null;
+        for (int f = 0; f < Count; f++)
+            if (firstPart[f] != f || (kindOf[f] != Kind.Point && kindOf[f] != Kind.Line)) return null;
+        var stream = new MemoryStream();
+        using (var w = new BinaryWriter(stream))
+        {
+            w.Write(layers.Length);
+            foreach (string s in layers) w.Write(s);
+            w.Write(Count);
+            w.Write(PointCount);
+            foreach (int l in layerOf) WriteNumber(w, l);
+            for (int f = 0; f < Count; f++) WriteNumber(w, (partStart[f + 1] - partStart[f]) * 2 + (kindOf[f] == Kind.Line ? 1 : 0));
+            for (int axis = 0; axis < 2; axis++)
+            {
+                int start = 0;
+                for (int f = 0; f < Count; f++)
+                {
+                    if (partStart[f] == partStart[f + 1]) continue;
+                    int first = hundredths[partStart[f] * 2 + axis];
+                    WriteNumber(w, Fold(first - start));
+                    start = first;
+                }
+                for (int f = 0; f < Count; f++)
+                    for (int k = partStart[f] + 1, step = 0; k < partStart[f + 1]; k++)
+                    {
+                        int next = hundredths[k * 2 + axis] - hundredths[k * 2 - 2 + axis];
+                        WriteNumber(w, Fold(next - step));
+                        step = next;
+                    }
+            }
+            w.Write(down == null ? 0 : down.Count);
+            if (down != null)
+            {
+                var features = new List<int>(down.Keys);
+                features.Sort();
+                foreach (int f in features)
+                {
+                    if (down[f] == null || down[f].Length != 2) return null;
+                    w.Write(f); w.Write(down[f][0]); w.Write(down[f][1]);
+                }
+            }
+        }
+        return stream.ToArray();
+    }
+
+    public static MapFeatures FromPacked(byte[] packed)
+    {
+        using (var r = new BinaryReader(new MemoryStream(packed)))
+        {
+            var layers = new string[r.ReadInt32()];
+            for (int i = 0; i < layers.Length; i++) layers[i] = r.ReadString();
+            int count = r.ReadInt32(), points = r.ReadInt32();
+            int at = (int)r.BaseStream.Position;
+            var m = new MapFeatures
+            {
+                Count = count, layers = layers, layerOf = new int[count], kindOf = new Kind[count], firstPart = new int[count + 1],
+                partStart = new int[count + 1], hundredths = new int[points * 2]
+            };
+            for (int f = 0; f < count; f++) m.layerOf[f] = ReadNumber(packed, ref at);
+            for (int f = 0; f < count; f++)
+            {
+                int n = ReadNumber(packed, ref at);
+                m.kindOf[f] = (n & 1) != 0 ? Kind.Line : Kind.Point;
+                m.firstPart[f + 1] = f + 1;
+                m.partStart[f + 1] = m.partStart[f] + (n >> 1);
+            }
+            int[] start = m.partStart, xy = m.hundredths;
+            for (int axis = 0; axis < 2; axis++)
+            {
+                int v = 0;
+                for (int f = 0; f < count; f++)
+                {
+                    if (start[f] == start[f + 1]) continue;
+                    v += Unfold(ReadNumber(packed, ref at));
+                    xy[start[f] * 2 + axis] = v;
+                }
+                for (int f = 0; f < count; f++)
+                    for (int k = start[f] + 1, step = 0; k < start[f + 1]; k++)
+                    {
+                        step += Unfold(ReadNumber(packed, ref at));
+                        xy[k * 2 + axis] = xy[k * 2 - 2 + axis] + step;
+                    }
+            }
+            r.BaseStream.Position = at;
+            int ways = r.ReadInt32();
+            if (ways > 0) m.down = new Dictionary<int, double[]>(ways);
+            for (int i = 0; i < ways; i++) m.down[r.ReadInt32()] = new[] { r.ReadDouble(), r.ReadDouble() };
+            return m;
+        }
+    }
+
+    static int Fold(int v) => (v << 1) ^ (v >> 31);
+    static int Unfold(int v) => (int)((uint)v >> 1) ^ -(v & 1);
+
+    // A small number in one byte, a larger one in two to five
+    static void WriteNumber(BinaryWriter w, int v)
+    {
+        uint u = (uint)v;
+        for (; u > 127; u >>= 7) w.Write((byte)(u | 128));
+        w.Write((byte)u);
+    }
+
+    static int ReadNumber(byte[] b, ref int at)
+    {
+        uint v = b[at++];
+        if (v < 128) return (int)v;
+        v &= 127;
+        for (int shift = 7; ; shift += 7)
+        {
+            uint next = b[at++];
+            v |= (next & 127) << shift;
+            if (next < 128) return (int)v;
+        }
+    }
+
+    // The text again, byte for byte as Import map file writes it (LayerWriter in MapPackageBuilder)
+    public byte[] ToJson()
+    {
+        var s = new List<byte>(PointCount * 18 + Count * 100);
+        var names = new byte[layers.Length][];
+        for (int i = 0; i < names.Length; i++) names[i] = Encoding.UTF8.GetBytes(layers[i].Replace("\\", "\\\\").Replace("\"", "\\\""));
+        byte[] before = Ascii("{\"type\":\"Feature\",\"properties\":{\"Layer\":\""), point = Ascii("},\"geometry\":{\"type\":\"Point\",\"coordinates\":"),
+               line = Ascii("},\"geometry\":{\"type\":\"LineString\",\"coordinates\":["), way = Ascii(",\"Down\":[");
+        s.AddRange(Ascii("{\"type\":\"FeatureCollection\",\"features\":["));
+        for (int f = 0; f < Count; f++)
+        {
+            if (f > 0) s.Add((byte)',');
+            s.AddRange(before);
+            s.AddRange(names[layerOf[f]]);
+            s.Add((byte)'"');
+            double[] d = Down(f);
+            if (d != null)
+            {
+                s.AddRange(way);
+                s.AddRange(Ascii(d[0].ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
+                s.Add((byte)',');
+                s.AddRange(Ascii(d[1].ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
+                s.Add((byte)']');
+            }
+            bool isLine = kindOf[f] == Kind.Line;
+            s.AddRange(isLine ? line : point);
+            for (int k = partStart[f]; k < partStart[f + 1]; k++)
+            {
+                if (k > partStart[f]) s.Add((byte)',');
+                s.Add((byte)'[');
+                AddNumber(s, hundredths[k * 2]);
+                s.Add((byte)',');
+                AddNumber(s, hundredths[k * 2 + 1]);
+                s.Add((byte)']');
+            }
+            if (isLine) s.Add((byte)']');
+            s.Add((byte)'}');
+            s.Add((byte)'}');
+        }
+        s.Add((byte)']');
+        s.Add((byte)'}');
+        return s.ToArray();
+    }
+
+    static byte[] Ascii(string text) => Encoding.ASCII.GetBytes(text);
+
+    // 1234 as 12.34, 1230 as 12.3, 1200 as 12
+    static void AddNumber(List<byte> s, int hundredths)
+    {
+        if (hundredths < 0) { s.Add((byte)'-'); hundredths = -hundredths; }
+        int whole = hundredths / 100, part = hundredths % 100, size = 1;
+        while (whole / size >= 10) size *= 10;
+        for (; size > 0; size /= 10) s.Add((byte)('0' + whole / size % 10));
+        if (part == 0) return;
+        s.Add((byte)'.');
+        s.Add((byte)('0' + part / 10));
+        if (part % 10 != 0) s.Add((byte)('0' + part % 10));
     }
 
     // ---- Reading the text ----

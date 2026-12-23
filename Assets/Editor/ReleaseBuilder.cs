@@ -209,6 +209,16 @@ public class ReleaseBuilder : EditorWindow
             return;
         }
 
+        // The maps' other files, pressed into one per map (MapPack): only new or changed maps again
+        MapPackCache.Result packs = MapPackCache.PrepareAll();
+        times.Add("Map files (" + packs.reused.Count + " unchanged, " + packs.made.Count + " made again): " + Took(clock));
+        if (packs.failed.Count > 0)
+        {
+            EditorUtility.DisplayDialog("Build release", "Some maps' files could not be prepared, so those maps would not work " +
+                                        "in the game. Nothing was built.\n\n" + packs.Summary(), "OK");
+            return;
+        }
+
         // 1. Version
         PlayerSettings.bundleVersion = version;
         AssetDatabase.SaveAssets();
@@ -316,6 +326,13 @@ public class ReleaseBuilder : EditorWindow
         if (pictureFiles < expected)
         {
             problems.Add(label + ": only " + pictureFiles + " of " + expected + " map pictures got into the game.");
+            return false;
+        }
+        int packFiles = Directory.GetFiles(folder, "*" + MapPack.Extension, SearchOption.AllDirectories).Length;
+        int packsExpected = Directory.Exists(MapPack.ReadyFolder) ? Directory.GetFiles(MapPack.ReadyFolder, "*" + MapPack.Extension).Length : 0;
+        if (packFiles < packsExpected)
+        {
+            problems.Add(label + ": the files of only " + packFiles + " of " + packsExpected + " maps got into the game.");
             return false;
         }
         UnityEngine.Debug.Log("Release: " + label + " game built in " + folder + " (" + pictureFiles + " map pictures)");
