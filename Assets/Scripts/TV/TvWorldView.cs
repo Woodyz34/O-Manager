@@ -81,6 +81,7 @@ public class TvWorldView : MonoBehaviour
     public static Material NewAtlasMaterial()
     {
         TvNoiseTexture.Ensure();
+        TvPeopleMaterial.Ensure();      // (the town's benches are built with people on them, on background threads)
         if (atlasShader == null) atlasShader = Resources.Load<Shader>("Shaders/TvAtlasLit");
         if (atlasShader == null) atlasShader = Shader.Find("O-Manager/TvAtlasLit");
         if (atlas == null) atlas = Resources.Load<Texture2D>("Textures/TvForestAtlas");
@@ -522,6 +523,7 @@ public class TvWorldView : MonoBehaviour
         var watch = System.Diagnostics.Stopwatch.StartNew();
         // The world and the meshes' corners are made in the background; the race goes on meanwhile
         List<MeshArrays> arrays = null;
+        TvPeopleMaterial.Ensure();
         TvWorld world = await Task.Run(() =>
         {
             TvWorld w = TvWorldBuilder.Build(input);

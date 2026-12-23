@@ -222,9 +222,11 @@ public class ReleaseBuilder : EditorWindow
         }
 
         // 1. Version
+        string before = PlayerSettings.bundleVersion;
         PlayerSettings.bundleVersion = version;
         AssetDatabase.SaveAssets();
         Directory.CreateDirectory(ReleaseDir);
+        if (before != version) SetAsideOldFiles();
 
         BuildTarget activeBefore = EditorUserBuildSettings.activeBuildTarget;
         var made = new List<string>();
@@ -286,6 +288,31 @@ public class ReleaseBuilder : EditorWindow
         message += "\n\nTime taken:\n  " + string.Join("\n  ", times);
         UnityEngine.Debug.Log("Release " + version + " time taken:\n" + string.Join("\n", times));
         EditorUtility.DisplayDialog("Build release", message, "OK");
+    }
+
+    // The last version's files leave Builds/Release before a new version is made. The files have the same names in every
+    // version, so when one computer type was not ticked, or its build failed, the old file lay among the new ones; put on
+    // the new release it would give those players the old game and "The update did not finish" (2026-12-23). They are kept
+    // in a folder beside, until the next version. (The same version built again keeps what is there: one computer type
+    // may be built now and another later.)
+    static void SetAsideOldFiles()
+    {
+        string aside = Path.Combine(ReleaseDir, "Last version");
+        try
+        {
+            var old = new List<string> { SetupPath, MacZipPath, LinuxTarPath };
+            old.AddRange(Directory.GetFiles(ReleaseDir, "*" + GamePatch.Extension));
+            old.RemoveAll(f => !File.Exists(f));
+            if (old.Count == 0) return;
+            if (Directory.Exists(aside)) Directory.Delete(aside, true);
+            Directory.CreateDirectory(aside);
+            foreach (string file in old) File.Move(file, Path.Combine(aside, Path.GetFileName(file)));
+        }
+        catch (Exception e)
+        {
+            UnityEngine.Debug.LogWarning("Build release: the last version's files could not be moved to " + aside + ": " + e.Message +
+                                         ". Put only the files listed at the end on the release.");
+        }
     }
 
     // Empties folder and builds the game there. Returns false (and notes why) when it did not work.

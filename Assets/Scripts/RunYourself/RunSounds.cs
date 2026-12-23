@@ -12,7 +12,8 @@ using UnityEngine;
 public class RunSounds : MonoBehaviour
 {
     const int Rate = 44100;
-    public const string Credit = "Footsteps and voices: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0";
+    public const string Credit = "Footsteps and voices: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0. "
+        + "Woodpecker by Benboncan and water splashes by AGFX (freesound.org), CC BY 4.0, shortened.";
 
     AudioSource steps, under, breath, voice;
     // The beeps have their own sources, each playing one beep at a time on the audio clock (PlayScheduled), so a beep
@@ -85,8 +86,11 @@ public class RunSounds : MonoBehaviour
         landGrass = Load("land_grass", 2);
         landHard = Load("land_hard", 2);
         brush = Load("brush", 4);
-        squelch = Made("squelch", 4, Squelch);
-        splash = Made("splash", 4, Splash);
+        // Recorded wet mud and water (2026-12-22); made in code only if the recordings are taken out
+        squelch = Load("squelch", 4);
+        if (squelch.Length == 0) squelch = Made("squelch", 4, Squelch);
+        splash = Load("splash", 4);
+        if (splash.Length == 0) splash = Made("splash", 4, Splash);
 
         // Two recorded voices for each, one picked at random for the race
         string who = (woman ? "woman" : "man") + (1 + random.Next(2));
