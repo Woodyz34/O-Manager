@@ -336,7 +336,15 @@ public class CourseBuilder : MonoBehaviour
                 lastDraft = "";
                 return;
             }
-            Draft draft = new Draft { course = CourseLibrary.ToJson(BuildCourse()), fromSaved = editing != null };
+            CourseData laid = BuildCourse();
+            // A course not saved yet gets a new id and time every time it is built: left out, or the draft would look
+            // changed (and be written to disk) every time
+            if (editing == null)
+            {
+                laid.id = "";
+                laid.createdAt = 0;
+            }
+            Draft draft = new Draft { course = CourseLibrary.ToJson(laid), fromSaved = editing != null };
             foreach (EditCourse c in DraftOrder())
             {
                 draft.noStart += c.start.HasValue ? "0" : "1";
@@ -362,7 +370,12 @@ public class CourseBuilder : MonoBehaviour
         {
             Draft draft = JsonUtility.FromJson<Draft>(text);
             CourseData course = draft != null && !string.IsNullOrEmpty(draft.course) ? CourseLibrary.Parse(draft.course) : null;
-            if (course == null || MapDefinition.Find(course.mapId) == null) return;
+            if (course == null) return;
+            if (MapDefinition.FindExact(course.mapId) == null)
+            {
+                lastDraft = "";   // its map is gone (a deleted or withdrawn one): the draft is kept until something else is laid
+                return;
+            }
             Edit(course);
             if (!draft.fromSaved) editing = null;
             List<EditCourse> order = DraftOrder();
@@ -1195,6 +1208,7 @@ public class CourseBuilder : MonoBehaviour
         public List<int> legCourse;
         public List<LegSex> legSex;
         public List<int> checkLegs;
+        public List<PunchSide> punchSides;
         public List<List<Vector3>> areas, boundaries, bridges;
         public List<Vector3> openArea;
         public bool relay, forkEveryVariant, openIsLine, openIsBridge;
@@ -1211,7 +1225,7 @@ public class CourseBuilder : MonoBehaviour
         Snapshot snapshot = new Snapshot
         {
             courses = new List<EditCourse>(), forks = new List<EditFork>(), legCourse = new List<int>(legCourse), legSex = new List<LegSex>(legSex),
-            checkLegs = new List<int>(checkLegs),
+            checkLegs = new List<int>(checkLegs), punchSides = new List<PunchSide>(punchSides),
             areas = areas.ConvertAll(a => new List<Vector3>(a)), boundaries = boundaries.ConvertAll(b => new List<Vector3>(b)),
             bridges = bridges.ConvertAll(b => new List<Vector3>(b)),
             openArea = openArea != null ? new List<Vector3>(openArea) : null,
@@ -1281,6 +1295,8 @@ public class CourseBuilder : MonoBehaviour
         if (snapshot.legSex != null) legSex.AddRange(snapshot.legSex);
         checkLegs.Clear();
         if (snapshot.checkLegs != null) checkLegs.AddRange(snapshot.checkLegs);
+        punchSides.Clear();
+        punchSides.AddRange(snapshot.punchSides);
         areas.Clear();
         areas.AddRange(snapshot.areas);
         boundaries.Clear();
@@ -3595,6 +3611,7 @@ public class CourseBuilder : MonoBehaviour
         if (busy) return;
         CloseOpenArea();
         string problem = await CheckCourseAsync();
+        if (this == null) return;   // the page was left meanwhile
         Redraw();
         if (problem != null)
         {
@@ -3619,17 +3636,34 @@ public class CourseBuilder : MonoBehaviour
         busy = true;
         saveButton.interactable = false;
         SetStatus("Saving...", false);
+        // Saved on this computer first: signing in can take a while, and the page may be left meanwhile
+        CourseData course = BuildCourse();
+        try
+        {
+            CourseLibrary.SaveMine(course);
+        }
+        catch (Exception e)
+        {
+            busy = false;
+            saveButton.interactable = true;
+            Debug.LogWarning("CourseBuilder: could not save the course: " + e);
+            SetStatus("The course could not be saved on this computer: " + e.Message, true);
+            return;
+        }
+        editing = course;
         try
         {
             await CloudCourses.SignInAsync();
+            if (course.authorId != CloudCourses.PlayerId)
+            {
+                course.authorId = CloudCourses.PlayerId;
+                CourseLibrary.SaveMine(course);
+            }
         }
         catch (Exception)
         {
-            // Saved locally below; publishing is tried again on the next save
+            // Saved locally; publishing is tried again on the next save
         }
-        CourseData course = BuildCourse();
-        CourseLibrary.SaveMine(course);
-        editing = course;
         try
         {
             await CloudCourses.PublishAsync(CourseLibrary.Mine());
@@ -3641,13 +3675,20 @@ public class CourseBuilder : MonoBehaviour
             SetStatus("Saved on this computer, but it could not be published: " + CloudCourses.Describe(e), true);
         }
         busy = false;
+        if (this == null) return;   // the page was left while it was published
         saveButton.interactable = true;
         RefreshMyCourses();
     }
 
     void Edit(CourseData course)
     {
-        MapDefinition courseMap = MapDefinition.Find(course.mapId);
+        // Find gives the first map when the course's own is missing: the course must not open on another map
+        MapDefinition courseMap = string.IsNullOrEmpty(course.mapId) ? MapDefinition.Find(null) : MapDefinition.FindExact(course.mapId);
+        if (courseMap == null)
+        {
+            SetStatus("The map of \"" + course.name + "\" is not on this computer, so the course can't be opened.", true);
+            return;
+        }
         if (courseMap != map) SelectMap(courseMap);
         course.Normalize();
         relay = course.IsRelay();
@@ -3932,7 +3973,7 @@ public class CourseBuilder : MonoBehaviour
         RectTransform bottomRow = CourseUI.Rect("Bottom", panel.transform);
         CourseUI.Row(bottomRow.gameObject, 8, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
         CourseUI.Size(bottomRow, 54);
-        Button newCourse = CourseUI.Button("New", bottomRow, "New course", CourseUI.ButtonKind.Secondary, () => { PushUndo(); ClearCourse(); }, 21);
+        Button newCourse = CourseUI.Button("New", bottomRow, "New course", CourseUI.ButtonKind.Secondary, () => { if (busy) return; PushUndo(); ClearCourse(); }, 21);
         CourseUI.Size(newCourse, -1, -1, 1.2f);
         // Opened from the multiplayer lobby: back to the lobby, the network game is still running
         if (LobbyVisit.Active) CourseUI.Button("Back", bottomRow, "Back to lobby", CourseUI.ButtonKind.Light, LobbyVisit.Close, 20);

@@ -192,13 +192,19 @@ public class TwoLevels
 
     public static void Register(TwoLevels levels)
     {
-        known.RemoveAll(l => l.rows == levels.rows && l.cols == levels.cols);
-        if (levels.Any) known.Add(levels);
+        lock (known)   // asked for by searches on other threads
+        {
+            known.RemoveAll(l => l.rows == levels.rows && l.cols == levels.cols);
+            if (levels.Any) known.Add(levels);
+        }
     }
 
     public static TwoLevels For(int rows, int cols)
     {
-        foreach (TwoLevels l in known) if (l.rows == rows && l.cols == cols) return l;
+        lock (known)
+        {
+            foreach (TwoLevels l in known) if (l.rows == rows && l.cols == cols) return l;
+        }
         return null;
     }
 

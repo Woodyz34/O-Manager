@@ -23,6 +23,19 @@ public static class Passages
     static readonly Dictionary<string, List<Vector2[]>> lineCache = new Dictionary<string, List<Vector2[]>>();
     static readonly HashSet<Vector2[]> trimmable = new HashSet<Vector2[]>();   // lines whose end cells StubCells may open
 
+    // After a map has been built again (its objects may have changed)
+    public static void Forget(string linesPath)
+    {
+        if (lineCache.TryGetValue(linesPath, out List<Vector2[]> old)) foreach (Vector2[] line in old) trimmable.Remove(line);
+        lineCache.Remove(linesPath);
+        stubCache.Remove(linesPath);
+        foreach (string type in new[] { "|s", "|f" })
+        {
+            cache.Remove(linesPath + type);
+            lineCellCache.Remove(linesPath + type);
+        }
+    }
+
     // gridName is "<package root>grid"; the map objects are in "<package root>lines"
     public static void Apply(string gridName, float[,] speed)
     {
