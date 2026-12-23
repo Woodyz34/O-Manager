@@ -107,10 +107,10 @@ Shader "O-Manager/TvAtlasLit"
             return (t > 6.5 && t < 13.5) || (t > 15.5 && t < 17.5) || (t > 18.5 && t < 19.5) || (t > 32.5 && t < 33.5) || (t > 35.5 && t < 37.5)
                 || (t > 38.5 && t < 40.5) || (t > 48.5 && t < 63.5);
         }
-        // Never cut out: bark, stone, wood, walls
-        bool TvIsOpaque (float t) { return t < 4.5 || (t > 19.5 && t < 31.5) || (t > 34.5 && t < 35.5) || (t > 40.5 && t < 47.5); }
+        // Never cut out: bark, stone, wood, walls (a path, 23, has frayed edges: drawn whole, the picture's cut-out edge showed as a hard rim with dots)
+        bool TvIsOpaque (float t) { return t < 4.5 || (t > 19.5 && t < 22.5) || (t > 23.5 && t < 31.5) || (t > 34.5 && t < 35.5) || (t > 40.5 && t < 47.5) || (t > 61.5 && t < 62.5); }
         // With relief: those, and the moss at a trunk's foot (32), churned soil (38) and lichen (39)
-        bool TvIsSolid (float t) { return t > -0.5 && (TvIsOpaque(t) || (t > 31.5 && t < 32.5) || (t > 37.5 && t < 39.5)); }
+        bool TvIsSolid (float t) { return t > -0.5 && t < 61.5 && (TvIsOpaque(t) || (t > 22.5 && t < 23.5) || (t > 31.5 && t < 32.5) || (t > 37.5 && t < 39.5)); }
 
         struct Input
         {
@@ -319,7 +319,7 @@ Shader "O-Manager/TvAtlasLit"
             float fw = length(abs(dpx) + abs(dpy));
             // A card close by seen so edge-on that its picture is squeezed twelve times showed as long green stripes: gone
             // (2026-12-23)
-            if (IN.tvDepth < 30.0 && TvIsPlant(tile)) clip(abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 - max(dot(duvx, duvx), dot(duvy, duvy)));
+            if (IN.tvDepth < 30.0 && tile < 61.5 && TvIsPlant(tile)) clip(abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 - max(dot(duvx, duvx), dot(duvy, duvy)));
             half4 tex = TvTile(tile, IN.atlas.xy, duvx, duvy);
             // Stones and cliffs never show the picture's repeat (2026-11-25, Anders: a pattern of black lines on the
             // cliffs; every part of every 3D object its own): the same picture at another scale and place is blended

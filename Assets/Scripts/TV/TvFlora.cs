@@ -18,12 +18,15 @@ public static class TvAtlas
         MossSock = 32, BilberryTop = 33, LichenTop = 34, PineBarkLow2 = 35,
         // 2026-11-25 (Anders' photos of clear-cuts and heather): logging slash, a heather bush from above, churned soil
         Slash = 36, HeatherTop = 37, Soil = 38, ReindeerLichen = 39,
-        // 2026-11-25 (Anders: bilberry was still pictures, not 3D): one sprig of a few leaves, set all round 3D stems
-        BilberrySprig = 40,
+        // 2026-11-25 (Anders: bilberry was still pictures, not 3D): sprigs, four in a tile, that the 3D undergrowth is
+        // built of (TvUndergrowth): bilberry, lingonberry, heather, crowberry; in 63 grass, moss, raspberry, wood sorrel
+        SprigsLow = 40,
         // 2026-12-23: rendered from real models (Docs/plant_tiles.py). 41-47 are kept for solid things, 48-63 are plants
         // (cut out, lit through, moving in the wind, under the snow from 49 on: TvAtlasLit)
         SpruceHang = 48, Rowan = 49, Crowberry = 50, BogShrub = 51, MossFringe = 52, Herbs = 53, Meadow = 54, LingonTop = 55, CrowTop = 56,
-        Fireweed = 57, Raspberry = 58, Reed = 59, Bracken = 60, Horsetail = 61;
+        Fireweed = 57, Raspberry = 58, Reed = 59, Bracken = 60, Horsetail = 61,
+        // the leaves and blades of the 3D undergrowth (TvUndergrowth, Docs/leaf_sheet.py); solid, never cut out
+        LeafSheet = 62, SprigsHigh = 63;
 
     // Where a plant's picture is empty at its edges (Docs/plant_trims.py writes this table): its bottom and top v, the left
     // and right u at the bottom, and at the top. The cards leave those parts out (Card below)

@@ -588,20 +588,110 @@ def bilberry_top():
     return finish(c, a, 1.2)
 
 
-def bilberry_sprig():
-    """One shoot, 0.16 m, for the closest bushes"""
-    seed(13)
+# ------------------------------------------------------------------ sprigs for the 3D undergrowth (TvUndergrowth.cs)
+
+def four(pictures):
+    """Four small pictures in one tile: 0 lower left, 1 lower right, 2 upper left, 3 upper right"""
+    h = SIZE // 2
+    out = Image.new('RGBA', (SIZE, SIZE))
+    for i, img in enumerate(pictures):
+        out.paste(img, (i % 2 * h, (1 - i // 2) * h))
+    return out
+
+
+def small(m, x0, x1, y0, y1, gain, **kw):
+    """A quarter picture, with a little empty room round it so that it never runs into its neighbours"""
+    w, h = (x1 - x0) * 0.04, (y1 - y0) * 0.04
+    c, a = picture(m, x0 - w, x1 + w, y0 - h * 0.4, y1 + h * 1.6, size=SIZE // 2, **kw)
+    a = a.copy()
+    a[:4] = a[-1:] = 0
+    a[:, :4] = a[:, -4:] = 0
+    return finish(c, a, gain, cut=1.45)
+
+
+def fan(n, wide, h, lo=0.6, branch=2, at=(0.35, 0.75)):
+    """Shoots that rise from one foot and spread to a crown wide across, each branching"""
+    tw = []
+    for k in range(n):
+        x = (k + 0.5) / n * 2 - 1
+        ln = h * (1 - 0.3 * x * x) * U(lo, 1.0)
+        main = curve((x * wide * 0.12, 0, U(-0.01, 0.01)), (x * wide / h * 0.9, 1, U(-0.5, 0.5)), ln, 8, 0.07, (0, 0.4, 0))
+        tw.append(main)
+        for j in range(branch):
+            p, d = along(main, U(*at))
+            tw.append(curve(p, d + np.array([U(-0.9, 0.9), 0.2, U(-0.7, 0.7)]), ln * U(0.25, 0.45), 6, 0.08, (0, 0.4, 0)))
+    return tw
+
+
+def sprigs_low():
+    """Bilberry, lingonberry, heather and crowberry: a few shoots of each, 0.16 m (lingon and crowberry 0.13 m)"""
+    seed(41)
     m = Model()
-    main = curve((0, 0, 0), (0.05, 1, 0), 0.142, 9, 0.05)
-    tw = [main]
-    for k in range(9):
-        p, d = along(main, 0.18 + 0.085 * k)
-        s = 1 if k % 2 else -1
-        tw.append(curve(p, d * 0.7 + np.array([s * 0.8, 0.1, U(-0.2, 0.4)]), U(0.04, 0.07), 6, 0.08, (0, 0.4, 0)))
+    tw = fan(6, 0.055, 0.135)
     kw = dict(BILBERRY); kw.pop('stem_c')
-    leafy_twigs(m, tw, kw.pop('leaf'), kw.pop('gap') * 0.8, kw.pop('size') * 0.82, kw.pop('colours')[:2], twig_c='#7c9a3c', r=0.0014, **dict(kw, nz=1.1))
-    c, a = picture(m, -0.08, 0.08, 0.0, 0.16)
-    return finish(c, a, 1.25)
+    leafy_twigs(m, tw, kw.pop('leaf'), kw.pop('gap') * 0.8, kw.pop('size') * 0.95, kw.pop('colours')[:2], twig_c='#6f8f38', r=0.0011, **dict(kw, nz=1.1))
+    a = small(m, -0.08, 0.08, 0.0, 0.16, 1.2)
+    seed(42)
+    m = Model()
+    tw = fan(7, 0.05, 0.105, branch=1)
+    leafy_twigs(m, tw, ('oval', 0.55), 0.0085, 0.017, ('#24451a', '#4a7228', '#7d9a45'), twig_c='#7a5a3a', r=0.001, stalk=0.001, fold=-0.15, curl=0.12, steps=5, nz=1.2, out=(0.5, 1.1), through=0.15)
+    b = small(m, -0.065, 0.065, 0.0, 0.13, 1.35)
+    seed(43)
+    m = Model()
+    heather_sprays(m, fan(11, 0.055, 0.15, branch=3), 0.5, 1500)
+    c = small(m, -0.08, 0.08, 0.0, 0.16, 1.3)
+    seed(44)
+    m = Model()
+    for st in fan(12, 0.05, 0.12, branch=2):
+        m.tube(st, 0.0011, 0.0006, rgb('#7a4a34'), 4)
+        n = 90
+        q, d = along(st, U(0.1, 1, n))
+        m.needles(q, around(d, U(0.7, 1.35, n)), 0.0085, 0.0025, shades('#2c4a20', '#43672c', n), shades('#567c34', '#86a850', n))
+    return four([a, b, c, small(m, -0.065, 0.065, 0.0, 0.13, 1.4)])
+
+
+def sprigs_high():
+    """A tuft of grass (0.4 m), moss shoots (0.1 m), a raspberry shoot (0.34 m), wood sorrel from above (0.13 m)"""
+    seed(45)
+    m = Model()
+    blades(m, 46, 0.42, 0.05, 0.0062, ('#4a6424', '#64802f'), ('#7f9a3c', '#a8b65a'), lean=0.75, dry=0.1)
+    a = small(m, -0.2, 0.2, 0.0, 0.4, 1.3)
+    seed(46)
+    m = Model()
+    for k in range(26):
+        x = U(-0.036, 0.036)
+        st = curve((x, 0, U(-0.02, 0.02)), (x * 9 + U(-0.4, 0.4), 1, U(-0.5, 0.5)), U(0.04, 0.085), 6, 0.1)
+        n = 90
+        q, d = along(st, U(0, 1, n))
+        t = U(0, 1)
+        c = rgb('#4c6e1e') * (1 - t) + rgb('#8ea83a') * t
+        m.needles(q, around(d, U(0.5, 1.1, n)), 0.0095, 0.0023, c * 0.6, c * U(0.9, 1.35, (n, 1)))
+    b = small(m, -0.05, 0.05, 0.0, 0.1, 1.3)
+    seed(47)
+    m = Model()
+    main = curve((0, 0, 0), (0.12, 1, 0), 0.24, 8, 0.05)
+    m.tube(main, 0.0028, 0.0015, rgb('#7d6a3e'), 5)
+    for k in range(6):
+        p, d = along(main, 0.25 + 0.15 * k)
+        s = 1 if k % 2 else -1
+        st = curve(p, d * 0.5 + np.array([s * (1.0 if k < 5 else 0.1), 0.1, U(-0.2, 0.5)]), 0.065, 5, 0.05)
+        m.tube(st, 0.0012, 0.0009, rgb('#7f9348'), 4)
+        e, dd = along(st, 1.0)
+        an = np.array([-1.15, 0.0, 1.15])
+        x, y = dd[0], dd[1]
+        dirs = np.stack([x * np.cos(an) - y * np.sin(an), x * np.sin(an) + y * np.cos(an), np.full(3, -0.1)], 1)
+        ln = np.array([0.062, 0.08, 0.062])
+        m.leaves(np.repeat(e[None], 3, 0), dirs, (0, 0.15, 1), ln, ln * 0.68, shades('#48702a', '#7a9e40', 3), profile='egg', teeth=0.09, steps=12, fold=0.2, curl=0.15)
+    c = small(m, -0.17, 0.17, 0.0, 0.34, 1.25)
+    seed(48)
+    m = Model()
+    for k in range(34):
+        an, r = U(0, 6.283), 0.052 * math.sqrt(U(0, 1))
+        p = np.array([math.cos(an) * r, 0.065 + math.sin(an) * r, U(0.0, 0.03)])
+        t0 = U(0, 6.283) + np.arange(3) * 2.094
+        s = U(0.013, 0.018)
+        m.leaves(np.repeat(p[None], 3, 0), np.stack([np.cos(t0), np.sin(t0), np.full(3, -0.15)], 1), (0, 0, 1), s, s * 1.15, shades('#4c7a22', '#7ca53e', 3), profile='heart', steps=6, fold=0.25, curl=0.15)
+    return four([a, b, c, small(m, -0.068, 0.068, -0.003, 0.133, 1.2, top_light=0.0)])
 
 
 def lingonberry():
@@ -1081,11 +1171,12 @@ TILES = {
     'pine': (5, pine_needles), 'spruce': (6, spruce_spray), 'birch': (7, birch_leaves), 'broad': (8, broad_leaves),
     'bilberry': (9, bilberry), 'grass': (10, grass), 'fern': (11, fern), 'heather': (12, heather), 'lingonberry': (16, lingonberry),
     'sedge': (17, sedge), 'juniper': (18, juniper), 'flowers': (19, flowers), 'bilberrytop': (33, bilberry_top),
-    'heathertop': (37, heather_top), 'sprig': (40, bilberry_sprig),
+    'heathertop': (37, heather_top), 'sprigslow': (40, sprigs_low), 'sprigshigh': (63, sprigs_high),
     'sprucehang': (48, spruce_hang), 'rowan': (49, rowan_leaves), 'crowberry': (50, crowberry), 'bogshrub': (51, bog_shrub),
     'mossfringe': (52, moss_fringe), 'herbs': (53, herbs), 'meadow': (54, meadow), 'lingontop': (55, lingon_top), 'crowtop': (56, crow_top),
     'fireweed': (57, fireweed), 'raspberry': (58, raspberry), 'reed': (59, reed), 'bracken': (60, bracken), 'horsetail': (61, horsetail),
 }
+
 
 def paint(name):
     return name, TILES[name][1]()
