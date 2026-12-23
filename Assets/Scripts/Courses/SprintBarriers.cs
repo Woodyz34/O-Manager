@@ -614,8 +614,8 @@ public class SprintBarriers
     // Each leg's barriers are planned by a helper: a planner on its own copy of the grid. As many legs as there are cores
     // are planned at the same time, and each plan is laid on the course (Lay) when the legs near it still are as good
     // as they were (2026-12-22, Anders: barriers as often as there is room for them, and quicker).
-    // Many and extreme: every leg, again and again while there is time and it still helps. A few and medium: all legs are
-    // tried, and only the most interesting plans are laid.
+    // Many and extreme: every leg, and once more while there is time. Medium: until its share of the legs have them.
+    // A few: all legs are tried, and only the most interesting plans are laid.
     static readonly float[] LegsWithBarriers = { 0f, 0.3f, 0.6f, 1f, 1f };
     public Func<float[,], RouteChoiceGenerator> SearchOn;   // a route choice search on another copy of the grid
     // Planning one leg, at most: its share of the time that is left on all the cores, within these limits
@@ -645,7 +645,7 @@ public class SprintBarriers
         order.Sort((a, b) => place[a].CompareTo(place[b]));
         var laid = new HashSet<int>();
         int most = Mathf.CeilToInt((state.Length - 1) * LegsWithBarriers[level]);
-        bool pickBest = level < 3;
+        bool pickBest = level == 1;
         var tried = new Dictionary<int, long>();   // legs no barriers were found for, and their ground then
         for (int pass = 0; pass < (pickBest ? 1 : MorePasses) && !OutOfTime; pass++)
         {
@@ -662,7 +662,7 @@ public class SprintBarriers
                     return;
                 }
                 if (pickBest) plans.Add(plan);
-                else if (Lay(plan, points, state, kept)) laid.Add(plan.k);
+                else if (laid.Count < most && Lay(plan, points, state, kept)) laid.Add(plan.k);
             });
             plans.Sort((a, b) => b.score.CompareTo(a.score));
             foreach (Plan plan in plans)
@@ -739,7 +739,7 @@ public class SprintBarriers
         measured = whole.measured;
     }
 
-    // On a helper: the best barriers for one leg. Many and extreme: a labyrinth, a labyrinth with more barriers on the
+    // On a helper: the best barriers for one leg. Medium and up: a labyrinth, a labyrinth with more barriers on the
     // ways that are left, and barriers one by one; the plan with the best score wins.
     Plan PlanLeg(List<Vector2Int> points, int k, LegState[] state, List<Barrier> kept)
     {
@@ -766,7 +766,7 @@ public class SprintBarriers
             plan.barriers = with.GetRange(kept.Count, with.Count - kept.Count);
             log = new List<string>(Log);
         }
-        if (level >= 3)
+        if (level >= 2)
         {
             var now = (LegState[])state.Clone();
             var with = new List<Barrier>(kept);
