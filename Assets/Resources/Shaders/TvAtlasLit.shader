@@ -367,7 +367,7 @@ Shader "O-Manager/TvAtlasLit"
                 float mossAmt = code > 0.01 ? saturate((code - 0.02) / 0.47) : (tile > 20.5 ? 0.45 : 0.0);
                 float n3 = TvNoise(wp * 2.1) * 0.55 + TvNoise(wp * 6.3 + 2.0) * 0.3 + TvNoiseAA(wp * 19.0 + 7.0, fw * 19.0) * 0.15;
                 float upf = saturate((wn.y - 0.1) * 1.4);
-                float m = upf * (0.35 + mossAmt * 0.7) + (n3 - 0.5) * 0.8 + mossAmt * 0.25 - 0.32;
+                float m = upf * (0.2 + mossAmt * 0.5) + (n3 - 0.5) * 1.5 + mossAmt * 0.35 - 0.24;     // (more its own patches than whole faces of the stone, 2026-12-23)
                 float mm = mossAmt > 0.01 ? smoothstep(0.0, 0.08, m) : 0.0;
                 // The moss as dark and as green as the ground's round the stone (2026-12-22: it shone like paint), browner
                 // and yellower in patches, in small tufts with shade between them
