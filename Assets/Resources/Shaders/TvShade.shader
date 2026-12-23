@@ -78,6 +78,7 @@ Shader "O-Manager/TvShade"
                 float2 dx = ddx(i.at.xy), dy = ddy(i.at.xy);
                 if (_Kind > 0.5 && _Kind < 1.5)
                 {
+                    if (_Snow > 0.001) tile = TvInWinter(tile);
                     if (_Snow > 0.001 && TvIsGone(tile)) clip(-1.0);
                     UNITY_BRANCH
                     if (tile > 4.5 && !TvIsOpaque(tile))

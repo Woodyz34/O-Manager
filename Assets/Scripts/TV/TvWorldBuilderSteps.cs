@@ -956,12 +956,17 @@ public partial class TvWorldBuilder
                 {
                     float tt = d[i] / (d[i] - d[k]);
                     PV own = (d[i] >= 0f) == plus ? a : b;
+                    // Hardly a step at this edge: the two sides meet halfway instead, with no lip or crack along the line.
+                    // Asked for each edge, not each triangle, so the triangle on the edge's other side does the same
+                    // (2026-12-23, ML test at 2873,1531: a hand-high edge of asphalt along a bridge's wall)
+                    float sharp = !step ? 0f : g.force || g.water != 0 ? 1f : Math.Max(0f, Math.Min(1f, (Math.Abs(a.y - b.y) - 0.3f) / 0.2f));
+                    float Side(float o, float p, float r) => (p + (r - p) * tt) * (1f - sharp) + o * sharp;
                     var c = new PV
                     {
                         idx = -1,
                         x = a.x + (b.x - a.x) * tt, z = a.z + (b.z - a.z) * tt,
-                        y = step ? own.y : a.y + (b.y - a.y) * tt,
-                        nx = step ? own.nx : a.nx + (b.nx - a.nx) * tt, ny = step ? own.ny : a.ny + (b.ny - a.ny) * tt, nz = step ? own.nz : a.nz + (b.nz - a.nz) * tt,
+                        y = Side(own.y, a.y, b.y),
+                        nx = Side(own.nx, a.nx, b.nx), ny = Side(own.ny, a.ny, b.ny), nz = Side(own.nz, a.nz, b.nz),
                         r = own.r, g = own.g, b = own.b,
                         lvl = a.lvl + (b.lvl - a.lvl) * tt
                     };
