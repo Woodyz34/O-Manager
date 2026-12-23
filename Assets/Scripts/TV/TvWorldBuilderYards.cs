@@ -190,6 +190,8 @@ public partial class TvWorldBuilder
                 if (!Inside(mx, mz, 0f)) continue;
                 // Only where the garden meets open ground, and not along a house's wall
                 if (!YardFacing(mx - lx * 1.2f, mz - lz * 1.2f, gardens)) continue;
+                // (nor where the garden is hidden under a street or a yard: its outline there is no edge)
+                if (gardens != null && !gardens.Inside(input.centerE + mx + lx * 0.6f, input.centerN + mz + lz * 0.6f, WorldAreaKind.Garden)) continue;
                 if (Base(CellAt(mx + lx * 0.8f, mz + lz * 0.8f)) == WorldCell.Building) continue;
                 if (TownKeepOut(mx, mz, 0.6f)) continue;
                 // Nor across a street or path that goes on over the garden (2026-12-23, Ängaryd: a flower bed across one)

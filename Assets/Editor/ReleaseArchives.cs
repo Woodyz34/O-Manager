@@ -265,11 +265,12 @@ public static class ReleaseArchives
         using (var gzip = new GZipStream(file, CompressionMode.Compress))
         {
             WriteTarEntry(gzip, topFolder + "/", null, DirMode);
-            foreach (string dir in AllDirs(buildDir))
+            // (without Unity's own notes for the developer, as in the Windows setup: tens of MB no player needs)
+            foreach (string dir in AllDirs(buildDir).Where(GamePatch.Ships))
             {
                 WriteTarEntry(gzip, topFolder + "/" + Relative(buildDir, dir) + "/", null, DirMode);
             }
-            foreach (string path in AllFiles(buildDir))
+            foreach (string path in AllFiles(buildDir).Where(GamePatch.Ships))
             {
                 string name = topFolder + "/" + Relative(buildDir, path);
                 bool program = name.EndsWith(".x86_64", StringComparison.OrdinalIgnoreCase)
