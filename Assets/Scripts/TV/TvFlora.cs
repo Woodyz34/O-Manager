@@ -41,7 +41,7 @@ public static class TvAtlas
         { 8, new[] { 0f, 1f, 0f, 1f, 0f, 1f } },
         { 9, new[] { 0f, 0.79f, 0f, 1f, 0f, 1f } },
         { 10, new[] { 0f, 0.879f, 0f, 1f, 0f, 1f } },
-        { 11, new[] { 0f, 0.967f, 0.2f, 0.88f, 0.00787f, 0.92f } },
+        { 11, new[] { 0f, 0.95f, 0f, 1f, 0.265f, 0.84f } },
         { 12, new[] { 0f, 0.763f, 0f, 1f, 0f, 1f } },
         { 16, new[] { 0f, 0.936f, 0.02f, 1f, 0.004f, 1f } },
         { 17, new[] { 0f, 0.946f, 0f, 0.98f, 0f, 0.999f } },
@@ -56,7 +56,7 @@ public static class TvAtlas
         { 57, new[] { 0f, 0.84f, 0f, 1f, 0f, 1f } },
         { 58, new[] { 0f, 0.809f, 0f, 1f, 0f, 1f } },
         { 59, new[] { 0f, 0.911f, 0f, 1f, 0f, 1f } },
-        { 60, new[] { 0f, 0.971f, 0f, 1f, 0.0577f, 0.857f } },
+        { 60, new[] { 0f, 0.963f, 0f, 1f, 0.0793f, 0.827f } },
         { 61, new[] { 0f, 0.871f, 0f, 1f, 0f, 1f } },
         // </trims>
     };
@@ -230,6 +230,38 @@ public partial class TvShapeBuilder
             VT(x + ca * r, y, z + sa * r, 0f, 1f, 0f, col, 0.5f + ca * r * 0.5f / scale, 0.5f + sa * r * 0.5f / scale, tile);
         }
         for (int i = 0; i < sides; i++) { t.Add(centre); t.Add(first + i + 1); t.Add(first + i); }
+    }
+
+    // A fern's frond from x, y, z towards az: its picture on a strip that arches (rise = the slope it starts with, down to
+    // -0.3 of it at the tip), its two halves hanging a little from the midrib (2026-12-23: was solid pointed leaves like
+    // paper; this is fewer triangles too). half: half the picture's width
+    public void Frond(float x, float y, float z, float az, float len, float half, float rise, int segs, int tile, TvColor low, TvColor high)
+    {
+        float ca = (float)Math.Cos(az), sa = (float)Math.Sin(az), step = len / segs, a = rise;
+        float v0 = 0f, v1 = 1f;
+        if (TvAtlas.Trims.TryGetValue(tile, out float[] trim)) { v0 = trim[0]; v1 = trim[1]; }
+        int first = p.Count / 3;
+        for (int k = 0; k <= segs; k++)
+        {
+            float f = k / (float)segs, v = v0 + (v1 - v0) * f, cu = (float)Math.Cos(a), su = (float)Math.Sin(a);
+            TvColor c = low.Lerp(high, Math.Min(1f, f * 1.6f));
+            float hang = half * (0.16f + 0.22f * f);
+            for (int side = -1; side <= 1; side++)
+            {
+                float nx = -ca * su * 0.6f - sa * side * 0.3f, ny = 1f, nz = -sa * su * 0.6f + ca * side * 0.3f;
+                Norm(ref nx, ref ny, ref nz);
+                VT(x - sa * side * half, y - (side == 0 ? 0f : hang), z + ca * side * half, nx, ny, nz, side == 0 ? c.Shade(0.86f) : c, 0.5f + side * 0.5f, v, tile);
+            }
+            x += ca * cu * step; z += sa * cu * step; y += su * step;
+            a -= 1.3f * rise / segs;
+        }
+        for (int k = 0; k < segs; k++)
+            for (int side = 0; side < 2; side++)
+            {
+                int l = first + k * 3 + side, r = l + 1;
+                t.Add(l); t.Add(r); t.Add(r + 3);
+                t.Add(l); t.Add(r + 3); t.Add(l + 3);
+            }
     }
 
     // ---- Cards: a flat picture (needles, leaves, a plant), drawn from both sides ----

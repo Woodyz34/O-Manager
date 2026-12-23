@@ -440,7 +440,7 @@ public partial class TvWorldBuilder
     // A piece of the run-yourself world: the trees as they are drawn far away, and the young trees of the thickets
     TvMesh treeFarMesh, thicketMesh;
     readonly bool chunk;
-    readonly float ox, oz;              // the piece's centre from the anchor: added to x, z wherever a noise pattern is read
+    readonly float ox, oz;              // the piece's centre from the map's middle: added to x, z wherever a noise pattern is read
 
     public TvWorldBuilder(TvWorldInput input)
     {
@@ -455,8 +455,10 @@ public partial class TvWorldBuilder
         cN = (float)input.centerN;
         if (chunk)
         {
-            ox = (float)(input.centerE - input.anchorE);
-            oz = (float)(input.centerN - input.anchorN);
+            // From the middle of the map and not from the start (anchor): counted from the start, every race on every map
+            // began among the very same trees, stones and heather (2026-12-23). Whole metres, like the anchor
+            ox = (float)(input.centerE - Math.Floor(layer.minE + layer.cols * layer.cell * 0.5));
+            oz = (float)(input.centerN - Math.Floor(layer.minN + layer.rows * layer.cell * 0.5));
         }
     }
 
@@ -509,6 +511,12 @@ public partial class TvWorldBuilder
     {
         random.Reseed((int)Math.Floor(x + ox), (int)Math.Floor(z + oz), salt);
     }
+
+    // The first line of a map-wide grid of cells that starts in this piece. A line on the border itself belongs to the piece
+    // past it, a centimetre's slack for the rounding of floats: without it both pieces planted that row, or neither
+    // (2026-12-23: a row of 2.2 m cells meets a border now and then)
+    const float CellEdge = 0.01f;
+    float FirstCell(float o, float step) => (float)(Math.Ceiling(((double)o - R - CellEdge) / step) * step - o);
 
     byte CellAt(float x, float z) => layer.At(input.centerE + x, input.centerN + z);
     static int Base(byte cell) => cell & WorldCell.BaseMask;
@@ -4040,9 +4048,9 @@ public partial class TvWorldBuilder
         float firstX = first, firstZ = first;
         if (chunk)
         {
-            firstX = (float)Math.Ceiling((-R + ox) / Step) * Step - ox;
-            firstZ = (float)Math.Ceiling((-R + oz) / Step) * Step - oz;
-            last = R;
+            firstX = FirstCell(ox, Step);
+            firstZ = FirstCell(oz, Step);
+            last = R - CellEdge;
         }
         for (float gz = firstZ; gz < last; gz += Step)
         {
