@@ -92,6 +92,35 @@ public class TvWorldView : MonoBehaviour
         return material;
     }
 
+    static Shader townShader;
+    static Texture2D townAtlas;
+
+    // The material of a town's houses (2026-12-22, TvTownLit): the windows and doors are drawn on the walls by the shader
+    public static Material NewTownMaterial()
+    {
+        TvNoiseTexture.Ensure();
+        if (townShader == null) townShader = Resources.Load<Shader>("Shaders/TvTownLit");
+        if (townShader == null) townShader = Shader.Find("O-Manager/TvTownLit");
+        if (townAtlas == null) townAtlas = Resources.Load<Texture2D>("Textures/TvTownAtlas");
+        var material = new Material(townShader != null ? townShader : Shader.Find("Legacy Shaders/Diffuse"));
+        material.mainTexture = townAtlas;
+        material.SetFloat("_Tiles", TvTownAtlas.PerSide);
+        material.SetFloat("_Pad", TvTownAtlas.Padding);
+        return material;
+    }
+
+    // A town's streets: pavements along the houses, kerbs, patches and manholes, or setts all over (TvVertexLit _Paving)
+    public static void TownPaving(Material material, bool cobbles)
+    {
+        if (townAtlas == null) townAtlas = Resources.Load<Texture2D>("Textures/TvTownAtlas");
+        if (townAtlas == null) return;
+        material.SetTexture("_PaveTex", townAtlas);
+        material.SetFloat("_Paving", cobbles ? 2f : 1f);
+    }
+
+    // The meshes that wear it
+    public static bool IsTown(MeshArrays source) => source.HasUvs && (source.name.StartsWith("Town houses", StringComparison.Ordinal) || source.name == "Town gardens" || source.name == "Town bridges");
+
     static Texture2D sharpBark;
 
     // The bark pictures at twice the size (2026-11-25, Anders: up close the trees looked pixly; Docs/forest_atlas.py
@@ -216,6 +245,7 @@ public class TvWorldView : MonoBehaviour
         public Mesh mesh;           // the run-yourself world makes the mesh ahead, one a frame (RunWorld.HandOver)
 
         public bool HasUvs { get; private set; }
+        readonly bool town;         // the town atlas's numbers (TvTownAtlas), not the forest atlas's
         public int IndexCount => indexCount;
 
         // The arrays back to the pool, once the mesh is made from them (2026-11-26, Anders on Fossum Ultra: the
@@ -243,6 +273,7 @@ public class TvWorldView : MonoBehaviour
                 source.PadUvs(source.VertexCount);
                 textured = System.Buffers.ArrayPool<TexturedCorner>.Shared.Rent(Math.Max(1, corners));
                 HasUvs = true;
+                town = IsTown(this);
             }
             else plain = System.Buffers.ArrayPool<PlainCorner>.Shared.Rent(Math.Max(1, corners));
         }
@@ -285,9 +316,14 @@ public class TvWorldView : MonoBehaviour
             {
                 List<float> u = s.uvs;
                 float rank = s.ranks != null && from < s.ranks.Count ? s.ranks[from] : 0f;
-                textured[to] = new TexturedCorner { p = pos, n = nor, c = col, uv = new Vector2(u[a], u[a + 1]), tile = PackTile(u[a + 2]), rank = PackRank(rank) };
+                textured[to] = new TexturedCorner { p = pos, n = nor, c = col, uv = new Vector2(u[a], u[a + 1]), tile = town ? TvTownAtlas.Pack(u[a + 2]) : PackTile(u[a + 2]), rank = town ? TvTownAtlas.PackMeasure(rank) : PackRank(rank) };
             }
-            else plain[to] = new PlainCorner { p = pos, n = nor, c = col };
+            else
+            {
+                // (a plain mesh's ranks go in the corner's alpha: the paving's distance to the houses)
+                if (s.ranks != null && from < s.ranks.Count) col.a = (byte)Mathf.Clamp(Mathf.RoundToInt(s.ranks[from] * 255f), 0, 255);
+                plain[to] = new PlainCorner { p = pos, n = nor, c = col };
+            }
         }
 
         void Bound()
@@ -520,7 +556,7 @@ public class TvWorldView : MonoBehaviour
     }
 
     Transform drawn;            // the meshes; switched off while this world is not on TV
-    Material plainMaterial, groundMaterial, atlasMaterial;
+    Material plainMaterial, groundMaterial, atlasMaterial, townMaterial;
 
     void AddMesh(MeshArrays source)
     {
@@ -532,7 +568,7 @@ public class TvWorldView : MonoBehaviour
         go.transform.SetParent(drawn, false);
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
-        r.sharedMaterial = source.HasUvs ? atlasMaterial : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;
+        r.sharedMaterial = IsTown(source) ? townMaterial : source.HasUvs ? atlasMaterial : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;
         r.shadowCastingMode = source.castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
         r.receiveShadows = true;
         r.lightProbeUsage = LightProbeUsage.Off;
@@ -548,6 +584,8 @@ public class TvWorldView : MonoBehaviour
         materials.Add(groundMaterial);
         atlasMaterial = NewAtlasMaterial();
         materials.Add(atlasMaterial);
+        townMaterial = NewTownMaterial();
+        materials.Add(townMaterial);
         drawn = new GameObject("Meshes").transform;
         drawn.SetParent(transform, false);
         drawn.gameObject.SetActive(false);   // until it is on TV

@@ -2191,7 +2191,8 @@ public partial class TvWorldBuilder
                 }
                 float slope = (float)Math.Sqrt(sx * sx + sz * sz) / 2f;
                 if (kind != WorldCell.Water) c = c.Lerp(RockDark, Math.Max(rock[k] * 0.95f, Sm(0.75f, 1.3f, slope)));
-                c = c.Shade(0.86f + f2 * 0.24f);
+                // (a town's streets keep nearly one shade: the light and dark waves looked like stains, 2026-12-22)
+                c = c.Shade(input.town != null && pavedCorner != null && pavedCorner[k] ? 0.95f + f2 * 0.06f : 0.86f + f2 * 0.24f);
 
                 float nx = -sx / 2f, nz = -sz / 2f, nl = (float)Math.Sqrt(nx * nx + 1f + nz * nz);
                 // Under a bridge's deck the ground is drawn well below it (the runner still walks on F, the deck's
@@ -3133,6 +3134,21 @@ public partial class TvWorldBuilder
             steel = TvColor.Hex("#8c9094"), house = TvColor.Hex("#b4472f"), roof = TvColor.Hex("#3f3b38");
         TvColor grey = TvColor.Hex("#857d70"), wireC = TvColor.Hex("#9a9a94");
         TvShape wallPiece = Box(1f, 1f, 0.55f, stone), wallCap = Box(1f, 0.14f, 0.68f, TvColor.Hex("#6c6a64"));
+        // In a town the walls are of real stone: the town atlas's pictures, with the gardens' mesh (2026-12-22)
+        TvMesh wallMesh = thingMesh;
+        if (input.town != null)
+        {
+            EnsureTownMeshes();
+            wallMesh = yardMesh;
+            wallPiece = Box(1f, 1f, 0.55f, WallStone);
+            wallCap = Box(1f, 0.14f, 0.68f, WallStone);
+        }
+        void Stone(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw, float shade, int tile)
+        {
+            int first = wallMesh.VertexCount;
+            wallMesh.Add(shape, x, y, z, sx, sy, sz, yaw, shade);
+            if (input.town != null) PaintFrom(wallMesh, first, tile);
+        }
 
         foreach (var line in lines)
         {
@@ -3143,9 +3159,17 @@ public partial class TvWorldBuilder
                 {
                     // An impassable hedge (ISSprOM 410.1): a dense, clipped green wall about 1.8 m high
                     TvShape hedge = Box(1f, 1f, 0.9f, TvColor.Hex("#2f5a2a"));
+                    bool leafy = input.town != null;
                     Along(c, 1f, (x, z, yaw, len) =>
                     {
-                        thingMesh.Add(hedge, x, H(x, z) - 0.1f, z, len + 0.1f, Rr(1.7f, 1.95f), Rr(0.95f, 1.1f), -yaw, Rr(0.9f, 1.05f));
+                        // A town's hedge has leaves, a ragged edge and a waving top (TvTownLit, 2026-12-22)
+                        if (leafy)
+                        {
+                            float ux = (float)Math.Cos(yaw) * (len / 2f + 0.02f), uz = (float)Math.Sin(yaw) * (len / 2f + 0.02f);
+                            HedgeRun(x - ux, z - uz, x + ux, z + uz, 0.95f, 1.75f, HedgeA);
+                            Rr(0f, 1f); Rr(0f, 1f); Rr(0f, 1f);   // (as many draws as before: what comes after keeps its place)
+                        }
+                        else thingMesh.Add(hedge, x, H(x, z) - 0.1f, z, len + 0.1f, Rr(1.7f, 1.95f), Rr(0.95f, 1.1f), -yaw, Rr(0.9f, 1.05f));
                         // The run-yourself runner is kept off it by the line itself (RunTerrain.Hits), square at its
                         // ends as the map draws it; round solids here closed the gaps beside its ends (2026-11-27)
                         if (input.passable == null) world.solids.Add(new TvSolid { x = x, z = z, r = 0.6f });
@@ -3181,7 +3205,7 @@ public partial class TvWorldBuilder
                     var run = new List<float[]>();
                     float TopAt(int k) => plan.top[Math.Max(0, Math.Min(plan.top.Length - 1, k))];
                     float LoAt(int k) => plan.lo[Math.Max(0, Math.Min(plan.lo.Length - 1, k))];
-                    void Flush() { if (run.Count >= 2) WallRun(thingMesh, run, 0.45f, stone); run = new List<float[]>(); }
+                    void Flush() { if (run.Count >= 2) WallRun(wallMesh, run, 0.45f, input.town != null ? WallStone : stone, TvTownAtlas.Granite); run = new List<float[]>(); }
                     int idx = 0;
                     for (int q = 0; q + 3 < c.Length; q += 2)
                     {
@@ -3208,8 +3232,8 @@ public partial class TvWorldBuilder
                             else
                             {
                                 // (the mesh copy turns its x axis to (cos, -sin) of the angle given, so the angle goes in negated)
-                                thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f));
-                                thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw);
+                                Stone(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f), TvTownAtlas.Granite);
+                                Stone(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw, 1f, TvTownAtlas.Concrete);
                             }
                             // A railing on a town's wall that holds a drop of a metre or more (2026-12-03, Anders: "så fort
                             // det blir liksom en liten höjd ... är det orimligt att det inte är några staket"), and then
@@ -3245,8 +3269,8 @@ public partial class TvWorldBuilder
                             float wnx = (float)Math.Sin(yaw), wnz = -(float)Math.Cos(yaw);
                             float g0 = H(x + wnx * 0.6f, z + wnz * 0.6f), g1 = H(x - wnx * 0.6f, z - wnz * 0.6f);
                             float lo = Math.Min(Math.Min(g0, g1), H(x, z)), top = Math.Max(g0, g1) + 0.6f;
-                            thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, top - (lo - 0.1f), 0.75f, -yaw, Rr(0.94f, 1.04f));
-                            thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 0.75f, -yaw);
+                            Stone(wallPiece, x, lo - 0.1f, z, len + 0.05f, top - (lo - 0.1f), 0.75f, -yaw, Rr(0.94f, 1.04f), TvTownAtlas.Rubble);
+                            Stone(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 0.75f, -yaw, 1f, TvTownAtlas.Granite);
                         });
                         for (int q = 0; q + 3 < c.Length; q += 2) world.AddHurdle(c[q], c[q + 1], c[q + 2], c[q + 3], 0.8f);
                         break;
