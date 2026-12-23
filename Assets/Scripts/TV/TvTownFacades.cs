@@ -156,7 +156,25 @@ public partial class TvWorldBuilder
         {
             // Balconies on the yard side of a block of flats, every other window: those have glass doors onto them
             bool balconies = flats && !street && step >= 2.0f && !school;
-            if (!balconies)
+            // The old town's fronts: here and there a glass door out to a small balcony of stone and iron
+            bool small = Old && street && detail > 0 && step >= 1.6f && len >= 3f;
+            if (small)
+            {
+                for (int f = 1; f < o.floors; f++)
+                {
+                    float y = first + upper * (f - 1);
+                    for (int k = 0; k < count;)
+                    {
+                        bool here = TvRandom.Hash(o.look + k * 7, f * 13 + 5) < 0.34f;
+                        int to = k + 1;
+                        if (!here) while (to < count && TvRandom.Hash(o.look + to * 7, f * 13 + 5) >= 0.34f) to++;
+                        Panel(m, w, step * k, step * to, y, y + upper, 0f, wall, TvTownAtlas.Panel(tile, here ? TvTownAtlas.OldBalcony : win.style, win.frame, own), TvTownAtlas.Measure(step, upper), k, to, f, f + 1);
+                        if (here) IronBalcony(m, w, step * (k + 0.5f), y, Math.Min(1.7f, step - 0.2f), 0.55f, detail);
+                        k = to;
+                    }
+                }
+            }
+            else if (!balconies)
                 Panel(m, w, 0f, len, first, top, 0f, wall, TvTownAtlas.Panel(tile, win.style, win.frame, own), TvTownAtlas.Measure(step, upper), 0f, count, 1f, o.floors);
             else
                 for (int k = 0; k < count; k++)
@@ -286,11 +304,49 @@ public partial class TvWorldBuilder
         }
     }
 
+    // A small balcony of an old house: a stone slab on two brackets, an iron railing round it (drawn by the shader)
+    void IronBalcony(TvMesh m, in Wall w, float u, float y, float bw, float depth, int detail)
+    {
+        PaintOn(TvTownAtlas.Granite);
+        WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - bw / 2f, u + bw / 2f, y - 0.1f, y + 0.02f, 0f, depth, StepStone);
+        if (detail == 2)
+            foreach (float s in new[] { -1f, 1f })
+                WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u + s * bw * 0.36f - 0.06f, u + s * bw * 0.36f + 0.06f, y - 0.34f, y - 0.1f, 0f, depth * 0.55f, StepStone.Shade(0.9f), false);
+        PaintOff();
+        Railing(m, w, u - bw / 2f + 0.03f, u + bw / 2f - 0.03f, y + 0.02f, depth - 0.04f, TvColor.Hex("#2a2d2c"), 1f);
+    }
+
+    // An iron railing round a balcony: its front and its two ends (these also from the inside, seen through the front)
+    static void Railing(TvMesh m, in Wall w, float u0, float u1, float y, float d, TvColor c, float old)
+    {
+        const float H = 0.95f;
+        Panel(m, w, u0, u1, y, y + H, d, c, TvTownAtlas.Railing, old, 0f, u1 - u0, 0f, H);
+        for (int k = 0; k < 4; k++)
+        {
+            float u = k < 2 ? u0 : u1, side = (k & 1) == 0 ? -1f : 1f;
+            // (seen from `side`, the way along it is outwards for -1 and inwards for +1: Panel's winding)
+            float from = side < 0f ? 0f : d, to = side < 0f ? d : 0f;
+            float x = w.sg.ax + w.ux * u, z = w.sg.az + w.uz * u;
+            var e = new Wall { ux = -side * w.nx, uz = -side * w.nz, nx = side * w.ux, nz = side * w.uz, len = d };
+            e.sg = new HouseSeg { ax = x + w.nx * from, az = z + w.nz * from, bx = x + w.nx * to, bz = z + w.nz * to };
+            Panel(m, e, 0f, d, y, y + H, 0f, c, TvTownAtlas.Railing, old, 0f, d, 0f, H);
+        }
+    }
+
     // A balcony: its slab, and a railing of panels in the house's colour (some of frosted glass)
     void Balcony(TvMesh m, HouseOutline o, in Wall w, float u, float y, float bw, int detail)
     {
         TvColor slab = TvColor.Hex("#c9c6bf"), rail = o.look % 4 == 0 ? TvColor.Hex("#a9bcc0") : o.colour.awning.Lerp(new TvColor(255, 255, 255), 0.25f);
         const float D = 1.4f;
+        // (every third house has open railings of steel instead of panels)
+        if (o.look % 3 == 1)
+        {
+            PaintOn(TvTownAtlas.Concrete);
+            WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - bw / 2f, u + bw / 2f, y - 0.14f, y + 0.04f, 0f, D, slab);
+            PaintOff();
+            Railing(m, w, u - bw / 2f + 0.03f, u + bw / 2f - 0.03f, y + 0.08f, D - 0.04f, o.look % 2 == 0 ? TvColor.Hex("#3a3e40") : TvColor.Hex("#a5a9aa"), 0f);
+            return;
+        }
         PaintOn(TvTownAtlas.Plaster);
         WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - bw / 2f, u + bw / 2f, y - 0.14f, y + 0.04f, 0f, D, slab);
         PaintOff();

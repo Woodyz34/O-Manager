@@ -13,6 +13,7 @@
 //   z 0..15    a picture of the town atlas (Resources/Textures/TvTownAtlas.png, painted by Docs/town_atlas.py), u, v in
 //              pictures; its alpha is the height, read as relief
 //   z 16       a clipped hedge or a shrub: its leaves worked out from the place, its edge ragged (v = metres in from it)
+//   z 17       an iron railing 0.95 m high, its bars drawn and the rest see-through (u, v in metres; w 1: old, with rings)
 //   z 32768 up a storey of wall with windows: 32768 + picture + 16 * window style + 256 * frame colour + 2048 * the
 //              house's own number (TvTownAtlas.Panel). u counts windows along the wall, v storeys up it;
 //              w = the window step in 2 cm * 128 + the storey height in 5 cm. Style 10 up: a door, u and v 0..1 over
@@ -197,7 +198,7 @@ Shader "O-Manager/TvTownLit"
                 duvx = float2(dot(dpx.xz, t), dpx.y) * s;
                 duvy = float2(dot(dpy.xz, t), dpy.y) * s;
             }
-            bool door = style > 9.5;
+            bool door = style > 9.5 && style < 14.5;
             float fw = max(length(dpx), length(dpy));
 
             UNITY_BRANCH
@@ -234,6 +235,26 @@ Shader "O-Manager/TvTownLit"
                 c = lerp(c, c * float3(1.35, 1.12, 0.6), saturate(who * 3.0 - 2.2) * leafy);
                 float3 lean = float3(TvHash(float3(who, 1.0, 2.0)), TvHash(float3(who, 2.0, 3.0)), TvHash(float3(who, 3.0, 4.0))) - 0.5;
                 n = normalize(n + lean * 1.1 * leafy + (clump - 0.5) * 0.6 * float3(1, 1, 1));
+            }
+            else if (code > 16.5 && code < 17.5)
+            {
+                // A railing: two rails and thin bars between them; an old one has a row of rings under the top rail.
+                // Far off, where a bar is less than a pixel, its share of the pixels
+                float rw = max(length(float2(duvx.x, duvy.x)), 1e-4), rh = max(length(float2(duvx.y, duvy.y)), 1e-4);
+                bool old = IN.atlas.w > 0.5;
+                float gapW = old ? 0.12 : 0.10, bx = (frac(uv.x / gapW) - 0.5) * gapW, up0 = old ? 0.79 : 0.91;
+                float cover = max(TvIn(uv.y, 0.905, 0.95, rh), TvIn(uv.y, 0.05, 0.075, rh));
+                cover = max(cover, TvIn(bx, -0.007, 0.007, rw) * TvIn(uv.y, 0.05, up0, rh));
+                if (old)
+                {
+                    cover = max(cover, TvIn(uv.y, 0.775, 0.79, rh));
+                    float ring = abs(length(float2(bx, uv.y - 0.848)) - 0.045);
+                    cover = max(cover, saturate((0.009 + max(rw, rh) * 0.5 - ring) / max(rw, rh)) * min(1.0, 0.018 / max(rw, rh)));
+                }
+                float4 cp = mul(UNITY_MATRIX_VP, float4(wp, 1.0));
+                float2 cpx = floor((cp.xy / max(abs(cp.w), 1e-5) * 0.5 + 0.5) * _ScreenParams.xy);
+                float dith = frac(52.9829189 * frac(dot(cpx, float2(0.06711056, 0.00583715))));
+                clip(cover - lerp(0.5, 0.08 + 0.84 * dith, saturate(max(rw, rh) * 90.0 - 0.3)));
             }
             else if (code > -0.5 && !door)
             {
@@ -294,6 +315,7 @@ Shader "O-Manager/TvTownLit"
                 if (style > 6.5) { a = float4(1.0, 1.95, 0.75, 0.15); b = float4(0.13, 2.0, 4.0, 0.04); }      // 7 tall, arched
                 if (style > 7.5) { a = float4(2.1, 2.10, 0.12, 0.10); b = float4(0.0, 3.0, 1.0, 0.06); }       // 8 onto a balcony
                 if (style > 8.5) { a = float4(1.1, 1.05, 1.0, 0.08); b = float4(0.10, 2.0, 1.0, 0.045); }      // 9 small home
+                if (style > 14.5) { a = float4(0.95, 2.15, 0.04, 0.20); b = float4(0.15, 2.0, 3.0, 0.045); }   // 15 old, a glass door onto a small balcony
                 float2 id = floor(at);
                 float2 p;
                 float W = min(a.x, size.x - 0.35), Hh = a.y;
@@ -318,7 +340,8 @@ Shader "O-Manager/TvTownLit"
                 float outer = b.x;
                 float sideBand = TvIn(p.x, -W * 0.5 - outer, W * 0.5 + outer, wx) * TvIn(p.y, door ? 0.0 : -0.02, head + outer * 1.25, wy);
                 float band = outer > 0.001 ? saturate(sideBand - hole) : 0.0;
-                float3 bandCol = style > 4.5 && style < 5.5 ? float3(0.27, 0.255, 0.23) * (0.85 + 0.3 * TvNoise(wp * 9.0))
+                bool stone = (style > 4.5 && style < 5.5) || style > 14.5;
+                float3 bandCol = stone ? float3(0.27, 0.255, 0.23) * (0.85 + 0.3 * TvNoise(wp * 9.0))
                                : style > 0.5 && style < 1.5 ? trim : style > 5.5 && style < 6.5 ? trim * 0.9 : lerp(base, float3(0.80, 0.78, 0.72), 0.72);
                 if (door) bandCol = trim;
                 c = lerp(c, bandCol, band);
@@ -331,7 +354,7 @@ Shader "O-Manager/TvTownLit"
                     float sillW = W * 0.5 + outer + 0.05;
                     float sill = TvIn(p.x, -sillW, sillW, wx) * TvIn(p.y, -0.075, 0.0, wy);
                     float under = TvIn(p.x, -sillW + 0.02, sillW + 0.02, wx) * TvIn(p.y, -0.19, -0.075, wy);
-                    float3 sillCol = style > 4.5 && style < 5.5 ? bandCol : lerp(trim, float3(0.33, 0.34, 0.35), style > 1.5 ? 0.85 : 0.0);
+                    float3 sillCol = stone ? bandCol : lerp(trim, float3(0.33, 0.34, 0.35), style > 1.5 ? 0.85 : 0.0);
                     float streak = TvNoise(float3(wp.x * 7.0, wp.y * 0.6, wp.z * 7.0));
                     c *= 1.0 - 0.16 * streak * TvIn(p.x, -sillW, sillW, wx) * saturate(1.0 + p.y / 1.1) * (p.y < 0.0 ? 1.0 : 0.0);
                     o.Sun *= 1.0 - 0.65 * under;
@@ -391,7 +414,7 @@ Shader "O-Manager/TvTownLit"
                         if (style < 0.5 || arch || (style > 5.5 && style < 6.5)) bars = max(bars, TvIn(g.y, tr - bar, tr + bar, wy));
                         pane = float2(g.x > 0.0 ? 1.0 : 0.0, g.y > tr ? 1.0 : 0.0);
                         // the thin bars: rows of small panes in some houses
-                        bool thin = style > 0.5 && style < 1.5 ? true : style > 4.5 && style < 5.5 ? true : style < 0.5 || arch ? fmod(seed, 3.0) < 0.5 : false;
+                        bool thin = style > 0.5 && style < 1.5 ? true : stone ? true : style < 0.5 || arch ? fmod(seed, 3.0) < 0.5 : false;
                         if (thin)
                         {
                             float low = tr < Hh ? tr : Hh;

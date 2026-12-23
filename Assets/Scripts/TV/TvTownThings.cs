@@ -73,6 +73,16 @@ public partial class TvShapeBuilder
         }
     }
 
+    // Another shape put in at a height, s times its size, all of it in one colour (a figure cast in bronze) or its own
+    public void Put(TvShape shape, float x, float y, float z, float s, TvColor? color = null)
+    {
+        int first = p.Count / 3;
+        for (int i = 0; i < shape.positions.Length; i += 3)
+            V(x + shape.positions[i] * s, y + shape.positions[i + 1] * s, z + shape.positions[i + 2] * s, shape.normals[i], shape.normals[i + 1], shape.normals[i + 2],
+              color ?? new TvColor(shape.colors[i], shape.colors[i + 1], shape.colors[i + 2]));
+        foreach (int k in shape.triangles) t.Add(first + k);
+    }
+
     // A flat four-cornered face with one of the atlas' pictures over it, seen from (nx, ny, nz)'s side. p: its corners
     // in order round it, the first two at the bottom.
     public void Picture(float[] p4, float nx, float ny, float nz, int tile, TvColor low, TvColor high, float u0 = 0f, float u1 = 1f, float v0 = 0f, float v1 = 1f)
@@ -270,7 +280,7 @@ public static partial class TvCityShapes
     static void FlowerBush(TvShapeBuilder b, TvRandom random, float x, float y, float z, float r, float h, TvColor bloom, int heads, bool hang = false)
     {
         TvColor low = new TvColor(150, 150, 140), top = new TvColor(235, 235, 225);
-        b.Star(x, y, z, 3, r * 2.2f, h, 0.25f, TvAtlas.Bilberry, low, top, random.Value() * 3.14f);
+        b.Star(x, y, z, 3, r * 2.2f, h, 0.25f, TvAtlas.Bilberry, low, top, random.Value() * 3.14f, 0.04f);
         // the round of leaves from above
         float a = random.Value() * 3.14f, ca = (float)Math.Cos(a) * r * 1.15f, sa = (float)Math.Sin(a) * r * 1.15f, up = y + h * 0.62f;
         b.Card(x + sa, up, z - ca, ca, 0f, sa, -sa * 2f, 0f, ca * 2f, 0f, 1f, 0f, TvAtlas.BilberryTop, top, top);
@@ -288,6 +298,150 @@ public static partial class TvCityShapes
                            fx + ox, fy + s * 0.6f, fz + oz, fx, fy - s, fz, c);
             }
         }
+    }
+
+    // A small clipped or potted tree's crown, r wide and ry high round (x, y, z): twigs of leaves as crossing pictures all
+    // over it, dark inside and low down, light at the top
+    static void LeafCrown(TvShapeBuilder b, TvRandom random, float x, float y, float z, float r, float ry, int twigs, float size, int tile, TvColor low, TvColor high)
+    {
+        for (int i = 0; i < twigs; i++)
+        {
+            // evenly spread over a ball
+            float up = 1f - 2f * (i + 0.5f) / twigs, a = i * 2.39996f + random.Value() * 0.6f, round = (float)Math.Sqrt(1f - up * up), d = 0.55f + 0.35f * random.Value();
+            float nx = (float)Math.Cos(a) * round, nz = (float)Math.Sin(a) * round;
+            float px = x + nx * r * d, py = y + up * ry * d, pz = z + nz * r * d, s = size * (0.8f + 0.4f * random.Value());
+            float t = 0.5f + 0.5f * up;
+            TvColor c0 = low.Lerp(high, t * 0.7f), c1 = low.Lerp(high, 0.25f + 0.75f * t);
+            for (int k = 0; k < 2; k++)
+            {
+                float ak = a + 0.8f + k * 1.5708f + random.Value() * 0.5f, ca = (float)Math.Cos(ak) * s * 0.5f, sa = (float)Math.Sin(ak) * s * 0.5f;
+                float lx = (random.Value() - 0.5f) * 0.7f * s, lz = (random.Value() - 0.5f) * 0.7f * s;
+                b.Card(px - lx * 0.5f, py - s * 0.5f, pz - lz * 0.5f, ca, 0f, sa, lx, s, lz, nx, up + 0.35f, nz, tile, c0, c1);
+            }
+        }
+    }
+
+    // An orange tree of the south: a short trunk, a dark round crown with oranges in it
+    public static TvShape OrangeTree(TvRandom random, int look)
+    {
+        TvShape Make(bool far)
+        {
+            var b = new TvShapeBuilder(random);
+            float h = 1.4f + 0.3f * (look % 3), r = 1.2f + 0.2f * (look % 2), y = h + r * 0.75f;
+            float lean = 0.12f * (look % 4 - 1.5f);
+            TvColor bark = new TvColor(150, 135, 120);
+            b.Limb(new[] { 0f, -0.05f, 0f, lean * 0.4f, h * 0.55f, lean * 0.2f, lean, h * 1.15f, 0f }, new[] { 0.13f, 0.09f, 0.07f }, far ? 4 : 7, TvAtlas.BeechBark, 1f, 1.2f, new[] { bark.Shade(0.8f), bark, bark });
+            if (!far)
+                for (int k = 0; k < 4; k++)
+                {
+                    float a = k * 1.57f + look, c = (float)Math.Cos(a), s = (float)Math.Sin(a);
+                    b.Limb(lean, h * 1.05f, 0f, lean + c * r * 0.55f, y + 0.1f * k, s * r * 0.55f, 0.045f, 0.02f, 4, TvColor.Hex("#5b5145"));
+                }
+            LeafCrown(b, random, lean, y, 0f, r, r * 0.85f, far ? 14 : 44, far ? 1.25f : 0.8f, TvAtlas.BroadLeaves, new TvColor(86, 90, 74), new TvColor(190, 188, 160));
+            for (int i = 0; i < (far ? 0 : 16); i++)
+            {
+                float a = i * 2.4f, e = -0.5f + 1.3f * ((i * 7) % 10) / 10f, c = (float)Math.Cos(e) * r * 0.93f;
+                b.Blob(0.045f, 1f, 0.95f, 1f, lean + (float)Math.Cos(a) * c, y + (float)Math.Sin(e) * r * 0.75f, (float)Math.Sin(a) * c, 0f, 0, false, TvColor.Hex("#d07a24"));
+            }
+            return b.Done();
+        }
+        TvShape shape = Make(false);
+        shape.far = Make(true);
+        return shape;
+    }
+
+    // Washing on a line across a lane, len long, along x round the middle (hung at the height it is placed): shirts,
+    // towels and sheets that hang in soft folds from a line that sags
+    public static TvShape WashingLine(TvRandom random, float len, int look)
+    {
+        TvColor[] cloth = { TvColor.Hex("#dcd8cf"), TvColor.Hex("#8796a5"), TvColor.Hex("#c9c1b2"), TvColor.Hex("#7d4f4a"), TvColor.Hex("#d3d6d6"), TvColor.Hex("#b7a37c"), TvColor.Hex("#5d6d62"), TvColor.Hex("#46505f") };
+        var b = new TvShapeBuilder(random);
+        float Sag(float x) { float u = 2f * x / len; return -0.045f * len * (1f - u * u); }
+        for (int i = 0; i < 6; i++)
+        {
+            float x0 = -len / 2f + len * i / 6f, x1 = -len / 2f + len * (i + 1) / 6f;
+            b.Limb(x0, Sag(x0), 0f, x1, Sag(x1), 0f, 0.008f, 0.008f, 3, TvColor.Hex("#c9c4b8"));
+        }
+        float at = -len / 2f + 0.35f;
+        for (int k = 0; at < len / 2f - 0.6f; k++)
+        {
+            float w = 0.3f + 0.55f * random.Value(), h = 0.4f + 0.55f * random.Value();
+            if (at + w > len / 2f - 0.25f) break;
+            if (random.Value() < 0.8f)
+            {
+                TvColor c = cloth[(k * 3 + look) % cloth.Length].Shade(0.92f + 0.14f * random.Value());
+                bool shirt = w < 0.55f && random.Value() < 0.6f;
+                float turn = random.Value() * 6f;
+                var v = new List<float>();
+                var f = new List<int>();
+                var cs = new List<TvColor>();
+                const int N = 6;
+                for (int j = 0; j <= 2; j++)
+                    for (int i = 0; i <= N; i++)
+                    {
+                        float u = i / (float)N, x = at + w * u, d = j / 2f;
+                        v.Add(x); v.Add(Sag(x) - h * d * (1f + 0.04f * (float)Math.Sin(turn + u * 7f)));
+                        v.Add((float)Math.Sin(turn + u * 11f) * 0.045f * d + (float)Math.Sin(turn) * 0.06f * d);
+                    }
+                for (int j = 0; j < 2; j++)
+                    for (int i = 0; i < N; i++)
+                    {
+                        // a shirt: the sleeves only at the top
+                        if (shirt && j == 1 && (i == 0 || i == N - 1)) continue;
+                        int o = j * (N + 1) + i;
+                        f.AddRange(new[] { o, o + 1, o + N + 2, o + N + 1 });
+                        cs.Add(c);
+                    }
+                b.Smooth(v, f, cs, at + w * 0.5f, -h * 0.5f, 3f, null, 0.3f);
+            }
+            at += w + 0.08f + 0.15f * random.Value();
+        }
+        return b.Done();
+    }
+
+    // A clay pot of flowers (or leaves only) r wide at (x, y, z)
+    static void ClayPot(TvShapeBuilder b, TvRandom random, float x, float y, float z, float r, TvColor? bloom)
+    {
+        TvColor clay = PotClay.Shade(0.9f + 0.2f * random.Value());
+        b.Tube(r * 0.66f, r * 0.95f, r * 1.45f, y, 8, clay.Shade(0.8f), clay, y, y + r, x, z);
+        b.Tube(r * 1.06f, r * 1.08f, r * 0.28f, y + r * 1.35f, 8, clay, null, 0f, 1f, x, z);
+        b.Cone(r * 0.98f, r * 0.05f, y + r * 1.5f, 8, TvColor.Hex("#352a21"), x, z);
+        FlowerBush(b, random, x, y + r * 1.5f, z, r * 1.15f, r * 1.9f, bloom ?? Leaf, bloom == null ? 0 : 8);
+    }
+
+    // Two or three pots on the ground by a house
+    public static TvShape PotCluster(TvRandom random, int look)
+    {
+        var b = new TvShapeBuilder(random);
+        ClayPot(b, random, 0f, 0f, 0f, 0.2f, Blooms[0]);
+        ClayPot(b, random, 0.42f, 0f, 0.1f, 0.14f, Blooms[look % Blooms.Length]);
+        if (look % 2 == 0) ClayPot(b, random, 0.2f, 0f, 0.48f, 0.25f, null);
+        return b.Done();
+    }
+
+    // The odd things of a town street, seen from TvOddThings: a figure in green bronze, one arm up; a tub with a tree
+    public static void Statue(TvShapeBuilder b, float y, int look)
+    {
+        TvColor bronze = TvColor.Hex("#5a7a6c");
+        b.Put(Figure(new TvRandom(look + 3), look * 4 + 2, false, Animate(Act.Wave, 2, look), 0), 0f, y, 0f, 1.25f, bronze);
+    }
+
+    public static void TreeTub(TvShapeBuilder b, int look)
+    {
+        var random = new TvRandom(look * 13 + 7);
+        TvColor stone = TvColor.Hex("#857f77");
+        b.Tube(0.78f, 0.95f, 0.62f, 0f, 14, stone.Shade(0.8f), stone, 0f, 0.5f);
+        b.Tube(1.0f, 1.0f, 0.1f, 0.6f, 14, stone);
+        b.Cone(1.0f, 0.02f, 0.7f, 14, stone.Shade(1.06f));
+        b.Cone(0.86f, 0.09f, 0.7f, 14, TvColor.Hex("#3b3027"));
+        for (int i = 0; i < 6; i++)
+        {
+            float a = i * 1.0472f;
+            FlowerBush(b, random, (float)Math.Cos(a) * 0.55f, 0.72f, (float)Math.Sin(a) * 0.55f, 0.24f, 0.3f, Blooms[(look + i % 2) % Blooms.Length], 7);
+        }
+        TvColor bark = new TvColor(160, 145, 130);
+        b.Limb(new[] { 0f, 0.65f, 0f, 0.03f, 1.4f, 0.02f, 0f, 2.3f, 0f }, new[] { 0.065f, 0.055f, 0.045f }, 7, TvAtlas.BeechBark, 1f, 1.2f, new[] { bark, bark, bark });
+        LeafCrown(b, random, 0f, 2.65f, 0f, 0.85f, 0.8f, 36, 0.62f, TvAtlas.BroadLeaves, new TvColor(104, 106, 90), new TvColor(220, 214, 190));
     }
 
     // Flowers of a town's gardeners: geraniums, begonias, petunias; not every colour at once
