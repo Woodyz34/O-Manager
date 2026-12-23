@@ -76,7 +76,6 @@ public class TvRunnerGait
     // ---- The pose this frame ----
     public V3 position;
     public V3 mapPos, mapFwd = V3.Fwd, mapUp = V3.Up;
-    public V3 bibPos, bibFwd = V3.Fwd, bibUp = V3.Up;
     public float phase;
     float pace = 4f;
     public float Pace => pace;
@@ -86,6 +85,7 @@ public class TvRunnerGait
     readonly Random mapRandom;
     bool swapped;
     float still, clock;
+
 
     public TvRunnerGait(TvHuman.Body body, Random random)
     {
@@ -405,11 +405,6 @@ public class TvRunnerGait
                 mapFwd = mf; mapUp = mu;
             }
         }
-        // The number bib on the chest
-        float bibY = (body.look.female ? 1.21f : 1.27f) * kb - body.rest.hip.y;
-        bibPos = hip + waistDir * waistUp + bodyUp * (bibY - waistUp) + front * BibDepth(body, bibY + body.rest.hip.y);
-        bibFwd = front;
-        bibUp = bodyUp;
         Special(fwd, right, mapSide, dt);
     }
 
@@ -530,7 +525,6 @@ public class TvRunnerGait
             rig.shoulder[i] = R(rig.shoulder[i]); rig.elbow[i] = R(rig.elbow[i]); rig.wrist[i] = R(rig.wrist[i]); rig.hand[i] = R(rig.hand[i]);
         }
         mapPos = R(mapPos); mapFwd = Turn(mapFwd, axis, a); mapUp = Turn(mapUp, axis, a);
-        bibPos = R(bibPos); bibFwd = Turn(bibFwd, axis, a); bibUp = Turn(bibUp, axis, a);
     }
 
     // The shoulders turn about the back (a throw)
@@ -573,7 +567,7 @@ public class TvRunnerGait
             rig.hipJ[i] = rig.hipJ[i] + by; rig.knee[i] = rig.knee[i] + by; rig.ankle[i] = rig.ankle[i] + by; rig.toe[i] = rig.toe[i] + by;
             rig.shoulder[i] = rig.shoulder[i] + by; rig.elbow[i] = rig.elbow[i] + by; rig.wrist[i] = rig.wrist[i] + by; rig.hand[i] = rig.hand[i] + by;
         }
-        mapPos = mapPos + by; bibPos = bibPos + by;
+        mapPos = mapPos + by;
     }
 
     // The whole body turned about a pivot
@@ -589,15 +583,6 @@ public class TvRunnerGait
             rig.shoulder[i] = R(rig.shoulder[i]); rig.elbow[i] = R(rig.elbow[i]); rig.wrist[i] = R(rig.wrist[i]); rig.hand[i] = R(rig.hand[i]);
         }
         mapPos = R(mapPos); mapFwd = Turn(mapFwd, axis, a); mapUp = Turn(mapUp, axis, a);
-        bibPos = R(bibPos); bibFwd = Turn(bibFwd, axis, a); bibUp = Turn(bibUp, axis, a);
-    }
-
-    // How far in front of the body's middle line the chest is at a height (for the bib)
-    static float BibDepth(TvHuman.Body body, float y)
-    {
-        float g = body.look.girth;
-        float d = body.look.female ? 0.096f : 0.112f;
-        return d * body.kb * (0.88f + 0.12f * g) + 0.008f;
     }
 
     // A turn as Unity's Quaternion.LookRotation(f, up) * Quaternion.Euler(xDeg, 0, zDeg), as forward and up
