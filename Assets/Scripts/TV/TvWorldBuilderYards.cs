@@ -158,6 +158,19 @@ public partial class TvWorldBuilder
         return b != WorldCell.Plot;
     }
 
+    // On a street or path drawn as a line, or within gap of it
+    bool OnPathLine(float x, float z, float gap)
+    {
+        TownLines();
+        foreach (var (c, w, _) in townPaths)
+        {
+            float reach = w / 2f + gap;
+            for (int q = 0; q + 3 < c.Length; q += 2)
+                if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < reach) return true;
+        }
+        return false;
+    }
+
     // One outline: 2 m at a time from its start, each stretch built by the piece its middle is in
     void YardLine(float[] p, TvGardens gardens, Dictionary<long, bool> context)
     {
@@ -177,8 +190,12 @@ public partial class TvWorldBuilder
                 if (!Inside(mx, mz, 0f)) continue;
                 // Only where the garden meets open ground, and not along a house's wall
                 if (!YardFacing(mx - lx * 1.2f, mz - lz * 1.2f, gardens)) continue;
+                // (nor where the garden is hidden under a street or a yard: its outline there is no edge)
+                if (gardens != null && !gardens.Inside(input.centerE + mx + lx * 0.6f, input.centerN + mz + lz * 0.6f, WorldAreaKind.Garden)) continue;
                 if (Base(CellAt(mx + lx * 0.8f, mz + lz * 0.8f)) == WorldCell.Building) continue;
                 if (TownKeepOut(mx, mz, 0.6f)) continue;
+                // Nor across a street or path that goes on over the garden (2026-12-23, Ängaryd: a flower bed across one)
+                if (OnPathLine(mx, mz, 0.3f)) continue;
                 YardUnitAt(ax + ux * s0, az + uz * s0, ax + ux * s1, az + uz * s1, ux, uz, lx, lz, step, context);
             }
         }
