@@ -402,7 +402,8 @@ Shader "O-Manager/TvAtlasLit"
                 float patch = saturate(0.5 + 0.7 * TvNoise(IN.worldPos * 0.9 + 13.0));
                 bool needles = TvIsNeedles(tile);
                 // lumps of snow on the branches with the green showing between and under them
-                float cover = needles ? smoothstep(0.5, 0.72, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.55 + TvNoise(IN.worldPos * 7.0) * 0.2 + sn.y * 0.36) * 0.95
+                // (their edge follows the needles, which stick out of it: a soft edge looked like fog on the branch, 2026-12-23)
+                float cover = needles ? smoothstep(0.52, 0.62, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.5 + TvNoise(IN.worldPos * 9.0) * 0.22 + sn.y * 0.3 + (dot(tex.rgb, float3(0.3, 0.5, 0.2)) - 0.13) * 1.3) * 0.95
                             : bark ? max(smoothstep(0.45, 0.9, sn.y) * 0.8,
                                          // snow blown onto the trunks' windward side in patches, not only on top
                                          // (2026-12-17, Anders: "trädstammarna kan också vara lite snöiga ... på sidan")
