@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 
-def grade(im, light=1.15, contrast=0.32):
+def grade(im, light=1.15, contrast=0.24):
     a = np.asarray(im.convert("RGBA")).astype(np.float32) / 255
     x = np.clip(a[..., :3] * light, 0, 1)
     x = x * (1 - contrast) + contrast * (x * x * (3 - 2 * x))

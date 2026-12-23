@@ -90,8 +90,11 @@ def mh_verts(p):
         new = H.body(p["mh_gender"], p["mh_muscle"], p["mh_weight"], p["mh_race"], cup=0.35, firm=0.8)
         V += (old - new) * head * p["age"]
     # a real person's measures
-    FACES.solve(V, FACES.aims(random.Random(p["seed"] * 7919 + p["woman"]), p["woman"], 1.2 if p["woman"] else 0.9))
-    H.add(V, "neck/neck-scale-horiz-decr", 0.55)
+    FACES.solve(V, FACES.aims(random.Random(p["seed"] * 7919 + p["woman"]), p["woman"], 0.9))
+    # and the flesh on the bones: full cheeks, no hollows under the cheek bones
+    for side in "lr":
+        H.add(V, f"cheek/{side}-cheek-volume-incr", p["full"])
+    H.add(V, "neck/neck-scale-horiz-decr", 0.30)
     express(V, p)
     J = mh_data()["joints"]
     for side, j in ((1, "l-shoulder"), (-1, "r-shoulder")):         # the arms down
@@ -214,6 +217,11 @@ def skin_material(p):
     for s in (-1, 1):
         blush = blush + bb.blob_mask(X, Z, Y, s * 0.36, (p["nose_z"] + p["eye_z"]) / 2 - 0.07, 0.22, 0.17, 1.0)
     col = mix_rgb(nt, "MULTIPLY", (blush * (0.5 if p["woman"] else 0.35)).out, col, (1.05, 0.80, 0.78))
+    # no dark rings round the eyes
+    rested = bb.S(nt, bb.node(nt, "ShaderNodeValue").outputs[0]) * 0.0
+    for s in (-1, 1):
+        rested = rested + bb.blob_mask(X, Z, Y, s * 0.31, p["eye_z"], 0.24, 0.17, 1.0)
+    col = mix_rgb(nt, "MULTIPLY", (rested * 0.8).min(1.0).out, col, (1.22, 1.38, 1.42))
     # the scalp under the hair takes the roots' colour (and a man's chin his beard's), as fine dark dots
     dots = bb.node(nt, "ShaderNodeTexNoise", Scale=230.0, Detail=2.0)
     nt.links.new(rest.outputs["Vector"], dots.inputs["Vector"])
@@ -228,8 +236,8 @@ def skin_material(p):
         col = mix_rgb(nt, "MIX", cover.out, col, tuple(root))
     nt.links.new(col, bsdf.inputs["Base Color"])
     bsdf.inputs["Subsurface Weight"].default_value = 1.0
-    bsdf.inputs["Subsurface Scale"].default_value = 0.008
-    bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.38, 0.2)
+    bsdf.inputs["Subsurface Scale"].default_value = 0.007
+    bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.50, 0.32)
     bsdf.inputs["IOR"].default_value = 1.42
     tzone = (bb.blob_mask(X, Z, Y, 0.0, 0.45, 0.45, 0.3, 1.0) + bb.blob_mask(X, Z, Y, 0.0, p["nose_z"] + 0.05, 0.12, 0.25, 1.0)
              + bb.blob_mask(X, Z, Y, 0.0, p["mouth_z"], 0.2, 0.07, 0.8)).min(1.0)
@@ -316,7 +324,7 @@ def make_eyes(p, skin_mat, hair_mat):
     nt.links.new(bsdf.outputs[0], mix.inputs[2])
     nt.links.new(mix.outputs[0], out.inputs[0])
     objs.append(fitted(p, "eyes_high-poly", mat, 1))
-    lash = card_material("Lash", f"eyelashes_{p['lash']}.png", (0.012, 0.008, 0.006), alpha=0.7 if p["woman"] else 0.45)
+    lash = card_material("Lash", f"eyelashes_{p['lash']}.png", (0.012, 0.008, 0.006), alpha=0.5 if p["woman"] else 0.45)
     objs.append(fitted(p, "eyelashes_" + p["lash"], lash))
     if p["teeth"]:
         t = bpy.data.materials.new("Teeth")
@@ -600,6 +608,8 @@ def person(seed, woman):
     a = "eyebrows/eyebrows-angle"                                   # brows that slope inwards look angry
     p["mh_sliders"][a] = min(max(p["mh_sliders"].get(a, 0.0), 0.15 if woman else 0.06), 0.22 if woman else 0.16)
     p["face_mix"] = 1.0
+    p["mh_weight"] = 0.5 + (p["mh_weight"] - 0.25) * 0.9            # nobody is skinny
+    p["full"] = rnd.uniform(0.35, 0.75)
     p["age"] = rnd.uniform(0.0, 0.12) if woman else rnd.uniform(0.0, 0.22)
     p["brows_up"] = rnd.uniform(0.0, 0.15)
     p["teeth"] = False
@@ -620,9 +630,9 @@ _light = bb.light
 
 def light(name, loc, energy, size, color=(1, 1, 1), target=(0, 0, 0.1)):
     """The lamps behind only draw a thin edge of light on the hair, not a halo; the front ones are softer."""
-    gain = {"Rim": 0.18, "Rim2": 0.20, "Fill": 1.0, "Bounce": 0.3}.get(name, 1.7)
+    gain = {"Rim": 0.18, "Rim2": 0.20, "Fill": 1.9, "Bounce": 0.6}.get(name, 1.45)
     if name == "Key":                                               # from above, so nose, lids, lips and chin throw their shade
-        loc = (loc[0] * 0.85, loc[1], loc[2] + 1.9)
+        loc = (loc[0] * 0.85, loc[1], loc[2] + 1.1)
     ob = _light(name, loc, energy * gain, size * (0.85 if name == "Key" else 1.0), color, target)
     if name in ("Fill", "Bounce"):                                  # only the main lamp is mirrored in the eyes: a clear black pupil
         bpy.data.objects[name].visible_glossy = False
