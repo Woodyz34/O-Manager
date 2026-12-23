@@ -259,12 +259,16 @@ Shader "O-Manager/TvAtlasLit"
             // Cross-fade between two levels of detail of a piece (RunWorld, 2026-11-26): the coming one shows on a share
             // _Fade (0..1) of the pixels, the going one (_Fade -1..-2) on exactly the other pixels, so nothing pops
             float fade = IN.atlas.w;
-            if (fade < 0.999)
+            // A branch right in the runner's face goes on more and more of its pixels: no blurry green wall over the
+            // picture, and fewer pixels to draw (2026-12-23)
+            float close = TvIsPlant(floor(IN.atlas.z + 0.5)) ? saturate((distance(IN.worldPos, _WorldSpaceCameraPos) - 0.3) / 0.7) : 1.0;
+            if (min(fade, close) < 0.999)
             {
                 float4 clipPos = mul(UNITY_MATRIX_VP, float4(IN.worldPos, 1.0));
                 float2 px = floor((clipPos.xy / max(abs(clipPos.w), 1e-5) * 0.5 + 0.5) * _ScreenParams.xy);
                 float dither = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
                 clip(fade >= 0 ? fade - dither : dither + fade + 1.0);
+                clip(close - dither);
             }
             float3 c = IN.color.rgb;
             #ifndef UNITY_COLORSPACE_GAMMA

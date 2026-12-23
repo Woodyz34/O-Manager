@@ -338,7 +338,7 @@ def spruce_twig(m, pts, tip_len=0.05, per_m=1700, nl=0.018, light=1.0, flat=0.45
     p, d = along(pts, t)
     dr = around(d, U(0.6, 1.15, n))
     dr[:, 2] = np.abs(dr[:, 2]) * 0.9 - 0.25 * flat        # most needles show on the upper side
-    fresh = np.clip((t * ln - (ln - tip_len)) / tip_len, 0, 1)[:, None]
+    fresh = np.clip((t * ln - (ln - tip_len)) / tip_len, 0, 1)[:, None] * (0.8 if n % 7 == 0 else 0.15 + 0.05 * (n % 5))     # (all of them light looked like small leaves, 2026-12-23)
     c0 = shades('#22391f', '#34502a', n) * light
     c1 = shades('#3a5a30', '#52733c', n) * light
     f0, f1 = shades('#55782f', '#6a8f3a', n) * light, shades('#7ea04a', '#98b85c', n) * light
@@ -379,7 +379,7 @@ def spruce_spray():
     m = Model()
     spruce_branch(m)
     c, a = picture(m, -0.5, 0.5, -0.01, 0.99)
-    return finish(c, a, 2.3)
+    return finish(c, a, 2.7)
 
 
 def spruce_hang():
@@ -399,7 +399,7 @@ def spruce_hang():
             q, dq = along(tw, U(0.1, 0.85))
             spruce_twig(m, curve(q, dq + np.array([U(-0.7, 0.7), 0, U(-0.5, 0.5)]), U(0.04, 0.13), 4, 0.05), 0.03, flat=0)
     c, a = picture(m, -0.5, 0.5, -0.02, 0.98)
-    return finish(c, a, 2.4)
+    return finish(c, a, 2.8)
 
 
 def pine_needles():
