@@ -678,7 +678,7 @@ public partial class RunSession
         NetworkPlayer local = NetworkPlayer.Local;
         int seed = local != null && local.Object != null ? local.Object.StateAuthority.PlayerId * 7919 + 13 : 13;
         Color32 c = ColourOf(local, 0);
-        return TvHuman.RunnerLook(new System.Random(seed), new TvColor(c.r, c.g, c.b), 2, null);
+        return TvHuman.RunnerLook(new System.Random(seed), new TvColor(c.r, c.g, c.b), null);
     }
 
     static Color Col(TvColor c) => new Color32(c.r, c.g, c.b, 255);
