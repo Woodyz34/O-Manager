@@ -87,6 +87,7 @@ public class TvWorldView : MonoBehaviour
         if (atlas == null) atlas = Resources.Load<Texture2D>("Textures/TvForestAtlas");
         var material = new Material(atlasShader != null ? atlasShader : Shader.Find("Legacy Shaders/Transparent/Cutout/Diffuse"));
         material.mainTexture = atlas;
+        if (ForestFloor() != null) material.SetTexture("_FloorTex", ForestFloor());     // (the moss on the stones)
         material.SetFloat("_Tiles", TvAtlas.PerSide);
         material.SetFloat("_Pad", TvAtlas.Padding);
         material.SetFloat("_Cutoff", 0.5f);

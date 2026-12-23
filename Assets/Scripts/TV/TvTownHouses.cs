@@ -398,6 +398,7 @@ public partial class TvWorldBuilder
                         foreach (var sg in ring)
                             if (sg.other == 0) world.AddWall(sg.ax, sg.az, sg.bx, sg.bz);
             }
+            if (!input.chunkDetail) HouseBeds(o);
             townPlaced.Add((o.cx, o.cz, 0f, -1));
         }
     }

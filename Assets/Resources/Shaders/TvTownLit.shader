@@ -396,6 +396,42 @@ Shader "O-Manager/TvTownLit"
                 else c *= tex.rgb;
                 // big soft patches of weather, so no wall shows the picture's repeat
                 c *= 0.90 + 0.2 * TvNoise(wp * 0.45 + seed);
+                // Years of weather on a house's wall (2026-12-23: they looked painted yesterday). How much is the house's own.
+                UNITY_BRANCH
+                if (style > -0.5)
+                {
+                    float age = TvHash(float3(seed, 21.0, 4.0)), up = at.y * size.y;
+                    float side = dot(wp.xz, normalize(float2(-n.z, n.x)));
+                    // rain runs down it in faint stripes, some of them pale
+                    float run = TvNoiseAA(float3(side * 2.6, wp.y * 0.16, seed), fw * 2.6) * 0.65 + TvNoiseAA(float3(side * 9.0, wp.y * 0.35, seed + 8.0), fw * 9.0) * 0.35;
+                    c *= 1.0 + (run - 0.55) * (0.16 + 0.26 * age);
+                    if (mat > 1.5 && mat < 3.5)
+                    {
+                        // boards: the paint has faded differently on each, and gone chalky in the sun
+                        float board = mat < 2.5 ? TvNoiseAA(float3(side * 8.5, wp.y * 0.12, seed + 3.0), fw * 8.5) : TvNoiseAA(float3(side * 0.12, wp.y * 8.5, seed + 3.0), fw * 8.5);
+                        c *= 0.90 + 0.20 * board;
+                        float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+                        c = lerp(c, float3(l, l, l) * 1.15, 0.16 * age);
+                    }
+                    else if (mat < 0.5 && age > 0.35)
+                    {
+                        // plaster: flaked off low down in places, the older coat grey-brown under it, its edge a shade lighter
+                        float flake = TvNoise(wp * 1.15 + seed) * 0.62 + TvNoise(wp * 5.3 + seed) * 0.28 + TvNoise(wp * 17.0) * 0.10;
+                        float line_ = 0.685 + 0.10 * saturate(up * 0.45), off = smoothstep(line_, line_ + 0.012 + fw * 0.4, flake);
+                        c = lerp(c * (1.0 + 0.10 * smoothstep(line_ - 0.03, line_, flake)), float3(0.26, 0.225, 0.185) * (0.75 + 0.5 * tex.a), off);
+                        UNITY_BRANCH
+                        if (off > 0.5 && near > 0.0)
+                        {
+                            // the plaster's thickness: its edge above throws a narrow shadow into the hole
+                            float3 hp = wp + float3(0.0, 0.016, 0.0);
+                            float over = TvNoise(hp * 1.15 + seed) * 0.62 + TvNoise(hp * 5.3 + seed) * 0.28 + TvNoise(hp * 17.0) * 0.10;
+                            c *= 1.0 - 0.5 * near * (1.0 - smoothstep(line_ - 0.004, line_ + 0.012, over));
+                        }
+                    }
+                    // splashes from the street, and green where it never dries
+                    float foot = saturate(1.0 - up / (0.55 + 0.9 * run));
+                    c = lerp(c, c * lerp(float3(0.60, 0.56, 0.50), float3(0.52, 0.60, 0.42), saturate(age * 2.0 - 1.1)), foot * foot * 0.85);
+                }
                 float bump = _BumpFar > 0.5 ? _Bump * saturate(1.0 - IN.tvDepth / _BumpFar) : 0.0;
                 UNITY_BRANCH
                 if (bump > 0.0)

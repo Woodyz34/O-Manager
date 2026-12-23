@@ -396,6 +396,7 @@ public class RunWorld : MonoBehaviour
         TvWorldView.SharpBark(atlasMaterial, quality >= 2);
         atlasMaterial.SetFloat("_BumpFar", look.reliefFar);
         groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
+        groundMaterial.SetFloat("_Lawn", data.town != null ? 1f : 0f);
         surfaceGrain = atlasMaterial.GetFloat("_Surface");
         if (quality == 0) atlasMaterial.SetFloat("_Surface", 0f);
         if (data.town != null)
@@ -1851,6 +1852,7 @@ public class RunWorld : MonoBehaviour
         input.chunkDetail = true;
         Piece owner = p.parent ?? p;
         input.baseSolids = owner.world.solids;
+        input.stoneMoss = owner.world.stoneMoss;
         int radius = Half;
         if (p.parent != null)
         {
@@ -1866,6 +1868,8 @@ public class RunWorld : MonoBehaviour
                 near.Add(new TvSolid { x = x, z = z, r = t.r });
             }
             input.baseSolids = near;
+            input.stoneMossX = sx;
+            input.stoneMossZ = sz;
         }
         input.undergrowthShare = look.undergrowth;
         RunTufts copies = tufts;

@@ -193,7 +193,8 @@ public partial class TvWorldBuilder
 
     // Town ground where no plant, moss cushion or litter belongs (2026-11-25, Anders: bushes on the stairs and on the
     // asphalt): stairs, bridge decks, tunnels, basins and paving
-    bool TownBare(float x, float z)
+    // (edge: how near the paving's drawn edge something may stand)
+    bool TownBare(float x, float z, float edge = 0.25f)
     {
         if (input.town == null) return false;
         TownLines();
@@ -201,7 +202,24 @@ public partial class TvWorldBuilder
         if (TownLineDist(x, z, 1) < 3f || TownLineDist(x, z, 2) < 3f) return true;
         if (OnSunkWay(x, z, 0.5f)) return true;
         if (InPool(x, z, 1f) != null) return true;
-        return PavedWeight(x, z) > 0.3f;
+        return PavedSide(x, z) > -edge;
+    }
+
+    float[] pavedSide;                  // PavedSide at the ground's corners, worked out as they are asked for (NaN: not yet)
+
+    // How far inside the paving a place is, by the edge that is drawn (Ground's paveLevel; metres, below 0 outside)
+    float PavedSide(float x, float z)
+    {
+        int i = Math.Max(0, Math.Min(N - 2, (int)Math.Floor(x) + R)), j = Math.Max(0, Math.Min(N - 2, (int)Math.Floor(z) + R));
+        float fx = Math.Max(0f, Math.Min(1f, x + R - i)), fz = Math.Max(0f, Math.Min(1f, z + R - j));
+        if (pavedSide == null) { pavedSide = new float[N * N]; for (int k = 0; k < pavedSide.Length; k++) pavedSide[k] = float.NaN; }
+        float At(int k)
+        {
+            if (float.IsNaN(pavedSide[k])) pavedSide[k] = pDist != null && pDist[k] < EdgeReach ? pLvl[k] : (PavedWeight(k % N - R, k / N - R) - 0.42f) * 2.5f;
+            return pavedSide[k];
+        }
+        int a = j * N + i;
+        return (At(a) * (1f - fx) + At(a + 1) * fx) * (1f - fz) + (At(a + N) * (1f - fx) + At(a + N + 1) * fx) * fz;
     }
 
     // Inside the outline of a canopy (a roof on posts, or a passage under a house)
@@ -3395,7 +3413,7 @@ public partial class TvWorldBuilder
 
     static readonly ConcurrentDictionary<int, TvShape> townShapes = new ConcurrentDictionary<int, TvShape>();
 
-    enum Thing { Lamp, Bench, Bin, Tree, Car, Bike, Cafe, Planter, Pots, Sitter, Bollard, OldLamp }
+    enum Thing { Lamp, Bench, Bin, Tree, Car, Bike, Cafe, Planter, Pots, Sitter, Bollard, OldLamp, TreePit }
 
     // A street thing: a copy (RunThings) when the run-yourself world asked for them, else into the "Town things" mesh
     void TownThing(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw)
@@ -3520,6 +3538,7 @@ public partial class TvWorldBuilder
                     TvShape sitter = TvCityShapes.Person(r, TvCityShapes.Pose.Sit, look);
                     sitter.far = TvCityShapes.Figure(r, look, false, TvCityShapes.Animate(TvCityShapes.Act.Sit, 0, look), 0);
                     return sitter;
+                case Thing.TreePit: return TvCityShapes.TreePit(r, look);
                 case Thing.Bollard: return TvCityShapes.Bollard(r);
                 default: return TvCityShapes.StreetLamp(r, -1);
             }
@@ -3719,6 +3738,20 @@ public partial class TvWorldBuilder
                     if (Old || beechNear == null) TownThing(Shape(Thing.Tree, look % 4, style), x, y, z, 1f, 1f, 1f, h2 * 6.28f);
                     else if (look % 4 == 2) TownThing(StreetTree(birchNear, birchFar, (int)(h2 * 97f)), x, y, z, 0.62f, 0.62f, 0.62f, h2 * 6.28f);
                     else TownThing(StreetTree(beechNear, beechFar, (int)(h2 * 97f)), x, y, z, 0.5f, 0.52f, 0.5f, h2 * 6.28f);
+                    if (!Old && beechNear != null && !input.snow)
+                    {
+                        // Its bed in the paving, set along the street's edge; level, so not where the street is steep
+                        float low = float.MaxValue, high = float.MinValue, ca = (float)Math.Cos(alongEdge), sa = (float)Math.Sin(alongEdge);
+                        bool paved = true;
+                        for (int c = 0; c < 4; c++)
+                        {
+                            float a = c % 2 == 0 ? -1f : 1f, b = c < 2 ? -1f : 1f, px = x + a * ca + b * sa, pz = z - a * sa + b * ca, py = H(px, pz);
+                            low = Math.Min(low, py);
+                            high = Math.Max(high, py);
+                            paved &= Street(px, pz);
+                        }
+                        if (paved && high - low < 0.12f) TownThing(Shape(Thing.TreePit, look % 12, style), x, high, z, 1f, 1f, 1f, alongEdge);
+                    }
                     world.solids.Add(new TvSolid { x = x, z = z, r = 0.3f });
                     Mark(x, z, 1.5f, 7);
                     continue;
@@ -3739,6 +3772,7 @@ public partial class TvWorldBuilder
                 }
             }
         }
+        GardenThings();
     }
 
     bool NearFlag(float x, float z, float gap)
@@ -4629,6 +4663,14 @@ public partial class TvWorldBuilder
     // corner's alpha: the shader (TvVertexLit _Paving) lays the pavement, its kerb and the gutter by it
     void HouseDistances()
     {
+        const float Walk = 1.6f, Lane = 5.6f;      // (under the shader's own pavement width, 1.9 m)
+        float ToWall(in HouseSeg w, float x, float z, out float dx, out float dz)
+        {
+            float ex = w.bx - w.ax, ez = w.bz - w.az, l2 = ex * ex + ez * ez;
+            float t = l2 < 1e-6f ? 0f : Math.Max(0f, Math.Min(1f, ((x - w.ax) * ex + (z - w.az) * ez) / l2));
+            dx = w.ax + ex * t - x; dz = w.az + ez * t - z;
+            return (float)Math.Sqrt(dx * dx + dz * dz);
+        }
         const float Cell = 8f;
         var near = new Dictionary<long, List<int>>();
         long Key(int i, int j) => ((long)i << 32) ^ (uint)j;
@@ -4648,13 +4690,23 @@ public partial class TvWorldBuilder
         var ranks = new List<float>(count);
         for (int v = 0; v < count; v++)
         {
-            float x = pavedMesh.positions[v * 3], z = pavedMesh.positions[v * 3 + 2], best = PavementReach;
+            float x = pavedMesh.positions[v * 3], z = pavedMesh.positions[v * 3 + 2], best = PavementReach, toX = 0f, toZ = 0f;
             if (near.TryGetValue(Key((int)Math.Floor(x / Cell), (int)Math.Floor(z / Cell)), out var list))
+            {
                 foreach (int s in list)
                 {
-                    HouseSeg w = streetWalls[s];
-                    best = Math.Min(best, DistSeg(x, z, w.ax, w.az, w.bx, w.bz, out _, out _));
+                    float d = ToWall(streetWalls[s], x, z, out float dx, out float dz);
+                    if (d < best) { best = d; toX = dx; toZ = dz; }
                 }
+                // A lane between two houses is paved right across: the kerbs of its two pavements ran into each other down
+                // its middle in a zigzag (2026-12-23)
+                if (best > Walk && best < Lane / 2f)
+                    foreach (int s in list)
+                    {
+                        float d = ToWall(streetWalls[s], x, z, out float dx, out float dz);
+                        if (d + best < Lane && dx * toX + dz * toZ < -0.6f * d * best) { best = Walk; break; }
+                    }
+            }
             ranks.Add(best / PavementReach);
         }
         pavedMesh.ranks = ranks;

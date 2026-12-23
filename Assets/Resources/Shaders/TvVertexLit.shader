@@ -24,6 +24,7 @@ Shader "O-Manager/TvVertexLit"
         _Fade ("Cross-fade (1 = shown)", Float) = 1
         _DayAlways ("Lit as by day even at night (the hand holding the map)", Float) = 0
         _Paving ("Town paving: 0 none, 1 asphalt with pavements, 2 the old stone town's cobbles", Float) = 0
+        _Lawn ("Green ground is mown lawn (towns)", Range(0,1)) = 0
         _PaveTex ("Town atlas (slabs, setts)", 2D) = "white" {}
         _Snow ("Snow cover (run-yourself Snow)", Range(0,1)) = 0
     }
@@ -59,6 +60,7 @@ Shader "O-Manager/TvVertexLit"
         float _Fade;
         half _DayAlways;
         half _Snow;
+        half _Lawn;
         half _Paving;
         sampler2D _PaveTex;
 
@@ -173,7 +175,27 @@ Shader "O-Manager/TvVertexLit"
             UNITY_BRANCH
             if (walk + kerb < 0.999)
             {
-                // The asphalt: mended patches a shade apart with a dark tar seam round them, and a manhole here and there
+                // The asphalt (2026-12-23: it was one even grey): worn pale where it is driven and trodden, darker and coarser
+                // where it is not, stains of oil and old rain, the stones in it close by; laid in lanes with a seam between
+                // them; mended patches a shade apart with a dark tar seam round them, and a manhole here and there
+                float wear = TvNoise(float3(g * 0.21, 4.0)), blot = TvNoise(float3(g * 0.9, 12.0)), fine = TvNoiseAA(float3(g * 6.5, 21.0), w * 6.5);
+                road *= 0.80 + 0.30 * smoothstep(0.25, 0.75, wear * 0.6 + blot * 0.25 + fine * 0.15);
+                road *= lerp(float3(1.0, 1.0, 1.0), float3(1.05, 1.0, 0.92), smoothstep(0.45, 0.8, TvNoise(float3(g * 0.13, 40.0))));
+                // (oil, and gum trodden flat: small dark spots in some places)
+                float oil = smoothstep(0.70, 0.80, TvNoise(float3(g * 1.3, 55.0)) * 0.75 + fine * 0.25) * step(0.45, wear);
+                road *= 1.0 - 0.30 * oil;
+                UNITY_BRANCH
+                if (w < 0.02)
+                {
+                    float stone = TvNoiseAA(float3(g * 85.0, 3.0), w * 85.0), pit = TvNoiseAA(float3(g * 38.0, 8.0), w * 38.0);
+                    road *= 1.0 + (stone - 0.5) * 0.40 + (pit - 0.5) * 0.28;
+                }
+                // the seams between the lanes it was laid in, 3.6 m wide, a little wavy, gone in places
+                float2 lane = float2(g.x * 0.743 + g.y * 0.669, g.y * 0.743 - g.x * 0.669);
+                float along = lane.x + (TvNoise(float3(lane.y * 0.4, 1.0, 6.0)) - 0.5) * 0.12;
+                float seam = (frac(along / 3.6) - 0.5) * 3.6;
+                road *= 1.0 - 0.30 * TvBetween(seam, -0.012, 0.012, w) * step(0.42, TvNoise(float3(lane * 0.17, 30.0)));
+                road *= 0.97 + 0.06 * TvHash(float3(floor(along / 3.6), 5.0, 2.0));
                 float2 cell = floor(g / 9.0);
                 float h2 = TvHash(float3(cell, 7.0));
                 float2 at = g - (cell + 0.5) * 9.0;
@@ -201,8 +223,13 @@ Shader "O-Manager/TvVertexLit"
                 UNITY_BRANCH
                 if (w < 0.025)
                 {
-                    float crack = abs(TvNoise(float3(g * 0.55, 2.0)) - 0.5 + (TvNoise(float3(g * 4.0, 5.0)) - 0.5) * 0.05);
-                    road *= 1.0 - 0.35 * saturate(1.0 - crack / max(0.004, w * 0.35)) * saturate(1.0 - w * 40.0) * step(0.55, TvNoise(float3(g * 0.12, 9.0)));
+                    float jag = (TvNoise(float3(g * 4.0, 5.0)) - 0.5) * 0.07 + (TvNoise(float3(g * 15.0, 7.0)) - 0.5) * 0.02;
+                    float crack = abs(TvNoise(float3(g * 0.55, 2.0)) - 0.5 + jag), tired = TvNoise(float3(g * 0.12, 9.0));
+                    // (where it is tired the cracks meet in a net)
+                    float net = min(abs(TvNoise(float3(g * 2.1, 14.0)) - 0.5 + jag), abs(TvNoise(float3(g * 2.4, 25.0)) - 0.5 + jag));
+                    float shown = saturate(1.0 - w * 40.0);
+                    road *= 1.0 - 0.45 * saturate(1.0 - crack / max(0.005, w * 0.4)) * shown * step(0.50, tired);
+                    road *= 1.0 - 0.40 * saturate(1.0 - net / max(0.014, w * 1.4)) * shown * smoothstep(0.66, 0.74, tired);
                 }
                 road *= 1.0 - 0.14 * TvBetween(house, Walk + 0.16, Walk + 0.55, dw);
             }
@@ -216,6 +243,26 @@ Shader "O-Manager/TvVertexLit"
                 c = lerp(c, stone, kerb);
             }
             return c * foot * (0.93 + 0.14 * TvNoise(wp * 0.35));
+        }
+
+        // A town's mown lawn (2026-12-23): fine blades lying every way close by, and over it patches of clover, darker and
+        // bluer, and of dry straw-coloured grass
+        float3 TvLawn (float3 c, float3 wp, float depth, float w)
+        {
+            float a = TvNoise(wp * 0.71 + 60.0), b = TvNoise(wp * 2.3 + 14.0);
+            c *= lerp(float3(1.0, 1.0, 1.0), float3(1.24, 1.08, 0.78), smoothstep(0.50, 0.85, a * 0.7 + b * 0.3) * 0.8);
+            c *= lerp(float3(1.0, 1.0, 1.0), float3(0.70, 0.86, 0.80), smoothstep(0.58, 0.70, TvNoise(wp * 1.1 + 33.0) * 0.6 + b * 0.4) * 0.7);
+            UNITY_BRANCH
+            if (depth < 16.0)
+            {
+                float2 g = wp.xz + (float2(b, TvNoise(wp * 5.0 + 3.0)) - 0.5) * 0.16;
+                float n1 = TvNoiseAA(float3((g.x * 0.92 + g.y * 0.39) * 95.0, 1.5, (g.y * 0.92 - g.x * 0.39) * 13.0), w * 45.0);
+                float n2 = TvNoiseAA(float3((g.x * 0.17 + g.y * 0.985) * 88.0, 9.5, (g.y * 0.17 - g.x * 0.985) * 12.0), w * 45.0);
+                float n3 = TvNoiseAA(float3((g.x * -0.64 + g.y * 0.77) * 105.0, 17.5, (g.y * -0.64 - g.x * 0.77) * 14.0), w * 45.0);
+                float h = max(n1, max(n2, n3));
+                c *= lerp(1.0, 0.18 + 1.25 * h, 0.9 * saturate(1.6 - depth * 0.1));
+            }
+            return c;
         }
 
         // The ground of a bog (2026-12-23, Anders: "även mosse ska se mer verklig ut"): a carpet of bog moss in yellow-green,
@@ -286,7 +333,14 @@ Shader "O-Manager/TvVertexLit"
             if (_Floor > 0.001)
             {
                 half4 bed = tex2D(_FloorTex, g * 0.4) * 2.2;
-                c *= lerp((half3)1.0, lerp(bed.rgb, bed.aaa, mossy), _Floor * level);
+                // (moss a few metres off ran together to smooth green paint, 2026-12-23: its shoots with more shade between
+                // them, and the same picture once more, turned and three times as large, as tufts and hollows that last further)
+                half tufts = tex2D(_FloorTex, float2(g.x * 0.119 + g.y * 0.067, g.y * 0.119 - g.x * 0.067) + 0.37).a * 2.2;
+                half shoots = max(0.18, 1.0 + (bed.a - 1.0) * 1.5) * max(0.35, 1.0 + (tufts - 1.0) * 1.1);
+                // (lawns and pastures, lighter green than any moss, are grass: that picture only faintly)
+                shoots = lerp(shoots, 0.85 + 0.15 * bed.a, saturate((IN.color.g - 0.455) * 40.0) * 0.75);
+                half3 moss = shoots * lerp(half3(0.90, 0.97, 0.95), half3(1.16, 1.06, 0.92), saturate(tufts - 0.5));
+                c *= lerp((half3)1.0, lerp(bed.rgb, moss, mossy), _Floor * level);
             }
             // The floor is not flat as a carpet (2026-12-22): cushions of moss and grass that catch the light on one side
             // and are darker down between them, near the runner. Green ground most, paths and bare earth less.
@@ -299,6 +353,13 @@ Shader "O-Manager/TvVertexLit"
                 bog = smoothstep(0.25, 0.60, bog + (TvNoise(IN.worldPos * 1.3 + 3.0) - 0.5) * 0.45);
                 c = TvBog(c, IN.worldPos, bog, IN.tvDepth, gx, gy, wet);
                 mossy = max(mossy, bog);
+            }
+            UNITY_BRANCH
+            if (_Lawn > 0.5)
+            {
+                // (olive too, but not the brown of bare earth)
+                half green = saturate((IN.color.g - IN.color.r) * 20.0 + 0.5) * saturate((IN.color.g - IN.color.b) * 8.0) * level;
+                if (green > 0.02) c = lerp(c, TvLawn(c, IN.worldPos, IN.tvDepth, max(length(gx), length(gy))), green);
             }
             half relief = _ReliefFar > 0.5 ? _Floor * level * saturate(1.6 - IN.tvDepth * 1.6 / _ReliefFar) : 0.0;
             UNITY_BRANCH
