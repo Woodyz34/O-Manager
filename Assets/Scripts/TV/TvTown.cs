@@ -354,6 +354,28 @@ public partial class TvTown
     // (2026-11-24, Anders: a straight house front on the map was a zigzag of the 2 m cells in 3D)
     public readonly List<float[]> houseEdges = new List<float[]>();
 
+    // The box round each of the house edges (min x, min z, max x, max z), worked out the first time it is asked for
+    volatile float[] houseEdgeBoxes;
+    public float[] HouseEdgeBoxes()
+    {
+        float[] boxes = houseEdgeBoxes;
+        if (boxes != null && boxes.Length == houseEdges.Count * 4) return boxes;
+        boxes = new float[houseEdges.Count * 4];
+        for (int k = 0; k < houseEdges.Count; k++)
+        {
+            float x0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, z1 = float.MinValue;
+            float[] xy = houseEdges[k];
+            for (int i = 0; i + 1 < xy.Length; i += 2)
+            {
+                x0 = Math.Min(x0, xy[i]); x1 = Math.Max(x1, xy[i]);
+                z0 = Math.Min(z0, xy[i + 1]); z1 = Math.Max(z1, xy[i + 1]);
+            }
+            boxes[4 * k] = x0; boxes[4 * k + 1] = z0; boxes[4 * k + 2] = x1; boxes[4 * k + 3] = z1;
+        }
+        houseEdgeBoxes = boxes;
+        return boxes;
+    }
+
     static TvBridges.PathLine Path(float[] xy, string name)
     {
         string n = name.ToLowerInvariant();
