@@ -113,9 +113,7 @@ public partial class TvWorldBuilder
         if (count < 1 && !hall && len >= 1.9f) count = 1;   // a short wall gets its one window, no blank front
         if (count < 1)
         {
-            PaintOn(tile);
-            WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, w.nx, w.nz, foot, top, wall);
-            PaintOff();
+            PlainPanel(m, w, 0f, len, foot, top, wall, tile, own);
             if (detail > 0) Cornice(m, o, w, detail);
             return;
         }
@@ -137,9 +135,7 @@ public partial class TvWorldBuilder
             while (to < count && Sort(to) == sort) to++;
             if (sort == 2)
             {
-                PaintOn(tile);
-                WallQuad(m, sg.ax + w.ux * step * k, sg.az + w.uz * step * k, sg.ax + w.ux * step * to, sg.az + w.uz * step * to, w.nx, w.nz, foot, first, wall);
-                PaintOff();
+                PlainPanel(m, w, step * k, step * to, foot, first, wall, tile, own);
                 Door(m, o, w, step * (k + 0.5f), foot, step, detail, street, tile, win.frame, own);
             }
             else
@@ -211,6 +207,11 @@ public partial class TvWorldBuilder
             if (street) Pipe(m, o, w, 0.3f, eaves, top - down - 0.1f, detail);
         }
     }
+
+    // Wall without a window, its picture and its weather running on from the panels beside it (2026-12-23: the boards round
+    // a door did not meet the wall's). To the shader it is a strip at the very side of a wide window step, away from the window
+    static void PlainPanel(TvMesh m, in Wall w, float u0, float u1, float y0, float y1, TvColor c, int tile, int own) =>
+        Panel(m, w, u0, u1, y0, y1, 0f, c, TvTownAtlas.Panel(tile, TvTownAtlas.VillaWindow, TvTownAtlas.White, own), TvTownAtlas.Measure(10f, Math.Min(6f, y1 - y0)), 0.01f, 0.012f, 0f, 1f);
 
     static readonly TvColor Zinc = TvColor.Hex("#7d8386");
 

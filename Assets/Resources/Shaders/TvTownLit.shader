@@ -419,6 +419,14 @@ Shader "O-Manager/TvTownLit"
                         float flake = TvNoise(wp * 1.15 + seed) * 0.62 + TvNoise(wp * 5.3 + seed) * 0.28 + TvNoise(wp * 17.0) * 0.10;
                         float line_ = 0.685 + 0.10 * saturate(up * 0.45), off = smoothstep(line_, line_ + 0.012 + fw * 0.4, flake);
                         c = lerp(c * (1.0 + 0.10 * smoothstep(line_ - 0.03, line_, flake)), float3(0.26, 0.225, 0.185) * (0.75 + 0.5 * tex.a), off);
+                        UNITY_BRANCH
+                        if (off > 0.5 && near > 0.0)
+                        {
+                            // the plaster's thickness: its edge above throws a narrow shadow into the hole
+                            float3 hp = wp + float3(0.0, 0.016, 0.0);
+                            float over = TvNoise(hp * 1.15 + seed) * 0.62 + TvNoise(hp * 5.3 + seed) * 0.28 + TvNoise(hp * 17.0) * 0.10;
+                            c *= 1.0 - 0.5 * near * (1.0 - smoothstep(line_ - 0.004, line_ + 0.012, over));
+                        }
                     }
                     // splashes from the street, and green where it never dries
                     float foot = saturate(1.0 - up / (0.55 + 0.9 * run));

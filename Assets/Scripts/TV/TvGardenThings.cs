@@ -46,17 +46,17 @@ public static partial class TvCityShapes
             b.Box(-Half, -0.3f, 0f, Half, 0.05f, Deep, GEarth.Shade(look % 2 == 0 ? 1f : 0.85f));
             int edge = look % 3;
             if (edge == 0)
-                for (int i = 0; i < (far ? 1 : 7); i++)
+                for (int i = 0; i < (far ? 1 : 5); i++)
                 {
-                    float w = far ? 2f * Half : 2f * Half / 7f, x = -Half + w * i;
+                    float w = far ? 2f * Half : 2f * Half / 5f, x = -Half + w * i;
                     b.Box(x + 0.008f, -0.3f, Deep, x + w - 0.008f, 0.08f + (far ? 0f : r.Range(-0.02f, 0.03f)), Deep + r.Range(0.10f, 0.15f), TvColor.Hex("#938f88").Shade(r.Range(0.78f, 1.12f)));
                 }
             else if (edge == 1) b.Box(-Half, -0.3f, Deep, Half, 0.12f, Deep + 0.035f, GTimber.Shade(0.8f));
             TvColor one = Blooms[look % Blooms.Length], two = Blooms[(look * 3 + 1) % Blooms.Length];
             for (int i = 0; i < (far ? 2 : 3); i++)
-                FlowerBush(b, r, -0.5f + i * (far ? 1f : 0.5f) + r.Range(-0.08f, 0.08f), 0.03f, r.Range(0.20f, 0.28f), r.Range(0.17f, 0.25f), r.Range(0.45f, 0.95f), one, far ? 3 : 6 + look % 4);
+                FlowerBush(b, r, -0.5f + i * (far ? 1f : 0.5f) + r.Range(-0.08f, 0.08f), 0.03f, r.Range(0.20f, 0.28f), r.Range(0.17f, 0.25f), r.Range(0.45f, 0.95f), one, far ? 3 : 4 + look % 2);
             for (int i = 0; i < (far ? 2 : 5); i++)
-                FlowerBush(b, r, -0.6f + i * (far ? 1.2f : 0.3f) + r.Range(-0.06f, 0.06f), 0.03f, r.Range(0.44f, 0.54f), r.Range(0.09f, 0.13f), r.Range(0.13f, 0.24f), i % 2 == 0 ? two : one, far ? 0 : 4);
+                FlowerBush(b, r, -0.6f + i * (far ? 1.2f : 0.3f) + r.Range(-0.06f, 0.06f), 0.03f, r.Range(0.44f, 0.54f), r.Range(0.09f, 0.13f), r.Range(0.13f, 0.24f), i % 2 == 0 ? two : one, far ? 0 : 2);
             return b.Done();
         }
         TvShape shape = Make(false);
@@ -64,7 +64,8 @@ public static partial class TvCityShapes
         return shape;
     }
 
-    // The plants and stones along a garden's edge: 1 a shrub, 2 a flowering plant, 3 a big stone, 5 a thuja
+    // The plants and stones along a garden's edge: 1 a shrub, 2 a flowering plant, 3 a big stone, 5 a thuja, 6 a shrub
+    // in winter, its twigs bare
     public static TvShape GardenPlant(int seed, int what, int look)
     {
         TvShape Make(bool far)
@@ -85,14 +86,24 @@ public static partial class TvCityShapes
                         float a = i * 1.2566f + r.Range(-0.3f, 0.3f), d = r.Range(0.2f, 0.32f);
                         b.Star((float)Math.Cos(a) * d, -0.04f, (float)Math.Sin(a) * d, 2, r.Range(0.5f, 0.7f), r.Range(0.5f, 0.8f), 0.3f, tile, low, top.Shade(r.Range(0.85f, 1f)), r.Value() * 3f, 0.05f);
                     }
-                    if (look % 2 == 0) FlowerBush(b, r, 0f, 0.05f, 0f, 0.42f, 0.78f, bloom, far ? 5 : 16);
+                    if (look % 2 == 0) FlowerBush(b, r, 0f, 0.05f, 0f, 0.42f, 0.78f, bloom, far ? 4 : 11);
                     break;
                 }
                 case 2:
-                    FlowerBush(b, r, 0f, 0f, 0f, r.Range(0.18f, 0.25f), r.Range(0.28f, 0.5f), bloom, far ? 3 : 10);
+                    FlowerBush(b, r, 0f, 0f, 0f, r.Range(0.18f, 0.25f), r.Range(0.28f, 0.5f), bloom, far ? 3 : 7);
                     break;
                 case 3:
-                    b.Rock(r.Range(0.4f, 0.56f), r.Range(0.28f, 0.42f), r.Range(0.34f, 0.46f), 0.12f, far ? 0 : 1, 5 + look % 4, 0.3f, TvColor.Hex(look % 2 == 0 ? "#a5a29b" : "#97938c"), TvColor.Hex("#667a3a"), 0.08f, 0.15f, -0.35f, true, !far);
+                    b.Rock(r.Range(0.4f, 0.56f), r.Range(0.28f, 0.42f), r.Range(0.34f, 0.46f), 0.12f, far ? 0 : 1, 5 + look % 4, 0.3f, TvColor.Hex(look % 2 == 0 ? "#a5a29b" : "#97938c"), TvColor.Hex("#667a3a"), 0.08f, 0.15f, -0.35f, true);
+                    break;
+                case 6:
+                    for (int i = 0; i < (far ? 4 : 11); i++)
+                    {
+                        float a = i * 2.4f, d = 0.1f + 0.42f * (float)Math.Sqrt((i + 0.5f) / 11f), h = r.Range(0.55f, 0.95f) - d * 0.4f, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a);
+                        TvColor twig = TvColor.Hex(look % 3 == 0 ? "#6e3a2e" : "#5d4c3b").Shade(r.Range(0.8f, 1.2f));
+                        b.Limb(ca * 0.05f, -0.05f, sa * 0.05f, ca * d * 0.6f, h * 0.55f, sa * d * 0.6f, 0.012f, 0.008f, 3, twig);
+                        b.Limb(ca * d * 0.6f, h * 0.55f, sa * d * 0.6f, ca * d, h, sa * d, 0.008f, 0.003f, 3, twig);
+                        if (!far) b.Limb(ca * d * 0.6f, h * 0.55f, sa * d * 0.6f, (float)Math.Cos(a + 0.7f) * d, h * 0.9f, (float)Math.Sin(a + 0.7f) * d, 0.007f, 0.003f, 3, twig);
+                    }
                     break;
                 default:
                     // a thuja: narrow, thick, a little uneven

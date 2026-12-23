@@ -444,7 +444,12 @@ public partial class TvWorldBuilder
     // off (2026-12-23: they were green balls and grey blocks)
     void YardThing(int what, int look, float x, float y, float z, float s, float yaw)
     {
-        if (what == 2 && input.snow) return;      // (no flowers in the snow)
+        if (input.snow)
+        {
+            // (the flowers are under the snow, the shrubs bare)
+            if (what == 2) return;
+            if (what == 1) what = 6;
+        }
         look = (look % 12 + 12) % 12;
         TownThing(gardenShapes.GetOrAdd(8192 + what * 16 + look, k => TvCityShapes.GardenPlant(k * 13 + 1, (k - 8192) / 16, k % 16)), x, y, z, s, s, s, yaw);
     }
