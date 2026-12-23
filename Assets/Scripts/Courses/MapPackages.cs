@@ -116,6 +116,8 @@ public static class MapPackages
             byte[] bytes = Unpack(File.ReadAllBytes(source));
             return name == "grid.bytes" ? MapPack.RoundHeights(bytes) : bytes;
         }
+        // (not from an older pack of the map: Exists says no too)
+        if (Directory.Exists(MapPack.SourceFolder(id))) return null;
 #endif
         try { return MapPack.Read(MapPack.ReadyFile(id), name); }
         catch (Exception e)

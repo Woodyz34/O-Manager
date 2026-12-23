@@ -625,7 +625,8 @@ public class BearWatcher : MonoBehaviour
     {
         scaring = true;
         scaredAt[BearMode.Key(owner, slot)] = Time.time;
-        bool lost = agent.IsMissing;
+        // (hanging on to someone in a relay: the runner stops, then follows the leader's line again, if it still can)
+        bool lost = agent.IsMissing || (agent.packRunning != null && agent.packRunning.IsHanging);
         agent.modeHold = true;
         agent.currentSpeed = 0f;
         local.RPC_BearScare(owner, slot, (Vector2)bear);
