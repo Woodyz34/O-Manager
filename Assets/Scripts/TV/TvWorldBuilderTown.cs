@@ -3227,23 +3227,40 @@ public partial class TvWorldBuilder
     static readonly Dictionary<TvShape, int> copyIndex = new Dictionary<TvShape, int>();
 
     // The plainer copies of each: [0] from RunThings.PlainFrom on, [1] from FarFrom on; null: no plainer one, the level
-    // before goes on (2026-12-23: a sitting person of 3100 triangles was drawn whole a hundred metres away). Made on the
-    // building threads the first time a shape is laid out.
-    static readonly ConcurrentDictionary<TvShape, Lazy<TvShape[]>> copyPlain = new ConcurrentDictionary<TvShape, Lazy<TvShape[]>>();
+    // before goes on (2026-12-23: a sitting person of 3100 triangles was drawn whole a hundred metres away). Made one at a
+    // time in the background after a shape is first laid out, so no piece waits for them.
+    static readonly ConcurrentDictionary<TvShape, TvShape[]> copyPlain = new ConcurrentDictionary<TvShape, TvShape[]>();
+    static readonly TvShape[] notYet = new TvShape[2];
+    static System.Threading.Tasks.Task plainWork = System.Threading.Tasks.Task.CompletedTask;
     const float PlainError = 0.015f, FarError = 0.04f;      // metres the outline may move: less than a dot at those distances
 
-    public static TvShape CopyPlain(int index, int level)
+    // False while they are being made
+    public static bool CopyPlain(int index, out TvShape plain, out TvShape far)
     {
+        plain = far = null;
         TvShape shape = CopyShape(index);
-        if (shape == null) return null;
-        return PlainOf(shape).Value[level];
+        if (shape == null || !copyPlain.TryGetValue(shape, out TvShape[] made) || made == notYet) return false;
+        plain = made[0];
+        far = made[1];
+        return true;
     }
 
-    static Lazy<TvShape[]> PlainOf(TvShape shape) => copyPlain.GetOrAdd(shape, s => new Lazy<TvShape[]>(() =>
+    static void MakePlain(TvShape shape)
     {
-        TvShape plain = TvPlainer.Make(s, PlainError);
-        return new[] { plain, TvPlainer.Make(plain ?? s, FarError) };
-    }));
+        if (!copyPlain.TryAdd(shape, notYet)) return;
+        lock (notYet)
+            plainWork = plainWork.ContinueWith(_ =>
+            {
+                TvShape plain = null, far = null;
+                try
+                {
+                    plain = TvPlainer.Make(shape, PlainError);
+                    far = TvPlainer.Make(plain ?? shape, FarError);
+                }
+                catch (Exception) { }
+                copyPlain[shape] = new[] { plain, far };
+            }, System.Threading.Tasks.TaskScheduler.Default);
+    }
 
     // A tree along a street: further away the forest's own plainer ones
     TvShape StreetTree(TvShape[] near, TvShape[] far, int pick)
@@ -3259,15 +3276,14 @@ public partial class TvWorldBuilder
                 int at = Array.IndexOf(full, shape);
                 if (at >= 0 && plainer.Length == full.Length) mid = plainer[at];
             }
-            var made = new[] { mid, far != null && far.Length > 0 ? far[i % far.Length] : null };
-            copyPlain.TryAdd(shape, new Lazy<TvShape[]>(() => made));
+            copyPlain.TryAdd(shape, new[] { mid, far != null && far.Length > 0 ? far[i % far.Length] : null });
         }
         return shape;
     }
 
     public static int CopyIndex(TvShape shape)
     {
-        _ = PlainOf(shape).Value;
+        MakePlain(shape);
         lock (copyShapes)
         {
             if (!copyIndex.TryGetValue(shape, out int i))
