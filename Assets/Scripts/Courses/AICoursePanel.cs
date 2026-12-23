@@ -89,6 +89,7 @@ public class AICoursePanel : MonoBehaviour
     Button generateButton;
     Button useButton;
     CourseData generated;
+    CourseGenerator.Settings generatedWith;
     bool busy;
 
     public static void Open(Transform parent, Action<CourseData> onUse)
@@ -560,7 +561,7 @@ public class AICoursePanel : MonoBehaviour
         progressRow.gameObject.SetActive(true);
         await Awaitable.NextFrameAsync();
         await Awaitable.NextFrameAsync();
-        if (this == null) return;
+        if (this == null || !busy) return;   // closed or cancelled already
 
         MapGrid grid = MapGrid.Load(map.gridName); // Resources has to be used on the main thread
         CourseGenerator.Settings settings = new CourseGenerator.Settings
@@ -576,7 +577,16 @@ public class AICoursePanel : MonoBehaviour
         };
         progress = settings.progress;
         MapDefinition chosenMap = map;
-        CourseGenerator.Result result = await Task.Run(() => CourseGenerator.Generate(chosenMap, grid, settings));
+        CourseGenerator.Result result;
+        try
+        {
+            result = await Task.Run(() => CourseGenerator.Generate(chosenMap, grid, settings));
+        }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            result = new CourseGenerator.Result { error = "Something went wrong while the course was laid. Try again, or change the settings." };
+        }
         // Cancelled (the panel is already back to normal), or a newer course is being laid now
         if (this == null || settings.progress.Cancelled || progress != settings.progress) return;
 
@@ -593,6 +603,7 @@ public class AICoursePanel : MonoBehaviour
             return;
         }
         generated = result.course;
+        generatedWith = settings;
         preview.texture = CourseThumbnail.Get(generated);
         preview.enabled = preview.texture != null;
         resultText.text = $"<b>{generated.name}</b>\n{generated.controls.Count} controls  ·  {generated.LengthText()}  ·  legs {Mathf.RoundToInt(result.shortestLeg)} to {Mathf.RoundToInt(result.longestLeg)} m\nEvery control can be reached."
@@ -622,7 +633,7 @@ public class AICoursePanel : MonoBehaviour
     void Use()
     {
         if (generated == null) return;
-        LastSettings = new CourseGenerator.Settings { kind = kind, lengthKm = lengthKm, controls = controls, barriers = barriers && kind == CourseGenerator.Kind.Sprint, barrierLevel = barrierLevel, region = region };
+        LastSettings = generatedWith;   // what it was made with, even if a slider was moved after that
         lastMap = map;
         gameObject.SetActive(false);
         onUse?.Invoke(generated);

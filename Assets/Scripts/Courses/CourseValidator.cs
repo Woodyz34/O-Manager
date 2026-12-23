@@ -14,7 +14,17 @@ public class MapGrid
     // After a map has been built again (its edge changed), so the new grid is read
     public static void Forget(string gridName)
     {
-        if (gridName != null) cache.Remove(gridName);
+        if (gridName == null) return;
+        cache.Remove(gridName);
+        // What was read from the map's other files goes too, or the old walls, tunnels and gardens stayed until the
+        // game was started again
+        if (!gridName.EndsWith("grid")) return;
+        string lines = gridName.Substring(0, gridName.Length - 4) + "lines";
+        SoftGround.Forget(gridName);
+        Passages.Forget(lines);
+        Tunnels.Forget(lines);
+        RoadsBesideLines.Forget(lines);
+        CourseThumbnail.Forget();
     }
 
     public int Rows => speed.GetLength(0);
@@ -151,6 +161,7 @@ public static class CourseValidator
 
     static float[,] piecesOf;
     static Pieces pieces;
+    static readonly object piecesLock = new object();   // courses are checked and laid on background threads too
 
     static bool ShutIn(MapGrid grid, Vector2Int cell)
     {
@@ -176,13 +187,19 @@ public static class CourseValidator
     // The grid changed in place (out-of-bounds areas closed after the pieces were counted): count them again
     public static void ForgetPieces()
     {
-        piecesOf = null;
-        pieces = null;
+        lock (piecesLock)
+        {
+            piecesOf = null;
+            pieces = null;
+        }
     }
 
     static Pieces PiecesOf(float[,] speed)
     {
-        if (ReferenceEquals(speed, piecesOf) && pieces != null) return pieces;
+        lock (piecesLock)
+        {
+            if (ReferenceEquals(speed, piecesOf) && pieces != null) return pieces;
+        }
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
         Pieces p = new Pieces { piece = new int[rows * cols] };
         for (int i = 0; i < p.piece.Length; i++) p.piece[i] = -1;
@@ -222,8 +239,11 @@ public static class CourseValidator
                 p.biggest = Mathf.Max(p.biggest, count);
             }
         }
-        piecesOf = speed;
-        pieces = p;
+        lock (piecesLock)
+        {
+            piecesOf = speed;
+            pieces = p;
+        }
         return p;
     }
 

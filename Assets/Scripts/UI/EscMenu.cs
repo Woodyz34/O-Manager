@@ -409,6 +409,10 @@ public class EscMenu : MonoBehaviour
         yield return null;
         yield return null;
         if (runner != null) ReturnToLobby.LoadLobby(runner);
+        // Nothing to load (the host changed, or the game has just ended): the page must not stay up for ever
+        yield return null;
+        yield return null;
+        if (runner == null || !Spawner.SceneLoading) SceneLoader.HideBusy();
     }
 
     void OnMainMenu()
