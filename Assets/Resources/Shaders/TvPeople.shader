@@ -115,7 +115,8 @@ Shader "O-Manager/TvPeople"
             float3 c = pic.rgb * 2.5 * lerp(a, b, second) * lerp(half3(1, 1, 1), half3(0.68, 0.62, 0.56), skin);
             c = lerp(c, dot(c, float3(0.3, 0.6, 0.1)) * float3(1.06, 1.0, 0.86), 0.15 * hair);   // (no hair is as strong in colour as paint)
 
-            float3 wn = normalize(IN.worldNormal) * (IN.facing < 0.0 ? -1.0 : 1.0);
+            // (a lock of hair is lit as the head it lies on, also seen from its back, or its ends turn black)
+            float3 wn = normalize(IN.worldNormal) * (IN.facing < 0.0 && hair < 0.5 ? -1.0 : 1.0);
             half near = saturate(2.0 - IN.tvDepth * 2.0 / _ReliefReach);
             UNITY_BRANCH
             if (near > 0.01)

@@ -102,6 +102,7 @@ public static class TvPeopleData
                 Buffer.BlockCopy(d, at, p.bones, 0, n * 2); at += n * 2;
                 p.weight = new byte[n];
                 Buffer.BlockCopy(d, at, p.weight, 0, n); at += n;
+                Shoulders(p, fig.joints);
                 p.tri = new ushort[t * 3];
                 for (int i = 0; i < t * 3; i++) p.tri[i] = (ushort)U2();
                 int m = B();
@@ -127,6 +128,54 @@ public static class TvPeopleData
             Figures[name] = fig;
         }
         Ready = true;
+    }
+
+    // The normals of a piece worked out anew (an opened hand: its fingers have turned far from where they lay)
+    static void Facing(Piece p, Skin s, int v0)
+    {
+        var sum = new Dictionary<(int, int, int), V3>();
+        V3 At(int i) => new V3(s.pos[(v0 + i) * 3], s.pos[(v0 + i) * 3 + 1], s.pos[(v0 + i) * 3 + 2]);
+        (int, int, int) Key(V3 q) => ((int)Math.Round(q.x * 20000f), (int)Math.Round(q.y * 20000f), (int)Math.Round(q.z * 20000f));
+        for (int t = 0; t < p.tri.Length; t += 3)
+        {
+            V3 a = At(p.tri[t]), b = At(p.tri[t + 1]), c = At(p.tri[t + 2]), n = V3.Cross(b - a, c - a);
+            foreach (V3 q in new[] { a, b, c }) { sum.TryGetValue(Key(q), out V3 had); sum[Key(q)] = had + n; }
+        }
+        for (int i = 0; i < p.Corners; i++)
+        {
+            if (!sum.TryGetValue(Key(At(i)), out V3 n) || n.Length < 1e-12f) continue;
+            n = n * (1f / n.Length);
+            int k = (v0 + i) * 3;
+            s.nrm[k] = n.x; s.nrm[k + 1] = n.y; s.nrm[k + 2] = n.z;
+        }
+    }
+
+    // The corners over the shoulders go by way of the half turned bone, and those down the upper arm over to its lower
+    // end (TvHuman.Arm)
+    static void Shoulders(Piece p, V3[] j)
+    {
+        for (int v = 0; v < p.Corners; v++)
+        {
+            int a = p.bones[v * 2], b = p.bones[v * 2 + 1];
+            float w = p.weight[v] / 255f;
+            if (b >= TvHuman.UpperL && b <= TvHuman.UpperR) { (a, b) = (b, a); w = 1f - w; }
+            if (a < TvHuman.UpperL || a > TvHuman.UpperR) continue;
+            int i = a - TvHuman.UpperL;
+            if (b >= TvHuman.ForeL && w < 0.995f) a = TvHuman.LowerL + i;
+            else if (b < TvHuman.UpperL && w < 0.97f)
+            {
+                if (w < 0.5f) { a = TvHuman.HalfL + i; w *= 2f; }
+                else { b = TvHuman.HalfL + i; w = w * 2f - 1f; }
+            }
+            else
+            {
+                V3 from = j[12 + i], way = j[14 + i] - from;
+                float k = V3.Dot(new V3(p.pos[v * 3], p.pos[v * 3 + 1], p.pos[v * 3 + 2]) - from, way) / V3.Dot(way, way);
+                b = TvHuman.LowerL + i;
+                w = 1f - Math.Max(0f, Math.Min(1f, (k - 0.3f) / 0.5f));
+            }
+            p.bones[v * 2] = (byte)a; p.bones[v * 2 + 1] = (byte)b; p.weight[v] = (byte)(w * 255f + 0.5f);
+        }
     }
 
     public static int MorphIndex(string name) => Array.IndexOf(Morphs, name);
@@ -185,6 +234,7 @@ public static class TvPeopleData
                     by *= p.morphSize[m] / 127f;
                     sbyte[] move = p.morphMove[m];
                     for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] += move[i] * by;
+                    if (Morphs[p.morph[m]] == "open") Facing(p, s, v0);
                 }
             for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] *= height;
             float ar = Lin(w.a.r) * 2.5f, ag = Lin(w.a.g) * 2.5f, ab = Lin(w.a.b) * 2.5f, br = Lin(w.b.r) * 2.5f, bg = Lin(w.b.g) * 2.5f, bb = Lin(w.b.b) * 2.5f;

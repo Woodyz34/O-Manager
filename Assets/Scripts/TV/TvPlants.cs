@@ -85,6 +85,26 @@ public class TvPlants
         b.LimbRough = 0f;
     }
 
+    // The roots at the foot of a full tree (2026-12-23): they leave the trunk a hand above the ground and dive into it, so the
+    // tree has grown out of the forest floor and does not stand on it like a post
+    void Roots(int tile, float along, TvColor c)
+    {
+        if (d < 2 || r0 < 0.08f) return;
+        TvRandom q = Own(900);
+        int n = 4 + (int)(q.Value() * 2.99f);
+        float a = q.Range(0f, 6.283f), foot = TrunkR(0f);
+        for (int i = 0; i < n; i++)
+        {
+            float ca = Cos(a), sa = Sin(a), turn = q.Range(-0.5f, 0.5f), cb = Cos(a + turn), sb = Sin(a + turn), big = q.Range(0.7f, 1.2f), far = foot * q.Range(1.6f, 3f);
+            float x1 = ca * foot * 0.88f, z1 = sa * foot * 0.88f, x2 = x1 + cb * far * 0.45f, z2 = z1 + sb * far * 0.45f;
+            b.LimbShift = q.Range(0f, 1f);
+            b.Limb(new[] { ca * foot * 0.55f, foot * q.Range(1.5f, 2.6f), sa * foot * 0.55f, x1, foot * 0.35f, z1, x2, -foot * 0.02f, z2, x1 + cb * far, -foot * 0.7f, z1 + sb * far },
+                   new[] { foot * 0.2f * big, foot * 0.34f * big, foot * 0.2f * big, foot * 0.07f * big }, d >= 3 ? 7 : 5, tile, 1f, along, new[] { c, c.Shade(0.86f), c.Shade(0.7f), c.Shade(0.5f) });
+            a += 6.283f / n * q.Range(0.7f, 1.3f);
+        }
+        b.LimbShift = 0f;
+    }
+
     // A branch as a line of points: out along (dx, dz), `rise` up (radians), its end lifted by curve * length
     struct Branch
     {
@@ -172,6 +192,7 @@ public class TvPlants
         int sides = By(3, 6, 8, 10);
         Trunk(-0.35f, split + 0.4f, By(2, 3, 5, 6), sides, bark, 0.4f, 0.8f, tint.Shade(0.86f), Tint(lum * 1.03f, lum * 0.92f, lum * 0.84f), d >= 2 ? 0.05f : 0f);
         b.LimbShift = 0f;
+        Roots(bark, 0.8f, tint.Shade(0.86f));
         Trunk(split, top, By(2, 3, 5, 6), Math.Max(3, sides - 2), TvAtlas.PineBarkHigh, 0.45f, 0.45f, Tint(0.8f, 0.78f, 0.79f), Grey(1f), 0f, 0.985f);
 
         float y0 = h * crown, ch = top - y0, az0 = Rr(0f, 6.283f), side = Rr(0f, 6.283f);
@@ -248,6 +269,7 @@ public class TvPlants
         b.LimbShift = Rr(0f, 0.8f);
         Trunk(young ? -0.02f * h : -0.35f, h * 0.985f, young ? By(1, 1, 2, 3) : By(2, 4, 7, 8), young ? 3 : By(3, 5, 7, 9), TvAtlas.SpruceBark, 0.4f, 0.4f, Tint(0.86f, 0.85f, 0.83f), Grey(1f));
         b.LimbShift = 0f;
+        if (!young) Roots(TvAtlas.SpruceBark, 0.4f, Tint(0.86f, 0.85f, 0.83f));
         float y0 = Math.Max(0.02f * h, h * live), ch = h * 0.955f - y0, az0 = Rr(0f, 6.283f), lean = Rr(0f, 6.283f), ragged = young ? 0.1f : 0.2f;
         int per = young ? 5 : 5;
         int skip = By(3, 2, 1, 1);
@@ -331,6 +353,7 @@ public class TvPlants
         bool thin = trunk < 0.1f;
         Trunk(-0.02f * h, h * 0.95f, thin ? By(1, 2, 3, 4) : By(2, 4, 7, 8), thin ? By(3, 3, 4, 5) : By(3, 5, 7, 9), bark, 0.5f, 1.0f, barkTint.Shade(0.9f), barkTint, d >= 2 && !thin ? 0.03f : 0f);
         b.LimbShift = 0f;
+        if (!thin) Roots(bark, 1f, barkTint.Shade(0.9f));
         float y0 = h * crown, ch = h * 0.97f - y0, az0 = Rr(0f, 6.283f), side = Rr(0f, 6.283f);
         TvColor C(float v) => new TvColor(B(v * lt.r), B(v * lt.g), B(v * lt.b));
         int per = By(2, 3, 5, 6);
@@ -395,6 +418,7 @@ public class TvPlants
         b.LimbShift = Rr(0f, 1f);
         Trunk(-0.35f, h * 0.7f, By(2, 4, 6, 7), By(4, 6, 8, 10), bark, plates ? 0.4f : 0.6f, plates ? 0.8f : 0.6f, barkTint.Shade(0.8f), barkTint, d >= 2 ? 0.04f : 0f);
         b.LimbShift = 0f;
+        Roots(bark, plates ? 0.8f : 0.6f, barkTint.Shade(0.8f));
         TvColor C(float v) => new TvColor(B(v * lt.r), B(v * lt.g), B(v * lt.b));
         float cy = h * (fork + 1f) * 0.5f, ry = h * (1f - fork) * 0.5f, az0 = Rr(0f, 6.283f);
         int per = By(3, 6, 10, 13);
