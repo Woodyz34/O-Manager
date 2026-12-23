@@ -385,6 +385,7 @@ public static partial class TvCityShapes
         lk.top2 = lk.topPiece == "buttoned" ? lk.top.Lerp(TvColor.Hex("#f2efe8"), 0.6f) : own.Next(2) == 0 ? lk.top.Shade(0.6f) : lk.top.Lerp(TvColor.Hex("#f2efe8"), 0.7f);
         if (lk.topPiece == "jacket") lk.top = new[] { TvColor.Hex("#4a5240"), TvColor.Hex("#2f3a4c"), TvColor.Hex("#5b4b3c"), TvColor.Hex("#6e2f2c"), TvColor.Hex("#3a3b3e") }[own.Next(5)];
         lk.legs = skirt ? 2 : (l % 7 == 3 && !female ? 1 : 0);
+        if (lk.legs == 1) lk.leather = false;
         if (skirt) { lk.skirt = Clothes[(l * 3 + 4) % Clothes.Length].Shade(0.9f); lk.bottom = TvColor.Hex("#2a2a30"); }
         lk.sock = own.Next(2) == 0 ? TvColor.Hex("#e8e6e0") : TvColor.Hex("#2b2e36");
         lk.beard = female || child ? 0f : l % 5 == 1 ? 0.7f : own.Next(3) == 0 ? 0.3f : 0f;
