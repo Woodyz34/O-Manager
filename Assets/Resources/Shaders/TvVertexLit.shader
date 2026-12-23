@@ -341,6 +341,13 @@ Shader "O-Manager/TvVertexLit"
             return lerp(c, moss, share);
         }
 
+        // How high the snow lies over the forest's ground, in metres
+        float TvSnowTop (float2 g, float w)
+        {
+            return TvNoise(float3(g.x * 0.95, 2.0, g.y * 0.95)) * 0.20 + TvNoiseAA(float3(g.x * 2.7 + g.y, 6.0, g.y * 2.7 - g.x), w * 2.9) * 0.08
+                + TvNoiseAA(float3(g.x * 7.3 - g.y * 2.0, 9.0, g.y * 7.3 + g.x * 2.0), w * 7.6) * 0.022;
+        }
+
         void surf (Input IN, inout SurfaceOutputTv o)
         {
             // Cross-fade between two levels of detail of a piece (RunWorld, 2026-11-26): the coming one shows on a share
@@ -484,6 +491,18 @@ Shader "O-Manager/TvVertexLit"
                     #endif
                     c = ice;
                     patch = saturate(TvNoise(IN.worldPos * 0.22 + 2.1) * 2.2 - 0.55);
+                }
+                else if (_Floor > 0.001 && IN.tvDepth < 45.0)
+                {
+                    // A forest's snow is no sheet of paper (2026-12-24): it lies in soft lumps over the bushes and tussocks
+                    // under it
+                    float2 g = IN.worldPos.xz;
+                    float at = 1.0 - IN.tvDepth / 45.0, w = max(length(rx), length(ry));
+                    float h0 = TvSnowTop(g, w);
+                    float2 slope = float2(TvSnowTop(g + float2(0.05, 0), w), TvSnowTop(g + float2(0, 0.05), w)) - h0;
+                    float3 lies = normalize(IN.worldNormal);
+                    wn = normalize(lerp(wn, lies, 0.8 * _Snow) - float3(slope.x, 0, slope.y) * (40.0 * at * _Snow * (1.0 - 0.75 * night)));
+                    snow *= 0.62 + 0.36 * saturate(h0 * 4.4 - 0.1);
                 }
                 half cover = saturate(_Snow * flatness * patch * 1.25);
                 c = lerp(c, snow, cover);
