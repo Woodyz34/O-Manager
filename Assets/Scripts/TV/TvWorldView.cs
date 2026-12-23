@@ -127,7 +127,7 @@ public class TvWorldView : MonoBehaviour
             m.SetTexture("_FloorTex", f);
             m.SetFloat("_Floor", forestFloor);
         }
-        material.renderQueue = AfterPlants;
+        m.renderQueue = AfterPlants;
         return m;
     }
 
