@@ -1920,12 +1920,14 @@ public partial class TvWorldBuilder
 
     // ---- Walls in a town: a step in the ground, not a slope down to their foot ----
 
-    List<float[]> wallSegs;             // the walls and fences near the piece (ax, az, bx, bz): the stairs' digging stops at them
+    // (with the box round each, tested first)
+    struct WallSeg { public float ax, az, bx, bz, minX, maxX, minZ, maxZ; }
+    WallSeg[] wallSegs;             // the walls and fences near the piece (ax, az, bx, bz): the stairs' digging stops at them
 
     void WallSegments()
     {
         if (wallSegs != null) return;
-        wallSegs = new List<float[]>();
+        var segs = new List<WallSeg>();
         foreach (var line in lines)
         {
             switch (line.kind)
@@ -1937,18 +1939,23 @@ public partial class TvWorldBuilder
                     continue;
             }
             float[] c = line.xz;
-            for (int q = 0; q + 3 < c.Length; q += 2) wallSegs.Add(new[] { c[q], c[q + 1], c[q + 2], c[q + 3] });
+            for (int q = 0; q + 3 < c.Length; q += 2)
+                segs.Add(new WallSeg { ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3],
+                    minX = Math.Min(c[q], c[q + 2]), maxX = Math.Max(c[q], c[q + 2]), minZ = Math.Min(c[q + 1], c[q + 3]), maxZ = Math.Max(c[q + 1], c[q + 3]) });
         }
+        wallSegs = segs.ToArray();
     }
 
     // A wall, fence, hedge or cliff runs within gap of here (no lamp or bench stands on one)
     bool NearWallLine(float x, float z, float gap)
     {
         WallSegments();
-        foreach (float[] w in wallSegs)
+        float x0 = x - gap, x1 = x + gap, z0 = z - gap, z1 = z + gap;
+        for (int i = 0; i < wallSegs.Length; i++)
         {
-            if (Math.Min(w[0], w[2]) > x + gap || Math.Max(w[0], w[2]) < x - gap || Math.Min(w[1], w[3]) > z + gap || Math.Max(w[1], w[3]) < z - gap) continue;
-            if (DistSeg(x, z, w[0], w[1], w[2], w[3], out _, out _) < gap) return true;
+            ref WallSeg w = ref wallSegs[i];
+            if (w.minX > x1 || w.maxX < x0 || w.minZ > z1 || w.maxZ < z0) continue;
+            if (DistSeg(x, z, w.ax, w.az, w.bx, w.bz, out _, out _) < gap) return true;
         }
         return false;
     }
@@ -1957,14 +1964,15 @@ public partial class TvWorldBuilder
     bool AcrossWall(float ax, float az, float bx, float bz)
     {
         if (wallSegs == null) return false;
-        foreach (float[] w in wallSegs)
+        float x0 = Math.Min(ax, bx), x1 = Math.Max(ax, bx), z0 = Math.Min(az, bz), z1 = Math.Max(az, bz);
+        for (int i = 0; i < wallSegs.Length; i++)
         {
-            if (Math.Max(w[0], w[2]) < Math.Min(ax, bx) || Math.Min(w[0], w[2]) > Math.Max(ax, bx)
-                || Math.Max(w[1], w[3]) < Math.Min(az, bz) || Math.Min(w[1], w[3]) > Math.Max(az, bz)) continue;
-            float d1x = bx - ax, d1z = bz - az, d2x = w[2] - w[0], d2z = w[3] - w[1];
+            ref WallSeg w = ref wallSegs[i];
+            if (w.maxX < x0 || w.minX > x1 || w.maxZ < z0 || w.minZ > z1) continue;
+            float d1x = bx - ax, d1z = bz - az, d2x = w.bx - w.ax, d2z = w.bz - w.az;
             float den = d1x * d2z - d1z * d2x;
             if (Math.Abs(den) < 1e-6f) continue;
-            float t = ((w[0] - ax) * d2z - (w[1] - az) * d2x) / den, u = ((w[0] - ax) * d1z - (w[1] - az) * d1x) / den;
+            float t = ((w.ax - ax) * d2z - (w.az - az) * d2x) / den, u = ((w.ax - ax) * d1z - (w.az - az) * d1x) / den;
             if (t > 0.02f && t < 0.98f && u >= 0f && u <= 1f) return true;
         }
         return false;
@@ -2694,7 +2702,7 @@ public partial class TvWorldBuilder
         // Only the outlines of this block's own houses: the wall of the house across a narrow lane is nearer to some of
         // the cells' corners than the block's own wall, and the house grew over the lane to it (2026-12-16, Oslo)
         snapHouses = null;
-        TvMapHouses mapHouses = TvMapHouses.For(layer);
+        TvMapHouses mapHouses = MapHouses();
         if (mapHouses != null)
         {
             snapHouses = new HashSet<int>();
@@ -2791,11 +2799,6 @@ public partial class TvWorldBuilder
                 if (r * 0.3f + g * 0.59f + b * 0.11f < 110f || Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b)) < 12) continue;
                 if (kc.Value > best) { best = kc.Value; wall = new TvColor((byte)r, (byte)g, (byte)b); }
             }
-            if (Environment.GetEnvironmentVariable("ARCHDEBUG") != null)
-            {
-                Console.WriteLine($"arch {MapE(mx):0.0},{MapN(mz):0.0} from {from:0.0} eaves {eaves:0.0} y {y:0.0}");
-                foreach (var kc in tally) Console.WriteLine($"   {kc.Key:X6} {kc.Value}");
-            }
             float to = Math.Max(from + 2.5f, y + (Old ? 5.9f : 6.8f));
             if (!float.IsNaN(eaves) && eaves > from + 2.5f) to = Math.Min(eaves, from + 20f);
             float yaw = (float)Math.Atan2(-tp.uz, tp.ux), width = tp.half * 2f + 0.8f;
@@ -2804,7 +2807,6 @@ public partial class TvWorldBuilder
             townFarMesh.Add(Box(s1 - s0 + 0.04f, to - from, width, wall), mx, from, mz, 1f, 1f, 1f, yaw);
             // A flat roof on it, in the colour of the roofs round it
             townBuiltMesh.Add(Box(s1 - s0 + 0.3f, 0.25f, width + 0.3f, TvColor.Hex("#4a4c4f")), mx, to, mz, 1f, 1f, 1f, yaw);
-            if (Environment.GetEnvironmentVariable("ARCHDEBUG") != null) Console.WriteLine($"   built wall {wall.r},{wall.g},{wall.b} {mx:0.0},{mz:0.0} {from:0.0}-{to:0.0} len {s1 - s0:0.0} w {width:0.0} verts {townBuiltMesh.positions.Count / 3} piece {input.centerE:0},{input.centerN:0}");
         }
     }
 
@@ -2812,21 +2814,28 @@ public partial class TvWorldBuilder
     List<List<(float x, float z)>> Parts(List<(float x, float z)> pts)
     {
         var parts = new List<List<(float, float)>>();
-        var left = new List<(float x, float z)>(pts);
         float c2 = layer.cell * 1.1f;
-        while (left.Count > 0)
+        // The cells left, as a chain from the last to the first (index + 1; 0: the end): taking one out moves nothing
+        int n = pts.Count;
+        var before = new int[n + 1];
+        for (int j = 1; j <= n; j++) before[j] = j - 1;
+        int last = n;
+        while (last > 0)
         {
-            var part = new List<(float x, float z)> { left[left.Count - 1] };
-            left.RemoveAt(left.Count - 1);
-            for (int i = 0; i < part.Count; i++)
+            var part = new List<(float x, float z)> { pts[last - 1] };
+            last = before[last];
+            for (int i = 0; i < part.Count && last > 0; i++)
             {
-                for (int j = left.Count - 1; j >= 0; j--)
+                (float x, float z) = part[i];
+                for (int j = last, after = 0; j > 0; j = before[j])
                 {
-                    if (Math.Abs(left[j].x - part[i].x) + Math.Abs(left[j].z - part[i].z) <= c2)
+                    var p = pts[j - 1];
+                    if (Math.Abs(p.x - x) + Math.Abs(p.z - z) <= c2)
                     {
-                        part.Add(left[j]);
-                        left.RemoveAt(j);
+                        part.Add(p);
+                        if (after > 0) before[after] = before[j]; else last = before[j];
                     }
+                    else after = j;
                 }
             }
             parts.Add(part);
@@ -3214,8 +3223,48 @@ public partial class TvWorldBuilder
     static readonly List<TvShape> copyShapes = new List<TvShape>();
     static readonly Dictionary<TvShape, int> copyIndex = new Dictionary<TvShape, int>();
 
+    // The plainer copies of each: [0] from RunThings.PlainFrom on, [1] from FarFrom on; null: no plainer one, the level
+    // before goes on (2026-12-23: a sitting person of 3100 triangles was drawn whole a hundred metres away). Made on the
+    // building threads the first time a shape is laid out.
+    static readonly ConcurrentDictionary<TvShape, Lazy<TvShape[]>> copyPlain = new ConcurrentDictionary<TvShape, Lazy<TvShape[]>>();
+    const float PlainError = 0.015f, FarError = 0.04f;      // metres the outline may move: less than a dot at those distances
+
+    public static TvShape CopyPlain(int index, int level)
+    {
+        TvShape shape = CopyShape(index);
+        if (shape == null) return null;
+        return PlainOf(shape).Value[level];
+    }
+
+    static Lazy<TvShape[]> PlainOf(TvShape shape) => copyPlain.GetOrAdd(shape, s => new Lazy<TvShape[]>(() =>
+    {
+        TvShape plain = TvPlainer.Make(s, PlainError);
+        return new[] { plain, TvPlainer.Make(plain ?? s, FarError) };
+    }));
+
+    // A tree along a street: further away the forest's own plainer ones
+    TvShape StreetTree(TvShape[] near, TvShape[] far, int pick)
+    {
+        int i = pick % near.Length;
+        TvShape shape = near[i];
+        if (world.thingRecords != null && !copyPlain.ContainsKey(shape))
+        {
+            TvShape mid = null;
+            if (input.quality > 1)
+            {
+                TvShape[] full = TreeShapes(input.quality, true), plainer = TreeShapes(1, true);
+                int at = Array.IndexOf(full, shape);
+                if (at >= 0 && plainer.Length == full.Length) mid = plainer[at];
+            }
+            var made = new[] { mid, far != null && far.Length > 0 ? far[i % far.Length] : null };
+            copyPlain.TryAdd(shape, new Lazy<TvShape[]>(() => made));
+        }
+        return shape;
+    }
+
     public static int CopyIndex(TvShape shape)
     {
+        _ = PlainOf(shape).Value;
         lock (copyShapes)
         {
             if (!copyIndex.TryGetValue(shape, out int i))
@@ -3448,8 +3497,8 @@ public partial class TvWorldBuilder
                     // A real tree with bark and leaves (2026-11-25): a lime-like broad-leaved tree, now and then a birch;
                     // the old town keeps its orange trees in pots
                     if (Old || beechNear == null) TownThing(Shape(Thing.Tree, look % 4, style), x, y, z, 1f, 1f, 1f, h2 * 6.28f);
-                    else if (look % 4 == 2) TownThing(birchNear[(int)(h2 * 97f) % birchNear.Length], x, y, z, 0.62f, 0.62f, 0.62f, h2 * 6.28f);
-                    else TownThing(beechNear[(int)(h2 * 97f) % beechNear.Length], x, y, z, 0.5f, 0.52f, 0.5f, h2 * 6.28f);
+                    else if (look % 4 == 2) TownThing(StreetTree(birchNear, birchFar, (int)(h2 * 97f)), x, y, z, 0.62f, 0.62f, 0.62f, h2 * 6.28f);
+                    else TownThing(StreetTree(beechNear, beechFar, (int)(h2 * 97f)), x, y, z, 0.5f, 0.52f, 0.5f, h2 * 6.28f);
                     world.solids.Add(new TvSolid { x = x, z = z, r = 0.3f });
                     Mark(x, z, 1.5f, 7);
                     continue;

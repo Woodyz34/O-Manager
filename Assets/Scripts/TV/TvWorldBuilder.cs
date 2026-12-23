@@ -487,7 +487,8 @@ public partial class TvWorldBuilder
     // point vote with cubic B-spline weights of their middles, and the kind with the most weight wins: a staircase
     // becomes a smooth slanted edge and a corner is rounded, while a way one cell wide still keeps its cell
     // (2/3 of the weight across it). Houses keep their own cells (their walls stand on them).
-    readonly float[] voteWeight = new float[16];
+    readonly float[] voteWeight = new float[16], voteX = new float[4], voteZ = new float[4];
+    readonly byte[] voteCells = new byte[16];
 
     byte SmoothCell(float x, float z)
     {
@@ -495,24 +496,38 @@ public partial class TvWorldBuilder
         if (Base(own) == WorldCell.Building) return own;
         double fe = (input.centerE + x - layer.minE) / layer.cell - 0.5, fn = (input.centerN + z - layer.minN) / layer.cell - 0.5;
         int i0 = (int)Math.Floor(fe), j0 = (int)Math.Floor(fn);
-        float tx = (float)(fe - i0), tz = (float)(fn - j0);
-        Span4(tx, out float x0, out float x1, out float x2, out float x3);
-        Span4(tz, out float z0, out float z1, out float z2, out float z3);
-        float[] wx = { x0, x1, x2, x3 }, wz = { z0, z1, z2, z3 };
-        Array.Clear(voteWeight, 0, 16);
-        var cells = new byte[16];
+        if (hedgeCells == null) HedgeCell(i0, j0);
+        // Away from every edge all sixteen are of one kind, and that is it
+        byte[] cells = voteCells;
+        int ownKind = Base(own);
+        bool same = true;
         for (int dj = 0; dj < 4; dj++)
             for (int di = 0; di < 4; di++)
             {
                 byte c = layer.At(layer.minE + (i0 + di - 1 + 0.5) * layer.cell, layer.minN + (j0 + dj - 1 + 0.5) * layer.cell);
-                int kind = Base(c) == WorldCell.Building ? WorldCell.Paved : Base(c);
                 cells[dj * 4 + di] = c;
+                int kind = Base(c);
+                if (kind != ownKind && !(kind == WorldCell.Building && ownKind == WorldCell.Paved)) same = false;
+            }
+        if (same) return own;
+        float tx = (float)(fe - i0), tz = (float)(fn - j0);
+        Span4(tx, out float x0, out float x1, out float x2, out float x3);
+        Span4(tz, out float z0, out float z1, out float z2, out float z3);
+        float[] wx = voteX, wz = voteZ;
+        wx[0] = x0; wx[1] = x1; wx[2] = x2; wx[3] = x3;
+        wz[0] = z0; wz[1] = z1; wz[2] = z2; wz[3] = z3;
+        Array.Clear(voteWeight, 0, 16);
+        for (int dj = 0; dj < 4; dj++)
+            for (int di = 0; di < 4; di++)
+            {
+                byte c = cells[dj * 4 + di];
+                int kind = Base(c) == WorldCell.Building ? WorldCell.Paved : Base(c);
                 // A cell green only from a hedge drawn through it has no say: the hedge stands on the ground round it
                 // (2026-11-24, Anders: patches of grass stuck out from a hedge onto the asphalt)
                 if (HedgeCell(i0 + di - 1, j0 + dj - 1) && kind != WorldCell.Paved && kind != WorldCell.Water) { cells[dj * 4 + di] = 0xFF; continue; }
                 voteWeight[kind] += wx[di] * wz[dj];
             }
-        int ownKind = Base(own), best = ownKind;
+        int best = ownKind;
         for (int k = 0; k < 16; k++)
             if (voteWeight[k] > voteWeight[best] + 1e-4f) best = k;
         if (best == ownKind) return own;
@@ -1316,14 +1331,15 @@ public partial class TvWorldBuilder
             for (int i = 0; i < M; i++)
                 if (on[j * M + i]) plain[j * M + i] = Plain(i - Reach - R, j - Reach - R);
         flat = new bool[N * N];
-        var dx = new List<float>(); var dz = new List<float>(); var hy = new List<float>(); var res = new List<float>();
+        const int Most = (2 * Reach + 1) * (2 * Reach + 1);
+        float[] dx = new float[Most], dz = new float[Most], hy = new float[Most], res = new float[Most];
         for (int j = 0; j < N; j++)
             for (int i = 0; i < N; i++)
             {
                 int ek = (j + Reach) * M + i + Reach;
                 if (!on[ek]) continue;
                 flat[j * N + i] = true;
-                dx.Clear(); dz.Clear(); hy.Clear();
+                int n = 0;
                 double sx = 0, sz = 0, sy = 0, sxx = 0, szz = 0, sxz = 0, sxy = 0, szy = 0;
                 for (int b = -Reach; b <= Reach; b++)
                     for (int a = -Reach; a <= Reach; a++)
@@ -1335,10 +1351,9 @@ public partial class TvWorldBuilder
                         // Paving on another level (a street under a bridge, the square below a wall) is not this
                         // surface (2026-12-18, Anders: two 1 m grooves along the ML test bridge, fitted to the street below)
                         if (Math.Abs(y - plain[ek]) > 1.5f) continue;
-                        dx.Add(a); dz.Add(b); hy.Add(y);
+                        dx[n] = a; dz[n] = b; hy[n++] = y;
                         sx += a; sz += b; sy += y; sxx += a * a; szz += b * b; sxz += a * b; sxy += a * y; szy += b * y;
                     }
-                int n = hy.Count;
                 if (n < 8) continue;
                 // Least squares: y = c0 + c1 a + c2 b, centred on the corner
                 double mx = sx / n, mz = sz / n, my = sy / n;
@@ -1347,15 +1362,34 @@ public partial class TvWorldBuilder
                 double c1 = 0, c2 = 0;
                 if (det > 1e-6) { c1 = (cxy * czz - czy * cxz) / det; c2 = (czy * cxx - cxy * cxz) / det; }
                 double c0 = my - c1 * mx - c2 * mz;
-                res.Clear();
-                for (int q = 0; q < n; q++) res.Add((float)(hy[q] - (c0 + c1 * dx[q] + c2 * dz[q])));
-                res.Sort();
-                float level = (float)c0 + res[n / 2];
+                for (int q = 0; q < n; q++) res[q] = (float)(hy[q] - (c0 + c1 * dx[q] + c2 * dz[q]));
+                float level = (float)c0 + Smallest(res, n, n / 2);
                 float now = plain[ek];
                 // Only small knolls and hollows: a bigger difference is something real the map draws
                 float change = Math.Max(-1.2f, Math.Min(1.2f, level - now));
                 F[j * N + i] += change;
             }
+    }
+
+    // The k-th smallest of the first n numbers (they are moved about): the middle one without sorting them all
+    static float Smallest(float[] v, int n, int k)
+    {
+        int lo = 0, hi = n - 1;
+        while (lo < hi)
+        {
+            float pivot = v[(lo + hi) >> 1];
+            int i = lo, j = hi;
+            while (i <= j)
+            {
+                while (v[i] < pivot) i++;
+                while (v[j] > pivot) j--;
+                if (i <= j) { float t = v[i]; v[i++] = v[j]; v[j--] = t; }
+            }
+            if (k <= j) hi = j;
+            else if (k >= i) lo = i;
+            else break;
+        }
+        return v[k];
     }
 
     // The map's heights with a little roughness, before knolls, cliffs and ditches
@@ -3573,7 +3607,7 @@ public partial class TvWorldBuilder
         // The map's own house outlines, where it has them (2026-12-16, Anders on Oslo: houses grew into the narrow
         // lanes between them, and two houses stood inside each other): each house cell belongs to the house it lies in,
         // a cell in a lane between two houses is no house, and two houses with a lane between them are never one block
-        TvMapHouses mapHouses = TvMapHouses.For(layer);
+        TvMapHouses mapHouses = MapHouses();
         var label = mapHouses != null ? new int[cells * cells] : null;
         for (int j = 0; j < cells; j++)
             for (int i = 0; i < cells; i++)
