@@ -15,10 +15,28 @@ using UnityEngine.Rendering;
 public class RunThings
 {
     readonly Material source;
-    Material material, smallMaterial;
+    Material shadowMaterial;
     readonly bool shadows;
-    readonly List<Mesh> meshes = new List<Mesh>();              // by the shape's number (TvWorldBuilder.CopyShape)
-    readonly List<List<Matrix4x4>> lists = new List<List<Matrix4x4>>();
+    // Three levels, each with its meshes and its copies this frame by the shape's number (TvWorldBuilder.CopyShape,
+    // CopyPlain): whole, plainer from PlainFrom on, plainest from FarFrom on (2026-12-23). They cross-fade over Band
+    // metres. The shadows are drawn apart, with the plainer ones.
+    const int Levels = 3;
+    const float PlainFrom = 24f, FarFrom = 55f, Band = 5f;
+    // The lists hold a little while the runner moves on (RunView.Same): each level reaches this much further
+    const float Ahead = 0.7f;
+    readonly List<Mesh>[] meshes = NewLists<Mesh>(Levels);
+    readonly List<List<Matrix4x4>>[] lists = NewLists<List<Matrix4x4>>(Levels + 1);     // [Levels]: the shadows
+    // One material for each stretch some level is seen over (a handful): a property block per draw would make the graphics
+    // card change its settings for every draw
+    readonly Dictionary<Vector4, Material> stretches = new Dictionary<Vector4, Material>();
+    float stretchReach = -1f;
+
+    static List<T>[] NewLists<T>(int n)
+    {
+        var l = new List<T>[n];
+        for (int i = 0; i < n; i++) l[i] = new List<T>();
+        return l;
+    }
 
     // What one piece's things are: for each shape number in it, where its copies stand
     public class Set
@@ -44,13 +62,14 @@ public class RunThings
 
     public void Destroy()
     {
-        foreach (Mesh m in meshes) if (m != null) UnityEngine.Object.Destroy(m);
-        meshes.Clear();
+        foreach (List<Mesh> level in meshes)
+        {
+            foreach (Mesh m in level) if (m != null) UnityEngine.Object.Destroy(m);
+            level.Clear();
+        }
         sizes.Clear();
-        fars.Clear();
-        lists.Clear();
-        if (smallMaterial != null) UnityEngine.Object.Destroy(smallMaterial);
-        if (material != null) UnityEngine.Object.Destroy(material);
+        DropStretches();
+        if (shadowMaterial != null) UnityEngine.Object.Destroy(shadowMaterial);
     }
 
     // ---- A piece's things (background thread) ----
@@ -99,7 +118,8 @@ public class RunThings
 
     public void Clear()
     {
-        foreach (List<Matrix4x4> l in lists) l.Clear();
+        foreach (List<List<Matrix4x4>> level in lists)
+            foreach (List<Matrix4x4> l in level) l.Clear();
     }
 
     int drawn;
@@ -116,17 +136,17 @@ public class RunThings
         for (int k = 0; k < set.shapes.Length; k++)
         {
             int i = set.shapes[k];
-            Room(i);
-            if (MeshOf(i) == null) continue;
-            List<Matrix4x4> l = lists[i], farList = l;
-            float far2 = float.MaxValue;
-            if (fars[i] >= 0)
+            while (sizes.Count <= i)
             {
-                Room(fars[i]);
-                farList = lists[fars[i]];
-                float big = Mathf.Clamp(FarPerSize * Mathf.Max(sizes[i].y, sizes[i].z * 2f), 18f, 38f);
-                far2 = big * big;
+                foreach (List<List<Matrix4x4>> level in lists) level.Add(new List<Matrix4x4>());
+                foreach (List<Mesh> level in meshes) level.Add(null);
+                sizes.Add(Vector3.zero);
+                ends.Add(Vector2.zero);
             }
+            if (MeshOf(i, 0) == null) continue;
+            float wholeTo = ends[i].x, plainTo = ends[i].y;         // where the levels change over for this shape
+            float whole2 = Square(wholeTo + Ahead), plainIn2 = Square(wholeTo - Band - Ahead), plain2 = Square(plainTo + Ahead), farIn2 = Square(plainTo - Band - Ahead);
+            List<Matrix4x4> l0 = lists[0][i], l1 = lists[1][i], l2 = lists[2][i], shade = lists[Levels][i];
             Vector3 size = sizes[i];
             float out2 = (Small(i) ? reach * SmallShare : reach) + 1f, shadow2 = Mathf.Min(shadowReach, out2);
             out2 *= out2;
@@ -139,47 +159,63 @@ public class RunThings
                 if (d2 > out2) continue;
                 float wide = size.z * Mathf.Max(Mathf.Abs(where[t].m00) + Mathf.Abs(where[t].m20), Mathf.Abs(where[t].m02) + Mathf.Abs(where[t].m22));
                 float low = y + size.x * up, high = y + size.y * up;
-                if (!(d2 < shadow2 ? view.SeesShadow(x, low, high, z, wide) : view.Sees(x, low, high, z, wide))) continue;
-                (d2 > far2 ? farList : l).Add(moved ? toWorld * where[t] : where[t]);
+                bool seen = view.Sees(x, low, high, z, wide), throws = d2 < shadow2 && (seen || view.SeesShadow(x, low, high, z, wide));
+                if (!seen && !throws) continue;
+                Matrix4x4 m = moved ? toWorld * where[t] : where[t];
+                if (throws) shade.Add(m);
+                if (!seen) continue;
+                if (d2 < whole2) l0.Add(m);
+                if (d2 >= plainIn2 && d2 < plain2 && plainTo > wholeTo) l1.Add(m);
+                if (d2 >= farIn2) l2.Add(m);
             }
         }
-    }
-
-    // A shape's simpler one takes over this many times its own size away (2026-12-23: a car, a bicycle or someone on a
-    // bench is then so small in the picture that the change does not show)
-    const float FarPerSize = 13f;
-
-    // Each shape's simpler one for far off (TvShape.far), or -1
-    readonly List<int> fars = new List<int>();
-
-    void Room(int i)
-    {
-        while (lists.Count <= i) { lists.Add(new List<Matrix4x4>()); meshes.Add(null); sizes.Add(Vector3.zero); fars.Add(-1); }
     }
 
     // Each shape's lowest and highest corner and how far out it reaches, when its mesh is made
     readonly List<Vector3> sizes = new List<Vector3>();
     bool Small(int i) => sizes[i].y < SmallSize && sizes[i].z * 2f < SmallSize;
 
-    // The shape's mesh, made the first time it is drawn. A shape without a picture gets "no picture" (tile -1) on
-    // every corner, so the atlas material draws it in its own colours.
-    Mesh MeshOf(int i)
+    static float Square(float v) => v > 0f ? v * v : 0f;
+    const float Never = 1e6f;
+    // For each shape: how far out it is drawn whole, and how far plainer (Never: no plainer one after that)
+    readonly List<Vector2> ends = new List<Vector2>();
+
+    // The shape's mesh at a level, made the first time it is drawn; null where the level has none of its own
+    Mesh MeshOf(int i, int level)
     {
-        if (meshes[i] != null) return meshes[i];
+        if (meshes[level][i] != null) return meshes[level][i];
+        if (level > 0) return null;
         TvShape shape = TvWorldBuilder.CopyShape(i);
         if (shape == null) return null;
-        if (shape.far != null) fars[i] = TvWorldBuilder.CopyIndex(shape.far);
-        var m = new TvMesh { name = "Thing " + i };
-        m.Add(shape, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
-        m.PadUvs(m.VertexCount);
-        Mesh mesh = TvWorldView.ToMesh(m);
-        mesh.name = m.name;
-        mesh.UploadMeshData(true);
-        meshes[i] = mesh;
+        Mesh mesh = meshes[0][i] = Make(shape, "Thing " + i);
+        TvShape plain = TvWorldBuilder.CopyPlain(i, 0), far = TvWorldBuilder.CopyPlain(i, 1);
+        if (plain != null) meshes[1][i] = Make(plain, "Thing " + i + " plainer");
+        if (far != null) meshes[2][i] = Make(far, "Thing " + i + " far");
+        float plainTo = far != null ? FarFrom : Never;
+        ends[i] = new Vector2(plain != null ? PlainFrom : plainTo, plainTo);
         Bounds b = mesh.bounds;
         float wideX = Mathf.Max(Mathf.Abs(b.min.x), Mathf.Abs(b.max.x)), wideZ = Mathf.Max(Mathf.Abs(b.min.z), Mathf.Abs(b.max.z));
         sizes[i] = new Vector3(Mathf.Min(0f, b.min.y), b.max.y, Mathf.Sqrt(wideX * wideX + wideZ * wideZ));
         return mesh;
+    }
+
+    // A shape without a picture gets "no picture" (tile -1) on every corner, so the atlas material draws it in its own
+    // colours.
+    static Mesh Make(TvShape shape, string name)
+    {
+        var m = new TvMesh { name = name };
+        m.Add(shape, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+        m.PadUvs(m.VertexCount);
+        Mesh mesh = TvWorldView.ToMesh(m);
+        mesh.name = name;
+        mesh.UploadMeshData(true);
+        return mesh;
+    }
+
+    void DropStretches()
+    {
+        foreach (Material m in stretches.Values) if (m != null) UnityEngine.Object.Destroy(m);
+        stretches.Clear();
     }
 
     static readonly int LodId = Shader.PropertyToID("_TvLod");
@@ -187,21 +223,16 @@ public class RunThings
     // reach: where the things end (they fade out over band metres before that)
     public void Draw(Bounds around, float reach, float band)
     {
-        if (material == null)
+        if (shadowMaterial == null) shadowMaterial = new Material(source) { name = "Town things shadows", enableInstancing = true };
+        if (stretchReach != reach)
         {
-            material = new Material(source) { name = "Town things copies" };
-            smallMaterial = new Material(source) { name = "Small town things copies" };
+            DropStretches();
+            stretchReach = reach;
         }
-        foreach (Material m in new[] { material, smallMaterial })
-        {
-            m.CopyPropertiesFromMaterial(source);
-            m.enableInstancing = true;
-            m.SetVector(LodId, new Vector4(0f, 1f, m == material ? reach : reach * SmallShare, band));
-        }
-        var rp = new RenderParams(material)
+        var rp = new RenderParams(shadowMaterial)
         {
             worldBounds = around,
-            shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off,
+            shadowCastingMode = ShadowCastingMode.Off,
             receiveShadows = shadows,
             lightProbeUsage = LightProbeUsage.Off,
             reflectionProbeUsage = ReflectionProbeUsage.Off,
@@ -209,14 +240,43 @@ public class RunThings
         };
         const int Batch = 1023;
         drawn = 0;
-        for (int i = 0; i < lists.Count; i++)
+        for (int i = 0; i < sizes.Count; i++)
         {
-            List<Matrix4x4> l = lists[i];
-            if (l.Count == 0) continue;
-            Mesh mesh = MeshOf(i);
-            if (mesh == null) continue;
+            bool small = Small(i);
+            float end = small ? reach * SmallShare : reach, wholeTo = Mathf.Min(ends[i].x, end), plainTo = Mathf.Min(ends[i].y, end);
+            DrawLevel(0, i, 0f, 1f, wholeTo, wholeTo < end ? Band : band);
+            DrawLevel(1, i, wholeTo, Band, plainTo, plainTo < end ? Band : band);
+            DrawLevel(2, i, plainTo, Band, end, band);
+        }
+        if (!shadows) return;
+        rp.material = shadowMaterial;
+        rp.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+        for (int i = 0; i < sizes.Count; i++)
+        {
+            Mesh mesh = MeshOf(i, 1);
+            Render(mesh != null ? mesh : MeshOf(i, 0), lists[Levels][i]);
+        }
+
+        // from, over (metres before that): where it comes in; to, last: where it ends
+        void DrawLevel(int level, int i, float from, float over, float to, float last)
+        {
+            List<Matrix4x4> l = lists[level][i];
+            if (l.Count == 0 || from >= to) return;
             drawn += l.Count;
-            rp.material = Small(i) ? smallMaterial : material;
+            var stretch = new Vector4(from, over, to, last);
+            if (!stretches.TryGetValue(stretch, out Material m))
+            {
+                m = new Material(source) { name = "Town things " + from + "-" + to, enableInstancing = true };
+                m.SetVector(LodId, stretch);
+                stretches[stretch] = m;
+            }
+            rp.material = m;
+            Render(MeshOf(i, level), l);
+        }
+
+        void Render(Mesh mesh, List<Matrix4x4> l)
+        {
+            if (mesh == null) return;
             for (int start = 0; start < l.Count; start += Batch)
                 Graphics.RenderMeshInstanced(rp, mesh, 0, l, Math.Min(Batch, l.Count - start), start);
         }

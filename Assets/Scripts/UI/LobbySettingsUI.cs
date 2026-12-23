@@ -235,6 +235,7 @@ public class LobbySettingsUI : MonoBehaviour
             if (local.lobbyModes != (int)modes) local.lobbyModes = (int)modes;
             if (local.lobbyTasksOff != SecretTasks.HostOff) local.lobbyTasksOff = SecretTasks.HostOff;
 
+            MapWarmUp.Soon(mapHandler.course);
             Show(gameModeHandler.gameMode, modes, CourseTitle(mapHandler.course));
         }
         else
@@ -399,7 +400,11 @@ public class LobbySettingsUI : MonoBehaviour
             // A map that is not private (2026-11-19): ready once this computer has it. A map the host has just imported
             // reaches the others through the shared maps, which are looked for again while it is missing.
             MapDefinition have = MapDefinition.FindExact(course.mapId);
-            if (have != null && MapPackages.GridExists(have.gridName)) readyId = course.mapId;
+            if (have != null && MapPackages.GridExists(have.gridName))
+            {
+                readyId = course.mapId;
+                MapWarmUp.Soon(course);
+            }
             else
             {
                 SharedMaps.RefreshForLobby();

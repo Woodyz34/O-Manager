@@ -14,12 +14,57 @@ using UnityEngine;
 public class WallLines
 {
     readonly int rows, cols;
-    readonly Dictionary<int, List<Vector4>> inCell = new Dictionary<int, List<Vector4>>();   // cell -> the wall pieces that touch it
+    // The wall pieces that touch a cell: walls[from[cell] .. from[cell + 1]), a cell being y * cols + x
+    readonly int[] from;
+    readonly Vector4[] walls;
 
     const float PieceCells = 0.5f;      // the walls are kept in pieces at most this long
     public int Count { get; private set; }
 
-    WallLines(int rows, int cols) { this.rows = rows; this.cols = cols; }
+    // pieces: the wall pieces, a list for each line of the map
+    WallLines(int rows, int cols, List<Vector4>[] pieces)
+    {
+        this.rows = rows;
+        this.cols = cols;
+        from = new int[rows * cols + 1];
+        foreach (List<Vector4> line in pieces)
+        {
+            if (line == null) continue;
+            Count += line.Count;
+            foreach (Vector4 w in line)
+            {
+                Touched(w, out int x0, out int x1, out int y0, out int y1);
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++) from[y * cols + x + 1]++;
+            }
+        }
+        for (int i = 1; i < from.Length; i++) from[i] += from[i - 1];
+        walls = new Vector4[from[from.Length - 1]];
+        // Filled from the back, so each cell keeps its pieces in the map's order and from ends up where it began
+        for (int l = pieces.Length - 1; l >= 0; l--)
+        {
+            List<Vector4> line = pieces[l];
+            if (line == null) continue;
+            for (int k = line.Count - 1; k >= 0; k--)
+            {
+                Vector4 w = line[k];
+                Touched(w, out int x0, out int x1, out int y0, out int y1);
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++) walls[--from[y * cols + x + 1]] = w;
+            }
+        }
+        // (each cell's end has become its start: one step down puts them back in place)
+        System.Array.Copy(from, 1, from, 0, from.Length - 1);
+        from[from.Length - 1] = walls.Length;
+    }
+
+    void Touched(Vector4 w, out int x0, out int x1, out int y0, out int y1)
+    {
+        x0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(w.x, w.z)));
+        x1 = Mathf.Min(cols - 1, Mathf.FloorToInt(Mathf.Max(w.x, w.z)));
+        y0 = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(w.y, w.w)));
+        y1 = Mathf.Min(rows - 1, Mathf.FloorToInt(Mathf.Max(w.y, w.w)));
+    }
 
     static readonly List<WallLines> known = new List<WallLines>();
 
@@ -105,9 +150,14 @@ public class WallLines
             corners++;
             for (int i = 0; i + 3 < divider.xy.Length; i += 2) steps.BlockAcross(Cell(map, divider.xy, i), Cell(map, divider.xy, i + 2));
         }
-        foreach (WorldLine wall in layer.lines)
+        // Where each wall meets them: every wall against every way, at the same time (nothing is changed yet)
+        var walls = new List<WorldLine>();
+        foreach (WorldLine l in layer.lines) if (Impassable(l.kind)) walls.Add(l);
+        var touched = new List<Vector2>[walls.Count];
+        var passed = new List<Vector2>[walls.Count];
+        System.Threading.Tasks.Parallel.For(0, walls.Count, w =>
         {
-            if (!Impassable(wall.kind)) continue;
+            WorldLine wall = walls[w];
             var touching = new List<Vector2>();
             var through = new List<Vector2>();
             foreach (WorldLine way in ways)
@@ -122,6 +172,13 @@ public class WallLines
                         (corner ? touching : through).Add(p);
                     }
             }
+            touched[w] = touching;
+            passed[w] = through;
+        });
+        for (int w = 0; w < walls.Count; w++)
+        {
+            WorldLine wall = walls[w];
+            List<Vector2> touching = touched[w], through = passed[w];
             foreach (Vector2 p in touching)
             {
                 corners++;
@@ -159,7 +216,9 @@ public class WallLines
             bool left = false, right = false, itself = false;
             foreach (Vector2[] flight in flights)
             {
-                Vector2 c = flight[0], d = flight[flight.Length - 1], cd = d - c, mid = (c + d) / 2f - a;
+                Vector2 c = flight[0], d = flight[flight.Length - 1], cd = d - c, mid = (c + d) / 2f;
+                if (mid.x < l.minE - FlightMeters || mid.x > l.maxE + FlightMeters || mid.y < l.minN - FlightMeters || mid.y > l.maxN + FlightMeters) continue;
+                mid -= a;
                 if (Vector2.Distance(a, c) < 0.1f && Vector2.Distance(b, d) < 0.1f) { itself = true; break; }
                 float off = along.x * mid.y - along.y * mid.x, at = Vector2.Dot(mid, along);
                 if (Mathf.Abs(off) > FlightMeters || Mathf.Abs(off) < 0.5f || at < 0f || at > length) continue;
@@ -181,16 +240,21 @@ public class WallLines
         GridSteps steps = GridSteps.For(speed);
         if (layer == null || steps == null) return;
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
-        var walls = new WallLines(rows, cols);
+        var outlines = new List<float[]>();
         foreach (WorldLine line in layer.lines)
-            if (Impassable(line.kind) || line.kind == WorldLineKind.Cliff) walls.Add(map, line.xy, steps, speed);
-        foreach (WorldLine divider in Dividers(map, layer, flights)) walls.Add(map, divider.xy, steps, speed);
-        foreach (WorldArea area in layer.areas) walls.Add(map, area.xy, steps, speed);
-        Set(rows, cols, walls);
+            if (Impassable(line.kind) || line.kind == WorldLineKind.Cliff) outlines.Add(line.xy);
+        foreach (WorldLine divider in Dividers(map, layer, flights)) outlines.Add(divider.xy);
+        foreach (WorldArea area in layer.areas) outlines.Add(area.xy);
+        // Which pieces nobody steps over is most of the work, and needs nothing of the other lines: at the same time.
+        var kept = new List<Vector4>[outlines.Count];
+        System.Threading.Tasks.Parallel.For(0, outlines.Count, i => kept[i] = Pieces(map, outlines[i], steps, speed));
+        Set(rows, cols, new WallLines(rows, cols, kept));
     }
 
-    void Add(MapDefinition map, float[] xy, GridSteps steps, float[,] speed)
+    // The pieces of a line that no allowed step crosses (from x, y to z, w), or null
+    static List<Vector4> Pieces(MapDefinition map, float[] xy, GridSteps steps, float[,] speed)
     {
+        List<Vector4> kept = null;
         for (int i = 0; i + 3 < xy.Length; i += 2)
         {
             Vector2 a = Cell(map, xy, i), b = Cell(map, xy, i + 2);
@@ -199,17 +263,10 @@ public class WallLines
             {
                 Vector2 p = Vector2.Lerp(a, b, (float)k / pieces), q = Vector2.Lerp(a, b, (k + 1f) / pieces);
                 if (steps.AnyStepAcross(p, q, speed)) continue;
-                Count++;
-                int x0 = Mathf.FloorToInt(Mathf.Min(p.x, q.x)), x1 = Mathf.FloorToInt(Mathf.Max(p.x, q.x));
-                int y0 = Mathf.FloorToInt(Mathf.Min(p.y, q.y)), y1 = Mathf.FloorToInt(Mathf.Max(p.y, q.y));
-                for (int y = Mathf.Max(0, y0); y <= y1 && y < rows; y++)
-                    for (int x = Mathf.Max(0, x0); x <= x1 && x < cols; x++)
-                    {
-                        if (!inCell.TryGetValue(y * cols + x, out List<Vector4> list)) inCell[y * cols + x] = list = new List<Vector4>(2);
-                        list.Add(new Vector4(p.x, p.y, q.x, q.y));
-                    }
+                (kept ?? (kept = new List<Vector4>())).Add(new Vector4(p.x, p.y, q.x, q.y));
             }
         }
+        return kept;
     }
 
     // Whether the straight line from a to b crosses a wall
@@ -223,9 +280,12 @@ public class WallLines
         float ty = Mathf.Abs(ab.y) < 1e-6f ? float.MaxValue : (sy > 0 ? y + 1 - a.y : a.y - y) * dy;
         for (int guard = 0; guard < 4096; guard++)
         {
-            if (inCell.TryGetValue(y * cols + x, out List<Vector4> list))
-                foreach (Vector4 w in list)
+            if (x >= 0 && y >= 0 && x < cols && y < rows)
+                for (int i = from[y * cols + x], end = from[y * cols + x + 1]; i < end; i++)
+                {
+                    Vector4 w = walls[i];
                     if (Cross(a, b, new Vector2(w.x, w.y), new Vector2(w.z, w.w), out _)) return true;
+                }
             if (x == ex && y == ey) return false;
             if (tx > 1f && ty > 1f) return false;
             if (tx < ty) { x += sx; tx += dx; }
@@ -243,9 +303,10 @@ public class WallLines
         for (int y = Mathf.FloorToInt(p.y - reach); y <= Mathf.FloorToInt(p.y + reach); y++)
             for (int x = Mathf.FloorToInt(p.x - reach); x <= Mathf.FloorToInt(p.x + reach); x++)
             {
-                if (x < 0 || y < 0 || x >= cols || y >= rows || !inCell.TryGetValue(y * cols + x, out List<Vector4> list)) continue;
-                foreach (Vector4 w in list)
+                if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
+                for (int i = from[y * cols + x], end = from[y * cols + x + 1]; i < end; i++)
                 {
+                    Vector4 w = walls[i];
                     Vector2 a = new Vector2(w.x, w.y), ab = new Vector2(w.z, w.w) - a;
                     Vector2 q = a + ab * Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-9f, ab.sqrMagnitude));
                     float d = (p - q).sqrMagnitude;
