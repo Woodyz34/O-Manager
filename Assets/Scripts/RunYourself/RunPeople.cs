@@ -24,6 +24,8 @@ public class RunPeople : MonoBehaviour
 
     Material material;
     bool shadows;
+    // Whether they throw shadows of their own (when the world's standing shadows cost nothing for each picture, RunShade)
+    public bool Throwing;
     readonly Dictionary<int, Mesh> meshes = new Dictionary<int, Mesh>();
     readonly Dictionary<long, List<Person>> byPiece = new Dictionary<long, List<Person>>();
     Vector3 player;
@@ -236,7 +238,7 @@ public class RunPeople : MonoBehaviour
             person.filter = go.AddComponent<MeshFilter>();
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = material;
-            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.shadowCastingMode = Throwing ? ShadowCastingMode.On : ShadowCastingMode.Off;
             r.receiveShadows = shadows;
             r.lightProbeUsage = LightProbeUsage.Off;
             r.reflectionProbeUsage = ReflectionProbeUsage.Off;
