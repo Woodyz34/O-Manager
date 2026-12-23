@@ -10,10 +10,10 @@ from scipy.interpolate import PchipInterpolator
 
 # measure: (men mean, women mean, spread); all divided by the width over the cheek bones
 AIM = {
-    "face": (0.845, 0.815, 0.026),      # root of the nose (between the eyes) to under the chin
-    "head": (1.655, 1.630, 0.028),      # crown to under the chin
-    "jaw": (0.820, 0.795, 0.018),       # over the jaw's corners, at the height of the mouth
-    "chin": (0.535, 0.500, 0.025),      # across the chin, half way from the lower lip down
+    "face": (0.825, 0.790, 0.022),      # root of the nose (between the eyes) to under the chin
+    "head": (1.625, 1.590, 0.026),      # crown to under the chin
+    "jaw": (0.866, 0.862, 0.018),       # over the jaw's corners, at the height of the mouth
+    "chin": (0.590, 0.580, 0.025),      # across the chin, half way from the lower lip down
     "fore": (0.935, 0.935, 0.014),      # over the forehead, above the brows
     "inner": (0.238, 0.245, 0.010),     # between the inner corners of the eyes
     "outer": (0.650, 0.672, 0.012),     # between the outer corners

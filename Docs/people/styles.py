@@ -25,10 +25,10 @@ class Head:
         self.ear = p.get("mh_ear")
         self.rng = np.random.default_rng(self.seed)
 
-    def hairline(self, P, front, nape=-0.45, burn=-0.12, temple=0.0):
+    def hairline(self, P, front, nape=-0.36, burn=-0.12, temple=0.0):
         return hairline(self.p, P, front, nape, burn, temple)
 
-    def cover(self, front, nape=-0.45, burn=-0.12, temple=0.0, soft=0.12):
+    def cover(self, front, nape=-0.36, burn=-0.12, temple=0.0, soft=0.12):
         def f(P):
             c = smooth(-0.01, soft, P[:, 2] - self.hairline(P, front, nape, burn, temple))
             if self.ear is not None:
@@ -43,7 +43,7 @@ class Head:
         return hr.roots_on(self.V, self.FH, cover, count, self.seed + seed)
 
 
-def hairline(p, P, front, nape=-0.45, burn=-0.12, temple=0.0):
+def hairline(p, P, front, nape=-0.36, burn=-0.12, temple=0.0):
     """How low the hair grows at the places P: the forehead, the corners a little higher, straight down the temples
     in front of the ears, over the ears, down the nape. Uneven, as real ones are."""
     a = np.degrees(np.arctan2(np.abs(P[:, 0]) / p["face_w"], -P[:, 1] + 1e-6))      # 0 in front, 90 the ears, 180 behind
@@ -69,7 +69,7 @@ def make(h, style):
     flip = 1.0 if rng.uniform() < 0.5 else -1.0
     out = []
 
-    def short(length, comb, lift, thick, gravity=0.3, stiff=1.6, nape=-0.45, burn=-0.12, guides=2600, wander=0.3, side=None, face=0.0, cov=None, **k):
+    def short(length, comb, lift, thick, gravity=0.3, stiff=1.6, nape=-0.36, burn=-0.12, guides=2600, wander=0.3, side=None, face=0.0, cov=None, **k):
         """Short hair: every place its own length and combing."""
         cov = cov or h.cover(front, nape, burn, temple)
         R, N = h.roots(cov, guides)
@@ -193,7 +193,7 @@ def make(h, style):
 
     if style == "middle":       # a man's curtains
         L = rng.uniform(0.50, 0.66)
-        falling(lambda R: L * (0.35 + 0.65 * smooth(-0.3, 0.5, R[:, 2])), 0.03 * flip, 0.9, 0.050, 0.9, lambda s: 0.8 + 2.4 * s, wave=0.02, waves=1.2, wide=0.50, layers=(0.7, 1.0), nape=-0.45, under=0.3)
+        falling(lambda R: L * (0.35 + 0.65 * smooth(-0.3, 0.5, R[:, 2])), 0.03 * flip, 0.9, 0.050, 0.9, lambda s: 0.8 + 2.4 * s, wave=0.02, waves=1.2, wide=0.50, layers=(0.7, 1.0), nape=-0.36, under=0.3)
         return out, front
     if style == "mullet":
         def length(R):

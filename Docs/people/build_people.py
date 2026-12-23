@@ -251,6 +251,8 @@ class Body:
                     H.add(V, f"armslegs/{side}-upperarm-shoulder-muscle-decr", 0.5)
                 H.add(V, "eyebrows/eyebrows-angle-up", 0.45 if name == "woman" else 0.2)
                 FACES.solve(V, FACES.mean(name == "woman"))         # a real head's measures
+                for side in "lr":                                   # and full cheeks
+                    H.add(V, f"cheek/{side}-cheek-volume-incr", 0.55)
             smile(V, 0.6)
             return V
         self.V0 = make()

@@ -355,7 +355,10 @@ public static class TvHuman
         l.face = new float[TvPeopleData.Morphs.Length];
         for (int i = 0; i < l.face.Length; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 0.95f;
         void Set(string name, float v) { int i = TvPeopleData.MorphIndex(name); if (i >= 0) l.face[i] = v; }
-        Set("heavy", Math.Max(-0.35f, Math.Min(1.4f, (l.girth - 0.95f) * 3.2f)));
+        // (2026-12-23, Anders: no pointed, skinny faces) hardly narrower, longer or more hollow than the middle
+        void Within(string name, float lo, float hi) { int i = TvPeopleData.MorphIndex(name); if (i >= 0) l.face[i] = Math.Max(lo, Math.Min(hi, l.face[i])); }
+        Within("narrow", -0.9f, 0.2f); Within("chin", -0.9f, 0.25f); Within("cheeks", -0.15f, 1f); Within("jaw", -0.35f, 1f);
+        Set("heavy", Math.Max(-0.05f, Math.Min(1.4f, (l.girth - 0.95f) * 3.2f)));
         Set("strong", (float)r.NextDouble() * 0.8f - 0.3f);
         Set("old", l.suit ? (float)r.NextDouble() * 0.35f : (float)(r.NextDouble() * r.NextDouble()) * 1.2f);
         Set("open", 0f);                 // the hands: a loose fist, unless TownLook opens them
