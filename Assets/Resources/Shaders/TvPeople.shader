@@ -11,6 +11,7 @@ Shader "O-Manager/TvPeople"
     {
         _MainTex ("People", 2D) = "grey" {}
         _Relief ("Relief", 2D) = "bump" {}
+        _HairTex ("Hair", 2D) = "grey" {}
         _ReliefReach ("Relief out to (m)", Float) = 14
         _FogStart ("Fog start (m)", Float) = 45
         _FogEnd ("Fog end (m)", Float) = 230
@@ -36,6 +37,7 @@ Shader "O-Manager/TvPeople"
 
         sampler2D _MainTex;
         sampler2D _Relief;
+        sampler2D _HairTex;   // its light (the root of it), the relief's x and y, and where there is hair
         float _ReliefReach;
         float _FogStart;
         float _FogEnd;
@@ -99,7 +101,9 @@ Shader "O-Manager/TvPeople"
             // What it is: hair 0, cloth 0.24, eye 0.39, skin 0.5 (no beard) to 1 (a full one)
             half kind = IN.color.a;
             half hair = step(kind, 0.1), skin = step(0.45, kind), eye = step(0.32, kind) * (1.0 - skin);
-            clip(lerp(1.0, pic.a - 0.42, hair));
+            fixed4 strands = tex2D(_HairTex, IN.tvUv);
+            clip(lerp(1.0, strands.a - 0.42, hair));
+            pic.rgb = lerp(pic.rgb, (strands.r * strands.r).xxx, hair);
             // On skin the upper half of alpha is brows and scalp, the lower half the beard's place
             half beard = saturate(kind * 2.0 - 1.0);
             half second = lerp(pic.a, max(saturate(pic.a * 2.0 - 1.0), saturate(pic.a * 2.0) * beard), skin) * (1.0 - hair);
@@ -108,7 +112,8 @@ Shader "O-Manager/TvPeople"
             a = GammaToLinearSpace(a);
             b = GammaToLinearSpace(b);
             #endif
-            float3 c = pic.rgb * 2.5 * lerp(a, b, second) * lerp(1.0, 0.80, skin);
+            float3 c = pic.rgb * 2.5 * lerp(a, b, second) * lerp(half3(1, 1, 1), half3(0.68, 0.62, 0.56), skin);
+            c = lerp(c, dot(c, float3(0.3, 0.6, 0.1)) * float3(1.06, 1.0, 0.86), 0.15 * hair);   // (no hair is as strong in colour as paint)
 
             float3 wn = normalize(IN.worldNormal) * (IN.facing < 0.0 ? -1.0 : 1.0);
             half near = saturate(2.0 - IN.tvDepth * 2.0 / _ReliefReach);
@@ -117,6 +122,7 @@ Shader "O-Manager/TvPeople"
             {
                 // The relief without tangents: which way the picture lies is read from how it changes over the screen
                 float3 q = tex2D(_Relief, IN.tvUv).xyz * 2.0 - 1.0;
+                q = lerp(q, float3(strands.gb * 2.0 - 1.0, 0.8), hair);
                 float3 dx = ddx(IN.worldPos), dy = ddy(IN.worldPos);
                 float2 ux = ddx(IN.tvUv), uy = ddy(IN.tvUv);
                 float3 px = cross(dy, wn), py = cross(wn, dx);

@@ -1036,6 +1036,24 @@ def photo_sheet(sheet, file, normal=None, mid=None, keep=0.0, limit=2.3, blur_lo
     return c
 
 
+def drawn_out(q, way, reach):
+    """A picture drawn out along the strands: the mean over `reach` pixels each way (way: x, y per pixel, length 1)."""
+    h, w = q.shape
+    total, count = q.copy(), 1
+    for sign in (1, -1):
+        y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+        d = way * sign
+        for _ in range(reach):
+            at = np.array([y.ravel(), x.ravel()])
+            step = np.stack([ndimage.map_coordinates(way[..., k], at, order=0, mode="nearest").reshape(h, w) for k in (0, 1)], -1)
+            step *= np.where((step * d).sum(-1, keepdims=True) < 0, -1, 1)      # a strand has no front or back: go on the same way
+            d = step
+            x, y = x + d[..., 0], y + d[..., 1]
+            total += ndimage.map_coordinates(q, np.array([y.ravel(), x.ravel()]), order=1, mode="nearest").reshape(h, w)
+            count += 1
+    return total / count
+
+
 def hair_sheet(sheet, pname):
     f = mh.texture(pname + "_dye.png")
     im = Image.open(f).convert("RGBA")
@@ -1049,15 +1067,33 @@ def hair_sheet(sheet, pname):
     l = light(srgb_lin(get(rgb)))
     al = get(a[..., 3])
     l = l / max(np.median(l[al > 0.6]), 0.02)
-    if pname == "hair_long01":                                      # a pale picture with hardly any strands: evened out, and strands drawn along it
-        l = l / np.maximum(ndimage.gaussian_filter(l, 40), 0.05) ** 0.75
-        rng = np.random.default_rng(5)
-        lock = sum(k * ndimage.gaussian_filter(rng.normal(size=l.shape), (90, w)) * np.sqrt(90 * w) for w, k in ((0.8, 0.9), (3.0, 0.9)))
-        l = l * (1 + 0.42 * lock) * (0.92 + 0.12 * np.cos(np.linspace(0, 9, l.shape[0]))[:, None])
+    # Which way the hair lies: along the edges in its picture. Then strands are drawn that way, thin and thick
+    g = ndimage.gaussian_filter
+    L = np.log(l + 0.05)
+    gx, gy = g(L, 1.0, order=(0, 1)), g(L, 1.0, order=(1, 0))
+    if pname == "hair_long01":                                      # (a pale picture with hardly any strands: straight down)
+        way = np.dstack([np.zeros_like(l), np.ones_like(l)])
+    else:
+        xx, yy, xy = g(gx * gx, 6), g(gy * gy, 6), g(gx * gy, 6)
+        turn = 0.5 * np.arctan2(2 * xy, xx - yy) + np.pi / 2
+        way = np.dstack([np.cos(turn), np.sin(turn)])
+    way = way.astype(np.float32)
+    rng = np.random.default_rng(5)
+    unit = lambda q: (q - q.mean()) / q.std()
+    strand = unit(drawn_out(g(rng.normal(size=l.shape), 0.55).astype(np.float32), way, 26))
+    lock = unit(drawn_out(g(rng.normal(size=l.shape), 2.6).astype(np.float32), way, 30))
+    if pname == "hair_long01":
+        l = l / np.maximum(g(l, 40), 0.05) ** 0.75
+        l = l * (0.92 + 0.12 * np.cos(np.linspace(0, 9, l.shape[0]))[:, None])
         l /= max(np.median(l[al > 0.6]), 0.02)
-    l = np.clip(1 + (l - 1) * 0.9, 0.25, 2.1)
+    l = 1 + (l - 1) * 0.8
+    l = l * np.exp(0.20 * strand + 0.16 * lock)
+    # Where the hair thins out it ends in strands, not in a line
+    soft = g(al, 3.0)
+    sheet.a = np.clip(soft + (0.17 * strand + 0.13 * lock) * np.clip(4 * soft * (1 - soft), 0, 1), 0, 1).astype(np.float32)
+    l = np.clip(l, 0.16, 2.3)
     sheet.rgb = (l[..., None] * NEUTRAL * np.ones(3)).astype(np.float32)
-    sheet.a = al
+    sheet.n = relief(0.013 * strand + 0.024 * lock, 0.045 * 512 / sheet.w).astype(np.float32)
 
 
 def digit_sheet(sheet):
@@ -1153,6 +1189,8 @@ def build(out):
         sizes = {}
         for n, s in todo.items():
             x0, y0, x1, y1 = boxes[s]
+            if s.startswith("hair_"):
+                continue
             w = SHEETS.get(s, 430 if s == "shirt" else 300) * scale
             sizes[n] = (int(w) + 8, int(w * (y1 - y0) / (x1 - x0)) + 8)
         sizes["plain"] = (16, 16)
@@ -1161,6 +1199,21 @@ def build(out):
             break
         scale *= 0.985
     print("atlas scale %.2f" % scale)
+    # the hair has a picture of its own, as sharp as fits
+    scale = 1.4
+    while True:
+        hair = {}
+        for n, s in todo.items():
+            if s.startswith("hair_"):
+                x0, y0, x1, y1 = boxes[s]
+                hair[n] = (int(600 * scale) + 8, int(600 * scale * (y1 - y0) / (x1 - x0)) + 8)
+        spots = pack(hair, SIZE)
+        if spots:
+            break
+        scale *= 0.985
+    print("hair scale %.2f" % scale)
+    sizes.update(hair)
+    at.update(spots)
     man = bodies["man"]
     sheets = {}
     for n, s in todo.items():
@@ -1252,18 +1305,25 @@ def write_pictures(out, sheets, at):
     col = np.zeros((SIZE, SIZE, 4), np.float32)
     nor = np.zeros((SIZE, SIZE, 3), np.float32)
     col[..., :3], nor[..., 2] = NEUTRAL, 1
+    hair = np.zeros((SIZE, SIZE, 4), np.float32)                    # light (its root), the relief's x and y, where there is hair
+    hair[..., :3] = NEUTRAL ** 0.5, 0.5, 0.5
+    pad = lambda q: np.pad(q, ((4, 4), (4, 4), (0, 0)), "edge")
     for n, sh in sheets.items():
         x, y = at[n]
-        pad = lambda q: np.pad(q, ((4, 4), (4, 4), (0, 0)), "edge")
-        rgba = pad(np.dstack([sh.rgb, sh.a]))
-        col[y:y + sh.h + 8, x:x + sh.w + 8] = rgba
+        if n.startswith("hair_"):
+            q = np.dstack([np.sqrt(np.clip(sh.rgb[..., 0], 0, 1)), sh.n[..., :2] * 0.5 + 0.5, sh.a])
+            hair[y:y + sh.h + 8, x:x + sh.w + 8] = pad(q)
+            continue
+        col[y:y + sh.h + 8, x:x + sh.w + 8] = pad(np.dstack([sh.rgb, sh.a]))
         nor[y:y + sh.h + 8, x:x + sh.w + 8] = pad(sh.n)
     rgb = lin_srgb(col[..., :3])
     img = (np.dstack([rgb, np.clip(col[..., 3], 0, 1)]) * 255 + 0.5).astype(np.uint8)
     Image.fromarray(img, "RGBA").save(os.path.join(out, "PeopleAtlas.png"))
+    Image.fromarray((np.clip(hair, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(out, "PeopleHair.png"))
     n = Image.fromarray(((norm(nor) * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8), "RGB").resize((SIZE // 2, SIZE // 2), Image.BOX)
     n.save(os.path.join(out, "PeopleRelief.png"))
-    return img
+    shine = (lin_srgb(np.repeat(np.clip(hair[..., :1], 0, 1) ** 2, 3, 2)) * 255 + 0.5).astype(np.uint8)
+    return img, np.dstack([shine, img[..., 3:]])
 
 
 def near_hair(P, N, hair, tri, J):
@@ -1276,8 +1336,8 @@ def near_hair(P, N, hair, tri, J):
     for i in np.nonzero(P[:, 1] > J[3][1])[0]:
         p, n = Vector(P[i]), Vector(N[i])
         d = t.find_nearest(p)[3]
-        under = t.ray_cast(p - n * 0.02 * dm, n, 0.5 * dm)[0] is not None
-        out[i] = max(0.9 if under else 0.0, 0.8 * float(smooth(0.22, 0.02, d / dm)))
+        under = t.ray_cast(p - n * 0.02 * dm, n, 0.25 * dm)[0] is not None
+        out[i] = max(0.9 if under else 0.0, 0.75 * float(smooth(0.13, 0.0, d / dm)))
     return out
 
 
@@ -1387,7 +1447,7 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                 sh, (x, y) = sheets["plain" if far else sheet], at["plain" if far else sheet]
                 px = np.clip(x + 4 + (u[:, 0] * sh.w).astype(int), 0, SIZE - 1)
                 py = np.clip(y + 4 + ((1 - u[:, 1]) * sh.h).astype(int), 0, SIZE - 1)
-                b += col[py, px].astype("u1").tobytes()             # the picture's colour there, for people drawn without it
+                b += col[p.kind == "hair" and not far][py, px].astype("u1").tobytes()             # the picture's colour there, for people drawn without it
                 b += top.astype("u1").tobytes() + np.round(g2[:, 0] * 255).astype("u1").tobytes()
                 b += t.astype("<u2").tobytes()
                 b += struct.pack("<B", len(M))
