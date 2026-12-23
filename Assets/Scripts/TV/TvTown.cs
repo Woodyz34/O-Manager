@@ -61,6 +61,17 @@ public partial class TvTown
         return t;
     }
 
+    // The town of a forest map's built-up areas (TvSuburbs): its style, church, town hall and gardens
+    public static TvTown ForSuburbs(WorldLayer layer, TerrainLook look)
+    {
+        TvTown town = new TvTown().WithLook(look);
+        try { town.Landmarks(layer); }
+        catch (Exception) { }
+        try { town.gardens = TvGardens.Make(layer); }
+        catch (Exception) { town.gardens = null; }
+        return town;
+    }
+
     public static TvTown Make(WorldLayer layer, byte[] linesJson, TerrainLook look)
     {
         var town = new TvTown { style = look != null && look.town == TerrainLook.OldStone ? TvCityShapes.Style.OldStone : TvCityShapes.Style.Swedish };
