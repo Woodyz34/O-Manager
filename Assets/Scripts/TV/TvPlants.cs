@@ -355,7 +355,7 @@ public class TvPlants
         b.LimbShift = 0f;
         if (!thin) Roots(bark, 1f, barkTint.Shade(0.9f));
         float y0 = h * crown, ch = h * 0.97f - y0, az0 = Rr(0f, 6.283f), side = Rr(0f, 6.283f);
-        TvColor C(float v) => new TvColor(B(v * lt.r), B(v * lt.g), B(v * lt.b));
+        TvColor C(float v) => lt.Shade(v);
         int per = By(2, 3, 5, 6);
         float grow = By(1.45f, 1.22f, 1.03f, 0.97f);
         TvColor twig = bark == TvAtlas.BirchBark ? Tint(0.42f, 0.36f, 0.33f) : barkTint.Shade(0.75f);
@@ -378,12 +378,12 @@ public class TvPlants
                 a.At(t, out float x, out float y, out float z);
                 float s = card * grow * r.Range(0.8f, 1.18f);
                 float nx = a.dx * t, nz = a.dz * t, ny = 0.35f + 0.7f * rel;
-                float light = (0.62f + 0.38f * Sat(0.55f * t + 0.6f * rel)) * r.Range(0.9f, 1.06f);
+                float light = (0.74f + 0.28f * Sat(0.55f * t + 0.6f * rel)) * r.Range(0.9f, 1.06f);
                 if (hang)
                 {
                     float q = az + r.Range(-1.4f, 1.4f), ox = a.dx * s * 0.12f, oz = a.dz * s * 0.12f;
                     Hang(x, y + s * 0.12f, z, -Sin(q) * s * 0.5f, r.Range(-0.12f, 0.12f) * s, Cos(q) * s * 0.5f, s * r.Range(0.95f, 1.25f), ox, oz, nx, ny, nz, leaf,
-                         C(light * 0.78f), C(Math.Min(1f, light * 1.04f)), 1, r.Value() < 0.5f);
+                         C(light * 0.84f), C(light * 1.04f), 1, r.Value() < 0.5f);
                 }
                 else
                 {
@@ -420,7 +420,7 @@ public class TvPlants
         Trunk(-0.35f, h * 0.7f, By(2, 4, 6, 7), By(4, 6, 8, 10), bark, plates ? 0.4f : 0.6f, plates ? 0.8f : 0.6f, barkTint.Shade(0.8f), barkTint, d >= 2 ? 0.04f : 0f);
         b.LimbShift = 0f;
         Roots(bark, plates ? 0.8f : 0.6f, barkTint.Shade(0.8f));
-        TvColor C(float v) => new TvColor(B(v * lt.r), B(v * lt.g), B(v * lt.b));
+        TvColor C(float v) => lt.Shade(v);
         float cy = h * (fork + 1f) * 0.5f, ry = h * (1f - fork) * 0.5f, az0 = Rr(0f, 6.283f);
         int per = By(3, 6, 10, 13);
         float grow = By(1.55f, 1.18f, 1f, 0.92f);
@@ -448,7 +448,7 @@ public class TvPlants
                 float vy = Mix(-0.35f, 0.98f, (k + 0.5f) / per), vr = (float)Math.Sqrt(1f - vy * vy), va = az + (k * 2.39996f % 6.283f - 3.1416f) * 0.75f;
                 float fx = Cos(va) * vr, fy = vy, fz = Sin(va) * vr, s = dome * 1.15f * grow * r.Range(0.85f, 1.15f);
                 float px = x + fx * dome * 0.75f, py = y + fy * dome * 0.6f, pz = z + fz * dome * 0.75f;
-                float light = (0.6f + 0.4f * Sat(0.45f + 0.35f * fy + 0.35f * oy)) * r.Range(0.9f, 1.06f);
+                float light = (0.72f + 0.3f * Sat(0.45f + 0.35f * fy + 0.35f * oy)) * r.Range(0.9f, 1.06f);
                 // Tilted off the dome's surface like shingles, so it is no smooth ball
                 float tx = fx + r.Range(-0.35f, 0.35f), ty = fy + r.Range(-0.1f, 0.35f), tz = fz + r.Range(-0.35f, 0.35f), tl = (float)Math.Sqrt(tx * tx + ty * ty + tz * tz) + 1e-4f;
                 Facing(px, py, pz, tx / tl, ty / tl, tz / tl, r.Range(0f, 6.283f), s, fx * 0.7f + ox * 0.5f, fy * 0.7f + oy * 0.4f + 0.35f, fz * 0.7f + oz * 0.5f,
@@ -463,7 +463,7 @@ public class TvPlants
     public static TvShape Bush(int seed, int detail, float h, float width, int leaf, TvColor leafTint, float card)
     {
         var p = new TvPlants(seed, detail);
-        TvColor C(float v) => new TvColor(B(v * leafTint.r), B(v * leafTint.g), B(v * leafTint.b));
+        TvColor C(float v) => leafTint.Shade(v);
         int stems = 6, per = p.By(2, 3, 4, 5);
         float grow = p.By(1.45f, 1.2f, 1f, 0.95f), az0 = p.Rr(0f, 6.283f);
         for (int i = 0; i < stems; i++)
@@ -477,7 +477,7 @@ public class TvPlants
                 float t = 0.3f + 0.7f * (k + r.Range(0.2f, 0.9f)) / per, va = az + r.Range(-1.4f, 1.4f), v = r.Range(-0.1f, 1f);
                 a.At(t, out float x, out float y, out float z);
                 float s = card * grow * r.Range(0.8f, 1.15f), fx = Cos(va) * Cos(v), fy = Sin(v), fz = Sin(va) * Cos(v);
-                float light = (0.6f + 0.4f * t) * r.Range(0.9f, 1.05f);
+                float light = (0.7f + 0.32f * t) * r.Range(0.9f, 1.05f);
                 p.Facing(x + fx * width * 0.25f, y + fy * 0.1f, z + fz * width * 0.25f, fx, fy, fz, r.Range(0f, 6.283f), s, fx + a.dx * 0.3f, fy + 0.6f, fz + a.dz * 0.3f, leaf, C(light * 0.85f), C(light));
             }
         }

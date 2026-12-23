@@ -177,6 +177,9 @@ public class TvUndergrowth
         return p.b.Done();
     }
 
+    // The heads that are not flowers (Grass): ears of grass and sedge, cotton grass
+    public const string Straw = "#a8946a", Spike = "#5a4630", Cotton = "#d8d5c8";
+
     // Grass, sedge, reed: blades. spread: how much of the patch the roots cover (0.2 a tussock, 1 a lawn); heads: seed heads
     // or flowers on some of the stems
     public static TvShape Grass(int seed, bool full, float radius, float height, int blades, float wide, float spread, float lean, float bend, string low, string high,
@@ -185,13 +188,14 @@ public class TvUndergrowth
         var p = new TvUndergrowth(seed, full, radius, height);
         TvRandom r = p.r;
         TvColor c0 = Hex(low), c1 = Hex(high);
-        // whole tufts as sprigs, and single blades and stems standing out of them
+        // whole tufts as sprigs, and single blades and stems standing out of them (a reed's are low down only: drawn out
+        // to a man's height the picture's leaves were as broad as hands)
         int many = full ? tufts : tufts * 2 / 5;
         for (int i = 0; i < many; i++)
         {
             p.Spot(i, many, out float x, out float z, out float away);
             float a = (float)Math.Atan2(z, x) + r.Range(-0.9f, 0.9f), out_ = lean * (spread < 0.6f ? 1.6f : 0.8f) * away * r.Range(0.5f, 1.2f);
-            float size = (spread > 0.6f ? p.Top(x, z, away * 0.6f, seed) * 1.15f : height * 1.1f) * r.Range(0.8f, 1.2f) * (full ? 1f : 1.15f), shade = r.Range(0.82f, 1.1f);
+            float size = (spread > 0.6f ? p.Top(x, z, away * 0.6f, seed) * 1.15f : height * 1.1f) * (height > 1f ? 0.55f : 1f) * r.Range(0.8f, 1.2f) * (full ? 1f : 1.15f), shade = r.Range(0.82f, 1.1f);
             p.Twig(Sprig.Grass, x * spread, -0.015f, z * spread, Cos(a) * out_, 1f, Sin(a) * out_, size, r.Range(0f, 3.1416f), tint.Shade(foot * shade), tint.Shade(shade));
         }
         int n = full ? blades : blades * 2 / 5;
@@ -210,7 +214,26 @@ public class TvUndergrowth
             if (!head) continue;
             // the end of the stem, near enough
             float a = l + be * 0.5f, ex = x + Cos(az) * Sin(a) * tall, ey = Cos(a) * tall, ez = z + Sin(az) * Sin(a) * tall;
-            TvColor ch = Hex(heads[Math.Min(heads.Length - 1, (int)(r.Value() * heads.Length))]).Shade(r.Range(0.85f, 1.1f));
+            string which = heads[Math.Min(heads.Length - 1, (int)(r.Value() * heads.Length))];
+            TvColor ch = Hex(which).Shade(r.Range(0.85f, 1.1f));
+            if (which == Straw || which == Spike)
+            {
+                // the ear of a grass or a sedge: narrow, along the stem's end and a little over it
+                float ear = headSize * r.Range(2.2f, 3.4f);
+                p.Blade(ex - Cos(az) * Sin(a) * ear * 0.4f, ey - Cos(a) * ear * 0.4f, ez - Sin(az) * Sin(a) * ear * 0.4f, az, a, ear, headSize * (full ? 0.38f : 0.7f), 0.15f, 2, ch.Shade(0.8f), ch, az + 1.57f + r.Range(-0.7f, 0.7f));
+                continue;
+            }
+            if (which == Cotton)
+            {
+                // cotton grass: a soft tuft hanging to one side
+                int hairs = full ? 5 : 2;
+                for (int k = 0; k < hairs; k++)
+                {
+                    float la = az + r.Range(-1.3f, 1.3f), size = headSize * (full ? 1.25f : 1.6f) * r.Range(0.8f, 1.2f);
+                    p.b.Needle(ex, ey, ez, Cos(la) * 0.8f, r.Range(-1.1f, 0.5f), Sin(la) * 0.8f, size, size * 0.8f, ch, ch.Shade(0.9f));
+                }
+                continue;
+            }
             int petals = full ? 5 : 2;
             for (int k = 0; k < petals; k++)
             {
