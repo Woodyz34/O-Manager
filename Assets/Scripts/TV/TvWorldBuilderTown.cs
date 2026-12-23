@@ -1564,8 +1564,10 @@ public partial class TvWorldBuilder
         foreach (var (c, bank) in ways)
         {
             var run = new List<float[]>();
+            int missed = 0;
             void Flush()
             {
+                missed = 0;
                 // The top evened out along the street
                 if (run.Count >= 2)
                 {
@@ -1591,11 +1593,24 @@ public partial class TvWorldBuilder
                 for (int i = run.Count == 0 ? 0 : 1; i <= steps; i++)
                 {
                     float x = ax + sx * i / steps, z = az + sz * i / steps;
-                    float[] p = Inside(x, z, 1f) ? QuayAt(x, z, nx, nz, bank) : null;
-                    if (p == null || bank && Edged(x, z)) { Flush(); continue; }
+                    bool own = Inside(x, z, 0f);
+                    float[] p = own || run.Count > 0 && Math.Abs(x) < R + 1.5f && Math.Abs(z) < R + 1.5f ? QuayAt(x, z, nx, nz, bank) : null;
+                    // Each metre belongs to one piece; one point further on, where the next piece's goes on
+                    if (!own)
+                    {
+                        if (p != null) { p[2] = run[run.Count - 1][2]; p[3] = run[run.Count - 1][3]; run.Add(p); }
+                        Flush();
+                        continue;
+                    }
+                    if (p == null || bank && Edged(x, z))
+                    {
+                        // (a point or two where the map's cells are unclear make no gap in the wall)
+                        if (run.Count > 0 && ++missed <= 3 && !OnTunnelWay(x, z) && float.IsNaN(BridgeDeckAt(x, z))) continue;
+                        Flush();
+                        continue;
+                    }
+                    missed = 0;
                     run.Add(p);
-                    // (each metre belongs to one piece; one point further on, so the next piece's goes on from there)
-                    if (!Inside(x, z, 0f) && run.Count > 1) { Flush(); run.Add(p); }
                 }
             }
             Flush();
