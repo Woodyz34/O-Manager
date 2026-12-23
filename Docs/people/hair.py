@@ -75,13 +75,13 @@ class Field:
 def face_out(P, amount, wide=0.47, side=None):
     """Keeps hanging hair out of the face: a soft invisible egg in front of it. side: which way each point gives way
     (a hair never jumps across the face)."""
-    c, r = np.array([0.0, -0.80, -0.22]), np.array([wide, 0.62, 0.80])
-    q = (P - c) / r
+    wide = np.broadcast_to(wide, len(P))                            # (one number, or each hair's own: no edge like a curtain's)
+    q = (P - np.array([0.0, -0.80, -0.22])) / np.column_stack([wide, np.full(len(P), 0.62), np.full(len(P), 0.80)])
     l = np.linalg.norm(q, axis=1)
     m = l < 1
     if m.any():
         side = np.where(P[m, 0] < 0, -1.0, 1.0) if side is None else side[m]
-        need = np.sqrt(np.clip(1 - q[m, 1] ** 2 - q[m, 2] ** 2, 0, 1)) * wide - P[m, 0] * side
+        need = np.sqrt(np.clip(1 - q[m, 1] ** 2 - q[m, 2] ** 2, 0, 1)) * wide[m] - P[m, 0] * side
         P[m, 0] += side * np.maximum(0, need) * amount
     return P
 
@@ -201,7 +201,7 @@ def fill(field, G, GR, R, seed, side=None, gside=None, clump=0.45, clump_size=28
     flat = P[:, 1:].reshape(-1, 3)
     if face > 0:
         way = np.where(R[:, 0] < 0, -1.0, 1.0) if side is None else side
-        flat = face_out(flat, face, face_wide, np.repeat(way, n - 1))
+        flat = face_out(flat, face, np.repeat(np.broadcast_to(face_wide, len(R)), n - 1), np.repeat(way, n - 1))
     d, g = field(flat)
     flat = flat + g * np.maximum(0, 0.005 - d)[:, None]
     P[:, 1:] = flat.reshape(len(R), n - 1, 3)

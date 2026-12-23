@@ -23,8 +23,10 @@ Do not use `shoes06`: it shows a real brand's logo.
 
 ## Faces (both the 3D people and the portraits)
 
-- `faces.py`: gives a head the measures of real people. Each measure (length of the face, width of jaw and chin, distance
-  between the eyes, nose, mouth ...) is a share of the width over the cheek bones, with the spread people have.
+- The faces stay near the people MakeHuman was measured on. `faces.py` can give a head any measures, but turned that far
+  the heads became eggs with staring eyes (Anders, 2026-12-23), so neither the portraits nor the 3D people use it now.
+- The hairline of the portraits (`styles.py`, `hairline`) is a round arch that comes down past the end of the brow at the
+  temples; a high, straight one makes any hair look like a wig.
 - `iris.py`: paints the eyes: a calm iris, a clear black pupil, whites that are not white.
 
 ## Portraits (Assets/Resources/Basbilder)
