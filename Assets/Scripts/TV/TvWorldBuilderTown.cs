@@ -3207,8 +3207,48 @@ public partial class TvWorldBuilder
     static readonly List<TvShape> copyShapes = new List<TvShape>();
     static readonly Dictionary<TvShape, int> copyIndex = new Dictionary<TvShape, int>();
 
+    // The plainer copies of each: [0] from RunThings.PlainFrom on, [1] from FarFrom on; null: no plainer one, the level
+    // before goes on (2026-12-23: a sitting person of 3100 triangles was drawn whole a hundred metres away). Made on the
+    // building threads the first time a shape is laid out.
+    static readonly ConcurrentDictionary<TvShape, Lazy<TvShape[]>> copyPlain = new ConcurrentDictionary<TvShape, Lazy<TvShape[]>>();
+    const float PlainError = 0.015f, FarError = 0.04f;      // metres the outline may move: less than a dot at those distances
+
+    public static TvShape CopyPlain(int index, int level)
+    {
+        TvShape shape = CopyShape(index);
+        if (shape == null) return null;
+        return PlainOf(shape).Value[level];
+    }
+
+    static Lazy<TvShape[]> PlainOf(TvShape shape) => copyPlain.GetOrAdd(shape, s => new Lazy<TvShape[]>(() =>
+    {
+        TvShape plain = TvPlainer.Make(s, PlainError);
+        return new[] { plain, TvPlainer.Make(plain ?? s, FarError) };
+    }));
+
+    // A tree along a street: further away the forest's own plainer ones
+    TvShape StreetTree(TvShape[] near, TvShape[] far, int pick)
+    {
+        int i = pick % near.Length;
+        TvShape shape = near[i];
+        if (world.thingRecords != null && !copyPlain.ContainsKey(shape))
+        {
+            TvShape mid = null;
+            if (input.quality > 1)
+            {
+                TvShape[] full = TreeShapes(input.quality, true), plainer = TreeShapes(1, true);
+                int at = Array.IndexOf(full, shape);
+                if (at >= 0 && plainer.Length == full.Length) mid = plainer[at];
+            }
+            var made = new[] { mid, far != null && far.Length > 0 ? far[i % far.Length] : null };
+            copyPlain.TryAdd(shape, new Lazy<TvShape[]>(() => made));
+        }
+        return shape;
+    }
+
     public static int CopyIndex(TvShape shape)
     {
+        _ = PlainOf(shape).Value;
         lock (copyShapes)
         {
             if (!copyIndex.TryGetValue(shape, out int i))
@@ -3441,8 +3481,8 @@ public partial class TvWorldBuilder
                     // A real tree with bark and leaves (2026-11-25): a lime-like broad-leaved tree, now and then a birch;
                     // the old town keeps its orange trees in pots
                     if (Old || beechNear == null) TownThing(Shape(Thing.Tree, look % 4, style), x, y, z, 1f, 1f, 1f, h2 * 6.28f);
-                    else if (look % 4 == 2) TownThing(birchNear[(int)(h2 * 97f) % birchNear.Length], x, y, z, 0.62f, 0.62f, 0.62f, h2 * 6.28f);
-                    else TownThing(beechNear[(int)(h2 * 97f) % beechNear.Length], x, y, z, 0.5f, 0.52f, 0.5f, h2 * 6.28f);
+                    else if (look % 4 == 2) TownThing(StreetTree(birchNear, birchFar, (int)(h2 * 97f)), x, y, z, 0.62f, 0.62f, 0.62f, h2 * 6.28f);
+                    else TownThing(StreetTree(beechNear, beechFar, (int)(h2 * 97f)), x, y, z, 0.5f, 0.52f, 0.5f, h2 * 6.28f);
                     world.solids.Add(new TvSolid { x = x, z = z, r = 0.3f });
                     Mark(x, z, 1.5f, 7);
                     continue;
