@@ -557,7 +557,7 @@ def shrub(m, stems, h, spread, leaf, gap, size, colours, stem_c, top=0.55, branc
             m.balls(np.array(q), berries[2], rgb(berries[0]) * U(0.8, 1.3, (len(q), 1)), 6)
 
 
-BILBERRY = dict(leaf=('egg', 0.6), gap=0.0125, size=0.021, colours=('#3a5f22', '#648a34', '#7d5a2e'), stem_c='#6f8f38', stalk=0.001, fold=0.18, curl=0.12, steps=5, teeth=0.0, nz=0.8, out=(0.5, 1.2))
+BILBERRY = dict(leaf=('egg', 0.6), gap=0.0125, size=0.021, colours=('#43592a', '#728a42', '#7d5a2e'), stem_c='#6f8f38', stalk=0.001, fold=0.18, curl=0.12, steps=5, teeth=0.0, nz=0.8, out=(0.5, 1.2))
 
 
 def bilberry():

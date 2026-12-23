@@ -4290,7 +4290,7 @@ public partial class TvWorldBuilder
 
     // ---- Undergrowth: what covers the ground between the trees ----
 
-    static readonly float[] UndergrowthDensity = { 0.6f, 1.1f, 1.9f, 2.6f };
+    static readonly float[] UndergrowthDensity = { 3.4f, 3f, 1.9f, 2.6f };
 
     void Undergrowth()
     {

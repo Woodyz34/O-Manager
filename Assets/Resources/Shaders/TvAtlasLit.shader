@@ -320,9 +320,9 @@ Shader "O-Manager/TvAtlasLit"
                     float n = TvNoise(wp * 2.3) * 0.5 + TvNoise(wp * 7.1 + 3.1) * 0.33 + TvNoiseAA(wp * 21.0 + 9.7, fw * 21.0) * 0.17;
                     float th = 1.02 - min(moss, 0.8) * 0.75;   // never the whole trunk green
                     float mm = moss > 0.02 ? smoothstep(th - 0.05, th + 0.05, n) : 0.0;
-                    float3 mc = lerp(float3(0.40, 0.52, 0.14), float3(0.64, 0.74, 0.26), TvNoiseAA(wp * 37.0, fw * 37.0));
+                    // (the ground's own moss, not lime green)
+                    float3 mc = lerp(float3(0.085, 0.125, 0.022), float3(0.205, 0.225, 0.045), TvNoiseAA(wp * 37.0, fw * 37.0));
                     mc *= 0.7 + 0.45 * TvNoiseAA(wp * 90.0, fw * 90.0);
-                    mc = mc * mc;
                     float ln = TvNoise(wp * 9.0 + 11.0) * 0.6 + TvNoiseAA(wp * 26.0 + 5.0, fw * 26.0) * 0.4;
                     float lm = li > 1.5 ? smoothstep(0.68 - li * 0.03, 0.72 - li * 0.03, ln) * (0.12 + 0.08 * li) : 0.0;
                     float3 lc = float3(0.6, 0.62, 0.56) * (0.8 + 0.3 * TvNoiseAA(wp * 50.0, fw * 50.0));
@@ -393,7 +393,8 @@ Shader "O-Manager/TvAtlasLit"
                 float3 sn = normalize(IN.worldNormal);
                 float patch = saturate(0.5 + 0.7 * TvNoise(IN.worldPos * 0.9 + 13.0));
                 bool needles = TvIsNeedles(tile);
-                float cover = needles ? smoothstep(-0.15, 0.55, sn.y) * (0.45 + 0.55 * patch) * 0.9
+                // lumps of snow on the branches with the green showing between and under them
+                float cover = needles ? smoothstep(0.5, 0.72, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.55 + TvNoise(IN.worldPos * 7.0) * 0.2 + sn.y * 0.36) * 0.95
                             : bark ? max(smoothstep(0.45, 0.9, sn.y) * 0.8,
                                          // snow blown onto the trunks' windward side in patches, not only on top
                                          // (2026-12-17, Anders: "trädstammarna kan också vara lite snöiga ... på sidan")

@@ -166,7 +166,7 @@ public class TvPlants
         // Thick grey-brown plates low down, thin orange bark higher up (the orange starts 4-9 m up)
         float split = h * Rr(0.25f, 0.48f), top = h * 0.97f;
         int bark = random.Value() < 0.5f ? TvAtlas.PineBarkLow : TvAtlas.PineBarkLow2;
-        float lum = Rr(0.95f, 1.15f), warm = Rr(-0.04f, 0.05f);
+        float lum = Rr(0.78f, 0.95f), warm = Rr(-0.04f, 0.05f);
         TvColor tint = Tint(lum * (1f + warm), lum, lum * (1f - warm));
         int sides = By(3, 6, 8, 10);
         Trunk(-0.35f, split + 0.4f, By(2, 3, 5, 6), sides, bark, 0.4f, 0.8f, tint.Shade(0.86f), tint, d >= 2 ? 0.05f : 0f);
@@ -476,7 +476,7 @@ public class TvPlants
     // A patch of low bushes growing together (bilberry, heather, lingonberry, crowberry ...), radius r, h high: cards
     // standing at every angle through it, each holding a row of whole bushes (the picture is `unit` metres wide), and
     // the leaves seen from above lying on top (topTile, topUnit metres across; -1: none). `dark`: the light at the foot
-    public static TvShape Patch(int seed, float r, float h, int sides, int sideTile, float unit, int tops, int topTile, float topUnit, float dark, float topAt = 0.5f)
+    public static TvShape Patch(int seed, float r, float h, int sides, int sideTile, float unit, int tops, int topTile, float topUnit, float dark, float topAt = 0.42f)
     {
         var p = new TvPlants(seed, 2);
         float turn = p.Rr(0f, 6.283f);
@@ -494,7 +494,7 @@ public class TvPlants
         for (int i = 0; i < tops && topTile >= 0; i++)
         {
             TvRandom q = p.Own(50 + i);
-            float a = q.Range(0f, 6.283f), half = r * (tops == 1 ? 0.95f : q.Range(0.68f, 0.85f)), ca = Cos(a), sa = Sin(a);
+            float a = q.Range(0f, 6.283f), half = r * (tops == 1 ? 0.85f : q.Range(0.55f, 0.72f)), ca = Cos(a), sa = Sin(a);
             float o = tops == 1 ? 0f : r * 0.3f, oa = turn + i * 6.283f / Math.Max(1, tops), y = h * (topAt + 0.1f * i);
             float t0 = q.Range(-0.14f, 0.14f), t1 = q.Range(-0.14f, 0.14f);
             int rep = Math.Max(1, (int)Math.Round(half * 2f / topUnit));
