@@ -192,12 +192,17 @@ public class GeoJsonSpawner : MonoBehaviour
         // Imported maps bring their own map objects; the old Illern map uses the files set in the scene
         var files = new List<byte[]>(); // måste läsas på huvudtråden
         MapDefinition map = CourseLoader.LoadedMap;
-        if (map != null && !string.IsNullOrEmpty(map.pointsPath) && pathfindingManager.jsonFileName == map.gridName + ".json")
+        bool packageMap = map != null && !string.IsNullOrEmpty(map.pointsPath) && pathfindingManager.jsonFileName == map.gridName + ".json";
+        if (packageMap)
         {
-            byte[] pointData = MapPackages.LoadBytes(map.pointsPath, ".json");
-            byte[] lineData = MapPackages.LoadBytes(map.linesPath, ".json");
-            if (pointData != null) files.Add(pointData);
-            if (lineData != null) files.Add(lineData);
+            // (only the old mistakes' objects below read the files themselves; the index has them read already)
+            if (MistakeLogic.UseOldMistakes)
+            {
+                byte[] pointData = MapPackages.LoadBytes(map.pointsPath, ".json");
+                byte[] lineData = MapPackages.LoadBytes(map.linesPath, ".json");
+                if (pointData != null) files.Add(pointData);
+                if (lineData != null) files.Add(lineData);
+            }
         }
         else
         {
@@ -209,14 +214,15 @@ public class GeoJsonSpawner : MonoBehaviour
         // The forest mistakes need every point and line object in metres, without rounding to the cell
         int indexGeneration = MapFeatureIndex.Clear();
         {
-            var indexFiles = new List<byte[]>();
-            if (map != null && !string.IsNullOrEmpty(map.pointsPath) && pathfindingManager.jsonFileName == map.gridName + ".json")
-                indexFiles.AddRange(files);
-            else
+            var indexFiles = new List<MapFeatures>();
+            try
             {
-                if (pointGeoJsonFile != null) indexFiles.Add(pointGeoJsonFile.bytes);
-                if (lineGeoJsonFile != null) indexFiles.Add(lineGeoJsonFile.bytes);
+                MapFeatures pointFeatures = packageMap ? MapFeatures.Load(map.pointsPath) : MapFeatures.Of(pointGeoJsonFile != null ? pointGeoJsonFile.bytes : null);
+                MapFeatures lineFeatures = packageMap ? MapFeatures.Load(map.linesPath) : MapFeatures.Of(lineGeoJsonFile != null ? lineGeoJsonFile.bytes : null);
+                if (pointFeatures != null) indexFiles.Add(pointFeatures);
+                if (lineFeatures != null) indexFiles.Add(lineFeatures);
             }
+            catch (System.Exception e) { Debug.LogError("MapFeatureIndex: " + e.Message); }
             var indexMap = new MapFeatureIndex.Mapping
             {
                 rows = mapping.rows, cols = mapping.cols, cellSize = mapping.cellSize,

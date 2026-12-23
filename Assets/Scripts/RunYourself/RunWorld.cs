@@ -71,6 +71,7 @@ public class RunWorld : MonoBehaviour
         public float[] walls;               // ax, az, bx, bz for each house wall, in metres from Origin
         public List<int> flags;             // which flags stand in it, in the order given to the builder
         public bool ready, building, gone;
+        public int failures;                // builds that went wrong; after MaxFailures the piece is left as it is
         public GameObject detail;
         public readonly List<Mesh> detailMeshes = new List<Mesh>();
         public bool detailBuilding;
@@ -161,6 +162,10 @@ public class RunWorld : MonoBehaviour
     float nextPlan;
     double playerE, playerN;
     bool hasPlayer;
+
+    // A piece that can't be built is tried this many times, not for ever: it kept a core busy the whole race, and the
+    // loading card waited for a piece that would never come. The ground there is then the map's own heights.
+    const int MaxFailures = 3;
 
     // While the race loads, more time per frame goes to handing meshes over
     public bool Loading;
@@ -1054,7 +1059,11 @@ public class RunWorld : MonoBehaviour
             float d = Distance(p, e, n);
             if (d > reach) continue;
             total++;
-            if (!p.ready) continue;
+            if (!p.ready)
+            {
+                if (p.failures >= MaxFailures) ready++;
+                continue;
+            }
             if (full && d <= look.detail && !DetailDone(p, e, n)) continue;
             ready++;
         }
@@ -1065,9 +1074,9 @@ public class RunWorld : MonoBehaviour
     bool DetailDone(Piece p, double e, double n)
     {
         Piece[] parts = DetailParts(p);
-        if (parts == null) return p.detail != null && p.fadeStart < 0f;
+        if (parts == null) return p.failures >= MaxFailures || (p.detail != null && p.fadeStart < 0f);
         foreach (Piece q in parts)
-            if (Distance(q, e, n) <= look.detail && (q.detail == null || q.fadeStart >= 0f)) return false;
+            if (Distance(q, e, n) <= look.detail && q.failures < MaxFailures && (q.detail == null || q.fadeStart >= 0f)) return false;
         return true;
     }
 
@@ -1236,11 +1245,11 @@ public class RunWorld : MonoBehaviour
                 drop.Add(pair.Key);
                 continue;
             }
-            if (!p.ready && !p.building && (nextBase == null || Want(p) < Want(nextBase))) nextBase = p;
+            if (!p.ready && !p.building && p.failures < MaxFailures && (nextBase == null || Want(p) < Want(nextBase))) nextBase = p;
             Piece[] parts = p.ready ? DetailParts(p) : null;
             if (parts == null)
             {
-                if (p.ready && p.detail == null && !p.detailBuilding && p.dist <= look.detail && (nextDetail == null || p.dist < nextDetail.dist)) nextDetail = p;
+                if (p.ready && p.detail == null && !p.detailBuilding && p.failures < MaxFailures && p.dist <= look.detail && (nextDetail == null || p.dist < nextDetail.dist)) nextDetail = p;
                 if (p.detail != null && p.dist > look.detail + 16f) DropDetail(p, true);
             }
             else if (p.dist <= look.detail + 16f || p.quads[0].detail != null || p.quads[1].detail != null || p.quads[2].detail != null || p.quads[3].detail != null)
@@ -1248,11 +1257,11 @@ public class RunWorld : MonoBehaviour
                 foreach (Piece q in parts)
                 {
                     q.dist = Distance(q, playerE, playerN);
-                    if (q.detail == null && !q.detailBuilding && q.dist <= look.detail && (nextDetail == null || q.dist < nextDetail.dist)) nextDetail = q;
+                    if (q.detail == null && !q.detailBuilding && q.failures < MaxFailures && q.dist <= look.detail && (nextDetail == null || q.dist < nextDetail.dist)) nextDetail = q;
                     if (q.detail != null && q.dist > look.detail + 16f) DropDetail(q, true);
                 }
             }
-            if (p.ready && !p.treesNear && !p.treesBuilding && p.dist <= TreesReach && (nextTrees == null || p.dist < nextTrees.dist)) nextTrees = p;
+            if (p.ready && !p.treesNear && !p.treesBuilding && p.failures < MaxFailures && p.dist <= TreesReach && (nextTrees == null || p.dist < nextTrees.dist)) nextTrees = p;
             if (p.treesOwn && p.dist > TreesReach + 60f) DropTrees(p);
             if (p.ready && trees != null && p.treeSet != null)
             {
@@ -1663,7 +1672,7 @@ public class RunWorld : MonoBehaviour
     {
         Piece best = null;
         foreach (Piece p in pieces.Values)
-            if (!p.ready && !p.building && (best == null || Want(p) < Want(best))) best = p;
+            if (!p.ready && !p.building && p.failures < MaxFailures && (best == null || Want(p) < Want(best))) best = p;
         return best;
     }
 
@@ -1910,6 +1919,7 @@ public class RunWorld : MonoBehaviour
             else if (done.trees) p.treesBuilding = false;
             else p.building = false;
             bool kept = Current(p);
+            if (kept && done.arrays == null) p.failures++;
             if (!kept || done.arrays == null)
             {
                 // Left behind while it was being built, or it failed: built again if it is needed after all
@@ -2071,6 +2081,8 @@ public class RunWorld : MonoBehaviour
         foreach (TvWorldView.MeshArrays m in arrays)
         {
             Renderer added = AddMesh(p.detail.transform, m, p.detailMeshes);
+            // (switched off by AddMesh: the undergrowth under the snow stays off)
+            if (!added.enabled) continue;
             added.enabled = false;
             p.fadeIn.Add(added);
             // The full houses stand where the leaner ones were

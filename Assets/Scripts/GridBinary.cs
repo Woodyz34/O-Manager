@@ -165,9 +165,13 @@ public static class GridBinary
         GridSteps.Set(rows, cols, steps);
 
         slopeFactors = new Dictionary<string, float[,]>(8);
-        for (int d = 0; d < 8; d++)
+        // The eight directions at the same time: they are most of the reading of a big map, and need nothing of each other
+        var made = new float[8][,];
+        for (int d = 0; d < 8; d++) made[d] = new float[rows, cols];
+        float[,] speeds = speedGrid;
+        System.Threading.Tasks.Parallel.For(0, 8, d =>
         {
-            float[,] factors = new float[rows, cols];
+            float[,] factors = made[d];
             float distance = data.grid_size * ((directionX[d] != 0 && directionY[d] != 0) ? 1.41421356f : 1f);
             for (int i = 0; i < rows; i++)
             {
@@ -181,11 +185,14 @@ public static class GridBinary
                         continue;
                     }
                     float gradient = (height[ni, nj] - height[i, j]) / distance;
-                    factors[i, j] = TerrainSpeedModel.Factor(gradient, speedGrid[i, j]);
+                    factors[i, j] = TerrainSpeedModel.Factor(gradient, speeds[i, j]);
                 }
             }
-            TerrainSpeedModel.MarkConverted(factors);
-            slopeFactors[directionNames[d]] = factors;
+        });
+        for (int d = 0; d < 8; d++)
+        {
+            TerrainSpeedModel.MarkConverted(made[d]);
+            slopeFactors[directionNames[d]] = made[d];
         }
         gridData = data;
         return true;
