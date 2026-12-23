@@ -1,9 +1,11 @@
-"""python3 finish.py <folder with portraits> <out folder> : the last touch, as a photographer's: a little lighter, more contrast."""
+"""python3 finish.py <folder with portraits> <out folder> : the last touch, as a photographer's: a little lighter, more contrast,
+and hairs that stick straight out are combed in."""
 import os
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
+from scipy.ndimage import maximum_filter, minimum_filter
 
 
 def grade(im, light=1.15, contrast=0.24):
@@ -13,8 +15,20 @@ def grade(im, light=1.15, contrast=0.24):
     return Image.fromarray((np.dstack([x, a[..., 3:]]) * 255 + 0.5).astype(np.uint8), "RGBA")
 
 
+def comb(im, tuft=25, reach=11):
+    """Fades out tufts thinner than `tuft` pixels where they reach more than half of `reach` outside the rest of the hair."""
+    im = im.convert("RGBA")
+    alpha = im.getchannel("A")
+    solid = maximum_filter(minimum_filter((np.asarray(alpha) > 90).astype(np.uint8) * 255, tuft), tuft)
+    keep = Image.fromarray(maximum_filter(solid, reach)).filter(ImageFilter.GaussianBlur(3)).point(lambda v: min(255, v * 2))
+    keep.paste(255, (0, int(im.height * 0.62), im.width, im.height))          # shoulders and arms are left alone
+    a = np.asarray(alpha).astype(np.uint16) * np.asarray(keep) // 255
+    im.putalpha(Image.fromarray(a.astype(np.uint8)))
+    return im
+
+
 if __name__ == "__main__":
     os.makedirs(sys.argv[2], exist_ok=True)
     for f in sorted(os.listdir(sys.argv[1])):
         if f.endswith(".png"):
-            grade(Image.open(os.path.join(sys.argv[1], f))).save(os.path.join(sys.argv[2], f))
+            comb(grade(Image.open(os.path.join(sys.argv[1], f)))).save(os.path.join(sys.argv[2], f))
