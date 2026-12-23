@@ -1760,7 +1760,8 @@ public partial class TvWorldBuilder
         TownLines();
         foreach (var (c, w, paved) in townPaths)
         {
-            float half = Math.Max(0.6f, Math.Min(3f, w / 2f));
+            // A street as wide as the map draws it (2026-12-23: one of 8 m was 6 m wide)
+            float half = Math.Max(0.6f, Math.Min(paved ? 8f : 3f, w / 2f));
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
                 ForNear(c[q], c[q + 1], c[q + 2], c[q + 3], half + 2f, (k, d, qx, qz) =>

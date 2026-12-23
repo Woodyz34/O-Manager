@@ -117,7 +117,7 @@ public class RunTerrain
             foreach (TvBridges.PathLine path in town.paths)
             {
                 all.Add((TownPathKind, path.xy));
-                wayHalf[path.xy] = Math.Max(1f, Math.Min(4f, path.width / 2f));
+                wayHalf[path.xy] = Math.Max(1f, Math.Min(8f, path.width / 2f));
             }
         }
         else
@@ -402,6 +402,10 @@ public class RunTerrain
             // house, water or a garden (a passage the 2D game opens), the runner runs on paving.
             bool onWay = OnWay(e, n);
             bool closed = passable.Closed(e, n) && !onWay;
+            // A street or path the map draws over a garden is a way through it, as in the 2D grid (GridBuilder), though the
+            // garden's outline goes on under it (2026-12-23, Ängaryd at 1546,2682: a street 8 m wide shut in its middle)
+            bool street = !onWay && StreetOverGarden(cell, e, n);
+            if (street) closed = false;
             // A frozen lake (Snow) is open, though the 2D race keeps it closed
             if (closed && ExtraModes.Snow && (cell & WorldCell.BaseMask) == WorldCell.Water && !passable.Purple(e, n)) closed = false;
             // Right beside an open cell, where the 3D ground itself is open (no house, water or garden) and the course
@@ -410,7 +414,7 @@ public class RunTerrain
                 && (passable.NearOpen(e, n, passable.CellSize * 0.8) || OnTownPath(e, n) || passable.ClosedByLine(e, n))) closed = false;
             // Along a garden's edge the map's own straight line decides, not the zigzag of the 2 m cells (2026-11-23,
             // Anders): the hedge, wall or fence stands on the line, and the runner stops at it
-            if (gardens != null && !passable.Purple(e, n) && gardens.Near(e, n, 2.6f))
+            if (gardens != null && !street && !passable.Purple(e, n) && gardens.Near(e, n, 2.6f))
             {
                 // A house's outline too, but not over a tunnel or passage through it (2026-12-03, Anders: the passage
                 // under the house at Tranås 1327,1968 had an invisible wall: it lies inside the house's outline)
@@ -563,6 +567,17 @@ public class RunTerrain
             if (IsWay(p.kind) && Dist(x, z, p) <= p.way) return true;
         }
         return false;
+    }
+
+    // On a street or path drawn over a garden (olive green), where the 2D grid lets a runner through. Not where a house or
+    // an out-of-bounds area lies there too, nor where the course has closed it.
+    bool StreetOverGarden(byte cell, double e, double n)
+    {
+        int b = cell & WorldCell.BaseMask;
+        if (gardens == null || b == WorldCell.Building || b == WorldCell.Water || b == WorldCell.Impassable) return false;
+        if (passable.Purple(e, n) || !gardens.Inside(e, n, WorldAreaKind.Garden) || !OnTownPath(e, n)) return false;
+        if (gardens.Inside(e, n, WorldAreaKind.House) || gardens.Inside(e, n, WorldAreaKind.OutOfBounds)) return false;
+        return !passable.Closed(e, n) || passable.NearOpen(e, n, passable.CellSize * 0.8);
     }
 
     // On a path or paved way of a town, as the map draws it

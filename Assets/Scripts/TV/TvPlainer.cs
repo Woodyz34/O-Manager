@@ -30,6 +30,55 @@ public static class TvPlainer
             Math.Max(0.0, a * x * x + 2 * b * x * y + 2 * c * x * z + 2 * d * x + e * y * y + 2 * f * y * z + 2 * g * y + h * z * z + 2 * i * z + j);
     }
 
+    // Drawing q into p, and how many times the two had been moved when its cost was worked out
+    struct Step
+    {
+        public double cost;
+        public int p, q, stampP, stampQ;
+
+        public bool Before(in Step o) => cost != o.cost ? cost < o.cost : p != o.p ? p < o.p : q < o.q;
+    }
+
+    // The cheapest step first
+    class Heap
+    {
+        Step[] a;
+        public int Count;
+
+        public Heap(int room) { a = new Step[Math.Max(16, room)]; }
+
+        public void Add(in Step s)
+        {
+            if (Count == a.Length) Array.Resize(ref a, a.Length * 2);
+            int i = Count++;
+            while (i > 0)
+            {
+                int up = (i - 1) >> 1;
+                if (!s.Before(a[up])) break;
+                a[i] = a[up];
+                i = up;
+            }
+            a[i] = s;
+        }
+
+        public Step Take()
+        {
+            Step top = a[0], s = a[--Count];
+            int i = 0;
+            while (true)
+            {
+                int k = 2 * i + 1;
+                if (k >= Count) break;
+                if (k + 1 < Count && a[k + 1].Before(a[k])) k++;
+                if (!a[k].Before(s)) break;
+                a[i] = a[k];
+                i = k;
+            }
+            a[i] = s;
+            return top;
+        }
+    }
+
     // Null when hardly anything can be taken away
     public static TvShape Make(TvShape shape, float maxError)
     {
@@ -113,14 +162,13 @@ public static class TvPlainer
         }
 
         // The cheapest edge first; an entry whose ends have changed since is looked at again
-        var queue = new SortedSet<(double cost, int p, int q, int stampP, int stampQ)>();
+        var queue = new Heap(edges.Count * 2);
         var stamp = new int[count];
         foreach (long key in edges.Keys) Offer((int)(key >> 32), (int)(key & 0xffffffff));
         double limit = (double)maxError * maxError;
         while (queue.Count > 0)
         {
-            var best = queue.Min;
-            queue.Remove(best);
+            Step best = queue.Take();
             int p = best.p, q = best.q;
             if (stamp[p] != best.stampP || stamp[q] != best.stampQ || around[p].Count == 0 || around[q].Count == 0) continue;
             if (best.cost > limit) break;
@@ -189,7 +237,7 @@ public static class TvPlainer
         {
             if (held[q]) { if (held[p]) return; int s = p; p = q; q = s; }
             double c = Target(p, q, out _, out _, out _) / Math.Max(1e-12, weight[p] + weight[q]);
-            queue.Add((c, p, q, stamp[p], stamp[q]));
+            queue.Add(new Step { cost = c, p = p, q = q, stampP = stamp[p], stampQ = stamp[q] });
         }
 
         // Whether a face round p would be turned over, or become a splinter, when p moves to (x, y, z)
