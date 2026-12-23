@@ -426,14 +426,15 @@ Shader "O-Manager/TvVertexLit"
                 float w = length(abs(rx) + abs(ry));
                 bool alongZ = lie.x > lie.z;
                 float n1 = TvNoise(q * 0.7 + 3.0), n2 = TvNoise(q * 2.6 + 8.0), n3 = TvNoiseAA(q * 11.0, w * 11.0);
-                float cr = abs(TvNoise(float3(q.x * 0.9, q.y * 0.55, q.z * 0.9) + 17.0) + (n2 - 0.5) * 0.45 + (n3 - 0.5) * 0.10 - 0.5);
-                float crack = (1.0 - smoothstep(0.002, 0.014 + w * 0.7, cr)) * smoothstep(0.40, 0.55, TvNoise(q * 1.4 + 60.0));
-                float streak = TvNoise(float3(q.x * 3.1, q.y * 0.25, q.z * 3.1));
-                // (rock under steep moss or earth too)
-                float3 r = lerp(float3(0.26, 0.26, 0.245), c, saturate(1.5 - (max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))) * 12.0)) * (0.45 + 0.55 * n1 + 0.35 * n2 + 0.45 * (n3 - 0.5)) * (1.0 - 0.7 * crack) * (0.75 + 0.4 * smoothstep(0.25, 0.6, streak));
+                // (the same layers and blocks as the cliffs beside it)
+                float seam, shelf, rock = TvRockWall(q, wn, w, seam, shelf);
+                float grain = TvNoiseAA(q * 29.0, w * 29.0) * 0.5 + TvNoiseAA(q * 67.0 + 9.0, w * 67.0) * 0.5;
+                float streak = TvNoise(float3(q.x * 1.3, q.y * 0.22, q.z * 1.3));
+                // (rock under steep moss or earth too; the floor's own picture, laid from above, would run down it in stripes)
+                float3 r = lerp(float3(0.26, 0.26, 0.245), IN.color.rgb, saturate(1.5 - (max(IN.color.r, max(IN.color.g, IN.color.b)) - min(IN.color.r, min(IN.color.g, IN.color.b))) * 12.0)) * (0.24 + 0.30 * n1 + 0.20 * n2 + 0.24 * (n3 - 0.5)) * rock * (0.55 + 0.9 * grain) * (0.85 + 0.2 * smoothstep(0.25, 0.6, streak));
                 r = lerp(r, r * float3(1.12, 0.98, 0.86), smoothstep(0.5, 0.75, TvNoise(q * 0.45 + 40.0)));
-                r = lerp(r, float3(0.36, 0.37, 0.31) * (0.7 + 0.5 * n3), smoothstep(0.62, 0.70, TvNoise(q * 1.7 + 25.0) * 0.7 + n3 * 0.3) * 0.5);
-                float m = smoothstep(0.55, 0.63, n1 * 0.45 + n2 * 0.38 + n3 * 0.17 + (min(wn.y, 1.0 - 0.55 * steep) - 0.62) * 0.55 + crack * 0.06);
+                r = lerp(r, float3(0.36, 0.37, 0.31) * (0.7 + 0.5 * n3), smoothstep(0.60, 0.78, TvNoise(q * 1.7 + 25.0) * 0.75 + n3 * 0.15 + grain * 0.10) * 0.35);
+                float m = smoothstep(0.55, 0.63, n1 * 0.45 + n2 * 0.38 + n3 * 0.17 + (min(wn.y, 1.0 - 0.55 * steep) - 0.62) * 0.55 + saturate(seam) * 0.09);
                 float shoots = tex2Dgrad(_FloorTex, float2((alongZ ? q.z : q.x) * 0.5, q.y * 0.5), float2((alongZ ? rx.z : rx.x) * 0.5, rx.y * 0.5), float2((alongZ ? ry.z : ry.x) * 0.5, ry.y * 0.5)).a * 2.2;
                 float3 mc = lerp(float3(0.045, 0.075, 0.012), float3(0.110, 0.145, 0.026), TvNoise(q * 1.9 + 30.0)) * (0.25 + 0.9 * shoots);
                 c = lerp(c, lerp(r, mc, m), stone);
