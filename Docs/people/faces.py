@@ -10,19 +10,19 @@ from scipy.interpolate import PchipInterpolator
 
 # measure: (men mean, women mean, spread); all divided by the width over the cheek bones
 AIM = {
-    "face": (0.850, 0.835, 0.028),      # root of the nose (between the eyes) to under the chin
-    "head": (1.660, 1.640, 0.030),      # crown to under the chin
-    "jaw": (0.820, 0.780, 0.020),       # over the jaw's corners, at the height of the mouth
+    "face": (0.845, 0.815, 0.026),      # root of the nose (between the eyes) to under the chin
+    "head": (1.655, 1.630, 0.028),      # crown to under the chin
+    "jaw": (0.820, 0.795, 0.018),       # over the jaw's corners, at the height of the mouth
     "chin": (0.535, 0.500, 0.025),      # across the chin, half way from the lower lip down
     "fore": (0.935, 0.935, 0.014),      # over the forehead, above the brows
     "inner": (0.238, 0.245, 0.010),     # between the inner corners of the eyes
-    "outer": (0.650, 0.665, 0.012),     # between the outer corners
-    "open": (0.072, 0.077, 0.004),      # between the lids
-    "nose_w": (0.255, 0.240, 0.012),
-    "nose_h": (0.345, 0.335, 0.014),    # root to under the nose
-    "mouth_w": (0.365, 0.355, 0.014),
+    "outer": (0.650, 0.672, 0.012),     # between the outer corners
+    "open": (0.072, 0.081, 0.004),      # between the lids
+    "nose_w": (0.252, 0.226, 0.011),
+    "nose_h": (0.342, 0.322, 0.013),    # root to under the nose
+    "mouth_w": (0.350, 0.338, 0.013),
     "lips": (0.115, 0.135, 0.012),      # the red of both lips
-    "mouth_y": (0.495, 0.480, 0.013),   # root of the nose to the line between the lips
+    "mouth_y": (0.492, 0.468, 0.012),   # root of the nose to the line between the lips
 }
 # the sliders that may turn: name of the slider without its -incr/-decr ending
 PAIRS = ("head/head-scale-vert decr incr", "head/head-scale-horiz decr incr", "forehead/forehead-scale-vert decr incr",

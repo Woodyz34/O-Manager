@@ -214,7 +214,7 @@ def make(h, style):
         def length(R):
             f = smooth(-0.35, -0.6, R[:, 1]) * smooth(0.45, 0.6, R[:, 2])
             cut = {"curtain": 0.45, "long": 0.12, "wavy": 0.12}.get(style, 0.05)
-            return L * (1 - cut * f) - 0.35 * smooth(0.2, -0.4, R[:, 2]) * (1 if L > 1.5 else 0.8)
+            return L * (1 - cut * f) - 0.35 * smooth(0.2, -0.4, R[:, 2]) * (0.3 if style in ("bob", "lob") else 1)
         falling(length, part, 0.8, 0.055 if style != "wavy" else 0.075, 1.0, lambda s: 0.5 + 2.2 * smooth(0.0, 0.25, s), wave=wave, waves=1.25 if style == "wavy" else 0.8,
                 clump=0.55 if style == "wavy" else 0.35, wide=0.46, under=0.5 if style in ("bob", "lob") else 0.05, layers=(0.88, 1.0) if style in ("bob", "lob") else (0.75, 1.0), count=int(COUNT * 1.25))
         return out, front

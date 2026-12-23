@@ -134,7 +134,7 @@ class Pose:
     """Bends the MakeHuman body into the game's rest pose. Worked out once on the average body and then used for its
     morphs too, so a morph never moves the bones."""
 
-    def __init__(self, V, child=False):
+    def __init__(self, V, child=False, open_hand=False):
         self.ops = []
         J = {n: H.joint(V, n) for n in H.joints}
         self.J = J
@@ -165,7 +165,7 @@ class Pose:
             turn("upperarm01" + s, between(arm, np.array([d * 0.36, -1.0, -0.04])))
             fore = J["wrist" + s + "____head"] - J["lowerarm01" + s + "____head"]
             turn("lowerarm01" + s, between(fore, np.array([d * 0.22, -1.0, 0.16])))
-            # a loose fist
+            # a loose fist (or, for the ones who clap and wave, an open hand)
             for f in range(1, 6):
                 for k in range(1, 4):
                     b = f"finger{f}-{k}{s}"
@@ -174,10 +174,10 @@ class Pose:
                     way = norm(J[b + "____tail"] - J[b + "____head"])
                     if f == 1:
                         side = norm(np.cross(way, J["finger3-1" + s + "____head"] - J["finger1-2" + s + "____head"]))
-                        turn(b, rot(side, np.radians((8, 16, 22)[k - 1])))
+                        turn(b, rot(side, np.radians(((2, 4, 6) if open_hand else (8, 16, 22))[k - 1])))
                     else:
                         knuckles = J["finger5-1" + s + "____head"] - J["finger2-1" + s + "____head"]
-                        turn(b, rot(knuckles, d * np.radians((38, 52, 34)[k - 1] + f * 2)))
+                        turn(b, rot(knuckles, d * np.radians(((3, 7, 6) if open_hand else (38, 52, 34))[k - 1] + (0 if open_hand else f * 2))))
 
     @staticmethod
     def foot_pitch(V):
@@ -223,6 +223,7 @@ MORPHS = {
     "brow": add(("eyebrows/eyebrows-trans-up", 0.7), ("eyebrows/eyebrows-angle-up", 0.4), ("forehead/forehead-trans-forward", 0.3)),
     "lips": add(("mouth/mouth-lowerlip-volume-incr", 0.6), ("mouth/mouth-upperlip-volume-incr", 0.6), ("mouth/mouth-scale-horiz-decr", 0.4)),
     "smile": None,
+    "open": None,                                                   # the hands open
 }
 
 
@@ -254,6 +255,7 @@ class Body:
             return V
         self.V0 = make()
         self.pose = Pose(self.V0)
+        self.open = Pose(self.V0, open_hand=True)
         self.morphs = {}
         for m, f in MORPHS.items():
             if name == "child" and m in ("old", "strong", "jaw"):
@@ -270,6 +272,8 @@ class Body:
                 V = self.V0.copy()
                 smile(V, 0.6)
                 self.morphs[m] = V
+            elif m == "open":
+                self.morphs[m] = self.V0
             else:
                 self.morphs[m] = f(self.V0)
         P = self.pose(self.V0, W)
@@ -892,7 +896,7 @@ def head_sheet(sheet, piece, body, sex):
         a = ndimage.gaussian_filter(a, 0.7)
         u = ((pos[..., 0] - lo[0]) / (hi - lo)[0] * look, (1 - (pos[..., 1] - lo[1]) / (hi - lo)[1]) * look)
         return ndimage.map_coordinates(a, [u[1], u[0]], order=1, cval=0) * (z > 0.7) * mask
-    brow = front("eyebrows_eyebrow012" if sex == "male" else "eyebrows_eyebrow004", "eyebrows_eyebrow012.png" if sex == "male" else "eyebrows_eyebrow004.png")
+    brow = front("eyebrows_eyebrow012" if sex == "male" else "eyebrows_eyebrow001", "eyebrows_eyebrow012.png" if sex == "male" else "eyebrows_eyebrow004.png")
     lash = front("eyelashes_eyelashes02", "eyelashes_eyelashes02.png")
     sheet.rgb *= (1 - 0.85 * np.clip(lash, 0, 1) * (1.0 if sex == "female" else 0.65))[..., None]
     # the scalp's stubble is the difference between the two skins; beard: chin, jaw and lip
@@ -1300,14 +1304,14 @@ def write_meshes(out, bodies, allp, sheets, at, col):
         for p in mine:
             sheet = {"head": "head_f" if bn == "woman" else "head_m", "shirt": "shirt0"}.get(p.sheet, p.sheet)
 
-            def place(V):
+            def place(V, pose=body.pose):
                 q = p.place(V)
                 if p.prepare:
                     N = corner_normals(q[p.src], p.tri, p.src)
                     n1 = np.zeros((len(q), 3))
                     n1[p.src] = N
                     q = p.prepare(body, V, q, n1)
-                return body.out(body.pose(q, p.weights))[p.src]
+                return body.out(pose(q, p.weights))[p.src]
             P = place(body.V0)
             tri = p.tri[:, [0, 2, 1]]                               # mirrored: turned the other way
             N = corner_normals(P, tri, p.src)
@@ -1320,7 +1324,9 @@ def write_meshes(out, bodies, allp, sheets, at, col):
             uv = np.clip(uv, 0, 1)
             M = {}
             for m, V in body.morphs.items():
-                d = place(V) - P
+                if m == "open" and p.name != "hands":
+                    continue
+                d = place(V, body.open if m == "open" else body.pose) - P
                 if np.abs(d).max() > 0.0006:
                     M[names.index(m)] = d
             w = p.weights @ TO16

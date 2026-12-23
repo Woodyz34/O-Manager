@@ -67,11 +67,11 @@ def express(V, p):
     s = p["smile"]
     race = "caucasian"
     u = lambda n, w: H.add(V, f"expression/units/{race}/{n}", w)
-    u("mouth-corner-puller", (0.6 if p["teeth"] else 0.62) * s)
+    u("mouth-corner-puller", (0.6 if p["teeth"] else 0.66) * s)
     for side in ("left", "right"):
-        u(f"eye-{side}-slit", (0.42 if p["woman"] else 0.25) * s)
+        u(f"eye-{side}-slit", (0.32 if p["woman"] else 0.15) * s)
         u(f"eyebrows-{side}-up", p["brows_up"])
-        u(f"eyebrows-{side}-inner-up", 0.2 if p["woman"] else 0.08)
+        u(f"eyebrows-{side}-inner-up", 0.2 if p["woman"] else 0.0)
     if p["teeth"]:
         u("mouth-upward-retraction", 0.45 * s)
         u("mouth-open", 0.13 * s)
@@ -90,7 +90,7 @@ def mh_verts(p):
         new = H.body(p["mh_gender"], p["mh_muscle"], p["mh_weight"], p["mh_race"], cup=0.35, firm=0.8)
         V += (old - new) * head * p["age"]
     # a real person's measures
-    FACES.solve(V, FACES.aims(random.Random(p["seed"] * 7919 + p["woman"]), p["woman"]))
+    FACES.solve(V, FACES.aims(random.Random(p["seed"] * 7919 + p["woman"]), p["woman"], 1.2))
     H.add(V, "neck/neck-scale-horiz-decr", 0.55)
     express(V, p)
     J = mh_data()["joints"]
@@ -197,7 +197,13 @@ def skin_material(p):
     gain = (1 + (gain - 1) * 0.6) * np.array([0.93, 0.80, 0.68])
     light = float((mean_linear(p["skin_file"]) * gain) @ (0.2126, 0.7152, 0.0722))
     gain = gain * min(1.0, 0.40 / light)                            # nobody is chalk white
-    col = mix_rgb(nt, "MULTIPLY", 1.0, tex.outputs[0], tuple(np.clip(gain, 0.4, 1.6)))
+    # the photograph's own freckles and shades a little stronger, round its middle tone
+    deep = nt.nodes.new("ShaderNodeGamma")
+    strong = 1.1 if p["woman"] else 1.3
+    deep.inputs[1].default_value = strong
+    nt.links.new(tex.outputs[0], deep.inputs[0])
+    gain = gain * mean_linear(p["skin_file"]) ** (1 - strong)
+    col = mix_rgb(nt, "MULTIPLY", 1.0, deep.outputs[0], tuple(np.clip(gain, 0.4, 3.0)))
     # the lips a little redder and the cheeks warm, from the place on the face
     rest = nt.nodes.new("ShaderNodeAttribute")
     rest.attribute_name = "rest"
@@ -222,7 +228,7 @@ def skin_material(p):
         col = mix_rgb(nt, "MIX", cover.out, col, tuple(root))
     nt.links.new(col, bsdf.inputs["Base Color"])
     bsdf.inputs["Subsurface Weight"].default_value = 1.0
-    bsdf.inputs["Subsurface Scale"].default_value = 0.012
+    bsdf.inputs["Subsurface Scale"].default_value = 0.008
     bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.38, 0.2)
     bsdf.inputs["IOR"].default_value = 1.42
     tzone = (bb.blob_mask(X, Z, Y, 0.0, 0.45, 0.45, 0.3, 1.0) + bb.blob_mask(X, Z, Y, 0.0, p["nose_z"] + 0.05, 0.12, 0.25, 1.0)
@@ -233,7 +239,7 @@ def skin_material(p):
     # the relief: the picture's own fine detail, and pores
     bw = nt.nodes.new("ShaderNodeRGBToBW")
     nt.links.new(tex.outputs[0], bw.inputs[0])
-    b0 = bb.node(nt, "ShaderNodeBump", Strength=0.45, Distance=0.012)
+    b0 = bb.node(nt, "ShaderNodeBump", Strength=0.7, Distance=0.012)
     nt.links.new(bw.outputs[0], b0.inputs["Height"])
     pores = bb.node(nt, "ShaderNodeTexVoronoi", Scale=300.0)
     nt.links.new(rest.outputs["Vector"], pores.inputs["Vector"])
@@ -310,7 +316,7 @@ def make_eyes(p, skin_mat, hair_mat):
     nt.links.new(bsdf.outputs[0], mix.inputs[2])
     nt.links.new(mix.outputs[0], out.inputs[0])
     objs.append(fitted(p, "eyes_high-poly", mat, 1))
-    lash = card_material("Lash", f"eyelashes_{p['lash']}.png", (0.012, 0.008, 0.006), alpha=0.95 if p["woman"] else 0.45)
+    lash = card_material("Lash", f"eyelashes_{p['lash']}.png", (0.012, 0.008, 0.006), alpha=0.7 if p["woman"] else 0.45)
     objs.append(fitted(p, "eyelashes_" + p["lash"], lash))
     if p["teeth"]:
         t = bpy.data.materials.new("Teeth")
@@ -590,17 +596,17 @@ def person(seed, woman):
     p["eye_file"] = "eyes_grey.png"                                 # (its see-through front; the colours are iris.py's)
     p["iris"] = rnd.choice(IRISES[p["eye"]])
     p["lash"] = rnd.choice(("eyelashes01", "eyelashes02", "eyelashes04") if woman else ("eyelashes03",))
-    p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 4, 4, 8, 10) if woman else (4, 8, 9, 12, 12))
+    p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 1, 12, 10) if woman else (1, 9, 12, 12))
     a = "eyebrows/eyebrows-angle"                                   # brows that slope inwards look angry
-    p["mh_sliders"][a] = max(p["mh_sliders"].get(a, 0.0), 0.02 if woman else 0.06)
-    if not woman and p["brow_file"] == "eyebrow008":                # (the most arched pair)
-        p["brow_file"] = "eyebrow009"
-    p["face_mix"] = 0.75 if woman else 0.85
+    p["mh_sliders"][a] = min(max(p["mh_sliders"].get(a, 0.0), 0.15 if woman else 0.06), 0.32 if woman else 0.16)
+    p["face_mix"] = 1.0
     p["age"] = rnd.uniform(0.0, 0.12) if woman else rnd.uniform(0.0, 0.22)
     p["brows_up"] = rnd.uniform(0.0, 0.15)
     p["teeth"] = False
     if not os.environ.get("STYLE"):                                 # two styles that never look natural
-        p["hair"] = {"bald": "buzz", "braids": rnd.choice(("wavy", "side_pony"))}.get(p["hair"], p["hair"])
+        p["hair"] = {"bald": "buzz", "braids": rnd.choice(("wavy", "side_pony")), "middle": ("messy", "fluffy", "quiff")[seed % 3]}.get(p["hair"], p["hair"])
+        if not woman and race == "african":                         # what grows on them
+            p["hair"] = ("fade_crop", "curly", "buzz")[seed % 3]
     if os.environ.get("TEETH"):
         p["teeth"] = os.environ["TEETH"] == "1"
     return p
@@ -611,8 +617,13 @@ _light = bb.light
 
 def light(name, loc, energy, size, color=(1, 1, 1), target=(0, 0, 0.1)):
     """The lamps behind only draw a thin edge of light on the hair, not a halo; the front ones are softer."""
-    gain = {"Rim": 0.32, "Rim2": 0.36, "Fill": 1.2, "Bounce": 1.2}.get(name, 1.5)
-    return _light(name, loc, energy * gain, size * (1.3 if name == "Key" else 1.0), color, target)
+    gain = {"Rim": 0.32, "Rim2": 0.36, "Fill": 1.0, "Bounce": 0.3}.get(name, 1.7)
+    if name == "Key":                                               # from above, so nose, lids, lips and chin throw their shade
+        loc = (loc[0] * 0.85, loc[1], loc[2] + 1.9)
+    ob = _light(name, loc, energy * gain, size * (0.85 if name == "Key" else 1.0), color, target)
+    if name in ("Fill", "Bounce"):                                  # only the main lamp is mirrored in the eyes: a clear black pupil
+        bpy.data.objects[name].visible_glossy = False
+    return ob
 
 
 bb.light = light
