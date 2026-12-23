@@ -1828,8 +1828,23 @@ public class RunWorld : MonoBehaviour
     static List<TvWorldView.MeshArrays> Parts(List<TvMesh> meshes, bool detail, int radius = Half)
     {
         var list = new List<TvWorldView.MeshArrays>(meshes.Count);
-        foreach (TvMesh m in meshes)
+        for (int i = 0; i < meshes.Count; i++)
         {
+            TvMesh m = meshes[i];
+            if (m == null) continue;
+            // Meshes drawn with the same material at the same distances, with or without shadows alike, become one
+            // (stones and cliffs, small stones and dead wood, wires and water): each mesh is a call of its own to the
+            // graphics card, several hundred in a picture
+            if (Joinable(m) && m.VertexCount < MaxCorners / 2)
+                for (int k = i + 1; k < meshes.Count; k++)
+                {
+                    TvMesh o = meshes[k];
+                    if (o == null || !Joinable(o) || o.group != m.group || o.castShadows != m.castShadows || o.Textured != m.Textured
+                        || m.VertexCount + o.VertexCount > MaxCorners) continue;
+                    m.Append(o);
+                    o.Recycle();
+                    meshes[k] = null;
+                }
             bool cut = detail && m.name != "Town houses full";
             TvMeshOrder.Reorder(m);
             // the undergrowth in 16 m squares, whatever size the build
@@ -1838,6 +1853,10 @@ public class RunWorld : MonoBehaviour
         }
         return list;
     }
+
+    // Not the meshes that are told apart by their name later (AddMesh, MakeBase, MakeDetail)
+    static bool Joinable(TvMesh m) => m.name != "Trees" && m.name != "Trees far" && m.name != "Town houses" && m.name != "Town houses full"
+        && !m.name.StartsWith("Undergrowth", StringComparison.Ordinal) && (m.Textured || !m.name.StartsWith("Ground", StringComparison.Ordinal));
 
     static bool IsFullTrees(string name, int group) => group == TvMesh.Near && name == "Trees";
 
