@@ -4663,6 +4663,14 @@ public partial class TvWorldBuilder
     // corner's alpha: the shader (TvVertexLit _Paving) lays the pavement, its kerb and the gutter by it
     void HouseDistances()
     {
+        const float Walk = 1.6f, Lane = 5.6f;      // (under the shader's own pavement width, 1.9 m)
+        float ToWall(in HouseSeg w, float x, float z, out float dx, out float dz)
+        {
+            float ex = w.bx - w.ax, ez = w.bz - w.az, l2 = ex * ex + ez * ez;
+            float t = l2 < 1e-6f ? 0f : Math.Max(0f, Math.Min(1f, ((x - w.ax) * ex + (z - w.az) * ez) / l2));
+            dx = w.ax + ex * t - x; dz = w.az + ez * t - z;
+            return (float)Math.Sqrt(dx * dx + dz * dz);
+        }
         const float Cell = 8f;
         var near = new Dictionary<long, List<int>>();
         long Key(int i, int j) => ((long)i << 32) ^ (uint)j;
@@ -4682,13 +4690,23 @@ public partial class TvWorldBuilder
         var ranks = new List<float>(count);
         for (int v = 0; v < count; v++)
         {
-            float x = pavedMesh.positions[v * 3], z = pavedMesh.positions[v * 3 + 2], best = PavementReach;
+            float x = pavedMesh.positions[v * 3], z = pavedMesh.positions[v * 3 + 2], best = PavementReach, toX = 0f, toZ = 0f;
             if (near.TryGetValue(Key((int)Math.Floor(x / Cell), (int)Math.Floor(z / Cell)), out var list))
+            {
                 foreach (int s in list)
                 {
-                    HouseSeg w = streetWalls[s];
-                    best = Math.Min(best, DistSeg(x, z, w.ax, w.az, w.bx, w.bz, out _, out _));
+                    float d = ToWall(streetWalls[s], x, z, out float dx, out float dz);
+                    if (d < best) { best = d; toX = dx; toZ = dz; }
                 }
+                // A lane between two houses is paved right across: the kerbs of its two pavements ran into each other down
+                // its middle in a zigzag (2026-12-23)
+                if (best > Walk && best < Lane / 2f)
+                    foreach (int s in list)
+                    {
+                        float d = ToWall(streetWalls[s], x, z, out float dx, out float dz);
+                        if (d + best < Lane && dx * toX + dz * toZ < -0.6f * d * best) { best = Walk; break; }
+                    }
+            }
             ranks.Add(best / PavementReach);
         }
         pavedMesh.ranks = ranks;
