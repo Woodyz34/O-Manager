@@ -400,6 +400,7 @@ public class RunWorld : MonoBehaviour
         {
             // A town's streets and squares: asphalt, or cobbles in the old stone town
             pavedMaterial = TvWorldView.NewMaterial(Color.white);
+            pavedMaterial.renderQueue = TvWorldView.AfterPlants;
             bool cobbles = data.town.style == TvCityShapes.Style.OldStone;
             pavedMaterial.SetTexture("_DetailTex", cobbles ? RunPeople.Cobbles() : RunPeople.Asphalt());
             pavedMaterial.SetFloat("_Detail", cobbles ? 0f : 0.75f);
@@ -415,6 +416,7 @@ public class RunWorld : MonoBehaviour
         {
             // The forest's tarmac roads (2026-11-20)
             pavedMaterial = TvWorldView.NewMaterial(Color.white);
+            pavedMaterial.renderQueue = TvWorldView.AfterPlants;
             pavedMaterial.SetTexture("_DetailTex", RunPeople.Asphalt());
             pavedMaterial.SetFloat("_Detail", 0.75f);
         }

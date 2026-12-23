@@ -14,6 +14,23 @@ public class SessionListUIHandler : MonoBehaviour
 
     public bool dontCreateGame = true;
 
+    // The names of the lobbies that are open now (Spawner.OnSessionListUpdated)
+    readonly HashSet<string> openNames = new HashSet<string>();
+
+    public void SetOpenLobbies(List<SessionInfo> sessions)
+    {
+        openNames.Clear();
+        foreach (SessionInfo s in sessions) if (s != null && s.Name != null) openNames.Add(s.Name);
+    }
+
+    // A new lobby with the name of one that is already open used to join that lobby instead: it gets a number after it
+    public string FreeName(string name)
+    {
+        string free = name;
+        for (int n = 2; openNames.Contains(free); n++) free = name + " " + n;
+        return free;
+    }
+
     private void Awake()
     {
         MakeScrollable();
