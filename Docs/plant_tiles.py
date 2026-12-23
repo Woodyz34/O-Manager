@@ -1167,12 +1167,13 @@ def juniper():
     """A juniper shoot (the branch grows up): short stiff blue-green needles standing out in threes"""
     seed(25)
     m = Model()
-    main = curve((0, 0, 0), (0, 1, 0), 0.42, 10, 0.05)
+    main = curve((0, 0, 0), (0, 1, 0), 0.40, 10, 0.05)
     tw = [main]
     for k in range(38):
-        p, d = along(main, U(0.02, 0.92))
+        at = U(0.02, 0.92)
+        p, d = along(main, at)
         s = rng.choice([-1, 1])
-        b = curve(p, d * 0.9 + np.array([s * U(0.6, 1.3), 0, U(-0.6, 0.6)]), U(0.11, 0.24), 6, 0.07, (0, 0.6, 0))
+        b = curve(p, d * 0.9 + np.array([s * U(0.6, 1.3), 0, U(-0.6, 0.6)]), U(0.11, 0.24) * (1.0 - 0.68 * at ** 1.5), 6, 0.07, (0, 0.6, 0))
         tw.append(b)
         for j in range(3):
             q, dq = along(b, U(0.2, 0.8))
