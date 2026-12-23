@@ -1427,6 +1427,9 @@ public class SprintBarriers
         if (with.leftRight && !without.leftRight) return true;
         // A third or fourth choice, or two that no longer run together, is something added too
         if (with.choices.Count > without.choices.Count || Quality(with) > Quality(without)) return true;
+        // Extreme: one that sends any of the choices another way does something too (2026-12-22, Anders: barriers a little
+        // everywhere, not only straight on the fastest way); one that changes no choice still goes
+        if (level >= MaxLevel && !hugs && !Same(with, without)) return true;
         return !hugs && without.fastest < with.fastest - Mathf.Max(QuickerSeconds, QuickerShare * with.fastest);
     }
     const float QuickerSeconds = 1f, QuickerShare = 0.02f;
