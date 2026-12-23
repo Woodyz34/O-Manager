@@ -109,6 +109,7 @@ public class TvWorldInput
     public List<TvSolid> baseSolids;    // chunkDetail: the stones and trunks the piece itself has (nothing grows in them)
     public float undergrowthShare = 1f; // chunkDetail: how much undergrowth (the player's 3D quality)
     public TvTown town;                 // a sprint map in the run-yourself game mode: build it as a town (TvWorldBuilderTown.cs)
+    public TvSuburbs suburbs;           // a forest map in the run-yourself game mode: its built-up areas, or null (TvSuburbs.cs)
     public TvPassable passable;         // the town: the 2D race's grid; no house stands where it lets a runner through
     public bool townRich = true;        // chunkDetail in a town: the houses in full detail (not on the Low 3D quality)
     // A piece far from the runner (2026-11-25): only the cheap far copy of its trees is made. The full trees are by far
@@ -910,7 +911,7 @@ public partial class TvWorldBuilder
             }
             return;
         }
-        if (input.thingRecords && input.town != null) world.thingRecords = TvMesh.PooledFloats(true);
+        if (input.thingRecords && (input.town != null || input.suburbs != null)) world.thingRecords = TvMesh.PooledFloats(true);
         Ground();
         Waters();
         Stones();
@@ -920,6 +921,7 @@ public partial class TvWorldBuilder
         ForestHouses();
         if (input.town != null) TownStreets();
         else ForestBridges();
+        InSuburb(() => { Buildings(); TownStreets(); });
         Railways();
         Flags();
         int treeSolids = world.solids.Count;
@@ -938,7 +940,7 @@ public partial class TvWorldBuilder
         // The street on an underpass hall's roof (TvWorldBuilderHalls.RoofTop)
         Keep(hallRoofMesh);
         CutGroundEdges();
-        if (input.town == null) Keep(townBuiltMesh);
+        if (input.town == null && pavedCorner == null) KeepTown();
         BogOfCuts();
         Keep(groundMesh);
         Keep(GroundFar());
@@ -1934,6 +1936,7 @@ public partial class TvWorldBuilder
     // A stretch of line is used where its two sides (1.3 m off its middle) differ; a stretch with the same ground on
     // both sides (a step inside a square, a boundary the cells do not show) is left out.
     bool[] softShore;                   // a town's corners whose nearest water's edge is a shore that slopes in, not a quay (null: no town)
+    bool[] noPaving;                    // corners of a paved strip too narrow to be a path between a soft shore and the grass (null: none)
     float[] quayTop;                    // the street's height held out to its quay (NaN: no quay near), null: none
 
     void EdgeField()
@@ -1943,6 +1946,7 @@ public partial class TvWorldBuilder
         pDist = new float[n]; pLvl = new float[n]; wLvl = new float[n]; quay = new float[n];
         var wDist = new float[n];
         quayTop = null;
+        noPaving = null;
         softShore = input.town != null ? new bool[n] : null;
         for (int k = 0; k < n; k++) { eDist[k] = pDist[k] = wDist[k] = 99f; eId[k] = -1; }
         TvEdges edges = TvEdges.Of(layer);
@@ -1972,6 +1976,18 @@ public partial class TvWorldBuilder
                     float wSide = kl == WorldCell.Water ? 1f : -1f, pSide = kl == WorldCell.Paved ? 1f : -1f;
                     int id = li;
                     bool soft = water && input.town != null && !QuayAlong(mx, mz, nx, nz, wSide, true);
+                    if (soft && Base(SideCell(mx - nx * wSide * 1.3f, mz - nz * wSide * 1.3f)) == WorldCell.Paved)
+                    {
+                        // (a strip of paving a cell wide along the water: jagged leavings of it beside the shore's grass, 2026-12-23)
+                        int inland = Base(SideCell(mx - nx * wSide * 3.4f, mz - nz * wSide * 3.4f));
+                        if (inland != WorldCell.Paved && inland != WorldCell.Building && inland != WorldCell.Water)
+                            ForNear(ax, az, bx, bz, 3.4f, (k, d, qx, qz) =>
+                            {
+                                if (((k % N - R - qx) * nx + (k / N - R - qz) * nz) * wSide > 0f) return;
+                                if (noPaving == null) noPaving = new bool[n];
+                                noPaving[k] = true;
+                            });
+                    }
                     ForNear(ax, az, bx, bz, EdgeReach, (k, d, qx, qz) =>
                     {
                         float vx = k % N - R, vz = k / N - R;
@@ -2237,6 +2253,7 @@ public partial class TvWorldBuilder
                     if (underDeck) level = Base(cell) == WorldCell.Paved ? Math.Max(level, 0.3f) : Math.Min(level, -0.3f);
                     // (a path right by a soft shore ends in a strip of grass and earth a metre wide, not in the water)
                     if (softShore != null && softShore[k] && wLvl[k] > -EdgeReach && wLvl[k] < 0f && !underDeck && kind != WorldCell.Building) level = Math.Min(level, -wLvl[k] - 1.1f);
+                    if (noPaving != null && noPaving[k] && !underDeck && kind != WorldCell.Building) level = Math.Min(level, -0.5f);
                     paveLevel[k] = level;
                     if (level >= 0f && !pavedCorner[k])
                     {
@@ -3444,6 +3461,8 @@ public partial class TvWorldBuilder
             {
                 int k = j * cells + i;
                 bool building = Base(layer.At(input.centerE + CellX(i), input.centerN + CellZ(j))) == WorldCell.Building;
+                // A forest map's built-up areas get the towns' houses, in a round of their own (InSuburb)
+                if (building && input.suburbs != null && input.suburbs.Has(input.centerE + CellX(i), input.centerN + CellZ(j)) != suburbPass) building = false;
                 // A tunnel through a house that the map draws over the house as its own area (2026-12-17, Anders on the
                 // ML test map: grey and white stripes over a tunnel, inside the house's outline, are still the house,
                 // with the tunnel under it; the street was on top, and runners ran over it): the house over the passage
@@ -3621,6 +3640,7 @@ public partial class TvWorldBuilder
             if (a.kind != WorldAreaKind.House || a.hole || a.xy == null || a.xy.Length < 6) continue;
             float cxE = (a.minE + a.maxE) * 0.5f, cxN = (a.minN + a.maxN) * 0.5f;
             if (Math.Abs(cxE - input.centerE) > R + 60f || Math.Abs(cxN - input.centerN) > R + 60f) continue;
+            if (input.suburbs != null && input.suburbs.Has(cxE, cxN)) continue;     // a town's house there (InSuburb)
             float[] xy = a.xy;
             int n = xy.Length / 2;
             // The smallest rectangle round the outline: one of its sides lies along a side of the outline
@@ -4158,8 +4178,8 @@ public partial class TvWorldBuilder
                 if (marsh && NearPool(x, z) && TvRandom.Patches((x + ox) * 0.06f + 71f, (z + oz) * 0.06f + 45f) > 0.5f) shape = r < 0.7f ? One(flora.reedSet) : One(flora.sedgeSet);
                 else if (marsh) shape = damp < 0.55f ? (r < 0.6f ? One(flora.sedgeSet) : r < 0.85f ? tuftSedge : One(flora.grassSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.55f ? One(flora.bogSet) : r < 0.75f ? One(flora.crowSet) : tuftSedge;
                 else shape = r < 0.07f ? tuftFlowers : r < 0.073f && kind != WorldCell.Plot ? tuftJuniper : r < 0.55f ? One(flora.turfSet) : r < 0.88f ? One(flora.meadowSet) : One(flora.grassSet);
-                // A town's lawns: short grass
-                if (input.town != null && open && !marsh) { if (shape != tuftFlowers) shape = One(flora.turfSet); high *= 0.6f; }
+                // A town's lawns: short grass (a forest map's built-up areas too)
+                if (open && !marsh && (input.town != null || input.suburbs != null && input.suburbs.Has(input.centerE + x, input.centerN + z))) { if (shape != tuftFlowers) shape = One(flora.turfSet); high *= 0.6f; }
                 s = Rr(0.75f, 1.35f);
                 tint = Rr(0.8f, 1.1f);
                 if (shape == tuftJuniper) { s = Rr(0.6f, 1.3f); tint = Rr(0.8f, 1f); }

@@ -385,11 +385,11 @@ public partial class TvWorldBuilder
             if (input.chunkDetail) BuildHouse(o, outlines, townMesh, 2);
             else
             {
-                BuildHouse(o, outlines, townMesh, 1);
+                BuildHouse(o, outlines, townMesh, FullHouses ? 2 : 1);
                 BuildHouse(o, outlines, townFarMesh, 0);
                 // The outside walls, for the run-yourself runner to stop at (2026-11-20, Anders: up close the houses
                 // went see-through: the runner stood inside a wall that reaches past the race's closed cells)
-                if (input.passable != null)
+                if (input.passable != null || suburbPass)
                     foreach (var ring in o.rings)
                         foreach (var sg in ring)
                             if (sg.other == 0) world.AddWall(sg.ax, sg.az, sg.bx, sg.bz);

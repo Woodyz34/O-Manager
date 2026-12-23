@@ -196,6 +196,7 @@ public partial class TvWorldBuilder
                 if (TownKeepOut(mx, mz, 0.6f)) continue;
                 // Nor across a street or path that goes on over the garden (2026-12-23, Ängaryd: a flower bed across one)
                 if (OnPathLine(mx, mz, 0.3f)) continue;
+                if (suburbPass && (ClearAt(mx, mz) < 0.4f || !input.suburbs.Has(input.centerE + mx, input.centerN + mz))) continue;
                 YardUnitAt(ax + ux * s0, az + uz * s0, ax + ux * s1, az + uz * s1, ux, uz, lx, lz, step, context);
             }
         }

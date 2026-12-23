@@ -416,6 +416,15 @@ public class RunWorld : MonoBehaviour
             pavedMaterial.renderQueue = TvWorldView.AfterPlants;
             pavedMaterial.SetTexture("_DetailTex", RunPeople.Asphalt());
             pavedMaterial.SetFloat("_Detail", 0.75f);
+            if (data.suburbs != null)
+            {
+                // Its built-up areas as a sprint town: pavements along the houses, and people (2026-12-23). No manhole covers
+                // out on the forest roads (_Paving over 1.1)
+                TvWorldView.TownPaving(pavedMaterial, false);
+                pavedMaterial.SetFloat("_Paving", 1.25f);
+                people = gameObject.AddComponent<RunPeople>();
+                people.Init(look.shadows > 0);
+            }
         }
         // The houses' own shader, in towns and for the cottages of the forest (2026-12-23); no relief and no rooms behind the
         // panes on Low
@@ -492,7 +501,7 @@ public class RunWorld : MonoBehaviour
         tufts?.Destroy();
         tufts = RunTufts.Create(quality, atlasMaterial);
         things?.Destroy();
-        things = data.town != null ? RunThings.Create(atlasMaterial, look.shadows > 0) : null;
+        things = data.town != null || data.suburbs != null ? RunThings.Create(atlasMaterial, look.shadows > 0) : null;
         if (trees != null)
         {
             // The finest trees only right round the runner; shadows only as far as they are drawn (RunTrees)
@@ -1569,7 +1578,7 @@ public class RunWorld : MonoBehaviour
         if (p.dist < HideFrom || p.world == null) return false;
         // The eyes, a little high (the head bobs, the runner jumps)
         float eye = HillY(playerE, playerN) + 2.8f;
-        float top = p.maxY + (data.town != null ? 45f : 32f);
+        float top = p.maxY + (data.town != null || data.suburbs != null ? 45f : 32f);
         for (int a = -1; a <= 1; a++)
         {
             for (int b = -1; b <= 1; b++)
@@ -1732,6 +1741,7 @@ public class RunWorld : MonoBehaviour
             baseHeight = baseHeight,
             seed = 1,
             town = data.town,
+            suburbs = data.suburbs,
             passable = passable,
             // The houses in full detail only on the High and Ultra 3D qualities; the others draw the leaner ones close by too
             townRich = quality >= (int)RunSettings.Quality.High,

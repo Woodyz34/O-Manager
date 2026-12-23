@@ -967,6 +967,8 @@ public partial class TvWorldBuilder
                     };
                     // Each side's paving as its own corner has it
                     c.lvl = own.lvl >= 0f ? Math.Max(c.lvl, 0.02f) : Math.Min(c.lvl, -0.02f);
+                    // (a soft shore: no paving down at the water, Ground's strip of grass and earth)
+                    if (!g.step && g.water != 0 && input.town != null) c.lvl = Math.Min(c.lvl, -1.1f);
                     // The land beside the water: never below the water's surface (else the water's edge would hang in the air)
                     if (step && g.water != 0 && (plus ? 1 : -1) != g.water)
                     {

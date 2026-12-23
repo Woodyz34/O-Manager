@@ -2818,7 +2818,7 @@ public partial class TvWorldBuilder
             if (TownLineDist(x, z, 2) < 1.8f) { arch.Add((x, z)); continue; }
             pts.Add((x, z));
             // The run-yourself world stops the runner by the race's own grid (TvPassable), exactly at the walls
-            if (!input.chunkDetail && input.passable == null && Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = layer.cell * 0.75f });
+            if (!input.chunkDetail && input.passable == null && Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = layer.cell * (suburbPass ? 0.45f : 0.75f) });
         }
         int houseVerts = townMesh.positions.Count / 3;
         if (pts.Count == 0) { Arches(arch, houseVerts); return; }
@@ -3304,7 +3304,7 @@ public partial class TvWorldBuilder
         if (kind == TvCityShapes.Kind.Church || kind == TvCityShapes.Kind.TownHall)
         {
             bool isChurch = kind == TvCityShapes.Kind.Church;
-            Landmark(townMesh, isChurch, f.cx, f.cz, len, wid, yaw, lowest - 0.25f, plinth, look, input.chunkDetail ? 2 : 1);
+            Landmark(townMesh, isChurch, f.cx, f.cz, len, wid, yaw, lowest - 0.25f, plinth, look, FullHouses ? 2 : 1);
             if (input.chunkDetail) return;
             Landmark(townFarMesh, isChurch, f.cx, f.cz, len, wid, yaw, lowest - 0.25f, plinth, look, 0);
             townPlaced.Add((f.cx, f.cz, 0f, -1));
@@ -3312,7 +3312,7 @@ public partial class TvWorldBuilder
         }
         // Three looks: in full right round the runner (the piece's detail), a little leaner within the near distance,
         // a box with a roof further away
-        TvShapeBuilder.Lean = !input.chunkDetail;
+        TvShapeBuilder.Lean = !FullHouses;
         try
         {
             TvShape shape = TvCityShapes.Building(random, kind, len, wid, floors, look, input.town.style, plinth);
@@ -3333,7 +3333,7 @@ public partial class TvWorldBuilder
         {
             float u = i * f.len * 0.2f, v = side * (f.wid / 2f + 3f);
             float x = f.cx + f.ux * u - f.uz * v, z = f.cz + f.uz * u + f.ux * v;
-            if (Base(CellAt(x, z)) == WorldCell.Paved) hits++;
+            if (Street(x, z)) hits++;
         }
         return hits / 5f;
     }
@@ -3349,6 +3349,34 @@ public partial class TvWorldBuilder
             if (b == WorldCell.Plot || b == WorldCell.Open || b == WorldCell.OpenTrees || b == WorldCell.Forest) plots++;
         }
         return plots >= all / 2;
+    }
+
+    // ---- The built-up areas of a forest map (TvSuburbs, 2026-12-23) ----
+
+    bool suburbPass;                    // building them now
+
+    // Something built as in a town, in a piece of a forest map that a built-up area reaches into. The ground, the roads, the
+    // water and the trees stay the forest map's; only what stands on them is the town's.
+    void InSuburb(Action build)
+    {
+        if (!chunk || input.town != null || input.suburbs == null || !input.suburbs.Near(input.centerE, input.centerN, R + 2f)) return;
+        TownLines();                    // (the forest map's bridges, before there is a town to ask)
+        input.town = input.suburbs.town;
+        suburbPass = true;
+        try { build(); }
+        finally { input.town = null; suburbPass = false; }
+    }
+
+    // The houses in full detail: a sprint town's pieces build them once more close by; a built-up area has them at once
+    bool FullHouses => input.chunkDetail || suburbPass && input.townRich && input.quality >= 2;
+
+    // Paving, or in a forest map's built-up area also a road drawn as a line
+    bool Street(float x, float z)
+    {
+        if (Base(CellAt(x, z)) == WorldCell.Paved) return !suburbPass || input.suburbs.Has(input.centerE + x, input.centerN + z);
+        if (!suburbPass || asphaltLevel == null) return false;
+        int i = (int)Math.Round(x) + R, j = (int)Math.Round(z) + R;
+        return i >= 0 && j >= 0 && i < N && j < N && asphaltLevel[j * N + i] >= 0f && input.suburbs.Has(input.centerE + x, input.centerN + z);
     }
 
     void EnsureTownMeshes()
@@ -3510,7 +3538,7 @@ public partial class TvWorldBuilder
             for (float c = -2.1f; c <= 0.51f; c += 0.65f)
             {
                 float px = x - ez * a + ex * c, pz = z + ex * a + ez * c;
-                if (Base(CellAt(px, pz)) != WorldCell.Paved || ShutAt(px, pz)) return false;
+                if (!Street(px, pz) || ShutAt(px, pz)) return false;
             }
         return true;
     }
@@ -3521,9 +3549,9 @@ public partial class TvWorldBuilder
     {
         TownLines();
         EnsureTownMeshes();
-        TownStructures();
+        if (!suburbPass) TownStructures();
         TownYards();
-        ViaductRailings();
+        if (!suburbPass) ViaductRailings();
         var style = input.town.style;
         const float Step = 2f;
         // Spots on a lattice of whole map metres, so a spot is the same in every piece that sees it
@@ -3538,7 +3566,7 @@ public partial class TvWorldBuilder
             {
                 float x = i * Step + 1f - ox, z = j * Step + 1f - oz;
                 if (!Inside(x, z, 0f)) continue;
-                if (Base(CellAt(x, z)) != WorldCell.Paved) continue;
+                if (!Street(x, z)) continue;
                 // Nothing on the paving under an out-of-bounds area (TvTown.RevealUnderOutOfBounds): a road nobody may run on
                 if (input.town != null && input.town.gardens != null && input.town.gardens.Inside(input.centerE + x, input.centerN + z, WorldAreaKind.OutOfBounds)) continue;
                 // Clear of the course's flags and the bridges, tunnels and stairs
@@ -3558,7 +3586,7 @@ public partial class TvWorldBuilder
                     for (float s = 0.7f; s < 14f; s += 0.7f)
                     {
                         int b = Base(CellAt(x + dx * s, z + dz * s));
-                        if (b != WorldCell.Paved || ShutAt(x + dx * s, z + dz * s))
+                        if (!Street(x + dx * s, z + dz * s) || ShutAt(x + dx * s, z + dz * s))
                         {
                             d[k] = s;
                             hitHouse[k] = b == WorldCell.Building;
@@ -3741,7 +3769,7 @@ public partial class TvWorldBuilder
 
     bool StandClear(float x, float z, float px, float pz, float y)
     {
-        if (Base(CellAt(px, pz)) != WorldCell.Paved || ShutAt(px, pz)) return false;
+        if (!Street(px, pz) || ShutAt(px, pz)) return false;
         if ((px != x || pz != z) && AcrossWall(x, z, px, pz)) return false;
         if (NearWallLine(px, pz, 0.6f)) return false;
         if (Math.Abs(H(px, pz) - y) > 0.25f) return false;
@@ -3785,9 +3813,9 @@ public partial class TvWorldBuilder
         for (float s = 0.7f; s < 12f; s += 0.7f)
         {
             float px = x + dx * s, pz = z + dz * s;
-            if (Base(CellAt(px, pz)) != WorldCell.Paved || !Inside(px, pz, 0f)) return s - 0.7f;
+            if (!Street(px, pz) || !Inside(px, pz, 0f)) return s - 0.7f;
             // Keep a step off the edge
-            if (Base(CellAt(px - dz * 0.8f, pz + dx * 0.8f)) != WorldCell.Paved || Base(CellAt(px + dz * 0.8f, pz - dx * 0.8f)) != WorldCell.Paved) return s - 0.7f;
+            if (!Street(px - dz * 0.8f, pz + dx * 0.8f) || !Street(px + dz * 0.8f, pz - dx * 0.8f)) return s - 0.7f;
         }
         return 12f;
     }
@@ -4716,7 +4744,7 @@ public partial class TvWorldBuilder
                 int i0 = Corner(a), i1 = Corner(b), i2 = Corner(c);
                 pavedMesh.triangles.Add(i0); pavedMesh.triangles.Add(i1); pavedMesh.triangles.Add(i2);
             }
-            if (input.town != null) HouseDistances();
+            if (input.town != null || input.suburbs != null) HouseDistances();
             Keep(pavedMesh);
         }
         if (townMesh != null)
