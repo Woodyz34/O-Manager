@@ -345,7 +345,7 @@ public class TvUndergrowth
                 p.Blade(x, -Root, z, az, 0.25f, st + Root, 0.014f, 0.1f, 1, c0.Shade(0.5f), c0, az + 1.57f);
                 x += ca * 0.3f * st; z += sa * 0.3f * st; y = st * 0.95f;
             }
-            float lit = r.Range(0.78f, 1f), warm = r.Range(0.9f, 1f);
+            float lit = r.Range(0.68f, 0.88f), warm = r.Range(0.96f, 1.08f);
             p.b.Frond(x, y, z, az, len, wide * len / length, rise * r.Range(0.85f, 1.1f), full ? 5 : 3, stalk > 0f ? TvAtlas.Bracken : TvAtlas.Fern,
                       new TvColor((byte)(140f * lit * warm), (byte)(140f * lit), (byte)(140f * lit)), new TvColor((byte)(255f * lit * warm), (byte)(255f * lit), (byte)(215f * lit)));
         }
