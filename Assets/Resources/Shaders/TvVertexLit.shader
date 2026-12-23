@@ -218,6 +218,39 @@ Shader "O-Manager/TvVertexLit"
             return c * foot * (0.93 + 0.14 * TvNoise(wp * 0.35));
         }
 
+        // The ground of a bog (2026-12-23, Anders: "även mosse ska se mer verklig ut"): a carpet of bog moss in yellow-green,
+        // wine red and straw, each in patches of its own, swelling into soft cushions, with dark wet peat between them that
+        // mirrors a little of the sky. share: how much bog the place is. wet: how much water stands there.
+        float3 TvBog (float3 c, float3 wp, half share, float depth, float2 dx, float2 dy, out half wet)
+        {
+            float a = TvNoise(wp * 0.55 + 31.0), b = TvNoise(wp * 1.7 + 12.0);
+            float close = saturate(1.4 - depth * 0.035);
+            float h = b * 0.55 + a * 0.45, m = 0.5;
+            UNITY_BRANCH
+            if (close > 0.0)
+            {
+                m = TvNoise(wp * 5.3 + 4.0);
+                h = lerp(h, h * 0.62 + m * 0.38, close);
+            }
+            // the small heads of the moss, close by
+            float dots = lerp(0.5, TvNoise(wp * 41.0) * 0.65 + TvNoise(wp * 17.0) * 0.35, saturate(1.15 - depth * 0.11));
+            float edge = 0.5 + (m - 0.5) * 0.45 + (dots - 0.5) * 0.55;
+            half red = smoothstep(edge + 0.05, edge + 0.21, TvNoise(wp * 0.41 + 77.0) * 0.6 + b * 0.4);
+            half straw = smoothstep(edge + 0.04, edge + 0.20, TvNoise(wp * 0.73 + 50.0));
+            float3 moss = lerp(float3(0.130, 0.150, 0.030), float3(0.205, 0.215, 0.060), m);
+            moss = lerp(moss, float3(0.235, 0.165, 0.065), straw * 0.75);
+            moss = lerp(moss, float3(0.165, 0.050, 0.034), red * 0.70);
+            wet = smoothstep(0.43, 0.33, h);
+            // (the forest floor's picture of moss shoots, twice as fine as in the forest)
+            half shoots = tex2Dgrad(_FloorTex, wp.xz * 0.83 + 0.37, dx * 0.83, dy * 0.83).a * 2.2;
+            moss *= (0.45 + 1.1 * saturate(h * 1.5 - 0.15)) * (0.45 + 0.75 * dots) * (0.15 + 0.85 * shoots);
+            moss = lerp(moss, float3(0.020, 0.016, 0.009), wet * 0.9);
+            // (the corner's own light and dark goes along: shade under trees, the edge of the bog)
+            moss *= 0.75 + 1.6 * dot(c, float3(0.2126, 0.7152, 0.0722));
+            wet *= share;
+            return lerp(c, moss, share);
+        }
+
         void surf (Input IN, inout SurfaceOutputTv o)
         {
             // Cross-fade between two levels of detail of a piece (RunWorld, 2026-11-26): the coming one shows on a share
@@ -257,6 +290,16 @@ Shader "O-Manager/TvVertexLit"
             }
             // The floor is not flat as a carpet (2026-12-22): cushions of moss and grass that catch the light on one side
             // and are darker down between them, near the runner. Green ground most, paths and bare earth less.
+            half bog = _Paving < 0.5 ? (1.0 - IN.color.a) * saturate(_Floor * 4.0) * (1.0 - _Snow) : 0.0, wet = 0.0;
+            float2 gx = ddx(g), gy = ddy(g);
+            UNITY_BRANCH
+            if (bog > 0.004)
+            {
+                // (torn along the edge, not faded: tongues of moss reach into the forest)
+                bog = smoothstep(0.25, 0.60, bog + (TvNoise(IN.worldPos * 1.3 + 3.0) - 0.5) * 0.45);
+                c = TvBog(c, IN.worldPos, bog, IN.tvDepth, gx, gy, wet);
+                mossy = max(mossy, bog);
+            }
             half relief = _ReliefFar > 0.5 ? _Floor * level * saturate(1.6 - IN.tvDepth * 1.6 / _ReliefFar) : 0.0;
             UNITY_BRANCH
             if (relief > 0.01)
@@ -309,7 +352,15 @@ Shader "O-Manager/TvVertexLit"
             o.WNormal = wn;
             half up = wn.y * 0.5 + 0.5;
             half3 lamps = TvNightLights(IN.worldPos, wn, 0.0, night, false);
-            o.Emission = c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
+            UNITY_BRANCH
+            if (wet > 0.01)
+            {
+                // water standing in the moss: the sky in it, seen along the ground
+                half f = 1.0 - saturate(dot(wn, normalize(_WorldSpaceCameraPos - IN.worldPos)));
+                o.Emission = TvFogNow(night) * (wet * (0.03 + 0.42 * f * f * f * f));
+            }
+            else o.Emission = half3(0.0, 0.0, 0.0);
+            o.Emission += c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }

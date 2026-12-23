@@ -44,7 +44,7 @@ public class RunWorld : MonoBehaviour
     AnisotropicFiltering savedAniso;
     bool anisoSaved;
 
-    Material plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial;
+    Material plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial;
     int quality;                        // RunSettings.Level when the race started, 0..3
     RunPeople people;
     public RunPeople People => people;   // the town's people (sprint maps), or null
@@ -420,8 +420,11 @@ public class RunWorld : MonoBehaviour
         // The houses' own shader, in towns and for the cottages of the forest (2026-12-23); no relief and no rooms behind the
         // panes on Low
         townMaterial = TvWorldView.NewTownMaterial();
+        // The water: lakes, running streams, bog pools (2026-12-23); the finest ripples not on Low
+        waterMaterial = TvWorldView.NewWaterMaterial();
+        waterMaterial.SetFloat("_Fine", quality == 0 ? 0f : 1f);
         townMaterial.SetFloat("_BumpFar", look.reliefFar);
-        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial })
+        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial })
         {
             if (m == null) continue;
             // The fog thickens towards the view distance, where the world ends
@@ -439,6 +442,7 @@ public class RunWorld : MonoBehaviour
             plainMaterial.SetFloat("_Snow", 0.9f);
             atlasMaterial.SetFloat("_Snow", 1f);
             if (townMaterial != null) townMaterial.SetFloat("_Snow", 1f);
+            waterMaterial.SetFloat("_Snow", 1f);
         }
 
         // The sun in the south-east, as at the TV controls
@@ -548,7 +552,8 @@ public class RunWorld : MonoBehaviour
         groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
         atlasMaterial.SetFloat("_Surface", quality == 0 ? 0f : surfaceGrain);
         if (townMaterial != null) townMaterial.SetFloat("_BumpFar", look.reliefFar);
-        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial })
+        if (waterMaterial != null) waterMaterial.SetFloat("_Fine", quality == 0 ? 0f : 1f);
+        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial })
         {
             if (m == null) continue;
             m.SetFloat("_FogStart", look.view * 0.3f);
@@ -741,6 +746,7 @@ public class RunWorld : MonoBehaviour
         if (pavedMaterial != null) Destroy(pavedMaterial);
         if (atlasMaterial != null) Destroy(atlasMaterial);
         if (townMaterial != null) Destroy(townMaterial);
+        if (waterMaterial != null) Destroy(waterMaterial);
         trees?.Destroy();
         tufts?.Destroy();
         things?.Destroy();
@@ -1404,7 +1410,7 @@ public class RunWorld : MonoBehaviour
                 if (!TreesShown(p)) continue;
                 // A piece outside the picture whose trees are all beyond the shadows: nothing of it is seen
                 Vector3 c = ToScene(p.ce, p.cn, 0f);
-                if ((p.treeTier == 1 || p.dist > trees.shadowReach) && !treeView.Sees(c.x, p.minY - 5f, p.maxY + 35f, c.z, PieceSize * 0.71f + 8f)) continue;
+                if ((p.treeTier == 1 || p.dist > trees.shadowReach) && !treeView.Sees(c.x, c.y + p.minY - 5f, c.y + p.maxY + 35f, c.z, PieceSize * 0.71f + 8f)) continue;
                 // (a piece only just past the near distance looks at each tree: the runner may have come closer since)
                 trees.Add(p.treeSet, p.treeTier == 1 && p.dist > trees.nearReach + 12f, me.x, me.z, toWorld, moved, treeView);
             }
@@ -1444,8 +1450,10 @@ public class RunWorld : MonoBehaviour
             void AddTufts(Piece q, Piece owner)
             {
                 if (q.tuftSet == null || q.detail == null) return;
+                // (minY and maxY are the ground's own heights, counted from the world's floor c.y, 6000 m down: without it
+                // every square was outside the picture and no undergrowth was drawn, 2026-12-23)
                 Vector3 c = ToScene(q.ce, q.cn, 0f);
-                if (!tuftView.Sees(c.x, owner.minY - 3f, owner.maxY + 3f, c.z, (q.parent != null ? QuadHalf : Half) * 1.42f + 2f)) return;
+                if (!tuftView.Sees(c.x, c.y + owner.minY - 3f, c.y + owner.maxY + 3f, c.z, (q.parent != null ? QuadHalf : Half) * 1.42f + 2f)) return;
                 tufts.Add(q.tuftSet, toWorld, moved, tuftView, me.x, me.z, reach, Thinning);
             }
         }
@@ -1995,7 +2003,8 @@ public class RunWorld : MonoBehaviour
         r.sharedMaterial = townMaterial != null && TvWorldView.IsTown(source) ? townMaterial
             : source.HasUvs ? atlasMaterial
             : source.name == "Ground paved" && pavedMaterial != null ? pavedMaterial
-            : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;
+            : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial
+            : TvWorldView.IsWater(source) ? waterMaterial : plainMaterial;
         r.shadowCastingMode = source.castShadows && look.shadows > 0 ? ShadowCastingMode.On : ShadowCastingMode.Off;
         r.receiveShadows = look.shadows > 0;
         r.lightProbeUsage = LightProbeUsage.Off;
