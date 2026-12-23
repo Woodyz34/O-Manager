@@ -126,6 +126,40 @@ public class RunCover
         }
     }
 
+    // Their shadows, in the map of what stands still (RunShade): the young trees round the runner, the plainer ones. Before,
+    // the green areas threw none, a map drawn anew for every picture had no room for them.
+    const float ShadeReach = 32f;
+    List<Matrix4x4>[] shades;
+
+    public void Shade(Set set, RunShade shade, Vector3 at, Matrix4x4 toWorld, bool moved)
+    {
+        if (set == null || set.from != this) return;
+        if (shades == null)
+        {
+            shades = new List<Matrix4x4>[meshes[1].Length];
+            for (int i = 0; i < shades.Length; i++) shades[i] = new List<Matrix4x4>();
+        }
+        foreach (RunTufts.Cell cell in set.near.cells)
+        {
+            for (int t = cell.first; t < cell.end; t++)
+            {
+                Matrix4x4 m = moved ? toWorld * set.near.where[t] : set.near.where[t];
+                float dx = m.m03 - at.x, dz = m.m23 - at.z;
+                if (dx * dx + dz * dz < ShadeReach * ShadeReach) shades[set.near.shape[t]].Add(m);
+            }
+        }
+    }
+
+    public void GiveShade(RunShade shade)
+    {
+        if (shades == null) return;
+        for (int i = 0; i < shades.Length; i++)
+        {
+            shade.Copies(meshes[1][i], shades[i]);
+            shades[i].Clear();
+        }
+    }
+
     static readonly int TintId = Shader.PropertyToID("_TvTint"), WindId = Shader.PropertyToID("_Wind"), LodId = Shader.PropertyToID("_TvLod");
 
     public void Draw(Bounds around)

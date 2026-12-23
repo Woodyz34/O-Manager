@@ -11,8 +11,10 @@ using UnityEngine;
 [DefaultExecutionOrder(500)]
 public class RunSmooth : MonoBehaviour
 {
-    // The share of the screen's dots across and up, step by step; step 1 is full sharpness with the smaller shadow map
-    static readonly float[] Scales = { 1f, 1f, 0.85f, 0.72f, 0.6f };
+    // The share of the screen's dots across and up, step by step. Step 1 is full sharpness with the smaller shadow map, or a
+    // little less sharp when the shadow map costs nothing for each picture anyway (RunShade)
+    static readonly float[] Scales = { 1f, 1f, 0.85f, 0.72f, 0.6f }, StandingScales = { 1f, 0.92f, 0.84f, 0.72f, 0.6f };
+    float[] Steps => world.StandingShade ? StandingScales : Scales;
     const float Slow = 19.5f;       // ms a frame: slower than this is behind (the game aims at 60 a second)
     const float Look = 1.5f;        // seconds of frames for each judgement
 
@@ -48,8 +50,8 @@ public class RunSmooth : MonoBehaviour
         bool whole = eyes.rect.width > 0.999f && eyes.rect.height > 0.999f;
         if (!RunSettings.KeepSmooth) step = 0;
         else if (whole && eyes.enabled) Judge();
-        Apply(whole && eyes.enabled ? Scales[step] : 1f);
-        world.PlainShadows = step >= 1;
+        Apply(whole && eyes.enabled ? Steps[step] : 1f);
+        world.PlainShadows = step >= 1 && !world.StandingShade;
     }
 
     void Judge()
@@ -92,7 +94,7 @@ public class RunSmooth : MonoBehaviour
             if (step > 0 && calm >= patience)
             {
                 // Only if the graphics card should manage the larger picture too, where it tells its time
-                float more = Scales[step - 1] / Scales[step];
+                float more = Steps[step - 1] / Steps[step];
                 if (gpu <= 0f || gpu * more * more < 15f)
                 {
                     step--;

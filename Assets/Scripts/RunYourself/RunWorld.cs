@@ -66,6 +66,7 @@ public class RunWorld : MonoBehaviour
         public GameObject root;
         public readonly List<Renderer> near = new List<Renderer>(), far = new List<Renderer>();
         public readonly List<Mesh> meshes = new List<Mesh>();
+        public readonly List<Renderer> casters = new List<Renderer>();      // what throws a shadow into the standing map (RunShade)
         public TvWorld world;
         public float[] solids;              // x, z, r for each, in metres from Origin
         public float[] walls;               // the houses' walls and everything built like a wall (TakeWalls), in metres from Origin
@@ -470,7 +471,6 @@ public class RunWorld : MonoBehaviour
         savedProjection = QualitySettings.shadowProjection;
         QualitySettings.shadowDistance = ShadowReach;
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         if (night)
         {
@@ -482,6 +482,7 @@ public class RunWorld : MonoBehaviour
         savedMipLimit = QualitySettings.globalTextureMipmapLimit;
         if (quality <= (int)RunSettings.Quality.Low) QualitySettings.globalTextureMipmapLimit = Math.Max(1, savedMipLimit);
 
+        MakeShade();
         MakeTrees();
         savedAniso = QualitySettings.anisotropicFiltering;
         anisoSaved = true;
@@ -505,8 +506,77 @@ public class RunWorld : MonoBehaviour
         {
             if (plainShadows == value) return;
             plainShadows = value;
-            SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
+            SunShadowMap(sun, shade == null && look.shadows >= 2 && !plainShadows);
         }
+    }
+
+    // ---- The shadows of what stands still (RunShade, 2026-12-23) ----
+    // Null at night (the moon throws none, the headlamps' are Unity's own), on Low, and on a computer that can't: then every
+    // shadow is Unity's own, drawn anew for each picture.
+    RunShade shade;
+    public bool StandingShade => shade != null;
+
+    void MakeShade()
+    {
+        if (night || look.shadows == 0)
+        {
+            shade?.Destroy();
+            shade = null;
+        }
+        else
+        {
+            shade ??= RunShade.Create(atlasMaterial, townMaterial, sun);
+            shade?.SetUp(look.shadowDistance, look.shadows >= 2 ? 4096 : 2048);
+        }
+        // Unity's own map then holds only the people, and those only close by
+        SunShadowMap(sun, shade == null && look.shadows >= 2 && !plainShadows);
+        QualitySettings.shadowDistance = ShadowReach;
+        if (people != null) people.Throwing = shade != null;
+    }
+
+    // A new map when the runner has come some way or something else stands there now, a part of it in each frame
+    void DrawShade()
+    {
+        if (shade == null || trees == null || (Loading && !rebuilding)) return;
+        Vector3 at = viewCamera != null ? viewCamera.transform.position : ToScene(playerE, playerN, HillY(playerE, playerN) + 1.7f);
+        float reach = shade.Reach * 1.5f + 40f;
+        long what = 17;
+        foreach (Piece p in pieces.Values)
+        {
+            if (!p.ready || p.dist > reach) continue;
+            what = what * 31 + p.ix * 7919L + p.iz;
+            foreach (Renderer r in p.casters) if (r != null && r.enabled) what = what * 31 + r.GetInstanceID();
+        }
+        if (shade.Wants(at, what))
+        {
+            shade.Begin(at, what);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            trees.ClearShade();
+            things?.ClearShade();
+            foreach (Piece p in pieces.Values)
+            {
+                if (!p.ready || p.dist > reach) continue;
+                if (p.treeSet != null) trees.Shade(p.treeSet, shade, at, toWorld, moved);
+                if (p.thingSet != null && things != null) things.Shade(p.thingSet, shade, toWorld, moved);
+                if (p.coverSet != null && cover != null && quality >= (int)RunSettings.Quality.High) cover.Shade(p.coverSet, shade, at, toWorld, moved);
+                p.casters.RemoveAll(r => r == null);
+                foreach (Renderer r in p.casters)
+                {
+                    if (!r.enabled) continue;
+                    Bounds b = r.bounds;
+                    if (!shade.Holds(b.center, b.extents.magnitude)) continue;
+                    var filter = r.GetComponent<MeshFilter>();
+                    if (filter == null) continue;
+                    Material m = r.sharedMaterial;
+                    shade.One(filter.sharedMesh, r.transform.localToWorldMatrix, m == townMaterial ? 2 : m == atlasMaterial ? 1 : 0);
+                }
+            }
+            trees.GiveShade(shade);
+            things?.GiveShade(shade);
+            cover?.GiveShade(shade);
+        }
+        shade.Step(false);
     }
 
     float surfaceGrain = 1f;
@@ -516,12 +586,22 @@ public class RunWorld : MonoBehaviour
         // The trees as copies of a few (null: this computer can't, the pieces make tree meshes)
         trees?.Destroy();
         trees = RunTrees.Create(quality, atlasMaterial, look.shadows > 0, sun);
+        if (trees != null) trees.standing = shade != null;
+        else if (shade != null)
+        {
+            // (trees that are not copies throw their shadows Unity's way)
+            shade.Destroy();
+            shade = null;
+            SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
+            QualitySettings.shadowDistance = ShadowReach;
+        }
         tufts?.Destroy();
         tufts = RunTufts.Create(quality, atlasMaterial);
         cover?.Destroy();
         cover = RunCover.Create(quality, atlasMaterial);
         things?.Destroy();
         things = data.town != null || data.suburbs != null ? RunThings.Create(atlasMaterial, look.shadows > 0) : null;
+        if (things != null) things.standing = shade != null;
         if (trees != null)
         {
             ReachTrees();
@@ -595,7 +675,7 @@ public class RunWorld : MonoBehaviour
             foreach (Light l in lampLights) if (l != null) SetUpLamp(l);
         }
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
+        MakeShade();
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
         SlantedTextures();
         if (people != null) people.Init(look.shadows > 0);
@@ -650,7 +730,9 @@ public class RunWorld : MonoBehaviour
     bool night;
     LightShadows SunShadows => night || look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
     // The headlamps' shadows reach a little further than the sun's on Medium (the lamp lights 40-60 m)
-    float ShadowReach => night && look.shadows > 0 ? Mathf.Max(look.shadowDistance, 50f) : look.shadowDistance;
+    // (with RunShade Unity's own shadows are only the people's)
+    float ShadowReach => night && look.shadows > 0 ? Mathf.Max(look.shadowDistance, 50f) : shade != null ? Mathf.Min(look.shadowDistance, PeopleShadows) : look.shadowDistance;
+    const float PeopleShadows = 30f;
     // One shadow map for the whole shadow distance, read straight by the shaders (TvShadow.cginc, 2026-12-22): 4 cm a dot
     // out to 60 m on High, where the two cascades had 5 cm close by and 14 cm further out. Every tree is drawn once
     // into it, not once for every cascade.
@@ -782,6 +864,8 @@ public class RunWorld : MonoBehaviour
         }
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
         Shader.SetGlobalVector(ThinId, Vector4.zero);
+        shade?.Destroy();
+        shade = null;
         probe?.Dispose();
         probe = null;
         QualitySettings.shadowDistance = savedShadowDistance;
@@ -1332,6 +1416,7 @@ public class RunWorld : MonoBehaviour
         DrawTufts();
         DrawCover();
         DrawThings();
+        DrawShade();
         Fades();
         long t3 = perf.ElapsedTicks;
         RunPerf.Add(RunPerf.Part.World, t3 - t0);
@@ -1406,6 +1491,7 @@ public class RunWorld : MonoBehaviour
                   + (cleaned ? ", memory cleaned (GC) this frame" : "") + "; pieces " + ready + "/" + pieces.Count
                   + ", waiting " + uploading.Count + ", jobs " + jobs + ", trees as " + (trees != null ? "copies (" + trees.Stats + ")" : "meshes")
                   + (things != null ? ", town things as copies " + things.Drawn : "")
+                  + (shade != null ? ", standing shadows " + shade.Stats : "")
                   + ", quality " + RunSettings.QualityName((RunSettings.Quality)quality)
                   + (slowMesh != null ? ", slowest mesh: " + slowMesh : "")
                   + "\nRunPerf whole frame: " + probe.TakeWorst());
@@ -2106,7 +2192,7 @@ public class RunWorld : MonoBehaviour
         if (p.root == null || p.treesNear || p.dist > TreesReach + 60f) return;
         foreach (TvWorldView.MeshArrays m in arrays)
         {
-            Renderer r = AddMesh(p.root.transform, m, p.treeMeshes);
+            Renderer r = AddMesh(p.root.transform, m, p.treeMeshes, p);
             p.near.Add(r);
             p.treeRenderers.Add(r);
         }
@@ -2195,7 +2281,7 @@ public class RunWorld : MonoBehaviour
         slowMesh = a.name + " " + a.count.ToString("N0") + " corners " + ms.ToString("0.0") + " ms";
     }
 
-    Renderer AddMesh(Transform parent, TvWorldView.MeshArrays source, List<Mesh> keep)
+    Renderer AddMesh(Transform parent, TvWorldView.MeshArrays source, List<Mesh> keep, Piece owner)
     {
         Mesh mesh = source.mesh;
         source.mesh = null;
@@ -2219,7 +2305,9 @@ public class RunWorld : MonoBehaviour
             : source.name == "Ground paved" && pavedMaterial != null ? pavedMaterial
             : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial
             : TvWorldView.IsWater(source) ? waterMaterial : plainMaterial;
-        r.shadowCastingMode = source.castShadows && look.shadows > 0 ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        bool throws = source.castShadows && look.shadows > 0;
+        r.shadowCastingMode = throws && shade == null ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        if (throws && shade != null) owner?.casters.Add(r);
         r.receiveShadows = look.shadows > 0;
         r.lightProbeUsage = LightProbeUsage.Off;
         r.reflectionProbeUsage = ReflectionProbeUsage.Off;
@@ -2235,7 +2323,7 @@ public class RunWorld : MonoBehaviour
         p.nearOn = p.dist < look.near;
         foreach (TvWorldView.MeshArrays m in done.arrays)
         {
-            Renderer r = AddMesh(p.root.transform, m, p.meshes);
+            Renderer r = AddMesh(p.root.transform, m, p.meshes, p);
             if (m.group == TvMesh.Near) p.near.Add(r);
             if (IsFullTrees(m.name, m.group)) p.treesNear = true;
             if (m.name == "Town houses") p.lean.Add(r);
@@ -2318,7 +2406,7 @@ public class RunWorld : MonoBehaviour
         if (p.parent != null) p.detail.transform.localPosition = new Vector3((float)(p.ce - owner.ce), 0f, (float)(p.cn - owner.cn));
         foreach (TvWorldView.MeshArrays m in arrays)
         {
-            Renderer added = AddMesh(p.detail.transform, m, p.detailMeshes);
+            Renderer added = AddMesh(p.detail.transform, m, p.detailMeshes, p.parent ?? p);
             // (switched off by AddMesh: the undergrowth under the snow stays off)
             if (!added.enabled) continue;
             added.enabled = false;
