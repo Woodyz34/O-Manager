@@ -329,6 +329,9 @@ public partial class TvWorldBuilder
         int i0 = (int)Math.Floor((input.centerE - R - 14 - layer.minE) / c), i1 = (int)Math.Floor((input.centerE + R + 14 - layer.minE) / c);
         int j0 = (int)Math.Floor((input.centerN - R - 14 - layer.minN) / c), j1 = (int)Math.Floor((input.centerN + R + 14 - layer.minN) / c);
         var seen = new HashSet<long>();
+        // Cells of a water too big for a basin: whatever touches one is part of it. (Each piece by the shore used to walk
+        // over the whole lake, half the time it took to build the old town, 2026-12-23.)
+        var lake = new HashSet<long>();
         for (int cj = j0; cj <= j1; cj++)
             for (int ci = i0; ci <= i1; ci++)
             {
@@ -339,22 +342,33 @@ public partial class TvWorldBuilder
                 q.Enqueue((ci, cj)); seen.Add(key);
                 int paved = 0, rim = 0;
                 bool big = false;
-                while (q.Count > 0)
+                while (q.Count > 0 && !big)
                 {
                     var at = q.Dequeue();
                     cells.Add(at);
-                    if (cells.Count > 40) { big = true; }
+                    if (cells.Count > 40) big = true;
                     foreach (var (di, dj) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
                     {
                         int ni = at.i + di, nj = at.j + dj;
                         long nk = ((long)ni << 32) ^ (uint)nj;
-                        if (IsWater(ni, nj)) { if (seen.Add(nk)) q.Enqueue((ni, nj)); continue; }
+                        if (IsWater(ni, nj))
+                        {
+                            if (seen.Add(nk)) q.Enqueue((ni, nj));
+                            else if (lake.Contains(nk)) big = true;
+                            continue;
+                        }
                         rim++;
                         int b = Base(layer.At(layer.minE + (ni + 0.5) * c, layer.minN + (nj + 0.5) * c));
                         if (b == WorldCell.Paved || b == WorldCell.Building) paved++;
                     }
                 }
-                if (big || cells.Count < 2 || paved * 10 < rim * 6) continue;
+                if (big)
+                {
+                    foreach (var cl in cells) lake.Add(((long)cl.i << 32) ^ (uint)cl.j);
+                    foreach (var cl in q) lake.Add(((long)cl.i << 32) ^ (uint)cl.j);
+                    continue;
+                }
+                if (cells.Count < 2 || paved * 10 < rim * 6) continue;
                 // The rectangle: along the cells' long axis, as big as the cells together
                 double mx = 0, mz = 0;
                 foreach (var cl in cells) { mx += cl.i; mz += cl.j; }
