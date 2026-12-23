@@ -4293,6 +4293,12 @@ public partial class TvWorldBuilder
         if (look.forest == TerrainLook.Beech) amount -= 0.12f;
         float side = chunk ? R : Reach, each = chunk ? UndergrowthRun[Q] * Math.Max(0f, input.undergrowthShare) : UndergrowthTv[Q];
         if (each < 0.01f) return;
+        if (!input.cover)
+            Junipers((x, z, size, yaw, tint) =>
+            {
+                if (world.tuftRecords != null) AddTuft(TuftIndex(tuftJuniper), x, H(x, z) - 0.04f, z, size, yaw, tint, 0f, 0f);
+                else tuftMeshes[Tile(x, z)].Add(tuftJuniper, x, H(x, z) - 0.04f, z, size, size, size, yaw, tint);
+            });
         int across = Math.Max(1, (int)Math.Ceiling(2f * side * (float)Math.Sqrt(each)));
         float step = 2f * side / across;
         // (fewer plants on the lighter qualities, so each a little wider)
@@ -4340,19 +4346,27 @@ public partial class TvWorldBuilder
             {
                 float r = random.Value(), damp = TvRandom.Patches((x + ox) * 0.12f + 3f, (z + oz) * 0.12f + 27f);
                 // The marsh: sedge and cotton grass in the wet, heather, crowberry, marsh tea and bog bilberry on the drier
-                // hummocks between; the open: grass with flowers here and there and now and then a juniper
+                // hummocks between; the open: grass with flowers here and there
                 // (reed in stands of its own along the open water, 2026-12-23)
                 if (marsh && NearPool(x, z) && TvRandom.Patches((x + ox) * 0.06f + 71f, (z + oz) * 0.06f + 45f) > 0.5f) shape = r < 0.7f ? One(flora.reedSet) : One(flora.sedgeSet);
                 else if (marsh) shape = damp < 0.48f ? (r < 0.6f ? One(flora.sedgeSet) : r < 0.85f ? tuftSedge : One(flora.grassSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.55f ? One(flora.bogSet) : r < 0.75f ? One(flora.crowSet) : tuftSedge;
-                else shape = r < 0.07f ? tuftFlowers : r < 0.073f && kind != WorldCell.Plot ? tuftJuniper : r < 0.55f ? One(flora.turfSet) : r < 0.88f ? One(flora.meadowSet) : One(flora.grassSet);
+                else
+                {
+                    // (flowers in drifts, and low and tall grass each where it thrives; hardly one flower was to be seen in an even green)
+                    float drift = TvRandom.Patches((x + ox) * 0.13f + 91f, (z + oz) * 0.13f + 38f), flowers = 0.05f + 0.45f * Sm(0.47f, 0.62f, drift);
+                    float low = damp < 0.45f ? 0.62f : 0.3f;
+                    shape = r < flowers ? tuftFlowers : (r - flowers) / (1f - flowers) < low ? One(flora.turfSet)
+                          : (r - flowers) / (1f - flowers) < 0.88f ? One(flora.meadowSet) : One(flora.grassSet);
+                }
                 // A town's lawns: short grass (a forest map's built-up areas too)
                 if (open && !marsh && (input.town != null || input.suburbs != null && input.suburbs.Has(input.centerE + x, input.centerN + z))) { lawn = true; shape = One(flora.lawnSet); }
                 s = Rr(0.75f, 1.35f);
                 tint = Rr(0.8f, 1.1f);
                 // (a marsh is not one yellow field: greener and darker stands and paler ones, some metres across)
                 if (marsh) tint = Rr(0.86f, 1.02f) * (0.76f + 0.4f * TvRandom.Patches((x + ox) * 0.19f + 83f, (z + oz) * 0.19f + 12f));
+                else if (!lawn) tint = Rr(0.88f, 1.04f) * (0.82f + 0.3f * TvRandom.Patches((x + ox) * 0.08f + 17f, (z + oz) * 0.08f + 73f));
                 if (lawn) { s = Rr(0.95f, 1.1f); if (input.town != null) s = Math.Min(s, Math.Max(0.2f, (0.1f - PavedSide(x, z)) / 0.75f)); tint = Rr(0.94f, 1.04f); high = Rr(0.85f, 1.15f) * (0.8f + 0.4f * more); }
-                if (shape == tuftJuniper) { s = Rr(0.6f, 1.3f); tint = Rr(0.8f, 1f); }
+                if (shape == tuftFlowers && !lawn) { s = Rr(0.95f, 1.35f); high = Math.Max(high, 0.95f); tint = Rr(0.92f, 1.06f); }   // (above the grass)
             }
             else if (roughOpen)
             {

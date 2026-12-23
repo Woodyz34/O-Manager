@@ -14,7 +14,7 @@ public partial class TvWorldBuilder
 {
     // The shapes a cover record's number means. Near ones first: YoungKinds young trees, each in two levels
     // (CoverNear); then the far ones, the same on every graphics level: the plain young trees, the clumps, the stands
-    public const int YoungKinds = 6;
+    public const int YoungKinds = 7;    // three spruces, three leafy ones, the juniper
     const int CoverSparse = YoungKinds, CoverClumps = CoverSparse + YoungKinds, CoverStands = CoverClumps + 6;
     public const int CoverKinds = CoverStands + 3;
 
@@ -35,6 +35,7 @@ public partial class TvWorldBuilder
             Flora f = floraCache[plain ? 0 : Math.Max(0, Math.Min(3, quality))];
             list.AddRange(f.youngSpruce);
             list.AddRange(f.youngLeafy);
+            list.Add(f.juniper);
         }
         return list.ToArray();
     }
@@ -133,7 +134,36 @@ public partial class TvWorldBuilder
             float x = c.x / c.count, z = c.z / c.count, wide = Math.Min(1.12f, 0.72f + 0.08f * c.count);
             AddTuft(CoverClumps + (c.spruces * 2 >= c.count ? 0 : 3) + (int)(random.Value() * 3f) % 3, x, H(x, z) - 0.05f, z, wide, Rr(0f, 6.283f), c.tint / c.count, 0f, 0f, c.high / wide);
         }
+        Junipers((x, z, size, yaw, tint) =>
+        {
+            float y = H(x, z) - 0.04f;
+            AddTuft(YoungKinds - 1, x, y, z, size, yaw, tint, 0f, 0f);
+            AddTuft(CoverSparse + YoungKinds - 1, x, y, z, size, yaw, tint, 0f, 0f);
+        });
         Stands();
+    }
+
+    // Junipers on open ground, some of them higher than a control: the same ones in the same places on every graphics level,
+    // several together here and there. place: x, z, size, yaw, tint
+    void Junipers(Action<float, float, float, float, float> place)
+    {
+        if (input.town != null || flora == null) return;
+        const float Step = 4f;
+        float firstX = FirstCell(ox, Step) - Step, firstZ = FirstCell(oz, Step) - Step;
+        for (float gz = firstZ; gz < R; gz += Step)
+            for (float gx = firstX; gx < R; gx += Step)
+            {
+                float mx = gx + ox + Step * 0.5f, mz = gz + oz + Step * 0.5f;
+                if (Dice(mx, mz, 71f) > 0.02f + 0.26f * Sm(0.5f, 0.7f, TvRandom.Patches(mx * 0.035f + 21f, mz * 0.035f + 57f))) continue;
+                float x = gx + Step * Dice(mx, mz, 72f), z = gz + Step * Dice(mx, mz, 73f);
+                if (x < -R || z < -R || x >= R || z >= R) continue;
+                byte cell = CellAt(x, z);
+                int kind = Base(cell);
+                if ((kind != WorldCell.Open && kind != WorldCell.OpenTrees) || (cell & WorldCell.Marsh) != 0 || ClearAt(x, z) < 1.2f) continue;
+                if (input.suburbs != null && input.suburbs.Has(input.centerE + x, input.centerN + z)) continue;
+                float size = Dice(mx, mz, 74f);
+                place(x, z, 0.5f + 0.95f * size * size, Dice(mx, mz, 75f) * 6.283f, 0.8f + 0.2f * Dice(mx, mz, 76f));
+            }
     }
 
     // The tall undergrowth where a control's flag can hide in it, the same places as in Undergrowth

@@ -488,15 +488,17 @@ public class TvPlants
     public static TvShape Juniper(int seed, int detail, float h, float width)
     {
         var p = new TvPlants(seed, detail);
-        int n = p.By(6, 9, 15, 20);
-        float grow = p.By(1.5f, 1.25f, 1f, 0.9f), az0 = p.Rr(0f, 6.283f);
+        // Dense and upright like a flame, twigs from the ground to the top, lighter outside (2026-12-24: a few long sprays
+        // from the foot made it look like an agave)
+        int n = p.By(9, 14, 24, 34);
+        float grow = p.By(1.6f, 1.3f, 1.05f, 0.95f), az0 = p.Rr(0f, 6.283f);
         for (int k = 0; k < n; k++)
         {
             TvRandom r = p.Own(k);
-            float t = k / (float)n, az = az0 + k * 2.39996f, up = r.Range(0.9f, 1.35f) - 0.35f * (1f - t);
-            float l = h * Mix(0.55f, 0.36f, t) * r.Range(0.85f, 1.15f), y = h * (0.0f + 0.7f * t), rr = width * 0.35f * (1f - 0.7f * t);
-            float ux = Cos(az) * Cos(up), uy = Sin(up), uz = Sin(az) * Cos(up), light = Mix(0.72f, 1f, t);
-            p.Spray(Cos(az) * rr, y - 0.03f, Sin(az) * rr, ux, uy, uz, r.Range(-0.4f, 0.4f), l, l * 0.75f * grow, Cos(az), 0.7f, Sin(az), TvAtlas.Juniper, Grey(light * 0.6f), Grey(light));
+            float t = (k + 0.5f) / n, az = az0 + k * 2.39996f, up = Mix(0.85f, 1.45f, t) + r.Range(-0.15f, 0.15f);
+            float l = h * Mix(0.36f, 0.26f, t) * r.Range(0.85f, 1.2f), y = h * 0.78f * t, wide = width * 0.5f * (float)Math.Sin(Math.PI * Math.Min(1f, 0.3f + 0.7f * t)), rr = wide * r.Range(0.35f, 0.8f);
+            float ux = Cos(az) * Cos(up), uy = Sin(up), uz = Sin(az) * Cos(up), light = Mix(0.74f, 1f, t) * r.Range(0.92f, 1.06f);
+            p.Spray(Cos(az) * rr, y - 0.03f, Sin(az) * rr, ux, uy, uz, r.Range(-0.6f, 0.6f), l, l * 0.8f * grow, Cos(az), 0.7f, Sin(az), TvAtlas.Juniper, Grey(light * 0.6f), Grey(Math.Min(1f, light)));
         }
         return p.b.Done();
     }

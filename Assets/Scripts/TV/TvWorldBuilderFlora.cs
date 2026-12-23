@@ -335,17 +335,30 @@ public partial class TvWorldBuilder
     void Root(float x, float z, float dx, float dz, float half)
     {
         float sx = -dz, sz = dx, turn = Rr(-0.5f, 0.5f);
-        float ex = sx + dx * turn, ez = sz + dz * turn, l = half + Rr(0.3f, 0.9f), r = Rr(0.025f, 0.055f);
-        var pts = new float[5 * 3];
-        for (int k = 0; k < 5; k++)
-        {
-            float t = k / 4f, off = (t * 2f - 1f) * l;
-            float px = x + ex * off + Rr(-0.05f, 0.05f), pz = z + ez * off + Rr(-0.05f, 0.05f);
-            float lift = (float)Math.Sin(t * Math.PI) * r * 1.2f - r * 0.6f;
-            pts[k * 3] = px; pts[k * 3 + 1] = H(px, pz) + 0.035f + lift; pts[k * 3 + 2] = pz;
-        }
+        float ex = sx + dx * turn, ez = sz + dz * turn, l = half + Rr(0.3f, 0.9f), r = Rr(0.022f, 0.05f);
+        // Wavy, only its back out of the ground, worn thin at both ends where it goes under (2026-12-24: it lay on top like a
+        // sawn pole)
+        const int Points = 8;
+        float wave = Rr(0f, 6.283f), bend = Rr(0.06f, 0.14f) * (random.Value() < 0.5f ? 1f : -1f);
+        var tints = new[] { Tint(0.36f, 0.40f, 0.42f), Tint(0.50f, 0.56f, 0.60f) };
         var b = new TvShapeBuilder(random);
-        b.Limb(pts, new[] { r * 1.2f, r, r * 0.9f, r * 0.8f, r * 0.6f }, 5, TvAtlas.PineBarkHigh, 1f, 0.8f, new[] { Tint(0.55f, 0.5f, 0.46f), Tint(0.7f, 0.64f, 0.58f) });
+        void Strand(float from, float to, float side, float thick)
+        {
+            var pts = new float[Points * 3];
+            var wide = new float[Points];
+            for (int k = 0; k < Points; k++)
+            {
+                float t = k / (Points - 1f), at = from + (to - from) * t, off = (at * 2f - 1f) * l;
+                float sway = bend * (float)Math.Sin(at * 7f + wave) + Rr(-0.025f, 0.025f) + side * t * t;
+                float px = x + ex * off + dx * sway, pz = z + ez * off + dz * sway;
+                float up = (float)Math.Sqrt(Math.Sin(Math.Min(1f, side != 0f ? 0.5f + t * 0.5f : t) * Math.PI) + 1e-4f);
+                wide[k] = thick * (0.4f + 0.6f * up) * Rr(0.88f, 1.12f);
+                pts[k * 3] = px; pts[k * 3 + 1] = H(px, pz) - 0.11f + (0.11f + thick * 0.35f) * Math.Min(1f, up * 1.15f); pts[k * 3 + 2] = pz;
+            }
+            b.Limb(pts, wide, 5, TvAtlas.PineBarkHigh, 1f, 0.8f, tints);
+        }
+        Strand(0f, 1f, 0f, r);
+        if (random.Value() < 0.7f) Strand(0.45f, random.Value() < 0.5f ? 1.05f : -0.05f, Rr(0.3f, 0.6f) * (random.Value() < 0.5f ? 1f : -1f), r * 0.65f);
         woodMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
     }
 
@@ -771,7 +784,7 @@ public partial class TvWorldBuilder
             for (int k = 0; k < f.mossPads.Length; k++) close[f.mossPads[k]] = TvUndergrowth.Moss(671 + k, full, 0.19f, 0.03f, k == 2 ? 1 : 0, 24, 14);
             close[f.dry] = TvUndergrowth.Grass(561, full, 0.34f, 0.46f, 40, 0.006f, 0.35f, 0.6f, 1.2f, "#8a7444", "#c0a86c", new[] { TvUndergrowth.Straw }, 0.2f, 0.016f, 26, Tint(1f, 0.78f, 0.75f));
             close[f.sedge] = TvUndergrowth.Grass(563, full, 0.38f, 0.56f, 45, 0.006f, 0.35f, 0.5f, 0.9f, "#5a662c", "#a39c56", new[] { TvUndergrowth.Spike }, 0.2f, 0.02f, 30, Tint(1f, 0.9f, 0.7f));
-            close[f.flowers] = TvUndergrowth.Grass(564, full, 0.45f, 0.42f, 55, 0.005f, 0.9f, 0.3f, 0.7f, "#4f7028", "#8ca848", new[] { "#e6e3d6", "#d2ad2c", "#7d68b0", "#b0568e" }, 0.55f, 0.018f, 45, White);
+            close[f.flowers] = TvUndergrowth.Grass(564, full, 0.45f, 0.46f, 60, 0.005f, 0.9f, 0.3f, 0.7f, "#4f7028", "#8ca848", new[] { "#ece9dc", "#ece9dc", "#ece9dc", "#dcb62c", "#dcb62c", "#7d68b0", "#a8648e" }, 0.65f, 0.025f, 45, White);
             done = new TvShape[far.Length];
             for (int i = 0; i < far.Length; i++) done[i] = close.TryGetValue(far[i], out TvShape s) ? s : far[i];
             closeCache[full ? q + 4 : q] = done;

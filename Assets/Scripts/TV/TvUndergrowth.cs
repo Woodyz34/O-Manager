@@ -238,7 +238,7 @@ public class TvUndergrowth
             for (int k = 0; k < petals; k++)
             {
                 float la = k * 6.283f / petals + r.Range(0f, 0.8f);
-                p.b.Needle(ex, ey, ez, Cos(la), 0.55f, Sin(la), headSize * (full ? 1f : 1.6f), headSize * (full ? 0.55f : 1.1f), ch.Shade(0.8f), ch);
+                p.b.Needle(ex, ey, ez, Cos(la), 0.55f, Sin(la), headSize * (full ? 1f : 1.3f), headSize * (full ? 0.55f : 0.85f), ch.Shade(0.8f), ch);
             }
         }
         return p.b.Done();
