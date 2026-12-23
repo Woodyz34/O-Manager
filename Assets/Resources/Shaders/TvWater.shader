@@ -1,0 +1,279 @@
+// The water of the 3D world (2026-12-23, Anders: "mer verkligt ... även små bäckar ... att de rinner i riktningen som
+// den sluttar"): lakes and ponds, streams and ditches, and the dark pools of the bogs (TvWorldBuilderWater.cs). The light,
+// the night, the fog and the snow are the same as the ground's (TvVertexLit).
+//  - The bottom shows through where the water is shallow, so the shore has no hard edge; deep water is dark and brown
+//    as in a Swedish forest lake, a bog's pool nearly black.
+//  - The surface mirrors a sky with a dark line of forest round it, worked out from the direction alone (no second picture
+//    of the world is drawn), more the flatter you look at it.
+//  - Lakes have small waves. Streams run: their ripples and foam move the way the corner's flow points, faster and
+//    whiter where it is steep.
+// The corners carry what they need in the plain layout: the normal is the flow (x and z: which way and how fast, a flat
+// surface has none), the colour r the depth (0.2 = the waterline, 1 = 1 m), g how much it froths, b the kind (0 a lake,
+// 0.5 a stream, 1 a bog's pool).
+// Drawn after the ground and still among the solid things (queue 2465), so the sun's shadows fall on it.
+Shader "O-Manager/TvWater"
+{
+    Properties
+    {
+        _FogStart ("Fog start (m)", Float) = 45
+        _FogEnd ("Fog end (m)", Float) = 230
+        _Fade ("Cross-fade (1 = shown)", Float) = 1
+        _Snow ("Snow: the water is ice", Range(0,1)) = 0
+        _Fine ("Fine ripples (0 on Low)", Range(0,1)) = 1
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "Queue"="AlphaTest+15" }
+        LOD 200
+        Cull Back
+        Blend SrcAlpha OneMinusSrcAlpha
+
+        CGPROGRAM
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal keepalpha noambient novertexlights nofog nolightmap fullforwardshadows
+        #pragma target 3.0
+
+        // Linear colours, as TvVertexLit
+        #define TV_SUN half3(1.75, 1.54, 1.18)
+        #define TV_SKY_LIGHT half3(0.592, 0.708, 0.812)
+        #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
+        #define TV_FOG half3(0.571, 0.672, 0.701)
+        #include "TvNight.cginc"
+        #include "TvNoise.cginc"
+        #include "TvShadow.cginc"
+
+        float _FogStart;
+        float _FogEnd;
+        float _Fade;
+        half _Snow;
+        half _Fine;
+
+        struct Input
+        {
+            float4 color : COLOR;
+            float3 worldPos;
+            float3 worldNormal;
+            float tvDepth;
+        };
+
+        struct SurfaceOutputTv
+        {
+            fixed3 Albedo;
+            fixed3 Normal;
+            fixed3 Emission;
+            half Specular;     // how strongly the sun glitters
+            fixed Gloss;
+            fixed Alpha;
+            half3 WNormal;     // the surface's normal with its waves
+            half3 WView;       // towards the eye
+        };
+
+        void tvVert (inout appdata_full v, out Input o)
+        {
+            UNITY_INITIALIZE_OUTPUT(Input, o);
+            o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
+        }
+
+        half4 LightingTv (SurfaceOutputTv s, half3 lightDir, half atten)
+        {
+            half nl = saturate(dot(s.WNormal, lightDir));
+            half4 c;
+            #ifdef UNITY_PASS_FORWARDADD
+            #if defined(SPOT)
+            c.rgb = s.Albedo * _LightColor0.rgb * (nl * atten);
+            #else
+            c.rgb = 0;
+            #endif
+            #else
+            // the sun's own mirror picture, broken up by the waves: broad and soft, never single sparks
+            half3 h = normalize(lightDir + s.WView);
+            half glint = pow(saturate(dot(s.WNormal, h)), 260.0) * s.Specular;
+            c.rgb = (s.Albedo * nl + glint) * TvSunNow(TvNightNow(0.0)) * atten;
+            #endif
+            c.a = s.Alpha;
+            return c;
+        }
+
+        // What the surface mirrors in a direction: the sky, and up to a wavy height the dark forest round the water.
+        // close: 0 a lake's far shore, 1 trees close by on both sides with gaps of sky between the crowns
+        half3 TvMirror (float3 r, float3 wp, half close, half night)
+        {
+            float el = max(r.y, 0.0);
+            float2 way = r.xz / max(length(r.xz), 1e-3);
+            float3 q = float3(way.x, 0.0, way.y);
+            float tops = TvNoise(q * 3.7 + 3.0) * 0.35 + TvNoise(q * 11.0 + 5.0) * 0.3 + TvNoise(q * 41.0 + 8.0) * 0.35;
+            float height = lerp(0.03 + 0.13 * tops, 0.02 + 0.95 * saturate(tops * 2.4 - 0.80), close);
+            half3 sky = lerp(TV_FOG, half3(0.26, 0.40, 0.60), saturate(el * 1.5));
+            sky *= 0.9 + 0.35 * smoothstep(0.45, 0.75, TvNoise(float3(r.x, 0.0, r.z) / (el + 0.25) * 1.3 + 21.0));
+            half3 wood = lerp(half3(0.030, 0.046, 0.022), half3(0.075, 0.100, 0.045), tops * el / max(height, 0.01));
+            half trees = 1.0 - smoothstep(height * 0.8, height * 1.1 + 0.01, el);
+            half3 day = lerp(sky, wood, trees);
+            return lerp(day, lerp(half3(0.006, 0.009, 0.017), half3(0.001, 0.0015, 0.002), trees), night);
+        }
+
+        // The slope of a little sea of round waves (xy) and its height (z)
+        float3 TvWave (float3 p)
+        {
+            float h = TvNoise(p);
+            return float3(TvNoise(p + float3(0.35, 0.0, 0.0)) - h, TvNoise(p + float3(0.0, 0.0, 0.35)) - h, h);
+        }
+
+        // Froth drawn out along the flow: the noise averaged over a short way
+        float TvStreak (float3 p, float3 along)
+        {
+            return (TvNoise(p) + TvNoise(p + along) + TvNoise(p - along)) * 0.3333;
+        }
+
+        void surf (Input IN, inout SurfaceOutputTv o)
+        {
+            // Cross-fade between two levels of detail of a piece, as TvVertexLit
+            if (_Fade < 0.999)
+            {
+                float4 clipPos = mul(UNITY_MATRIX_VP, float4(IN.worldPos, 1.0));
+                float2 px = floor((clipPos.xy / max(abs(clipPos.w), 1e-5) * 0.5 + 0.5) * _ScreenParams.xy);
+                float dither = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
+                clip(_Fade >= 0 ? _Fade - dither : dither + _Fade + 1.0);
+            }
+            half night = TvNightNow(0.0);
+            float depth = (IN.color.r - 0.2) * 1.25;                    // metres of water
+            half froth = IN.color.g;
+            half stream = saturate(1.0 - abs(IN.color.b - 0.5) * 4.0), pool = saturate(IN.color.b * 4.0 - 3.0);
+            float3 wp = IN.worldPos;
+            float3 view = normalize(_WorldSpaceCameraPos - wp);
+            half edge = smoothstep(0.0, lerp(0.05, 0.03, stream), depth);
+            clip(edge - 0.01);
+            half3 up = half3(0.0, 1.0, 0.0);
+
+            UNITY_BRANCH
+            if (_Snow > 0.001)
+            {
+                // Frozen, with drifts of snow (2026-12-17, Anders: "is på sjöar och bäckar, med snö på")
+                half streak = TvNoise(float3(wp.x * 0.35 + wp.z * 0.12, 0.0, wp.z * 1.6) * 1.3);
+                half crack = 1.0 - saturate(abs(TvNoise(wp * 0.9 + 11.0) - 0.5) * 40.0);
+                half3 ice = lerp(half3(0.38, 0.50, 0.58), half3(0.62, 0.72, 0.78), streak) + crack * 0.18;
+                #ifndef UNITY_COLORSPACE_GAMMA
+                ice = GammaToLinearSpace(ice);
+                #endif
+                half drift = saturate(TvNoise(wp * 0.22 + 2.1) * 2.2 - 0.55 + 0.6 * saturate(1.0 - depth * 9.0));
+                half3 snow = half3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(wp * 2.7));
+                o.Albedo = lerp(ice, snow, saturate(_Snow * drift * 1.25));
+                o.WNormal = up;
+                o.WView = view;
+                o.Specular = 0.0;
+                o.Alpha = edge;
+                o.Emission = o.Albedo * (TvAmbientNow(1.0, night) + TvNightLights(wp, up, 0.0, night, false));
+            }
+            else
+            {
+                float dist = IN.tvDepth;
+                float t = _Time.y;
+                // How many metres one pixel covers along the water: waves smaller than that are left out, not left to flicker
+                float seen = dist * 0.0016 / max(view.y, 0.04);
+                float3 slope = float3(0.0, 0.0, 0.0);
+                half foam = 0.0;
+                UNITY_BRANCH
+                if (stream > 0.01)
+                {
+                    // Running water: the pattern is carried along the flow for a while and then starts again, two of them
+                    // half a turn apart, so it never tears however the stream bends
+                    float3 flow = float3(IN.worldNormal.x, 0.0, IN.worldNormal.z);
+                    float speed = length(flow);
+                    float3 way = flow / max(speed, 1e-3);
+                    float3 run = flow * 2.2;                             // metres a second
+                    float a = frac(t * 0.45), b = frac(t * 0.45 + 0.5);
+                    float wb = abs(1.0 - 2.0 * a), wa = 1.0 - wb;
+                    float3 pa = wp - run * ((a - 0.5) * 2.2222), pb = wp - run * ((b - 0.5) * 2.2222) + 37.3;
+                    float big = saturate(1.6 - seen * 6.0), fine = saturate(1.6 - seen * 14.0) * _Fine;
+                    float amp = 0.22 + 1.1 * speed;
+                    slope = (TvWave(pa * 3.1) * wa + TvWave(pb * 3.1) * wb) * (0.80 * amp * big);
+                    UNITY_BRANCH
+                    if (fine > 0.01) slope += (TvWave(pa * 8.3 + 5.0) * wa + TvWave(pb * 8.3 + 5.0) * wb) * (0.70 * amp * fine);
+                    UNITY_BRANCH
+                    if (speed > 0.12)
+                    {
+                        float3 s = way * 1.5;
+                        float f = TvStreak(pa * 9.0, s) * wa + TvStreak(pb * 9.0, s) * wb;
+                        float g = TvNoise(pa * 27.0) * wa + TvNoise(pb * 27.0) * wb, big2 = TvNoise(pa * 2.1 + 60.0) * wa + TvNoise(pb * 2.1 + 60.0) * wb;
+                        // white where it falls steeply, thin lines along the current elsewhere
+                        float level = 0.70 - 0.16 * froth;
+                        foam = smoothstep(level, level + 0.22, f + (g - 0.5) * 0.30 * _Fine * fine + (big2 - 0.5) * 0.45) * saturate(0.30 + 0.6 * froth) * edge;
+                    }
+                }
+                else
+                {
+                    // Still water: a light wind's waves in two directions, in gusts with calm, glossy patches between; a bog's
+                    // pool lies nearly like a mirror
+                    float gust = smoothstep(0.30, 0.70, TvNoise(float3(wp.x * 0.045 + t * 0.03, 1.0, wp.z * 0.045 + t * 0.02)));
+                    float calm = lerp(0.35 + 0.65 * gust, 0.10, pool) * saturate(0.3 + depth * 2.0);
+                    float big = saturate(1.6 - seen * 1.3), mid = saturate(1.6 - seen * 4.0), fine = saturate(1.6 - seen * 11.0) * _Fine;
+                    float2 r = float2(wp.x * 0.8 + wp.z * 0.6, wp.z * 0.8 - wp.x * 0.6);
+                    slope = TvWave(float3(wp.x * 0.9 + t * 0.42, t * 0.10, wp.z * 1.5 + t * 0.55)) * (0.10 * big);
+                    slope += TvWave(float3(r.x * 2.6 - t * 0.55, t * 0.22 + 7.0, r.y * 3.9 + t * 0.65)) * (0.14 * mid);
+                    UNITY_BRANCH
+                    if (fine > 0.01) slope += TvWave(float3(wp.x * 8.5 + t * 0.9, t * 0.5 + 3.0, wp.z * 10.0 - t * 1.1)) * (0.11 * fine);
+                    slope *= calm;
+                }
+                half3 n = normalize(half3(-slope.x, 1.0, -slope.y));
+
+                // The water itself: what light it sends back, and how much of the bottom it hides
+                half3 body = lerp(half3(0.016, 0.026, 0.024), half3(0.016, 0.018, 0.012), stream);
+                body = lerp(body, half3(0.012, 0.008, 0.004), pool);
+                half hide = 1.0 - exp(-max(depth, 0.0) * lerp(lerp(3.6, 11.0, stream), 14.0, pool));
+                // (Schlick: 2 % straight down, all of it along the surface)
+                half f0 = 1.0 - saturate(dot(n, view));
+                half f2 = f0 * f0;
+                // (running water throws up small faces of its surface everywhere, so it shines from above too)
+                half fresnel = (0.02 + 0.07 * stream + 0.98 * f2 * f2 * f0) * 0.9;
+                float3 r2 = reflect(-view, n);
+                half3 mirror = TvMirror(r2, wp, max(stream * 0.8, pool * 0.45), night);
+                half cover = 1.0 - (1.0 - hide) * (1.0 - fresnel);
+                half3 foamC = half3(0.62, 0.66, 0.66);
+                half a1 = cover + (1.0 - cover) * foam;
+                half k = 1.0 / max(a1, 0.01);
+                // (divided by the cover, as the blending multiplies by it again)
+                o.Albedo = (body * hide * (1.0 - fresnel) * (1.0 - foam) + foamC * foam) * k;
+                o.WNormal = n;
+                o.WView = view;
+                o.Specular = 0.5 * k * (1.0 - foam) * saturate(1.3 - dist * 0.012) * (1.0 - night);
+                o.Emission = mirror * (fresnel * (1.0 - foam) * k) + o.Albedo * (TvAmbientNow(1.0, night) + TvNightLights(wp, n, 0.0, night, false));
+                o.Alpha = a1 * edge;
+            }
+        }
+
+        float3 TvFit (float3 v)
+        {
+            float3 a = v * (v + 0.0245786) - 0.000090537;
+            float3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+            return a / b;
+        }
+
+        // ACES film tone mapping, as in the look test
+        float3 TvTone (float3 c)
+        {
+            c *= 1.05 / 0.6;
+            float3 i = float3(
+                dot(c, float3(0.59719, 0.35458, 0.04823)),
+                dot(c, float3(0.07600, 0.90834, 0.01566)),
+                dot(c, float3(0.02840, 0.13383, 0.83777)));
+            i = TvFit(i);
+            float3 o = float3(
+                dot(i, float3(1.60475, -0.53108, -0.07367)),
+                dot(i, float3(-0.10208, 1.10813, -0.00605)),
+                dot(i, float3(-0.00327, -0.07276, 1.07602)));
+            return saturate(o);
+        }
+
+        void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
+        {
+            #ifdef UNITY_PASS_FORWARDADD
+            color.rgb = TvTone(max(color.rgb, 0.0)) * (o.Alpha * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth)));
+            #else
+            float3 c = TvTone(max(color.rgb, 0.0));
+            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth);
+            color.rgb = lerp(c, TvFogNow(TvNightNow(0.0)), fog);
+            color.a = o.Alpha;
+            #endif
+        }
+        ENDCG
+    }
+    Fallback "Diffuse"
+}
