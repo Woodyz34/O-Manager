@@ -392,12 +392,16 @@ public class RunSounds : MonoBehaviour
 
     void MakeIce()
     {
-        if (iceCracks != null) return;
-        iceCracks = Load("ice_crack", 5);
-        icePlunges = Load("ice_plunge", 1);
-        iceBreaks = Load("ice_break", 1);
-        iceSplashes = Load("ice_splash", 3);
-        iceWater = Resources.Load<AudioClip>("RunSounds/ice_water_loop");
+        // The recordings are shared by all races, the sources below are this race's own (the second race in the snow
+        // had no ice sounds: it returned here without making them)
+        if (iceCracks == null)
+        {
+            iceCracks = Load("ice_crack", 5);
+            icePlunges = Load("ice_plunge", 1);
+            iceBreaks = Load("ice_break", 1);
+            iceSplashes = Load("ice_splash", 3);
+            iceWater = Resources.Load<AudioClip>("RunSounds/ice_water_loop");
+        }
         if (ice == null) ice = Source(0.9f, RunSettings.Sound.Steps);
         // The break on a source of its own, at its own pitch (2026-12-18 review: a crack or splash of another runner on
         // the shared source bent its pitch, and so moved the plunge away from hitting the water)
