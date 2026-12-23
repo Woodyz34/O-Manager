@@ -3,21 +3,23 @@ using UnityEngine;
 
 // A runner in the 3D views (TV controls, run-yourself mass starts): a real-looking orienteer in the team's colours.
 // Since 2026-11-25 (Anders: "the same type of person, as human as possible") the runner is one smooth skinned body
-// (TV/TvHuman.cs: trunk, limbs, hands, shoes, a sculpted face and hair, an orienteering suit with side panels, long
-// O-trousers or shorts and long socks) moved by 16 bones in a SkinnedMeshRenderer, and runs in one of twelve running
+// (TV/TvHuman.cs: a sculpted body, face, hair and clothes, since 2026-12-23 with pictures: an orienteering suit in one
+// of four patterns with a number bib, tights or shorts and long socks) moved by 16 bones in a SkinnedMeshRenderer, and runs in one of twelve running
 // styles (TV/TvRunnerGait.cs: hips and shoulders turning, arms tight, flapping or crossing, heel or forefoot landing,
-// heel kick, bounce). It holds a paper map in one hand and wears a number bib. Looks and style are picked from the
+// heel kick, bounce). It holds a paper map in one hand. Looks and style are picked from the
 // name, so the same runner always looks and runs the same way. Near the control the runner slows its stride and
 // reaches for the punching unit with the other hand. (Named "stick figure" from its first version.)
 public class TvStickFigure
 {
-    static Mesh mapMesh, bibMesh, ballMesh;
-    static Material paintedMaterial;
+    static Mesh mapMesh, ballMesh;
+    static Material paintedMaterial, peopleMaterial;
+    static readonly int[] Levels = { TvHuman.Close, TvHuman.Mid, TvHuman.Far };
+    static readonly float[] Reach = { 9f, 28f };    // metres to the next level
 
     readonly GameObject root;
-    readonly Transform map, bib, ball;
+    readonly Transform map, ball;
     readonly Transform[] bones = new Transform[TvHuman.BoneCount];
-    readonly Mesh bodyMesh;
+    readonly Mesh[] bodyMeshes = new Mesh[Levels.Length];
     readonly TvRunnerGait gait;
 
     public float phase { get => gait.phase; set => gait.phase = value; }
@@ -51,32 +53,12 @@ public class TvStickFigure
         root.transform.SetParent(parent, false);
         var random = new System.Random(seed);
         Color32 c = color;
-        TvHuman.Look look = TvHuman.RunnerLook(random, new TvColor(c.r, c.g, c.b), 2, female);
+        TvHuman.Look look = TvHuman.RunnerLook(random, new TvColor(c.r, c.g, c.b), female);
         TvHuman.Body body = TvHuman.Make(look);
         gait = new TvRunnerGait(body, random);
 
-        // The skin: one mesh on 16 bones
-        bodyMesh = new Mesh { name = "Runner body" };
-        int vc = body.VertexCount;
-        var vertices = new Vector3[vc];
-        var normals = new Vector3[vc];
-        var colors = new Color32[vc];
-        var weights = new BoneWeight[vc];
-        for (int i = 0; i < vc; i++)
-        {
-            vertices[i] = new Vector3(body.pos[i * 3], body.pos[i * 3 + 1], body.pos[i * 3 + 2]);
-            normals[i] = new Vector3(body.nrm[i * 3], body.nrm[i * 3 + 1], body.nrm[i * 3 + 2]);
-            colors[i] = new Color32(body.col[i * 3], body.col[i * 3 + 1], body.col[i * 3 + 2], 255);
-            float w0 = body.w0[i];
-            weights[i] = body.b0[i] == body.b1[i] || w0 >= 0.999f
-                ? new BoneWeight { boneIndex0 = body.b0[i], weight0 = 1f }
-                : new BoneWeight { boneIndex0 = body.b0[i], weight0 = w0, boneIndex1 = body.b1[i], weight1 = 1f - w0 };
-        }
-        bodyMesh.vertices = vertices;
-        bodyMesh.normals = normals;
-        bodyMesh.colors32 = colors;
-        bodyMesh.triangles = body.tri;
-        bodyMesh.boneWeights = weights;
+        // The skin on 16 bones, in three levels of detail (2026-12-23): close by about 9 000 triangles, further off 2 500,
+        // far away 1 100. Only the level that is drawn is worked out (LODGroup)
         var bind = new Matrix4x4[TvHuman.BoneCount];
         for (int b = 0; b < TvHuman.BoneCount; b++)
         {
@@ -86,23 +68,33 @@ public class TvStickFigure
             bones[b] = go.transform;
             bind[b] = Matrix4x4.TRS(V(f.o), Turn(f), Vector3.one).inverse;
         }
-        bodyMesh.bindposes = bind;
-        bodyMesh.RecalculateBounds();
-
-        var skinGo = new GameObject("Body");
-        skinGo.transform.SetParent(root.transform, false);
-        var skin = skinGo.AddComponent<SkinnedMeshRenderer>();
-        skin.sharedMesh = bodyMesh;
-        skin.bones = bones;
-        skin.rootBone = bones[TvHuman.Pelvis];
-        skin.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.4f, 2.4f));
-        skin.quality = SkinQuality.Bone2;
-        skin.sharedMaterial = paintedMaterial;
-        skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+        var lods = new LOD[Levels.Length];
+        // (the lower graphics levels have a smaller lodBias; half of that counts here too)
+        float bias = Mathf.Sqrt(Mathf.Max(0.05f, QualitySettings.lodBias));
+        for (int k = 0; k < Levels.Length; k++)
+        {
+            bodyMeshes[k] = TvPeopleMaterial.Skinned(body, Levels[k], bind);
+            var skinGo = new GameObject("Body " + k);
+            skinGo.transform.SetParent(root.transform, false);
+            var skin = skinGo.AddComponent<SkinnedMeshRenderer>();
+            skin.sharedMesh = bodyMeshes[k];
+            skin.bones = bones;
+            skin.rootBone = bones[TvHuman.Pelvis];
+            skin.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.4f, 2.4f));
+            skin.quality = SkinQuality.Bone2;
+            skin.sharedMaterial = peopleMaterial;
+            skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            // how much of the picture's height 1.8 m takes at that distance (60 degrees up and down)
+            lods[k] = new LOD(k == Levels.Length - 1 ? 0f : 1.56f / Reach[k] * bias, new Renderer[] { skin });
+        }
+        var group = root.AddComponent<LODGroup>();
+        group.fadeMode = LODFadeMode.None;
+        group.SetLODs(lods);
+        group.localReferencePoint = new Vector3(0f, 0.9f, 0f);
+        group.size = 1.8f;
         Pose(bones, body.restFrames);
 
         map = Part("Map", mapMesh);
-        bib = Part("Bib", bibMesh);
         ball = Part("Snowball", ballMesh);
         ball.localScale = Vector3.one * 0.065f;
         ball.gameObject.SetActive(false);
@@ -141,7 +133,7 @@ public class TvStickFigure
     {
         Lit.Remove(this);
         Object.Destroy(root);
-        Object.Destroy(bodyMesh);
+        foreach (Mesh m in bodyMeshes) Object.Destroy(m);
     }
 
     // ---- Night-O: a headlamp on the forehead (2026-12-06) ----
@@ -260,6 +252,8 @@ public class TvStickFigure
 
     static void MakeShared()
     {
+        TvPeopleMaterial.Ensure();
+        if (peopleMaterial == null) peopleMaterial = TvPeopleMaterial.New();
         if (mapMesh != null) return;
         paintedMaterial = TvWorldView.NewMaterial(Color.white);   // the colours are in the meshes
 
@@ -275,13 +269,6 @@ public class TvStickFigure
         b.Box(-0.004f, 0.0035f, -0.07f, 0.002f, 0.0042f, 0.06f, TvColor.Hex("#a8327c"));
         b.Box(-0.02f, 0.0035f, 0.05f, 0.02f, 0.0042f, 0.056f, TvColor.Hex("#a8327c"));
         mapMesh = TvWorldView.ToMesh(b.Done(), "Map");
-
-        // The number bib: white with a dark number
-        b = new TvShapeBuilder(new TvRandom(6));
-        b.Box(-0.085f, -0.06f, -0.005f, 0.085f, 0.06f, 0.005f, TvColor.Hex("#f4f2ea"));
-        b.Box(-0.05f, -0.012f, 0.005f, 0.05f, 0.012f, 0.008f, TvColor.Hex("#1f3d2b"));
-        b.Box(-0.07f, 0.035f, 0.005f, 0.07f, 0.045f, 0.008f, TvColor.Hex("#e8742a"));
-        bibMesh = TvWorldView.ToMesh(b.Done(), "Bib");
 
         // A snowball (scaled down where it is used)
         b = new TvShapeBuilder(new TvRandom(7));
@@ -305,8 +292,6 @@ public class TvStickFigure
         Pose(bones, TvHuman.Frames(gait.rig));
         map.localPosition = V(gait.mapPos);
         map.localRotation = Quaternion.LookRotation(V(gait.mapFwd), V(gait.mapUp));
-        bib.localPosition = V(gait.bibPos);
-        bib.localRotation = Quaternion.LookRotation(V(gait.bibFwd), V(gait.bibUp));
         if (ball.gameObject.activeSelf != gait.ballShown) ball.gameObject.SetActive(gait.ballShown);
         if (gait.ballShown) ball.localPosition = V(gait.ballPos);
     }

@@ -66,9 +66,9 @@ def express(V, p):
     u = lambda n, w: H.add(V, f"expression/units/{race}/{n}", w)
     u("mouth-corner-puller", (0.75 if p["teeth"] else 0.95) * s)
     for side in ("left", "right"):
-        u(f"eye-{side}-slit", 0.22 * s)
+        u(f"eye-{side}-slit", (0.42 if p["woman"] else 0.25) * s)
         u(f"eyebrows-{side}-up", p["brows_up"])
-        u(f"eyebrows-{side}-inner-up", 0.3 if p["woman"] else 0.55)
+        u(f"eyebrows-{side}-inner-up", 0.55)
     if p["teeth"]:
         u("mouth-upward-retraction", 0.45 * s)
         u("mouth-open", 0.13 * s)
@@ -87,8 +87,9 @@ def mh_verts(p):
         new = H.body(p["mh_gender"], p["mh_muscle"], p["mh_weight"], p["mh_race"], cup=0.35, firm=0.8)
         V += (old - new) * head * p["age"]
     # slimmer faces and necks
-    H.add(V, "head/head-scale-horiz-decr", 0.25 if p["woman"] else 0.35)
-    H.add(V, "neck/neck-scale-horiz-decr", 0.3 if p["woman"] else 0.55)
+    H.add(V, "head/head-scale-horiz-decr", 0.55 if p["woman"] else 0.35)
+    H.add(V, "head/head-oval", 0.25 if p["woman"] else 0.0)
+    H.add(V, "neck/neck-scale-horiz-decr", 0.55)
     express(V, p)
     J = mh_data()["joints"]
     for side, j in ((1, "l-shoulder"), (-1, "r-shoulder")):         # the arms down
@@ -191,7 +192,7 @@ def skin_material(p):
     tex = image_node(nt, p["skin_file"])
     want = np.array(bb.srgb_to_lin(p["skin"]))
     gain = want / mean_linear(p["skin_file"])
-    gain = 1 + (gain - 1) * 0.6
+    gain = (1 + (gain - 1) * 0.6) * np.array([0.93, 0.80, 0.68])
     col = mix_rgb(nt, "MULTIPLY", 1.0, tex.outputs[0], tuple(np.clip(gain, 0.4, 1.6)))
     # the lips a little redder and the cheeks warm, from the place on the face
     rest = nt.nodes.new("ShaderNodeAttribute")
@@ -570,8 +571,8 @@ def person(seed, woman):
     p["shaven"] = {"stubble": 0.42, "full": 0.5, "short": 0.5}.get(p["beard"], rnd.uniform(0.03, 0.12))
     p["eye_file"] = "eyes_" + rnd.choice(EYE_FILES[p["eye"]]) + ".png"
     p["lash"] = rnd.choice(("eyelashes01", "eyelashes02", "eyelashes04") if woman else ("eyelashes03",))
-    p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 2, 4, 8, 10, 12) if woman else (4, 8, 9, 12, 12))
-    p["face_mix"] = 0.8
+    p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 8, 8, 10, 12) if woman else (8, 9, 12, 12))
+    p["face_mix"] = 0.75 if woman else 0.85
     p["age"] = rnd.uniform(0.0, 0.12) if woman else rnd.uniform(0.0, 0.22)
     p["brows_up"] = rnd.uniform(0.0, 0.15)
     p["teeth"] = False
@@ -585,7 +586,7 @@ _light = bb.light
 
 def light(name, loc, energy, size, color=(1, 1, 1), target=(0, 0, 0.1)):
     """The lamps behind only draw a thin edge of light on the hair, not a halo; the front ones are softer."""
-    gain = {"Rim": 0.35, "Rim2": 0.4, "Fill": 1.35}.get(name, 1.0)
+    gain = {"Rim": 0.45, "Rim2": 0.5, "Fill": 1.2, "Bounce": 1.2}.get(name, 1.5)
     return _light(name, loc, energy * gain, size * (1.3 if name == "Key" else 1.0), color, target)
 
 

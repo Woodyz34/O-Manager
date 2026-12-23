@@ -131,6 +131,21 @@ class Human:
                                     self.add(V, n, k * cw * fw)
             for r, rw in race.items():
                 self.add(V, f"macrodetails/{r}-{g}-{age}", gw * rw)
+        # what a sports top flattens: the small close-meshed places on the chest are drawn even with what is round them
+        if not hasattr(self, "_even"):
+            F = self.faces
+            c, size = self.V[F].mean(1), np.linalg.norm(self.V[F[:, 0]] - self.V[F[:, 2]], axis=1)
+            front = np.nonzero((c[:, 2] > 0.5) & (c[:, 1] > 2.5) & (c[:, 1] < 5) & (c[:, 0] > 0))[0]
+            mid = c[front[np.argsort(size[front])[:24]]].mean(0)
+            at = np.minimum(np.linalg.norm(self.V - mid, axis=1), np.linalg.norm(self.V - mid * np.array([-1, 1, 1]), axis=1))
+            near = [set() for _ in range(len(self.V))]
+            for f in F.tolist():
+                for k in range(4):
+                    near[f[k]].update((f[k - 1], f[(k + 1) % 4]))
+            self._even = [(i, [j for j in near[i] if j != i]) for i in np.nonzero(at < 0.36)[0].tolist() if near[i]]
+        for _ in range(80):
+            new = [V[n].mean(0) for _, n in self._even]
+            V[[i for i, _ in self._even]] = new
         return V
 
     def joint(self, V, name):

@@ -399,7 +399,7 @@ public class RunWorld : MonoBehaviour
             pavedMaterial.SetTexture("_DetailTex", cobbles ? RunPeople.Cobbles() : RunPeople.Asphalt());
             pavedMaterial.SetFloat("_Detail", cobbles ? 0.9f : 0.75f);
             people = gameObject.AddComponent<RunPeople>();
-            people.Init(plainMaterial, look.shadows > 0);
+            people.Init(look.shadows > 0);
         }
         else
         {
@@ -415,6 +415,7 @@ public class RunWorld : MonoBehaviour
             m.SetFloat("_FogStart", look.view * 0.3f);
             m.SetFloat("_FogEnd", look.view * 0.96f);
         }
+        if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
         // Snow (2026-12-17): the ground white, the streets with thinner snow trodden in (TvVertexLit _Snow)
         if (ExtraModes.Snow)
         {
@@ -533,6 +534,7 @@ public class RunWorld : MonoBehaviour
             m.SetFloat("_FogStart", look.view * 0.3f);
             m.SetFloat("_FogEnd", look.view * 0.96f);
         }
+        if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
         if (sun != null) sun.shadows = SunShadows;
         QualitySettings.shadowDistance = ShadowReach;
         if (night)
@@ -544,7 +546,7 @@ public class RunWorld : MonoBehaviour
         SunShadowMap(sun, look.shadows >= 2);
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
         QualitySettings.anisotropicFiltering = look.aniso;
-        if (people != null) people.Init(plainMaterial, look.shadows > 0);
+        if (people != null) people.Init(look.shadows > 0);
         if (viewCamera != null)
         {
             viewCamera.farClipPlane = look.view + 20f;

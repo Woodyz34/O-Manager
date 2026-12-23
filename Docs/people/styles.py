@@ -28,7 +28,7 @@ class Head:
     def hairline(self, P, front, nape=-0.45, burn=-0.12, temple=0.0):
         return hairline(self.p, P, front, nape, burn, temple)
 
-    def cover(self, front, nape=-0.45, burn=-0.12, temple=0.0, soft=0.07):
+    def cover(self, front, nape=-0.45, burn=-0.12, temple=0.0, soft=0.12):
         def f(P):
             c = smooth(-0.01, soft, P[:, 2] - self.hairline(P, front, nape, burn, temple))
             if self.ear is not None:
@@ -48,8 +48,8 @@ def hairline(p, P, front, nape=-0.45, burn=-0.12, temple=0.0):
     in front of the ears, over the ears, down the nape. Uneven, as real ones are."""
     a = np.degrees(np.arctan2(np.abs(P[:, 0]) / p["face_w"], -P[:, 1] + 1e-6))      # 0 in front, 90 the ears, 180 behind
     at = (0, 18, 32, 44, 54, 62, 70, 84, 90, 112, 126, 180)
-    z = (front, front, front - 0.005 + temple, front - 0.05 + temple, front - 0.17 + temple * 0.5, 0.14, burn, burn, 0.12, 0.05, nape, nape)
-    n = hr.noise3(P, p["seed"] + 50, 6.0)[:, 0] * 0.022 + hr.noise3(P, p["seed"] + 51, 22.0)[:, 0] * 0.012
+    z = (front, front - 0.005, front - 0.03 + temple, front - 0.09 + temple, front - 0.21 + temple * 0.5, 0.14, burn, burn, 0.12, 0.05, nape, nape)
+    n = hr.noise3(P, p["seed"] + 50, 6.0)[:, 0] * 0.03 + hr.noise3(P, p["seed"] + 51, 22.0)[:, 0] * 0.03
     return np.interp(a, at, z) + n
 
 
@@ -107,7 +107,7 @@ def make(h, style):
         return out, front
     if style in ("side", "quiff", "slick"):
         part = -0.30 * flip * h.fw if style == "side" else None
-        big = {"side": 0.15, "quiff": 0.23, "slick": 0.10}[style]
+        big = {"side": 0.125, "quiff": 0.23, "slick": 0.10}[style]
         def comb(P, R, s):
             t = sides(R)
             back = smooth(0.0, 0.5, R[:, 1])
@@ -119,8 +119,11 @@ def make(h, style):
             else:
                 top = np.column_stack([R[:, 0] * 0.25, np.full(len(P), 1.0), np.zeros(len(P))])
             low = np.column_stack([R[:, 0] * 0.1, np.full(len(P), 0.55), np.full(len(P), -0.8)])
+            # past the edge of the head the hair turns down along it (no wings)
+            over = smooth(0.50, 0.78, np.abs(P[:, 0]) / h.fw)[:, None]
+            top = top * (1 - over) + np.column_stack([np.zeros(len(P)), np.full(len(P), 0.45), np.full(len(P), -1.3)]) * over
             return top * t[:, None] + low * (1 - t)[:, None]
-        L = {"side": 0.55, "quiff": 0.52, "slick": 0.60}[style]
+        L = {"side": 0.46, "quiff": 0.52, "slick": 0.60}[style]
         def length(R):
             return 0.05 + (L - 0.05) * sides(R) ** 1.3
         def thick(R):
@@ -151,7 +154,7 @@ def make(h, style):
             top = np.column_stack([R[:, 0] * 0.9 + w[:, 0] * 0.6, -0.25 + w[:, 1] * 0.7, 0.3 - 0.8 * s + 0 * t])
             low = np.column_stack([R[:, 0] * 0.7 + w[:, 0] * 0.3, 0.2 + w[:, 1] * 0.3, np.full(len(P), -0.5)])
             return top * t[:, None] + low * (1 - t)[:, None]
-        k = 1.0 if not woman else 1.6
+        k = 1.0 if not woman else 1.15
         lo = 0.12 if not woman else 0.55
         short(lambda R: k * (lo + (0.34 - lo * 0.5) * sides(R)) * (0.8 + 0.4 * h.rng.uniform(size=len(R))), comb, 1.4,
               lambda R: (0.02 if not woman else 0.20) + k * 0.19 * sides(R), gravity=lambda s: 0.2 + t0 * s, stiff=1.6, clump=0.9, clump_size=45, clump_pow=0.45,
@@ -183,7 +186,7 @@ def make(h, style):
         out.append(("Hair", S, 0.0021, 0.4))
 
     if style == "middle":       # a man's curtains
-        L = rng.uniform(0.62, 0.85)
+        L = rng.uniform(0.50, 0.66)
         falling(lambda R: L * (0.35 + 0.65 * smooth(-0.3, 0.5, R[:, 2])), 0.03 * flip, 0.9, 0.085, 0.9, lambda s: 0.5 + 1.8 * s, wave=0.02, waves=1.2, wide=0.50, layers=(0.7, 1.0), nape=-0.45, under=0.3)
         return out, front
     if style == "mullet":
@@ -242,8 +245,8 @@ def make(h, style):
     out.append(("Hair", S, 0.0021, 0.8))
     # wisps loose at the temples and the forehead
     wc = h.cover(front - 0.02, -0.5, -0.02, temple)
-    WR, WN = h.roots(lambda P: wc(P) * (1 - smooth(0.02, 0.12, P[:, 2] - h.hairline(P, front, -0.5, -0.02, temple))) * (P[:, 1] < 0.0), 420, 7)
-    WG = hr.grow(F, WR, WN, h.rng.uniform(0.08, 0.34, len(WR)), lambda P, R, s: np.column_stack([np.sign(R[:, 0]) * 0.7, np.full(len(P), 0.3), np.full(len(P), 0.1 - s)]), 0.8, 0.5,
+    WR, WN = h.roots(lambda P: wc(P) * (1 - smooth(0.02, 0.12, P[:, 2] - h.hairline(P, front, -0.5, -0.02, temple))) * (P[:, 1] < 0.0), 130, 7)
+    WG = hr.grow(F, WR, WN, h.rng.uniform(0.08, 0.34, len(WR)), lambda P, R, s: np.column_stack([np.sign(R[:, 0]) * 0.7, np.full(len(P), 0.3), np.full(len(P), -0.2 - 1.2 * s)]), 0.5, 1.4,
                  np.full(len(WR), 0.02), steps=12, seed=h.seed, wander=0.5)
     out.append(("Wisps", WG, 0.0017, 0.3))
     t = T[0]
