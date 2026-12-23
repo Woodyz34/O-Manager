@@ -315,6 +315,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
         // The list has arrived, so a lobby can be created now. (This was only done when the list was empty,
         // so nobody could create a lobby while someone else had one open.)
         sessionListUIHandler.dontCreateGame = false;
+        sessionListUIHandler.SetOpenLobbies(sessionList);
 
         if(sessionList.Count == 0)
         {

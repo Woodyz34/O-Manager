@@ -718,6 +718,7 @@ public class MapEditPanel : MonoBehaviour
             TvWorldData.Forget();
             RunContours.Forget();
             heightsToShare = !info.isPrivate;
+            if (info.isPrivate) PrivateMaps.MapChanged();   // a lobby gets the map with the new answers
             if (this == null) return;
             working = false;
             Refresh();
