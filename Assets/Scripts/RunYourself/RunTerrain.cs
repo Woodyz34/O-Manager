@@ -18,6 +18,7 @@ public class RunTerrain
         public Surface surface;
         public bool blocked;      // nobody gets through: a lake, a house, a garden, impassable dark green, outside the map
         public bool stairs;       // on stairs: quick up, slow down (RunPlayer.Speed)
+        public bool ditch;        // in a ditch with water at the bottom: only heard (RunPlayer.Heard), it is quicker than a stream
     }
 
     readonly WorldLayer layer;
@@ -520,7 +521,7 @@ public class RunTerrain
                     if (d < 1.4f) { wetSpeed = Math.Min(wetSpeed, frozen ? 0.9f : 0.6f); g.rough = Math.Max(g.rough, 1.4f); g.surface = Surface.Water; }
                     break;
                 case WorldLineKind.Ditch:
-                    if (d < 0.6f) { wetSpeed = Math.Min(wetSpeed, 0.85f); g.rough = Math.Max(g.rough, 1.2f); }
+                    if (d < 0.6f) { wetSpeed = Math.Min(wetSpeed, 0.85f); g.rough = Math.Max(g.rough, 1.2f); g.ditch = !frozen; }
                     break;
                 case WorldLineKind.NarrowMarsh:
                     if (d < 1.2f) { wetSpeed = Math.Min(wetSpeed, 0.8f); g.rough = Math.Max(g.rough, 1.3f); g.surface = Surface.Marsh; }
