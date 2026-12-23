@@ -26,6 +26,11 @@ using UnityEngine.UI;
 // read-only copy, and on Mac/Linux the game's folder may not be writable. Then the card only says that a new
 // version is out and offers the website instead.
 //
+// When the release also has a patch for this version (GamePatch: only what is new since then), that is downloaded
+// instead, often a few MB where the whole game is hundreds. The changed files are put together and checked while the
+// game runs, and a small script swaps them in when it has closed. If anything is not as expected, or the game is still
+// the old version afterwards, the whole game is downloaded as before.
+//
 // "Later" stops it for this time; the next start tries again. Nothing happens in the Unity Editor, without
 // internet, or when GitHub cannot be reached: the game just starts as usual.
 //
@@ -55,6 +60,12 @@ public class GameUpdater : MonoBehaviour
     string downloadUrl;
     long downloadSize;
     string setupPath;
+    string patchUrl;       // a patch from this version to the new one, or null
+    long patchSize;
+    bool patching;         // the patch is what is downloaded and installed
+    float patchShare = -1f;   // how far the new files have come (0 to 1), below 0 while downloading
+    string patchWork;      // the folder the new version is put together in
+    GamePatch.Result patchResult;
     UnityWebRequest download;
     string manualReason;   // why the game cannot update itself here (State.Manual)
     string failReason;     // shown on the card when State.Failed
@@ -132,6 +143,8 @@ public class GameUpdater : MonoBehaviour
                 if (ParseVersion(version) == null || IsNewer(version, Application.version)) continue;
                 try { File.Delete(file); } catch (Exception) { }   // in use: next time
             }
+            foreach (string folder in Directory.GetDirectories(Path.GetTempPath(), prefix + "*"))
+                try { Directory.Delete(folder, true); } catch (Exception) { }
         }
         catch (Exception e) { UnityEngine.Debug.Log("Old update files were not removed: " + e.Message); }
     }
@@ -185,6 +198,12 @@ public class GameUpdater : MonoBehaviour
             notes = ShortNotes(release.body);
             downloadUrl = setup.browser_download_url;
             downloadSize = setup.size;
+            foreach (AssetInfo asset in release.assets)
+            {
+                if (asset == null || string.IsNullOrEmpty(asset.browser_download_url) || !GamePatch.IsFor(asset.name, AssetName, Application.version)) continue;
+                patchUrl = asset.browser_download_url;
+                patchSize = asset.size;
+            }
         }
 
         manualReason = CannotSelfUpdateReason() ?? TriedBeforeReason();
@@ -196,6 +215,8 @@ public class GameUpdater : MonoBehaviour
             yield break;
         }
 
+        // One try with the patch; the next start takes the whole game
+        if (TriesOf(newVersion) > 0 || (!IsMac && !CanWriteIn(GameFolder))) patchUrl = null;
         yield return Download();
     }
 
@@ -264,10 +285,15 @@ public class GameUpdater : MonoBehaviour
     // stopped by the computer), it stops trying, so it does not close and reopen at every start.
     const string TriedKey = "OManager.Update.Tried";
 
-    string TriedBeforeReason()
+    static int TriesOf(string version)
     {
         string[] tried = PlayerPrefs.GetString(TriedKey, "").Split('|');
-        if (tried.Length == 2 && tried[0] == newVersion && int.TryParse(tried[1], out int count) && count >= 2)
+        return tried.Length == 2 && tried[0] == version && int.TryParse(tried[1], out int count) ? count : 0;
+    }
+
+    string TriedBeforeReason()
+    {
+        if (TriesOf(newVersion) >= 2)
         {
             return "The update did not finish on this computer. Download the new version from o-manager.se.";
         }
@@ -276,9 +302,7 @@ public class GameUpdater : MonoBehaviour
 
     void CountAttempt()
     {
-        string[] tried = PlayerPrefs.GetString(TriedKey, "").Split('|');
-        int count = tried.Length == 2 && tried[0] == newVersion && int.TryParse(tried[1], out int n) ? n : 0;
-        PlayerPrefs.SetString(TriedKey, newVersion + "|" + (count + 1));
+        PlayerPrefs.SetString(TriedKey, newVersion + "|" + (TriesOf(newVersion) + 1));
         PlayerPrefs.Save();
     }
 
@@ -313,6 +337,12 @@ public class GameUpdater : MonoBehaviour
             yield break;
         }
 
+        if (patchUrl != null)
+        {
+            yield return DownloadPatch();
+            if (state != State.Downloading) yield break;   // ready, or the player chose Later
+        }
+
         download = new UnityWebRequest(downloadUrl, UnityWebRequest.kHttpVerbGET);
         download.downloadHandler = new DownloadHandlerFile(setupPath) { removeFileOnAbort = true };
         download.SetRequestHeader("User-Agent", "O-Manager-Updater");
@@ -338,14 +368,188 @@ public class GameUpdater : MonoBehaviour
         Refresh();
     }
 
+    // ---------- A patch: only what is new ----------
+
+    // Where the game's files are: the folder with O-Manager.exe, O-Manager.app, or the Linux folder
+    static string GameFolder => IsMac ? MacAppPath : Path.GetDirectoryName(Application.dataPath.TrimEnd('/', '\\'));
+    static string DataFolder => IsMac ? Application.dataPath + "/Resources/Data" : Application.dataPath;
+
+    // Downloads the patch and puts the new files together. State.Ready when that worked; when it did not, the state is
+    // left at Downloading and the whole game is downloaded instead.
+    IEnumerator DownloadPatch()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "O-Manager-Update-" + newVersion + GamePatch.Extension);
+        patching = true;
+        patchShare = -1f;
+        download = new UnityWebRequest(patchUrl, UnityWebRequest.kHttpVerbGET);
+        download.downloadHandler = new DownloadHandlerFile(file) { removeFileOnAbort = true };
+        download.SetRequestHeader("User-Agent", "O-Manager-Updater");
+        yield return download.SendWebRequest();
+        bool ok = download.result == UnityWebRequest.Result.Success && File.Exists(file) && new FileInfo(file).Length == patchSize;
+        string problem = ok ? null : "download: " + download.error;
+        download.Dispose();
+        download = null;
+
+        if (ok && state == State.Downloading)
+        {
+            string game = GameFolder, data = DataFolder, work = Path.Combine(Path.GetTempPath(), "O-Manager-Update-" + newVersion);
+            bool mac = IsMac, windows = !IsMac && !IsLinux;
+            patchShare = 0f;
+            var making = System.Threading.Tasks.Task.Run(() =>
+            {
+                if (Directory.Exists(work)) Directory.Delete(work, true);
+                Directory.CreateDirectory(work);
+                GamePatch.Result made = GamePatch.Apply(file, game, data, Path.Combine(work, "new"), share => patchShare = share);
+                if (mac) WholeMacApp(game, work, made);
+                if (windows) KeepOldFiles(game, work, made);
+                return made;
+            });
+            while (!making.IsCompleted) yield return null;
+            if (making.Exception != null) problem = making.Exception.GetBaseException().Message;
+            else
+            {
+                patchResult = making.Result;
+                patchWork = work;
+            }
+        }
+        TryDelete(file);
+        if (state != State.Downloading) yield break;
+        if (problem == null)
+        {
+            UnityEngine.Debug.Log("Update " + newVersion + " from a patch of " + Mb(patchSize) + ": " + patchResult.changed.Count + " files changed.");
+            state = State.Ready;
+        }
+        else
+        {
+            UnityEngine.Debug.LogWarning("The patch to " + newVersion + " was not used, the whole game is downloaded instead: " + problem);
+            patchUrl = null;
+            patching = false;
+        }
+        Refresh();
+    }
+
+    // Mac: a copy of the whole app with the new files in it, to swap in as one (as after a full download).
+    // cp -c copies nothing on a Mac disk until something changes; where that is not possible, a plain copy.
+    static void WholeMacApp(string game, string work, GamePatch.Result made)
+    {
+        string app = Path.Combine(work, "O-Manager.app");
+        try { RunAndWait("/bin/cp", "-Rcp \"" + game + "\" \"" + app + "\""); }
+        catch (Exception)
+        {
+            if (Directory.Exists(app)) Directory.Delete(app, true);
+            RunAndWait("/bin/cp", "-Rp \"" + game + "\" \"" + app + "\"");
+        }
+        foreach (string path in made.changed)
+        {
+            string to = Path.Combine(app, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(to));
+            // (written into the file that is there, so a program stays allowed to run)
+            using (var from = new FileStream(Path.Combine(work, "new", path), FileMode.Open, FileAccess.Read))
+            using (var into = new FileStream(to, FileMode.Create, FileAccess.Write)) from.CopyTo(into, 1 << 20);
+        }
+        foreach (string path in made.gone) TryDelete(Path.Combine(app, path));
+        Directory.Delete(Path.Combine(work, "new"), true);
+    }
+
+    // Windows: the files that will be replaced, to put back should the swap stop halfway; and the names of those to remove
+    static void KeepOldFiles(string game, string work, GamePatch.Result made)
+    {
+        string old = Path.Combine(work, "old");
+        Directory.CreateDirectory(old);
+        foreach (string path in made.changed)
+        {
+            string name = path.Replace('/', '\\'), from = Path.Combine(game, name), to = Path.Combine(old, name);
+            if (!File.Exists(from)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(to));
+            File.Copy(from, to, true);
+        }
+        File.WriteAllLines(Path.Combine(work, "gone.txt"), made.gone.ConvertAll(p => p.Replace('/', '\\')).ToArray(), new System.Text.UTF8Encoding(false));
+    }
+
+    void InstallPatch()
+    {
+        try
+        {
+            ProcessStartInfo start;
+            if (IsMac || IsLinux)
+            {
+                string script = Path.Combine(Path.GetTempPath(), "o-manager-update.sh");
+                File.WriteAllText(script, IsMac ? MacScript(Path.Combine(patchWork, "O-Manager.app"), patchWork)
+                                                : LinuxScript(Path.Combine(patchWork, "new"), patchWork, patchResult.gone));
+                start = new ProcessStartInfo("/usr/bin/nohup", "/bin/sh \"" + script + "\"");
+            }
+            else
+            {
+                string script = Path.Combine(Path.GetTempPath(), "o-manager-update.bat");
+                File.WriteAllText(script, WindowsScript, System.Text.Encoding.ASCII);
+                start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"), "/d /c \"\"" + script + "\"\"");
+                // The folders as variables: names with letters like å are then no trouble in the script
+                start.EnvironmentVariables["OM_PID"] = Process.GetCurrentProcess().Id.ToString();
+                start.EnvironmentVariables["OM_WORK"] = patchWork;
+                start.EnvironmentVariables["OM_GAME"] = Path.GetFullPath(GameFolder).TrimEnd('\\');
+                string data = Path.GetFullPath(Application.dataPath).TrimEnd('\\');
+                start.EnvironmentVariables["OM_EXE"] = data.EndsWith("_Data") ? data.Substring(0, data.Length - 5) + ".exe" : Path.Combine(GameFolder, "O-Manager.exe");
+                start.EnvironmentVariables["OM_VERSION"] = newVersion;
+                start.WorkingDirectory = Path.GetTempPath();
+            }
+            start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            Process.Start(start);
+        }
+        catch (Exception e)
+        {
+            UnityEngine.Debug.LogWarning("Could not start the update: " + e.Message);
+            patchUrl = null;   // Try again: the whole game
+            patching = false;
+            InstallFailed();
+            return;
+        }
+        CountAttempt();
+        Application.Quit();
+    }
+
+    // Waits until the game has closed (a minute at most, else nothing is changed), copies the new files over the old
+    // ones, or puts the old ones back if that stops halfway, and starts the game. The last part tells Windows' list of
+    // installed programs the new version number (AppId in installer/O-Manager.iss).
+    const string WindowsScript =
+        "@echo off\r\n" +
+        "set SYS=%SystemRoot%\\System32\r\n" +
+        "set KEY=HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{95F24B93-4EEC-40B4-BEEC-94221C11EB42}_is1\r\n" +
+        "set TRIES=0\r\n" +
+        ":wait\r\n" +
+        "\"%SYS%\\tasklist.exe\" /NH /FI \"PID eq %OM_PID%\" 2>nul | \"%SYS%\\find.exe\" \"%OM_PID%\" >nul\r\n" +
+        "if errorlevel 1 goto closed\r\n" +
+        "set /a TRIES+=1\r\n" +
+        "if %TRIES% geq 60 goto end\r\n" +
+        "\"%SYS%\\ping.exe\" -n 2 127.0.0.1 >nul\r\n" +
+        "goto wait\r\n" +
+        ":closed\r\n" +
+        "\"%SYS%\\robocopy.exe\" \"%OM_WORK%\\new\" \"%OM_GAME%\" /E /IS /IT /R:20 /W:1 >nul\r\n" +
+        "if errorlevel 8 goto undo\r\n" +
+        "for /f \"usebackq delims=\" %%f in (\"%OM_WORK%\\gone.txt\") do del /f /q \"%OM_GAME%\\%%f\" 2>nul\r\n" +
+        "\"%SYS%\\reg.exe\" query \"%KEY%\" >nul 2>nul && \"%SYS%\\reg.exe\" add \"%KEY%\" /v DisplayVersion /d \"%OM_VERSION%\" /f >nul 2>nul\r\n" +
+        "goto start\r\n" +
+        ":undo\r\n" +
+        "\"%SYS%\\robocopy.exe\" \"%OM_WORK%\\old\" \"%OM_GAME%\" /E /IS /IT /R:20 /W:1 >nul\r\n" +
+        ":start\r\n" +
+        "start \"\" /D \"%OM_GAME%\" \"%OM_EXE%\"\r\n" +
+        ":end\r\n" +
+        "rd /s /q \"%OM_WORK%\"\r\n";
+
     void Update()
     {
-        if (state == State.Downloading && download != null && barFill != null)
+        if (state == State.Downloading && patching && patchShare >= 0f && barFill != null)
+        {
+            barFill.anchorMax = new Vector2(Mathf.Clamp01(patchShare), 1);
+            statusText.text = "Putting the new version together…";
+        }
+        else if (state == State.Downloading && download != null && barFill != null)
         {
             float progress = download.downloadProgress;
             barFill.anchorMax = new Vector2(Mathf.Clamp01(progress), 1);
             ulong bytes = download.downloadedBytes;
-            string total = downloadSize > 0 ? " of " + Mb(downloadSize) : "";
+            long size = patching ? patchSize : downloadSize;
+            string total = size > 0 ? " of " + Mb(size) : "";
             statusText.text = "Downloading " + Mb((long)bytes) + total + "…";
         }
         // Install as soon as the player can see what is happening (on the main menu)
@@ -360,6 +564,12 @@ public class GameUpdater : MonoBehaviour
         state = State.Installing;
         Refresh();
         yield return new WaitForSecondsRealtime(1.2f); // let the player read "Installing"
+
+        if (patching)
+        {
+            InstallPatch();
+            yield break;
+        }
 
         if (IsMac || IsLinux)
         {
@@ -469,14 +679,16 @@ public class GameUpdater : MonoBehaviour
                "open \"$APP\"\n";
     }
 
-    string LinuxScript(string newFolder, string work)
+    string LinuxScript(string newFolder, string work, System.Collections.Generic.List<string> gone = null)
     {
+        string remove = "";
+        if (gone != null) foreach (string path in gone) remove += "rm -f " + Quote(Path.Combine(LinuxFolder, path)) + "\n";
         return "#!/bin/sh\n" +
                "PID=" + Process.GetCurrentProcess().Id + "\n" +
                "DIR=" + Quote(LinuxFolder) + "\n" +
                "NEW=" + Quote(newFolder) + "\n" +
                "while kill -0 \"$PID\" 2>/dev/null; do sleep 0.5; done\n" +
-               "cp -a \"$NEW/.\" \"$DIR/\"\n" +
+               "cp -a \"$NEW/.\" \"$DIR/\"\n" + remove +
                "chmod +x " + Quote(LinuxProgram) + "\n" +
                "rm -rf " + Quote(work) + " " + Quote(setupPath) + "\n" +
                "cd \"$DIR\" && nohup " + Quote(LinuxProgram) + " >/dev/null 2>&1 &\n";
