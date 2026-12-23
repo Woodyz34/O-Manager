@@ -51,6 +51,9 @@ public partial class TvWorldBuilder
         public bool row;                // a home in a row of terraced houses: a front door whatever is in front
     }
 
+    // The houses of the block built last (Arches: the house a passage goes through)
+    HouseOutline[] blockOutlines;
+
     void BuildBlockHouses(List<(List<(float x, float z)> pts, TvCityShapes.Kind kind)> houses)
     {
         if (houses.Count == 0) return;
@@ -199,7 +202,8 @@ public partial class TvWorldBuilder
         (float x, float z) Corner(int key)
         {
             var at = outerPos.TryGetValue(key, out var o) ? o : (x0 + key % (W + 1) * c, z0 + key / (W + 1) * c);
-            return OutOfTunnels(at.Item1, at.Item2);
+            var free = OutOfTunnels(at.Item1, at.Item2);
+            return UpToTunnel(free.x, free.z);
         }
 
         // ---- 3. Chains: the borders between nodes, straightened once for both sides ----
@@ -374,6 +378,7 @@ public partial class TvWorldBuilder
             o.top = o.baseY + o.plinth + ground + upper * (o.floors - 1);
         }
 
+        blockOutlines = outlines;
         // ---- 6. Build the houses whose middle is in this piece ----
         EnsureTownMeshes();
         for (int h = 0; h < outlines.Length; h++)
@@ -396,7 +401,8 @@ public partial class TvWorldBuilder
                 if (input.passable != null || suburbPass)
                     foreach (var ring in o.rings)
                         foreach (var sg in ring)
-                            if (sg.other == 0) world.AddWall(sg.ax, sg.az, sg.bx, sg.bz);
+                            // (as high as the house, and a little under its foot, where the ground is cut lower beside it)
+                            if (sg.other == 0) world.AddWall(sg.ax, sg.az, sg.bx, sg.bz, o.baseY - 1.5f, o.top);
             }
             if (!input.chunkDetail) HouseBeds(o);
             townPlaced.Add((o.cx, o.cz, 0f, -1));
