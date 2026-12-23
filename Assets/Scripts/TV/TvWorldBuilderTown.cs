@@ -3413,7 +3413,7 @@ public partial class TvWorldBuilder
 
     static readonly ConcurrentDictionary<int, TvShape> townShapes = new ConcurrentDictionary<int, TvShape>();
 
-    enum Thing { Lamp, Bench, Bin, Tree, Car, Bike, Cafe, Planter, Pots, Sitter, Bollard, OldLamp }
+    enum Thing { Lamp, Bench, Bin, Tree, Car, Bike, Cafe, Planter, Pots, Sitter, Bollard, OldLamp, TreePit }
 
     // A street thing: a copy (RunThings) when the run-yourself world asked for them, else into the "Town things" mesh
     void TownThing(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw)
@@ -3538,6 +3538,7 @@ public partial class TvWorldBuilder
                     TvShape sitter = TvCityShapes.Person(r, TvCityShapes.Pose.Sit, look);
                     sitter.far = TvCityShapes.Figure(r, look, false, TvCityShapes.Animate(TvCityShapes.Act.Sit, 0, look), 0);
                     return sitter;
+                case Thing.TreePit: return TvCityShapes.TreePit(r, look);
                 case Thing.Bollard: return TvCityShapes.Bollard(r);
                 default: return TvCityShapes.StreetLamp(r, -1);
             }
@@ -3737,6 +3738,20 @@ public partial class TvWorldBuilder
                     if (Old || beechNear == null) TownThing(Shape(Thing.Tree, look % 4, style), x, y, z, 1f, 1f, 1f, h2 * 6.28f);
                     else if (look % 4 == 2) TownThing(StreetTree(birchNear, birchFar, (int)(h2 * 97f)), x, y, z, 0.62f, 0.62f, 0.62f, h2 * 6.28f);
                     else TownThing(StreetTree(beechNear, beechFar, (int)(h2 * 97f)), x, y, z, 0.5f, 0.52f, 0.5f, h2 * 6.28f);
+                    if (!Old && beechNear != null && !input.snow)
+                    {
+                        // Its bed in the paving, set along the street's edge; level, so not where the street is steep
+                        float low = float.MaxValue, high = float.MinValue, ca = (float)Math.Cos(alongEdge), sa = (float)Math.Sin(alongEdge);
+                        bool paved = true;
+                        for (int c = 0; c < 4; c++)
+                        {
+                            float a = c % 2 == 0 ? -1f : 1f, b = c < 2 ? -1f : 1f, px = x + a * ca + b * sa, pz = z - a * sa + b * ca, py = H(px, pz);
+                            low = Math.Min(low, py);
+                            high = Math.Max(high, py);
+                            paved &= Street(px, pz);
+                        }
+                        if (paved && high - low < 0.12f) TownThing(Shape(Thing.TreePit, look % 12, style), x, high, z, 1f, 1f, 1f, alongEdge);
+                    }
                     world.solids.Add(new TvSolid { x = x, z = z, r = 0.3f });
                     Mark(x, z, 1.5f, 7);
                     continue;

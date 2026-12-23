@@ -1,4 +1,4 @@
-﻿// The 3D view of a TV control (TV/TvWorldView.cs). The light is worked out here and not taken from the scene, so the
+// The 3D view of a TV control (TV/TvWorldView.cs). The light is worked out here and not taken from the scene, so the
 // picture looks the same whatever lights and quality settings the game has: a warm sun (the scene's sun gives only the
 // direction and the shadows), light from the sky above and from the ground below, film-like tone mapping (ACES) and fog
 // into the sky colour far away. The colour comes from every corner of the mesh (written in sRGB), times _Color. The
