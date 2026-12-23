@@ -176,6 +176,8 @@ Shader "O-Manager/TvAtlasLit"
             }
             // Leaves and needles stir a little in the wind: more at the tip of a card (v near 1) than at its base
             // (not the cards lying flat on the ground, litter and leaf tops: 2026-11-25, Anders: the litter moved)
+            // (nor in the shadow: a couple of centimetres, half a dot of the shadow map)
+            #ifndef UNITY_PASS_SHADOWCASTER
             if (_Wind > 0.001 && abs(v.normal.y) < 0.85 && TvIsWindy(tile))
             {
                 float3 w = mul(unity_ObjectToWorld, v.vertex).xyz;
@@ -187,6 +189,7 @@ Shader "O-Manager/TvAtlasLit"
                 float3x3 m = (float3x3)unity_ObjectToWorld;
                 v.vertex.xyz += mul(float3(sway, sway * 0.4, sway * 0.7), m) * (0.018 * tip * _Wind / dot(m[0], m[0]));
             }
+            #endif
             o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
         }
 
@@ -264,7 +267,11 @@ Shader "O-Manager/TvAtlasLit"
             float fade = IN.atlas.w;
             // A branch right in the runner's face goes on more and more of its pixels: no blurry green wall over the
             // picture, and fewer pixels to draw (2026-12-23)
+            #ifdef UNITY_PASS_SHADOWCASTER
+            float close = 1.0;                  // (its shadow stays)
+            #else
             float close = TvIsPlant(floor(IN.atlas.z + 0.5)) ? saturate((distance(IN.worldPos, _WorldSpaceCameraPos) - 0.3) / 0.7) : 1.0;
+            #endif
             if (min(fade, close) < 0.999)
             {
                 float4 clipPos = mul(UNITY_MATRIX_VP, float4(IN.worldPos, 1.0));
@@ -273,6 +280,26 @@ Shader "O-Manager/TvAtlasLit"
                 clip(fade >= 0 ? fade - dither : dither + fade + 1.0);
                 clip(close - dither);
             }
+            #ifdef UNITY_PASS_SHADOWCASTER
+            // A shadow only asks whether anything is here: the leaves' and needles' picture, nothing more (2026-12-23). The
+            // trees fill the shadow map about three times over, so this is a good share of a forest picture
+            float shade = floor(IN.atlas.z + 0.5);
+            float2 shx = ddx(IN.atlas.xy), shy = ddy(IN.atlas.xy);
+            o.Alpha = 1.0;
+            if (_Snow > 0.001 && TvIsGone(shade)) clip(-1.0);
+            UNITY_BRANCH
+            if (shade > 4.5 && !TvIsOpaque(shade))
+            {
+                // (as TvTile; just inside the card's edges, so frac never turns u or v = 1 into 0)
+                float inner = 1.0 - 2.0 * _Pad;
+                float2 wide = min(abs(shx) + abs(shy), 0.5);
+                float2 f = clamp(frac(IN.atlas.xy * 0.9999 + 0.00005), wide, 1.0 - wide);
+                float row = floor(shade / _Tiles);
+                float2 at = float2(shade - row * _Tiles + _Pad + f.x * inner, _Tiles - row - _Pad - (1.0 - f.y) * inner) / _Tiles;
+                o.Alpha = tex2Dgrad(_MainTex, at, shx * inner / _Tiles, shy * inner / _Tiles).a;
+            }
+            return;
+            #endif
             float3 c = IN.color.rgb;
             #ifndef UNITY_COLORSPACE_GAMMA
             c = GammaToLinearSpace(c);
