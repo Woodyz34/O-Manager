@@ -540,6 +540,13 @@ public static partial class TvCityShapes
         return b.Done();
     }
 
+    // A flag on a short pole out from a wall behind it (z = 0, the street at -z)
+    public static void FlagOnWall(TvShapeBuilder b)
+    {
+        Beam(b, 0f, 0f, 0f, 0f, 1.4f, -1.6f, 0.06f, 0.06f, White);
+        SwedishFlag(b, 0f, 1.4f, -1.6f, 1.2f, 0.25f);
+    }
+
     // A town hall of brick: two tall floors, light stone bands, a broad stair to the door, a clock tower in the middle
     static TvShape TownHall(TvRandom random, float len, float wid, float plinth)
     {

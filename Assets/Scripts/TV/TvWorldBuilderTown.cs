@@ -3151,6 +3151,15 @@ public partial class TvWorldBuilder
         float yaw = -f.angle;
         if (PavedFront(f, -1f) > PavedFront(f, 1f) + 0.1f || (Math.Abs(PavedFront(f, -1f) - PavedFront(f, 1f)) <= 0.1f && h3 < 0.5f)) yaw += (float)Math.PI;
         random.Reseed(hx, hz, 4100 + (int)kind);
+        if (kind == TvCityShapes.Kind.Church || kind == TvCityShapes.Kind.TownHall)
+        {
+            bool isChurch = kind == TvCityShapes.Kind.Church;
+            Landmark(townMesh, isChurch, f.cx, f.cz, len, wid, yaw, lowest - 0.25f, plinth, look, input.chunkDetail ? 2 : 1);
+            if (input.chunkDetail) return;
+            Landmark(townFarMesh, isChurch, f.cx, f.cz, len, wid, yaw, lowest - 0.25f, plinth, look, 0);
+            townPlaced.Add((f.cx, f.cz, 0f, -1));
+            return;
+        }
         // Three looks: in full right round the runner (the piece's detail), a little leaner within the near distance,
         // a box with a roof further away
         TvShapeBuilder.Lean = !input.chunkDetail;
