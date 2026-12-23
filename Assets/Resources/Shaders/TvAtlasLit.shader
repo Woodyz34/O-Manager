@@ -81,6 +81,9 @@ Shader "O-Manager/TvAtlasLit"
         float4 _TvThin;
         // The far trees thinned out (RunTrees, 2026-11-26): all up to x metres, the share z of them from y on; w > 0.5: on
         float4 _TvFarThin;
+        // 1: each copy has its own shade, written into its matrix as how much longer its z axis is than its x axis
+        // (RunTrees.TintStretch, 0.4 % for a shade of 1), so all the shades are one mesh and one draw
+        float _TvTint;
 
         // A tree's own number 0..1 from where it stands (the same sums as RunTrees.Rank)
         float TvRank (float2 p)
@@ -138,6 +141,11 @@ Shader "O-Manager/TvAtlasLit"
             float tile = v.texcoord1.x * 128.0 - 1.0;
             float rank = v.texcoord1.y * 2.0 - 1.0;
             o.atlas = float4(v.texcoord.xy, tile, _Fade);
+            if (_TvTint > 0.5)
+            {
+                float2 ax = float2(unity_ObjectToWorld._m00, unity_ObjectToWorld._m20), az = float2(unity_ObjectToWorld._m02, unity_ObjectToWorld._m22);
+                v.color.rgb *= saturate((dot(az, az) / max(dot(ax, ax), 1e-8) - 1.0) / 0.016) * 2.0;
+            }
             // A tree near the change to its next level: on its share of the pixels only (no pops)
             if (_TvLod.x > 0.001 || _TvLod.z > 0.001)
             {
