@@ -1,7 +1,7 @@
 """Stones and cliffs (2026-12-23: pale winding lines on the old granite looked drawn on). Repeats both ways, and holds
 nothing big that would be seen to come back: the big patches, moss and lichen are in the shader (TvAtlasLit).
 
-usage: python3 Docs/rock_tiles.py TvForestAtlas.png    (tiles 20 and 21; run it after Docs/forest_atlas.py)
+usage: python3 Docs/rock_tiles.py TvForestAtlas.png    (tiles 20, 21 and the path, 23; run it after Docs/forest_atlas.py)
 needs: pip install numpy scipy pillow, and Docs/bark_tiles.py beside it
 """
 import sys
@@ -59,9 +59,32 @@ def cliff(seed=800):
     return light(rgb, blur(h, 0.7), 6.0, 0.6) * 1.12
 
 
+def path(seed=900):
+    """A trodden path, 2 m: packed brown earth with darker damp patches and a few brown needles. No pale stones or needles:
+    they stood out as white dots along its edges (Anders). Its sides fray into the undergrowth (returns alpha too)"""
+    rgb = mix(col('#54422f'), col('#75614a'), noise(seed, 6, 6, 6, 0.6))
+    rgb = mix(rgb, col('#463626'), smooth(0.5, 0.75, noise(seed + 1, 4, 4, 5)) * 0.6)
+    rgb = rgb * (0.88 + 0.24 * noise(seed + 2, 110, 110, 2, 0.7))[..., None]
+    rgb = mix(rgb, col('#3c2c1e'), smooth(0.68, 0.76, noise(seed + 3, 16, 120, 2, 0.6)) * 0.5)
+    rgb = mix(rgb, col('#7d5f40'), smooth(0.7, 0.78, noise(seed + 4, 120, 16, 2, 0.6)) * 0.4)
+    edge = np.minimum(X, 1 - X)
+    limit = 0.04 + 0.24 * (0.6 * noise(seed + 5, 8, 8, 5, 0.6) + 0.4 * noise(seed + 6, 30, 30, 3, 0.7))
+    near = smooth(limit + 0.14, limit, edge)
+    rgb = mix(rgb, col('#38371f'), near * 0.7)
+    h = 0.6 * noise(seed + 7, 9, 9, 6, 0.6) + 0.1 * noise(seed + 8, 60, 60, 3, 0.7)
+    rgb = light(rgb, blur(h, 1.0), 3.0, 0.4)
+    a = np.pad((smooth(limit - 0.015, limit + 0.015, edge) * 255).astype(np.uint8), 32, 'wrap')
+    picture = tile(rgb).convert('RGBA')
+    picture.putalpha(Image.fromarray(a))
+    return picture
+
+
 if __name__ == '__main__':
     atlas = Image.open(sys.argv[1]).convert('RGBA')
     n = atlas.width // 512
     for i, paint in ((20, granite), (21, cliff)):
         atlas.paste(tile(paint()).resize((512, 512), Image.LANCZOS).convert('RGBA'), (i % n * 512, i // n * 512))
+    # (colour and cut-out made smaller each by itself: the earth's colour goes on under the cut-out edge)
+    r, g, b, a = [c.resize((512, 512), Image.LANCZOS) for c in path().split()]
+    atlas.paste(Image.merge('RGBA', (r, g, b, a)), (23 % n * 512, 23 // n * 512))
     atlas.save(sys.argv[1])
