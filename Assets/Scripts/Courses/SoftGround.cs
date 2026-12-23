@@ -9,6 +9,9 @@ public static class SoftGround
 {
     static readonly Dictionary<string, byte[]> kindCache = new Dictionary<string, byte[]>();
 
+    // After a map has been built again
+    public static void Forget(string gridName) => kindCache.Remove(gridName);
+
     // One GroundKind per cell (row * cols + column), from the package's kinds.bytes; null for maps without one
     public static byte[] Kinds(MapDefinition map)
     {

@@ -140,7 +140,12 @@ public static class CourseLibrary
     public static void SaveMine(CourseData course)
     {
         Directory.CreateDirectory(Folder);
-        File.WriteAllText(Path.Combine(Folder, course.id + ".json"), JsonConvert.SerializeObject(course, Formatting.Indented));
+        // Written beside the old file and then swapped in, so a crash or a full disk can't leave half a course
+        string file = Path.Combine(Folder, course.id + ".json");
+        string fresh = file + ".tmp";
+        File.WriteAllText(fresh, JsonConvert.SerializeObject(course, Formatting.Indented));
+        if (File.Exists(file)) File.Replace(fresh, file, null);
+        else File.Move(fresh, file);
     }
 
     public static void DeleteMine(string id)

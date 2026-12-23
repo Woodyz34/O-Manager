@@ -273,6 +273,7 @@ public class SinglePlayerMenu : MonoBehaviour
     {
         if (startButton == null) return;
         CourseData course = Chosen;
+        MapWarmUp.Soon(course);
         string problem = Problem();
         string money = Money.Instance != null ? MoneyLabel.Format(Money.Instance.GetMoney()) : "";
         string state = (course != null ? course.id + course.name : "") + "|" + pool + "|" + (int)modes + "|" + problem + "|" + starting
@@ -341,12 +342,29 @@ public class SinglePlayerMenu : MonoBehaviour
         starting = true;
         Refresh();
 
-        // After a race on an AI course, a new one with the same settings is laid, as in the lobby
-        if (AICoursePanel.ShouldRemake(Chosen))
+        try
         {
-            await RemakeAICourse();
-            if (this == null) return;
+            // After a race on an AI course, a new one with the same settings is laid, as in the lobby
+            if (AICoursePanel.ShouldRemake(Chosen))
+            {
+                await RemakeAICourse();
+                if (this == null) return;
+            }
+            await StartChosen();
         }
+        catch (Exception e)
+        {
+            // The Start button used to stay dead if anything went wrong here
+            Debug.LogException(e);
+            starting = false;
+            if (this == null) return;
+            UIToast.Show("The game could not start: " + e.Message);
+            Refresh();
+        }
+    }
+
+    async Task StartChosen()
+    {
 
         CourseData course = Chosen;
         CourseLibrary.Current = course;
@@ -376,7 +394,9 @@ public class SinglePlayerMenu : MonoBehaviour
         ChosenGameMode = ContestRun.GameModeFor(ContestRun.Active);
         ChosenModes = ContestRun.ModesFor(ContestRun.Active) & ExtraModes.Solo;
         ContestRun.Started();
-        bool ok = await Launch();
+        bool ok = false;
+        try { ok = await Launch(); }
+        catch (Exception e) { Debug.LogException(e); }   // back to the menu, not a "Starting..." page for ever
         if (!ok)
         {
             ContestRun.Leave();

@@ -510,8 +510,7 @@ public partial class TvWorldBuilder
                     if (CutPiece(piece, g, water, next, skirts)) changed = true;
                     else next.Add(piece);
                 }
-                pieces.Clear();
-                pieces.AddRange(next);
+                (pieces, next) = (next, pieces);
             }
             foreach (List<PV> piece in pieces)
             {
@@ -547,6 +546,7 @@ public partial class TvWorldBuilder
     {
         if (pieces.Count != 1 || pieces[0].Count != 3) return false;
         List<PV> tri = pieces[0];
+        into.Clear();       // (what the triangle before left there was laid out once more, 2026-12-23)
         for (int i = 0; i < cand.Count; i++)
         {
             StepSeg g1 = stepSegs[cand[i]];

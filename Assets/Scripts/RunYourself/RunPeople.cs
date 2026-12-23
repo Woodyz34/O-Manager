@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 //  - watchers stand by the street, shifting their weight and looking about, some at their phones; when the runner
 //    comes within 25 m they turn to follow, within 12 m they cheer with their arms up, clap or wave (children jump);
 //  - walkers stroll back and forth along the street, their steps in time with the ground they cover.
-// The bodies, faces and animations are TvCityShapes.Figure / Animate (TV/TvPeople.cs).
+// The bodies, faces and animations are TvCityShapes.Person / Animate (TV/TvPeople.cs).
 // Nothing is moved further than 70 m from the runner. Each pose is one small shared mesh; a person is one renderer.
 public class RunPeople : MonoBehaviour
 {
@@ -41,6 +41,7 @@ public class RunPeople : MonoBehaviour
         public int index;
         public float yaw, len, phase, turned;
         public int kind, look, shown = -1;
+        public int level = 2;           // of detail: 0 close by, 1, 2 far away (Levels)
         public float hitAt = -100f;     // when a snowball hit them (Time.time)
         public Vector3 hitHome;         // where they stood when hit (a walker stops there)
         public float hitWalked;         // a walker: how far along its walk it was when hit
@@ -118,13 +119,18 @@ public class RunPeople : MonoBehaviour
         Place(p, at, p.turned, 0f);
     }
 
-    public void Init(Material material, bool shadows)
+    public void Init(bool shadows)
     {
-        // A copy without snow (2026-12-18, Anders: snow lay on the people's heads and knees; they are not out long
-        // enough for that)
-        this.material = new Material(material);
-        this.material.SetFloat("_Snow", 0f);
+        // Their own material (2026-12-23, TvPeople.shader; no snow on it, 2026-12-18, Anders: snow lay on the people's
+        // heads and knees), with the world's fog
+        if (material == null) material = TvPeopleMaterial.New(12f);
         this.shadows = shadows;
+    }
+
+    public void SetFog(float start, float end)
+    {
+        material.SetFloat("_FogStart", start);
+        material.SetFloat("_FogEnd", end);
     }
 
     public void SetPlayer(Vector3 scene)
@@ -133,54 +139,58 @@ public class RunPeople : MonoBehaviour
         hasPlayer = true;
     }
 
-    // One mesh per person look, animation and frame, made when first needed. The body (TvCityShapes.Figure) is put
+    // One mesh per person look, animation and frame, made when first needed. The body (TvCityShapes.Person) is put
     // together on a background thread and only a few are handed to the graphics card a frame (2026-11-26: made on the
     // main thread, a street full of new people cost 50-150 ms a frame on sprint maps); until a pose is ready the
     // person keeps the one shown.
     // (2026-11-26: the corners are also put in Unity's order on the background thread, and the hand-over stops after
     // 2 ms a frame; up to 139 ms a frame went to people on sprint maps)
-    readonly ConcurrentDictionary<int, TvWorldView.MeshArrays> made = new ConcurrentDictionary<int, TvWorldView.MeshArrays>();
+    readonly ConcurrentDictionary<int, TvPeopleMaterial.Arrays> made = new ConcurrentDictionary<int, TvPeopleMaterial.Arrays>();
     readonly System.Diagnostics.Stopwatch uploadWatch = new System.Diagnostics.Stopwatch();
     readonly HashSet<int> asked = new HashSet<int>();
     int uploadsLeft;
     const int UploadsPerFrame = 6;
 
-    Mesh MeshFor(TvCityShapes.Act act, int frame, int look, bool child)
+    // (2026-12-23) Each in three levels of detail: close by, a little further off and far away
+    static readonly int[] Levels = { TvHuman.Town, TvHuman.Mid, TvHuman.Far };
+    static readonly float[] LevelReach = { 9f, 26f };
+
+    static int KeyOf(TvCityShapes.Act act, int frame, int look, bool child, int level) =>
+        ((((int)act * TvCityShapes.Frames + frame) * Looks + look) * 2 + (child ? 1 : 0)) * Levels.Length + level;
+
+    Mesh MeshFor(TvCityShapes.Act act, int frame, int look, bool child, int level)
     {
-        int key = (((int)act * TvCityShapes.Frames + frame) * Looks + look) * 2 + (child ? 1 : 0);
+        int key = KeyOf(act, frame, look, child, level);
         if (meshes.TryGetValue(key, out Mesh mesh)) return mesh;
-        if (made.TryGetValue(key, out TvWorldView.MeshArrays shape))
+        if (made.TryGetValue(key, out TvPeopleMaterial.Arrays shape))
         {
             if (uploadsLeft <= 0 || uploadWatch.ElapsedTicks > 2 * System.Diagnostics.Stopwatch.Frequency / 1000) return null;
             uploadsLeft--;
             made.TryRemove(key, out _);
-            mesh = TvWorldView.ToMesh(shape);
-            shape.Release();
+            mesh = TvPeopleMaterial.ToMesh(shape, "Person");
             mesh.UploadMeshData(true);
             meshes[key] = mesh;
             return mesh;
         }
-        Ask(act, frame, look, child, key);
+        Ask(act, frame, look, child, level, key);
         return null;
     }
 
-    void Ask(TvCityShapes.Act act, int frame, int look, bool child, int key)
+    void Ask(TvCityShapes.Act act, int frame, int look, bool child, int level, int key)
     {
         if (!asked.Add(key)) return;
         Task.Run(() =>
         {
             try
             {
-                TvShape figure = TvCityShapes.Figure(new TvRandom(look * 13 + 5), look, child, TvCityShapes.Animate(act, frame, look));
-                var m = new TvMesh { name = "Person" };
-                m.Add(figure, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
-                made[key] = new TvWorldView.MeshArrays(m);
+                made[key] = new TvPeopleMaterial.Arrays(TvCityShapes.Person(new TvRandom(look * 13 + 5), look, child, TvCityShapes.Animate(act, frame, look), Levels[level]));
             }
             catch (Exception e) { Debug.LogWarning("RunPeople: " + e.Message); }
         });
     }
 
-    // All the frames of the poses a person may take, asked for ahead (when the person is put out)
+    // All the frames of the poses a person may take, asked for ahead (when the person is put out) as they look from
+    // far; the nearer levels are made when somebody comes that near
     void AskAhead(Person p)
     {
         bool child = p.kind == 2;
@@ -191,8 +201,8 @@ public class RunPeople : MonoBehaviour
         foreach (TvCityShapes.Act act in acts)
             for (int f = 0; f < TvCityShapes.Frames; f++)
             {
-                int key = (((int)act * TvCityShapes.Frames + f) * Looks + p.look) * 2 + (child ? 1 : 0);
-                if (!meshes.ContainsKey(key)) Ask(act, f, p.look, child, key);
+                int key = KeyOf(act, f, p.look, child, Levels.Length - 1);
+                if (!meshes.ContainsKey(key)) Ask(act, f, p.look, child, Levels.Length - 1, key);
             }
     }
 
@@ -247,12 +257,26 @@ public class RunPeople : MonoBehaviour
 
     void Show(Person p, TvCityShapes.Act act, int frame)
     {
-        int shown = (int)act * TvCityShapes.Frames + frame;
+        int shown = ((int)act * TvCityShapes.Frames + frame) * Levels.Length + p.level;
         if (p.shown == shown) return;
-        Mesh mesh = MeshFor(act, frame, p.look, p.kind == 2);
+        // The level for the distance or, until that is made, a simpler one of the same pose
+        Mesh mesh = null;
+        int level = p.level;
+        for (; level < Levels.Length && mesh == null; level++) mesh = MeshFor(act, frame, p.look, p.kind == 2, level);
         if (mesh == null) return;     // not made yet: the pose shown stays (none at first: not drawn)
-        p.shown = shown;
+        p.shown = shown - p.level + level - 1;
         p.filter.sharedMesh = mesh;
+    }
+
+    // The level of detail at a distance (squared); a little further out than in, so nobody flickers at the border
+    static int LevelAt(int now, float d2)
+    {
+        for (int k = 0; k < LevelReach.Length; k++)
+        {
+            float r = LevelReach[k] * (now <= k ? 1.12f : 1f);
+            if (d2 < r * r) return k;
+        }
+        return LevelReach.Length;
     }
 
     static int Frame(float cycles) => ((int)(cycles * TvCityShapes.Frames) % TvCityShapes.Frames + TvCityShapes.Frames) % TvCityShapes.Frames;
@@ -284,6 +308,7 @@ public class RunPeople : MonoBehaviour
                     bool draw = d2 < DrawReach * DrawReach;
                     if (p.renderer.enabled != draw) p.renderer.enabled = draw;
                 }
+                p.level = LevelAt(p.level, d2);
                 if (time - p.hitAt < UpsetSeconds) { Upset(p, time, dx, dz); continue; }
                 // A walker goes on from where it stood (2026-12-18, Anders: it jumped to where it would have been)
                 if (p.resume) { p.resume = false; p.phase = p.hitWalked - time * WalkPace; }
@@ -362,6 +387,7 @@ public class RunPeople : MonoBehaviour
     {
         foreach (Mesh m in meshes.Values) if (m != null) Destroy(m);
         meshes.Clear();
+        if (material != null) Destroy(material);
     }
 
     // ---- The grain of a town's streets (repeated every 5 m by the shader) ----

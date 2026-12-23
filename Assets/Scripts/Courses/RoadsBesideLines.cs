@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using MapImport;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 // Roads close beside a cliff, a fence or a lake shore on forest maps (2026-11-24, Delsjön: the road over the water could
@@ -24,6 +23,13 @@ public static class RoadsBesideLines
     }
 
     static readonly Dictionary<string, List<Change>> cache = new Dictionary<string, List<Change>>();
+
+    // After a map has been built again (its objects may have changed)
+    public static void Forget(string linesPath)
+    {
+        foreach (string key in new List<string>(cache.Keys))
+            if (key.StartsWith(linesPath + "|", StringComparison.Ordinal)) cache.Remove(key);
+    }
 
     // gridName is "<package root>grid"; call after the speeds are final (slope model, passages)
     public static void Apply(string gridName, float[,] speed)
@@ -84,8 +90,8 @@ public static class RoadsBesideLines
     static List<Change> Find(MapDefinition map, float[,] speed)
     {
         var changes = new List<Change>();
-        byte[] bytes = MapPackages.LoadBytes(map.linesPath, ".json");
-        if (bytes == null) return changes;
+        MapFeatures features = MapFeatures.Load(map.linesPath);
+        if (features == null) return changes;
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
         // Map coordinates to cell units: cell (c, r) spans c .. c + 1 (the same cells as MapDefinition.ToCell)
         double sx = (cols - 1) / ((double)map.maxx - map.minx), sy = (rows - 1) / ((double)map.maxy - map.miny);
@@ -95,27 +101,19 @@ public static class RoadsBesideLines
         var segs = new List<double[]>();
         var paths = new List<(double[] seg, float speed)>();
         var rules = new Dictionary<string, TerrainRule>();
-        JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
-        foreach (JToken feature in root["features"] ?? new JArray())
+        for (int f = 0; f < features.Count; f++)
         {
-            string layer = (string)feature["properties"]?["Layer"] ?? "";
+            string layer = features.Layer(f);
             if (!rules.TryGetValue(layer, out TerrainRule rule)) rules[layer] = rule = Passages.Rule(layer, false);
             bool blocking = rule.role == TerrainRole.BlockingLine;
             bool isPath = rule.role == TerrainRole.Path;
             if (!blocking && !isPath) continue;
-            JToken geometry = feature["geometry"];
-            string type = (string)geometry?["type"] ?? "";
-            JArray coords = geometry?["coordinates"] as JArray;
-            if (coords == null) continue;
-            var parts = new List<JArray>();
-            if (type == "LineString") parts.Add(coords);
-            else if (type == "MultiLineString") foreach (JToken part in coords) if (part is JArray a) parts.Add(a);
-            foreach (JArray part in parts)
+            if (features.KindOf(f) != MapFeatures.Kind.Line && features.KindOf(f) != MapFeatures.Kind.MultiLine) continue;
+            for (int part = features.FirstPart(f); part < features.PartEnd(f); part++)
             {
-                for (int i = 0; i + 1 < part.Count; i++)
+                for (int i = features.PartStart(part); i + 1 < features.PartStart(part + 1); i++)
                 {
-                    if (!(part[i] is JArray p0) || !(part[i + 1] is JArray p1)) continue;
-                    double[] seg = { CX((double)p0[0]), CY((double)p0[1]), CX((double)p1[0]), CY((double)p1[1]) };
+                    double[] seg = { CX(features.X(i)), CY(features.Y(i)), CX(features.X(i + 1)), CY(features.Y(i + 1)) };
                     if (blocking) segs.Add(seg);
                     else paths.Add((seg, rule.speed));
                 }

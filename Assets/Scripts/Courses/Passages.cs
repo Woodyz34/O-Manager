@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using MapImport;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 // Gaps in lines nobody can cross (2026-11-15): an opening in a fence or a wall, the gap between two cliffs.
@@ -22,6 +21,19 @@ public static class Passages
     static readonly Dictionary<string, List<Gap>> cache = new Dictionary<string, List<Gap>>();
     static readonly Dictionary<string, List<Vector2[]>> lineCache = new Dictionary<string, List<Vector2[]>>();
     static readonly HashSet<Vector2[]> trimmable = new HashSet<Vector2[]>();   // lines whose end cells StubCells may open
+
+    // After a map has been built again (its objects may have changed)
+    public static void Forget(string linesPath)
+    {
+        if (lineCache.TryGetValue(linesPath, out List<Vector2[]> old)) foreach (Vector2[] line in old) trimmable.Remove(line);
+        lineCache.Remove(linesPath);
+        stubCache.Remove(linesPath);
+        foreach (string type in new[] { "|s", "|f" })
+        {
+            cache.Remove(linesPath + type);
+            lineCellCache.Remove(linesPath + type);
+        }
+    }
 
     // gridName is "<package root>grid"; the map objects are in "<package root>lines"
     public static void Apply(string gridName, float[,] speed)
@@ -210,28 +222,28 @@ public static class Passages
         if (lineCache.TryGetValue(map.linesPath, out List<Vector2[]> known)) return known;
         List<Vector2[]> lines = new List<Vector2[]>();
         lineCache[map.linesPath] = lines;
-        byte[] bytes = MapPackages.LoadBytes(map.linesPath, ".json");
-        if (bytes == null) return lines;
         var blocking = new Dictionary<string, bool>();
         try
         {
-            JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
-            foreach (JToken feature in root["features"] ?? new JArray())
+            MapFeatures features = MapFeatures.Load(map.linesPath);
+            if (features == null) return lines;
+            for (int f = 0; f < features.Count; f++)
             {
-                string layer = (string)feature["properties"]?["Layer"] ?? "";
+                string layer = features.Layer(f);
                 if (!blocking.TryGetValue(layer, out bool blocks))
                 {
                     blocks = Blocks(layer, sprint);
                     blocking[layer] = blocks;
                 }
                 if (!blocks) continue;
-                JToken geometry = feature["geometry"];
-                string type = (string)geometry?["type"] ?? "";
-                JArray coords = geometry?["coordinates"] as JArray;
-                if (coords == null) continue;
+                MapFeatures.Kind kind = features.KindOf(f);
+                if (kind != MapFeatures.Kind.Line && kind != MapFeatures.Kind.MultiLine) continue;
                 int before = lines.Count;
-                if (type == "LineString") AddLine(lines, coords);
-                else if (type == "MultiLineString") foreach (JToken part in coords) AddLine(lines, part as JArray);
+                for (int p = features.FirstPart(f); p < features.PartEnd(f); p++)
+                {
+                    Vector2[] line = features.Line(p);
+                    if (line != null) lines.Add(line);
+                }
                 // Cliffs (2xx), walls and fences (5xx, not building outlines): the ends that may be trimmed.
                 // Lake shores, vegetation edges and buildings keep their cells.
                 bool trim = layer.StartsWith("2") || (layer.StartsWith("5") && !layer.StartsWith("521"));
@@ -243,14 +255,6 @@ public static class Passages
             Debug.LogWarning("Passages: could not read " + map.linesPath + ": " + e.Message);
         }
         return lines;
-    }
-
-    static void AddLine(List<Vector2[]> lines, JArray coords)
-    {
-        if (coords == null || coords.Count < 2 || !(coords[0] is JArray)) return;
-        var points = new Vector2[coords.Count];
-        for (int i = 0; i < coords.Count; i++) points[i] = new Vector2((float)coords[i][0], (float)coords[i][1]);
-        lines.Add(points);
     }
 
     // "516001 Staket / stängsel": the import's own rule for the symbol says if nobody can cross it

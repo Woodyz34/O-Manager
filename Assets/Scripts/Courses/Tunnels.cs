@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 // Tunnels and underpasses (ISSprOM 512.2 "Tunnel el. genomgång under mark"), 2026-11-15.
@@ -53,6 +52,15 @@ public static class Tunnels
     // Underpass halls (FindHalls): each one's arcs in order round it, each the way round (map metres)
     static readonly Dictionary<string, List<List<Vector2[]>>> hallCache = new Dictionary<string, List<List<Vector2[]>>>();
 
+    // After a map has been built again (its objects may have changed)
+    public static void Forget(string linesPath)
+    {
+        cache.Remove(linesPath);
+        tagCache.Remove(linesPath);
+        stairsCache.Remove(linesPath);
+        hallCache.Remove(linesPath);
+    }
+
     // gridName is "<package root>grid"; the map objects are in "<package root>lines"
     public static void Apply(string gridName, float[,] speed)
     {
@@ -73,6 +81,7 @@ public static class Tunnels
         if (corners > 0) Debug.Log($"Walls: closed at {corners} places beside stairs on {map.displayName}");
         OpenWays(map, gridName, speed);
         WallLines.Make(map, layer, flights, speed);
+        WallLines.ForgetLayer();
     }
 
     static void OpenWays(MapDefinition map, string gridName, float[,] speed)
@@ -139,14 +148,10 @@ public static class Tunnels
     static List<MapImport.WorldArea> HouseAreas(string gridName)
     {
         var list = new List<MapImport.WorldArea>();
-        try
-        {
-            byte[] world = MapPackages.LoadBytes(gridName.Substring(0, gridName.Length - 4) + "world", ".bytes");
-            if (world != null)
-                foreach (MapImport.WorldArea a in MapImport.WorldLayer.FromBytes(world).areas)
-                    if (a.kind == MapImport.WorldAreaKind.House && !a.hole) { a.Bounds(); list.Add(a); }
-        }
-        catch (Exception) { }
+        MapImport.WorldLayer world = WallLines.LayerOf(gridName.Substring(0, gridName.Length - 4));
+        if (world != null)
+            foreach (MapImport.WorldArea a in world.areas)
+                if (a.kind == MapImport.WorldAreaKind.House && !a.hole) { a.Bounds(); list.Add(a); }
         return list;
     }
 
@@ -169,14 +174,10 @@ public static class Tunnels
         if (kinds != null && kinds.Length != speed.Length) kinds = null;
         // The map's out-of-bounds outlines (the world layer's areas, as the 3D town reads them: TvGardens)
         var purple = new List<MapImport.WorldArea>();
-        try
-        {
-            byte[] world = MapPackages.LoadBytes(pkg + "world", ".bytes");
-            if (world != null)
-                foreach (MapImport.WorldArea a in MapImport.WorldLayer.FromBytes(world).areas)
-                    if (a.kind == MapImport.WorldAreaKind.OutOfBounds && !a.hole) purple.Add(a);
-        }
-        catch (Exception) { }
+        MapImport.WorldLayer world = WallLines.LayerOf(pkg);
+        if (world != null)
+            foreach (MapImport.WorldArea a in world.areas)
+                if (a.kind == MapImport.WorldAreaKind.OutOfBounds && !a.hole) purple.Add(a);
         int rows = speed.GetLength(0);
         float sum = 0f;
         int open = 0;
@@ -237,40 +238,36 @@ public static class Tunnels
         hallCache[map.linesPath] = halls;
         var sideLines = new List<Vector2[]>();
         stairsCache[map.linesPath] = stairs;
-        byte[] bytes = MapPackages.LoadBytes(map.linesPath, ".json");
-        if (bytes == null) return tunnels;
         List<(Vector2 from, Vector2 to)> sides = new List<(Vector2, Vector2)>();
         List<(Vector2 from, Vector2 to)> bridgeSides = new List<(Vector2, Vector2)>();
         try
         {
-            JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
-            foreach (JToken feature in root["features"] ?? new JArray())
+            MapFeatures features = MapFeatures.Load(map.linesPath);
+            if (features == null) return tunnels;
+            // What each layer is: 1 tag, 2 stairs, 3 tunnel, 4 bridge, 0 nothing to do with levels
+            var levelOf = new byte[features.LayerCount];
+            for (int l = 0; l < levelOf.Length; l++)
             {
-                string layer = (string)feature["properties"]?["Layer"] ?? "";
-                bool tag = IsTag(layer);
-                bool stair = !tag && IsStairs(layer);
-                bool tunnel = !tag && IsTunnel(layer);
-                if (!tag && !stair && !tunnel && !IsBridge(layer)) continue;
-                JArray coords = feature["geometry"]?["coordinates"] as JArray;
-                if (coords == null || coords.Count < 2 || !(coords[0] is JArray)) continue;
+                string layer = features.LayerName(l);
+                levelOf[l] = (byte)(IsTag(layer) ? 1 : IsStairs(layer) ? 2 : IsTunnel(layer) ? 3 : IsBridge(layer) ? 4 : 0);
+            }
+            for (int f = 0; f < features.Count; f++)
+            {
+                byte level = levelOf[features.LayerIndex(f)];
+                if (level == 0 || features.KindOf(f) != MapFeatures.Kind.Line || features.PartEnd(f) == features.FirstPart(f)) continue;
+                Vector2[] line = features.Line(features.FirstPart(f));
+                if (line == null) continue;
+                bool tag = level == 1, stair = level == 2, tunnel = level == 3;
                 if (tag || stair)
                 {
-                    Vector2[] line = new Vector2[coords.Count];
-                    for (int i = 0; i < coords.Count; i++) line[i] = new Vector2((float)coords[i][0], (float)coords[i][1]);
                     if (stair) stairs.Add(line);
                     else tags.Add(new Tag { from = line[0], to = line[line.Length - 1], points = line });
                     continue;
                 }
-                Vector2 first = new Vector2((float)coords[0][0], (float)coords[0][1]);
-                Vector2 last = new Vector2((float)coords[coords.Count - 1][0], (float)coords[coords.Count - 1][1]);
+                Vector2 first = line[0], last = line[line.Length - 1];
                 if (Vector2.Distance(first, last) < 1f) continue;
                 (tunnel ? sides : bridgeSides).Add((first, last));
-                if (tunnel)
-                {
-                    var full = new Vector2[coords.Count];
-                    for (int i = 0; i < coords.Count; i++) full[i] = new Vector2((float)coords[i][0], (float)coords[i][1]);
-                    sideLines.Add(full);
-                }
+                if (tunnel) sideLines.Add(line);
             }
         }
         catch (Exception e)
@@ -334,12 +331,7 @@ public static class Tunnels
     {
         MapImport.WorldLayer layer = null;
         if (!string.IsNullOrEmpty(map.linesPath) && map.linesPath.EndsWith("lines"))
-        {
-            byte[] bytes = MapPackages.LoadBytes(map.linesPath.Substring(0, map.linesPath.Length - 5) + "world", ".bytes");
-            if (bytes != null)
-                try { layer = MapImport.WorldLayer.FromBytes(bytes); }
-                catch (Exception) { layer = null; }
-        }
+            layer = WallLines.LayerOf(map.linesPath.Substring(0, map.linesPath.Length - 5));
         int n = lines.Count;
         if (n != sides.Count || n < 2) return;
         var ends = new Vector2[2 * n];
@@ -708,20 +700,20 @@ public static class Tunnels
     static int DropOverhead(MapDefinition map, List<Tag> tags)
     {
         if (tags.Count == 0 || string.IsNullOrEmpty(map.pointsPath)) return 0;
-        byte[] bytes = MapPackages.LoadBytes(map.pointsPath, ".json");
-        if (bytes == null) return 0;
         var pillars = new List<Vector2>();
         try
         {
-            JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
-            foreach (JToken feature in root["features"] ?? new JArray())
+            MapFeatures features = MapFeatures.Load(map.pointsPath);
+            if (features == null) return 0;
+            var isPillar = new bool[features.LayerCount];
+            for (int l = 0; l < isPillar.Length; l++)
             {
-                string layer = ((string)feature["properties"]?["Layer"] ?? "").ToLowerInvariant();
-                if (!layer.StartsWith("522") && !layer.Contains("pillar")) continue;
-                JArray c = feature["geometry"]?["coordinates"] as JArray;
-                if (c == null || c.Count < 2 || c[0] is JArray) continue;
-                pillars.Add(new Vector2((float)c[0], (float)c[1]));
+                string layer = features.LayerName(l).ToLowerInvariant();
+                isPillar[l] = layer.StartsWith("522") || layer.Contains("pillar");
             }
+            for (int f = 0; f < features.Count; f++)
+                if (isPillar[features.LayerIndex(f)] && features.KindOf(f) == MapFeatures.Kind.Point && features.PartEnd(f) > features.FirstPart(f))
+                    pillars.Add(features.At(features.PartStart(features.FirstPart(f))));
         }
         catch (Exception e)
         {
@@ -756,19 +748,18 @@ public static class Tunnels
 
     static void PointTunnels(MapDefinition map, List<Tunnel> tunnels)
     {
-        byte[] bytes = MapPackages.LoadBytes(map.pointsPath, ".json");
-        if (bytes == null) return;
         var points = new List<Vector2>();
         try
         {
-            JObject root = JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
-            foreach (JToken feature in root["features"] ?? new JArray())
+            MapFeatures features = MapFeatures.Load(map.pointsPath);
+            if (features == null) return;
+            var isTunnel = new bool[features.LayerCount];
+            for (int l = 0; l < isTunnel.Length; l++)
+                isTunnel[l] = IsTunnel(features.LayerName(l)) || TvUnderpasses.PointTunnel(features.LayerName(l));
+            for (int f = 0; f < features.Count; f++)
             {
-                string layer = (string)feature["properties"]?["Layer"] ?? "";
-                if (!IsTunnel(layer) && !TvUnderpasses.PointTunnel(layer)) continue;
-                JArray c = feature["geometry"]?["coordinates"] as JArray;
-                if (c == null || c.Count < 2 || c[0] is JArray) continue;
-                var at = new Vector2((float)c[0], (float)c[1]);
+                if (!isTunnel[features.LayerIndex(f)] || features.KindOf(f) != MapFeatures.Kind.Point || features.PartEnd(f) == features.FirstPart(f)) continue;
+                Vector2 at = features.At(features.PartStart(features.FirstPart(f)));
                 // (a symbol drawn twice on the same place is one: the second took another tunnel's mouth; 2026-12-12)
                 if (!points.Exists(p => Vector2.Distance(p, at) < 2f)) points.Add(at);
             }
@@ -827,11 +818,7 @@ public static class Tunnels
     static void TaggedMouths(MapDefinition map, List<(Vector2 from, Vector2 to)> sides, List<Tag> tags, List<Tunnel> tunnels)
     {
         if (string.IsNullOrEmpty(map.linesPath) || !map.linesPath.EndsWith("lines")) return;
-        byte[] bytes = MapPackages.LoadBytes(map.linesPath.Substring(0, map.linesPath.Length - 5) + "world", ".bytes");
-        if (bytes == null) return;
-        MapImport.WorldLayer layer;
-        try { layer = MapImport.WorldLayer.FromBytes(bytes); }
-        catch (Exception) { return; }
+        MapImport.WorldLayer layer = WallLines.LayerOf(map.linesPath.Substring(0, map.linesPath.Length - 5));
         if (layer?.lines == null) return;
         // Each side line's outward direction (where its triangles point), or zero
         int n = sides.Count;

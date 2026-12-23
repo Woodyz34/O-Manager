@@ -399,6 +399,9 @@ public partial class TvWorldBuilder
     // The cliff faces: drawn with the ground's grain (named "Ground ..."), so they look like the rock of the ground
     // round them, not like smooth grey slabs (2026-11-19, Anders)
     TvMesh cliffMesh;
+    // The small stones of the run-yourself world, shown only out to the near distance (further out they are a few dots,
+    // but still cost all their corners); otherwise the same mesh as the big ones
+    TvMesh pebbleMesh;
     TvMesh[] treeMeshes, tuftMeshes;
     TvMesh litterMesh;                  // needles, twigs and cones lying on the forest floor (TvWorldBuilderFlora.Litter)
     TvMesh woodMesh;                    // fallen trunks and stumps with weathered wood and bark (TvWorldBuilderFlora)
@@ -484,7 +487,8 @@ public partial class TvWorldBuilder
     // point vote with cubic B-spline weights of their middles, and the kind with the most weight wins: a staircase
     // becomes a smooth slanted edge and a corner is rounded, while a way one cell wide still keeps its cell
     // (2/3 of the weight across it). Houses keep their own cells (their walls stand on them).
-    readonly float[] voteWeight = new float[16];
+    readonly float[] voteWeight = new float[16], voteX = new float[4], voteZ = new float[4];
+    readonly byte[] voteCells = new byte[16];
 
     byte SmoothCell(float x, float z)
     {
@@ -492,24 +496,38 @@ public partial class TvWorldBuilder
         if (Base(own) == WorldCell.Building) return own;
         double fe = (input.centerE + x - layer.minE) / layer.cell - 0.5, fn = (input.centerN + z - layer.minN) / layer.cell - 0.5;
         int i0 = (int)Math.Floor(fe), j0 = (int)Math.Floor(fn);
-        float tx = (float)(fe - i0), tz = (float)(fn - j0);
-        Span4(tx, out float x0, out float x1, out float x2, out float x3);
-        Span4(tz, out float z0, out float z1, out float z2, out float z3);
-        float[] wx = { x0, x1, x2, x3 }, wz = { z0, z1, z2, z3 };
-        Array.Clear(voteWeight, 0, 16);
-        var cells = new byte[16];
+        if (hedgeCells == null) HedgeCell(i0, j0);
+        // Away from every edge all sixteen are of one kind, and that is it
+        byte[] cells = voteCells;
+        int ownKind = Base(own);
+        bool same = true;
         for (int dj = 0; dj < 4; dj++)
             for (int di = 0; di < 4; di++)
             {
                 byte c = layer.At(layer.minE + (i0 + di - 1 + 0.5) * layer.cell, layer.minN + (j0 + dj - 1 + 0.5) * layer.cell);
-                int kind = Base(c) == WorldCell.Building ? WorldCell.Paved : Base(c);
                 cells[dj * 4 + di] = c;
+                int kind = Base(c);
+                if (kind != ownKind && !(kind == WorldCell.Building && ownKind == WorldCell.Paved)) same = false;
+            }
+        if (same) return own;
+        float tx = (float)(fe - i0), tz = (float)(fn - j0);
+        Span4(tx, out float x0, out float x1, out float x2, out float x3);
+        Span4(tz, out float z0, out float z1, out float z2, out float z3);
+        float[] wx = voteX, wz = voteZ;
+        wx[0] = x0; wx[1] = x1; wx[2] = x2; wx[3] = x3;
+        wz[0] = z0; wz[1] = z1; wz[2] = z2; wz[3] = z3;
+        Array.Clear(voteWeight, 0, 16);
+        for (int dj = 0; dj < 4; dj++)
+            for (int di = 0; di < 4; di++)
+            {
+                byte c = cells[dj * 4 + di];
+                int kind = Base(c) == WorldCell.Building ? WorldCell.Paved : Base(c);
                 // A cell green only from a hedge drawn through it has no say: the hedge stands on the ground round it
                 // (2026-11-24, Anders: patches of grass stuck out from a hedge onto the asphalt)
                 if (HedgeCell(i0 + di - 1, j0 + dj - 1) && kind != WorldCell.Paved && kind != WorldCell.Water) { cells[dj * 4 + di] = 0xFF; continue; }
                 voteWeight[kind] += wx[di] * wz[dj];
             }
-        int ownKind = Base(own), best = ownKind;
+        int best = ownKind;
         for (int k = 0; k < 16; k++)
             if (voteWeight[k] > voteWeight[best] + 1e-4f) best = k;
         if (best == ownKind) return own;
@@ -717,7 +735,7 @@ public partial class TvWorldBuilder
         for (int i = 0; i < clear.Length; i++) clear[i] = 99f;
 
         groundMesh = new TvMesh { name = "Ground", castShadows = false };
-        rockMesh = new TvMesh { name = "Rocks" };
+        pebbleMesh = rockMesh = new TvMesh { name = "Rocks" };
         cliffMesh = new TvMesh { name = "Ground cliffs" };
         thingMesh = new TvMesh { name = "Things" };
         woodMesh = new TvMesh { name = "Dead wood" };
@@ -832,7 +850,10 @@ public partial class TvWorldBuilder
         rockMesh = new TvMesh(true) { name = "Rocks" };
         cliffMesh = new TvMesh(true) { name = "Ground cliffs" };
         thingMesh = new TvMesh(true) { name = "Things" };
-        woodMesh = new TvMesh(true) { name = "Dead wood" };
+        // (on Low the near distance is only 30 m, so there they stay all the way out)
+        bool small = input.quality >= 1;
+        pebbleMesh = small ? new TvMesh(true) { name = "Small stones", group = TvMesh.Near } : rockMesh;
+        woodMesh = new TvMesh(true) { name = "Dead wood", group = small ? TvMesh.Near : TvMesh.Always };
         pathMesh = new TvMesh(true) { name = "Paths", castShadows = false };
         wireMesh = new TvMesh(true) { name = "Wires", castShadows = false };
         waterMesh = new TvMesh(true) { name = "Water", castShadows = false };
@@ -912,6 +933,7 @@ public partial class TvWorldBuilder
         Keep(GroundFar());
         Keep(waterMesh);
         Keep(rockMesh);
+        if (pebbleMesh != rockMesh) Keep(pebbleMesh);
         Keep(cliffMesh);
         Keep(thingMesh);
         Keep(woodMesh);
@@ -1309,14 +1331,15 @@ public partial class TvWorldBuilder
             for (int i = 0; i < M; i++)
                 if (on[j * M + i]) plain[j * M + i] = Plain(i - Reach - R, j - Reach - R);
         flat = new bool[N * N];
-        var dx = new List<float>(); var dz = new List<float>(); var hy = new List<float>(); var res = new List<float>();
+        const int Most = (2 * Reach + 1) * (2 * Reach + 1);
+        float[] dx = new float[Most], dz = new float[Most], hy = new float[Most], res = new float[Most];
         for (int j = 0; j < N; j++)
             for (int i = 0; i < N; i++)
             {
                 int ek = (j + Reach) * M + i + Reach;
                 if (!on[ek]) continue;
                 flat[j * N + i] = true;
-                dx.Clear(); dz.Clear(); hy.Clear();
+                int n = 0;
                 double sx = 0, sz = 0, sy = 0, sxx = 0, szz = 0, sxz = 0, sxy = 0, szy = 0;
                 for (int b = -Reach; b <= Reach; b++)
                     for (int a = -Reach; a <= Reach; a++)
@@ -1328,10 +1351,9 @@ public partial class TvWorldBuilder
                         // Paving on another level (a street under a bridge, the square below a wall) is not this
                         // surface (2026-12-18, Anders: two 1 m grooves along the ML test bridge, fitted to the street below)
                         if (Math.Abs(y - plain[ek]) > 1.5f) continue;
-                        dx.Add(a); dz.Add(b); hy.Add(y);
+                        dx[n] = a; dz[n] = b; hy[n++] = y;
                         sx += a; sz += b; sy += y; sxx += a * a; szz += b * b; sxz += a * b; sxy += a * y; szy += b * y;
                     }
-                int n = hy.Count;
                 if (n < 8) continue;
                 // Least squares: y = c0 + c1 a + c2 b, centred on the corner
                 double mx = sx / n, mz = sz / n, my = sy / n;
@@ -1340,15 +1362,34 @@ public partial class TvWorldBuilder
                 double c1 = 0, c2 = 0;
                 if (det > 1e-6) { c1 = (cxy * czz - czy * cxz) / det; c2 = (czy * cxx - cxy * cxz) / det; }
                 double c0 = my - c1 * mx - c2 * mz;
-                res.Clear();
-                for (int q = 0; q < n; q++) res.Add((float)(hy[q] - (c0 + c1 * dx[q] + c2 * dz[q])));
-                res.Sort();
-                float level = (float)c0 + res[n / 2];
+                for (int q = 0; q < n; q++) res[q] = (float)(hy[q] - (c0 + c1 * dx[q] + c2 * dz[q]));
+                float level = (float)c0 + Smallest(res, n, n / 2);
                 float now = plain[ek];
                 // Only small knolls and hollows: a bigger difference is something real the map draws
                 float change = Math.Max(-1.2f, Math.Min(1.2f, level - now));
                 F[j * N + i] += change;
             }
+    }
+
+    // The k-th smallest of the first n numbers (they are moved about): the middle one without sorting them all
+    static float Smallest(float[] v, int n, int k)
+    {
+        int lo = 0, hi = n - 1;
+        while (lo < hi)
+        {
+            float pivot = v[(lo + hi) >> 1];
+            int i = lo, j = hi;
+            while (i <= j)
+            {
+                while (v[i] < pivot) i++;
+                while (v[j] > pivot) j--;
+                if (i <= j) { float t = v[i]; v[i++] = v[j]; v[j--] = t; }
+            }
+            if (k <= j) hi = j;
+            else if (k >= i) lo = i;
+            else break;
+        }
+        return v[k];
     }
 
     // The map's heights with a little roughness, before knolls, cliffs and ditches
@@ -2361,7 +2402,7 @@ public partial class TvWorldBuilder
 
     // ---- The low-poly shapes everything is put together from ----
 
-    TvShape[] rocks, rocksLow, bushShapes, youngSpruce, youngLeafy;
+    TvShape[] rocks, rocksLow, boulders, bushShapes, youngSpruce, youngLeafy;
     TvShape rootPlate, logShape, bigTree, poolShape, spruceFar;
     TvShape[] pineNear, pineFar, pine2Near, pine2Far, spruceShape, birchNear, birchFar, beechNear, beechFar;
     TvShape tuftBerry, tuftHeath, tuftGrass, tuftDry, tuftShort, tuftFern, tuftBerryNear, tuftHeathNear;
@@ -2484,6 +2525,24 @@ public partial class TvWorldBuilder
             RockShape(1.35f, 0.42f, 1.05f, 0.16f, 1, 5, granite), RockShape(0.8f, 1.05f, 0.85f, 0.42f, 1, 10, granite2),
             RockShape(1.1f, 0.7f, 0.75f, 0.27f, 1, 12, granite), RockShape(1f, 0.62f, 1.1f, 0.25f, 1, 3, granite2)
         };
+        // The big boulders rounder (2026-12-22), from random numbers of their own so nothing else in the world moves
+        if (input.quality >= 1)
+        {
+            var own = new TvRandom(77);
+            TvShape Boulder(float sx, float sy, float sz, float oy, int cuts, TvColor c)
+            {
+                var b = new TvShapeBuilder(own);
+                b.Rock(sx, sy, sz, oy, 1, cuts, 0.3f, c, mossG, mossy, 0.12f, -0.35f, true, true);
+                return b.Done();
+            }
+            boulders = new[]
+            {
+                Boulder(1f, 0.75f, 1f, 0.3f, 6, granite), Boulder(1.15f, 0.62f, 0.85f, 0.24f, 8, granite2),
+                Boulder(0.9f, 0.88f, 1f, 0.33f, 5, granite2), Boulder(1.2f, 0.55f, 0.95f, 0.2f, 7, granite),
+                Boulder(0.85f, 1.02f, 0.9f, 0.4f, 9, granite2), Boulder(1.1f, 0.7f, 0.8f, 0.27f, 4, granite)
+            };
+        }
+        else boulders = rocks;
         rocksLow = new[] { RockShape(1f, 0.7f, 1f, 0.28f, 0, 3, granite), RockShape(1.1f, 0.55f, 0.9f, 0.22f, 0, 3, granite2), RockShape(0.95f, 0.8f, 1f, 0.3f, 0, 3, granite) };
         var s = new TvShapeBuilder(random);
         // The root plate of a fallen tree: earth and roots, standing on edge
@@ -2596,7 +2655,7 @@ public partial class TvWorldBuilder
             int b = Base(CellAt(x, z));
             if (b == WorldCell.Paved || b == WorldCell.Water || b == WorldCell.Building) return;
         }
-        LayRock(RockFor(x, z, s), x, z, s, s * Rr(0.85f, 1.15f), sink * s, Rr(0f, 6.283f), tint < 0f ? Rr(0.9f, 1.08f) : tint);
+        LayRock(RockFor(x, z, s), x, z, s, s * Rr(0.85f, 1.15f), sink * s, Rr(0f, 6.283f), tint < 0f ? Rr(0.9f, 1.08f) : tint, !solid && s < 0.6f ? pebbleMesh : rockMesh);
         world.rocks++;
         if (solid) world.solids.Add(new TvSolid { x = x, z = z, r = s * 0.95f });
     }
@@ -2604,7 +2663,7 @@ public partial class TvWorldBuilder
     // A stone laid on the ground (2026-11-28, Anders: flat stones lay level on hillsides, one side in the air and the
     // ground seen under them): its bottom follows the slope round it, and it sits as low as the ground under its edge
     // goes, less where the ground bulges (a knoll's top) so it does not sink out of sight
-    void LayRock(TvShape shape, float x, float z, float s, float sy, float sink, float yaw, float tint)
+    void LayRock(TvShape shape, float x, float z, float s, float sy, float sink, float yaw, float tint, TvMesh into)
     {
         float r = Math.Max(0.3f, s * 0.9f);
         float hc = H(x, z), he = H(x + r, z), hw = H(x - r, z), hn = H(x, z + r), hs = H(x, z - r);
@@ -2618,13 +2677,14 @@ public partial class TvWorldBuilder
         dip = Math.Max(dip, hc - gx * r - hw);
         dip = Math.Max(dip, hc + gz * r - hn);
         dip = Math.Max(dip, hc - gz * r - hs);
-        rockMesh.Add(shape, x, hc - sink - Math.Min(dip, s * 0.5f), z, s, sy, s, yaw, tint, slopeX: gx, slopeZ: gz);
+        into.Add(shape, x, hc - sink - Math.Min(dip, s * 0.5f), z, s, sy, s, yaw, tint, slopeX: gx, slopeZ: gz);
     }
 
     // Small or far stones get the plain shape: nobody sees the extra facets
     TvShape RockFor(float x, float z, float size)
     {
         bool near = chunk ? size > 0.5f : size > 0.3f && x * x + z * z < 60f * 60f;
+        if (near && size > 0.9f) return boulders[(int)(random.Value() * boulders.Length) % boulders.Length];
         return near ? rocks[(int)(random.Value() * rocks.Length) % rocks.Length] : rocksLow[(int)(random.Value() * rocksLow.Length) % rocksLow.Length];
     }
 
@@ -3317,7 +3377,11 @@ public partial class TvWorldBuilder
                     bool major = line.kind == WorldLineKind.MajorPowerLine;
                     float top = major ? 19f : 11f, spread = major ? 4.5f : 2.8f;
                     int count = c.Length / 2;
-                    float Top(int i) => H(Math.Max(-R, Math.Min(R, c[i * 2])), Math.Max(-R, Math.Min(R, c[i * 2 + 1]))) + top;
+                    // A run-yourself piece takes every pole's height from the map's own heights, its own poles' too: a wire
+                    // reaches over several pieces, and each must hang it from the same two heights, or it breaks at
+                    // the pieces' edges on a hillside (2026-12-23)
+                    float Top(int i) => (chunk ? BaseHeight(c[i * 2], c[i * 2 + 1]) - baseHeight
+                        : H(Math.Max(-R, Math.Min(R, c[i * 2])), Math.Max(-R, Math.Min(R, c[i * 2 + 1])))) + top;
                     for (int i = 0; i < count; i++)
                     {
                         float x = c[i * 2], z = c[i * 2 + 1];
@@ -3325,14 +3389,14 @@ public partial class TvWorldBuilder
                         int other = i + 1 < count ? i + 1 : i - 1;
                         float dx = c[other * 2] - x, dz = c[other * 2 + 1] - z, l = (float)Math.Sqrt(dx * dx + dz * dz);
                         if (l < 0.01f) continue;
-                        float px = -dz / l, pz = dx / l, y = H(x, z);
+                        float px = -dz / l, pz = dx / l, y = H(x, z), high = Top(i);
                         foreach (float side in new[] { -1f, 1f })
                         {
                             float sx = x + px * spread * 0.57f * side, sz = z + pz * spread * 0.57f * side;
-                            Bar(thingMesh, sx, y - 0.3f, sz, sx, y + top + 0.5f, sz, major ? 0.24f : 0.17f, major ? 0.17f : 0.13f, 6, major ? steel : pole);
+                            Bar(thingMesh, sx, y - 0.3f, sz, sx, high + 0.5f, sz, major ? 0.24f : 0.17f, major ? 0.17f : 0.13f, 6, major ? steel : pole);
                             world.solids.Add(new TvSolid { x = sx, z = sz, r = 0.35f });
                         }
-                        Bar(thingMesh, x - px * spread * 1.15f, y + top - 0.3f, z - pz * spread * 1.15f, x + px * spread * 1.15f, y + top - 0.3f, z + pz * spread * 1.15f,
+                        Bar(thingMesh, x - px * spread * 1.15f, high - 0.3f, z - pz * spread * 1.15f, x + px * spread * 1.15f, high - 0.3f, z + pz * spread * 1.15f,
                             0.09f, 0.09f, 4, major ? steel : pole);
                     }
                     for (int i = 0; i + 1 < count; i++)
@@ -3543,7 +3607,7 @@ public partial class TvWorldBuilder
         // The map's own house outlines, where it has them (2026-12-16, Anders on Oslo: houses grew into the narrow
         // lanes between them, and two houses stood inside each other): each house cell belongs to the house it lies in,
         // a cell in a lane between two houses is no house, and two houses with a lane between them are never one block
-        TvMapHouses mapHouses = TvMapHouses.For(layer);
+        TvMapHouses mapHouses = MapHouses();
         var label = mapHouses != null ? new int[cells * cells] : null;
         for (int j = 0; j < cells; j++)
             for (int i = 0; i < cells; i++)

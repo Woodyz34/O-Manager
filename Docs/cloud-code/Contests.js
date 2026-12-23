@@ -143,8 +143,8 @@ module.exports = async ({ params, context, logger }) => {
 
   switch (action) {
     case "status": return await status(api, context, me, now, logger);
-    case "start": return await start(api, context, me, payload, now);
-    case "submit": return await submit(api, context, me, payload, now);
+    case "start": return await start(api, context, me, payload, now, logger);
+    case "submit": return await submit(api, context, me, payload, now, logger);
     case "dnf": return await dnf(api, context, me, payload, now);
     case "board": return await board(api, context, me, payload, now);
     case "replays": return await replays(api, context, me, payload, now);
@@ -270,7 +270,7 @@ async function loadBoard(api, context, id) {
 }
 
 // Read, change and write the board; tried again when someone else wrote it in between
-async function updateBoard(api, context, id, change) {
+async function updateBoard(api, context, id, change, me) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const { board, writeLock } = await loadBoard(api, context, id);
     const result = change(board);
@@ -279,7 +279,12 @@ async function updateBoard(api, context, id, change) {
       const body = { key: "board", value: board };
       if (writeLock) body.writeLock = writeLock;
       await api.setPrivateCustomItem(context.projectId, "contest_" + id, body);
-      return { board, result };
+      if (writeLock || !me) return { board, result };
+      // The very first write of a board has no lock to check: two players who start a new contest at the same moment
+      // would overwrite each other, and the one who lost their entry could not hand in. Look again that mine is there.
+      await new Promise(r => setTimeout(r, 300));
+      const now = (await loadBoard(api, context, id)).board;
+      if (now.entries[me]) return { board: now, result };
     } catch (err) {
       const status = err && err.response ? err.response.status : 0;
       if (status !== 409 && status !== 412) throw err;
@@ -294,18 +299,55 @@ async function loadHistory(api, context, playerId) {
     const response = await api.getProtectedItems(context.projectId, playerId, ["contests"]);
     const results = response.data && response.data.results ? response.data.results : [];
     const item = results.find(r => r.key === "contests");
-    if (!item) return { list: [] };
+    if (!item) return { history: { list: [] }, writeLock: undefined };
     const value = typeof item.value === "string" ? JSON.parse(item.value) : item.value;
-    return value && Array.isArray(value.list) ? value : { list: [] };
+    return { history: value && Array.isArray(value.list) ? value : { list: [] }, writeLock: item.writeLock };
   } catch (err) {
-    if (err && err.response && err.response.status === 404) return { list: [] };
+    if (err && err.response && err.response.status === 404) return { history: { list: [] }, writeLock: undefined };
     throw err;
   }
 }
 
-async function saveHistory(api, context, playerId, history) {
-  if (history.list.length > HISTORY_KEEP) history.list = history.list.slice(history.list.length - HISTORY_KEEP);
-  await api.setProtectedItem(context.projectId, playerId, { key: "contests", value: history });
+// Read, change and write my history; tried again when another call of mine wrote it in between (the menu asks for
+// prizes while the contests page does too: both used to pay, and a start at the same time could be forgotten).
+// change answers false when there is nothing to write.
+async function updateHistory(api, context, playerId, change) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { history, writeLock } = await loadHistory(api, context, playerId);
+    if (change(history) === false) return;
+    if (history.list.length > HISTORY_KEEP) history.list = history.list.slice(history.list.length - HISTORY_KEEP);
+    try {
+      const body = { key: "contests", value: history };
+      if (writeLock) body.writeLock = writeLock;
+      await api.setProtectedItem(context.projectId, playerId, body);
+      return;
+    } catch (err) {
+      const status = err && err.response ? err.response.status : 0;
+      if (status !== 409 && status !== 412) throw err;
+      await new Promise(r => setTimeout(r, 80 + Math.random() * 200));
+    }
+  }
+  throw new Error("The contest is busy, try again");
+}
+
+// The contest is in my history, so its prize is found when it is over
+async function rememberContest(api, context, playerId, id) {
+  await updateHistory(api, context, playerId, history => {
+    if (history.list.some(h => h.id === id)) return false;
+    history.list.push({ id, paid: false });
+  });
+}
+
+// The way round is saved after the result, and a retry of the whole call is answered "Already handed in": so it is
+// tried a few times here, and a result never fails because of it
+async function saveReplay(api, context, id, me, replay) {
+  if (replay.length === 0) return;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await api.setPrivateCustomItem(context.projectId, "contest_" + id + "_r", { key: me, value: replay });
+      return;
+    } catch (err) { await new Promise(r => setTimeout(r, 200 + 300 * attempt)); }
+  }
 }
 
 // ---- Standings and prizes ----
@@ -494,7 +536,7 @@ function mapOf(courseJson) {
   try { return String(JSON.parse(courseJson).mapId || ""); } catch (err) { return ""; }
 }
 
-async function start(api, context, me, payload, now) {
+async function start(api, context, me, payload, now, logger) {
   const id = checkId(payload.id);
   if (id[0] === "m") throw new Error("Bad contest id");   // the Monday Relay is not started here
   if (!isCurrent(id, now)) throw new Error("This contest is over");
@@ -512,17 +554,14 @@ async function start(api, context, me, payload, now) {
     if (maps.length > 0 && maps.indexOf(mapOf(use)) < 0) return { unchanged: true, error: "The map of this contest is missing" };
     if (!b.course) b.course = course;
     b.entries[me] = { name, state: "started", at: now };
-  });
+  }, me);
   if (result && result.error) throw new Error(result.error);
-  const history = await loadHistory(api, context, me);
-  if (!history.list.some(h => h.id === id)) {
-    history.list.push({ id, paid: false });
-    await saveHistory(api, context, me, history);
-  }
+  // The try is used now, so the course is sent whatever happens here; submit tries this again
+  try { await rememberContest(api, context, me, id); } catch (err) { logger.warning("start: history " + id + " " + err); }
   return { course: board.course };
 }
 
-async function submit(api, context, me, payload, now) {
+async function submit(api, context, me, payload, now, logger) {
   const id = checkId(payload.id);
   if (id[0] === "m") throw new Error("Bad contest id");   // the Monday Relay hands in with relaySubmit
   const end = endOf(id);
@@ -541,9 +580,8 @@ async function submit(api, context, me, payload, now) {
     e.at = now;
   });
   if (result && result.error) throw new Error(result.error);
-  if (replay.length > 0) {
-    await api.setPrivateCustomItem(context.projectId, "contest_" + id + "_r", { key: me, value: replay });
-  }
+  await saveReplay(api, context, id, me, replay);
+  try { await rememberContest(api, context, me, id); } catch (err) { logger.warning("submit: history " + id + " " + err); }
   return { rows: publicRows(standings(id, board), me) };
 }
 
@@ -565,9 +603,7 @@ async function dnf(api, context, me, payload, now) {
     e.at = now;
   });
   if (result && result.error) throw new Error(result.error);
-  if (replay.length > 0) {
-    await api.setPrivateCustomItem(context.projectId, "contest_" + id + "_r", { key: me, value: replay });
-  }
+  await saveReplay(api, context, id, me, replay);
   return { ok: true };
 }
 
@@ -615,9 +651,8 @@ async function replays(api, context, me, payload, now) {
 }
 
 async function claim(api, context, me, now, logger) {
-  const history = await loadHistory(api, context, me);
-  const paid = [];
-  let changed = false;
+  const { history } = await loadHistory(api, context, me);
+  const found = {};      // contest id -> what it gives, or null when its board is gone
   for (const h of history.list) {
     if (h.paid) continue;
     const end = endOf(h.id);
@@ -629,13 +664,25 @@ async function claim(api, context, me, now, logger) {
       gone = !loaded.writeLock;                 // deleted KEEP_DAYS after the end: too late for its prize
       list = standings(h.id, loaded.board);
     } catch (err) { logger.warning("claim: " + h.id + " " + err); continue; }
-    h.paid = true;
-    changed = true;
-    if (gone) continue;
+    if (gone) { found[h.id] = null; continue; }
     const row = list.find(r => r.playerId === me);
-    paid.push({ id: h.id, sprint: isSprint(h.id), place: row ? row.place : 0, of: list.length, prize: row ? row.prize : 0, packs: row ? row.packs : [], finished: !!row });
+    found[h.id] = { id: h.id, sprint: isSprint(h.id), place: row ? row.place : 0, of: list.length, prize: row ? row.prize : 0, packs: row ? row.packs : [], finished: !!row };
   }
-  if (changed) await saveHistory(api, context, me, history);
+  // Marked as paid in one go: only what this call marks is paid out by it
+  let paid = [];
+  if (Object.keys(found).length > 0) {
+    await updateHistory(api, context, me, fresh => {
+      paid = [];
+      let changed = false;
+      for (const h of fresh.list) {
+        if (h.paid || !(h.id in found)) continue;
+        h.paid = true;
+        changed = true;
+        if (found[h.id]) paid.push(found[h.id]);
+      }
+      return changed;
+    });
+  }
   // The game claims every time the main menu opens, so this keeps the world ranking (and everyone's ranking
   // history) up to date once a day even when nobody opens the ranking page
   try { await updateRanking(api, context, now, logger); } catch (err) { logger.warning("updateRanking: " + err); }
@@ -646,7 +693,7 @@ async function claim(api, context, me, now, logger) {
 // with its winner, how many finished and my own place. Opened from the contests page ("Results") and from the prize
 // pop-up, so the players can go through the leaderboard and the routes after they got their prizes (2026-11-24).
 async function recent(api, context, me, now, logger) {
-  const history = await loadHistory(api, context, me);
+  const { history } = await loadHistory(api, context, me);
   const ran = history.list.map(h => h.id);
   const days = Math.max(REPLAY_DAYS.d, REPLAY_DAYS.w) + 7;
   const ids = finishedIds(now, 0, days).filter(id => {
@@ -989,7 +1036,7 @@ async function relaySubmit(api, context, me, payload, now) {
   if (now < relayStartOf(id) - 3600000) throw new Error("The relay has not started");
   if (now > endOf(id) + LATE_MINUTES * 60000) throw new Error("Too late to hand in");
   const seconds = Math.max(1, Math.min(86400, Math.round(Number(payload.seconds) || 0)));
-  const name = String(payload.name || "Runner").substring(0, MAX_NAME);
+  const name = String(payload.name || "Runner").replace(/[<>\n\r\t]/g, "").trim().substring(0, MAX_NAME) || "Runner";
   const { board } = await updateBoard(api, context, id, b => {
     const e = b.entries[me];
     if (e && e.state === "done") return { unchanged: true };   // the first time counts

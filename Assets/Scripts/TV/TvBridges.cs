@@ -309,24 +309,18 @@ public static class TvBridges
 
     // ---- A forest map ----
 
-    static readonly ConditionalWeakTable<WorldLayer, List<Span>> forest = new ConditionalWeakTable<WorldLayer, List<Span>>();
+    static readonly ConditionalWeakTable<WorldLayer, Lazy<List<Span>>> forest = new ConditionalWeakTable<WorldLayer, Lazy<List<Span>>>();
 
+    // Found once for the map: the first piece works it out and the others wait for it (before, every building thread
+    // worked out the same bridges at the same time)
     public static List<Span> Forest(WorldLayer layer)
     {
         if (layer == null) return new List<Span>();
-        lock (forest)
+        return forest.GetValue(layer, l => new Lazy<List<Span>>(() =>
         {
-            if (forest.TryGetValue(layer, out List<Span> had)) return had;
-        }
-        List<Span> made;
-        try { made = MakeForest(layer); }
-        catch (Exception) { made = new List<Span>(); }
-        lock (forest)
-        {
-            if (forest.TryGetValue(layer, out List<Span> had)) return had;
-            forest.Add(layer, made);
-        }
-        return made;
+            try { return MakeForest(l); }
+            catch (Exception) { return new List<Span>(); }
+        })).Value;
     }
 
     static float PathWidth(WorldLineKind k)
@@ -375,19 +369,53 @@ public static class TvBridges
         // Where a path crosses a stream: a footbridge from bank to bank
         foreach (Span s in spans) known.Add(s.xy);
         var crossings = new List<Span>();
+        // (the streams picked out once: going through every line of the map for every path took three seconds on Fossum,
+        // with every other piece of the world waiting, 2026-12-23)
+        var streams = new List<WorldLine>();
+        var streamBoxes = new List<float[]>();      // round every Stretch sides of each: min e, min n, max e, max n
+        const int Stretch = 8;
+        foreach (WorldLine s in layer.lines)
+        {
+            if (s.kind != WorldLineKind.Stream && s.kind != WorldLineKind.SmallStream) continue;
+            streams.Add(s);
+            int sides = s.xy.Length / 2 - 1;
+            var boxes = new float[Math.Max(0, (sides + Stretch - 1) / Stretch) * 4];
+            for (int b = 0; b * 4 < boxes.Length; b++)
+            {
+                float e0 = float.MaxValue, n0 = float.MaxValue, e1 = float.MinValue, n1 = float.MinValue;
+                for (int c = b * Stretch; c <= Math.Min(sides, (b + 1) * Stretch); c++)
+                {
+                    e0 = Math.Min(e0, s.xy[2 * c]); e1 = Math.Max(e1, s.xy[2 * c]);
+                    n0 = Math.Min(n0, s.xy[2 * c + 1]); n1 = Math.Max(n1, s.xy[2 * c + 1]);
+                }
+                boxes[4 * b] = e0 - 0.1f; boxes[4 * b + 1] = n0 - 0.1f; boxes[4 * b + 2] = e1 + 0.1f; boxes[4 * b + 3] = n1 + 0.1f;
+            }
+            streamBoxes.Add(boxes);
+        }
         for (int p = 0; p < paths.Count; p++)
         {
             WorldLine pl = lineOf[p];
-            foreach (WorldLine s in layer.lines)
+            for (int si = 0; si < streams.Count; si++)
             {
-                if (s.kind != WorldLineKind.Stream && s.kind != WorldLineKind.SmallStream) continue;
+                WorldLine s = streams[si];
+                float[] boxes = streamBoxes[si];
                 if (s.maxE < pl.minE || s.minE > pl.maxE || s.maxN < pl.minN || s.minN > pl.maxN) continue;
                 float halfLen = s.kind == WorldLineKind.Stream ? 2.8f : 1.8f;
                 for (int i = 0; i + 3 < pl.xy.Length; i += 2)
                 {
                     float ax = pl.xy[i], az = pl.xy[i + 1], bx = pl.xy[i + 2], bz = pl.xy[i + 3];
+                    if (Math.Max(ax, bx) < s.minE - 0.1f || Math.Min(ax, bx) > s.maxE + 0.1f || Math.Max(az, bz) < s.minN - 0.1f || Math.Min(az, bz) > s.maxN + 0.1f) continue;
                     for (int j = 0; j + 3 < s.xy.Length; j += 2)
                     {
+                        if ((j / 2) % Stretch == 0)
+                        {
+                            int b = j / 2 / Stretch * 4;
+                            if (Math.Max(ax, bx) < boxes[b] || Math.Min(ax, bx) > boxes[b + 2] || Math.Max(az, bz) < boxes[b + 1] || Math.Min(az, bz) > boxes[b + 3])
+                            {
+                                j += (Stretch - 1) * 2;
+                                continue;
+                            }
+                        }
                         if (!Cross(ax, az, bx, bz, s.xy[j], s.xy[j + 1], s.xy[j + 2], s.xy[j + 3], out float px, out float pz)) continue;
                         if (Near(known, px, pz, 5f) || NearSpans(crossings, px, pz, 5f)) continue;
                         float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));

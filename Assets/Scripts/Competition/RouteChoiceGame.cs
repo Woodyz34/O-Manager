@@ -215,6 +215,10 @@ public class RouteChoiceView : MonoBehaviour
     int right;
     bool failed;
     float answeredAt;
+    static int enterFrame = -10;
+
+    // Enter goes on to the next leg or back to the table right now, so it does not open the chat
+    public static bool UsesEnter => enterFrame <= Time.frameCount && Time.frameCount - enterFrame <= 1;
     int[] picks;       // per leg: the route picked, -1 time ran out, -2 no question
     Page page;
     bool paid;
@@ -291,7 +295,9 @@ public class RouteChoiceView : MonoBehaviour
         FineGround.Load(CourseLoader.LoadedMap, grid, manager.cellSize / MapDefinition.WorldUnitsPerMeter);
         Task.Run(() =>
         {
-            generator.Fine = FineGround.Build(grid);
+            // (the 10 m grid still gives questions if the 2 m ground can not be made; the game used to wait for ever)
+            try { generator.Fine = FineGround.Build(grid); }
+            catch (System.Exception e) { Debug.LogException(e); }
             for (int k = 1; k < target.Length; k++)
             {
                 RouteChoiceLeg made;
@@ -391,6 +397,9 @@ public class RouteChoiceView : MonoBehaviour
         ClearBody();
         if (heading != null) heading.text = "Route choice game";
         if (info != null) info.text = message;
+        // The others do not wait for this player, so they get their prize money
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (local != null && local.Object != null && local.Object.IsValid) local.choiceDone = true;
         ShowBackButton();
     }
 
@@ -424,7 +433,10 @@ public class RouteChoiceView : MonoBehaviour
     {
         if (failed) return;
         ApplyPeek();
-        bool keysOpen = EscMenu.IsOpen; // while the Esc menu is open (keys being changed), key presses do not answer
+        // While the Esc menu is open (keys being changed) or the player writes in the chat, key presses do not answer
+        // (a "1" in a message used to pick the blue route, and any letter went on to the next leg)
+        bool keysOpen = EscMenu.IsOpen || LobbyChat.HasKeyboard;
+        if (step == Step.Answered || (step == Step.Done && legShown > 0)) enterFrame = Time.frameCount;
         switch (step)
         {
             case Step.Loading:
@@ -465,12 +477,13 @@ public class RouteChoiceView : MonoBehaviour
                     // Backspace back to the table (other keys do nothing, so a stray key does not throw you out)
                     if (KeyBinds.Down(KeyBinds.Act.PreviousLeg) || Input.GetKeyDown(KeyCode.UpArrow)) StepLeg(-1);
                     else if (KeyBinds.Down(KeyBinds.Act.NextLeg) || Input.GetKeyDown(KeyCode.DownArrow)) StepLeg(1);
-                    else if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Backspace)) ShowOverlay(Page.Legs);
+                    else if (!keysOpen && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Backspace))) ShowOverlay(Page.Legs);
                     break;
                 }
                 if (Time.unscaledTime > nextRefresh)
                 {
                     nextRefresh = Time.unscaledTime + 0.5f;
+                    RefreshOverlayButtons();   // the host may have left, and this player be the host now
                     if (overlay == null || !overlay.activeSelf) ReadStandings();
                     else if (page == Page.Legs) FillTable();
                     else if (!paid) FillMoney();

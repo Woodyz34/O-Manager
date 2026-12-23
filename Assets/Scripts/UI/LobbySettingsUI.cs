@@ -38,16 +38,31 @@ public class LobbySettingsUI : MonoBehaviour
     static void ResetRemembered()
     {
         remembered = ExtraMode.None;
+        ForgetSeen(null);
     }
 
     // Imposter: one random player becomes the imposter when the game starts
     public bool imposterEnabled => (modes & ExtraMode.Imposter) != 0;
 
-    string seenMode;
-    string seenMap;
-    ExtraMode seenModes;
-    int seenTasksOff;
-    bool hasSeenHostSettings;
+    // What the host has picked, as last seen by a guest. Kept while racing (the lobby page is made again after every
+    // race), so a guest who takes over from a host who left during the race still keeps the old host's choices.
+    static string seenMode;
+    static string seenMap;
+    static ExtraMode seenModes;
+    static int seenTasksOff;
+    static bool hasSeenHostSettings;
+    static string seenLobby;   // the lobby they belong to
+
+    static void ForgetSeen(string lobbyName)
+    {
+        seenMode = null;
+        seenMap = null;
+        seenModes = ExtraMode.None;
+        seenTasksOff = 0;
+        hasSeenHostSettings = false;
+        seenLobby = lobbyName;
+    }
+
     bool wasHost;
     float nextRefresh;
 
@@ -166,6 +181,8 @@ public class LobbySettingsUI : MonoBehaviour
         }
 
         PublishCloudId(local);
+        string lobbyName = local.Runner.SessionInfo.IsValid ? local.Runner.SessionInfo.Name : "";
+        if (seenLobby != lobbyName) ForgetSeen(lobbyName);
 
         if (host)
         {
@@ -177,6 +194,7 @@ public class LobbySettingsUI : MonoBehaviour
                 if (CourseLibrary.Current != null) mapHandler.Select(CourseLibrary.Current);
                 modes = seenModes;
                 SecretTasks.HostOff = seenTasksOff;
+                hasSeenHostSettings = false;   // taken over once; from now on this host's own choices count
             }
 
             // A course on the old host's private map cannot be raced once that host has left
@@ -217,6 +235,7 @@ public class LobbySettingsUI : MonoBehaviour
             if (local.lobbyModes != (int)modes) local.lobbyModes = (int)modes;
             if (local.lobbyTasksOff != SecretTasks.HostOff) local.lobbyTasksOff = SecretTasks.HostOff;
 
+            MapWarmUp.Soon(mapHandler.course);
             Show(gameModeHandler.gameMode, modes, CourseTitle(mapHandler.course));
         }
         else
@@ -381,7 +400,11 @@ public class LobbySettingsUI : MonoBehaviour
             // A map that is not private (2026-11-19): ready once this computer has it. A map the host has just imported
             // reaches the others through the shared maps, which are looked for again while it is missing.
             MapDefinition have = MapDefinition.FindExact(course.mapId);
-            if (have != null && MapPackages.GridExists(have.gridName)) readyId = course.mapId;
+            if (have != null && MapPackages.GridExists(have.gridName))
+            {
+                readyId = course.mapId;
+                MapWarmUp.Soon(course);
+            }
             else
             {
                 SharedMaps.RefreshForLobby();

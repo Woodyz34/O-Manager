@@ -58,3 +58,11 @@ __pycache__/
 /Assets/StreamingAssets/MapPictures/
 /Assets/StreamingAssets/MapPictures.meta
 /Assets/StreamingAssets.meta
+
+# The maps' files pressed for the game, made from MapPackages/ by Build release (MapPackCache); never in git
+/Assets/StreamingAssets/MapPackages/
+/Assets/StreamingAssets/MapPackages.meta
+
+# The names of the pictures on the runner cards, written by every build (CardPictureList); never in git
+/Assets/Resources/CardPictures.txt
+/Assets/Resources/CardPictures.txt.meta

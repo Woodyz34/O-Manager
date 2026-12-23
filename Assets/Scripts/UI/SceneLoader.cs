@@ -13,11 +13,12 @@ using UnityEngine.UI;
 // course builder, which has no loading page of its own, can use it too.
 public class SceneLoader : MonoBehaviour
 {
-    const float MinimumShown = 0.6f;    // seconds, so the page does not just flash by
+    const float MinimumShown = 0.35f;   // seconds, so the page does not just flash by
 
     static GameObject cachedPage;
     static SceneLoader runner;      // on its own object that is always active (the page is hidden between uses)
     static bool loading;
+    static bool leaving;            // on the way out of a session (a second press on the button does nothing)
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
@@ -25,6 +26,8 @@ public class SceneLoader : MonoBehaviour
         cachedPage = null;
         runner = null;
         loading = false;
+        leaving = false;
+        hurrying = false;
         SceneManager.sceneLoaded -= RememberPage;
         SceneManager.sceneLoaded += RememberPage;
     }
@@ -80,6 +83,8 @@ public class SceneLoader : MonoBehaviour
     // are cleared a few thousand a frame so the page keeps moving, and the new scene loads in the background.
     public static void LeaveSession(NetworkRunner runner, string scene, string message = "Leaving")
     {
+        if (leaving) return;
+        leaving = true;
         loading = true;
         Runner().StartCoroutine(Leave(runner, scene, message));
     }
@@ -116,6 +121,7 @@ public class SceneLoader : MonoBehaviour
 
         yield return ClearActiveScene(ui);
         yield return runner.Run(page, scene, message, LoadSceneMode.Single, null);
+        leaving = false;
     }
 
     // Switches the open scene off and destroys it a few thousand objects a frame, so the loading page keeps turning
@@ -163,6 +169,32 @@ public class SceneLoader : MonoBehaviour
         }
         yield return null;
     }
+
+    // How much of each frame Unity may spend on putting loaded things in place. The loading thread works in the
+    // background, and the frames that draw the page must not starve, so the ring keeps turning while the scene loads
+    // (2026-11-23). It was Low, 2 ms a frame, so half a second of work took four seconds of waiting. Now 10 ms a frame
+    // behind a loading page (2026-12-23), which still leaves time to draw the page 60 times a second, and pictures go
+    // to the graphics card 6 ms a frame instead of 2. As before once the page is gone.
+    public static void HurryLoading(bool on)
+    {
+        if (on == hurrying) return;
+        hurrying = on;
+        if (on)
+        {
+            usualPriority = Application.backgroundLoadingPriority;
+            usualUpload = QualitySettings.asyncUploadTimeSlice;
+            Application.backgroundLoadingPriority = ThreadPriority.Normal;
+            QualitySettings.asyncUploadTimeSlice = Mathf.Max(usualUpload, 6);
+        }
+        else
+        {
+            Application.backgroundLoadingPriority = usualPriority;
+            QualitySettings.asyncUploadTimeSlice = usualUpload;
+        }
+    }
+    static bool hurrying;
+    static ThreadPriority usualPriority;
+    static int usualUpload;
 
     // The loading page over a network scene change (Fusion loads the scene itself; Spawner calls these)
     public static void ShowBusy(string message)
@@ -215,10 +247,7 @@ public class SceneLoader : MonoBehaviour
         float shownAt = Time.unscaledTime;
         yield return null;   // let the page draw before the loading starts
 
-        // Let the loading thread work in the background without starving the frames that draw the page, so the
-        // spinner keeps turning while the scene loads (2026-11-23)
-        ThreadPriority before = Application.backgroundLoadingPriority;
-        Application.backgroundLoadingPriority = ThreadPriority.Low;
+        HurryLoading(true);
         AsyncOperation operation = SceneManager.LoadSceneAsync(scene, mode);
         operation.allowSceneActivation = false;
         while (operation.progress < 0.9f)
@@ -233,7 +262,7 @@ public class SceneLoader : MonoBehaviour
         }
         operation.allowSceneActivation = true;
         while (!operation.isDone) yield return null;
-        Application.backgroundLoadingPriority = before;
+        HurryLoading(false);
         if (slider != null) slider.value = 1f;
         yield return null;   // one frame for the new scene's Start methods
         if (page != null) page.SetActive(false);

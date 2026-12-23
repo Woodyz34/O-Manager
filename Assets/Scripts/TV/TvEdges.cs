@@ -54,30 +54,16 @@ public class TvEdges
     static TvEdges Read(byte[] json)
     {
         var e = new TvEdges();
-        string s = System.Text.Encoding.UTF8.GetString(json);
-        int at = 0;
-        while (true)
+        MapFeatures features = MapFeatures.Of(json);
+        var edge = new bool[features.LayerCount];
+        for (int i = 0; i < edge.Length; i++) edge[i] = IsEdge(features.LayerName(i));
+        for (int f = 0; f < features.Count; f++)
         {
-            int layerAt = s.IndexOf("\"Layer\"", at, StringComparison.Ordinal);
-            if (layerAt < 0) break;
-            int q0 = s.IndexOf('"', s.IndexOf(':', layerAt) + 1);
-            int q1 = q0 < 0 ? -1 : s.IndexOf('"', q0 + 1);
-            if (q1 < 0) break;
-            string name = s.Substring(q0 + 1, q1 - q0 - 1);
-            int coords = s.IndexOf("\"coordinates\"", q1, StringComparison.Ordinal);
-            if (coords < 0) break;
-            int open = s.IndexOf('[', coords);
-            int next = s.IndexOf("\"Layer\"", q1, StringComparison.Ordinal);
-            at = open + 1;
-            if (open < 0) break;
-            if (next >= 0 && open > next) continue;
-            if (!IsEdge(name)) { at = next < 0 ? s.Length : next; continue; }
-            List<List<float>> parts = TvTown.Parse(s, open, out int end);
-            at = end;
-            foreach (List<float> part in parts)
+            if (!edge[features.LayerIndex(f)]) continue;
+            for (int p = features.FirstPart(f); p < features.PartEnd(f); p++)
             {
-                if (part.Count < 4) continue;
-                float[] xy = part.ToArray();
+                float[] xy = features.Floats(p);
+                if (xy.Length < 4) continue;
                 float a = float.MaxValue, b = float.MaxValue, c = float.MinValue, d = float.MinValue;
                 for (int i = 0; i + 1 < xy.Length; i += 2)
                 {

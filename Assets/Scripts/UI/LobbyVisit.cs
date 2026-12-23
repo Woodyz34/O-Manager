@@ -185,7 +185,12 @@ public static class LobbyVisit
         SceneLoader.LoadAdditive(visitScene, message, scene =>
         {
             loading = false;
-            if (!Active) return;   // the race started while loading
+            if (!Active)
+            {
+                // The race started while loading: the page must not be left lying on top of it
+                if (scene.IsValid() && scene.isLoaded) SceneManager.UnloadSceneAsync(scene);
+                return;
+            }
             if (!scene.IsValid() || !scene.isLoaded)
             {
                 Debug.LogWarning("Could not open " + visitScene + " from the lobby");

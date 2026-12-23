@@ -102,10 +102,7 @@ public static class TvWorldData
             if (File.Exists(root.Substring(MapPackages.FilePrefix.Length) + "world.bytes")) return true;
             return LocalSource(map, out _) != null;
         }
-        TextAsset asset = Resources.Load<TextAsset>(root + "world");
-        if (asset == null) return false;
-        Resources.UnloadAsset(asset);
-        return true;
+        return MapPackages.Exists(root + "world", ".bytes");
     }
 
     // Reads (or makes) the map's world data. Call on the main thread; the heavy part runs in the background.
@@ -142,11 +139,11 @@ public static class TvWorldData
         if (known)
         {
             // A forest-only read before: the town is still to be worked out
-            WorldLayer had = cached.layer;
+            Data had = cached;   // (cached can be emptied or changed while the town is made)
             TerrainLook now = (look ?? new TerrainLook()).Safe();
-            TvTown made = await Task.Run(() => TvTown.Make(had, linesJson, now));
-            cached.town = made;
-            return new Data { mapId = map.id, layer = had, heights = cached.heights, look = now, speeds = speeds, town = made };
+            TvTown made = await Task.Run(() => TvTown.Make(had.layer, linesJson, now));
+            had.town = made;
+            return new Data { mapId = map.id, layer = had.layer, heights = had.heights, look = now, speeds = speeds, town = made };
         }
         string source = world == null ? LocalSource(map, out _) : null;
         string folder = map.folder;
