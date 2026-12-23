@@ -120,6 +120,9 @@ public class RunThings
     {
         foreach (List<List<Matrix4x4>> level in lists)
             foreach (List<Matrix4x4> l in level) l.Clear();
+        // The lists are filled anew: from here on with the levels that have come since
+        foreach (var pair in next) ends[pair.Key] = pair.Value;
+        next.Clear();
     }
 
     int drawn;
@@ -175,6 +178,25 @@ public class RunThings
     readonly List<Vector3> sizes = new List<Vector3>();
     bool Small(int i) => sizes[i].y < SmallSize && sizes[i].z * 2f < SmallSize;
 
+    // The shapes whose plainer ones are still being made in the background: whole at every distance until then
+    readonly List<int> waiting = new List<int>();
+    readonly Dictionary<int, Vector2> next = new Dictionary<int, Vector2>();
+
+    // One a frame at most, so no frame makes many meshes
+    void TakeInPlainer()
+    {
+        for (int w = 0; w < waiting.Count; w++)
+        {
+            int i = waiting[w];
+            if (!TvWorldBuilder.CopyPlain(i, out TvShape plain, out TvShape far)) continue;
+            waiting.RemoveAt(w);
+            if (plain != null) meshes[1][i] = Make(plain, "Thing " + i + " plainer");
+            if (far != null) meshes[2][i] = Make(far, "Thing " + i + " far");
+            next[i] = new Vector2(plain != null ? PlainFrom : far != null ? FarFrom : Never, far != null ? FarFrom : Never);
+            return;
+        }
+    }
+
     static float Square(float v) => v > 0f ? v * v : 0f;
     const float Never = 1e6f;
     // For each shape: how far out it is drawn whole, and how far plainer (Never: no plainer one after that)
@@ -188,11 +210,8 @@ public class RunThings
         TvShape shape = TvWorldBuilder.CopyShape(i);
         if (shape == null) return null;
         Mesh mesh = meshes[0][i] = Make(shape, "Thing " + i);
-        TvShape plain = TvWorldBuilder.CopyPlain(i, 0), far = TvWorldBuilder.CopyPlain(i, 1);
-        if (plain != null) meshes[1][i] = Make(plain, "Thing " + i + " plainer");
-        if (far != null) meshes[2][i] = Make(far, "Thing " + i + " far");
-        float plainTo = far != null ? FarFrom : Never;
-        ends[i] = new Vector2(plain != null ? PlainFrom : plainTo, plainTo);
+        ends[i] = new Vector2(Never, Never);
+        waiting.Add(i);
         Bounds b = mesh.bounds;
         float wideX = Mathf.Max(Mathf.Abs(b.min.x), Mathf.Abs(b.max.x)), wideZ = Mathf.Max(Mathf.Abs(b.min.z), Mathf.Abs(b.max.z));
         sizes[i] = new Vector3(Mathf.Min(0f, b.min.y), b.max.y, Mathf.Sqrt(wideX * wideX + wideZ * wideZ));
@@ -223,6 +242,7 @@ public class RunThings
     // reach: where the things end (they fade out over band metres before that)
     public void Draw(Bounds around, float reach, float band)
     {
+        TakeInPlainer();
         if (shadowMaterial == null) shadowMaterial = new Material(source) { name = "Town things shadows", enableInstancing = true };
         if (stretchReach != reach)
         {
