@@ -272,6 +272,7 @@ public partial class RunSession : MonoBehaviour
         handMap = RunMap.Create(player, mapDef, points, mainMask);
         handMap.transform.SetParent(transform, true);
         EnsureListener();
+        RunAmbience.Create(transform, world, data.layer);
         // The loading page goes only after the runner's eyes and the hand map have drawn a few frames behind it: the
         // first of them read the map picture and stopped for up to half a second (2026-11-26, Anders on Fossum)
         for (int i = 0; i < 3; i++)
