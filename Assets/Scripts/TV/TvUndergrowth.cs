@@ -329,34 +329,25 @@ public class TvUndergrowth
     }
 
     // Ferns: fronds arching out from the middle (rise 0.9) or, for bracken, held out nearly level on a stalk (stalk > 0)
-    public static TvShape Fern(int seed, bool full, int fronds, float length, float wide, float rise, float stalk, string low, string high)
+    public static TvShape Fern(int seed, bool full, int fronds, float length, float wide, float rise, float stalk, string stem)
     {
         var p = new TvUndergrowth(seed, full, length, length * 0.7f + stalk);
         TvRandom r = p.r;
-        TvColor c0 = Hex(low), c1 = Hex(high);
+        TvColor c0 = Hex(stem);
         float az0 = r.Range(0f, 6.283f);
-        int pairs = full ? 13 : 6;
         for (int i = 0; i < fronds; i++)
         {
             float az = az0 + i * 6.283f / fronds + r.Range(-0.3f, 0.3f), ca = Cos(az), sa = Sin(az), len = length * r.Range(0.75f, 1.1f);
-            float x = ca * 0.03f, z = sa * 0.03f, y = 0f, a = rise * r.Range(0.85f, 1.1f), step = len / pairs;
+            float x = ca * 0.03f, z = sa * 0.03f, y = -0.02f;
             if (stalk > 0f)
             {
                 float st = stalk * r.Range(0.8f, 1.1f);
                 p.Blade(x, -Root, z, az, 0.25f, st + Root, 0.014f, 0.1f, 1, c0.Shade(0.5f), c0, az + 1.57f);
                 x += ca * 0.3f * st; z += sa * 0.3f * st; y = st * 0.95f;
             }
-            else p.Blade(0f, -Root, 0f, az, 1.5708f - a, len * 0.8f, 0.01f, 0.8f, full ? 3 : 2, c0.Shade(0.45f), c0.Shade(0.9f), az + 1.57f);
-            TvColor hi = c0.Lerp(c1, r.Range(0.4f, 1f));
-            for (int k = 0; k < pairs; k++)
-            {
-                float f = (k + 0.6f) / pairs, w = wide * Sin(3.1416f * Math.Min(1f, 0.16f + 0.86f * (float)Math.Pow(f, 0.75f))) * r.Range(0.9f, 1.08f) + 0.012f;
-                x += ca * Cos(a) * step; z += sa * Cos(a) * step; y += Sin(a) * step;
-                a -= 1.15f * rise / pairs;
-                TvColor c = hi.Shade((0.6f + 0.42f * f) * r.Range(0.92f, 1.06f));
-                for (int side = -1; side <= 1; side += 2)
-                    p.Leaf(x, y, z, -sa * side + ca * 0.35f, 0.08f - 0.25f * f, ca * side + sa * 0.35f, w, Math.Max(0.02f, step * (full ? 1.25f : 1.15f)), 0.15f, c.Shade(0.8f), c);
-            }
+            float lit = r.Range(0.68f, 0.88f), warm = r.Range(0.96f, 1.08f);
+            p.b.Frond(x, y, z, az, len, wide * len / length, rise * r.Range(0.85f, 1.1f), full ? 5 : 3, stalk > 0f ? TvAtlas.Bracken : TvAtlas.Fern,
+                      new TvColor((byte)(140f * lit * warm), (byte)(140f * lit), (byte)(140f * lit)), new TvColor((byte)(255f * lit * warm), (byte)(255f * lit), (byte)(215f * lit)));
         }
         return p.b.Done();
     }

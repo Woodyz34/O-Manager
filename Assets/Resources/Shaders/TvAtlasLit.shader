@@ -459,8 +459,12 @@ Shader "O-Manager/TvAtlasLit"
                 // The moss as dark and as green as the ground's round the stone (2026-12-22: it shone like paint), browner
                 // and yellower in patches, in small tufts with shade between them
                 // (2026-12-23: the shoots from the forest floor's own picture of moss, laid from above and from the side)
-                float side = smoothstep(0.62, 0.38, wn.y);
-                float2 su = float2((wp.x + wp.z) * 0.44, wp.y * 0.62), sx = float2((dpx.x + dpx.z) * 0.44, dpx.y * 0.62), sy = float2((dpy.x + dpy.z) * 0.44, dpy.y * 0.62);
+                // (by how the face itself lies: a cliff's edges have normals bent upwards, 2026-12-23)
+                float3 lie = abs(cross(dpx, dpy));
+                float side = smoothstep(0.62, 0.38, lie.y / max(length(lie), 1e-12));
+                // (along the face it lies on: x + z stood still on a face turned 45 degrees, and the moss ran down it in stripes)
+                bool alongZ = lie.x > lie.z;
+                float2 su = float2((alongZ ? wp.z : wp.x) * 0.62, wp.y * 0.62), sx = float2((alongZ ? dpx.z : dpx.x) * 0.62, dpx.y * 0.62), sy = float2((alongZ ? dpy.z : dpy.x) * 0.62, dpy.y * 0.62);
                 float shoots = lerp(tex2Dgrad(_FloorTex, wp.xz * 0.62, dpx.xz * 0.62, dpy.xz * 0.62).a, tex2Dgrad(_FloorTex, su, sx, sy).a, side) * 2.2;
                 float3 mc = lerp(float3(0.070, 0.108, 0.014), float3(0.150, 0.185, 0.032), smoothstep(0.3, 0.75, TvNoise(wp * 1.9 + 30.0)));
                 float tufts = TvNoiseAA(wp * 17.0 + 3.0, fw * 17.0) * 0.4 + TvNoiseAA(wp * 47.0, fw * 47.0) * 0.6;

@@ -851,9 +851,9 @@ def fern():
     main = curve((0, 0, 0), (0.0, 1, 0), L * 0.97, 24, 0.02, (0.12, 0, 0))
     m.tube(main, 0.004, 0.0012, rgb('#7d8a3c'))
     B, D, N, S = [], [], [], []
-    for i in range(24):
-        t = 0.15 + 0.83 * (i / 23) ** 0.9
-        k0 = (t - 0.15) / 0.85
+    for i in range(19):
+        t = 0.13 + 0.85 * (i / 18) ** 0.86
+        k0 = max(0.0, (t - 0.13) / 0.85)
         w = 0.27 * min(1.0, 0.55 + 2.2 * k0) * (1 - k0) ** 0.75 + 0.012      # widest a quarter up, then a long point
         p, d = along(main, t)
         for s in (-1, 1):
@@ -866,9 +866,9 @@ def fern():
                 q, dq = along(pin, (j + 0.6) / k)
                 for s2 in (-1, 1):
                     pe = np.array([-dq[1], dq[0], 0]) * s2
-                    B.append(q); D.append(pe + dq * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0185 * (1.1 - 0.85 * j / k) * min(1, 0.4 + w / 0.18))
+                    B.append(q); D.append(pe + dq * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0205 * (1.0 - 0.62 * (j / k) ** 1.5) * min(1, 0.4 + w / 0.18))
     n = len(B); S = np.array(S)
-    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.55, shades('#3f6a1f', '#739c36', n, 0.1), profile='oval', teeth=0.16, steps=5, fold=0.1, curl=0.1)
+    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.6, shades('#365f1b', '#6f9836', n, 0.12), profile='oval', teeth=0.16, steps=5, fold=0.1, curl=0.1)
     c, a = picture(m, -0.26, 0.26, 0.0, 0.8)
     return finish(c, a, 1.2)
 
@@ -1308,31 +1308,27 @@ def bracken():
     m = Model()
     main = curve((0, 0, 0), (0.0, 1, 0), 0.97, 24, 0.015, (0.05, 0, 0))
     m.tube(main, 0.005, 0.0014, rgb('#8a8a44'))
+    # (side fronds with sky between them, each a row of long toothed leaflets: a fine mist of tiny ones became one big leaf
+    # a few metres off, 2026-12-23)
     B, D, N, S = [], [], [], []
-    for i in range(10):
-        k0 = i / 9
-        t = 0.22 + 0.76 * k0 ** 0.8
-        w = 0.47 * (1 - k0) ** 0.9 + 0.02
+    for i in range(11):
+        k0 = i / 10
+        t = 0.2 + 0.78 * k0 ** 0.8
+        w = 0.47 * (1 - k0) ** 0.85 + 0.025
         p, d = along(main, t)
         for s in (-1, 1):
-            a = 1.22 - 0.45 * k0
-            side = curve(p, (s * math.sin(a), math.cos(a), U(-0.1, 0.05)), w * U(0.93, 1.05), 12, 0.012, (0, 0.25, -0.15))
-            m.tube(side, 0.0022, 0.0007, rgb('#8a9648'), 3)
-            nn = max(3, int(w / 0.031))
+            a = 1.2 - 0.45 * k0
+            side = curve(p, (s * math.sin(a), math.cos(a), U(-0.1, 0.05)), w * U(0.9, 1.05), 12, 0.012, (0, 0.3, -0.15))
+            m.tube(side, 0.0024, 0.0007, rgb('#8a9648'), 3)
+            nn = max(5, int(w / 0.021))
             for j in range(nn):
                 kk = (j + 0.5) / nn
-                q, dq = along(side, 0.08 + 0.92 * kk)
-                lw = (0.105 * (1 - kk) ** 0.6 + 0.008) * min(1, 0.35 + w / 0.32)
+                q, dq = along(side, 0.05 + 0.95 * kk)
                 for s2 in (-1, 1):
-                    pe = np.array([-dq[1], dq[0], U(-0.1, 0.1)]) * s2 + dq * 0.45
-                    tw = curve(q, pe, lw, 5, 0.02)
-                    c = max(2, int(lw / 0.0115))
-                    for e in range(c):
-                        z, dz = along(tw, (e + 0.5) / c)
-                        for s3 in (-1, 1):
-                            B.append(z); D.append(np.array([-dz[1], dz[0], 0]) * s3 + dz * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0155 * (1.05 - 0.6 * e / c) * min(1, 0.55 + lw / 0.1))
+                    B.append(q); D.append(np.array([-dq[1], dq[0], U(-0.1, 0.1)]) * s2 + dq * 0.5)
+                    N.append((U(-0.25, 0.25), U(-0.1, 0.3), 1)); S.append((0.049 * (1 - kk) ** 0.55 + 0.008) * min(1, 0.35 + w / 0.3) * U(0.9, 1.08))
     n = len(B); S = np.array(S)
-    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.5, shades('#3f661f', '#6f9436', n, 0.1), profile='oval', steps=4, fold=0.12, curl=0.1)
+    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.36, shades('#486b22', '#7f9c3c', n, 0.12), profile='oval', teeth=0.25, steps=9, fold=0.15, curl=0.12)
     c, a = picture(m, -0.5, 0.5, 0.0, 1.0)
     return finish(c, a, 1.2)
 
