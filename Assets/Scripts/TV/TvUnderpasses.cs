@@ -130,23 +130,17 @@ public static class TvUnderpasses
     {
         var xy = new List<float>();
         if (json == null || json.Length == 0) return xy.ToArray();
-        string s = System.Text.Encoding.UTF8.GetString(json);
-        int at = 0;
-        while ((at = s.IndexOf("\"Layer\"", at, StringComparison.Ordinal)) >= 0)
+        MapFeatures features;
+        try { features = MapFeatures.Of(json); }
+        catch (FormatException) { return xy.ToArray(); }
+        var tunnel = new bool[features.LayerCount];
+        for (int i = 0; i < tunnel.Length; i++) tunnel[i] = PointTunnel(features.LayerName(i));
+        for (int f = 0; f < features.Count; f++)
         {
-            int next = s.IndexOf("\"Layer\"", at + 7, StringComparison.Ordinal);
-            if (next < 0) next = s.Length;
-            int q0 = s.IndexOf('"', s.IndexOf(':', at) + 1), q1 = q0 < 0 ? -1 : s.IndexOf('"', q0 + 1);
-            int open = s.IndexOf("\"coordinates\"", at, StringComparison.Ordinal);
-            if (open >= 0) open = s.IndexOf('[', open);
-            int close = open < 0 ? -1 : s.IndexOf(']', open);
-            at = next;
-            if (q1 < 0 || open < 0 || close < 0 || close > next || !PointTunnel(s.Substring(q0 + 1, q1 - q0 - 1))) continue;
-            string[] c = s.Substring(open + 1, close - open - 1).Split(',');
-            if (c.Length < 2) continue;
-            var inv = System.Globalization.CultureInfo.InvariantCulture;
-            if (float.TryParse(c[0].Trim(), System.Globalization.NumberStyles.Float, inv, out float e)
-                && float.TryParse(c[1].Trim(), System.Globalization.NumberStyles.Float, inv, out float n)) { xy.Add(e); xy.Add(n); }
+            if (!tunnel[features.LayerIndex(f)] || features.KindOf(f) != MapFeatures.Kind.Point || features.PartEnd(f) == features.FirstPart(f)) continue;
+            UnityEngine.Vector2 at = features.At(features.PartStart(features.FirstPart(f)));
+            xy.Add(at.x);
+            xy.Add(at.y);
         }
         return xy.ToArray();
     }
