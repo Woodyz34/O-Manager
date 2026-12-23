@@ -221,9 +221,12 @@
   stage.addEventListener("dblclick", function (e) { k > 1.01 ? reset(true) : zoomAt(2.5, e.clientX, e.clientY, true); });
 
   // Mouse drag, touch pan, pinch, swipe between pictures, tap outside to close
-  var pts = {}, start = null, moved = false, lastTap = 0;
+  // onStage: pressed beside the picture. Asked when the finger or button goes down: once the stage has captured the
+  // pointer every later event says the stage, so a click on the picture closed it and a double click never zoomed.
+  var pts = {}, start = null, moved = false, lastTap = 0, onStage = false;
   var list = function () { return Object.keys(pts).map(function (id) { return pts[id]; }); };
   stage.addEventListener("pointerdown", function (e) {
+    onStage = e.target === stage;
     stage.setPointerCapture(e.pointerId);
     pts[e.pointerId] = { x: e.clientX, y: e.clientY };
     var p = list();
@@ -259,8 +262,8 @@
     else if (!moved && e.pointerType !== "mouse") {
       var now = Date.now();                          // double tap = zoom, like on a phone photo
       if (now - lastTap < 300) { k > 1.01 ? reset(true) : zoomAt(2.5, e.clientX, e.clientY, true); lastTap = 0; }
-      else { lastTap = now; if (e.target === stage && k <= 1.01) setTimeout(function () { if (lastTap === now) closeViewer(); }, 310); }
-    } else if (!moved && e.target === stage && k <= 1.01) closeViewer();
+      else { lastTap = now; if (onStage && k <= 1.01) setTimeout(function () { if (lastTap === now) closeViewer(); }, 310); }
+    } else if (!moved && onStage && k <= 1.01) closeViewer();
     start = null;
   }
   stage.addEventListener("pointerup", up);

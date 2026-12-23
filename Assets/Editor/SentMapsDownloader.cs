@@ -124,8 +124,10 @@ public class SentMapsDownloader : EditorWindow
                 if (choice == 0)
                 {
                     string result = MapImportMenu.ImportSent(Path.Combine(DownloadRoot, m.player, m.SourceFile));
-                    if (!result.StartsWith("Failed")) result += "\n" + await RemoveFromCloud(m.player, m.prefix);
+                    bool failed = result.StartsWith("Failed");
+                    if (!failed) result += "\n" + await RemoveFromCloud(m.player, m.prefix, m.stamp);
                     results.Add(result);
+                    if (failed) continue;   // offered again next time, not forgotten
                 }
                 EditorPrefs.SetString(m.SeenKey, m.stamp);
             }
@@ -148,9 +150,9 @@ public class SentMapsDownloader : EditorWindow
 
     // Deletes a sent-in map's files (map-<id>-*) from Cloud Save once it is built into the game, so it is no longer
     // shared with the players. The downloaded copies in SentInMaps stay.
-    static async Task<string> RemoveFromCloud(string player, string prefix)
+    static async Task<string> RemoveFromCloud(string player, string prefix, string stamp = null)
     {
-        string problem = await DeleteFromCloud(player, prefix, null);
+        string problem = await DeleteFromCloud(player, prefix, stamp);
         return problem ?? "Removed from Unity Cloud: the map is no longer shared from there.";
     }
 

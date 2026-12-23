@@ -32,7 +32,10 @@ public class RunTrees
 
     readonly Mesh[] nearMeshes, farMeshes;
     readonly Mesh[] midMeshes;                  // the Medium quality's trees, same order; = nearMeshes on Low and Medium
-    readonly List<Matrix4x4>[] nearLists, farLists, midLists, midPlainLists;
+    readonly List<Matrix4x4>[] nearLists, farLists, midLists;
+    // The trees' shadows are drawn apart from the trees: the plainer trees close by, the far shapes further out, one shade
+    // of each (a shadow has no colour). A third of the triangles and an eighth of the calls (2026-12-23).
+    readonly List<Matrix4x4>[] shadowNear, shadowFar;
     readonly Material material;
     public Material impostorMaterial;           // null when the pictures could not be made: far shapes all the way out
     Texture2D impostorTexture;
@@ -76,7 +79,8 @@ public class RunTrees
         nearLists = Lists(nearMeshes.Length);
         farLists = Lists(farMeshes.Length);
         midLists = Lists(nearMeshes.Length);
-        midPlainLists = Lists(nearMeshes.Length);
+        shadowNear = Lists(nearCount);
+        shadowFar = Lists(farCount);
     }
 
     // Each shape's lowest and highest corner and how far out it reaches
@@ -434,8 +438,8 @@ public class RunTrees
         foreach (List<Matrix4x4> l in nearLists) l.Clear();
         foreach (List<Matrix4x4> l in farLists) l.Clear();
         foreach (List<Matrix4x4> l in midLists) l.Clear();
-        foreach (List<Matrix4x4> l in midPlainLists) l.Clear();
-        if (shadowLists != null) foreach (List<Matrix4x4> l in shadowLists) l.Clear();
+        foreach (List<Matrix4x4> l in shadowNear) l.Clear();
+        foreach (List<Matrix4x4> l in shadowFar) l.Clear();
     }
 
     // The reaches of the levels, in metres from the runner (RunWorld sets them for its quality)
@@ -469,22 +473,21 @@ public class RunTrees
     public float fullBand = 5f, nearBand = 12f;
     bool HasMid => midMeshes != nearMeshes;
 
-    List<Matrix4x4>[] shadowLists;
-
     // How many trees were drawn at each level in the last frame (for the RunPerf line)
     int countFull, countMid, countFar, countShadow;
-    public string Stats => "trees drawn: full " + countFull + ", plainer " + countMid + ", far " + countFar + ", shadows only " + countShadow;
+    public string Stats => "trees drawn: full " + countFull + ", plainer " + countMid + ", far " + countFar + ", shadows " + countShadow;
 
     // The lists hold a little while the runner moves on (RunView.Same), so each level starts and ends this much wider;
     // the shader counts from the runner's place in this very frame
     const float Ahead = 0.7f;
+    // From here out a tree's shadow is the far shape's
+    const float PlainShadow = 24f;
 
     // A piece's trees, each at the level its own distance from the runner (px, pz in the run world's space) gives.
     // farOnly: the whole piece is well past the near distance (no need to look at each tree's distance).
     public void Add(Set set, bool farOnly, float px, float pz, Matrix4x4 toWorld, bool moved, RunView view)
     {
         if (set == null) return;
-        if (shadowLists == null) shadowLists = Lists(nearMeshes.Length);
         Matrix4x4[] where = set.where;
         bool mid = HasMid;
         // Without a plainer level (Low, Medium) the trees go straight from the full shapes to the far ones
@@ -499,12 +502,13 @@ public class RunTrees
             if (!seen && farOnly) continue;
             float dx = x - px, dz = z - pz, d2 = dx * dx + dz * dz;
             int ni = set.near[t], fi = set.far[t];
-            if (!seen)
+            // A tree outside the picture can still throw its shadow into it
+            if (d2 < shadow2 && ni >= 0 && (seen || view.SeesShadow(x, low, high, z, wide)))
             {
-                // Outside the picture: only its shadow can show, when it is close and falls into the picture
-                if (d2 < shadow2 && ni >= 0 && view.SeesShadow(x, low, high, z, wide)) shadowLists[ni].Add(moved ? toWorld * where[t] : where[t]);
-                continue;
+                List<Matrix4x4> l = fi >= 0 && d2 > PlainShadow * PlainShadow ? shadowFar[fi / Shades] : shadowNear[ni / Shades];
+                l.Add(moved ? toWorld * where[t] : where[t]);
             }
+            if (!seen) continue;
             Matrix4x4 m = moved ? toWorld * where[t] : where[t];
             if (farOnly)
             {
@@ -516,10 +520,10 @@ public class RunTrees
                 if (mid)
                 {
                     if (d2 < full2) nearLists[ni].Add(m);
-                    if (d2 >= fullIn2) (d2 < shadow2 ? midLists : midPlainLists)[ni].Add(m);
+                    if (d2 >= fullIn2) midLists[ni].Add(m);
                 }
                 else if (d2 < straight2) nearLists[ni].Add(m);
-                else (d2 < shadow2 ? midLists : midPlainLists)[ni].Add(m);
+                else midLists[ni].Add(m);
             }
             if (d2 >= nearIn2 && fi >= 0 && FarKept(m.m03, m.m23, d2)) farLists[fi].Add(m);
         }
@@ -560,44 +564,39 @@ public class RunTrees
         farMat.SetVector(LodId, new Vector4(nearReach, nearBand, 0f, 1f));
         farMat.SetVector(FarThinId, new Vector4(farThinStart, farThinEnd, farThinShare, farThinShare > 0f && farThinShare < 1f ? 1f : 0f));
         Shader.SetGlobalVector(LodCenterId, new Vector4(around.center.x, around.center.z, 0f, 0f));
-        var full = new RenderParams(nearMat)
+        var plain = new RenderParams(nearMat)
         {
             worldBounds = around,
-            shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off,
+            shadowCastingMode = ShadowCastingMode.Off,
             receiveShadows = shadows,
             lightProbeUsage = LightProbeUsage.Off,
             reflectionProbeUsage = ReflectionProbeUsage.Off,
             motionVectorMode = MotionVectorGenerationMode.ForceNoMotion
         };
-        var plain = full;
-        plain.shadowCastingMode = ShadowCastingMode.Off;
-        countFull = DrawAll(full, nearMeshes, nearLists);       // the closest are always within the shadow distance
-        full.material = midMat;
+        countFull = DrawAll(plain, nearMeshes, nearLists);
         plain.material = midMat;
-        countMid = DrawAll(full, midMeshes, midLists) + DrawAll(plain, midMeshes, midPlainLists);
+        countMid = DrawAll(plain, midMeshes, midLists);
         plain.material = farMat;
         countFar = DrawAll(plain, farMeshes, farLists);
         countShadow = 0;
-        if (shadows && shadowLists != null)
-        {
-            var shadowOnly = full;
-            shadowOnly.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
-            shadowOnly.material = material;
-            countShadow = DrawAll(shadowOnly, midMeshes, shadowLists);
-        }
+        if (!shadows) return;
+        plain.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
+        plain.material = material;
+        countShadow = DrawAll(plain, midMeshes, shadowNear, Shades) + DrawAll(plain, farMeshes, shadowFar, Shades);
     }
 
-    static int DrawAll(RenderParams rp, Mesh[] meshes, List<Matrix4x4>[] lists)
+    // step: how many meshes there are for each list (the first of them is drawn)
+    static int DrawAll(RenderParams rp, Mesh[] meshes, List<Matrix4x4>[] lists, int step = 1)
     {
         const int Batch = 1023;
         int count = 0;
-        for (int i = 0; i < meshes.Length && i < lists.Length; i++)
+        for (int i = 0; i * step < meshes.Length && i < lists.Length; i++)
         {
             List<Matrix4x4> l = lists[i];
-            if (l.Count == 0 || meshes[i] == null) continue;
+            if (l.Count == 0 || meshes[i * step] == null) continue;
             count += l.Count;
             for (int start = 0; start < l.Count; start += Batch)
-                Graphics.RenderMeshInstanced(rp, meshes[i], 0, l, Math.Min(Batch, l.Count - start), start);
+                Graphics.RenderMeshInstanced(rp, meshes[i * step], 0, l, Math.Min(Batch, l.Count - start), start);
         }
         return count;
     }
