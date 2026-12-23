@@ -901,6 +901,7 @@ public class RouteChoiceGenerator
         // (and never closer than MinSpreadMeters: two ways a few metres apart, say both sides of a street, are the same choice)
         divergeCells = Mathf.Max(4f, Mathf.Max(straightMeters * DivergeShare, MinDivergeMeters) / cellMeters);
         spreadCells = Mathf.Max(3f, Mathf.Max(straightMeters * SpreadShare, MinSpreadMeters) / cellMeters);
+        bucketCells = spreadCells;
         // (a little narrower than the spread, so a point on the other side of a house is still tried)
         float corridorMeters = Mathf.Min(Mathf.Clamp(straightMeters * 0.07f, 2.5f * cellMeters, 60f), Mathf.Max(1.5f * cellMeters, spreadCells * cellMeters * 0.8f));
         int corridor = Mathf.Max(1, Mathf.RoundToInt(corridorMeters / cellMeters));
@@ -1852,6 +1853,9 @@ public class RouteChoiceGenerator
 
     float divergeCells;  // see DivergeShare, in cells, for the leg being worked out
     float spreadCells;   // see SpreadShare
+    // The leg's whole spread: a route's buckets are made once, also when it is first asked about while a pair's shorter
+    // spread is used (Different), and must be big enough for every later question
+    float bucketCells;
 
     // True when the two routes part properly somewhere (away from the controls): each has a stretch at least
     // divergeCells long that runs away from the other one and gets at least spreadCells from it. Sharing the rest of
@@ -1930,7 +1934,7 @@ public class RouteChoiceGenerator
         return false;
     }
 
-    // Squared distance from a cell to the nearest cell of a route, looked up in buckets as big as spreadCells
+    // Squared distance from a cell to the nearest cell of a route, looked up in buckets as big as bucketCells
     // (anything further than that is "far enough", float.MaxValue)
     class Buckets
     {
@@ -1964,7 +1968,7 @@ public class RouteChoiceGenerator
     {
         if (route != lastRoute)
         {
-            if (!bucketed.TryGetValue(route, out Buckets made)) bucketed[route] = made = BucketsOf(route, Mathf.Max(1, Mathf.CeilToInt(spreadCells)));
+            if (!bucketed.TryGetValue(route, out Buckets made)) bucketed[route] = made = BucketsOf(route, Mathf.Max(1, Mathf.CeilToInt(bucketCells)));
             lastRoute = route;
             lastBuckets = made;
         }
