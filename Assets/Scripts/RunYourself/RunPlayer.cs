@@ -215,7 +215,7 @@ public class RunPlayer : MonoBehaviour
                     if (drop > 0.6f)
                     {
                         Jolt += 1.4f;
-                        sounds.Land(ground.surface);
+                        sounds.Land(Heard);
                         if (speed > ForestSpeed * 0.7f && random.NextDouble() < 0.2 + 0.3 * fatigue)
                         {
                             Fall(0.9f);
@@ -457,7 +457,7 @@ public class RunPlayer : MonoBehaviour
             bool wasManual = manualJump;
             manualJump = false;
             Jolt += 0.7f;
-            sounds.Land(ground.surface);
+            sounds.Land(Heard);
             speed *= LandSpeed;
             landTimer = LandTime;
             // Landing is where a jump goes wrong: downhill, in rough ground and tired far more often. In the air
@@ -512,6 +512,11 @@ public class RunPlayer : MonoBehaviour
         sounds.Grunt();
     }
 
+    // What the feet sound like: a ditch splashes too, but not under a road, a path or a bridge
+    RunTerrain.Surface Heard =>
+        ground.ditch && !overTunnel && ground.surface != RunTerrain.Surface.Road && ground.surface != RunTerrain.Surface.Path
+        && ground.surface != RunTerrain.Surface.Paved ? RunTerrain.Surface.Water : ground.surface;
+
     void ShakeAndBreath(float dt)
     {
         float sf = Mathf.Clamp(speed / (ForestSpeed * 1.25f), 0f, 1.3f);
@@ -522,6 +527,7 @@ public class RunPlayer : MonoBehaviour
         Shake = Mathf.Lerp(Shake, target, 1f - Mathf.Exp(-dt * 6f));
         Jolt = Mathf.Max(0f, Jolt - dt * 3f);
 
+        sounds.Underfoot(Heard, !airborne && speed > 0.3f && !Fallen);
         // Steps: quicker the faster the runner goes
         if (!airborne && speed > 0.3f && !Fallen)
         {
@@ -531,7 +537,7 @@ public class RunPlayer : MonoBehaviour
             if (steps != lastStep)
             {
                 lastStep = steps;
-                sounds.Footstep(ground.surface, sf);
+                sounds.Footstep(Heard, sf);
             }
         }
 
