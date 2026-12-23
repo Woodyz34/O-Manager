@@ -612,8 +612,16 @@ public partial class TvWorldBuilder
             if (dry && random.Value() < 0.45f)
             {
                 float s = Rr(0.6f, 1.5f);
-                if (lichenShapes != null)
-                    litterMesh.Add(lichenShapes[(int)(random.Value() * lichenShapes.Length) % lichenShapes.Length], x, H(x, z) - 0.02f, z,
+                TvShape cushion = lichenShapes != null ? One(lichenShapes) : null;
+                // (in the run-yourself world as copies with the undergrowth, RunTufts: only those in the picture are drawn)
+                int copy = cushion != null && world.tuftRecords != null ? TuftIndex(cushion) : -1;
+                if (copy >= 0)
+                {
+                    float sx = (H(x + 0.4f, z) - H(x - 0.4f, z)) / 0.8f, sz = (H(x, z + 0.4f) - H(x, z - 0.4f)) / 0.8f;
+                    AddTuft(copy, x, H(x, z) - 0.02f, z, s * Rr(0.85f, 1.1f), Rr(0f, 6.283f), Rr(0.75f, 1f), Math.Max(-1f, Math.Min(1f, sx)), Math.Max(-1f, Math.Min(1f, sz)));
+                }
+                else if (cushion != null)
+                    litterMesh.Add(cushion, x, H(x, z) - 0.02f, z,
                                    s, s * Rr(0.7f, 1.2f), s * Rr(0.7f, 1.2f), Rr(0f, 6.283f), Rr(0.75f, 1f));
                 continue;
             }
@@ -665,6 +673,7 @@ public partial class TvWorldBuilder
             foreach (TvShape s in set) Put(s);
         foreach (TvShape s in new[] { f.dry, f.shortGrass, f.sedge, f.flowers, f.juniper }) Put(s);
         foreach (TvShape s in f.thicket) Put(s);
+        foreach (TvShape s in f.lichens) Put(s);
         TvShape[] shapes = list.ToArray();
         lock (tuftIndex)
             for (int i = 0; i < shapes.Length; i++) tuftIndex[shapes[i]] = i;
