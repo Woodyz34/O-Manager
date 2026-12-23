@@ -36,7 +36,8 @@ public struct V3
 public static class TvHuman
 {
     public const int Pelvis = 0, Spine = 1, Neck = 2, Head = 3, ThighL = 4, ThighR = 5, ShinL = 6, ShinR = 7, FootL = 8, FootR = 9,
-        UpperL = 10, UpperR = 11, ForeL = 12, ForeR = 13, HandL = 14, HandR = 15, BoneCount = 16;
+        UpperL = 10, UpperR = 11, ForeL = 12, ForeR = 13, HandL = 14, HandR = 15,
+        HalfL = 16, HalfR = 17, LowerL = 18, LowerR = 19, BoneCount = 20;   // half way over the shoulder, the upper arm by the elbow
 
     // The levels of detail: a runner close by (about 8 000 triangles), one of the town's people close by, somewhat
     // further off (2 000) and far away (600)
@@ -214,8 +215,42 @@ public static class TvHuman
                 f[ForeL + i] = Rolled(f[ForeL + i], roll * 0.45f);
                 f[HandL + i] = Rolled(f[HandL + i], roll);
             }
+            Arm(f, i);
         }
         return f;
+    }
+
+    // The skin and the sleeve over a shoulder: a bone that has turned half as far as the arm, so a lifted arm bends the
+    // cloth instead of pinching it, and the arm's turn about itself spread from the shoulder to the wrist
+    static void Arm(Frame[] f, int i)
+    {
+        Frame s = f[Spine];
+        V3 o = f[UpperL + i].o, down = s.y * -1f, fore = f[ForeL + i].y;
+        V3 dir = f[UpperL + i].y, to = (dir + s.x * (i == 0 ? -0.12f : 0.12f)).Normalized;
+        V3 half = (down + to).Normalized;
+        V3 hx = Arc(s.x, down, half), hz = Arc(s.z, down, half);
+        f[HalfL + i] = new Frame { o = o, x = hx, y = half, z = hz * -1f };
+        var u = new Frame { o = o, x = Arc(Arc(hx, half, to), to, dir), y = dir, z = Arc(Arc(hz, half, to), to, dir) * -1f };
+        // The elbow bends the way an elbow can: the forearm lies in front of the upper arm
+        V3 bend = V3.ProjectOnPlane(fore, dir);
+        float much = Math.Max(0f, Math.Min(1f, (bend.Length - 0.25f) / 0.4f));
+        much = much * much * (3f - 2f * much);
+        float turn = much > 0f ? (float)Math.Atan2(V3.Dot(bend, u.x), -V3.Dot(bend, u.z)) * much : 0f;
+        f[UpperL + i] = Rolled(u, turn * 0.35f);
+        Frame low = Rolled(u, turn);
+        low.o = f[ForeL + i].o;
+        f[LowerL + i] = low;
+        V3 x = Arc(low.x, dir, fore), z = Arc(low.z, dir, fore);
+        float twist = (float)Math.Atan2(V3.Dot(f[ForeL + i].x, z), V3.Dot(f[ForeL + i].x, x));
+        f[ForeL + i] = Rolled(new Frame { o = f[ForeL + i].o, x = x, y = fore, z = z }, twist * 0.5f);
+    }
+
+    // v turned the shortest way that brings the direction a to b
+    static V3 Arc(V3 v, V3 a, V3 b)
+    {
+        V3 w = V3.Cross(a, b);
+        float c = V3.Dot(a, b);
+        return v * c + V3.Cross(w, v) + w * (V3.Dot(w, v) / Math.Max(0.02f, 1f + c));
     }
 
     static Frame Rolled(Frame f, float a)
@@ -351,8 +386,12 @@ public static class TvHuman
     // The person's own face and build: every morph a little (or a lot) one way or the other, so no two are alike
     public static void Own(Look l, Random r)
     {
-        l.eyes = l.skin.r < 190 ? EyeColours[4] : EyeColours[r.Next(EyeColours.Length)];
-        if (l.skin.r < 212 && l.hair.r > 90) l.hair = l.hair.Lerp(TvColor.Hex("#1e1a18"), 0.8f);   // dark skin, dark hair
+        l.eyes = EyeColours[r.Next(EyeColours.Length)];
+        if (l.skin.r < 212)                                                 // darker skin: brown eyes and dark hair
+        {
+            l.eyes = EyeColours[3 + r.Next(2)];
+            if (l.hair.r > 90) l.hair = l.hair.Lerp(TvColor.Hex("#1e1a18"), 0.8f);
+        }
         l.face = new float[TvPeopleData.Morphs.Length];
         for (int i = 0; i < l.face.Length; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 0.95f;
         void Set(string name, float v) { int i = TvPeopleData.MorphIndex(name); if (i >= 0) l.face[i] = v; }

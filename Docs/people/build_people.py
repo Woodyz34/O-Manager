@@ -462,6 +462,38 @@ def shirt_cut(limit):
     return f
 
 
+def leg_cut(limit):
+    """Trousers cut to shorts: only the faces above limit along the thigh."""
+    def f(p, face):
+        if not hasattr(p, "avg"):
+            p.avg = p.verts(AVG)
+        c = p.avg[list(face)].mean(0)
+        s = ".L" if c[0] > 0 else ".R"
+        return along(AVG, "upperleg01" + s, "lowerleg01" + s, c[None])[0] < limit
+    return f
+
+
+def hem(piece, inner):
+    """The lower edge of shorts: level round each leg, and standing out from it a little."""
+    t = piece.src[piece.tri]
+    e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+    u, n = np.unique(e, axis=0, return_counts=True)
+    edge = np.unique(u[n == 1])
+
+    def f(body, V, P, N):
+        P = inner(body, V, P, N)
+        for s, m in ((".L", 1), (".R", -1)):
+            a, b = H.joint(V, "upperleg01" + s + "____head"), H.joint(V, "lowerleg01" + s + "____head")
+            mine = np.nonzero(P[:, 0] * m > 0)[0]
+            k = along(V, "upperleg01" + s, "lowerleg01" + s, P[mine])
+            i = np.isin(mine, edge) & (k > 0.35)
+            P[mine[i]] += (b - a) * (k[i].mean() - k[i])[:, None]
+            out = P[mine] - (a + (b - a) * np.clip(k, 0, 1)[:, None])
+            P[mine] += out * (0.10 * smooth(0.25, 0.65, k))[:, None]
+        return P
+    return f
+
+
 def arms(lo, hi):
     out = np.zeros(len(H.faces), bool)
     for s, m in ((".L", C[:, 0] > 1.5), (".R", C[:, 0] < -1.5)):
@@ -516,7 +548,7 @@ def under_sleeve(body, V, P, N):
     for s, m in ((".L", 1), (".R", -1)):
         i = np.nonzero(P[:, 0] * m > 1.0)[0]
         k[i] = smooth(0.72, 0.50, along(V, "upperarm01" + s, "lowerarm01" + s, P[i]))
-    return P - N * (0.11 * k)[:, None]
+    return P - N * (0.17 * k)[:, None]
 
 
 def push(amount):
@@ -556,7 +588,7 @@ def pieces():
         of_proxy("shirt", "shirt", "cloth", "outfit_male_casualsuit02", (1500, 420, 130), [1], prepare=hug(0.09, 0.25, 0.16, 0.05)),
         of_proxy("shirtshort", "shirt", "cloth", "outfit_male_casualsuit02", (1050, 310, 96), [1], shirt_cut(0.52), prepare=hug(0.12, 0.3, 0.16, 0.05)),
         of_proxy("tights", "tights", "cloth", "outfit_female_sportsuit01", (1100, 330, 110), [1], prepare=hug(0.05, 0.2, 0, 0.035)),
-        of_proxy("shorts", "shorts", "cloth", "outfit_female_casualsuit02", (620, 190, 60), [1]),
+        of_proxy("shorts", "shorts", "cloth", "outfit_male_casualsuit02", (620, 190, 60), [0], leg_cut(0.62), prepare=hug(0.12, 0.7, 0, 0.05)),
         of_proxy("jeans", "jeans", "cloth", "outfit_male_casualsuit02", (1100, 330, 110), [0], prepare=hug(0.10, 0.6, 0, 0.045)),
         of_proxy("tee", "tee", "cloth", "outfit_male_casualsuit06", (1100, 430, 96), [0], prepare=hug(0.28, 0.7, 0.34, 0.08)),
         of_proxy("buttoned", "buttoned", "cloth", "outfit_male_casualsuit03", (1700, 440, 130), [0], bodies=adult),
@@ -571,6 +603,9 @@ def pieces():
     for q in out:
         if q.name in ("tee", "jacket", "shorts", "jeans", "buttoned", "shirt", "shirtshort"):
             drop_lining(q)
+    for q in out:
+        if q.name == "shorts":
+            q.prepare = hem(q, q.prepare)
     out.append(skirt())
     out += [bib(k, next(p for p in out if p.name == "shirt")) for k in range(3)]
     for n, (p, bodies) in HAIR.items():
@@ -951,7 +986,7 @@ def eye_sheet(sheet):
     k = smooth(1.05, 0.95, r)
     mid = np.median(lum[(r > 0.5) & (r < 0.7)])
     on = np.clip(lum / mid, 0, 1.5) * 1.05                          # the person's iris colour, its rim and threads
-    white = big / 0.80 * 0.74
+    white = big / 0.80 * 0.60
     rgb = ((1 - k[..., None]) * white + (k * on)[..., None]) * shade[..., None] * NEUTRAL
     im = lambda a: np.asarray(Image.fromarray(a.astype(np.float32)).resize((sheet.w, sheet.h), Image.BOX))
     sheet.rgb = np.stack([im(rgb[..., c]) for c in range(3)], axis=-1).astype(np.float32)
