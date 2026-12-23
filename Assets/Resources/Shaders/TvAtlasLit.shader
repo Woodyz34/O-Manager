@@ -236,8 +236,11 @@ Shader "O-Manager/TvAtlasLit"
                 // (a card's own edge is u or v = 1, which frac turns into 0: a row of stems showed along the top of the cards)
                 if (TvIsPlant(tile))
                 {
-                    if (uv.x > -0.05 && uv.x < 1.05) f.x = saturate(uv.x);
-                    if (uv.y > -0.05 && uv.y < 1.05) f.y = saturate(uv.y);
+                    // (only a pixel past the edge: on a picture repeated along a branch more than that is the next one, and
+                    // showed as a band of stripes)
+                    float2 past = 0.5 + min(abs(duvx) + abs(duvy), 0.05);
+                    if (abs(uv.x - 0.5) < past.x) f.x = saturate(uv.x);
+                    if (abs(uv.y - 0.5) < past.y) f.y = saturate(uv.y);
                 }
                 float2 wide = max(abs(duvx) + abs(duvy), max(length(duvx), length(duvy)) * 0.3);
                 f = clamp(f, min(wide, 0.5), 1.0 - min(wide, 0.5));
@@ -279,6 +282,9 @@ Shader "O-Manager/TvAtlasLit"
             float2 duvx = ddx(IN.atlas.xy), duvy = ddy(IN.atlas.xy);
             float3 dpx = ddx(IN.worldPos), dpy = ddy(IN.worldPos);
             float fw = length(abs(dpx) + abs(dpy));
+            // A card close by seen so edge-on that its picture is squeezed twelve times showed as long green stripes: gone
+            // (2026-12-23)
+            if (IN.tvDepth < 30.0 && TvIsPlant(tile)) clip(abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 - max(dot(duvx, duvx), dot(duvy, duvy)));
             half4 tex = TvTile(tile, IN.atlas.xy, duvx, duvy);
             // Stones and cliffs never show the picture's repeat (2026-11-25, Anders: a pattern of black lines on the
             // cliffs; every part of every 3D object its own): the same picture at another scale and place is blended
