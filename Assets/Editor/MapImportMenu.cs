@@ -6,7 +6,7 @@ using UnityEngine;
 
 // Builds maps into the game from map files (OCAD .ocd, OpenOrienteering Mapper .omap/.xmap):
 //  - Import map file: reads a file, makes the grid, the map objects and the picture, and puts them in
-//    Assets/Resources/MapPackages/<id>/ with a MapDefinition in Resources/MapDefs.
+//    MapPackages/<id>/ beside Assets (the thumb in Resources/MapPackages/<id>/), with a MapDefinition in Resources/MapDefs.
 //  - Build imported maps into the game: does the same for the maps imported in the game on this computer
 //    (<persistent data>/Maps), for instance maps players have sent in.
 // The pictures are made at full resolution (up to 16384 pixels, the most Unity allows) and moved to

@@ -1,7 +1,7 @@
 import struct, json, numpy as np
 from PIL import Image
 Image.MAX_IMAGE_PIXELS=None
-PK='/home/user/o-manager/Assets/Resources/MapPackages/illern-2025/'
+PK='/home/user/o-manager/MapPackages/illern/'
 def grid():
     b=open(PK+'grid.bytes','rb').read()
     h=struct.unpack('<ii4ffii',b[:36]); minx,miny,maxx,maxy,cell,r,c=h[2:]
