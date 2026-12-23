@@ -34,7 +34,7 @@ public partial class TvWorldBuilder
     static readonly (Yard kind, int weight)[] OldYards = { (Yard.Stone, 40), (Yard.Open, 30), (Yard.Hedge, 15), (Yard.Bed, 15) };
 
     static readonly TvColor HedgeA = TvColor.Hex("#4a6636"), HedgeB = TvColor.Hex("#5c7540"), HedgeTop = TvColor.Hex("#6d8649"),
-        PicketWhite = TvColor.Hex("#f1efe8"), BrickPost = TvColor.Hex("#8a4a3a"), StoneA = TvColor.Hex("#9b958c"), StoneB = TvColor.Hex("#7e7a72"),
+        PicketWhite = TvColor.Hex("#f1efe8"), BrickPost = TvColor.Hex("#a5583f"), PillarCap = TvColor.Hex("#a7a39a"), StoneA = TvColor.Hex("#9b958c"), StoneB = TvColor.Hex("#7e7a72"),
         BlockA = TvColor.Hex("#a39a8c"), BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#4a382c"), YardGravel = TvColor.Hex("#8c8781"),
         PlankA = TvColor.Hex("#8a7a66"), PlankB = TvColor.Hex("#6e6152"), Edging = TvColor.Hex("#a8a59f");
     static readonly TvColor[] PicketColours = { TvColor.Hex("#7a352d"), TvColor.Hex("#3a4d42"), TvColor.Hex("#7d776c"), TvColor.Hex("#b5a47c") };
@@ -299,7 +299,14 @@ public partial class TvWorldBuilder
                 Back(0.1f, out float x0, out float z0, out float x1, out float z1);
                 const float Hgt = 0.95f;
                 // A post at the start of every stretch: brick pillars or wooden posts
-                if (kind == Yard.PicketBrick) YardBox(x0 - ux * 0.19f, z0 - uz * 0.19f, x0 + ux * 0.19f, z0 + uz * 0.19f, 0.38f, -0.2f, Hgt + 0.2f, BrickPost, BrickPost.Shade(1.1f));
+                if (kind == Yard.PicketBrick)
+                {
+                    // Laid brick under a cap of concrete (2026-12-24: plain red blocks)
+                    PaintOn(TvTownAtlas.Brick);
+                    YardBox(x0 - ux * 0.19f, z0 - uz * 0.19f, x0 + ux * 0.19f, z0 + uz * 0.19f, 0.38f, -0.2f, Hgt + 0.2f, BrickPost, BrickPost);
+                    PaintOff();
+                    YardBox(x0 - ux * 0.23f, z0 - uz * 0.23f, x0 + ux * 0.23f, z0 + uz * 0.23f, 0.46f, Hgt, 0.07f, PillarCap, PillarCap);
+                }
                 else YardBox(x0 - ux * 0.06f, z0 - uz * 0.06f, x0 + ux * 0.06f, z0 + uz * 0.06f, 0.12f, -0.2f, Hgt + 0.1f, col, col);
                 // Two rails, and the pickets
                 yardTo = yardNear;
