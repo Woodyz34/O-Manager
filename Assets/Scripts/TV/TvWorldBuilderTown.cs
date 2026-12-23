@@ -4225,7 +4225,7 @@ public partial class TvWorldBuilder
     // where the ground is, along the slope where the ground slopes, never far up in the air (2026-12-03, Anders: some
     // roofs were very high). Against a house it hangs from the house; standing free it rests on posts along its edges.
     // passage: a passage under a house (a deck of concrete, no posts)
-    void CanopyRoof(List<(float x, float z)> poly, TvColor roof, TvColor concrete, TvColor post, bool passage)
+    void CanopyRoof(List<(float x, float z)> poly, TvColor roof, TvColor concrete, TvColor post, bool passage, bool posts = true)
     {
         int n = poly.Count;
         if (n < 3) return;
@@ -4294,7 +4294,7 @@ public partial class TvWorldBuilder
             float nx = dz / len, nz = -dx / len;   // outward (the outline turns left)
             float ya = Roof(a.x, a.z), yb = Roof(b.x, b.z);
             Face(m, a.x, ya, a.z, b.x, yb, b.z, b.x, yb + thick, b.z, a.x, ya + thick, a.z, nx, 0f, nz, top.Shade(0.85f));
-            if (passage) continue;
+            if (passage || !posts) continue;
             // Posts along an edge that stands free (no house just outside it), at its ends and about every 4 m
             float ox = (a.x + b.x) / 2f + nx * 0.9f, oz = (a.z + b.z) / 2f + nz * 0.9f;
             if (Base(CellAt(ox, oz)) == WorldCell.Building) continue;
@@ -4349,27 +4349,76 @@ public partial class TvWorldBuilder
         // Room to run under the roof everywhere (2026-11-23, Anders: a long bicycle shelter's roof was below head height)
         float roofAt = Math.Max(2.9f, highest - lowest + 2.6f);
         // Houses on two sides: a passage under a house
-        int houses = 0;
+        int houses = 0, along0 = 0, across0 = 0;
         foreach (float s in new[] { -1f, 1f })
         {
             float x = cx - uz * s * (wid / 2f + 1.5f), z = cz + ux * s * (wid / 2f + 1.5f);
             float x2 = cx + ux * s * (len / 2f + 1.5f), z2 = cz + uz * s * (len / 2f + 1.5f);
-            if (Base(CellAt(x, z)) == WorldCell.Building) houses++;
-            if (Base(CellAt(x2, z2)) == WorldCell.Building) houses++;
+            if (Base(CellAt(x, z)) == WorldCell.Building) { houses++; across0++; }
+            if (Base(CellAt(x2, z2)) == WorldCell.Building) { houses++; along0++; }
         }
         var b = new TvShapeBuilder(random);
         float hl = len / 2f, hw = wid / 2f;
         int look = (int)(TvRandom.Hash((int)Math.Floor(MapE(cx)), (int)Math.Floor(MapN(cz))) * 97f);
+        // A roof in the corner of a house (a wall behind it and one beside it) is a roof over an entrance, hung on the
+        // walls; only between two houses facing each other is there a passage (2026-12-23: a green box hung on a wall)
+        if (houses >= 2 && along0 < 2 && across0 < 2)
+        {
+            var porch = new List<(float x, float z)>(pts);
+            if (porch.Count > 3 && Math.Abs(porch[0].x - porch[porch.Count - 1].x) < 0.6f && Math.Abs(porch[0].z - porch[porch.Count - 1].z) < 0.6f)
+                porch.RemoveAt(porch.Count - 1);
+            CanopyRoof(porch, Old ? TvColor.Hex("#b4663f") : TvColor.Hex("#6d7476"), TvColor.Hex("#b7b4ad"), Zinc, false, false);
+            return;
+        }
         if (houses >= 2)
         {
             TvColor wall = Old ? TvColor.Hex("#ece6d6") : TvCityShapes.Facades[look % TvCityShapes.Facades.Length];
             float top = Old ? 6.2f : 7.1f;
-            b.Box(-hl, 3.0f, -hw, hl, top, hw, wall);
-            b.Box(-hl, 2.92f, -hw, hl, 3.0f, hw, TvColor.Hex("#3e3a36"));
-            b.Box(-hl - 0.2f, top, -hw - 0.2f, hl + 0.2f, top + 0.35f, hw + 0.2f, Old ? TvColor.Hex("#b85a3a") : TvColor.Hex("#4e5254"));
+            // Walls with windows as on the houses beside it, a ceiling of planks over the passage and a tiled or sheet
+            // metal roof sloping both ways (2026-12-23; it was a box in one colour)
+            TvMesh pm = townBuiltMesh;
+            float y0 = lowest + 3.0f, y1 = lowest + top;
+            (float x, float z) At(float u, float v) => (cx + ux * u - uz * v, cz + uz * u + ux * v);
+            var corner = new[] { At(-hl, -hw), At(hl, -hw), At(hl, hw), At(-hl, hw) };
+            int skin = Old ? TvTownAtlas.Plaster : look % 3 == 0 ? TvTownAtlas.Boards : TvTownAtlas.Plaster;
+            for (int k = 0; k < 4; k++)
+            {
+                var p0 = corner[k]; var p1 = corner[(k + 1) % 4];
+                float dx = p1.x - p0.x, dz = p1.z - p0.z, wl = (float)Math.Sqrt(dx * dx + dz * dz);
+                var w = new Wall { ux = dx / wl, uz = dz / wl, nx = dz / wl, nz = -dx / wl, len = wl };
+                w.sg = new HouseSeg { ax = p0.x, az = p0.z, bx = p1.x, bz = p1.z };
+                int count = Math.Max(1, (int)(wl / 2.4f));
+                if (wl >= 1.8f)
+                    Panel(pm, w, 0f, wl, y0, y1, 0f, wall, TvTownAtlas.Panel(skin, Old ? TvTownAtlas.OldWindow : TvTownAtlas.TownWindow, Old ? TvTownAtlas.Brown : TvTownAtlas.White, look & 15),
+                          TvTownAtlas.Measure(wl / count, y1 - y0), 0f, count, 0f, 1f);
+                else { PaintOn(skin); WallQuad(pm, p0.x, p0.z, p1.x, p1.z, w.nx, w.nz, y0, y1, wall); PaintOff(); }
+                Ledge(pm, w, 0f, wl, y0 - 0.06f, y0 + 0.12f, 0.04f, wall.Lerp(new TvColor(255, 255, 255), 0.4f));
+            }
+            PaintOn(TvTownAtlas.Planks);
+            Face(pm, corner[0].x, y0, corner[0].z, corner[1].x, y0, corner[1].z, corner[2].x, y0, corner[2].z, corner[3].x, y0, corner[3].z, 0f, -1f, 0f, TvColor.Hex("#a08f76"));
+            // The roof: its ridge along the longer way, its ends closed with wall
+            bool along = len >= wid;
+            float half = along ? hw : hl, run = along ? hl : hw, rise = half * (Old ? 0.4f : 0.6f), eave = 0.25f, drop = rise / half * eave;
+            (float x, float z) R(float r, float q) => along ? At(r, q) : At(q, r);
+            TvColor tile = Old ? TvColor.Hex("#b85a3a") : look % 2 == 0 ? TvColor.Hex("#a4553c") : TvColor.Hex("#5a5e60");
+            foreach (float q in new[] { -1f, 1f })
+            {
+                var e0 = R(-run, q * (half + eave)); var e1 = R(run, q * (half + eave)); var r0 = R(-run, 0f); var r1 = R(run, 0f);
+                var o0 = R(0f, q); var c0 = R(0f, 0f);
+                float slope = rise / half, nl = (float)Math.Sqrt(1f + slope * slope), nx = (o0.x - c0.x) * slope / nl, nz = (o0.z - c0.z) * slope / nl;
+                PaintOn(Old ? TvTownAtlas.BarrelTiles : look % 2 == 0 ? TvTownAtlas.Pantiles : TvTownAtlas.SeamMetal);
+                Face(pm, e0.x, y1 - drop, e0.z, e1.x, y1 - drop, e1.z, r1.x, y1 + rise, r1.z, r0.x, y1 + rise, r0.z, nx, 1f / nl, nz, tile);
+                PaintOff();
+                Face(pm, e0.x, y1 - drop - 0.04f, e0.z, e1.x, y1 - drop - 0.04f, e1.z, r1.x, y1 + rise - 0.04f, r1.z, r0.x, y1 + rise - 0.04f, r0.z, -nx, -1f / nl, -nz, tile.Shade(0.6f));
+                // the end wall under the ridge
+                var g0 = R(q * run, -half); var g1 = R(q * run, half); var g2 = R(q * run, 0f); var i0 = R(0f, 0f);
+                float ex = g2.x - i0.x, ez = g2.z - i0.z, el = (float)Math.Sqrt(ex * ex + ez * ez);
+                PaintOn(skin);
+                Tri(pm, g0.x, y1, g0.z, g1.x, y1, g1.z, g2.x, y1 + rise, g2.z, ex / el, 0f, ez / el, wall);
+                PaintOff();
+            }
             // With the bridges, not the houses: the houses near the runner are swapped for the full ones of the
             // detail build, which has no canopies, so the house over the passage went with them (2026-11-20)
-            townBuiltMesh.Add(b.Done(), cx, lowest, cz, 1f, 1f, 1f, -angle);
             return;
         }
         TvColor post = Old ? TvColor.Hex("#5b3a26") : TvColor.Hex("#3c3f42"), roof = Old ? TvColor.Hex("#b4663f") : TvColor.Hex("#6d7476");
