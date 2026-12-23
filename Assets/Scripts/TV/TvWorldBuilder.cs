@@ -509,7 +509,7 @@ public partial class TvWorldBuilder
         for (int dj = 0; dj < 4; dj++)
             for (int di = 0; di < 4; di++)
             {
-                byte c = layer.At(layer.minE + (i0 + di - 1 + 0.5) * layer.cell, layer.minN + (j0 + dj - 1 + 0.5) * layer.cell);
+                byte c = layer.Cell(i0 + di - 1, j0 + dj - 1);
                 cells[dj * 4 + di] = c;
                 int kind = Base(c);
                 if (kind != ownKind && !(kind == WorldCell.Building && ownKind == WorldCell.Paved)) same = false;
@@ -1913,6 +1913,8 @@ public partial class TvWorldBuilder
     // The share of cells of one kind round a point, with the same cubic B-spline weights as SmoothCell
     float KindWeight(float x, float z, int kind)
     {
+        // (most pieces have no water, and many no paving: nothing to weigh)
+        if (Math.Abs(x) <= R + 4f && Math.Abs(z) <= R + 4f && !KindsHere()[kind]) return 0f;
         double fe = (input.centerE + x - layer.minE) / layer.cell - 0.5, fn = (input.centerN + z - layer.minN) / layer.cell - 0.5;
         int i0 = (int)Math.Floor(fe), j0 = (int)Math.Floor(fn);
         Span4((float)(fe - i0), out float x0, out float x1, out float x2, out float x3);
@@ -1923,11 +1925,26 @@ public partial class TvWorldBuilder
             float wz = dj == 0 ? z0 : dj == 1 ? z1 : dj == 2 ? z2 : z3;
             for (int di = 0; di < 4; di++)
             {
-                int b = Kind2(layer.At(layer.minE + (i0 + di - 1 + 0.5) * layer.cell, layer.minN + (j0 + dj - 1 + 0.5) * layer.cell));
+                int b = Kind2(layer.Cell(i0 + di - 1, j0 + dj - 1));
                 if (b == kind) w += (di == 0 ? x0 : di == 1 ? x1 : di == 2 ? x2 : x3) * wz;
             }
         }
         return w;
+    }
+
+    bool[] kindsHere;
+
+    // The kinds (Kind2) of the piece's cells and those round it that its edge corners weigh (KindWeight)
+    bool[] KindsHere()
+    {
+        if (kindsHere != null) return kindsHere;
+        var here = new bool[WorldCell.BaseMask + 1];
+        double reach = R + 4.0 + 3.0 * layer.cell;
+        int c0 = (int)Math.Floor((input.centerE - reach - layer.minE) / layer.cell), c1 = (int)Math.Ceiling((input.centerE + reach - layer.minE) / layer.cell);
+        int r0 = (int)Math.Floor((input.centerN - reach - layer.minN) / layer.cell), r1 = (int)Math.Ceiling((input.centerN + reach - layer.minN) / layer.cell);
+        for (int r = r0; r <= r1; r++)
+            for (int c = c0; c <= c1; c++) here[Kind2(layer.Cell(c, r))] = true;
+        return kindsHere = here;
     }
 
     float PavedWeight(float x, float z) => KindWeight(x, z, WorldCell.Paved);

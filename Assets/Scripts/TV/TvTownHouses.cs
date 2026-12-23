@@ -91,18 +91,18 @@ public partial class TvWorldBuilder
                 if (j + 1 < Hh && here != north) edges.Add((K(i + 1, j + 1, W), K(i, j + 1, W), here, north));
             }
         // Every edge both ways round, so each house's edges have it on the left
-        var byStart = new Dictionary<int, List<int>>();
         var directed = new List<(int a, int b, int left, int right)>(edges.Count * 2);
         foreach (var e in edges)
         {
             directed.Add(e);
             directed.Add((e.b, e.a, e.right, e.left));
         }
-        for (int k = 0; k < directed.Count; k++)
-        {
-            if (!byStart.TryGetValue(directed[k].a, out var list)) byStart[directed[k].a] = list = new List<int>();
-            list.Add(k);
-        }
+        // The edges that start at each corner lie one after another in starting, from startOf[corner] on
+        var startOf = new int[(W + 1) * (Hh + 1) + 1];
+        var starting = new int[directed.Count];
+        foreach (var e in directed) startOf[e.a]++;
+        for (int k = 1; k < startOf.Length; k++) startOf[k] += startOf[k - 1];
+        for (int k = directed.Count - 1; k >= 0; k--) starting[--startOf[directed[k].a]] = k;
 
         // A corner where more than two houses (or the street) meet, or where the border touches itself, is a node:
         // the straightened borders keep it exactly
@@ -141,9 +141,11 @@ public partial class TvWorldBuilder
                     keys.Add(at);
                     if (at == keys[0]) break;
                     int next = -1;
-                    if (byStart.TryGetValue(at, out var outs))
-                        foreach (int q in outs)
-                            if (!usedO[q] && directed[q].left > 0 && directed[q].right == 0) { next = q; break; }
+                    for (int s = startOf[at]; s < startOf[at + 1] && next < 0; s++)
+                    {
+                        int q = starting[s];
+                        if (!usedO[q] && directed[q].left > 0 && directed[q].right == 0) next = q;
+                    }
                     if (next < 0) break;
                     k = next;
                 }
@@ -217,9 +219,11 @@ public partial class TvWorldBuilder
                 keys.Add(at);
                 if (Node(at) || at == keys[0]) break;
                 int next = -1;
-                if (byStart.TryGetValue(at, out var outs))
-                    foreach (int q in outs)
-                        if (!used[q] && directed[q].left == left && directed[q].right == right) { next = q; break; }
+                for (int s = startOf[at]; s < startOf[at + 1] && next < 0; s++)
+                {
+                    int q = starting[s];
+                    if (!used[q] && directed[q].left == left && directed[q].right == right) next = q;
+                }
                 if (next < 0) break;
                 k = next;
             }
