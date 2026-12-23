@@ -3237,16 +3237,19 @@ public partial class TvWorldBuilder
             var r = new TvRandom(key * 7 + 3);
             switch (thing)
             {
-                case Thing.Lamp: return TvCityShapes.StreetLamp(r, style == TvCityShapes.Style.OldStone ? -1 : look);
-                case Thing.Bench: return TvCityShapes.Bench(r);
+                case Thing.Lamp: return TvCityShapes.StreetLamp(r, style == TvCityShapes.Style.OldStone || look > 5 ? -1 : look);
+                case Thing.Bench: return TvCityShapes.Bench(r, look);
                 case Thing.Bin: return TvCityShapes.Bin(r);
                 case Thing.Tree: return style == TvCityShapes.Style.OldStone ? TvCityShapes.OrangeTree(r, look) : TvCityShapes.StreetTree(r, look);
                 case Thing.Car: return TvCityShapes.Car(r, look);
                 case Thing.Bike: return TvCityShapes.Bicycle(r, look);
                 case Thing.Cafe: return TvCityShapes.CafeSet(r, look);
-                case Thing.Planter: return TvCityShapes.Planter(r);
+                case Thing.Planter: return TvCityShapes.Planter(r, look > 5 ? -1 : look);
                 case Thing.Pots: return TvCityShapes.PotCluster(r, look);
-                case Thing.Sitter: return TvCityShapes.Person(r, TvCityShapes.Pose.Sit, look);
+                case Thing.Sitter:
+                    TvShape sitter = TvCityShapes.Person(r, TvCityShapes.Pose.Sit, look);
+                    sitter.far = TvCityShapes.Figure(r, look, false, TvCityShapes.Animate(TvCityShapes.Act.Sit, 0, look), 0);
+                    return sitter;
                 case Thing.Bollard: return TvCityShapes.Bollard(r);
                 default: return TvCityShapes.StreetLamp(r, -1);
             }
@@ -3372,7 +3375,7 @@ public partial class TvWorldBuilder
                 {
                     if (h < 0.4f && FarFrom(x, z, 12f, 0) && Free(x, z, 1f) && LevelAt(x, z, y, 0.4f))
                     {
-                        TownThing(Shape(Thing.Lamp, look % 5, style), x, y, z, 1f, 1f, 1f, alongEdge);
+                        TownThing(Shape(Thing.Lamp, input.snow ? 9 : look % 10, style), x, y, z, 1f, 1f, 1f, alongEdge);
                         // Its glass hangs at the end of the arm, 0.85 m out and about 4.2 m up (TvCityShapes.StreetLamp),
                         // turned as TvMesh.Add turns it
                         world.lamps.Add(x + (float)Math.Cos(alongEdge) * 0.85f); world.lamps.Add(y + 4.2f); world.lamps.Add(z - (float)Math.Sin(alongEdge) * 0.85f);
@@ -3382,7 +3385,7 @@ public partial class TvWorldBuilder
                     }
                     if (!wall && h > 0.55f && h < 0.75f && FarFrom(x, z, 14f, 1) && Free(x, z, 1.4f) && LevelAt(x, z, y, 1.1f))
                     {
-                        TownThing(Shape(Thing.Bench, 0, style), x, y, z, 1f, 1f, 1f, faceOut);
+                        TownThing(Shape(Thing.Bench, look % 6, style), x, y, z, 1f, 1f, 1f, faceOut);
                         world.solids.Add(new TvSolid { x = x, z = z, r = 0.55f });
                         // (Not in winter, 2026-12-18: nobody sits long on a snowy bench, and the snow lay on them)
                         if (h2 < 0.45f && !input.snow)
@@ -3407,7 +3410,7 @@ public partial class TvWorldBuilder
                     if (!Old && !wall && across >= 10f && d[(minDir + 4) % 8] >= 6f && h > 0.82f && h < 0.95f && FarFrom(x, z, 7f, 3) && Free(x, z, 3f) && LevelAt(x, z, y, 2.4f)
                         && RoomForCar(x, z, ex, ez))
                     {
-                        TownThing(Shape(Thing.Car, look % 12, style), x, y, z, 1f, 1f, 1f, alongEdge + (h2 < 0.5f ? 0f : (float)Math.PI));
+                        TownThing(Shape(Thing.Car, look % 24, style), x, y, z, 1f, 1f, 1f, alongEdge + (h2 < 0.5f ? 0f : (float)Math.PI));
                         foreach (float s in new[] { -1.4f, 0f, 1.4f })
                             world.solids.Add(new TvSolid { x = x - ez * s, z = z + ex * s, r = 0.95f });
                         Mark(x, z, 2.6f, 3);
@@ -3432,7 +3435,7 @@ public partial class TvWorldBuilder
                     }
                     if (min < 1.3f && h > 0.6f && h < 0.7f && FarFrom(x, z, 5f, 6) && Free(x, z, 0.8f))
                     {
-                        TownThing(Old ? Shape(Thing.Pots, look % 6, style) : Shape(Thing.Planter, 0, style), x, y, z, 1f, 1f, 1f, faceOut);
+                        TownThing(Old ? Shape(Thing.Pots, look % 6, style) : Shape(Thing.Planter, input.snow ? 9 : look % 6, style), x, y, z, 1f, 1f, 1f, faceOut);
                         world.solids.Add(new TvSolid { x = x, z = z, r = 0.4f });
                         Mark(x, z, 0.6f, 6);
                         continue;

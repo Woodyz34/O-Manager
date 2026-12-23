@@ -47,6 +47,8 @@ public class RunThings
         foreach (Mesh m in meshes) if (m != null) UnityEngine.Object.Destroy(m);
         meshes.Clear();
         sizes.Clear();
+        fars.Clear();
+        lists.Clear();
         if (smallMaterial != null) UnityEngine.Object.Destroy(smallMaterial);
         if (material != null) UnityEngine.Object.Destroy(material);
     }
@@ -114,9 +116,17 @@ public class RunThings
         for (int k = 0; k < set.shapes.Length; k++)
         {
             int i = set.shapes[k];
-            while (lists.Count <= i) { lists.Add(new List<Matrix4x4>()); meshes.Add(null); sizes.Add(Vector3.zero); }
+            Room(i);
             if (MeshOf(i) == null) continue;
-            List<Matrix4x4> l = lists[i];
+            List<Matrix4x4> l = lists[i], farList = l;
+            float far2 = float.MaxValue;
+            if (fars[i] >= 0)
+            {
+                Room(fars[i]);
+                farList = lists[fars[i]];
+                float big = Mathf.Clamp(FarPerSize * Mathf.Max(sizes[i].y, sizes[i].z * 2f), 18f, 38f);
+                far2 = big * big;
+            }
             Vector3 size = sizes[i];
             float out2 = (Small(i) ? reach * SmallShare : reach) + 1f, shadow2 = Mathf.Min(shadowReach, out2);
             out2 *= out2;
@@ -130,9 +140,21 @@ public class RunThings
                 float wide = size.z * Mathf.Max(Mathf.Abs(where[t].m00) + Mathf.Abs(where[t].m20), Mathf.Abs(where[t].m02) + Mathf.Abs(where[t].m22));
                 float low = y + size.x * up, high = y + size.y * up;
                 if (!(d2 < shadow2 ? view.SeesShadow(x, low, high, z, wide) : view.Sees(x, low, high, z, wide))) continue;
-                l.Add(moved ? toWorld * where[t] : where[t]);
+                (d2 > far2 ? farList : l).Add(moved ? toWorld * where[t] : where[t]);
             }
         }
+    }
+
+    // A shape's simpler one takes over this many times its own size away (2026-12-23: a car, a bicycle or someone on a
+    // bench is then so small in the picture that the change does not show)
+    const float FarPerSize = 13f;
+
+    // Each shape's simpler one for far off (TvShape.far), or -1
+    readonly List<int> fars = new List<int>();
+
+    void Room(int i)
+    {
+        while (lists.Count <= i) { lists.Add(new List<Matrix4x4>()); meshes.Add(null); sizes.Add(Vector3.zero); fars.Add(-1); }
     }
 
     // Each shape's lowest and highest corner and how far out it reaches, when its mesh is made
@@ -146,6 +168,7 @@ public class RunThings
         if (meshes[i] != null) return meshes[i];
         TvShape shape = TvWorldBuilder.CopyShape(i);
         if (shape == null) return null;
+        if (shape.far != null) fars[i] = TvWorldBuilder.CopyIndex(shape.far);
         var m = new TvMesh { name = "Thing " + i };
         m.Add(shape, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
         m.PadUvs(m.VertexCount);
