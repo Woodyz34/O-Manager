@@ -81,29 +81,29 @@ def light(rgb, h, strength, ao, aspect=1.0):
 
 
 def pine_low(seed):
-    """Old Scots pine, 0.4 m round and 0.8 m up: long thick plates of thin scales, deep furrows up and down between"""
-    wx = (noise(seed + 1, 4, 5, 4) - 0.5) * 0.16 + (noise(seed + 2, 16, 24, 3) - 0.5) * 0.03
-    wy = (noise(seed + 3, 4, 5, 4) - 0.5) * 0.12
-    x, y = X + wx, Y + wy
-    e, k = cells(seed + 4, 8, 6, x, y)
-    rough = noise(seed + 5, 24, 40, 4, 0.6)
-    e = e + (rough - 0.5) * 0.1
-    wide = 0.01 + 0.1 * noise(seed + 6, 5, 6, 3) ** 1.5
-    plate = smooth(wide * 0.5, wide * 0.5 + 0.13, e)
-    # the scales the plates are built of: their edges run like contour lines round the plate
-    f, m = cells(seed + 7, 15, 13, X + wx * 1.4 + (rough - 0.5) * 0.02, Y + wy * 1.4)
-    level = np.clip(e * 2.2, 0, 1) * 0.6 + rnd(m, seed + 8) * 0.5 + (noise(seed + 9, 10, 14, 4) - 0.5) * 0.5
-    step = level * 5
-    terr = (np.floor(step) + smooth(0.72, 1.0, step % 1.0)) / 5
-    h = plate * (0.55 + 0.3 * terr + 0.12 * rnd(k, seed + 10)) + 0.06 * (noise(seed + 11, 40, 60, 4, 0.7) - 0.5) * plate
-    t = terr * 0.7 + noise(seed + 12, 6, 8, 5) * 0.5
-    base = mix(col('#7d6a5c'), col('#a99a8b'), np.clip(t, 0, 1))
-    base = mix(base, col('#9c6f55'), smooth(0.55, 0.9, rnd(m, seed + 13) * 0.6 + noise(seed + 14, 8, 10, 4) * 0.5) * 0.55)
-    base = mix(base, col('#a5a39c'), smooth(0.58, 0.8, noise(seed + 15, 3, 4, 5)) * 0.45)
-    furrow = mix(col('#43322a'), col('#6b5142'), noise(seed + 16, 12, 16, 4))
-    rgb = mix(furrow, base, smooth(0.05, 0.6, plate))
-    rgb = rgb * (0.86 + 0.28 * noise(seed + 17, 50, 80, 3, 0.8))[..., None]
-    return light(rgb, blur(h, 0.7), 5.5, 0.85, 2.0) * 1.12
+    """Old Scots pine, 0.4 m round and 0.8 m up: long rounded plates of thin scales, soft uneven furrows between"""
+    wx = (noise(seed + 1, 3, 4, 5) - 0.5) * 0.2 + (noise(seed + 2, 16, 20, 4) - 0.5) * 0.05
+    wy = (noise(seed + 3, 4, 3, 5) - 0.5) * 0.16 + (noise(seed + 4, 14, 18, 4) - 0.5) * 0.04
+    rough = noise(seed + 5, 22, 34, 5, 0.65) - 0.5
+    e, k = cells(seed + 6, 8, 5, X + wx, Y + wy, 1.25)
+    open_ = noise(seed + 7, 5, 4, 4)                           # where the furrow gapes and where the plates have grown together
+    plate = smooth(-0.02, 0.10 + 0.34 * open_, e + rough * 0.16)
+    # three layers of thin scales, each with its own cracks and its own shade
+    lay, tone = np.zeros((S, S), np.float32), np.zeros((S, S), np.float32)
+    for i, (nx, ny) in enumerate(((14, 13), (20, 22), (30, 34))):
+        f, m = cells(seed + 10 + i, nx, ny, X + wx * (1.3 + i * 0.5) + rough * 0.03, Y + wy * (1.3 + i * 0.5) + rough * 0.03, 1.2)
+        up = rnd(m, seed + 20 + i)
+        lay += smooth(0.0, 0.07, f) * (0.3 + 0.7 * up) * (0.5, 0.32, 0.2)[i]
+        tone += up * (0.4, 0.35, 0.25)[i]
+    h = plate * (0.62 + 0.5 * lay) + 0.10 * lay + rough * 0.05
+    t = np.clip(tone * 0.75 + (noise(seed + 30, 4, 4, 5) - 0.5) * 0.7 + 0.12, 0, 1)
+    base = mix(col('#6f5a4b'), col('#a4917f'), t)
+    base = mix(base, col('#9a6a4c'), smooth(0.5, 0.75, tone * 0.5 + noise(seed + 31, 6, 5, 5) * 0.5) * 0.55)
+    base = mix(base, col('#a3a197'), smooth(0.55, 0.8, noise(seed + 32, 3, 4, 6, 0.6)) * plate * 0.45)
+    furrow = mix(col('#54402f'), col('#8a6248'), noise(seed + 33, 10, 12, 5))
+    rgb = mix(furrow, base, smooth(0.15, 0.85, plate))
+    rgb = rgb * (0.84 + 0.32 * noise(seed + 34, 60, 80, 3, 0.8))[..., None]
+    return light(rgb, blur(h, 0.7), 6.0, 0.8, 2.0) * 1.12
 
 
 def pine_high(seed=300):

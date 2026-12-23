@@ -163,14 +163,14 @@ public partial class TvWorldBuilder
 
         // ---- Undergrowth: patches of low bushes about a metre across, a few of each kind so neighbours differ. The
         // pictures hold whole bushes side by side, so a patch is only a handful of cards
-        int sides = q >= 3 ? 7 : q == 2 ? 6 : 4, tops = q >= 2 ? 2 : 1;
+        int sides = q >= 3 ? 7 : q == 2 ? 6 : 4, tops = 1;
         TvShape[] Patches(int seed, int n, float r, float h, int tile, float unit, int top, float topUnit, float dark, int more = 0)
         {
             var set = new TvShape[n];
             for (int k = 0; k < n; k++) set[k] = TvPlants.Patch(seed + k, r * (0.8f + 0.4f * k / Math.Max(1, n - 1)), h * (0.88f + 0.24f * ((k * 2) % n) / n), sides + more, tile, unit, tops, top, topUnit, dark);
             return set;
         }
-        f.berrySet = Patches(501, 5, 0.52f, 0.34f, TvAtlas.Bilberry, 0.42f, TvAtlas.BilberryTop, 0.46f, 0.6f);
+        f.berrySet = Patches(501, 5, 0.52f, 0.36f, TvAtlas.Bilberry, 0.5f, TvAtlas.BilberryTop, 0.5f, 0.5f);
         f.berry = f.berryNear = f.berrySet[0];
         f.heathSet = Patches(511, 4, 0.46f, 0.32f, TvAtlas.Heather, 0.4f, TvAtlas.HeatherTop, 0.46f, 0.6f);
         f.heath = f.heathNear = f.heathSet[0];

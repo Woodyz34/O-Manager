@@ -476,7 +476,7 @@ public class TvPlants
     // A patch of low bushes growing together (bilberry, heather, lingonberry, crowberry ...), radius r, h high: cards
     // standing at every angle through it, each holding a row of whole bushes (the picture is `unit` metres wide), and
     // the leaves seen from above lying on top (topTile, topUnit metres across; -1: none). `dark`: the light at the foot
-    public static TvShape Patch(int seed, float r, float h, int sides, int sideTile, float unit, int tops, int topTile, float topUnit, float dark, float topAt = 0.42f)
+    public static TvShape Patch(int seed, float r, float h, int sides, int sideTile, float unit, int tops, int topTile, float topUnit, float dark, float topAt = 0.3f)
     {
         var p = new TvPlants(seed, 2);
         float turn = p.Rr(0f, 6.283f);
@@ -486,10 +486,10 @@ public class TvPlants
             float a = turn + i * 3.14159f / sides + q.Range(-0.25f, 0.25f), off = (sides == 1 ? 0f : (i % 2 == 0 ? 1f : -1f) * q.Range(0.08f, 0.62f)) * r;
             float half = (float)Math.Sqrt(Math.Max(0.1f, r * r - off * off)) * q.Range(0.85f, 1f);
             int rep = Math.Max(1, (int)Math.Round(half * 2f / unit));
-            float ca = Cos(a), sa = Sin(a), hh = h * q.Range(0.82f, 1.15f), lean = q.Range(-0.18f, 0.18f) * hh;
+            float ca = Cos(a), sa = Sin(a), hh = h * q.Range(0.75f, 1.2f), lean = q.Range(-0.18f, 0.18f) * hh;
             bool flip = q.Value() < 0.5f;
             p.b.Card(-sa * off, -0.02f, ca * off, ca * half, 0f, sa * half, -sa * lean, hh, ca * lean, -sa * lean * 1.5f, 1f, ca * lean * 1.5f, sideTile,
-                     Grey(dark), Grey(q.Range(0.9f, 1f)), 0f, 0f, 1f, flip ? rep : 0f, flip ? 0f : rep);
+                     Grey(dark * 0.8f), Grey(q.Range(0.92f, 1.08f)), 0f, 0f, 1f, flip ? rep : 0f, flip ? 0f : rep);
         }
         for (int i = 0; i < tops && topTile >= 0; i++)
         {
@@ -500,7 +500,7 @@ public class TvPlants
             int rep = Math.Max(1, (int)Math.Round(half * 2f / topUnit));
             float x = Cos(oa) * o + sa * half, z = Sin(oa) * o - ca * half;
             p.b.Card(x, y - t1 * half, z, ca * half, t0 * half, sa * half, -sa * half * 2f, t1 * half * 2f, ca * half * 2f, 0f, 1f, 0f, topTile,
-                     Grey(0.7f + 0.1f * i), Grey(0.82f + 0.08f * i), 0f, 0f, rep, 0f, rep);
+                     Grey(dark + 0.08f), Grey(dark + 0.18f), 0f, 0f, rep, 0f, rep);
         }
         return p.b.Done();
     }
