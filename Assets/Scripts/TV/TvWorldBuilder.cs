@@ -4333,9 +4333,15 @@ public partial class TvWorldBuilder
             {
                 // A clear-cut (2026-11-25, Anders' photos): grass, much of it dry, between the slash and stumps
                 // (ClearCut), some heather, bilberry and lingonberry left from the forest, now and then fireweed
+                // (each kind in stands of its own some metres across, thinning out into the next: every tussock its own colour
+                // looked like a field of coloured balls from afar, 2026-12-24)
                 float r = random.Value(), wet = TvRandom.Patches((x + ox) * 0.09f + 31f, (z + oz) * 0.09f + 2f);
-                shape = wet > 0.5f ? (r < 0.4f ? One(flora.grassSet) : r < 0.7f ? tuftDry : r < 0.85f ? One(flora.meadowSet) : r < 0.93f ? tuftFlowers : One(flora.berrySet))
-                      : r < 0.28f ? tuftDry : r < 0.42f ? One(flora.grassSet) : r < 0.6f ? One(flora.heathSet) : r < 0.78f ? One(flora.lingonSet) : r < 0.92f ? One(flora.berrySet) : One(flora.turfSet);
+                float stand = TvRandom.Patches((x + ox) * 0.21f + 64f, (z + oz) * 0.21f + 9f) + Rr(-0.09f, 0.09f);
+                bool dry = stand > 0.57f, bushes = stand < 0.43f;
+                shape = wet > 0.5f ? (dry ? (r < 0.75f ? tuftDry : One(flora.meadowSet)) : r < 0.35f ? One(flora.grassSet) : r < 0.88f ? One(flora.meadowSet) : r < 0.94f ? tuftFlowers : One(flora.berrySet))
+                      : dry ? (r < 0.62f ? tuftDry : r < 0.85f ? One(flora.turfSet) : One(flora.heathSet))
+                      : bushes ? (wet > 0.36f ? (r < 0.8f ? One(flora.berrySet) : One(flora.lingonSet)) : r < 0.7f ? One(flora.heathSet) : One(flora.lingonSet))
+                      : r < 0.4f ? One(flora.meadowSet) : r < 0.7f ? One(flora.turfSet) : r < 0.85f ? One(flora.grassSet) : One(flora.berrySet);
                 // Thickets of wild raspberry and stands of fireweed, each in its own places (2026-12-23)
                 float tall = TallStand(x, z);
                 if (tall > 0.6f && r > 0.45f) shape = One(flora.raspberrySet);
