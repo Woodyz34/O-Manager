@@ -1,7 +1,10 @@
 """Paints the forest texture atlas for O-Manager's 3D world (TvAtlas).
 
-7 x 7 tiles of 512 px; each tile has 16 px padding round a 480 px picture (the shader maps a tile's 0..1 to the
+8 x 8 tiles of 512 px; each tile has 16 px padding round a 480 px picture (the shader maps a tile's 0..1 to the
 inner part). Bark tiles repeat (padding wraps), the others are cut-outs (alpha) with colour bled into the clear parts.
+
+The plants' tiles are since painted by plant_tiles.py and the bark (0-4, 35, and TvBarkHD) by bark_tiles.py, straight
+into the picture: run those two after this one, or its older drawings come back.
 
 usage: python3 tex.py out.png [tile previews dir]
 """
@@ -15,7 +18,7 @@ TILE, PAD = 512, 16
 IN = TILE - 2 * PAD          # 480
 U = 1                        # pixels per pixel of the normal atlas (2 for the sharp bark atlas, --hd)
 SS = 3                       # supersampling when painting
-N = 7
+N = 8
 
 rng = np.random.default_rng(12345)
 

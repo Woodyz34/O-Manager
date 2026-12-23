@@ -224,26 +224,29 @@ Shader "O-Manager/TvVertexLit"
             c *= lerp(1.0, grain, _Detail);
             UNITY_BRANCH
             if (_Paving > 0.5) c = TvPaving(c, IN.worldPos, IN.color.a * 8.0, IN.tvDepth);
-            // The forest floor (2026-11-25): moss cushions, needles, twigs and leaves, every 2.5 m, about 1 on average
+            // The forest floor (2026-11-25), every 2.5 m, about 1 on average: needles, twigs and leaves where the ground is
+            // brown (rgb), shoots of moss where it is green (a) (2026-12-23, Docs/floor_tile.py; 2.2 is full white)
             // (not on steep faces such as cliffs, where it would run down in stripes)
             float3 wn = normalize(IN.worldNormal);
-            float fw = length(fwidth(IN.worldPos));
             half level = saturate(wn.y * 2.5 - 1.25);
-            if (_Floor > 0.001) c *= lerp((half3)1.0, tex2D(_FloorTex, g * 0.4).rgb * 1.1, _Floor * level);
+            half mossy = saturate((IN.color.g - max(IN.color.r, IN.color.b)) * 12.0);
+            if (_Floor > 0.001)
+            {
+                half4 bed = tex2D(_FloorTex, g * 0.4) * 2.2;
+                c *= lerp((half3)1.0, lerp(bed.rgb, bed.aaa, mossy), _Floor * level);
+            }
             // The floor is not flat as a carpet (2026-12-22): cushions of moss and grass that catch the light on one side
             // and are darker down between them, near the runner. Green ground most, paths and bare earth less.
             half relief = _ReliefFar > 0.5 ? _Floor * level * saturate(1.6 - IN.tvDepth * 1.6 / _ReliefFar) : 0.0;
             UNITY_BRANCH
             if (relief > 0.01)
             {
-                relief *= 0.3 + 0.7 * saturate((IN.color.g - max(IN.color.r, IN.color.b)) * 12.0);
+                relief *= 0.3 + 0.7 * mossy;
                 float3 q = IN.worldPos;
                 float h0 = TvCushions(q);
                 float2 slope = float2(TvCushions(q + float3(0.04, 0, 0)), TvCushions(q + float3(0, 0, 0.04))) - h0;
                 wn = normalize(wn - float3(slope.x, 0, slope.y) * (3.2 * relief));
-                // ... and the moss's own stalks and the grass between them, a centimetre or two
-                float fine = TvNoiseAA(q * 34.0, fw * 34.0) * 0.6 + TvNoiseAA(q * 83.0, fw * 83.0) * 0.4;
-                c *= max(0.2, 1.0 + relief * ((h0 - 0.5) * 1.1 + (fine - 0.5) * 1.5));
+                c *= max(0.2, 1.0 + relief * (h0 - 0.5) * 1.3);
             }
             UNITY_BRANCH
             if (_Surface > 0.001)

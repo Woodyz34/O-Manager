@@ -91,6 +91,24 @@ Shader "O-Manager/TvAtlasLit"
             return frac((q.x + q.y) * q.z);
         }
 
+        // Which tiles are what (TvAtlas), in one place: 48-63 are plants (Docs/plant_tiles.py), 41-47 solid things
+        bool TvIsPlant (float t)     // lit softly through, cut out
+        {
+            return (t >= 4.5 && t < 19.5) || (t >= 32.5 && t < 34.5) || (t >= 35.5 && t < 37.5) || (t >= 39.5 && t < 40.5) || (t >= 47.5 && t < 63.5);
+        }
+        bool TvIsWindy (float t) { return TvIsPlant(t) && !(t >= 35.5 && t < 36.5); }        // (slash lies still)
+        bool TvIsNeedles (float t) { return (t > 4.5 && t < 6.5) || (t > 17.5 && t < 18.5) || (t > 47.5 && t < 48.5); }
+        // Gone in winter: the leafy trees' leaves, the green undergrowth and the litter under the snow
+        bool TvIsGone (float t)
+        {
+            return (t > 6.5 && t < 13.5) || (t > 15.5 && t < 17.5) || (t > 18.5 && t < 19.5) || (t > 32.5 && t < 33.5) || (t > 35.5 && t < 37.5)
+                || (t > 38.5 && t < 40.5) || (t > 48.5 && t < 63.5);
+        }
+        // Never cut out: bark, stone, wood, walls
+        bool TvIsOpaque (float t) { return t < 4.5 || (t > 19.5 && t < 31.5) || (t > 34.5 && t < 35.5) || (t > 40.5 && t < 47.5); }
+        // With relief: those, and the moss at a trunk's foot (32), churned soil (38) and lichen (39)
+        bool TvIsSolid (float t) { return t > -0.5 && (TvIsOpaque(t) || (t > 31.5 && t < 32.5) || (t > 37.5 && t < 39.5)); }
+
         struct Input
         {
             float4 color : COLOR;
@@ -140,7 +158,8 @@ Shader "O-Manager/TvAtlasLit"
             float tuftRank = rank < -0.5 ? max(TvRank(mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xz), 0.002) : rank;
             if (_TvThin.w > 0.5 && tuftRank > 0.0005)
             {
-                float2 wp = mul(unity_ObjectToWorld, v.vertex).xz;
+                // (a copy goes as a whole, by where it stands: corner by corner left thin slivers of half folded plants)
+                float2 wp = mul(unity_ObjectToWorld, rank < -0.5 ? float4(0, 0, 0, 1) : v.vertex).xz;
                 float d = distance(wp, _TvLodCenter.xy);
                 float share = lerp(1.0, _TvThin.z, saturate((d - _TvThin.x) / max(_TvThin.y - _TvThin.x, 0.01)));
                 float room = share - tuftRank;
@@ -157,7 +176,7 @@ Shader "O-Manager/TvAtlasLit"
             }
             // Leaves and needles stir a little in the wind: more at the tip of a card (v near 1) than at its base
             // (not the cards lying flat on the ground, litter and leaf tops: 2026-11-25, Anders: the litter moved)
-            if (_Wind > 0.001 && abs(v.normal.y) < 0.85 && ((tile >= 4.5 && tile < 19.5) || (tile >= 32.5 && tile < 34.5) || (tile >= 36.5 && tile < 37.5) || (tile >= 39.5 && tile < 40.5)))
+            if (_Wind > 0.001 && abs(v.normal.y) < 0.85 && TvIsWindy(tile))
             {
                 float3 w = mul(unity_ObjectToWorld, v.vertex).xyz;
                 float tip = saturate(v.texcoord.y + 0.25);
@@ -211,6 +230,17 @@ Shader "O-Manager/TvAtlasLit"
             }
             else
             {
+                // Seen at a slant or far off a pixel covers so much of the tile that it would reach over the padding into
+                // the next one (white and yellow lines over the bushes from the plaster and brick tiles, 2026-12-23): the
+                // look-up stays half such a stretch inside the tile
+                // (a card's own edge is u or v = 1, which frac turns into 0: a row of stems showed along the top of the cards)
+                if (TvIsPlant(tile))
+                {
+                    if (uv.x > -0.05 && uv.x < 1.05) f.x = saturate(uv.x);
+                    if (uv.y > -0.05 && uv.y < 1.05) f.y = saturate(uv.y);
+                }
+                float2 wide = max(abs(duvx) + abs(duvy), max(length(duvx), length(duvy)) * 0.3);
+                f = clamp(f, min(wide, 0.5), 1.0 - min(wide, 0.5));
                 float2 cell = float2(fmod(max(tile, 0.0), _Tiles), floor(max(tile, 0.0) / _Tiles));
                 float2 fromTop = float2(cell.x + _Pad + f.x * inner, cell.y + _Pad + (1.0 - f.y) * inner) / _Tiles;
                 picture = tex2Dgrad(_MainTex, float2(fromTop.x, 1.0 - fromTop.y), duvx * inner / _Tiles, duvy * inner / _Tiles);
@@ -281,7 +311,7 @@ Shader "O-Manager/TvAtlasLit"
             if (bark)
             {
                 float3 wp = IN.worldPos;
-                c *= 0.84 + 0.32 * TvNoise(float3(wp.x * 5.0, wp.y * 0.45, wp.z * 5.0));
+                c *= 0.72 + 0.56 * TvNoise(float3(wp.x * 5.0, wp.y * 0.9, wp.z * 5.0));
                 if (code > 0.01)
                 {
                     float a = (code - 0.02) / 0.47;
@@ -290,20 +320,24 @@ Shader "O-Manager/TvAtlasLit"
                     float n = TvNoise(wp * 2.3) * 0.5 + TvNoise(wp * 7.1 + 3.1) * 0.33 + TvNoiseAA(wp * 21.0 + 9.7, fw * 21.0) * 0.17;
                     float th = 1.02 - min(moss, 0.8) * 0.75;   // never the whole trunk green
                     float mm = moss > 0.02 ? smoothstep(th - 0.05, th + 0.05, n) : 0.0;
-                    float3 mc = lerp(float3(0.40, 0.52, 0.14), float3(0.64, 0.74, 0.26), TvNoiseAA(wp * 37.0, fw * 37.0));
+                    // (the ground's own moss, not lime green)
+                    float3 mc = lerp(float3(0.085, 0.125, 0.022), float3(0.205, 0.225, 0.045), TvNoiseAA(wp * 37.0, fw * 37.0));
                     mc *= 0.7 + 0.45 * TvNoiseAA(wp * 90.0, fw * 90.0);
-                    mc = mc * mc;
                     float ln = TvNoise(wp * 9.0 + 11.0) * 0.6 + TvNoiseAA(wp * 26.0 + 5.0, fw * 26.0) * 0.4;
                     float lm = li > 1.5 ? smoothstep(0.68 - li * 0.03, 0.72 - li * 0.03, ln) * (0.12 + 0.08 * li) : 0.0;
                     float3 lc = float3(0.6, 0.62, 0.56) * (0.8 + 0.3 * TvNoiseAA(wp * 50.0, fw * 50.0));
                     lc = lc * lc;
-                    c = lerp(c, lc, lm * 0.85);
+                    lm *= smoothstep(0.25, 0.6, TvNoiseAA(wp * 63.0 + 2.0, fw * 63.0));   // a crust of small scales, not a painted patch
+                    c = lerp(c, lc, lm * 0.75);
                     // A birch's foot: black, cracked up and down
                     if (tile > 2.5 && tile < 3.5)
                     {
                         float cr = TvNoise(float3(wp.x * 14.0, wp.y * 1.6, wp.z * 14.0)) * 0.7 + TvNoiseAA(wp * 40.0, fw * 40.0) * 0.3;
                         float bm = smoothstep(1.0 - moss * 0.9, 1.12 - moss * 0.9, n * 0.6 + cr * 0.4 + 0.05);
                         float3 bc = float3(0.05, 0.045, 0.04) * (0.5 + 1.5 * cr);
+                        // ... and here and there higher up a rough black diamond where the bark has burst, wider than high
+                        float bu = TvNoise(float3(wp.x * 5.3 + 31.0, wp.y * 8.0, wp.z * 5.3 + 7.0)) + (cr - 0.5) * 0.35;
+                        bm = max(bm, smoothstep(0.80, 0.85, bu));
                         c = lerp(c, bc, bm);
                     }
                     else c = lerp(c, mc, mm);
@@ -345,7 +379,7 @@ Shader "O-Manager/TvAtlasLit"
                 c = lerp(c, mc, mm);
             }
             // (not on leaves and needles: at most 2 % on colours that vary far more by themselves)
-            bool foliage = (tile >= 4.5 && tile < 19.5) || (tile >= 32.5 && tile < 34.5) || (tile >= 35.5 && tile < 37.5) || (tile >= 39.5 && tile < 40.5);
+            bool foliage = TvIsPlant(tile);
             UNITY_BRANCH
             if (_Surface > 0.001 && !foliage)
             {
@@ -358,13 +392,13 @@ Shader "O-Manager/TvAtlasLit"
             UNITY_BRANCH
             if (_Snow > 0.001)
             {
-                bool gone = (tile > 6.5 && tile < 13.5) || (tile > 15.5 && tile < 17.5) || (tile > 18.5 && tile < 19.5)
-                            || (tile > 32.5 && tile < 33.5) || (tile > 35.5 && tile < 37.5) || (tile > 38.5 && tile < 40.5);
+                bool gone = TvIsGone(tile);
                 if (gone) clip(-1.0);
                 float3 sn = normalize(IN.worldNormal);
                 float patch = saturate(0.5 + 0.7 * TvNoise(IN.worldPos * 0.9 + 13.0));
-                bool needles = (tile > 4.5 && tile < 6.5) || (tile > 17.5 && tile < 18.5);
-                float cover = needles ? smoothstep(-0.15, 0.55, sn.y) * (0.45 + 0.55 * patch) * 0.9
+                bool needles = TvIsNeedles(tile);
+                // lumps of snow on the branches with the green showing between and under them
+                float cover = needles ? smoothstep(0.5, 0.72, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.55 + TvNoise(IN.worldPos * 7.0) * 0.2 + sn.y * 0.36) * 0.95
                             : bark ? max(smoothstep(0.45, 0.9, sn.y) * 0.8,
                                          // snow blown onto the trunks' windward side in patches, not only on top
                                          // (2026-12-17, Anders: "trädstammarna kan också vara lite snöiga ... på sidan")
@@ -380,7 +414,7 @@ Shader "O-Manager/TvAtlasLit"
             // Relief (2026-11-25, Anders: the bark looked flat, like a picture): the picture's light and dark read
             // as height, bent into the normal from the screen's own slopes (no tangents needed); fades out far away
             float3 n = normalize(IN.worldNormal);
-            bool solid = tile > -0.5 && (tile < 4.5 || (tile > 19.5 && tile < 32.5) || (tile > 34.5 && tile < 35.5) || (tile > 37.5 && tile < 39.5) || tile > 40.5);
+            bool solid = TvIsSolid(tile);
             float bump = solid && _BumpFar > 0.5 ? _Bump * saturate(1.0 - IN.tvDepth / _BumpFar) : 0.0;
             UNITY_BRANCH
             if (bump > 0.0)
@@ -419,7 +453,7 @@ Shader "O-Manager/TvAtlasLit"
             // atlas (14 above the cliff rock 21, 13 above the granite 20) bleeds in its see-through pixels and holes
             // showed in the cliffs (2026-11-28, Anders: some cliffs were still see-through)
             // (moss at a trunk's foot 32 and churned soil 38 keep their cut-out edges)
-            bool opaque = tile < 4.5 || (tile > 19.5 && tile < 31.5) || (tile > 34.5 && tile < 35.5);
+            bool opaque = TvIsOpaque(tile);
             o.Alpha = opaque ? 1.0 : tex.a;
         }
 

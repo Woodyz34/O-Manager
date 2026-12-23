@@ -3281,6 +3281,15 @@ public partial class TvWorldBuilder
         return shape;
     }
 
+    // A single bush of the map: further away plainer ones of the same kind
+    TvShape TownBush(int kind)
+    {
+        TvShape shape = bushShapes[kind];
+        if (!copyPlain.ContainsKey(shape))
+            copyPlain.TryAdd(shape, new[] { input.quality > 1 ? bushesPlain?[kind] : null, bushesFar?[kind] });
+        return shape;
+    }
+
     public static int CopyIndex(TvShape shape)
     {
         MakePlain(shape);
