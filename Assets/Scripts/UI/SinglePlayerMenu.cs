@@ -273,6 +273,7 @@ public class SinglePlayerMenu : MonoBehaviour
     {
         if (startButton == null) return;
         CourseData course = Chosen;
+        MapWarmUp.Soon(course);
         string problem = Problem();
         string money = Money.Instance != null ? MoneyLabel.Format(Money.Instance.GetMoney()) : "";
         string state = (course != null ? course.id + course.name : "") + "|" + pool + "|" + (int)modes + "|" + problem + "|" + starting
