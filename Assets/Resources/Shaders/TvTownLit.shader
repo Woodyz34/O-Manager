@@ -768,6 +768,27 @@ Shader "O-Manager/TvTownLit"
                 }
             }
 
+            // Bare concrete and asphalt with no picture of its own: bridges' decks and sides, slabs, steps (2026-12-24: flat grey
+            // paint beside streets with grain). Told by its colour: grey, neither white paint nor black iron
+            UNITY_BRANCH
+            if (code < -0.5)
+            {
+                float lum = dot(c, float3(0.3, 0.6, 0.1)), tint = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+                float bare = smoothstep(0.05, 0.10, lum) * (1.0 - smoothstep(0.42, 0.55, lum)) * (1.0 - smoothstep(0.22, 0.34, tint / max(lum, 0.01)));
+                UNITY_BRANCH
+                if (bare > 0.01)
+                {
+                    float top = smoothstep(0.80, 0.95, n.y);
+                    // (rain runs down a side: streaks, longer than they are wide)
+                    float3 q = float3(wp.x * 1.7, wp.y * lerp(0.35, 1.0, top), wp.z * 1.7);
+                    float stain = TvNoise(q) * 0.6 + TvNoise(q * 0.31 + 7.0) * 0.4;
+                    float rough = 0.80 + 0.40 * stain;
+                    UNITY_BRANCH
+                    if (fw < 0.03) rough *= 1.0 + (TvNoise(wp * 60.0) - 0.5) * lerp(0.16, 0.50, top) * saturate(1.0 - fw * 40.0) + (TvNoise(wp * 17.0) - 0.5) * lerp(0.10, 0.24, top) * saturate(1.5 - fw * 45.0);
+                    c *= lerp(1.0, rough, bare);
+                }
+            }
+
             // Winter (run yourself, Snow): snow on whatever faces up, as in TvAtlasLit
             if (_Snow > 0.001)
             {

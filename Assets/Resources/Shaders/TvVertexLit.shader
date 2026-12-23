@@ -365,7 +365,6 @@ Shader "O-Manager/TvVertexLit"
             float2 g = IN.worldPos.xz;
             half grain = tex2D(_DetailTex, g * 0.2).r * 0.5 + tex2D(_DetailTex, float2(g.x * 0.4161 + g.y * 0.9093, g.y * 0.4161 - g.x * 0.9093) * 0.1367 + 0.3).r * 0.5;
             c *= lerp(1.0, grain, _Detail);
-            UNITY_BRANCH
             bool ploughed = _Paving > 0.5 && _Snow > 0.3;
             UNITY_BRANCH
             if (ploughed) c = TvSnowStreet(c, IN.worldPos, IN.color.a * 8.0);
