@@ -46,6 +46,7 @@ Shader "O-Manager/TvVertexLit"
         #include "TvNight.cginc"
         #include "TvNoise.cginc"
         #include "TvShadow.cginc"
+        #include "TvFoot.cginc"
 
         fixed4 _Color;
         sampler2D _DetailTex;
@@ -410,6 +411,9 @@ Shader "O-Manager/TvVertexLit"
                 half cover = saturate(_Snow * flatness * patch * 1.25);
                 c = lerp(c, snow, cover);
             }
+            // (less of the sky reaches the ground close to a trunk, a stone or a wall; the sun is the shadows' matter)
+            half open = 1.0 - TvFootDark(IN.worldPos, IN.tvDepth) * level;
+            c *= 0.55 + 0.45 * open;
             o.Albedo = c;
             // Light from the sky and the ground; at night also from the lamps (the headlamps, street lamps), and the
             // glow of a lamp's glass
@@ -424,7 +428,7 @@ Shader "O-Manager/TvVertexLit"
                 o.Emission = TvFogNow(night) * (wet * (0.03 + 0.42 * f * f * f * f));
             }
             else o.Emission = half3(0.0, 0.0, 0.0);
-            o.Emission += c * (TvAmbientNow(up, night) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
+            o.Emission += c * (TvAmbientNow(up, night) * (0.4 + 0.6 * open) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }

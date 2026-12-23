@@ -534,6 +534,28 @@ public class RunWorld : MonoBehaviour
         if (people != null) people.Throwing = shade != null;
     }
 
+    RunFoot foot;       // the ground darker close to what stands on it
+
+    void DrawFoot()
+    {
+        if (foot == null) foot = new RunFoot();
+        foot.Step(ToScene(anchorE, anchorN, 0f));
+        var at = new Vector2((float)(playerE - anchorE), (float)(playerN - anchorN));
+        long what = 17;
+        foreach (Piece p in pieces.Values)
+            if (p.ready && p.dist < TvFoot.Half + 6f) what = what * 31 + p.ix * 7919L + p.iz;
+        if (!foot.Wants(at, what)) return;
+        var solids = new List<float[]>();
+        var walls = new List<float[]>();
+        foreach (Piece p in pieces.Values)
+        {
+            if (!p.ready || p.dist >= TvFoot.Half + 6f) continue;
+            if (p.solids != null) solids.Add(p.solids);
+            if (p.walls != null) walls.Add(p.walls);
+        }
+        foot.Begin(at, what, solids, walls, WallSize);
+    }
+
     // A new map when the runner has come some way or something else stands there now, a part of it in each frame
     void DrawShade()
     {
@@ -866,6 +888,8 @@ public class RunWorld : MonoBehaviour
         Shader.SetGlobalVector(ThinId, Vector4.zero);
         shade?.Destroy();
         shade = null;
+        foot?.Destroy();
+        foot = null;
         probe?.Dispose();
         probe = null;
         QualitySettings.shadowDistance = savedShadowDistance;
@@ -1418,6 +1442,7 @@ public class RunWorld : MonoBehaviour
         DrawCover();
         DrawThings();
         DrawShade();
+        DrawFoot();
         Fades();
         long t3 = perf.ElapsedTicks;
         RunPerf.Add(RunPerf.Part.World, t3 - t0);

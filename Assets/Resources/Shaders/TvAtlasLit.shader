@@ -54,6 +54,7 @@ Shader "O-Manager/TvAtlasLit"
         static half tvGone = 0.0;
         #define TV_GONE (tvGone > 0.5)
         #include "TvShadow.cginc"
+        #include "TvFoot.cginc"
         #include "TvTiles.cginc"
         // The copies drawn many at a time (RunTrees, RunTufts, RunThings) get the real headlamps' light here, not in
         // the lamp pass (which does not reach them)
@@ -178,6 +179,15 @@ Shader "O-Manager/TvAtlasLit"
                     if (keep <= 0.0) o.atlas.w = 0.0;
                 }
             }
+            // Darker down at the foot: the trunk's own and the plants close to it (as the ground there, TvFoot)
+            #ifndef UNITY_PASS_SHADOWCASTER
+            if (TV_INSTANCED && _TvFootAt.w > 0.5)
+            {
+                float3 place = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
+                float over = 1.0 - (place.y - mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).y);
+                if (over > 0.0) v.color.rgb *= 1.0 - 0.6 * min(over, 1.0) * TvFootDark(place, distance(place, _WorldSpaceCameraPos));
+            }
+            #endif
             // Leaves and needles stir a little in the wind: more at the tip of a card (v near 1) than at its base
             // (not the cards lying flat on the ground, litter and leaf tops: 2026-11-25, Anders: the litter moved)
             // (nor in the shadow: a couple of centimetres, half a dot of the shadow map)
