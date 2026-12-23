@@ -24,6 +24,7 @@ Shader "O-Manager/TvTownLit"
     Properties
     {
         _MainTex ("Town atlas", 2D) = "white" {}
+        _Signs ("Words over the shops", 2D) = "black" {}
         _Tiles ("Tiles per side", Float) = 4
         _Pad ("Padding share of a tile", Float) = 0.03125
         _Bump ("Relief (m)", Range(0,0.05)) = 0.012
@@ -52,6 +53,7 @@ Shader "O-Manager/TvTownLit"
         #include "TvShadow.cginc"
 
         sampler2D _MainTex;
+        sampler2D _Signs;
         float _Tiles;
         float _Pad;
         float _Bump;
@@ -261,6 +263,23 @@ Shader "O-Manager/TvTownLit"
                 float dith = frac(52.9829189 * frac(dot(cpx, float2(0.06711056, 0.00583715))));
                 clip(cover - lerp(0.5, 0.08 + 0.84 * dith, saturate(max(rw, rh) * 90.0 - 0.3)));
             }
+            else if (code > 17.5 && code < 18.5)
+            {
+                // A painted board: its word (the picture says how far it is to the letter's edge), and a thin line round it
+                float word = floor(IN.atlas.w + 0.5);
+                float2 cell = float2(floor(word / 16.0), fmod(word, 16.0));
+                float2 inside = saturate(uv);
+                float2 q = float2((cell.x + clamp(uv.x, 0.004, 0.996)) / 2.0, 1.0 - (cell.y + 1.0 - clamp(uv.y, 0.03, 0.97)) / 16.0);
+                float far = tex2Dgrad(_Signs, q, duvx / float2(2.0, 16.0), duvy / float2(2.0, 16.0)).r;
+                // (the picture's grey goes from 0 to 1 over 12 of the field's 64 px)
+                float px = max(length(float2(duvx.y, duvy.y)), length(float2(duvx.x, duvy.x)) * 8.0) * 64.0 / 12.0;
+                float ink = saturate((far - 0.5) / max(px, 0.02) + 0.5) * (inside.x == uv.x && inside.y == uv.y ? 1.0 : 0.0);
+                bool pale = dot(c, float3(0.3, 0.6, 0.1)) > 0.35;
+                float3 paint = pale ? float3(0.05, 0.055, 0.06) : TvHash(float3(word, 4.0, 9.0)) < 0.5 ? float3(0.62, 0.44, 0.14) : float3(0.78, 0.75, 0.66);
+                c *= 0.92 + 0.16 * TvNoise(wp * float3(3.0, 9.0, 3.0));
+                c = lerp(c, paint, ink);
+                extra += paint * ink * _TvNight * 0.10;
+            }
             else if (code > -0.5 && !door)
             {
                 half4 tex = TvTile(mat, uv, duvx, duvy);
@@ -450,19 +469,63 @@ Shader "O-Manager/TvTownLit"
                         float hit = min(tz, min(abs(tx), abs(ty)));
                         float2 h2 = g + slope * hit;
                         float3 paint = lerp(float3(0.42, 0.38, 0.30), float3(0.30, 0.36, 0.38), r2h) * (0.75 + 0.35 * r3h);
+                        if (shop) paint = lerp(paint, float3(0.40, 0.29, 0.18), 0.5) * 0.8;
                         float3 inner = hit >= tz - 0.001 ? paint : abs(ty) < abs(tx) ? (dir.y > 0.0 ? float3(0.52, 0.51, 0.48) : float3(0.16, 0.10, 0.06)) : paint * 0.8;
                         // a shelf, a picture or a cupboard on the far wall
                         if (hit >= tz - 0.001)
                         {
                             float2 q2 = float2(h2.x + (r2h - 0.5) * 1.2, h2.y - floorY);
                             float thing = shop ? (frac(q2.y / 0.45) < 0.80 && q2.y < 2.1 ? 1.0 : 0.0) : (abs(q2.x) < 0.45 + 0.3 * r3h && q2.y < 1.1 + r1h && q2.y > (r3h < 0.5 ? 0.0 : 0.9) ? 1.0 : 0.0);
-                            float3 things = shop ? 0.05 + lerp(float3(0.30, 0.22, 0.14), float3(0.42, 0.40, 0.36), r2h) * float3(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 2.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 3.0)))
+                            float3 things = shop ? 0.03 + lerp(float3(0.52, 0.36, 0.22), float3(0.55, 0.50, 0.42), r2h) * lerp(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)) * float3(1, 1, 1), float3(1, 1, 1), 0.2) * float3(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 2.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 3.0)))
                                                  : lerp(float3(0.10, 0.06, 0.035), float3(0.25, 0.10, 0.07), r2h);
                             inner = lerp(inner, things, thing);
                         }
+                        // what the shop shows: things on a low shelf just inside the pane, each its own size and colour
+                        float lit0 = 1.0;
+                        if (shop)
+                        {
+                            float2 q3 = g + slope * 0.45;
+                            float slot = 0.42 + 0.22 * r3h, sx = q3.x / slot + r1h * 5.0, sid = floor(sx);
+                            float hA = TvHash(float3(sid, r1h * 57.0, seed)), hB = TvHash(float3(sid, r2h * 91.0, seed + 2.0));
+                            float2 lq = float2((sx - sid - 0.5) * slot, q3.y - 0.16);
+                            float high = 0.18 + 0.38 * hA, aa = max(wx, wy) * 1.5;
+                            float3 wares = lerp(float3(0.5, 0.45, 0.38), float3(TvHash(float3(sid, hA * 31.0, 1.0)), TvHash(float3(sid, hA * 31.0, 2.0)), TvHash(float3(sid, hA * 31.0, 3.0))), 0.45);
+                            wares = lerp(dot(wares, float3(0.3, 0.6, 0.1)) * float3(1.08, 1.0, 0.86), wares, 0.75) * (0.5 + 0.7 * hB);
+                            float solid = 0.0, round_ = 0.0;
+                            if (r2h < 0.35)
+                            {
+                                // a tailor's dummy with its clothes on
+                                float up1 = lq.y / 1.15, wide = 0.15 + 0.05 * sin(up1 * 5.5 + 0.6) - 0.10 * smoothstep(0.80, 0.92, up1);
+                                solid = hB < 0.7 && up1 < 1.0 ? saturate((wide - abs(lq.x)) / aa + 0.5) * saturate((lq.y - 0.12) / aa) : saturate((0.012 - abs(lq.x)) / aa + 0.5) * (hB < 0.7 && up1 < 0.2 ? 1.0 : 0.0);
+                                round_ = lq.x / max(wide, 0.02);
+                            }
+                            else if (r2h < 0.7)
+                            {
+                                // boxes and books in piles, two or three on each other
+                                float row = floor(lq.y / 0.14), jog = (TvHash(float3(sid, row, seed + 7.0)) - 0.5) * 0.08, half_ = slot * (0.28 + 0.12 * TvHash(float3(row, sid, 3.0)));
+                                solid = lq.y < 0.14 * floor(1.5 + 3.4 * hA) ? saturate((half_ - abs(lq.x - jog)) / aa + 0.5) : 0.0;
+                                wares *= 0.65 + 0.6 * TvHash(float3(row, sid, 11.0));
+                                wares *= 1.0 - 0.5 * TvIn(frac(lq.y / 0.14), 0.9, 1.0, max(wy * 7.0, 0.05));
+                            }
+                            else
+                            {
+                                // pots, jars and bottles
+                                float up2 = saturate(lq.y / high), wide2 = (0.07 + 0.07 * hB) * (0.55 + 0.6 * sin(0.5 + up2 * 2.6)) * (up2 > 0.86 ? 0.75 : 1.0);
+                                solid = lq.y < high ? saturate((wide2 - abs(lq.x)) / aa + 0.5) : 0.0;
+                                round_ = lq.x / max(wide2, 0.02);
+                            }
+                            wares *= 1.05 - 0.55 * round_ * round_ + 0.2 * round_;
+                            float shelf = q3.y < 0.16 ? 1.0 : 0.0;
+                            wares = shelf > 0.5 ? paint * (q3.y > 0.12 ? 1.1 : 0.6) : wares;
+                            solid = lq.y < 0.0 ? shelf : solid;
+                            float nearer = hit > 0.45 ? 1.0 : 0.0;
+                            inner = lerp(inner, wares, solid * nearer);
+                            lit0 = lerp(1.0, 1.25, solid * nearer);
+                            hit = lerp(hit, 0.45, solid * nearer);
+                        }
                         // darker further in from the window; a lit room warm all through
                         float day = 0.42 / (1.0 + hit * hit * 0.45);
-                        inner *= lerp(day, 0.75, litDay * (shop ? 0.55 : 0.8));
+                        inner *= shop ? lerp(0.62 / (1.0 + hit * 0.45), 0.75, _TvNight) * lit0 : lerp(day, 0.75, litDay * 0.8);
                         room = lerp(room, inner, near);
                     }
                     else if (shop) room = float3(0.13, 0.11, 0.09);
@@ -563,6 +626,8 @@ Shader "O-Manager/TvTownLit"
                     if (_TvNight > 0.001 && glow > 0.0)
                     {
                         float3 warm = TV_GLOW_WINDOW * (door ? 0.7 : lerp(0.35 + 1.4 * dot(room, float3(0.3, 0.5, 0.2)), 0.55 + 0.4 * veilCol.r, veil)) * (0.55 + 0.6 * r2h);
+                        // a shop's lamps show its wares in their own colours
+                        if (style > 5.5 && style < 6.5) warm = TV_GLOW_WINDOW * (0.10 + 2.3 * room);
                         extra += warm * glow * _TvNight;
                     }
                     n = lerp(n, fn, door ? hole : 0.0);

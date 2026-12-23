@@ -1780,6 +1780,8 @@ public partial class TvWorldBuilder
         }
     }
 
+    // (open ground in a town: grass a little longer and drier than a garden's, 2026-12-23)
+    static readonly TvColor TownGrass = TvColor.Hex("#7a7c45");
     static readonly TvColor Open = TvColor.Hex("#a39a58"), OpenGreen = TvColor.Hex("#8a9a4e"), Rough = TvColor.Hex("#4f4530"),
         RoughGreen = TvColor.Hex("#4a5630"), LightGreen = TvColor.Hex("#48642f"), MidGreen = TvColor.Hex("#3a5428"), DarkGreen = TvColor.Hex("#2f4722"),
         Field = TvColor.Hex("#b8a85a"), Field2 = TvColor.Hex("#a39a50"), Water = TvColor.Hex("#4c6a7c"), WaterDeep = TvColor.Hex("#3c5566"),
@@ -2040,7 +2042,7 @@ public partial class TvWorldBuilder
         {
             switch (kind)
             {
-                case WorldCell.Open: case WorldCell.OpenTrees: return Open.Lerp(OpenGreen, f);
+                case WorldCell.Open: case WorldCell.OpenTrees: return input.town != null ? TownGrass.Lerp(LawnLight, f) : Open.Lerp(OpenGreen, f);
                 case WorldCell.RoughOpen: case WorldCell.RoughOpenTrees: return Rough.Lerp(RoughGreen, f);
                 case WorldCell.LightGreen: return LightGreen.Lerp(floor.a, f * 0.5f);
                 case WorldCell.Green: return MidGreen;
@@ -2155,7 +2157,7 @@ public partial class TvWorldBuilder
                         cell = NotKindNear(x, z, WorldCell.Paved);
                         kind = Base(cell);
                         c = kind == WorldCell.Plot ? Lawn.Lerp(LawnLight, f) : kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees ? Rough.Lerp(RoughGreen, f)
-                            : kind == WorldCell.Open || kind == WorldCell.OpenTrees ? Open.Lerp(OpenGreen, f)
+                            : kind == WorldCell.Open || kind == WorldCell.OpenTrees ? TownGrass.Lerp(LawnLight, f)
                             : floor.a.Lerp(floor.b, Sm(0.35f, 0.7f, f));
                         hard = false;
                         pavedCorner[k] = false;

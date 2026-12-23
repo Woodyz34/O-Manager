@@ -93,7 +93,7 @@ public class TvWorldView : MonoBehaviour
     }
 
     static Shader townShader;
-    static Texture2D townAtlas;
+    static Texture2D townAtlas, townSigns;
 
     // The material of a town's houses (2026-12-22, TvTownLit): the windows and doors are drawn on the walls by the shader
     public static Material NewTownMaterial()
@@ -104,6 +104,8 @@ public class TvWorldView : MonoBehaviour
         if (townAtlas == null) townAtlas = Resources.Load<Texture2D>("Textures/TvTownAtlas");
         var material = new Material(townShader != null ? townShader : Shader.Find("Legacy Shaders/Diffuse"));
         material.mainTexture = townAtlas;
+        if (townSigns == null) townSigns = Resources.Load<Texture2D>("Textures/TvTownSigns");
+        material.SetTexture("_Signs", townSigns);
         material.SetFloat("_Tiles", TvTownAtlas.PerSide);
         material.SetFloat("_Pad", TvTownAtlas.Padding);
         return material;

@@ -73,6 +73,26 @@ public partial class TvShapeBuilder
         }
     }
 
+    int Corners => p.Count / 3;
+
+    // The corners from `first` on lit as if they faced the sky: thin cloth seen from below, with the light through it
+    void LitThrough(int first)
+    {
+        for (int i = first * 3; i < n.Count; i += 3) { n[i] *= -0.4f; n[i + 1] = 0.92f; n[i + 2] *= -0.4f; }
+    }
+
+    // A parasol's underside, n panels from the edge up to the pole
+    public void Underside(float r, float edge, float top, int panels, TvColor color)
+    {
+        int first = Corners;
+        for (int i = 0; i < panels; i++)
+        {
+            double a0 = i * 6.2831853 / panels, a1 = (i + 1) * 6.2831853 / panels;
+            Triangle((float)Math.Cos(a0) * r, edge, (float)Math.Sin(a0) * r, (float)Math.Cos(a1) * r, edge, (float)Math.Sin(a1) * r, 0f, top, 0f, 0f, 5f, 0f, color);
+        }
+        LitThrough(first);
+    }
+
     // Another shape put in at a height, s times its size, all of it in one colour (a figure cast in bronze) or its own
     public void Put(TvShape shape, float x, float y, float z, float s, TvColor? color = null)
     {
@@ -697,11 +717,7 @@ public static partial class TvCityShapes
             }
             b.Smooth(v, f, c, 0f, 1.6f, 0f);
             // seen from below: the cloth in the shade, with the sun through it
-            for (int i = 0; i < 8; i++)
-            {
-                float a0 = i * 0.7854f, a1 = a0 + 0.7854f;
-                b.Triangle((float)Math.Cos(a0) * 1.39f, 2.41f, (float)Math.Sin(a0) * 1.39f, (float)Math.Cos(a1) * 1.39f, 2.41f, (float)Math.Sin(a1) * 1.39f, 0f, 2.94f, 0f, 0f, 5f, 0f, cloth.Shade(0.75f));
-            }
+            b.Underside(1.39f, 2.41f, 2.94f, 8, cloth.Shade(0.8f));
             foreach (float s in new[] { -1f, 1f })
             {
                 float x = s * 0.62f;

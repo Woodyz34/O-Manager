@@ -28,6 +28,10 @@ public static class TvTownAtlas
     public const int Leaves = 16;
     // An iron railing 0.95 m high, see-through between its bars (u, v in metres; its second number 1: an old one with rings)
     public const int Railing = 17;
+    // A painted board over a shop (2026-12-23): u, v = 0..1 over the word's own field, more outside it; its second number
+    // is the word (Resources/Textures/TvTownSigns.png, painted by Docs/town_signs.py)
+    public const int Sign = 18;
+    public const int NordicWords = 24, Words = 32;
 
     // The frames' paint
     public const int White = 1, Cream = 2, Black = 3, Green = 4, Brown = 5, Blue = 6, Red = 7;

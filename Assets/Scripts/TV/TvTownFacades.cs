@@ -147,7 +147,7 @@ public partial class TvWorldBuilder
                 int style = sort == 1 ? TvTownAtlas.ShopWindow : win.style;
                 int frame = sort == 1 ? (o.look % 2 == 0 ? TvTownAtlas.Black : win.frame) : win.frame;
                 Panel(m, w, step * k, step * to, foot, first, 0f, wall, TvTownAtlas.Panel(tile, style, frame, own), TvTownAtlas.Measure(step, first - foot), k, to, 0f, 1f);
-                if (sort == 1 && detail > 0) for (int q = k; q < to; q++) ShopFront(m, o, w, step * (q + 0.5f), Math.Min(step - 0.35f, 2.6f), foot, q, detail);
+                if (sort == 1 && detail > 0) for (int q = k; q < to; q++) ShopFront(m, o, w, step * (q + 0.5f), Math.Min(step - 0.35f, 2.6f), foot, q, k, to, step, detail);
             }
             k = to;
         }
@@ -259,6 +259,13 @@ public partial class TvWorldBuilder
             WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - half, u + half, foot - 0.32f, foot + 0.01f, 0f, d, StepStone);
             PaintOff();
         }
+        // An old town's shop or bar: a small painted sign over its door
+        if (Old && street && o.kind == TvCityShapes.Kind.TownHouse && TvRandom.Hash(own * 7 + (int)Math.Floor(w.sg.ax + ox), (int)Math.Floor(w.sg.az + oz)) < 0.3f)
+        {
+            float half = Math.Min(0.85f, step / 2f);
+            SignPanel(m, w, u, half, foot + ht + 0.2f, foot + ht + 0.47f, 0.03f, OldBoards[(own + o.look) % OldBoards.Length],
+                      TvTownAtlas.NordicWords + (own * 3 + o.look) % (TvTownAtlas.Words - TvTownAtlas.NordicWords));
+        }
         if (school || flats || o.row)
             WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - (school ? 2.2f : 1.1f), u + (school ? 2.2f : 1.1f), foot + ht + 0.12f, foot + ht + 0.28f, 0f, school ? 2.0f : 1.1f, Dark);
         else if (detail == 2 && street && !Old && !hall)
@@ -266,27 +273,39 @@ public partial class TvWorldBuilder
             WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - 0.05f, u + 0.05f, foot + ht + 0.16f, foot + ht + 0.34f, 0.03f, 0.13f, TvColor.Hex("#2b2e30"));
     }
 
-    // A shop window's own things: the painted board with its letters over it, and now and then an awning
-    void ShopFront(TvMesh m, HouseOutline o, in Wall w, float u, float sw, float foot, int k, int detail)
+    static readonly TvColor[] OldBoards = { TvColor.Hex("#28507c"), TvColor.Hex("#5b3a26"), TvColor.Hex("#e9e2cf"), TvColor.Hex("#2e4a35") };
+    static readonly TvColor[] SignBoards =
     {
-        TvCityShapes.Palette col = o.colour;
+        TvColor.Hex("#1f2422"), TvColor.Hex("#24402f"), TvColor.Hex("#5a1f1c"), TvColor.Hex("#e6dfcd"), TvColor.Hex("#22354a"), TvColor.Hex("#3b2a1e"), TvColor.Hex("#c9ccc4")
+    };
+
+    // The front of a painted board: a word in its middle, as large as the board has room for, and a thin line round it
+    static void SignPanel(TvMesh m, in Wall w, float mid, float half, float y0, float y1, float d, TvColor board, int word)
+    {
+        // (a word's field is eight times as wide as it is high)
+        float high = Math.Min((y1 - y0) * 0.92f, (half * 2f - 0.1f) / 8f), wide = high * 8f, above = (y1 - y0) / high / 2f;
+        Panel(m, w, mid - half, mid + half, y0, y1, d, board, TvTownAtlas.Sign, word, 0.5f - half / wide, 0.5f + half / wide, 0.5f - above, 0.5f + above);
+    }
+
+    // A shop window's own things: the painted board over it, and now and then an awning
+    void ShopFront(TvMesh m, HouseOutline o, in Wall w, float u, float sw, float foot, int k, int from, int to, float step, int detail)
+    {
         HouseSeg sg = w.sg;
-        if (detail == 2)
+        // One business has two windows beside each other, and one board over them both
+        int own = k / 2;
+        if (k % 2 == 0 || k == from)
         {
-            TvColor board = (k + o.look) % 2 == 0 ? TvColor.Hex("#1f2422") : col.awning.Shade(0.8f);
-            WallBox(m, sg, w.ux, w.uz, w.nx, w.nz, u - sw / 2f, u + sw / 2f, foot + 2.86f, foot + 3.22f, 0f, 0.07f, board);
-            TvColor ink = board.r < 60 ? TvColor.Hex("#d4b04c") : TvColor.Hex("#f1eee6");
-            int letters = 5 + (k * 3 + o.look) % 5;
-            float lw = Math.Min(0.2f, (sw - 0.5f) / letters), from = u - lw * letters / 2f;
-            for (int q = 0; q < letters; q++)
-                if (TvRandom.Hash(q + o.look, k + 17) < 0.86f)
-                    WallQuad(m, sg.ax + w.ux * (from + lw * q), sg.az + w.uz * (from + lw * q), sg.ax + w.ux * (from + lw * (q + 0.72f)), sg.az + w.uz * (from + lw * (q + 0.72f)),
-                             w.nx, w.nz, foot + 2.95f, foot + 3.08f + 0.05f * (q == 0 ? 1f : TvRandom.Hash(q, o.look)), ink, 0.078f);
+            bool two = k % 2 == 0 && k + 1 < to;
+            float mid = two ? u + step / 2f : u, half = Math.Min((two ? step + sw : sw) / 2f, two ? 2.3f : 1.5f);
+            TvColor board = SignBoards[(own * 5 + o.look) % SignBoards.Length];
+            int word = ((int)(TvRandom.Hash((int)Math.Floor(sg.ax + ox), (int)Math.Floor(sg.az + oz)) * TvTownAtlas.NordicWords) + own * 7) % TvTownAtlas.NordicWords;
+            if (detail == 2) WallBox(m, sg, w.ux, w.uz, w.nx, w.nz, mid - half, mid + half, foot + 2.84f, foot + 3.22f, 0f, 0.07f, board);
+            SignPanel(m, w, mid, half, foot + 2.84f, foot + 3.22f, detail == 2 ? 0.075f : 0.05f, board, word);
         }
-        if ((k + o.look) % 3 == 1 || !StreetAhead(sg, u, w.ux, w.uz, w.nx, w.nz, 3f)) return;
+        if ((own + o.look) % 3 == 1 || !StreetAhead(sg, u, w.ux, w.uz, w.nx, w.nz, 3f)) return;
         // An awning sloping out over the pavement, in stripes
         float x0 = u - sw / 2f - 0.1f, x1 = u + sw / 2f + 0.1f, reach = 1.05f, yb = foot + 2.84f, yf = foot + 2.42f;
-        TvColor aw = TvCityShapes.PaletteOf(o.look + k * 3, input.town.style, o.kind).awning, white = TvColor.Hex("#ece8de");
+        TvColor aw = TvCityShapes.PaletteOf(o.look + own * 3, input.town.style, o.kind).awning, white = TvColor.Hex("#ece8de");
         int stripes = detail == 2 && o.look % 4 != 2 ? Math.Max(3, (int)((x1 - x0) / 0.3f) | 1) : 1;
         for (int q = 0; q < stripes; q++)
         {

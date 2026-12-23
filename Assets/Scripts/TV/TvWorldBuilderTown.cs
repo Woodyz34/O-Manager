@@ -4159,12 +4159,16 @@ public partial class TvWorldBuilder
         lift = Math.Min(lift, 4.5f);
         float Roof(float x, float z) => Plane(x, z) + lift;
         float thick = passage ? 0.45f : 0.2f;
-        TvColor top = passage ? concrete : roof, under = TvColor.Hex("#3e3a36");
+        TvColor top = passage ? concrete : roof, under = passage ? TvColor.Hex("#8d8a84") : TvColor.Hex("#a08f76");
         TvMesh m = townBuiltMesh;
+        // (underneath: a ceiling of planks, or bare concrete under a passage; it was all but black, 2026-12-23)
         foreach (var (a, b, c) in EarClip(poly))
         {
+            PaintOn(passage ? TvTownAtlas.Concrete : TvTownAtlas.SeamMetal);
             Tri(m, a.x, Roof(a.x, a.z) + thick, a.z, b.x, Roof(b.x, b.z) + thick, b.z, c.x, Roof(c.x, c.z) + thick, c.z, 0f, 1f, 0f, top);
+            PaintOn(passage ? TvTownAtlas.Concrete : TvTownAtlas.Planks);
             Tri(m, a.x, Roof(a.x, a.z), a.z, b.x, Roof(b.x, b.z), b.z, c.x, Roof(c.x, c.z), c.z, 0f, -1f, 0f, under);
+            PaintOff();
         }
         for (int i = 0; i < n; i++)
         {
