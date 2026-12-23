@@ -246,6 +246,48 @@ Shader "O-Manager/TvVertexLit"
             return c * foot * (0.93 + 0.14 * TvNoise(wp * 0.35));
         }
 
+        // A town's streets in winter (2026-12-23: white from wall to wall, like a field, with all the summer street worked
+        // out under it): snow packed grey by feet and wheels, the asphalt wet and bare in the wheels' tracks, a ploughed
+        // ridge along the kerb, grit on the pavements and clean snow in by the walls. house as in TvPaving
+        float3 TvSnowStreet (float3 c, float3 wp, float house)
+        {
+            float2 g = wp.xz;
+            float w = max(max(length(ddx(g)), length(ddy(g))), 1e-4), dw = max(abs(ddx(house)) + abs(ddy(house)), 1e-4);
+            float broad = TvNoise(float3(g * 0.23, 4.0)), lump = TvNoise(float3(g * 1.6, 9.0)), fine = TvNoiseAA(float3(g * 8.0, 21.0), w * 8.0);
+            float3 snow = float3(0.80, 0.84, 0.93) * (0.90 + 0.10 * lump);
+            float3 packed = float3(0.33, 0.335, 0.35) * (0.62 + 0.40 * broad + 0.24 * lump + 0.26 * fine);
+            float at = house + (lump - 0.5) * 0.35 + (broad - 0.5) * 0.5 + (fine - 0.5) * 0.12;
+            float3 s;
+            if (_Paving > 1.5)
+            {
+                // The old town has no wheels: a trodden way down the middle, the setts through it here and there
+                float trod = smoothstep(0.35, 1.1, at);
+                s = lerp(snow, packed, trod);
+                s = lerp(s, c * 0.75, 0.75 * trod * smoothstep(0.58, 0.70, broad * 0.55 + lump * 0.25 + fine * 0.20));
+            }
+            else
+            {
+                float ridge = TvBetween(at, 1.75, 2.45, dw + 0.12), walk = smoothstep(0.15, 0.55, at) * (1.0 - smoothstep(1.55, 1.85, at));
+                float road = smoothstep(2.30, 2.60, at);
+                s = lerp(snow, packed * 1.3, walk);
+                s = lerp(s, packed, road);
+                float tracks = TvBetween(at, 3.05, 3.60, dw + 0.15) + TvBetween(at, 4.65, 5.20, dw + 0.15);
+                float crumb = (TvNoiseAA(float3(g * 23.0, 14.0), w * 23.0) - 0.5) * 0.16;     // (their edges crumble)
+                float worn = smoothstep(0.38, 0.58, broad * 0.45 + lump * 0.25 + fine * 0.30 + 0.16 * tracks - 0.10 + crumb);
+                s = lerp(s, c * float3(0.62, 0.64, 0.68), road * worn * (0.35 + 0.55 * tracks));
+                s = lerp(s, snow * (0.80 + 0.35 * fine), ridge * 0.9);
+                // grit, close by
+                UNITY_BRANCH
+                if (w < 0.02)
+                {
+                    float grit = smoothstep(0.74, 0.82, TvNoiseAA(float3(g * 48.0, 3.0), w * 48.0));
+                    s *= 1.0 - 0.45 * grit * walk * smoothstep(0.35, 0.6, lump);
+                    s *= 0.84 + 0.32 * TvNoiseAA(float3(g * 27.0, 6.0), w * 27.0);     // trodden lumps
+                }
+            }
+            return s * (1.0 - 0.22 * saturate(1.0 - house / 0.9) * saturate(1.0 - house / 0.9));
+        }
+
         // A town's mown lawn (2026-12-23): fine blades lying every way close by, and over it patches of clover, darker and
         // bluer, and of dry straw-coloured grass
         float3 TvLawn (float3 c, float3 wp, float depth, float w)
@@ -323,8 +365,10 @@ Shader "O-Manager/TvVertexLit"
             float2 g = IN.worldPos.xz;
             half grain = tex2D(_DetailTex, g * 0.2).r * 0.5 + tex2D(_DetailTex, float2(g.x * 0.4161 + g.y * 0.9093, g.y * 0.4161 - g.x * 0.9093) * 0.1367 + 0.3).r * 0.5;
             c *= lerp(1.0, grain, _Detail);
+            bool ploughed = _Paving > 0.5 && _Snow > 0.3;
             UNITY_BRANCH
-            if (_Paving > 0.5) c = TvPaving(c, IN.worldPos, IN.color.a * 8.0, IN.tvDepth);
+            if (ploughed) c = TvSnowStreet(c, IN.worldPos, IN.color.a * 8.0);
+            else if (_Paving > 0.5) c = TvPaving(c, IN.worldPos, IN.color.a * 8.0, IN.tvDepth);
             // The forest floor (2026-11-25), every 2.5 m, about 1 on average: needles, twigs and leaves where the ground is
             // brown (rgb), shoots of moss where it is green (a) (2026-12-23, Docs/floor_tile.py; 2.2 is full white)
             // (not on steep faces such as cliffs, where it would run down in stripes)
@@ -421,7 +465,7 @@ Shader "O-Manager/TvVertexLit"
             // Snow (2026-12-17, Anders: a winter theme, "fina reflektioner på natten"): the level ground white, a little
             // blue in its hollows, thinner in patches (no glints: 2026-12-18, Anders: white dots at night)
             UNITY_BRANCH
-            if (_Snow > 0.001)
+            if (_Snow > 0.001 && !ploughed)
             {
                 half flatness = saturate(IN.worldNormal.y * 4.0 - 2.6);
                 half patch = saturate(0.55 + 0.6 * TvNoise(IN.worldPos * 0.31 + 5.7));

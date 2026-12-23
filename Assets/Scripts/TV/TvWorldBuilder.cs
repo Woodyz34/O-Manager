@@ -1261,7 +1261,8 @@ public partial class TvWorldBuilder
         TownHeights();
         // The bank of a street raised over a tunnel never runs out into the water beside it (2026-12-23, Anders on Tranås by
         // the north roundabout: "vatten höjs också typ"): the lake's bed stays under its surface
-        if (input.town != null && tunnelPlans != null && tunnelPlans.Count > 0)
+        // (and none of what a bridge raises beside itself: small mounds of earth stood in the pond, 2026-12-24)
+        if (input.town != null)
             for (int k = 0; k < F.Length; k++)
             {
                 if (!(wLvl[k] > 0.01f) || float.IsNaN(lakeLevel[k]) || F[k] < lakeLevel[k] - 0.1f) continue;
@@ -2160,6 +2161,17 @@ public partial class TvWorldBuilder
             else if (input.town != null && wLvl[k] > 0.3f && KindWeight(x, z, WorldCell.Water) < 0.1f) wLvl[k] = -wLvl[k];
             if (BridgeWater(x, z)) wLvl[k] = Math.Max(wLvl[k], 1f);
         }
+        // A lone dry corner out in a town's water, round a bend of the bank's line, goes with the four round it: it stood up
+        // as a small pyramid of earth in the pond (2026-12-24, Tranås 1656,2638). (Its neighbours are not lone, so the order
+        // does not matter; along a piece's edge it stays, as the piece beside sees it)
+        if (input.town != null)
+            for (int j = 1; j < N - 1; j++)
+                for (int i = 1; i < N - 1; i++)
+                {
+                    int k = j * N + i;
+                    if (wLvl[k] < 0f && wLvl[k - 1] > 0f && wLvl[k + 1] > 0f && wLvl[k - N] > 0f && wLvl[k + N] > 0f)
+                        wLvl[k] = (wLvl[k - 1] + wLvl[k + 1] + wLvl[k - N] + wLvl[k + N]) / 4f;
+                }
     }
 
     // The ground near a point that is not of one kind (a corner the exact edge leaves outside the water or paving)
@@ -2392,7 +2404,20 @@ public partial class TvWorldBuilder
                     sx = 2f * (fx0 * fx1 <= 0f && i > 0 && i < N - 1 ? 0f : Math.Abs(fx0) < Math.Abs(fx1) && i > 0 ? fx0 : fx1);
                     sz = 2f * (fz0 * fz1 <= 0f && j > 0 && j < N - 1 ? 0f : Math.Abs(fz0) < Math.Abs(fz1) && j > 0 ? fz0 : fz1);
                 }
-                if (chunk)
+                if (chunk && input.town != null)
+                {
+                    // At a piece's edge: from the map's own heights on both sides of it, the gentler of the two ways as above.
+                    // Both pieces know those, so the light has no seam (2026-12-24: a straight shade line in the asphalt
+                    // where one piece had the street's height and the other only the map's)
+                    float Gentle(float before, float here, float after)
+                    {
+                        float a = here - before, b = after - here;
+                        return a * b <= 0f ? 0f : 2f * (Math.Abs(a) < Math.Abs(b) ? a : b);
+                    }
+                    if (i == 0 || i == N - 1) sx = Gentle(Plain(x - 1f, z), Plain(x, z), Plain(x + 1f, z));
+                    if (j == 0 || j == N - 1) sz = Gentle(Plain(x, z - 1f), Plain(x, z), Plain(x, z + 1f));
+                }
+                else if (chunk)
                 {
                     // At a piece's edge the slope is taken over the edge too, so the light has no seam
                     if (i == 0 || i == N - 1) sx = (i < N - 1 ? F[k + 1] : Over(x + 1f, z)) - (i > 0 ? F[k - 1] : Over(x - 1f, z));
@@ -2447,7 +2472,7 @@ public partial class TvWorldBuilder
     }
 
     // The ground just over the edge, for the slope at it (grey rock showed along pieces' edges by lakes, 2026-12-23)
-    float Over(float x, float z) => input.town != null ? Plain(x, z) : H(x, z);
+    float Over(float x, float z) => H(x, z);
 
     float H(float x, float z)
     {

@@ -768,6 +768,27 @@ Shader "O-Manager/TvTownLit"
                 }
             }
 
+            // Bare concrete and asphalt with no picture of its own: bridges' decks and sides, slabs, steps (2026-12-24: flat grey
+            // paint beside streets with grain). Told by its colour: grey, neither white paint nor black iron
+            UNITY_BRANCH
+            if (code < -0.5)
+            {
+                float lum = dot(c, float3(0.3, 0.6, 0.1)), tint = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+                float bare = smoothstep(0.05, 0.10, lum) * (1.0 - smoothstep(0.42, 0.55, lum)) * (1.0 - smoothstep(0.22, 0.34, tint / max(lum, 0.01)));
+                UNITY_BRANCH
+                if (bare > 0.01)
+                {
+                    float top = smoothstep(0.80, 0.95, n.y);
+                    // (rain runs down a side: streaks, longer than they are wide)
+                    float3 q = float3(wp.x * 1.7, wp.y * lerp(0.35, 1.0, top), wp.z * 1.7);
+                    float stain = TvNoise(q) * 0.6 + TvNoise(q * 0.31 + 7.0) * 0.4;
+                    float rough = 0.80 + 0.40 * stain;
+                    UNITY_BRANCH
+                    if (fw < 0.03) rough *= 1.0 + (TvNoise(wp * 60.0) - 0.5) * lerp(0.16, 0.50, top) * saturate(1.0 - fw * 40.0) + (TvNoise(wp * 17.0) - 0.5) * lerp(0.10, 0.24, top) * saturate(1.5 - fw * 45.0);
+                    c *= lerp(1.0, rough, bare);
+                }
+            }
+
             // Winter (run yourself, Snow): snow on whatever faces up, as in TvAtlasLit
             if (_Snow > 0.001)
             {
@@ -776,6 +797,14 @@ Shader "O-Manager/TvTownLit"
                 bool leaves = code > 15.5 && code < 16.5;      // a hedge carries a whole cap of it
                 if (leaves) patch = 0.80 + 0.2 * patch;
                 float cover = saturate(smoothstep(0.35, 0.8, sn.y) * patch * _Snow * (leaves ? 1.35 : 1.2));
+                if (leaves)
+                {
+                    // Its sides (2026-12-23: summer green under the cap): dull winter leaves, rimed, and snow caught among
+                    // them, most just under the top (the lit leaves, not the dark between them)
+                    float rime = TvNoise(wp * 5.0 + 3.0) * 0.6 + TvNoise(wp * 1.1) * 0.4, lum = dot(c, float3(0.3, 0.6, 0.1));
+                    c = lerp(c, lum * float3(1.12, 1.0, 0.80), 0.50 * _Snow);
+                    cover = max(cover, _Snow * (0.10 + 0.55 * smoothstep(0.54, 0.80, rime)) * smoothstep(0.02, 0.12, lum));
+                }
                 c = lerp(c, float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(wp * 3.1)), cover);
                 n = normalize(lerp(n, sn + 0.12 * (TvNoise(wp * 2.3 + 5.0) - 0.5) * float3(1, 0, 1), cover * 0.85));   // its own soft face
             }

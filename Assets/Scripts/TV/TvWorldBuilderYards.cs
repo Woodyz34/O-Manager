@@ -34,7 +34,7 @@ public partial class TvWorldBuilder
     static readonly (Yard kind, int weight)[] OldYards = { (Yard.Stone, 40), (Yard.Open, 30), (Yard.Hedge, 15), (Yard.Bed, 15) };
 
     static readonly TvColor HedgeA = TvColor.Hex("#4a6636"), HedgeB = TvColor.Hex("#5c7540"), HedgeTop = TvColor.Hex("#6d8649"),
-        PicketWhite = TvColor.Hex("#f1efe8"), BrickPost = TvColor.Hex("#8a4a3a"), StoneA = TvColor.Hex("#9b958c"), StoneB = TvColor.Hex("#7e7a72"),
+        PicketWhite = TvColor.Hex("#f1efe8"), BrickPost = TvColor.Hex("#a5583f"), PillarCap = TvColor.Hex("#a7a39a"), StoneA = TvColor.Hex("#9b958c"), StoneB = TvColor.Hex("#7e7a72"),
         BlockA = TvColor.Hex("#a39a8c"), BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#4a382c"), YardGravel = TvColor.Hex("#8c8781"),
         PlankA = TvColor.Hex("#8a7a66"), PlankB = TvColor.Hex("#6e6152"), Edging = TvColor.Hex("#a8a59f");
     static readonly TvColor[] PicketColours = { TvColor.Hex("#7a352d"), TvColor.Hex("#3a4d42"), TvColor.Hex("#7d776c"), TvColor.Hex("#b5a47c") };
@@ -152,6 +152,14 @@ public partial class TvWorldBuilder
         return b != WorldCell.Plot;
     }
 
+    // Inside the water's edge or on its brink, by the nearest corner of the ground
+    bool ByWater(float x, float z)
+    {
+        if (wLvl == null) return false;
+        int i = Math.Max(0, Math.Min(N - 1, (int)Math.Round(x + R))), j = Math.Max(0, Math.Min(N - 1, (int)Math.Round(z + R)));
+        return wLvl[j * N + i] > -0.8f;
+    }
+
     // On a street or path drawn as a line, or within gap of it
     bool OnPathLine(float x, float z, float gap)
     {
@@ -188,6 +196,9 @@ public partial class TvWorldBuilder
                 if (gardens != null && !gardens.Inside(input.centerE + mx + lx * 0.6f, input.centerN + mz + lz * 0.6f, WorldAreaKind.Garden)) continue;
                 if (Base(CellAt(mx + lx * 0.8f, mz + lz * 0.8f)) == WorldCell.Building) continue;
                 if (TownKeepOut(mx, mz, 0.6f)) continue;
+                // Nor out in the water, where a lake lies over the garden's corner (2026-12-24, Tranås 1654,2624: two metres of
+                // white fence alone in the pond)
+                if (ByWater(ax + ux * s0, az + uz * s0) || ByWater(ax + ux * s1, az + uz * s1) || ByWater(mx + lx * 0.5f, mz + lz * 0.5f)) continue;
                 // Nor across a street or path that goes on over the garden (2026-12-23, Ängaryd: a flower bed across one)
                 if (OnPathLine(mx, mz, 0.3f)) continue;
                 if (suburbPass && (ClearAt(mx, mz) < 0.4f || !input.suburbs.Has(input.centerE + mx, input.centerN + mz))) continue;
@@ -288,7 +299,14 @@ public partial class TvWorldBuilder
                 Back(0.1f, out float x0, out float z0, out float x1, out float z1);
                 const float Hgt = 0.95f;
                 // A post at the start of every stretch: brick pillars or wooden posts
-                if (kind == Yard.PicketBrick) YardBox(x0 - ux * 0.19f, z0 - uz * 0.19f, x0 + ux * 0.19f, z0 + uz * 0.19f, 0.38f, -0.2f, Hgt + 0.2f, BrickPost, BrickPost.Shade(1.1f));
+                if (kind == Yard.PicketBrick)
+                {
+                    // Laid brick under a cap of concrete (2026-12-24: plain red blocks)
+                    PaintOn(TvTownAtlas.Brick);
+                    YardBox(x0 - ux * 0.19f, z0 - uz * 0.19f, x0 + ux * 0.19f, z0 + uz * 0.19f, 0.38f, -0.2f, Hgt + 0.2f, BrickPost, BrickPost);
+                    PaintOff();
+                    YardBox(x0 - ux * 0.23f, z0 - uz * 0.23f, x0 + ux * 0.23f, z0 + uz * 0.23f, 0.46f, Hgt, 0.07f, PillarCap, PillarCap);
+                }
                 else YardBox(x0 - ux * 0.06f, z0 - uz * 0.06f, x0 + ux * 0.06f, z0 + uz * 0.06f, 0.12f, -0.2f, Hgt + 0.1f, col, col);
                 // Two rails, and the pickets
                 yardTo = yardNear;
