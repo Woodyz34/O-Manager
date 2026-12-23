@@ -44,7 +44,7 @@ public class RunWorld : MonoBehaviour
     AnisotropicFiltering savedAniso;
     bool anisoSaved;
 
-    Material plainMaterial, groundMaterial, pavedMaterial, atlasMaterial;
+    Material plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial;
     int quality;                        // RunSettings.Level when the race started, 0..3
     RunPeople people;
     public RunPeople People => people;   // the town's people (sprint maps), or null
@@ -403,7 +403,9 @@ public class RunWorld : MonoBehaviour
             pavedMaterial.renderQueue = TvWorldView.AfterPlants;
             bool cobbles = data.town.style == TvCityShapes.Style.OldStone;
             pavedMaterial.SetTexture("_DetailTex", cobbles ? RunPeople.Cobbles() : RunPeople.Asphalt());
-            pavedMaterial.SetFloat("_Detail", cobbles ? 0.9f : 0.75f);
+            pavedMaterial.SetFloat("_Detail", cobbles ? 0f : 0.75f);
+            // Pavements along the houses, kerbs, patches, manholes; setts in the old town (2026-12-22)
+            TvWorldView.TownPaving(pavedMaterial, cobbles);
             people = gameObject.AddComponent<RunPeople>();
             people.Init(look.shadows > 0);
         }
@@ -415,7 +417,11 @@ public class RunWorld : MonoBehaviour
             pavedMaterial.SetTexture("_DetailTex", RunPeople.Asphalt());
             pavedMaterial.SetFloat("_Detail", 0.75f);
         }
-        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial })
+        // The houses' own shader, in towns and for the cottages of the forest (2026-12-23); no relief and no rooms behind the
+        // panes on Low
+        townMaterial = TvWorldView.NewTownMaterial();
+        townMaterial.SetFloat("_BumpFar", look.reliefFar);
+        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial })
         {
             if (m == null) continue;
             // The fog thickens towards the view distance, where the world ends
@@ -432,6 +438,7 @@ public class RunWorld : MonoBehaviour
             // leafy trees bare and the green undergrowth under the snow (TvAtlasLit _Snow; 2026-12-17, Anders)
             plainMaterial.SetFloat("_Snow", 0.9f);
             atlasMaterial.SetFloat("_Snow", 1f);
+            if (townMaterial != null) townMaterial.SetFloat("_Snow", 1f);
         }
 
         // The sun in the south-east, as at the TV controls
@@ -535,7 +542,8 @@ public class RunWorld : MonoBehaviour
         atlasMaterial.SetFloat("_BumpFar", look.reliefFar);
         groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
         atlasMaterial.SetFloat("_Surface", quality == 0 ? 0f : surfaceGrain);
-        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial })
+        if (townMaterial != null) townMaterial.SetFloat("_BumpFar", look.reliefFar);
+        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial })
         {
             if (m == null) continue;
             m.SetFloat("_FogStart", look.view * 0.3f);
@@ -727,6 +735,7 @@ public class RunWorld : MonoBehaviour
         if (groundMaterial != null) Destroy(groundMaterial);
         if (pavedMaterial != null) Destroy(pavedMaterial);
         if (atlasMaterial != null) Destroy(atlasMaterial);
+        if (townMaterial != null) Destroy(townMaterial);
         trees?.Destroy();
         tufts?.Destroy();
         things?.Destroy();
@@ -1844,6 +1853,7 @@ public class RunWorld : MonoBehaviour
                 {
                     TvMesh o = meshes[k];
                     if (o == null || !Joinable(o) || o.group != m.group || o.castShadows != m.castShadows || o.Textured != m.Textured
+                        || TvWorldView.IsTownName(o.name) != TvWorldView.IsTownName(m.name)      // (the town's own shader and corners)
                         || m.VertexCount + o.VertexCount > MaxCorners) continue;
                     m.Append(o);
                     o.Recycle();
@@ -1977,7 +1987,8 @@ public class RunWorld : MonoBehaviour
         var r = go.AddComponent<MeshRenderer>();
         // Winter: the undergrowth under the snow, on computers that draw it as meshes too
         if (ExtraModes.Snow && source.name.StartsWith("Undergrowth", StringComparison.Ordinal)) r.enabled = false;
-        r.sharedMaterial = source.HasUvs ? atlasMaterial
+        r.sharedMaterial = townMaterial != null && TvWorldView.IsTown(source) ? townMaterial
+            : source.HasUvs ? atlasMaterial
             : source.name == "Ground paved" && pavedMaterial != null ? pavedMaterial
             : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial : plainMaterial;
         r.shadowCastingMode = source.castShadows && look.shadows > 0 ? ShadowCastingMode.On : ShadowCastingMode.Off;

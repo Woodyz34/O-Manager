@@ -790,6 +790,7 @@ public partial class TvWorldBuilder
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh>(treeMeshes), "Trees", true, R, DrawTiles));
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh>(tuftMeshes), "Undergrowth", false, R, DrawTiles));
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { litterMesh }, "Litter", false, R, DrawTiles));
+        if (cabinMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { cabinMesh }, "Town cabins", true, R, DrawTiles));
         if (townMesh != null)
         {
             // A sprint map's town (TV controls on sprint maps, 2026-11-20)
@@ -936,6 +937,7 @@ public partial class TvWorldBuilder
         if (pebbleMesh != rockMesh) Keep(pebbleMesh);
         Keep(cliffMesh);
         Keep(thingMesh);
+        Keep(cabinMesh);
         Keep(woodMesh);
         Keep(pathMesh);
         Keep(wireMesh);
@@ -1813,6 +1815,8 @@ public partial class TvWorldBuilder
         }
     }
 
+    // (open ground in a town: grass a little longer and drier than a garden's, 2026-12-23)
+    static readonly TvColor TownGrass = TvColor.Hex("#7a7c45");
     static readonly TvColor Open = TvColor.Hex("#a39a58"), OpenGreen = TvColor.Hex("#8a9a4e"), Rough = TvColor.Hex("#4f4530"),
         RoughGreen = TvColor.Hex("#4a5630"), LightGreen = TvColor.Hex("#48642f"), MidGreen = TvColor.Hex("#3a5428"), DarkGreen = TvColor.Hex("#2f4722"),
         Field = TvColor.Hex("#b8a85a"), Field2 = TvColor.Hex("#a39a50"), Water = TvColor.Hex("#4c6a7c"), WaterDeep = TvColor.Hex("#3c5566"),
@@ -1836,7 +1840,7 @@ public partial class TvWorldBuilder
     }
 
     bool[] asphaltCorner;               // the ground corners on a tarmac road (Tracks), kept with the paved ground
-    static readonly TvColor Lawn = TvColor.Hex("#5f8a36"), LawnLight = TvColor.Hex("#76a043");
+    static readonly TvColor Lawn = TvColor.Hex("#5c7038"), LawnLight = TvColor.Hex("#74854c");
 
     // What lies beside a garden's cells where the map's straight edge leaves them out of the garden: the nearest cell
     // round about that is no garden (a street, a lawn), else open land
@@ -2073,7 +2077,7 @@ public partial class TvWorldBuilder
         {
             switch (kind)
             {
-                case WorldCell.Open: case WorldCell.OpenTrees: return Open.Lerp(OpenGreen, f);
+                case WorldCell.Open: case WorldCell.OpenTrees: return input.town != null ? TownGrass.Lerp(LawnLight, f) : Open.Lerp(OpenGreen, f);
                 case WorldCell.RoughOpen: case WorldCell.RoughOpenTrees: return Rough.Lerp(RoughGreen, f);
                 case WorldCell.LightGreen: return LightGreen.Lerp(floor.a, f * 0.5f);
                 case WorldCell.Green: return MidGreen;
@@ -2188,7 +2192,7 @@ public partial class TvWorldBuilder
                         cell = NotKindNear(x, z, WorldCell.Paved);
                         kind = Base(cell);
                         c = kind == WorldCell.Plot ? Lawn.Lerp(LawnLight, f) : kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees ? Rough.Lerp(RoughGreen, f)
-                            : kind == WorldCell.Open || kind == WorldCell.OpenTrees ? Open.Lerp(OpenGreen, f)
+                            : kind == WorldCell.Open || kind == WorldCell.OpenTrees ? TownGrass.Lerp(LawnLight, f)
                             : floor.a.Lerp(floor.b, Sm(0.35f, 0.7f, f));
                         hard = false;
                         pavedCorner[k] = false;
@@ -2226,7 +2230,8 @@ public partial class TvWorldBuilder
                 }
                 float slope = (float)Math.Sqrt(sx * sx + sz * sz) / 2f;
                 if (kind != WorldCell.Water) c = c.Lerp(RockDark, Math.Max(rock[k] * 0.95f, Sm(0.75f, 1.3f, slope)));
-                c = c.Shade(0.86f + f2 * 0.24f);
+                // (a town's streets keep nearly one shade: the light and dark waves looked like stains, 2026-12-22)
+                c = c.Shade(input.town != null && pavedCorner != null && pavedCorner[k] ? 0.95f + f2 * 0.06f : 0.86f + f2 * 0.24f);
 
                 float nx = -sx / 2f, nz = -sz / 2f, nl = (float)Math.Sqrt(nx * nx + 1f + nz * nz);
                 // Under a bridge's deck the ground is drawn well below it (the runner still walks on F, the deck's
@@ -3168,6 +3173,21 @@ public partial class TvWorldBuilder
             steel = TvColor.Hex("#8c9094"), house = TvColor.Hex("#b4472f"), roof = TvColor.Hex("#3f3b38");
         TvColor grey = TvColor.Hex("#857d70"), wireC = TvColor.Hex("#9a9a94");
         TvShape wallPiece = Box(1f, 1f, 0.55f, stone), wallCap = Box(1f, 0.14f, 0.68f, TvColor.Hex("#6c6a64"));
+        // In a town the walls are of real stone: the town atlas's pictures, with the gardens' mesh (2026-12-22)
+        TvMesh wallMesh = thingMesh;
+        if (input.town != null)
+        {
+            EnsureTownMeshes();
+            wallMesh = yardMesh;
+            wallPiece = Box(1f, 1f, 0.55f, WallStone);
+            wallCap = Box(1f, 0.14f, 0.68f, WallStone);
+        }
+        void Stone(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw, float shade, int tile)
+        {
+            int first = wallMesh.VertexCount;
+            wallMesh.Add(shape, x, y, z, sx, sy, sz, yaw, shade);
+            if (input.town != null) PaintFrom(wallMesh, first, tile);
+        }
 
         foreach (var line in lines)
         {
@@ -3178,9 +3198,17 @@ public partial class TvWorldBuilder
                 {
                     // An impassable hedge (ISSprOM 410.1): a dense, clipped green wall about 1.8 m high
                     TvShape hedge = Box(1f, 1f, 0.9f, TvColor.Hex("#2f5a2a"));
+                    bool leafy = input.town != null;
                     Along(c, 1f, (x, z, yaw, len) =>
                     {
-                        thingMesh.Add(hedge, x, H(x, z) - 0.1f, z, len + 0.1f, Rr(1.7f, 1.95f), Rr(0.95f, 1.1f), -yaw, Rr(0.9f, 1.05f));
+                        // A town's hedge has leaves, a ragged edge and a waving top (TvTownLit, 2026-12-22)
+                        if (leafy)
+                        {
+                            float ux = (float)Math.Cos(yaw) * (len / 2f + 0.02f), uz = (float)Math.Sin(yaw) * (len / 2f + 0.02f);
+                            HedgeRun(x - ux, z - uz, x + ux, z + uz, 0.95f, 1.75f, HedgeA);
+                            Rr(0f, 1f); Rr(0f, 1f); Rr(0f, 1f);   // (as many draws as before: what comes after keeps its place)
+                        }
+                        else thingMesh.Add(hedge, x, H(x, z) - 0.1f, z, len + 0.1f, Rr(1.7f, 1.95f), Rr(0.95f, 1.1f), -yaw, Rr(0.9f, 1.05f));
                         // The run-yourself runner is kept off it by the line itself (RunTerrain.Hits), square at its
                         // ends as the map draws it; round solids here closed the gaps beside its ends (2026-11-27)
                         if (input.passable == null) world.solids.Add(new TvSolid { x = x, z = z, r = 0.6f });
@@ -3216,7 +3244,7 @@ public partial class TvWorldBuilder
                     var run = new List<float[]>();
                     float TopAt(int k) => plan.top[Math.Max(0, Math.Min(plan.top.Length - 1, k))];
                     float LoAt(int k) => plan.lo[Math.Max(0, Math.Min(plan.lo.Length - 1, k))];
-                    void Flush() { if (run.Count >= 2) WallRun(thingMesh, run, 0.45f, stone); run = new List<float[]>(); }
+                    void Flush() { if (run.Count >= 2) WallRun(wallMesh, run, 0.45f, input.town != null ? WallStone : stone, TvTownAtlas.Granite); run = new List<float[]>(); }
                     int idx = 0;
                     for (int q = 0; q + 3 < c.Length; q += 2)
                     {
@@ -3243,8 +3271,8 @@ public partial class TvWorldBuilder
                             else
                             {
                                 // (the mesh copy turns its x axis to (cos, -sin) of the angle given, so the angle goes in negated)
-                                thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f));
-                                thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw);
+                                Stone(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f), TvTownAtlas.Granite);
+                                Stone(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw, 1f, TvTownAtlas.Concrete);
                             }
                             // A railing on a town's wall that holds a drop of a metre or more (2026-12-03, Anders: "så fort
                             // det blir liksom en liten höjd ... är det orimligt att det inte är några staket"), and then
@@ -3280,8 +3308,8 @@ public partial class TvWorldBuilder
                             float wnx = (float)Math.Sin(yaw), wnz = -(float)Math.Cos(yaw);
                             float g0 = H(x + wnx * 0.6f, z + wnz * 0.6f), g1 = H(x - wnx * 0.6f, z - wnz * 0.6f);
                             float lo = Math.Min(Math.Min(g0, g1), H(x, z)), top = Math.Max(g0, g1) + 0.6f;
-                            thingMesh.Add(wallPiece, x, lo - 0.1f, z, len + 0.05f, top - (lo - 0.1f), 0.75f, -yaw, Rr(0.94f, 1.04f));
-                            thingMesh.Add(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 0.75f, -yaw);
+                            Stone(wallPiece, x, lo - 0.1f, z, len + 0.05f, top - (lo - 0.1f), 0.75f, -yaw, Rr(0.94f, 1.04f), TvTownAtlas.Rubble);
+                            Stone(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 0.75f, -yaw, 1f, TvTownAtlas.Granite);
                         });
                         for (int q = 0; q + 3 < c.Length; q += 2) world.AddHurdle(c[q], c[q + 1], c[q + 2], c[q + 3], 0.8f);
                         break;
@@ -3752,9 +3780,9 @@ public partial class TvWorldBuilder
     // A pitched roof along x: two thick slabs meeting at the ridge, reaching out over the walls by over
     // A red forest house: plank walls on a stone plinth, a door and a window, white corners, a pitched roof. hl, hw: half
     // its length and width; yaw: which way its length goes. Solid: the runner keeps off its walls.
+    // (drawn by TvForestHouses.Cottage)
     void Hut(float x, float z, float hl, float hw, float yaw)
     {
-        TvColor house = TvColor.Hex("#b4472f"), roof = TvColor.Hex("#3f3b38"), stone = TvColor.Hex("#7e7b74");
         float cos = (float)Math.Cos(yaw), sin = (float)Math.Sin(yaw);
         // The corners as the mesh puts them (TvMesh.Add: x' = x cos + z sin, z' = -x sin + z cos)
         float CornerX(float lx, float lz) => x + lx * cos + lz * sin;
@@ -3770,26 +3798,7 @@ public partial class TvWorldBuilder
             }
         float y = hi + 0.05f, foot = lo - y - 0.3f;
         // A bigger house stands taller
-        float eaves = hw > 3f ? 2.8f : 2.2f, ridge = eaves + Math.Min(hw * 0.8f, 3.2f);
-        var t = new TvShapeBuilder(random);
-        t.Box(-hl, foot, -hw, hl, eaves, hw, house);
-        t.Box(-hl - 0.02f, foot, -hw - 0.02f, hl + 0.02f, 0.05f, hw + 0.02f, stone);   // the plinth
-        t.Box(-0.45f, 0.05f, -hw - 0.04f, 0.45f, 1.95f, -hw + 0.02f, house.Shade(0.6f));   // the door
-        t.Box(hl * 0.45f, 0.95f, -hw - 0.04f, hl * 0.45f + 0.7f, 1.6f, -hw + 0.02f, TvColor.Hex("#2c3238"));   // a window
-        if (hl > 3f) t.Box(-hl * 0.45f - 0.7f, 0.95f, -hw - 0.04f, -hl * 0.45f, 1.6f, -hw + 0.02f, TvColor.Hex("#2c3238"));
-        // The white corners and the gable ends up to the ridge
-        foreach (float sx in new[] { -1f, 1f })
-            foreach (float sz in new[] { -1f, 1f })
-                t.Box(sx * hl - 0.06f, foot, sz * hw - 0.06f, sx * hl + 0.06f, eaves, sz * hw + 0.06f, TvColor.Hex("#e8e4da"));
-        for (int k = 0; k < 6; k++)
-        {
-            float f0 = k / 6f, f1 = (k + 1) / 6f, yy0 = eaves + (ridge - eaves) * f0, yy1 = eaves + (ridge - eaves) * f1;
-            float half = hw * (1f - f1 * 0.98f);
-            foreach (float sx in new[] { -1f, 1f })
-                t.Box(sx * hl - 0.05f, yy0, -half, sx * hl + 0.05f, yy1, half, house);
-        }
-        Roof(t, hl, hw, eaves, ridge, 0.3f, roof);
-        thingMesh.Add(t.Done(), x, y, z, 1f, 1f, 1f, yaw);
+        Cottage(x, z, cos, -sin, hl, hw, y, foot + y, hw > 3f ? 2.8f : 2.25f, 0f);
         // The walls (the runner keeps its reach from them), and a solid in the middle for the people and the trees
         float ax = CornerX(-hl, -hw), az = CornerZ(-hl, -hw), bx = CornerX(hl, -hw), bz = CornerZ(hl, -hw);
         float cx = CornerX(hl, hw), cz = CornerZ(hl, hw), dx = CornerX(-hl, hw), dz = CornerZ(-hl, hw);
@@ -3925,12 +3934,6 @@ public partial class TvWorldBuilder
 
         float big = len * wid;
         bool shed = big > 260f || len > 24f;
-        int look = (int)(TvRandom.Hash((int)(cx * 7f), (int)(cz * 7f)) * 4f);
-        TvColor wall = shed ? TvColor.Hex("#8d877b") : look == 3 ? TvColor.Hex("#d9cfb4") : TvColor.Hex("#8f3426");
-        TvColor trim = TvColor.Hex("#e9e5da"), glass = TvColor.Hex("#26313a"), plinth = TvColor.Hex("#6b6964"),
-            roofC = shed ? TvColor.Hex("#5a5e60") : look == 1 ? TvColor.Hex("#7b3a2b") : TvColor.Hex("#363331"), door = TvColor.Hex("#3d4f5e");
-        if (look == 3) trim = TvColor.Hex("#ffffff");
-
         float hl = len / 2f, hw = wid / 2f;
         float lowest = float.MaxValue, highest = float.MinValue;
         foreach (float su in new[] { -1f, 0f, 1f })
@@ -3939,60 +3942,8 @@ public partial class TvWorldBuilder
                 float x = cx + ux * su * hl - uz * sv * hw, z = cz + uz * su * hl + ux * sv * hw, y = StandH(x, z);
                 lowest = Math.Min(lowest, y); highest = Math.Max(highest, y);
             }
-        float floor = highest - lowest + 0.35f;           // the plinth takes up the slope
-        float eaves = floor + (shed ? 4.2f : 2.5f);
-        float pitch = shed ? 0.22f : 0.7f;                 // rise per metre
-        float ridge = eaves + hw * pitch;
-        float over = 0.35f;
-
-        var b = new TvShapeBuilder(random);
-        b.Box(-hl - 0.05f, 0f, -hw - 0.05f, hl + 0.05f, floor, hw + 0.05f, plinth);
-        b.Box(-hl, floor, -hw, hl, eaves, hw, wall);
-        // The gables
-        foreach (float end in new[] { -hl, hl })
-            b.Triangle(end, eaves, -hw, end, eaves, hw, end, ridge, 0f, 0f, eaves, 0f, wall);
-        // White corner boards and windows with frames
-        if (!shed)
-        {
-            foreach (float su in new[] { -1f, 1f })
-                foreach (float sv in new[] { -1f, 1f })
-                    b.Box(su * hl - 0.09f, floor, sv * hw - 0.09f, su * hl + 0.09f, eaves, sv * hw + 0.09f, trim);
-        }
-        float winY = floor + 0.85f, winH = shed ? 0.7f : 1.1f, winW = shed ? 1.6f : 0.95f, spacing = shed ? 4.5f : 2.6f;
-        int perSide = Math.Max(1, (int)((len - 1.2f) / spacing));
-        int doorAt = perSide > 1 ? perSide / 2 : -1;
-        foreach (float sv in new[] { -1f, 1f })
-        {
-            for (int i = 0; i < perSide; i++)
-            {
-                float u = -hl + len * (i + 0.5f) / perSide, wv = sv * hw;
-                if (sv > 0f && i == doorAt)
-                {
-                    b.Box(u - 0.55f, floor - 0.05f, wv - 0.02f * sv - 0.05f, u + 0.55f, floor + 2.15f, wv + 0.05f * sv + 0.05f, trim);
-                    b.Box(u - 0.45f, floor, wv - 0.02f, u + 0.45f, floor + 2.05f, wv + 0.09f * sv, door);
-                    continue;
-                }
-                b.Box(u - winW / 2f - 0.08f, winY - 0.08f, wv - 0.03f, u + winW / 2f + 0.08f, winY + winH + 0.08f, wv + 0.03f, trim);
-                b.Box(u - winW / 2f, winY, wv - 0.05f, u + winW / 2f, winY + winH, wv + 0.05f, glass);
-                // The cross bars of an old window
-                if (!shed) b.Box(u - 0.03f, winY, wv - 0.06f, u + 0.03f, winY + winH, wv + 0.06f, trim);
-            }
-        }
-        if (!shed)
-            foreach (float su in new[] { -1f, 1f })
-            {
-                float wu = su * hl, y = eaves + 0.15f;
-                b.Box(wu - 0.03f, y - 0.08f, -0.4f, wu + 0.03f, y + 0.82f, 0.4f, trim);
-                b.Box(wu - 0.05f, y, -0.32f, wu + 0.05f, y + 0.74f, 0.32f, glass);
-            }
-        Roof(b, hl, hw, eaves, ridge, over, roofC);
-        if (!shed && len > 5f)
-        {
-            float u = hl * 0.4f;
-            b.Box(u - 0.3f, ridge - 0.9f, -0.75f, u + 0.3f, ridge + 0.75f, -0.15f, TvColor.Hex("#7d746c"));
-            b.Box(u - 0.36f, ridge + 0.75f, -0.81f, u + 0.36f, ridge + 0.85f, -0.09f, TvColor.Hex("#4a4644"));
-        }
-        thingMesh.Add(b.Done(), cx, lowest - 0.25f, cz, 1f, 1f, 1f, -angle);
+        // The plinth takes up the slope
+        Cottage(cx, cz, ux, uz, hl, hw, highest + 0.1f, lowest - 0.25f, shed ? 4.2f : 2.6f, shed ? 0.35f : 0f);
     }
 
     // ---- The control: a stand with the punching unit on top and the flag under it ----

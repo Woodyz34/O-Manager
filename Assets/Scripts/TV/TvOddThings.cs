@@ -186,7 +186,7 @@ public partial class TvWorldBuilder
         }
     }
 
-    static readonly TvColor PlayRed = TvColor.Hex("#d23c32"), PlayYellow = TvColor.Hex("#f0c02a"), PlayBlue = TvColor.Hex("#2f74c0"),
+    static readonly TvColor PlayRed = TvColor.Hex("#a8443c"), PlayYellow = TvColor.Hex("#c9a545"), PlayBlue = TvColor.Hex("#45698c"),
         PlayGreen = TvColor.Hex("#3f9a4a"), Sandbox = TvColor.Hex("#d8c79a");
 
     float PlayOdd(TvShapeBuilder b, int which)
@@ -267,22 +267,17 @@ public partial class TvWorldBuilder
         {
             case 0:
             {
-                // A statue on a stone plinth: a figure of green bronze with a raised arm
-                TvColor stone = TvColor.Hex("#a29d93"), bronze = TvColor.Hex("#4f8a74");
+                // A statue on a stone plinth: a figure of green bronze, one arm up
+                TvColor stone = TvColor.Hex("#a29d93");
                 b.Box(-0.6f, 0f, -0.6f, 0.6f, 1.3f, 0.6f, stone);
                 b.Box(-0.7f, 1.3f, -0.7f, 0.7f, 1.42f, 0.7f, stone.Shade(1.08f));
-                b.Limb(-0.12f, 1.42f, 0f, -0.1f, 2.3f, 0f, 0.09f, 0.08f, 6, bronze);
-                b.Limb(0.12f, 1.42f, 0f, 0.1f, 2.3f, 0f, 0.09f, 0.08f, 6, bronze);
-                b.Limb(0f, 2.25f, 0f, 0f, 3.0f, 0f, 0.22f, 0.18f, 7, bronze);
-                b.Blob(0.17f, 1f, 1.1f, 1f, 0f, 3.2f, 0f, 0f, 1, false, bronze.Shade(1.05f));
-                b.Limb(0.18f, 2.9f, 0f, 0.35f, 3.6f, 0.1f, 0.06f, 0.05f, 5, bronze);
-                b.Limb(-0.18f, 2.9f, 0f, -0.3f, 2.4f, 0.05f, 0.06f, 0.05f, 5, bronze);
+                TvCityShapes.Statue(b, 1.42f, 1);
                 return 0.8f;
             }
             case 1:
             {
                 // A red telephone box, long out of use
-                TvColor red = TvColor.Hex("#c0281e");
+                TvColor red = TvColor.Hex("#8f2f28");
                 b.Box(-0.5f, 0f, -0.5f, 0.5f, 2.4f, 0.5f, red);
                 foreach (float s in new[] { -1f, 1f })
                 {
@@ -296,16 +291,7 @@ public partial class TvWorldBuilder
             case 2:
             {
                 // A big round flower pot with a little tree and flowers
-                b.Tube(0.9f, 1.0f, 0.7f, 0f, 12, TvColor.Hex("#8a8278"));
-                b.Box(-0.75f, 0.6f, -0.75f, 0.75f, 0.72f, 0.75f, TvColor.Hex("#4a3a2c"));
-                for (int i = 0; i < 10; i++)
-                {
-                    float a = i * 0.628f;
-                    b.Blob(0.14f, 1f, 0.8f, 1f, (float)Math.Cos(a) * 0.6f, 0.8f, (float)Math.Sin(a) * 0.6f, 0.1f, 0, true,
-                           i % 2 == 0 ? TvColor.Hex("#e23d5a") : TvColor.Hex("#f2c230"));
-                }
-                b.Limb(0f, 0.7f, 0f, 0f, 2.2f, 0f, 0.06f, 0.05f, 5, TvColor.Hex("#5e4a36"));
-                b.Blob(0.8f, 1f, 0.9f, 1f, 0f, 2.6f, 0f, 0.2f, 1, true, TvColor.Hex("#4f8a3a"));
+                TvCityShapes.TreeTub(b, 2);
                 return 1.0f;
             }
             default:
