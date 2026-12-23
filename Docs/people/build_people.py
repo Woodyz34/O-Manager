@@ -27,6 +27,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import meshoptimizer as mo                                          # noqa: E402
 
+import faces                                                        # noqa: E402
+import iris                                                         # noqa: E402
 import mh                                                           # noqa: E402
 
 # the package calls its C library without saying the arguments' types
@@ -41,6 +43,7 @@ Image.MAX_IMAGE_PIXELS = None
 SIZE = 2048                       # the pictures' side
 NEUTRAL = 0.4
 H = mh.Human()
+FACES = faces.Faces(H)
 BONES = ["Pelvis", "Spine", "Neck", "Head", "ThighL", "ThighR", "ShinL", "ShinR", "FootL", "FootR",
          "UpperL", "UpperR", "ForeL", "ForeR", "HandL", "HandR"]
 
@@ -225,10 +228,10 @@ MORPHS = {
 
 def smile(V, s):
     u = lambda n, w: H.add(V, "expression/units/caucasian/" + n, w * s)
-    u("mouth-corner-puller", 0.9)
+    u("mouth-corner-puller", 0.6)
     for side in ("left", "right"):
         u(f"eye-{side}-slit", 0.25)
-        u(f"eyebrows-{side}-inner-up", 0.3)
+        u(f"eyebrows-{side}-inner-up", 0.12)
 
 
 class Body:
@@ -242,11 +245,12 @@ class Body:
             V = H.body(**{**base, **k})
             if name != "child":
                 H.add(V, "neck/neck-scale-horiz-decr", 0.35 if name == "man" else 0.2)
-                H.add(V, "head/head-scale-horiz-decr", 0.2)
                 H.add(V, "torso/torso-scale-horiz-decr", 0.35 if name == "man" else 0.2)
                 for side in "lr":                                   # a runner's shoulders, not a wrestler's
                     H.add(V, f"armslegs/{side}-upperarm-shoulder-muscle-decr", 0.5)
-            smile(V, 0.35)
+                H.add(V, "eyebrows/eyebrows-angle-up", 0.45 if name == "woman" else 0.2)
+                FACES.solve(V, FACES.mean(name == "woman"))         # a real head's measures
+            smile(V, 0.6)
             return V
         self.V0 = make()
         self.pose = Pose(self.V0)
@@ -386,9 +390,31 @@ FUV = H.uvs[H.face_uvs].mean(1)
 REG = np.array([np.bincount(H.regions[f], minlength=12).argmax() for f in H.faces])
 
 
+def lips_shut(faces):
+    """Strips over the opening between the lips (the mouth's inside is left out), so a smile never shows the sky."""
+    edges = {}
+    for q in faces:
+        for a, b in zip(q, q[1:] + q[:1]):
+            edges[a[0], b[0]] = (a, b)
+    rim = {b: (bb, aa) for (a, b), (aa, bb) in edges.items() if (b, a) not in edges
+           and abs(AVG[a, 0]) < 0.4 and 6.4 < AVG[a, 1] < 6.85 and AVG[a, 2] > 1.1}
+    at = max(rim, key=lambda i: AVG[i, 0])
+    loop = []
+    while at in rim and len(loop) < 200:
+        loop.append(rim[at][0])
+        at = rim[at][1][0]
+        if at == loop[0][0]:
+            break
+    n = len(loop)
+    print("lips", n, "of", len(rim))
+    return [tuple(dict.fromkeys((loop[i], loop[i + 1], loop[n - 2 - i], loop[n - 1 - i]))) for i in range((n - 1) // 2)]
+
+
 def of_skin(name, sheet, keep, budget, uv, prepare=None):
     faces, fuv = H.faces[keep], H.face_uvs[keep]
     f2 = [tuple(dict.fromkeys(zip(f.tolist(), u.tolist()))) for f, u in zip(faces, fuv)]
+    if name == "head":
+        f2 += lips_shut(f2)
     return Piece(name, sheet, "skin", [[a for a, _ in q] for q in f2], [[b for _, b in q] for q in f2], uv(H.uvs), lambda V: V, W, budget, prepare=prepare)
 
 
@@ -514,7 +540,7 @@ HAIR = {   # the game's hair: MakeHuman's hair, which bodies
 def pieces():
     adult = ("man", "woman")
     out = [
-        of_skin("head", "head", (FACE | CHEST) & (np.isin(REG, (0, 1)) | CHEST) & ~SOCKET & ~MOUTH, (2300, 460, 110), lambda uv: np.where((uv[:, :1] > 0.63), fold_head(uv), fold_body(uv) + [0, 0]), shrink_below_neck),
+        of_skin("head", "head", (FACE | CHEST) & (np.isin(REG, (0, 1)) | CHEST) & ~SOCKET & ~MOUTH, (3000, 460, 110), lambda uv: np.where((uv[:, :1] > 0.63), fold_head(uv), fold_body(uv) + [0, 0]), shrink_below_neck),
         of_proxy("eyes", "eyes", "eye", "eyes_low-poly", (150, 70, 8)),
         of_skin("hands", "hands", (REG == 6) | arms(0, 1.05) & ~arms(0, 0.93), (950, 330, 44), lambda uv: np.where(uv[:, 1:] < 0.2, fold_hand(uv), fold_body(uv))),
         of_skin("arms", "body", arms(0.38, 1.0), (620, 170, 44), fold_body, under_sleeve),
@@ -843,6 +869,8 @@ def head_sheet(sheet, piece, body, sex):
     ao = shade_of(V, piece.tri, piece.src)
     ao, _ = draw_on(sheet, piece, ao[:, None])
     sheet.rgb *= (0.45 + 0.55 * smooth(0.1, 0.85, ao[..., :1])).astype(np.float32)
+    grey = light(sheet.rgb)[..., None] / light(NEUTRAL * np.ones(3)) * NEUTRAL * np.ones(3)
+    sheet.rgb = (grey + (sheet.rgb - grey) * 0.62).astype(np.float32)   # the photographs' blotches and red lids, calmer
     # lips a little redder, cheeks warmer
     x, y, z = np.abs(pos[..., 0]), pos[..., 1], pos[..., 2]
     eye = body.V0[H.joints["eye.L____head"]].mean(0)
@@ -864,7 +892,7 @@ def head_sheet(sheet, piece, body, sex):
         a = ndimage.gaussian_filter(a, 0.7)
         u = ((pos[..., 0] - lo[0]) / (hi - lo)[0] * look, (1 - (pos[..., 1] - lo[1]) / (hi - lo)[1]) * look)
         return ndimage.map_coordinates(a, [u[1], u[0]], order=1, cval=0) * (z > 0.7) * mask
-    brow = front("eyebrows_eyebrow012" if sex == "male" else "eyebrows_eyebrow002", "eyebrows_eyebrow012.png" if sex == "male" else "eyebrows_eyebrow002.png")
+    brow = front("eyebrows_eyebrow012" if sex == "male" else "eyebrows_eyebrow004", "eyebrows_eyebrow012.png" if sex == "male" else "eyebrows_eyebrow004.png")
     lash = front("eyelashes_eyelashes02", "eyelashes_eyelashes02.png")
     sheet.rgb *= (1 - 0.85 * np.clip(lash, 0, 1) * (1.0 if sex == "female" else 0.65))[..., None]
     # the scalp's stubble is the difference between the two skins; beard: chin, jaw and lip
@@ -897,29 +925,31 @@ def head_sheet(sheet, piece, body, sex):
         sheet.a[hole] = 0
         sheet.keep = getattr(sheet, "keep", np.zeros_like(hole)) | hole
     bump = light(c) / np.maximum(ndimage.gaussian_filter(light(c), 6), 1e-3)
-    sheet.n = relief(bump * 0.012, 0.0045 * 512 / sheet.w * 0.7).astype(np.float32)
+    sheet.n = relief(bump * (0.012 if sex == "male" else 0.006), 0.0045 * 512 / sheet.w * 0.7).astype(np.float32)
 
 
 def eye_sheet(sheet):
-    c = picture("eyes_grey.png", sheet.box, sheet.w, sheet.h)
-    g = np.asarray(Image.open(mh.texture("eyes_grey.png")).convert("L").resize((sheet.w, sheet.h)))
-    # the pupils are the two darkest spots; the irises the discs round them
-    dark = ndimage.label(g < 40)
-    r = np.zeros((sheet.h, sheet.w))
-    spots = sorted(range(1, dark[1] + 1), key=lambda i: -(dark[0] == i).sum())[:2]
-    yy, xx = np.mgrid[:sheet.h, :sheet.w]
-    pupil = np.zeros_like(r)
-    for i in spots:
-        cy, cx = ndimage.center_of_mass(dark[0] == i)
-        d = np.hypot(yy - cy, xx - cx) / sheet.w
-        r = np.maximum(r, smooth(0.122, 0.108, d))
-        pupil = np.maximum(pupil, smooth(0.044, 0.034, d))
-    l = light(c)[..., None]
-    white = np.clip(l / 0.55, 0, 1.25) * np.array([1.0, 0.97, 0.94])
-    iris = np.clip(l / np.median(l[r > 0.9]), 0.2, 1.7) * 0.62 * np.ones(3)
-    k = r[..., None]
-    sheet.rgb = (((1 - k) * white + k * iris * (1 - pupil[..., None] * 0.97)) * NEUTRAL).astype(np.float32)
-    sheet.a = r.astype(np.float32)
+    """Iris and white as shares of the person's own colours, with the shade the lids throw on the ball."""
+    n = max(sheet.w, sheet.h)
+    big = iris.paint("grey", 3, n * 2)
+    lum = light(big)
+    yy, xx = (np.mgrid[:n * 2, :n * 2] + 0.5) / (n * 2)
+    r, shade = np.full_like(lum, 9.0), np.ones_like(lum)
+    for cx, cy in iris.MIDDLES:
+        d = np.hypot(xx - cx, yy - cy) / iris.RIM
+        mine = d < 2.4
+        up, side = (cy - yy) / iris.RIM, np.abs(xx - cx) / iris.RIM
+        dark = 0.12 + 0.60 * smooth(-0.1, 0.8, up) + 0.22 * smooth(-0.55, -1.1, up) + 0.38 * smooth(0.9, 2.0, side)
+        shade = np.where(mine, 1 - np.clip(dark, 0, 0.75), shade)
+        r = np.where(mine, d, r)
+    k = smooth(1.05, 0.95, r)
+    mid = np.median(lum[(r > 0.5) & (r < 0.7)])
+    on = np.clip(lum / mid, 0, 1.5) * 1.05                          # the person's iris colour, its rim and threads
+    white = big / 0.80 * 0.74
+    rgb = ((1 - k[..., None]) * white + (k * on)[..., None]) * shade[..., None] * NEUTRAL
+    im = lambda a: np.asarray(Image.fromarray(a.astype(np.float32)).resize((sheet.w, sheet.h), Image.BOX))
+    sheet.rgb = np.stack([im(rgb[..., c]) for c in range(3)], axis=-1).astype(np.float32)
+    sheet.a = im(k).astype(np.float32)
 
 
 def shirt_sheet(sheet, piece, body, design):

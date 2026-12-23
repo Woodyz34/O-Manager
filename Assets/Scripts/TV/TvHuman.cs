@@ -332,18 +332,18 @@ public static class TvHuman
     }
 
     static readonly TvColor[] EyeColours =
-        { TvColor.Hex("#6f93ad"), TvColor.Hex("#7d8f97"), TvColor.Hex("#5f7f5c"), TvColor.Hex("#7a5433"), TvColor.Hex("#4a2f1e"), TvColor.Hex("#86a9bd") };
+        { TvColor.Hex("#5b6c77"), TvColor.Hex("#667479"), TvColor.Hex("#5d654c"), TvColor.Hex("#6b4829"), TvColor.Hex("#40291b"), TvColor.Hex("#69797f") };
 
     // The person's own face and build: every morph a little (or a lot) one way or the other, so no two are alike
     public static void Own(Look l, Random r)
     {
         l.eyes = l.skin.r < 190 ? EyeColours[4] : EyeColours[r.Next(EyeColours.Length)];
         l.face = new float[TvPeopleData.Morphs.Length];
-        for (int i = 0; i < l.face.Length; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 1.5f;
+        for (int i = 0; i < l.face.Length; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 0.95f;
         void Set(string name, float v) { int i = TvPeopleData.MorphIndex(name); if (i >= 0) l.face[i] = v; }
         Set("heavy", Math.Max(-0.35f, Math.Min(1.4f, (l.girth - 0.95f) * 3.2f)));
         Set("strong", (float)r.NextDouble() * 0.8f - 0.3f);
         Set("old", l.suit ? (float)r.NextDouble() * 0.35f : (float)(r.NextDouble() * r.NextDouble()) * 1.2f);
-        Set("smile", (float)r.NextDouble() * 0.8f);
+        Set("smile", (float)r.NextDouble() * 0.9f - 0.1f);
     }
 }

@@ -21,10 +21,13 @@ import numpy as np                                                  # noqa: E402
 from mathutils import Matrix, Vector                                # noqa: E402
 
 import blender_basbilder as bb                                      # noqa: E402
+import faces                                                        # noqa: E402
+import iris                                                         # noqa: E402
 import mh                                                           # noqa: E402
 import styles as st                                                 # noqa: E402
 
 H = mh.Human()
+FACES = faces.Faces(H)
 BODY = H.faces                                                      # quads of the skin (the helpers have none)
 SC = bb.MH_SCALE
 
@@ -64,11 +67,11 @@ def express(V, p):
     s = p["smile"]
     race = "caucasian"
     u = lambda n, w: H.add(V, f"expression/units/{race}/{n}", w)
-    u("mouth-corner-puller", (0.75 if p["teeth"] else 0.95) * s)
+    u("mouth-corner-puller", (0.6 if p["teeth"] else 0.62) * s)
     for side in ("left", "right"):
         u(f"eye-{side}-slit", (0.42 if p["woman"] else 0.25) * s)
         u(f"eyebrows-{side}-up", p["brows_up"])
-        u(f"eyebrows-{side}-inner-up", 0.55 if p["woman"] else 0.72)
+        u(f"eyebrows-{side}-inner-up", 0.2 if p["woman"] else 0.08)
     if p["teeth"]:
         u("mouth-upward-retraction", 0.45 * s)
         u("mouth-open", 0.13 * s)
@@ -86,9 +89,8 @@ def mh_verts(p):
         head = np.clip((H.V[:, 1] - 5.6) / 0.8, 0, 1)[:, None]
         new = H.body(p["mh_gender"], p["mh_muscle"], p["mh_weight"], p["mh_race"], cup=0.35, firm=0.8)
         V += (old - new) * head * p["age"]
-    # slimmer faces and necks
-    H.add(V, "head/head-scale-horiz-decr", 0.55 if p["woman"] else 0.35)
-    H.add(V, "head/head-oval", 0.25 if p["woman"] else 0.0)
+    # a real person's measures
+    FACES.solve(V, FACES.aims(random.Random(p["seed"] * 7919 + p["woman"]), p["woman"]))
     H.add(V, "neck/neck-scale-horiz-decr", 0.55)
     express(V, p)
     J = mh_data()["joints"]
@@ -264,6 +266,13 @@ def card_material(name, file, color=None, dark=1.0, rough=0.6, alpha=1.0):
 
 def fitted(p, proxy, mat, sub=0, name=None):
     pr = mh.Proxy(proxy)
+    if proxy.startswith("eyes_"):                                   # the head was stretched, the balls stay round
+        W = pr.verts(p["mh_raw"])
+        for side in (W[:, 0] > 0, W[:, 0] < 0):
+            mid = (W[side].min(0) + W[side].max(0)) / 2
+            wide = np.ptp(W[side], axis=0)
+            W[side] = mid + (W[side] - mid) * ((wide[0] * wide[1]) ** 0.5 / wide) ** np.array([1, 1, 0])
+        return mesh_object(name or proxy, ours(W, p["mh_eye0"]), pr.faces, pr.uvs, pr.face_uvs, mat, sub)
     V = ours(pr.verts(p["mh_raw"]), p["mh_eye0"])
     return mesh_object(name or proxy, V, pr.faces, pr.uvs, pr.face_uvs, mat, sub)
 
@@ -276,14 +285,12 @@ def make_eyes(p, skin_mat, hair_mat):
     nt = mat.node_tree
     bsdf = nt.nodes["Principled BSDF"]
     tex = image_node(nt, p["eye_file"])
-    # the painted irises are gaudy: calmer, and the whites cleaner
-    calm = bb.node(nt, "ShaderNodeHueSaturation", Saturation=0.5, Value=1.0)
-    nt.links.new(tex.outputs[0], calm.inputs["Color"])
-    bw = nt.nodes.new("ShaderNodeRGBToBW")
-    nt.links.new(calm.outputs[0], bw.inputs[0])
-    white = (bb.S(nt, bw.outputs[0]) - 0.18) * 4.0
-    col = mix_rgb(nt, "MULTIPLY", white.max(0.0).min(1.0).out, mix_rgb(nt, "MULTIPLY", 1.0, calm.outputs[0], (0.72, 0.72, 0.74)), (1.95, 1.9, 1.84))
-    nt.links.new(col, bsdf.inputs["Base Color"])
+    own = bpy.data.images.new("Iris", 1024, 1024)
+    rgb = iris.paint(p["iris"], p["seed"] * 2 + p["woman"])[::-1]
+    own.pixels.foreach_set(np.concatenate([rgb, np.ones((1024, 1024, 1))], axis=2).astype(np.float32).ravel())
+    painted = nt.nodes.new("ShaderNodeTexImage")
+    painted.image = own
+    nt.links.new(painted.outputs[0], bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = 0.25
     bsdf.inputs["Subsurface Weight"].default_value = 0.3
     bsdf.inputs["Subsurface Scale"].default_value = 0.01
@@ -567,9 +574,8 @@ SKIN_FILES = {("caucasian", True): ["young_caucasian_female", "young_caucasian_f
               ("caucasian", False): ["young_caucasian_male", "young_caucasian_male2", "middleage_caucasian_male"],
               ("asian", True): ["young_asian_female"], ("asian", False): ["young_asian_male"],
               ("african", True): ["young_african_female"], ("african", False): ["young_african_male"]}
-EYE_FILES = {(0.20, 0.38, 0.58): ["blue", "blue", "lightblue"], (0.25, 0.40, 0.22): ["green", "ice"],
-             (0.30, 0.17, 0.08): ["brownlight"], (0.12, 0.07, 0.04): ["darkbrown"],
-             (0.38, 0.45, 0.50): ["grey"]}
+IRISES = {(0.20, 0.38, 0.58): ["blue", "greyblue", "blue"], (0.25, 0.40, 0.22): ["green", "hazel"],
+          (0.30, 0.17, 0.08): ["brown", "hazel"], (0.12, 0.07, 0.04): ["darkbrown", "brown"], (0.38, 0.45, 0.50): ["grey", "greyblue"]}
 
 
 def person(seed, woman):
@@ -581,9 +587,10 @@ def person(seed, woman):
     p["skin_file"] = "skin_" + rnd.choice(SKIN_FILES[(race, woman)]) + "_bare.jpg"
     p["smile"] = max(0.6, min(1.0, p["smile"]))
     p["shaven"] = {"stubble": 0.42, "full": 0.5, "short": 0.5}.get(p["beard"], rnd.uniform(0.03, 0.12))
-    p["eye_file"] = "eyes_" + rnd.choice(EYE_FILES[p["eye"]]) + ".png"
+    p["eye_file"] = "eyes_grey.png"                                 # (its see-through front; the colours are iris.py's)
+    p["iris"] = rnd.choice(IRISES[p["eye"]])
     p["lash"] = rnd.choice(("eyelashes01", "eyelashes02", "eyelashes04") if woman else ("eyelashes03",))
-    p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 8, 8, 10, 12) if woman else (8, 9, 12, 12))
+    p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 4, 4, 8, 10) if woman else (4, 8, 9, 12, 12))
     a = "eyebrows/eyebrows-angle"                                   # brows that slope inwards look angry
     p["mh_sliders"][a] = max(p["mh_sliders"].get(a, 0.0), 0.02 if woman else 0.06)
     if not woman and p["brow_file"] == "eyebrow008":                # (the most arched pair)

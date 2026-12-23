@@ -160,10 +160,10 @@ def make(h, style):
             top = np.column_stack([R[:, 0] * 0.9 + w[:, 0] * 0.6, -0.25 + w[:, 1] * 0.7, 0.3 - 0.8 * s + 0 * t])
             low = np.column_stack([R[:, 0] * 0.7 + w[:, 0] * 0.3, 0.2 + w[:, 1] * 0.3, np.full(len(P), -0.5)])
             return top * t[:, None] + low * (1 - t)[:, None]
-        k = 1.0 if not woman else 1.15
+        k = 1.0 if not woman else 0.95
         lo = 0.12 if not woman else 0.55
         short(lambda R: k * (lo + (0.34 - lo * 0.5) * sides(R)) * (0.8 + 0.4 * h.rng.uniform(size=len(R))), comb, 1.4,
-              lambda R: (0.02 if not woman else 0.20) + k * 0.19 * sides(R), gravity=lambda s: 0.2 + t0 * s, stiff=1.6, clump=0.9, clump_size=45, clump_pow=0.45,
+              lambda R: (0.02 if not woman else 0.10) + k * 0.17 * sides(R), gravity=lambda s: 0.2 + t0 * s, stiff=1.6, clump=0.9, clump_size=45, clump_pow=0.45,
               wander=0.4, wild=0.008, stray=0.04, curl=0.030 if not woman else 0.036, turns=3.2 if not woman else 5.0, cut=(0.7, 1.0))
         return out, front
 
