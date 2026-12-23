@@ -656,8 +656,11 @@ Shader "O-Manager/TvTownLit"
             {
                 float3 sn = normalize(IN.worldNormal);
                 float patch = saturate(0.5 + 0.7 * TvNoise(wp * 0.9 + 13.0));
-                float cover = smoothstep(0.35, 0.8, sn.y) * patch;
-                c = lerp(c, float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(wp * 3.1)), saturate(cover * _Snow * 1.2));
+                bool leaves = code > 15.5 && code < 16.5;      // a hedge carries a whole cap of it
+                if (leaves) patch = 0.80 + 0.2 * patch;
+                float cover = saturate(smoothstep(0.35, 0.8, sn.y) * patch * _Snow * (leaves ? 1.35 : 1.2));
+                c = lerp(c, float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(wp * 3.1)), cover);
+                n = normalize(lerp(n, sn + 0.12 * (TvNoise(wp * 2.3 + 5.0) - 0.5) * float3(1, 0, 1), cover * 0.85));   // its own soft face
             }
             o.Albedo = c;
             o.WNormal = n;
