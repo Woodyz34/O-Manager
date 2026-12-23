@@ -3886,8 +3886,9 @@ public partial class TvWorldBuilder
                     }
                     if (min >= 1.3f && across >= 7f && h > 0.5f && h < 0.6f && FarFrom(x, z, 5f, 5) && Free(x, z, 1.6f))
                     {
-                        TownThing(Shape(Thing.Cafe, look % 8, style), x, y, z, 1f, 1f, 1f, faceOut);
-                        world.solids.Add(new TvSolid { x = x, z = z, r = 0.9f });
+                        // (in the snow the tables are in, an evergreen in a tub in their place)
+                        TownThing(input.snow ? Shape(Thing.Planter, 9, style) : Shape(Thing.Cafe, look % 8, style), x, y, z, 1f, 1f, 1f, faceOut);
+                        world.solids.Add(new TvSolid { x = x, z = z, r = input.snow ? 0.45f : 0.9f });
                         Mark(x, z, 1.6f, 5);
                         continue;
                     }
@@ -3941,6 +3942,7 @@ public partial class TvWorldBuilder
                 }
             }
         }
+        Crossings();
         GardenThings();
     }
 

@@ -405,6 +405,88 @@ public partial class TvWorldBuilder
 {
     static readonly System.Collections.Concurrent.ConcurrentDictionary<int, TvShape> gardenShapes = new System.Collections.Concurrent.ConcurrentDictionary<int, TvShape>();
 
+    // Zebra crossings, now and then, from one pavement over the street to the other (2026-12-23): worn white bars painted
+    // on the asphalt, each lying as the street lies. Only paint: nobody runs into it
+    void Crossings()
+    {
+        if (Old || input.snow || input.town == null || yardMesh == null) return;
+        const float Step = 7f, Kerb = 2.15f, Half = 1.35f, Bar = 0.5f, Up = 0.022f;
+        TvColor paint = TvColor.Hex("#b9b7ae");
+        int i0 = (int)Math.Floor((-R + ox) / Step), i1 = (int)Math.Ceiling((R + ox) / Step), j0 = (int)Math.Floor((-R + oz) / Step), j1 = (int)Math.Ceiling((R + oz) / Step);
+        // The nearest house wall facing the street
+        float Wall(float x, float z, float reach, out float nx, out float nz)
+        {
+            float best = reach;
+            nx = nz = 0f;
+            foreach (HouseSeg w in streetWalls)
+            {
+                float ex = w.bx - w.ax, ez = w.bz - w.az, l2 = ex * ex + ez * ez;
+                if (l2 < 1e-4f) continue;
+                float t = Math.Max(0f, Math.Min(1f, ((x - w.ax) * ex + (z - w.az) * ez) / l2)), dx = w.ax + ex * t - x, dz = w.az + ez * t - z, d = (float)Math.Sqrt(dx * dx + dz * dz);
+                if (d >= best || d < 1e-3f) continue;
+                best = d; nx = dx / d; nz = dz / d;
+            }
+            return best;
+        }
+        for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                if (TvRandom.Hash(i * 13 + 5, j * 7 - 91) > 0.5f) continue;
+                float x = (i + 0.5f) * Step - ox, z = (j + 0.5f) * Step - oz;
+                if (Math.Abs(x) > R - 6f || Math.Abs(z) > R - 6f || !Street(x, z)) continue;
+                if (suburbPass && !input.suburbs.Has(input.centerE + x, input.centerN + z)) continue;
+                if (Wall(x, z, 8f, out float nx, out float nz) < Kerb + 1f || nx == 0f && nz == 0f) continue;
+                // From kerb to kerb
+                float To(float s)
+                {
+                    for (float d = 0.5f; d < 8f; d += 0.25f)
+                    {
+                        float px = x + nx * d * s, pz = z + nz * d * s;
+                        if (!Street(px, pz)) return -1f;
+                        if (Wall(px, pz, Kerb, out _, out _) < Kerb) return d - 0.25f;
+                    }
+                    return -1f;
+                }
+                float a = To(1f), b = To(-1f);
+                if (a < 0f || b < 0f || a + b < 3.8f || a + b > 8.5f) continue;
+                float ux = -nz, uz = nx;        // along the street
+                bool good = TownLineDist(x, z, 1) > 7f && TownLineDist(x, z, 2) > 6f && TownLineDist(x, z, 3) > 6f && TownLineDist(x, z, 4) > 6f
+                    && !InsideCanopy(x, z) && !OnSunkWay(x, z, 5f) && !NearFlag(x, z, 6f) && !NearWallLine(x, z, 5f) && FarFrom(x, z, 28f, 12);
+                // (the street goes on both ways, and nothing stands on it here)
+                for (float s = -7f; s <= 7f && good; s += 1f)
+                    for (float q = -b; q <= a && good; q += 1f) good = Street(x + ux * s + nx * q, z + uz * s + nz * q);
+                if (!good) continue;
+                foreach (var p in townPlaced)
+                {
+                    float dx = p.x - x, dz = p.z - z, s = dx * ux + dz * uz, q = dx * nx + dz * nz;
+                    if (Math.Abs(s) < Half + 0.6f && q < a + 0.5f && q > -b - 0.5f && p.kind != 9) { good = false; break; }
+                }
+                int bars = (int)((a + b + Bar) / (2f * Bar));
+                float from = -b + (a + b - (2 * bars - 1) * Bar) / 2f;
+                float HAt(float s, float q) => H(x + ux * s + nx * q, z + uz * s + nz * q);
+                for (int k = 0; k < bars && good; k++)
+                {
+                    float q = from + (2 * k + 0.5f) * Bar;
+                    good = Math.Abs(HAt(-Half, q) + HAt(Half, q) - 2f * HAt(0f, q)) < 0.05f;
+                }
+                if (!good) continue;
+                yardTo = yardNear;
+                for (int k = 0; k < bars; k++)
+                {
+                    float q0 = from + 2 * k * Bar, q1 = q0 + Bar;
+                    for (int m = 0; m < 3; m++)
+                    {
+                        float s0 = -Half + m * Half * 2f / 3f, s1 = s0 + Half * 2f / 3f;
+                        Face(yardTo, x + ux * s0 + nx * q0, HAt(s0, q0) + Up, z + uz * s0 + nz * q0, x + ux * s1 + nx * q0, HAt(s1, q0) + Up, z + uz * s1 + nz * q0,
+                             x + ux * s1 + nx * q1, HAt(s1, q1) + Up, z + uz * s1 + nz * q1, x + ux * s0 + nx * q1, HAt(s0, q1) + Up, z + uz * s0 + nz * q1, 0f, 1f, 0f,
+                             paint.Shade(0.9f + 0.1f * TvRandom.Hash(i + k * 5, j)));
+                    }
+                }
+                yardTo = yardMesh;
+                Mark(x, z, 0.1f, 12);
+            }
+    }
+
     // Flower beds along a home's walls where its garden comes right up to them: here and there, some metres long
     void HouseBeds(HouseOutline o)
     {

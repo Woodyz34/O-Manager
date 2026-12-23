@@ -413,7 +413,8 @@ public class TvPlants
 
     void MakeBroad(float h, float width, float fork, int domes, int bark, TvColor barkTint, float trunk, TvColor lt)
     {
-        SetTrunk(h * 0.72f, trunk, trunk * 0.4f, Rr(0.15f, 0.5f), 0.55f);
+        // (thin where it ends: in winter the crown is bare, and a stump as thick as an arm stood up in the middle of it)
+        SetTrunk(h * 0.72f, trunk, trunk * 0.14f, Rr(0.15f, 0.5f), 0.55f);
         bool plates = bark == TvAtlas.PineBarkLow;
         b.LimbShift = Rr(0f, 1f);
         Trunk(-0.35f, h * 0.7f, By(2, 4, 6, 7), By(4, 6, 8, 10), bark, plates ? 0.4f : 0.6f, plates ? 0.8f : 0.6f, barkTint.Shade(0.8f), barkTint, d >= 2 ? 0.04f : 0f);
@@ -437,7 +438,9 @@ public class TvPlants
                 float dx = x - bx, dy = y - yb, dz = z - bz, flat = (float)Math.Sqrt(dx * dx + dz * dz);
                 var a = new Branch { x = bx, y = yb, z = bz, dx = dx / Math.Max(0.01f, flat), dz = dz / Math.Max(0.01f, flat) };
                 a.l = (float)Math.Sqrt(flat * flat + dy * dy); a.rise = (float)Math.Atan2(dy, flat);
-                Limb(a, 0f, 1f, By(1, 1, 2, 3), By(3, 3, 5, 6), trunk * 0.34f, 0.02f, bark, barkTint.Shade(0.8f));
+                // (bent, each its own way)
+                a.curve = ((i * 7 + domes) % 5 - 1.5f) * 0.11f;
+                Limb(a, 0f, 1f, By(1, 1, 3, 4), By(3, 3, 5, 6), trunk * 0.34f, 0.02f, bark, barkTint.Shade(0.8f));
             }
             for (int k = 0; k < per; k++)
             {
