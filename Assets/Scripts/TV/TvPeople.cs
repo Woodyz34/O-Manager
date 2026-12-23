@@ -194,6 +194,7 @@ public static partial class TvCityShapes
             shoe = l % 4 == 1 ? TvColor.Hex("#e8e6e0") : l % 4 == 2 ? TvColor.Hex("#5a3a28") : Shoe,
             sole = TvColor.Hex("#3a3532")
         };
+        if (child && lk.hair.Equals(Hairs[4])) lk.hair = Hairs[1 + l % 3];
         if (!child && !female && l % 9 == 4) lk.hair = Hairs[4];   // some grey
         var own = new Random(l * 7919 + (child ? 31 : 7));
         lk.sleeves = l % 3 == 2 ? 1 : 2;
@@ -261,7 +262,11 @@ public static partial class TvCityShapes
                 float fy = -(float)Math.Cos(swing + j.lean), fz = (float)Math.Sin(swing + j.lean);
                 return new V3(side * Math.Abs(fy) * (float)Math.Sin(out_) + side * 0.06f, fy * (float)Math.Cos(out_), fz).Normalized;
             }
-            V3 el = sh + Dir(arm, raise) * body.upper;
+            // The shoulder follows an arm that is lifted: up and in towards the neck
+            V3 ad = Dir(arm, raise);
+            float up = Math.Clamp((ad.y + 0.25f) / 1.1f, 0f, 1f) * kb;
+            sh += new V3(-side * 0.022f * up, 0.075f * up, 0f);
+            V3 el = sh + ad * body.upper;
             V3 fd = Dir(arm + elbow, raise - (i == 0 ? j.foreInL : j.foreInR));
             V3 wr = el + fd * body.fore;
             r.shoulder[i] = sh; r.elbow[i] = el; r.wrist[i] = wr; r.hand[i] = wr + fd * body.handLen;

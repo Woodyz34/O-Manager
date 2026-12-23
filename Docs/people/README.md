@@ -22,5 +22,7 @@ Do not use `shoes06`: it shows a real brand's logo.
 
     python3 portraits.py <out folder> [first last [Herr|Dam]]    # about 1.5 min a picture; QUICK=1 for tests
 
+    python3 finish.py <out folder> ../../Assets/Resources/Basbilder    # a little lighter, more contrast
+
 `portraits.py` (skin, eyes, tops, light), `styles.py` (hair styles and beards), `hair.py` (how hair grows and falls),
 `mh.py` (reads the MakeHuman data). Who the 60 people are is still decided in `../blender_basbilder.py`.

@@ -478,6 +478,15 @@ def hug(limit, loose=0.3, belly=0.0, least=0.03):
     return f
 
 
+def under_sleeve(body, V, P, N):
+    """The arm is a little thinner where a short sleeve ends, or it comes through when the arm is lifted."""
+    k = np.zeros(len(P))
+    for s, m in ((".L", 1), (".R", -1)):
+        i = np.nonzero(P[:, 0] * m > 1.0)[0]
+        k[i] = smooth(0.72, 0.50, along(V, "upperarm01" + s, "lowerarm01" + s, P[i]))
+    return P - N * (0.11 * k)[:, None]
+
+
 def push(amount):
     return lambda body, V, P, N: P + N * amount
 
@@ -508,9 +517,9 @@ def pieces():
         of_skin("head", "head", (FACE | CHEST) & (np.isin(REG, (0, 1)) | CHEST) & ~SOCKET & ~MOUTH, (2300, 460, 110), lambda uv: np.where((uv[:, :1] > 0.63), fold_head(uv), fold_body(uv) + [0, 0]), shrink_below_neck),
         of_proxy("eyes", "eyes", "eye", "eyes_low-poly", (150, 70, 8)),
         of_skin("hands", "hands", (REG == 6) | arms(0, 1.05) & ~arms(0, 0.93), (950, 330, 44), lambda uv: np.where(uv[:, 1:] < 0.2, fold_hand(uv), fold_body(uv))),
-        of_skin("arms", "body", arms(0.38, 1.0), (620, 170, 44), fold_body),
-        of_skin("legs", "body", legs(0.30, 0.97), (760, 200, 56), fold_body, push(-0.02)),
-        of_skin("thighs", "body", legs(0.30, 0.32), (400, 110, 32), fold_body, push(-0.02)),   # with long socks on
+        of_skin("arms", "body", arms(0.38, 1.0), (620, 170, 44), fold_body, under_sleeve),
+        of_skin("legs", "body", legs(0.18, 0.97), (760, 200, 56), fold_body, push(-0.02)),
+        of_skin("thighs", "body", legs(0.18, 0.32), (400, 110, 32), fold_body, push(-0.02)),   # with long socks on
         of_skin("socks", "body", legs(1.02, 0.99) & legs(0.9, 0.99), (420, 110, 30), fold_body, push(0.09)),
         of_proxy("shirt", "shirt", "cloth", "outfit_male_casualsuit02", (1500, 420, 130), [1], prepare=hug(0.09, 0.25, 0.16, 0.05)),
         of_proxy("shirtshort", "shirt", "cloth", "outfit_male_casualsuit02", (1050, 310, 96), [1], shirt_cut(0.52), prepare=hug(0.12, 0.3, 0.16, 0.05)),

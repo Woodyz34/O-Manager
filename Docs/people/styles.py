@@ -193,7 +193,7 @@ def make(h, style):
 
     if style == "middle":       # a man's curtains
         L = rng.uniform(0.50, 0.66)
-        falling(lambda R: L * (0.35 + 0.65 * smooth(-0.3, 0.5, R[:, 2])), 0.03 * flip, 0.9, 0.085, 0.9, lambda s: 0.5 + 1.8 * s, wave=0.02, waves=1.2, wide=0.50, layers=(0.7, 1.0), nape=-0.45, under=0.3)
+        falling(lambda R: L * (0.35 + 0.65 * smooth(-0.3, 0.5, R[:, 2])), 0.03 * flip, 0.9, 0.050, 0.9, lambda s: 0.8 + 2.4 * s, wave=0.02, waves=1.2, wide=0.50, layers=(0.7, 1.0), nape=-0.45, under=0.3)
         return out, front
     if style == "mullet":
         def length(R):

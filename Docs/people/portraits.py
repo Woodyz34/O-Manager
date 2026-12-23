@@ -584,6 +584,10 @@ def person(seed, woman):
     p["eye_file"] = "eyes_" + rnd.choice(EYE_FILES[p["eye"]]) + ".png"
     p["lash"] = rnd.choice(("eyelashes01", "eyelashes02", "eyelashes04") if woman else ("eyelashes03",))
     p["brow_file"] = "eyebrow%03d" % rnd.choice((1, 8, 8, 10, 12) if woman else (8, 9, 12, 12))
+    a = "eyebrows/eyebrows-angle"                                   # brows that slope inwards look angry
+    p["mh_sliders"][a] = max(p["mh_sliders"].get(a, 0.0), 0.02 if woman else 0.06)
+    if not woman and p["brow_file"] == "eyebrow008":                # (the most arched pair)
+        p["brow_file"] = "eyebrow009"
     p["face_mix"] = 0.75 if woman else 0.85
     p["age"] = rnd.uniform(0.0, 0.12) if woman else rnd.uniform(0.0, 0.22)
     p["brows_up"] = rnd.uniform(0.0, 0.15)
