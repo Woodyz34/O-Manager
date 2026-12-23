@@ -13,9 +13,10 @@ public class RunSounds : MonoBehaviour
 {
     const int Rate = 44100;
     public const string Credit = "Footsteps and voices: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0. "
-        + "Woodpecker by Benboncan and water splashes by AGFX (freesound.org), CC BY 4.0, shortened.";
+        + "Woodpecker by Benboncan, CC BY 4.0. Steps in a bog by Justin Bennett, blackbird by Vlatko Blažek and chaffinch by "
+        + "Vincent Duseigne (Radio Aporee), CC BY 3.0. Shortened.";
 
-    AudioSource steps, under, breath, voice;
+    AudioSource steps, under, wet, breath, voice;
     // The beeps have their own sources, each playing one beep at a time on the audio clock (PlayScheduled), so a beep
     // is never cut, stolen by the footsteps or swallowed by the next one: two controls punched a moment apart give
     // two beeps, the second just after the first (2026-11-27, Anders: some controls gave no beep)
@@ -66,6 +67,9 @@ public class RunSounds : MonoBehaviour
     {
         steps = Source(0.7f, RunSettings.Sound.Steps);
         under = Source(0.45f, RunSettings.Sound.Steps);
+        // Water and bog: as loud as the steps themselves (2026-12-23, Anders did not hear them at all: they lay about
+        // 15 dB under the step)
+        wet = Source(0.95f, RunSettings.Sound.Steps);
         breath = Source(0.32f, RunSettings.Sound.Breathing);
         voice = Source(0.85f, RunSettings.Sound.Voice);
         for (int i = 0; i < 4; i++)
@@ -87,9 +91,9 @@ public class RunSounds : MonoBehaviour
         landHard = Load("land_hard", 2);
         brush = Load("brush", 4);
         // Recorded wet mud and water (2026-12-22); made in code only if the recordings are taken out
-        squelch = Load("squelch", 4);
+        squelch = Load("squelch", 9);
         if (squelch.Length == 0) squelch = Made("squelch", 4, Squelch);
-        splash = Load("splash", 4);
+        splash = Load("splash", 9);
         if (splash.Length == 0) splash = Made("splash", 4, Splash);
 
         // Two recorded voices for each, one picked at random for the race
@@ -158,8 +162,8 @@ public class RunSounds : MonoBehaviour
             case RunTerrain.Surface.Open: clip = Pick(grass); pitch = 1f; break;
             case RunTerrain.Surface.Rough: clip = Pick(grass); pitch = 0.92f; layer = random.NextDouble() < 0.35 ? Pick(brush) : null; extra = 0.35f; break;
             case RunTerrain.Surface.Thicket: clip = Pick(grass); pitch = 0.88f; layer = Pick(brush); extra = 0.75f; break;
-            case RunTerrain.Surface.Marsh: clip = Pick(grass); pitch = 0.8f; volume *= 0.6f; layer = Pick(squelch); extra = 0.8f; break;
-            case RunTerrain.Surface.Water: clip = Pick(squelch); pitch = 0.9f; volume *= 0.5f; layer = Pick(splash); extra = 0.9f; break;
+            case RunTerrain.Surface.Marsh: clip = Pick(grass); pitch = 0.8f; volume *= 0.35f; break;
+            case RunTerrain.Surface.Water: clip = Pick(dirt); pitch = 0.8f; volume *= 0.3f; break;
             default: clip = Pick(dirt); pitch = 1f; break;
         }
         if (clip != null)
@@ -172,8 +176,51 @@ public class RunSounds : MonoBehaviour
             under.pitch = Vary(1f, 0.1f);
             under.PlayOneShot(layer, Vary(extra * loud, 0.2f));
         }
+        if (surface == RunTerrain.Surface.Marsh)
+        {
+            Wet(squelch, loud);
+            if (random.NextDouble() < 0.3) Wet(splash, 0.45f * loud);    // a pool now and then
+        }
+        else if (surface == RunTerrain.Surface.Water) Wet(splash, loud);
+        // The first steps out of a stream still drip
+        else if (Time.time < wetUntil) Wet(splash, 0.45f * loud);
 
         Breathing();
+    }
+
+    // ---- Water and bog (2026-12-23, Anders: "det klafsiga, plaskande ljudet när man springer på vatten") ----
+
+    const float DripTime = 0.45f;
+    float wetUntil, nextPlunge;
+    bool inWater;
+    int lastSplash = -1, lastSquelch = -1;
+
+    void Wet(AudioClip[] clips, float level)
+    {
+        if (clips == null || clips.Length == 0) return;
+        bool water = clips == splash;
+        int last = water ? lastSplash : lastSquelch, i = random.Next(clips.Length);
+        if (i == last) i = (i + 1) % clips.Length;
+        if (water) lastSplash = i; else lastSquelch = i;
+        wet.pitch = Vary(1f, 0.08f);
+        wet.PlayOneShot(clips[i], Mathf.Clamp01(Vary(level, 0.12f)));
+    }
+
+    // Every frame: what is under the feet (feet = false in the air or lying). A stream is so narrow that the runner is over it
+    // in a step or less, often without setting a foot down in it, so the splash comes as soon as the feet reach the water
+    public void Underfoot(RunTerrain.Surface surface, bool feet)
+    {
+        bool water = feet && !ExtraModes.Snow && surface == RunTerrain.Surface.Water;
+        if (water)
+        {
+            wetUntil = Time.time + DripTime;
+            if (!inWater && Time.time >= nextPlunge)
+            {
+                nextPlunge = Time.time + 0.25f;
+                Wet(splash, 1f);
+            }
+        }
+        inWater = water;
     }
 
     // The breath follows the steps: in over a few steps, out over a few, fewer steps the harder the work
@@ -198,6 +245,8 @@ public class RunSounds : MonoBehaviour
         if (clip == null) return;
         steps.pitch = Vary(1f, 0.05f);
         steps.PlayOneShot(clip, 0.9f);
+        if (surface == RunTerrain.Surface.Water) { nextPlunge = Time.time + 0.25f; Wet(splash, 1f); }
+        else if (surface == RunTerrain.Surface.Marsh) Wet(squelch, 1f);
     }
 
     // effort 0..1: resting to flat out. Standing still the breath goes on by itself; running it follows the steps.

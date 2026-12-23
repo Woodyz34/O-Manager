@@ -12,7 +12,7 @@ public static class RunSettings
     public enum Quality { Low = 0, Medium = 1, High = 2, Ultra = 3 }
 
     const string QualityKey = "RunYourself.Quality", WomanKey = "RunYourself.Woman",
-        ViewKey = "RunYourself.View",
+        ViewKey = "RunYourself.View", SmoothKey = "RunYourself.Smooth",
         MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand";
 
 
@@ -34,6 +34,13 @@ public static class RunSettings
             return chosen > 0f ? Mathf.Clamp(chosen, ViewMin, ViewMax) : For(Level).view;
         }
         set => PlayerPrefs.SetFloat(LocalPrefs.Key(ViewKey), Mathf.Clamp(value, ViewMin, ViewMax));
+    }
+
+    // Fewer dots in the 3D picture when the graphics card can't keep up (RunSmooth); on until it is turned off
+    public static bool KeepSmooth
+    {
+        get => PlayerPrefs.GetInt(LocalPrefs.Key(SmoothKey), 1) != 0;
+        set => PlayerPrefs.SetInt(LocalPrefs.Key(SmoothKey), value ? 1 : 0);
     }
 
     // How many times quicker than real life the runner moves and the race clock runs. The race time shown is still
@@ -125,7 +132,7 @@ public static class RunSettings
     {
         "", "Your footsteps in \"Run it yourself\" (3D).", "", "Your groans and landings when you fall or jump in \"Run it yourself\" (3D).",
         "The beeps at the start, at the controls and at the finish in \"Run it yourself\" (3D).",
-        "Wind, birds, streams and the town around you in \"Run it yourself\" (3D)."
+        "Birds, owls and streams around you in \"Run it yourself\" (3D)."
     };
 
     // The mouse speed for turning the head in "Run it yourself", for the Esc menu's "Your settings"
@@ -158,6 +165,7 @@ public static class RunSettings
         public int msaa;
         public float reliefFar;       // metres: bark and stone relief this far out (0 = none)
         public AnisotropicFiltering aniso;   // sharp textures on slanted ground and trunks
+        public int anisoMost;         // how many looks a slanted texture gets at most (forced on every texture with ForceEnable)
     }
 
     // The graphics level with the player's own view distance
@@ -183,13 +191,13 @@ public static class RunSettings
             // shorter view): a short view in thick fog, the simplest trees within 30 m and the far shapes beyond, some
             // undergrowth round the runner
             case Quality.Low:
-                return new Look { view = 90f, near = 30f, detail = 24f, undergrowth = 0.18f, shadows = 0, shadowDistance = 0f, msaa = 1, reliefFar = 0f, aniso = AnisotropicFiltering.Disable };
+                return new Look { view = 90f, near = 30f, detail = 24f, undergrowth = 0.18f, shadows = 0, shadowDistance = 0f, msaa = 1, reliefFar = 0f, aniso = AnisotropicFiltering.Disable, anisoMost = 1 };
             case Quality.High:
-                return new Look { view = 330f, near = 96f, detail = 56f, undergrowth = 0.6f, shadows = 2, shadowDistance = 60f, msaa = 4, reliefFar = 30f, aniso = AnisotropicFiltering.ForceEnable };
+                return new Look { view = 330f, near = 96f, detail = 56f, undergrowth = 0.6f, shadows = 2, shadowDistance = 60f, msaa = 4, reliefFar = 30f, aniso = AnisotropicFiltering.ForceEnable, anisoMost = 4 };
             case Quality.Ultra:
-                return new Look { view = 360f, near = 130f, detail = 50f, undergrowth = 1f, shadows = 3, shadowDistance = 80f, msaa = 4, reliefFar = 50f, aniso = AnisotropicFiltering.ForceEnable };
+                return new Look { view = 360f, near = 130f, detail = 50f, undergrowth = 1f, shadows = 3, shadowDistance = 80f, msaa = 4, reliefFar = 50f, aniso = AnisotropicFiltering.ForceEnable, anisoMost = 4 };
             default:
-                return new Look { view = 230f, near = 60f, detail = 36f, undergrowth = 0.3f, shadows = 1, shadowDistance = 32f, msaa = 2, reliefFar = 15f, aniso = AnisotropicFiltering.Enable };
+                return new Look { view = 230f, near = 60f, detail = 36f, undergrowth = 0.3f, shadows = 1, shadowDistance = 32f, msaa = 2, reliefFar = 15f, aniso = AnisotropicFiltering.Enable, anisoMost = 4 };
         }
     }
 
@@ -211,7 +219,7 @@ public static class RunSettings
         Image dim = CourseUI.Panel("Dim", open.transform, new Color(0f, 0f, 0f, 0.45f), false);
         CourseUI.Stretch(dim.rectTransform);
         Image card = CourseUI.CardPanel("Card", open.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 730));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 882));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "3D settings", 40, CourseUI.Ink, FontStyles.Bold);
@@ -231,6 +239,8 @@ public static class RunSettings
         showView = SliderRow(left, "View distance", ViewMin / ViewStep, ViewMax / ViewStep, ViewDistance / ViewStep, v => Mathf.RoundToInt(v * ViewStep) + " m", v => { ViewDistance = v * ViewStep; changed?.Invoke(); },
             "How far you see before the haze. A longer view takes more of the computer: shorten it first if the game lags.",
             () => ViewDistance / ViewStep);
+        Chips(left, "When the computer can't keep up", new[] { "Keep it smooth", "Always sharpest" }, KeepSmooth ? 0 : 1, i => { KeepSmooth = i == 0; changed?.Invoke(); },
+            "Keep it smooth: the 3D picture gets a little softer while the graphics card is behind, and sharp again when it has time. The map and the text always stay sharp.");
         Chips(left, "Your runner", new[] { "Man", "Woman" }, Woman ? 1 : 0, i => { Woman = i == 1; changed?.Invoke(); },
             "Your groans when you fall.");
         Chips(left, "Map hand", new[] { "Left hand", "Right hand" }, RightHand ? 1 : 0, i => { RightHand = i == 1; changed?.Invoke(); },
@@ -241,7 +251,7 @@ public static class RunSettings
         Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, () => Object.Destroy(open), 24);
         CourseUI.Size(done, 58);
         TextMeshProUGUI credit = CourseUI.Text("Credit", card.transform, RunSounds.Credit, 15, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
-        CourseUI.Size(credit, 40);   // two lines
+        CourseUI.Size(credit, 58);   // three lines
     }
 
     // A caption with the value beside it and a slider in whole steps under. Returns what sets the slider to now() again without

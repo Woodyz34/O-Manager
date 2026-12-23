@@ -68,7 +68,7 @@ Shader "O-Manager/TvTownLit"
             float4 color : COLOR;
             float3 worldPos;
             float3 worldNormal;
-            float tvDepth;
+            float3 tvRel;      // the place counted from the eyes (its slopes: see tvVert)
             float4 atlas;      // u, v, number, second number
         };
 
@@ -85,13 +85,19 @@ Shader "O-Manager/TvTownLit"
             half Glow;         // Night-O: how much it glows by itself (a lit window), less fogged
         };
 
+        // How far in front of the eyes
+        float TvDepth (Input IN) { return -dot(IN.tvRel, UNITY_MATRIX_V[2].xyz); }
+
         void tvVert (inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
             // Two whole numbers packed in 16 bits each (TvWorldView.TexturedCorner, TvTownAtlas)
             float raw = floor(v.texcoord1.x * 65535.0 + 0.5);
             o.atlas = float4(v.texcoord.xy, raw < 32767.5 ? raw - 1.0 : raw, floor(v.texcoord1.y * 65535.0 + 0.5));
-            o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
+            // Where the corner is seen from the eyes, not in the world: the world lies kilometres down, and there a place holds
+            // no finer steps than a tenth of a millimetre or more. A surface right in front of the camera has several pixels
+            // on each step, so its slopes came out as nought and black stripes ran over it (2026-12-23, Anders)
+            o.tvRel = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz - _WorldSpaceCameraPos;
         }
 
         half4 LightingTv (SurfaceOutputTv s, half3 lightDir, half atten)
@@ -171,9 +177,9 @@ Shader "O-Manager/TvTownLit"
             float3 base = c;
             float3 wp = IN.worldPos;
             float3 n = normalize(IN.worldNormal);
-            float3 dpx = ddx(wp), dpy = ddy(wp);
+            float3 dpx = ddx(IN.tvRel), dpy = ddy(IN.tvRel);
             float code = floor(IN.atlas.z + 0.5);
-            float near = _BumpFar > 0.5 ? saturate(1.5 - IN.tvDepth / _BumpFar) : 0.0;
+            float near = _BumpFar > 0.5 ? saturate(1.5 - TvDepth(IN) / _BumpFar) : 0.0;
             o.Sun = 1.0;
             half glow = 0.0;
             float3 extra = float3(0, 0, 0);      // light that is not the surface's own (mirrored sky, a lit room)
@@ -432,7 +438,7 @@ Shader "O-Manager/TvTownLit"
                     float foot = saturate(1.0 - up / (0.55 + 0.9 * run));
                     c = lerp(c, c * lerp(float3(0.60, 0.56, 0.50), float3(0.52, 0.60, 0.42), saturate(age * 2.0 - 1.1)), foot * foot * 0.85);
                 }
-                float bump = _BumpFar > 0.5 ? _Bump * saturate(1.0 - IN.tvDepth / _BumpFar) : 0.0;
+                float bump = _BumpFar > 0.5 ? _Bump * saturate(1.0 - TvDepth(IN) / _BumpFar) : 0.0;
                 UNITY_BRANCH
                 if (bump > 0.0)
                 {
@@ -442,7 +448,8 @@ Shader "O-Manager/TvTownLit"
                     float3 r1 = cross(dpy, n), r2 = cross(n, dpx);
                     float det = dot(dpx, r1);
                     float3 grad = sign(det) * ((hx - tex.a) * r1 + (hy - tex.a) * r2);
-                    n = normalize(abs(det) * n - grad * bump * deep);
+                    float3 bent = abs(det) * n - grad * bump * deep;
+                    if (dot(bent, bent) > 1e-30) n = normalize(bent);
                 }
             }
 
@@ -806,10 +813,10 @@ Shader "O-Manager/TvTownLit"
         {
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
-            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth));
+            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, TvDepth(IN)));
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Glow));
+            float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN)) * (1.0 - 0.75 * saturate(o.Glow));
             color.rgb = lerp(c, TvFogNow(_TvNight), fog);
             #endif
         }

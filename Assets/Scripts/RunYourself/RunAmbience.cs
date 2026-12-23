@@ -2,56 +2,60 @@ using System.Collections.Generic;
 using MapImport;
 using UnityEngine;
 
-// The sounds round the runner in the run-yourself game mode: wind in the trees, a town's quiet hum, a stream one passes,
-// and now and then a bird, a woodpecker or a dog somewhere off to the side. All are recordings made by others with a free
-// licence (Docs/run-sounds-credits.md) in Resources/RunSounds; none are made in code (2026-12-22, Anders: only real and
-// really good sounds). A recording that is not there is simply not heard, so one can be swapped or taken out by its file.
+// The sounds round the runner in the run-yourself game mode: birds that sing here and there, owls at night, and the
+// streams one passes. All are recordings made by others with a free licence (Docs/run-sounds-credits.md) in
+// Resources/RunSounds; none are made in code (2026-12-22, Anders: only real and really good sounds).
 //
-//   amb_forest (wind), amb_birds, amb_town, amb_town_night, amb_stream   loops that go round without a seam
-//   bird_1.., woodpecker_1.., owl_1.., dog_1..   single calls (up to 12 of each)
+// 2026-12-23, after Anders' first test: no loops of birds, wind or traffic any more (the same birds round and round, and a
+// wind that was too loud), and no dog that cannot be seen. It is quiet in the forest; one hears one's own steps, and now
+// and then a bird begins to sing from a tree nearby, a few songs with pauses, never the same recording twice in a row.
 //
-// What is heard follows the map's ground round the camera, so it is right for a runner being watched too.
+//   bird_<name>_1.., owl_<name>_1..   single songs (up to 9 of each); a file taken out is simply not heard
+//   amb_stream                        goes round without a seam, heard within StreamReach
 public class RunAmbience : MonoBehaviour
 {
     const float LookEvery = 0.4f;       // seconds between two looks at the map
     const float StreamReach = 40f;      // metres a stream is heard
-    const int MaxOfEach = 12;
+    const float StreamLevel = 0.6f;
+    const int MaxOfEach = 9;
+    const float SongLevel = 0.75f;      // a bird close by, before the slider
+    const float NearSong = 22f;         // metres: as loud as it gets
+    const float FarSong = 120f;         // metres: a bird left behind is not heard any more
 
-    // A sound that goes on all the time, louder and quieter with the place
-    class Loop
+    // One kind of bird: how common it is in a forest and in a town, and its pauses between two songs
+    class Kind
     {
         public string file;
-        public float level;             // at its loudest, before the slider
-        public ResourceRequest request;
-        public AudioSource source;
-        public float target, now;
+        public float forest, town, pauseMin, pauseMax;
+        public int songsMax;
+        public AudioClip[] clips;
+        public int last = -1;           // the recording heard last
     }
 
-    // Single calls now and then, each from a place of its own
-    class Calls
+    // One bird sitting somewhere and singing
+    class Singer
     {
-        public string file;
-        public float level, minGap, maxGap;     // seconds between two calls
-        public float near, far;                 // metres from the runner
-        public System.Func<RunAmbience, float> share;   // how much at home it is here (0 = never heard)
-        public AudioClip[] clips;
-        public float next;
-        public int last = -1;
+        public AudioSource source;
+        public AudioLowPassFilter air;  // far off the high notes are lost on the way
+        public Kind kind;               // null = nobody here
+        public Vector3 at;
+        public int songsLeft;
+        public float next, pitch, level;
     }
 
     RunWorld world;
     WorldLayer layer;
     readonly List<WorldLine> streams = new List<WorldLine>();
-    Loop forest, birds, town, stream;
-    Loop[] loops;
-    Calls[] calls;
+    AudioSource stream;
+    ResourceRequest streamRequest;
+    float streamTarget, streamNow;
 
-    // Only one call at a time is heard: a wood is mostly quiet
-    AudioSource call;
-    Vector3 callAt;
-    float callLevel, callSpan;
+    readonly List<Kind> kinds = new List<Kind>();
+    Singer[] singers;
+    Kind lastKind;
+    float nextSinger, newMin, newMax;
 
-    float trees, houses, brook;         // 0..1: how much of each there is round the runner
+    float trees, houses;                // 0..1: how much of each there is round the runner
     float nextLook;
 
     public static RunAmbience Create(Transform parent, RunWorld world, WorldLayer layer)
@@ -67,51 +71,66 @@ public class RunAmbience : MonoBehaviour
     void Make()
     {
         bool night = ExtraModes.Night, snow = ExtraModes.Snow;
-        foreach (WorldLine l in layer.lines)
-            if (l.kind == WorldLineKind.Stream || l.kind == WorldLineKind.SmallStream) streams.Add(l);
-
-        forest = new Loop { file = "amb_forest", level = 0.5f };
-        birds = new Loop { file = "amb_birds", level = 0.4f };
-        town = new Loop { file = night ? "amb_town_night" : "amb_town", level = 0.4f };
-        stream = new Loop { file = "amb_stream", level = 0.6f };
-        loops = new[] { forest, birds, town, stream };
-        foreach (Loop l in loops)
+        // Under snow the streams are frozen
+        if (!snow)
         {
-            // Under snow the streams are frozen; the song birds are there by day in summer only
-            if (snow && l == stream) continue;
-            if ((snow || night) && l == birds) continue;
-            if (l == stream && streams.Count == 0) continue;
-            l.request = Resources.LoadAsync<AudioClip>("RunSounds/" + l.file);
+            foreach (WorldLine l in layer.lines)
+                if (l.kind == WorldLineKind.Stream || l.kind == WorldLineKind.SmallStream) streams.Add(l);
+            if (streams.Count > 0) streamRequest = Resources.LoadAsync<AudioClip>("RunSounds/amb_stream");
         }
 
-        var list = new List<Calls>();
-        if (!night && !snow)
-            list.Add(new Calls { file = "bird", level = 0.5f, minGap = 12f, maxGap = 35f, near = 15f, far = 60f, share = a => Mathf.Max(a.trees, 0.5f * (1f - a.houses)) });
-        if (!night)
-            list.Add(new Calls { file = "woodpecker", level = 0.5f, minGap = 50f, maxGap = 140f, near = 30f, far = 80f, share = a => a.trees });
-        else list.Add(new Calls { file = "owl", level = 0.5f, minGap = 35f, maxGap = 100f, near = 40f, far = 90f, share = a => a.trees });
-        list.Add(new Calls { file = "dog", level = 0.4f, minGap = 60f, maxGap = 170f, near = 40f, far = 90f, share = a => a.houses });
-        calls = list.ToArray();
-        foreach (Calls c in calls)
+        if (night)
         {
-            var clips = new List<AudioClip>();
-            for (int i = 1; i <= MaxOfEach; i++)
-            {
-                AudioClip clip = Resources.Load<AudioClip>("RunSounds/" + c.file + "_" + i);
-                if (clip != null) clips.Add(clip);
-            }
-            c.clips = clips.ToArray();
-            // Not everything at once at the start
-            c.next = Time.time + Random.Range(0.3f, 1f) * c.maxGap;
+            // Tawny owls: the male's long hoot, and the female's short call
+            Add("owl_male", 1f, 0.3f, 12f, 28f, 3);
+            Add("owl_female", 0.7f, 0.3f, 6f, 18f, 4);
         }
-        call = Source();
+        else if (snow) Add("bird_woodpecker", 1f, 0.1f, 9f, 22f, 3);
+        else
+        {
+            Add("bird_chaffinch", 1f, 0.5f, 5f, 11f, 4);
+            Add("bird_willowwarbler", 1f, 0.3f, 5f, 11f, 4);
+            Add("bird_blackbird", 0.7f, 1f, 4f, 9f, 4);
+            Add("bird_robin", 0.8f, 0.5f, 5f, 11f, 4);
+            Add("bird_songthrush", 0.6f, 0.2f, 3f, 7f, 4);
+            Add("bird_blackcap", 0.6f, 0.5f, 5f, 11f, 3);
+            Add("bird_wren", 0.6f, 0.4f, 6f, 13f, 3);
+            Add("bird_woodwarbler", 0.6f, 0f, 6f, 12f, 3);
+            Add("bird_cuckoo", 0.35f, 0f, 4f, 12f, 2);
+            Add("bird_woodpecker", 0.4f, 0f, 9f, 22f, 3);
+        }
+        // Seconds from one bird beginning to the next one
+        newMin = night ? 12f : snow ? 40f : 3f;
+        newMax = night ? 45f : snow ? 120f : 14f;
+        nextSinger = Time.time + Random.Range(1f, newMin + 3f);
+
+        singers = new Singer[night || snow ? 2 : 3];
+        for (int i = 0; i < singers.Length; i++)
+        {
+            // An object each: the filter takes every source on its object
+            GameObject o = new GameObject("Bird " + (i + 1));
+            o.transform.SetParent(transform, false);
+            singers[i] = new Singer { source = Source(o), air = o.AddComponent<AudioLowPassFilter>() };
+        }
+    }
+
+    void Add(string file, float forest, float town, float pauseMin, float pauseMax, int songsMax)
+    {
+        var clips = new List<AudioClip>();
+        for (int i = 1; i <= MaxOfEach; i++)
+        {
+            AudioClip clip = Resources.Load<AudioClip>("RunSounds/" + file + "_" + i);
+            if (clip != null) clips.Add(clip);
+        }
+        if (clips.Count > 0)
+            kinds.Add(new Kind { file = file, forest = forest, town = town, pauseMin = pauseMin, pauseMax = pauseMax, songsMax = songsMax, clips = clips.ToArray() });
     }
 
     // Plain 2D sources: which ear and how loud is worked out here, so it does not matter where the scene's listener is
     // (a 3D source was not heard at all in the race, 2026-12-18)
-    AudioSource Source()
+    static AudioSource Source(GameObject on)
     {
-        AudioSource a = gameObject.AddComponent<AudioSource>();
+        AudioSource a = on.AddComponent<AudioSource>();
         a.playOnAwake = false;
         a.spatialBlend = 0f;
         a.volume = 0f;
@@ -122,79 +141,131 @@ public class RunAmbience : MonoBehaviour
     void Update()
     {
         Camera eyes = world != null ? world.viewCamera : null;
-        if (eyes != null && Time.unscaledTime >= nextLook)
+        if (eyes == null) return;
+        Transform ears = eyes.transform;
+        if (Time.unscaledTime >= nextLook)
         {
             nextLook = Time.unscaledTime + LookEvery;
-            Look(eyes.transform.position);
+            Look(ears.position);
         }
-
         float gain = RunSettings.Gain(RunSettings.Sound.Nature);
-        float step = Time.unscaledDeltaTime * 0.5f;     // about two seconds from nothing to full
-        foreach (Loop l in loops) Play(l, gain, step);
+        PlayStream(gain);
 
-        if (eyes == null) return;
-        foreach (Calls c in calls)
+        if (Time.time >= nextSinger)
         {
-            if (Time.time < c.next || c.clips.Length == 0) continue;
-            c.next = Time.time + Random.Range(c.minGap, c.maxGap);
-            if (call.isPlaying || Random.value > c.share(this)) continue;
-            Call(c, eyes.transform.position);
+            nextSinger = Time.time + Random.Range(newMin, newMax);
+            NewSinger(ears);
         }
-        if (call.isPlaying) Hear(eyes.transform, gain);
+        foreach (Singer s in singers) if (s.kind != null) Sing(s, ears, gain);
     }
 
-    static void Play(Loop l, float gain, float step, AudioSource source)
-    {
-        l.now = Mathf.MoveTowards(l.now, l.target, step);
-        source.volume = Mathf.Clamp01(l.now * l.level * gain);
-        // Silent loops are paused, so they cost nothing
-        if (l.now <= 0f && l.target <= 0f) { if (source.isPlaying) source.Pause(); }
-        else if (!source.isPlaying) { source.UnPause(); if (!source.isPlaying) source.Play(); }
-    }
+    // ---- Birds ----
 
-    void Play(Loop l, float gain, float step)
+    // A bird begins to sing somewhere near the way ahead, if a place is free and it is at home here
+    void NewSinger(Transform ears)
     {
-        if (l.source == null)
+        Singer free = null;
+        foreach (Singer s in singers) if (s.kind == null) { free = s; break; }
+        if (free == null || !Perch(ears, out Vector3 at)) return;
+
+        float sum = 0f;
+        foreach (Kind k in kinds) sum += Weight(k);
+        // In the open and among houses there are fewer of them
+        if (sum <= 0f || Random.value > Mathf.Max(trees, 0.45f)) return;
+        float pick = Random.value * sum;
+        Kind chosen = null;
+        foreach (Kind k in kinds)
         {
-            if (l.request == null || !l.request.isDone) return;
-            AudioClip clip = l.request.asset as AudioClip;
-            l.request = null;
-            if (clip == null) return;
-            l.source = Source();
-            l.source.clip = clip;
-            l.source.loop = true;
-            l.source.time = Random.Range(0f, clip.length * 0.9f);
+            float w = Weight(k);
+            if (w <= 0f) continue;
+            chosen = k;
+            pick -= w;
+            if (pick <= 0f) break;
         }
-        Play(l, gain, step, l.source);
+        if (chosen == null) return;
+        lastKind = chosen;
+        free.kind = chosen;
+        free.at = at;
+        free.songsLeft = Random.Range(1, chosen.songsMax + 1);
+        free.next = Time.time;
+        free.pitch = Random.Range(0.97f, 1.03f);     // each bird its own voice
+        free.level = Random.Range(0.7f, 1f);
     }
 
-    // A call from somewhere round the runner; a different recording than the last time
-    void Call(Calls c, Vector3 from)
+    // Not a kind that is singing already, and seldom the same as the last one
+    float Weight(Kind k)
     {
-        int i = Random.Range(0, c.clips.Length);
-        if (i == c.last) i = (i + 1) % c.clips.Length;
-        c.last = i;
-        float angle = Random.Range(0f, 2f * Mathf.PI), distance = Random.Range(c.near, c.far);
-        callAt = from + new Vector3(Mathf.Cos(angle) * distance, 0f, Mathf.Sin(angle) * distance);
-        callLevel = c.level;
-        callSpan = c.near;
-        call.Stop();
-        call.clip = c.clips[i];
-        call.pitch = Random.Range(0.96f, 1.04f);
-        call.Play();
+        foreach (Singer s in singers) if (s.kind == k) return 0f;
+        float w = Mathf.Lerp(k.forest, k.town, houses);
+        return k == lastKind && kinds.Count > 2 ? w * 0.15f : w;
     }
 
-    // The call from its place: the ear it is nearest to, quieter the further off and a little quieter behind
-    void Hear(Transform eyes, float gain)
+    // A place 15 to 70 metres off, mostly ahead, where a bird can sit: not on water or in a house
+    bool Perch(Transform ears, out Vector3 at)
     {
-        Vector3 to = callAt - eyes.position;
+        for (int i = 0; i < 6; i++)
+        {
+            float turn = Random.Range(-1f, 1f);
+            turn = turn * Mathf.Abs(turn) * 180f;    // most of them within 90 degrees of where one looks
+            float distance = Random.Range(15f, 70f);
+            Vector3 way = Quaternion.Euler(0f, ears.eulerAngles.y + turn, 0f) * Vector3.forward;
+            at = ears.position + way * distance;
+            world.FromScene(at, out double e, out double n);
+            int cell = layer.At(e, n) & WorldCell.BaseMask;
+            if (cell != WorldCell.Water && cell != WorldCell.Building && cell != WorldCell.Paved) return true;
+        }
+        at = default;
+        return false;
+    }
+
+    void Sing(Singer s, Transform ears, float gain)
+    {
+        Vector3 to = s.at - ears.position;
         to.y = 0f;
         float distance = Mathf.Max(1f, to.magnitude);
-        float side = Vector3.Dot(to / distance, eyes.right);
-        float ahead = Vector3.Dot(to / distance, eyes.forward);
-        call.panStereo = Mathf.Clamp(side, -1f, 1f) * 0.75f;
-        float near = Mathf.Min(1f, callSpan / distance);
-        call.volume = Mathf.Clamp01(callLevel * gain * near * (ahead < 0f ? 1f + 0.2f * ahead : 1f));
+        if (distance > FarSong && !s.source.isPlaying) { s.kind = null; return; }
+
+        // From its place: the ear it is nearest to, quieter the further off and a little quieter behind
+        float ahead = Vector3.Dot(to / distance, ears.forward);
+        float close = Mathf.InverseLerp(2f, 10f, distance);     // right under the tree it is heard in both ears
+        s.source.panStereo = Mathf.Clamp(Vector3.Dot(to / distance, ears.right), -1f, 1f) * 0.75f * close;
+        float loud = Mathf.Min(1f, NearSong / distance) * Mathf.InverseLerp(FarSong, FarSong * 0.7f, distance);
+        s.source.volume = Mathf.Clamp01(SongLevel * s.level * gain * loud * (ahead < 0f ? 1f + 0.2f * ahead : 1f));
+        s.air.cutoffFrequency = Mathf.Lerp(16000f, 5000f, distance / FarSong);
+
+        if (s.source.isPlaying || Time.time < s.next) return;
+        if (s.songsLeft <= 0) { s.kind = null; return; }
+        Kind k = s.kind;
+        int i = Random.Range(0, k.clips.Length);
+        if (i == k.last) i = (i + 1) % k.clips.Length;
+        k.last = i;
+        s.songsLeft--;
+        s.source.clip = k.clips[i];
+        s.source.pitch = s.pitch;
+        s.source.Play();
+        s.next = Time.time + k.clips[i].length / s.pitch + Random.Range(k.pauseMin, k.pauseMax);
+    }
+
+    // ---- The stream ----
+
+    void PlayStream(float gain)
+    {
+        if (stream == null)
+        {
+            if (streamRequest == null || !streamRequest.isDone) return;
+            AudioClip clip = streamRequest.asset as AudioClip;
+            streamRequest = null;
+            if (clip == null) return;
+            stream = Source(gameObject);
+            stream.clip = clip;
+            stream.loop = true;
+            stream.time = Random.Range(0f, clip.length * 0.9f);
+        }
+        streamNow = Mathf.MoveTowards(streamNow, streamTarget, Time.unscaledDeltaTime);
+        stream.volume = Mathf.Clamp01(streamNow * StreamLevel * gain);
+        // Out of earshot it is paused, so it costs nothing
+        if (streamNow <= 0f && streamTarget <= 0f) { if (stream.isPlaying) stream.Pause(); }
+        else if (!stream.isPlaying) { stream.UnPause(); if (!stream.isPlaying) stream.Play(); }
     }
 
     // ---- What is round the runner ----
@@ -218,18 +289,11 @@ public class RunAmbience : MonoBehaviour
                 else if (cell == WorldCell.OpenTrees || cell == WorldCell.RoughOpenTrees) wood += 0.6f;
             }
         }
-        // A few houses are enough for a town's sounds; one road through a wood is not
+        // A few houses are enough for a town; one road through a wood is not
         houses = Mathf.Clamp01((built / all - 0.15f) / 0.35f);
         trees = Mathf.Clamp01(wood / all / 0.6f);
-        float d = StreamDistance((float)e, (float)n);
-        float close = Mathf.Clamp01(1f - d / StreamReach);
-        brook = close * close;
-
-        // Some wind everywhere, most among the trees; a town covers it
-        forest.target = Mathf.Lerp(0.35f, 1f, trees) * (1f - 0.6f * houses);
-        town.target = houses * (ExtraModes.Night ? 0.6f : 1f);
-        stream.target = brook;
-        birds.target = Mathf.Lerp(0.3f, 1f, trees) * (1f - houses);     // the town's own recording has its birds
+        float close = Mathf.Clamp01(1f - StreamDistance((float)e, (float)n) / StreamReach);
+        streamTarget = close * close;
     }
 
     float StreamDistance(float e, float n)

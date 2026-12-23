@@ -143,6 +143,9 @@ public class TvWorldInput
 public struct TvSolid
 {
     public float x, z, r;
+    // Stands in a built wall that has its own block (TvWorld.blocks): for the people and the TV cameras, which only look at
+    // solids. The run-yourself runner is kept off by the block, which knows how high it reaches
+    public bool walled;
 }
 
 public class TvWorld
@@ -166,6 +169,8 @@ public class TvWorld
 
     // The outside walls of a town's houses (run yourself): ax, az, bx, bz for each; the runner keeps its reach from them
     public readonly List<float> walls = new List<float>();
+    // How low and high each of them stands (foot, top), or NaN where that is not known (it stands on the ground there)
+    public readonly List<float> wallLevels = new List<float>();
 
     // A town's street lamps: x, y, z of each one's glass, where its light comes from at night (Night-O, NightLight)
     public readonly List<float> lamps = new List<float>();
@@ -224,9 +229,23 @@ public class TvWorld
         return found;
     }
 
-    public void AddWall(float ax, float az, float bx, float bz)
+    public void AddWall(float ax, float az, float bx, float bz, float foot = float.NaN, float top = float.NaN)
     {
         walls.Add(ax); walls.Add(az); walls.Add(bx); walls.Add(bz);
+        wallLevels.Add(foot); wallLevels.Add(top);
+    }
+
+    // Everything built as a straight thick wall (run yourself): ax, az, bx, bz, half its thickness, its foot at a and b, its
+    // top at a and b, for each. As the mesh stands, so nobody runs through a wall that is seen nor is stopped by one that
+    // ends under the feet (2026-12-23, Anders on ML test at 2891,1511: the walls and piers under the bridge could be run
+    // through; "springa igenom dem precis på toppen där ... men alla murar och sånt där nere ska vara fasta")
+    public readonly List<float> blocks = new List<float>();
+    public const int BlockSize = 9;
+
+    public void AddBlock(float ax, float az, float bx, float bz, float half, float footA, float footB, float topA, float topB)
+    {
+        blocks.Add(ax); blocks.Add(az); blocks.Add(bx); blocks.Add(bz); blocks.Add(half);
+        blocks.Add(footA); blocks.Add(footB); blocks.Add(topA); blocks.Add(topB);
     }
 
     public void AddHurdle(float ax, float az, float bx, float bz, float height)
@@ -3129,7 +3148,7 @@ public partial class TvWorldBuilder
                     var run = new List<float[]>();
                     float TopAt(int k) => plan.top[Math.Max(0, Math.Min(plan.top.Length - 1, k))];
                     float LoAt(int k) => plan.lo[Math.Max(0, Math.Min(plan.lo.Length - 1, k))];
-                    void Flush() { if (run.Count >= 2) WallRun(wallMesh, run, 0.45f, input.town != null ? WallStone : stone, TvTownAtlas.Granite); run = new List<float[]>(); }
+                    void Flush() { if (run.Count >= 2) WallRun(wallMesh, run, 0.34f, input.town != null ? WallStone : stone, TvTownAtlas.Granite); run = new List<float[]>(); }
                     int idx = 0;
                     for (int q = 0; q + 3 < c.Length; q += 2)
                     {
@@ -3143,6 +3162,8 @@ public partial class TvWorldBuilder
                             float f = (i + 0.5f) / pieces;
                             float x = Lerp(ax, bx, f), z = Lerp(az, bz, f);
                             if (!Inside(x, z, 1.5f)) { Flush(); continue; }
+                            // (a gap where a flight of stairs goes through it: the map's way on, and the wall is solid now)
+                            if (input.town != null && StairsThrough(x, z, (bx - ax) / seg, (bz - az) / seg)) { Flush(); continue; }
                             float lo = plan.lo[idx], top = plan.top[idx];
                             float tall = Math.Max(0.5f, top - (lo - 0.1f));
                             if (smooth)
@@ -3158,6 +3179,8 @@ public partial class TvWorldBuilder
                                 // (the mesh copy turns its x axis to (cos, -sin) of the angle given, so the angle goes in negated)
                                 Stone(wallPiece, x, lo - 0.1f, z, len + 0.05f, tall, 1f, -yaw, Rr(0.94f, 1.04f), TvTownAtlas.Granite);
                                 Stone(wallCap, x, top - 0.02f, z, len + 0.05f, 1f, 1f, -yaw, 1f, TvTownAtlas.Concrete);
+                                float bx2 = (float)Math.Cos(yaw) * len / 2f, bz2 = (float)Math.Sin(yaw) * len / 2f;
+                                world.AddBlock(x - bx2, z - bz2, x + bx2, z + bz2, 0.34f, lo - 0.1f, lo - 0.1f, top + 0.12f, top + 0.12f);
                             }
                             // A railing on a town's wall that holds a drop of a metre or more (2026-12-03, Anders: "så fort
                             // det blir liksom en liten höjd ... är det orimligt att det inte är några staket"), and then
@@ -3167,6 +3190,8 @@ public partial class TvWorldBuilder
                                 float ax2 = (float)Math.Cos(yaw), az2 = (float)Math.Sin(yaw), half = (len + 0.05f) / 2f;
                                 TvColor rail = TvColor.Hex("#2a2b2d");
                                 float t0 = idx > 0 && i > 0 ? (plan.top[idx - 1] + top) / 2f : top, t1 = idx + 1 < plan.top.Length && i + 1 < pieces ? (plan.top[idx + 1] + top) / 2f : top;
+                                // (nobody climbs through it either)
+                                world.AddBlock(x - ax2 * half, z - az2 * half, x + ax2 * half, z + az2 * half, 0.04f, t0, t1, t0 + 1.1f, t1 + 1.1f);
                                 Bar(thingMesh, x, top + 0.1f, z, x, top + 1.1f, z, 0.035f, 0.03f, 4, rail);
                                 foreach (float up in new[] { 0.55f, 1.08f })
                                     Bar(thingMesh, x - ax2 * half, t0 + up, z - az2 * half, x + ax2 * half, t1 + up, z + az2 * half, 0.025f, 0.025f, 4, rail);
