@@ -366,7 +366,7 @@ public partial class TvWorldBuilder
             {
                 float a = turn + (k + Rr(-0.25f, 0.25f)) * 6.283f / roots, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a), reach = r * Rr(1.9f, 2.7f), bend = r * Rr(-0.5f, 0.5f);
                 b.Limb(new[] { ca * r * 0.75f, Math.Min(0.16f, h * 0.6f), sa * r * 0.75f, ca * r * 1.45f, 0.03f, sa * r * 1.45f, ca * reach - sa * bend, -0.1f, sa * reach + ca * bend },
-                       new[] { r * 0.34f, r * 0.26f, r * 0.1f }, 5, bark, 1f, 0.8f, new[] { Grey(0.72f), Grey(0.66f), Grey(0.55f) });
+                       new[] { r * 0.34f, r * 0.26f, r * 0.1f }, Q >= 3 ? 5 : 3, bark, 1f, 0.8f, new[] { Grey(0.72f), Grey(0.66f), Grey(0.55f) });
             }
         }
         float yaw = Rr(0f, 6.283f);

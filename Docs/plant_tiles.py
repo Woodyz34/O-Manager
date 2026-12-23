@@ -530,24 +530,25 @@ def rowan_leaves():
     seed(91)
     m = Model()
     B, D, N, L = [], [], [], []
-    for k in range(40):
-        a = U(0, 6.283)
-        r0 = 0.2 * k / 40
+    for k in range(64):
+        # (small leaves spread over the whole round: eight big ones looked like one lobed leaf far off, 2026-12-23)
+        a = k * 2.4 + U(-0.2, 0.2)
+        r0 = 0.27 * math.sqrt(k / 64) * U(0.9, 1.05)
         p = np.array([math.cos(a) * r0, math.sin(a) * r0, U(-0.12, 0.12)])
-        b = a + U(-0.9, 0.9)
-        st = curve(p, (math.cos(b), math.sin(b), U(-0.1, 0.35)), U(0.15, 0.21), 8, 0.03, (0, -0.25, -0.2))
+        b = a + U(-1.3, 1.3)
+        st = curve(p, (math.cos(b), math.sin(b), U(-0.3, 0.45)), U(0.085, 0.13), 8, 0.03, (0, -0.25, -0.2))
         m.tube(st, 0.0016, 0.0008, rgb('#7d6a3a'), 4)
         for j in range(7):
             q, dq = along(st, 0.28 + 0.68 * j / 6)
             for s in (-1, 1):
                 pe = np.array([-dq[1], dq[0], 0]) * s
-                B.append(q); D.append(pe + dq * 0.35); N.append((U(-0.3, 0.3), U(-0.1, 0.4), 1)); L.append(0.05 * U(0.8, 1.1))
-        B.append(st[-1]); D.append(dq); N.append((0, 0.2, 1)); L.append(0.048)
+                B.append(q); D.append(pe + dq * 0.35); N.append((U(-0.3, 0.3), U(-0.1, 0.4), 1)); L.append(0.034 * U(0.8, 1.1))
+        B.append(st[-1]); D.append(dq); N.append((0, 0.2, 1)); L.append(0.032)
     n = len(B); L = np.array(L)
-    m.leaves(np.array(B), np.array(D), np.array(N), L, L * 0.34, shades('#375a24', '#5e7e36', n, 0.1), profile='oval', teeth=0.12, steps=8, fold=0.2, curl=0.12)
-    for (x, y) in ((-0.1, 0.07), (0.14, -0.08)):
-        q = np.array([x, y, 0.17]) + rng.normal(size=(26, 3)) * (0.022, 0.018, 0.012)
-        m.balls(q, 0.0055, shades('#c2491a', '#d9601f', 26, 0.08), 6)
+    m.leaves(np.array(B), np.array(D), np.array(N), L, L * 0.36, shades('#33561f', '#64853a', n, 0.12), profile='oval', teeth=0.12, steps=8, fold=0.2, curl=0.12)
+    for (x, y) in ((-0.13, 0.12), (0.17, -0.06), (-0.04, -0.2)):
+        q = np.array([x, y, 0.17]) + rng.normal(size=(26, 3)) * (0.016, 0.013, 0.01)
+        m.balls(q, 0.0042, shades('#c2491a', '#d9601f', 26, 0.08), 6)
     c, a = picture(m, -0.36, 0.36, -0.36, 0.36)
     return finish(c, a, 1.3)
 
