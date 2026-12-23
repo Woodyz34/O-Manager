@@ -73,6 +73,7 @@ public static class TvHuman
         public V3 headFwd = V3.Fwd, headUp = V3.Up;
         public V3[] hipJ = new V3[2], knee = new V3[2], ankle = new V3[2], toe = new V3[2];
         public V3[] shoulder = new V3[2], elbow = new V3[2], wrist = new V3[2], hand = new V3[2];
+        public float rollL, rollR;                // the hand turned about the forearm (radians; + turns the palm down or forwards)
 
         public Rig Copy()
         {
@@ -206,8 +207,21 @@ public static class TvHuman
             f[UpperL + i] = Make(r.shoulder[i], r.elbow[i] - r.shoulder[i], r.chestRight, f[Spine].z);
             f[ForeL + i] = Make(r.elbow[i], r.wrist[i] - r.elbow[i], f[UpperL + i].x, f[UpperL + i].z);
             f[HandL + i] = Make(r.wrist[i], r.hand[i] - r.wrist[i], f[ForeL + i].x, f[ForeL + i].z);
+            float roll = i == 0 ? r.rollL : -r.rollR;
+            if (roll != 0f)
+            {
+                // The forearm's two bones turn about each other: half of the turn already shows on the forearm
+                f[ForeL + i] = Rolled(f[ForeL + i], roll * 0.45f);
+                f[HandL + i] = Rolled(f[HandL + i], roll);
+            }
         }
         return f;
+    }
+
+    static Frame Rolled(Frame f, float a)
+    {
+        float c = (float)Math.Cos(a), s = (float)Math.Sin(a);
+        return new Frame { o = f.o, y = f.y, x = f.x * c + f.z * s, z = f.z * c - f.x * s };
     }
 
     // A frame along dir, turned so its x lies as near as it can to hint (or, if dir lies along hint, its z near alt)
@@ -332,18 +346,19 @@ public static class TvHuman
     }
 
     static readonly TvColor[] EyeColours =
-        { TvColor.Hex("#6f93ad"), TvColor.Hex("#7d8f97"), TvColor.Hex("#5f7f5c"), TvColor.Hex("#7a5433"), TvColor.Hex("#4a2f1e"), TvColor.Hex("#86a9bd") };
+        { TvColor.Hex("#5b6c77"), TvColor.Hex("#667479"), TvColor.Hex("#5d654c"), TvColor.Hex("#6b4829"), TvColor.Hex("#40291b"), TvColor.Hex("#69797f") };
 
     // The person's own face and build: every morph a little (or a lot) one way or the other, so no two are alike
     public static void Own(Look l, Random r)
     {
         l.eyes = l.skin.r < 190 ? EyeColours[4] : EyeColours[r.Next(EyeColours.Length)];
         l.face = new float[TvPeopleData.Morphs.Length];
-        for (int i = 0; i < l.face.Length; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 1.5f;
+        for (int i = 0; i < l.face.Length; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 0.95f;
         void Set(string name, float v) { int i = TvPeopleData.MorphIndex(name); if (i >= 0) l.face[i] = v; }
         Set("heavy", Math.Max(-0.35f, Math.Min(1.4f, (l.girth - 0.95f) * 3.2f)));
         Set("strong", (float)r.NextDouble() * 0.8f - 0.3f);
         Set("old", l.suit ? (float)r.NextDouble() * 0.35f : (float)(r.NextDouble() * r.NextDouble()) * 1.2f);
-        Set("smile", (float)r.NextDouble() * 0.8f);
+        Set("open", 0f);                 // the hands: a loose fist, unless TownLook opens them
+        Set("smile", (float)r.NextDouble() * 0.9f - 0.1f);
     }
 }
