@@ -333,6 +333,15 @@ public partial class TvWorldBuilder
         float level = -1f;
         if (marsh) level = TvRandom.Patches(x * 0.13f + 11f, z * 0.13f - 4f) + TvRandom.Noise(x * 0.6f, z * 0.6f) * 0.1f - 0.6f;
         if (strip > 0.4f) level = Math.Max(level, Math.Min((TvRandom.Patches(x * 0.3f + 11f, z * 0.3f - 4f) - 0.38f) * 0.5f, (strip - 0.55f) * 0.3f));
+        // Water lies only where the marsh is level: on a slope the surface ended up under the ground, and what showed was a
+        // bare hollow with nothing growing in it
+        if (level > -0.07f)
+        {
+            x -= ox;
+            z -= oz;
+            float sx = BaseHeight(x + 2f, z) - BaseHeight(x - 2f, z), sz = BaseHeight(x, z + 2f) - BaseHeight(x, z - 2f);
+            level -= 0.4f * Sm(0.03f, 0.10f, (float)Math.Sqrt(sx * sx + sz * sz) * 0.25f);
+        }
         return level;
     }
 
