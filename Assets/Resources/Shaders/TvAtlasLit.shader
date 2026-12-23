@@ -437,6 +437,7 @@ Shader "O-Manager/TvAtlasLit"
             // patches of warmer, colder and darker rock from the world position, dark streaks running down a cliff,
             // and moss where the rock faces up (a stone's own amount rides in its tile fraction, StoneLife; a cliff
             // has some everywhere)
+            float shelf = 0.0;          // where snow can lie on a cliff
             UNITY_BRANCH
             if ((tile > 19.5 && tile < 21.5) || cap)
             {
@@ -446,13 +447,19 @@ Shader "O-Manager/TvAtlasLit"
                 c *= 0.84 + 0.3 * TvNoise(wp * 0.35 + 5.0);
                 c = lerp(c, c * float3(1.14, 0.98, 0.88), smoothstep(0.55, 0.75, TvNoise(wp * 0.6 + 17.0)));
                 c = lerp(c, c * float3(0.88, 0.9, 0.93), smoothstep(0.6, 0.8, TvNoise(wp * 0.45 + 40.0)));
-                if (tile > 20.5)
+                // A cliff in layers and blocks, and the moss sits along the cracks and hangs from them instead of lying in
+                // round spots all over like camouflage cloth (2026-12-23)
+                float seam = 0.0;
+                bool wall = tile > 20.5 && !cap;
+                if (wall)
                 {
+                    c *= TvRockWall(wp, wn, fw, seam, shelf) * 0.88;
                     c *= 0.94 + 0.1 * smoothstep(0.25, 0.7, TvNoise(float3(wp.x * 2.2, wp.y * 0.22, wp.z * 2.2)));
                     c = lerp(c, c * float3(1.2, 0.95, 0.75), smoothstep(0.74, 0.86, TvNoise(float3(wp.x * 1.3, wp.y * 0.3, wp.z * 1.3) + 9.0)) * 0.15);
                 }
                 float mossAmt = code > 0.01 ? saturate((code - 0.02) / 0.47) : (tile > 20.5 ? 0.45 : 0.0);
                 float n3 = TvNoise(wp * 2.1) * 0.55 + TvNoise(wp * 6.3 + 2.0) * 0.3 + TvNoiseAA(wp * 19.0 + 7.0, fw * 19.0) * 0.15;
+                if (wall) n3 = n3 * 0.62 + 0.38 * TvNoise(float3(wp.x * 1.7, wp.y * 0.45, wp.z * 1.7) + 11.0) + saturate(seam) * 0.16 - 0.10;
                 float upf = saturate((wn.y - 0.1) * 1.4);
                 float m = upf * (0.2 + mossAmt * 0.5) + (n3 - 0.5) * 1.5 + mossAmt * 0.35 - 0.30;     // (more its own patches than whole faces of the stone, 2026-12-23)
                 float mm = mossAmt > 0.01 ? smoothstep(0.0, 0.08, m) : 0.0;
@@ -473,7 +480,7 @@ Shader "O-Manager/TvAtlasLit"
                 c *= 1.0 - 0.35 * smoothstep(-0.18, 0.0, m) * step(0.01, mossAmt);
                 // pale crust lichen in big patches where there is no moss (2026-11-25, Anders' photos: white parts)
                 float ln2 = TvNoise(wp * 1.3 + 21.0) * 0.65 + TvNoise(wp * 4.1 + 6.0) * 0.35;
-                float lw = smoothstep(0.6, 0.66, ln2) * (1.0 - mm);
+                float lw = smoothstep(0.6, wall ? 0.8 : 0.66, ln2 + (wall ? (TvNoiseAA(wp * 31.0, fw * 31.0) - 0.5) * 0.12 : 0.0)) * (1.0 - mm);
                 c = lerp(c, float3(0.6, 0.61, 0.53) * (0.9 + 0.2 * TvNoise(wp * 9.0)), lw * 0.4);
                 c = cap ? mc * bare * 1.25 : lerp(c, mc, mm);
             }
@@ -506,6 +513,7 @@ Shader "O-Manager/TvAtlasLit"
                                          * smoothstep(0.5, 0.72, TvNoise(IN.worldPos * float3(1.6, 0.7, 1.6) + 3.0)) * 0.85)
                             : smoothstep(0.35, 0.8, sn.y) * patch;
                 if (tile > 14.5 && tile < 15.5) cover = max(cover, 0.35);   // dead twigs: frosted
+                cover = max(cover, smoothstep(0.35, 0.6, shelf * (0.4 + patch) * (1.9 * TvNoise(IN.worldPos * 3.1))));
                 if (twigs) cover = 0.05 + 0.2 * cover;
                 float3 snowC = float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 3.1));
                 c = lerp(c, snowC, saturate(cover * _Snow * 1.2));
