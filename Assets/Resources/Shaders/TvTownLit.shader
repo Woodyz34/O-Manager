@@ -213,6 +213,11 @@ Shader "O-Manager/TvTownLit"
                 float2 li = floor(lp), lf = frac(lp);
                 float topmost = -1.0, who = 0.35, gap = 0.0, rib = 0.0, across = 0.0;
                 float leafy = saturate(1.6 - fw * 17.0 * 1.6);
+                #ifdef UNITY_PASS_SHADOWCASTER
+                // (its shadow has the same ragged edge without each leaf worked out)
+                clip(IN.atlas.y - (0.045 + 0.05 * TvNoise(wp * 4.0)) * leafy);
+                leafy = 0.0;
+                #endif
                 if (leafy > 0.0)
                 {
                     for (int ly = -1; ly <= 1; ly++)
