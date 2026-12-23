@@ -22,7 +22,8 @@ float _TvShadeOn;
 half TvShade (float3 wp)
 {
     float3 p = mul(_TvShadeFrom, float4(wp, 1.0)).xyz;
-    half gone = saturate((distance(wp, _WorldSpaceCameraPos) - _TvShadeLook.z) * _TvShadeLook.y + 1.0);
+    float away = distance(wp, _WorldSpaceCameraPos);
+    half gone = saturate((away - _TvShadeLook.z) * _TvShadeLook.y + 1.0);
     #ifdef TV_SHADE_ONLY
     gone = 0.0;
     #endif
@@ -32,12 +33,22 @@ half TvShade (float3 wp)
     {
         float s = _TvShadeLook.x;
         // (turned a little against the map's rows, so the four never land on the same ones)
-        half4 four;
-        four.x = UNITY_SAMPLE_SHADOW(_TvShadeMap, float3(p.xy + s * float2(-0.35, -0.95), p.z));
-        four.y = UNITY_SAMPLE_SHADOW(_TvShadeMap, float3(p.xy + s * float2(0.95, -0.35), p.z));
-        four.z = UNITY_SAMPLE_SHADOW(_TvShadeMap, float3(p.xy + s * float2(0.35, 0.95), p.z));
-        four.w = UNITY_SAMPLE_SHADOW(_TvShadeMap, float3(p.xy + s * float2(-0.95, 0.35), p.z));
-        lit = lerp(lerp(_TvShadeLook.w, 1.0, dot(four, 0.25)), 1.0, gone);
+        half seen;
+        #ifndef TV_SHADE_ONLY
+        // From 30 m off a dot of the map is about a dot of the picture: one look will do
+        UNITY_BRANCH
+        if (away > 30.0) seen = UNITY_SAMPLE_SHADOW(_TvShadeMap, p);
+        else
+        #endif
+        {
+            half4 four;
+            four.x = UNITY_SAMPLE_SHADOW(_TvShadeMap, float3(p.xy + s * float2(-0.35, -0.95), p.z));
+            four.y = UNITY_SAMPLE_SHADOW(_TvShadeMap, float3(p.xy + s * float2(0.95, -0.35), p.z));
+            four.z = UNITY_SAMPLE_SHADOW(_TvShadeMap, float3(p.xy + s * float2(0.35, 0.95), p.z));
+            four.w = UNITY_SAMPLE_SHADOW(_TvShadeMap, float3(p.xy + s * float2(-0.95, 0.35), p.z));
+            seen = dot(four, 0.25);
+        }
+        lit = lerp(lerp(_TvShadeLook.w, 1.0, seen), 1.0, gone);
     }
     return lit;
 }
