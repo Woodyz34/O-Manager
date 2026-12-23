@@ -106,6 +106,8 @@ public class TvWorldInput
     public float baseHeight;            // the map height that is y = 0
     public double anchorE, anchorN;     // where the noise patterns start
     public List<float> flags;           // the course's controls in this piece: x, z (metres from its centre) for each
+    public List<float> stoneMoss;       // chunkDetail: the moss on the piece's stones (TvWorld.stoneMoss), and how far its middle lies from this one's
+    public float stoneMossX, stoneMossZ;
     public List<TvSolid> baseSolids;    // chunkDetail: the stones and trunks the piece itself has (nothing grows in them)
     public float undergrowthShare = 1f; // chunkDetail: how much undergrowth (the player's 3D quality)
     public TvTown town;                 // a sprint map in the run-yourself game mode: build it as a town (TvWorldBuilderTown.cs)
@@ -171,6 +173,8 @@ public class TvWorld
     // scale, yaw, tint, the ground's slope along x and z. null when not asked for. A pooled list: give it back (TvMesh.GiveFloats) when read.
     public const int TuftRecordSize = 10;
     public List<float> tuftRecords;
+    // Where the small mats of moss lie on the stones (TvWorldBuilder.StoneMossSize numbers each), for the pieces with the undergrowth
+    public List<float> stoneMoss;
 
     // TvWorldInput.thingRecords: a town's street things, ThingRecordSize numbers each: the shape (TvWorldBuilder.
     // CopyShape), x, y, z, scale x, y, z, yaw. null when not asked for. A pooled list: give it back when read.
@@ -860,6 +864,8 @@ public partial class TvWorldBuilder
         // (on Low the near distance is only 30 m, so there they stay all the way out)
         bool small = input.quality >= 1;
         pebbleMesh = small ? new TvMesh(true) { name = "Small stones", group = TvMesh.Near } : rockMesh;
+        mossMesh = small ? new TvMesh(true) { name = "Stone moss", castShadows = false, group = TvMesh.Near } : null;
+        if (small && !input.chunkDetail) world.stoneMoss = new List<float>();
         woodMesh = new TvMesh(true) { name = "Dead wood", group = small ? TvMesh.Near : TvMesh.Always };
         pathMesh = new TvMesh(true) { name = "Paths", castShadows = false };
         wireMesh = new TvMesh(true) { name = "Wires", castShadows = false };
@@ -896,6 +902,7 @@ public partial class TvWorldBuilder
             Thickets();
             OpenPassages(thicketSolids, world.solids.Count);
             Undergrowth();
+            StoneMoss();
             Litter();
             Keep(tuftMeshes[0]);
             Keep(thicketMesh);
@@ -942,6 +949,7 @@ public partial class TvWorldBuilder
         Keep(waterMesh);
         Keep(rockMesh);
         if (pebbleMesh != rockMesh) Keep(pebbleMesh);
+        Keep(mossMesh);
         Keep(cliffMesh);
         Keep(thingMesh);
         Keep(cabinMesh);
@@ -2445,7 +2453,9 @@ public partial class TvWorldBuilder
         dip = Math.Max(dip, hc - gx * r - hw);
         dip = Math.Max(dip, hc + gz * r - hn);
         dip = Math.Max(dip, hc - gz * r - hs);
-        into.Add(shape, x, hc - sink - Math.Min(dip, s * 0.5f), z, s, sy, s, yaw, tint, slopeX: gx, slopeZ: gz);
+        float foot = hc - sink - Math.Min(dip, s * 0.5f);
+        into.Add(shape, x, foot, z, s, sy, s, yaw, tint, slopeX: gx, slopeZ: gz);
+        MossCap(shape, x, foot, z, s, sy, yaw, tint, gx, gz);
     }
 
     // Small or far stones get the plain shape: nobody sees the extra facets

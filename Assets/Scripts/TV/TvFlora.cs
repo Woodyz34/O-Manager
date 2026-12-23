@@ -13,9 +13,11 @@ public static class TvAtlas
     public const int PineBarkLow = 0, PineBarkHigh = 1, SpruceBark = 2, BirchBark = 3, BeechBark = 4,
         PineNeedles = 5, SpruceSpray = 6, BirchLeaves = 7, BroadLeaves = 8, Bilberry = 9, Grass = 10, Fern = 11,
         Heather = 12, Litter = 13, Twig = 14, DeadTwigs = 15, Lingonberry = 16, Sedge = 17, Juniper = 18, Flowers = 19,
-        Granite = 20, CliffRock = 21, DeadWood = 22, PathSoil = 23, Moss = 24,
+        Granite = 20, CliffRock = 21, DeadWood = 22, PathSoil = 23,
+        // 2026-12-23: four small pictures of moss shoots (Docs/plant_tiles.py, moss_sprigs), which the 3D moss is built of
+        MossSprigs = 24,
         Plaster = 25, Brick = 26, WoodPanel = 27, RoofTiles = 28, MetalSheet = 29, Concrete = 30, Glass = 31,
-        MossSock = 32, BilberryTop = 33, LichenTop = 34, PineBarkLow2 = 35,
+        StoneMoss = 32 /* no picture: the moss skin on a stone (TvMoss.cs), painted by TvAtlasLit */, BilberryTop = 33, LichenTop = 34, PineBarkLow2 = 35,
         // 2026-11-25 (Anders' photos of clear-cuts and heather): logging slash, a heather bush from above, churned soil
         Slash = 36, HeatherTop = 37, Soil = 38, ReindeerLichen = 39,
         // 2026-11-25 (Anders: bilberry was still pictures, not 3D): sprigs, four in a tile, that the 3D undergrowth is

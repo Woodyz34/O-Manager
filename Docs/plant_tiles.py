@@ -938,6 +938,85 @@ def moss_fringe():
     return finish(c, a, 1.3, cut=1.5)
 
 
+def feather(m, st, wide, gap, old, new, leaf=0.0045, thin=0.0011, flat=0.25, per=2600):
+    """One feather moss shoot along the line st: side branches in two rows, each wrapped in tiny leaves, lighter at the tip"""
+    ln = np.linalg.norm(np.diff(st, axis=0), axis=1).sum()
+    c0, c1 = rgb(old), rgb(new)
+
+    def dress(pts, a, b):
+        n = max(6, int(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum() * per))
+        t = U(0, 1, n)
+        q, d = along(pts, t)
+        mix = (a + (b - a) * t)[:, None]
+        c = (c0 * (1 - mix) + c1 * mix) * U(0.8, 1.25, (n, 1))
+        m.needles(q, around(d, U(0.3, 0.8, n)), leaf * U(0.7, 1.2, n), thin, c * 0.6, c)
+
+    dress(st, 0.1, 0.9)
+    k = int(ln / gap)
+    for i in range(k):
+        t = (i + 0.5) / k
+        p, d = along(st, t)
+        side = unit(np.cross(d, np.array([0.0, 0.0, 1.0])))
+        reach = wide * (0.25 + 0.75 * math.sin(math.pi * min(1.0, 0.18 + t * 0.82)) ** 0.7)
+        for s in (-1, 1):
+            out = d * U(0.45, 0.75) + side * s + np.array([0, 0, U(-flat, flat)])
+            dress(curve(p, out, reach * U(0.8, 1.1), 4, 0.05, tuple(d * 0.5)), t * 0.6, 0.35 + t * 0.65)
+
+
+def moss_sprigs():
+    """What the moss is built of (TvUndergrowth.Moss): stair-step moss and big red stem moss lying over each other (0.12 m,
+    from above), one shoot of it (0.08 m), a tuft of fork moss from the side (0.08 m), haircap moss stars from above (0.1 m)"""
+    seed(51)
+    m = Model()
+    # shoots lying every way over each other, the lower ones in the shade of the upper; no middle and no round outline
+    n = 58
+    for k in range(n):
+        lift = k / (n - 1)
+        a, r = U(0, 6.283), 0.045 * math.sqrt(U(0, 1))
+        ln, b = U(0.022, 0.036), a + U(-1.9, 1.9)
+        x, y = math.cos(a) * r - math.cos(b) * ln * 0.5, 0.06 + math.sin(a) * r - math.sin(b) * ln * 0.5
+        st = curve((x, y, 0.022 * lift), (math.cos(b), math.sin(b), 0.45), ln, 8, 0.06, (0, 0, -0.5))
+        dark = 0.35 + 0.65 * lift
+        old, new = ('#27380f', '#2c4214', '#223410')[k % 3], ('#a3ba48', '#b3bd55', '#8dab3e')[k % 3]
+        first = len(m.c)
+        feather(m, st, U(0.0048, 0.0068), 0.0027, old, new, leaf=0.0019, thin=0.0009, per=4200)
+        for q in range(first, len(m.c)):
+            m.c[q] = m.c[q] * dark
+    a_ = small(m, -0.06, 0.06, 0.0, 0.12, 1.5, top_light=0.1)
+    seed(52)
+    m = Model()
+    st = curve((0, 0.0, 0), (0.05, 1, 0), 0.076, 9, 0.05)
+    m.tube(st, 0.0009, 0.0005, rgb('#7c3f22'), 4)
+    feather(m, st, 0.022, 0.0052, '#2c4214', '#b0c050', leaf=0.0026, thin=0.0011, per=3600)
+    for s in (-1, 1):
+        p, d = along(st, 0.1)
+        feather(m, curve(p, (s * 0.55, 1, 0.1), 0.05, 7, 0.05), 0.013, 0.0048, '#2c4214', '#9fb448', leaf=0.0026, thin=0.0011, per=3600)
+    b_ = small(m, -0.04, 0.04, 0.0, 0.08, 1.3, top_light=0.3)
+    seed(53)
+    m = Model()
+    for k in range(75):
+        x = U(-0.022, 0.022)
+        st = curve((x, 0, U(-0.015, 0.015)), (x * 14 + U(-0.2, 0.2), 1, U(-0.4, 0.4)), U(0.03, 0.052), 5, 0.07)
+        n = 46
+        q, d = along(st, U(0.05, 1, n))
+        t = U(0, 1)
+        c = rgb('#4d6a1f') * (1 - t) + rgb('#a2b24c') * t
+        # long thin leaves all swept to one side
+        m.needles(q, unit(around(d, U(0.2, 0.7, n)) + np.array([0.45, 0.1, 0])), 0.011, 0.0011, c * 0.5, c * U(0.9, 1.4, (n, 1)), bend=0.004)
+    c_ = small(m, -0.034, 0.046, 0.0, 0.08, 1.35)
+    seed(54)
+    m = Model()
+    for k in range(46):
+        a, r = k * 2.4 + U(-0.3, 0.3), 0.043 * math.sqrt((k + 0.5) / 46)
+        p = np.array([math.cos(a) * r, 0.05 + math.sin(a) * r, U(0, 0.03)])
+        up = unit(np.array([U(-0.4, 0.4), U(-0.4, 0.4), 1.0]))
+        for ring, (an, ln, c0, c1) in enumerate(((1.35, 0.0098, '#3c5a1c', '#5f7f2c'), (1.0, 0.0082, '#4c6e22', '#7f9c3a'), (0.55, 0.0055, '#6d8a30', '#b0bd58'))):
+            n = 11 - ring * 2
+            q = np.repeat((p + up * 0.003 * ring)[None], n, 0)
+            m.needles(q, around(np.repeat(up[None], n, 0), np.full(n, an)), ln, 0.0019, rgb(c0), rgb(c1) * U(0.85, 1.2, (n, 1)))
+    return four([a_, b_, c_, small(m, -0.05, 0.05, 0.0, 0.1, 1.25, top_light=0.1)])
+
+
 def herbs():
     """Small forest herbs from above, 0.35 m: wood sorrel, may lily, chickweed wintergreen with its white stars"""
     seed(24)
@@ -1173,7 +1252,7 @@ TILES = {
     'sedge': (17, sedge), 'juniper': (18, juniper), 'flowers': (19, flowers), 'bilberrytop': (33, bilberry_top),
     'heathertop': (37, heather_top), 'sprigslow': (40, sprigs_low), 'sprigshigh': (63, sprigs_high),
     'sprucehang': (48, spruce_hang), 'rowan': (49, rowan_leaves), 'crowberry': (50, crowberry), 'bogshrub': (51, bog_shrub),
-    'mossfringe': (52, moss_fringe), 'herbs': (53, herbs), 'meadow': (54, meadow), 'lingontop': (55, lingon_top), 'crowtop': (56, crow_top),
+    'mosssprigs': (24, moss_sprigs), 'mossfringe': (52, moss_fringe), 'herbs': (53, herbs), 'meadow': (54, meadow), 'lingontop': (55, lingon_top), 'crowtop': (56, crow_top),
     'fireweed': (57, fireweed), 'raspberry': (58, raspberry), 'reed': (59, reed), 'bracken': (60, bracken), 'horsetail': (61, horsetail),
 }
 

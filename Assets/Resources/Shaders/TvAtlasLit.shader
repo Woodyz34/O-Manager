@@ -13,6 +13,7 @@ Shader "O-Manager/TvAtlasLit"
     Properties
     {
         _MainTex ("Atlas", 2D) = "white" {}
+        _FloorTex ("Forest floor (alpha: moss)", 2D) = "gray" {}
         _BarkHD ("Sharp bark (3 x 2 tiles, High and Ultra)", 2D) = "white" {}
         _BarkHDOn ("Use the sharp bark", Float) = 0
         _Tiles ("Tiles per side", Float) = 5
@@ -58,6 +59,7 @@ Shader "O-Manager/TvAtlasLit"
         #endif
 
         sampler2D _MainTex;
+        sampler2D _FloorTex;    // the forest floor's picture (TvForestFloor): its alpha is a carpet of moss shoots
         sampler2D _BarkHD;
         float _BarkHDOn;
         float _Tiles;
@@ -97,20 +99,20 @@ Shader "O-Manager/TvAtlasLit"
         // Which tiles are what (TvAtlas), in one place: 48-63 are plants (Docs/plant_tiles.py), 41-47 solid things
         bool TvIsPlant (float t)     // lit softly through, cut out
         {
-            return (t >= 4.5 && t < 19.5) || (t >= 32.5 && t < 34.5) || (t >= 35.5 && t < 37.5) || (t >= 39.5 && t < 40.5) || (t >= 47.5 && t < 63.5);
+            return (t >= 4.5 && t < 19.5) || (t >= 32.5 && t < 34.5) || (t >= 35.5 && t < 37.5) || (t >= 39.5 && t < 40.5) || (t >= 47.5 && t < 63.5) || (t > 23.5 && t < 24.5);
         }
-        bool TvIsWindy (float t) { return TvIsPlant(t) && !(t >= 35.5 && t < 36.5); }        // (slash lies still)
+        bool TvIsWindy (float t) { return TvIsPlant(t) && !(t >= 35.5 && t < 36.5) && !(t > 23.5 && t < 24.5); }        // (slash and moss lie still)
         bool TvIsNeedles (float t) { return (t > 4.5 && t < 6.5) || (t > 17.5 && t < 18.5) || (t > 47.5 && t < 48.5); }
         // Gone in winter: the leafy trees' leaves, the green undergrowth and the litter under the snow
         bool TvIsGone (float t)
         {
             return (t > 6.5 && t < 13.5) || (t > 15.5 && t < 17.5) || (t > 18.5 && t < 19.5) || (t > 32.5 && t < 33.5) || (t > 35.5 && t < 37.5)
-                || (t > 38.5 && t < 40.5) || (t > 48.5 && t < 63.5);
+                || (t > 38.5 && t < 40.5) || (t > 23.5 && t < 24.5) || (t > 48.5 && t < 63.5);
         }
         // Never cut out: bark, stone, wood, walls (a path, 23, has frayed edges: drawn whole, the picture's cut-out edge showed as a hard rim with dots)
-        bool TvIsOpaque (float t) { return t < 4.5 || (t > 19.5 && t < 22.5) || (t > 23.5 && t < 31.5) || (t > 34.5 && t < 35.5) || (t > 40.5 && t < 47.5) || (t > 61.5 && t < 62.5); }
+        bool TvIsOpaque (float t) { return t < 4.5 || (t > 19.5 && t < 22.5) || (t > 24.5 && t < 32.5) || (t > 34.5 && t < 35.5) || (t > 40.5 && t < 47.5) || (t > 61.5 && t < 62.5); }
         // With relief: those, and the moss at a trunk's foot (32), churned soil (38) and lichen (39)
-        bool TvIsSolid (float t) { return t > -0.5 && t < 61.5 && (TvIsOpaque(t) || (t > 22.5 && t < 23.5) || (t > 31.5 && t < 32.5) || (t > 37.5 && t < 39.5)); }
+        bool TvIsSolid (float t) { return t > -0.5 && t < 61.5 && (TvIsOpaque(t) || (t > 22.5 && t < 23.5) || (t > 37.5 && t < 39.5)); }
 
         struct Input
         {
@@ -331,7 +333,9 @@ Shader "O-Manager/TvAtlasLit"
                 float w = smoothstep(0.3, 0.7, TvNoise(IN.worldPos * 0.23 + 3.0));
                 tex.rgb = lerp(tex.rgb, tex2.rgb, w);
             }
-            if (tile < -0.5) tex = half4(1, 1, 1, 1);
+            // The moss skin of a stone (32, TV/TvMoss.cs) has no picture: painted below like the moss on the bare rock
+            bool cap = tile > 31.5 && tile < 32.5;
+            if (tile < -0.5 || cap) tex = half4(1, 1, 1, 1);
             c *= tex.rgb;
             // Night-O: a street lamp's glass, and a window with a lit room behind it (the builder paints those warm,
             // TvTownHouses.Window), shine at night
@@ -393,10 +397,11 @@ Shader "O-Manager/TvAtlasLit"
             // and moss where the rock faces up (a stone's own amount rides in its tile fraction, StoneLife; a cliff
             // has some everywhere)
             UNITY_BRANCH
-            if (tile > 19.5 && tile < 21.5)
+            if ((tile > 19.5 && tile < 21.5) || cap)
             {
                 float3 wp = IN.worldPos;
                 float3 wn = normalize(IN.worldNormal);
+                float3 bare = c;
                 c *= 0.84 + 0.3 * TvNoise(wp * 0.35 + 5.0);
                 c = lerp(c, c * float3(1.14, 0.98, 0.88), smoothstep(0.55, 0.75, TvNoise(wp * 0.6 + 17.0)));
                 c = lerp(c, c * float3(0.88, 0.9, 0.93), smoothstep(0.6, 0.8, TvNoise(wp * 0.45 + 40.0)));
@@ -408,20 +413,24 @@ Shader "O-Manager/TvAtlasLit"
                 float mossAmt = code > 0.01 ? saturate((code - 0.02) / 0.47) : (tile > 20.5 ? 0.45 : 0.0);
                 float n3 = TvNoise(wp * 2.1) * 0.55 + TvNoise(wp * 6.3 + 2.0) * 0.3 + TvNoiseAA(wp * 19.0 + 7.0, fw * 19.0) * 0.15;
                 float upf = saturate((wn.y - 0.1) * 1.4);
-                float m = upf * (0.2 + mossAmt * 0.5) + (n3 - 0.5) * 1.5 + mossAmt * 0.35 - 0.24;     // (more its own patches than whole faces of the stone, 2026-12-23)
+                float m = upf * (0.2 + mossAmt * 0.5) + (n3 - 0.5) * 1.5 + mossAmt * 0.35 - 0.30;     // (more its own patches than whole faces of the stone, 2026-12-23)
                 float mm = mossAmt > 0.01 ? smoothstep(0.0, 0.08, m) : 0.0;
                 // The moss as dark and as green as the ground's round the stone (2026-12-22: it shone like paint), browner
                 // and yellower in patches, in small tufts with shade between them
-                float tufts = TvNoiseAA(wp * 24.0, fw * 24.0) * 0.6 + TvNoiseAA(wp * 71.0, fw * 71.0) * 0.4;
-                float3 mc = lerp(float3(0.060, 0.110, 0.020), float3(0.140, 0.185, 0.038), smoothstep(0.3, 0.75, TvNoise(wp * 1.9 + 30.0)));
-                mc *= (0.15 + 1.6 * tufts) * (0.6 + 0.8 * TvNoise(wp * 8.0 + 14.0));     // tufts on small cushions
+                // (2026-12-23: the shoots from the forest floor's own picture of moss, laid from above and from the side)
+                float side = smoothstep(0.62, 0.38, wn.y);
+                float2 su = float2((wp.x + wp.z) * 0.44, wp.y * 0.62), sx = float2((dpx.x + dpx.z) * 0.44, dpx.y * 0.62), sy = float2((dpy.x + dpy.z) * 0.44, dpy.y * 0.62);
+                float shoots = lerp(tex2Dgrad(_FloorTex, wp.xz * 0.62, dpx.xz * 0.62, dpy.xz * 0.62).a, tex2Dgrad(_FloorTex, su, sx, sy).a, side) * 2.2;
+                float3 mc = lerp(float3(0.070, 0.108, 0.014), float3(0.150, 0.185, 0.032), smoothstep(0.3, 0.75, TvNoise(wp * 1.9 + 30.0)));
+                float tufts = TvNoiseAA(wp * 17.0 + 3.0, fw * 17.0) * 0.4 + TvNoiseAA(wp * 47.0, fw * 47.0) * 0.6;
+                mc *= (0.10 + 0.9 * shoots) * (0.3 + 1.35 * smoothstep(0.15, 0.85, tufts)) * (0.7 + 0.6 * TvNoise(wp * 5.0 + 14.0));     // tufts on small cushions
                 // rock in the shade and damp along the moss's edge
                 c *= 1.0 - 0.35 * smoothstep(-0.18, 0.0, m) * step(0.01, mossAmt);
                 // pale crust lichen in big patches where there is no moss (2026-11-25, Anders' photos: white parts)
                 float ln2 = TvNoise(wp * 1.3 + 21.0) * 0.65 + TvNoise(wp * 4.1 + 6.0) * 0.35;
                 float lw = smoothstep(0.6, 0.66, ln2) * (1.0 - mm);
                 c = lerp(c, float3(0.6, 0.61, 0.53) * (0.9 + 0.2 * TvNoise(wp * 9.0)), lw * 0.4);
-                c = lerp(c, mc, mm);
+                c = cap ? mc * bare * 1.25 : lerp(c, mc, mm);
             }
             // (not on leaves and needles: at most 2 % on colours that vary far more by themselves)
             bool foliage = TvIsPlant(tile);
@@ -469,12 +478,12 @@ Shader "O-Manager/TvAtlasLit"
                 // level or two up), so only real cracks and plates stand out, not each texel's grain
                 float2 bx = duvx * 3.0, by = duvy * 3.0;
                 float hgt = dot(TvTile(tile, IN.atlas.xy, bx, by).rgb, float3(0.3, 0.5, 0.2));
-                bool rock = tile > 19.5 && tile < 21.5;
+                bool rock = (tile > 19.5 && tile < 21.5) || cap;
                 // the picture's slope from two more looks one pixel over, not ddx/ddy of the height (those are the
                 // same for 2 x 2 pixels, which showed as square specks up close)
                 float hx = dot(TvTile(tile, IN.atlas.xy + duvx * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
                 float hy = dot(TvTile(tile, IN.atlas.xy + duvy * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
-                float dhx = (hx - hgt) * 0.5, dhy = (hy - hgt) * 0.5;
+                float dhx = cap ? 0.0 : (hx - hgt) * 0.5, dhy = cap ? 0.0 : (hy - hgt) * 0.5;
                 // Rock and the moss on it are uneven by themselves too, lumps of a few centimetres and grains between
                 // them, so the light breaks over a stone and its faces do not read as flat paper
                 if (rock)

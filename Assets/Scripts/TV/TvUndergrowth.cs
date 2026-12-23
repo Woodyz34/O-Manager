@@ -98,11 +98,12 @@ public class TvUndergrowth
     // ---- The kinds ----
 
     // The sprigs' pictures: tile, which quarter of it, and the part of that quarter the plant fills (u from, u to, v up to)
-    public enum Sprig { Bilberry, Lingon, Heather, Crowberry, Grass, Moss, Raspberry, Sorrel }
+    public enum Sprig { Bilberry, Lingon, Heather, Crowberry, Grass, Moss, Raspberry, Sorrel, MossClump, MossShoot, ForkMoss, MossStars }
     static readonly float[][] Crop =
     {
         new[] { 0.2f, 0.93f, 0.82f }, new[] { 0.21f, 0.77f, 0.75f }, new[] { 0.21f, 0.86f, 0.88f }, new[] { 0.22f, 0.81f, 0.94f },
-        new[] { 0f, 1f, 0.93f }, new[] { 0f, 1f, 0.83f }, new[] { 0.11f, 0.86f, 1f }, new[] { 0.06f, 0.95f, 0.92f }
+        new[] { 0f, 1f, 0.93f }, new[] { 0f, 1f, 0.83f }, new[] { 0.11f, 0.86f, 1f }, new[] { 0.06f, 0.95f, 0.92f },
+        new[] { 0.08f, 0.94f, 0.9f }, new[] { 0.19f, 0.88f, 0.95f }, new[] { 0f, 0.95f, 0.71f }, new[] { 0.07f, 0.94f, 0.94f }
     };
 
     // One sprig: its foot at (x, y, z), standing along (dx, dy, dz), size metres high, turned `turn` round its own axis
@@ -119,7 +120,7 @@ public class TvUndergrowth
         int k = (int)kind;
         float[] cut = Crop[k];
         float left = (cut[0] - 0.5f) * size, right = (cut[1] - 0.5f) * size, top = cut[2] * size;
-        float u = (k % 4 % 2) * 0.5f, v = (k % 4 / 2) * 0.5f, tile = k < 4 ? TvAtlas.SprigsLow : TvAtlas.SprigsHigh;
+        float u = (k % 4 % 2) * 0.5f, v = (k % 4 / 2) * 0.5f, tile = k < 4 ? TvAtlas.SprigsLow : k < 8 ? TvAtlas.SprigsHigh : TvAtlas.MossSprigs;
         Normal(x, y, z, 0f, 0.6f, 0f, out float nx, out float ny, out float nz);
         Normal(x + dx * size, y, z + dz * size, dx, 0.6f, dz, out float mx, out float my, out float mz);
         b.Quad(x + sx * left, y + sy * left, z + sz * left, x + sx * right, y + sy * right, z + sz * right,
@@ -218,6 +219,48 @@ public class TvUndergrowth
         }
         return p.b.Done();
     }
+
+    // Moss (2026-12-23, Anders: "små små växter som många tillsammans bildar mossa"): a mat of small feathery shoots lying
+    // over each other on low cushions, with single shoots standing out of it, most of them along the edge. kind 0: feather
+    // moss (red stem moss, stair-step moss); 1: fork moss, a round tuft of long thin leaves; 2: haircap moss, stars on stems.
+    // clumps: how many small pictures lie in it; shoots: how many stand
+    public static TvShape Moss(int seed, bool full, float radius, float height, int kind, int clumps, int shoots)
+    {
+        var p = new TvUndergrowth(seed, full, radius, height);
+        TvRandom r = p.r;
+        int n = full ? clumps : (clumps + 1) / 2, m = full ? shoots : shoots / 3;
+        float big = full ? 1f : 1.35f, size = (kind == 2 ? 0.1f : 0.13f) * big;
+        // The cushions' height at a place, falling to the ground at the mat's edge
+        float Swell(float x, float z, float away) => height * (0.25f + 0.95f * TvRandom.Noise(x * 7f + seed * 1.7f, z * 7f + 3f)) * (1f - away * away * away);
+        for (int i = 0; i < n; i++)
+        {
+            p.Spot(i, n, out float x, out float z, out float away);
+            float a = r.Range(0f, 6.283f), sz = size * r.Range(0.8f, 1.2f), y = Swell(x, z, away) + r.Range(-0.004f, 0.012f);
+            // Tilted as the cushion is there, and a little its own way, so the pictures cut into each other
+            float ca = Cos(a), sa = Sin(a), e = 0.05f, reach = radius + 0.001f;
+            float rise = (Swell(x + ca * e, z + sa * e, Math.Min(1f, Len(x + ca * e, z + sa * e) / reach)) - Swell(x - ca * e, z - sa * e, Math.Min(1f, Len(x - ca * e, z - sa * e) / reach))) / (2f * e);
+            rise = Math.Max(-0.9f, Math.Min(0.9f, rise)) + r.Range(-0.3f, 0.45f);
+            // golden, green and dark ones among each other, darker down between the cushions
+            float g = r.Value();
+            TvColor c = (g < 0.25f ? new TvColor(255, 248, 222) : g < 0.6f ? new TvColor(206, 236, 206) : new TvColor(232, 248, 220)).Shade((0.55f + 0.5f * Math.Min(1f, y / Math.Max(0.01f, height))) * r.Range(0.9f, 1.08f));
+            p.Twig(kind == 2 ? Sprig.MossStars : Sprig.MossClump, x - ca * sz * 0.48f, y - rise * sz * 0.48f, z - sa * sz * 0.48f, ca, rise, sa, sz, r.Range(-0.25f, 0.25f), c, c);
+        }
+        for (int i = 0; i < m; i++)
+        {
+            p.Spot(i, m, out float x, out float z, out float away);
+            float a = (float)Math.Atan2(z, x) + r.Range(-1.3f, 1.3f), y = Swell(x, z, away) - 0.012f, sz, lean;
+            if (kind == 0) { sz = r.Range(0.045f, 0.065f); lean = r.Range(0.5f, 2.2f); }
+            else if (kind == 1) { sz = r.Range(0.07f, 0.1f); lean = 0.15f + 1.1f * away; }
+            else { sz = r.Range(0.07f, 0.11f); lean = r.Range(0.1f, 0.6f); }
+            float sh = r.Range(0.85f, 1.12f);
+            p.Twig(kind == 0 ? Sprig.MossShoot : kind == 1 ? Sprig.ForkMoss : Sprig.Moss, x, y, z, Cos(a) * lean, 1f, Sin(a) * lean, sz * (full ? 1f : 1.3f),
+                   kind == 0 ? r.Range(-0.5f, 0.5f) : r.Range(0f, 3.1416f), White.Shade(0.55f * sh), White.Shade(sh));
+        }
+        return p.b.Done();
+    }
+
+    static readonly TvColor White = new TvColor(255, 255, 255);
+    static float Len(float x, float z) => (float)Math.Sqrt(x * x + z * z);
 
     // Wood sorrel and its like: small pictures of leaves seen from above, held out nearly level at uneven heights, and
     // solid leaves on thin stalks between them
