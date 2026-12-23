@@ -50,7 +50,7 @@ public class MapReleaseWindow : EditorWindow
         if (!window.busy) _ = window.Look();
     }
 
-    static string FolderOf(string id) => "Assets/Resources/MapPackages/" + id;
+    static string FolderOf(string id) => MapPack.SourceFolder(id);
 
     // ---- Looking ----
 
@@ -166,7 +166,8 @@ public class MapReleaseWindow : EditorWindow
     // seen to by Build release)
     void FindOldBuiltIn()
     {
-        foreach (string folder in Directory.GetDirectories("Assets/Resources/MapPackages"))
+        if (!Directory.Exists(MapPack.SourceRoot)) return;
+        foreach (string folder in Directory.GetDirectories(MapPack.SourceRoot))
         {
             MapPackageInfo built = MapUpdates.ReadInfo(folder);
             if (built == null || built.rulesVersion >= SymbolRules.RulesVersion) continue;

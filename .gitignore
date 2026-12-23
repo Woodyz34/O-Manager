@@ -58,3 +58,7 @@ __pycache__/
 /Assets/StreamingAssets/MapPictures/
 /Assets/StreamingAssets/MapPictures.meta
 /Assets/StreamingAssets.meta
+
+# The maps' files pressed for the game, made from MapPackages/ by Build release (MapPackCache); never in git
+/Assets/StreamingAssets/MapPackages/
+/Assets/StreamingAssets/MapPackages.meta

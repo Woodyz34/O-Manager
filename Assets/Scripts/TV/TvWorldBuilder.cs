@@ -399,6 +399,9 @@ public partial class TvWorldBuilder
     // The cliff faces: drawn with the ground's grain (named "Ground ..."), so they look like the rock of the ground
     // round them, not like smooth grey slabs (2026-11-19, Anders)
     TvMesh cliffMesh;
+    // The small stones of the run-yourself world, shown only out to the near distance (further out they are a few dots,
+    // but still cost all their corners); otherwise the same mesh as the big ones
+    TvMesh pebbleMesh;
     TvMesh[] treeMeshes, tuftMeshes;
     TvMesh litterMesh;                  // needles, twigs and cones lying on the forest floor (TvWorldBuilderFlora.Litter)
     TvMesh woodMesh;                    // fallen trunks and stumps with weathered wood and bark (TvWorldBuilderFlora)
@@ -717,7 +720,7 @@ public partial class TvWorldBuilder
         for (int i = 0; i < clear.Length; i++) clear[i] = 99f;
 
         groundMesh = new TvMesh { name = "Ground", castShadows = false };
-        rockMesh = new TvMesh { name = "Rocks" };
+        pebbleMesh = rockMesh = new TvMesh { name = "Rocks" };
         cliffMesh = new TvMesh { name = "Ground cliffs" };
         thingMesh = new TvMesh { name = "Things" };
         woodMesh = new TvMesh { name = "Dead wood" };
@@ -832,7 +835,10 @@ public partial class TvWorldBuilder
         rockMesh = new TvMesh(true) { name = "Rocks" };
         cliffMesh = new TvMesh(true) { name = "Ground cliffs" };
         thingMesh = new TvMesh(true) { name = "Things" };
-        woodMesh = new TvMesh(true) { name = "Dead wood" };
+        // (on Low the near distance is only 30 m, so there they stay all the way out)
+        bool small = input.quality >= 1;
+        pebbleMesh = small ? new TvMesh(true) { name = "Small stones", group = TvMesh.Near } : rockMesh;
+        woodMesh = new TvMesh(true) { name = "Dead wood", group = small ? TvMesh.Near : TvMesh.Always };
         pathMesh = new TvMesh(true) { name = "Paths", castShadows = false };
         wireMesh = new TvMesh(true) { name = "Wires", castShadows = false };
         waterMesh = new TvMesh(true) { name = "Water", castShadows = false };
@@ -912,6 +918,7 @@ public partial class TvWorldBuilder
         Keep(GroundFar());
         Keep(waterMesh);
         Keep(rockMesh);
+        if (pebbleMesh != rockMesh) Keep(pebbleMesh);
         Keep(cliffMesh);
         Keep(thingMesh);
         Keep(woodMesh);
@@ -2614,7 +2621,7 @@ public partial class TvWorldBuilder
             int b = Base(CellAt(x, z));
             if (b == WorldCell.Paved || b == WorldCell.Water || b == WorldCell.Building) return;
         }
-        LayRock(RockFor(x, z, s), x, z, s, s * Rr(0.85f, 1.15f), sink * s, Rr(0f, 6.283f), tint < 0f ? Rr(0.9f, 1.08f) : tint);
+        LayRock(RockFor(x, z, s), x, z, s, s * Rr(0.85f, 1.15f), sink * s, Rr(0f, 6.283f), tint < 0f ? Rr(0.9f, 1.08f) : tint, !solid && s < 0.6f ? pebbleMesh : rockMesh);
         world.rocks++;
         if (solid) world.solids.Add(new TvSolid { x = x, z = z, r = s * 0.95f });
     }
@@ -2622,7 +2629,7 @@ public partial class TvWorldBuilder
     // A stone laid on the ground (2026-11-28, Anders: flat stones lay level on hillsides, one side in the air and the
     // ground seen under them): its bottom follows the slope round it, and it sits as low as the ground under its edge
     // goes, less where the ground bulges (a knoll's top) so it does not sink out of sight
-    void LayRock(TvShape shape, float x, float z, float s, float sy, float sink, float yaw, float tint)
+    void LayRock(TvShape shape, float x, float z, float s, float sy, float sink, float yaw, float tint, TvMesh into)
     {
         float r = Math.Max(0.3f, s * 0.9f);
         float hc = H(x, z), he = H(x + r, z), hw = H(x - r, z), hn = H(x, z + r), hs = H(x, z - r);
@@ -2636,7 +2643,7 @@ public partial class TvWorldBuilder
         dip = Math.Max(dip, hc - gx * r - hw);
         dip = Math.Max(dip, hc + gz * r - hn);
         dip = Math.Max(dip, hc - gz * r - hs);
-        rockMesh.Add(shape, x, hc - sink - Math.Min(dip, s * 0.5f), z, s, sy, s, yaw, tint, slopeX: gx, slopeZ: gz);
+        into.Add(shape, x, hc - sink - Math.Min(dip, s * 0.5f), z, s, sy, s, yaw, tint, slopeX: gx, slopeZ: gz);
     }
 
     // Small or far stones get the plain shape: nobody sees the extra facets
