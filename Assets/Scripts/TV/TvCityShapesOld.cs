@@ -9,7 +9,7 @@ public static partial class TvCityShapes
     public enum Style { Swedish, OldStone }
 
     static readonly TvColor Granite = TvColor.Hex("#8f8b82"), GraniteDark = TvColor.Hex("#6e6a63"), Terracotta = TvColor.Hex("#b85a3a"),
-        PotClay = TvColor.Hex("#b0603c"), Rubble = TvColor.Hex("#978d7e"), Geranium = TvColor.Hex("#d8283a");
+        PotClay = TvColor.Hex("#97664f"), Rubble = TvColor.Hex("#978d7e"), Geranium = TvColor.Hex("#b52a38");
     // Whitewash in many tones (old, newer, a little yellow), a few ochre and pale-blue houses
     static readonly TvColor[] Limewash =
     {
@@ -18,7 +18,7 @@ public static partial class TvCityShapes
     };
     // The painted band at the foot of the wall
     static readonly TvColor[] Dados =
-        { TvColor.Hex("#8c9196"), TvColor.Hex("#3d6ea8"), TvColor.Hex("#d9a52e"), TvColor.Hex("#8a2f2a"), TvColor.Hex("#5d7d98"), TvColor.Hex("#9b968c") };
+        { TvColor.Hex("#8c9196"), TvColor.Hex("#5a7089"), TvColor.Hex("#bfa062"), TvColor.Hex("#7d504a"), TvColor.Hex("#75848f"), TvColor.Hex("#9b968c") };
     static readonly TvColor[] OldWood =
         { TvColor.Hex("#5b3a26"), TvColor.Hex("#4a2e20"), TvColor.Hex("#6b4a2e"), TvColor.Hex("#2f5a3c"), TvColor.Hex("#36587a"), TvColor.Hex("#5e2a24") };
     static readonly TvColor[] RoofTiles =
@@ -308,10 +308,7 @@ public static partial class TvCityShapes
     {
         float depth = face < 2 ? hw : hl, sign = face == 0 || face == 2 ? -1f : 1f;
         float x = face < 2 ? u : sign * (depth + d), z = face < 2 ? sign * (depth + d) : u;
-        b.Tube(r * 0.75f, r, r * 1.6f, y, 7, PotClay, null, 0f, 1f, x, z);
-        b.Blob(r * 1.3f, 1f, 0.9f, 1f, x, y + r * 2.2f, z, 0.35f, 0, true, Leaf);
-        for (int k = 0; k < 3; k++)
-            b.Blob(r * 0.45f, 1f, 1f, 1f, x + (k - 1) * r * 0.6f, y + r * 2.9f + (k % 2) * r * 0.3f, z + (k % 2 - 0.5f) * r * 0.5f, 0.2f, 0, true, bloom);
+        ClayPot(b, new TvRandom((int)(u * 97f) + (int)(y * 31f)), x, y, z, r * 0.95f, bloom.g > bloom.r ? (TvColor?)null : bloom);
     }
 
     // Two or three pots on the ground beside a door
@@ -437,38 +434,6 @@ public static partial class TvCityShapes
         return b.Done();
     }
 
-    // An orange tree: a short trunk, a dark round crown with oranges
-    public static TvShape OrangeTree(TvRandom random, int look)
-    {
-        var b = new TvShapeBuilder(random);
-        float h = 1.4f + 0.3f * (look % 3), r = 1.3f + 0.2f * (look % 2);
-        b.Tube(0.12f, 0.09f, h, 0f, 6, TvColor.Hex("#5a4636"));
-        b.Blob(r, 1f, 0.9f, 1f, 0f, h + r * 0.7f, 0f, 0.25f, 1, true, TvColor.Hex("#2f5a2c"), TvColor.Hex("#4f7a3a"), h, h + r * 1.6f);
-        for (int i = 0; i < 14; i++)
-        {
-            float a = i * 2.4f, e = 0.3f + 0.6f * ((i * 7) % 10) / 10f;
-            float x = (float)Math.Cos(a) * r * 0.95f * (float)Math.Cos(e), z = (float)Math.Sin(a) * r * 0.95f * (float)Math.Cos(e);
-            b.Blob(0.08f, 1f, 1f, 1f, x, h + r * 0.7f + (float)Math.Sin(e) * r * 0.6f - 0.2f, z, 0f, 0, false, TvColor.Hex("#f08a1c"));
-        }
-        return b.Done();
-    }
-
-    // Washing on a line across a lane, len long, along x round the middle (hung at the height it is placed)
-    public static TvShape WashingLine(TvRandom random, float len, int look)
-    {
-        var b = new TvShapeBuilder(random);
-        Beam(b, -len / 2f, 0f, 0f, len / 2f, 0f, 0f, 0.02f, 0.02f, White);
-        int n = (int)(len / 0.55f);
-        for (int k = 0; k < n; k++)
-        {
-            if ((k + look) % 4 == 3) continue;
-            float x = -len / 2f + 0.3f + k * 0.55f, h = 0.35f + 0.25f * ((k * 5 + look) % 3) / 2f;
-            TvColor c = Clothes[(k * 3 + look) % Clothes.Length].Lerp(White, 0.15f);
-            b.Box(x, -h, -0.01f, x + 0.4f, 0f, 0.01f, c);
-        }
-        return b.Done();
-    }
-
     // Stone steps up a slope: steps of 0.16 m, going up towards -z, w wide
     public static TvShape StoneSteps(TvRandom random, int steps, float w)
     {
@@ -526,13 +491,4 @@ public static partial class TvCityShapes
         return b.Done();
     }
 
-    // A few clay pots with flowers, as they stand by doors and on steps in the old town
-    public static TvShape PotCluster(TvRandom random, int look)
-    {
-        var b = new TvShapeBuilder(random);
-        Pot(b, 0, 0f, 0f, 0f, 0f, 0f, 0.22f, Geranium);
-        Pot(b, 0, 0f, 0f, 0.45f, 0f, 0.1f, 0.16f, Flowers[look % Flowers.Length]);
-        if (look % 2 == 0) Pot(b, 0, 0f, 0f, 0.2f, 0f, 0.5f, 0.28f, Leaf);
-        return b.Done();
-    }
 }

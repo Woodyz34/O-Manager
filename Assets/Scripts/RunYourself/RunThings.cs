@@ -288,6 +288,7 @@ public class RunThings
             {
                 m = new Material(source) { name = "Town things " + from + "-" + to, enableInstancing = true };
                 m.SetVector(LodId, stretch);
+                m.renderQueue = level == 0 ? TvWorldView.NearFirst : level == 1 ? TvWorldView.MidTrees : TvWorldView.FarTrees;
                 stretches[stretch] = m;
             }
             rp.material = m;

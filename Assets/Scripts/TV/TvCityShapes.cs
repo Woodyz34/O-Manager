@@ -18,13 +18,13 @@ public static partial class TvCityShapes
     // next to each other (2026-11-20, Anders: the first town was too much one colour)
     public static readonly TvColor[] Facades =
     {
-        TvColor.Hex("#e0ad48"), TvColor.Hex("#c8714c"), TvColor.Hex("#ecdfc0"), TvColor.Hex("#97b98f"),
-        TvColor.Hex("#e39c98"), TvColor.Hex("#9fbfd8"), TvColor.Hex("#f1df98"), TvColor.Hex("#b4523e"),
-        TvColor.Hex("#7fa9a2"), TvColor.Hex("#d9895a"), TvColor.Hex("#c7b5d9"), TvColor.Hex("#f2ece0")
+        TvColor.Hex("#c9a566"), TvColor.Hex("#a8705a"), TvColor.Hex("#e2d8c0"), TvColor.Hex("#a0aa92"),
+        TvColor.Hex("#c8a698"), TvColor.Hex("#a8b4ba"), TvColor.Hex("#dccfa2"), TvColor.Hex("#8a4a3c"),
+        TvColor.Hex("#8b9b93"), TvColor.Hex("#bb8c6c"), TvColor.Hex("#b8b2a8"), TvColor.Hex("#e6e1d6")
     };
     static readonly TvColor[] Trims = { White, White, TvColor.Hex("#f3e4c0"), TvColor.Hex("#2f4a3a"), White, TvColor.Hex("#6e2b25"), TvColor.Hex("#2c3e56") };
     static readonly TvColor[] Doors =
-        { TvColor.Hex("#2f6b4c"), TvColor.Hex("#9a2f2a"), TvColor.Hex("#2c4a7b"), TvColor.Hex("#5b3a26"), TvColor.Hex("#d6a42c"), TvColor.Hex("#3b3f45") };
+        { TvColor.Hex("#36544a"), TvColor.Hex("#74342d"), TvColor.Hex("#38495a"), TvColor.Hex("#5b3f2c"), TvColor.Hex("#97793f"), TvColor.Hex("#3b3f45") };
     static readonly TvColor[] Roofs =
         { TvColor.Hex("#43484b"), TvColor.Hex("#9a442f"), TvColor.Hex("#5f9a86"), TvColor.Hex("#6b2e24"), TvColor.Hex("#2f3336"), TvColor.Hex("#b0583a") };
     static readonly TvColor[] Flowers =
@@ -165,69 +165,6 @@ public static partial class TvCityShapes
 
     // ---- Street things ----
 
-    // An old-style street lamp: a dark green pole with a fluted foot, an arm and a lantern
-    public static TvShape StreetLamp(TvRandom random, int flowers = -1)
-    {
-        var b = new TvShapeBuilder(random);
-        if (flowers >= 0)
-        {
-            // A hanging basket of flowers on the pole (summer in the town centre)
-            b.Tube(0.28f, 0.2f, 0.25f, 2.75f, 8, TvColor.Hex("#4a3a2a"));
-            for (int i = 0; i < 9; i++)
-            {
-                float a = i * 0.7f;
-                b.Blob(0.14f, 1f, 0.9f, 1f, (float)Math.Cos(a) * 0.27f, 2.95f - (i % 3) * 0.12f, (float)Math.Sin(a) * 0.27f, 0.3f, 0, true,
-                       i % 3 == 2 ? Leaf : Flowers[(flowers + i / 3) % Flowers.Length]);
-            }
-        }
-        b.Tube(0.15f, 0.12f, 0.55f, 0f, 8, Iron);
-        b.Tube(0.075f, 0.055f, 4.1f, 0.55f, 8, LampGreen);
-        b.Tube(0.09f, 0.09f, 0.08f, 2.2f, 8, Iron);
-        Beam(b, 0f, 4.45f, 0f, 0.85f, 4.6f, 0f, 0.06f, 0.06f, LampGreen);
-        Beam(b, 0f, 4.05f, 0f, 0.5f, 4.55f, 0f, 0.035f, 0.035f, LampGreen);   // the curl under the arm
-        b.Tube(0.03f, 0.03f, 0.12f, 4.48f, 6, Iron, null, 0f, 1f, 0.85f, 0f);
-        b.Tube(0.13f, 0.2f, 0.36f, 4.06f, 6, Glow, null, 0f, 1f, 0.85f, 0f);
-        b.Cone(0.27f, 0.22f, 4.42f, 6, Iron, 0.85f, 0f);
-        b.Tube(0.06f, 0.06f, 0.05f, 4.0f, 6, Iron, null, 0f, 1f, 0.85f, 0f);
-        return b.Done();
-    }
-
-    // A round green litter bin on a post
-    public static TvShape Bin(TvRandom random)
-    {
-        var b = new TvShapeBuilder(random);
-        b.Tube(0.04f, 0.04f, 0.95f, 0f, 6, Steel);
-        b.Tube(0.21f, 0.23f, 0.52f, 0.35f, 10, BinGreen, null, 0f, 1f, 0f, 0.27f);
-        b.Tube(0.245f, 0.245f, 0.05f, 0.86f, 10, BinGreen.Shade(0.7f), null, 0f, 1f, 0f, 0.27f);
-        b.Tube(0.12f, 0.0f, 0.05f, 0.88f, 8, Iron, null, 0f, 1f, 0f, 0.27f);
-        return b.Done();
-    }
-
-    // A park bench: wooden slats on black iron sides, 1.8 m long; you sit facing -z
-    public static TvShape Bench(TvRandom random)
-    {
-        var b = new TvShapeBuilder(random);
-        foreach (float x in new[] { -0.75f, 0.75f })
-        {
-            Beam(b, x, 0f, -0.22f, x, 0.44f, -0.2f, 0.06f, 0.05f, Iron);       // front leg
-            Beam(b, x, 0f, 0.2f, x, 0.9f, 0.32f, 0.06f, 0.05f, Iron);          // back leg and back
-            Beam(b, x, 0.43f, -0.26f, x, 0.43f, 0.24f, 0.06f, 0.05f, Iron);    // under the seat
-            Beam(b, x, 0.62f, -0.24f, x, 0.62f, 0.05f, 0.05f, 0.04f, Iron);    // arm rest
-            Beam(b, x, 0.44f, -0.22f, x, 0.62f, -0.22f, 0.05f, 0.04f, Iron);
-        }
-        for (int i = 0; i < 4; i++)
-        {
-            float z = -0.22f + i * 0.13f;
-            b.Box(-0.92f, 0.45f, z, 0.92f, 0.49f, z + 0.09f, i % 2 == 0 ? Wood : WoodDark);
-        }
-        for (int i = 0; i < 3; i++)
-        {
-            float y = 0.58f + i * 0.12f, z = 0.235f + (y - 0.45f) * 0.17f;
-            b.Box(-0.92f, y, z, 0.92f, y + 0.09f, z + 0.035f, i % 2 == 0 ? Wood : WoodDark);
-        }
-        return b.Done();
-    }
-
     // A short bollard
     public static TvShape Bollard(TvRandom random)
     {
@@ -235,22 +172,6 @@ public static partial class TvCityShapes
         b.Tube(0.09f, 0.08f, 0.8f, 0f, 8, Iron);
         b.Tube(0.08f, 0.0f, 0.06f, 0.8f, 8, Iron);
         b.Tube(0.085f, 0.085f, 0.04f, 0.62f, 8, Gold);
-        return b.Done();
-    }
-
-    // A big round flower pot with flowers
-    public static TvShape Planter(TvRandom random)
-    {
-        var b = new TvShapeBuilder(random);
-        b.Tube(0.45f, 0.55f, 0.55f, 0f, 10, TvColor.Hex("#9c968c"));
-        b.Tube(0.5f, 0.5f, 0.02f, 0.53f, 10, TvColor.Hex("#4a3a2a"));
-        b.Blob(0.42f, 1f, 0.55f, 1f, 0f, 0.7f, 0f, 0.3f, 1, false, TvColor.Hex("#3f7a3a"));
-        TvColor[] flowers = { TvColor.Hex("#e23d5a"), TvColor.Hex("#f2c230"), TvColor.Hex("#e86a2a"), TvColor.Hex("#f4f0f2") };
-        for (int i = 0; i < 9; i++)
-        {
-            float a = i * 2.4f, r = 0.12f + 0.25f * ((i * 37) % 10) / 10f;
-            b.Blob(0.07f, 1f, 0.8f, 1f, (float)Math.Cos(a) * r, 0.86f + 0.04f * (i % 3), (float)Math.Sin(a) * r, 0.2f, 0, true, flowers[i % flowers.Length]);
-        }
         return b.Done();
     }
 
@@ -330,106 +251,6 @@ public static partial class TvCityShapes
             float a = i * 1.57f + look;
             b.Blob(r * 0.6f, 1f, 0.8f, 1f, (float)Math.Cos(a) * r * 0.6f, hgt + r * 0.5f + (i % 2) * 0.4f, (float)Math.Sin(a) * r * 0.6f, 0.3f, 0, true, leaf);
         }
-        return b.Done();
-    }
-
-    // A parked car along x (front to +x), in one of many colours: body, cabin with windows, wheels, lights
-    public static TvShape Car(TvRandom random, int look)
-    {
-        var b = new TvShapeBuilder(random);
-        TvColor[] paints = { TvColor.Hex("#b8282a"), TvColor.Hex("#2a5aa8"), TvColor.Hex("#e8e6e0"), TvColor.Hex("#2b2d30"), TvColor.Hex("#9aa3a8"),
-                             TvColor.Hex("#2f6b4c"), TvColor.Hex("#e0a020"), TvColor.Hex("#6a2a5a"), TvColor.Hex("#8fc0d8") };
-        TvColor paint = paints[look % paints.Length];
-        bool van = look % 7 == 5;
-        float l = van ? 2.4f : 2.15f, w = 0.88f;
-        b.Box(-l, 0.3f, -w, l, 0.95f, w, paint);
-        if (van) b.Box(-l + 0.1f, 0.95f, -w + 0.05f, l - 0.9f, 1.9f, w - 0.05f, paint);
-        else
-        {
-            // The cabin: sloped glass front and back
-            float c0 = -1.2f, c1 = 0.9f, top = 1.45f;
-            b.Box(c0 + 0.3f, 0.95f, -w + 0.08f, c1 - 0.35f, top, w - 0.08f, paint);
-            b.Box(c0 + 0.35f, 1.0f, -w + 0.06f, c1 - 0.4f, top - 0.08f, w - 0.06f, Glass);
-            b.Triangle(c1 - 0.35f, top, -w + 0.08f, c1 - 0.35f, 0.95f, -w + 0.08f, c1 + 0.25f, 0.95f, -w + 0.08f, 0f, 1f, 0f, Glass);
-            b.Triangle(c1 - 0.35f, top, w - 0.08f, c1 - 0.35f, 0.95f, w - 0.08f, c1 + 0.25f, 0.95f, w - 0.08f, 0f, 1f, 0f, Glass);
-            float[] ws = { c1 - 0.35f, top, -w + 0.08f, c1 - 0.35f, top, w - 0.08f, c1 + 0.25f, 0.95f, w - 0.08f, c1 + 0.25f, 0.95f, -w + 0.08f };
-            Quad(b, ws, 0f, 0.6f, 0f, Glass);
-            float[] rs = { c0 + 0.3f, top, -w + 0.08f, c0 + 0.3f, top, w - 0.08f, c0 - 0.2f, 0.95f, w - 0.08f, c0 - 0.2f, 0.95f, -w + 0.08f };
-            Quad(b, rs, 0f, 0.6f, 0f, Glass);
-            b.Triangle(c0 + 0.3f, top, -w + 0.08f, c0 + 0.3f, 0.95f, -w + 0.08f, c0 - 0.2f, 0.95f, -w + 0.08f, 0f, 1f, 0f, Glass);
-            b.Triangle(c0 + 0.3f, top, w - 0.08f, c0 + 0.3f, 0.95f, w - 0.08f, c0 - 0.2f, 0.95f, w - 0.08f, 0f, 1f, 0f, Glass);
-        }
-        if (van) b.Box(l - 0.9f, 1.0f, -w + 0.04f, l - 0.85f, 1.75f, w - 0.04f, Glass);
-        foreach (float x in new[] { -l + 0.65f, l - 0.7f })
-            foreach (float z in new[] { -w + 0.05f, w - 0.05f })
-            {
-                b.Box(x - 0.33f, 0f, z - 0.12f, x + 0.33f, 0.62f, z + 0.12f, Rubber);
-                b.Box(x - 0.18f, 0.16f, z - 0.14f, x + 0.18f, 0.46f, z + 0.14f, Steel);
-            }
-        foreach (float z in new[] { -w + 0.25f, w - 0.25f })
-        {
-            b.Box(l - 0.02f, 0.68f, z - 0.15f, l + 0.03f, 0.82f, z + 0.15f, TvColor.Hex("#f4f0d8"));
-            b.Box(-l - 0.03f, 0.68f, z - 0.15f, -l + 0.02f, 0.82f, z + 0.15f, TvColor.Hex("#c0201c"));
-        }
-        b.Box(l - 0.05f, 0.3f, -w - 0.02f, l + 0.06f, 0.45f, w + 0.02f, Iron);
-        b.Box(-l - 0.06f, 0.3f, -w - 0.02f, -l + 0.05f, 0.45f, w + 0.02f, Iron);
-        return b.Done();
-    }
-
-    // A bicycle standing along x, in a bright colour
-    public static TvShape Bicycle(TvRandom random, int look)
-    {
-        var b = new TvShapeBuilder(random);
-        TvColor frame = Clothes[(look * 3 + 1) % Clothes.Length];
-        foreach (float x in new[] { -0.55f, 0.55f })
-            for (int i = 0; i < 10; i++)
-            {
-                float a0 = i * 0.6283f, a1 = (i + 1) * 0.6283f;
-                Beam(b, x + (float)Math.Cos(a0) * 0.33f, 0.34f + (float)Math.Sin(a0) * 0.33f, 0f, x + (float)Math.Cos(a1) * 0.33f, 0.34f + (float)Math.Sin(a1) * 0.33f, 0f, 0.04f, 0.04f, Rubber);
-            }
-        Beam(b, -0.55f, 0.34f, 0f, -0.05f, 0.34f, 0f, 0.035f, 0.035f, frame);
-        Beam(b, -0.05f, 0.34f, 0f, -0.2f, 0.85f, 0f, 0.04f, 0.04f, frame);
-        Beam(b, -0.55f, 0.34f, 0f, -0.2f, 0.8f, 0f, 0.035f, 0.035f, frame);
-        Beam(b, -0.2f, 0.8f, 0f, 0.42f, 0.78f, 0f, 0.04f, 0.04f, frame);
-        Beam(b, -0.05f, 0.34f, 0f, 0.42f, 0.78f, 0f, 0.04f, 0.04f, frame);
-        Beam(b, 0.55f, 0.34f, 0f, 0.45f, 0.98f, 0f, 0.035f, 0.035f, frame);
-        Beam(b, 0.45f, 0.98f, -0.25f, 0.45f, 0.98f, 0.25f, 0.035f, 0.035f, Iron);
-        b.Box(-0.33f, 0.86f, -0.07f, -0.08f, 0.92f, 0.07f, Iron);
-        if (look % 2 == 0) b.Box(0.45f, 0.7f, -0.15f, 0.8f, 0.92f, 0.15f, TvColor.Hex("#a07a4a"));   // a basket
-        return b.Done();
-    }
-
-    // A café table with two chairs and a big parasol in a bright colour
-    public static TvShape CafeSet(TvRandom random, int look)
-    {
-        var b = new TvShapeBuilder(random);
-        TvColor cloth = Awnings[look % Awnings.Length].Lerp(White, look % 2 == 0 ? 0f : 0.35f);
-        b.Tube(0.04f, 0.04f, 0.72f, 0f, 6, Iron);
-        b.Tube(0.35f, 0.35f, 0.04f, 0.72f, 10, White);
-        b.Tube(0.03f, 0.03f, 2.2f, 0.76f, 6, Steel);
-        // The parasol: eight panels, white and coloured in turn
-        for (int i = 0; i < 8; i++)
-        {
-            float a0 = i * 0.7854f, a1 = (i + 1) * 0.7854f;
-            b.Triangle((float)Math.Cos(a0) * 1.4f, 2.45f, (float)Math.Sin(a0) * 1.4f, (float)Math.Cos(a1) * 1.4f, 2.45f, (float)Math.Sin(a1) * 1.4f,
-                       0f, 2.95f, 0f, 0f, 2.0f, 0f, i % 2 == 0 ? cloth : White);
-            b.Triangle((float)Math.Cos(a0) * 1.4f, 2.45f, (float)Math.Sin(a0) * 1.4f, (float)Math.Cos(a1) * 1.4f, 2.45f, (float)Math.Sin(a1) * 1.4f,
-                       0f, 2.95f, 0f, 0f, 4.0f, 0f, cloth.Shade(0.6f));
-        }
-        // Two chairs, facing the table
-        foreach (float sx in new[] { -1f, 1f })
-        {
-            float x = sx * 0.62f;
-            b.Box(x - 0.2f, 0.44f, -0.2f, x + 0.2f, 0.48f, 0.2f, Wood);
-            foreach (float cx in new[] { -0.17f, 0.17f })
-                foreach (float cz in new[] { -0.17f, 0.17f })
-                    b.Box(x + cx - 0.02f, 0f, cz - 0.02f, x + cx + 0.02f, 0.45f, cz + 0.02f, Iron);
-            b.Box(x + sx * 0.18f - 0.02f, 0.48f, -0.2f, x + sx * 0.2f + 0.02f, 0.9f, 0.2f, Wood);
-        }
-        // A cup and a little vase
-        b.Tube(0.04f, 0.045f, 0.08f, 0.76f, 6, White, null, 0f, 1f, 0.12f, 0.05f);
-        b.Tube(0.03f, 0.03f, 0.12f, 0.76f, 6, Glass, null, 0f, 1f, -0.1f, -0.08f);
-        b.Blob(0.05f, 1f, 1f, 1f, -0.1f, 0.92f, -0.08f, 0f, 0, true, Flowers[look % Flowers.Length]);
         return b.Done();
     }
 
@@ -717,6 +538,13 @@ public static partial class TvCityShapes
         b.Tube(hw * 0.6f, hw * 0.6f, eaves - plinth - 1.5f, plinth, 10, wall, null, 0f, 1f, hl, 0f);
         b.Cone(hw * 0.68f, hw * 0.7f, eaves - 1.5f, 10, roof, hl, 0f);
         return b.Done();
+    }
+
+    // A flag on a short pole out from a wall behind it (z = 0, the street at -z)
+    public static void FlagOnWall(TvShapeBuilder b)
+    {
+        Beam(b, 0f, 0f, 0f, 0f, 1.4f, -1.6f, 0.06f, 0.06f, White);
+        SwedishFlag(b, 0f, 1.4f, -1.6f, 1.2f, 0.25f);
     }
 
     // A town hall of brick: two tall floors, light stone bands, a broad stair to the door, a clock tower in the middle

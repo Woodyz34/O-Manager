@@ -32,13 +32,13 @@ public partial class TvWorldBuilder
     static readonly (Yard kind, int weight)[] RowYards = { (Yard.Open, 40), (Yard.LowHedge, 25), (Yard.Bed, 20), (Yard.Hedge, 10), (Yard.Plank, 5) };
     static readonly (Yard kind, int weight)[] OldYards = { (Yard.Stone, 40), (Yard.Open, 30), (Yard.Hedge, 15), (Yard.Bed, 15) };
 
-    static readonly TvColor HedgeA = TvColor.Hex("#3b6328"), HedgeB = TvColor.Hex("#4d7631"), HedgeTop = TvColor.Hex("#5a8436"),
+    static readonly TvColor HedgeA = TvColor.Hex("#4a6636"), HedgeB = TvColor.Hex("#5c7540"), HedgeTop = TvColor.Hex("#6d8649"),
         PicketWhite = TvColor.Hex("#f1efe8"), BrickPost = TvColor.Hex("#8a4a3a"), StoneA = TvColor.Hex("#9b958c"), StoneB = TvColor.Hex("#7e7a72"),
-        BlockA = TvColor.Hex("#a39a8c"), BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#5a3e2c"), YardGravel = TvColor.Hex("#8c8781"),
+        BlockA = TvColor.Hex("#a39a8c"), BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#4a382c"), YardGravel = TvColor.Hex("#8c8781"),
         PlankA = TvColor.Hex("#8a7a66"), PlankB = TvColor.Hex("#6e6152"), Edging = TvColor.Hex("#a8a59f");
-    static readonly TvColor[] PicketColours = { TvColor.Hex("#8f2f2a"), TvColor.Hex("#2f4a3a"), TvColor.Hex("#2c3e56"), TvColor.Hex("#d9c27a") };
+    static readonly TvColor[] PicketColours = { TvColor.Hex("#7a352d"), TvColor.Hex("#3a4d42"), TvColor.Hex("#7d776c"), TvColor.Hex("#b5a47c") };
     static readonly TvColor[] YardFlowers =
-        { TvColor.Hex("#e23d5a"), TvColor.Hex("#f2c230"), TvColor.Hex("#f4f0f2"), TvColor.Hex("#c04fb0"), TvColor.Hex("#ff8fb0"), TvColor.Hex("#e86a2a") };
+        { TvColor.Hex("#a93040"), TvColor.Hex("#c8a63a"), TvColor.Hex("#dcd6d2"), TvColor.Hex("#7d4b8c"), TvColor.Hex("#c77a93"), TvColor.Hex("#c07a35") };
 
     const float YardUnit = 2f, YardLattice = 20f;
 
@@ -64,11 +64,11 @@ public partial class TvWorldBuilder
                     break;
                 case 2:
                     b.Blob(0.22f, 1f, 0.8f, 1f, 0f, 0.18f, 0f, 0.2f, 0, true, TvColor.Hex("#4c7d34"));
-                    for (int k = 0; k < 4; k++)
+                    // small flower heads all over it, in one colour, at times two
+                    for (int k = 0; k < 9; k++)
                     {
-                        float a = k * 1.57f + look;
-                        b.Box((float)Math.Cos(a) * 0.15f - 0.05f, 0.32f, (float)Math.Sin(a) * 0.15f - 0.05f,
-                              (float)Math.Cos(a) * 0.15f + 0.05f, 0.42f, (float)Math.Sin(a) * 0.15f + 0.05f, YardFlowers[(look + k) % YardFlowers.Length]);
+                        float a = k * 2.4f + look, d = 0.19f * (float)Math.Sqrt((k + 0.5f) / 9f), s = 0.03f + 0.018f * r.Value();
+                        b.Cone(s, s * 0.8f, 0.36f - d * 0.6f + 0.05f * r.Value(), 4, YardFlowers[(look % 5 == 0 ? look + k % 2 : look) % YardFlowers.Length].Shade(0.85f + 0.25f * r.Value()), (float)Math.Cos(a) * d, (float)Math.Sin(a) * d);
                     }
                     break;
                 case 3:
@@ -282,15 +282,7 @@ public partial class TvWorldBuilder
                 float w = low ? 0.6f : 0.85f, hgt = low ? 0.6f : 1.0f + (look % 5) * 0.08f;
                 Back(w / 2f, out float x0, out float z0, out float x1, out float z1);
                 TvColor col = look % 3 == 0 ? HedgeA : HedgeB;
-                YardBox(x0 - ux * 0.05f, z0 - uz * 0.05f, x1 + ux * 0.05f, z1 + uz * 0.05f, w * 0.88f, -0.15f, hgt * 0.92f, col, HedgeTop);
-                // Lumps along its top and sides, so it is a hedge and not a green brick
-                int lumps = Math.Max(1, (int)Math.Round(len / 0.9f));
-                for (int q = 0; q < lumps; q++)
-                {
-                    float t = (q + 0.5f) / lumps, px = x0 + (x1 - x0) * t, pz = z0 + (z1 - z0) * t, py = H(px, pz);
-                    float sc = w / 0.85f;
-                    yardMesh.Add(YardShape(0, seed + q), px, py + hgt * 0.86f, pz, sc, low ? 0.8f : 1f, sc, yaw + q * 0.7f);
-                }
+                HedgeRun(x0, z0, x1, z1, w, hgt, col);
                 break;
             }
             case Yard.Picket:
@@ -315,26 +307,22 @@ public partial class TvWorldBuilder
                             0.025f, -0.1f, Hgt + 0.1f, col, col);
                 }
                 // A shrub or two behind it now and then
-                if (r1 < 0.35f) yardMesh.Add(YardShape(1, seed), (x0 + x1) / 2f + lx * 0.9f, H((x0 + x1) / 2f + lx * 0.9f, (z0 + z1) / 2f + lz * 0.9f), (z0 + z1) / 2f + lz * 0.9f, 1.2f, 1.2f, 1.2f, r2 * 6.28f);
+                if (r1 < 0.35f) AddLeafy(YardShape(1, seed), (x0 + x1) / 2f + lx * 0.9f, H((x0 + x1) / 2f + lx * 0.9f, (z0 + z1) / 2f + lz * 0.9f), (z0 + z1) / 2f + lz * 0.9f, 1.2f, 1.2f, 1.2f, r2 * 6.28f);
                 break;
             }
             case Yard.Stone:
             {
                 Back(0.3f, out float x0, out float z0, out float x1, out float z1);
                 float hgt = 0.5f + (look % 3) * 0.08f;
-                YardBox(x0, z0, x1, z1, 0.48f, -0.2f, hgt * 0.85f, StoneB, StoneA);
-                // Stones standing out of the wall's faces and along its top
-                int stones = Math.Max(2, (int)(len / 0.5f));
-                for (int q = 0; q < stones; q++)
-                {
-                    float t = (q + 0.5f) / stones, px = x0 + (x1 - x0) * t, pz = z0 + (z1 - z0) * t;
-                    float sh = TvRandom.Hash(seed + q, 3);
-                    float row = (q % 3) * hgt * 0.3f;
-                    TvColor c = sh < 0.33f ? StoneA : sh < 0.66f ? StoneB : TvColor.Hex("#a9a297");
-                    float side = q % 2 == 0 ? 1f : -1f;
-                    YardBox(px - ux * 0.22f + lx * side * 0.05f, pz - uz * 0.22f + lz * side * 0.05f, px + ux * 0.22f + lx * side * 0.05f, pz + uz * 0.22f + lz * side * 0.05f,
-                            0.5f, row, hgt * 0.3f, c, c.Shade(1.06f));
-                }
+                // Natural stone, with coping stones a little wider than the wall lying on it
+                PaintOn(TvTownAtlas.Rubble);
+                YardBox(x0, z0, x1, z1, 0.46f, -0.2f, hgt + 0.2f, WallStone, WallStone);
+                PaintOn(TvTownAtlas.Granite);
+                float cut = 0.3f + 0.4f * r1;
+                float cx = x0 + (x1 - x0) * cut, cz = z0 + (z1 - z0) * cut;
+                YardBox(x0 + ux * 0.01f, z0 + uz * 0.01f, cx - ux * 0.01f, cz - uz * 0.01f, 0.54f, hgt, 0.09f + 0.03f * r2, WallStone, WallStone.Shade(1.05f));
+                YardBox(cx + ux * 0.01f, cz + uz * 0.01f, x1 - ux * 0.01f, z1 - uz * 0.01f, 0.52f, hgt, 0.08f + 0.04f * r3, WallStone.Shade(0.93f), WallStone);
+                PaintOff();
                 break;
             }
             case Yard.BlocksBed:
@@ -343,10 +331,9 @@ public partial class TvWorldBuilder
                 bool gravel = kind == Yard.BlocksGravel;
                 Back(0.17f, out float x0, out float z0, out float x1, out float z1);
                 float hgt = gravel ? 0.36f : 0.48f;
-                YardBox(x0, z0, x1, z1, 0.32f, -0.15f, hgt + 0.15f, gravel ? BlockB : BlockA, (gravel ? BlockB : BlockA).Shade(1.08f));
-                // The courses of blocks: thin darker lines
-                for (float cy = 0.12f; cy < hgt - 0.02f; cy += 0.12f)
-                    YardBox(x0 - lx * 0.005f, z0 - lz * 0.005f, x1 - lx * 0.005f, z1 - lz * 0.005f, 0.335f, cy - 0.01f, 0.02f, BlockB.Shade(0.8f), BlockB.Shade(0.8f));
+                PaintOn(TvTownAtlas.Granite);
+                YardBox(x0, z0, x1, z1, 0.32f, -0.15f, hgt + 0.15f, WallStone, WallStone.Shade(1.08f));
+                PaintOff();
                 // The bed behind: bark or gravel, shrubs, flowers
                 Back(0.95f, out float b0x, out float b0z, out float b1x, out float b1z);
                 YardBox(b0x, b0z, b1x, b1z, 1.2f, -0.1f, 0.15f, gravel ? YardGravel : Bark, gravel ? YardGravel.Shade(1.05f) : Bark);
@@ -355,8 +342,8 @@ public partial class TvWorldBuilder
                 {
                     float t = (q + 0.5f) / plants, px = b0x + (b1x - b0x) * t + lx * (TvRandom.Hash(seed + q, 5) - 0.5f) * 0.5f, pz = b0z + (b1z - b0z) * t + lz * (TvRandom.Hash(seed + q, 6) - 0.5f) * 0.5f;
                     float py = H(px, pz) + 0.05f;
-                    if (gravel || TvRandom.Hash(seed + q, 7) < 0.45f) yardMesh.Add(YardShape(1, seed + q), px, py, pz, 0.7f, 0.7f, 0.7f, q * 1.3f);
-                    else yardMesh.Add(YardShape(2, seed + q), px, py, pz, 1f, 1f, 1f, q * 1.1f);
+                    if (gravel || TvRandom.Hash(seed + q, 7) < 0.45f) AddLeafy(YardShape(1, seed + q), px, py, pz, 0.7f, 0.7f, 0.7f, q * 1.3f);
+                    else AddLeafy(YardShape(2, seed + q), px, py, pz, 1f, 1f, 1f, q * 1.1f);
                 }
                 break;
             }
@@ -371,7 +358,7 @@ public partial class TvWorldBuilder
                     float sc = 0.9f + TvRandom.Hash(seed + q, 11) * 0.5f;
                     yardMesh.Add(YardShape(3, seed + q), px, H(px, pz) - 0.05f, pz, sc, sc, sc, TvRandom.Hash(seed + q, 13) * 6.28f);
                 }
-                if (r1 < 0.3f) yardMesh.Add(YardShape(1, seed), mx + lx * 1.4f, H(mx + lx * 1.4f, mz + lz * 1.4f), mz + lz * 1.4f, 1.1f, 1.1f, 1.1f, r2 * 6.28f);
+                if (r1 < 0.3f) AddLeafy(YardShape(1, seed), mx + lx * 1.4f, H(mx + lx * 1.4f, mz + lz * 1.4f), mz + lz * 1.4f, 1.1f, 1.1f, 1.1f, r2 * 6.28f);
                 break;
             }
             case Yard.Plank:
@@ -380,8 +367,9 @@ public partial class TvWorldBuilder
                 const float Hgt = 1.55f;
                 TvColor col = look % 2 == 0 ? PlankA : PlankB;
                 YardBox(x0 - ux * 0.06f, z0 - uz * 0.06f, x0 + ux * 0.06f, z0 + uz * 0.06f, 0.12f, -0.2f, Hgt + 0.25f, col.Shade(0.85f), col);
-                for (int q = 0; q < 9; q++)
-                    YardBox(x0, z0, x1, z1, 0.04f, 0.08f + q * 0.17f, 0.12f, col.Shade(0.96f + (q % 2) * 0.06f), col, true);
+                PaintOn(TvTownAtlas.Planks);
+                YardBox(x0, z0, x1, z1, 0.05f, 0.06f, Hgt, col, col, true);
+                PaintOff();
                 break;
             }
             case Yard.Bed:
@@ -393,7 +381,7 @@ public partial class TvWorldBuilder
                 {
                     float t = (q + 0.5f) / plants, px = x0 + (x1 - x0) * t, pz = z0 + (z1 - z0) * t;
                     float py = H(px, pz) + 0.04f;
-                    yardMesh.Add(YardShape(TvRandom.Hash(seed + q, 8) < 0.6f ? 2 : 1, seed + q), px, py, pz, 0.9f, 0.9f, 0.9f, q * 1.7f);
+                    AddLeafy(YardShape(TvRandom.Hash(seed + q, 8) < 0.6f ? 2 : 1, seed + q), px, py, pz, 0.9f, 0.9f, 0.9f, q * 1.7f);
                 }
                 break;
             }
@@ -402,9 +390,75 @@ public partial class TvWorldBuilder
                 // An open lawn: only a low edging of stones where it meets the street, and now and then a shrub
                 Back(0.08f, out float x0, out float z0, out float x1, out float z1);
                 YardBox(x0, z0, x1, z1, 0.12f, -0.1f, 0.2f, Edging, Edging.Shade(1.06f));
-                if (r3 < 0.12f) yardMesh.Add(YardShape(r1 < 0.5f ? 1 : 5, seed), mx + lx * 1.5f, H(mx + lx * 1.5f, mz + lz * 1.5f), mz + lz * 1.5f, 1f, 1f, 1f, r2 * 6.28f);
+                if (r3 < 0.12f) AddLeafy(YardShape(r1 < 0.5f ? 1 : 5, seed), mx + lx * 1.5f, H(mx + lx * 1.5f, mz + lz * 1.5f), mz + lz * 1.5f, 1f, 1f, 1f, r2 * 6.28f);
                 break;
             }
+        }
+    }
+
+    static readonly TvColor WallStone = TvColor.Hex("#c9c6bf");
+
+    // A stretch of clipped hedge: two sides leaning in a little, a slope along each edge and a top. Its height wavers
+    // from the place, so neighbouring stretches meet; the leaves and the ragged edge are the shader's (TvTownLit).
+    void HedgeRun(float ax, float az, float bx, float bz, float w, float hgt, TvColor col)
+    {
+        float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
+        if (len < 1e-3f) return;
+        float ux = dx / len, uz = dz / len, nx = -uz, nz = ux;
+        float ga = H(ax, az), gb = H(bx, bz);
+        float ha = hgt * (0.94f + 0.14f * TvRandom.Noise((ax + ox) * 0.7f, (az + oz) * 0.7f)), hb = hgt * (0.94f + 0.14f * TvRandom.Noise((bx + ox) * 0.7f, (bz + oz) * 0.7f));
+        float w0 = w * 0.52f, w1 = w * 0.46f, w2 = w * 0.30f, cut = 0.13f;
+        void Side(float s, float d0, float y0a, float y0b, float d1, float y1a, float y1b, float ny, float v0, float v1, TvColor c)
+        {
+            float h = (float)Math.Sqrt(1f - ny * ny);
+            int i = yardMesh.VertexCount;
+            Face(yardMesh, ax + nx * s * d0, ga + y0a, az + nz * s * d0, bx + nx * s * d0, gb + y0b, bz + nz * s * d0,
+                 bx + nx * s * d1, gb + y1b, bz + nz * s * d1, ax + nx * s * d1, ga + y1a, az + nz * s * d1, nx * s * h, ny, nz * s * h, c);
+            LeafUvs(i, v0, v1);
+        }
+        foreach (float s in new[] { 1f, -1f })
+        {
+            Side(s, w0, -0.15f, -0.15f, w1, ha - cut, hb - cut, 0.08f, 1f, 0.3f, col);
+            Side(s, w1, ha - cut, hb - cut, w2, ha, hb, 0.6f, 0.3f, 0.12f, col.Lerp(HedgeTop, 0.5f));
+        }
+        Side(1f, w2, ha, hb, -w2, ha, hb, 1f, 0.12f, 0.12f, HedgeTop);
+        // The ends
+        void End(float x, float z, float g, float h, float s, float px, float pz)
+        {
+            int i = yardMesh.VertexCount;
+            Face(yardMesh, x + nx * w0, g - 0.15f, z + nz * w0, x - nx * w0, g - 0.15f, z - nz * w0, x - nx * w1, g + h - cut, z - nz * w1, x + nx * w1, g + h - cut, z + nz * w1, px, 0f, pz, col);
+            LeafUvs(i, 1f, 0.3f);
+            i = yardMesh.VertexCount;
+            Face(yardMesh, x + nx * w1, g + h - cut, z + nz * w1, x - nx * w1, g + h - cut, z - nz * w1, x - nx * w2, g + h, z - nz * w2, x + nx * w2, g + h, z + nz * w2, px, 0f, pz, col);
+            LeafUvs(i, 0.3f, 0.12f);
+        }
+        End(ax, az, ga, ha, -1f, -ux, -uz);
+        End(bx, bz, gb, hb, 1f, ux, uz);
+    }
+
+    // The leaves' number on the four corners a face has just got: v = metres in from the hedge's edge
+    void LeafUvs(int first, float v0, float v1)
+    {
+        yardMesh.PadUvs(first);
+        for (int k = first; k < yardMesh.VertexCount; k++)
+        {
+            yardMesh.uvs.Add(0f); yardMesh.uvs.Add(k - first < 2 ? v0 : v1); yardMesh.uvs.Add(TvTownAtlas.Leaves);
+        }
+    }
+
+    // A shrub or a flowering plant, its green parts in leaves
+    void AddLeafy(TvShape shape, float x, float y, float z, float sx, float sy, float sz, float yaw)
+    {
+        int first = yardMesh.VertexCount;
+        yardMesh.PadUvs(first);
+        yardMesh.Add(shape, x, y, z, sx, sy, sz, yaw);
+        yardMesh.PadUvs(yardMesh.VertexCount);
+        for (int k = first; k < yardMesh.VertexCount; k++)
+        {
+            int r = yardMesh.colors[k * 3], g = yardMesh.colors[k * 3 + 1], b = yardMesh.colors[k * 3 + 2];
+            if (g < r * 1.1f || g < b * 1.2f) continue;
+            yardMesh.uvs[k * 3 + 1] = 9f;
+            yardMesh.uvs[k * 3 + 2] = TvTownAtlas.Leaves;
         }
     }
 

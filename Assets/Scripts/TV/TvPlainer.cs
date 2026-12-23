@@ -79,6 +79,88 @@ public static class TvPlainer
         }
     }
 
+    // A tree for the far end of the view (2026-12-23): one leaf card of every few, each larger by as much, so the crown
+    // covers as much sky with a third of the corners, and the trunk without its branches. leaf: which atlas tiles are cards.
+    public static TvShape Thin(TvShape shape, int oneOf, Func<int, bool> leaf)
+    {
+        int n = shape.positions.Length / 3;
+        var root = new int[n];
+        for (int i = 0; i < n; i++) root[i] = i;
+        int Root(int i) { while (root[i] != i) i = root[i] = root[root[i]]; return i; }
+        bool Leaf(int i) => leaf((int)Math.Floor(shape.uvs[i * 3 + 2] + 0.5f));
+        int[] t = shape.triangles;
+        for (int i = 0; i < t.Length; i += 3)
+        {
+            root[Root(t[i + 1])] = Root(t[i]);
+            root[Root(t[i + 2])] = Root(t[i]);
+        }
+        // Each part's area; the thickest bark is the trunk
+        var area = new float[n];
+        float trunk = 0f;
+        for (int i = 0; i < t.Length; i += 3)
+        {
+            int r = Root(t[i]);
+            area[r] += Area(shape.positions, t[i], t[i + 1], t[i + 2]);
+            if (!Leaf(r) && area[r] > trunk) trunk = area[r];
+        }
+        var middle = new float[n * 3];
+        var corners = new int[n];
+        for (int i = 0; i < n; i++)
+        {
+            int r = Root(i);
+            corners[r]++;
+            for (int k = 0; k < 3; k++) middle[r * 3 + k] += shape.positions[i * 3 + k];
+        }
+        // (in the order they were made, which goes round the crown and up it, so the ones left are spread as evenly)
+        var stays = new bool[n];
+        int seen = 0;
+        for (int i = 0; i < n; i++)
+        {
+            int r = Root(i);
+            if (r != i && stays[r]) continue;
+            if (corners[r] == 0) continue;
+            stays[r] = Leaf(r) ? seen++ % oneOf == oneOf / 2 : area[r] > trunk * 0.2f;
+            for (int k = 0; k < 3; k++) middle[r * 3 + k] /= corners[r];
+            corners[r] = 0;         // looked at
+        }
+        float grow = (float)Math.Sqrt(oneOf) * 0.94f;
+        var to = new int[n];
+        var from = new List<int>();
+        for (int i = 0; i < n; i++)
+        {
+            to[i] = -1;
+            if (!stays[Root(i)]) continue;
+            to[i] = from.Count;
+            from.Add(i);
+        }
+        var made = new TvShape { positions = new float[from.Count * 3], normals = new float[from.Count * 3], colors = new byte[from.Count * 3], uvs = new float[from.Count * 3] };
+        for (int j = 0; j < from.Count; j++)
+        {
+            int i = from[j], r = Root(i);
+            float g = Leaf(r) ? grow : 1f;
+            for (int k = 0; k < 3; k++)
+            {
+                made.positions[j * 3 + k] = middle[r * 3 + k] + (shape.positions[i * 3 + k] - middle[r * 3 + k]) * g;
+                made.normals[j * 3 + k] = shape.normals[i * 3 + k];
+                made.colors[j * 3 + k] = shape.colors[i * 3 + k];
+                made.uvs[j * 3 + k] = shape.uvs[i * 3 + k];
+            }
+        }
+        var tri = new List<int>();
+        for (int i = 0; i < t.Length; i += 3)
+            if (to[t[i]] >= 0) { tri.Add(to[t[i]]); tri.Add(to[t[i + 1]]); tri.Add(to[t[i + 2]]); }
+        made.triangles = tri.ToArray();
+        return made;
+    }
+
+    static float Area(float[] p, int a, int b, int c)
+    {
+        float ux = p[b * 3] - p[a * 3], uy = p[b * 3 + 1] - p[a * 3 + 1], uz = p[b * 3 + 2] - p[a * 3 + 2];
+        float vx = p[c * 3] - p[a * 3], vy = p[c * 3 + 1] - p[a * 3 + 1], vz = p[c * 3 + 2] - p[a * 3 + 2];
+        float x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+        return (float)Math.Sqrt(x * x + y * y + z * z) * 0.5f;
+    }
+
     // Null when hardly anything can be taken away
     public static TvShape Make(TvShape shape, float maxError)
     {

@@ -265,6 +265,13 @@ public class TvMesh
                                 tile.uvs.Add(source.uvs[v * 3]); tile.uvs.Add(source.uvs[v * 3 + 1]); tile.uvs.Add(source.uvs[v * 3 + 2]);
                             }
                             else if (tile.uvs.Count > 0) tile.PadUvs(nv + 1);
+                            // (the town houses' second number, TvTownAtlas)
+                            if (source.ranks != null)
+                            {
+                                if (tile.ranks == null) tile.ranks = new List<float>();
+                                while (tile.ranks.Count < nv) tile.ranks.Add(0f);
+                                tile.ranks.Add(source.ranks[v]);
+                            }
                             remap[v] = nv + 1;
                         }
                         tile.triangles.Add(nv);
@@ -323,6 +330,7 @@ public class TvShape
     public byte[] colors;
     public int[] triangles;
     public float[] uvs;          // u, v, atlas tile for each corner (TvAtlas), or null for a plain coloured shape
+    public TvShape far;          // a simpler one that looks the same from some way off (RunThings), or null
 }
 
 // Puts a shape together from blobs, cylinders and cones

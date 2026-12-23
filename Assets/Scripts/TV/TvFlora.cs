@@ -2,12 +2,12 @@ using System;
 using System.Collections.Generic;
 
 // The pictures of the forest's texture atlas (Resources/Textures/TvForestAtlas.png, painted by Docs/forest_atlas.py):
-// 7 x 7 tiles of 512 px, each with 16 px padding round its picture. A textured corner carries u, v (0..1 over the
+// 8 x 8 tiles of 512 px (the plants rendered by Docs/plant_tiles.py), each with 16 px padding round its picture. A textured corner carries u, v (0..1 over the
 // tile's picture; bark and stone repeat past 1) and the tile's number. The shader (TvAtlasLit) cuts the leaves, needles
 // and stems out of their tile by its alpha. Tiles 0-4 are bark, 20-24 stone and wood, 25-31 the town's walls, roofs and windows; 5-19 are leaves and plants.
 public static class TvAtlas
 {
-    public const int PerSide = 7;
+    public const int PerSide = 8;
     public const float Padding = 16f / 512f;
 
     public const int PineBarkLow = 0, PineBarkHigh = 1, SpruceBark = 2, BirchBark = 3, BeechBark = 4,
@@ -18,11 +18,52 @@ public static class TvAtlas
         MossSock = 32, BilberryTop = 33, LichenTop = 34, PineBarkLow2 = 35,
         // 2026-11-25 (Anders' photos of clear-cuts and heather): logging slash, a heather bush from above, churned soil
         Slash = 36, HeatherTop = 37, Soil = 38, ReindeerLichen = 39,
-        // 2026-11-25 (Anders: bilberry was still pictures, not 3D): one sprig of a few leaves, set all round 3D stems
-        BilberrySprig = 40;
+        // 2026-11-25 (Anders: bilberry was still pictures, not 3D): sprigs, four in a tile, that the 3D undergrowth is
+        // built of (TvUndergrowth): bilberry, lingonberry, heather, crowberry; in 63 grass, moss, raspberry, wood sorrel
+        SprigsLow = 40,
+        // 2026-12-23: rendered from real models (Docs/plant_tiles.py). 41-47 are kept for solid things, 48-63 are plants
+        // (cut out, lit through, moving in the wind, under the snow from 49 on: TvAtlasLit)
+        SpruceHang = 48, Rowan = 49, Crowberry = 50, BogShrub = 51, MossFringe = 52, Herbs = 53, Meadow = 54, LingonTop = 55, CrowTop = 56,
+        Fireweed = 57, Raspberry = 58, Reed = 59, Bracken = 60, Horsetail = 61,
+        // the leaves and blades of the 3D undergrowth (TvUndergrowth, Docs/leaf_sheet.py); solid, never cut out
+        LeafSheet = 62, SprigsHigh = 63;
+
+    // Where a plant's picture is empty at its edges (Docs/plant_trims.py writes this table): its bottom and top v, the left
+    // and right u at the bottom, and at the top. The cards leave those parts out (Card below)
+    public static readonly System.Collections.Generic.Dictionary<int, float[]> Trims = new System.Collections.Generic.Dictionary<int, float[]>
+    {
+        // <trims>
+        { 5, new[] { 0f, 0.954f, 0.12f, 0.89f, 0.0751f, 0.942f } },
+        { 6, new[] { 0f, 0.931f, 0.11f, 0.79f, 0.00377f, 0.968f } },
+        { 7, new[] { 0f, 0.89f, 0f, 1f, 0f, 1f } },
+        { 8, new[] { 0f, 0.973f, 0f, 1f, 0f, 1f } },
+        { 9, new[] { 0f, 0.79f, 0f, 1f, 0f, 1f } },
+        { 10, new[] { 0f, 0.879f, 0f, 1f, 0f, 1f } },
+        { 11, new[] { 0f, 0.967f, 0.2f, 0.88f, 0.00787f, 0.92f } },
+        { 12, new[] { 0f, 0.763f, 0f, 1f, 0f, 1f } },
+        { 16, new[] { 0f, 0.936f, 0.02f, 1f, 0.004f, 1f } },
+        { 17, new[] { 0f, 0.946f, 0f, 0.98f, 0f, 0.999f } },
+        { 18, new[] { 0f, 1f, 0.04f, 0.56f, 0.233f, 0.967f } },
+        { 19, new[] { 0f, 0.925f, 0f, 1f, 0f, 1f } },
+        { 48, new[] { 0.181f, 0.977f, 0f, 1f, 0f, 1f } },
+        { 49, new[] { 0f, 0.988f, 0.05f, 1f, 0.0918f, 1f } },
+        { 50, new[] { 0f, 0.886f, 0f, 1f, 0f, 1f } },
+        { 51, new[] { 0f, 0.881f, 0f, 1f, 0f, 1f } },
+        { 52, new[] { 0f, 0.811f, 0f, 1f, 0f, 1f } },
+        { 54, new[] { 0f, 0.904f, 0f, 1f, 0f, 1f } },
+        { 57, new[] { 0f, 0.84f, 0f, 1f, 0f, 1f } },
+        { 58, new[] { 0f, 0.809f, 0f, 1f, 0f, 1f } },
+        { 59, new[] { 0f, 0.911f, 0f, 1f, 0f, 1f } },
+        { 60, new[] { 0f, 0.971f, 0f, 1f, 0.0577f, 0.857f } },
+        { 61, new[] { 0f, 0.871f, 0f, 1f, 0f, 1f } },
+        // </trims>
+    };
 
     // Tiles from this one on are leaves and plants: lit softly through, as light comes through a leaf
     public const int FirstFoliage = 5;
+
+    // As TvIsPlant in the shader: cards cut out by their picture
+    public static bool IsPlant(int tile) => (tile >= 5 && tile < 20) || tile == 33 || tile == 34 || tile == 36 || tile == 37 || tile == 40 || (tile >= 48 && tile < 64);
 }
 
 // Textured parts of trees and plants: bark round a bent limb, flat cards with a picture of needles, leaves or a whole
@@ -163,6 +204,48 @@ public partial class TvShapeBuilder
                      float nx, float ny, float nz, int tile, TvColor bottom, TvColor top, float bend = 0f, float v0 = 0f, float v1 = 1f,
                      float u0 = 0f, float u1 = 1f)
     {
+        // A plant's card without the empty edges of its picture: a clear pixel costs the graphics card as much as a leaf
+        // (2026-12-23). A picture that repeats along the card is only cut at the top and bottom
+        if (v0 == 0f && v1 == 1f && TvAtlas.Trims.TryGetValue(tile, out float[] trim))
+        {
+            Norm(ref nx, ref ny, ref nz);
+            bool once = Math.Abs(u1 - u0) == 1f && u0 * u1 == 0f;
+            float half = 0.5f, kx = upx * 0.5f, ky = upy * 0.5f, kz = upz * 0.5f;
+            if (bend != 0f)
+            {
+                float whole = (float)Math.Sqrt(upx * upx + upy * upy + upz * upz);
+                ky -= bend * whole;
+                float now = (float)Math.Sqrt(kx * kx + ky * ky + kz * kz), k = now > 1e-6f ? whole * 0.5f / now : 1f;
+                kx *= k; ky *= k; kz *= k;
+            }
+            int Corner(float v, bool right)
+            {
+                float f = (v - trim[0]) / (trim[1] - trim[0]), w = right ? 1f : 0f;
+                if (once)
+                {
+                    // (a mirrored card has its picture's right edge on the left)
+                    bool other = u0 > u1 ? !right : right;
+                    float edge = other ? trim[3] + (trim[5] - trim[3]) * f : trim[2] + (trim[4] - trim[2]) * f;
+                    w = u0 > u1 ? 1f - edge : edge;
+                }
+                float s = w * 2f - 1f, low = Math.Min(v, half) * 2f, high = Math.Max(0f, v - half) * 2f;
+                return VT(ox + sx * s + upx * 0.5f * low + kx * high, oy + sy * s + upy * 0.5f * low + ky * high, oz + sz * s + upz * 0.5f * low + kz * high,
+                          nx, ny, nz, bottom.Lerp(top, v), u0 + (u1 - u0) * w, v, tile);
+            }
+            int l0 = Corner(trim[0], false), r0 = Corner(trim[0], true);
+            if (bend != 0f)
+            {
+                int r1 = Corner(half, true), l1 = Corner(half, false);
+                t.Add(l0); t.Add(r0); t.Add(r1);
+                t.Add(l0); t.Add(r1); t.Add(l1);
+                l0 = l1;
+                r0 = r1;
+            }
+            int r2 = Corner(trim[1], true), l2 = Corner(trim[1], false);
+            t.Add(l0); t.Add(r0); t.Add(r2);
+            t.Add(l0); t.Add(r2); t.Add(l2);
+            return;
+        }
         Norm(ref nx, ref ny, ref nz);
         if (bend == 0f)
         {
