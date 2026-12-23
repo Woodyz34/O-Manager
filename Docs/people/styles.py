@@ -112,8 +112,9 @@ def make(h, style):
             t = sides(R)
             back = smooth(0.0, 0.5, R[:, 1])
             if style == "side":
-                x = np.where(R[:, 0] > part, 1.0, -0.8) if flip > 0 else np.where(R[:, 0] < part, -1.0, 0.8)
-                top = np.column_stack([x * 1.0, 0.25 + 0.4 * back, np.zeros(len(P))])
+                # swept over from the parting; the narrow side is combed back and down. No sharp seam between them.
+                m = smooth(-0.16, 0.10, (R[:, 0] - part) * flip)
+                top = np.column_stack([flip * m, 0.30 + 0.35 * back + 0.5 * (1 - m), -0.5 * (1 - m)])
             elif style == "quiff":
                 top = np.column_stack([0.30 * flip + R[:, 0] * 0.2, np.full(len(P), 0.75), 0.75 * (1 - s) * smooth(0.2, -0.5, R[:, 1])])
             else:
@@ -125,13 +126,17 @@ def make(h, style):
             return top * t[:, None] + low * (1 - t)[:, None]
         L = {"side": 0.46, "quiff": 0.52, "slick": 0.60}[style]
         def length(R):
-            return 0.05 + (L - 0.05) * sides(R) ** 1.3
+            t = sides(R)
+            if part is not None:                                    # short at the sides, or it stands out over the ears
+                t = t * (1 - 0.9 * smooth(0.40, 0.66, np.abs(R[:, 0]) / h.fw)) * (0.35 + 0.65 * smooth(-0.15, 0.05, (R[:, 0] - part) * flip))
+            return 0.05 + (L - 0.05) * t ** 1.3
         def thick(R):
             t = sides(R)
             f = smooth(0.1, -0.55, R[:, 1])
+            if part is not None:                                    # flat at the parting and on its narrow side
+                t = t * (0.30 + 0.70 * smooth(-0.10, 0.30, (R[:, 0] - part) * flip))
             return 0.010 + big * t * (0.55 + 0.45 * f)
-        sd = (lambda R: np.sign(R[:, 0] - part)) if part is not None else None
-        short(length, comb, (lambda R: 0.7 + 1.3 * sides(R) * smooth(0.1, -0.5, R[:, 1])) if style != "slick" else 0.35, thick, gravity=0.25, stiff=1.5, side=sd,
+        short(length, comb, (lambda R: 0.7 + 1.3 * sides(R) * smooth(0.1, -0.5, R[:, 1])) if style == "quiff" else 0.35 if style == "slick" else 0.45, thick, gravity=0.25, stiff=1.5,
               clump=0.55, clump_size=60 if style != "slick" else 90, wander=0.16 if style != "slick" else 0.08, wild=0.012, stray=0.02, cut=(0.7, 1.0))
         return out, front
     if style in ("messy", "fluffy"):
@@ -142,8 +147,9 @@ def make(h, style):
             low = np.column_stack([R[:, 0] * 0.1 + w[:, 0] * 0.2, 0.35 + w[:, 1] * 0.3, np.full(len(P), -0.8)])
             return top * t[:, None] + low * (1 - t)[:, None]
         L = 0.42 if style == "messy" else 0.55
-        short(lambda R: 0.07 + (L - 0.07) * sides(R) * (0.75 + 0.5 * h.rng.uniform(size=len(R))), comb, lambda R: 0.9 + 0.8 * sides(R),
-              lambda R: 0.012 + (0.17 if style == "messy" else 0.21) * sides(R), gravity=lambda s: 0.2 + 0.9 * s, stiff=1.4, clump=0.75, clump_size=70,
+        trim = lambda R: 1 - 0.7 * smooth(0.42, 0.70, np.abs(R[:, 0]) / h.fw)      # no wings over the ears
+        short(lambda R: 0.07 + (L - 0.07) * sides(R) * trim(R) * (0.75 + 0.5 * h.rng.uniform(size=len(R))), comb, lambda R: 0.9 + 0.8 * sides(R),
+              lambda R: 0.012 + (0.15 if style == "messy" else 0.18) * sides(R) * trim(R), gravity=lambda s: 0.2 + 0.9 * s, stiff=1.4, clump=0.75, clump_size=70,
               clump_pow=0.9, wander=0.5, wild=0.014, stray=0.03, cut=(0.65, 1.0), wave=0.02 if style == "messy" else 0.035, waves=2.2)
         return out, front
     if style == "curly":
@@ -217,7 +223,8 @@ def make(h, style):
     crown = h.V[np.argmax(h.V[:, 2] - 0.0)]
     tie = {"pony": (0.0, 0.78, 0.55), "bubble": (0.0, 0.80, 0.45), "side_pony": (0.12 * flip, 0.80, 0.02), "low_pony": (0.05 * flip, 0.80, -0.10), "bun": (0.0, 0.46, 0.93),
            "messy_bun": (0.0, 0.42, 0.95), "braids": None}[style]
-    cov = h.cover(front, -0.52, -0.02, temple * 0.6)
+    front -= 0.04
+    cov = h.cover(front, -0.52, -0.02, temple * 0.6, 0.18)
     R, N = h.roots(cov, 3000)
     if style == "braids":
         ties = np.array([[-0.60, 0.42, -0.38], [0.60, 0.42, -0.38]])
@@ -293,6 +300,43 @@ def make(h, style):
             path = settle(F, [q, q + (0.05 * sx, -0.10, -0.18), (0.66 * sx, 0.10, -0.88), (0.62 * sx, -0.22, -1.12), (0.56 * sx, -0.42, -1.45), (0.52 * sx, -0.48, -1.72)], 0.085)
             out.append(("Braid%d" % k, hr.braid(path, 0.105, 8000, h.seed + 20 + k), 0.0022, 0.6))
     return out, front
+
+
+def beard(h, kind):
+    """The hairs of a beard or a moustache."""
+    p, V = h.p, h.V
+    mid = V[(np.abs(V[:, 0]) < 0.08) & (V[:, 1] < 0.3) & (V[:, 2] < p["mouth_z"] - 0.12) & (V[:, 2] > -1.4)]
+    zs = np.arange(p["mouth_z"] - 0.15, -1.3, -0.02)                # down the middle of the chin until it turns in to the neck
+    prof = np.array([mid[np.abs(mid[:, 2] - z) < 0.05][:, 1].min(initial=9.0) for z in zs])
+    tip = prof[:8].min()
+    under = np.nonzero(prof > tip + 0.16)[0]
+    chin = zs[under[0]] if len(under) else p["chin_z"]
+    m = p["mouth_z"]
+
+    def cover(P):
+        x = np.abs(P[:, 0])
+        n = hr.noise3(P, h.seed + 70, 9.0)[:, 0] * 0.05
+        lip = smooth(0.25, 0.17, x) * smooth(m + 0.015, m + 0.05, P[:, 2]) * smooth(m + 0.17, m + 0.10, P[:, 2] + 0.25 * x)
+        if kind == "moustache":
+            return lip * (P[:, 1] < 0.0)
+        top = m + 0.02 + 0.30 * smooth(0.18, 0.62, x) + n
+        cheek = smooth(0.02, 0.16, top - P[:, 2]) * smooth(0.42, 0.30, P[:, 1])
+        neck = smooth(-0.10, 0.02, P[:, 2] - (chin + 0.30 * smooth(0.15, 0.5, x) + n))
+        bare = smooth(0.24, 0.19, x) * smooth(m - 0.17, m - 0.12, P[:, 2]) * smooth(m + 0.06, m + 0.02, P[:, 2])
+        soul = smooth(0.05, 0.03, x) * smooth(m - 0.08, m - 0.12, P[:, 2])
+        return np.clip(np.maximum(cheek * neck * (1 - bare * (1 - soul)), lip * 0.9), 0, 1) * (P[:, 1] < 0.45)
+
+    z = V[h.F][:, :, 2]
+    R, N = hr.roots_on(V, h.F[(z.max(1) < 0.3) & (z.min(1) > -1.5)], cover, 5000 if kind == "moustache" else 17000, h.seed + 71)
+    c = cover(R)
+    long = {"full": 0.115, "short": 0.055, "moustache": 0.075}.get(kind, 0.055)
+    L = long * (0.35 + 0.65 * c) * h.rng.uniform(0.6, 1.15, len(R))
+    lip = (np.abs(R[:, 0]) < 0.25) & (R[:, 2] > m)
+
+    def comb(P, R0, s):
+        return np.where(lip[:, None], np.column_stack([np.sign(R0[:, 0]) * 0.9, np.full(len(R0), 0.1), np.full(len(R0), -0.6)]),
+                        np.column_stack([-R0[:, 0] * 0.25, np.full(len(R0), -0.1), np.full(len(R0), -1.0)]))
+    return hr.grow(h.field, R, N, L, comb, 0.55, 0.3, h.rng.uniform(0.004, 0.022, len(R)) * (2.0 if kind == "full" else 1.0), steps=8, stiff=1.5, seed=h.seed, wander=0.45)
 
 
 def settle(field, path, gap):

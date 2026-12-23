@@ -68,7 +68,7 @@ def express(V, p):
     for side in ("left", "right"):
         u(f"eye-{side}-slit", (0.42 if p["woman"] else 0.25) * s)
         u(f"eyebrows-{side}-up", p["brows_up"])
-        u(f"eyebrows-{side}-inner-up", 0.55)
+        u(f"eyebrows-{side}-inner-up", 0.55 if p["woman"] else 0.72)
     if p["teeth"]:
         u("mouth-upward-retraction", 0.45 * s)
         u("mouth-open", 0.13 * s)
@@ -193,6 +193,8 @@ def skin_material(p):
     want = np.array(bb.srgb_to_lin(p["skin"]))
     gain = want / mean_linear(p["skin_file"])
     gain = (1 + (gain - 1) * 0.6) * np.array([0.93, 0.80, 0.68])
+    light = float((mean_linear(p["skin_file"]) * gain) @ (0.2126, 0.7152, 0.0722))
+    gain = gain * min(1.0, 0.40 / light)                            # nobody is chalk white
     col = mix_rgb(nt, "MULTIPLY", 1.0, tex.outputs[0], tuple(np.clip(gain, 0.4, 1.6)))
     # the lips a little redder and the cheeks warm, from the place on the face
     rest = nt.nodes.new("ShaderNodeAttribute")
@@ -531,10 +533,20 @@ def style_for(p):
 bb.style_for = style_for
 
 
+def make_beard(p, mat):
+    if p["beard"] not in ("full", "short", "moustache"):
+        return []
+    strands = st.beard(st.Head(p, p["mh_V"], mh_data()["faces"]), p["beard"])
+    return [bb.hair_object("Beard", strands, mat, 0.0024 / bb.THIN, 0.35)]
+
+
+bb.make_beard = make_beard
+
+
 def scalp_cover(p, P):
     if p["front"] > 2:
         return st.smooth(0.42, 0.25, P[:, 2]) * st.smooth(0.0, 0.1, P[:, 2] - st.hairline(p, P, 0.6, -0.42, -0.02)) * 0.8
-    return st.smooth(0.0, 0.10, P[:, 2] - st.hairline(p, P, p["front"], -0.5, -0.1, 0.03)) * (P[:, 2] > -0.75)
+    return st.smooth(-0.04, 0.12, P[:, 2] - st.hairline(p, P, p["front"], -0.5, -0.1, 0.03)) * (P[:, 2] > -0.75)
 
 
 def shaven_cover(p, q):
@@ -576,6 +588,8 @@ def person(seed, woman):
     p["age"] = rnd.uniform(0.0, 0.12) if woman else rnd.uniform(0.0, 0.22)
     p["brows_up"] = rnd.uniform(0.0, 0.15)
     p["teeth"] = False
+    if not os.environ.get("STYLE"):                                 # two styles that never look natural
+        p["hair"] = {"bald": "buzz", "braids": rnd.choice(("wavy", "side_pony"))}.get(p["hair"], p["hair"])
     if os.environ.get("TEETH"):
         p["teeth"] = os.environ["TEETH"] == "1"
     return p
@@ -586,7 +600,7 @@ _light = bb.light
 
 def light(name, loc, energy, size, color=(1, 1, 1), target=(0, 0, 0.1)):
     """The lamps behind only draw a thin edge of light on the hair, not a halo; the front ones are softer."""
-    gain = {"Rim": 0.45, "Rim2": 0.5, "Fill": 1.2, "Bounce": 1.2}.get(name, 1.5)
+    gain = {"Rim": 0.32, "Rim2": 0.36, "Fill": 1.2, "Bounce": 1.2}.get(name, 1.5)
     return _light(name, loc, energy * gain, size * (1.3 if name == "Key" else 1.0), color, target)
 
 

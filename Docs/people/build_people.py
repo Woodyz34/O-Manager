@@ -1004,6 +1004,12 @@ def hair_sheet(sheet, pname):
     l = light(srgb_lin(get(rgb)))
     al = get(a[..., 3])
     l = l / max(np.median(l[al > 0.6]), 0.02)
+    if pname == "hair_long01":                                      # a pale picture with hardly any strands: evened out, and strands drawn along it
+        l = l / np.maximum(ndimage.gaussian_filter(l, 40), 0.05) ** 0.75
+        rng = np.random.default_rng(5)
+        lock = sum(k * ndimage.gaussian_filter(rng.normal(size=l.shape), (90, w)) * np.sqrt(90 * w) for w, k in ((0.8, 0.9), (3.0, 0.9)))
+        l = l * (1 + 0.42 * lock) * (0.92 + 0.12 * np.cos(np.linspace(0, 9, l.shape[0]))[:, None])
+        l /= max(np.median(l[al > 0.6]), 0.02)
     l = np.clip(1 + (l - 1) * 0.9, 0.25, 2.1)
     sheet.rgb = (l[..., None] * NEUTRAL * np.ones(3)).astype(np.float32)
     sheet.a = al
@@ -1311,8 +1317,11 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                 if p.name == "head":
                     skin_used.append(used)
                 q, n, u, g = P[used], N[used], uv[used], w[used]
+                if p.name.startswith("bib") and lod:                # and the shirt under the bib is flatter
+                    q = q + np.array([0, 0, np.sign(n[:, 2].mean())]) * 0.004 * lod
                 if p.kind == "hair" and lod:           # fewer corners cut the corners: a little further out, or the scalp shows
-                    q = q + n * (0.0035 * lod * smooth(J[3][1] + 0.03, J[3][1] + 0.07, q[:, 1]))[:, None]
+                    way = q - (J[3] + (0, 0.07, 0))         # (from the middle of the head, so the locks stay together)
+                    q = q + norm(way) * (0.0035 * lod * smooth(J[3][1] + 0.03, J[3][1] + 0.07, q[:, 1]))[:, None]
                 if lod == 2:                   # few corners: the light follows the simple shape
                     n = norm(n * 0.5 + corner_normals(q, t, np.unique(p.src[used], return_inverse=True)[1]))
                 top = np.argsort(-g, axis=1)[:, :2]
