@@ -601,6 +601,23 @@ Shader "O-Manager/TvTownLit"
                         frame = 0.0;
                         veil = 0.0;
                         float3 dk = lerp(float3(0.05, 0.045, 0.04), float3(0.14, 0.12, 0.09), style > 11.5 ? 1.0 : 0.3);
+                        UNITY_BRANCH
+                        if (near > 0.0 && style > 10.5 && style < 12.5)
+                        {
+                            // The hall behind a glass door: pale walls, a tiled floor, lamps in the ceiling, an inner door far in
+                            float3 into = float3(slope, 1.0);
+                            float wideH = W * 0.5 + 0.9, sideAt = (sign(into.x) * wideH - g.x) / (abs(into.x) > 1e-3 ? into.x : 1e-3);
+                            float flatAt = ((into.y > 0.0 ? Hh + 0.25 : 0.0) - g.y) / (abs(into.y) > 1e-3 ? into.y : 1e-3);
+                            float far_ = 5.0, met = min(far_, min(abs(sideAt), abs(flatAt)));
+                            float2 on = g + slope * met;
+                            float3 hallCol = lerp(float3(0.46, 0.43, 0.36), float3(0.36, 0.42, 0.40), r2h);
+                            if (met > far_ - 0.001) hallCol = lerp(hallCol * 0.85, lerp(float3(0.20, 0.12, 0.07), float3(0.12, 0.18, 0.20), r3h), TvIn(on.x, -0.55, 0.55, 0.02) * TvIn(on.y, 0.0, 2.1, 0.02));
+                            else if (abs(flatAt) < abs(sideAt))
+                                hallCol = into.y > 0.0 ? lerp(float3(0.42, 0.41, 0.38), float3(1.6, 1.5, 1.3), TvIn(on.x, -0.15, 0.15, 0.03) * TvIn(frac(met / 1.6), 0.3, 0.6, 0.05))
+                                                       : float3(0.24, 0.23, 0.21) * (fmod(floor(on.x / 0.4 + 40.0) + floor(met / 0.4), 2.0) < 0.5 ? 1.0 : 0.7);
+                            else hallCol *= on.y < 1.1 ? 0.62 : 1.0;
+                            dk = lerp(dk, hallCol * (0.60 / (1.0 + met * met * 0.05)), near);
+                        }
                         paneCol = dk * (1.0 - fres) + mir * fres;
                         float gl = glassy * (1.0 - bars);
                         c = lerp(c, lerp(lerp(leaf, trim, bars), float3(0, 0, 0), gl), hole * onPane);

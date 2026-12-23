@@ -237,6 +237,31 @@ public partial class TvWorldBuilder
         else WallQuad(m, w.sg.ax, w.sg.az, w.sg.bx, w.sg.bz, w.nx, w.nz, o.top - 0.2f, o.top, c, 0.03f);
     }
 
+    // A thin roof out over an entrance: dark sheet metal over a pale ceiling, held by a rod at each end (2026-12-23; the
+    // underside was a black slab)
+    static void EntranceRoof(TvMesh m, in Wall w, float u, float half, float y, float d, int detail)
+    {
+        float ax = w.sg.ax + w.ux * (u - half), az = w.sg.az + w.uz * (u - half), bx = w.sg.ax + w.ux * (u + half), bz = w.sg.az + w.uz * (u + half);
+        float ex = w.nx * d, ez = w.nz * d, y1 = y + 0.13f;
+        WallQuad(m, ax, az, bx, bz, w.nx, w.nz, y, y1, Dark, d);
+        PaintOn(TvTownAtlas.SeamMetal);
+        Face(m, ax, y1, az, bx, y1, bz, bx + ex, y1, bz + ez, ax + ex, y1, az + ez, 0f, 1f, 0f, Zinc);
+        PaintOn(TvTownAtlas.Planks);
+        Face(m, ax, y, az, bx, y, bz, bx + ex, y, bz + ez, ax + ex, y, az + ez, 0f, -1f, 0f, Ceiling);
+        PaintOff();
+        Face(m, ax, y, az, ax + ex, y, az + ez, ax + ex, y1, az + ez, ax, y1, az, -w.ux, 0f, -w.uz, Dark);
+        Face(m, bx, y, bz, bx + ex, y, bz + ez, bx + ex, y1, bz + ez, bx, y1, bz, w.ux, 0f, w.uz, Dark);
+        if (detail < 2) return;
+        foreach (float s in new[] { -1f, 1f })
+        {
+            // the rod, from the roof's outer edge up to the wall: a flat bar seen from both sides
+            float x = w.sg.ax + w.ux * (u + s * (half - 0.12f)), z = w.sg.az + w.uz * (u + s * (half - 0.12f)), rise = d * 0.6f, k = 0.9f;
+            foreach (float n in new[] { -1f, 1f })
+                Face(m, x, y1 + rise, z, x + ex * k, y1, z + ez * k, x + ex * k, y1 + 0.05f, z + ez * k, x, y1 + rise + 0.05f, z, n * w.ux, 0f, n * w.uz, Dark);
+        }
+    }
+
+    static readonly TvColor Ceiling = TvColor.Hex("#d8cfbd");
     static readonly TvColor StepStone = TvColor.Hex("#a7a49d"), Dark = TvColor.Hex("#3b3f45");
 
     // A door in the middle of its bit of wall, with its step and what stands over it
@@ -266,8 +291,7 @@ public partial class TvWorldBuilder
             SignPanel(m, w, u, half, foot + ht + 0.2f, foot + ht + 0.47f, 0.03f, OldBoards[(own + o.look) % OldBoards.Length],
                       TvTownAtlas.NordicWords + (own * 3 + o.look) % (TvTownAtlas.Words - TvTownAtlas.NordicWords));
         }
-        if (school || flats || o.row)
-            WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - (school ? 2.2f : 1.1f), u + (school ? 2.2f : 1.1f), foot + ht + 0.12f, foot + ht + 0.28f, 0f, school ? 2.0f : 1.1f, Dark);
+        if (school || flats || o.row) EntranceRoof(m, w, u, school ? 2.2f : 1.1f, foot + ht + 0.12f, school ? 2.0f : 1.1f, detail);
         else if (detail == 2 && street && !Old && !hall)
             // a lamp over the door
             WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - 0.05f, u + 0.05f, foot + ht + 0.16f, foot + ht + 0.34f, 0.03f, 0.13f, TvColor.Hex("#2b2e30"));
