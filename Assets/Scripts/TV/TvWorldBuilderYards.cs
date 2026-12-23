@@ -152,6 +152,14 @@ public partial class TvWorldBuilder
         return b != WorldCell.Plot;
     }
 
+    // Inside the water's edge or on its brink, by the nearest corner of the ground
+    bool ByWater(float x, float z)
+    {
+        if (wLvl == null) return false;
+        int i = Math.Max(0, Math.Min(N - 1, (int)Math.Round(x + R))), j = Math.Max(0, Math.Min(N - 1, (int)Math.Round(z + R)));
+        return wLvl[j * N + i] > -0.8f;
+    }
+
     // On a street or path drawn as a line, or within gap of it
     bool OnPathLine(float x, float z, float gap)
     {
@@ -188,6 +196,9 @@ public partial class TvWorldBuilder
                 if (gardens != null && !gardens.Inside(input.centerE + mx + lx * 0.6f, input.centerN + mz + lz * 0.6f, WorldAreaKind.Garden)) continue;
                 if (Base(CellAt(mx + lx * 0.8f, mz + lz * 0.8f)) == WorldCell.Building) continue;
                 if (TownKeepOut(mx, mz, 0.6f)) continue;
+                // Nor out in the water, where a lake lies over the garden's corner (2026-12-24, Tranås 1654,2624: two metres of
+                // white fence alone in the pond)
+                if (ByWater(ax + ux * s0, az + uz * s0) || ByWater(ax + ux * s1, az + uz * s1) || ByWater(mx + lx * 0.5f, mz + lz * 0.5f)) continue;
                 // Nor across a street or path that goes on over the garden (2026-12-23, Ängaryd: a flower bed across one)
                 if (OnPathLine(mx, mz, 0.3f)) continue;
                 if (suburbPass && (ClearAt(mx, mz) < 0.4f || !input.suburbs.Has(input.centerE + mx, input.centerN + mz))) continue;
