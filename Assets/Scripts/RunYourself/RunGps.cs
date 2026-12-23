@@ -49,7 +49,7 @@ public partial class RunSession
         string[] tips =
         {
             "See what the runner you follow sees (G switches)",
-            "The runner's view on the left half, the live GPS map on the right half",
+            "The live GPS map on the left half, the runner's view on the right half",
             "Live GPS: everyone's dot and track on the map. Scroll to zoom, drag to move, click a dot to follow"
         };
         gpsButtons = new Button[3];
