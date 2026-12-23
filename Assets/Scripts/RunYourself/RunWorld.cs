@@ -1409,7 +1409,8 @@ public class RunWorld : MonoBehaviour
         else planParts = null;
         long t1 = perf.ElapsedTicks;
         while (finished.TryDequeue(out Done done)) uploading.Enqueue(done);
-        HandOver();
+        // (not on top of a heavy planning: the two together were a stutter of their own, 2026-12-23)
+        if (Loading || rebuilding || (t1 - t0) * 1000 < System.Diagnostics.Stopwatch.Frequency * 3) HandOver();
         long t2 = perf.ElapsedTicks;
         Reveal();
         DrawTrees();
@@ -2258,6 +2259,8 @@ public class RunWorld : MonoBehaviour
             else MakeBase(p, done);
             // Meshes made ahead that were not used after all (the runner moved on meanwhile)
             foreach (TvWorldView.MeshArrays a in done.arrays) { a.Release(); if (a.mesh != null) { Destroy(a.mesh); a.mesh = null; } }
+            // One piece put together a frame is enough while running
+            if (!Loading) break;
         }
     }
 

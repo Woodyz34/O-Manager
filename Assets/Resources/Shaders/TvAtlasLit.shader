@@ -145,6 +145,10 @@ Shader "O-Manager/TvAtlasLit"
                 float d = distance(root, _TvLodCenter.xy);
                 float going = _TvLod.z > 0.001 ? saturate((d - (_TvLod.z - _TvLod.w)) / max(_TvLod.w, 0.01)) : 0.0;
                 float coming = _TvLod.x > 0.001 ? saturate((d - (_TvLod.x - _TvLod.y)) / max(_TvLod.y, 0.01)) : 1.0;
+                // The coming level is whole before the going one starts to leave: the dots of the change then only show where
+                // the two outlines differ, not all over the tree (2026-12-23)
+                coming = saturate(coming * 2.0);
+                going = saturate(going * 2.0 - 1.0);
                 o.atlas.w = going > 0.0 ? -1.0 - going : coming;
                 if (_TvFarThin.w > 0.5 && d > _TvFarThin.x && going <= 0.0)
                 {
