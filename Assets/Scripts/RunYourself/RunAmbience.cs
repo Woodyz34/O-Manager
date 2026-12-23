@@ -49,6 +49,7 @@ public class RunAmbience : MonoBehaviour
     AudioSource stream;
     ResourceRequest streamRequest;
     float streamTarget, streamNow;
+    float menuFade = 1f;                // 0 = the Esc menu is open
 
     readonly List<Kind> kinds = new List<Kind>();
     Singer[] singers;
@@ -148,7 +149,9 @@ public class RunAmbience : MonoBehaviour
             nextLook = Time.unscaledTime + LookEvery;
             Look(ears.position);
         }
-        float gain = RunSettings.Gain(RunSettings.Sound.Nature);
+        // Quiet while the Esc menu or the 3D settings are open (2026-12-23, Anders: no birds chirping in the menu)
+        menuFade = Mathf.MoveTowards(menuFade, EscMenu.IsOpen || RunSettings.IsOpen ? 0f : 1f, Time.unscaledDeltaTime / 0.25f);
+        float gain = RunSettings.Gain(RunSettings.Sound.Nature) * menuFade;
         PlayStream(gain);
 
         if (Time.time >= nextSinger)
