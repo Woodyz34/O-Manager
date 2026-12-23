@@ -109,6 +109,7 @@ public class TvWorldInput
     public List<TvSolid> baseSolids;    // chunkDetail: the stones and trunks the piece itself has (nothing grows in them)
     public float undergrowthShare = 1f; // chunkDetail: how much undergrowth (the player's 3D quality)
     public TvTown town;                 // a sprint map in the run-yourself game mode: build it as a town (TvWorldBuilderTown.cs)
+    public TvSuburbs suburbs;           // a forest map in the run-yourself game mode: its built-up areas, or null (TvSuburbs.cs)
     public TvPassable passable;         // the town: the 2D race's grid; no house stands where it lets a runner through
     public bool townRich = true;        // chunkDetail in a town: the houses in full detail (not on the Low 3D quality)
     // A piece far from the runner (2026-11-25): only the cheap far copy of its trees is made. The full trees are by far
@@ -149,6 +150,8 @@ public class TvWorld
     public float[] ground;              // size * size heights, [j * size + i], i east and j north
     public bool[] paved;                // size * size: the corners drawn as asphalt or paving (null: none), for the runner's
                                         // feet: it runs and sounds on asphalt wherever asphalt is drawn (RunWorld.PavedAt)
+    public float[] lake;                // size * size: the lakes' surface at each corner (NaN: none; null: no lake here): a
+                                        // runner never steps out where it is deep (RunWorld.InLake)
     public readonly List<TvMesh> meshes = new List<TvMesh>();
     public readonly List<TvSolid> solids = new List<TvSolid>();
     // A town's people (RunYourself/RunPeople.cs animates them): x, z, yaw, kind, look, walk length for each
@@ -908,7 +911,7 @@ public partial class TvWorldBuilder
             }
             return;
         }
-        if (input.thingRecords && input.town != null) world.thingRecords = TvMesh.PooledFloats(true);
+        if (input.thingRecords && (input.town != null || input.suburbs != null)) world.thingRecords = TvMesh.PooledFloats(true);
         Ground();
         Waters();
         Stones();
@@ -918,6 +921,7 @@ public partial class TvWorldBuilder
         ForestHouses();
         if (input.town != null) TownStreets();
         else ForestBridges();
+        InSuburb(() => { Buildings(); TownStreets(); });
         Railways();
         Flags();
         int treeSolids = world.solids.Count;
@@ -931,11 +935,12 @@ public partial class TvWorldBuilder
         GatherSteps();
         CutSteps(groundMesh, false);
         CutSteps(waterMesh, true);
+        if (input.town != null && !input.snow && waterTop != null && Array.Exists(waterTop, v => !float.IsNaN(v))) world.lake = waterTop;
         if (pavedCorner != null) KeepTown();
         // The street on an underpass hall's roof (TvWorldBuilderHalls.RoofTop)
         Keep(hallRoofMesh);
         CutGroundEdges();
-        if (input.town == null) Keep(townBuiltMesh);
+        if (input.town == null && pavedCorner == null) KeepTown();
         BogOfCuts();
         Keep(groundMesh);
         Keep(GroundFar());
@@ -1184,6 +1189,7 @@ public partial class TvWorldBuilder
                 else if (!float.IsNaN(lake))
                 {
                     if (F[k] < lake + 0.15f) F[k] = lake + 0.15f;
+                    if (quayTop != null && quayTop[k] > F[k] && quayTop[k] < F[k] + (wLvl[k] > -1f ? 5f : 1.5f)) F[k] = quayTop[k];
                     // A natural bank (not a street's quay) eases down to the water over its last 2.5 m, soft and
                     // even, instead of a step (2026-11-25, Anders: "mjukt, härligt, gå ner till vattnet")
                     if (wLvl[k] > -2.5f && (quay == null || quay[k] < 0.05f) && Base(cell) != WorldCell.Paved && Base(cell) != WorldCell.Building
@@ -1191,6 +1197,12 @@ public partial class TvWorldBuilder
                     {
                         float near = lake + 0.15f;
                         F[k] = Math.Min(F[k], near + (F[k] - near) * Sm(0f, 2.5f, -wLvl[k]));
+                    }
+                    // (a park path right by the shore: only its outermost metre and a half slopes)
+                    else if (softShore != null && softShore[k] && wLvl[k] > -1.6f && Base(cell) != WorldCell.Building)
+                    {
+                        float near = lake + 0.15f;
+                        F[k] = Math.Min(F[k], near + (F[k] - near) * Sm(0f, 1.6f, -wLvl[k]));
                     }
                 }
                 // Pools in a marsh are hollows with water in them
@@ -1200,6 +1212,16 @@ public partial class TvWorldBuilder
         }
         // The town's bridges, tunnels and stairs; on a forest map its footbridges (TvBridges)
         TownHeights();
+        // The bank of a street raised over a tunnel never runs out into the water beside it (2026-12-23, Anders on Tranås by
+        // the north roundabout: "vatten höjs också typ"): the lake's bed stays under its surface
+        if (input.town != null && tunnelPlans != null && tunnelPlans.Count > 0)
+            for (int k = 0; k < F.Length; k++)
+            {
+                if (!(wLvl[k] > 0.01f) || float.IsNaN(lakeLevel[k]) || F[k] < lakeLevel[k] - 0.1f) continue;
+                float x = k % N - R, z = k / N - R;
+                if (OnTunnelWay(x, z) || !float.IsNaN(BridgeDeckAt(x, z)) || InTunnel(x, z, 0f) != null) continue;
+                F[k] = lakeLevel[k] - 0.15f - 0.3f * Math.Min(2f, wLvl[k]);
+            }
     }
 
     // One flat surface for a lake (2026-11-25, Anders: the water rose in an L-shaped bulge a metre or two out from a
@@ -1207,7 +1229,7 @@ public partial class TvWorldBuilder
     // map's own heights (no digging, no bridges) on the water cells within 12 m, a little lower: it changes only slowly along a river,
     // and every piece gets the same, as it comes from the map alone. NaN: no water near.
     float[] lakeLevel;
-    const float LakeDrop = 0.35f;       // the surface under the lowest map height of the water round about
+    public const float LakeDrop = 0.35f;       // the surface under the lowest map height of the water round about
 
     void LakeLevels()
     {
@@ -1930,12 +1952,19 @@ public partial class TvWorldBuilder
     // For every ground corner: the nearest edge line and the ground on its side, and the water's and paving's levels.
     // A stretch of line is used where its two sides (1.3 m off its middle) differ; a stretch with the same ground on
     // both sides (a step inside a square, a boundary the cells do not show) is left out.
+    bool[] softShore;                   // a town's corners whose nearest water's edge is a shore that slopes in, not a quay (null: no town)
+    bool[] noPaving;                    // corners of a paved strip too narrow to be a path between a soft shore and the grass (null: none)
+    float[] quayTop;                    // the street's height held out to its quay (NaN: no quay near), null: none
+
     void EdgeField()
     {
         int n = N * N;
         eDist = new float[n]; eLvl = new float[n]; eId = new int[n]; eCell = new byte[n];
         pDist = new float[n]; pLvl = new float[n]; wLvl = new float[n]; quay = new float[n];
         var wDist = new float[n];
+        quayTop = null;
+        noPaving = null;
+        softShore = input.town != null ? new bool[n] : null;
         for (int k = 0; k < n; k++) { eDist[k] = pDist[k] = wDist[k] = 99f; eId[k] = -1; }
         TvEdges edges = TvEdges.Of(layer);
         if (edges != null)
@@ -1963,6 +1992,19 @@ public partial class TvWorldBuilder
                     bool water = kl == WorldCell.Water || kr == WorldCell.Water, paved = kl == WorldCell.Paved || kr == WorldCell.Paved;
                     float wSide = kl == WorldCell.Water ? 1f : -1f, pSide = kl == WorldCell.Paved ? 1f : -1f;
                     int id = li;
+                    bool soft = water && input.town != null && !QuayAlong(mx, mz, nx, nz, wSide, true);
+                    if (soft && Base(SideCell(mx - nx * wSide * 1.3f, mz - nz * wSide * 1.3f)) == WorldCell.Paved)
+                    {
+                        // (a strip of paving a cell wide along the water: jagged leavings of it beside the shore's grass, 2026-12-23)
+                        int inland = Base(SideCell(mx - nx * wSide * 3.4f, mz - nz * wSide * 3.4f));
+                        if (inland != WorldCell.Paved && inland != WorldCell.Building && inland != WorldCell.Water)
+                            ForNear(ax, az, bx, bz, 3.4f, (k, d, qx, qz) =>
+                            {
+                                if (((k % N - R - qx) * nx + (k / N - R - qz) * nz) * wSide > 0f) return;
+                                if (noPaving == null) noPaving = new bool[n];
+                                noPaving[k] = true;
+                            });
+                    }
                     ForNear(ax, az, bx, bz, EdgeReach, (k, d, qx, qz) =>
                     {
                         float vx = k % N - R, vz = k / N - R;
@@ -1972,7 +2014,7 @@ public partial class TvWorldBuilder
                         {
                             eDist[k] = d; eLvl[k] = side * dd; eId[k] = id; eCell[k] = side > 0f ? left : right;
                         }
-                        if (water && d < wDist[k]) { wDist[k] = d; wLvl[k] = side * wSide * dd; }
+                        if (water && d < wDist[k]) { wDist[k] = d; wLvl[k] = side * wSide * dd; if (softShore != null) softShore[k] = soft; }
                         if (paved && d < pDist[k]) { pDist[k] = d; pLvl[k] = side * pSide * dd; }
                     });
                 }
@@ -2004,15 +2046,28 @@ public partial class TvWorldBuilder
                     float wSide = wl ? 1f : -1f;
                     // Deep water only by a street's quay wall; by a wall or barrier along grass the shore shelves
                     // gently (2026-11-25, Anders: the grass by the water fell in 1 m jagged teeth)
-                    bool street = Base(SideCell(mx - nx * wSide * 1.6f, mz - nz * wSide * 1.6f)) == WorldCell.Paved;
+                    bool street = QuayAlong(mx, mz, nx, nz, wSide, line.kind == WorldLineKind.Barrier);
                     ForNear(ax, az, bx, bz, 4f, (k, d, qx, qz) =>
                     {
                         float vx = k % N - R, vz = k / N - R;
                         float side = (vx - qx) * nx + (vz - qz) * nz >= 0f ? 1f : -1f;
                         // Its water side only where the map has water: a fence running on past the water's end (at a
                         // bridge's ends) made blue sunken boxes on the land beside it (2026-11-25, Anders)
-                        bool dry = side * wSide > 0f && KindWeight(vx, vz, WorldCell.Water) < 0.25f;
-                        if (!dry && d < EdgeReach && d < wDist[k]) { wDist[k] = d; wLvl[k] = side * wSide * Math.Max(d, 0.02f); }
+                        // (by a street's quay the map may have a metre of land outside its fence: no land there, if there is water
+                        // straight out from it; it hung down from the street as grey flaps, 2026-12-23)
+                        bool dry = side * wSide > 0f && KindWeight(vx, vz, WorldCell.Water) < 0.25f
+                                   && !(street && Base(SideCell(qx + nx * wSide * 1.6f, qz + nz * wSide * 1.6f)) == WorldCell.Water);
+                        // (the street right up to its fence is street, though the map's bank line lies a little inside it)
+                        if (street && side * wSide < 0f && d < 2f && wLvl[k] > 0f && Math.Abs((vx - qx) * nx + (vz - qz) * nz) > d * 0.98f) { wDist[k] = Math.Min(wDist[k], d); wLvl[k] = -Math.Max(d, 0.02f); softShore[k] = false; }
+                        else if (!dry && d < EdgeReach && d < wDist[k]) { wDist[k] = d; wLvl[k] = side * wSide * Math.Max(d, 0.02f); softShore[k] = !street; }
+                        // The street stays level out to its quay: the map's heights fall towards the water already on its last
+                        // metres (2026-12-23, Anders: "helt platta"); held at the height 3 m in from the edge
+                        if (street && side * wSide < 0f && d < 3f && Base(SideCell(qx - nx * wSide * 3f, qz - nz * wSide * 3f)) == WorldCell.Paved)
+                        {
+                            float held = Plain(qx - nx * wSide * 3f, qz - nz * wSide * 3f);
+                            if (quayTop == null) { quayTop = new float[n]; for (int m = 0; m < n; m++) quayTop[m] = float.NaN; }
+                            if (!(quayTop[k] >= held)) quayTop[k] = held;
+                        }
                         // The water by a quay wall is deep: its surface lies well below the street
                         if (side * wSide > 0f && street) quay[k] = Math.Max(quay[k], 1f - Sm(2.5f, 4f, d));
                     });
@@ -2023,6 +2078,9 @@ public partial class TvWorldBuilder
         {
             float x = k % N - R, z = k / N - R;
             if (wDist[k] >= EdgeReach) wLvl[k] = (KindWeight(x, z, WorldCell.Water) - 0.5f) * 2.5f;
+            // (past the end of a bank line, or round a sharp bend of it, its side says nothing: no water in the middle of the
+            // land there; a lone sunk corner stood as a wedge of earth before a quay, 2026-12-23)
+            else if (input.town != null && wLvl[k] > 0.3f && KindWeight(x, z, WorldCell.Water) < 0.1f) wLvl[k] = -wLvl[k];
             if (BridgeWater(x, z)) wLvl[k] = Math.Max(wLvl[k], 1f);
         }
     }
@@ -2210,6 +2268,9 @@ public partial class TvWorldBuilder
                     if (roadLevel != null && roadLevel[k] >= 0f) level = Math.Max(level, roadLevel[k]);
                     // (under a bridge: paved only where its sides are)
                     if (underDeck) level = Base(cell) == WorldCell.Paved ? Math.Max(level, 0.3f) : Math.Min(level, -0.3f);
+                    // (a path right by a soft shore ends in a strip of grass and earth a metre wide, not in the water)
+                    if (softShore != null && softShore[k] && wLvl[k] > -EdgeReach && wLvl[k] < 0f && !underDeck && kind != WorldCell.Building) level = Math.Min(level, -wLvl[k] - 1.1f);
+                    if (noPaving != null && noPaving[k] && !underDeck && kind != WorldCell.Building) level = Math.Min(level, -0.5f);
                     paveLevel[k] = level;
                     if (level >= 0f && !pavedCorner[k])
                     {
@@ -2270,6 +2331,9 @@ public partial class TvWorldBuilder
                 // (2026-11-23, Anders on the Tranås bridge)
                 float gy = F[k];
                 if (UnderBridgeDeck(x, z) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = float.IsNaN(lakeLevel[k]) ? gy - 1.6f : Math.Min(gy - 1.6f, lakeLevel[k] - 0.6f);
+                // (its last metre and a half too where that is over the water: the bed there stood up beside the deck as a
+                // pointed wedge, 2026-12-23, Anders on Tranås by 1588,2099: "någon spetsig formation som stack upp")
+                else if (wLvl[k] > 0f && !float.IsNaN(lakeLevel[k]) && gy > lakeLevel[k] && !float.IsNaN(BridgeDeckAt(x, z)) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = lakeLevel[k] - 0.4f;
                 groundMesh.Vertex(x, gy, z, nx / nl, 1f / nl, nz / nl, c);
                 if (groundMesh.ranks != null) groundMesh.ranks[groundMesh.ranks.Count - 1] = hard ? 1f : 1f - BogShare(k, cell);
             }
@@ -3414,6 +3478,8 @@ public partial class TvWorldBuilder
             {
                 int k = j * cells + i;
                 bool building = Base(layer.At(input.centerE + CellX(i), input.centerN + CellZ(j))) == WorldCell.Building;
+                // A forest map's built-up areas get the towns' houses, in a round of their own (InSuburb)
+                if (building && input.suburbs != null && input.suburbs.Has(input.centerE + CellX(i), input.centerN + CellZ(j)) != suburbPass) building = false;
                 // A tunnel through a house that the map draws over the house as its own area (2026-12-17, Anders on the
                 // ML test map: grey and white stripes over a tunnel, inside the house's outline, are still the house,
                 // with the tunnel under it; the street was on top, and runners ran over it): the house over the passage
@@ -3591,6 +3657,7 @@ public partial class TvWorldBuilder
             if (a.kind != WorldAreaKind.House || a.hole || a.xy == null || a.xy.Length < 6) continue;
             float cxE = (a.minE + a.maxE) * 0.5f, cxN = (a.minN + a.maxN) * 0.5f;
             if (Math.Abs(cxE - input.centerE) > R + 60f || Math.Abs(cxN - input.centerN) > R + 60f) continue;
+            if (input.suburbs != null && input.suburbs.Has(cxE, cxN)) continue;     // a town's house there (InSuburb)
             float[] xy = a.xy;
             int n = xy.Length / 2;
             // The smallest rectangle round the outline: one of its sides lies along a side of the outline
@@ -4128,8 +4195,8 @@ public partial class TvWorldBuilder
                 if (marsh && NearPool(x, z) && TvRandom.Patches((x + ox) * 0.06f + 71f, (z + oz) * 0.06f + 45f) > 0.5f) shape = r < 0.7f ? One(flora.reedSet) : One(flora.sedgeSet);
                 else if (marsh) shape = damp < 0.55f ? (r < 0.6f ? One(flora.sedgeSet) : r < 0.85f ? tuftSedge : One(flora.grassSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.55f ? One(flora.bogSet) : r < 0.75f ? One(flora.crowSet) : tuftSedge;
                 else shape = r < 0.07f ? tuftFlowers : r < 0.073f && kind != WorldCell.Plot ? tuftJuniper : r < 0.55f ? One(flora.turfSet) : r < 0.88f ? One(flora.meadowSet) : One(flora.grassSet);
-                // A town's lawns: short grass
-                if (input.town != null && open && !marsh) { if (shape != tuftFlowers) shape = One(flora.turfSet); high *= 0.6f; }
+                // A town's lawns: short grass (a forest map's built-up areas too)
+                if (open && !marsh && (input.town != null || input.suburbs != null && input.suburbs.Has(input.centerE + x, input.centerN + z))) { if (shape != tuftFlowers) shape = One(flora.turfSet); high *= 0.6f; }
                 s = Rr(0.75f, 1.35f);
                 tint = Rr(0.8f, 1.1f);
                 if (shape == tuftJuniper) { s = Rr(0.6f, 1.3f); tint = Rr(0.8f, 1f); }

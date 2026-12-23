@@ -416,6 +416,15 @@ public class RunWorld : MonoBehaviour
             pavedMaterial.renderQueue = TvWorldView.AfterPlants;
             pavedMaterial.SetTexture("_DetailTex", RunPeople.Asphalt());
             pavedMaterial.SetFloat("_Detail", 0.75f);
+            if (data.suburbs != null)
+            {
+                // Its built-up areas as a sprint town: pavements along the houses, and people (2026-12-23). No manhole covers
+                // out on the forest roads (_Paving over 1.1)
+                TvWorldView.TownPaving(pavedMaterial, false);
+                pavedMaterial.SetFloat("_Paving", 1.25f);
+                people = gameObject.AddComponent<RunPeople>();
+                people.Init(look.shadows > 0);
+            }
         }
         // The houses' own shader, in towns and for the cottages of the forest (2026-12-23); no relief and no rooms behind the
         // panes on Low
@@ -492,7 +501,7 @@ public class RunWorld : MonoBehaviour
         tufts?.Destroy();
         tufts = RunTufts.Create(quality, atlasMaterial);
         things?.Destroy();
-        things = data.town != null ? RunThings.Create(atlasMaterial, look.shadows > 0) : null;
+        things = data.town != null || data.suburbs != null ? RunThings.Create(atlasMaterial, look.shadows > 0) : null;
         if (trees != null)
         {
             // The finest trees only right round the runner; shadows only as far as they are drawn (RunTrees)
@@ -795,6 +804,20 @@ public class RunWorld : MonoBehaviour
         int i = (int)Math.Round(e - p.ce) + r, j = (int)Math.Round(n - p.cn) + r;
         if (i < 0 || j < 0 || i >= size || j >= size) return false;
         return p.world.paved[j * size + i];
+    }
+
+    // Out in a town's lake, where the ground lies well under its surface (TvWorld.lake). Beside a bridge the 2D grid's 2 m
+    // cells are open a little way out from the deck, and a runner stood in the water there (2026-12-23, Anders)
+    public bool InLake(double e, double n)
+    {
+        int ix = (int)Math.Floor((e - anchorE) / PieceSize), iz = (int)Math.Floor((n - anchorN) / PieceSize);
+        if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null || p.world.lake == null) return false;
+        float x = (float)(e - p.ce), z = (float)(n - p.cn);
+        int size = p.world.size, r = (int)p.world.radius;
+        int i = (int)Math.Round(x) + r, j = (int)Math.Round(z) + r;
+        if (i < 0 || j < 0 || i >= size || j >= size) return false;
+        float top = p.world.lake[j * size + i];
+        return !float.IsNaN(top) && p.world.HeightAt(x, z) < top - 0.3f && !Tunnel(e, n).inside;
     }
 
     // The height of the ground on a level: over a tunnel (upper), the top of its roof, where the road goes over
@@ -1555,7 +1578,7 @@ public class RunWorld : MonoBehaviour
         if (p.dist < HideFrom || p.world == null) return false;
         // The eyes, a little high (the head bobs, the runner jumps)
         float eye = HillY(playerE, playerN) + 2.8f;
-        float top = p.maxY + (data.town != null ? 45f : 32f);
+        float top = p.maxY + (data.town != null || data.suburbs != null ? 45f : 32f);
         for (int a = -1; a <= 1; a++)
         {
             for (int b = -1; b <= 1; b++)
@@ -1718,6 +1741,7 @@ public class RunWorld : MonoBehaviour
             baseHeight = baseHeight,
             seed = 1,
             town = data.town,
+            suburbs = data.suburbs,
             passable = passable,
             // The houses in full detail only on the High and Ultra 3D qualities; the others draw the leaner ones close by too
             townRich = quality >= (int)RunSettings.Quality.High,

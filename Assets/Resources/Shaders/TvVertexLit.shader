@@ -188,7 +188,7 @@ Shader "O-Manager/TvVertexLit"
                     float inner = TvBetween(q.x, -half_.x + 0.05, half_.x - 0.05, w) * TvBetween(q.y, -half_.y + 0.05, half_.y - 0.05, w);
                     road *= 1.0 - inside * (0.16 * frac(h3 * 13.0) + 0.05) - (inside - inner) * 0.28;
                 }
-                else if (h2 > 0.72)
+                else if (h2 > 0.72 && (_Paving < 1.1 || house < 7.9))
                 {
                     float2 a2 = at - (float2(TvHash(float3(cell, 3.0)), TvHash(float3(cell, 13.0))) - 0.5) * 4.0;
                     float r = length(a2);

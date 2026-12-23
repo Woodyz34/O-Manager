@@ -76,10 +76,13 @@ public static class RunGround
                     }
                 }
                 if (town != null) detailed = town;
+                // The streets between two waters level from bank to bank, the lakes flat (not kept with the map: quick to make)
+                TvHeights streets = detailed;
+                detailed = await Task.Run(() => RunCauseways.Apply(streets, plain.layer, plain.town, m => Debug.Log("RunGround: " + m)));
             }
             catch (Exception e) { Debug.LogWarning("RunGround: town ground: " + e); }
         }
-        TvWorldData.Data result = new TvWorldData.Data { mapId = plain.mapId, layer = plain.layer, heights = detailed, look = plain.look, speeds = plain.speeds, town = plain.town };
+        TvWorldData.Data result = new TvWorldData.Data { mapId = plain.mapId, layer = plain.layer, heights = detailed, look = plain.look, speeds = plain.speeds, town = plain.town, suburbs = plain.suburbs };
         kept = result;
         keptKey = key;
         return result;
@@ -112,7 +115,7 @@ public static class RunGround
         float mean = (float)(sum / source.h.Length);
         TvHeights higher = new TvHeights { cell = source.cell, minx = source.minx, miny = source.miny, rows = source.rows, cols = source.cols, h = new float[source.h.Length] };
         for (int i = 0; i < source.h.Length; i++) higher.h[i] = mean + (source.h[i] - mean) * scale;
-        return new TvWorldData.Data { mapId = data.mapId, layer = data.layer, heights = higher, look = data.look, speeds = data.speeds, town = data.town };
+        return new TvWorldData.Data { mapId = data.mapId, layer = data.layer, heights = higher, look = data.look, speeds = data.speeds, town = data.town, suburbs = data.suburbs };
     }
 
     static string Safe(string name)
