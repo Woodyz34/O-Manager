@@ -14,25 +14,30 @@ Ice (2026-12-18): ice_crack_*, ice_groan_*, ice_break_1, ice_splash_*, ice_water
 (GLASBrk glass breaks, WOODFric creaks, WOODImpt wood drop, WATRBubl bubbles, WATRLap lapping; pitched, filtered and
 mixed) with cracks, "pew" ice chirps and splashes made in code. The boo_* voices are the user's own recording.
 
-## Ambience, calls, mud and water (2026-12-22)
+## Birds, owls, stream, water and bog (2026-12-23)
 
-All are real recordings, shortened, filtered from rumble and levelled by `Docs/run_ambience.py`. "PD" = the recordist marked it
-public domain. aporee = Radio Aporee sound map, `https://archive.org/details/aporee_<number>`.
+All are real recordings, shortened, filtered from rumble and hiss and levelled by `Docs/run_ambience.py`. "PD" = the recordist
+marked it public domain. aporee = Radio Aporee sound map, `https://archive.org/details/aporee_<number>`.
 
 | File | Recording | By | Licence |
 | --- | --- | --- | --- |
-| amb_birds | Spring birds in a Swedish forest, Rölö, aporee_58546_67176 | Øivind Weingaarde | PD |
-| amb_forest | Conifer forest, trees in the wind, Ulflingen (Luxembourg), aporee_14433_16800 | Frank Schulte | PD |
-| amb_town | Vikingsbergsparken, Helsingborg, aporee_63000_72467 | nielsen.jesp | PD |
-| amb_town_night | Evening street, Karl X Gustavs gata, Helsingborg, aporee_62974_72441 | nielsen.jesp | PD |
 | amb_stream | "stream2.wav", small stream in the woods, https://freesound.org/s/333987/ | gluckose | CC0 |
-| bird_1, bird_2 | Wood warbler (grönsångare), Giruliai forest, Lithuania, aporee_49373_56277 | Kristijonas Lučinskas | PD |
-| bird_3 - bird_5 | Blackcap (svarthätta), Vogelsang, Germany, aporee_68236_79004 | Peter Cusack | PD |
-| owl_1 - owl_3 | Tawny owl (kattuggla), Colombier, France, aporee_43984_50047 | jeff42 | PD |
-| squelch_1 - squelch_4 | "Wet mud Shoes", aporee_15132_17655 | Andreas Usenbenz | PD |
-| woodpecker_1 | Great spotted woodpecker, https://freesound.org/s/66955/ | Benboncan | CC BY 4.0 |
-| splash_1 - splash_4 | "Water slosh spashing", https://freesound.org/s/20432/, 20434, 20437 | AGFX | CC BY 4.0 |
-| dog_1 | "Barking_Dog_2.wav", https://freesound.org/s/328730/ | ivolipa | CC0 |
+| bird_blackbird | Blackbird (koltrast), aporee_27735_31967 | Vlatko Blažek | CC BY 3.0 |
+| bird_blackcap | Blackcap (svarthätta), Vogelsang, Germany, aporee_68236_79004 | Peter Cusack | PD |
+| bird_chaffinch | Chaffinch (bofink), aporee_35990_41274 | Vincent Duseigne | CC BY 3.0 |
+| bird_cuckoo_1, _2 | Cuckoo (gök), aporee_44137_50206 | rubicana | PD |
+| bird_cuckoo_3 | Cuckoo (gök), aporee_13560_15816 | Peter Cusack | PD |
+| bird_robin | Robin (rödhake), aporee_45005_51135 | Yponomeutaneko | PD |
+| bird_songthrush | Song thrush (taltrast), aporee_54486_62318 | Tomáš Šenkyřík | PD |
+| bird_willowwarbler | Willow warbler (lövsångare), aporee_27850_32096 | Peter Cusack | PD |
+| bird_woodpecker | Great spotted woodpecker (hackspett), https://freesound.org/s/66955/ | Benboncan | CC BY 4.0 |
+| bird_woodwarbler | Wood warbler (grönsångare), Giruliai forest, Lithuania, aporee_49373_56277 | Kristijonas Lučinskas | PD |
+| bird_wren | Wren (gärdsmyg), aporee_27784_32017 | TonyW | PD |
+| owl_male | Tawny owl (kattuggla), male, Colombier, France, aporee_43984_50047 | jeff42 | PD |
+| owl_female | Tawny owl (kattuggla), female, aporee_52802_60322 | david.j.pitt | PD |
+| splash | Wading in water, aporee_43750_49804 | Kay Westhues, Angel Soto | PD |
+| squelch_1 - squelch_6 | Walk on a bog, Glasson Moss, aporee_17617_20495 | Justin Bennett | CC BY 3.0 |
+| squelch_7 - squelch_9 | "Wet mud Shoes", aporee_15132_17655 | Andreas Usenbenz | PD |
 
-amb_stream was taken from github.com/rafaelmardojai/blanket, and the woodpecker, splashes and dog from
-github.com/AntumMT/mod-sounds, which carry the same recordings.
+amb_stream was taken from github.com/rafaelmardojai/blanket, and the woodpecker from github.com/AntumMT/mod-sounds, which
+carry the same recordings.
