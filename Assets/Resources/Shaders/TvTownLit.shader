@@ -203,6 +203,43 @@ Shader "O-Manager/TvTownLit"
             bool door = style > 9.5 && style < 14.5;
             float fw = max(length(dpx), length(dpy));
 
+            // ---- The wall's window or door: its measures, and where in it the pixel is ----
+            float4 a = float4(1.05, 1.65, 0.85, 0.13), b = float4(0.11, 2.0, 3.0, 0.045);
+            float2 id = floor(at), p = float2(0, 0);
+            float W = 0.0, Hh = 0.0, wx = 1.0, wy = 1.0;
+            bool within = false;                 // well inside the opening: nothing of the wall itself is seen
+            bool beside = true;                  // the wall away from it: nothing of the window is seen
+            if (style > -0.5)
+            {
+                // The window's size and make by its style: width, height, sill over the storey's floor, how deep it sits;
+                // the band round it, panes across, panes up, width of the bars
+                // (0 town house: as above)
+                if (style > 0.5) { a = float4(1.0, 1.25, 0.90, 0.07); b = float4(0.12, 2.0, 3.0, 0.035); }     // 1 wooden villa
+                if (style > 1.5) { a = float4(1.55, 1.35, 0.90, 0.11); b = float4(0.0, 1.5, 1.0, 0.055); }     // 2 flats
+                if (style > 2.5) { a = float4(2.55, 1.70, 0.85, 0.12); b = float4(0.0, 4.0, 1.0, 0.05); }      // 3 school, office
+                if (style > 3.5) { a = float4(3.0, 1.10, 3.4, 0.10); b = float4(0.0, 5.0, 1.0, 0.05); }        // 4 hall, high up
+                if (style > 4.5) { a = float4(0.85, 1.35, 0.80, 0.20); b = float4(0.15, 2.0, 3.0, 0.04); }     // 5 old stone town
+                if (style > 5.5) { a = float4(2.6, 2.30, 0.40, 0.16); b = float4(0.10, 2.0, 1.4, 0.06); }      // 6 shop
+                if (style > 6.5) { a = float4(1.0, 1.95, 0.75, 0.15); b = float4(0.13, 2.0, 4.0, 0.04); }      // 7 tall, arched
+                if (style > 7.5) { a = float4(2.1, 2.10, 0.12, 0.10); b = float4(0.0, 3.0, 1.0, 0.06); }       // 8 onto a balcony
+                if (style > 8.5) { a = float4(1.1, 1.05, 1.0, 0.08); b = float4(0.10, 2.0, 1.0, 0.045); }      // 9 small home
+                if (style > 14.5) { a = float4(0.95, 2.15, 0.04, 0.20); b = float4(0.15, 2.0, 3.0, 0.045); }   // 15 old, a glass door onto a small balcony
+                W = min(a.x, size.x - 0.35); Hh = a.y;
+                if (door)
+                {
+                    id = float2(0, 0);
+                    p = float2((at.x - 0.5) * size.x, at.y * size.y);
+                    W = size.x - 0.24; Hh = size.y - 0.12;
+                    b.x = 0.12;
+                    a.w = 0.14;
+                }
+                else p = float2((at.x - id.x - 0.5) * size.x, (at.y - id.y) * size.y - a.z);
+                wx = max(length(float2(dax.x, day.x)) * size.x, 1e-4); wy = max(length(float2(dax.y, day.y)) * size.y, 1e-4);
+                // (an arch's head is up to 0.22 m lower at its sides)
+                within = abs(p.x) < W * 0.5 - wx && p.y > wy && p.y < Hh - wy - (style > 6.5 && style < 7.5 ? 0.22 : 0.0);
+                beside = abs(p.x) > W * 0.5 + b.x + 0.08 + wx || p.y < -1.11 - wy || p.y > Hh + b.x * 1.25 + wy;
+            }
+
             UNITY_BRANCH
             if (code > 15.5 && code < 16.5)
             {
@@ -285,7 +322,7 @@ Shader "O-Manager/TvTownLit"
                 c = lerp(c, paint, ink);
                 extra += paint * ink * _TvNight * 0.10;
             }
-            else if (code > -0.5 && !door)
+            else if (code > -0.5 && !door && !within)
             {
                 half4 tex = TvTile(mat, uv, duvx, duvy);
                 // concrete and roofing felt have no courses: a second look at another size, by patches, so
@@ -316,7 +353,7 @@ Shader "O-Manager/TvTownLit"
             }
 
             UNITY_BRANCH
-            if (style > -0.5)
+            if (!beside)
             {
                 // ---- The frame's own directions: t along the wall, up, and into the wall ----
                 float3 fn = normalize(IN.worldNormal);
@@ -332,32 +369,6 @@ Shader "O-Manager/TvTownLit"
                 float3 trim = trimId < 1.5 ? float3(0.80, 0.79, 0.75) : trimId < 2.5 ? float3(0.60, 0.55, 0.43) : trimId < 3.5 ? float3(0.055, 0.060, 0.065)
                             : trimId < 4.5 ? float3(0.045, 0.12, 0.085) : trimId < 5.5 ? float3(0.12, 0.052, 0.026) : trimId < 6.5 ? float3(0.065, 0.13, 0.20) : float3(0.25, 0.045, 0.035);
 
-                // The window's size and make by its style: width, height, sill over the storey's floor, how deep it sits;
-                // the band round it, panes across, panes up, width of the bars
-                float4 a = float4(1.05, 1.65, 0.85, 0.13), b = float4(0.11, 2.0, 3.0, 0.045);       // 0 town house
-                if (style > 0.5) { a = float4(1.0, 1.25, 0.90, 0.07); b = float4(0.12, 2.0, 3.0, 0.035); }     // 1 wooden villa
-                if (style > 1.5) { a = float4(1.55, 1.35, 0.90, 0.11); b = float4(0.0, 1.5, 1.0, 0.055); }     // 2 flats
-                if (style > 2.5) { a = float4(2.55, 1.70, 0.85, 0.12); b = float4(0.0, 4.0, 1.0, 0.05); }      // 3 school, office
-                if (style > 3.5) { a = float4(3.0, 1.10, 3.4, 0.10); b = float4(0.0, 5.0, 1.0, 0.05); }        // 4 hall, high up
-                if (style > 4.5) { a = float4(0.85, 1.35, 0.80, 0.20); b = float4(0.15, 2.0, 3.0, 0.04); }     // 5 old stone town
-                if (style > 5.5) { a = float4(2.6, 2.30, 0.40, 0.16); b = float4(0.10, 2.0, 1.4, 0.06); }      // 6 shop
-                if (style > 6.5) { a = float4(1.0, 1.95, 0.75, 0.15); b = float4(0.13, 2.0, 4.0, 0.04); }      // 7 tall, arched
-                if (style > 7.5) { a = float4(2.1, 2.10, 0.12, 0.10); b = float4(0.0, 3.0, 1.0, 0.06); }       // 8 onto a balcony
-                if (style > 8.5) { a = float4(1.1, 1.05, 1.0, 0.08); b = float4(0.10, 2.0, 1.0, 0.045); }      // 9 small home
-                if (style > 14.5) { a = float4(0.95, 2.15, 0.04, 0.20); b = float4(0.15, 2.0, 3.0, 0.045); }   // 15 old, a glass door onto a small balcony
-                float2 id = floor(at);
-                float2 p;
-                float W = min(a.x, size.x - 0.35), Hh = a.y;
-                if (door)
-                {
-                    id = float2(0, 0);
-                    p = float2((at.x - 0.5) * size.x, at.y * size.y);
-                    W = size.x - 0.24; Hh = size.y - 0.12;
-                    b.x = 0.12;
-                    a.w = 0.14;
-                }
-                else p = float2((at.x - id.x - 0.5) * size.x, (at.y - id.y) * size.y - a.z);
-                float wx = max(length(float2(dax.x, day.x)) * size.x, 1e-4), wy = max(length(float2(dax.y, day.y)) * size.y, 1e-4);
                 float r1h = TvHash(float3(id, seed + 1.0)), r2h = TvHash(float3(id.yx + 7.0, seed + 3.0)), r3h = TvHash(float3(id + 19.0, seed + 5.0));
 
                 // A segment arch over the tall windows: the head lower towards the sides
