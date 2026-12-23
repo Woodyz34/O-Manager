@@ -400,9 +400,9 @@ public partial class TvWorldBuilder
         float first = -R + 3f, last = R - 3f, firstX = first, firstZ = first;
         if (chunk)
         {
-            firstX = (float)Math.Ceiling((-R + ox) / Step) * Step - ox;
-            firstZ = (float)Math.Ceiling((-R + oz) / Step) * Step - oz;
-            last = R;
+            firstX = FirstCell(ox, Step);
+            firstZ = FirstCell(oz, Step);
+            last = R - CellEdge;
         }
         for (float gz = firstZ; gz < last; gz += Step)
             for (float gx = firstX; gx < last; gx += Step)
@@ -467,9 +467,9 @@ public partial class TvWorldBuilder
         float first = -R + 2f, last = R - 2f, firstX = first, firstZ = first;
         if (chunk)
         {
-            firstX = (float)Math.Ceiling((-R + ox) / Step) * Step - ox;
-            firstZ = (float)Math.Ceiling((-R + oz) / Step) * Step - oz;
-            last = R;
+            firstX = FirstCell(ox, Step);
+            firstZ = FirstCell(oz, Step);
+            last = R - CellEdge;
         }
         var g = new TvShapeBuilder(random);
         float Height(float x, float z) => H(x, z);
@@ -756,7 +756,7 @@ public partial class TvWorldBuilder
             Set(f.meadowSet, 0.72f, 0.42f, (k, r, h) => TvUndergrowth.Grass(555 + k, full, r, h, 45, 0.005f, 1f, 0.3f, 0.8f, "#56702a", "#93ab4c", new[] { "#a8946a", "#cfae32", "#8a5a94" }, 0.25f, 0.014f, 80, White));
             Set(f.turfSet, 0.7f, 0.22f, (k, r, h) => TvUndergrowth.Grass(565 + k, full, r, h, 30, 0.005f, 1f, 0.4f, 1f, "#546b2a", "#8ba046", null, 0f, 0f, 105, Tint(0.92f, 0.96f, 0.9f)));
             for (int k = 0; k < f.lawnSet.Length; k++) close[f.lawnSet[k]] = LawnPatch(k, full, 0.72f, full ? 230 : 190, full ? 110 : 60);
-            Set(f.fernSet, 0.72f, 0.5f, (k, r, h) => TvUndergrowth.Fern(581 + k, full, k == 0 ? 9 : 10, k == 0 ? 0.8f : 0.65f, 0.17f, 0.95f, 0f, "#3f6a24", "#7ba33e"));
+            Set(f.fernSet, 0.72f, 0.5f, (k, r, h) => TvUndergrowth.Fern(581 + k, full, k == 0 ? 9 : 10, k == 0 ? 0.8f : 0.65f, k == 0 ? 0.24f : 0.2f, 0.95f, 0f, "#3f6a24"));
             Set(f.herbSet, 0.56f, 0.1f, (k, r, h) => TvUndergrowth.Herbs(591 + k, full, r, h, 60, 36, 0.024f, "#4c7a26", "#83aa46"));
             Set(f.mossSet, 0.56f, 0.05f, (k, r, h) => TvUndergrowth.Moss(595 + k, full, r, h, k % 3 == 2 ? 2 : 0, 130, 60));
             Set(f.sedgeSet, 0.7f, 0.52f, (k, r, h) => TvUndergrowth.Grass(601 + k, full, r, h, 45, 0.005f, 1f, 0.2f, 0.55f, "#5c6a2e", "#a09a52", new[] { "#d8d5c8", "#5a4630" }, 0.25f, 0.02f, 75, Tint(1f, 0.9f, 0.72f)));
@@ -764,7 +764,7 @@ public partial class TvWorldBuilder
             Set(f.raspberrySet, 0.75f, 0.9f, (k, r, h) => TvUndergrowth.Bush(621 + k, full, r, h, Ras, 120, 0.29f, 0.75f, 0.05f, Tint(0.8f, 0.8f, 0.72f), "#7a6040", 18, 0.045f, "#3c5a26", "#66823c", "#b03038", 0.011f));
             Set(f.reedSet, 0.75f, 1.7f, (k, r, h) => TvUndergrowth.Grass(631 + k, full, r, h, 95, 0.014f, 1f, 0.14f, 0.35f, "#6a7434", "#a5a860", new[] { "#5e4636" }, 0.15f, 0.05f, 30, Tint(1f, 0.93f, 0.75f)));
             Set(f.horsetailSet, 0.55f, 0.38f, (k, r, h) => TvUndergrowth.Horsetail(641 + k, full, r, h, 38, "#54782c", "#93b254"));
-            Set(f.brackenSet, 0.8f, 0.8f, (k, r, h) => TvUndergrowth.Fern(651 + k, full, 8, k == 0 ? 0.75f : 0.65f, 0.3f, 0.3f, 0.55f, "#4a7226", "#8cab45"));
+            Set(f.brackenSet, 0.8f, 0.8f, (k, r, h) => TvUndergrowth.Fern(651 + k, full, 8, k == 0 ? 0.75f : 0.65f, k == 0 ? 0.36f : 0.31f, 0.4f, 0.55f, "#4a7226"));
             for (int k = 0; k < f.lichens.Length; k++)
                 close[f.lichens[k]] = TvUndergrowth.Lichen(691 + k, full, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3], (int)LichenSizes[k][3]);
             for (int k = 0; k < f.mossPads.Length; k++) close[f.mossPads[k]] = TvUndergrowth.Moss(671 + k, full, 0.19f, 0.03f, k == 2 ? 1 : 0, 24, 14);
