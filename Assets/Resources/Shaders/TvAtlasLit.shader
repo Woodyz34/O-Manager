@@ -49,7 +49,13 @@ Shader "O-Manager/TvAtlasLit"
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
         #include "TvNoise.cginc"
+        // Set where the pixel is cut away (between the leaves, faded out): nothing more is worked out for it. In a forest two of
+        // three pixels the trees and plants are drawn over are such ones (2026-12-23)
+        static half tvGone = 0.0;
+        #define TV_GONE (tvGone > 0.5)
         #include "TvShadow.cginc"
+        #include "TvFoot.cginc"
+        #include "TvTiles.cginc"
         // The copies drawn many at a time (RunTrees, RunTufts, RunThings) get the real headlamps' light here, not in
         // the lamp pass (which does not reach them)
         #if defined(INSTANCING_ON)
@@ -96,27 +102,6 @@ Shader "O-Manager/TvAtlasLit"
             return frac((q.x + q.y) * q.z);
         }
 
-        // Which tiles are what (TvAtlas), in one place: 48-63 are plants (Docs/plant_tiles.py), 41-47 solid things
-        bool TvIsPlant (float t)     // lit softly through, cut out
-        {
-            return (t >= 4.5 && t < 13.5) || (t >= 14.5 && t < 19.5) || (t >= 32.5 && t < 34.5) || (t >= 35.5 && t < 37.5) || (t >= 38.5 && t < 42.5) || (t >= 47.5 && t < 63.5) || (t > 23.5 && t < 24.5);
-        }
-        bool TvIsWindy (float t) { return TvIsPlant(t) && !(t >= 35.5 && t < 36.5) && !(t > 23.5 && t < 24.5) && !(t > 38.5 && t < 39.5); }        // (slash, moss and lichen lie still)
-        bool TvIsNeedles (float t) { return (t > 4.5 && t < 6.5) || (t > 17.5 && t < 18.5) || (t > 47.5 && t < 48.5); }
-        // Gone in winter: the leafy trees' leaves, the green undergrowth and the litter under the snow
-        bool TvIsGone (float t)
-        {
-            return (t > 6.5 && t < 13.5) || (t > 15.5 && t < 17.5) || (t > 18.5 && t < 19.5) || (t > 32.5 && t < 33.5) || (t > 35.5 && t < 37.5)
-                || (t > 38.5 && t < 40.5) || (t > 23.5 && t < 24.5) || (t > 48.5 && t < 63.5);
-        }
-        // Never cut out: bark, stone, wood, walls (a path, 23, has frayed edges: drawn whole, the picture's cut-out edge showed as a hard rim with dots)
-        bool TvIsOpaque (float t) { return t < 4.5 || (t > 13.5 && t < 14.5) || (t > 19.5 && t < 22.5) || (t > 24.5 && t < 32.5) || (t > 34.5 && t < 35.5) || (t > 42.5 && t < 47.5) || (t > 61.5 && t < 62.5); }
-        // In winter the leafy trees' and bushes' cards carry bare twigs instead of leaves (2026-12-23: only the thickest
-        // limbs were left, like sticks): 41 for oak, aspen and rowan, 42 the birches' hanging ones (Docs/winter_twigs.py)
-        float TvInWinter (float t) { return (t > 7.5 && t < 8.5) || (t > 48.5 && t < 49.5) ? 41.0 : t > 6.5 && t < 7.5 ? 42.0 : t; }
-        // With relief: those, and the moss at a trunk's foot (32), churned soil (38)
-        bool TvIsSolid (float t) { return t > -0.5 && t < 61.5 && (TvIsOpaque(t) || (t > 22.5 && t < 23.5) || (t > 37.5 && t < 38.5)); }
-
         struct Input
         {
             float4 color : COLOR;
@@ -161,6 +146,10 @@ Shader "O-Manager/TvAtlasLit"
                 float d = distance(root, _TvLodCenter.xy);
                 float going = _TvLod.z > 0.001 ? saturate((d - (_TvLod.z - _TvLod.w)) / max(_TvLod.w, 0.01)) : 0.0;
                 float coming = _TvLod.x > 0.001 ? saturate((d - (_TvLod.x - _TvLod.y)) / max(_TvLod.y, 0.01)) : 1.0;
+                // The coming level is whole before the going one starts to leave: the dots of the change then only show where
+                // the two outlines differ, not all over the tree (2026-12-23)
+                coming = saturate(coming * 2.0);
+                going = saturate(going * 2.0 - 1.0);
                 o.atlas.w = going > 0.0 ? -1.0 - going : coming;
                 if (_TvFarThin.w > 0.5 && d > _TvFarThin.x && going <= 0.0)
                 {
@@ -190,6 +179,15 @@ Shader "O-Manager/TvAtlasLit"
                     if (keep <= 0.0) o.atlas.w = 0.0;
                 }
             }
+            // Darker down at the foot: the trunk's own and the plants close to it (as the ground there, TvFoot)
+            #ifndef UNITY_PASS_SHADOWCASTER
+            if (TV_INSTANCED && _TvFootAt.w > 0.5)
+            {
+                float3 place = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
+                float over = 1.0 - (place.y - mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).y);
+                if (over > 0.0) v.color.rgb *= 1.0 - 0.6 * min(over, 1.0) * TvFootDark(place, distance(place, _WorldSpaceCameraPos));
+            }
+            #endif
             // Leaves and needles stir a little in the wind: more at the tip of a card (v near 1) than at its base
             // (not the cards lying flat on the ground, litter and leaf tops: 2026-11-25, Anders: the litter moved)
             // (nor in the shadow: a couple of centimetres, half a dot of the shadow map)
@@ -214,6 +212,8 @@ Shader "O-Manager/TvAtlasLit"
 
         half4 LightingTv (SurfaceOutputTv s, half3 lightDir, half atten)
         {
+            UNITY_BRANCH
+            if (tvGone > 0.5) return half4(0.0, 0.0, 0.0, 0.0);
             half d = dot(s.WNormal, lightDir);
             // Leaves: light wraps round them and comes through them
             half nl = s.Foliage > 0.5 ? saturate((d + 0.45) / 1.45) : saturate(d);
@@ -228,6 +228,8 @@ Shader "O-Manager/TvAtlasLit"
             #endif
             #else
             c.rgb = s.Albedo * TvSunNow(_TvNight) * (nl * atten);
+            // (the light that comes through a leaf is yellower than the light off it)
+            c.rgb *= 1.0 + saturate(s.Foliage - 1.0) * half3(1.5, 1.35, 0.5);
             #endif
             c.a = s.Alpha;
             return c;
@@ -291,19 +293,25 @@ Shader "O-Manager/TvAtlasLit"
             #else
             float close = TvIsPlant(floor(IN.atlas.z + 0.5)) ? saturate((distance(IN.worldPos, _WorldSpaceCameraPos) - 0.3) / 0.7) : 1.0;
             #endif
+            // (all slopes up here, before any way out)
+            float2 duvx = ddx(IN.atlas.xy), duvy = ddy(IN.atlas.xy);
+            float3 dpx = ddx(IN.tvRel), dpy = ddy(IN.tvRel);
             if (min(fade, close) < 0.999)
             {
                 float4 clipPos = mul(UNITY_MATRIX_VP, float4(IN.worldPos, 1.0));
                 float2 px = floor((clipPos.xy / max(abs(clipPos.w), 1e-5) * 0.5 + 0.5) * _ScreenParams.xy);
                 float dither = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
+                #ifdef UNITY_PASS_SHADOWCASTER
                 clip(fade >= 0 ? fade - dither : dither + fade + 1.0);
-                clip(close - dither);
+                #else
+                if (min(fade >= 0 ? fade - dither : dither + fade + 1.0, close - dither) < 0.0) tvGone = 1.0;
+                #endif
             }
             #ifdef UNITY_PASS_SHADOWCASTER
             // A shadow only asks whether anything is here: the leaves' and needles' picture, nothing more (2026-12-23). The
             // trees fill the shadow map about three times over, so this is a good share of a forest picture
             float shade = floor(IN.atlas.z + 0.5);
-            float2 shx = ddx(IN.atlas.xy), shy = ddy(IN.atlas.xy);
+            float2 shx = duvx, shy = duvy;
             o.Alpha = 1.0;
             if (_Snow > 0.001) shade = TvInWinter(shade);
             if (_Snow > 0.001 && TvIsGone(shade)) clip(-1.0);
@@ -320,6 +328,8 @@ Shader "O-Manager/TvAtlasLit"
             }
             return;
             #endif
+            UNITY_BRANCH
+            if (tvGone > 0.5) { o.Alpha = 0.0; return; }
             float3 c = IN.color.rgb;
             #ifndef UNITY_COLORSPACE_GAMMA
             c = GammaToLinearSpace(c);
@@ -329,13 +339,15 @@ Shader "O-Manager/TvAtlasLit"
             if (_Snow > 0.001) tile = TvInWinter(tile);
             bool twigs = tile > 40.5 && tile < 42.5;
             if (twigs) c = float3(0.85, 0.85, 0.85);
-            float2 duvx = ddx(IN.atlas.xy), duvy = ddy(IN.atlas.xy);
-            float3 dpx = ddx(IN.tvRel), dpy = ddy(IN.tvRel);
             float fw = length(abs(dpx) + abs(dpy));
             // A card close by seen so edge-on that its picture is squeezed twelve times showed as long green stripes: gone
             // (2026-12-23)
-            if (TvDepth(IN) < 30.0 && tile < 61.5 && TvIsPlant(tile)) clip(abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 - max(dot(duvx, duvx), dot(duvy, duvy)));
+            UNITY_BRANCH
+            if (TvDepth(IN) < 30.0 && tile < 61.5 && TvIsPlant(tile) && abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 < max(dot(duvx, duvx), dot(duvy, duvy))) { tvGone = 1.0; o.Alpha = 0.0; return; }
             half4 tex = TvTile(tile, IN.atlas.xy, duvx, duvy);
+            UNITY_BRANCH
+            if (!TvIsOpaque(tile) && tex.a < 0.5) {             // (as _Cutoff, whose own test comes after all of this)
+                tvGone = 1.0; o.Alpha = 0.0; return; }
             // Stones and cliffs never show the picture's repeat (2026-11-25, Anders: a pattern of black lines on the
             // cliffs; every part of every 3D object its own): the same picture at another scale and place is blended
             // in by a slow noise of the world position, so no two metres of rock look alike
@@ -496,6 +508,14 @@ Shader "O-Manager/TvAtlasLit"
             }
             o.Albedo = c;
             o.Foliage = foliage ? 1.0 : 0.0;
+            #ifdef UNITY_PASS_FORWARDBASE
+            // Seen towards the sun, leaves and needles shine: 1 to 2 (2026-12-23)
+            if (foliage)
+            {
+                half thru = saturate(dot(normalize(IN.tvRel), _WorldSpaceLightPos0.xyz));
+                o.Foliage += thru * thru;
+            }
+            #endif
             // Relief (2026-11-25, Anders: the bark looked flat, like a picture): the picture's light and dark read
             // as height, bent into the normal from the screen's own slopes (no tangents needed); fades out far away
             float3 n = normalize(IN.worldNormal);
@@ -568,6 +588,8 @@ Shader "O-Manager/TvAtlasLit"
 
         void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
+            UNITY_BRANCH
+            if (tvGone > 0.5) return;
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, TvDepth(IN)));
