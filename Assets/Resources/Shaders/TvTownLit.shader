@@ -8,15 +8,15 @@
 // the wall, so far houses keep their windows and nothing flickers. Solid and one-sided, so the graphics card skips
 // everything hidden before it is shaded.
 //
-// Each corner carries u, v and a number in its first uv (x, y, z) and a second number (w):
+// Each corner carries u, v in its first uv and two whole numbers in the second (IN.atlas.z and w in here):
 //   z -1       no picture, the corner's colour only
 //   z 0..15    a picture of the town atlas (Resources/Textures/TvTownAtlas.png, painted by Docs/town_atlas.py), u, v in
 //              pictures; its alpha is the height, read as relief
 //   z 16       a clipped hedge or a shrub: its leaves worked out from the place, its edge ragged (v = metres in from it)
-//   z 32 up    a storey of wall with windows: 32 + picture + 16 * window style + 256 * frame colour + 2048 * the house's
-//              own number (TvTownAtlas.Panel). u counts windows along the wall, v storeys up it;
-//              w = the window step in cm * 128 + the storey height in 5 cm. Style 10 up: a door, u and v 0..1 over it;
-//              w = its width in cm * 128 + its height in 5 cm.
+//   z 32768 up a storey of wall with windows: 32768 + picture + 16 * window style + 256 * frame colour + 2048 * the
+//              house's own number (TvTownAtlas.Panel). u counts windows along the wall, v storeys up it;
+//              w = the window step in 2 cm * 128 + the storey height in 5 cm. Style 10 up: a door, u and v 0..1 over
+//              it; w = its width in 2 cm * 128 + its height in 5 cm.
 // Lit, toned and fogged exactly as TvAtlasLit, so the town sits in the same picture.
 Shader "O-Manager/TvTownLit"
 {
@@ -47,6 +47,8 @@ Shader "O-Manager/TvTownLit"
         #define TV_GROUND_LIGHT half3(0.078, 0.070, 0.038)
         #define TV_FOG half3(0.571, 0.672, 0.701)
         #include "TvNight.cginc"
+        #include "TvNoise.cginc"
+        #include "TvShadow.cginc"
 
         sampler2D _MainTex;
         float _Tiles;
@@ -83,7 +85,9 @@ Shader "O-Manager/TvTownLit"
         void tvVert (inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
-            o.atlas = v.texcoord;
+            // Two whole numbers packed in 16 bits each (TvWorldView.TexturedCorner, TvTownAtlas)
+            float raw = floor(v.texcoord1.x * 65535.0 + 0.5);
+            o.atlas = float4(v.texcoord.xy, raw < 32767.5 ? raw - 1.0 : raw, floor(v.texcoord1.y * 65535.0 + 0.5));
             o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
         }
 
@@ -110,15 +114,6 @@ Shader "O-Manager/TvTownLit"
             p = frac(p * 0.1031);
             p += dot(p, p.zyx + 31.32);
             return frac((p.x + p.y) * p.z);
-        }
-
-        float TvNoise (float3 p)
-        {
-            float3 i = floor(p), f = frac(p);
-            f = f * f * (3.0 - 2.0 * f);
-            float a = TvHash(i), b = TvHash(i + float3(1, 0, 0)), c = TvHash(i + float3(0, 1, 0)), d = TvHash(i + float3(1, 1, 0));
-            float e = TvHash(i + float3(0, 0, 1)), g = TvHash(i + float3(1, 0, 1)), h = TvHash(i + float3(0, 1, 1)), k = TvHash(i + float3(1, 1, 1));
-            return lerp(lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y), lerp(lerp(e, g, f.x), lerp(h, k, f.x), f.y), f.z);
         }
 
         half4 TvTile (float tile, float2 uv, float2 duvx, float2 duvy)
@@ -186,15 +181,15 @@ Shader "O-Manager/TvTownLit"
             float style = -1.0, seed = 0.0, trimId = 0.0;
             float2 size = float2(1, 1);
             float2 at = uv, dax = duvx, day = duvy;
-            if (code > 31.5)
+            if (code > 32767.5)
             {
-                float k = code - 32.0;
+                float k = code - 32768.0;
                 mat = fmod(k, 16.0);
                 style = fmod(floor(k / 16.0), 16.0);
                 trimId = fmod(floor(k / 256.0), 8.0);
                 seed = floor(k / 2048.0);
                 float q = floor(IN.atlas.w + 0.5);
-                size = float2(floor(q / 128.0) * 0.01, fmod(q, 128.0) * 0.05);
+                size = float2(floor(q / 128.0) * 0.02, fmod(q, 128.0) * 0.05);
                 // The wall's picture laid along the wall from the place itself, so it runs on from storey to storey
                 float s = 1.0 / TvSizeOf(mat);
                 float2 t = normalize(float2(-n.z, n.x));
@@ -205,6 +200,7 @@ Shader "O-Manager/TvTownLit"
             bool door = style > 9.5;
             float fw = max(length(dpx), length(dpy));
 
+            UNITY_BRANCH
             if (code > 15.5 && code < 16.5)
             {
                 // Leaves: the nearest of scattered points, 6 cm apart, on the face's own plane; each leaf its own shade
@@ -242,9 +238,9 @@ Shader "O-Manager/TvTownLit"
             else if (code > -0.5 && !door)
             {
                 half4 tex = TvTile(mat, uv, duvx, duvy);
-                // plaster, concrete, sheet and felt have no courses: a second look at another size, by patches, so
+                // concrete and roofing felt have no courses: a second look at another size, by patches, so
                 // the picture's repeat never shows
-                if (mat < 0.5 || (mat > 3.5 && mat < 4.5) || (mat > 9.5 && mat < 10.5))
+                if ((mat > 3.5 && mat < 4.5) || (mat > 9.5 && mat < 10.5))
                     tex = lerp(tex, TvTile(mat, uv.yx * 0.43 + 0.31, duvx.yx * 0.43, duvy.yx * 0.43), smoothstep(0.35, 0.65, TvNoise(wp * 0.7 + 3.0)));
                 // brick and natural stone: the mortar keeps its own pale colour whatever the stones' is
                 if (mat > 0.5 && mat < 1.5)
@@ -256,6 +252,7 @@ Shader "O-Manager/TvTownLit"
                 // big soft patches of weather, so no wall shows the picture's repeat
                 c *= 0.90 + 0.2 * TvNoise(wp * 0.45 + seed);
                 float bump = _BumpFar > 0.5 ? _Bump * saturate(1.0 - IN.tvDepth / _BumpFar) : 0.0;
+                UNITY_BRANCH
                 if (bump > 0.0)
                 {
                     // relief: the picture's height, its slope from two more looks one pixel over
@@ -268,6 +265,7 @@ Shader "O-Manager/TvTownLit"
                 }
             }
 
+            UNITY_BRANCH
             if (style > -0.5)
             {
                 // ---- The frame's own directions: t along the wall, up, and into the wall ----
@@ -343,6 +341,7 @@ Shader "O-Manager/TvTownLit"
                 wall = 1.0 - hole;
 
                 // ---- In the opening ----
+                UNITY_BRANCH
                 if (hole > 0.003)
                 {
                     float D = a.w;
@@ -370,7 +369,7 @@ Shader "O-Manager/TvTownLit"
                     else if (style > 1.5 && style < 2.5)
                     {
                         // one big pane and a narrow one beside it
-                        float at1 = (r1h < 0.5 || seed < 16.0) ? W * 0.16 : -W * 0.16;
+                        float at1 = (r1h < 0.5 || seed < 8.0) ? W * 0.16 : -W * 0.16;
                         at1 = fmod(seed, 2.0) < 0.5 ? W * 0.18 : -W * 0.18;
                         bars = TvIn(g.x, at1 - bar, at1 + bar, wx);
                         pane.x = g.x > at1 ? 1.0 : 0.0;
@@ -411,6 +410,7 @@ Shader "O-Manager/TvTownLit"
                     if (shop) { litDay = 1.0; litNight = 1.0; }
                     float veil = 0.0;
                     float3 veilCol = float3(0.62, 0.60, 0.55);
+                    UNITY_BRANCH
                     if (near > 0.0 && !door)
                     {
                         // the ray goes on into the room: which of its walls, floor or ceiling does it meet (3.5 m deep)

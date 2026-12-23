@@ -388,6 +388,7 @@ public class RunWorld : MonoBehaviour
         // relief and no grain, Medium relief out to 15 m, High the sharp bark and relief to 30 m, Ultra to 50 m
         TvWorldView.SharpBark(atlasMaterial, quality >= 2);
         atlasMaterial.SetFloat("_BumpFar", look.reliefFar);
+        groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
         surfaceGrain = atlasMaterial.GetFloat("_Surface");
         if (quality == 0) atlasMaterial.SetFloat("_Surface", 0f);
         if (data.town != null)
@@ -450,8 +451,7 @@ public class RunWorld : MonoBehaviour
         savedProjection = QualitySettings.shadowProjection;
         QualitySettings.shadowDistance = ShadowReach;
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        QualitySettings.shadowCascades = look.shadows >= 3 ? 4 : look.shadows == 2 ? 2 : 1;
-        QualitySettings.shadowResolution = look.shadows >= 3 ? ShadowResolution.VeryHigh : look.shadows == 2 ? ShadowResolution.High : ShadowResolution.Medium;
+        SunShadowMap(sun, look.shadows >= 2);
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         if (night)
         {
@@ -531,6 +531,7 @@ public class RunWorld : MonoBehaviour
         atlasMaterial.SetFloat("_Wind", quality == 0 ? 0f : 1f);
         TvWorldView.SharpBark(atlasMaterial, quality >= 2);
         atlasMaterial.SetFloat("_BumpFar", look.reliefFar);
+        groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
         atlasMaterial.SetFloat("_Surface", quality == 0 ? 0f : surfaceGrain);
         if (townMaterial != null) townMaterial.SetFloat("_BumpFar", look.reliefFar);
         foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial })
@@ -547,8 +548,7 @@ public class RunWorld : MonoBehaviour
             foreach (Light l in lampLights) if (l != null) SetUpLamp(l);
         }
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        QualitySettings.shadowCascades = look.shadows >= 3 ? 4 : look.shadows == 2 ? 2 : 1;
-        QualitySettings.shadowResolution = look.shadows >= 3 ? ShadowResolution.VeryHigh : look.shadows == 2 ? ShadowResolution.High : ShadowResolution.Medium;
+        SunShadowMap(sun, look.shadows >= 2);
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
         QualitySettings.anisotropicFiltering = look.aniso;
         if (people != null) people.Init(plainMaterial, look.shadows > 0);
@@ -579,6 +579,16 @@ public class RunWorld : MonoBehaviour
     LightShadows SunShadows => night || look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
     // The headlamps' shadows reach a little further than the sun's on Medium (the lamp lights 40-60 m)
     float ShadowReach => night && look.shadows > 0 ? Mathf.Max(look.shadowDistance, 50f) : look.shadowDistance;
+    // One shadow map for the whole shadow distance, read straight by the shaders (TvShadow.cginc, 2026-12-22): 4 cm a dot
+    // out to 60 m on High, where the two cascades had 5 cm close by and 14 cm further out. Every tree is drawn once
+    // into it, not once for every cascade.
+    public static void SunShadowMap(Light sun, bool sharp)
+    {
+        QualitySettings.shadowCascades = 1;
+        QualitySettings.shadowResolution = sharp ? ShadowResolution.VeryHigh : ShadowResolution.High;
+        if (sun != null) sun.shadowCustomResolution = sharp ? 4096 : 2048;
+    }
+
     // How far round the eyes lamps count, and how many the shaders sum (fewer on Low and Medium)
     const float NightLightReach = 120f;
     int NightLightCount => quality <= (int)RunSettings.Quality.Low ? 6 : quality == (int)RunSettings.Quality.Medium ? 10 : NightLight.MaxLights;
@@ -1338,12 +1348,17 @@ public class RunWorld : MonoBehaviour
     RunThings things;
     // The runner's eyes (RunSession sets it): pieces with far trees outside its picture are not drawn
     public Camera viewCamera;
-    readonly Plane[] frustum = new Plane[6];
 
     // Out to here the far tree shapes; beyond, the pictures
     // (only when there are pictures: RunTrees.UsePictures)
     float FarTreesReach => look.near;
 
+    readonly RunView treeView = new RunView(), thingView = new RunView(), tuftView = new RunView();
+
+    // As pictures: the trees only while the pictures fade in over them
+    static bool TreesShown(Piece p) => p.ready && !p.hidden && p.treeSet != null && !(p.treeTier == 2 && !(p.cardFadeStart >= 0f && p.cardsComing));
+
+    Vector4 Thinning => new Vector4(look.detail * 0.4f, look.detail * 0.85f, 0.33f, 1f);
     static readonly int ThinId = Shader.PropertyToID("_TvThin"), ThinCenterId = Shader.PropertyToID("_TvLodCenter");
 
     void DrawTrees()
@@ -1352,68 +1367,75 @@ public class RunWorld : MonoBehaviour
         // its reach, a third of it from 85 % on, each tuft fading out on its share of the pixels (TvAtlasLit)
         Vector3 runnerAt = transform.TransformPoint(ToScene(playerE, playerN, 0f));
         Shader.SetGlobalVector(ThinCenterId, new Vector4(runnerAt.x, runnerAt.z, 0f, 0f));
-        Shader.SetGlobalVector(ThinId, new Vector4(look.detail * 0.4f, look.detail * 0.85f, 0.33f, 1f));
+        Shader.SetGlobalVector(ThinId, Thinning);
         if (trees == null) return;
-        trees.Clear();
-        bool cull = viewCamera != null && viewCamera.isActiveAndEnabled;
-        if (cull) GeometryUtility.CalculateFrustumPlanes(viewCamera, frustum);
-        // Each tree is tested against the picture too (RunTrees), and close ones outside it give only their shadows
-        trees.SetView(cull ? frustum : null, sun != null ? sun.transform.forward : Vector3.down);
-        Matrix4x4 toWorld = transform.localToWorldMatrix;
-        bool moved = !toWorld.isIdentity;
-        Vector3 me = ToScene(playerE, playerN, 0f);
+        // The same lists as in the last frame while the camera is nearly where it was and no piece's trees have changed
+        long mark = 17;
         foreach (Piece p in pieces.Values)
+            if (TreesShown(p)) mark = mark * 31 + (p.ix * 7919L + p.iz) * 4 + p.treeTier;
+        if (!treeView.Same(viewCamera, mark))
         {
-            if (!p.ready || p.hidden || p.treeSet == null) continue;
-            // As pictures: the trees only while the pictures fade in over them
-            if (p.treeTier == 2 && !(p.cardFadeStart >= 0f && p.cardsComing)) continue;
-            // The full trees close by are always drawn (their shadows fall into the picture from behind too)
-            // (and pieces whose trees are all beyond the shadows: nothing of them reaches the picture from outside it)
-            if (cull && (p.treeTier == 1 || p.dist > trees.shadowReach))
+            trees.Clear();
+            treeView.Set(viewCamera, mark, transform, sun != null ? sun.transform.forward : Vector3.down);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            Vector3 me = ToScene(playerE, playerN, 0f);
+            foreach (Piece p in pieces.Values)
             {
-                Vector3 c = transform.TransformPoint(ToScene(p.ce, p.cn, (p.minY + p.maxY) * 0.5f + 10f));
-                var b = new Bounds(c, new Vector3(PieceSize + 16f, p.maxY - p.minY + 50f, PieceSize + 16f));
-                if (!GeometryUtility.TestPlanesAABB(frustum, b)) continue;
+                if (!TreesShown(p)) continue;
+                // A piece outside the picture whose trees are all beyond the shadows: nothing of it is seen
+                Vector3 c = ToScene(p.ce, p.cn, 0f);
+                if ((p.treeTier == 1 || p.dist > trees.shadowReach) && !treeView.Sees(c.x, p.minY - 5f, p.maxY + 35f, c.z, PieceSize * 0.71f + 8f)) continue;
+                // (a piece only just past the near distance looks at each tree: the runner may have come closer since)
+                trees.Add(p.treeSet, p.treeTier == 1 && p.dist > trees.nearReach + 12f, me.x, me.z, toWorld, moved, treeView);
             }
-            // (a piece only just past the near distance looks at each tree: the runner may have come closer since)
-            trees.Add(p.treeSet, p.treeTier == 1 && p.dist > trees.nearReach + 12f, me.x, me.z, toWorld, moved);
         }
         Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
         trees.Draw(new Bounds(at, new Vector3(look.view * 2f + 200f, 4000f, look.view * 2f + 200f)));
     }
 
     // The undergrowth's plants as copies (RunTufts): each built square whose box is in the picture
-    readonly Plane[] tuftFrustum = new Plane[6];
 
     void DrawTufts()
     {
         if (tufts == null) return;
-        tufts.Clear();
-        bool cull = viewCamera != null && viewCamera.isActiveAndEnabled;
-        if (cull) GeometryUtility.CalculateFrustumPlanes(viewCamera, tuftFrustum);
-        Matrix4x4 toWorld = transform.localToWorldMatrix;
-        bool moved = !toWorld.isIdentity;
+        // They fade out over the last 12 m of the undergrowth's reach, so a square coming or going never pops
+        float reach = Mathf.Max(8f, look.detail - 2f);
+        long mark = 17;
         foreach (Piece p in pieces.Values)
         {
             if (!p.ready || p.hidden) continue;
-            if (p.quads == null) { AddTufts(p, p, cull); continue; }
-            foreach (Piece q in p.quads) AddTufts(q, p, cull);
+            if (p.quads == null) Count(p);
+            else foreach (Piece q in p.quads) Count(q);
+        }
+        if (!tuftView.Same(viewCamera, mark))
+        {
+            tufts.Clear();
+            tuftView.Set(viewCamera, mark, transform, Vector3.down);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            Vector3 me = ToScene(playerE, playerN, 0f);
+            foreach (Piece p in pieces.Values)
+            {
+                if (!p.ready || p.hidden) continue;
+                if (p.quads == null) AddTufts(p, p);
+                else foreach (Piece q in p.quads) AddTufts(q, p);
+            }
+
+            void AddTufts(Piece q, Piece owner)
+            {
+                if (q.tuftSet == null || q.detail == null) return;
+                Vector3 c = ToScene(q.ce, q.cn, 0f);
+                if (!tuftView.Sees(c.x, owner.minY - 3f, owner.maxY + 3f, c.z, (q.parent != null ? QuadHalf : Half) * 1.42f + 2f)) return;
+                tufts.Add(q.tuftSet, toWorld, moved, tuftView, me.x, me.z, reach, Thinning);
+            }
         }
         Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
-        // They fade out over the last 12 m of the undergrowth's reach, so a square coming or going never pops
-        tufts.Draw(new Bounds(at, new Vector3(look.detail * 2f + 100f, 4000f, look.detail * 2f + 100f)), Mathf.Max(8f, look.detail - 2f), 12f);
+        tufts.Draw(new Bounds(at, new Vector3(look.detail * 2f + 100f, 4000f, look.detail * 2f + 100f)), reach, 12f);
 
-        void AddTufts(Piece q, Piece owner, bool test)
+        void Count(Piece q)
         {
-            if (q.tuftSet == null || q.detail == null) return;
-            if (test)
-            {
-                float half = q.parent != null ? QuadHalf : Half;
-                Vector3 c = transform.TransformPoint(ToScene(q.ce, q.cn, (owner.minY + owner.maxY) * 0.5f));
-                var b = new Bounds(c, new Vector3(half * 2f + 4f, owner.maxY - owner.minY + 6f, half * 2f + 4f));
-                if (!GeometryUtility.TestPlanesAABB(tuftFrustum, b)) return;
-            }
-            tufts.Add(q.tuftSet, toWorld, moved);
+            if (q.tuftSet != null && q.detail != null) mark = mark * 31 + q.tuftSet.GetHashCode();
         }
     }
 
@@ -1424,23 +1446,21 @@ public class RunWorld : MonoBehaviour
     void DrawThings()
     {
         if (things == null) return;
-        things.Clear();
-        bool cull = viewCamera != null && viewCamera.isActiveAndEnabled;
-        if (cull) GeometryUtility.CalculateFrustumPlanes(viewCamera, tuftFrustum);
-        Matrix4x4 toWorld = transform.localToWorldMatrix;
-        bool moved = !toWorld.isIdentity;
         float reach = ThingsReach;
+        long mark = 17;
         foreach (Piece p in pieces.Values)
+            if (p.ready && !p.hidden && p.thingSet != null && p.dist <= reach) mark = mark * 31 + p.ix * 7919L + p.iz;
+        if (!thingView.Same(viewCamera, mark))
         {
-            if (!p.ready || p.hidden || p.thingSet == null || p.dist > reach) continue;
-            if (cull)
-            {
-                Vector3 c = transform.TransformPoint(ToScene(p.ce, p.cn, (p.minY + p.maxY) * 0.5f + 6f));
-                var b = new Bounds(c, new Vector3(PieceSize + 8f, p.maxY - p.minY + 40f, PieceSize + 8f));
-                // (with shadows a thing just outside the picture can still throw its shadow into it)
-                if (look.shadows == 0 && !GeometryUtility.TestPlanesAABB(tuftFrustum, b)) continue;
-            }
-            things.Add(p.thingSet, toWorld, moved);
+            things.Clear();
+            thingView.Set(viewCamera, mark, transform, sun != null ? sun.transform.forward : Vector3.down);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            Vector3 me = ToScene(playerE, playerN, 0f);
+            float shadowReach = night || look.shadows == 0 ? 0f : look.shadowDistance;
+            foreach (Piece p in pieces.Values)
+                if (p.ready && !p.hidden && p.thingSet != null && p.dist <= reach)
+                    things.Add(p.thingSet, toWorld, moved, thingView, me.x, me.z, reach, shadowReach);
         }
         Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
         things.Draw(new Bounds(at, new Vector3(reach * 2f + 100f, 4000f, reach * 2f + 100f)), reach, 12f);
@@ -1810,6 +1830,7 @@ public class RunWorld : MonoBehaviour
         foreach (TvMesh m in meshes)
         {
             bool cut = detail && m.name != "Town houses full";
+            TvMeshOrder.Reorder(m);
             // the undergrowth in 16 m squares, whatever size the build
             list.AddRange(TvWorldView.MeshArrays.Split(m, radius, cut ? Math.Max(1, radius / 8) : 1, MaxCorners));
             m.Recycle();

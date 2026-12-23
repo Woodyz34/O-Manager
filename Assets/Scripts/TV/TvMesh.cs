@@ -455,8 +455,9 @@ public partial class TvShapeBuilder
     // lichen: the share of faces with pale spots. Looks like split granite rather than a smooth pebble.
     // textured (2026-11-25): the faces get the granite picture of the forest atlas (TvAtlas.Granite), the mossy ones
     // the moss picture; the colours are then light tints over the pictures.
+    // round: four times the faces, bulging a little between their corners (the big boulders, seen up close)
     public void Rock(float sx, float sy, float sz, float oy, int detail, int cuts, float jitter, TvColor stone, TvColor moss,
-                     float mossShare, float lichen, float bottom = -0.35f, bool textured = false)
+                     float mossShare, float lichen, float bottom = -0.35f, bool textured = false, bool round = false)
     {
         float[] sv = detail > 0 ? ico1V : IcoV;
         int[] sf = detail > 0 ? ico1F : IcoF;
@@ -488,6 +489,11 @@ public partial class TvShapeBuilder
         for (int i = 0; i < count; i++) if (v[i * 3 + 1] < floor) v[i * 3 + 1] = floor;
         for (int i = 0; i < count; i++) v[i * 3 + 1] += oy;
 
+        if (textured)
+        {
+            GraniteFaces(v, sf, sy, oy, mossShare, random.Value() * 50f, round);
+            return;
+        }
         TvColor pale = TvColor.Hex("#c4c6ba"), yellow = TvColor.Hex("#b3ad78"), dark = stone.Shade(0.72f);
         float seed = random.Value() * 50f;
         for (int f = 0; f < sf.Length; f += 3)
@@ -507,21 +513,133 @@ public partial class TvShapeBuilder
             // Damp and shaded low down
             col = col.Lerp(dark, Smooth(0.15f, -0.3f, cy / Math.Max(0.01f, sy)) * 0.7f);
             float up = Smooth(0.45f, 0.9f, ny) * Smooth(0.42f, 0.6f, TvRandom.Noise(cx * 1.8f - seed, cz * 1.8f + 3f) + mossShare - 0.5f);
-            if (textured)
-            {
-                // The picture brings the grain, cracks and lichen; the colour only shades it (damp foot, faces). The
-                // moss is painted by the shader where the stone faces up, in patches (2026-11-25: no more whole
-                // triangles of moss); how much rides in the tile's fraction (StoneLife, TvMesh.Add)
-                float shade = 0.82f + 0.3f * grain - 0.25f * Smooth(0.15f, -0.3f, cy / Math.Max(0.01f, sy));
-                TvColor tint = new TvColor(255, 252, 246).Shade(shade);
-                FlatTriTex(v[a], v[a + 1], v[a + 2], v[b], v[b + 1], v[b + 2], v[q], v[q + 1], v[q + 2], 0f, oy, 0f, tint,
-                           TvAtlas.Granite + 0.02f + 0.47f * Math.Min(0.999f, mossShare * 1.6f), 0.9f, seed);
-                continue;
-            }
             if (up > 0.02f) col = col.Lerp(moss.Shade(0.9f + 0.2f * grain), Math.Min(1f, up * 1.15f));
             else if (random.Value() < lichen) col = col.Lerp(random.Value() < 0.6f ? pale : yellow, 0.55f);
             FlatTri(v[a], v[a + 1], v[a + 2], v[b], v[b + 1], v[b + 2], v[q], v[q + 1], v[q + 2], 0f, oy, 0f, col, col, col);
         }
+    }
+
+    // A rock's faces with the granite picture (2026-12-22): light runs softly over the faces that meet at a slight angle
+    // and breaks at the sharp edges, so it looks worn by the ice and not cut out of paper; and the faces share their
+    // corners, about a third as many for the graphics card as when every face had its own.
+    // The picture brings the grain, cracks and lichen; the colour only shades it (damp foot, faces). The moss is painted
+    // by the shader where the stone faces up, in patches (2026-11-25: no more whole triangles of moss); how much rides
+    // in the tile's fraction (StoneLife, TvMesh.Add).
+    void GraniteFaces(float[] v, int[] faces, float sy, float oy, float mossShare, float seed, bool round)
+    {
+        float[] fn = FaceNormals(v, faces, oy);
+        if (round)
+        {
+            Rounder(ref v, ref faces, fn, seed);
+            fn = FaceNormals(v, faces, oy);
+        }
+        // The faces round each corner
+        var at = new List<int>[v.Length / 3];
+        for (int i = 0; i < faces.Length; i++) (at[faces[i]] ?? (at[faces[i]] = new List<int>())).Add(i / 3);
+        float tile = TvAtlas.Granite + 0.02f + 0.47f * Math.Min(0.999f, mossShare * 1.6f);
+        const float Scale = 1f / 0.9f;
+        var made = new Dictionary<long, int>();
+        var corner = new int[3];
+        for (int f = 0; f < faces.Length; f += 3)
+        {
+            float nx = fn[f], ny = fn[f + 1], nz = fn[f + 2];
+            if (nx == 0f && ny == 0f && nz == 0f) continue;
+            // The side the picture is laid from: up, east or north
+            int side = Math.Abs(ny) >= Math.Abs(nx) && Math.Abs(ny) >= Math.Abs(nz) ? 0 : Math.Abs(nx) >= Math.Abs(nz) ? 1 : 2;
+            for (int k = 0; k < 3; k++)
+            {
+                int c = faces[f + k];
+                float sx = 0f, su = 0f, sz = 0f;
+                int group = 0;
+                for (int j = 0; j < at[c].Count; j++)
+                {
+                    int o = at[c][j] * 3;
+                    if (fn[o] * nx + fn[o + 1] * ny + fn[o + 2] * nz < 0.72f) continue;     // past about 44 degrees: an edge
+                    sx += fn[o]; su += fn[o + 1]; sz += fn[o + 2];
+                    group |= 1 << (j & 15);
+                }
+                float l = (float)Math.Sqrt(sx * sx + su * su + sz * sz);
+                sx /= l; su /= l; sz /= l;
+                long key = ((long)c << 20) | ((long)side << 16) | (long)group;
+                if (!made.TryGetValue(key, out corner[k]))
+                {
+                    float x = v[c * 3], y = v[c * 3 + 1], z = v[c * 3 + 2];
+                    float cy = (y - oy) / Math.Max(0.01f, sy);
+                    float grain = TvRandom.Noise(sx * 1.6f + seed, sz * 1.6f + su * 1.1f) * 0.7f + TvRandom.Noise(x * 2.3f, z * 2.3f + y - oy) * 0.3f;
+                    TvColor tint = new TvColor(255, 252, 246).Shade(0.82f + 0.3f * grain - 0.25f * Smooth(0.15f, -0.3f, cy));
+                    float u = side == 1 ? z : x, w = side == 0 ? z : y;
+                    corner[k] = VT(x, y, z, sx, su, sz, tint, u * Scale + seed, w * Scale, tile);
+                    made[key] = corner[k];
+                }
+            }
+            // Seen from outside
+            float ux = v[faces[f + 1] * 3] - v[faces[f] * 3], uy = v[faces[f + 1] * 3 + 1] - v[faces[f] * 3 + 1], uz = v[faces[f + 1] * 3 + 2] - v[faces[f] * 3 + 2];
+            float wx = v[faces[f + 2] * 3] - v[faces[f] * 3], wy = v[faces[f + 2] * 3 + 1] - v[faces[f] * 3 + 1], wz = v[faces[f + 2] * 3 + 2] - v[faces[f] * 3 + 2];
+            bool outward = (uy * wz - uz * wy) * nx + (uz * wx - ux * wz) * ny + (ux * wy - uy * wx) * nz > 0f;
+            t.Add(corner[0]); t.Add(corner[outward ? 1 : 2]); t.Add(corner[outward ? 2 : 1]);
+        }
+    }
+
+    // Each face's normal, out from (0, oy, 0); 0, 0, 0 for a face with no area
+    static float[] FaceNormals(float[] v, int[] faces, float oy)
+    {
+        var fn = new float[faces.Length];
+        for (int f = 0; f < faces.Length; f += 3)
+        {
+            int a = faces[f] * 3, b = faces[f + 1] * 3, q = faces[f + 2] * 3;
+            float ux = v[b] - v[a], uy = v[b + 1] - v[a + 1], uz = v[b + 2] - v[a + 2];
+            float wx = v[q] - v[a], wy = v[q + 1] - v[a + 1], wz = v[q + 2] - v[a + 2];
+            float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+            if (nx * (v[a] + v[b] + v[q]) + ny * (v[a + 1] + v[b + 1] + v[q + 1] - 3f * oy) + nz * (v[a + 2] + v[b + 2] + v[q + 2]) < 0f) { nx = -nx; ny = -ny; nz = -nz; }
+            float l = (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
+            if (l < 1e-7f) continue;
+            fn[f] = nx / l; fn[f + 1] = ny / l; fn[f + 2] = nz / l;
+        }
+        return fn;
+    }
+
+    // Every face cut into four, the new corners lifted onto a curve between the old ones, with a little unevenness
+    static void Rounder(ref float[] v, ref int[] faces, float[] fn, float seed)
+    {
+        var n = new float[v.Length];
+        for (int i = 0; i < faces.Length; i++)
+        {
+            int c = faces[i] * 3, f = i / 3 * 3;
+            n[c] += fn[f]; n[c + 1] += fn[f + 1]; n[c + 2] += fn[f + 2];
+        }
+        for (int i = 0; i < n.Length; i += 3)
+        {
+            float l = (float)Math.Sqrt(n[i] * n[i] + n[i + 1] * n[i + 1] + n[i + 2] * n[i + 2]);
+            if (l > 1e-6f) { n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
+        }
+        var all = new List<float>(v);
+        var cut = new List<int>(faces.Length * 4);
+        var middle = new Dictionary<long, int>();
+        float[] old = v;
+        int Middle(int a, int b)
+        {
+            long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+            if (middle.TryGetValue(key, out int m)) return m;
+            a *= 3; b *= 3;
+            float ex = old[b] - old[a], ey = old[b + 1] - old[a + 1], ez = old[b + 2] - old[a + 2];
+            float bulge = -(ex * (n[a] - n[b]) + ey * (n[a + 1] - n[b + 1]) + ez * (n[a + 2] - n[b + 2])) / 8f;
+            float hx = n[a] + n[b], hy = n[a + 1] + n[b + 1], hz = n[a + 2] + n[b + 2];
+            float l = Math.Max(0.2f, (float)Math.Sqrt(hx * hx + hy * hy + hz * hz));
+            float x = (old[a] + old[b]) * 0.5f, y = (old[a + 1] + old[b + 1]) * 0.5f, z = (old[a + 2] + old[b + 2]) * 0.5f;
+            bulge = bulge * 0.8f + (TvRandom.Noise(x * 3.1f + seed, z * 3.1f + y * 2.3f) - 0.5f) * 0.05f;
+            all.Add(x + hx / l * bulge); all.Add(y + hy / l * bulge); all.Add(z + hz / l * bulge);
+            middle[key] = all.Count / 3 - 1;
+            return all.Count / 3 - 1;
+        }
+        for (int f = 0; f < faces.Length; f += 3)
+        {
+            int a = faces[f], b = faces[f + 1], q = faces[f + 2];
+            int ab = Middle(a, b), bq = Middle(b, q), qa = Middle(q, a);
+            cut.Add(a); cut.Add(ab); cut.Add(qa); cut.Add(b); cut.Add(bq); cut.Add(ab);
+            cut.Add(q); cut.Add(qa); cut.Add(bq); cut.Add(ab); cut.Add(bq); cut.Add(qa);
+        }
+        v = all.ToArray();
+        faces = cut.ToArray();
     }
 
     // An upright tube from y to y + h, radius r0 at the bottom and r1 at the top (a trunk, a pole), round shading

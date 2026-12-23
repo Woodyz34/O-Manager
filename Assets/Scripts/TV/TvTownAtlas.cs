@@ -28,9 +28,14 @@ public static class TvTownAtlas
     // The frames' paint
     public const int White = 1, Cream = 2, Black = 3, Green = 4, Brown = 5, Blue = 6, Red = 7;
 
-    // The number of a storey of wall with windows, or of a door. house: 0..31, the house's own.
-    public static float Panel(int wall, int style, int frame, int house) => 32 + wall + 16 * style + 256 * frame + 2048 * (house & 31);
+    // The number of a storey of wall with windows, or of a door. house: 0..15, the house's own. A whole number under
+    // 65 536: a corner carries it in 16 bits (TvWorldView.TexturedCorner)
+    public static float Panel(int wall, int style, int frame, int house) => 32768 + wall + 16 * style + 256 * frame + 2048 * (house & 15);
 
-    // Its second number: the window step and the storey height, or a door's width and height
-    public static float Measure(float across, float up) => (float)Math.Round(Math.Min(across, 9.9f) * 100f) * 128f + (float)Math.Round(Math.Min(up, 6.3f) * 20f);
+    // Its second number: the window step (2 cm) and the storey height (5 cm), or a door's width and height
+    public static float Measure(float across, float up) => (float)Math.Round(Math.Min(across, 10.2f) * 50f) * 128f + (float)Math.Round(Math.Min(up, 6.3f) * 20f);
+
+    // The two numbers as the corners carry them: -1 (no picture) .. 16 one step up, so 0 is no picture
+    public static ushort Pack(float code) => (ushort)(code < 32768f ? code + 1.5f : code + 0.5f);
+    public static ushort PackMeasure(float measure) => (ushort)(measure + 0.5f);
 }

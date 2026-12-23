@@ -82,7 +82,7 @@ public partial class TvWorldBuilder
     static int OldFrame(int k) => k % 4 == 0 ? TvTownAtlas.Green : k % 4 == 1 ? TvTownAtlas.Brown : k % 4 == 2 ? TvTownAtlas.White : TvTownAtlas.Blue;
 
     // The house's own number, for its curtains, its lit rooms and where its wall's picture starts
-    static int OwnNumber(HouseOutline o) => ((o.look * 13) % 32 + 32) % 32;
+    static int OwnNumber(HouseOutline o) => ((o.look * 13) % 16 + 16) % 16;
 
     // The facade of one outside wall
     void Facade(TvMesh m, HouseOutline o, Wall w, int detail, int tile, TvColor wall)
