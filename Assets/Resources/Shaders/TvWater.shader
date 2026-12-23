@@ -102,10 +102,15 @@ Shader "O-Manager/TvWater"
             float3 q = float3(way.x, 0.0, way.y);
             float tops = TvNoise(q * 3.7 + 3.0) * 0.35 + TvNoise(q * 11.0 + 5.0) * 0.3 + TvNoise(q * 41.0 + 8.0) * 0.35;
             float height = lerp(0.03 + 0.13 * tops, 0.02 + 0.95 * saturate(tops * 2.4 - 0.80), close);
+            // Crowns with holes and ragged edges, not smooth cones (2026-12-23)
+            float3 rq = float3(way.x * 27.0, el * 15.0, way.y * 27.0);
+            float rag = TvNoise(rq + 13.0) * 0.6 + TvNoise(rq * 2.7 + 31.0) * 0.4;
+            height *= 0.62 + 0.76 * rag;
             half3 sky = lerp(TV_FOG, half3(0.26, 0.40, 0.60), saturate(el * 1.5));
             sky *= 0.9 + 0.35 * smoothstep(0.45, 0.75, TvNoise(float3(r.x, 0.0, r.z) / (el + 0.25) * 1.3 + 21.0));
             half3 wood = lerp(half3(0.030, 0.046, 0.022), half3(0.075, 0.100, 0.045), tops * el / max(height, 0.01));
-            half trees = 1.0 - smoothstep(height * 0.8, height * 1.1 + 0.01, el);
+            wood *= 0.55 + 0.9 * rag;
+            half trees = (1.0 - smoothstep(height * 0.8, height * 1.1 + 0.01, el)) * (1.0 - 0.75 * close * smoothstep(0.60, 0.70, rag) * smoothstep(0.05, 0.3, el));
             half3 day = lerp(sky, wood, trees);
             return lerp(day, lerp(half3(0.006, 0.009, 0.017), half3(0.001, 0.0015, 0.002), trees), night);
         }

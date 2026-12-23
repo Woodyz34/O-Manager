@@ -386,14 +386,17 @@ def spruce_hang():
     """A spruce branch from the side: the twigs hang down like a curtain (v = 1 is the branch, u runs along it)"""
     seed(62)
     m = Model()
-    main = curve((-0.5, 0.945, 0), (1, 0, 0), 1.0, 14, 0.02)
-    m.tube(main, 0.008, 0.002, rgb('#5c4432'))
+    # (bowed, ending inside the picture with ever shorter twigs: a straight edge right across and curtains cut off
+    # upright at the sides were seen from close by, 2026-12-23)
+    x = np.linspace(-0.47, 0.47, 15)
+    main = np.stack([x, 0.94 - 0.30 * x ** 2 - 0.10 * np.abs(x) ** 1.3 + 0.012 * np.sin(x * 19) + 0.01 * np.sin(x * 43), np.zeros(15)], 1)
+    m.tube(main, 0.0045, 0.002, rgb('#43352a'))
     spruce_twig(m, main, 0.08)
     for k in range(60):
         t = (k + U(0, 1)) / 60
         p, _ = along(main, t)
-        ln = (0.62 + 0.18 * math.sin(t * 12.566)) * U(0.45, 1.12) * min(1, 0.4 + 5 * min(t, 1 - t))
-        tw = curve(p + np.array([0, 0, U(-0.1, 0.1)]), (U(-0.1, 0.45), -1, U(-0.3, 0.3)), ln, 9, 0.06, (0.1, -0.4, 0))
+        ln = (0.60 + 0.18 * math.sin(t * 12.566)) * U(0.4, 1.15) * min(1, 0.12 + 3.2 * min(t, 1 - t))
+        tw = curve(p + np.array([0, 0, U(-0.1, 0.1)]), (U(-0.3, 0.3) + (t - 0.5) * 0.5, -1, U(-0.3, 0.3)), ln, 9, 0.06, (0, -0.4, 0))
         spruce_twig(m, tw, 0.05, 1500, flat=0)
         for j in range(int(ln / 0.07)):
             q, dq = along(tw, U(0.1, 0.85))
