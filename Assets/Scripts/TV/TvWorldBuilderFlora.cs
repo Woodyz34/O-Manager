@@ -14,7 +14,8 @@ public partial class TvWorldBuilder
         // (each kind's far set has the same trees in the same order as its near set)
         public TvShape[] pineNear, pineFar, pine2Near, pine2Far, spruceNear, spruceFar, birchNear, birchFar, beechNear, beechFar;
         public TvShape[] pineSmall, pineSmallFar, spruceSmall, spruceSmallFar, birchSmall, birchSmallFar;   // half grown, for the trees drawn small
-        public TvShape bigTree;
+        public TvShape bigTree, bigTreeFar;
+        public TvShape[] bushesPlain, bushesFar;     // the same bushes for further away
         public TvShape[] youngSpruce, youngLeafy, bushes;
         public TvShape[] mounds, berrySet, heathSet, lichens, lingonSet, crowSet, bogSet, grassSet, meadowSet, turfSet, fernSet, herbSet, mossSet,
                          sedgeSet, fireweedSet, raspberrySet, reedSet, horsetailSet, brackenSet;
@@ -54,6 +55,9 @@ public partial class TvWorldBuilder
         youngLeafy = f.youngLeafy;
         bushShapes = f.bushes;
         bigTree = f.bigTree;
+        bigTreeFar = f.bigTreeFar;
+        bushesPlain = f.bushesPlain;
+        bushesFar = f.bushesFar;
         flora = f;
         moundShapes = f.mounds;
         lichenShapes = f.lichens;
@@ -148,7 +152,8 @@ public partial class TvWorldBuilder
         f.birchSmall = SmallBirches(near); f.birchSmallFar = SmallBirches(0);
         f.beechNear = Beeches(near); f.beechFar = Beeches(0);
         // A distinct big tree: an old oak with dark furrowed bark
-        f.bigTree = TvPlants.Broad(411, Math.Max(near, 2), 13f, 5.5f, 0.24f, 18, TvAtlas.PineBarkLow, oakBark, 0.42f, oakLeaf);
+        TvShape Oak(int d) => TvPlants.Broad(411, d, 13f, 5.5f, 0.24f, 18, TvAtlas.PineBarkLow, oakBark, 0.42f, oakLeaf);
+        f.bigTree = Oak(near); f.bigTreeFar = Oak(0);
 
         // ---- Young trees and bushes, 2.5 m high (the green areas, and one here and there in the open forest)
         int young = q >= 2 ? 2 : q == 1 ? 1 : 0;
@@ -160,7 +165,8 @@ public partial class TvWorldBuilder
             TvPlants.Light(332, young, 2.4f, 0.15f, 0.6f, 9, 0.62f, false, TvAtlas.Rowan, TvAtlas.BeechBark, greyBark, 0.016f, 0.15f, White),
             TvPlants.Bush(333, young, 2.1f, 0.9f, TvAtlas.BroadLeaves, sallowLeaf, 0.68f)
         };
-        f.bushes = new[] { TvPlants.Bush(341, near, 1.7f, 1f, TvAtlas.BroadLeaves, sallowLeaf, 0.66f), TvPlants.Bush(342, near, 1.8f, 1f, TvAtlas.Rowan, White, 0.7f) };
+        TvShape[] Bushes(int d) => new[] { TvPlants.Bush(341, d, 1.7f, 1f, TvAtlas.BroadLeaves, sallowLeaf, 0.66f), TvPlants.Bush(342, d, 1.8f, 1f, TvAtlas.Rowan, White, 0.7f) };
+        f.bushes = Bushes(near); f.bushesPlain = Bushes(1); f.bushesFar = Bushes(0);
 
         // ---- Undergrowth: patches of low bushes about a metre across, a few of each kind so neighbours differ. The
         // pictures hold whole bushes side by side, so a patch is only a handful of cards
@@ -696,6 +702,7 @@ public partial class TvWorldBuilder
         foreach (TvShape[] set in near ? new[] { f.pineNear, f.pine2Near, f.pineSmall, f.spruceNear, f.spruceSmall, f.birchNear, f.birchSmall, f.beechNear }
                                        : new[] { f.pineFar, f.pine2Far, f.pineSmallFar, f.spruceFar, f.spruceSmallFar, f.birchFar, f.birchSmallFar, f.beechFar })
             list.AddRange(set);
+        list.Add(near ? f.bigTree : f.bigTreeFar);
         TvShape[] shapes = list.ToArray();
         lock (treeIndex)
             for (int i = 0; i < shapes.Length; i++) treeIndex[shapes[i]] = i;

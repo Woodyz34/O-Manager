@@ -2403,7 +2403,8 @@ public partial class TvWorldBuilder
     // ---- The low-poly shapes everything is put together from ----
 
     TvShape[] rocks, rocksLow, boulders, bushShapes, youngSpruce, youngLeafy;
-    TvShape rootPlate, logShape, bigTree, poolShape;
+    TvShape[] bushesPlain, bushesFar;
+    TvShape rootPlate, logShape, bigTree, bigTreeFar, poolShape;
     TvShape[] pineNear, pineFar, pine2Near, pine2Far, spruceShape, spruceFar, birchNear, birchFar, beechNear, beechFar;
     TvShape tuftBerry, tuftHeath, tuftGrass, tuftDry, tuftShort, tuftFern, tuftBerryNear, tuftHeathNear;
 
@@ -3530,14 +3531,23 @@ public partial class TvWorldBuilder
                     break;
                 }
                 case WorldPointKind.BigTree:
-                    treeMeshes[Tile(x, z)].Add(bigTree, x, y - 0.15f, z, 1f, Rr(0.95f, 1.15f), 1f, Rr(0f, 6.283f), Rr(0.9f, 1.08f));
+                {
+                    float sy = Rr(0.95f, 1.15f), yaw = Rr(0f, 6.283f), tint = Rr(0.9f, 1.08f);
+                    // (a copy like the other trees where those are, 2026-12-23: a town has many on its lawns, and each was
+                    // whole at every distance and gone past the near one)
+                    if (chunk && input.treeRecords) AddTree(bigTree, bigTreeFar, x, y - 0.15f, z, 1f, sy, yaw, tint, 0f, 0f);
+                    else treeMeshes[Tile(x, z)].Add(bigTree, x, y - 0.15f, z, 1f, sy, 1f, yaw, tint);
                     world.solids.Add(new TvSolid { x = x, z = z, r = 0.75f });
                     world.trees++;
                     break;
+                }
                 case WorldPointKind.Bush:
                 {
                     float s = Rr(0.9f, 1.4f);
-                    treeMeshes[Tile(x, z)].Add(bushShapes[random.Value() < 0.5f ? 0 : 1], x, y - 0.1f, z, s, s * Rr(0.85f, 1.1f), s, Rr(0f, 6.283f), Rr(0.85f, 1.1f));
+                    int kind = random.Value() < 0.5f ? 0 : 1;
+                    float sy = s * Rr(0.85f, 1.1f), yaw = Rr(0f, 6.283f), tint = Rr(0.85f, 1.1f);
+                    if (world.thingRecords != null) TownThing(TownBush(kind), x, y - 0.1f, z, s, sy, s, yaw);
+                    else treeMeshes[Tile(x, z)].Add(bushShapes[kind], x, y - 0.1f, z, s, sy, s, yaw, tint);
                     world.solids.Add(new TvSolid { x = x, z = z, r = 0.8f * s });
                     break;
                 }
@@ -4272,11 +4282,7 @@ public partial class TvWorldBuilder
                 float y = H(x, z) - 0.15f, sy = s * Rr(0.9f, 1.12f), yaw = Rr(0f, 6.283f), tint = Rr(0.82f, 1.12f), tx = Rr(-0.03f, 0.03f), tz = Rr(-0.03f, 0.03f);
                 if (chunk && input.treeRecords)
                 {
-                    world.treeRecords.Add(TreeIndex(shape, true));
-                    world.treeRecords.Add(TreeIndex(far, false));
-                    world.treeRecords.Add(x); world.treeRecords.Add(y); world.treeRecords.Add(z);
-                    world.treeRecords.Add(s); world.treeRecords.Add(sy); world.treeRecords.Add(yaw); world.treeRecords.Add(tint);
-                    world.treeRecords.Add(tx); world.treeRecords.Add(tz);
+                    AddTree(shape, far, x, y, z, s, sy, yaw, tint, tx, tz);
                 }
                 else
                 {
@@ -4290,6 +4296,16 @@ public partial class TvWorldBuilder
         }
 
         if (!chunk) Thickets();
+    }
+
+    // A tree as a copy (RunTrees)
+    void AddTree(TvShape shape, TvShape far, float x, float y, float z, float s, float sy, float yaw, float tint, float tx, float tz)
+    {
+        List<float> rec = world.treeRecords;
+        rec.Add(TreeIndex(shape, true)); rec.Add(TreeIndex(far, false));
+        rec.Add(x); rec.Add(y); rec.Add(z);
+        rec.Add(s); rec.Add(sy); rec.Add(yaw); rec.Add(tint);
+        rec.Add(tx); rec.Add(tz);
     }
 
     // Thickets near the camera: green areas packed with young trees, as hard to see through as they are to run through.
