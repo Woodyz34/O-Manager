@@ -2473,8 +2473,8 @@ public partial class TvWorldBuilder
             float x = p.x, z = p.z;
             switch (p.kind)
             {
-                case WorldPointKind.Boulder: AddRock(x, z, random.Value() < 0.25f ? Rr(1.6f, 2.2f) : Rr(1.05f, 1.6f), 0.1f, true); break;
-                case WorldPointKind.LargeBoulder: AddRock(x, z, Rr(2.3f, 3.6f), 0.1f, true); break;
+                case WorldPointKind.Boulder: AddRock(x, z, random.Value() < 0.25f ? Rr(1.6f, 2.2f) : Rr(1.05f, 1.6f), 0.2f, true); break;
+                case WorldPointKind.LargeBoulder: AddRock(x, z, Rr(2.3f, 3.6f), 0.18f, true); break;
                 case WorldPointKind.BoulderCluster:
                 {
                     int count = 4 + (int)(random.Value() * 3f);
@@ -4179,6 +4179,8 @@ public partial class TvWorldBuilder
                 {
                     if (look.ground == TerrainLook.Grass) shape = r < 0.6f ? One(flora.turfSet) : One(flora.herbSet);
                     else if (leafWood) shape = r < 0.6f ? One(flora.herbSet) : r < 0.85f ? One(flora.turfSet) : One(flora.mossSet);
+                    // (a lichen heath: a carpet of it, the sprigs standing in it)
+                    else if (look.ground == TerrainLook.Lichen && lichenShapes != null && r < 0.62f) { shape = One(lichenShapes); tint *= 0.92f; }
                     else if (dry) shape = r < 0.5f ? One(flora.lingonSet) : r < 0.8f ? One(flora.crowSet) : One(flora.turfSet);
                     else shape = r < 0.66f ? One(flora.mossSet) : r < 0.76f && patch > 0.45f ? One(flora.herbSet) : r < 0.86f ? One(flora.lingonSet) : r < 0.93f ? One(flora.turfSet) : One(flora.mossSet);
                 }

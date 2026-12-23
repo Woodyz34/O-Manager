@@ -12,7 +12,7 @@ public static class TvAtlas
 
     public const int PineBarkLow = 0, PineBarkHigh = 1, SpruceBark = 2, BirchBark = 3, BeechBark = 4,
         PineNeedles = 5, SpruceSpray = 6, BirchLeaves = 7, BroadLeaves = 8, Bilberry = 9, Grass = 10, Fern = 11,
-        Heather = 12, Litter = 13, Twig = 14, DeadTwigs = 15, Lingonberry = 16, Sedge = 17, Juniper = 18, Flowers = 19,
+        Heather = 12, Litter = 13, StumpTop = 14, DeadTwigs = 15, Lingonberry = 16, Sedge = 17, Juniper = 18, Flowers = 19,
         Granite = 20, CliffRock = 21, DeadWood = 22, PathSoil = 23,
         // 2026-12-23: four small pictures of moss shoots (Docs/plant_tiles.py, moss_sprigs), which the 3D moss is built of
         MossSprigs = 24,

@@ -98,12 +98,13 @@ public class TvUndergrowth
     // ---- The kinds ----
 
     // The sprigs' pictures: tile, which quarter of it, and the part of that quarter the plant fills (u from, u to, v up to)
-    public enum Sprig { Bilberry, Lingon, Heather, Crowberry, Grass, Moss, Raspberry, Sorrel, MossClump, MossShoot, ForkMoss, MossStars }
+    public enum Sprig { Bilberry, Lingon, Heather, Crowberry, Grass, Moss, Raspberry, Sorrel, MossClump, MossShoot, ForkMoss, MossStars, LichenTop, LichenTop2, LichenBush, LichenBush2 }
     static readonly float[][] Crop =
     {
         new[] { 0.2f, 0.93f, 0.82f }, new[] { 0.21f, 0.77f, 0.75f }, new[] { 0.21f, 0.86f, 0.88f }, new[] { 0.22f, 0.81f, 0.94f },
         new[] { 0f, 1f, 0.93f }, new[] { 0f, 1f, 0.83f }, new[] { 0.11f, 0.86f, 1f }, new[] { 0.06f, 0.95f, 0.92f },
-        new[] { 0.08f, 0.94f, 0.9f }, new[] { 0.19f, 0.88f, 0.95f }, new[] { 0f, 0.95f, 0.71f }, new[] { 0.07f, 0.94f, 0.94f }
+        new[] { 0.08f, 0.94f, 0.9f }, new[] { 0.19f, 0.88f, 0.95f }, new[] { 0f, 0.95f, 0.71f }, new[] { 0.07f, 0.94f, 0.94f },
+        new[] { 0.04f, 0.96f, 0.96f }, new[] { 0.04f, 0.96f, 0.96f }, new[] { 0.02f, 0.98f, 0.82f }, new[] { 0.02f, 0.98f, 0.82f }
     };
 
     // One sprig: its foot at (x, y, z), standing along (dx, dy, dz), size metres high, turned `turn` round its own axis
@@ -120,7 +121,7 @@ public class TvUndergrowth
         int k = (int)kind;
         float[] cut = Crop[k];
         float left = (cut[0] - 0.5f) * size, right = (cut[1] - 0.5f) * size, top = cut[2] * size;
-        float u = (k % 4 % 2) * 0.5f, v = (k % 4 / 2) * 0.5f, tile = k < 4 ? TvAtlas.SprigsLow : k < 8 ? TvAtlas.SprigsHigh : TvAtlas.MossSprigs;
+        float u = (k % 4 % 2) * 0.5f, v = (k % 4 / 2) * 0.5f, tile = k < 4 ? TvAtlas.SprigsLow : k < 8 ? TvAtlas.SprigsHigh : k < 12 ? TvAtlas.MossSprigs : TvAtlas.ReindeerLichen;
         Normal(x, y, z, 0f, 0.6f, 0f, out float nx, out float ny, out float nz);
         Normal(x + dx * size, y, z + dz * size, dx, 0.6f, dz, out float mx, out float my, out float mz);
         b.Quad(x + sx * left, y + sy * left, z + sz * left, x + sx * right, y + sy * right, z + sz * right,
@@ -251,10 +252,42 @@ public class TvUndergrowth
             float a = (float)Math.Atan2(z, x) + r.Range(-1.3f, 1.3f), y = Swell(x, z, away) - 0.012f, sz, lean;
             if (kind == 0) { sz = r.Range(0.045f, 0.065f); lean = r.Range(0.5f, 2.2f); }
             else if (kind == 1) { sz = r.Range(0.07f, 0.1f); lean = 0.15f + 1.1f * away; }
-            else { sz = r.Range(0.07f, 0.11f); lean = r.Range(0.1f, 0.6f); }
+            else { sz = r.Range(0.05f, 0.08f); lean = r.Range(0.1f, 0.8f); }
             float sh = r.Range(0.85f, 1.12f);
             p.Twig(kind == 0 ? Sprig.MossShoot : kind == 1 ? Sprig.ForkMoss : Sprig.Moss, x, y, z, Cos(a) * lean, 1f, Sin(a) * lean, sz * (full ? 1f : 1.3f),
                    kind == 0 ? r.Range(-0.5f, 0.5f) : r.Range(0f, 3.1416f), White.Shade(0.55f * sh), White.Shade(sh));
+        }
+        return p.b.Done();
+    }
+
+    // Reindeer lichen (2026-12-23; it used to be a lump with a white picture on it): a low springy cushion of branches that
+    // fork again and again. The cushion's outline is uneven, longer than wide
+    public static TvShape Lichen(int seed, bool full, float rx, float rz, float height, int clumps, int bushes)
+    {
+        var p = new TvUndergrowth(seed, full, rx, height);
+        TvRandom r = p.r;
+        int n = full ? clumps : (clumps + 1) / 2, m = full ? bushes : bushes / 2;
+        float big = full ? 1f : 1.35f;
+        // How much of the way out the cushion goes in a direction
+        float Out(float a) => 0.62f + 0.55f * TvRandom.Noise(Cos(a) * 1.7f + seed * 3.1f, Sin(a) * 1.7f + 5f);
+        for (int i = 0; i < n + m; i++)
+        {
+            bool top = i < n;
+            p.Spot(top ? i : i - n, top ? n : m, out float x, out float z, out float away);
+            float a = (float)Math.Atan2(z, x), o = Out(a);
+            x *= o; z *= o * rz / rx;
+            float swell = height * (0.55f + 0.6f * TvRandom.Noise(x * 9f + seed, z * 9f)) * (1f - 0.75f * away * away * away), shade = r.Range(0.86f, 1.06f);
+            if (top)
+            {
+                float b = r.Range(0f, 6.283f), sz = 0.13f * big * r.Range(0.85f, 1.2f), rise = r.Range(-0.25f, 0.25f) - 0.7f * away * away * Cos(b - a);
+                TvColor c = White.Shade((0.45f + 0.5f * Math.Min(1f, swell / height)) * shade);
+                p.Twig(r.Value() < 0.5f ? Sprig.LichenTop : Sprig.LichenTop2, x - Cos(b) * sz * 0.5f, swell - rise * sz * 0.5f, z - Sin(b) * sz * 0.5f, Cos(b), rise, Sin(b), sz, r.Range(-0.2f, 0.2f), c, c);
+            }
+            else
+            {
+                float lean = 0.1f + 0.9f * away, sz = 0.085f * big * r.Range(0.85f, 1.2f);
+                p.Twig(r.Value() < 0.5f ? Sprig.LichenBush : Sprig.LichenBush2, x, Math.Max(-0.01f, swell - sz * 0.62f), z, Cos(a) * lean, 1f, Sin(a) * lean, sz, r.Range(0f, 3.1416f), White.Shade(0.55f * shade), White.Shade(shade));
+            }
         }
         return p.b.Done();
     }

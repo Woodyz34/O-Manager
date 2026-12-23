@@ -1017,6 +1017,111 @@ def moss_sprigs():
     return four([a_, b_, c_, small(m, -0.05, 0.05, 0.0, 0.1, 1.25, top_light=0.1)])
 
 
+def lichen_bush(m, p, d, ln, r, depth, spread=0.75):
+    """Reindeer lichen: hollow grey-white branches that fork again and again, the finest tips bent over"""
+    st = curve(p, d, ln, 3, 0.10)
+    t = depth / 5
+    m.tube(st, r, r * 0.8, rgb('#6f7a5a') * t + rgb('#c9cfb4') * (1 - t), 4)
+    if depth == 0:
+        return
+    for k in range(2 if U(0, 1) < 0.6 else 3):
+        lichen_bush(m, st[-1], around(unit(st[-1] - st[-2]), U(0.35, spread + 0.25)), ln * U(0.62, 0.85), r * 0.74, depth - 1, spread)
+
+
+def lichen_sprigs():
+    """Reindeer lichen (TvUndergrowth.Lichen): two cushions from above (0.12 m), two bushes from the side (0.086 m)"""
+    out = []
+    for n in (61, 62):
+        seed(n)
+        m = Model()
+        for k in range(110):
+            a, r = k * 2.4 + U(-0.4, 0.4), 0.046 * math.sqrt((k + 0.5) / 110)
+            lichen_bush(m, (math.cos(a) * r, 0.06 + math.sin(a) * r, 0.016 * (1 - (r / 0.05) ** 2)), (math.cos(a) * r * 14, math.sin(a) * r * 14, 1), U(0.006, 0.009), 0.0013, 4)
+        out.append(small(m, -0.06, 0.06, 0.0, 0.12, 1.0, top_light=0.1))
+    for n in (63, 64):
+        seed(n)
+        m = Model()
+        for k in range(13):
+            x = U(-0.014, 0.014)
+            lichen_bush(m, (x, 0, U(-0.01, 0.01)), (x * 22, 1, U(-0.3, 0.3)), U(0.011, 0.016), 0.0014, 5, 0.6)
+        out.append(small(m, -0.043, 0.043, 0.0, 0.086, 1.2))
+    return four(out)
+
+
+def dry_branch(m, p, d, ln, r, needles, forks=6, wander=0.09):
+    """A dead branch with its twigs, part of the needles left on it, brown"""
+    st = curve(p, d, ln, 9, wander)
+    m.tube(st, r, r * 0.35, rgb('#6a594a') * U(0.8, 1.2), 5)
+    for k in range(forks):
+        q, e = along(st, U(0.15, 0.97))
+        tw = curve(q, around(e, U(0.5, 1.1)) * np.array([1, 1, 0.35]), ln * U(0.12, 0.4), 6, wander * 1.3)
+        m.tube(tw, r * 0.4, r * 0.18, rgb('#6f5c4a') * U(0.8, 1.2), 4)
+        for j in range(3):
+            q2, e2 = along(tw, U(0.25, 1.0))
+            t2 = curve(q2, around(e2, U(0.4, 0.9)) * np.array([1, 1, 0.4]), ln * U(0.05, 0.14), 4, wander)
+            m.tube(t2, r * 0.2, r * 0.12, rgb('#5d4d3f'), 3)
+            if needles:
+                for line in (tw, t2):
+                    n = int(np.linalg.norm(np.diff(line, axis=0), axis=1).sum() * 700 * U(0.2, 1.3))
+                    if n > 1:
+                        w, f = along(line, U(0.05, 1, n))
+                        c = shades('#5a4326', '#a3763f' if U(0, 1) < 0.75 else '#66763a', n, 0.2)
+                        m.needles(w, around(f, U(0.6, 1.1, n)), 0.016, 0.0019, c * 0.7, c)
+
+
+def slash():
+    """What the harvester leaves (1.6 m, from above): tops and branches thrown over each other, brown needles still on many"""
+    seed(71)
+    m = Model()
+    for k in range(52):
+        a, r = U(0, 6.283), 0.55 * math.sqrt(U(0, 1))
+        b = U(0, 6.283)
+        ln = U(0.45, 0.95)
+        p = np.array([math.cos(a) * r - math.cos(b) * ln * 0.5, 0.8 + math.sin(a) * r - math.sin(b) * ln * 0.5, k * 0.007])
+        p[0], p[1] = np.clip(p[0], -0.72, 0.72), np.clip(p[1], 0.08, 1.52)
+        dry_branch(m, p, (math.cos(b), math.sin(b), 0.02), ln * 0.8, U(0.006, 0.016), k % 4 != 0, 7)
+    c, a = picture(m, -0.8, 0.8, 0.0, 1.6, top_light=0.1)
+    return finish(c, a, 1.35, cut=1.6)
+
+
+def dead_twigs():
+    """The bare lower branches of a spruce, seen from the side; they leave the trunk at the middle of the left edge"""
+    seed(72)
+    m = Model()
+    for k, (y, d) in enumerate(((0.52, (1, 0.12, 0)), (0.47, (1, -0.16, 0.2)), (0.5, (1, 0.35, -0.2)))):
+        dry_branch(m, (0, y, 0.02 * k), d, (0.92, 0.75, 0.6)[k], 0.0075, False, 11, 0.07)
+    c, a = picture(m, 0.0, 1.0, 0.0, 1.0)
+    return finish(c, a, 1.3, cut=1.9)
+
+
+def fallen_leaves():
+    """Leaves on the ground, 1.0 x 0.5 m each: birch and aspen in the lower half, beech and oak in the upper"""
+    out = Image.new('RGBA', (SIZE, SIZE))
+    for half in (0, 1):
+        seed(73 + half)
+        m = Model()
+        n = 170 if half == 0 else 120
+        a, r = U(0, 6.283, n), np.sqrt(U(0, 1, n)) ** 0.8
+        at = np.stack([np.cos(a) * r * 0.45, 0.25 + np.sin(a) * r * 0.21, U(0, 0.03, n)], 1)
+        b = U(0, 6.283, n)
+        d = np.stack([np.cos(b), np.sin(b), U(-0.3, 0.3, n)], 1)
+        up = np.stack([U(-0.45, 0.45, n), U(-0.45, 0.45, n), np.ones(n)], 1)
+        if half == 0:
+            ln, c = U(0.032, 0.046, n), shades('#6b4a22', '#d0a035', n, 0.22)
+            m.leaves(at, d, up, ln, ln * 0.8, c, profile='egg', teeth=0.07, steps=8, fold=0.2, curl=0.35)
+        else:
+            ln, c = U(0.055, 0.085, n), shades('#4f3220', '#a8703a', n, 0.22)
+            m.leaves(at, d, up, ln, ln * 0.6, c, profile='oval', teeth=0.05, steps=9, fold=0.3, curl=0.5)
+        nn = 200
+        at = np.stack([U(-0.45, 0.45, nn), U(0.05, 0.45, nn), U(0, 0.01, nn)], 1)
+        w = U(0, 6.283, nn)
+        m.needles(at, np.stack([np.cos(w), np.sin(w), np.zeros(nn)], 1), 0.03, 0.0022, rgb('#5a4028'), rgb('#8a6238'))
+        c, al = picture(m, -0.5, 0.5, -0.25, 0.75, top_light=0.1)
+        img = finish(c, al, 1.0, cut=1.35).crop((0, SIZE // 4, SIZE, SIZE // 4 * 3))
+        out.paste(img, (0, SIZE // 2 if half == 0 else 0))
+    return out
+
+
 def herbs():
     """Small forest herbs from above, 0.35 m: wood sorrel, may lily, chickweed wintergreen with its white stars"""
     seed(24)
@@ -1252,7 +1357,7 @@ TILES = {
     'sedge': (17, sedge), 'juniper': (18, juniper), 'flowers': (19, flowers), 'bilberrytop': (33, bilberry_top),
     'heathertop': (37, heather_top), 'sprigslow': (40, sprigs_low), 'sprigshigh': (63, sprigs_high),
     'sprucehang': (48, spruce_hang), 'rowan': (49, rowan_leaves), 'crowberry': (50, crowberry), 'bogshrub': (51, bog_shrub),
-    'mosssprigs': (24, moss_sprigs), 'mossfringe': (52, moss_fringe), 'herbs': (53, herbs), 'meadow': (54, meadow), 'lingontop': (55, lingon_top), 'crowtop': (56, crow_top),
+    'mosssprigs': (24, moss_sprigs), 'lichensprigs': (39, lichen_sprigs), 'slash': (36, slash), 'deadtwigs': (15, dead_twigs), 'leaves': (13, fallen_leaves), 'mossfringe': (52, moss_fringe), 'herbs': (53, herbs), 'meadow': (54, meadow), 'lingontop': (55, lingon_top), 'crowtop': (56, crow_top),
     'fireweed': (57, fireweed), 'raspberry': (58, raspberry), 'reed': (59, reed), 'bracken': (60, bracken), 'horsetail': (61, horsetail),
 }
 
