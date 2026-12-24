@@ -147,8 +147,13 @@ def smooth_guides(G, R, rounds=2, k=6, same=None):
 
 
 def fill(field, G, GR, R, seed, side=None, gside=None, clump=0.45, clump_size=28, clump_pow=1.3, stray=0.02, wild=0.012,
-         cut=(0.82, 1.0), curl=0.0, turns=3.0, wave=0.0, waves=2.0, tip_clump=0.0, face=0.0, face_wide=0.47):
-    """The real hairs between the guides."""
+         cut=(0.82, 1.0), curl=0.0, turns=3.0, wave=0.0, waves=2.0, tip_clump=0.0, face=0.0, face_wide=0.47, vary=None, roll=None, blend=0.012):
+    """The real hairs between the guides, and how light each one is (1 = the person's colour; a lock shares its shade).
+    vary: what makes the locks individuals. yaw (radians) they turn from the combing, rise how far they stand up from
+    their neighbours, size (shortest, longest), bend how far they swing sideways, amount(root) 0..1 where on the head.
+    blend: how far the hairs of neighbouring locks reach in among each other.
+    roll: big soft waves that lie beside each other all round the head: size, length of a wave, the height they start at,
+    how much each lock goes its own way."""
     rng = np.random.default_rng(seed)
     n = G.shape[1]
     s = np.linspace(0, 1, n)
@@ -173,11 +178,30 @@ def fill(field, G, GR, R, seed, side=None, gside=None, clump=0.45, clump_size=28
         amp = wave * smooth(0.15, 0.7, arc)
         for ax, q in ((0, 0.0), (1, 1.3)):
             H[..., ax] += amp * np.sin(arc * waves * 6.283 + ph[:, ax][:, None] * 2.5 + q)
-    P = R[:, None] + H
     # locks: hairs are drawn to the middle hair of their lock towards the tip
     c = rng.choice(len(R), max(4, len(R) // clump_size), replace=False)
     key = b
-    lock = c[cKDTree(key[c]).query(key + np.pad(rng.normal(0, 0.012, R.shape), ((0, 0), (0, key.shape[1] - 3))))[1]]
+    lock = c[cKDTree(key[c]).query(key + np.pad(rng.normal(0, blend, R.shape), ((0, 0), (0, key.shape[1] - 3))))[1]]
+    if vary:
+        k = np.ones(len(R)) if vary.get("amount") is None else np.asarray(vary["amount"])
+        nl = field(R + 0.0)[1]
+        yaw = np.clip(rng.normal(0, 1, len(R)), -2, 2) * vary.get("yaw", 0.0) * k
+        rise = rng.uniform(-0.25, 1.0, len(R)) * vary.get("rise", 0.0) * k
+        lo, hi = vary.get("size", (1.0, 1.0))
+        size = 1 + (rng.uniform(lo, hi, len(R)) - 1) * k
+        bend = rng.uniform(0.4, 1.0, len(R)) * vary.get("bend", 0.0) * k
+        ph, fr = rng.uniform(0, 6.283, len(R)), rng.uniform(0.5, 1.1, len(R)) * vary.get("bends", 1.0)
+        ax, th = nl[lock][:, None], (yaw[lock][:, None] * s[None, :] ** 0.7)[..., None]
+        H = H * np.cos(th) + np.cross(np.broadcast_to(ax, H.shape), H) * np.sin(th) + ax * (H * ax).sum(-1, keepdims=True) * (1 - np.cos(th))
+        H = H * size[lock][:, None, None] + ax * (rise[lock][:, None] * np.sin(np.minimum(s, 0.8)[None, :] / 0.8 * 1.571))[..., None]
+        along = norm(H[lock][:, -1] - H[lock][:, n // 3])
+        sideways = norm(np.cross(nl[lock], along))[:, None]
+        swing = bend[lock][:, None] * (np.sin(ph[lock][:, None] + s[None, :] * fr[lock][:, None] * 6.283) - np.sin(ph[lock])[:, None]) * smooth(0, 0.5, s)[None, :]
+        H = H + sideways * swing[..., None]
+    k = np.asarray(vary["amount"]) if vary and vary.get("amount") is not None else np.ones(len(R))
+    shade = np.exp(rng.normal(0, 0.10, len(R)))[lock] * np.exp(rng.normal(0, 0.10, len(R)))
+    P = R[:, None] + H
+    clump = np.broadcast_to(clump, len(R))[:, None]
     pull = clump * rng.uniform(0.35, 1.0, len(R))[:, None] * s[None, :] ** clump_pow + tip_clump * smooth(0.6, 1, s)[None, :]
     P = P + (P[lock] - P) * np.clip(pull, 0, 0.97)[..., None]
     if curl > 0:
@@ -188,8 +212,16 @@ def fill(field, G, GR, R, seed, side=None, gside=None, clump=0.45, clump_size=28
         ph = (rng.uniform(0, 6.3, len(R))[lock] + rng.normal(0, 0.35, len(R)))[:, None]
         tn = turns * rng.uniform(0.75, 1.25, len(R))[lock][:, None]
         ang = ph + s[None, :] * tn * 6.283
-        rad = curl * rng.uniform(0.7, 1.2, len(R))[lock][:, None] * smooth(0, 0.3, s)[None, :] * rng.uniform(0.8, 1.2, len(R))[:, None]
+        rad = curl * k[lock][:, None] * rng.uniform(0.7, 1.2, len(R))[lock][:, None] * smooth(0, 0.3, s)[None, :] * rng.uniform(0.8, 1.2, len(R))[:, None]
         P = P + (u * np.cos(ang)[..., None] + q * np.sin(ang)[..., None]) * rad[..., None]
+    if roll:
+        size, long, top, loose = roll
+        sd = np.where(R[:, 0] < 0, -1.0, 1.0) if side is None else side
+        own = (hr_n := noise3(R, seed + 5, 1.6))[:, 0] * 0.6 + rng.normal(0, loose, len(R))[lock] + rng.normal(0, 0.10, len(R))
+        a = (top - P[..., 2]) / long * 6.283 * (1 + 0.10 * hr_n[:, 1])[:, None] + own[:, None] + np.where(sd < 0, 0.0, 1.9)[:, None]
+        amp = size * smooth(0.0, 0.7, top - P[..., 2]) * rng.uniform(0.75, 1.2, len(R))[lock][:, None]
+        out = norm(P[lock] * np.array([1.0, 1.0, 0.0]) - np.array([0.0, 0.25, 0.0]))        # away from the neck, and along the head
+        P = P + (out * np.cos(a)[..., None] + np.stack([-out[..., 1], out[..., 0], out[..., 2]], -1) * sd[:, None, None] * np.sin(a)[..., None]) * amp[..., None]
     # every hair its own way, and a few that will not lie down
     own = rng.normal(size=(len(R), 1, 3)) * wild * (s[None, :, None] ** 1.2) * 1.5
     ph = rng.uniform(0, 6.3, (len(R), 1, 3))
@@ -205,7 +237,7 @@ def fill(field, G, GR, R, seed, side=None, gside=None, clump=0.45, clump_size=28
     d, g = field(flat)
     flat = flat + g * np.maximum(0, 0.005 - d)[:, None]
     P[:, 1:] = flat.reshape(len(R), n - 1, 3)
-    return P
+    return P, shade
 
 
 def tail(start, path, radius, count, seed, n=48, wave=0.0, waves=2.0, wild=0.02, tip=0.35, flat=0.75):

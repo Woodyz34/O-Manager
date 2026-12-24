@@ -31,6 +31,7 @@ FACES = faces.Faces(H)
 BODY = H.faces                                                      # quads of the skin (the helpers have none)
 SC = bb.MH_SCALE
 REST = 0.4
+HAIR_LIGHT = 500.0
 
 
 # ---------- the MakeHuman data in the shape blender_basbilder wants ----------
@@ -540,16 +541,60 @@ def folds(P, seed):
 
 # ---------- the hair (hair.py, styles.py) ----------
 
+def hair_object(name, strands, mat, radius, tip, shade=None):
+    ob = bb.hair_object(name, strands, mat, radius / bb.THIN, tip)
+    if shade is not None:                                           # how light each hair is, for hair_material
+        ob.data.attributes.new("shade", "FLOAT", "CURVE").data.foreach_set("value", np.asarray(shade, np.float32))
+    return ob
+
+
+def hair_material(p):
+    """Melanin hair: dark at the roots, bleached towards the tips, every lock a shade of its own."""
+    mat = _hair_material(p)
+    nt = mat.node_tree
+    h = next(n for n in nt.nodes if n.type == "BSDF_HAIR_PRINCIPLED")
+    mel, red, _ = p["hair_col"]
+    info = nt.nodes.new("ShaderNodeHairInfo")
+    at = nt.nodes.new("ShaderNodeAttribute")
+    at.attribute_name = "shade"
+    s = bb.S(nt, info.outputs["Intercept"])
+    own = bb.S(nt, at.outputs["Fac"])
+    own = own + own.below(0.01, 0.005) * 1.0                        # (beards and lashes have no shade)
+    k = (1.45 - 0.75 * s) if p["woman"] else (1.30 - 0.50 * s)
+    nt.links.new((k * own * mel).min(1.0).out, h.inputs["Melanin"])
+    h.inputs["Melanin Redness"].default_value = max(red, 0.55) if mel < 0.5 and red > 0.05 else red
+    h.inputs["Roughness"].default_value = 0.26
+    h.inputs["Radial Roughness"].default_value = 0.42
+    h.inputs["Coat"].default_value = 0.0
+    h.inputs["Random Color"].default_value = 0.08
+    h.inputs["Random Roughness"].default_value = 0.1
+    return mat
+
+
+_hair_material, bb.hair_material = bb.hair_material, hair_material
+
+
+def hair_light(objs):
+    """A soft lamp above that only the hair sees: the sheen over the crown, and depth between the locks."""
+    lamp = _light("HairTop", (1.2, -1.6, 6.0), HAIR_LIGHT, 2.2, (1.0, 0.97, 0.92), (0, 0, 0.7))
+    only = bpy.data.collections.new("HairOnly")
+    for ob in objs:
+        only.objects.link(ob)
+    lamp.light_linking.receiver_collection = only
+
+
 def style_for(p):
     head = st.Head(p, p["mh_V"], mh_data()["faces"])
     parts, front = st.make(head, p["hair"])
     p["front"] = front
     objs = []
-    for name, strands, radius, tip in parts:
+    for name, strands, radius, tip, *shade in parts:
+        shade = shade[0] if shade else np.random.default_rng(p["seed"]).lognormal(0, 0.12, len(strands))
         if bb.QUICK:
-            strands = strands[::2]
+            strands, shade = strands[::2], shade[::2]
             radius *= 1.4
-        objs.append(bb.hair_object(name, strands, p["hair_mat"], radius / bb.THIN, tip))
+        objs.append(hair_object(name, strands, p["hair_mat"], radius, tip, shade))
+    hair_light(objs)
     return objs, 0.0
 
 
@@ -630,7 +675,7 @@ def person(seed, woman):
     p["brows_up"] = rnd.uniform(0.0, 0.15)
     p["teeth"] = False
     if not os.environ.get("STYLE"):                                 # two styles that never look natural
-        p["hair"] = {"bald": "buzz", "braids": rnd.choice(("wavy", "side_pony")), "middle": ("messy", "messy", "quiff")[seed % 3], "fluffy": "side" if not woman else "fluffy"}.get(p["hair"], p["hair"])
+        p["hair"] = {"bald": "buzz", "braids": rnd.choice(("wavy", "side_pony")), "middle": ("messy", "messy", "quiff")[seed % 3], "fluffy": "messy" if not woman else "fluffy"}.get(p["hair"], p["hair"])
         if woman and p["hair"] == "curly":                          # (stood out like a mop)
             p["hair"] = "long_side"
         if not woman and race == "african":                         # what grows on them

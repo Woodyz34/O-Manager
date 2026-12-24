@@ -1125,13 +1125,15 @@ def hair_sheet(sheet, pname):
         l = l * (0.92 + 0.12 * np.cos(np.linspace(0, 9, l.shape[0]))[:, None])
         l /= max(np.median(l[al > 0.6]), 0.02)
     l = 1 + (l - 1) * 0.8
-    l = l * np.exp(0.20 * strand + 0.16 * lock)
+    # broad locks, each a shade of its own, dark in the gaps between them; the roots darker than the tips
+    broad = unit(drawn_out(g(rng.normal(size=l.shape), 5.5).astype(np.float32), way, 34))
+    l = l * np.exp(0.17 * strand + 0.25 * lock + 0.17 * broad - 0.22 * np.clip(-lock - 0.6, 0, 2))
     # Where the hair thins out it ends in strands, not in a line
     soft = g(al, 3.0)
     sheet.a = np.clip(soft + (0.17 * strand + 0.13 * lock) * np.clip(4 * soft * (1 - soft), 0, 1), 0, 1).astype(np.float32)
     l = np.clip(l, 0.16, 2.3)
     sheet.rgb = (l[..., None] * NEUTRAL * np.ones(3)).astype(np.float32)
-    sheet.n = relief(0.013 * strand + 0.024 * lock, 0.045 * 512 / sheet.w).astype(np.float32)
+    sheet.n = relief(0.012 * strand + 0.034 * lock + 0.020 * broad, 0.045 * 512 / sheet.w).astype(np.float32)
 
 
 def digit_sheet(sheet):
