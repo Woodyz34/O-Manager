@@ -42,8 +42,9 @@ public static class TerrainSpeedModel
     {
         bool sprint = CourseLoader.Loaded != null ? CourseLoader.Loaded.IsSprint()
                     : CourseLoader.LoadedMap != null && CourseLoader.LoadedMap.IsSprint;
-        return sprint ? SprintSpeedScale : 1f;
+        return RaceSpeedScale(sprint);
     }
+    public static float RaceSpeedScale(bool sprint) => sprint ? SprintSpeedScale : 1f;
     const float MaxUphillGradient = 0.45f; // Minetti measured up to +/-45 %
 
     // Arrays already converted, so a grid that is cached and loaded twice is not converted twice

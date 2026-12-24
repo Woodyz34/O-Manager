@@ -258,6 +258,10 @@ public partial class RunSession : MonoBehaviour
         if (this == null) return;
         await WarmUp(se, sn);
         if (this == null) return;
+        // What would stop the race for a moment later is done now, behind the loading page (2026-12-23, Anders' log): the
+        // Esc menu's first opening took 81 ms, and the building's rubbish in the memory is cleaned away
+        EscMenu.Prepare();
+        GC.Collect();
         world.Loading = false;
 
         float yaw = Bearing(points[0], points[1]);

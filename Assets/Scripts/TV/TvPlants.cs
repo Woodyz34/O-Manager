@@ -355,7 +355,7 @@ public class TvPlants
         b.LimbShift = 0f;
         if (!thin) Roots(bark, 1f, barkTint.Shade(0.9f));
         float y0 = h * crown, ch = h * 0.97f - y0, az0 = Rr(0f, 6.283f), side = Rr(0f, 6.283f);
-        TvColor C(float v) => new TvColor(B(v * lt.r), B(v * lt.g), B(v * lt.b));
+        TvColor C(float v) => lt.Shade(v);
         int per = By(2, 3, 5, 6);
         float grow = By(1.45f, 1.22f, 1.03f, 0.97f);
         TvColor twig = bark == TvAtlas.BirchBark ? Tint(0.42f, 0.36f, 0.33f) : barkTint.Shade(0.75f);
@@ -378,12 +378,12 @@ public class TvPlants
                 a.At(t, out float x, out float y, out float z);
                 float s = card * grow * r.Range(0.8f, 1.18f);
                 float nx = a.dx * t, nz = a.dz * t, ny = 0.35f + 0.7f * rel;
-                float light = (0.62f + 0.38f * Sat(0.55f * t + 0.6f * rel)) * r.Range(0.9f, 1.06f);
+                float light = (0.74f + 0.28f * Sat(0.55f * t + 0.6f * rel)) * r.Range(0.9f, 1.06f);
                 if (hang)
                 {
                     float q = az + r.Range(-1.4f, 1.4f), ox = a.dx * s * 0.12f, oz = a.dz * s * 0.12f;
                     Hang(x, y + s * 0.12f, z, -Sin(q) * s * 0.5f, r.Range(-0.12f, 0.12f) * s, Cos(q) * s * 0.5f, s * r.Range(0.95f, 1.25f), ox, oz, nx, ny, nz, leaf,
-                         C(light * 0.78f), C(Math.Min(1f, light * 1.04f)), 1, r.Value() < 0.5f);
+                         C(light * 0.84f), C(light * 1.04f), 1, r.Value() < 0.5f);
                 }
                 else
                 {
@@ -413,13 +413,14 @@ public class TvPlants
 
     void MakeBroad(float h, float width, float fork, int domes, int bark, TvColor barkTint, float trunk, TvColor lt)
     {
-        SetTrunk(h * 0.72f, trunk, trunk * 0.4f, Rr(0.15f, 0.5f), 0.55f);
+        // (thin where it ends: in winter the crown is bare, and a stump as thick as an arm stood up in the middle of it)
+        SetTrunk(h * 0.72f, trunk, trunk * 0.14f, Rr(0.15f, 0.5f), 0.55f);
         bool plates = bark == TvAtlas.PineBarkLow;
         b.LimbShift = Rr(0f, 1f);
         Trunk(-0.35f, h * 0.7f, By(2, 4, 6, 7), By(4, 6, 8, 10), bark, plates ? 0.4f : 0.6f, plates ? 0.8f : 0.6f, barkTint.Shade(0.8f), barkTint, d >= 2 ? 0.04f : 0f);
         b.LimbShift = 0f;
         Roots(bark, plates ? 0.8f : 0.6f, barkTint.Shade(0.8f));
-        TvColor C(float v) => new TvColor(B(v * lt.r), B(v * lt.g), B(v * lt.b));
+        TvColor C(float v) => lt.Shade(v);
         float cy = h * (fork + 1f) * 0.5f, ry = h * (1f - fork) * 0.5f, az0 = Rr(0f, 6.283f);
         int per = By(3, 6, 10, 13);
         float grow = By(1.55f, 1.18f, 1f, 0.92f);
@@ -437,7 +438,9 @@ public class TvPlants
                 float dx = x - bx, dy = y - yb, dz = z - bz, flat = (float)Math.Sqrt(dx * dx + dz * dz);
                 var a = new Branch { x = bx, y = yb, z = bz, dx = dx / Math.Max(0.01f, flat), dz = dz / Math.Max(0.01f, flat) };
                 a.l = (float)Math.Sqrt(flat * flat + dy * dy); a.rise = (float)Math.Atan2(dy, flat);
-                Limb(a, 0f, 1f, By(1, 1, 2, 3), By(3, 3, 5, 6), trunk * 0.34f, 0.02f, bark, barkTint.Shade(0.8f));
+                // (bent, each its own way)
+                a.curve = ((i * 7 + domes) % 5 - 1.5f) * 0.11f;
+                Limb(a, 0f, 1f, By(1, 1, 3, 4), By(3, 3, 5, 6), trunk * 0.34f, 0.02f, bark, barkTint.Shade(0.8f));
             }
             for (int k = 0; k < per; k++)
             {
@@ -445,7 +448,7 @@ public class TvPlants
                 float vy = Mix(-0.35f, 0.98f, (k + 0.5f) / per), vr = (float)Math.Sqrt(1f - vy * vy), va = az + (k * 2.39996f % 6.283f - 3.1416f) * 0.75f;
                 float fx = Cos(va) * vr, fy = vy, fz = Sin(va) * vr, s = dome * 1.15f * grow * r.Range(0.85f, 1.15f);
                 float px = x + fx * dome * 0.75f, py = y + fy * dome * 0.6f, pz = z + fz * dome * 0.75f;
-                float light = (0.6f + 0.4f * Sat(0.45f + 0.35f * fy + 0.35f * oy)) * r.Range(0.9f, 1.06f);
+                float light = (0.72f + 0.3f * Sat(0.45f + 0.35f * fy + 0.35f * oy)) * r.Range(0.9f, 1.06f);
                 // Tilted off the dome's surface like shingles, so it is no smooth ball
                 float tx = fx + r.Range(-0.35f, 0.35f), ty = fy + r.Range(-0.1f, 0.35f), tz = fz + r.Range(-0.35f, 0.35f), tl = (float)Math.Sqrt(tx * tx + ty * ty + tz * tz) + 1e-4f;
                 Facing(px, py, pz, tx / tl, ty / tl, tz / tl, r.Range(0f, 6.283f), s, fx * 0.7f + ox * 0.5f, fy * 0.7f + oy * 0.4f + 0.35f, fz * 0.7f + oz * 0.5f,
@@ -460,7 +463,7 @@ public class TvPlants
     public static TvShape Bush(int seed, int detail, float h, float width, int leaf, TvColor leafTint, float card)
     {
         var p = new TvPlants(seed, detail);
-        TvColor C(float v) => new TvColor(B(v * leafTint.r), B(v * leafTint.g), B(v * leafTint.b));
+        TvColor C(float v) => leafTint.Shade(v);
         int stems = 6, per = p.By(2, 3, 4, 5);
         float grow = p.By(1.45f, 1.2f, 1f, 0.95f), az0 = p.Rr(0f, 6.283f);
         for (int i = 0; i < stems; i++)
@@ -474,7 +477,7 @@ public class TvPlants
                 float t = 0.3f + 0.7f * (k + r.Range(0.2f, 0.9f)) / per, va = az + r.Range(-1.4f, 1.4f), v = r.Range(-0.1f, 1f);
                 a.At(t, out float x, out float y, out float z);
                 float s = card * grow * r.Range(0.8f, 1.15f), fx = Cos(va) * Cos(v), fy = Sin(v), fz = Sin(va) * Cos(v);
-                float light = (0.6f + 0.4f * t) * r.Range(0.9f, 1.05f);
+                float light = (0.7f + 0.32f * t) * r.Range(0.9f, 1.05f);
                 p.Facing(x + fx * width * 0.25f, y + fy * 0.1f, z + fz * width * 0.25f, fx, fy, fz, r.Range(0f, 6.283f), s, fx + a.dx * 0.3f, fy + 0.6f, fz + a.dz * 0.3f, leaf, C(light * 0.85f), C(light));
             }
         }
@@ -485,15 +488,17 @@ public class TvPlants
     public static TvShape Juniper(int seed, int detail, float h, float width)
     {
         var p = new TvPlants(seed, detail);
-        int n = p.By(6, 9, 15, 20);
-        float grow = p.By(1.5f, 1.25f, 1f, 0.9f), az0 = p.Rr(0f, 6.283f);
+        // Dense and upright like a flame, twigs from the ground to the top, lighter outside (2026-12-24: a few long sprays
+        // from the foot made it look like an agave)
+        int n = p.By(9, 14, 24, 34);
+        float grow = p.By(1.6f, 1.3f, 1.05f, 0.95f), az0 = p.Rr(0f, 6.283f);
         for (int k = 0; k < n; k++)
         {
             TvRandom r = p.Own(k);
-            float t = k / (float)n, az = az0 + k * 2.39996f, up = r.Range(0.9f, 1.35f) - 0.35f * (1f - t);
-            float l = h * Mix(0.55f, 0.36f, t) * r.Range(0.85f, 1.15f), y = h * (0.0f + 0.7f * t), rr = width * 0.35f * (1f - 0.7f * t);
-            float ux = Cos(az) * Cos(up), uy = Sin(up), uz = Sin(az) * Cos(up), light = Mix(0.72f, 1f, t);
-            p.Spray(Cos(az) * rr, y - 0.03f, Sin(az) * rr, ux, uy, uz, r.Range(-0.4f, 0.4f), l, l * 0.75f * grow, Cos(az), 0.7f, Sin(az), TvAtlas.Juniper, Grey(light * 0.6f), Grey(light));
+            float t = (k + 0.5f) / n, az = az0 + k * 2.39996f, up = Mix(0.85f, 1.45f, t) + r.Range(-0.15f, 0.15f);
+            float l = h * Mix(0.36f, 0.26f, t) * r.Range(0.85f, 1.2f), y = h * 0.78f * t, wide = width * 0.5f * (float)Math.Sin(Math.PI * Math.Min(1f, 0.3f + 0.7f * t)), rr = wide * r.Range(0.35f, 0.8f);
+            float ux = Cos(az) * Cos(up), uy = Sin(up), uz = Sin(az) * Cos(up), light = Mix(0.74f, 1f, t) * r.Range(0.92f, 1.06f);
+            p.Spray(Cos(az) * rr, y - 0.03f, Sin(az) * rr, ux, uy, uz, r.Range(-0.6f, 0.6f), l, l * 0.8f * grow, Cos(az), 0.7f, Sin(az), TvAtlas.Juniper, Grey(light * 0.6f), Grey(Math.Min(1f, light)));
         }
         return p.b.Done();
     }

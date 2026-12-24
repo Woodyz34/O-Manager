@@ -386,14 +386,17 @@ def spruce_hang():
     """A spruce branch from the side: the twigs hang down like a curtain (v = 1 is the branch, u runs along it)"""
     seed(62)
     m = Model()
-    main = curve((-0.5, 0.945, 0), (1, 0, 0), 1.0, 14, 0.02)
-    m.tube(main, 0.008, 0.002, rgb('#5c4432'))
+    # (bowed, ending inside the picture with ever shorter twigs: a straight edge right across and curtains cut off
+    # upright at the sides were seen from close by, 2026-12-23)
+    x = np.linspace(-0.47, 0.47, 15)
+    main = np.stack([x, 0.94 - 0.30 * x ** 2 - 0.10 * np.abs(x) ** 1.3 + 0.012 * np.sin(x * 19) + 0.01 * np.sin(x * 43), np.zeros(15)], 1)
+    m.tube(main, 0.0045, 0.002, rgb('#43352a'))
     spruce_twig(m, main, 0.08)
     for k in range(60):
         t = (k + U(0, 1)) / 60
         p, _ = along(main, t)
-        ln = (0.62 + 0.18 * math.sin(t * 12.566)) * U(0.45, 1.12) * min(1, 0.4 + 5 * min(t, 1 - t))
-        tw = curve(p + np.array([0, 0, U(-0.1, 0.1)]), (U(-0.1, 0.45), -1, U(-0.3, 0.3)), ln, 9, 0.06, (0.1, -0.4, 0))
+        ln = (0.60 + 0.18 * math.sin(t * 12.566)) * U(0.4, 1.15) * min(1, 0.12 + 3.2 * min(t, 1 - t))
+        tw = curve(p + np.array([0, 0, U(-0.1, 0.1)]), (U(-0.3, 0.3) + (t - 0.5) * 0.5, -1, U(-0.3, 0.3)), ln, 9, 0.06, (0, -0.4, 0))
         spruce_twig(m, tw, 0.05, 1500, flat=0)
         for j in range(int(ln / 0.07)):
             q, dq = along(tw, U(0.1, 0.85))
@@ -527,24 +530,25 @@ def rowan_leaves():
     seed(91)
     m = Model()
     B, D, N, L = [], [], [], []
-    for k in range(40):
-        a = U(0, 6.283)
-        r0 = 0.2 * k / 40
+    for k in range(64):
+        # (small leaves spread over the whole round: eight big ones looked like one lobed leaf far off, 2026-12-23)
+        a = k * 2.4 + U(-0.2, 0.2)
+        r0 = 0.27 * math.sqrt(k / 64) * U(0.9, 1.05)
         p = np.array([math.cos(a) * r0, math.sin(a) * r0, U(-0.12, 0.12)])
-        b = a + U(-0.9, 0.9)
-        st = curve(p, (math.cos(b), math.sin(b), U(-0.1, 0.35)), U(0.15, 0.21), 8, 0.03, (0, -0.25, -0.2))
+        b = a + U(-1.3, 1.3)
+        st = curve(p, (math.cos(b), math.sin(b), U(-0.3, 0.45)), U(0.085, 0.13), 8, 0.03, (0, -0.25, -0.2))
         m.tube(st, 0.0016, 0.0008, rgb('#7d6a3a'), 4)
         for j in range(7):
             q, dq = along(st, 0.28 + 0.68 * j / 6)
             for s in (-1, 1):
                 pe = np.array([-dq[1], dq[0], 0]) * s
-                B.append(q); D.append(pe + dq * 0.35); N.append((U(-0.3, 0.3), U(-0.1, 0.4), 1)); L.append(0.05 * U(0.8, 1.1))
-        B.append(st[-1]); D.append(dq); N.append((0, 0.2, 1)); L.append(0.048)
+                B.append(q); D.append(pe + dq * 0.35); N.append((U(-0.3, 0.3), U(-0.1, 0.4), 1)); L.append(0.034 * U(0.8, 1.1))
+        B.append(st[-1]); D.append(dq); N.append((0, 0.2, 1)); L.append(0.032)
     n = len(B); L = np.array(L)
-    m.leaves(np.array(B), np.array(D), np.array(N), L, L * 0.34, shades('#375a24', '#5e7e36', n, 0.1), profile='oval', teeth=0.12, steps=8, fold=0.2, curl=0.12)
-    for (x, y) in ((-0.1, 0.07), (0.14, -0.08)):
-        q = np.array([x, y, 0.17]) + rng.normal(size=(26, 3)) * (0.022, 0.018, 0.012)
-        m.balls(q, 0.0055, shades('#c2491a', '#d9601f', 26, 0.08), 6)
+    m.leaves(np.array(B), np.array(D), np.array(N), L, L * 0.36, shades('#33561f', '#64853a', n, 0.12), profile='oval', teeth=0.12, steps=8, fold=0.2, curl=0.12)
+    for (x, y) in ((-0.13, 0.12), (0.17, -0.06), (-0.04, -0.2)):
+        q = np.array([x, y, 0.17]) + rng.normal(size=(26, 3)) * (0.016, 0.013, 0.01)
+        m.balls(q, 0.0042, shades('#c2491a', '#d9601f', 26, 0.08), 6)
     c, a = picture(m, -0.36, 0.36, -0.36, 0.36)
     return finish(c, a, 1.3)
 
@@ -847,9 +851,9 @@ def fern():
     main = curve((0, 0, 0), (0.0, 1, 0), L * 0.97, 24, 0.02, (0.12, 0, 0))
     m.tube(main, 0.004, 0.0012, rgb('#7d8a3c'))
     B, D, N, S = [], [], [], []
-    for i in range(24):
-        t = 0.15 + 0.83 * (i / 23) ** 0.9
-        k0 = (t - 0.15) / 0.85
+    for i in range(19):
+        t = 0.13 + 0.85 * (i / 18) ** 0.86
+        k0 = max(0.0, (t - 0.13) / 0.85)
         w = 0.27 * min(1.0, 0.55 + 2.2 * k0) * (1 - k0) ** 0.75 + 0.012      # widest a quarter up, then a long point
         p, d = along(main, t)
         for s in (-1, 1):
@@ -862,9 +866,9 @@ def fern():
                 q, dq = along(pin, (j + 0.6) / k)
                 for s2 in (-1, 1):
                     pe = np.array([-dq[1], dq[0], 0]) * s2
-                    B.append(q); D.append(pe + dq * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0185 * (1.1 - 0.85 * j / k) * min(1, 0.4 + w / 0.18))
+                    B.append(q); D.append(pe + dq * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0205 * (1.0 - 0.62 * (j / k) ** 1.5) * min(1, 0.4 + w / 0.18))
     n = len(B); S = np.array(S)
-    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.55, shades('#3f6a1f', '#739c36', n, 0.1), profile='oval', teeth=0.16, steps=5, fold=0.1, curl=0.1)
+    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.6, shades('#365f1b', '#6f9836', n, 0.12), profile='oval', teeth=0.16, steps=5, fold=0.1, curl=0.1)
     c, a = picture(m, -0.26, 0.26, 0.0, 0.8)
     return finish(c, a, 1.2)
 
@@ -1163,12 +1167,13 @@ def juniper():
     """A juniper shoot (the branch grows up): short stiff blue-green needles standing out in threes"""
     seed(25)
     m = Model()
-    main = curve((0, 0, 0), (0, 1, 0), 0.42, 10, 0.05)
+    main = curve((0, 0, 0), (0, 1, 0), 0.40, 10, 0.05)
     tw = [main]
     for k in range(38):
-        p, d = along(main, U(0.02, 0.92))
+        at = U(0.02, 0.92)
+        p, d = along(main, at)
         s = rng.choice([-1, 1])
-        b = curve(p, d * 0.9 + np.array([s * U(0.6, 1.3), 0, U(-0.6, 0.6)]), U(0.11, 0.24), 6, 0.07, (0, 0.6, 0))
+        b = curve(p, d * 0.9 + np.array([s * U(0.6, 1.3), 0, U(-0.6, 0.6)]), U(0.11, 0.24) * (1.0 - 0.68 * at ** 1.5), 6, 0.07, (0, 0.6, 0))
         tw.append(b)
         for j in range(3):
             q, dq = along(b, U(0.2, 0.8))
@@ -1304,31 +1309,27 @@ def bracken():
     m = Model()
     main = curve((0, 0, 0), (0.0, 1, 0), 0.97, 24, 0.015, (0.05, 0, 0))
     m.tube(main, 0.005, 0.0014, rgb('#8a8a44'))
+    # (side fronds with sky between them, each a row of long toothed leaflets: a fine mist of tiny ones became one big leaf
+    # a few metres off, 2026-12-23)
     B, D, N, S = [], [], [], []
-    for i in range(10):
-        k0 = i / 9
-        t = 0.22 + 0.76 * k0 ** 0.8
-        w = 0.47 * (1 - k0) ** 0.9 + 0.02
+    for i in range(11):
+        k0 = i / 10
+        t = 0.2 + 0.78 * k0 ** 0.8
+        w = 0.47 * (1 - k0) ** 0.85 + 0.025
         p, d = along(main, t)
         for s in (-1, 1):
-            a = 1.22 - 0.45 * k0
-            side = curve(p, (s * math.sin(a), math.cos(a), U(-0.1, 0.05)), w * U(0.93, 1.05), 12, 0.012, (0, 0.25, -0.15))
-            m.tube(side, 0.0022, 0.0007, rgb('#8a9648'), 3)
-            nn = max(3, int(w / 0.031))
+            a = 1.2 - 0.45 * k0
+            side = curve(p, (s * math.sin(a), math.cos(a), U(-0.1, 0.05)), w * U(0.9, 1.05), 12, 0.012, (0, 0.3, -0.15))
+            m.tube(side, 0.0024, 0.0007, rgb('#8a9648'), 3)
+            nn = max(5, int(w / 0.021))
             for j in range(nn):
                 kk = (j + 0.5) / nn
-                q, dq = along(side, 0.08 + 0.92 * kk)
-                lw = (0.105 * (1 - kk) ** 0.6 + 0.008) * min(1, 0.35 + w / 0.32)
+                q, dq = along(side, 0.05 + 0.95 * kk)
                 for s2 in (-1, 1):
-                    pe = np.array([-dq[1], dq[0], U(-0.1, 0.1)]) * s2 + dq * 0.45
-                    tw = curve(q, pe, lw, 5, 0.02)
-                    c = max(2, int(lw / 0.0115))
-                    for e in range(c):
-                        z, dz = along(tw, (e + 0.5) / c)
-                        for s3 in (-1, 1):
-                            B.append(z); D.append(np.array([-dz[1], dz[0], 0]) * s3 + dz * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0155 * (1.05 - 0.6 * e / c) * min(1, 0.55 + lw / 0.1))
+                    B.append(q); D.append(np.array([-dq[1], dq[0], U(-0.1, 0.1)]) * s2 + dq * 0.5)
+                    N.append((U(-0.25, 0.25), U(-0.1, 0.3), 1)); S.append((0.049 * (1 - kk) ** 0.55 + 0.008) * min(1, 0.35 + w / 0.3) * U(0.9, 1.08))
     n = len(B); S = np.array(S)
-    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.5, shades('#3f661f', '#6f9436', n, 0.1), profile='oval', steps=4, fold=0.12, curl=0.1)
+    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.36, shades('#486b22', '#7f9c3c', n, 0.12), profile='oval', teeth=0.25, steps=9, fold=0.15, curl=0.12)
     c, a = picture(m, -0.5, 0.5, 0.0, 1.0)
     return finish(c, a, 1.2)
 

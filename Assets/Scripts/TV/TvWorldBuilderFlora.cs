@@ -91,9 +91,10 @@ public partial class TvWorldBuilder
     {
         var random = new TvRandom(4711 + q);
         var f = new Flora();
-        TvColor green = White;
+        TvColor green = Tint(0.98f, 0.95f, 0.95f);
         TvColor beechBark = Tint(0.95f, 0.95f, 0.93f), oakBark = Tint(0.62f, 0.6f, 0.58f), aspenBark = Tint(0.9f, 0.9f, 0.78f), greyBark = Tint(0.62f, 0.58f, 0.54f);
-        TvColor birchLeaf = Tint(0.86f, 0.88f, 0.88f), aspenLeaf = Tint(0.86f, 0.98f, 0.9f), alderLeaf = Tint(0.68f, 0.8f, 0.7f), oakLeaf = Tint(0.8f, 0.86f, 0.62f), sallowLeaf = Tint(0.86f, 0.92f, 0.86f);
+        TvColor birchLeaf = Tint(1f, 0.92f, 0.95f), aspenLeaf = Tint(0.98f, 0.96f, 0.98f), alderLeaf = Tint(0.83f, 0.85f, 0.82f), oakLeaf = Tint(0.92f, 0.91f, 0.78f), sallowLeaf = Tint(0.98f, 0.94f, 1f),
+                rowanLeaf = Tint(1f, 0.93f, 1f);   // (a summer's leaves are olive more than grass green)
 
         // ---- The trees, the same ones at every distance (TvPlants: the detail only says how many cards a branch gets).
         // Every tree is turned, sized, tinted and mossed its own way where it stands (TvMesh.Add, TreeLife)
@@ -135,7 +136,7 @@ public partial class TvWorldBuilder
         TvShape[] SmallBirches(int d) => new[]
         {
             TvPlants.Light(321, d, 14f, 0.16f, 2.9f, 13, 2.3f, true, TvAtlas.BirchLeaves, TvAtlas.BirchBark, Grey(0.85f), 0.09f, 0.6f, birchLeaf),
-            TvPlants.Light(322, d, 13f, 0.2f, 3f, 12, 2.2f, false, TvAtlas.Rowan, TvAtlas.BeechBark, greyBark, 0.09f, 0.7f, Tint(0.76f, 0.82f, 0.78f))
+            TvPlants.Light(322, d, 13f, 0.2f, 3f, 12, 2.2f, false, TvAtlas.Rowan, TvAtlas.BeechBark, greyBark, 0.09f, 0.7f, Tint(0.93f, 0.88f, 0.94f))
         };
         TvShape[] Beeches(int d) => new[]
         {
@@ -162,10 +163,10 @@ public partial class TvWorldBuilder
         f.youngLeafy = new[]
         {
             TvPlants.Light(331, young, 2.5f, 0.2f, 0.55f, 9, 0.62f, true, TvAtlas.BirchLeaves, TvAtlas.BirchBark, Tint(0.7f, 0.6f, 0.55f), 0.016f, 0.12f, birchLeaf),
-            TvPlants.Light(332, young, 2.4f, 0.15f, 0.6f, 9, 0.62f, false, TvAtlas.Rowan, TvAtlas.BeechBark, greyBark, 0.016f, 0.15f, White),
+            TvPlants.Light(332, young, 2.4f, 0.15f, 0.6f, 9, 0.62f, false, TvAtlas.Rowan, TvAtlas.BeechBark, greyBark, 0.016f, 0.15f, rowanLeaf),
             TvPlants.Bush(333, young, 2.1f, 0.9f, TvAtlas.BroadLeaves, sallowLeaf, 0.68f)
         };
-        TvShape[] Bushes(int d) => new[] { TvPlants.Bush(341, d, 1.7f, 1f, TvAtlas.BroadLeaves, sallowLeaf, 0.66f), TvPlants.Bush(342, d, 1.8f, 1f, TvAtlas.Rowan, White, 0.7f) };
+        TvShape[] Bushes(int d) => new[] { TvPlants.Bush(341, d, 1.7f, 1f, TvAtlas.BroadLeaves, sallowLeaf, 0.66f), TvPlants.Bush(342, d, 1.8f, 1f, TvAtlas.Rowan, rowanLeaf, 0.7f) };
         f.bushes = Bushes(near); f.bushesPlain = Bushes(1); f.bushesFar = Bushes(0);
 
         // ---- Undergrowth: patches of low bushes about a metre across, a few of each kind so neighbours differ. The
@@ -202,7 +203,7 @@ public partial class TvWorldBuilder
         f.lawnSet = new TvShape[4];
         for (int k = 0; k < 4; k++) f.lawnSet[k] = LawnPatch(k, false, 0.72f, 14, 3);
         f.grass = f.grassSet[0];
-        f.dry = TvPlants.Tussock(561, 0.55f, 0.5f, few, 0.45f, TvAtlas.Grass, Tint(0.95f, 0.8f, 0.55f), Tint(1f, 0.92f, 0.72f));
+        f.dry = TvPlants.Tussock(561, 0.55f, 0.5f, few, 0.45f, TvAtlas.Grass, Tint(0.76f, 0.60f, 0.50f), Tint(1f, 0.82f, 0.76f));
         f.shortGrass = f.turfSet[0];
         f.sedge = TvPlants.Tussock(563, 0.6f, 0.6f, few + 1, 0.3f, TvAtlas.Sedge, Grey(0.6f), Tint(0.95f, 0.95f, 0.88f));
         f.flowers = TvPlants.Tussock(564, 0.5f, 0.48f, few, 0.35f, TvAtlas.Flowers, Grey(0.62f), White);
@@ -252,18 +253,10 @@ public partial class TvWorldBuilder
         }
         float length = (float)Math.Sqrt((bx - ax) * (bx - ax) + (by - ay) * (by - ay) + (bz - az) * (bz - az));
         b.Limb(pts, rad, Q >= 2 ? 9 : 6, tile, 2f, 1.2f, shade, 0.15f);
-        // Moss on the top: small mats of moss shoots lying along it
+        // (the moss on its top is painted by the shader, TvAtlasLit)
         if (Q >= 1)
         {
             float dx = (bx - ax) / Math.Max(0.01f, length), dz = (bz - az) / Math.Max(0.01f, length);
-            for (float d = 0.4f; d < length - 0.4f; d += Rr(0.7f, 1.4f))
-            {
-                float t = d / length, r = r0 + (r1 - r0) * t;
-                float px = ax + (bx - ax) * t, py = ay + (by - ay) * t + r * 0.93f, pz = az + (bz - az) * t;
-                float half = Rr(0.25f, 0.45f);
-                if (mossPads != null) for (float k = -half; k <= half; k += 0.15f)
-                    woodMesh.Add(One(mossPads), px + dx * k, py + (by - ay) / Math.Max(0.01f, length) * k - 0.02f, pz + dz * k, Rr(0.5f, 0.8f) * Math.Min(1f, r / 0.14f), 0.8f, Rr(0.5f, 0.8f) * Math.Min(1f, r / 0.14f), Rr(0f, 6.283f), Rr(0.8f, 1f));
-            }
             // Broken branch stubs
             for (int k = 0; k < (int)(length / 1.5f); k++)
             {
@@ -342,18 +335,75 @@ public partial class TvWorldBuilder
     void Root(float x, float z, float dx, float dz, float half)
     {
         float sx = -dz, sz = dx, turn = Rr(-0.5f, 0.5f);
-        float ex = sx + dx * turn, ez = sz + dz * turn, l = half + Rr(0.3f, 0.9f), r = Rr(0.025f, 0.055f);
-        var pts = new float[5 * 3];
-        for (int k = 0; k < 5; k++)
-        {
-            float t = k / 4f, off = (t * 2f - 1f) * l;
-            float px = x + ex * off + Rr(-0.05f, 0.05f), pz = z + ez * off + Rr(-0.05f, 0.05f);
-            float lift = (float)Math.Sin(t * Math.PI) * r * 1.2f - r * 0.6f;
-            pts[k * 3] = px; pts[k * 3 + 1] = H(px, pz) + 0.035f + lift; pts[k * 3 + 2] = pz;
-        }
+        float ex = sx + dx * turn, ez = sz + dz * turn, l = half + Rr(0.3f, 0.9f), r = Rr(0.022f, 0.05f);
+        // Wavy, only its back out of the ground, worn thin at both ends where it goes under (2026-12-24: it lay on top like a
+        // sawn pole)
+        const int Points = 8;
+        float wave = Rr(0f, 6.283f), bend = Rr(0.06f, 0.14f) * (random.Value() < 0.5f ? 1f : -1f);
+        var tints = new[] { Tint(0.36f, 0.40f, 0.42f), Tint(0.50f, 0.56f, 0.60f) };
         var b = new TvShapeBuilder(random);
-        b.Limb(pts, new[] { r * 1.2f, r, r * 0.9f, r * 0.8f, r * 0.6f }, 5, TvAtlas.PineBarkHigh, 1f, 0.8f, new[] { Tint(0.55f, 0.5f, 0.46f), Tint(0.7f, 0.64f, 0.58f) });
+        void Strand(float from, float to, float side, float thick)
+        {
+            var pts = new float[Points * 3];
+            var wide = new float[Points];
+            for (int k = 0; k < Points; k++)
+            {
+                float t = k / (Points - 1f), at = from + (to - from) * t, off = (at * 2f - 1f) * l;
+                float sway = bend * (float)Math.Sin(at * 7f + wave) + Rr(-0.025f, 0.025f) + side * t * t;
+                float px = x + ex * off + dx * sway, pz = z + ez * off + dz * sway;
+                float up = (float)Math.Sqrt(Math.Sin(Math.Min(1f, side != 0f ? 0.5f + t * 0.5f : t) * Math.PI) + 1e-4f);
+                wide[k] = thick * (0.4f + 0.6f * up) * Rr(0.88f, 1.12f);
+                pts[k * 3] = px; pts[k * 3 + 1] = H(px, pz) - 0.11f + (0.11f + thick * 0.35f) * Math.Min(1f, up * 1.15f); pts[k * 3 + 2] = pz;
+            }
+            b.Limb(pts, wide, 5, TvAtlas.PineBarkHigh, 1f, 0.8f, tints);
+        }
+        Strand(0f, 1f, 0f, r);
+        if (random.Value() < 0.7f) Strand(0.45f, random.Value() < 0.5f ? 1.05f : -0.05f, Rr(0.3f, 0.6f) * (random.Value() < 0.5f ? 1f : -1f), r * 0.65f);
         woodMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+    }
+
+    // A stump: sawn flat, the bark on, its roots running out into the ground; an old one grey on top with moss creeping
+    // up over it (2026-12-23)
+    void Stump(float x, float y, float z, float r, float h, int bark, bool fresh)
+    {
+        var b = new TvShapeBuilder(random);
+        int sides = Q >= 2 ? 9 : 6;
+        float around = Math.Max(2f, (float)Math.Round(6.2832f * r / 0.4f));
+        b.Limb(new[] { 0f, -0.15f, 0f, 0f, Math.Min(0.08f, h * 0.3f), 0f, 0f, h * 0.6f, 0f, 0f, h, 0f }, new[] { r * 1.5f, r * 1.24f, r * 1.04f, r }, sides,
+               bark, around, 0.8f, new[] { Grey(0.55f), Grey(0.68f), Grey(0.84f), Grey(0.9f) });
+        b.Disk(0f, h, 0f, r, sides, TvAtlas.StumpTop, fresh ? Tint(1.1f, 1.03f, 0.9f) : Tint(0.62f, 0.62f, 0.58f), r * 1.09f);
+        if (Q >= 1)
+        {
+            int roots = 3 + (int)(random.Value() * 3f);
+            float turn = Rr(0f, 6.283f);
+            for (int k = 0; k < roots; k++)
+            {
+                float a = turn + (k + Rr(-0.25f, 0.25f)) * 6.283f / roots, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a), reach = r * Rr(1.9f, 2.7f), bend = r * Rr(-0.5f, 0.5f);
+                b.Limb(new[] { ca * r * 0.75f, Math.Min(0.16f, h * 0.6f), sa * r * 0.75f, ca * r * 1.45f, 0.03f, sa * r * 1.45f, ca * reach - sa * bend, -0.1f, sa * reach + ca * bend },
+                       new[] { r * 0.34f, r * 0.26f, r * 0.1f }, Q >= 3 ? 5 : 3, bark, 1f, 0.8f, new[] { Grey(0.72f), Grey(0.66f), Grey(0.55f) });
+            }
+        }
+        float yaw = Rr(0f, 6.283f);
+        woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw, 1f, Rr(-0.05f, 0.05f), Rr(-0.05f, 0.05f));
+    }
+
+    // The root plate of a fallen tree, standing on edge: a ragged cake of earth with the roots spread over it and torn off
+    // round it. The trunk lies away from it along (sin yaw, cos yaw)
+    void RootPlate(float x, float y, float z, float yaw)
+    {
+        var b = new TvShapeBuilder(random);
+        float r = Rr(1f, 1.35f), mid = 0.62f;
+        b.EarthPlate(mid, r, Q >= 2 ? 14 : 9, Q >= 2 ? 4 : 3, TvAtlas.PathSoil, Grey(1f), Grey(1.25f));
+        int roots = Q >= 2 ? 15 : Q == 1 ? 10 : 6;
+        for (int k = 0; k < roots; k++)
+        {
+            float a = (k + Rr(-0.35f, 0.35f)) * 6.283f / roots, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a);
+            float reach = r * Rr(1f, 1.4f), bend = Rr(-0.3f, 0.3f) * r, thick = Rr(0.022f, 0.06f), back = Rr(-0.25f, 0.2f);
+            b.Limb(new[] { ca * r * 0.12f, mid + sa * r * 0.12f, -0.2f * r, ca * r * 0.55f - sa * bend * 0.3f, mid + sa * r * 0.55f + ca * bend * 0.3f, -0.21f * r,
+                           ca * r * 0.92f, mid + sa * r * 0.92f, -0.1f * r, ca * reach - sa * bend, mid + sa * reach + ca * bend, back },
+                   new[] { thick * 1.5f, thick * 1.1f, thick * 0.7f, 0.008f }, Q >= 2 ? 5 : 3, TvAtlas.DeadWood, 1f, 0.7f, new[] { Tint(0.62f, 0.5f, 0.4f), Tint(0.78f, 0.62f, 0.5f), Tint(0.85f, 0.7f, 0.57f), Tint(0.6f, 0.5f, 0.42f) });
+        }
+        woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, yaw, 1f, Rr(-0.12f, 0.12f));
     }
 
     // Stumps of felled trees in a managed forest, now and then a dead standing pine, and dead sticks on the ground
@@ -364,9 +414,9 @@ public partial class TvWorldBuilder
         float first = -R + 3f, last = R - 3f, firstX = first, firstZ = first;
         if (chunk)
         {
-            firstX = (float)Math.Ceiling((-R + ox) / Step) * Step - ox;
-            firstZ = (float)Math.Ceiling((-R + oz) / Step) * Step - oz;
-            last = R;
+            firstX = FirstCell(ox, Step);
+            firstZ = FirstCell(oz, Step);
+            last = R - CellEdge;
         }
         for (float gz = firstZ; gz < last; gz += Step)
             for (float gx = firstX; gx < last; gx += Step)
@@ -378,15 +428,11 @@ public partial class TvWorldBuilder
                 float roll = random.Value();
                 if (roll > 0.24f || Blocked(x, z, 1.2f)) continue;
                 float y = H(x, z);
-                var b = new TvShapeBuilder(random);
                 if (roll < 0.11f)
                 {
                     // A stump: sawn flat, the bark on, sunk a little into the moss
                     float r = Rr(0.16f, 0.3f), h = Rr(0.2f, 0.5f);
-                    b.Limb(new[] { 0f, -0.15f, 0f, 0f, h * 0.5f, 0f, 0f, h, 0f }, new[] { r * 1.35f, r * 1.05f, r }, Q >= 2 ? 9 : 6,
-                           TvAtlas.PineBarkLow, Math.Max(2f, (float)Math.Round(6.2832f * r / 0.4f)), 0.8f, new[] { Grey(0.7f), Grey(0.85f), Grey(0.9f) });
-                    b.Disk(0f, h, 0f, r, Q >= 2 ? 9 : 6, TvAtlas.StumpTop, Tint(0.9f, 0.88f, 0.84f), r * 1.09f);
-                    woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, Rr(0f, 6.283f), 1f, Rr(-0.05f, 0.05f), Rr(-0.05f, 0.05f));
+                    Stump(x, y, z, r, h, TvAtlas.PineBarkLow, false);
                     world.solids.Add(new TvSolid { x = x, z = z, r = r });
                 }
                 else if (roll < 0.2f)
@@ -402,6 +448,7 @@ public partial class TvWorldBuilder
                 else if (Q >= 1)
                 {
                     // A dead pine, still standing: grey bare wood, broken top, a few dead branches
+                    var b = new TvShapeBuilder(random);
                     float h = Rr(5f, 11f);
                     float[] pts = { 0f, -0.3f, 0f, Rr(-0.1f, 0.1f), h * 0.5f, Rr(-0.1f, 0.1f), Rr(-0.25f, 0.25f), h, Rr(-0.25f, 0.25f) };
                     b.Limb(pts, new[] { 0.2f, 0.13f, 0.05f }, Q >= 2 ? 8 : 5, TvAtlas.DeadWood, 2f, 1.4f, new[] { Grey(0.75f), Grey(0.9f), Grey(1f) });
@@ -434,9 +481,9 @@ public partial class TvWorldBuilder
         float first = -R + 2f, last = R - 2f, firstX = first, firstZ = first;
         if (chunk)
         {
-            firstX = (float)Math.Ceiling((-R + ox) / Step) * Step - ox;
-            firstZ = (float)Math.Ceiling((-R + oz) / Step) * Step - oz;
-            last = R;
+            firstX = FirstCell(ox, Step);
+            firstZ = FirstCell(oz, Step);
+            last = R - CellEdge;
         }
         var g = new TvShapeBuilder(random);
         float Height(float x, float z) => H(x, z);
@@ -457,12 +504,8 @@ public partial class TvWorldBuilder
                     // A stump: low, sawn flat; fresh ones pale yellow on top, old ones grey and cracked
                     bool fresh = random.Value() < 0.55f;
                     float r = Rr(0.13f, 0.32f), h = Rr(0.1f, 0.42f);
-                    var b = new TvShapeBuilder(random);
                     int bark = random.Value() < 0.5f ? TvAtlas.PineBarkLow : TvAtlas.SpruceBark;
-                    b.Limb(new[] { 0f, -0.15f, 0f, 0f, h * 0.5f, 0f, 0f, h, 0f }, new[] { r * 1.4f, r * 1.05f, r }, Q >= 2 ? 9 : 6,
-                           bark, Math.Max(2f, (float)Math.Round(6.2832f * r / 0.4f)), 0.8f, new[] { Grey(0.65f), Grey(0.82f), Grey(0.9f) });
-                    b.Disk(0f, h, 0f, r, Q >= 2 ? 9 : 6, TvAtlas.StumpTop, fresh ? Tint(1.1f, 1.03f, 0.9f) : Tint(0.66f, 0.67f, 0.68f), r * 1.09f);
-                    woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, Rr(0f, 6.283f), 1f, Rr(-0.06f, 0.06f), Rr(-0.06f, 0.06f));
+                    Stump(x, y, z, r, h, bark, fresh);
                     world.solids.Add(new TvSolid { x = x, z = z, r = r });
                 }
                 else if (roll < 0.55f)
@@ -723,25 +766,25 @@ public partial class TvWorldBuilder
             Set(f.lingonSet, 0.45f, 0.17f, (k, r, h) => TvUndergrowth.Bush(521 + k, full, r, h, Lin, 120, 0.12f, 0.6f, 0.1f, White, null, 60, 0.02f, "#2c4c20", "#58823a", "#a82a22", 0.0075f));
             Set(f.crowSet, 0.55f, 0.16f, (k, r, h) => TvUndergrowth.Bush(531 + k, full, r, h, Cro, 130, 0.12f, 0.8f, 0.1f, White));
             Set(f.bogSet, 0.45f, 0.5f, (k, r, h) => TvUndergrowth.Bush(541 + k, full, r, h, k == 1 ? Cro : Bil, 90, 0.23f, 0.5f, 0.15f, k == 1 ? Tint(1f, 0.92f, 0.7f) : Tint(0.86f, 0.9f, 0.86f), "#6a4a32"));
-            Set(f.grassSet, 0.36f, 0.5f, (k, r, h) => TvUndergrowth.Grass(551 + k, full, r, h, 40, 0.006f, 0.35f, 0.55f, 1.1f, "#5a6e2c", "#9aa850", new[] { "#a8946a" }, 0.2f, 0.016f, 26, White));
-            Set(f.meadowSet, 0.72f, 0.42f, (k, r, h) => TvUndergrowth.Grass(555 + k, full, r, h, 45, 0.005f, 1f, 0.3f, 0.8f, "#56702a", "#93ab4c", new[] { "#a8946a", "#cfae32", "#8a5a94" }, 0.25f, 0.014f, 80, White));
+            Set(f.grassSet, 0.36f, 0.5f, (k, r, h) => TvUndergrowth.Grass(551 + k, full, r, h, 40, 0.006f, 0.35f, 0.55f, 1.1f, "#5a6e2c", "#9aa850", new[] { TvUndergrowth.Straw }, 0.2f, 0.016f, 26, White));
+            Set(f.meadowSet, 0.72f, 0.42f, (k, r, h) => TvUndergrowth.Grass(555 + k, full, r, h, 45, 0.005f, 1f, 0.3f, 0.8f, "#56702a", "#93ab4c", new[] { TvUndergrowth.Straw, "#cfae32", "#8a5a94" }, 0.25f, 0.014f, 80, White));
             Set(f.turfSet, 0.7f, 0.22f, (k, r, h) => TvUndergrowth.Grass(565 + k, full, r, h, 30, 0.005f, 1f, 0.4f, 1f, "#546b2a", "#8ba046", null, 0f, 0f, 105, Tint(0.92f, 0.96f, 0.9f)));
             for (int k = 0; k < f.lawnSet.Length; k++) close[f.lawnSet[k]] = LawnPatch(k, full, 0.72f, full ? 230 : 190, full ? 110 : 60);
-            Set(f.fernSet, 0.72f, 0.5f, (k, r, h) => TvUndergrowth.Fern(581 + k, full, k == 0 ? 9 : 10, k == 0 ? 0.8f : 0.65f, 0.17f, 0.95f, 0f, "#3f6a24", "#7ba33e"));
+            Set(f.fernSet, 0.72f, 0.5f, (k, r, h) => TvUndergrowth.Fern(581 + k, full, k == 0 ? 9 : 10, k == 0 ? 0.8f : 0.65f, k == 0 ? 0.24f : 0.2f, 0.95f, 0f, "#3f6a24"));
             Set(f.herbSet, 0.56f, 0.1f, (k, r, h) => TvUndergrowth.Herbs(591 + k, full, r, h, 60, 36, 0.024f, "#4c7a26", "#83aa46"));
             Set(f.mossSet, 0.56f, 0.05f, (k, r, h) => TvUndergrowth.Moss(595 + k, full, r, h, k % 3 == 2 ? 2 : 0, 130, 60));
-            Set(f.sedgeSet, 0.7f, 0.52f, (k, r, h) => TvUndergrowth.Grass(601 + k, full, r, h, 45, 0.005f, 1f, 0.2f, 0.55f, "#5c6a2e", "#a09a52", new[] { "#d8d5c8", "#5a4630" }, 0.25f, 0.02f, 75, Tint(1f, 0.9f, 0.72f)));
+            Set(f.sedgeSet, 0.7f, 0.52f, (k, r, h) => TvUndergrowth.Grass(601 + k, full, r, h, 45, 0.005f, 1f, 0.2f, 0.55f, "#5c6a2e", "#a09a52", new[] { TvUndergrowth.Cotton, TvUndergrowth.Spike }, 0.25f, 0.02f, 75, k == 1 ? Tint(0.86f, 0.90f, 0.80f) : k == 2 ? Tint(1f, 0.84f, 0.66f) : Tint(0.94f, 0.88f, 0.74f)));
             Set(f.fireweedSet, 0.62f, 1.1f, (k, r, h) => TvUndergrowth.Fireweed(611 + k, full, r, h, 17));
-            Set(f.raspberrySet, 0.75f, 0.9f, (k, r, h) => TvUndergrowth.Bush(621 + k, full, r, h, Ras, 120, 0.29f, 0.75f, 0.05f, Tint(0.8f, 0.8f, 0.72f), "#7a6040", 18, 0.045f, "#3c5a26", "#66823c", "#b03038", 0.011f));
-            Set(f.reedSet, 0.75f, 1.7f, (k, r, h) => TvUndergrowth.Grass(631 + k, full, r, h, 95, 0.014f, 1f, 0.14f, 0.35f, "#6a7434", "#a5a860", new[] { "#5e4636" }, 0.15f, 0.05f, 30, Tint(1f, 0.93f, 0.75f)));
+            Set(f.raspberrySet, 0.75f, 0.9f, (k, r, h) => TvUndergrowth.Bush(621 + k, full, r, h, Ras, 120, 0.29f, 0.75f, 0.05f, Tint(0.84f, 0.77f, 0.76f), "#7a6040", 18, 0.045f, "#42562c", "#687c44", "#b03038", 0.011f));
+            Set(f.reedSet, 0.75f, 1.7f, (k, r, h) => TvUndergrowth.Grass(631 + k, full, r, h, 125, 0.013f, 1f, 0.16f, 0.45f, "#5e6b3a", "#858c58", new[] { TvUndergrowth.Spike }, 0.15f, 0.05f, 30, Tint(0.82f, 0.82f, 0.70f)));
             Set(f.horsetailSet, 0.55f, 0.38f, (k, r, h) => TvUndergrowth.Horsetail(641 + k, full, r, h, 38, "#54782c", "#93b254"));
-            Set(f.brackenSet, 0.8f, 0.8f, (k, r, h) => TvUndergrowth.Fern(651 + k, full, 8, k == 0 ? 0.75f : 0.65f, 0.3f, 0.3f, 0.55f, "#4a7226", "#8cab45"));
+            Set(f.brackenSet, 0.8f, 0.8f, (k, r, h) => TvUndergrowth.Fern(651 + k, full, 8, k == 0 ? 0.75f : 0.65f, k == 0 ? 0.36f : 0.31f, 0.4f, 0.55f, "#4a7226"));
             for (int k = 0; k < f.lichens.Length; k++)
                 close[f.lichens[k]] = TvUndergrowth.Lichen(691 + k, full, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3], (int)LichenSizes[k][3]);
             for (int k = 0; k < f.mossPads.Length; k++) close[f.mossPads[k]] = TvUndergrowth.Moss(671 + k, full, 0.19f, 0.03f, k == 2 ? 1 : 0, 24, 14);
-            close[f.dry] = TvUndergrowth.Grass(561, full, 0.34f, 0.46f, 40, 0.006f, 0.35f, 0.6f, 1.2f, "#8a7444", "#c0a86c", new[] { "#a88a5a" }, 0.2f, 0.016f, 26, Tint(1f, 0.78f, 0.75f));
-            close[f.sedge] = TvUndergrowth.Grass(563, full, 0.38f, 0.56f, 45, 0.006f, 0.35f, 0.5f, 0.9f, "#5a662c", "#a39c56", new[] { "#5a4630" }, 0.2f, 0.02f, 30, Tint(1f, 0.9f, 0.7f));
-            close[f.flowers] = TvUndergrowth.Grass(564, full, 0.45f, 0.42f, 55, 0.005f, 0.9f, 0.3f, 0.7f, "#4f7028", "#8ca848", new[] { "#e6e3d6", "#d2ad2c", "#7d68b0", "#b0568e" }, 0.55f, 0.018f, 45, White);
+            close[f.dry] = TvUndergrowth.Grass(561, full, 0.34f, 0.46f, 40, 0.006f, 0.35f, 0.6f, 1.2f, "#8a7444", "#c0a86c", new[] { TvUndergrowth.Straw }, 0.2f, 0.016f, 26, Tint(1f, 0.78f, 0.75f));
+            close[f.sedge] = TvUndergrowth.Grass(563, full, 0.38f, 0.56f, 45, 0.006f, 0.35f, 0.5f, 0.9f, "#5a662c", "#a39c56", new[] { TvUndergrowth.Spike }, 0.2f, 0.02f, 30, Tint(1f, 0.9f, 0.7f));
+            close[f.flowers] = TvUndergrowth.Grass(564, full, 0.45f, 0.46f, 60, 0.005f, 0.9f, 0.3f, 0.7f, "#4f7028", "#8ca848", new[] { "#ece9dc", "#ece9dc", "#ece9dc", "#dcb62c", "#dcb62c", "#7d68b0", "#a8648e" }, 0.65f, 0.025f, 45, White);
             done = new TvShape[far.Length];
             for (int i = 0; i < far.Length; i++) done[i] = close.TryGetValue(far[i], out TvShape s) ? s : far[i];
             closeCache[full ? q + 4 : q] = done;

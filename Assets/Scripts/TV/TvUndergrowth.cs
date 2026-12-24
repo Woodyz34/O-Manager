@@ -177,6 +177,9 @@ public class TvUndergrowth
         return p.b.Done();
     }
 
+    // The heads that are not flowers (Grass): ears of grass and sedge, cotton grass
+    public const string Straw = "#a8946a", Spike = "#5a4630", Cotton = "#d8d5c8";
+
     // Grass, sedge, reed: blades. spread: how much of the patch the roots cover (0.2 a tussock, 1 a lawn); heads: seed heads
     // or flowers on some of the stems
     public static TvShape Grass(int seed, bool full, float radius, float height, int blades, float wide, float spread, float lean, float bend, string low, string high,
@@ -185,13 +188,14 @@ public class TvUndergrowth
         var p = new TvUndergrowth(seed, full, radius, height);
         TvRandom r = p.r;
         TvColor c0 = Hex(low), c1 = Hex(high);
-        // whole tufts as sprigs, and single blades and stems standing out of them
+        // whole tufts as sprigs, and single blades and stems standing out of them (a reed's are low down only: drawn out
+        // to a man's height the picture's leaves were as broad as hands)
         int many = full ? tufts : tufts * 2 / 5;
         for (int i = 0; i < many; i++)
         {
             p.Spot(i, many, out float x, out float z, out float away);
             float a = (float)Math.Atan2(z, x) + r.Range(-0.9f, 0.9f), out_ = lean * (spread < 0.6f ? 1.6f : 0.8f) * away * r.Range(0.5f, 1.2f);
-            float size = (spread > 0.6f ? p.Top(x, z, away * 0.6f, seed) * 1.15f : height * 1.1f) * r.Range(0.8f, 1.2f) * (full ? 1f : 1.15f), shade = r.Range(0.82f, 1.1f);
+            float size = (spread > 0.6f ? p.Top(x, z, away * 0.6f, seed) * 1.15f : height * 1.1f) * (height > 1f ? 0.55f : 1f) * r.Range(0.8f, 1.2f) * (full ? 1f : 1.15f), shade = r.Range(0.82f, 1.1f);
             p.Twig(Sprig.Grass, x * spread, -0.015f, z * spread, Cos(a) * out_, 1f, Sin(a) * out_, size, r.Range(0f, 3.1416f), tint.Shade(foot * shade), tint.Shade(shade));
         }
         int n = full ? blades : blades * 2 / 5;
@@ -210,12 +214,35 @@ public class TvUndergrowth
             if (!head) continue;
             // the end of the stem, near enough
             float a = l + be * 0.5f, ex = x + Cos(az) * Sin(a) * tall, ey = Cos(a) * tall, ez = z + Sin(az) * Sin(a) * tall;
-            TvColor ch = Hex(heads[Math.Min(heads.Length - 1, (int)(r.Value() * heads.Length))]).Shade(r.Range(0.85f, 1.1f));
-            int petals = full ? 5 : 2;
+            string which = heads[Math.Min(heads.Length - 1, (int)(r.Value() * heads.Length))];
+            TvColor ch = Hex(which).Shade(r.Range(0.85f, 1.1f));
+            if (which == Straw || which == Spike)
+            {
+                // the ear of a grass or a sedge: narrow, along the stem's end and a little over it
+                float ear = headSize * r.Range(2.2f, 3.4f);
+                p.Blade(ex - Cos(az) * Sin(a) * ear * 0.4f, ey - Cos(a) * ear * 0.4f, ez - Sin(az) * Sin(a) * ear * 0.4f, az, a, ear, headSize * (full ? 0.38f : 0.7f), 0.15f, 2, ch.Shade(0.8f), ch, az + 1.57f + r.Range(-0.7f, 0.7f));
+                continue;
+            }
+            if (which == Cotton)
+            {
+                // cotton grass: a soft tuft hanging to one side
+                int hairs = full ? 8 : 3;
+                for (int k = 0; k < hairs; k++)
+                {
+                    float la = az + r.Range(-1.3f, 1.3f), size = headSize * (full ? 1.1f : 1.25f) * r.Range(0.75f, 1.2f);
+                    p.b.Needle(ex, ey, ez, Cos(la) * 0.8f, r.Range(-1.1f, 0.5f), Sin(la) * 0.8f, size, size * (full ? 0.34f : 0.5f), ch, ch.Shade(0.9f));
+                }
+                continue;
+            }
+            int petals = full ? 5 : 3;
+            float round = r.Range(0f, 6.283f), open = r.Range(0.15f, 0.6f);
+            // (a daisy's yellow eye; the rest darker in the middle)
+            TvColor eye = ch.r > 200 && ch.b > 170 ? Hex("#c9992a") : ch.Shade(0.6f);
             for (int k = 0; k < petals; k++)
             {
-                float la = k * 6.283f / petals + r.Range(0f, 0.8f);
-                p.b.Needle(ex, ey, ez, Cos(la), 0.55f, Sin(la), headSize * (full ? 1f : 1.6f), headSize * (full ? 0.55f : 1.1f), ch.Shade(0.8f), ch);
+                float la = round + k * 6.283f / petals + r.Range(-0.12f, 0.12f);
+                if (full) p.b.Petal(ex, ey, ez, Cos(la), open + r.Range(-0.12f, 0.12f), Sin(la), headSize * 0.85f, headSize * 0.8f, eye, ch);
+                else p.b.Petal(ex, ey, ez, Cos(la), 0.25f, Sin(la), headSize * 0.9f, headSize * 1.3f, eye, ch);
             }
         }
         return p.b.Done();
@@ -329,34 +356,25 @@ public class TvUndergrowth
     }
 
     // Ferns: fronds arching out from the middle (rise 0.9) or, for bracken, held out nearly level on a stalk (stalk > 0)
-    public static TvShape Fern(int seed, bool full, int fronds, float length, float wide, float rise, float stalk, string low, string high)
+    public static TvShape Fern(int seed, bool full, int fronds, float length, float wide, float rise, float stalk, string stem)
     {
         var p = new TvUndergrowth(seed, full, length, length * 0.7f + stalk);
         TvRandom r = p.r;
-        TvColor c0 = Hex(low), c1 = Hex(high);
+        TvColor c0 = Hex(stem);
         float az0 = r.Range(0f, 6.283f);
-        int pairs = full ? 13 : 6;
         for (int i = 0; i < fronds; i++)
         {
             float az = az0 + i * 6.283f / fronds + r.Range(-0.3f, 0.3f), ca = Cos(az), sa = Sin(az), len = length * r.Range(0.75f, 1.1f);
-            float x = ca * 0.03f, z = sa * 0.03f, y = 0f, a = rise * r.Range(0.85f, 1.1f), step = len / pairs;
+            float x = ca * 0.03f, z = sa * 0.03f, y = -0.02f;
             if (stalk > 0f)
             {
                 float st = stalk * r.Range(0.8f, 1.1f);
                 p.Blade(x, -Root, z, az, 0.25f, st + Root, 0.014f, 0.1f, 1, c0.Shade(0.5f), c0, az + 1.57f);
                 x += ca * 0.3f * st; z += sa * 0.3f * st; y = st * 0.95f;
             }
-            else p.Blade(0f, -Root, 0f, az, 1.5708f - a, len * 0.8f, 0.01f, 0.8f, full ? 3 : 2, c0.Shade(0.45f), c0.Shade(0.9f), az + 1.57f);
-            TvColor hi = c0.Lerp(c1, r.Range(0.4f, 1f));
-            for (int k = 0; k < pairs; k++)
-            {
-                float f = (k + 0.6f) / pairs, w = wide * Sin(3.1416f * Math.Min(1f, 0.16f + 0.86f * (float)Math.Pow(f, 0.75f))) * r.Range(0.9f, 1.08f) + 0.012f;
-                x += ca * Cos(a) * step; z += sa * Cos(a) * step; y += Sin(a) * step;
-                a -= 1.15f * rise / pairs;
-                TvColor c = hi.Shade((0.6f + 0.42f * f) * r.Range(0.92f, 1.06f));
-                for (int side = -1; side <= 1; side += 2)
-                    p.Leaf(x, y, z, -sa * side + ca * 0.35f, 0.08f - 0.25f * f, ca * side + sa * 0.35f, w, Math.Max(0.02f, step * (full ? 1.25f : 1.15f)), 0.15f, c.Shade(0.8f), c);
-            }
+            float lit = r.Range(0.68f, 0.88f), warm = r.Range(0.96f, 1.08f);
+            p.b.Frond(x, y, z, az, len, wide * len / length, rise * r.Range(0.85f, 1.1f), full ? 5 : 3, stalk > 0f ? TvAtlas.Bracken : TvAtlas.Fern,
+                      new TvColor((byte)(140f * lit * warm), (byte)(140f * lit), (byte)(140f * lit)), new TvColor((byte)(255f * lit * warm), (byte)(255f * lit), (byte)(215f * lit)));
         }
         return p.b.Done();
     }
@@ -470,6 +488,20 @@ public partial class TvShapeBuilder
         int a = VT(x - hx, y, z - hz, nx, ny, nz, low, 0.6f, 0.04f, TvAtlas.LeafSheet), b = VT(x + hx, y, z + hz, nx, ny, nz, low, 0.9f, 0.04f, TvAtlas.LeafSheet);
         int e = VT(x + dx * len, y + dy * len, z + dz * len, nx, ny, nz, high, 0.75f, 0.96f, TvAtlas.LeafSheet);
         t.Add(a); t.Add(b); t.Add(e);
+    }
+
+    // A petal: narrow at the flower's middle, broad and round further out
+    public void Petal(float x, float y, float z, float dx, float dy, float dz, float len, float wide, TvColor low, TvColor high)
+    {
+        float l = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz), sl = Math.Max(0.01f, (float)Math.Sqrt(dx * dx + dz * dz));
+        float hx = -dz / sl * wide * 0.5f, hz = dx / sl * wide * 0.5f;
+        dx *= len / l; dy *= len / l; dz *= len / l;
+        float nx = dx / len * 0.4f, ny = 0.9f, nz = dz / len * 0.4f;
+        int a = VT(x, y, z, nx, ny, nz, low, 0.75f, 0.04f, TvAtlas.LeafSheet);
+        int b = VT(x + dx * 0.68f - hx, y + dy * 0.68f, z + dz * 0.68f - hz, nx, ny, nz, high, 0.6f, 0.6f, TvAtlas.LeafSheet), c = VT(x + dx * 0.68f + hx, y + dy * 0.68f, z + dz * 0.68f + hz, nx, ny, nz, high, 0.9f, 0.6f, TvAtlas.LeafSheet);
+        int e = VT(x + dx, y + dy * 0.9f, z + dz, nx, ny, nz, high, 0.75f, 0.96f, TvAtlas.LeafSheet);
+        t.Add(a); t.Add(b); t.Add(c);
+        t.Add(b); t.Add(e); t.Add(c);
     }
 
     // A berry: eight small sides

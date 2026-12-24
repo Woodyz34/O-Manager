@@ -31,33 +31,34 @@ public static class TvAtlas
         LeafSheet = 62, SprigsHigh = 63;
 
     // Where a plant's picture is empty at its edges (Docs/plant_trims.py writes this table): its bottom and top v, the left
-    // and right u at the bottom, and at the top. The cards leave those parts out (Card below)
+    // and right u at the bottom, and at the top; then the same at the bottom, half-way up (v = 0.5) and at the top for a card
+    // with a corner there too (2026-12-23). The cards leave those parts out (Card below)
     public static readonly System.Collections.Generic.Dictionary<int, float[]> Trims = new System.Collections.Generic.Dictionary<int, float[]>
     {
         // <trims>
-        { 5, new[] { 0f, 0.979f, 0.01f, 1f, 0.0984f, 1f } },
-        { 6, new[] { 0f, 0.931f, 0.11f, 0.79f, 0.00377f, 0.968f } },
-        { 7, new[] { 0f, 0.894f, 0f, 1f, 0f, 1f } },
-        { 8, new[] { 0f, 1f, 0f, 1f, 0f, 1f } },
-        { 9, new[] { 0f, 0.79f, 0f, 1f, 0f, 1f } },
-        { 10, new[] { 0f, 0.879f, 0f, 1f, 0f, 1f } },
-        { 11, new[] { 0f, 0.967f, 0.2f, 0.88f, 0.00787f, 0.92f } },
-        { 12, new[] { 0f, 0.763f, 0f, 1f, 0f, 1f } },
-        { 16, new[] { 0f, 0.936f, 0.02f, 1f, 0.004f, 1f } },
-        { 17, new[] { 0f, 0.946f, 0f, 0.98f, 0f, 0.999f } },
-        { 18, new[] { 0f, 1f, 0.04f, 0.56f, 0.233f, 0.967f } },
-        { 19, new[] { 0f, 0.925f, 0f, 1f, 0f, 1f } },
-        { 48, new[] { 0.181f, 0.977f, 0f, 1f, 0f, 1f } },
-        { 49, new[] { 0f, 0.988f, 0.05f, 1f, 0.0918f, 1f } },
-        { 50, new[] { 0f, 0.886f, 0f, 1f, 0f, 1f } },
-        { 51, new[] { 0f, 0.881f, 0f, 1f, 0f, 1f } },
-        { 52, new[] { 0f, 0.811f, 0f, 1f, 0f, 1f } },
-        { 54, new[] { 0f, 0.904f, 0f, 1f, 0f, 1f } },
-        { 57, new[] { 0f, 0.84f, 0f, 1f, 0f, 1f } },
-        { 58, new[] { 0f, 0.809f, 0f, 1f, 0f, 1f } },
-        { 59, new[] { 0f, 0.911f, 0f, 1f, 0f, 1f } },
-        { 60, new[] { 0f, 0.971f, 0f, 1f, 0.0577f, 0.857f } },
-        { 61, new[] { 0f, 0.871f, 0f, 1f, 0f, 1f } },
+        { 5, new[] { 0f, 0.979f, 0.01f, 1f, 0.0984f, 1f, 0.3f, 0.511f, 0f, 1f, 0.148f, 1f } },
+        { 6, new[] { 0f, 0.931f, 0.11f, 0.79f, 0.00377f, 0.968f, 0.251f, 0.691f, 0f, 0.952f, 0.18f, 0.888f } },
+        { 7, new[] { 0f, 0.894f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.289f, 0.736f } },
+        { 8, new[] { 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
+        { 9, new[] { 0f, 0.79f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.179f, 1f } },
+        { 10, new[] { 0f, 0.879f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
+        { 11, new[] { 0f, 0.95f, 0f, 1f, 0.265f, 0.84f, 0.349f, 0.679f, 0.0431f, 0.969f, 0.451f, 0.616f } },
+        { 12, new[] { 0f, 0.763f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
+        { 16, new[] { 0f, 0.936f, 0.02f, 1f, 0.004f, 1f, 0.145f, 1f, 0.00625f, 1f, 0.169f, 1f } },
+        { 17, new[] { 0f, 0.946f, 0f, 0.98f, 0f, 0.999f, 0.161f, 0.837f, 0f, 0.989f, 0f, 1f } },
+        { 18, new[] { 0f, 0.992f, 0f, 0.61f, 0.319f, 0.9f, 0.486f, 0.525f, 0.0194f, 0.805f, 0.409f, 0.716f } },
+        { 19, new[] { 0f, 0.925f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.0167f, 0.879f } },
+        { 48, new[] { 0.154f, 0.977f, 0f, 0.98f, 0f, 0.998f, 0.131f, 0.626f, 0f, 0.984f, 0f, 1f } },
+        { 49, new[] { 0f, 0.979f, 0.03f, 1f, 0.00132f, 1f, 0.121f, 0.862f, 0f, 1f, 0.0415f, 1f } },
+        { 50, new[] { 0f, 0.886f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
+        { 51, new[] { 0f, 0.881f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
+        { 52, new[] { 0f, 0.811f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.118f, 0.889f } },
+        { 54, new[] { 0f, 0.904f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 0.889f } },
+        { 57, new[] { 0f, 0.84f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
+        { 58, new[] { 0f, 0.809f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
+        { 59, new[] { 0f, 0.911f, 0f, 1f, 0f, 1f, 0.000936f, 1f, 0f, 1f, 0f, 1f } },
+        { 60, new[] { 0f, 0.963f, 0f, 1f, 0.0793f, 0.827f, 0.362f, 0.637f, 0f, 1f, 0.396f, 0.6f } },
+        { 61, new[] { 0f, 0.871f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.00843f, 1f } },
         // </trims>
     };
 
@@ -184,6 +185,41 @@ public partial class TvShapeBuilder
         t.Add(a); t.Add(b); t.Add(q);
     }
 
+    // The torn-up root plate of a fallen tree, standing on edge with the trunk along +z: a lumpy, ragged cake of earth,
+    // hollow at the front (-z), thick at the trunk, wide radius r, its middle at height y
+    public void EarthPlate(float y, float r, int sides, int rings, int tile, TvColor middle, TvColor rim)
+    {
+        var edge = new float[sides];
+        for (int i = 0; i < sides; i++) edge[i] = random.Range(0.72f, 1.08f);
+        for (int face = 0; face < 2; face++)
+        {
+            float way = face == 0 ? -1f : 1f;
+            int first = p.Count / 3;
+            for (int k = 0; k <= rings; k++)
+                for (int i = 0; i <= sides; i++)
+                {
+                    float a = i / (float)sides * 6.2831853f, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a), share = k / (float)rings;
+                    float d = r * share * (1f + (edge[i % sides] - 1f) * share);
+                    float thick = 0.30f * r * (1f - share * share) * (k == rings ? 0f : 1f);
+                    // (the same lumps where the ring closes)
+                    float lump = k == rings ? 0f : 0.055f * r * (float)(Math.Sin(a * 3f + k * 2.1f + face) + Math.Sin(a * 5f - k * 1.3f));
+                    float z = face == 0 ? -(1f - share * share) * 0.12f * r + lump : thick + lump;
+                    float nx = ca * share * 0.75f, ny = sa * share * 0.75f;
+                    float l = (float)Math.Sqrt(nx * nx + ny * ny + 1f);
+                    // (the path's earth, inside its ragged edges)
+                    VT(ca * d, y + sa * d, z, nx / l, ny / l, way / l, k == rings ? rim : middle, 0.5f + ca * d / r * 0.32f, 0.5f + sa * d / r * 0.32f, tile);
+                }
+            int row = sides + 1;
+            for (int k = 0; k < rings; k++)
+                for (int i = 0; i < sides; i++)
+                {
+                    int a = first + k * row + i, b = a + 1, c = a + row, e = c + 1;
+                    if (face == 1) { t.Add(a); t.Add(c); t.Add(e); if (k > 0) { t.Add(a); t.Add(e); t.Add(b); } }
+                    else { t.Add(a); t.Add(e); t.Add(c); if (k > 0) { t.Add(a); t.Add(b); t.Add(e); } }
+                }
+        }
+    }
+
     // A round flat disc facing up (the cut top of a stump): the picture laid across it
     public void Disk(float x, float y, float z, float r, int sides, int tile, TvColor col, float scale)
     {
@@ -192,9 +228,41 @@ public partial class TvShapeBuilder
         for (int i = 0; i <= sides; i++)
         {
             float a = i / (float)sides * 6.2831853f, ca = (float)Math.Cos(a), sa = (float)Math.Sin(a);
-            VT(x + ca * r, y, z + sa * r, 0f, 1f, 0f, col, 0.5f + ca * r / scale, 0.5f + sa * r / scale, tile);
+            VT(x + ca * r, y, z + sa * r, 0f, 1f, 0f, col, 0.5f + ca * r * 0.5f / scale, 0.5f + sa * r * 0.5f / scale, tile);
         }
         for (int i = 0; i < sides; i++) { t.Add(centre); t.Add(first + i + 1); t.Add(first + i); }
+    }
+
+    // A fern's frond from x, y, z towards az: its picture on a strip that arches (rise = the slope it starts with, down to
+    // -0.3 of it at the tip), its two halves hanging a little from the midrib (2026-12-23: was solid pointed leaves like
+    // paper; this is fewer triangles too). half: half the picture's width
+    public void Frond(float x, float y, float z, float az, float len, float half, float rise, int segs, int tile, TvColor low, TvColor high)
+    {
+        float ca = (float)Math.Cos(az), sa = (float)Math.Sin(az), step = len / segs, a = rise;
+        float v0 = 0f, v1 = 1f;
+        if (TvAtlas.Trims.TryGetValue(tile, out float[] trim)) { v0 = trim[0]; v1 = trim[1]; }
+        int first = p.Count / 3;
+        for (int k = 0; k <= segs; k++)
+        {
+            float f = k / (float)segs, v = v0 + (v1 - v0) * f, cu = (float)Math.Cos(a), su = (float)Math.Sin(a);
+            TvColor c = low.Lerp(high, Math.Min(1f, f * 1.6f));
+            float hang = half * (0.16f + 0.22f * f);
+            for (int side = -1; side <= 1; side++)
+            {
+                float nx = -ca * su * 0.6f - sa * side * 0.3f, ny = 1f, nz = -sa * su * 0.6f + ca * side * 0.3f;
+                Norm(ref nx, ref ny, ref nz);
+                VT(x - sa * side * half, y - (side == 0 ? 0f : hang), z + ca * side * half, nx, ny, nz, side == 0 ? c.Shade(0.86f) : c, 0.5f + side * 0.5f, v, tile);
+            }
+            x += ca * cu * step; z += sa * cu * step; y += su * step;
+            a -= 1.3f * rise / segs;
+        }
+        for (int k = 0; k < segs; k++)
+            for (int side = 0; side < 2; side++)
+            {
+                int l = first + k * 3 + side, r = l + 1;
+                t.Add(l); t.Add(r); t.Add(r + 3);
+                t.Add(l); t.Add(r + 3); t.Add(l + 3);
+            }
     }
 
     // ---- Cards: a flat picture (needles, leaves, a plant), drawn from both sides ----
@@ -220,6 +288,12 @@ public partial class TvShapeBuilder
                 float now = (float)Math.Sqrt(kx * kx + ky * ky + kz * kz), k = now > 1e-6f ? whole * 0.5f / now : 1f;
                 kx *= k; ky *= k; kz *= k;
             }
+            // Six sides where the card is bent half-way anyway, or where that leaves out much more of the picture (a spruce
+            // branch is narrow at its foot and its tip)
+            float middle = (0.5f - trim[0]) / (trim[1] - trim[0]);
+            float four = (trim[3] - trim[2] + trim[5] - trim[4]) * 0.5f;
+            float sixth = (middle * (trim[7] - trim[6]) + trim[9] - trim[8] + (1f - middle) * (trim[11] - trim[10])) * 0.5f;
+            bool six = bend != 0f || (once && four - sixth > 0.15f);
             int Corner(float v, bool right)
             {
                 float f = (v - trim[0]) / (trim[1] - trim[0]), w = right ? 1f : 0f;
@@ -227,7 +301,10 @@ public partial class TvShapeBuilder
                 {
                     // (a mirrored card has its picture's right edge on the left)
                     bool other = u0 > u1 ? !right : right;
-                    float edge = other ? trim[3] + (trim[5] - trim[3]) * f : trim[2] + (trim[4] - trim[2]) * f;
+                    int side = other ? 1 : 0;
+                    float edge = !six ? trim[2 + side] + (trim[4 + side] - trim[2 + side]) * f
+                        : v <= half ? trim[6 + side] + (trim[8 + side] - trim[6 + side]) * f / middle
+                        : trim[8 + side] + (trim[10 + side] - trim[8 + side]) * (f - middle) / (1f - middle);
                     w = u0 > u1 ? 1f - edge : edge;
                 }
                 float s = w * 2f - 1f, low = Math.Min(v, half) * 2f, high = Math.Max(0f, v - half) * 2f;
@@ -235,7 +312,7 @@ public partial class TvShapeBuilder
                           nx, ny, nz, bottom.Lerp(top, v), u0 + (u1 - u0) * w, v, tile);
             }
             int l0 = Corner(trim[0], false), r0 = Corner(trim[0], true);
-            if (bend != 0f)
+            if (six)
             {
                 int r1 = Corner(half, true), l1 = Corner(half, false);
                 t.Add(l0); t.Add(r0); t.Add(r1);
