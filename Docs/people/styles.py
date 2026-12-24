@@ -108,10 +108,7 @@ def make(h, style):
         cov = lambda P: cov0(P) * smooth(0.42, 0.28, P[:, 2])
         short(lambda R: np.full(len(R), 0.03), lambda P, R, s: np.tile(down, (len(P), 1)), 0.4, lambda R: np.full(len(R), 0.008), cov=cov, clump=0.0, wild=0.004)
         return out, front
-    if style == "buzz":
-        short(lambda R: 0.035 + 0.035 * sides(R), lambda P, R, s: np.column_stack([P[:, 0] * 0.4, np.where(P[:, 2] > 0.6, -0.6, 0.3), np.full(len(P), -0.5)]),
-              0.9, lambda R: 0.012 + 0.02 * sides(R), clump=0.1, wild=0.006, wander=0.15)
-        return out, front
+
     # ---- a man's haircut: clipped sides that fade out towards the ears, and longer locks on top ----
     def on_top(R):
         """0 the clipped sides and back .. 1 the long top."""
@@ -154,6 +151,9 @@ def make(h, style):
         return haircut(lambda R: L * (0.85 + 0.25 * fore(R)), lambda P, R, s, t: cols(P, 0.35 * flip + R[:, 0] * 0.35, -0.95, 0.10 - 0.35 * s),
                        lambda R: np.full(len(R), 0.085), sidelen=(0.010, 0.050) if style == "fade_crop" else (0.02, 0.08), lift=1.1, stiff=1.6, locks=75, clump=0.82,
                        vary=dict(yaw=0.40, rise=0.045, size=(0.7, 1.2), bend=0.03), edge=0.75, wild=0.005)
+    if style == "buzz":                                              # clipped short all over, down to the skin round the ears
+        return haircut(lambda R: np.full(len(R), 0.11), lambda P, R, s, t: cols(P, 0.15 * flip + R[:, 0] * 0.3, -0.9, -0.15), lambda R: np.full(len(R), 0.022),
+                       sidelen=(0.010, 0.045), lift=0.45, stiff=1.4, locks=45, clump=0.50, vary=dict(yaw=0.22, rise=0.008, size=(0.75, 1.15)), edge=0.6, wild=0.003)
     if style == "side":                                              # a side parting, swept over with body at the front
         part = -0.34 * flip * h.fw
         L = rng.uniform(0.50, 0.62)
@@ -308,8 +308,8 @@ def make(h, style):
     if len(SR) > 20 and style not in ("bun", "pony"):
         long = h.rng.uniform(0.75, 1.15) * np.where(SR[:, 0] < 0, 1.0, h.rng.uniform(0.6, 1.0))
         SG = hr.grow(F, SR, SN, long * h.rng.uniform(0.8, 1.0, len(SR)), lambda P, R, s: np.column_stack([np.sign(R[:, 0]) * (0.55 - 0.9 * s), np.full(len(P), -0.35 + 0.3 * s), np.full(len(P), -0.9)]), 0.7, 1.2,
-                     h.rng.uniform(0.02, 0.06, len(SR)), steps=30, seed=h.seed + 4, wander=0.08)
-        S, shade = lines(F, h, SG, SR, fc, seed=12, count=1100, clump=0.72, clump_size=360, wild=0.008, roll=(0.045, 0.75, 0.3, 0.3), cut=(0.84, 1.0))
+                     h.rng.uniform(0.02, 0.06, len(SR)), steps=30, seed=h.seed + 4, wander=0.08, face=1.0, face_wide=p["face_half"] * 0.84)
+        S, shade = lines(F, h, SG, SR, fc, seed=12, count=1100, clump=0.72, clump_size=360, wild=0.008, roll=(0.045, 0.75, 0.3, 0.3), cut=(0.84, 1.0), face=1.0, face_wide=p["face_half"] * 0.82)
         out.append(("Strands", S, 0.0020, 0.3, shade))
     t = T[0]
     if style in ("side_pony", "low_pony", "bubble"):
