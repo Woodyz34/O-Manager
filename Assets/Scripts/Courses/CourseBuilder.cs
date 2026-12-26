@@ -483,6 +483,7 @@ public class CourseBuilder : MonoBehaviour
         mapPicker = dim.gameObject;
         Image card = CourseUI.CardPanel("Card", dim.transform);
         CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760, 820));
+        OutsideClick.Add(dim.transform, card.rectTransform, CloseMapPicker);
         CourseUI.Column(card.gameObject, 12, new RectOffset(32, 32, 28, 28));
         CourseUI.Size(CourseUI.Text("Title", card.transform, "Choose a map", 34, CourseUI.Ink, FontStyles.Bold), 44);
 
@@ -2276,6 +2277,7 @@ public class CourseBuilder : MonoBehaviour
         Image card = CourseUI.CardPanel("Card", dim.transform);
         dialogCard = card.rectTransform;
         CourseUI.Place(dialogCard, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 600));
+        OutsideClick.Add(dim.transform, dialogCard, CloseForkDialog);
         CourseUI.Column(card.gameObject, 14, new RectOffset(34, 34, 28, 28));
         FillForkDialog();
     }
@@ -4087,6 +4089,7 @@ public class CourseBuilder : MonoBehaviour
         savePopup = dim.gameObject;
         Image card = CourseUI.CardPanel("Card", dim.transform);
         CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, 500));
+        OutsideClick.Add(dim.transform, card.rectTransform, () => savePopup.SetActive(false));
         CourseUI.Column(card.gameObject, 14, new RectOffset(34, 34, 28, 28));
         CourseUI.Size(CourseUI.Text("Title", card.transform, "Save & publish", 34, CourseUI.Ink, FontStyles.Bold), 44);
 
@@ -4443,6 +4446,7 @@ public class CourseBuilder : MonoBehaviour
         coursesPopup = dim.gameObject;
         Image card = CourseUI.CardPanel("Card", dim.transform);
         CourseUI.Stretch(card.rectTransform, 120, 120, 60, 60);
+        OutsideClick.Add(dim.transform, card.rectTransform, CloseMyCourses);
         CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 28, 28));
 
         RectTransform head = CourseUI.Rect("Head", card.transform);

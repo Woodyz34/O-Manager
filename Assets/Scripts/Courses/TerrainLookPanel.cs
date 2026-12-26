@@ -27,6 +27,7 @@ public class TerrainLookPanel : MonoBehaviour
         panel.look = current != null ? current.Safe() : new TerrainLook();
         panel.onDone = onDone;
         panel.Build(dim.transform);
+        OutsideClick.Add(dim.transform, (RectTransform)dim.transform.GetChild(0), panel.Done);   // keeps the changes
         return panel;
     }
 

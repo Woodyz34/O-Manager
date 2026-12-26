@@ -17,13 +17,13 @@ public static class TvAtlas
         // 2026-12-23: four small pictures of moss shoots (Docs/plant_tiles.py, moss_sprigs), which the 3D moss is built of
         MossSprigs = 24,
         Plaster = 25, Brick = 26, WoodPanel = 27, RoofTiles = 28, MetalSheet = 29, Concrete = 30, Glass = 31,
-        StoneMoss = 32 /* no picture: the moss skin on a stone (TvMoss.cs), painted by TvAtlasLit */, BilberryTop = 33, LichenTop = 34, PineBarkLow2 = 35,
+        BilberryTop = 33, LichenTop = 34, PineBarkLow2 = 35,
         // 2026-11-25 (Anders' photos of clear-cuts and heather): logging slash, a heather bush from above, churned soil
-        Slash = 36, HeatherTop = 37, Soil = 38, ReindeerLichen = 39,
+        Slash = 36, Nettle = 47 /* 2026-12-26 */, HeatherTop = 37, Soil = 38, ReindeerLichen = 39,
         // 2026-11-25 (Anders: bilberry was still pictures, not 3D): sprigs, four in a tile, that the 3D undergrowth is
         // built of (TvUndergrowth): bilberry, lingonberry, heather, crowberry; in 63 grass, moss, raspberry, wood sorrel
         SprigsLow = 40,
-        // 2026-12-23: rendered from real models (Docs/plant_tiles.py). 41-47 are kept for solid things, 48-63 are plants
+        // 2026-12-23: rendered from real models (Docs/plant_tiles.py). 43-46 are kept for solid things, 47-63 are plants
         // (cut out, lit through, moving in the wind, under the snow from 49 on: TvAtlasLit)
         SpruceHang = 48, Rowan = 49, Crowberry = 50, BogShrub = 51, MossFringe = 52, Herbs = 53, Meadow = 54, LingonTop = 55, CrowTop = 56,
         Fireweed = 57, Raspberry = 58, Reed = 59, Bracken = 60, Horsetail = 61,
@@ -48,6 +48,7 @@ public static class TvAtlas
         { 17, new[] { 0f, 0.946f, 0f, 0.98f, 0f, 0.999f, 0.161f, 0.837f, 0f, 0.989f, 0f, 1f } },
         { 18, new[] { 0f, 0.992f, 0f, 0.61f, 0.319f, 0.9f, 0.486f, 0.525f, 0.0194f, 0.805f, 0.409f, 0.716f } },
         { 19, new[] { 0f, 0.925f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.0167f, 0.879f } },
+        { 47, new[] { 0f, 0.904f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
         { 48, new[] { 0.154f, 0.977f, 0f, 0.98f, 0f, 0.998f, 0.131f, 0.626f, 0f, 0.984f, 0f, 1f } },
         { 49, new[] { 0f, 0.979f, 0.03f, 1f, 0.00132f, 1f, 0.121f, 0.862f, 0f, 1f, 0.0415f, 1f } },
         { 50, new[] { 0f, 0.886f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
@@ -66,7 +67,7 @@ public static class TvAtlas
     public const int FirstFoliage = 5;
 
     // As TvIsPlant in the shader: cards cut out by their picture
-    public static bool IsPlant(int tile) => (tile >= 5 && tile < 20) || tile == 33 || tile == 34 || tile == 36 || tile == 37 || tile == 40 || (tile >= 48 && tile < 64);
+    public static bool IsPlant(int tile) => (tile >= 5 && tile < 20) || tile == 33 || tile == 34 || tile == 36 || tile == 37 || tile == 40 || (tile >= 47 && tile < 64);
 }
 
 // Textured parts of trees and plants: bark round a bent limb, flat cards with a picture of needles, leaves or a whole

@@ -149,6 +149,181 @@ namespace MapImport
         // The same by the cell's own numbers
         public byte Cell(int c, int r) => c < 0 || r < 0 || c >= cols || r >= rows ? WorldCell.Forest : cells[r * cols + c];
 
+        // ---- Streams on forest maps ----
+
+        const int WidestFord = 4;           // cells from the middle to the bank: about 15 m across
+        const int LargestFord = 150;        // cells (600 m2)
+        const float WidestGap = 15f;
+        HashSet<int> fords;
+
+        // Where a stream widens into a little pool, drawn as a water area between two pieces of the stream with no bank
+        // line round it: waded like the stream, not a lake that stops the runner (2026-12-26, Anders on southern Illern
+        // at 7276,1478: stuck in a stream that could be run through 10 m to either side)
+        public bool Ford(double e, double n)
+        {
+            int c = (int)Math.Floor((e - minE) / cell), r = (int)Math.Floor((n - minN) / cell);
+            if (c < 0 || r < 0 || c >= cols || r >= rows) return false;
+            lock (points) if (fords == null) fords = FindFords();
+            return fords.Contains(r * cols + c);
+        }
+
+        HashSet<int> FindFords()
+        {
+            var found = new HashSet<int>();
+            var seen = new HashSet<int>();
+            var banks = new List<WorldLine>();
+            foreach (WorldLine l in lines) if (l.kind == WorldLineKind.Barrier) banks.Add(l);
+            foreach (WorldLine l in lines)
+            {
+                if ((l.kind != WorldLineKind.Stream && l.kind != WorldLineKind.SmallStream) || l.xy.Length < 4) continue;
+                for (int side = 0; side < 2; side++)
+                {
+                    int p = side == 0 ? 0 : l.xy.Length - 2;
+                    int ec = (int)Math.Floor((l.xy[p] - minE) / cell), er = (int)Math.Floor((l.xy[p + 1] - minN) / cell);
+                    for (int r = er - 2; r <= er + 2; r++)
+                        for (int c = ec - 2; c <= ec + 2; c++)
+                            if (IsOpenWater(c, r) && !seen.Contains(r * cols + c)) Pool(c, r, banks, seen, found);
+                }
+            }
+            return found;
+        }
+
+        // Open water, not an uncrossable marsh
+        bool IsOpenWater(int c, int r) => (Cell(c, r) & (WorldCell.BaseMask | WorldCell.Marsh)) == WorldCell.Water;
+
+        // The whole pool round a cell: a ford when it is small, narrow and has no impassable bank
+        void Pool(int c0, int r0, List<WorldLine> banks, HashSet<int> seen, HashSet<int> found)
+        {
+            var pool = new List<int> { r0 * cols + c0 };
+            var own = new HashSet<int>(pool);
+            bool small = true;
+            for (int i = 0; i < pool.Count && small; i++)
+            {
+                int c = pool[i] % cols, r = pool[i] / cols;
+                for (int y = -1; y <= 1; y++)
+                    for (int x = -1; x <= 1; x++)
+                        if (IsOpenWater(c + x, r + y) && own.Add((r + y) * cols + c + x)) pool.Add((r + y) * cols + c + x);
+                small = pool.Count <= LargestFord;
+            }
+            seen.UnionWith(own);
+            if (!small) return;
+            foreach (int k in pool)
+            {
+                int c = k % cols, r = k / cols;
+                bool wide = true;
+                for (int y = -WidestFord; y <= WidestFord && wide; y++)
+                    for (int x = -WidestFord; x <= WidestFord && wide; x++)
+                        if (x * x + y * y <= WidestFord * WidestFord && !IsOpenWater(c + x, r + y)) wide = false;
+                if (wide) return;
+                double e = minE + (c + 0.5) * cell, n = minN + (r + 0.5) * cell;
+                foreach (WorldLine b in banks)
+                {
+                    if (e < b.minE - 4 || e > b.maxE + 4 || n < b.minN - 4 || n > b.maxN + 4) continue;
+                    for (int i = 0; i + 3 < b.xy.Length; i += 2)
+                        if (ToSegment(e, n, b.xy[i], b.xy[i + 1], b.xy[i + 2], b.xy[i + 3]) < 4) return;
+                }
+            }
+            found.UnionWith(own);
+        }
+
+        static double ToSegment(double e, double n, double ae, double an, double be, double bn)
+        {
+            double ue = be - ae, un = bn - an, len = ue * ue + un * un;
+            double t = len < 1e-9 ? 0 : Math.Max(0, Math.Min(1, ((e - ae) * ue + (n - an) * un) / len));
+            double de = e - ae - ue * t, dn = n - an - un * t;
+            return Math.Sqrt(de * de + dn * dn);
+        }
+
+        // Map makers often leave a stream out where a path crosses it. The two pieces are joined under the path, so the
+        // water runs on and the path gets its footbridge (TvBridges.Forest) (2026-12-26, Anders on southern Illern)
+        // Roads are left alone: there the stream goes through a culvert.
+        public void JoinStreams()
+        {
+            var ends = new List<(WorldLine line, float e, float n, float de, float dn)>();
+            var ways = new List<WorldLine>();
+            foreach (WorldLine l in lines)
+            {
+                int last = l.xy.Length - 2;
+                if (last < 2) continue;
+                if (l.kind == WorldLineKind.Track || l.kind == WorldLineKind.Footpath || l.kind == WorldLineKind.SmallPath || l.kind == WorldLineKind.FaintPath || l.kind == WorldLineKind.Ride) ways.Add(l);
+                if (l.kind != WorldLineKind.Stream && l.kind != WorldLineKind.SmallStream) continue;
+                ends.Add((l, l.xy[0], l.xy[1], l.xy[0] - l.xy[2], l.xy[1] - l.xy[3]));
+                ends.Add((l, l.xy[last], l.xy[last + 1], l.xy[last] - l.xy[last - 2], l.xy[last + 1] - l.xy[last - 1]));
+            }
+            ends.Sort((x, y) => x.e.CompareTo(y.e));
+            var used = new bool[ends.Count];
+            for (int i = 0; i < ends.Count; i++)
+            {
+                if (used[i]) continue;
+                int best = -1;
+                float bestGap = WidestGap;
+                for (int j = i + 1; j < ends.Count && ends[j].e - ends[i].e <= WidestGap; j++)
+                {
+                    if (used[j] || ends[j].line == ends[i].line) continue;
+                    float ge = ends[j].e - ends[i].e, gn = ends[j].n - ends[i].n, gap = (float)Math.Sqrt(ge * ge + gn * gn);
+                    // (ends that meet, or nearly, are one stream already)
+                    if (gap < 1f || gap >= bestGap) continue;
+                    if (!Onward(ends[i].de, ends[i].dn, ge, gn) || !Onward(ends[j].de, ends[j].dn, -ge, -gn)) continue;
+                    if (!Crossed(ways, ends[i].e, ends[i].n, ends[j].e, ends[j].n)) continue;
+                    best = j;
+                    bestGap = gap;
+                }
+                if (best < 0) continue;
+                used[i] = used[best] = true;
+                WorldLine from = ends[i].line, to = ends[best].line;
+                if (from.kind != to.kind || from == to)
+                {
+                    var join = new WorldLine { kind = WorldLineKind.SmallStream, xy = new[] { ends[i].e, ends[i].n, ends[best].e, ends[best].n } };
+                    join.Bounds();
+                    lines.Add(join);
+                    continue;
+                }
+                // One stream of the two, so the water has no break where they meet
+                float[] first = Facing(from.xy, ends[i].e, ends[i].n, true), second = Facing(to.xy, ends[best].e, ends[best].n, false);
+                var whole = new float[first.Length + second.Length];
+                first.CopyTo(whole, 0);
+                second.CopyTo(whole, first.Length);
+                from.xy = whole;
+                from.Bounds();
+                lines.Remove(to);
+                for (int k = 0; k < ends.Count; k++)
+                    if (ends[k].line == to) ends[k] = (from, ends[k].e, ends[k].n, ends[k].de, ends[k].dn);
+            }
+        }
+
+        // A line turned so that it ends (or starts) at one of its two ends
+        static float[] Facing(float[] xy, float e, float n, bool last)
+        {
+            int p = last ? xy.Length - 2 : 0;
+            if (xy[p] == e && xy[p + 1] == n) return xy;
+            var turned = new float[xy.Length];
+            for (int i = 0; i < xy.Length; i += 2)
+            {
+                turned[i] = xy[xy.Length - 2 - i];
+                turned[i + 1] = xy[xy.Length - 1 - i];
+            }
+            return turned;
+        }
+
+        // Less than 60 degrees between two directions
+        static bool Onward(float ae, float an, float be, float bn) =>
+            ae * be + an * bn > 0.5 * Math.Sqrt((ae * ae + an * an) * (be * be + bn * bn));
+
+        static bool Crossed(List<WorldLine> ways, float ae, float an, float be, float bn)
+        {
+            float Side(float pe, float pn, float qe, float qn, float e, float n) => (qe - pe) * (n - pn) - (qn - pn) * (e - pe);
+            foreach (WorldLine w in ways)
+            {
+                if (w.maxE < Math.Min(ae, be) || w.minE > Math.Max(ae, be) || w.maxN < Math.Min(an, bn) || w.minN > Math.Max(an, bn)) continue;
+                for (int i = 0; i + 3 < w.xy.Length; i += 2)
+                {
+                    float ce = w.xy[i], cn = w.xy[i + 1], de = w.xy[i + 2], dn = w.xy[i + 3];
+                    if (Side(ae, an, be, bn, ce, cn) > 0 != Side(ae, an, be, bn, de, dn) > 0 && Side(ce, cn, de, dn, ae, an) > 0 != Side(ce, cn, de, dn, be, bn) > 0) return true;
+                }
+            }
+            return false;
+        }
+
         // ---- From a map file ----
 
         // extent: the part of the paper the map's grid covers (after the map edge); offE/offN: what the package adds

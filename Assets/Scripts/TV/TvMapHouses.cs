@@ -186,6 +186,29 @@ public class TvMapHouses
         return best < 0.4f;
     }
 
+    public int Count => polys.Count;
+
+    // House r's outline (courtyards not counted), and half its long side
+    public float[] Outline(int r) => polys[r].xy;
+    public float LongHalfOf(int r) => polys[r].longHalf;
+
+    // The place on house r's outline nearest to (e, n)
+    public (double e, double n) Nearest(int r, double e, double n)
+    {
+        float[] xy = polys[r].xy;
+        int c = xy.Length / 2;
+        double best = double.MaxValue, fe = e, fn = n;
+        for (int k = 0; k < c; k++)
+        {
+            int q = (k + 1) % c;
+            double ax = xy[2 * k], az = xy[2 * k + 1], dx = xy[2 * q] - ax, dz = xy[2 * q + 1] - az, l2 = dx * dx + dz * dz;
+            double t = l2 > 1e-8 ? Math.Max(0, Math.Min(1, ((e - ax) * dx + (n - az) * dz) / l2)) : 0;
+            double px = ax + dx * t, pz = az + dz * t, d = (px - e) * (px - e) + (pz - n) * (pz - n);
+            if (d < best) { best = d; fe = px; fn = pz; }
+        }
+        return (fe, fn);
+    }
+
     // The forest builds a house of its own to the shape of a building no longer than this (TvWorldBuilder.ForestHouses)
     public bool ForestBuilt(int r, float maxHalf) => r >= 0 && r < polys.Count && polys[r].longHalf <= maxHalf;
 

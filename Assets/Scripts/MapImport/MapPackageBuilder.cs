@@ -217,6 +217,7 @@ namespace MapImport
                         groundSw.Restart();
                         pkg.runHeights = global::RunTownGround.AddTo(pkg.runHeights, pkg.world, Encoding.UTF8.GetBytes(pkg.linesJson), RunInterval(info.contourInterval));
                         Log($"Town ground: {groundSw.ElapsedMilliseconds} ms");
+                        pkg.grid = GridWithTownHeights(pkg.grid, pkg.runHeights, pkg.world, Encoding.UTF8.GetBytes(pkg.linesJson), RunInterval(info.contourInterval)) ?? pkg.grid;
                     }
                 }
                 catch (Exception e)
@@ -519,7 +520,9 @@ namespace MapImport
             if (!info.hasHeights || grid == null || lines == null) return;
             progress?.Invoke("Shaping the 3D ground from the contours", 0.5f);
             byte[] world = ReadPlain(Path.Combine(folder, "world.bytes"));
-            byte[] made = global::RunContours.Bake(global::TvHeights.Read(grid), lines, Encoding.UTF8.GetBytes(sb.ToString()),
+            // (from the land's heights, not a town's streets and bridges)
+            byte[] land = File.Exists(runHeights) ? GridWithGroundHeights(grid, File.ReadAllBytes(runHeights)) : null;
+            byte[] made = global::RunContours.Bake(global::TvHeights.Read(land ?? grid), lines, Encoding.UTF8.GetBytes(sb.ToString()),
                                                    info.contourInterval > 0.5f ? info.contourInterval : 5f, null,
                                                    WorldLayer.LakeTest(world != null ? WorldLayer.FromBytes(world) : null));
             if (made != null)
@@ -533,6 +536,8 @@ namespace MapImport
                 info.groundVersion = global::RunTownGround.Newest(info.mapType);
                 // The grid's heights follow the answers too
                 byte[] withHeights = GridWithGroundHeights(grid, made);
+                if (withHeights != null && info.mapType != "forest" && world != null)
+                    withHeights = GridWithTownHeights(withHeights, made, world, lines, RunInterval(info.contourInterval)) ?? withHeights;
                 if (withHeights != null) File.WriteAllBytes(Path.Combine(folder, "grid.bytes"), withHeights);
             }
             else if (File.Exists(runHeights)) File.Delete(runHeights);   // the old one would not match the new points.json
@@ -571,6 +576,43 @@ namespace MapImport
             if (heightsAt + (long)rows * cols * 4 > grid.Length || grid[heightsAt - 1] == 0) return null;
             var height = new float[rows * cols];
             if (!HeightsFromGround(height, rows, cols, minx, miny, cell, runHeights)) return null;
+            var copy = (byte[])grid.Clone();
+            Buffer.BlockCopy(height, 0, copy, (int)heightsAt, height.Length * 4);
+            return copy;
+        }
+
+        // The same on a town's map: each cell as high as the street is where the runner stands in it (2026-12-26, Anders
+        // on ML test: a route along the foot of a high wall was reckoned 9 s slower than it should be. A cell's mean took in
+        // the ground on top of the wall, so the runner climbed and came down again beside it). Null when it can't be.
+        public static byte[] GridWithTownHeights(byte[] grid, byte[] runHeights, byte[] world, byte[] linesJson, float interval)
+        {
+            if (grid == null || grid.Length < 36 || world == null || linesJson == null || runHeights == null
+                || BitConverter.ToInt32(grid, 0) != 0x4452474F || BitConverter.ToInt32(grid, 4) != 2) return null;
+            float minx = BitConverter.ToSingle(grid, 8), miny = BitConverter.ToSingle(grid, 12), cell = BitConverter.ToSingle(grid, 24);
+            int rows = BitConverter.ToInt32(grid, 28), cols = BitConverter.ToInt32(grid, 32);
+            long heightsAt = 36L + (long)rows * cols * 4 + 1, after = heightsAt + (long)rows * cols * 4;
+            if (after > grid.Length || grid[heightsAt - 1] == 0) return null;
+            byte[] plain = Plain(runHeights);
+            global::TvHeights ground = global::RunContours.Unpack(plain);
+            WorldLayer layer = WorldLayer.FromBytes(Plain(world));
+            if (ground == null || ground.h == null || layer == null) return null;
+            global::TvTown.Make(layer, linesJson, null);   // (it changes the layer, as when the town's ground was made)
+            global::TvHeights town = global::RunTownGround.FromPackage(plain, ground, layer, linesJson, interval);
+            if (town == null || town.h == null) return null;
+            global::GridSteps steps;
+            using (var reader = new BinaryReader(new MemoryStream(grid)))
+            {
+                reader.BaseStream.Position = after;
+                steps = global::GridSteps.Read(reader, rows, cols);
+            }
+            var height = new float[rows * cols];
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                {
+                    UnityEngine.Vector2 spot = steps != null ? steps.Offset(c, r) : UnityEngine.Vector2.zero;
+                    // (whole centimetres pack much smaller)
+                    height[r * cols + c] = (float)Math.Round(town.At(minx + (c + spot.x) * cell, miny + (r + spot.y) * cell), 2);
+                }
             var copy = (byte[])grid.Clone();
             Buffer.BlockCopy(height, 0, copy, (int)heightsAt, height.Length * 4);
             return copy;

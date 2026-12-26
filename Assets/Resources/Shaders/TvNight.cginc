@@ -4,8 +4,10 @@
 //  - _TvNight: 0 day, 1 night. At night the sun becomes a faint moon, the sky light a dim blue, and the fog and the sky
 //    nearly black, so only what the lamps light is seen.
 //  - _TvLampPos / _TvLampDir: the player's own headlamp (at the eyes, pointing where they look, a little down).
-//  - _TvLightPos / _TvLightCol / _TvLightDir: up to 16 more lights round the camera (the nearest street lamps and the
-//    other runners' headlamps), _TvLightCount of them.
+//  - _TvLightPos / _TvLightCol / _TvLightDir: up to 16 more lights round the camera (the other runners' headlamps),
+//    _TvLightCount of them.
+//  - _TvStreetMap: the town's street lamps, all of them out to the end of sight (2026-12-26, Anders: they lit up as one
+//    came near, and lit the street almost as by day). A map from above: which two lamps stand nearest each place.
 //  - Glowing things (TvGlowColor): a street lamp's glass and a lit window shine by themselves at night.
 // Each shader defines TV_SUN, TV_SKY_LIGHT, TV_GROUND_LIGHT and TV_FOG (the day's) before including this file.
 #ifndef TV_NIGHT_INCLUDED
@@ -26,6 +28,13 @@ float4 _TvLightPos[TV_NIGHT_LIGHTS];    // xyz: where; w: how far it reaches (m)
 float4 _TvLightCol[TV_NIGHT_LIGHTS];    // rgb: colour times strength; w: 0 = all round, 1 = a headlamp (a beam), 2 = a
                                         // beam that is also a real spot light (counted only for the instanced copies)
 float4 _TvLightDir[TV_NIGHT_LIGHTS];    // a headlamp's way (xyz) and the cos of its beam's edge (w)
+
+// The street lamps from above, point sampled. The lower half: the lamp nearest each square, the upper half the next
+// nearest: xyz from the square's middle (at the map's height) to the lamp, w 1 (0: no lamp in reach)
+sampler2D _TvStreetMap;
+float4 _TvStreetAt;     // the map's corner (x, z), its height (y as z here), squares a metre (w; 0: no street lamps)
+float4 _TvStreetCol;    // rgb: colour times strength; w: how far one lamp reaches (m)
+#define TV_STREET_SQUARES 256.0
 
 // The night's own light (linear): a faint, cold moon, a dim sky, and black fog with a touch of blue
 #define TV_NIGHT_MOON half3(0.030, 0.036, 0.055)
@@ -115,6 +124,21 @@ half3 TvNightLights(float3 wp, half3 n, half foliage, half night, bool withReal)
         UNITY_BRANCH
         if (dot(off, off) < _TvLightPos[i].w * _TvLightPos[i].w)
             sum += TvLampLight(wp, n, foliage, _TvLightPos[i].xyz, _TvLightPos[i].w, _TvLightCol[i].rgb, min(_TvLightCol[i].w, 1.0), _TvLightDir[i].xyz, _TvLightDir[i].w);
+    }
+    UNITY_BRANCH
+    if (_TvStreetAt.w > 0.0)
+    {
+        float2 q = floor((wp.xz - _TvStreetAt.xy) * _TvStreetAt.w);
+        UNITY_BRANCH
+        if (min(q.x, q.y) >= 0.0 && max(q.x, q.y) < TV_STREET_SQUARES)
+        {
+            float3 mid = float3((q.x + 0.5) / _TvStreetAt.w + _TvStreetAt.x, _TvStreetAt.z, (q.y + 0.5) / _TvStreetAt.w + _TvStreetAt.y);
+            float2 uv = (q + 0.5) / float2(TV_STREET_SQUARES, TV_STREET_SQUARES * 2.0);
+            float4 a = tex2Dlod(_TvStreetMap, float4(uv, 0.0, 0.0));
+            float4 b = tex2Dlod(_TvStreetMap, float4(uv.x, uv.y + 0.5, 0.0, 0.0));
+            if (a.w > 0.5) sum += TvLampLight(wp, n, foliage, mid + a.xyz, _TvStreetCol.w, _TvStreetCol.rgb, 0.0, float3(0.0, 1.0, 0.0), 1.0);
+            if (b.w > 0.5) sum += TvLampLight(wp, n, foliage, mid + b.xyz, _TvStreetCol.w, _TvStreetCol.rgb, 0.0, float3(0.0, 1.0, 0.0), 1.0);
+        }
     }
     return sum * night;
 }

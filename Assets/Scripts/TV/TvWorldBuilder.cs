@@ -106,8 +106,6 @@ public class TvWorldInput
     public float baseHeight;            // the map height that is y = 0
     public double anchorE, anchorN;     // where the noise patterns start
     public List<float> flags;           // the course's controls in this piece: x, z (metres from its centre) for each
-    public List<float> stoneMoss;       // chunkDetail: the moss on the piece's stones (TvWorld.stoneMoss), and how far its middle lies from this one's
-    public float stoneMossX, stoneMossZ;
     public List<TvSolid> baseSolids;    // chunkDetail: the stones and trunks the piece itself has (nothing grows in them)
     public float undergrowthShare = 1f; // chunkDetail: how much undergrowth (the player's 3D quality)
     public TvTown town;                 // a sprint map in the run-yourself game mode: build it as a town (TvWorldBuilderTown.cs)
@@ -184,8 +182,6 @@ public class TvWorld
     // scale, yaw, tint, the ground's slope along x and z. null when not asked for. A pooled list: give it back (TvMesh.GiveFloats) when read.
     public const int TuftRecordSize = 10;
     public List<float> tuftRecords;
-    // Where the small mats of moss lie on the stones (TvWorldBuilder.StoneMossSize numbers each), for the pieces with the undergrowth
-    public List<float> stoneMoss;
 
     // TvWorldInput.thingRecords: a town's street things, ThingRecordSize numbers each: the shape (TvWorldBuilder.
     // CopyShape), x, y, z, scale x, y, z, yaw. null when not asked for. A pooled list: give it back when read.
@@ -900,8 +896,6 @@ public partial class TvWorldBuilder
         // (on Low the near distance is only 30 m, so there they stay all the way out)
         bool small = input.quality >= 1;
         pebbleMesh = small ? new TvMesh(true) { name = "Small stones", group = TvMesh.Near } : rockMesh;
-        mossMesh = small ? new TvMesh(true) { name = "Stone moss", castShadows = false, group = TvMesh.Near } : null;
-        if (small && !input.chunkDetail) world.stoneMoss = new List<float>();
         woodMesh = new TvMesh(true) { name = "Dead wood", group = small ? TvMesh.Near : TvMesh.Always };
         pathMesh = new TvMesh(true) { name = "Paths", castShadows = false };
         wireMesh = new TvMesh(true) { name = "Wires", castShadows = false };
@@ -938,7 +932,6 @@ public partial class TvWorldBuilder
             if (!input.cover) Thickets();
             OpenPassages(thicketSolids, world.solids.Count);
             Undergrowth();
-            StoneMoss();
             Litter();
             Keep(tuftMeshes[0]);
             Keep(thicketMesh);
@@ -987,7 +980,6 @@ public partial class TvWorldBuilder
         Keep(waterMesh);
         Keep(rockMesh);
         if (pebbleMesh != rockMesh) Keep(pebbleMesh);
-        Keep(mossMesh);
         Keep(cliffMesh);
         Keep(thingMesh);
         Keep(cabinMesh);
@@ -1870,6 +1862,10 @@ public partial class TvWorldBuilder
     void TownPathTracks()
     {
         TownLines();
+        // (a garden's own path: only kept clear, it is drawn over the lawn, PlotPaths)
+        if (gardenPaths != null)
+            foreach (var (c, w, _) in gardenPaths)
+                ForNear(c[0], c[1], c[2], c[3], w / 2f + 2f, (k, d, qx, qz) => clear[k] = Math.Min(clear[k], d - w / 2f));
         foreach (var (c, w, paved) in townPaths)
         {
             // A street as wide as the map draws it (2026-12-23: one of 8 m was 6 m wide)
@@ -1888,6 +1884,7 @@ public partial class TvWorldBuilder
                         return;
                     }
                     if (b == WorldCell.Paved || b == WorldCell.Building || b == WorldCell.Water) return;
+                    trod[k] = Math.Min(trod[k], d - half);   // (grass grew all over the earth paths, 2026-12-26, Anders)
                     float blend = 1f - Sm(half * 0.6f, half + 0.3f, d);
                     if (blend > trackBlend[k])
                     {
@@ -2433,7 +2430,7 @@ public partial class TvWorldBuilder
                 // height): else the ground at the deck's height showed through the deck as a zigzag strip
                 // (2026-11-23, Anders on the Tranås bridge)
                 float gy = F[k];
-                if (UnderBridgeDeck(x, z) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = float.IsNaN(lakeLevel[k]) ? gy - 1.6f : Math.Min(gy - 1.6f, lakeLevel[k] - 0.6f);
+                if (UnderBridgeDeck(x, z) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = float.IsNaN(lakeLevel[k]) ? gy - 1.6f : Math.Min(gy - 1.6f, lakeLevel[k] - (wLvl[k] > 0f ? DeckBed : 0.6f));
                 // (its last metre and a half too where that is over the water: the bed there stood up beside the deck as a
                 // pointed wedge, 2026-12-23, Anders on Tranås by 1588,2099: "någon spetsig formation som stack upp")
                 else if (wLvl[k] > 0f && !float.IsNaN(lakeLevel[k]) && gy > lakeLevel[k] && !float.IsNaN(BridgeDeckAt(x, z)) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = lakeLevel[k] - 0.4f;
@@ -2613,7 +2610,6 @@ public partial class TvWorldBuilder
         dip = Math.Max(dip, hc - gz * r - hs);
         float foot = hc - sink - Math.Min(dip, s * 0.5f);
         into.Add(shape, x, foot, z, s, sy, s, yaw, tint, slopeX: gx, slopeZ: gz);
-        MossCap(shape, x, foot, z, s, sy, yaw, tint, gx, gz);
     }
 
     // Small or far stones get the plain shape: nobody sees the extra facets
@@ -4321,11 +4317,16 @@ public partial class TvWorldBuilder
             // path the map draws in it; only where that is trodden earth the grass stays off)
             if (input.town != null && verge < 1.3f && (kind == WorldCell.Open || kind == WorldCell.OpenTrees || kind == WorldCell.Plot))
             {
-                int ti = (int)Math.Round(x) + R, tj = (int)Math.Round(z) + R;
-                if (ti >= 0 && tj >= 0 && ti < N && tj < N && trackBlend[tj * N + ti] < 0.05f) verge = 1.3f;
+                int ti = (int)Math.Floor(x) + R, tj = (int)Math.Floor(z) + R;
+                if (ti >= 0 && tj >= 0 && ti + 1 < N && tj + 1 < N)
+                {
+                    int tk = tj * N + ti;
+                    if (Math.Max(Math.Max(trackBlend[tk], trackBlend[tk + 1]), Math.Max(trackBlend[tk + N], trackBlend[tk + N + 1])) < 0.05f) verge = 1.3f;
+                }
             }
-            if (verge < -0.3f) continue;
-            if (input.town != null && TownBare(x, z, 0.05f)) continue;
+            // (nothing on the path or road itself, on any map, 2026-12-26, Anders)
+            if (verge < 0f) continue;
+            if (input.town != null && (TownBare(x, z, 0.05f) || OnGardenPath(x, z, 0.06f))) continue;
             float cx = x - world.camX, cz = z - world.camZ;
             if (cx * cx + cz * cz < 6.25f) continue;   // nothing in front of the TV camera's lens
             int gi = (int)Math.Round(x) + R, gj = (int)Math.Round(z) + R;
@@ -4374,17 +4375,24 @@ public partial class TvWorldBuilder
                 // (ClearCut), some heather, bilberry and lingonberry left from the forest, now and then fireweed
                 // (each kind in stands of its own some metres across, thinning out into the next: every tussock its own colour
                 // looked like a field of coloured balls from afar, 2026-12-24)
+                // (thin in places, so the slash on the ground shows, and nothing up against a stump or a pile: they were hard to
+                // see, 2026-12-26, Anders)
+                if (random.Value() < 0.7f * Sm(0.56f, 0.44f, TvRandom.Patches((x + ox) * 0.17f + 13f, (z + oz) * 0.17f + 57f)) || AtSolid(x, z, 0.45f)) continue;
                 float r = random.Value(), wet = TvRandom.Patches((x + ox) * 0.09f + 31f, (z + oz) * 0.09f + 2f);
                 float stand = TvRandom.Patches((x + ox) * 0.21f + 64f, (z + oz) * 0.21f + 9f) + Rr(-0.09f, 0.09f);
                 bool dry = stand > 0.57f, bushes = stand < 0.43f;
                 shape = wet > 0.5f ? (dry ? (r < 0.75f ? tuftDry : One(flora.meadowSet)) : r < 0.35f ? One(flora.grassSet) : r < 0.88f ? One(flora.meadowSet) : r < 0.94f ? tuftFlowers : One(flora.berrySet))
                       : dry ? (r < 0.62f ? tuftDry : r < 0.85f ? One(flora.turfSet) : One(flora.heathSet))
-                      : bushes ? (wet > 0.36f ? (r < 0.8f ? One(flora.berrySet) : One(flora.lingonSet)) : r < 0.7f ? One(flora.heathSet) : One(flora.lingonSet))
+                      : bushes ? (wet > 0.36f ? (r < 0.8f ? One(flora.berrySet) : One(flora.lingonSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.65f ? tuftDry : One(flora.lingonSet))
                       : r < 0.4f ? One(flora.meadowSet) : r < 0.7f ? One(flora.turfSet) : r < 0.85f ? One(flora.grassSet) : One(flora.berrySet);
-                // Thickets of wild raspberry and stands of fireweed, each in its own places (2026-12-23)
+                // Thickets of wild raspberry, stinging nettles and a few stands of fireweed, each in its own places (2026-12-23)
                 float tall = TallStand(x, z);
-                if (tall > 0.6f && r > 0.45f) shape = One(flora.raspberrySet);
-                else if (tall < 0.38f && r > 0.5f) shape = One(flora.fireweedSet);
+                bool standing = true;
+                if (tall > Raspberries && r > 0.5f) shape = One(flora.raspberrySet);
+                else if (tall <= Raspberries && NettleStand(x, z) && r > 0.35f) shape = One(flora.nettleSet);
+                else if (tall < Fireweeds && r > 0.7f) shape = One(flora.fireweedSet);
+                else standing = false;
+                if (!standing) high *= 0.8f;
                 s = Rr(0.7f, 1.25f);
                 tint = Rr(0.72f, 0.98f);
             }
@@ -4455,8 +4463,11 @@ public partial class TvWorldBuilder
                 for (int k = 0; k < (verge < 0.9f ? 4 : 2); k++)
                 {
                     float ex = x + Rr(-0.5f, 0.5f) * step, ez = z + Rr(-0.5f, 0.5f) * step;
-                    if (Verge(ex, ez) < -0.35f || !Inside(ex, ez, 2f)) continue;
-                    AddTuft(TuftIndex(lawn ? One(flora.lawnSet) : open || marsh || random.Value() < 0.4f ? One(flora.turfSet) : random.Value() < 0.6f ? One(flora.mossSet) : One(flora.herbSet)), ex, H(ex, ez) - 0.02f, ez, Rr(0.5f, 0.75f),
+                    if (Verge(ex, ez) < 0f || !Inside(ex, ez, 2f)) continue;
+                    TvShape low = lawn ? One(flora.lawnSet) : open || marsh || random.Value() < 0.4f ? One(flora.turfSet) : random.Value() < 0.6f ? One(flora.mossSet) : One(flora.herbSet);
+                    float es = OffThePath(low, ex, ez, Rr(0.5f, 0.75f));
+                    if (es <= 0f) continue;
+                    AddTuft(TuftIndex(low), ex, H(ex, ez) - 0.02f, ez, es,
                             Rr(0f, 6.283f), tint * Rr(0.9f, 1.05f), (H(ex + 0.4f, ez) - H(ex - 0.4f, ez)) / 0.8f, (H(ex, ez + 0.4f) - H(ex, ez - 0.4f)) / 0.8f, Rr(0.6f, 0.9f));
                 }
             if (under && verge > 1f && world.tuftRecords != null)
@@ -4469,6 +4480,8 @@ public partial class TvWorldBuilder
                 high = Math.Min(high, 0.9f);
             }
             else s *= wide;
+            s = OffThePath(shape, x, z, s);
+            if (s <= 0f) continue;
             int copy = world.tuftRecords != null ? TuftIndex(shape) : -1;
             if (copy >= 0)
             {
@@ -4477,7 +4490,7 @@ public partial class TvWorldBuilder
                 if (sx * sx + sz * sz > TooSteep) continue;
                 AddTuft(copy, x, H(x, z) - 0.02f, z, s, yaw, tint, Math.Max(-1f, Math.Min(1f, sx)), Math.Max(-1f, Math.Min(1f, sz)), high);
             }
-            else tuftMeshes[Tile(x, z)].Add(shape, x, H(x, z) - 0.02f, z, s, s * high, s, yaw, tint);
+            else if (!OnPaving(x, z, 0.25f * s)) tuftMeshes[Tile(x, z)].Add(shape, x, H(x, z) - 0.02f, z, s, s * high, s, yaw, tint);
             world.tufts++;
         }
     }
@@ -4511,6 +4524,30 @@ public partial class TvWorldBuilder
     // One of a kind's shapes
     TvShape One(TvShape[] set) => set[Math.Min(set.Length - 1, (int)(random.Value() * set.Length))];
 
+    // How big a plant may be here without its leaves lying out over a path, a road or paving (at most size; 0: no room for it)
+    float OffThePath(TvShape shape, float x, float z, float size)
+    {
+        float room = Verge(x, z);
+        if (input.town != null || asphaltLevel != null) room = Math.Min(room, -PavedSide(x, z));
+        if (room < 0f) return 0f;
+        float most = (room + 0.12f) / shape.Reach;
+        return most >= size ? size : most < 0.15f ? 0f : most;
+    }
+
+    // Whether something solid (a stump, a stone, a pile) stands within gap metres
+    bool AtSolid(float x, float z, float gap)
+    {
+        foreach (TvSolid s in world.solids)
+        {
+            float dx = x - s.x, dz = z - s.z, r = s.r + gap;
+            if (dx * dx + dz * dz < r * r) return true;
+        }
+        return false;
+    }
+
+    // Whether a place lies on drawn paving, or nearer its edge than reach metres
+    bool OnPaving(float x, float z, float reach) => (input.town != null || asphaltLevel != null) && PavedSide(x, z) > -reach;
+
     // A plant as a copy (RunTufts): its shape's number, where it stands, its size, turn and shade, the ground's slope, and how
     // high it is for its size
     const float TooSteep = 2.6f;    // the slope squared (58 degrees)
@@ -4518,6 +4555,8 @@ public partial class TvWorldBuilder
     {
         // (nothing on a wall: a plant bent along a cliff's step was drawn out into long rags up the rock, 2026-12-23)
         if (slopeX * slopeX + slopeZ * slopeZ > TooSteep) return;
+        // (nor out over paving, on any map)
+        if (OnPaving(x, z, 0.25f * s)) return;
         List<float> rec = world.tuftRecords;
         rec.Add(shape); rec.Add(x); rec.Add(y); rec.Add(z); rec.Add(s); rec.Add(yaw); rec.Add(tint); rec.Add(slopeX); rec.Add(slopeZ); rec.Add(high);
     }

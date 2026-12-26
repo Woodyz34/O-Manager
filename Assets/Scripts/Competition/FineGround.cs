@@ -226,6 +226,8 @@ public class FineGround
                 byte b = layer.cells[(r0 + y) * layer.cols + c0 + x];
                 float cv = coarseAt(e, n);
                 float s = known[b] ? ground[b] : Math.Max(0f, cv);
+                // A stream's little pool can be waded, as in the 10 m grid
+                if (s <= Closed && cv > Closed && (b & WorldCell.BaseMask) == WorldCell.Water && layer.Ford(e, n)) s = Math.Min(cv, 0.6f);
                 if (cv < 0f) { s = 0f; outside[y * w + x] = true; }
                 else if (cv <= Closed && s > Closed)
                 {

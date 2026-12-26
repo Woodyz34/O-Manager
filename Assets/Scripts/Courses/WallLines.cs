@@ -129,7 +129,7 @@ public class WallLines
     static Vector2 Cell(MapDefinition map, float[] xy, int i) =>
         new Vector2((float)((xy[i] - (double)map.minx) / map.gridSize + 0.5), (float)((xy[i + 1] - (double)map.miny) / map.gridSize + 0.5));
 
-    static bool Impassable(WorldLineKind kind) =>
+    public static bool Impassable(WorldLineKind kind) =>
         kind == WorldLineKind.HighWall || kind == WorldLineKind.HighFence || kind == WorldLineKind.Hedge || kind == WorldLineKind.Barrier;
 
     // Stairs open the walls they go through (StepWalls). Where a line of the stairs only touches a wall in a corner, at

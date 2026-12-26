@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using MapImport;
 using UnityEngine;
 
@@ -11,12 +12,10 @@ using UnityEngine;
 // and then a bird begins to sing from a tree nearby, a few songs with pauses, never the same recording twice in a row.
 //
 //   bird_<name>_1.., owl_<name>_1..   single songs (up to 9 of each); a file taken out is simply not heard
-//   amb_stream                        goes round without a seam, heard within StreamReach
+//   amb_stream                        goes round without a seam; how loud and how far off by the water (RunWaterSound)
 public class RunAmbience : MonoBehaviour
 {
     const float LookEvery = 0.4f;       // seconds between two looks at the map
-    const float StreamReach = 40f;      // metres a stream is heard
-    const float StreamLevel = 0.6f;
     const int MaxOfEach = 9;
     const float SongLevel = 0.75f;      // a bird close by, before the slider
     const float NearSong = 22f;         // metres: as loud as it gets
@@ -45,10 +44,10 @@ public class RunAmbience : MonoBehaviour
 
     RunWorld world;
     WorldLayer layer;
-    readonly List<WorldLine> streams = new List<WorldLine>();
+    Task<RunWaterSound> waters;         // where water runs, worked out on a thread of its own
     AudioSource stream;
     ResourceRequest streamRequest;
-    float streamTarget, streamNow;
+    float streamTarget, streamNow, sideTarget, sideNow;
     float menuFade = 1f;                // 0 = the Esc menu is open
 
     readonly List<Kind> kinds = new List<Kind>();
@@ -59,25 +58,25 @@ public class RunAmbience : MonoBehaviour
     float trees, houses;                // 0..1: how much of each there is round the runner
     float nextLook;
 
-    public static RunAmbience Create(Transform parent, RunWorld world, WorldLayer layer)
+    public static RunAmbience Create(Transform parent, RunWorld world, WorldLayer layer, TvHeights heights, bool sprint)
     {
         RunAmbience a = new GameObject("Run ambience").AddComponent<RunAmbience>();
         a.transform.SetParent(parent, false);
         a.world = world;
         a.layer = layer;
-        a.Make();
+        a.Make(heights, sprint);
         return a;
     }
 
-    void Make()
+    void Make(TvHeights heights, bool sprint)
     {
         bool night = ExtraModes.Night, snow = ExtraModes.Snow;
         // Under snow the streams are frozen
         if (!snow)
         {
-            foreach (WorldLine l in layer.lines)
-                if (l.kind == WorldLineKind.Stream || l.kind == WorldLineKind.SmallStream) streams.Add(l);
-            if (streams.Count > 0) streamRequest = Resources.LoadAsync<AudioClip>("RunSounds/amb_stream");
+            WorldLayer map = layer;
+            waters = Task.Run(() => new RunWaterSound(map, heights, sprint));
+            streamRequest = Resources.LoadAsync<AudioClip>("RunSounds/amb_stream");
         }
 
         if (night)
@@ -147,7 +146,7 @@ public class RunAmbience : MonoBehaviour
         if (Time.unscaledTime >= nextLook)
         {
             nextLook = Time.unscaledTime + LookEvery;
-            Look(ears.position);
+            Look(ears);
         }
         // Quiet while the Esc menu or the 3D settings are open (2026-12-23, Anders: no birds chirping in the menu)
         menuFade = Mathf.MoveTowards(menuFade, EscMenu.IsOpen || RunSettings.IsOpen ? 0f : 1f, Time.unscaledDeltaTime / 0.25f);
@@ -260,12 +259,15 @@ public class RunAmbience : MonoBehaviour
             streamRequest = null;
             if (clip == null) return;
             stream = Source(gameObject);
+            stream.priority = 110;          // (goes on all the time while one is near: it must not come and go with the birds)
             stream.clip = clip;
             stream.loop = true;
             stream.time = Random.Range(0f, clip.length * 0.9f);
         }
         streamNow = Mathf.MoveTowards(streamNow, streamTarget, Time.unscaledDeltaTime);
-        stream.volume = Mathf.Clamp01(streamNow * StreamLevel * gain);
+        sideNow = Mathf.MoveTowards(sideNow, sideTarget, 2f * Time.unscaledDeltaTime);
+        stream.volume = Mathf.Clamp01(streamNow * gain);
+        stream.panStereo = sideNow;
         // Out of earshot it is paused, so it costs nothing
         if (streamNow <= 0f && streamTarget <= 0f) { if (stream.isPlaying) stream.Pause(); }
         else if (!stream.isPlaying) { stream.UnPause(); if (!stream.isPlaying) stream.Play(); }
@@ -275,9 +277,9 @@ public class RunAmbience : MonoBehaviour
 
     static readonly float[] Rings = { 0f, 12f, 28f, 50f };
 
-    void Look(Vector3 at)
+    void Look(Transform ears)
     {
-        world.FromScene(at, out double e, out double n);
+        world.FromScene(ears.position, out double e, out double n);
         float all = 0f, wood = 0f, built = 0f;
         for (int r = 0; r < Rings.Length; r++)
         {
@@ -295,25 +297,15 @@ public class RunAmbience : MonoBehaviour
         // A few houses are enough for a town; one road through a wood is not
         houses = Mathf.Clamp01((built / all - 0.15f) / 0.35f);
         trees = Mathf.Clamp01(wood / all / 0.6f);
-        float close = Mathf.Clamp01(1f - StreamDistance((float)e, (float)n) / StreamReach);
-        streamTarget = close * close;
-    }
-
-    float StreamDistance(float e, float n)
-    {
-        float best = StreamReach;
-        foreach (WorldLine l in streams)
+        streamTarget = 0f;
+        if (waters == null || !waters.IsCompleted) return;
+        if (waters.IsFaulted)
         {
-            if (e < l.minE - best || e > l.maxE + best || n < l.minN - best || n > l.maxN + best) continue;
-            for (int i = 0; i + 3 < l.xy.Length; i += 2)
-            {
-                float ax = l.xy[i], ay = l.xy[i + 1], dx = l.xy[i + 2] - ax, dy = l.xy[i + 3] - ay;
-                float len = dx * dx + dy * dy;
-                float t = len > 0f ? Mathf.Clamp01(((e - ax) * dx + (n - ay) * dy) / len) : 0f;
-                float qx = ax + dx * t - e, qy = ay + dy * t - n;
-                best = Mathf.Min(best, Mathf.Sqrt(qx * qx + qy * qy));
-            }
+            Debug.LogWarning("RunAmbience: no water is heard (" + waters.Exception.InnerException + ")");
+            waters = null;
+            return;
         }
-        return best;
+        streamTarget = waters.Result.Hear((float)e, (float)n, out float ve, out float vn);
+        sideTarget = Mathf.Clamp(ve * ears.right.x + vn * ears.right.z, -1f, 1f) * 0.6f;
     }
 }

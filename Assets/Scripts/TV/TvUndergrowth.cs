@@ -406,6 +406,34 @@ public class TvUndergrowth
     }
 
     // Fireweed: tall stems with narrow leaves all the way up and a long spike of flowers
+    // Stinging nettles (2026-12-26, Anders: a clear-cut should look hard to get through): stems close together, the broad
+    // leaves in pairs, each pair across the one below, pale tassels under the upper ones
+    public static TvShape Nettle(int seed, bool full, float radius, float height, int stems)
+    {
+        var p = new TvUndergrowth(seed, full, radius, height);
+        TvRandom r = p.r;
+        TvColor c0 = Hex("#2c4d1c"), c1 = Hex("#547a33"), tassel = Hex("#a3ae70");
+        int pairs = full ? 9 : 5;
+        for (int i = 0; i < stems; i++)
+        {
+            p.Spot(i, stems, out float x, out float z, out float _);
+            float tall = height * r.Range(0.65f, 1.1f), az = r.Range(0f, 6.283f), lean = r.Range(0f, 0.1f), ca = Cos(az) * Sin(lean), sa = Sin(az) * Sin(lean);
+            p.Blade(x, -Root, z, az, lean, tall + Root, full ? 0.008f : 0.014f, 0f, 2, Hex("#4c5a2c"), Hex("#6d7f3c"), r.Range(0f, 3f));
+            for (int k = 0; k < pairs; k++)
+            {
+                float f = 0.16f + 0.82f * k / (pairs - 1), len = 0.115f * (1.05f - 0.6f * f * f) * (full ? 1.1f : 1.5f), sh = p.Depth(f * tall, height * 0.6f) * r.Range(0.85f, 1.1f);
+                for (int e = 0; e < 2; e++)
+                {
+                    float a = az + k * 1.5708f + e * 3.1416f;
+                    p.Leaf(x + ca * f * tall, f * tall, z + sa * f * tall, Cos(a), r.Range(-0.45f, 0.15f), Sin(a), len * r.Range(0.88f, 1.12f), len * 0.62f, 0.25f, c0.Shade(sh), c1.Shade(sh));
+                    if (full && f > 0.45f && f < 0.95f)
+                        p.Leaf(x + ca * f * tall, f * tall, z + sa * f * tall, Cos(a + 0.8f), -0.7f, Sin(a + 0.8f), 0.05f, 0.012f, 0.2f, tassel.Shade(0.8f), tassel);
+                }
+            }
+        }
+        return p.b.Done();
+    }
+
     public static TvShape Fireweed(int seed, bool full, float radius, float height, int stems)
     {
         var p = new TvUndergrowth(seed, full, radius, height);

@@ -45,6 +45,7 @@ public class MapEdgeEditor : MonoBehaviour
         editor.chosen = current;
         editor.points = editor.ToPixels(current);
         editor.Build(dim.transform);
+        OutsideClick.Add(dim.transform, (RectTransform)dim.transform.GetChild(0), editor.Done);   // keeps the edge
         return editor;
     }
 

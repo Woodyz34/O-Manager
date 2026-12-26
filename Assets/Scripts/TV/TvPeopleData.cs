@@ -40,6 +40,8 @@ public static class TvPeopleData
         public string piece, sheet;  // sheet: another part of the picture than the piece's own (a top's pattern), or null
         public TvColor a, b;         // the colour, and the second colour
         public float beard;          // skin only
+        public float puff;           // stands out this much from the body (a padded jacket, metres)
+        public bool cloth;           // skin drawn as cloth (gloves)
         public int cell;             // which digit (the number bib)
     }
 
@@ -213,7 +215,7 @@ public static class TvPeopleData
             Worn w = how[k];
             int n = p.Corners;
             float[] rect = sheets[w.sheet != null && sheetOf.TryGetValue(w.sheet, out int other) && p.kind != 2 ? other : p.sheet];
-            byte kind = KindByte(p.kind, w.beard);
+            byte kind = KindByte(w.cloth ? (byte)0 : p.kind, w.beard);
             float tint = Tint(w.b);
             // The skin darkens towards the hair (roots and shade), so the hairline is no cut edge
             byte[] near = null;
@@ -237,6 +239,7 @@ public static class TvPeopleData
                     if (Morphs[p.morph[m]] == "open") Facing(p, s, v0);
                 }
             for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] *= height;
+            if (w.puff > 0f) for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] += s.nrm[v0 * 3 + i] * w.puff;
             float ar = Lin(w.a.r) * 2.5f, ag = Lin(w.a.g) * 2.5f, ab = Lin(w.a.b) * 2.5f, br = Lin(w.b.r) * 2.5f, bg = Lin(w.b.g) * 2.5f, bb = Lin(w.b.b) * 2.5f;
             for (int i = 0; i < n; i++)
             {

@@ -280,6 +280,15 @@ public class TwoLevels
         // slipping diagonally between the cells of the tag line)
         if (fx != tx && fy != ty && (IsWay(fx, fy) || IsWay(tx, ty) || IsWay(tx, fy) || IsWay(fx, ty)))
         {
+            // Through a wall over the tunnel: only for who is in the tunnel (2026-12-26, Anders on ML test at 3031,1642: from
+            // the street a line went aslant through the wall, past its corner, onto the terrace behind it; only the
+            // straight steps were checked)
+            int fromKey = fy * cols + fx;
+            if (level == 0 && underOnly.Contains(StepKey(fromKey, ty * cols + tx)) && (!own.Contains(fromKey) || roofOpen.Contains(fromKey)))
+            {
+                next = 0;
+                return false;
+            }
             if (StepOne(fx, fy, level, tx, fy, out int mid1) && StepOne(tx, fy, mid1, tx, ty, out next)) return true;
             if (StepOne(fx, fy, level, fx, ty, out int mid2) && StepOne(fx, ty, mid2, tx, ty, out next)) return true;
             next = 0;

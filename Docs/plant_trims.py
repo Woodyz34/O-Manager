@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 from scipy.optimize import linprog
 
-TILES = [5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 18, 19] + list(range(48, 62))
+TILES = [5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 18, 19] + list(range(47, 62))
 TILES = [t for t in TILES if t not in (53, 55, 56)]          # (these lie flat and repeat both ways)
 MARGIN = 0.02
 STRAY = 1 / 150

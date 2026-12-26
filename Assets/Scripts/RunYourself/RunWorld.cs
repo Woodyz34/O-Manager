@@ -412,7 +412,7 @@ public class RunWorld : MonoBehaviour
             // Pavements along the houses, kerbs, patches, manholes; setts in the old town (2026-12-22)
             TvWorldView.TownPaving(pavedMaterial, cobbles);
             people = gameObject.AddComponent<RunPeople>();
-            people.Init(look.shadows > 0);
+            people.Init(look.shadows > 0, ExtraModes.Snow);
         }
         else
         {
@@ -428,7 +428,7 @@ public class RunWorld : MonoBehaviour
                 TvWorldView.TownPaving(pavedMaterial, false);
                 pavedMaterial.SetFloat("_Paving", 1.25f);
                 people = gameObject.AddComponent<RunPeople>();
-                people.Init(look.shadows > 0);
+                people.Init(look.shadows > 0, ExtraModes.Snow);
             }
         }
         // The houses' own shader, in towns and for the cottages of the forest (2026-12-23); no relief and no rooms behind the
@@ -700,7 +700,7 @@ public class RunWorld : MonoBehaviour
         MakeShade();
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
         SlantedTextures();
-        if (people != null) people.Init(look.shadows > 0);
+        if (people != null) people.Init(look.shadows > 0, ExtraModes.Snow);
         if (viewCamera != null)
         {
             viewCamera.farClipPlane = look.view + 20f;
@@ -748,7 +748,7 @@ public class RunWorld : MonoBehaviour
     // At night the sun is only a faint moon (TvNight.cginc) without shadows. The light comes from the headlamps: the
     // player's own and those of the nearest runners in a mass start are real spot lights that throw shadows (2026-12-06,
     // Anders: the headlamp's light should make shadows, the others' lamps too), drawn in the shaders' own lamp pass;
-    // the street lamps and any further runners' lamps are summed in the shaders (NightLight), without shadows.
+    // any further runners' lamps are summed in the shaders and the street lamps looked up there (NightLight), without shadows.
     bool night;
     LightShadows SunShadows => night || look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
     // The headlamps' shadows reach a little further than the sun's on Medium (the lamp lights 40-60 m)
@@ -828,11 +828,14 @@ public class RunWorld : MonoBehaviour
         // left the whole world lit by day in the second race of a lobby (2026-12-08, Anders)
         try
         {
-            float reach = NightLightReach + PieceSize;
-            foreach (Piece p in pieces.Values)
+            // The town's street lamps, as far as one sees (NightLight.StreetLamps: made again now and then)
+            if (NightLight.StreetOld(this, lampVersion, around, look.view))
             {
-                if (!p.ready || p.lamps == null || p.dist > reach) continue;
-                foreach (Vector3 lamp in p.lamps) NightLight.AddStreetLamp(transform.TransformPoint(lamp));
+                streetLamps.Clear();
+                foreach (Piece p in pieces.Values)
+                    if (p.lamps != null) foreach (Vector3 lamp in p.lamps) streetLamps.Add(transform.TransformPoint(lamp));
+                NightLight.StreetLamps(this, lampVersion, around, look.view, streetLamps);
+                LampDots(around);
             }
             // The other runners: the nearest get real lamps with shadows, the rest are summed in the shaders.
             // Figures left over from an earlier race (their objects went with that scene) are dropped first.
@@ -872,7 +875,59 @@ public class RunWorld : MonoBehaviour
             NightLight.End();
         }
     }
+    // The posts themselves are drawn no further than the other street things: beyond that each lamp is a small dot of
+    // light, so a lit street is seen to its end. One mesh of quads turned to the runner, made with the lamps' map.
+    GameObject lampDots;
+    Mesh lampDotMesh;
+    readonly List<Vector3> dotCorners = new List<Vector3>();
+    readonly List<Vector2> dotUvs = new List<Vector2>();
+    readonly List<Color32> dotColors = new List<Color32>();
+    readonly List<int> dotTriangles = new List<int>();
+
+    void LampDots(Vector3 around)
+    {
+        if (lampDots == null)
+        {
+            lampDots = new GameObject("Street lamps far off");
+            lampDots.transform.SetParent(transform, false);
+            lampDotMesh = new Mesh { name = "Street lamps far off", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            lampDots.AddComponent<MeshFilter>().sharedMesh = lampDotMesh;
+            var r = lampDots.AddComponent<MeshRenderer>();
+            r.sharedMaterial = NightLight.GlowMaterial();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+        }
+        dotCorners.Clear(); dotUvs.Clear(); dotColors.Clear(); dotTriangles.Clear();
+        foreach (Vector3 l in streetLamps)
+        {
+            Vector3 to = l - around;
+            float d = to.magnitude;
+            if (d < 30f || d > look.view) continue;
+            Vector3 side = Vector3.Cross(Vector3.up, to).normalized, up = Vector3.Cross(to, side).normalized;
+            float size = 0.22f + d * 0.0035f;
+            // (none close by, where the lantern's own glass shines; dimmer far off)
+            float strength = Mathf.Clamp01((d - 30f) / 30f) * Mathf.Lerp(0.85f, 0.35f, d / look.view);
+            var colour = new Color32(255, 214, 150, (byte)(strength * 255f));
+            int n = dotCorners.Count;
+            for (int k = 0; k < 4; k++)
+            {
+                float a = k == 0 || k == 3 ? -1f : 1f, b = k < 2 ? -1f : 1f;
+                dotCorners.Add(transform.InverseTransformPoint(l + (side * a + up * b) * size));
+                dotUvs.Add(new Vector2(a * 0.5f + 0.5f, b * 0.5f + 0.5f));
+                dotColors.Add(colour);
+            }
+            dotTriangles.Add(n); dotTriangles.Add(n + 2); dotTriangles.Add(n + 1);
+            dotTriangles.Add(n); dotTriangles.Add(n + 3); dotTriangles.Add(n + 2);
+        }
+        lampDotMesh.Clear();
+        lampDotMesh.SetVertices(dotCorners);
+        lampDotMesh.SetUVs(0, dotUvs);
+        lampDotMesh.SetColors(dotColors);
+        lampDotMesh.SetTriangles(dotTriangles, 0);
+    }
     bool nightErrorLogged;
+    int lampVersion;                                            // goes up when a piece's street lamps come or go
+    readonly List<Vector3> streetLamps = new List<Vector3>();
     public float ViewDistance => look.view;
     public int Msaa => look.msaa;
 
@@ -882,6 +937,7 @@ public class RunWorld : MonoBehaviour
         {
             Camera.onPreCull -= NightBeforeDraw;
             NightLight.Off();
+            if (lampDotMesh != null) Destroy(lampDotMesh);
             if (savedPixelLights >= 0) QualitySettings.pixelLightCount = savedPixelLights;
         }
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
@@ -2097,7 +2153,6 @@ public class RunWorld : MonoBehaviour
         input.chunkDetail = true;
         Piece owner = p.parent ?? p;
         input.baseSolids = owner.world.solids;
-        input.stoneMoss = owner.world.stoneMoss;
         int radius = Half;
         if (p.parent != null)
         {
@@ -2113,8 +2168,6 @@ public class RunWorld : MonoBehaviour
                 near.Add(new TvSolid { x = x, z = z, r = t.r });
             }
             input.baseSolids = near;
-            input.stoneMossX = sx;
-            input.stoneMossZ = sz;
         }
         input.undergrowthShare = look.undergrowth;
         RunTufts copies = tufts;
@@ -2370,6 +2423,7 @@ public class RunWorld : MonoBehaviour
         {
             Vector3 at = ToScene(p.ce, p.cn, 0f);
             p.lamps = new Vector3[lampList.Count / 3];
+            lampVersion++;
             for (int i = 0; i < p.lamps.Length; i++) p.lamps[i] = at + new Vector3(lampList[i * 3], lampList[i * 3 + 1], lampList[i * 3 + 2]);
         }
         // The trees as copies (RunTrees): nothing more to make for them; the picture cards for far away
@@ -2505,6 +2559,7 @@ public class RunWorld : MonoBehaviour
         p.cardRenderer = null;
         p.treeSet = null;
         p.thingSet = null;
+        if (p.lamps != null) lampVersion++;
         p.lamps = null;
         p.lean.Clear();
         foreach (Mesh m in p.meshes) if (m != null) Destroy(m);

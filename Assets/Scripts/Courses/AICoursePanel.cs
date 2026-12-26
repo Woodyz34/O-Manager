@@ -99,13 +99,13 @@ public class AICoursePanel : MonoBehaviour
             instance = Build(parent);
         }
         instance.onUse = onUse;
-        // Start on the map of the course chosen in the lobby, else the map used last time
-        MapDefinition start = null;
-        CourseData current = CourseLibrary.Current;
-        if (current != null && !string.IsNullOrEmpty(current.mapId)) start = MapDefinition.All.Find(m => m.id == current.mapId);
+        // Start on the map used last time (2026-12-26, Anders), else the map of the course chosen in the lobby
+        MapDefinition start = instance.map != null ? MapDefinition.All.Find(m => m.id == instance.map.id) : null;
         if (start == null) start = MapDefinition.All.Find(m => m.id == PlayerPrefs.GetString(MapPref, ""));
+        CourseData current = CourseLibrary.Current;
+        if (start == null && current != null && !string.IsNullOrEmpty(current.mapId)) start = MapDefinition.All.Find(m => m.id == current.mapId);
         if (start == null && MapDefinition.All.Count > 0) start = MapDefinition.All[0];
-        if (start != instance.map) instance.SetMap(start);
+        if (start != instance.map || start == null) instance.SetMap(start);
         instance.gameObject.SetActive(true);
         instance.transform.SetAsLastSibling();
     }
@@ -125,6 +125,8 @@ public class AICoursePanel : MonoBehaviour
 
         Image card = CourseUI.CardPanel("Window", shade.transform);
         CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1240, 950));
+        // Closed with the cross or a click outside. A course being laid then stops too (OnDisable)
+        OutsideClick.Add(shade.transform, card.rectTransform, () => shade.gameObject.SetActive(false), 200f);
 
         // Left: settings
         RectTransform left = CourseUI.Rect("Settings", card.transform);
@@ -161,9 +163,9 @@ public class AICoursePanel : MonoBehaviour
         RectTransform kindRow = CourseUI.Rect("Kind", left);
         CourseUI.Row(kindRow.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
         CourseUI.Size(kindRow, 56);
-        panel.kindButtons[CourseGenerator.Kind.Long] = CourseUI.Button("Long", kindRow, "Long distance", CourseUI.ButtonKind.Light, () => panel.SetKind(CourseGenerator.Kind.Long), 24);
-        panel.kindButtons[CourseGenerator.Kind.Middle] = CourseUI.Button("Middle", kindRow, "Middle distance", CourseUI.ButtonKind.Light, () => panel.SetKind(CourseGenerator.Kind.Middle), 24);
-        panel.kindButtons[CourseGenerator.Kind.Sprint] = CourseUI.Button("Sprint", kindRow, "Sprint", CourseUI.ButtonKind.Light, () => panel.SetKind(CourseGenerator.Kind.Sprint), 24);
+        panel.kindButtons[CourseGenerator.Kind.Long] = CourseUI.Button("Long", kindRow, "Long distance", CourseUI.ButtonKind.Light, () => panel.ChooseKind(CourseGenerator.Kind.Long), 24);
+        panel.kindButtons[CourseGenerator.Kind.Middle] = CourseUI.Button("Middle", kindRow, "Middle distance", CourseUI.ButtonKind.Light, () => panel.ChooseKind(CourseGenerator.Kind.Middle), 24);
+        panel.kindButtons[CourseGenerator.Kind.Sprint] = CourseUI.Button("Sprint", kindRow, "Sprint", CourseUI.ButtonKind.Light, () => panel.ChooseKind(CourseGenerator.Kind.Sprint), 24);
         panel.kindHint = CourseUI.Text("Kind hint", left, "", 20, CourseUI.InkMuted);
         CourseUI.Size(panel.kindHint, 52);
         panel.BuildBarriersRow(left);
@@ -203,7 +205,7 @@ public class AICoursePanel : MonoBehaviour
 
         // Right: preview and the result
         Image frame = CourseUI.Panel("Preview", card.transform, CourseUI.CardSolid);
-        CourseUI.Place(frame.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-40, -40), new Vector2(560, 456));
+        CourseUI.Place(frame.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-40, -72), new Vector2(560, 456));
         frame.gameObject.AddComponent<RectMask2D>();
         panel.preview = CourseUI.Rect("Map", frame.transform).gameObject.AddComponent<RawImage>();
         CourseUI.Stretch(panel.preview.rectTransform);
@@ -211,14 +213,17 @@ public class AICoursePanel : MonoBehaviour
         panel.preview.enabled = false;
 
         panel.resultText = CourseUI.Text("Result", card.transform, "Choose the settings and press Make course.", 22, CourseUI.Ink);
-        CourseUI.Place(panel.resultText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-40, -510), new Vector2(560, 150));
+        CourseUI.Place(panel.resultText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-40, -542), new Vector2(560, 150));
 
         RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
         CourseUI.Place(buttons, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 36), new Vector2(560, 60));
         CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
-        Button cancel = CourseUI.Button("Cancel", buttons, "Cancel", CourseUI.ButtonKind.Light, () => shade.gameObject.SetActive(false), 24);
         panel.useButton = CourseUI.Button("Use", buttons, "Use this course", CourseUI.ButtonKind.Primary, panel.Use, 24);
         panel.useButton.interactable = false;
+        // A cross in the corner closes the window. The only Cancel is the one that stops the course being laid: it is the
+        // Make course button while that works (2026-12-26, Anders: Cancel shut the whole window)
+        Button cross = CourseUI.Button("Close", card.transform, "X", CourseUI.ButtonKind.Light, () => shade.gameObject.SetActive(false), 24);
+        CourseUI.Place((RectTransform)cross.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-14, -14), new Vector2(48, 48));
 
         HoverTip.Add(panel.mapButton, "Choose which map the course is laid on. Click to see all maps.");
         HoverTip.Add(panel.areaButton, "Draw a ring on the map: all controls stay inside it. Handy for racing on just one part of a big map.");
@@ -228,12 +233,10 @@ public class AICoursePanel : MonoBehaviour
         HoverTip.Add(panel.kindButtons[CourseGenerator.Kind.Sprint], "Short, fast legs through streets and parks, with route choices around buildings and fences.");
         HoverTip.Add(panel.lengthSlider, "How long the whole course is, measured as the straight line between the controls (in kilometres).");
         HoverTip.Add(panel.controlsSlider, "How many controls the course has, not counting start and finish.");
-        HoverTip.Add(panel.generateButton, "Lets the game lay a new course with these settings. Press it again for a different one. While it works, press it to cancel.");
+        HoverTip.Add(panel.generateButton, "Lets the game lay a new course with these settings. Press it again for a different one. While it works, press it to stop; your settings stay as they are.");
         HoverTip.Add(panel.useButton, "Race on this course. It is not saved in your course list.");
-        HoverTip.Add(cancel, "Close this window without a course.");
-
-        panel.SetMap(MapDefinition.All.Count > 0 ? MapDefinition.All[0] : null);
-        return panel;
+        HoverTip.Add(cross, "Close this window without a course.");
+        return panel;   // (Open chooses the map)
     }
 
     RectTransform progressRow;
@@ -354,7 +357,11 @@ public class AICoursePanel : MonoBehaviour
     void SetMap(MapDefinition chosen)
     {
         map = chosen;
-        if (map != null) PlayerPrefs.SetString(MapPref, map.id);
+        if (map != null)
+        {
+            PlayerPrefs.SetString(MapPref, map.id);
+            PlayerPrefs.SetString(Pref(map.IsSprint && !map.IsForest, "Map"), map.id);
+        }
         string mapName = map != null ? map.displayName : "No map";
         string type = map == null ? "" : map.mapType == "both" ? "Forest and sprint" : map.IsSprint ? "Sprint" : "Forest";
         CourseUI.SetButtonText(mapButton, mapName + (type.Length > 0 ? "   <size=18><color=#5B7563>" + type + "</color></size>" : ""));
@@ -376,15 +383,51 @@ public class AICoursePanel : MonoBehaviour
         if (resultText != null) { resultText.color = CourseUI.Ink; resultText.text = "Choose the settings and press Make course."; }
         if (generateButton != null) CourseUI.SetButtonText(generateButton, "Make course");
 
-        if (!kinds.Contains(kind))
+        if (!settingsRead || !kinds.Contains(kind))
         {
-            // Sprint maps start on a sprint of 3 km, forest maps on a middle distance of 4 km
-            bool sprint = kinds.Contains(CourseGenerator.Kind.Sprint) && !kinds.Contains(CourseGenerator.Kind.Middle);
-            lengthKm = sprint ? 3f : 4f;
-            controls = sprint ? 15 : 12;
-            SetKind(sprint ? CourseGenerator.Kind.Sprint : CourseGenerator.Kind.Middle);
+            // A map for both starts on what was laid last
+            bool sprint = kinds.Contains(CourseGenerator.Kind.Sprint)
+                          && (!kinds.Contains(CourseGenerator.Kind.Middle) || PlayerPrefs.GetInt(LastSprintPref, 0) == 1);
+            ReadSettings(sprint);
         }
-        else SetKind(kind);
+        SetKind(kind);
+        SaveSettings();
+    }
+
+    // ---- The settings of last time, one set for sprint and one for the forest (2026-12-26, Anders) ----
+
+    const string LastSprintPref = "AICourse.LastSprint";
+    bool settingsRead;
+    static string Pref(bool sprint, string what) => "AICourse." + (sprint ? "Sprint." : "Forest.") + what;
+
+    // Kind, length and number of controls as they were last time; the first time a sprint of 3 km or a middle distance
+    // of 4 km. (The barriers have their own, for sprint only.)
+    void ReadSettings(bool sprint)
+    {
+        settingsRead = true;
+        kind = sprint ? CourseGenerator.Kind.Sprint
+             : PlayerPrefs.GetInt(Pref(false, "Long"), 0) == 1 ? CourseGenerator.Kind.Long : CourseGenerator.Kind.Middle;
+        lengthKm = PlayerPrefs.GetFloat(Pref(sprint, "Km"), sprint ? 3f : 4f);
+        controls = PlayerPrefs.GetInt(Pref(sprint, "Controls"), sprint ? 15 : 12);
+    }
+
+    void SaveSettings()
+    {
+        if (!settingsRead || showing) return;
+        bool sprint = kind == CourseGenerator.Kind.Sprint;
+        PlayerPrefs.SetInt(LastSprintPref, sprint ? 1 : 0);
+        if (!sprint) PlayerPrefs.SetInt(Pref(false, "Long"), kind == CourseGenerator.Kind.Long ? 1 : 0);
+        PlayerPrefs.SetFloat(Pref(sprint, "Km"), lengthKm);
+        PlayerPrefs.SetInt(Pref(sprint, "Controls"), controls);
+    }
+
+    // The player pressed Long, Middle or Sprint: over to the other set of settings when it is the other type
+    void ChooseKind(CourseGenerator.Kind chosen)
+    {
+        bool sprint = chosen == CourseGenerator.Kind.Sprint;
+        if (sprint != (kind == CourseGenerator.Kind.Sprint)) ReadSettings(sprint);
+        SetKind(chosen);
+        SaveSettings();
     }
 
     // ---- The area: the whole map, or a ring drawn round part of it ----
@@ -434,8 +477,12 @@ public class AICoursePanel : MonoBehaviour
             CourseUI.SetButtonColor(pair.Value, pair.Key == kind ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
         }
         // Sprint has its own range of lengths
+        // (a slider moved by its new ends must not change the settings: showing)
+        bool before = showing;
+        showing = true;
         lengthSlider.minValue = CourseGenerator.MinLengthFor(kind) * 10f;
         lengthSlider.maxValue = CourseGenerator.MaxLengthFor(kind) * 10f;
+        showing = before;
         lengthKm = Mathf.Clamp(lengthKm, CourseGenerator.MinLengthFor(kind), CourseGenerator.MaxLengthFor(kind));
         lengthSlider.SetValueWithoutNotify(Mathf.Round(lengthKm * 10f));
         UpdateLimits();
@@ -452,6 +499,7 @@ public class AICoursePanel : MonoBehaviour
         mapPicker = dim.gameObject;
         Image card = CourseUI.CardPanel("Card", dim.transform);
         CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(760, 760));
+        OutsideClick.Add(dim.transform, card.rectTransform, CloseMapPicker, 200f);
         CourseUI.Column(card.gameObject, 12, new RectOffset(32, 32, 28, 28));
         CourseUI.Size(CourseUI.Text("Title", card.transform, "Choose a map", 34, CourseUI.Ink, FontStyles.Bold), 44);
 
@@ -484,7 +532,12 @@ public class AICoursePanel : MonoBehaviour
         for (int i = mapPickerList.childCount - 1; i >= 0; i--) Destroy(mapPickerList.GetChild(i).gameObject);
         string search = mapSearch != null ? mapSearch.text.Trim().ToLowerInvariant() : "";
         int shown = 0;
-        foreach (MapDefinition m in MapDefinition.All)
+        // The sprint map and the forest map used last come first
+        var maps = new List<MapDefinition>();
+        string lastSprint = PlayerPrefs.GetString(Pref(true, "Map"), ""), lastForest = PlayerPrefs.GetString(Pref(false, "Map"), "");
+        foreach (MapDefinition m in MapDefinition.All) if (m.id == lastSprint || m.id == lastForest) maps.Add(m);
+        foreach (MapDefinition m in MapDefinition.All) if (!maps.Contains(m)) maps.Add(m);
+        foreach (MapDefinition m in maps)
         {
             if (mapFilter == "forest" && !m.IsForest) continue;
             if (mapFilter == "sprint" && !m.IsSprint) continue;
@@ -492,7 +545,7 @@ public class AICoursePanel : MonoBehaviour
             if (search.Length > 0 && !(m.displayName + " " + type).ToLowerInvariant().Contains(search)) continue;
             MapDefinition chosen = m;
             string typeColor = m == map ? "#D8E6DC" : "#5B7563";   // readable on the dark green of the chosen map too
-            Button button = CourseUI.Button(m.displayName, mapPickerList, m.displayName + "   <size=18><color=" + typeColor + ">" + type + "</color></size>",
+            Button button = CourseUI.Button(m.displayName, mapPickerList, m.displayName + "   <size=18><color=" + typeColor + ">" + type + (m.id == lastSprint || m.id == lastForest ? " · last used" : "") + "</color></size>",
                 m == map ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () => { CloseMapPicker(); if (chosen != map) SetMap(chosen); }, 22);
             button.GetComponentInChildren<TextMeshProUGUI>().alignment = TextAlignmentOptions.MidlineLeft;
             CourseUI.Size(button, 52);
@@ -508,16 +561,22 @@ public class AICoursePanel : MonoBehaviour
         mapPickerList = null;
     }
 
+    bool showing;   // the sliders are being set to the settings, not moved by the player
+
     void SetLength(float km)
     {
+        if (showing) return;
         lengthKm = km;
         UpdateLimits();
+        SaveSettings();
     }
 
     void SetControls(int count)
     {
+        if (showing) return;
         controls = count;
         UpdateLabels();
+        SaveSettings();
     }
 
     // The number of controls depends on the length: at most one per 50 m (40 m on a sprint), and at least enough
@@ -526,8 +585,11 @@ public class AICoursePanel : MonoBehaviour
     {
         int min = CourseGenerator.MinControlsFor(kind, lengthKm);
         int max = CourseGenerator.MaxControlsFor(kind, lengthKm);
+        bool before = showing;
+        showing = true;
         controlsSlider.minValue = min;
         controlsSlider.maxValue = max;
+        showing = before;
         controls = Mathf.Clamp(controls, min, max);
         controlsSlider.SetValueWithoutNotify(controls);
         controlsHint.text = $"{min} to {max} controls for this length. At most one control per {Mathf.RoundToInt(CourseGenerator.MinMetersPerControlFor(kind))} m, and never more than {CourseData.MaxControls}."
@@ -628,7 +690,11 @@ public class AICoursePanel : MonoBehaviour
         if (generated != null) useButton.interactable = true;
     }
 
-    void OnDisable() => CancelGenerate();
+    void OnDisable()
+    {
+        CancelGenerate();
+        PlayerPrefs.Save();
+    }
 
     void Use()
     {

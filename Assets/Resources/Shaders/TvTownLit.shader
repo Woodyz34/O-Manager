@@ -793,7 +793,7 @@ Shader "O-Manager/TvTownLit"
             if (_Snow > 0.001)
             {
                 float3 sn = normalize(IN.worldNormal);
-                float patch = saturate(0.5 + 0.7 * TvNoise(wp * 0.9 + 13.0));
+                float patch = saturate(0.84 + 0.3 * TvNoise(wp * 0.9 + 13.0));     // (2026-12-26, Anders: the same everywhere, no bare patches)
                 bool leaves = code > 15.5 && code < 16.5;      // a hedge carries a whole cap of it
                 if (leaves) patch = 0.80 + 0.2 * patch;
                 float cover = saturate(smoothstep(0.35, 0.8, sn.y) * patch * _Snow * (leaves ? 1.35 : 1.2));

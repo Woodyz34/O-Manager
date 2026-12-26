@@ -82,6 +82,7 @@ public class MapUpdatePopup : MonoBehaviour
         card = panel.rectTransform;
         CourseUI.Place(card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(800, 400));
         panel.gameObject.AddComponent<ClickCatcher>();
+        OutsideClick.Add(dim.transform, card, () => { if (!updating) Destroy(gameObject); });
         CourseUI.Column(panel.gameObject, 14, new RectOffset(40, 40, 32, 32));
         ContentSizeFitter fitter = panel.gameObject.AddComponent<ContentSizeFitter>();
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
