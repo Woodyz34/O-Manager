@@ -3,31 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vinter och natt – O-Manager</title>
-<meta name="description" content="Snö, snöbollskrig, is som kan brista och natt-OL med pannlampa i O-Manager.">
+<title>Natt-OL och vinterorientering i 3D | O-Manager</title>
+<meta name="description" content="Spring natt-OL med pannlampa, lämna fotspår i snön, kasta snöboll och våga dig ut på isen. Vinter och natt i orienteringsspelet O-Manager.">
 <meta name="theme-color" content="#11291d">
 <link rel="icon" href="assets/icon-32.png" sizes="32x32">
 <link rel="icon" href="assets/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Vinter och natt – O-Manager">
-<meta property="og:description" content="Snö, snöbollskrig, is som kan brista och natt-OL med pannlampa i O-Manager.">
-<meta property="og:image" content="assets/share.jpg">
+<meta property="og:title" content="Natt-OL och vinterorientering i 3D | O-Manager">
+<meta property="og:description" content="Spring natt-OL med pannlampa, lämna fotspår i snön, kasta snöboll och våga dig ut på isen. Vinter och natt i orienteringsspelet O-Manager.">
+<meta property="og:image" content="https://o-manager.se/assets/share.jpg">
+<meta property="og:url" content="https://o-manager.se/vinter">
+<meta property="og:site_name" content="O-Manager">
+<link rel="canonical" href="https://o-manager.se/vinter">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/fonts/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 <script>
   // Pick language before first paint: saved choice, else browser language.
   (function () {
     var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
-    if (!l) l = /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
+    if (!l) l = /bot|crawl|spider|lighthouse/i.test(navigator.userAgent) || /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
     document.documentElement.lang = l;
     document.documentElement.classList.add("js");
   })();
 </script>
 <script src="config.js?v=3" defer></script>
-<script src="main.js?v=6" defer></script>
+<script src="main.js?v=7" defer></script>
 </head>
 <body>
 <a class="skip" href="#main"><span data-l="sv">Hoppa till innehållet</span><span data-l="en">Skip to content</span></a>
@@ -62,15 +65,15 @@
 
 <section class="page-head" style="--bg: url(assets/img/bg-wsquare-l.webp?v=4)">
   <div class="wrap">
-    <p class="eyebrow"><span class="dot"></span><span data-l="sv">Nytt i vinter</span><span data-l="en">New this winter</span></p>
-    <h1><span data-l="sv">Vinter och natt</span><span data-l="en">Winter and night</span></h1>
+    <p class="eyebrow"><span class="dot"></span><span data-l="sv">Spring själv i 3D</span><span data-l="en">Run it yourself in 3D</span></p>
+    <h1><span data-l="sv">Vinter och natt-OL</span><span data-l="en">Winter and night orienteering</span></h1>
     <p><span data-l="sv">Snöbollskrig, tunn is och pannlampa. Allt går att välja när du springer själv i 3D.</span><span data-l="en">Snowball fights, thin ice and a headlamp. All of it can be chosen when you run it yourself in 3D.</span></p>
   </div>
 </section>
 
 <section class="block topo">
   <div class="wrap duo-in">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/walley-s.avif?v=4 800w, assets/img/walley-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/walley-s.webp?v=4" srcset="assets/img/walley-s.webp?v=4 800w, assets/img/walley-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="898" loading="lazy" decoding="async" alt="A snowy alley with washing lines at night"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/walley-s.avif?v=4 800w, assets/img/walley-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/walley-s.webp?v=4" srcset="assets/img/walley-s.webp?v=4 800w, assets/img/walley-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="898" loading="lazy" decoding="async" alt="En snöig gränd med tvättlinor på natten" data-alt-en="A snowy alley with washing lines at night"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Vinter</span><span data-l="en">Winter</span></p>
       <h2><span data-l="sv">Snö över allt</span><span data-l="en">Snow on everything</span></h2>
@@ -83,7 +86,7 @@
     </div>
   </div>
   <div class="wrap duo-in flip">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/wstairs-s.avif?v=4 800w, assets/img/wstairs-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/wstairs-s.webp?v=4" srcset="assets/img/wstairs-s.webp?v=4 800w, assets/img/wstairs-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="906" loading="lazy" decoding="async" alt="Stairs in a snowy old town with a person"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/wsnowball-s.avif?v=4 800w, assets/img/wsnowball-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/wsnowball-s.webp?v=4" srcset="assets/img/wsnowball-s.webp?v=4 800w, assets/img/wsnowball-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="En snöboll i handen i en snöig stad" data-alt-en="A snowball held in the hand in a snowy town"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Snöbollar</span><span data-l="en">Snowballs</span></p>
       <h2><span data-l="sv">Sikta och kasta</span><span data-l="en">Aim and throw</span></h2>
@@ -99,7 +102,7 @@
 
 <section class="block tint">
   <div class="wrap duo-in">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/wnight-s.avif?v=4 800w, assets/img/wnight-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/wnight-s.webp?v=4" srcset="assets/img/wnight-s.webp?v=4 800w, assets/img/wnight-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="903" loading="lazy" decoding="async" alt="A frozen clear-cut in the headlamp light"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/wice-s.avif?v=4 800w, assets/img/wice-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/wice-s.webp?v=4" srcset="assets/img/wice-s.webp?v=4 800w, assets/img/wice-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="898" loading="lazy" decoding="async" alt="Isen på en sjö i pannlampans sken" data-alt-en="Thin ice on a lake at night"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Tunn is</span><span data-l="en">Thin ice</span></p>
       <h2><span data-l="sv">Genväg över sjön?</span><span data-l="en">Short cut over the lake?</span></h2>
@@ -116,7 +119,7 @@
 
 <section class="block night">
   <div class="wrap duo-in">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/wcabin-s.avif?v=4 800w, assets/img/wcabin-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/wcabin-s.webp?v=4" srcset="assets/img/wcabin-s.webp?v=4 800w, assets/img/wcabin-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="896" loading="lazy" decoding="async" alt="A lit cabin in a dark snowy forest"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/wcabin-s.avif?v=4 800w, assets/img/wcabin-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/wcabin-s.webp?v=4" srcset="assets/img/wcabin-s.webp?v=4 800w, assets/img/wcabin-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="896" loading="lazy" decoding="async" alt="En upplyst stuga i en mörk snöig skog" data-alt-en="A lit cabin in a dark snowy forest"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Natt-OL</span><span data-l="en">Night-O</span></p>
       <h2><span data-l="sv">Pannlampan på</span><span data-l="en">Headlamp on</span></h2>
@@ -128,10 +131,10 @@
     </div>
   </div>
   <div class="wrap tv-strip">
-    <figure class="reveal"><img src="assets/img/wsquare-s.webp?v=4" width="800" height="450" loading="lazy" decoding="async" alt="A snowy square with lit shop windows"><figcaption><span data-l="sv">Torget</span><span data-l="en">The square</span></figcaption></figure>
-    <figure class="reveal"><img src="assets/img/wstreet-s.webp?v=4" width="800" height="450" loading="lazy" decoding="async" alt="A snowy street with lit windows"><figcaption><span data-l="sv">Gatan</span><span data-l="en">The street</span></figcaption></figure>
-    <figure class="reveal"><img src="assets/img/wsleigh-s.webp?v=4" width="800" height="450" loading="lazy" decoding="async" alt="A sleigh with reindeer in a snowy alley"><figcaption><span data-l="sv">Släden står parkerad</span><span data-l="en">The sleigh is parked</span></figcaption></figure>
-    <figure class="reveal"><img src="assets/img/wnight-s.webp?v=4" width="800" height="451" loading="lazy" decoding="async" alt="Snowy clearing at night"><figcaption><span data-l="sv">Ute på hygget</span><span data-l="en">Out on the clearing</span></figcaption></figure>
+    <figure class="reveal"><img src="assets/img/wsquare-s.webp?v=4" width="800" height="450" loading="lazy" decoding="async" alt="Ett snöigt torg med upplysta skyltfönster" data-alt-en="A snowy square with lit shop windows"><figcaption><span data-l="sv">Torget</span><span data-l="en">The square</span></figcaption></figure>
+    <figure class="reveal"><img src="assets/img/wstreet-s.webp?v=4" width="800" height="450" loading="lazy" decoding="async" alt="En snöig gata med upplysta fönster" data-alt-en="A snowy street with lit windows"><figcaption><span data-l="sv">Gatan</span><span data-l="en">The street</span></figcaption></figure>
+    <figure class="reveal"><img src="assets/img/wsleigh-s.webp?v=4" width="800" height="450" loading="lazy" decoding="async" alt="En släde med renar i en snöig gränd" data-alt-en="A sleigh with reindeer in a snowy alley"><figcaption><span data-l="sv">Släden står parkerad</span><span data-l="en">The sleigh is parked</span></figcaption></figure>
+    <figure class="reveal"><img src="assets/img/wnight-s.webp?v=4" width="800" height="451" loading="lazy" decoding="async" alt="Snöigt hygge på natten" data-alt-en="Snowy clearing at night"><figcaption><span data-l="sv">Ute på hygget</span><span data-l="en">Out on the clearing</span></figcaption></figure>
   </div>
 </section>
 

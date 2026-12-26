@@ -3,32 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vägvalsspelet – O-Manager</title>
-<meta name="description" content="Gissa vilket vägval som är snabbast. Så går vägvalsspelet i O-Manager till, och så räknar datorn ut vägvalen.">
+<title>Vägvalsspel – träna vägval i orientering | O-Manager</title>
+<meta name="description" content="Träna vägval i orientering: gissa vilket vägval som är snabbast, i sprint och skog. Testa tre frågor direkt i webbläsaren och se hur datorn räknar.">
 <meta name="theme-color" content="#11291d">
 <link rel="icon" href="assets/icon-32.png" sizes="32x32">
 <link rel="icon" href="assets/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Vägvalsspelet – O-Manager">
-<meta property="og:description" content="Gissa vilket vägval som är snabbast. Så går vägvalsspelet i O-Manager till, och så räknar datorn ut vägvalen.">
-<meta property="og:image" content="assets/share.jpg">
+<meta property="og:title" content="Vägvalsspel – träna vägval i orientering | O-Manager">
+<meta property="og:description" content="Träna vägval i orientering: gissa vilket vägval som är snabbast, i sprint och skog. Testa tre frågor direkt i webbläsaren och se hur datorn räknar.">
+<meta property="og:image" content="https://o-manager.se/assets/share.jpg">
+<meta property="og:url" content="https://o-manager.se/vagvalsspelet">
+<meta property="og:site_name" content="O-Manager">
+<link rel="canonical" href="https://o-manager.se/vagvalsspelet">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/fonts/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 <script>
   // Pick language before first paint: saved choice, else browser language.
   (function () {
     var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
-    if (!l) l = /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
+    if (!l) l = /bot|crawl|spider|lighthouse/i.test(navigator.userAgent) || /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
     document.documentElement.lang = l;
     document.documentElement.classList.add("js");
   })();
 </script>
 <script src="config.js?v=3" defer></script>
-<script src="main.js?v=6" defer></script>
-<script src="vagval.js?v=1" defer></script>
+<script src="main.js?v=7" defer></script>
+<script src="vagval.js?v=2" defer></script>
 </head>
 <body>
 <a class="skip" href="#main"><span data-l="sv">Hoppa till innehållet</span><span data-l="en">Skip to content</span></a>
@@ -64,7 +67,7 @@
 <section class="page-head" style="--bg: url(assets/img/bg-fireweed-l.webp?v=4)">
   <div class="wrap">
     <p class="eyebrow"><span class="dot"></span><span data-l="sv">Spelläge</span><span data-l="en">Game mode</span></p>
-    <h1><span data-l="sv">Vägvalsspelet</span><span data-l="en">The route choice game</span></h1>
+    <h1><span data-l="sv">Vägvalsspelet i orientering</span><span data-l="en">The orienteering route choice game</span></h1>
     <p><span data-l="sv">Samma sträcka, flera vägar. En är snabbast. Ser du vilken?</span><span data-l="en">One leg, several routes. One is fastest. Can you see which?</span></p>
   </div>
 </section>
@@ -77,7 +80,7 @@
       <p class="sec-lead"><span data-l="sv">Tre riktiga frågor ur spelet. I spelet har du 30 sekunder på dig, här får du tänka hur länge du vill.</span><span data-l="en">Three real questions from the game. In the game you have 30 seconds, here you can take your time.</span></p>
     </header>
     <div class="quiz reveal" id="quiz">
-      <figure class="quiz-map"><img id="quizImg" src="assets/img/rcq8-l.webp?v=4" alt="A sprint map with four coloured route choices" width="1275" height="1075"></figure>
+      <figure class="quiz-map"><img id="quizImg" src="assets/img/rcq8-l.webp?v=4" alt="En sprintkarta med fyra vägval i olika färger" data-alt-en="A sprint map with four coloured route choices" width="1275" height="1075"></figure>
       <div class="quiz-panel">
         <p class="quiz-leg" id="quizLeg"></p>
         <p class="quiz-q"><span data-l="sv">Vilken väg är snabbast?</span><span data-l="en">Which route is fastest?</span></p>
@@ -108,7 +111,7 @@
 
 <section class="block">
   <div class="wrap duo-in">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/rcpanel-s.avif?v=4 800w, assets/img/rcpanel-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/rcpanel-s.webp?v=4" srcset="assets/img/rcpanel-s.webp?v=4 800w, assets/img/rcpanel-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="898" loading="lazy" decoding="async" alt="The answer: route times for leg 8"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/rcpanel-s.avif?v=4 800w, assets/img/rcpanel-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/rcpanel-s.webp?v=4" srcset="assets/img/rcpanel-s.webp?v=4 800w, assets/img/rcpanel-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="898" loading="lazy" decoding="async" alt="Facit: tiderna för vägvalen på sträcka 8" data-alt-en="The answer: route times for leg 8"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Facit</span><span data-l="en">The answer</span></p>
       <h2><span data-l="sv">Kortast är inte alltid snabbast</span><span data-l="en">Shortest is not always fastest</span></h2>
@@ -117,7 +120,7 @@
     </div>
   </div>
   <div class="wrap duo-in flip">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/rcforest-s.avif?v=4 800w, assets/img/rcforest-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/rcforest-s.webp?v=4" srcset="assets/img/rcforest-s.webp?v=4 800w, assets/img/rcforest-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="899" loading="lazy" decoding="async" alt="Route choice game on a forest map"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/rcforest-s.avif?v=4 800w, assets/img/rcforest-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/rcforest-s.webp?v=4" srcset="assets/img/rcforest-s.webp?v=4 800w, assets/img/rcforest-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="899" loading="lazy" decoding="async" alt="Vägvalsspelet på en skogskarta" data-alt-en="Route choice game on a forest map"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Sprint och skog</span><span data-l="en">Sprint and forest</span></p>
       <h2><span data-l="sv">Funkar på båda</span><span data-l="en">Works on both</span></h2>

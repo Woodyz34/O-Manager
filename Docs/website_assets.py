@@ -82,7 +82,14 @@ PICS = {
     "tvrock":     (N + "tv-kontroll-sten.png", None),
     "tvlive":     (N + "tv-sandning.png", None),
     "tvfinish":   (N + "tv-mal.png", (0.0, 0.28, 1.0, 0.80)),
+    # Game modes and runner cards
+    "runnerswomen": (N + "mina-lopare-dam.png", (0.0, 0.0, 1.0, 0.975)),
+    "bear":      (N + "bjorn.png", None),
+    "movectl":   (N + "flytta-kontroll.png", None),
+    "imposter":  (N + "imposter.png", None),
     # Winter and night
+    "wice":      (N + "vinter-is.png", C3),
+    "wsnowball": (N + "vinter-snoboll.png", C3),
     "wnight":    (N + "vinter-natt-hygge.png", C3),
     "wcabin":    (N + "vinter-natt-stuga.png", C3),
     "walley":    (N + "vinter-grand.png", C3),
@@ -113,8 +120,8 @@ for name, (src, crop) in PICS.items():
 if ONLY:
     sys.exit(0)
 
-# Fictional runner portraits for the card stack (Blender placeholder people, not real athletes)
-for name in ["Herr_07", "Dam_21", "Herr_19"]:
+# The portraits the game shows for the three runners in the card stack (Emblems.cs picks them by runner id)
+for name in ["Herr_08", "Herr_06", "Herr_16"]:
     p = Image.open(f"Assets/Resources/Basbilder/{name}.png")
     p = p.resize((360, 540), Image.LANCZOS)
     p.save(f"{OUT}/card-{name.lower()}.webp", quality=82, method=6)

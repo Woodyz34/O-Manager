@@ -3,32 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>O-Manager – Orienteering Manager</title>
-<meta name="description" content="O-Manager är ett gratis orienteringsspel. Samla riktiga elitlöpare, rita vägval på riktiga kartor och tävla mot dina vänner.">
+<title>O-Manager – gratis orienteringsspel för dator</title>
+<meta name="description" content="Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga kartor, spring själv i 3D, kör natt-OL och tävla mot dina vänner.">
 <meta name="theme-color" content="#11291d">
 <link rel="icon" href="assets/icon-32.png" sizes="32x32">
 <link rel="icon" href="assets/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="O-Manager – Orienteering Manager">
-<meta property="og:description" content="Samla riktiga elitlöpare, rita vägval på riktiga kartor och tävla mot dina vänner. Gratis.">
-<meta property="og:image" content="assets/share.jpg">
+<meta property="og:title" content="O-Manager – gratis orienteringsspel för dator">
+<meta property="og:description" content="Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga kartor, spring själv i 3D, kör natt-OL och tävla mot dina vänner.">
+<meta property="og:image" content="https://o-manager.se/assets/share.jpg">
+<meta property="og:url" content="https://o-manager.se/">
+<meta property="og:site_name" content="O-Manager">
+<link rel="canonical" href="https://o-manager.se/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="assets/fonts/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/img/bg-stream-l.webp?v=4" as="image" fetchpriority="high">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 <script>
   // Pick language before first paint: saved choice, else browser language.
   (function () {
     var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
-    if (!l) l = /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
+    if (!l) l = /bot|crawl|spider|lighthouse/i.test(navigator.userAgent) || /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
     document.documentElement.lang = l;
     document.documentElement.classList.add("js");
   })();
 </script>
 <script src="config.js?v=3" defer></script>
-<script src="main.js?v=6" defer></script>
+<script src="main.js?v=7" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "SoftwareApplication"], "name": "O-Manager", "url": "https://o-manager.se/", "description": "Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga kartor, spring själv i 3D, kör natt-OL och tävla mot dina vänner.", "image": "https://o-manager.se/assets/share.jpg", "genre": ["Orienteering", "Sports", "Strategy"], "applicationCategory": "GameApplication", "gamePlatform": "PC", "operatingSystem": "Windows, macOS, Linux", "inLanguage": ["sv", "en"], "offers": {"@type": "Offer", "price": "0", "priceCurrency": "SEK"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "O-Manager", "url": "https://o-manager.se/"}</script>
 </head>
 <body>
 <a class="skip" href="#main"><span data-l="sv">Hoppa till innehållet</span><span data-l="en">Skip to content</span></a>
@@ -72,8 +77,7 @@
   <div class="hero-shade" aria-hidden="true"></div>
   <div class="wrap hero-in">
     <div class="hero-copy">
-      <p class="eyebrow"><span class="dot"></span><span data-l="sv">Gratis orienteringsspel för PC</span><span data-l="en">Free orienteering game for PC</span></p>
-      <h1 class="hero-title">O-MANAGER</h1>
+      <h1 class="hero-h1"><span class="eyebrow"><span class="dot"></span><span data-l="sv">Gratis orienteringsspel för PC</span><span data-l="en">Free orienteering game for PC</span></span><span class="hero-title">O-MANAGER</span></h1>
       <p class="hero-lead">
         <span data-l="sv">Samla riktiga elitlöpare. Rita vägvalen på riktiga kartor. Slå dina vänner.</span>
         <span data-l="en">Collect real elite runners. Draw the route choices on real maps. Beat your friends.</span>
@@ -90,23 +94,23 @@
 
     <div class="hero-cards" id="heroCards" aria-hidden="true">
       <div class="om-card tier-gold c-left">
-        <div class="c-top"><b>87</b><span>D21</span><i class="flag-se"></i></div>
-        <img src="assets/img/card-dam_21.webp?v=4" width="360" height="540" alt="" decoding="async">
-        <div class="c-name">SAGA MOSSBERG</div>
-        <div class="c-stats"><div><b>84</b><small>PHY</small></div><div><b>86</b><small>SPD</small></div><div><b>91</b><small>TEC</small></div></div>
+        <div class="c-top"><b>86</b><span>H21</span><i class="flag-se"></i></div>
+        <img src="assets/img/card-herr_06.webp?v=4" width="360" height="540" alt="" decoding="async">
+        <div class="c-name">OLLE KARLSSON</div>
+        <div class="c-stats"><div><b>85</b><small>PHY</small></div><div><b>84</b><small>SPD</small></div><div><b>92</b><small>TEC</small></div></div>
       </div>
       <div class="om-card tier-silver c-right">
-        <div class="c-top"><b>81</b><span>H21</span><i class="flag-se"></i></div>
-        <img src="assets/img/card-herr_19.webp?v=4" width="360" height="540" alt="" decoding="async">
-        <div class="c-name">TEO LJUNGMARK</div>
-        <div class="c-stats"><div><b>83</b><small>PHY</small></div><div><b>79</b><small>SPD</small></div><div><b>80</b><small>TEC</small></div></div>
+        <div class="c-top"><b>75</b><span>H21</span><i class="flag-se"></i></div>
+        <img src="assets/img/card-herr_16.webp?v=4" width="360" height="540" alt="" decoding="async">
+        <div class="c-name">ANDERS SKOGLUND</div>
+        <div class="c-stats"><div><b>71</b><small>PHY</small></div><div><b>70</b><small>SPD</small></div><div><b>92</b><small>TEC</small></div></div>
       </div>
       <div class="om-card tier-elite c-mid">
         <div class="c-shine"></div>
         <div class="c-top"><b>93</b><span>H21</span><i class="flag-se"></i></div>
-        <img src="assets/img/card-herr_07.webp?v=4" width="360" height="540" alt="" decoding="async">
-        <div class="c-name">EDVIN GRANLUND</div>
-        <div class="c-stats"><div><b>94</b><small>PHY</small></div><div><b>90</b><small>SPD</small></div><div><b>95</b><small>TEC</small></div></div>
+        <img src="assets/img/card-herr_08.webp?v=4" width="360" height="540" alt="" decoding="async">
+        <div class="c-name">AXEL ELMBLAD</div>
+        <div class="c-stats"><div><b>95</b><small>PHY</small></div><div><b>88</b><small>SPD</small></div><div><b>97</b><small>TEC</small></div></div>
         <div class="c-tier">ELITE</div>
       </div>
     </div>
@@ -129,7 +133,7 @@
   <div class="wrap">
     <header class="sec-head reveal">
       <p class="kicker"><span data-l="sv">Så funkar det</span><span data-l="en">How it works</span></p>
-      <h2><span data-l="sv">Från startpunkt till mål</span><span data-l="en">From start to finish</span></h2>
+      <h2><span data-l="sv">Orientering från start till mål</span><span data-l="en">Orienteering from start to finish</span></h2>
       <p class="sec-lead"><span data-l="sv">Du är managern. Löparna springer, men det är du som väljer vem som springer och vilket vägval de tar.</span><span data-l="en">You are the manager. The runners run, but you choose who runs and which route choice they make.</span></p>
     </header>
 
@@ -143,7 +147,7 @@
           <h3><span data-l="sv">Samla ditt lag</span><span data-l="en">Build your team</span></h3>
           <p><span data-l="sv">Tjäna pengar i tävlingar och öppna paket. Varje kort är en riktig löpare, med Physics, Speed och Technique räknade från riktiga resultat.</span><span data-l="en">Earn money in races and open packs. Every card is a real runner, with Physics, Speed and Technique worked out from real results.</span></p>
         </div>
-        <figure class="leg-pic shot"><picture><source type="image/avif" srcset="assets/img/runners-s.avif?v=4 800w, assets/img/runners-l.avif?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw"><img src="assets/img/runners-s.webp?v=4" srcset="assets/img/runners-s.webp?v=4 800w, assets/img/runners-l.webp?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw" width="1600" height="899" loading="lazy" decoding="async" alt="My Runners: a collection of runner cards"></picture></figure>
+        <figure class="leg-pic shot"><picture><source type="image/avif" srcset="assets/img/runners-s.avif?v=4 800w, assets/img/runners-l.avif?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw"><img src="assets/img/runners-s.webp?v=4" srcset="assets/img/runners-s.webp?v=4 800w, assets/img/runners-l.webp?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw" width="1600" height="899" loading="lazy" decoding="async" alt="Mina löpare: en samling löparkort" data-alt-en="My Runners: a collection of runner cards"></picture></figure>
       </li>
 
       <li class="leg reveal">
@@ -153,7 +157,7 @@
           <h3><span data-l="sv">Välj karta och bana</span><span data-l="en">Pick a map and a course</span></h3>
           <p><span data-l="sv">Spring på riktiga orienteringskartor, i skog eller sprint. Låt AI lägga en bana, bygg en egen i banläggaren eller importera din klubbs OCAD-karta (om klubben har gett dig lov att dela den).</span><span data-l="en">Race on real orienteering maps, in the forest or in a sprint. Let the AI set a course, build your own in the course builder, or import your club's OCAD map (if your club has given you permission to share it).</span></p>
         </div>
-        <figure class="leg-pic shot"><picture><source type="image/avif" srcset="assets/img/aicourse-s.avif?v=4 800w, assets/img/aicourse-l.avif?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw"><img src="assets/img/aicourse-s.webp?v=4" srcset="assets/img/aicourse-s.webp?v=4 800w, assets/img/aicourse-l.webp?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw" width="1600" height="901" loading="lazy" decoding="async" alt="An AI course with 22 controls on a forest map"></picture></figure>
+        <figure class="leg-pic shot"><picture><source type="image/avif" srcset="assets/img/aicourse-s.avif?v=4 800w, assets/img/aicourse-l.avif?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw"><img src="assets/img/aicourse-s.webp?v=4" srcset="assets/img/aicourse-s.webp?v=4 800w, assets/img/aicourse-l.webp?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw" width="1600" height="901" loading="lazy" decoding="async" alt="En AI-bana med 22 kontroller på en skogskarta" data-alt-en="An AI course with 22 controls on a forest map"></picture></figure>
       </li>
 
       <li class="leg reveal">
@@ -163,7 +167,7 @@
           <h3><span data-l="sv">Rita vägvalet</span><span data-l="en">Draw the route</span></h3>
           <p><span data-l="sv">Dra vägen på kartan. Löparen följer den och springer realistiskt: snabbare nedför, långsammare uppför och i grönt. Ju svårare ingång till kontrollen du ritar, och ju sämre teknik löparen har, desto större risk för en bom.</span><span data-l="en">Draw the way on the map. Your runner follows it and runs realistically: faster downhill, slower uphill and in green. The harder the way into the control you draw, and the weaker the runner's technique, the bigger the risk of a mistake.</span></p>
         </div>
-        <figure class="leg-pic shot"><picture><source type="image/avif" srcset="assets/img/route-s.avif?v=4 800w, assets/img/route-l.avif?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw"><img src="assets/img/route-s.webp?v=4" srcset="assets/img/route-s.webp?v=4 800w, assets/img/route-l.webp?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="A drawn route choice on the orienteering map"></picture></figure>
+        <figure class="leg-pic shot"><picture><source type="image/avif" srcset="assets/img/route-s.avif?v=4 800w, assets/img/route-l.avif?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw"><img src="assets/img/route-s.webp?v=4" srcset="assets/img/route-s.webp?v=4 800w, assets/img/route-l.webp?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="Ett ritat vägval på orienteringskartan" data-alt-en="A drawn route choice on the orienteering map"></picture></figure>
       </li>
 
       <li class="leg reveal">
@@ -173,7 +177,7 @@
           <h3><span data-l="sv">Tävla och följ loppet</span><span data-l="en">Race and follow it live</span></h3>
           <p><span data-l="sv">Följ alla löpare live på kartan, se mellantider och reprisen efteråt.</span><span data-l="en">Follow every runner live on the map, check split times and watch the replay.</span></p>
         </div>
-        <figure class="leg-pic shot"><picture><source type="image/avif" srcset="assets/img/race-s.avif?v=4 800w, assets/img/race-l.avif?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw"><img src="assets/img/race-s.webp?v=4" srcset="assets/img/race-s.webp?v=4 800w, assets/img/race-l.webp?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw" width="1600" height="897" loading="lazy" decoding="async" alt="Following the runner live on the map"></picture></figure>
+        <figure class="leg-pic shot"><picture><source type="image/avif" srcset="assets/img/race-s.avif?v=4 800w, assets/img/race-l.avif?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw"><img src="assets/img/race-s.webp?v=4" srcset="assets/img/race-s.webp?v=4 800w, assets/img/race-l.webp?v=4 1600w" sizes="(min-width: 900px) 46vw, 92vw" width="1600" height="897" loading="lazy" decoding="async" alt="Löparen följs live på kartan" data-alt-en="Following the runner live on the map"></picture></figure>
       </li>
     </ol>
   </div>
@@ -183,9 +187,9 @@
 <section class="explore" id="explore">
   <div class="wrap">
     <header class="sec-head reveal">
-      <p class="kicker"><span data-l="sv">Nytt i spelet</span><span data-l="en">New in the game</span></p>
+      <p class="kicker"><span data-l="sv">Utforska</span><span data-l="en">Explore</span></p>
       <h2><span data-l="sv">Vad vill du kika på?</span><span data-l="en">What do you want to see?</span></h2>
-      <p class="sec-lead"><span data-l="sv">Sedan förra versionen av sidan har spelet fått ny 3D-grafik, vinter, snöbollskrig och mycket mer.</span><span data-l="en">Since the last version of this page the game has new 3D graphics, winter, snowball fights and much more.</span></p>
+      <p class="sec-lead"><span data-l="sv">Rita vägval, spring själv i 3D, kasta snöboll eller lura dina vänner. Välj var du vill börja.</span><span data-l="en">Draw route choices, run it yourself in 3D, throw snowballs or fool your friends. Pick where to start.</span></p>
     </header>
     <div class="tiles">
       <a class="tile reveal" href="vagvalsspelet.html">
@@ -266,21 +270,21 @@
 <section class="run3d" id="run3d">
   <div class="wrap">
     <header class="sec-head reveal">
-      <p class="kicker light"><span data-l="sv">Nyhet · Spring själv i 3D</span><span data-l="en">New · Run it yourself in 3D</span></p>
+      <p class="kicker light"><span data-l="sv">Spring själv i 3D</span><span data-l="en">Run it yourself in 3D</span></p>
       <h2><span data-l="sv">Ta kartan i handen. Spring själv.</span><span data-l="en">Map in hand. Run it yourself.</span></h2>
       <p class="sec-lead"><span data-l="sv">Här är det du som är löparen. Banan springs i första person genom en 3D-värld som byggs direkt från kartan, och ingen prick visar var du är. Bara du, kartan och tumkompassen.</span><span data-l="en">This time you are the runner. You run the course in first person through a 3D world built straight from the map, and no dot shows where you are. Just you, the map and the thumb compass.</span></p>
     </header>
   </div>
   <div class="r3-stage" id="r3Stage">
     <figure class="r3-view shot">
-      <picture><source type="image/avif" srcset="assets/img/maphand-s.avif?v=4 800w, assets/img/maphand-l.avif?v=4 1600w" sizes="96vw"><img src="assets/img/maphand-s.webp?v=4" srcset="assets/img/maphand-s.webp?v=4 800w, assets/img/maphand-l.webp?v=4 1600w" sizes="96vw" width="1600" height="909" loading="lazy" decoding="async" alt="First person view: the orienteering map held in two hands, with a thumb compass, in a 3D forest"></picture>
+      <picture><source type="image/avif" srcset="assets/img/maphand-s.avif?v=4 800w, assets/img/maphand-l.avif?v=4 1600w" sizes="96vw"><img src="assets/img/maphand-s.webp?v=4" srcset="assets/img/maphand-s.webp?v=4 800w, assets/img/maphand-l.webp?v=4 1600w" sizes="96vw" width="1600" height="909" loading="lazy" decoding="async" alt="Förstapersonsvy: orienteringskartan i två händer med tumkompass i en 3D-skog" data-alt-en="First person view: the orienteering map held in two hands, with a thumb compass, in a 3D forest"></picture>
       <span class="r3-hint r3-hint-a"><span data-l="sv">Vänster musknapp lyfter kartan</span><span data-l="en">Left mouse lifts the map</span></span>
       <span class="r3-hint r3-hint-b"><span data-l="sv">Tumkompassen pekar mot norr</span><span data-l="en">The thumb compass points north</span></span>
     </figure>
   </div>
   <div class="wrap r3-info">
     <ul class="ticks reveal">
-      <li><span data-l="sv">Ny grafik: tät skog med stigar, bäckar, myrar och branter, och städer med butiker, trädgårdar, broar, tunnlar och publik</span><span data-l="en">New graphics: dense forest with paths, streams, marshes and cliffs, and towns with shops, gardens, bridges, tunnels and a crowd</span></li>
+      <li><span data-l="sv">Spring genom tät skog med stigar, bäckar, myrar och branter, eller genom stan bland butiker, trädgårdar, broar, tunnlar och publik</span><span data-l="en">Run through dense forest with paths, streams, marshes and cliffs, or through town past shops, gardens, bridges, tunnels and a crowd</span></li>
       <li><span data-l="sv">Stämplingen sker av sig själv när du når kontrollen. Missar du en blir du diskad i mål.</span><span data-l="en">You punch automatically when you reach the control. Miss one and you are disqualified at the finish.</span></li>
       <li><span data-l="sv">Hör fåglar, ugglor och bäckar, och fotstegen som byter ljud mellan stig, asfalt, mossa och vatten</span><span data-l="en">Hear birds, owls and streams, and footsteps that change between path, asphalt, moss and water</span></li>
       <li><span data-l="sv">Spring ensam och slå ditt rekord, eller online med jaktstart eller masstart där ni kan krocka</span><span data-l="en">Run alone and beat your record, or online with individual or mass start where you can bump into each other</span></li>
@@ -297,18 +301,18 @@
   </div>
   <div class="r3-reel" id="r3Reel" aria-label="Run it yourself screenshots">
     <div class="r3-track" id="r3Track">
-      <figure class="shot"><img src="assets/img/square-s.webp?v=4" width="800" height="449" loading="lazy" decoding="async" alt="A cobbled square in a 3D town with a spectator waving a Swedish flag"><figcaption><span data-l="sv">Publik med flagga</span><span data-l="en">A crowd with flags</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/path-s.webp?v=4" width="800" height="448" loading="lazy" decoding="async" alt="A path through pine forest in 3D"><figcaption><span data-l="sv">Stigen genom skogen</span><span data-l="en">The path through the forest</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/shops-s.webp?v=4" width="800" height="451" loading="lazy" decoding="async" alt="Shops with awnings along a street"><figcaption><span data-l="sv">Butiker längs gatan</span><span data-l="en">Shops along the street</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/maptown-s.webp?v=4" width="800" height="452" loading="lazy" decoding="async" alt="A sprint map in hand in an old town"><figcaption><span data-l="sv">Sprintkartan i handen</span><span data-l="en">Sprint map in hand</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/stream-s.webp?v=4" width="800" height="452" loading="lazy" decoding="async" alt="A stream winding through the forest"><figcaption><span data-l="sv">Bäcken i skogen</span><span data-l="en">The stream in the forest</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/hill-s.webp?v=4" width="800" height="449" loading="lazy" decoding="async" alt="A flowery slope with stairs and a spectator"><figcaption><span data-l="sv">Backen med trapporna</span><span data-l="en">The hill with the steps</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/garden-s.webp?v=4" width="800" height="446" loading="lazy" decoding="async" alt="Houses behind a white picket fence"><figcaption><span data-l="sv">Trädgårdar och staket</span><span data-l="en">Gardens and fences</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/maphills-s.webp?v=4" width="800" height="454" loading="lazy" decoding="async" alt="A forest map with a course, held in hand"><figcaption><span data-l="sv">Höjder och sänkor</span><span data-l="en">Hills and hollows</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/pier-s.webp?v=4" width="800" height="449" loading="lazy" decoding="async" alt="A footbridge over water in town"><figcaption><span data-l="sv">Bron över vattnet</span><span data-l="en">The bridge over the water</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/pizzeria-s.webp?v=4" width="800" height="451" loading="lazy" decoding="async" alt="A pizzeria on a street corner"><figcaption><span data-l="sv">Gathörnet</span><span data-l="en">The street corner</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/fireweed-s.webp?v=4" width="800" height="447" loading="lazy" decoding="async" alt="A clear slope full of fireweed"><figcaption><span data-l="sv">Mjölkört på slänten</span><span data-l="en">Fireweed on the slope</span></figcaption></figure>
-      <figure class="shot"><img src="assets/img/mapvillas-s.webp?v=4" width="800" height="448" loading="lazy" decoding="async" alt="A map of a villa area in hand"><figcaption><span data-l="sv">Villakvarteren</span><span data-l="en">The villa blocks</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/square-s.webp?v=4" width="800" height="449" loading="lazy" decoding="async" alt="Ett stenlagt torg i 3D-staden där en åskådare viftar med svenska flaggan" data-alt-en="A cobbled square in a 3D town with a spectator waving a Swedish flag"><figcaption><span data-l="sv">Publik med flagga</span><span data-l="en">A crowd with flags</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/path-s.webp?v=4" width="800" height="448" loading="lazy" decoding="async" alt="En stig genom tallskog i 3D" data-alt-en="A path through pine forest in 3D"><figcaption><span data-l="sv">Stigen genom skogen</span><span data-l="en">The path through the forest</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/shops-s.webp?v=4" width="800" height="451" loading="lazy" decoding="async" alt="Butiker med markiser längs en gata" data-alt-en="Shops with awnings along a street"><figcaption><span data-l="sv">Butiker längs gatan</span><span data-l="en">Shops along the street</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/maptown-s.webp?v=4" width="800" height="452" loading="lazy" decoding="async" alt="En sprintkarta i handen i en gammal stad" data-alt-en="A sprint map in hand in an old town"><figcaption><span data-l="sv">Sprintkartan i handen</span><span data-l="en">Sprint map in hand</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/stream-s.webp?v=4" width="800" height="452" loading="lazy" decoding="async" alt="En bäck som slingrar sig genom skogen" data-alt-en="A stream winding through the forest"><figcaption><span data-l="sv">Bäcken i skogen</span><span data-l="en">The stream in the forest</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/hill-s.webp?v=4" width="800" height="449" loading="lazy" decoding="async" alt="En blommande backe med trappor och en åskådare" data-alt-en="A flowery slope with stairs and a spectator"><figcaption><span data-l="sv">Backen med trapporna</span><span data-l="en">The hill with the steps</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/garden-s.webp?v=4" width="800" height="446" loading="lazy" decoding="async" alt="Hus bakom ett vitt staket" data-alt-en="Houses behind a white picket fence"><figcaption><span data-l="sv">Trädgårdar och staket</span><span data-l="en">Gardens and fences</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/maphills-s.webp?v=4" width="800" height="454" loading="lazy" decoding="async" alt="En skogskarta med bana som hålls i handen" data-alt-en="A forest map with a course, held in hand"><figcaption><span data-l="sv">Höjder och sänkor</span><span data-l="en">Hills and hollows</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/pier-s.webp?v=4" width="800" height="449" loading="lazy" decoding="async" alt="En gångbro över vattnet i stan" data-alt-en="A footbridge over water in town"><figcaption><span data-l="sv">Bron över vattnet</span><span data-l="en">The bridge over the water</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/pizzeria-s.webp?v=4" width="800" height="451" loading="lazy" decoding="async" alt="En pizzeria i ett gathörn" data-alt-en="A pizzeria on a street corner"><figcaption><span data-l="sv">Gathörnet</span><span data-l="en">The street corner</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/fireweed-s.webp?v=4" width="800" height="447" loading="lazy" decoding="async" alt="En öppen slänt full av mjölkört" data-alt-en="A clear slope full of fireweed"><figcaption><span data-l="sv">Mjölkört på slänten</span><span data-l="en">Fireweed on the slope</span></figcaption></figure>
+      <figure class="shot"><img src="assets/img/mapvillas-s.webp?v=4" width="800" height="448" loading="lazy" decoding="async" alt="En karta över ett villaområde i handen" data-alt-en="A map of a villa area in hand"><figcaption><span data-l="sv">Villakvarteren</span><span data-l="en">The villa blocks</span></figcaption></figure>
     </div>
   </div>
 </section>
@@ -317,7 +321,7 @@
 <section class="contests topo" id="contests">
   <div class="wrap ct-in">
     <div class="ct-copy reveal">
-      <p class="kicker"><span data-l="sv">Nyhet · Tävlingar</span><span data-l="en">New · Contests</span></p>
+      <p class="kicker"><span data-l="sv">Tävlingar</span><span data-l="en">Contests</span></p>
       <h2><span data-l="sv">Veckans och dagens tävling</span><span data-l="en">Weekly and daily contests</span></h2>
       <p><span data-l="sv">Varje dag och varje vecka väntar nya tävlingar där alla spelare kör samma bana: vägvalsspelet, ett vanligt lopp eller spring själv i 3D, i skog eller sprint. Du får ett försök. Sen öppnas topplistan och du kan se hur de bästa sprang.</span><span data-l="en">Every day and every week there are new contests where every player runs the same course: the route choice game, a normal race or run it yourself in 3D, in forest or sprint. You get one try. Then the leaderboard opens and you can see how the best ran.</span></p>
       <div class="clocks">
@@ -333,8 +337,8 @@
       <p class="clock-note"><span data-l="sv">Dagen går 00:00 till 23:59 och veckan måndag till söndag, svensk tid.</span><span data-l="en">A day runs 00:00 to 23:59 and a week Monday to Sunday, Swedish time.</span></p>
     </div>
     <div class="ct-stack reveal">
-      <figure class="ct-main shot"><picture><source type="image/avif" srcset="assets/img/contestday-s.avif?v=4 800w, assets/img/contestday-l.avif?v=4 1243w" sizes="(min-width: 900px) 50vw, 92vw"><img src="assets/img/contestday-s.webp?v=4" srcset="assets/img/contestday-s.webp?v=4 800w, assets/img/contestday-l.webp?v=4 1243w" sizes="(min-width: 900px) 50vw, 92vw" width="1243" height="697" loading="lazy" decoding="async" alt="The contests page with today's three contests"></picture><figcaption class="sr"><span data-l="sv">Dagens tävlingar</span><span data-l="en">Today's contests</span></figcaption></figure>
-      <figure class="ct-board shot"><img src="assets/img/contestboard-s.webp?v=4" width="800" height="450" loading="lazy" decoding="async" alt="Leaderboard for a daily route choice contest"><figcaption class="sr"><span data-l="sv">Topplistan</span><span data-l="en">The leaderboard</span></figcaption></figure>
+      <figure class="ct-main shot"><picture><source type="image/avif" srcset="assets/img/contestday-s.avif?v=4 800w, assets/img/contestday-l.avif?v=4 1243w" sizes="(min-width: 900px) 50vw, 92vw"><img src="assets/img/contestday-s.webp?v=4" srcset="assets/img/contestday-s.webp?v=4 800w, assets/img/contestday-l.webp?v=4 1243w" sizes="(min-width: 900px) 50vw, 92vw" width="1243" height="697" loading="lazy" decoding="async" alt="Tävlingssidan med dagens tre tävlingar" data-alt-en="The contests page with today's three contests"></picture><figcaption class="sr"><span data-l="sv">Dagens tävlingar</span><span data-l="en">Today's contests</span></figcaption></figure>
+      <figure class="ct-board shot"><img src="assets/img/contestboard-s.webp?v=4" width="800" height="450" loading="lazy" decoding="async" alt="Topplistan för en daglig vägvalstävling" data-alt-en="Leaderboard for a daily route choice contest"><figcaption class="sr"><span data-l="sv">Topplistan</span><span data-l="en">The leaderboard</span></figcaption></figure>
     </div>
   </div>
   <div class="wrap">
@@ -344,11 +348,11 @@
       <div class="pod p3"><span class="pod-medal">3</span><b><span data-l="sv">Dagens paket + pengar</span><span data-l="en">Daily pack + money</span></b><i></i></div>
     </div>
     <p class="podium-note reveal"><span data-l="sv">De tre bästa vinner paket med nya löpare, och prispotten växer för varje spelare som går i mål. Alla som går i mål får pengar.</span><span data-l="en">The top three win packs with new runners, and the prize pot grows with every player who finishes. Everyone who finishes gets money.</span></p>
-    <figure class="ct-week shot reveal"><picture><source type="image/avif" srcset="assets/img/contestweek-s.avif?v=4 800w, assets/img/contestweek-l.avif?v=4 1055w" sizes="(min-width: 900px) 70vw, 92vw"><img src="assets/img/contestweek-s.webp?v=4" srcset="assets/img/contestweek-s.webp?v=4 800w, assets/img/contestweek-l.webp?v=4 1055w" sizes="(min-width: 900px) 70vw, 92vw" width="1055" height="590" loading="lazy" decoding="async" alt="This week's contests: route choice game, race and run it yourself in forest and sprint"></picture></figure>
+    <figure class="ct-week shot reveal"><picture><source type="image/avif" srcset="assets/img/contestweek-s.avif?v=4 800w, assets/img/contestweek-l.avif?v=4 1055w" sizes="(min-width: 900px) 70vw, 92vw"><img src="assets/img/contestweek-s.webp?v=4" srcset="assets/img/contestweek-s.webp?v=4 800w, assets/img/contestweek-l.webp?v=4 1055w" sizes="(min-width: 900px) 70vw, 92vw" width="1055" height="590" loading="lazy" decoding="async" alt="Veckans tävlingar: vägvalsspelet, lopp och spring själv i skog och sprint" data-alt-en="This week's contests: route choice game, race and run it yourself in forest and sprint"></picture></figure>
   </div>
   <div class="ct-extra">
   <div class="wrap duo-in">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/ranking-s.avif?v=4 800w, assets/img/ranking-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/ranking-s.webp?v=4" srcset="assets/img/ranking-s.webp?v=4 800w, assets/img/ranking-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="902" loading="lazy" decoding="async" alt="World ranking table"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/ranking-s.avif?v=4 800w, assets/img/ranking-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/ranking-s.webp?v=4" srcset="assets/img/ranking-s.webp?v=4 800w, assets/img/ranking-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="902" loading="lazy" decoding="async" alt="Tabellen för världsrankingen" data-alt-en="World ranking table"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Världsrankingen</span><span data-l="en">World ranking</span></p>
       <h2><span data-l="sv">Vem är bäst just nu?</span><span data-l="en">Who is best right now?</span></h2>
@@ -356,11 +360,11 @@
     </div>
   </div>
   <div class="wrap duo-in flip">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/menu-s.avif?v=4 800w, assets/img/menu-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/menu-s.webp?v=4" srcset="assets/img/menu-s.webp?v=4 800w, assets/img/menu-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="901" loading="lazy" decoding="async" alt="The main menu with the Monday relay card"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/menu-s.avif?v=4 800w, assets/img/menu-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/menu-s.webp?v=4" srcset="assets/img/menu-s.webp?v=4 800w, assets/img/menu-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="901" loading="lazy" decoding="async" alt="Huvudmenyn med kortet för måndagsstafetten" data-alt-en="The main menu with the Monday relay card"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Måndagsstafetten</span><span data-l="en">Monday relay</span></p>
       <h2><span data-l="sv">Måndagar 21.00</span><span data-l="en">Mondays at 9 pm</span></h2>
-      <p><span data-l="sv">Varje måndag klockan 21.00 svensk tid går en stor stafett i en lobby som spelet öppnar själv fem minuter innan. Ingen behöver vara värd: rösta på en av tre stafetter som spelare har byggt, välj löpare och kör.</span><span data-l="en">Every Monday at 21:00 Swedish time there is a big relay in a lobby the game opens by itself five minutes before. Nobody has to host: vote for one of three relays built by players, pick your runners and go.</span></p>
+      <p><span data-l="sv">Varje måndag klockan 21.00 svensk tid går en stor stafett i en lobby som spelet öppnar själv fem minuter innan. Rösta på en av tre stafetter som spelare har byggt, välj löpare och kör.</span><span data-l="en">Every Monday at 21:00 Swedish time there is a big relay in a lobby the game opens by itself five minutes before. Vote for one of three relays built by players, pick your runners and go.</span></p>
       <p><span data-l="sv">Varje sträcka får en klass, och saknar du en löpare i den klassen får du låna en. Pengarna för speltiden är tredubbla.</span><span data-l="en">Every leg gets a class, and if you have no runner of that class you borrow one. The money for time played is tripled.</span></p>
     </div>
   </div>
@@ -383,22 +387,22 @@
     <div class="tv-screen reveal">
       <div class="tv-frame">
         <span class="live"><i></i>LIVE</span>
-        <picture><source type="image/avif" srcset="assets/img/tvrunner-s.avif?v=4 800w, assets/img/tvrunner-l.avif?v=4 1262w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/tvrunner-s.webp?v=4" srcset="assets/img/tvrunner-s.webp?v=4 800w, assets/img/tvrunner-l.webp?v=4 1262w" sizes="(min-width: 900px) 52vw, 92vw" width="1262" height="930" loading="lazy" decoding="async" alt="A runner punching at a control in the 3D forest, live on TV"></picture>
+        <picture><source type="image/avif" srcset="assets/img/tvrunner-s.avif?v=4 800w, assets/img/tvrunner-l.avif?v=4 1262w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/tvrunner-s.webp?v=4" srcset="assets/img/tvrunner-s.webp?v=4 800w, assets/img/tvrunner-l.webp?v=4 1262w" sizes="(min-width: 900px) 52vw, 92vw" width="1262" height="930" loading="lazy" decoding="async" alt="En orienterare stämplar vid en kontroll i 3D-skogen, direkt i TV" data-alt-en="A runner punching at a control in the 3D forest, live on TV"></picture>
       </div>
     </div>
   </div>
   <div class="wrap tv-strip">
-    <figure class="reveal"><img src="assets/img/tvred-s.webp?v=4" width="800" height="419" loading="lazy" decoding="async" alt="A runner arriving at a control"><figcaption><span data-l="sv">På väg in</span><span data-l="en">Coming in</span></figcaption></figure>
-    <figure class="reveal"><img src="assets/img/tvblue-s.webp?v=4" width="800" height="419" loading="lazy" decoding="async" alt="A runner close to the control flag"><figcaption><span data-l="sv">Vid skärmen</span><span data-l="en">At the flag</span></figcaption></figure>
-    <figure class="reveal"><img src="assets/img/tvrock-s.webp?v=4" width="800" height="421" loading="lazy" decoding="async" alt="A runner punching by a mossy boulder"><figcaption><span data-l="sv">Kontrollen vid stenen</span><span data-l="en">The control by the boulder</span></figcaption></figure>
-    <figure class="reveal"><img src="assets/img/tvfinish-s.webp?v=4" width="800" height="471" loading="lazy" decoding="async" alt="A runner at the finish control on TV"><figcaption><span data-l="sv">Växlingen</span><span data-l="en">The changeover</span></figcaption></figure>
+    <figure class="reveal"><img src="assets/img/tvred-s.webp?v=4" width="800" height="419" loading="lazy" decoding="async" alt="En orienterare på väg in till en kontroll" data-alt-en="A runner arriving at a control"><figcaption><span data-l="sv">På väg in</span><span data-l="en">Coming in</span></figcaption></figure>
+    <figure class="reveal"><img src="assets/img/tvblue-s.webp?v=4" width="800" height="419" loading="lazy" decoding="async" alt="En orienterare precis vid kontrollskärmen" data-alt-en="A runner close to the control flag"><figcaption><span data-l="sv">Vid skärmen</span><span data-l="en">At the flag</span></figcaption></figure>
+    <figure class="reveal"><img src="assets/img/tvrock-s.webp?v=4" width="800" height="421" loading="lazy" decoding="async" alt="En orienterare stämplar vid ett mossigt stenblock" data-alt-en="A runner punching by a mossy boulder"><figcaption><span data-l="sv">Kontrollen vid stenen</span><span data-l="en">The control by the boulder</span></figcaption></figure>
+    <figure class="reveal"><img src="assets/img/tvfinish-s.webp?v=4" width="800" height="471" loading="lazy" decoding="async" alt="En orienterare vid sista kontrollen i TV" data-alt-en="A runner at the finish control on TV"><figcaption><span data-l="sv">Växlingen</span><span data-l="en">The changeover</span></figcaption></figure>
   </div>
 </section>
 
 <!-- ============ PLAY TOGETHER ============ -->
 <section class="duo topo">
   <div class="wrap duo-in flip live-in">
-    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/live-s.avif?v=4 800w, assets/img/live-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/live-s.webp?v=4" srcset="assets/img/live-s.webp?v=4 800w, assets/img/live-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="860" loading="lazy" decoding="async" alt="Watching live: GPS on the map next to the runner view in 3D"></picture></figure>
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/live-s.avif?v=4 800w, assets/img/live-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/live-s.webp?v=4" srcset="assets/img/live-s.webp?v=4 800w, assets/img/live-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="860" loading="lazy" decoding="async" alt="Live: GPS på kartan bredvid löparens vy i 3D" data-alt-en="Watching live: GPS on the map next to the runner view in 3D"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Följ loppet live</span><span data-l="en">Watch it live</span></p>
       <h2><span data-l="sv">GPS på kartan, kamera i skogen</span><span data-l="en">GPS on the map, camera in the forest</span></h2>
@@ -407,7 +411,7 @@
   </div>
   <div class="wrap duo-in">
     <figure class="duo-pic shot reveal">
-      <picture><source type="image/avif" srcset="assets/img/lobby-s.avif?v=4 800w, assets/img/lobby-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/lobby-s.webp?v=4" srcset="assets/img/lobby-s.webp?v=4 800w, assets/img/lobby-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="902" loading="lazy" decoding="async" alt="The multiplayer lobby"></picture>
+      <picture><source type="image/avif" srcset="assets/img/lobby-s.avif?v=4 800w, assets/img/lobby-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/lobby-s.webp?v=4" srcset="assets/img/lobby-s.webp?v=4 800w, assets/img/lobby-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="902" loading="lazy" decoding="async" alt="Lobbyn för flera spelare" data-alt-en="The multiplayer lobby"></picture>
     </figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Spela tillsammans</span><span data-l="en">Play together</span></p>
@@ -418,7 +422,7 @@
   </div>
   <div class="wrap duo-in flip">
     <figure class="duo-pic shot reveal">
-      <picture><source type="image/avif" srcset="assets/img/builder-s.avif?v=4 800w, assets/img/builder-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/builder-s.webp?v=4" srcset="assets/img/builder-s.webp?v=4 800w, assets/img/builder-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="902" loading="lazy" decoding="async" alt="The course builder with a course on the Illern map"></picture>
+      <picture><source type="image/avif" srcset="assets/img/builder-s.avif?v=4 800w, assets/img/builder-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/builder-s.webp?v=4" srcset="assets/img/builder-s.webp?v=4 800w, assets/img/builder-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="902" loading="lazy" decoding="async" alt="Banläggaren med en bana på Illernkartan" data-alt-en="The course builder with a course on the Illern map"></picture>
     </figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="sv">Banläggaren</span><span data-l="en">Course builder</span></p>
@@ -437,24 +441,25 @@
     </header>
   </div>
   <div class="rail" id="rail" tabindex="0" aria-label="Screenshots">
-    <button class="g-item" type="button" data-full="assets/img/menu-l.webp?v=4"><img src="assets/img/menu-s.webp?v=4" loading="lazy" decoding="async" alt="Main menu"><span data-l="sv">Huvudmenyn</span><span data-l="en">Main menu</span></button>
-    <button class="g-item" type="button" data-full="assets/img/lobby-l.webp?v=4"><img src="assets/img/lobby-s.webp?v=4" loading="lazy" decoding="async" alt="The lobby"><span data-l="sv">Lobbyn</span><span data-l="en">The lobby</span></button>
-    <button class="g-item" type="button" data-full="assets/img/shop-l.webp?v=4"><img src="assets/img/shop-s.webp?v=4" loading="lazy" decoding="async" alt="The pack shop"><span data-l="sv">Öppna paket</span><span data-l="en">Open packs</span></button>
-    <button class="g-item" type="button" data-full="assets/img/runners-l.webp?v=4"><img src="assets/img/runners-s.webp?v=4" loading="lazy" decoding="async" alt="My Runners"><span data-l="sv">Mina löpare</span><span data-l="en">My runners</span></button>
-    <button class="g-item" type="button" data-full="assets/img/card-l.webp?v=4"><img src="assets/img/card-s.webp?v=4" loading="lazy" decoding="async" alt="A runner card up close"><span data-l="sv">Löparkortet</span><span data-l="en">The runner card</span></button>
-    <button class="g-item" type="button" data-full="assets/img/rcforest-l.webp?v=4"><img src="assets/img/rcforest-s.webp?v=4" loading="lazy" decoding="async" alt="Route choice game in the forest"><span data-l="sv">Vägvalsspelet i skog</span><span data-l="en">Route choice game, forest</span></button>
-    <button class="g-item" type="button" data-full="assets/img/rcpanel-l.webp?v=4"><img src="assets/img/rcpanel-s.webp?v=4" loading="lazy" decoding="async" alt="Route choice game answer on a sprint map"><span data-l="sv">Vägvalsspelet i sprint</span><span data-l="en">Route choice game, sprint</span></button>
-    <button class="g-item" type="button" data-full="assets/img/maps-l.webp?v=4"><img src="assets/img/maps-s.webp?v=4" loading="lazy" decoding="async" alt="Choosing a map for an AI course"><span data-l="sv">Välj karta</span><span data-l="en">Choose a map</span></button>
-    <button class="g-item" type="button" data-full="assets/img/race-l.webp?v=4"><img src="assets/img/race-s.webp?v=4" loading="lazy" decoding="async" alt="Following the runner on the map"><span data-l="sv">Följ loppet</span><span data-l="en">Follow the race</span></button>
-    <button class="g-item" type="button" data-full="assets/img/race3-l.webp?v=4"><img src="assets/img/race3-s.webp?v=4" loading="lazy" decoding="async" alt="The runner on its drawn route"><span data-l="sv">Löparen på sitt vägval</span><span data-l="en">The runner on its route</span></button>
-    <button class="g-item" type="button" data-full="assets/img/finished-l.webp?v=4"><img src="assets/img/finished-s.webp?v=4" loading="lazy" decoding="async" alt="Results with split times and replay"><span data-l="sv">Resultat och repris</span><span data-l="en">Results and replay</span></button>
-    <button class="g-item" type="button" data-full="assets/img/reward-l.webp?v=4"><img src="assets/img/reward-s.webp?v=4" loading="lazy" decoding="async" alt="Prize money after the race"><span data-l="sv">Prispengar</span><span data-l="en">Prize money</span></button>
-    <button class="g-item" type="button" data-full="assets/img/ranking-l.webp?v=4"><img src="assets/img/ranking-s.webp?v=4" loading="lazy" decoding="async" alt="World ranking"><span data-l="sv">Världsrankingen</span><span data-l="en">World ranking</span></button>
-    <button class="g-item" type="button" data-full="assets/img/school-l.webp?v=4"><img src="assets/img/school-s.webp?v=4" loading="lazy" decoding="async" alt="A school yard in 3D"><span data-l="sv">Skolgården</span><span data-l="en">The school yard</span></button>
-    <button class="g-item" type="button" data-full="assets/img/houses-l.webp?v=4"><img src="assets/img/houses-s.webp?v=4" loading="lazy" decoding="async" alt="Brick and plaster houses in 3D"><span data-l="sv">Hus i stan</span><span data-l="en">Houses in town</span></button>
-    <button class="g-item" type="button" data-full="assets/img/tvlive-l.webp?v=4"><img src="assets/img/tvlive-s.webp?v=4" loading="lazy" decoding="async" alt="TV camera at a control"><span data-l="sv">TV-sändningen</span><span data-l="en">The TV broadcast</span></button>
-    <button class="g-item" type="button" data-full="assets/img/mapcliff-l.webp?v=4"><img src="assets/img/mapcliff-s.webp?v=4" loading="lazy" decoding="async" alt="A forest map in hand"><span data-l="sv">Kartan i 3D</span><span data-l="en">The map in 3D</span></button>
-    <button class="g-item" type="button" data-full="assets/img/crowd-l.webp?v=4"><img src="assets/img/crowd-s.webp?v=4" loading="lazy" decoding="async" alt="Spectators along a path"><span data-l="sv">Publik längs banan</span><span data-l="en">Spectators</span></button>
+    <button class="g-item" type="button" data-full="assets/img/menu-l.webp?v=4"><img src="assets/img/menu-s.webp?v=4" loading="lazy" decoding="async" alt="Huvudmenyn" data-alt-en="Main menu"><span data-l="sv">Huvudmenyn</span><span data-l="en">Main menu</span></button>
+    <button class="g-item" type="button" data-full="assets/img/lobby-l.webp?v=4"><img src="assets/img/lobby-s.webp?v=4" loading="lazy" decoding="async" alt="Lobbyn" data-alt-en="The lobby"><span data-l="sv">Lobbyn</span><span data-l="en">The lobby</span></button>
+    <button class="g-item" type="button" data-full="assets/img/shop-l.webp?v=4"><img src="assets/img/shop-s.webp?v=4" loading="lazy" decoding="async" alt="Paketbutiken" data-alt-en="The pack shop"><span data-l="sv">Öppna paket</span><span data-l="en">Open packs</span></button>
+    <button class="g-item" type="button" data-full="assets/img/runners-l.webp?v=4"><img src="assets/img/runners-s.webp?v=4" loading="lazy" decoding="async" alt="Mina löpare, herrar" data-alt-en="My Runners"><span data-l="sv">Herrlöpare</span><span data-l="en">Men runners</span></button>
+    <button class="g-item" type="button" data-full="assets/img/runnerswomen-l.webp?v=4"><img src="assets/img/runnerswomen-s.webp?v=4" loading="lazy" decoding="async" alt="Mina löpare, damer" data-alt-en="My Runners, women"><span data-l="sv">Damlöpare</span><span data-l="en">Women runners</span></button>
+    <button class="g-item" type="button" data-full="assets/img/card-l.webp?v=4"><img src="assets/img/card-s.webp?v=4" loading="lazy" decoding="async" alt="Ett löparkort i närbild" data-alt-en="A runner card up close"><span data-l="sv">Löparkortet</span><span data-l="en">The runner card</span></button>
+    <button class="g-item" type="button" data-full="assets/img/rcforest-l.webp?v=4"><img src="assets/img/rcforest-s.webp?v=4" loading="lazy" decoding="async" alt="Vägvalsspelet i skogen" data-alt-en="Route choice game in the forest"><span data-l="sv">Vägvalsspelet i skog</span><span data-l="en">Route choice game, forest</span></button>
+    <button class="g-item" type="button" data-full="assets/img/rcpanel-l.webp?v=4"><img src="assets/img/rcpanel-s.webp?v=4" loading="lazy" decoding="async" alt="Facit i vägvalsspelet på en sprintkarta" data-alt-en="Route choice game answer on a sprint map"><span data-l="sv">Vägvalsspelet i sprint</span><span data-l="en">Route choice game, sprint</span></button>
+    <button class="g-item" type="button" data-full="assets/img/maps-l.webp?v=4"><img src="assets/img/maps-s.webp?v=4" loading="lazy" decoding="async" alt="Val av karta till en AI-bana" data-alt-en="Choosing a map for an AI course"><span data-l="sv">Välj karta</span><span data-l="en">Choose a map</span></button>
+    <button class="g-item" type="button" data-full="assets/img/race-l.webp?v=4"><img src="assets/img/race-s.webp?v=4" loading="lazy" decoding="async" alt="Löparen följs på kartan" data-alt-en="Following the runner on the map"><span data-l="sv">Följ loppet</span><span data-l="en">Follow the race</span></button>
+    <button class="g-item" type="button" data-full="assets/img/race3-l.webp?v=4"><img src="assets/img/race3-s.webp?v=4" loading="lazy" decoding="async" alt="Löparen på sitt ritade vägval" data-alt-en="The runner on its drawn route"><span data-l="sv">Löparen på sitt vägval</span><span data-l="en">The runner on its route</span></button>
+    <button class="g-item" type="button" data-full="assets/img/finished-l.webp?v=4"><img src="assets/img/finished-s.webp?v=4" loading="lazy" decoding="async" alt="Resultat med mellantider och repris" data-alt-en="Results with split times and replay"><span data-l="sv">Resultat och repris</span><span data-l="en">Results and replay</span></button>
+    <button class="g-item" type="button" data-full="assets/img/reward-l.webp?v=4"><img src="assets/img/reward-s.webp?v=4" loading="lazy" decoding="async" alt="Prispengar efter loppet" data-alt-en="Prize money after the race"><span data-l="sv">Prispengar</span><span data-l="en">Prize money</span></button>
+    <button class="g-item" type="button" data-full="assets/img/ranking-l.webp?v=4"><img src="assets/img/ranking-s.webp?v=4" loading="lazy" decoding="async" alt="Världsrankingen" data-alt-en="World ranking"><span data-l="sv">Världsrankingen</span><span data-l="en">World ranking</span></button>
+    <button class="g-item" type="button" data-full="assets/img/school-l.webp?v=4"><img src="assets/img/school-s.webp?v=4" loading="lazy" decoding="async" alt="En skolgård i 3D" data-alt-en="A school yard in 3D"><span data-l="sv">Skolgården</span><span data-l="en">The school yard</span></button>
+    <button class="g-item" type="button" data-full="assets/img/houses-l.webp?v=4"><img src="assets/img/houses-s.webp?v=4" loading="lazy" decoding="async" alt="Tegelhus och putsade hus i 3D" data-alt-en="Brick and plaster houses in 3D"><span data-l="sv">Hus i stan</span><span data-l="en">Houses in town</span></button>
+    <button class="g-item" type="button" data-full="assets/img/tvlive-l.webp?v=4"><img src="assets/img/tvlive-s.webp?v=4" loading="lazy" decoding="async" alt="TV-kamera vid en kontroll" data-alt-en="TV camera at a control"><span data-l="sv">TV-sändningen</span><span data-l="en">The TV broadcast</span></button>
+    <button class="g-item" type="button" data-full="assets/img/mapcliff-l.webp?v=4"><img src="assets/img/mapcliff-s.webp?v=4" loading="lazy" decoding="async" alt="En skogskarta i handen" data-alt-en="A forest map in hand"><span data-l="sv">Kartan i 3D</span><span data-l="en">The map in 3D</span></button>
+    <button class="g-item" type="button" data-full="assets/img/crowd-l.webp?v=4"><img src="assets/img/crowd-s.webp?v=4" loading="lazy" decoding="async" alt="Publik längs en stig" data-alt-en="Spectators along a path"><span data-l="sv">Publik längs banan</span><span data-l="en">Spectators</span></button>
   </div>
   <div class="wrap rail-nav">
     <button type="button" class="round" id="railPrev" aria-label="Föregående / Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -524,7 +529,7 @@
       <details class="reveal"><summary><span data-l="sv">Hur uppdaterar jag?</span><span data-l="en">How do I update?</span></summary>
         <p><span data-l="sv">Det sker av sig självt. När du startar spelet kollar det om det finns en ny version, laddar ner den och startar om. Vill du spela direkt trycker du <b>Later</b>. Dina sparade löpare och pengar ligger kvar på datorn.</span><span data-l="en">It happens by itself. When you start the game it checks for a new version, downloads it and restarts. To play right away, press <b>Later</b>. Your saved runners and money stay on your computer.</span></p></details>
       <details class="reveal"><summary><span data-l="sv">Är löparna riktiga?</span><span data-l="en">Are the runners real?</span></summary>
-        <p><span data-l="sv">Ja. Korten bygger på riktiga resultat från elittävlingar, och betygen räknas om när nya tävlingar läggs in. Korten här på sidan är bara exempel.</span><span data-l="en">Yes. The cards are based on real results from elite races, and ratings are recalculated as new races are added. The cards on this page are just examples.</span></p></details>
+        <p><span data-l="sv">Ja. Korten bygger på riktiga resultat från elittävlingar, och betygen räknas om när nya tävlingar läggs in.</span><span data-l="en">Yes. The cards are based on real results from elite races, and ratings are recalculated as new races are added.</span></p></details>
       <details class="reveal"><summary><span data-l="sv">Kan jag spela på Mac eller Linux?</span><span data-l="en">Can I play on a Mac or on Linux?</span></summary>
         <p><span data-l="sv">Ja. Välj <b>Mac</b> eller <b>Linux</b> under Ladda ner. Du kan spela mot vänner på Windows som vanligt.</span><span data-l="en">Yes. Pick <b>Mac</b> or <b>Linux</b> under Download. You can play against friends on Windows as usual.</span></p></details>
       <details class="reveal"><summary><span data-l="sv">Macen säger att O-Manager "är skadat" eller inte kan öppnas. Vad gör jag?</span><span data-l="en">My Mac says O-Manager "is damaged" or cannot be opened. What now?</span></summary>

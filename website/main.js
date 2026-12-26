@@ -7,10 +7,19 @@
   var lang = function () { return doc.lang === "en" ? "en" : "sv"; };
 
   /* ---------- Language toggle ---------- */
+  // Picture descriptions (for screen readers) follow the language: Swedish in the page, English in data-alt-en
+  function alts() {
+    Array.prototype.forEach.call(document.querySelectorAll("img[data-alt-en]"), function (im) {
+      if (!im.hasAttribute("data-alt-sv")) im.setAttribute("data-alt-sv", im.alt);
+      im.alt = im.getAttribute(lang() === "en" ? "data-alt-en" : "data-alt-sv");
+    });
+  }
+  alts();
   $("lang").addEventListener("click", function () {
     var next = lang() === "sv" ? "en" : "sv";
     doc.lang = next;
     try { localStorage.setItem("om-lang", next); } catch (e) {}
+    alts();
     renderNews();
     renderDownload();
     requestAnimationFrame(layoutCourse);
@@ -386,7 +395,7 @@
     Array.prototype.slice.call(track.children).forEach(function (f) {
       var c = f.cloneNode(true);
       c.setAttribute("aria-hidden", "true");
-      var im = c.querySelector("img"); im.removeAttribute("tabindex"); im.removeAttribute("role"); im.alt = "";
+      var im = c.querySelector("img"); im.removeAttribute("tabindex"); im.removeAttribute("role"); im.alt = ""; im.removeAttribute("data-alt-en");
       c.addEventListener("click", function () { f.click(); });
       track.appendChild(c);
     });

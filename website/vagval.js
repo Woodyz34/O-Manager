@@ -38,7 +38,7 @@
     times.hidden = picked === null;
     verdict.textContent = "";
     verdict.className = "quiz-verdict";
-    if (picked === null) return;
+    if (picked === null) { times.innerHTML = ""; return; }   // no times or lengths left from the last leg
     times.innerHTML = leg.routes.map(function (r, k) {
       return '<li' + (r[0] === picked ? ' class="mine"' : "") + '><i style="background:' + COL[r[0]][1] + '"></i><span>' + COL[r[0]][i] + " <small>" + r[1] + " m</small></span><b>" + (k === 0 ? leg.best : "+" + r[2] + " s") + "</b></li>";
     }).join("");
