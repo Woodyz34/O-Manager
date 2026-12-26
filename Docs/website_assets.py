@@ -133,7 +133,7 @@ ico.resize((128, 128), Image.LANCZOS).save(f"{OUT}/logo.webp", quality=90)
 # Social share picture 1200x630
 share = Image.open(os.path.join(SRC, N + "3d-skog-back.png")).convert("RGB")
 w, h = share.size
-share = share.crop((0, 0, w, int(h*0.93)))
+share = share.crop((int(w*0.06), int(h*0.09), int(w*0.94), int(h*0.93)))   # no game clock at the top
 w, h = share.size
 cw = min(w, int(h*1200/630)); ch = int(cw*630/1200)
 share.crop(((w-cw)//2, (h-ch)//2, (w+cw)//2, (h+ch)//2)).resize((1200, 630), Image.LANCZOS).save("website/assets/share.jpg", quality=82)
