@@ -15,7 +15,7 @@ Do not use `shoes06`: it shows a real brand's logo.
 
 - `People.bytes`: a man, a woman and a child in pieces (head, hands, clothes, hair, shoes ...), each at three levels of
   detail, with the shapes that make faces and bodies differ. Read by `TvPeopleData.cs`, put together by `TvHuman.cs`.
-- `PeopleAtlas.png`, `PeopleRelief.png`: the pictures and the relief, drawn by `TvPeople.shader`. A picture's colour is a
+- `PeopleAtlas.png`, `PeopleRelief.png`, `PeopleHair.png` (strands drawn along the hair, their relief, and where there is hair): the pictures and the relief, drawn by `TvPeople.shader`. A picture's colour is a
   ratio to the person's own colour, so one picture serves every skin, hair and club colour.
 - The hands are a loose fist; the shape `open` opens them (people who clap and wave).
 - How the town's people move (clapping, waving, filming ...) is in `TvPeople.cs` (`Move`); near the runner they are bodies
@@ -23,8 +23,10 @@ Do not use `shoes06`: it shows a real brand's logo.
 
 ## Faces (both the 3D people and the portraits)
 
-- `faces.py`: gives a head the measures of real people. Each measure (length of the face, width of jaw and chin, distance
-  between the eyes, nose, mouth ...) is a share of the width over the cheek bones, with the spread people have.
+- The faces stay near the people MakeHuman was measured on. `faces.py` can give a head any measures, but turned that far
+  the heads became eggs with staring eyes (Anders, 2026-12-23), so neither the portraits nor the 3D people use it now.
+- The hairline of the portraits (`styles.py`, `hairline`) is a round arch that comes down past the end of the brow at the
+  temples; a high, straight one makes any hair look like a wig.
 - `iris.py`: paints the eyes: a calm iris, a clear black pupil, whites that are not white.
 
 ## Portraits (Assets/Resources/Basbilder)

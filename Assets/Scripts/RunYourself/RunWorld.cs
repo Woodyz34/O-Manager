@@ -31,7 +31,7 @@ public class RunWorld : MonoBehaviour
     public const float PieceSize = 64f;
     const int Half = 32;
     // The 3D world lies far below the 2D map of the competition scene, so neither camera sees the other's things
-    public static readonly Vector3 Origin = new Vector3(0f, -6000f, 0f);
+    public static readonly Vector3 Origin = new Vector3(0f, -2000f, 0f);
     static readonly Color Sky = new Color32(0xc7, 0xd6, 0xda, 255);
 
     public RunTerrain terrain;
@@ -66,9 +66,11 @@ public class RunWorld : MonoBehaviour
         public GameObject root;
         public readonly List<Renderer> near = new List<Renderer>(), far = new List<Renderer>();
         public readonly List<Mesh> meshes = new List<Mesh>();
+        public readonly List<Renderer> casters = new List<Renderer>();      // what throws a shadow into the standing map (RunShade)
         public TvWorld world;
         public float[] solids;              // x, z, r for each, in metres from Origin
-        public float[] walls;               // ax, az, bx, bz for each house wall, in metres from Origin
+        public float[] walls;               // the houses' walls and everything built like a wall (TakeWalls), in metres from Origin
+        public float wallMinX, wallMinZ, wallMaxX, wallMaxZ;    // the box they lie in
         public List<int> flags;             // which flags stand in it, in the order given to the builder
         public bool ready, building, gone;
         public int failures;                // builds that went wrong; after MaxFailures the piece is left as it is
@@ -80,6 +82,7 @@ public class RunWorld : MonoBehaviour
         public Piece[] quads;
         public Piece parent;
         public RunTufts.Set tuftSet;        // the undergrowth's plants as copies (RunTufts), with the detail
+        public RunCover.Set coverSet;       // the green areas' young trees, near and far (RunCover), with the base
         public RunThings.Set thingSet;      // a town's street things as copies (RunThings), with the base
         public Vector3[] lamps;             // a town's street lamps: where each one's glass hangs (in this object's space)
         public float dist;
@@ -117,6 +120,7 @@ public class RunWorld : MonoBehaviour
         public RunTrees.Set treeSet;
         public RunTufts.Set tuftSet;
         public RunThings.Set thingSet;
+        public RunCover.Set coverSet;
         public int made;            // how many of arrays have their mesh made (HandOver, one at a time)
     }
 
@@ -135,7 +139,7 @@ public class RunWorld : MonoBehaviour
     // pieces far away can wait and come slowly, a little now and then) ----
     List<CoursePoint> courseLine = new List<CoursePoint>();   // the start, the controls and the finish
     const float CourseCorridor = 90f;    // a piece this close to a leg counts as on the course
-    const float FarCalm = 0.35f;         // seconds between two far pieces started while running
+    const float FarCalm = 0.35f;         // seconds between two far pieces started while running (fewer with a longer view: more pieces come into it)
     float lastFarStart = -10f;
 
     float CourseDistance(Piece p)
@@ -394,6 +398,7 @@ public class RunWorld : MonoBehaviour
         TvWorldView.SharpBark(atlasMaterial, quality >= 2);
         atlasMaterial.SetFloat("_BumpFar", look.reliefFar);
         groundMaterial.SetFloat("_ReliefFar", look.reliefFar);
+        groundMaterial.SetFloat("_Lawn", data.town != null ? 1f : 0f);
         surfaceGrain = atlasMaterial.GetFloat("_Surface");
         if (quality == 0) atlasMaterial.SetFloat("_Surface", 0f);
         if (data.town != null)
@@ -407,7 +412,7 @@ public class RunWorld : MonoBehaviour
             // Pavements along the houses, kerbs, patches, manholes; setts in the old town (2026-12-22)
             TvWorldView.TownPaving(pavedMaterial, cobbles);
             people = gameObject.AddComponent<RunPeople>();
-            people.Init(look.shadows > 0);
+            people.Init(look.shadows > 0, ExtraModes.Snow);
         }
         else
         {
@@ -423,7 +428,7 @@ public class RunWorld : MonoBehaviour
                 TvWorldView.TownPaving(pavedMaterial, false);
                 pavedMaterial.SetFloat("_Paving", 1.25f);
                 people = gameObject.AddComponent<RunPeople>();
-                people.Init(look.shadows > 0);
+                people.Init(look.shadows > 0, ExtraModes.Snow);
             }
         }
         // The houses' own shader, in towns and for the cottages of the forest (2026-12-23); no relief and no rooms behind the
@@ -433,14 +438,7 @@ public class RunWorld : MonoBehaviour
         waterMaterial = TvWorldView.NewWaterMaterial();
         waterMaterial.SetFloat("_Fine", quality == 0 ? 0f : 1f);
         townMaterial.SetFloat("_BumpFar", look.reliefFar);
-        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial })
-        {
-            if (m == null) continue;
-            // The fog thickens towards the view distance, where the world ends
-            m.SetFloat("_FogStart", look.view * 0.3f);
-            m.SetFloat("_FogEnd", look.view * 0.96f);
-        }
-        if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
+        SetFogs();
         // Snow (2026-12-17): the ground white, the streets with thinner snow trodden in (TvVertexLit _Snow)
         if (ExtraModes.Snow)
         {
@@ -473,7 +471,6 @@ public class RunWorld : MonoBehaviour
         savedProjection = QualitySettings.shadowProjection;
         QualitySettings.shadowDistance = ShadowReach;
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        SunShadowMap(sun, look.shadows >= 2);
         QualitySettings.shadowProjection = ShadowProjection.StableFit;
         if (night)
         {
@@ -485,10 +482,123 @@ public class RunWorld : MonoBehaviour
         savedMipLimit = QualitySettings.globalTextureMipmapLimit;
         if (quality <= (int)RunSettings.Quality.Low) QualitySettings.globalTextureMipmapLimit = Math.Max(1, savedMipLimit);
 
+        MakeShade();
         MakeTrees();
         savedAniso = QualitySettings.anisotropicFiltering;
         anisoSaved = true;
+        SlantedTextures();
+    }
+
+    // Forced on, every texture got 9 to 16 looks for each dot, leaves and needles too, the dearest thing there is for graphics
+    // built into the processor; 4 look the same here (2026-12-23)
+    void SlantedTextures()
+    {
         QualitySettings.anisotropicFiltering = look.aniso;
+        Texture.SetGlobalAnisotropicFilteringLimits(look.anisoMost, look.anisoMost);
+    }
+
+    // The sun's shadow map with a quarter of the dots, while the graphics card is behind (RunSmooth)
+    bool plainShadows;
+    public bool PlainShadows
+    {
+        get => plainShadows;
+        set
+        {
+            if (plainShadows == value) return;
+            plainShadows = value;
+            SunShadowMap(sun, shade == null && look.shadows >= 2 && !plainShadows);
+        }
+    }
+
+    // ---- The shadows of what stands still (RunShade, 2026-12-23) ----
+    // Null at night (the moon throws none, the headlamps' are Unity's own), on Low, and on a computer that can't: then every
+    // shadow is Unity's own, drawn anew for each picture.
+    RunShade shade;
+    public bool StandingShade => shade != null;
+
+    void MakeShade()
+    {
+        if (night || look.shadows == 0)
+        {
+            shade?.Destroy();
+            shade = null;
+        }
+        else
+        {
+            shade ??= RunShade.Create(atlasMaterial, townMaterial, sun);
+            shade?.SetUp(look.shadowDistance, look.shadows >= 2 ? 4096 : 2048);
+        }
+        // Unity's own map then holds only the people, and those only close by
+        SunShadowMap(sun, shade == null && look.shadows >= 2 && !plainShadows);
+        QualitySettings.shadowDistance = ShadowReach;
+        if (people != null) people.Throwing = shade != null;
+    }
+
+    RunFoot foot;       // the ground darker close to what stands on it
+
+    void DrawFoot()
+    {
+        if (foot == null) foot = new RunFoot();
+        foot.Step(ToScene(anchorE, anchorN, 0f));
+        var at = new Vector2((float)(playerE - anchorE), (float)(playerN - anchorN));
+        long what = 17;
+        foreach (Piece p in pieces.Values)
+            if (p.ready && p.dist < TvFoot.Half + 6f) what = what * 31 + p.ix * 7919L + p.iz;
+        if (!foot.Wants(at, what)) return;
+        var solids = new List<float[]>();
+        var walls = new List<float[]>();
+        foreach (Piece p in pieces.Values)
+        {
+            if (!p.ready || p.dist >= TvFoot.Half + 6f) continue;
+            if (p.solids != null) solids.Add(p.solids);
+            if (p.walls != null) walls.Add(p.walls);
+        }
+        foot.Begin(at, what, solids, walls, WallSize);
+    }
+
+    // A new map when the runner has come some way or something else stands there now, a part of it in each frame
+    void DrawShade()
+    {
+        if (shade == null || trees == null || (Loading && !rebuilding)) return;
+        Vector3 at = viewCamera != null ? viewCamera.transform.position : ToScene(playerE, playerN, HillY(playerE, playerN) + 1.7f);
+        float reach = shade.Reach * 1.5f + 40f;
+        long what = 17;
+        foreach (Piece p in pieces.Values)
+        {
+            if (!p.ready || p.dist > reach) continue;
+            what = what * 31 + p.ix * 7919L + p.iz;
+            foreach (Renderer r in p.casters) if (r != null && r.enabled) what = what * 31 + r.GetInstanceID();
+        }
+        if (shade.Wants(at, what))
+        {
+            shade.Begin(at, what);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            trees.ClearShade();
+            things?.ClearShade();
+            foreach (Piece p in pieces.Values)
+            {
+                if (!p.ready || p.dist > reach) continue;
+                if (p.treeSet != null) trees.Shade(p.treeSet, shade, at, toWorld, moved);
+                if (p.thingSet != null && things != null) things.Shade(p.thingSet, shade, toWorld, moved);
+                if (p.coverSet != null && cover != null && quality >= (int)RunSettings.Quality.High) cover.Shade(p.coverSet, shade, at, toWorld, moved);
+                p.casters.RemoveAll(r => r == null);
+                foreach (Renderer r in p.casters)
+                {
+                    if (!r.enabled) continue;
+                    Bounds b = r.bounds;
+                    if (!shade.Holds(b.center, b.extents.magnitude)) continue;
+                    var filter = r.GetComponent<MeshFilter>();
+                    if (filter == null) continue;
+                    Material m = r.sharedMaterial;
+                    shade.One(filter.sharedMesh, r.transform.localToWorldMatrix, m == townMaterial ? 2 : m == atlasMaterial ? 1 : 0);
+                }
+            }
+            trees.GiveShade(shade);
+            things?.GiveShade(shade);
+            cover?.GiveShade(shade);
+        }
+        shade.Step(false);
     }
 
     float surfaceGrain = 1f;
@@ -498,47 +608,63 @@ public class RunWorld : MonoBehaviour
         // The trees as copies of a few (null: this computer can't, the pieces make tree meshes)
         trees?.Destroy();
         trees = RunTrees.Create(quality, atlasMaterial, look.shadows > 0, sun);
+        if (trees != null) trees.standing = shade != null;
+        else if (shade != null)
+        {
+            // (trees that are not copies throw their shadows Unity's way)
+            shade.Destroy();
+            shade = null;
+            SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
+            QualitySettings.shadowDistance = ShadowReach;
+        }
         tufts?.Destroy();
         tufts = RunTufts.Create(quality, atlasMaterial);
+        cover?.Destroy();
+        cover = RunCover.Create(quality, atlasMaterial);
         things?.Destroy();
         things = data.town != null || data.suburbs != null ? RunThings.Create(atlasMaterial, look.shadows > 0) : null;
+        if (things != null) things.standing = shade != null;
         if (trees != null)
         {
-            // The finest trees only right round the runner; shadows only as far as they are drawn (RunTrees)
-            // 2026-11-26: the finest trees to 20 m on Ultra, 15 m on High (Anders: Ultra need not have full detail at 20 m) (on Low and Medium the trees are one level
-            // out to the near distance anyway); the trees' shadows only to 50 m (70 on Ultra)
-            trees.shadowReach = Mathf.Min(look.shadowDistance + 4f, quality >= (int)RunSettings.Quality.Ultra ? 70f : 50f);
-            // The changes between the levels are gradual over a stretch: longest on Ultra (2026-11-26, Anders: start
-            // a little earlier and take a longer stretch)
-            trees.fullBand = quality >= (int)RunSettings.Quality.Ultra ? 14f : 10f;
-            trees.nearBand = quality >= (int)RunSettings.Quality.Ultra ? 35f : quality >= (int)RunSettings.Quality.High ? 25f : quality >= 1 ? 15f : 10f;
-            trees.fullReach = quality >= (int)RunSettings.Quality.Ultra ? 24f : quality >= (int)RunSettings.Quality.High ? 18f
-                : Mathf.Min(look.near, look.shadows > 0 ? trees.shadowReach : look.near);
-            // The plainer trees out to 70 m on High, 100 on Ultra (2026-12-23: were 96 and 130; pictures of both compared, no
-            // difference to be seen since each tree is the same one at every level), the plainest where a tree is some
-            // hundred dots high
-            trees.nearReach = Mathf.Min(look.near, quality >= (int)RunSettings.Quality.Ultra ? 100f : 70f);
-            if (quality > (int)RunSettings.Quality.Low)
-                trees.distantReach = quality >= (int)RunSettings.Quality.Ultra ? 180f : quality >= (int)RunSettings.Quality.High ? 130f : 110f;
-            // On Low the full trees reach 20 m past the near distance, so the change to the plain far shapes (which lack
-            // the side sprays and thin branches) comes where the fog has begun, not right in front of the runner
-            // (2026-11-26, Anders: on Low some branches were half see-through at first and then came)
-            if (quality <= (int)RunSettings.Quality.Low)
-            {
-                trees.nearReach = look.near + 20f;
-                trees.nearBand = 15f;
-            }
-            // Fewer far trees further out (2026-11-26, Anders: 8 000-10 000 far trees on Ultra): all of them up to
-            // 40 % of the view, a third of them at 90 %, each fading out on its share of the pixels
-            trees.farThinStart = Mathf.Max(look.near + 30f, look.view * 0.4f);
-            trees.farThinEnd = Mathf.Max(trees.farThinStart + 20f, look.view * 0.9f);
-            trees.farThinShare = 0.33f;
-        }
-        if (trees != null)
-        {
-            trees.SetFog(look.view * 0.3f, look.view * 0.96f);
+            ReachTrees();
             Debug.Log("RunWorld: trees drawn as copies" + (trees.HasImpostors ? ", pictures beyond " + FarTreesReach.ToString("0") + " m" : " (no pictures)"));
         }
+    }
+
+    // How far each level of the trees goes, by the graphics level and the view distance
+    void ReachTrees()
+    {
+        // The finest trees only right round the runner; shadows only as far as they are drawn (RunTrees)
+        // 2026-11-26: the finest trees to 20 m on Ultra, 15 m on High (Anders: Ultra need not have full detail at 20 m) (on Low and Medium the trees are one level
+        // out to the near distance anyway); the trees' shadows only to 50 m (70 on Ultra)
+        trees.shadowReach = Mathf.Min(look.shadowDistance + 4f, quality >= (int)RunSettings.Quality.Ultra ? 70f : 50f);
+        // The changes between the levels are gradual over a stretch: longest on Ultra (2026-11-26, Anders: start
+        // a little earlier and take a longer stretch)
+        trees.fullBand = quality >= (int)RunSettings.Quality.Ultra ? 14f : 10f;
+        trees.nearBand = quality >= (int)RunSettings.Quality.Ultra ? 35f : quality >= (int)RunSettings.Quality.High ? 25f : quality >= 1 ? 15f : 10f;
+        trees.fullReach = quality >= (int)RunSettings.Quality.Ultra ? 24f : quality >= (int)RunSettings.Quality.High ? 18f
+            : Mathf.Min(look.near, look.shadows > 0 ? trees.shadowReach : look.near);
+        // The plainer trees out to 70 m on High, 100 on Ultra (2026-12-23: were 96 and 130; pictures of both compared, no
+        // difference to be seen since each tree is the same one at every level), the plainest where a tree is some
+        // hundred dots high
+        trees.nearReach = Mathf.Min(look.near, quality >= (int)RunSettings.Quality.Ultra ? 100f : 70f);
+        trees.distantReach = quality >= (int)RunSettings.Quality.Ultra ? 180f : quality >= (int)RunSettings.Quality.High ? 130f : 110f;
+        // On Low the full trees reach 20 m past the near distance, so the change to the plain far shapes (which lack
+        // the side sprays and thin branches) comes where the fog has begun, not right in front of the runner
+        // (2026-11-26, Anders: on Low some branches were half see-through at first and then came)
+        if (quality <= (int)RunSettings.Quality.Low)
+        {
+            trees.nearReach = look.near + 20f;
+            trees.nearBand = 15f;
+        }
+        // Fewer far trees further out (2026-11-26, Anders: 8 000-10 000 far trees on Ultra): all of them up to
+        // 40 % of the view, a third of them at 90 %, each fading out on its share of the pixels
+        // (2026-12-23: as many on every graphics level, and none taken away within 130 m: on Low they thinned out from 60 m,
+        // which let a control be seen through the forest earlier than on High)
+        trees.farThinStart = Mathf.Max(130f, look.view * 0.4f);
+        trees.farThinEnd = Mathf.Max(trees.farThinStart + 60f, look.view * 0.9f);
+        trees.farThinShare = 0.33f;
+        trees.SetFog(look.view * 0.3f, look.view * 0.96f);
     }
 
     // ---- A new graphics level in the middle of a race (2026-11-26, Anders: changing it did nothing until the next
@@ -562,13 +688,7 @@ public class RunWorld : MonoBehaviour
         atlasMaterial.SetFloat("_Surface", quality == 0 ? 0f : surfaceGrain);
         if (townMaterial != null) townMaterial.SetFloat("_BumpFar", look.reliefFar);
         if (waterMaterial != null) waterMaterial.SetFloat("_Fine", quality == 0 ? 0f : 1f);
-        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial })
-        {
-            if (m == null) continue;
-            m.SetFloat("_FogStart", look.view * 0.3f);
-            m.SetFloat("_FogEnd", look.view * 0.96f);
-        }
-        if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
+        SetFogs();
         if (sun != null) sun.shadows = SunShadows;
         QualitySettings.shadowDistance = ShadowReach;
         if (night)
@@ -577,10 +697,10 @@ public class RunWorld : MonoBehaviour
             foreach (Light l in lampLights) if (l != null) SetUpLamp(l);
         }
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
-        SunShadowMap(sun, look.shadows >= 2);
+        MakeShade();
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
-        QualitySettings.anisotropicFiltering = look.aniso;
-        if (people != null) people.Init(look.shadows > 0);
+        SlantedTextures();
+        if (people != null) people.Init(look.shadows > 0, ExtraModes.Snow);
         if (viewCamera != null)
         {
             viewCamera.farClipPlane = look.view + 20f;
@@ -596,6 +716,31 @@ public class RunWorld : MonoBehaviour
         Debug.Log("RunWorld: graphics changed to " + RunSettings.QualityName((RunSettings.Quality)quality) + " during the race");
     }
 
+    // Only the view distance changed: the pieces that are there stay, the fog and what is thinned out far off go by the
+    // new one, and Plan builds the pieces further out or drops them
+    float lastWantedView = -1f;
+
+    void ChangeView()
+    {
+        look = RunSettings.Current;
+        SetFogs();
+        if (viewCamera != null) viewCamera.farClipPlane = look.view + 20f;
+        if (trees != null) ReachTrees();
+        nextPlan = 0f;
+    }
+
+    void SetFogs()
+    {
+        foreach (Material m in new[] { plainMaterial, groundMaterial, pavedMaterial, atlasMaterial, townMaterial, waterMaterial })
+        {
+            if (m == null) continue;
+            // The fog thickens towards the view distance, where the world ends
+            m.SetFloat("_FogStart", look.view * 0.3f);
+            m.SetFloat("_FogEnd", look.view * 0.96f);
+        }
+        if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
+    }
+
     // The sky behind the world: nearly black in a night race (Night-O)
     public static Color SkyColor => ExtraModes.Night ? NightLight.Sky : Sky;
 
@@ -603,11 +748,13 @@ public class RunWorld : MonoBehaviour
     // At night the sun is only a faint moon (TvNight.cginc) without shadows. The light comes from the headlamps: the
     // player's own and those of the nearest runners in a mass start are real spot lights that throw shadows (2026-12-06,
     // Anders: the headlamp's light should make shadows, the others' lamps too), drawn in the shaders' own lamp pass;
-    // the street lamps and any further runners' lamps are summed in the shaders (NightLight), without shadows.
+    // any further runners' lamps are summed in the shaders and the street lamps looked up there (NightLight), without shadows.
     bool night;
     LightShadows SunShadows => night || look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
     // The headlamps' shadows reach a little further than the sun's on Medium (the lamp lights 40-60 m)
-    float ShadowReach => night && look.shadows > 0 ? Mathf.Max(look.shadowDistance, 50f) : look.shadowDistance;
+    // (with RunShade Unity's own shadows are only the people's)
+    float ShadowReach => night && look.shadows > 0 ? Mathf.Max(look.shadowDistance, 50f) : shade != null ? Mathf.Min(look.shadowDistance, PeopleShadows) : look.shadowDistance;
+    const float PeopleShadows = 30f;
     // One shadow map for the whole shadow distance, read straight by the shaders (TvShadow.cginc, 2026-12-22): 4 cm a dot
     // out to 60 m on High, where the two cascades had 5 cm close by and 14 cm further out. Every tree is drawn once
     // into it, not once for every cascade.
@@ -681,11 +828,14 @@ public class RunWorld : MonoBehaviour
         // left the whole world lit by day in the second race of a lobby (2026-12-08, Anders)
         try
         {
-            float reach = NightLightReach + PieceSize;
-            foreach (Piece p in pieces.Values)
+            // The town's street lamps, as far as one sees (NightLight.StreetLamps: made again now and then)
+            if (NightLight.StreetOld(this, lampVersion, around, look.view))
             {
-                if (!p.ready || p.lamps == null || p.dist > reach) continue;
-                foreach (Vector3 lamp in p.lamps) NightLight.AddStreetLamp(transform.TransformPoint(lamp));
+                streetLamps.Clear();
+                foreach (Piece p in pieces.Values)
+                    if (p.lamps != null) foreach (Vector3 lamp in p.lamps) streetLamps.Add(transform.TransformPoint(lamp));
+                NightLight.StreetLamps(this, lampVersion, around, look.view, streetLamps);
+                LampDots(around);
             }
             // The other runners: the nearest get real lamps with shadows, the rest are summed in the shaders.
             // Figures left over from an earlier race (their objects went with that scene) are dropped first.
@@ -725,7 +875,59 @@ public class RunWorld : MonoBehaviour
             NightLight.End();
         }
     }
+    // The posts themselves are drawn no further than the other street things: beyond that each lamp is a small dot of
+    // light, so a lit street is seen to its end. One mesh of quads turned to the runner, made with the lamps' map.
+    GameObject lampDots;
+    Mesh lampDotMesh;
+    readonly List<Vector3> dotCorners = new List<Vector3>();
+    readonly List<Vector2> dotUvs = new List<Vector2>();
+    readonly List<Color32> dotColors = new List<Color32>();
+    readonly List<int> dotTriangles = new List<int>();
+
+    void LampDots(Vector3 around)
+    {
+        if (lampDots == null)
+        {
+            lampDots = new GameObject("Street lamps far off");
+            lampDots.transform.SetParent(transform, false);
+            lampDotMesh = new Mesh { name = "Street lamps far off", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            lampDots.AddComponent<MeshFilter>().sharedMesh = lampDotMesh;
+            var r = lampDots.AddComponent<MeshRenderer>();
+            r.sharedMaterial = NightLight.GlowMaterial();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+        }
+        dotCorners.Clear(); dotUvs.Clear(); dotColors.Clear(); dotTriangles.Clear();
+        foreach (Vector3 l in streetLamps)
+        {
+            Vector3 to = l - around;
+            float d = to.magnitude;
+            if (d < 30f || d > look.view) continue;
+            Vector3 side = Vector3.Cross(Vector3.up, to).normalized, up = Vector3.Cross(to, side).normalized;
+            float size = 0.22f + d * 0.0035f;
+            // (none close by, where the lantern's own glass shines; dimmer far off)
+            float strength = Mathf.Clamp01((d - 30f) / 30f) * Mathf.Lerp(0.85f, 0.35f, d / look.view);
+            var colour = new Color32(255, 214, 150, (byte)(strength * 255f));
+            int n = dotCorners.Count;
+            for (int k = 0; k < 4; k++)
+            {
+                float a = k == 0 || k == 3 ? -1f : 1f, b = k < 2 ? -1f : 1f;
+                dotCorners.Add(transform.InverseTransformPoint(l + (side * a + up * b) * size));
+                dotUvs.Add(new Vector2(a * 0.5f + 0.5f, b * 0.5f + 0.5f));
+                dotColors.Add(colour);
+            }
+            dotTriangles.Add(n); dotTriangles.Add(n + 2); dotTriangles.Add(n + 1);
+            dotTriangles.Add(n); dotTriangles.Add(n + 3); dotTriangles.Add(n + 2);
+        }
+        lampDotMesh.Clear();
+        lampDotMesh.SetVertices(dotCorners);
+        lampDotMesh.SetUVs(0, dotUvs);
+        lampDotMesh.SetColors(dotColors);
+        lampDotMesh.SetTriangles(dotTriangles, 0);
+    }
     bool nightErrorLogged;
+    int lampVersion;                                            // goes up when a piece's street lamps come or go
+    readonly List<Vector3> streetLamps = new List<Vector3>();
     public float ViewDistance => look.view;
     public int Msaa => look.msaa;
 
@@ -735,10 +937,15 @@ public class RunWorld : MonoBehaviour
         {
             Camera.onPreCull -= NightBeforeDraw;
             NightLight.Off();
+            if (lampDotMesh != null) Destroy(lampDotMesh);
             if (savedPixelLights >= 0) QualitySettings.pixelLightCount = savedPixelLights;
         }
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
         Shader.SetGlobalVector(ThinId, Vector4.zero);
+        shade?.Destroy();
+        shade = null;
+        foot?.Destroy();
+        foot = null;
         probe?.Dispose();
         probe = null;
         QualitySettings.shadowDistance = savedShadowDistance;
@@ -747,7 +954,12 @@ public class RunWorld : MonoBehaviour
         QualitySettings.shadowCascades = savedCascades;
         QualitySettings.shadowResolution = savedResolution;
         QualitySettings.shadowProjection = savedProjection;
-        if (anisoSaved) QualitySettings.anisotropicFiltering = savedAniso;
+        if (anisoSaved)
+        {
+            QualitySettings.anisotropicFiltering = savedAniso;
+            Texture.SetGlobalAnisotropicFilteringLimits(-1, -1);
+        }
+        if (people != null) people.Closing();
         foreach (Piece p in pieces.Values) Drop(p);
         pieces.Clear();
         if (plainMaterial != null) Destroy(plainMaterial);
@@ -758,6 +970,7 @@ public class RunWorld : MonoBehaviour
         if (waterMaterial != null) Destroy(waterMaterial);
         trees?.Destroy();
         tufts?.Destroy();
+        cover?.Destroy();
         things?.Destroy();
     }
 
@@ -840,6 +1053,7 @@ public class RunWorld : MonoBehaviour
         public bool edge;                      // beside a deck's passage, over its wall: only the roof's level is there
         public float floor;                    // a deck's passage: the height of its floor there
         public float roof;
+        public float under;                    // the top of the slab itself (the roof may be the street or the land over it)
         // The tunnel the runner is inside (inside only): its mouth A in map metres, direction, length and half width
         public double ae, an;
         public float ux, uz, len, half;
@@ -889,7 +1103,7 @@ public class RunWorld : MonoBehaviour
                 {
                     s.inside = true;
                     s.between = true;
-                    s.roof = top;
+                    s.roof = s.under = top;
                     return s;
                 }
         for (int i = 0; i + 15 < t.Count; i += 16)
@@ -911,7 +1125,7 @@ public class RunWorld : MonoBehaviour
                 s.inside = true;
                 s.edge = across > half + 0.1f;
                 s.floor = Mathf.Lerp(t[i + 6], t[i + 7], along / Mathf.Max(0.1f, len));
-                s.roof = s.floor + t[i + 8];
+                s.roof = s.under = s.floor + t[i + 8];
                 return s;
             }
             s.between = true;
@@ -924,6 +1138,7 @@ public class RunWorld : MonoBehaviour
                 s.ae = p.ce + t[i]; s.an = p.cn + t[i + 1]; s.ux = t[i + 2]; s.uz = t[i + 3]; s.len = len; s.half = half;
                 s.skewA = t[i + 13]; s.skewB = t[i + 14]; s.skewReach = t[i + 15];
                 s.roof = Mathf.Lerp(t[i + 6], t[i + 7], share) + t[i + 8] + t[i + 10] * left;
+                s.under = s.roof;
                 // (through a hill: the land over it)
                 if (t[i + 9] < -0.5f) s.roof = OverRoof(s.roof, t[i + 9] < -1.5f, e, n);
                 return s;
@@ -941,9 +1156,18 @@ public class RunWorld : MonoBehaviour
             s.between = true;
             s.hall = true;
             s.slab = false;
-            s.roof = HallTop(hall, x, z);
+            s.roof = s.under = HallTop(hall, x, z);
         }
         return s;
+    }
+
+    // The highest the eye may be in a tunnel, a hall or under a bridge at a point: a little under its ceiling (the slab is 0.69 m).
+    // Where the ground under a bridge climbs up to it the camera was inside the concrete and saw it from within (2026-12-23,
+    // Anders on ML test at 2889,1519: "kan se insidan liksom. Det vill jag inte heller man ska kunna göra med kameran")
+    public float EyeUnder(double e, double n)
+    {
+        TunnelSpot s = Tunnel(e, n);
+        return s.inside && !s.edge ? s.under - 0.69f - 0.22f : float.MaxValue;
     }
 
     // On a bridge deck (TvWorldBuilder.ExportDecks), and the deck's top there
@@ -998,49 +1222,37 @@ public class RunWorld : MonoBehaviour
     // feet: the height the runner stands at, if known: by a tunnel or under a bridge's deck only what stands on that
     // level keeps the runner off (2026-12-18, Anders on ML test: running straight over the bridge it jerked left and
     // right over each opening; the posts along the openings' sides on the ground 11 m under it pushed it aside)
-    public void PushOut(ref double e, ref double n, float reach, float feet = float.NaN)
+    // Everything built keeps the runner off by its own foot and top (TvWorld.blocks), not by which level the ground there is
+    // thought to be: solid all the way up, free only over its top (2026-12-23, Anders on ML test at 2900,1509). Returns how
+    // deep in a wall the point still lies afterwards (a corner too narrow to stand in); 0: free of them all.
+    public float PushOut(ref double e, ref double n, float reach, float feet = float.NaN)
     {
         float x = (float)(e - anchorE), z = (float)(n - anchorN);
         int ix = (int)Math.Floor(x / PieceSize), iz = (int)Math.Floor(z / PieceSize);
-        float wr = reach + 0.15f;
-        for (int pass = 0; pass < 2; pass++)
+        float deep = 0f;
+        for (int pass = 0; pass < 3; pass++)
         {
+            bool moved = false;
             // A house is built by the piece its middle is in, so a long one reaches two pieces away
             for (int dz = -2; dz <= 2; dz++)
             {
                 for (int dx = -2; dx <= 2; dx++)
                 {
-                    if (!pieces.TryGetValue(Key(ix + dx, iz + dz), out Piece p)) continue;
-                    // The house walls: kept at reach and a little more (the plinth stands out), on whichever side the runner is
+                    if (!pieces.TryGetValue(Key(ix + dx, iz + dz), out Piece p) || p.walls == null) continue;
+                    if (x < p.wallMinX - 1f || x > p.wallMaxX + 1f || z < p.wallMinZ - 1f || z > p.wallMaxZ + 1f) continue;
                     float[] w = p.walls;
-                    if (w != null)
-                        for (int i = 0; i + 3 < w.Length; i += 4)
-                        {
-                            float ax = w[i], az = w[i + 1], bx = w[i + 2], bz = w[i + 3];
-                            if (x < Mathf.Min(ax, bx) - wr || x > Mathf.Max(ax, bx) + wr
-                                || z < Mathf.Min(az, bz) - wr || z > Mathf.Max(az, bz) + wr) continue;
-                            float sx = bx - ax, sz = bz - az, len2 = sx * sx + sz * sz;
-                            float t = len2 > 1e-6f ? Mathf.Clamp01(((x - ax) * sx + (z - az) * sz) / len2) : 0f;
-                            float qx = x - (ax + sx * t), qz = z - (az + sz * t), d2 = qx * qx + qz * qz;
-                            if (d2 >= wr * wr) continue;
-                            if (OtherLevel(ax + sx * t, az + sz * t, feet)) continue;
-                            float d = Mathf.Sqrt(d2);
-                            if (d < 0.001f)
-                            {
-                                // On the wall: out to the outside (the wall turns left round the house, so right of it)
-                                float l = Mathf.Sqrt(len2);
-                                if (l < 1e-4f) continue;
-                                qx = sz / l; qz = -sx / l; d = 0f;
-                                x += qx * wr;
-                                z += qz * wr;
-                                continue;
-                            }
-                            x += qx / d * (wr - d);
-                            z += qz / d * (wr - d);
-                        }
+                    for (int i = 0; i + WallSize <= w.Length; i += WallSize)
+                    {
+                        if (!WallPush(w, i, x, z, reach, feet, out float px, out float pz, out float depth)) continue;
+                        // (the last time round it only looks: is the runner free of them all now?)
+                        if (pass == 2) { deep = Mathf.Max(deep, depth); continue; }
+                        x += px;
+                        z += pz;
+                        moved = true;
+                    }
                 }
             }
-            for (int dz = -1; dz <= 1; dz++)
+            for (int dz = -1; dz <= 1 && pass < 2; dz++)
             {
                 for (int dx = -1; dx <= 1; dx++)
                 {
@@ -1053,6 +1265,7 @@ public class RunWorld : MonoBehaviour
                         float d2 = ox * ox + oz * oz;
                         if (d2 >= r * r) continue;
                         if (OtherLevel(s[i], s[i + 1], feet)) continue;
+                        moved = true;
                         float d = Mathf.Sqrt(d2);
                         if (d < 0.001f) { x += r; continue; }
                         x += ox / d * (r - d);
@@ -1060,9 +1273,90 @@ public class RunWorld : MonoBehaviour
                     }
                 }
             }
+            if (!moved) break;
         }
         e = anchorE + x;
         n = anchorN + z;
+        return deep;
+    }
+
+    // A piece's walls for PushOut, WallSize numbers each: ax, az, bx, bz, half its thickness, how far off its face the runner
+    // keeps besides its reach, foot at a and b, top at a and b (foot NaN: not known, it stands on the ground there)
+    const int WallSize = 10;
+
+    // How high a runner steps up on a wall's top without being stopped by it, and how high the head is
+    const float StepUp = 0.45f, HeadHeight = 1.8f;
+
+    // Whether the runner at (x, z) stands too close to wall i of w, and the shortest way out of it. depth: how far in under
+    // the reach it is
+    bool WallPush(float[] w, int i, float x, float z, float reach, float feet, out float px, out float pz, out float depth)
+    {
+        px = pz = depth = 0f;
+        float ax = w[i], az = w[i + 1], bx = w[i + 2], bz = w[i + 3], half = w[i + 4], keep = reach + w[i + 5], far = half + keep;
+        if (x < Mathf.Min(ax, bx) - far || x > Mathf.Max(ax, bx) + far
+            || z < Mathf.Min(az, bz) - far || z > Mathf.Max(az, bz) + far) return false;
+        float sx = bx - ax, sz = bz - az, len = Mathf.Sqrt(sx * sx + sz * sz);
+        if (len < 1e-4f) return false;
+        sx /= len; sz /= len;
+        // Along the wall and out from it (left of a to b)
+        float along = (x - ax) * sx + (z - az) * sz, off = -(x - ax) * sz + (z - az) * sx;
+        float t = Mathf.Clamp(along, 0f, len), o = Mathf.Clamp(off, -half, half);
+        float da = along - t, dof = off - o, d2 = da * da + dof * dof;
+        if (d2 >= keep * keep) return false;
+        if (float.IsNaN(w[i + 6]))
+        {
+            if (OtherLevel(ax + sx * t, az + sz * t, feet)) return false;
+        }
+        else if (!float.IsNaN(feet))
+        {
+            float f = t / len, foot = w[i + 6] + (w[i + 7] - w[i + 6]) * f, top = w[i + 8] + (w[i + 9] - w[i + 8]) * f;
+            if (top <= feet + StepUp || foot >= feet + HeadHeight) return false;
+        }
+        float ga, go;     // the way out, along and off the wall
+        if (d2 > 1e-6f)
+        {
+            float d = Mathf.Sqrt(d2);
+            depth = keep - d;
+            ga = da / d * depth;
+            go = dof / d * depth;
+        }
+        else
+        {
+            // In the wall itself: out by its nearest face (a house's wall, half 0, turns left round the house: right of it)
+            float side = half - Mathf.Abs(off), end = Mathf.Min(along, len - along);
+            ga = go = 0f;
+            if (half < 1e-3f || side <= end) { depth = side + keep; go = half < 1e-3f || off < 0f ? -depth : depth; }
+            else { depth = end + keep; ga = along < len / 2f ? -depth : depth; }
+        }
+        px = sx * ga - sz * go;
+        pz = sz * ga + sx * go;
+        return true;
+    }
+
+    // A built piece's walls and blocks as PushOut reads them, in metres from the anchor, and the box they lie in
+    static void TakeWalls(Piece p, float ox, float oz)
+    {
+        List<float> walls = p.world.walls, levels = p.world.wallLevels, blocks = p.world.blocks;
+        int houses = walls.Count / 4, built = blocks.Count / TvWorld.BlockSize;
+        var w = new float[(houses + built) * WallSize];
+        p.wallMinX = p.wallMinZ = float.MaxValue;
+        p.wallMaxX = p.wallMaxZ = float.MinValue;
+        for (int k = 0; k < houses + built; k++)
+        {
+            int i = k * WallSize, a = k * 4, b = (k - houses) * TvWorld.BlockSize;
+            bool house = k < houses;
+            for (int q = 0; q < 4; q++) w[i + q] = (house ? walls[a + q] : blocks[b + q]) + (q % 2 == 0 ? ox : oz);
+            w[i + 4] = house ? 0f : blocks[b + 4];
+            // (a house's plinth stands out from its wall)
+            w[i + 5] = house ? 0.15f : -0.03f;
+            for (int q = 0; q < 4; q++) w[i + 6 + q] = house ? levels[k * 2 + q / 2] : blocks[b + 5 + q];
+            float half = w[i + 4];
+            p.wallMinX = Mathf.Min(p.wallMinX, Mathf.Min(w[i], w[i + 2]) - half);
+            p.wallMaxX = Mathf.Max(p.wallMaxX, Mathf.Max(w[i], w[i + 2]) + half);
+            p.wallMinZ = Mathf.Min(p.wallMinZ, Mathf.Min(w[i + 1], w[i + 3]) - half);
+            p.wallMaxZ = Mathf.Max(p.wallMaxZ, Mathf.Max(w[i + 1], w[i + 3]) + half);
+        }
+        p.walls = w;
     }
 
     // A thing at (x, z) (metres from the anchor) on another level than feet: by a tunnel or under a deck, standing on the
@@ -1170,7 +1464,11 @@ public class RunWorld : MonoBehaviour
         if (Time.unscaledTime >= nextLevelCheck)
         {
             nextLevelCheck = Time.unscaledTime + 0.5f;
+            float wanted = RunSettings.ViewDistance;
             if ((int)RunSettings.Level != quality) ChangeQuality();
+            // (once the slider has stood still for half a second)
+            else if (wanted != look.view && wanted == lastWantedView) ChangeView();
+            lastWantedView = wanted;
         }
         // After a change of graphics: quick building until the pieces round the runner are there again
         if (rebuilding && Ready(playerE, playerN, Mathf.Min(look.view, 90f)) >= 1f)
@@ -1191,12 +1489,16 @@ public class RunWorld : MonoBehaviour
         else planParts = null;
         long t1 = perf.ElapsedTicks;
         while (finished.TryDequeue(out Done done)) uploading.Enqueue(done);
-        HandOver();
+        // (not on top of a heavy planning: the two together were a stutter of their own, 2026-12-23)
+        if (Loading || rebuilding || (t1 - t0) * 1000 < System.Diagnostics.Stopwatch.Frequency * 3) HandOver();
         long t2 = perf.ElapsedTicks;
         Reveal();
         DrawTrees();
         DrawTufts();
+        DrawCover();
         DrawThings();
+        DrawShade();
+        DrawFoot();
         Fades();
         long t3 = perf.ElapsedTicks;
         RunPerf.Add(RunPerf.Part.World, t3 - t0);
@@ -1224,6 +1526,30 @@ public class RunWorld : MonoBehaviour
     int savedMipLimit = -1;
     RunPerf probe;   // the rest of the frame: Unity's own profiler markers (RunPerf.cs)
 
+    // How the race runs as a whole, every 15 s: the slow frames above say nothing about the rest (2026-12-23)
+    double sumFrame, sumMain, sumGraphics;
+    int countFrame, countMain, countGraphics, countSlow;
+    float nextAverage;
+
+    void Average(double frame)
+    {
+        if (Loading || frame > 250.0) return;
+        sumFrame += frame;
+        countFrame++;
+        if (frame > 25.0) countSlow++;
+        if (probe.LastMainMs > 0.0) { sumMain += probe.LastMainMs; countMain++; }
+        if (probe.LastGraphicsMs > 0.0) { sumGraphics += probe.LastGraphicsMs; countGraphics++; }
+        if (Time.unscaledTime < nextAverage || countFrame < 60) return;
+        nextAverage = Time.unscaledTime + 15f;
+        Debug.Log("RunPerf average: " + (1000.0 * countFrame / sumFrame).ToString("0") + " FPS, " + (sumFrame / countFrame).ToString("0.0") + " ms a frame, "
+                  + (100.0 * countSlow / countFrame).ToString("0") + " % of the frames over 25 ms; processor "
+                  + (countMain > 0 ? (sumMain / countMain).ToString("0.0") : "?") + " ms, graphics card "
+                  + (countGraphics > 0 ? (sumGraphics / countGraphics).ToString("0.0") : "?") + " ms; picture " + Screen.width + " x " + Screen.height
+                  + " at " + RunSmooth.State + ", quality " + RunSettings.QualityName((RunSettings.Quality)quality) + ", view " + look.view.ToString("0") + " m");
+        sumFrame = sumMain = sumGraphics = 0.0;
+        countFrame = countMain = countGraphics = countSlow = 0;
+    }
+
     void Watch(long plan, long hand, long tree)
     {
         double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -1234,6 +1560,7 @@ public class RunWorld : MonoBehaviour
         bool slow = !Loading && frame >= 50.0;
         if (probe == null) probe = new RunPerf();
         probe.Frame(frame, slow);
+        Average(frame);
         if (!slow) return;
         slowFrames++;
         if (frame > worstFrame) { worstFrame = frame; worstPlan = plan * ms; worstPlanParts = lastPlanParts; worstHand = hand * ms; worstTrees = tree * ms; }
@@ -1246,6 +1573,7 @@ public class RunWorld : MonoBehaviour
                   + (cleaned ? ", memory cleaned (GC) this frame" : "") + "; pieces " + ready + "/" + pieces.Count
                   + ", waiting " + uploading.Count + ", jobs " + jobs + ", trees as " + (trees != null ? "copies (" + trees.Stats + ")" : "meshes")
                   + (things != null ? ", town things as copies " + things.Drawn : "")
+                  + (shade != null ? ", standing shadows " + shade.Stats : "")
                   + ", quality " + RunSettings.QualityName((RunSettings.Quality)quality)
                   + (slowMesh != null ? ", slowest mesh: " + slowMesh : "")
                   + "\nRunPerf whole frame: " + probe.TakeWorst());
@@ -1370,7 +1698,7 @@ public class RunWorld : MonoBehaviour
                 // less garbage at once, so the memory clean-up does not stop the game
                 if (!Urgent(nextBase))
                 {
-                    if (jobs > 0 || Time.unscaledTime - lastFarStart < FarCalm)
+                    if (jobs > 0 || Time.unscaledTime - lastFarStart < Mathf.Min(FarCalm, 110f / look.view))
                     {
                         nextBase = null;
                         continue;
@@ -1393,6 +1721,7 @@ public class RunWorld : MonoBehaviour
 
     RunTrees trees;
     RunTufts tufts;
+    RunCover cover;
     RunThings things;
     // The runner's eyes (RunSession sets it): pieces with far trees outside its picture are not drawn
     public Camera viewCamera;
@@ -1401,7 +1730,7 @@ public class RunWorld : MonoBehaviour
     // (only when there are pictures: RunTrees.UsePictures)
     float FarTreesReach => look.near;
 
-    readonly RunView treeView = new RunView(), thingView = new RunView(), tuftView = new RunView();
+    readonly RunView treeView = new RunView(), thingView = new RunView(), tuftView = new RunView(), coverView = new RunView();
 
     // As pictures: the trees only while the pictures fade in over them
     static bool TreesShown(Piece p) => p.ready && !p.hidden && p.treeSet != null && !(p.treeTier == 2 && !(p.cardFadeStart >= 0f && p.cardsComing));
@@ -1487,6 +1816,27 @@ public class RunWorld : MonoBehaviour
         {
             if (q.tuftSet != null && q.detail != null) mark = mark * 31 + q.tuftSet.GetHashCode();
         }
+    }
+
+    // The green areas' young trees (RunCover), as far as the world is drawn
+    void DrawCover()
+    {
+        if (cover == null) return;
+        long mark = 17;
+        foreach (Piece p in pieces.Values)
+            if (p.ready && !p.hidden && p.coverSet != null) mark = mark * 31 + p.coverSet.GetHashCode();
+        if (!coverView.Same(viewCamera, mark))
+        {
+            cover.Clear();
+            coverView.Set(viewCamera, mark, transform, Vector3.down);
+            Matrix4x4 toWorld = transform.localToWorldMatrix;
+            bool moved = !toWorld.isIdentity;
+            Vector3 me = ToScene(playerE, playerN, 0f);
+            foreach (Piece p in pieces.Values)
+                if (p.ready && !p.hidden && p.coverSet != null) cover.Add(p.coverSet, toWorld, moved, coverView, me.x, me.z, look.view);
+        }
+        Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
+        cover.Draw(new Bounds(at, new Vector3(look.view * 2f + 200f, 4000f, look.view * 2f + 200f)));
     }
 
     // A town's street things as copies (RunThings): each piece in reach whose box is in the picture. They reach a
@@ -1759,6 +2109,8 @@ public class RunWorld : MonoBehaviour
         RunTrees copies = trees;
         RunThings thingCopies = things;
         input.thingRecords = thingCopies != null;
+        RunCover coverCopies = cover;
+        input.cover = coverCopies != null;
         Vector3 offset = ToScene(p.ce, p.cn, 0f);
         // The flags that stand in this piece
         input.flags = new List<float>();
@@ -1781,6 +2133,8 @@ public class RunWorld : MonoBehaviour
                 if (copies != null) done.treeSet = copies.Prepare(done.world.treeRecords, offset);
                 if (thingCopies != null) done.thingSet = thingCopies.Prepare(done.world.thingRecords, offset);
                 done.world.thingRecords = null;
+                if (coverCopies != null) done.coverSet = coverCopies.Prepare(done.world.tuftRecords, offset);
+                done.world.tuftRecords = null;
                 done.arrays = Parts(done.world.meshes, false);
                 done.world.meshes.Clear();
             }
@@ -1818,6 +2172,7 @@ public class RunWorld : MonoBehaviour
         input.undergrowthShare = look.undergrowth;
         RunTufts copies = tufts;
         input.tuftRecords = copies != null;
+        input.cover = cover != null;
         Vector3 offset = ToScene(p.ce, p.cn, 0f);
         jobs++;
         Task.Run(() =>
@@ -1916,7 +2271,7 @@ public class RunWorld : MonoBehaviour
         if (p.root == null || p.treesNear || p.dist > TreesReach + 60f) return;
         foreach (TvWorldView.MeshArrays m in arrays)
         {
-            Renderer r = AddMesh(p.root.transform, m, p.treeMeshes);
+            Renderer r = AddMesh(p.root.transform, m, p.treeMeshes, p);
             p.near.Add(r);
             p.treeRenderers.Add(r);
         }
@@ -1982,6 +2337,8 @@ public class RunWorld : MonoBehaviour
             else MakeBase(p, done);
             // Meshes made ahead that were not used after all (the runner moved on meanwhile)
             foreach (TvWorldView.MeshArrays a in done.arrays) { a.Release(); if (a.mesh != null) { Destroy(a.mesh); a.mesh = null; } }
+            // One piece put together a frame is enough while running
+            if (!Loading) break;
         }
     }
 
@@ -2005,7 +2362,7 @@ public class RunWorld : MonoBehaviour
         slowMesh = a.name + " " + a.count.ToString("N0") + " corners " + ms.ToString("0.0") + " ms";
     }
 
-    Renderer AddMesh(Transform parent, TvWorldView.MeshArrays source, List<Mesh> keep)
+    Renderer AddMesh(Transform parent, TvWorldView.MeshArrays source, List<Mesh> keep, Piece owner)
     {
         Mesh mesh = source.mesh;
         source.mesh = null;
@@ -2029,7 +2386,9 @@ public class RunWorld : MonoBehaviour
             : source.name == "Ground paved" && pavedMaterial != null ? pavedMaterial
             : source.name.StartsWith("Ground", StringComparison.Ordinal) ? groundMaterial
             : TvWorldView.IsWater(source) ? waterMaterial : plainMaterial;
-        r.shadowCastingMode = source.castShadows && look.shadows > 0 ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        bool throws = source.castShadows && look.shadows > 0;
+        r.shadowCastingMode = throws && shade == null ? ShadowCastingMode.On : ShadowCastingMode.Off;
+        if (throws && shade != null) owner?.casters.Add(r);
         r.receiveShadows = look.shadows > 0;
         r.lightProbeUsage = LightProbeUsage.Off;
         r.reflectionProbeUsage = ReflectionProbeUsage.Off;
@@ -2045,7 +2404,7 @@ public class RunWorld : MonoBehaviour
         p.nearOn = p.dist < look.near;
         foreach (TvWorldView.MeshArrays m in done.arrays)
         {
-            Renderer r = AddMesh(p.root.transform, m, p.meshes);
+            Renderer r = AddMesh(p.root.transform, m, p.meshes, p);
             if (m.group == TvMesh.Near) p.near.Add(r);
             if (IsFullTrees(m.name, m.group)) p.treesNear = true;
             if (m.name == "Town houses") p.lean.Add(r);
@@ -2057,12 +2416,14 @@ public class RunWorld : MonoBehaviour
         }
         ShowTier(p);
         p.thingSet = things != null ? done.thingSet : null;
+        p.coverSet = cover != null ? done.coverSet : null;
         // The street lamps, for the night's light
         List<float> lampList = p.world.lamps;
         if (lampList.Count >= 3)
         {
             Vector3 at = ToScene(p.ce, p.cn, 0f);
             p.lamps = new Vector3[lampList.Count / 3];
+            lampVersion++;
             for (int i = 0; i < p.lamps.Length; i++) p.lamps[i] = at + new Vector3(lampList[i * 3], lampList[i * 3 + 1], lampList[i * 3 + 2]);
         }
         // The trees as copies (RunTrees): nothing more to make for them; the picture cards for far away
@@ -2095,22 +2456,16 @@ public class RunWorld : MonoBehaviour
         // The solids, in metres from Origin
         List<TvSolid> list = p.world.solids;
         float ox = (float)(p.ce - anchorE), oz = (float)(p.cn - anchorN);
-        p.solids = new float[list.Count * 3];
-        for (int i = 0; i < list.Count; i++)
+        var free = new List<float>(list.Count * 3);
+        foreach (TvSolid t in list)
         {
-            p.solids[i * 3] = list[i].x + ox;
-            p.solids[i * 3 + 1] = list[i].z + oz;
-            p.solids[i * 3 + 2] = list[i].r;
+            if (t.walled) continue;     // (its wall's block keeps the runner off, TakeWalls)
+            free.Add(t.x + ox);
+            free.Add(t.z + oz);
+            free.Add(t.r);
         }
-        List<float> walls = p.world.walls;
-        p.walls = new float[walls.Count];
-        for (int i = 0; i + 3 < walls.Count; i += 4)
-        {
-            p.walls[i] = walls[i] + ox;
-            p.walls[i + 1] = walls[i + 1] + oz;
-            p.walls[i + 2] = walls[i + 2] + ox;
-            p.walls[i + 3] = walls[i + 3] + oz;
-        }
+        p.solids = free.ToArray();
+        TakeWalls(p, ox, oz);
         // Where the flags really stand (beside the stone or knoll they mark)
         for (int i = 0; i < p.flags.Count && i * 2 + 1 < p.world.flagSpots.Count; i++)
         {
@@ -2133,7 +2488,7 @@ public class RunWorld : MonoBehaviour
         if (p.parent != null) p.detail.transform.localPosition = new Vector3((float)(p.ce - owner.ce), 0f, (float)(p.cn - owner.cn));
         foreach (TvWorldView.MeshArrays m in arrays)
         {
-            Renderer added = AddMesh(p.detail.transform, m, p.detailMeshes);
+            Renderer added = AddMesh(p.detail.transform, m, p.detailMeshes, p.parent ?? p);
             // (switched off by AddMesh: the undergrowth under the snow stays off)
             if (!added.enabled) continue;
             added.enabled = false;
@@ -2204,6 +2559,7 @@ public class RunWorld : MonoBehaviour
         p.cardRenderer = null;
         p.treeSet = null;
         p.thingSet = null;
+        if (p.lamps != null) lampVersion++;
         p.lamps = null;
         p.lean.Clear();
         foreach (Mesh m in p.meshes) if (m != null) Destroy(m);
@@ -2212,6 +2568,7 @@ public class RunWorld : MonoBehaviour
         p.root = null;
         p.world = null;
         p.solids = null;
+        p.walls = null;
         p.ready = false;
     }
 }

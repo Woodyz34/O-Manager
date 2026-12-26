@@ -839,6 +839,8 @@ public class GameUpdater : MonoBehaviour
         Image panel = CourseUI.CardPanel("Card", veil.transform);
         card = veil;
         CourseUI.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, 0));
+        // Not while it downloads or installs: a slip would stop the update
+        OutsideClick.Add(veil.transform, panel.rectTransform, () => { if (state == State.Failed || state == State.Manual) OnLater(); });
         CourseUI.Column(panel.gameObject, 16, new RectOffset(48, 48, 40, 40));
         panel.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 

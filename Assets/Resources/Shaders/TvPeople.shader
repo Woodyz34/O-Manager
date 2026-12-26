@@ -11,6 +11,7 @@ Shader "O-Manager/TvPeople"
     {
         _MainTex ("People", 2D) = "grey" {}
         _Relief ("Relief", 2D) = "bump" {}
+        _HairTex ("Hair", 2D) = "grey" {}
         _ReliefReach ("Relief out to (m)", Float) = 14
         _FogStart ("Fog start (m)", Float) = 45
         _FogEnd ("Fog end (m)", Float) = 230
@@ -36,6 +37,7 @@ Shader "O-Manager/TvPeople"
 
         sampler2D _MainTex;
         sampler2D _Relief;
+        sampler2D _HairTex;   // its light (the root of it), the relief's x and y, and where there is hair
         float _ReliefReach;
         float _FogStart;
         float _FogEnd;
@@ -45,7 +47,7 @@ Shader "O-Manager/TvPeople"
             float4 color : COLOR;
             float3 worldPos;
             float3 worldNormal;
-            float tvDepth;
+            float3 tvRel;      // the place counted from the eyes (its slopes: see tvVert)
             float2 tvUv;
             half3 tint;
             float facing : VFACE;
@@ -63,10 +65,16 @@ Shader "O-Manager/TvPeople"
             half Skin;
         };
 
+        // How far in front of the eyes
+        float TvDepth (Input IN) { return -dot(IN.tvRel, UNITY_MATRIX_V[2].xyz); }
+
         void tvVert (inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
-            o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
+            // Where the corner is seen from the eyes, not in the world: the world lies kilometres down, and there a place holds
+            // no finer steps than a tenth of a millimetre or more. A surface right in front of the camera has several pixels
+            // on each step, so its slopes came out as nought and black stripes ran over it (2026-12-23, Anders)
+            o.tvRel = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz - _WorldSpaceCameraPos;
             o.tvUv = v.texcoord.xy;
             float t = v.texcoord1.x;
             o.tint = half3(floor(t / 65536.0), floor(fmod(t, 65536.0) / 256.0), fmod(t, 256.0)) / 255.0;
@@ -99,7 +107,9 @@ Shader "O-Manager/TvPeople"
             // What it is: hair 0, cloth 0.24, eye 0.39, skin 0.5 (no beard) to 1 (a full one)
             half kind = IN.color.a;
             half hair = step(kind, 0.1), skin = step(0.45, kind), eye = step(0.32, kind) * (1.0 - skin);
-            clip(lerp(1.0, pic.a - 0.42, hair));
+            fixed4 strands = tex2D(_HairTex, IN.tvUv);
+            clip(lerp(1.0, strands.a - 0.42, hair));
+            pic.rgb = lerp(pic.rgb, (strands.r * strands.r).xxx, hair);
             // On skin the upper half of alpha is brows and scalp, the lower half the beard's place
             half beard = saturate(kind * 2.0 - 1.0);
             half second = lerp(pic.a, max(saturate(pic.a * 2.0 - 1.0), saturate(pic.a * 2.0) * beard), skin) * (1.0 - hair);
@@ -108,16 +118,19 @@ Shader "O-Manager/TvPeople"
             a = GammaToLinearSpace(a);
             b = GammaToLinearSpace(b);
             #endif
-            float3 c = pic.rgb * 2.5 * lerp(a, b, second) * lerp(1.0, 0.80, skin);
+            float3 c = pic.rgb * 2.5 * lerp(a, b, second) * lerp(half3(1, 1, 1), half3(0.68, 0.62, 0.56), skin);
+            c = lerp(c, dot(c, float3(0.3, 0.6, 0.1)) * float3(1.06, 1.0, 0.86), 0.15 * hair);   // (no hair is as strong in colour as paint)
 
-            float3 wn = normalize(IN.worldNormal) * (IN.facing < 0.0 ? -1.0 : 1.0);
-            half near = saturate(2.0 - IN.tvDepth * 2.0 / _ReliefReach);
+            // (a lock of hair is lit as the head it lies on, also seen from its back, or its ends turn black)
+            float3 wn = normalize(IN.worldNormal) * (IN.facing < 0.0 && hair < 0.5 ? -1.0 : 1.0);
+            half near = saturate(2.0 - TvDepth(IN) * 2.0 / _ReliefReach);
             UNITY_BRANCH
             if (near > 0.01)
             {
                 // The relief without tangents: which way the picture lies is read from how it changes over the screen
                 float3 q = tex2D(_Relief, IN.tvUv).xyz * 2.0 - 1.0;
-                float3 dx = ddx(IN.worldPos), dy = ddy(IN.worldPos);
+                q = lerp(q, float3(strands.gb * 2.0 - 1.0, 0.8), hair);
+                float3 dx = ddx(IN.tvRel), dy = ddy(IN.tvRel);
                 float2 ux = ddx(IN.tvUv), uy = ddy(IN.tvUv);
                 float3 px = cross(dy, wn), py = cross(wn, dx);
                 float3 t = px * ux.x + py * uy.x, u = px * ux.y + py * uy.y;
@@ -172,7 +185,7 @@ Shader "O-Manager/TvPeople"
 
         void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth);
+            float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN));
             #ifdef UNITY_PASS_FORWARDADD
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - fog);
             #else

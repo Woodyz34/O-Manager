@@ -454,8 +454,7 @@ public class RunTrees
         foreach (List<Matrix4x4> l in farLists) l.Clear();
         foreach (List<Matrix4x4> l in distantLists) l.Clear();
         foreach (List<Matrix4x4> l in midLists) l.Clear();
-        foreach (List<Matrix4x4> l in shadowNear) l.Clear();
-        foreach (List<Matrix4x4> l in shadowFar) l.Clear();
+        if (!standing) ClearShade();
     }
 
     // The reaches of the levels, in metres from the runner (RunWorld sets them for its quality)
@@ -514,7 +513,7 @@ public class RunTrees
         float full2 = Square(fullReach + Ahead), fullIn2 = Square(fullIn - Ahead), straight2 = fullReach * fullReach;
         float near2 = Square(nearReach + Ahead), nearIn2 = Square(nearReach - nearBand - Ahead);
         float farOut2 = Square(distantReach + Ahead), distantIn2 = Square(distantReach - distantBand - Ahead);
-        float shadow2 = shadows ? shadowReach * shadowReach : -1f;
+        float shadow2 = shadows && !standing ? shadowReach * shadowReach : -1f;
         for (int t = 0; t < where.Length; t++)
         {
             float x = where[t].m03, z = where[t].m23, low = set.low[t], high = set.high[t], wide = set.wide[t];
@@ -556,6 +555,39 @@ public class RunTrees
     }
 
     static float Square(float v) => v > 0f ? v * v : 0f;
+
+    // ---- The shadows, when what stands still has a shadow map of its own (RunShade) ----
+    public bool standing;
+
+    public void ClearShade()
+    {
+        foreach (List<Matrix4x4> l in shadowNear) l.Clear();
+        foreach (List<Matrix4x4> l in shadowFar) l.Clear();
+    }
+
+    // A piece's trees whose shadows can be seen; at: the runner's eyes, in the scene
+    public void Shade(Set set, RunShade shade, Vector3 at, Matrix4x4 toWorld, bool moved)
+    {
+        Matrix4x4[] where = set.where;
+        const float Fine = PlainShadow + 6f;
+        for (int t = 0; t < where.Length; t++)
+        {
+            int ni = set.near[t], fi = set.far[t];
+            if (ni < 0) continue;
+            Matrix4x4 m = moved ? toWorld * where[t] : where[t];
+            float high = (set.high[t] - set.low[t]) * 0.5f;
+            var middle = new Vector3(m.m03, m.m13 + set.high[t] - where[t].m13 - high, m.m23);
+            if (!shade.Holds(middle, high + set.wide[t])) continue;
+            float dx = m.m03 - at.x, dz = m.m23 - at.z;
+            (fi >= 0 && dx * dx + dz * dz > Fine * Fine ? shadowFar[fi] : shadowNear[ni / Shades]).Add(m);
+        }
+    }
+
+    public void GiveShade(RunShade shade)
+    {
+        for (int i = 0; i < shadowNear.Length; i++) shade.Copies(midMeshes[i * Shades], shadowNear[i]);
+        for (int i = 0; i < shadowFar.Length; i++) shade.Copies(farMeshes[i], shadowFar[i]);
+    }
 
     static readonly int LodId = Shader.PropertyToID("_TvLod"), LodCenterId = Shader.PropertyToID("_TvLodCenter"), FarThinId = Shader.PropertyToID("_TvFarThin"),
         WindId = Shader.PropertyToID("_Wind"), TintId = Shader.PropertyToID("_TvTint");
@@ -621,7 +653,7 @@ public class RunTrees
         plain.material = distantMat;
         countDistant = DrawAll(plain, distantMeshes, distantLists);
         countShadow = 0;
-        if (!shadows) return;
+        if (!shadows || standing) return;
         plain.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
         plain.material = material;
         countShadow = DrawAll(plain, midMeshes, shadowNear, Shades) + DrawAll(plain, farMeshes, shadowFar);

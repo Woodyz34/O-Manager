@@ -46,8 +46,14 @@ public class MapGrid
                 return null;
             }
             grid = new MapGrid { speed = packageSpeed, slopes = packageSlopes };
+            // The same steps as PathfindingManager, in the same order: a course is laid on the ground it is raced on. Without
+            // the slow way down the stairs, legs laid as even were clearly uneven in the route choice game, which then had no
+            // question for them (2026-12-23, Anders on ML test: 9 of 22 legs)
+            RaceGreen.OpenWater(gridName, grid.speed);
             TerrainSpeedModel.Apply(grid.speed, grid.slopes);
+            StairsSlopes.Apply(gridName, grid.speed, grid.slopes, GridBinary.LastHeights);
             Passages.Apply(gridName, grid.speed);
+            RoadsBesideLines.Apply(gridName, grid.speed);
             Tunnels.Apply(gridName, grid.speed);
             cache[gridName] = grid;
             return grid;

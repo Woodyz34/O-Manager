@@ -304,6 +304,12 @@ public partial class TvWorldBuilder
                 if (noTop) Tri(m, p.ax, y0, p.az, p.bx, y0, p.bz, p.cx, y1, p.cz, e.nx, 0f, e.nz, wall.color);
                 else Face(m, p.ax, y0, p.az, p.bx, y0, p.bz, p.cx, y1, p.cz, p.dx, y1, p.dz, e.nx, 0f, e.nz, wall.color);
                 PaintOff();
+                // (not towards a neighbour: the roofs meet there)
+                if (detail > 0 && SharedShare(o, (e.ax, e.az), (e.bx, e.bz)) < 0.02f)
+                {
+                    Verge(m, o, s, e.nx, e.nz, p.ax, y0, p.az, p.dx, y1, p.dz, p.ha <= 0.001f, slope, look.tile, look.color);
+                    Verge(m, o, s, e.nx, e.nz, p.bx, y0, p.bz, p.cx, y1, p.cz, p.ha <= 0.001f, slope, look.tile, look.color);
+                }
                 continue;
             }
             if (detail == 0 && p.ha < 0f) continue;       // far away: no eaves
@@ -318,7 +324,8 @@ public partial class TvWorldBuilder
                 // The eaves' underside, and the gutter along their edge
                 TvColor soffit = o.colour.band;
                 Face(m, p.ax, y0 - 0.02f, p.az, p.bx, y0 - 0.02f, p.bz, p.cx, y0 - 0.02f, p.cz, p.dx, y0 - 0.02f, p.dz, 0f, -1f, 0f, soffit);
-                Face(m, p.ax, y0 - 0.1f, p.az, p.bx, y0 - 0.1f, p.bz, p.bx, y0 + 0.03f, p.bz, p.ax, y0 + 0.03f, p.az, e.nx, 0f, e.nz, Zinc);
+                Face(m, p.ax, y0 - 0.1f, p.az, p.bx, y0 - 0.1f, p.bz, p.bx, y0 + 0.03f, p.bz, p.ax, y0 + 0.03f, p.az, e.nx, 0f, e.nz, detail > 1 ? soffit : Zinc);
+                if (detail > 1) Gutter(m, p.ax, p.az, p.bx, p.bz, e.nx, e.nz, y0 - 0.02f, GutterColour(o));
             }
         }
         foreach (var d in s.decks)
@@ -331,6 +338,52 @@ public partial class TvWorldBuilder
         }
         if (detail == 0) return;
         RoofThings(m, o, s, look.tile, look.color, detail);
+    }
+
+    // A half-round gutter hung along the eaves: its outside in three faces, its dark inside seen from above
+    static void Gutter(TvMesh m, float ax, float az, float bx, float bz, float nx, float nz, float top, TvColor c)
+    {
+        const float Wide = 0.13f, Deep = 0.09f;
+        float o0 = 0.03f, o1 = Wide * 0.75f, y1 = top - Deep, y0 = top - Deep * 0.7f;
+        void Side(float d0, float h0, float d1, float h1, float ox, float oy, TvColor k) =>
+            Face(m, ax + nx * d0, h0, az + nz * d0, bx + nx * d0, h0, bz + nz * d0, bx + nx * d1, h1, bz + nz * d1, ax + nx * d1, h1, az + nz * d1, nx * ox, oy, nz * ox, k);
+        Side(o1, y0, Wide, top, 0.96f, -0.28f, c);
+        Side(o0, y1, o1, y0, 0.4f, -0.91f, c.Shade(0.92f));
+        Side(0f, top - 0.01f, Wide, top - 0.01f, 0f, 1f, c.Shade(0.35f));
+    }
+
+    // Gutters and drainpipes: zinc, white or black sheet metal, on some red or brown
+    static TvColor GutterColour(HouseOutline o)
+    {
+        switch (((o.look / 5) % 6 + 6) % 6)
+        {
+            case 0: return Zinc;
+            case 1: return TvColor.Hex("#d9d8d2");
+            case 2: return TvColor.Hex("#34373a");
+            case 3: return TvColor.Hex("#8f9698");
+            case 4: return TvColor.Hex("#5d3a30");
+            default: return TvColor.Hex("#c9c9c4");
+        }
+    }
+
+    // The roof's end over a gable: out over the wall, with a board along its edge and the boarding under it
+    // (from the eaves' edge at the foot when low, else from this strip's foot)
+    static void Verge(TvMesh m, HouseOutline o, RoofShape s, float nx, float nz, float ax, float ay, float az, float bx, float by, float bz, bool low, float slope, int tile, TvColor colour)
+    {
+        const float Out = 0.24f, High = 0.19f;
+        float dx = bx - ax, dz = bz - az, l = (float)Math.Sqrt(dx * dx + dz * dz);
+        if (l < 0.05f) return;
+        dx /= l; dz /= l;
+        if (low) { ax -= dx * s.over; az -= dz * s.over; ay -= s.over * slope; }
+        float down = 1f / (float)Math.Sqrt(1f + slope * slope), ex = nx * Out, ez = nz * Out;
+        TvColor board = o.colour.band;
+        PaintOn(tile);
+        Face(m, ax, ay, az, ax + ex, ay, az + ez, bx + ex, by, bz + ez, bx, by, bz, -dx * slope * down, down, -dz * slope * down, colour);
+        PaintOff();
+        Face(m, ax, ay - 0.03f, az, ax + ex, ay - 0.03f, az + ez, bx + ex, by - 0.03f, bz + ez, bx, by - 0.03f, bz, dx * slope * down, -down, dz * slope * down, board.Shade(0.85f));
+        Face(m, ax + ex, ay - High, az + ez, bx + ex, by - High, bz + ez, bx + ex, by + 0.025f, bz + ez, ax + ex, ay + 0.025f, az + ez, nx, 0f, nz, board);
+        // the board's cut end at the eaves
+        if (low) Face(m, ax, ay - High, az, ax + ex, ay - High, az + ez, ax + ex, ay + 0.02f, az + ez, ax, ay + 0.02f, az, -dx, 0f, -dz, board.Shade(0.9f));
     }
 
     // Dormers on the slopes towards the street, and chimneys

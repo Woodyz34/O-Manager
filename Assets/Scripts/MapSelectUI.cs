@@ -57,6 +57,7 @@ public class MapSelectUI : MonoBehaviour
 
         // A pop-up card over the lobby, so its Close button doesn't cover "Leave lobby"
         CourseUI.MakePopup(mapSelectPanel, mapListParent.parent as RectTransform, 330f);
+        OutsideClick.Add(mapSelectPanel.transform, (RectTransform)mapSelectPanel.transform, ClosePanel, 200f);
 
         RectTransform tabRow = CourseUI.Rect("Course tabs", mapSelectPanel.transform);
         CourseUI.Place(tabRow, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -150), new Vector2(1700, 64));

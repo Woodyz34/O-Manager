@@ -68,7 +68,7 @@ Shader "O-Manager/TvTownLit"
             float4 color : COLOR;
             float3 worldPos;
             float3 worldNormal;
-            float tvDepth;
+            float3 tvRel;      // the place counted from the eyes (its slopes: see tvVert)
             float4 atlas;      // u, v, number, second number
         };
 
@@ -85,13 +85,19 @@ Shader "O-Manager/TvTownLit"
             half Glow;         // Night-O: how much it glows by itself (a lit window), less fogged
         };
 
+        // How far in front of the eyes
+        float TvDepth (Input IN) { return -dot(IN.tvRel, UNITY_MATRIX_V[2].xyz); }
+
         void tvVert (inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
             // Two whole numbers packed in 16 bits each (TvWorldView.TexturedCorner, TvTownAtlas)
             float raw = floor(v.texcoord1.x * 65535.0 + 0.5);
             o.atlas = float4(v.texcoord.xy, raw < 32767.5 ? raw - 1.0 : raw, floor(v.texcoord1.y * 65535.0 + 0.5));
-            o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
+            // Where the corner is seen from the eyes, not in the world: the world lies kilometres down, and there a place holds
+            // no finer steps than a tenth of a millimetre or more. A surface right in front of the camera has several pixels
+            // on each step, so its slopes came out as nought and black stripes ran over it (2026-12-23, Anders)
+            o.tvRel = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz - _WorldSpaceCameraPos;
         }
 
         half4 LightingTv (SurfaceOutputTv s, half3 lightDir, half atten)
@@ -171,9 +177,9 @@ Shader "O-Manager/TvTownLit"
             float3 base = c;
             float3 wp = IN.worldPos;
             float3 n = normalize(IN.worldNormal);
-            float3 dpx = ddx(wp), dpy = ddy(wp);
+            float3 dpx = ddx(IN.tvRel), dpy = ddy(IN.tvRel);
             float code = floor(IN.atlas.z + 0.5);
-            float near = _BumpFar > 0.5 ? saturate(1.5 - IN.tvDepth / _BumpFar) : 0.0;
+            float near = _BumpFar > 0.5 ? saturate(1.5 - TvDepth(IN) / _BumpFar) : 0.0;
             o.Sun = 1.0;
             half glow = 0.0;
             float3 extra = float3(0, 0, 0);      // light that is not the surface's own (mirrored sky, a lit room)
@@ -396,7 +402,43 @@ Shader "O-Manager/TvTownLit"
                 else c *= tex.rgb;
                 // big soft patches of weather, so no wall shows the picture's repeat
                 c *= 0.90 + 0.2 * TvNoise(wp * 0.45 + seed);
-                float bump = _BumpFar > 0.5 ? _Bump * saturate(1.0 - IN.tvDepth / _BumpFar) : 0.0;
+                // Years of weather on a house's wall (2026-12-23: they looked painted yesterday). How much is the house's own.
+                UNITY_BRANCH
+                if (style > -0.5)
+                {
+                    float age = TvHash(float3(seed, 21.0, 4.0)), up = at.y * size.y;
+                    float side = dot(wp.xz, normalize(float2(-n.z, n.x)));
+                    // rain runs down it in faint stripes, some of them pale
+                    float run = TvNoiseAA(float3(side * 2.6, wp.y * 0.16, seed), fw * 2.6) * 0.65 + TvNoiseAA(float3(side * 9.0, wp.y * 0.35, seed + 8.0), fw * 9.0) * 0.35;
+                    c *= 1.0 + (run - 0.55) * (0.16 + 0.26 * age);
+                    if (mat > 1.5 && mat < 3.5)
+                    {
+                        // boards: the paint has faded differently on each, and gone chalky in the sun
+                        float board = mat < 2.5 ? TvNoiseAA(float3(side * 8.5, wp.y * 0.12, seed + 3.0), fw * 8.5) : TvNoiseAA(float3(side * 0.12, wp.y * 8.5, seed + 3.0), fw * 8.5);
+                        c *= 0.90 + 0.20 * board;
+                        float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+                        c = lerp(c, float3(l, l, l) * 1.15, 0.16 * age);
+                    }
+                    else if (mat < 0.5 && age > 0.35)
+                    {
+                        // plaster: flaked off low down in places, the older coat grey-brown under it, its edge a shade lighter
+                        float flake = TvNoise(wp * 1.15 + seed) * 0.62 + TvNoise(wp * 5.3 + seed) * 0.28 + TvNoise(wp * 17.0) * 0.10;
+                        float line_ = 0.685 + 0.10 * saturate(up * 0.45), off = smoothstep(line_, line_ + 0.012 + fw * 0.4, flake);
+                        c = lerp(c * (1.0 + 0.10 * smoothstep(line_ - 0.03, line_, flake)), float3(0.26, 0.225, 0.185) * (0.75 + 0.5 * tex.a), off);
+                        UNITY_BRANCH
+                        if (off > 0.5 && near > 0.0)
+                        {
+                            // the plaster's thickness: its edge above throws a narrow shadow into the hole
+                            float3 hp = wp + float3(0.0, 0.016, 0.0);
+                            float over = TvNoise(hp * 1.15 + seed) * 0.62 + TvNoise(hp * 5.3 + seed) * 0.28 + TvNoise(hp * 17.0) * 0.10;
+                            c *= 1.0 - 0.5 * near * (1.0 - smoothstep(line_ - 0.004, line_ + 0.012, over));
+                        }
+                    }
+                    // splashes from the street, and green where it never dries
+                    float foot = saturate(1.0 - up / (0.55 + 0.9 * run));
+                    c = lerp(c, c * lerp(float3(0.60, 0.56, 0.50), float3(0.52, 0.60, 0.42), saturate(age * 2.0 - 1.1)), foot * foot * 0.85);
+                }
+                float bump = _BumpFar > 0.5 ? _Bump * saturate(1.0 - TvDepth(IN) / _BumpFar) : 0.0;
                 UNITY_BRANCH
                 if (bump > 0.0)
                 {
@@ -406,7 +448,8 @@ Shader "O-Manager/TvTownLit"
                     float3 r1 = cross(dpy, n), r2 = cross(n, dpx);
                     float det = dot(dpx, r1);
                     float3 grad = sign(det) * ((hx - tex.a) * r1 + (hy - tex.a) * r2);
-                    n = normalize(abs(det) * n - grad * bump * deep);
+                    float3 bent = abs(det) * n - grad * bump * deep;
+                    if (dot(bent, bent) > 1e-30) n = normalize(bent);
                 }
             }
 
@@ -725,14 +768,43 @@ Shader "O-Manager/TvTownLit"
                 }
             }
 
+            // Bare concrete and asphalt with no picture of its own: bridges' decks and sides, slabs, steps (2026-12-24: flat grey
+            // paint beside streets with grain). Told by its colour: grey, neither white paint nor black iron
+            UNITY_BRANCH
+            if (code < -0.5)
+            {
+                float lum = dot(c, float3(0.3, 0.6, 0.1)), tint = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+                float bare = smoothstep(0.05, 0.10, lum) * (1.0 - smoothstep(0.42, 0.55, lum)) * (1.0 - smoothstep(0.22, 0.34, tint / max(lum, 0.01)));
+                UNITY_BRANCH
+                if (bare > 0.01)
+                {
+                    float top = smoothstep(0.80, 0.95, n.y);
+                    // (rain runs down a side: streaks, longer than they are wide)
+                    float3 q = float3(wp.x * 1.7, wp.y * lerp(0.35, 1.0, top), wp.z * 1.7);
+                    float stain = TvNoise(q) * 0.6 + TvNoise(q * 0.31 + 7.0) * 0.4;
+                    float rough = 0.80 + 0.40 * stain;
+                    UNITY_BRANCH
+                    if (fw < 0.03) rough *= 1.0 + (TvNoise(wp * 60.0) - 0.5) * lerp(0.16, 0.50, top) * saturate(1.0 - fw * 40.0) + (TvNoise(wp * 17.0) - 0.5) * lerp(0.10, 0.24, top) * saturate(1.5 - fw * 45.0);
+                    c *= lerp(1.0, rough, bare);
+                }
+            }
+
             // Winter (run yourself, Snow): snow on whatever faces up, as in TvAtlasLit
             if (_Snow > 0.001)
             {
                 float3 sn = normalize(IN.worldNormal);
-                float patch = saturate(0.5 + 0.7 * TvNoise(wp * 0.9 + 13.0));
+                float patch = saturate(0.84 + 0.3 * TvNoise(wp * 0.9 + 13.0));     // (2026-12-26, Anders: the same everywhere, no bare patches)
                 bool leaves = code > 15.5 && code < 16.5;      // a hedge carries a whole cap of it
                 if (leaves) patch = 0.80 + 0.2 * patch;
                 float cover = saturate(smoothstep(0.35, 0.8, sn.y) * patch * _Snow * (leaves ? 1.35 : 1.2));
+                if (leaves)
+                {
+                    // Its sides (2026-12-23: summer green under the cap): dull winter leaves, rimed, and snow caught among
+                    // them, most just under the top (the lit leaves, not the dark between them)
+                    float rime = TvNoise(wp * 5.0 + 3.0) * 0.6 + TvNoise(wp * 1.1) * 0.4, lum = dot(c, float3(0.3, 0.6, 0.1));
+                    c = lerp(c, lum * float3(1.12, 1.0, 0.80), 0.50 * _Snow);
+                    cover = max(cover, _Snow * (0.10 + 0.55 * smoothstep(0.54, 0.80, rime)) * smoothstep(0.02, 0.12, lum));
+                }
                 c = lerp(c, float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(wp * 3.1)), cover);
                 n = normalize(lerp(n, sn + 0.12 * (TvNoise(wp * 2.3 + 5.0) - 0.5) * float3(1, 0, 1), cover * 0.85));   // its own soft face
             }
@@ -770,10 +842,10 @@ Shader "O-Manager/TvTownLit"
         {
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
-            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth));
+            color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, TvDepth(IN)));
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Glow));
+            float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN)) * (1.0 - 0.75 * saturate(o.Glow));
             color.rgb = lerp(c, TvFogNow(_TvNight), fog);
             #endif
         }

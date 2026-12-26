@@ -8,7 +8,7 @@ using UnityEngine.Rendering;
 public static class TvPeopleMaterial
 {
     static Shader shader;
-    static Texture2D picture, relief;
+    static Texture2D picture, relief, hair;
 
     public static void Ensure()
     {
@@ -29,9 +29,11 @@ public static class TvPeopleMaterial
         if (shader == null) shader = Shader.Find("O-Manager/TvPeople");
         if (picture == null) picture = Resources.Load<Texture2D>("People/PeopleAtlas");
         if (relief == null) relief = Resources.Load<Texture2D>("People/PeopleRelief");
+        if (hair == null) hair = Resources.Load<Texture2D>("People/PeopleHair");
         var m = new Material(shader != null ? shader : Shader.Find("Legacy Shaders/Transparent/Cutout/Diffuse")) { name = "People" };
         m.mainTexture = picture;
         m.SetTexture("_Relief", relief);
+        m.SetTexture("_HairTex", hair);
         m.SetFloat("_ReliefReach", Mathf.Max(0.01f, reliefTo));
         return m;
     }

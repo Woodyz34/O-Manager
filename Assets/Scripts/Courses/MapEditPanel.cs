@@ -78,6 +78,7 @@ public class MapEditPanel : MonoBehaviour
         panel.mapType = string.IsNullOrEmpty(info.mapType) ? "forest" : info.mapType;
         panel.heightAnswers = HeightAnswers.Clean(info.heightAnswers);
         panel.Build(dim.transform);
+        OutsideClick.Add(dim.transform, (RectTransform)dim.transform.GetChild(0), panel.CloseOutside);
         IsOpen = true;
         // Answers given before the game stopped (they are written after every answer): saved now
         double[] pending = ReadPending(map.folder);
@@ -457,6 +458,21 @@ public class MapEditPanel : MonoBehaviour
     {
         if (working) return;
         Destroy(gameObject);
+    }
+
+    // A click outside the card. With changes not saved the first one only warns, so a slip does not throw them away
+    float outsideUntil = -1f;
+    void CloseOutside()
+    {
+        bool changes = edgeChanged || terrainChanged || TypeChanged || FileChanged || HeightsChanged || !look.SameAs(info.look)
+                       || isPrivate != info.isPrivate || nameField.text.Trim() != info.name || clubField.text.Trim() != (info.ownerClub ?? "");
+        if (!working && changes && Time.unscaledTime > outsideUntil)
+        {
+            outsideUntil = Time.unscaledTime + 6f;
+            SetStatus("Your changes are not saved. Click outside once more to close without saving them.", true);
+            return;
+        }
+        Close();
     }
 
     // ---- The map file ----

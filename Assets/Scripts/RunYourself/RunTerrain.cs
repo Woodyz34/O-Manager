@@ -18,6 +18,7 @@ public class RunTerrain
         public Surface surface;
         public bool blocked;      // nobody gets through: a lake, a house, a garden, impassable dark green, outside the map
         public bool stairs;       // on stairs: quick up, slow down (RunPlayer.Speed)
+        public bool ditch;        // in a ditch with water at the bottom: only heard (RunPlayer.Heard), it is quicker than a stream
     }
 
     readonly WorldLayer layer;
@@ -64,6 +65,7 @@ public class RunTerrain
 
     // The gardens and out-of-bounds areas as the map draws them (maps built from 2026-11-23), or null
     readonly TvGardens gardens;
+    readonly TvMapHouses mapHouses;   // a town's houses by the map's own outlines (HouseOver)
     readonly bool hasImpassableOutlines, hasWaterOutlines;   // the map keeps these outlines (RulesVersion 23 on)
 
     static bool IsWay(WorldLineKind k) => k == BridgeKind || k == TunnelKind || k == CourseBridgeKind || k == WorldLineKind.Bridge;
@@ -76,6 +78,7 @@ public class RunTerrain
         this.layer = layer;
         this.passable = passable;
         gardens = town != null ? town.gardens : null;
+        mapHouses = town != null ? TvMapHouses.For(layer) : null;
         hasImpassableOutlines = gardens != null && gardens.Has(WorldAreaKind.Impassable);
         hasWaterOutlines = gardens != null && gardens.Has(WorldAreaKind.Water);
         this.heights = heights;
@@ -385,6 +388,8 @@ public class RunTerrain
             // open land
             case WorldCell.Water:
                 if (ExtraModes.Snow) { g.speed = speeds.Ground(TerrainKind.Open, 1.05f); g.rough = 0.7f; g.surface = Surface.Water; }
+                // (a stream's little pool is waded like the stream, WorldLayer.Ford)
+                else if ((passable == null || !passable.sprint) && layer.Ford(e, n)) { g.speed = 0.6f * forest; g.rough = 1.3f; g.surface = Surface.Water; }
                 else { g.blocked = true; g.surface = Surface.Water; }
                 break;
             case WorldCell.BareRock: g.speed = speeds.Ground(TerrainKind.Open, 1.15f); g.rough = 0.8f; g.surface = Surface.Rock; break;
@@ -520,7 +525,7 @@ public class RunTerrain
                     if (d < 1.4f) { wetSpeed = Math.Min(wetSpeed, frozen ? 0.9f : 0.6f); g.rough = Math.Max(g.rough, 1.4f); g.surface = Surface.Water; }
                     break;
                 case WorldLineKind.Ditch:
-                    if (d < 0.6f) { wetSpeed = Math.Min(wetSpeed, 0.85f); g.rough = Math.Max(g.rough, 1.2f); }
+                    if (d < 0.6f) { wetSpeed = Math.Min(wetSpeed, 0.85f); g.rough = Math.Max(g.rough, 1.2f); g.ditch = !frozen; }
                     break;
                 case WorldLineKind.NarrowMarsh:
                     if (d < 1.2f) { wetSpeed = Math.Min(wetSpeed, 0.8f); g.rough = Math.Max(g.rough, 1.3f); g.surface = Surface.Marsh; }
@@ -634,7 +639,12 @@ public class RunTerrain
     // In a town: a forbidden area drawn on the street over the way (2026-12-12, Anders on the ML test map at 3378,1830, solid
     // purple on a bridge: "förbjudet på övervåningen och undervåningen kan man springa igenom")
     public bool RoofClosed(double e, double n) => forestTunnels ? At(e, n, false).blocked
-        : gardens != null && gardens.Inside(e, n, WorldAreaKind.OutOfBounds);
+        : (gardens != null && gardens.Inside(e, n, WorldAreaKind.OutOfBounds)) || HouseOver(e, n);
+
+    // A house stands over a town's tunnel here (dark grey on the map): the runner goes through under it, never on top
+    // (2026-12-26, Anders in Tranås at 1318,1943: "du ska inte kunna springa på toppen av tunnlar om det är mörkgrått").
+    // A canopy (light grey) is no house: under it, on the tunnel's roof, one runs as on the street
+    public bool HouseOver(double e, double n) => !forestTunnels && mapHouses != null && mapHouses.At(e, n) >= 0;
 
     // True when a runner reach metres wide cannot stand here: impassable ground, an impassable cliff, a high fence or wall
     public bool Blocked(double e, double n, float reach) => Blocked(e, n, reach, null);

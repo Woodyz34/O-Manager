@@ -87,6 +87,7 @@ public class TvWorldView : MonoBehaviour
         if (atlas == null) atlas = Resources.Load<Texture2D>("Textures/TvForestAtlas");
         var material = new Material(atlasShader != null ? atlasShader : Shader.Find("Legacy Shaders/Transparent/Cutout/Diffuse"));
         material.mainTexture = atlas;
+        if (ForestFloor() != null) material.SetTexture("_FloorTex", ForestFloor());     // (the moss on the stones)
         material.SetFloat("_Tiles", TvAtlas.PerSide);
         material.SetFloat("_Pad", TvAtlas.Padding);
         material.SetFloat("_Cutoff", 0.5f);
@@ -139,7 +140,7 @@ public class TvWorldView : MonoBehaviour
     // The meshes that wear it
     public static bool IsTown(MeshArrays source) => source.HasUvs && IsTownName(source.name);
 
-    public static bool IsTownName(string name) => name.StartsWith("Town houses", StringComparison.Ordinal) || name == "Town gardens" || name == "Town bridges" || name == "Town cabins";
+    public static bool IsTownName(string name) => name.StartsWith("Town houses", StringComparison.Ordinal) || name.StartsWith("Town gardens", StringComparison.Ordinal) || name == "Town bridges" || name == "Town cabins";
 
     static Texture2D sharpBark;
 
@@ -732,7 +733,12 @@ public class TvWorldView : MonoBehaviour
         NightLight.Begin(cam.transform.position, 220f);
         NightLight.Headlamp(null);
         List<float> lamps = world.lamps;
-        for (int i = 0; i + 2 < lamps.Count; i += 3) NightLight.AddStreetLamp(transform.TransformPoint(new Vector3(lamps[i], lamps[i + 1], lamps[i + 2])));
+        if (lamps.Count >= 3)
+        {
+            var at = new List<Vector3>();
+            for (int i = 0; i + 2 < lamps.Count; i += 3) at.Add(transform.TransformPoint(new Vector3(lamps[i], lamps[i + 1], lamps[i + 2])));
+            NightLight.StreetLamps(this, 0, cam.transform.position, 220f, at);
+        }
         foreach (TvStickFigure f in figures.Values)
         {
             if (!f.HasHeadlamp || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;

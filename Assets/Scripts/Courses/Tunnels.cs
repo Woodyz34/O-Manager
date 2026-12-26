@@ -98,6 +98,7 @@ public static class Tunnels
         int opened = 0;
         TwoLevels levels = new TwoLevels(speed.GetLength(0), speed.GetLength(1));
         houseAreas = HouseAreas(gridName);
+        ShutOverTunnels(map, gridName, speed, tunnels);
         foreach (Tunnel tunnel in tunnels) if (!tunnel.walls) opened += Open(map, speed, tunnel, levels, tagShut, tagLine);
         int edges = 0;
         foreach (Tunnel tunnel in tunnels)
@@ -141,6 +142,74 @@ public static class Tunnels
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
             + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed, {deckEdges} pairs left as deck edges, {tied} tag ends tied to walls" : ""));
     }
+
+    // The import opens a wall 1.5 m round where a tunnel's dashed side crosses it, as where a bridge goes through it. But
+    // the tunnel goes under the wall: on top the wall stands unbroken. It is closed there again, and Open below lets the
+    // tunnel's own runners under it (2026-12-26, Anders on ML test at 3029,1638: from the street the routes went down at
+    // the tunnel's side and up again on the terrace behind the wall)
+    static void ShutOverTunnels(MapDefinition map, string gridName, float[,] speed, List<Tunnel> tunnels)
+    {
+        int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        GridSteps steps = GridSteps.For(rows, cols);
+        MapImport.WorldLayer world = WallLines.LayerOf(gridName.Substring(0, gridName.Length - 4));
+        if (steps == null || world == null || map.gridSize > 4f) return;
+        var walls = new List<MapImport.WorldLine>();
+        var ways = new List<MapImport.WorldLine>();
+        foreach (MapImport.WorldLine l in world.lines)
+        {
+            if (WallLines.Impassable(l.kind)) walls.Add(l);
+            else if (l.kind == MapImport.WorldLineKind.Bridge || l.kind == MapImport.WorldLineKind.Stairs) ways.Add(l);
+        }
+        // The side of a tunnel at this place, away from its mouths (there the wall ends, or stands over the mouth)
+        bool TunnelSide(Vector2 p)
+        {
+            foreach (Tunnel t in tunnels)
+            {
+                if (!t.walls || t.lone || t.mouths || t.deck) continue;
+                if (OnSide(p, t.a1, t.a2) || OnSide(p, t.b1, t.b2)) return true;
+            }
+            return false;
+        }
+        bool OnSide(Vector2 p, Vector2 a, Vector2 b)
+        {
+            Vector2 ab = b - a;
+            float length = ab.magnitude;
+            if (length < 2f * MouthMeters) return false;
+            float along = Vector2.Dot(p - a, ab) / length;
+            return along > MouthMeters && along < length - MouthMeters && Mathf.Abs(ab.x * (p.y - a.y) - ab.y * (p.x - a.x)) / length < 1.5f;
+        }
+        Vector2 Corner(MapImport.WorldLine l, int i) => new Vector2(l.xy[i], l.xy[i + 1]);
+        float reach = Mathf.Max(1.5f, 0.75f * map.gridSize) + 0.2f;
+        foreach (MapImport.WorldLine wall in walls)
+        {
+            List<Vector2> under = null, through = null;
+            foreach (MapImport.WorldLine way in ways)
+            {
+                if (way.minE > wall.maxE || way.maxE < wall.minE || way.minN > wall.maxN || way.maxN < wall.minN) continue;
+                for (int i = 0; i + 3 < wall.xy.Length; i += 2)
+                    for (int j = 0; j + 3 < way.xy.Length; j += 2)
+                    {
+                        if (!WallLines.Cross(Corner(wall, i), Corner(wall, i + 2), Corner(way, j), Corner(way, j + 2), out Vector2 p)) continue;
+                        if (way.kind == MapImport.WorldLineKind.Bridge && TunnelSide(p)) (under = under ?? new List<Vector2>()).Add(p);
+                        else (through = through ?? new List<Vector2>()).Add(p);
+                    }
+            }
+            if (under == null) continue;
+            for (int i = 0; i + 3 < wall.xy.Length; i += 2)
+            {
+                Vector2 a = Corner(wall, i), b = Corner(wall, i + 2);
+                int pieces = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) / 0.5f));
+                for (int k = 0; k < pieces; k++)
+                {
+                    Vector2 p0 = Vector2.Lerp(a, b, (float)k / pieces), p1 = Vector2.Lerp(a, b, (k + 1f) / pieces), mid = (p0 + p1) / 2f;
+                    if (!under.Exists(p => Vector2.Distance(p, mid) <= reach)) continue;
+                    if (through != null && through.Exists(p => Vector2.Distance(p, mid) <= reach)) continue;
+                    steps.BlockAcross(CellF(map, cols, rows, p0), CellF(map, cols, rows, p1));
+                }
+            }
+        }
+    }
+    const float MouthMeters = 1.5f;
 
     // The map's house outlines (the world layer's areas), for the tunnels that go under a house (CloseUnderHouses)
     static List<MapImport.WorldArea> houseAreas;

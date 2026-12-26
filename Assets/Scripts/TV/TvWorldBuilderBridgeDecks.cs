@@ -879,6 +879,7 @@ public partial class TvWorldBuilder
                 WallRun(m, run, 0.14f, TvColor.Hex("#9a9893"));
             }
         }
+        world.AddBlock(ax, az, bx, bz, 0.04f, ya, yb, ya + lift + 1f, yb + lift + 1f);
         Bar(m, ax, ya + lift, az, ax, ya + lift + 1.0f, az, 0.035f, 0.03f, 4, rail);
         foreach (float up in new[] { 0.5f, 0.98f })
             Bar(m, ax, ya + lift + up, az, bx, yb + lift + up, bz, 0.025f, 0.025f, 4, rail);
@@ -1005,6 +1006,47 @@ public partial class TvWorldBuilder
         }
     }
 
+    // The street beside a bridge's openings meets their roofs. Each roof is laid straight, and where the last one ends the
+    // land's own street stood up to half a metre off it: a ragged step right across the way (2026-12-23, Anders on ML test,
+    // up on the bridge at 2894,1496: "så fastnade jag till lite"). It eases from the roof into the street over a few metres.
+    void StreetToRoofs()
+    {
+        if (tunnelPlans == null) return;
+        bool any = false;
+        foreach (TunnelPlan p in tunnelPlans) if (p.viaductBridge && !p.sunk && p.deck == null) any = true;
+        if (!any) return;
+        for (int k = 0; k < N * N; k++)
+        {
+            float x = k % N - R, z = k / N - R, y = ToRoof(x, z, F[k], out float qx, out float qz);
+            if (y == F[k]) continue;
+            // (what lies level with the street just past the wall along it goes with it: the strip at the wall's foot takes
+            // its height from there, and stood up as a lip)
+            if (Math.Abs(F[k] - y) < 0.7f || Base(CellAt(x, z)) == MapImport.WorldCell.Paved && !AcrossWall(x, z, qx, qz)) F[k] = y;
+        }
+    }
+
+    // A height of the street at a point, eased to the roof of the bridge's opening beside it (qx, qz: there)
+    float ToRoof(float x, float z, float y, out float qx, out float qz)
+    {
+        const float Reach = 6f, Most = 1.2f;
+        float best = Reach, top = float.NaN;
+        qx = x; qz = z;
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            if (!p.viaductBridge || p.sunk || p.deck != null) continue;
+            float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, off = Math.Abs(o) - p.half;
+            if (off >= best) continue;
+            float t = p.Along(dx * p.ux + dz * p.uz, o);
+            if (t < -2f || t > p.len + 2f) continue;
+            if (off <= 0f) return y;       // over the opening itself
+            float side = o < 0f ? -p.half : p.half;
+            best = off;
+            qx = x + p.uz * (o - side); qz = z - p.ux * (o - side);
+            top = StreetTop(p, qx, qz);
+        }
+        return float.IsNaN(top) || Math.Abs(top - y) > Most ? y : Lerp(top, y, Sm(0.5f, Reach, best));
+    }
+
     // The street's height on a bridge, read in from its edges
     float StreetOn(ViaductDeck d, float x, float z)
     {
@@ -1012,7 +1054,7 @@ public partial class TvWorldBuilder
         float s = d.S(input.centerE + x, input.centerN + z), across = d.Across(input.centerE + x, input.centerN + z);
         if (!d.Edges(s, out float lo, out float hi)) return Plain(x, z);
         float a = hi - lo < 2f * In ? (lo + hi) / 2f : Math.Max(lo + In, Math.Min(hi - In, across));
-        return Plain(x + d.dx * (a - across), z + d.dz * (a - across));
+        return ToRoof(x, z, Plain(x + d.dx * (a - across), z + d.dz * (a - across)), out _, out _);
     }
 
     // A tunnel's floor at a point of it
@@ -1086,7 +1128,7 @@ public partial class TvWorldBuilder
             for (float a = -W / 2f; a <= W / 2f + 0.01f; a += 0.5f)
             {
                 float x = mx + nx * a, z = mz + nz * a;
-                if (Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = 0.35f });
+                if (Inside(x, z, 0f)) world.solids.Add(new TvSolid { x = x, z = z, r = 0.35f, walled = true });
             }
         }
     }

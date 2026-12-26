@@ -347,6 +347,8 @@ public partial class TvWorldBuilder
             for (float o = -long1 + 0.1f; o <= long1 - 0.05f; o += 1.6f) b.Box(-0.03f, 0.55f, o - 0.03f, 0.03f, 1.15f, o + 0.03f, rail);
             b.Box(-0.04f, 1.1f, -long1, 0.04f, 1.18f, long1, rail);
             townBuiltMesh.Add(b.Done(), x, roof, z, 1f, 1f, 1f, yaw + (float)Math.Atan(lean));
+            float bw = W, lx = p.ux * lean * bw, lz = p.uz * lean * bw;
+            world.AddBlock(x + p.uz * bw - lx, z - p.ux * bw - lz, x - p.uz * bw + lx, z + p.ux * bw + lz, 0.15f, roof - 0.9f, roof - 0.9f, roof + 1.18f, roof + 1.18f);
         }
         // The walls: through the tunnel up under the deck; along the ramps up to a little over the land behind them
         foreach (var w in SunkWallLines(p))
@@ -385,8 +387,6 @@ public partial class TvWorldBuilder
                 {
                     if (mine.Count == 0) mine.Add(run[i]);
                     mine.Add(run[i + 1]);
-                    // The runner keeps out of the ramps' walls (through the tunnel its two levels keep it in)
-                    if (ramp != null) world.AddWall(run[i][0], run[i][1], run[i + 1][0], run[i + 1][1]);
                 }
                 else
                 {

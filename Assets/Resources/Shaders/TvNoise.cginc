@@ -39,4 +39,25 @@ half TvSurfaceGrain (float3 p, float depth)
     return (big - 0.5) * 0.06 + small * 0.4 + 0.02;
 }
 
+// The rock of a cliff (2026-12-23): layers that lie a little on the slant, split by upright joints into blocks, each its
+// own shade, dark in the cracks, which are wide here and close there. fw = metres per pixel. Returns what to multiply the
+// rock's colour by; seam = how close a crack is (moss grows there), shelf = where snow can lie.
+float TvRockWall (float3 wp, float3 wn, float fw, out float seam, out float shelf)
+{
+    float jag = (TvNoise(wp * 3.7 + 50.0) - 0.5) * 0.17;
+    float lev = wp.y * 0.62 + wp.x * 0.13 - wp.z * 0.09 + TvNoise(wp * 0.31 + 61.0) * 1.1 + jag;
+    float row = floor(lev), inRow = lev - row;
+    float upr = ((abs(wn.x) > abs(wn.z) ? wp.z : wp.x) + inRow * 0.35) * 0.42 + frac(row * 0.618) * 7.0 + TvNoise(wp * 0.7 + 83.0) * 0.7 + jag;
+    float col = floor(upr), inCol = upr - col;
+    float2 off = float2(min(inRow, 1.0 - inRow) * 1.6, min(inCol, 1.0 - inCol) * 2.4);     // (metres from the crack)
+    float2 open = saturate(float2(TvNoise(wp * 0.8 + 7.0), TvNoise(wp * 0.9 + 27.0)) * 3.0 - float2(0.9, 1.2));
+    float2 wide = 0.015 + 0.05 * open + fw * 0.7;
+    float2 dark = (1.0 - smoothstep(wide * 0.25, wide, off)) * open;
+    seam = max((1.0 - off.x * 3.0) * open.x, (1.0 - off.y * 4.0) * open.y * 0.7);
+    shelf = saturate(1.15 - inRow * 7.0) * saturate(open.x * 1.6 - 0.5);
+    // (each block its own shade, darker high in the layer, where the one above hangs over it)
+    return (0.84 + 0.27 * frac(row * 0.379 + col * 0.731)) * (1.06 - 0.2 * smoothstep(0.3, 1.0, inRow))
+        * (1.0 - 0.7 * max(dark.x, dark.y) * saturate(1.3 - fw * 5.0));
+}
+
 #endif

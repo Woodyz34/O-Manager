@@ -180,6 +180,7 @@ public static class TvWorldData
                 try { File.WriteAllBytes(Path.Combine(folder, "world.bytes"), layer.ToBytes()); }
                 catch (Exception) { }
             }
+            if (!sprint) layer.JoinStreams();
             layer.tunnelPoints = TvUnderpasses.ReadPoints(pointsJson);
             TerrainLook safe = (look ?? new TerrainLook()).Safe();
             return new Data { mapId = map.id, layer = layer, heights = TvHeights.Read(grid), look = safe, speeds = speeds, town = sprint ? TvTown.Make(layer, linesJson, safe) : null, suburbs = sprint ? null : Suburbs(layer, safe) };

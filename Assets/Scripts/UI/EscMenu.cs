@@ -219,6 +219,14 @@ public class EscMenu : MonoBehaviour
         }
     }
 
+    // Made ahead, so the first Esc in a race opens it without a stop
+    public static void Prepare()
+    {
+        if (instance == null || instance.root != null) return;
+        instance.Build();
+        instance.root.SetActive(false);
+    }
+
     public void Open()
     {
         if (root == null)

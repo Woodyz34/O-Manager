@@ -83918,8 +83918,42 @@
 "sprint_technique": 100.0,
 "sprint_races": 1,
 "international": false,
-"visible": false,
-"merits": []
+"visible": true,
+"merits": [
+{
+"race": "Kolmårdsmedeln (Swedish League, #2, WRE)",
+"date": "2026-04-05",
+"klass": "H18 Elit",
+"place": 28,
+"of": 79,
+"behind": 251,
+"score": 67.05,
+"field": 78.09,
+"results": "53086_54889_H18Elit"
+},
+{
+"race": "SM, medel (Swedish League, #6)",
+"date": "2026-08-21",
+"klass": "H18-4",
+"place": 15,
+"of": 30,
+"behind": 353,
+"score": 59.48,
+"field": 73.63,
+"results": "54929_56784_H184"
+},
+{
+"race": "Swedish League, #1, sprint (WRE)",
+"date": "2026-04-03",
+"klass": "H18",
+"place": 77,
+"of": 87,
+"behind": 297,
+"score": 56.42,
+"field": 74.92,
+"results": "ws20260403niva2sprintH18SwedishLeague1sprintWRE_0_H18"
+}
+]
 },
 {
 "id": "e172474",

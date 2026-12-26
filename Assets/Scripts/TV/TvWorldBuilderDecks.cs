@@ -103,6 +103,7 @@ public partial class TvWorldBuilder
             var b = new TvShapeBuilder(random);
             // A little past each end, into the walls it meets: no slit of sky at the corners (2026-12-04)
             b.Box(-len / 2f - 0.25f, 0f, -0.25f, len / 2f + 0.25f, top - foot, 0.25f, concrete);
+            world.AddBlock(c[0] - dx * 0.25f, c[1] - dz * 0.25f, c[2] + dx * 0.25f, c[3] + dz * 0.25f, 0.25f, foot, foot, top + 1.1f, top + 1.1f);
             b.Box(-len / 2f - 0.3f, top - foot, -0.32f, len / 2f + 0.3f, top - foot + 0.12f, 0.32f, concrete.Shade(0.9f));
             townBuiltMesh.Add(b.Done(), mx, foot, mz, 1f, 1f, 1f, yaw);
             int posts = Math.Max(1, (int)Math.Round(len / 1.5f));
@@ -127,6 +128,7 @@ public partial class TvWorldBuilder
             b.Box(-half - 0.05f, top - low, -0.32f, half + 0.05f, top - low + 0.12f, 0.32f, concrete.Shade(0.9f));
             townBuiltMesh.Add(b.Done(), mx - ox * 0.25f, low, mz - oz * 0.25f, 1f, 1f, 1f, (float)Math.Atan2(-uz, ux));
             float ax = mx - ux * half - ox * 0.25f, az = mz - uz * half - oz * 0.25f, bx = mx + ux * half - ox * 0.25f, bz = mz + uz * half - oz * 0.25f;
+            world.AddBlock(ax, az, bx, bz, 0.25f, low, low, top + 1.1f, top + 1.1f);
             int posts = Math.Max(1, (int)Math.Round(half * 2f / 1.5f));
             for (int i = 0; i <= posts; i++)
             {

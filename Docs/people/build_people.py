@@ -216,7 +216,7 @@ MORPHS = {
     "narrow": add(("head/head-scale-horiz-decr", 0.7), ("head/head-oval", 0.5)),
     "noselong": add(("nose/nose-scale-vert-incr", 0.55), ("nose/nose-scale-depth-incr", 0.55), ("nose/nose-hump-incr", 0.4)),
     "nosewide": add(("nose/nose-scale-horiz-incr", 0.6), ("nose/nose-volume-incr", 0.5)),
-    "nosetip": add(("nose/nose-point-up", 0.7), ("nose/nose-curve-concave", 0.5)),
+    "nosetip": add(("nose/nose-point-width-decr", 0.5), ("nose/nose-curve-concave", 0.25)),
     "chin": add(("chin/chin-prominent-incr", 0.6), ("chin/chin-height-incr", 0.6)),
     "cheeks": add(("cheek/x-cheek-volume-incr", 0.7), ("cheek/x-cheek-bones-incr", 0.6)),
     "eyes": add(("eyes/x-eye-scale-incr", 0.45), ("eyes/x-eye-corner2-up", 0.5)),
@@ -250,9 +250,12 @@ class Body:
                 for side in "lr":                                   # a runner's shoulders, not a wrestler's
                     H.add(V, f"armslegs/{side}-upperarm-shoulder-muscle-decr", 0.5)
                 H.add(V, "eyebrows/eyebrows-angle-up", 0.45 if name == "woman" else 0.2)
-                FACES.solve(V, FACES.mean(name == "woman"))         # a real head's measures
-                for side in "lr":                                   # and full cheeks
-                    H.add(V, f"cheek/{side}-cheek-volume-incr", 0.55)
+                for side in "lr":                                   # full cheeks
+                    H.add(V, f"cheek/{side}-cheek-volume-incr", 0.25)
+                if name == "woman":                                 # Anders' favourite nose and mouth of the portraits
+                    for t, k in (("nose/nose-septumangle-incr", 0.4), ("nose/nose-nostrils-angle-up", 0.25), ("nose/nose-scale-vert-incr", 0.1), ("nose/nose-trans-down", 0.12), ("nose/nose-volume-decr", 0.1),
+                                 ("mouth/mouth-lowerlip-volume-incr", 0.2), ("mouth/mouth-upperlip-volume-incr", 0.2)):
+                        H.add(V, t, k)
             smile(V, 0.6)
             return V
         self.V0 = make()
@@ -462,6 +465,38 @@ def shirt_cut(limit):
     return f
 
 
+def leg_cut(limit):
+    """Trousers cut to shorts: only the faces above limit along the thigh."""
+    def f(p, face):
+        if not hasattr(p, "avg"):
+            p.avg = p.verts(AVG)
+        c = p.avg[list(face)].mean(0)
+        s = ".L" if c[0] > 0 else ".R"
+        return along(AVG, "upperleg01" + s, "lowerleg01" + s, c[None])[0] < limit
+    return f
+
+
+def hem(piece, inner):
+    """The lower edge of shorts: level round each leg, and standing out from it a little."""
+    t = piece.src[piece.tri]
+    e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+    u, n = np.unique(e, axis=0, return_counts=True)
+    edge = np.unique(u[n == 1])
+
+    def f(body, V, P, N):
+        P = inner(body, V, P, N)
+        for s, m in ((".L", 1), (".R", -1)):
+            a, b = H.joint(V, "upperleg01" + s + "____head"), H.joint(V, "lowerleg01" + s + "____head")
+            mine = np.nonzero(P[:, 0] * m > 0)[0]
+            k = along(V, "upperleg01" + s, "lowerleg01" + s, P[mine])
+            i = np.isin(mine, edge) & (k > 0.35)
+            P[mine[i]] += (b - a) * (k[i].mean() - k[i])[:, None]
+            out = P[mine] - (a + (b - a) * np.clip(k, 0, 1)[:, None])
+            P[mine] += out * (0.10 * smooth(0.25, 0.65, k))[:, None]
+        return P
+    return f
+
+
 def arms(lo, hi):
     out = np.zeros(len(H.faces), bool)
     for s, m in ((".L", C[:, 0] > 1.5), (".R", C[:, 0] < -1.5)):
@@ -516,7 +551,7 @@ def under_sleeve(body, V, P, N):
     for s, m in ((".L", 1), (".R", -1)):
         i = np.nonzero(P[:, 0] * m > 1.0)[0]
         k[i] = smooth(0.72, 0.50, along(V, "upperarm01" + s, "lowerarm01" + s, P[i]))
-    return P - N * (0.11 * k)[:, None]
+    return P - N * (0.17 * k)[:, None]
 
 
 def push(amount):
@@ -556,7 +591,7 @@ def pieces():
         of_proxy("shirt", "shirt", "cloth", "outfit_male_casualsuit02", (1500, 420, 130), [1], prepare=hug(0.09, 0.25, 0.16, 0.05)),
         of_proxy("shirtshort", "shirt", "cloth", "outfit_male_casualsuit02", (1050, 310, 96), [1], shirt_cut(0.52), prepare=hug(0.12, 0.3, 0.16, 0.05)),
         of_proxy("tights", "tights", "cloth", "outfit_female_sportsuit01", (1100, 330, 110), [1], prepare=hug(0.05, 0.2, 0, 0.035)),
-        of_proxy("shorts", "shorts", "cloth", "outfit_female_casualsuit02", (620, 190, 60), [1]),
+        of_proxy("shorts", "shorts", "cloth", "outfit_male_casualsuit02", (620, 190, 60), [0], leg_cut(0.62), prepare=hug(0.12, 0.7, 0, 0.05)),
         of_proxy("jeans", "jeans", "cloth", "outfit_male_casualsuit02", (1100, 330, 110), [0], prepare=hug(0.10, 0.6, 0, 0.045)),
         of_proxy("tee", "tee", "cloth", "outfit_male_casualsuit06", (1100, 430, 96), [0], prepare=hug(0.28, 0.7, 0.34, 0.08)),
         of_proxy("buttoned", "buttoned", "cloth", "outfit_male_casualsuit03", (1700, 440, 130), [0], bodies=adult),
@@ -571,6 +606,9 @@ def pieces():
     for q in out:
         if q.name in ("tee", "jacket", "shorts", "jeans", "buttoned", "shirt", "shirtshort"):
             drop_lining(q)
+    for q in out:
+        if q.name == "shorts":
+            q.prepare = hem(q, q.prepare)
     out.append(skirt())
     out += [bib(k, next(p for p in out if p.name == "shirt")) for k in range(3)]
     for n, (p, bodies) in HAIR.items():
@@ -951,7 +989,7 @@ def eye_sheet(sheet):
     k = smooth(1.05, 0.95, r)
     mid = np.median(lum[(r > 0.5) & (r < 0.7)])
     on = np.clip(lum / mid, 0, 1.5) * 1.05                          # the person's iris colour, its rim and threads
-    white = big / 0.80 * 0.74
+    white = big / 0.80 * 0.60
     rgb = ((1 - k[..., None]) * white + (k * on)[..., None]) * shade[..., None] * NEUTRAL
     im = lambda a: np.asarray(Image.fromarray(a.astype(np.float32)).resize((sheet.w, sheet.h), Image.BOX))
     sheet.rgb = np.stack([im(rgb[..., c]) for c in range(3)], axis=-1).astype(np.float32)
@@ -1036,6 +1074,24 @@ def photo_sheet(sheet, file, normal=None, mid=None, keep=0.0, limit=2.3, blur_lo
     return c
 
 
+def drawn_out(q, way, reach):
+    """A picture drawn out along the strands: the mean over `reach` pixels each way (way: x, y per pixel, length 1)."""
+    h, w = q.shape
+    total, count = q.copy(), 1
+    for sign in (1, -1):
+        y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+        d = way * sign
+        for _ in range(reach):
+            at = np.array([y.ravel(), x.ravel()])
+            step = np.stack([ndimage.map_coordinates(way[..., k], at, order=0, mode="nearest").reshape(h, w) for k in (0, 1)], -1)
+            step *= np.where((step * d).sum(-1, keepdims=True) < 0, -1, 1)      # a strand has no front or back: go on the same way
+            d = step
+            x, y = x + d[..., 0], y + d[..., 1]
+            total += ndimage.map_coordinates(q, np.array([y.ravel(), x.ravel()]), order=1, mode="nearest").reshape(h, w)
+            count += 1
+    return total / count
+
+
 def hair_sheet(sheet, pname):
     f = mh.texture(pname + "_dye.png")
     im = Image.open(f).convert("RGBA")
@@ -1049,15 +1105,35 @@ def hair_sheet(sheet, pname):
     l = light(srgb_lin(get(rgb)))
     al = get(a[..., 3])
     l = l / max(np.median(l[al > 0.6]), 0.02)
-    if pname == "hair_long01":                                      # a pale picture with hardly any strands: evened out, and strands drawn along it
-        l = l / np.maximum(ndimage.gaussian_filter(l, 40), 0.05) ** 0.75
-        rng = np.random.default_rng(5)
-        lock = sum(k * ndimage.gaussian_filter(rng.normal(size=l.shape), (90, w)) * np.sqrt(90 * w) for w, k in ((0.8, 0.9), (3.0, 0.9)))
-        l = l * (1 + 0.42 * lock) * (0.92 + 0.12 * np.cos(np.linspace(0, 9, l.shape[0]))[:, None])
+    # Which way the hair lies: along the edges in its picture. Then strands are drawn that way, thin and thick
+    g = ndimage.gaussian_filter
+    L = np.log(l + 0.05)
+    gx, gy = g(L, 1.0, order=(0, 1)), g(L, 1.0, order=(1, 0))
+    if pname == "hair_long01":                                      # (a pale picture with hardly any strands: straight down)
+        way = np.dstack([np.zeros_like(l), np.ones_like(l)])
+    else:
+        xx, yy, xy = g(gx * gx, 6), g(gy * gy, 6), g(gx * gy, 6)
+        turn = 0.5 * np.arctan2(2 * xy, xx - yy) + np.pi / 2
+        way = np.dstack([np.cos(turn), np.sin(turn)])
+    way = way.astype(np.float32)
+    rng = np.random.default_rng(5)
+    unit = lambda q: (q - q.mean()) / q.std()
+    strand = unit(drawn_out(g(rng.normal(size=l.shape), 0.55).astype(np.float32), way, 26))
+    lock = unit(drawn_out(g(rng.normal(size=l.shape), 2.6).astype(np.float32), way, 30))
+    if pname == "hair_long01":
+        l = l / np.maximum(g(l, 40), 0.05) ** 0.75
+        l = l * (0.92 + 0.12 * np.cos(np.linspace(0, 9, l.shape[0]))[:, None])
         l /= max(np.median(l[al > 0.6]), 0.02)
-    l = np.clip(1 + (l - 1) * 0.9, 0.25, 2.1)
+    l = 1 + (l - 1) * 0.8
+    # broad locks, each a shade of its own, dark in the gaps between them; the roots darker than the tips
+    broad = unit(drawn_out(g(rng.normal(size=l.shape), 5.5).astype(np.float32), way, 34))
+    l = l * np.exp(0.17 * strand + 0.25 * lock + 0.17 * broad - 0.22 * np.clip(-lock - 0.6, 0, 2))
+    # Where the hair thins out it ends in strands, not in a line
+    soft = g(al, 3.0)
+    sheet.a = np.clip(soft + (0.17 * strand + 0.13 * lock) * np.clip(4 * soft * (1 - soft), 0, 1), 0, 1).astype(np.float32)
+    l = np.clip(l, 0.16, 2.3)
     sheet.rgb = (l[..., None] * NEUTRAL * np.ones(3)).astype(np.float32)
-    sheet.a = al
+    sheet.n = relief(0.012 * strand + 0.034 * lock + 0.020 * broad, 0.045 * 512 / sheet.w).astype(np.float32)
 
 
 def digit_sheet(sheet):
@@ -1153,6 +1229,8 @@ def build(out):
         sizes = {}
         for n, s in todo.items():
             x0, y0, x1, y1 = boxes[s]
+            if s.startswith("hair_"):
+                continue
             w = SHEETS.get(s, 430 if s == "shirt" else 300) * scale
             sizes[n] = (int(w) + 8, int(w * (y1 - y0) / (x1 - x0)) + 8)
         sizes["plain"] = (16, 16)
@@ -1161,6 +1239,21 @@ def build(out):
             break
         scale *= 0.985
     print("atlas scale %.2f" % scale)
+    # the hair has a picture of its own, as sharp as fits
+    scale = 1.4
+    while True:
+        hair = {}
+        for n, s in todo.items():
+            if s.startswith("hair_"):
+                x0, y0, x1, y1 = boxes[s]
+                hair[n] = (int(600 * scale) + 8, int(600 * scale * (y1 - y0) / (x1 - x0)) + 8)
+        spots = pack(hair, SIZE)
+        if spots:
+            break
+        scale *= 0.985
+    print("hair scale %.2f" % scale)
+    sizes.update(hair)
+    at.update(spots)
     man = bodies["man"]
     sheets = {}
     for n, s in todo.items():
@@ -1252,18 +1345,25 @@ def write_pictures(out, sheets, at):
     col = np.zeros((SIZE, SIZE, 4), np.float32)
     nor = np.zeros((SIZE, SIZE, 3), np.float32)
     col[..., :3], nor[..., 2] = NEUTRAL, 1
+    hair = np.zeros((SIZE, SIZE, 4), np.float32)                    # light (its root), the relief's x and y, where there is hair
+    hair[..., :3] = NEUTRAL ** 0.5, 0.5, 0.5
+    pad = lambda q: np.pad(q, ((4, 4), (4, 4), (0, 0)), "edge")
     for n, sh in sheets.items():
         x, y = at[n]
-        pad = lambda q: np.pad(q, ((4, 4), (4, 4), (0, 0)), "edge")
-        rgba = pad(np.dstack([sh.rgb, sh.a]))
-        col[y:y + sh.h + 8, x:x + sh.w + 8] = rgba
+        if n.startswith("hair_"):
+            q = np.dstack([np.sqrt(np.clip(sh.rgb[..., 0], 0, 1)), sh.n[..., :2] * 0.5 + 0.5, sh.a])
+            hair[y:y + sh.h + 8, x:x + sh.w + 8] = pad(q)
+            continue
+        col[y:y + sh.h + 8, x:x + sh.w + 8] = pad(np.dstack([sh.rgb, sh.a]))
         nor[y:y + sh.h + 8, x:x + sh.w + 8] = pad(sh.n)
     rgb = lin_srgb(col[..., :3])
     img = (np.dstack([rgb, np.clip(col[..., 3], 0, 1)]) * 255 + 0.5).astype(np.uint8)
     Image.fromarray(img, "RGBA").save(os.path.join(out, "PeopleAtlas.png"))
+    Image.fromarray((np.clip(hair, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(out, "PeopleHair.png"))
     n = Image.fromarray(((norm(nor) * 0.5 + 0.5) * 255 + 0.5).astype(np.uint8), "RGB").resize((SIZE // 2, SIZE // 2), Image.BOX)
     n.save(os.path.join(out, "PeopleRelief.png"))
-    return img
+    shine = (lin_srgb(np.repeat(np.clip(hair[..., :1], 0, 1) ** 2, 3, 2)) * 255 + 0.5).astype(np.uint8)
+    return img, np.dstack([shine, img[..., 3:]])
 
 
 def near_hair(P, N, hair, tri, J):
@@ -1276,8 +1376,8 @@ def near_hair(P, N, hair, tri, J):
     for i in np.nonzero(P[:, 1] > J[3][1])[0]:
         p, n = Vector(P[i]), Vector(N[i])
         d = t.find_nearest(p)[3]
-        under = t.ray_cast(p - n * 0.02 * dm, n, 0.5 * dm)[0] is not None
-        out[i] = max(0.9 if under else 0.0, 0.8 * float(smooth(0.22, 0.02, d / dm)))
+        under = t.ray_cast(p - n * 0.02 * dm, n, 0.25 * dm)[0] is not None
+        out[i] = max(0.9 if under else 0.0, 0.75 * float(smooth(0.13, 0.0, d / dm)))
     return out
 
 
@@ -1317,6 +1417,8 @@ def write_meshes(out, bodies, allp, sheets, at, col):
             P = place(body.V0)
             tri = p.tri[:, [0, 2, 1]]                               # mirrored: turned the other way
             N = corner_normals(P, tri, p.src)
+            if p.kind == "hair":                                    # lit as the head it lies on, with some of each lock's own shape
+                N = norm(norm(N) * 0.45 + norm(P - (J[3] + (0, 0.05, 0))) * 0.75)
             uv = sheets[sheet].local(p.uv)
             if p.sheet == "hands" or p.sheet == "head":             # a few corners reach onto the body's skin: any plain skin
                 far = (uv < -0.02).any(1) | (uv > 1.02).any(1)
@@ -1387,7 +1489,7 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                 sh, (x, y) = sheets["plain" if far else sheet], at["plain" if far else sheet]
                 px = np.clip(x + 4 + (u[:, 0] * sh.w).astype(int), 0, SIZE - 1)
                 py = np.clip(y + 4 + ((1 - u[:, 1]) * sh.h).astype(int), 0, SIZE - 1)
-                b += col[py, px].astype("u1").tobytes()             # the picture's colour there, for people drawn without it
+                b += col[p.kind == "hair" and not far][py, px].astype("u1").tobytes()             # the picture's colour there, for people drawn without it
                 b += top.astype("u1").tobytes() + np.round(g2[:, 0] * 255).astype("u1").tobytes()
                 b += t.astype("<u2").tobytes()
                 b += struct.pack("<B", len(M))

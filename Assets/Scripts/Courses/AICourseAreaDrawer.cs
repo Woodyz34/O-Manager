@@ -62,6 +62,7 @@ public class AICourseAreaDrawer : MonoBehaviour, IPointerDownHandler, IDragHandl
         CourseUI.Stretch(shade.rectTransform);
         Image card = CourseUI.CardPanel("Card", shade.transform);
         CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1560, 960));
+        OutsideClick.Add(shade.transform, card.rectTransform, () => Destroy(shade.gameObject), 200f);
 
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "Choose the area", 36, CourseUI.Ink, FontStyles.Bold);
         CourseUI.Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -26), new Vector2(600, 48));

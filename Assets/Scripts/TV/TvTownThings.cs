@@ -341,7 +341,8 @@ public static partial class TvCityShapes
         }
     }
 
-    // An orange tree of the south: a short trunk, a dark round crown with oranges in it
+    // An orange tree of the south: a short trunk, a dark round crown with oranges in it; none from look 8
+    // on: winter (2026-12-26, Anders)
     public static TvShape OrangeTree(TvRandom random, int look)
     {
         TvShape Make(bool far)
@@ -358,7 +359,7 @@ public static partial class TvCityShapes
                     b.Limb(lean, h * 1.05f, 0f, lean + c * r * 0.55f, y + 0.1f * k, s * r * 0.55f, 0.045f, 0.02f, 4, TvColor.Hex("#5b5145"));
                 }
             LeafCrown(b, random, lean, y, 0f, r, r * 0.85f, far ? 14 : 44, far ? 1.25f : 0.8f, TvAtlas.BroadLeaves, new TvColor(86, 90, 74), new TvColor(190, 188, 160));
-            for (int i = 0; i < (far ? 0 : 16); i++)
+            for (int i = 0; i < (far || look >= 8 ? 0 : 16); i++)
             {
                 float a = i * 2.4f, e = -0.5f + 1.3f * ((i * 7) % 10) / 10f, c = (float)Math.Cos(e) * r * 0.93f;
                 b.Blob(0.045f, 1f, 0.95f, 1f, lean + (float)Math.Cos(a) * c, y + (float)Math.Sin(e) * r * 0.75f, (float)Math.Sin(a) * c, 0f, 0, false, TvColor.Hex("#d07a24"));
@@ -480,6 +481,61 @@ public static partial class TvCityShapes
             b.Tube(0.54f, 0.44f, 0.001f, 0.52f, n, stone.Shade(1.08f));
             b.Cone(0.46f, 0.05f, 0.47f, n, TvColor.Hex("#3d3128"));
             if (look >= 0) FlowerBush(b, random, 0f, 0.5f, 0f, 0.46f, 0.42f, Blooms[look % Blooms.Length], far ? 0 : 22);
+            return b.Done();
+        }
+        TvShape shape = Make(false);
+        shape.far = Make(true);
+        return shape;
+    }
+
+    // ---- The bed a street tree grows in ----
+
+    // An open square in the paving round the trunk (2026-12-23: the trees stood straight up out of the asphalt): earth in a
+    // frame of granite setts, under an iron grate (even looks) or with low green and a few flowers in it (odd)
+    public static TvShape TreePit(TvRandom random, int look = 0)
+    {
+        const float Half = 0.92f, Hole = 0.34f, Under = -0.35f;
+        bool grate = look % 2 == 0;
+        TvShape Make(bool far)
+        {
+            var b = new TvShapeBuilder(random);
+            TvColor granite = TvColor.Hex("#8d8b86"), earth = TvColor.Hex("#3f342a"), iron = TvColor.Hex("#33302d");
+            b.Box(-Half, Under, -Half, Half, grate ? -0.012f : 0.012f, Half, earth);
+            // the frame: setts, each a shade and a hair's height of its own
+            int stones = far ? 1 : 5;
+            for (int side = 0; side < 4; side++)
+                for (int i = 0; i < stones; i++)
+                {
+                    float a = -Half - 0.14f + (2f * Half + 0.14f) * i / stones, e = -Half - 0.14f + (2f * Half + 0.14f) * (i + 1) / stones - (far ? 0f : 0.012f);
+                    float top = 0.03f + (far ? 0f : random.Range(-0.006f, 0.006f));
+                    TvColor c = granite.Shade(far ? 1f : random.Range(0.82f, 1.1f));
+                    if (side == 0) b.Box(a, Under, -Half - 0.14f, e, top, -Half, c);
+                    else if (side == 1) b.Box(-e, Under, Half, -a, top, Half + 0.14f, c);
+                    else if (side == 2) b.Box(-Half - 0.14f, Under, -e, -Half, top, -a, c);
+                    else b.Box(Half, Under, a, Half + 0.14f, top, e, c);
+                }
+            if (grate)
+            {
+                // bars out from a ring round the trunk
+                const int Bars = 11;
+                if (far) { b.Box(-Half, -0.01f, -Half, Half, 0.012f, Half, iron.Shade(0.8f)); return b.Done(); }
+                for (int i = 0; i < Bars; i++)
+                {
+                    float x = -Half + 2f * Half * (i + 0.5f) / Bars, w = 0.052f;
+                    if (Math.Abs(x) > Hole) { b.Box(x - w, -0.01f, -Half, x + w, 0.018f, Half, iron); continue; }
+                    b.Box(x - w, -0.01f, -Half, x + w, 0.018f, -Hole, iron);
+                    b.Box(x - w, -0.01f, Hole, x + w, 0.018f, Half, iron);
+                }
+                foreach (float z in new[] { -Half + 0.03f, -Hole, Hole, Half - 0.03f }) b.Box(-Half, -0.01f, z - 0.03f, Half, 0.022f, z + 0.03f, iron.Shade(1.12f));
+            }
+            else if (look >= 0)
+            {
+                for (int i = 0; i < (far ? 4 : 9); i++)
+                {
+                    float a = i * (far ? 1.57f : 0.698f) + random.Range(-0.2f, 0.2f), r = random.Range(0.48f, 0.72f);
+                    FlowerBush(b, random, (float)Math.Cos(a) * r, 0f, (float)Math.Sin(a) * r, random.Range(0.14f, 0.21f), random.Range(0.13f, 0.24f), Blooms[(look / 2 + i / 4) % Blooms.Length], far ? 0 : 5);
+                }
+            }
             return b.Done();
         }
         TvShape shape = Make(false);

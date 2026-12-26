@@ -4,8 +4,8 @@ using UnityEngine;
 // Night-O (2026-12-06, Anders: "run at night with a headlamp, in the forest and on sprint, with light in the houses
 // and street lamps; everyone chooses day or night, the weekly and daily contests are by day").
 // The 3D world's light is worked out in its shaders (TvVertexLit, TvAtlasLit, TvImpostor, all through TvNight.cginc),
-// so the night is a handful of global shader values set here: night on or off and the nearest lights without shadows
-// (street lamps, the further runners' headlamps). In run-yourself the player's own headlamp and the nearest runners'
+// so the night is a handful of global shader values set here: night on or off, the nearest lights without shadows
+// (the further runners' headlamps) and a map of the town's street lamps. In run-yourself the player's own headlamp and the nearest runners'
 // are real Unity spot lights with shadows instead (RunWorld), added in the shaders' lamp pass. The run-yourself world (RunWorld) sets them every
 // frame; a TV control (TvWorldView) only while its camera draws, and puts them back after.
 // Whether a race is at night: ExtraModes.Night (the lobby's / single player's "Time of day").
@@ -25,8 +25,10 @@ public static class NightLight
     // The lamp points a little below where the eyes look, as a headlamp sits on the forehead tilted down
     public const float LampTilt = 9f;
     // Another runner's headlamp, and a street lamp: strength and reach
+    // (2026-12-26, Anders: "gatulampor är ju inte superljusa", the town was almost as bright as by day: 3 -> 1.2, and
+    // 24 m -> 17. The glass itself shines as before)
     const float OtherLampStrength = LampStrength, OtherLampReach = LampReach;
-    const float StreetStrength = 3f, StreetReach = 24f;
+    const float StreetStrength = 1.2f, StreetReach = 17f;
     static readonly Vector4 StreetColor = new Vector4(1f, 0.78f, 0.5f, 0f);   // warm
 
     static readonly int NightId = Shader.PropertyToID("_TvNight"),
@@ -61,6 +63,8 @@ public static class NightLight
         Shader.SetGlobalFloat(NightId, 0f);
         Shader.SetGlobalVector(LampPosId, Vector4.zero);
         Shader.SetGlobalFloat(CountId, 0f);
+        Shader.SetGlobalVector(StreetAtId, Vector4.zero);
+        streetOf = null;
         candidates.Clear();
     }
 
@@ -93,18 +97,84 @@ public static class NightLight
         Shader.SetGlobalVector(LampDirId, new Vector4(f.x, f.y, f.z, LampEdge));
     }
 
-    // A street lamp's light (where its glass hangs)
-    public static void AddStreetLamp(Vector3 at)
+    // ---- The street lamps ----
+    // All of them out to the end of sight, on a map from above that says which two lamps stand nearest each square
+    // (TvNight.cginc). A pixel looks there instead of asking lamp after lamp, so it costs less than the sixteen nearest
+    // did, and none lights up as the runner comes near (2026-12-26, Anders). Made again only when the lamps change or
+    // the runner has come some way.
+    const int StreetSquares = 256;
+    static readonly int StreetMapId = Shader.PropertyToID("_TvStreetMap"), StreetAtId = Shader.PropertyToID("_TvStreetAt"), StreetColId = Shader.PropertyToID("_TvStreetCol");
+    static Texture2D streetMap;
+    static ushort[] streetPixels;
+    static float[] streetNear;          // per square: the distance (squared) to its nearest and next nearest lamp
+    static Vector3[] streetLamp;
+    static object streetOf;
+    static int streetVersion;
+    static float streetSight;
+    static Vector3 streetMid;
+
+    // Whether the map must be made again (then StreetLamps). of: whose lamps; version: goes up when they change
+    public static bool StreetOld(object of, int version, Vector3 around, float sight) =>
+        streetMap == null || streetOf != of || streetVersion != version || streetSight != sight
+        || (around.x - streetMid.x) * (around.x - streetMid.x) + (around.z - streetMid.z) * (around.z - streetMid.z) > 24f * 24f;
+
+    // lamps: where their glasses hang (in the scene)
+    public static void StreetLamps(object of, int version, Vector3 around, float sight, List<Vector3> lamps)
     {
-        float d2 = (at - centre).sqrMagnitude;
-        if (d2 > reach2) return;
-        candidates.Add(new Candidate
+        streetOf = of;
+        streetVersion = version;
+        streetSight = sight;
+        const int N = StreetSquares;
+        if (streetMap == null)
         {
-            d2 = d2,
-            pos = new Vector4(at.x, at.y, at.z, StreetReach),
-            col = StreetColor * StreetStrength,
-            dir = Vector4.zero
-        });
+            streetMap = new Texture2D(N, N * 2, TextureFormat.RGBAHalf, false, true) { name = "Street lamps", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
+            streetPixels = new ushort[N * N * 2 * 4];
+            streetNear = new float[N * N * 2];
+            streetLamp = new Vector3[N * N * 2];
+        }
+        // (24 m more than the sight: the runner goes that far before it is made again)
+        float half = sight + 24f, square = 2f * half / N;
+        // (the squares stay where they are in the world, so nothing shifts when the map moves on)
+        float x0 = Mathf.Floor((around.x - half) / square) * square, z0 = Mathf.Floor((around.z - half) / square) * square;
+        streetMid = around;
+        for (int i = 0; i < streetNear.Length; i++) streetNear[i] = float.MaxValue;
+        float reach = StreetReach + square;
+        foreach (Vector3 l in lamps)
+        {
+            int c0 = Mathf.Max(0, Mathf.FloorToInt((l.x - reach - x0) / square)), c1 = Mathf.Min(N - 1, Mathf.FloorToInt((l.x + reach - x0) / square));
+            int r0 = Mathf.Max(0, Mathf.FloorToInt((l.z - reach - z0) / square)), r1 = Mathf.Min(N - 1, Mathf.FloorToInt((l.z + reach - z0) / square));
+            for (int r = r0; r <= r1; r++)
+                for (int c = c0; c <= c1; c++)
+                {
+                    float dx = x0 + (c + 0.5f) * square - l.x, dz = z0 + (r + 0.5f) * square - l.z, d = dx * dx + dz * dz;
+                    int a = r * N + c, b = a + N * N;
+                    if (d < streetNear[a])
+                    {
+                        streetNear[b] = streetNear[a]; streetLamp[b] = streetLamp[a];
+                        streetNear[a] = d; streetLamp[a] = l;
+                    }
+                    else if (d < streetNear[b]) { streetNear[b] = d; streetLamp[b] = l; }
+                }
+        }
+        ushort one = Mathf.FloatToHalf(1f);
+        for (int i = 0; i < streetNear.Length; i++)
+        {
+            int p = i * 4;
+            if (streetNear[i] == float.MaxValue) { streetPixels[p + 3] = 0; continue; }
+            int c = i % N, r = i / N % N;
+            Vector3 l = streetLamp[i];
+            streetPixels[p] = Mathf.FloatToHalf(l.x - (x0 + (c + 0.5f) * square));
+            streetPixels[p + 1] = Mathf.FloatToHalf(l.y - around.y);
+            streetPixels[p + 2] = Mathf.FloatToHalf(l.z - (z0 + (r + 0.5f) * square));
+            streetPixels[p + 3] = one;
+        }
+        streetMap.SetPixelData(streetPixels, 0);
+        streetMap.Apply(false, false);
+        Shader.SetGlobalTexture(StreetMapId, streetMap);
+        Vector4 colour = StreetColor * StreetStrength;
+        colour.w = StreetReach;
+        Shader.SetGlobalVector(StreetColId, colour);
+        Shader.SetGlobalVector(StreetAtId, lamps.Count == 0 ? Vector4.zero : new Vector4(x0, z0, around.y, 1f / square));
     }
 
     // Another runner's headlamp: a beam from `at` towards `forward`
@@ -117,8 +187,7 @@ public static class NightLight
         Vector3 f = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
         candidates.Add(new Candidate
         {
-            // a runner's lamp always wins a place over a street lamp as far away
-            d2 = d2 * 0.5f,
+            d2 = d2,
             pos = new Vector4(at.x, at.y, at.z, OtherLampReach),
             col = new Vector4(1f, 0.97f, 0.9f, real ? 2f / OtherLampStrength : 1f / OtherLampStrength) * OtherLampStrength,
             dir = new Vector4(f.x, f.y, f.z, LampEdge)
@@ -128,7 +197,6 @@ public static class NightLight
     // Hands the nearest lights to the shaders
     public static void End()
     {
-        // a lamp's beam colour carries w = 1 (a beam); street lamps w = 0
         candidates.Sort(ByDistance);
         int n = Mathf.Min(limit, candidates.Count);
         for (int i = 0; i < n; i++)

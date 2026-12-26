@@ -15,7 +15,7 @@ FLAGGOR (28 av 28 har bild)
 Saknar bild:
 
 Har bild:
-  Sweden.png   (745 kort)
+  Sweden.png   (746 kort)
   Norway.png   (58 kort)
   Finland.png   (25 kort)
   Denmark.png   (24 kort)
@@ -138,13 +138,13 @@ Har bild:
   Sundbybergs IK.png   (10 kort)
   Sävedalens AIK.png   (10 kort)
   Södertälje-Nykvarn OF.png   (10 kort)
+  Västerås SOK.png   (10 kort)
   Bredaryds SOK.png   (9 kort)
   Farum Tisvilde OK.png   (9 kort)
   IFK Umeå.png   (9 kort)
   Järla Orientering.png   (9 kort)
   OK Tisaren.png   (9 kort)
   Snättringe SK.png   (9 kort)
-  Västerås SOK.png   (9 kort)
   Attunda OK.png   (8 kort)
   IFK Lidingö SOK.png   (8 kort)
   OK Skogshjortarna.png   (8 kort)
@@ -241,7 +241,7 @@ Har bild:
   Östergöt.png   (1 kort)
 
 
-PROFILBILDER (0 av 985 har foto)
+PROFILBILDER (0 av 986 har foto)
 
 Har foto:
   (inga än)
@@ -1111,6 +1111,7 @@ Saknar foto, bästa löparna först:
   Ingrid Hedman.jpg   (D20, 59.4/21.57)
   Jonna Jensen Åhl.jpg   (D18, 61.52/36.32)
   Julia Vestman.jpg   (D18, 49.84/66.73)
+  Gustav Juhlin.jpg   (H18, 56.06/57.17)
   Ella Hertz-Jensen.jpg   (D18, 53.03/59.49)
   Torunn Otterbjörk.jpg   (D18, 54.61/69.84)
   William Lännhult.jpg   (H18, 59.91/33.92)

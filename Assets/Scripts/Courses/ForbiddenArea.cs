@@ -41,7 +41,7 @@ public static class ForbiddenAreas
 
     // Closes every cell an area covers: cells whose centre is inside, and every cell the border runs through, so
     // even a narrow area is a wall the runners can not slip through. Returns how many cells were closed.
-    public static int Block(float[,] speed, MapDefinition map, List<ForbiddenArea> areas, HashSet<int> purpleCells = null)
+    public static int Block(float[,] speed, MapDefinition map, List<ForbiddenArea> areas, HashSet<int> purpleCells = null, bool openGaps = true)
     {
         if (speed == null || map == null || areas == null) return 0;
         int rows = speed.GetLength(0), cols = speed.GetLength(1);
@@ -63,7 +63,7 @@ public static class ForbiddenAreas
             closed += ForbiddenRaster.Close(speed, poly, area.line, changed);
             shapes.Add((poly, area.line));
         }
-        closed -= OpenGaps(speed, map, shapes, changed);
+        if (openGaps) closed -= OpenGaps(speed, map, shapes, changed);
         if (purpleCells != null) foreach (var c in changed) purpleCells.Add(c.Key);
         OpenBridges(speed, map, areas, purpleCells);
         return closed;
@@ -116,8 +116,11 @@ public static class ForbiddenAreas
     // purple line and a house or a wall) was closed too: the line could be drawn through it but nobody could run
     // there. Where a corner or the end of a line is 0.5 m to 2.5 cells from another purple shape (or, for the end of
     // a line, from closed ground on the map) and there is open ground on both sides, the cells across the gap that only
-    // the purple shapes closed are opened again. The AI course's barriers are areas that reach into the walls, so they
-    // get no gaps from the map; the cells the map itself closes always stay closed.
+    // the purple shapes closed are opened again. The cells the map itself closes always stay closed.
+    // Not on an AI course (2026-12-23): its barriers are lines that reach just into the walls, and none of them has a gap
+    // left on purpose. Some ended near other closed ground or another barrier, and a hole was opened beside them that the
+    // AI had not reckoned with, so a leg it had made even had a much quicker way through.
+    static bool GapsMeant(CourseData course) => course.id == null || !course.id.StartsWith("ai-");
 
     static int OpenGaps(float[,] speed, MapDefinition map, List<(List<Vector2> poly, bool line)> shapes, List<KeyValuePair<int, float>> changed)
     {
@@ -243,7 +246,7 @@ public static class ForbiddenAreas
     {
         if (grid == null || !Any(course)) return grid;
         MapGrid copy = new MapGrid { speed = (float[,])grid.speed.Clone(), slopes = grid.slopes };
-        Block(copy.speed, map, course.forbidden);
+        Block(copy.speed, map, course.forbidden, null, GapsMeant(course));
         return copy;
     }
 
@@ -263,7 +266,7 @@ public static class ForbiddenAreas
         if (gridName.EndsWith(".json")) gridName = gridName.Substring(0, gridName.Length - 5);
         if (gridName != map.gridName) return;   // a scene that runs another map
         CompetitionCells.Clear();
-        int closed = Block(manager.speedGrid2D, map, course.forbidden, CompetitionCells);
+        int closed = Block(manager.speedGrid2D, map, course.forbidden, CompetitionCells, GapsMeant(course));
         Debug.Log("ForbiddenAreas: closed " + closed + " grid cells for " + course.forbidden.Count + " out-of-bounds areas and uncrossable boundaries");
     }
 

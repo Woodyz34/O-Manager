@@ -55,6 +55,20 @@ public static class RaceGreen
         Debug.Log("RaceGreen: forest race on a sprint map, opened " + changed + " cells of dark green at speed " + open.ToString("0.00"));
     }
 
+    // The shallow water alone, for a map's grid outside a race (MapGrid: the course builder and the AI courses)
+    public static void OpenWater(string gridName, float[,] speed)
+    {
+        if (speed == null) return;
+        foreach (MapDefinition map in MapDefinition.All)
+        {
+            if (map == null || map.gridName != gridName) continue;
+            int rows = speed.GetLength(0), cols = speed.GetLength(1);
+            byte[] kinds = map.IsSprint ? SoftGround.Kinds(map) : null;
+            if (kinds != null && kinds.Length == rows * cols) OpenShallowWater(map, speed, kinds, rows, cols);
+            return;
+        }
+    }
+
     // Shallow water (302) with a blue edge may be waded through, also on a sprint map (2026-11-19, the user: water with
     // a blue edge is OK to cross, water with a black edge is not). Sprint maps imported before this closed it. Water
     // with a black bank line keeps the line's cells closed, so it still can not be entered.

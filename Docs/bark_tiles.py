@@ -132,7 +132,7 @@ def spruce(seed=400):
     h = np.zeros((S, S), np.float32)
     top = np.zeros((S, S), np.float32)
     ids = np.zeros((S, S), np.int64)
-    for i, (nx, ny) in enumerate(((13, 17), (19, 23))):
+    for i, (nx, ny) in enumerate(((13, 11), (19, 15))):
         e, k = cells(seed + 5 + i, nx, ny, X + wx + (r - 0.5) * 0.012, Y + wy + (r - 0.5) * 0.012)
         up = rnd(k, seed + 7 + i)
         # each scale slopes: thick at its lower edge, thin above
@@ -143,10 +143,10 @@ def spruce(seed=400):
         ids = np.where(lay, k + i * 1000, ids)
         top = np.where(lay, e, top)
     tone = rnd(ids, seed + 11)
-    rgb = mix(col('#5c5148'), col('#93887d'), np.clip(tone * 0.75 + noise(seed + 12, 11, 12, 4) * 0.35, 0, 1))
-    rgb = mix(rgb, col('#8d6450'), smooth(0.6, 0.9, rnd(ids, seed + 13)) * 0.45)
+    rgb = mix(col('#4a4640'), col('#74726a'), np.clip(tone * 0.55 + noise(seed + 12, 5, 4, 5) * 0.5, 0, 1))
+    rgb = mix(rgb, col('#8d6450'), smooth(0.4, 1.0, noise(seed + 13, 7, 5, 4) * 0.7 + rnd(ids, seed + 13) * 0.3) * 0.16)
     rgb = mix(col('#3d302a'), rgb, smooth(0.05, 0.4, h))
-    rgb = mix(rgb, col('#a9ab9e'), smooth(0.6, 0.72, noise(seed + 14, 11, 12, 5, 0.6)) * 0.4)      # crust lichen
+    rgb = mix(rgb, col('#a9ab9e'), smooth(0.6, 0.72, noise(seed + 14, 11, 12, 5, 0.6)) * 0.12)      # crust lichen
     rgb = rgb * (0.86 + 0.28 * noise(seed + 15, 50, 50, 3, 0.8))[..., None]
     return light(rgb, blur(h + 0.12 * r, 0.8), 3.5, 0.75)
 

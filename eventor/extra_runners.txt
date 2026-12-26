@@ -1,0 +1,3 @@
+# Löpare som är med i spelet med färre än fem justerade skogslopp, en per rad: Namn = Klubb
+# Minst fyra justerade lopp krävs ändå (MIN_RACES_EXTRA i compute_points.py). Rader som börjar med # läses inte.
+Gustav Juhlin = Västerås SOK

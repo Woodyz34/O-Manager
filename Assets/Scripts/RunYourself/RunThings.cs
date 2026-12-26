@@ -116,10 +116,42 @@ public class RunThings
 
     // ---- Every frame ----
 
+    // The shadows, when what stands still has a shadow map of its own (RunShade)
+    public bool standing;
+
+    public void ClearShade()
+    {
+        foreach (List<Matrix4x4> l in lists[Levels]) l.Clear();
+    }
+
+    public void Shade(Set set, RunShade shade, Matrix4x4 toWorld, bool moved)
+    {
+        if (set == null || set.from != this) return;
+        for (int k = 0; k < set.shapes.Length; k++)
+        {
+            int i = set.shapes[k];
+            // (a shape that has not been seen yet has no mesh: its shadow comes with the next map)
+            if (i >= sizes.Count || meshes[0][i] == null) continue;
+            Vector3 size = sizes[i];
+            float r = Mathf.Max(size.y - size.x, size.z * 2f);
+            foreach (Matrix4x4 w in set.where[k])
+            {
+                Matrix4x4 m = moved ? toWorld * w : w;
+                float big = Mathf.Max(Mathf.Abs(w.m11), Mathf.Abs(w.m00) + Mathf.Abs(w.m20));
+                if (shade.Holds(new Vector3(m.m03, m.m13 + (size.x + size.y) * 0.5f * w.m11, m.m23), r * big)) lists[Levels][i].Add(m);
+            }
+        }
+    }
+
+    public void GiveShade(RunShade shade)
+    {
+        for (int i = 0; i < sizes.Count; i++) shade.Copies(meshes[1][i] != null ? meshes[1][i] : meshes[0][i], lists[Levels][i]);
+    }
+
     public void Clear()
     {
-        foreach (List<List<Matrix4x4>> level in lists)
-            foreach (List<Matrix4x4> l in level) l.Clear();
+        for (int level = 0; level < (standing ? Levels : Levels + 1); level++)
+            foreach (List<Matrix4x4> l in lists[level]) l.Clear();
         // The lists are filled anew: from here on with the levels that have come since
         foreach (var pair in next) ends[pair.Key] = pair.Value;
         next.Clear();
@@ -162,7 +194,7 @@ public class RunThings
                 if (d2 > out2) continue;
                 float wide = size.z * Mathf.Max(Mathf.Abs(where[t].m00) + Mathf.Abs(where[t].m20), Mathf.Abs(where[t].m02) + Mathf.Abs(where[t].m22));
                 float low = y + size.x * up, high = y + size.y * up;
-                bool seen = view.Sees(x, low, high, z, wide), throws = d2 < shadow2 && (seen || view.SeesShadow(x, low, high, z, wide));
+                bool seen = view.Sees(x, low, high, z, wide), throws = !standing && d2 < shadow2 && (seen || view.SeesShadow(x, low, high, z, wide));
                 if (!seen && !throws) continue;
                 Matrix4x4 m = moved ? toWorld * where[t] : where[t];
                 if (throws) shade.Add(m);
@@ -268,7 +300,7 @@ public class RunThings
             DrawLevel(1, i, wholeTo, Band, plainTo, plainTo < end ? Band : band);
             DrawLevel(2, i, plainTo, Band, end, band);
         }
-        if (!shadows) return;
+        if (!shadows || standing) return;
         rp.material = shadowMaterial;
         rp.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
         for (int i = 0; i < sizes.Count; i++)
