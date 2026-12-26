@@ -8,7 +8,9 @@ using MapImport;
 // once and drawn as copies (RunThings) like the street's things.
 public static partial class TvCityShapes
 {
-    public enum Garden { Table, Trampoline, Flag, Washing, Playhouse, Greenhouse, Beds, Grill, Wood, Swing, Barrow, Sandpit, Goal }
+    public enum Garden { Table, Trampoline, Flag, Washing, Playhouse, Greenhouse, Beds, Grill, Wood, Swing, Barrow, Sandpit, Goal,
+        // (2026-12-26, Anders: what makes each garden somebody's own; Playhouse is not used any more: houses are on the map)
+        Apple, RoundBed, Bench, Fountain, Slide, Arbour, Orange }
 
     public const int GardenKinds = 13;
 
@@ -27,6 +29,13 @@ public static partial class TvCityShapes
             case Garden.Swing: return 1.7f;
             case Garden.Sandpit: return 1.1f;
             case Garden.Goal: return 1.4f;
+            case Garden.Apple: return 1.7f;
+            case Garden.Orange: return 1.6f;
+            case Garden.RoundBed: return 1.3f;
+            case Garden.Bench: return 1.0f;
+            case Garden.Fountain: return 1.4f;
+            case Garden.Slide: return 1.7f;
+            case Garden.Arbour: return 1.4f;
             default: return 0.9f;
         }
     }
@@ -127,9 +136,12 @@ public static partial class TvCityShapes
     // Its foot goes a little down into the ground, for a lawn is never quite level
     public static TvShape GardenThing(int seed, Garden kind, int look)
     {
+        if (kind == Garden.Orange) return OrangeTree(new TvRandom(seed), look);
+        if (kind == Garden.Bench) return Bench(new TvRandom(seed), look);
         TvShape shape = GardenThing(new TvRandom(seed), kind, look, false);
         // (from far away without the net's threads, the gaps and the split wood)
-        if (kind == Garden.Table || kind == Garden.Trampoline || kind == Garden.Wood || kind == Garden.Goal || kind == Garden.Washing || kind == Garden.Beds) shape.far = GardenThing(new TvRandom(seed), kind, look, true);
+        if (kind == Garden.Table || kind == Garden.Trampoline || kind == Garden.Wood || kind == Garden.Goal || kind == Garden.Washing || kind == Garden.Beds
+            || kind == Garden.Apple || kind == Garden.RoundBed || kind == Garden.Arbour || kind == Garden.Fountain) shape.far = GardenThing(new TvRandom(seed), kind, look, true);
         return shape;
     }
 
@@ -381,6 +393,119 @@ public static partial class TvCityShapes
                 b.Limb(0.45f, 0.12f, -0.2f, 0.62f, 0.13f, 0.05f, 0.012f, 0.03f, 4, TvColor.Hex("#2f6fa8"));
                 break;
             }
+            case Garden.Apple:
+            {
+                // an old fruit tree: a short leaning trunk forking low, a wide crown, fruit (from look 8 on: winter, none)
+                float h = 1.0f + 0.25f * (look % 3), wide = 1.35f + 0.2f * (look % 2), y = h + wide * 0.72f, lean = 0.16f * (look % 4 - 1.5f);
+                TvColor bark = new TvColor(140, 132, 120);
+                b.Limb(new[] { 0f, Down, 0f, lean * 0.4f, h * 0.6f, lean * 0.3f, lean, h * 1.08f, 0f }, new[] { 0.16f, 0.12f, 0.10f }, plain ? 4 : 7, TvAtlas.BeechBark, 1f, 1.2f, new[] { bark.Shade(0.75f), bark, bark });
+                for (int k = 0; k < (plain ? 3 : 5); k++)
+                {
+                    float a = k * 1.2566f + look, c = (float)Math.Cos(a), s = (float)Math.Sin(a);
+                    b.Limb(lean, h, 0f, lean + c * wide * 0.6f, y + 0.08f * (k % 3), s * wide * 0.6f, 0.06f, 0.02f, 4, TvColor.Hex("#5b5145"));
+                }
+                LeafCrown(b, r, lean, y, 0f, wide, wide * 0.72f, plain ? 14 : 46, plain ? 1.3f : 0.85f, TvAtlas.BroadLeaves, new TvColor(112, 124, 92), new TvColor(222, 226, 192));
+                TvColor fruit = new[] { TvColor.Hex("#a8322a"), TvColor.Hex("#b9a53a"), TvColor.Hex("#8aa03c"), TvColor.Hex("#5a2f52") }[look % 4];
+                for (int i = 0; i < (plain || look >= 8 ? 0 : 20); i++)
+                {
+                    float a = i * 2.4f, e = -0.6f + 1.2f * ((i * 7) % 10) / 10f, c = (float)Math.Cos(e) * wide * 0.95f;
+                    b.Blob(0.042f, 1f, 0.95f, 1f, lean + (float)Math.Cos(a) * c, y + (float)Math.Sin(e) * wide * 0.68f, (float)Math.Sin(a) * c, 0f, 0, false, fruit.Shade(0.85f + 0.03f * (i % 9)));
+                }
+                // a few windfalls in the grass
+                for (int i = 0; i < (plain || look >= 8 ? 0 : 5); i++)
+                    b.Blob(0.04f, 1f, 0.9f, 1f, (float)Math.Cos(i * 1.9f) * (0.5f + 0.17f * i), 0.03f, (float)Math.Sin(i * 1.9f) * (0.5f + 0.17f * i), 0f, 0, false, fruit.Shade(0.8f));
+                break;
+            }
+            case Garden.RoundBed:
+            {
+                // a round flower bed in the lawn, stones round it, tall flowers in the middle
+                const float Out = 1.05f;
+                b.Tube(Out, Out * 0.9f, 0.32f, Down, plain ? 8 : 14, GEarth, GEarth);
+                b.Tube(Out * 0.9f, 0.05f, 0.08f, Down + 0.32f, plain ? 8 : 14, GEarth, GEarth);
+                int stones = plain ? 0 : 17;
+                for (int i = 0; i < stones; i++)
+                {
+                    float a = i * 6.2832f / stones, s = r.Range(0.13f, 0.18f);
+                    b.Blob(s, 1f, 0.75f, 1f, (float)Math.Cos(a) * Out, 0.03f, (float)Math.Sin(a) * Out, 0.1f, 0, true, TvColor.Hex("#938f88").Shade(r.Range(0.78f, 1.12f)));
+                }
+                if (look >= 8) break;
+                TvColor one = Blooms[look % Blooms.Length], two = Blooms[(look * 3 + 1) % Blooms.Length], three = Blooms[(look * 5 + 2) % Blooms.Length];
+                FlowerBush(b, r, 0f, 0.1f, 0f, 0.32f, 0.85f, one, plain ? 4 : 10);
+                for (int i = 0; i < (plain ? 4 : 6); i++) { float a = i * 6.2832f / (plain ? 4 : 6); FlowerBush(b, r, (float)Math.Cos(a) * 0.45f, 0.08f, (float)Math.Sin(a) * 0.45f, 0.21f, r.Range(0.4f, 0.55f), two, plain ? 3 : 5); }
+                for (int i = 0; i < (plain ? 0 : 11); i++) { float a = i * 0.5712f; FlowerBush(b, r, (float)Math.Cos(a) * 0.79f, 0.04f, (float)Math.Sin(a) * 0.79f, 0.12f, r.Range(0.15f, 0.24f), i % 2 == 0 ? three : one, 2); }
+                break;
+            }
+            case Garden.Fountain:
+            {
+                // a stone basin with water, a stem and a bowl, the water running over (from look 8 on: winter, dry)
+                TvColor stone = TvColor.Hex(look % 2 == 0 ? "#b5b0a5" : "#a8a49c"), water = TvColor.Hex("#4e6d74"), spray = TvColor.Hex("#dfe8ea");
+                int n = plain ? 8 : 18;
+                b.Tube(1.02f, 1.0f, 0.68f, Down, n, stone.Shade(0.85f), stone);
+                b.Tube(1.08f, 1.08f, 0.09f, 0.40f, n, stone, stone.Shade(1.06f));
+                b.Tube(0.99f, 0.02f, 0.012f, 0.40f, n, look >= 8 ? stone.Shade(0.8f) : water, look >= 8 ? stone.Shade(0.8f) : water);
+                b.Tube(0.17f, 0.10f, 0.62f, 0.48f, plain ? 5 : 10, stone.Shade(0.9f), stone);
+                b.Tube(0.12f, 0.46f, 0.15f, 1.08f, n, stone.Shade(0.9f), stone);
+                b.Tube(0.44f, 0.02f, 0.01f, 1.20f, n, look >= 8 ? stone.Shade(0.8f) : water, look >= 8 ? stone.Shade(0.8f) : water);
+                b.Tube(0.05f, 0.03f, 0.2f, 1.22f, 6, stone, stone);
+                if (look >= 8 || plain) break;
+                for (int i = 0; i < 6; i++)
+                {
+                    // a thin stream from the rim down to the basin, and one up from the middle falling out
+                    float a = i * 1.0472f, c = (float)Math.Cos(a), s = (float)Math.Sin(a);
+                    b.Limb(c * 0.46f, 1.22f, s * 0.46f, c * 0.56f, 1.02f, s * 0.56f, 0.012f, 0.010f, 3, spray);
+                    b.Limb(c * 0.56f, 1.02f, s * 0.56f, c * 0.61f, 0.5f, s * 0.61f, 0.010f, 0.008f, 3, spray);
+                    b.Limb(0f, 1.42f, 0f, c * 0.1f, 1.62f, s * 0.1f, 0.010f, 0.009f, 3, spray);
+                    b.Limb(c * 0.1f, 1.62f, s * 0.1f, c * 0.26f, 1.24f, s * 0.26f, 0.009f, 0.007f, 3, spray);
+                }
+                break;
+            }
+            case Garden.Slide:
+            {
+                // a ladder up to a small platform and a slide down from it, along z
+                TvColor frame = TvColor.Hex(look % 2 == 0 ? "#8f7a5e" : "#4d6f8c"), chute = new[] { TvColor.Hex("#b5392f"), TvColor.Hex("#d9a92e"), TvColor.Hex("#2f6fa8"), TvColor.Hex("#4f8a45") }[look % 4];
+                foreach (float x in new[] { -0.27f, 0.27f })
+                {
+                    b.Limb(x, Down, -1.5f, x, 1.3f, -1.0f, 0.032f, 0.032f, 6, frame);
+                    b.Limb(x, 1.3f, -1.0f, x, 1.95f, -0.85f, 0.028f, 0.028f, 6, frame);
+                    b.Limb(x, Down, -0.42f, x, 1.95f, -0.45f, 0.032f, 0.032f, 6, frame);
+                    b.Limb(x, 1.95f, -0.85f, x, 1.95f, -0.45f, 0.028f, 0.028f, 6, frame);
+                }
+                for (int i = 0; i < 4; i++) { float t = (i + 0.9f) / 5f; b.Limb(-0.27f, 1.3f * t, -1.5f + 0.5f * (1.3f * t + 0.25f) / 1.55f, 0.27f, 1.3f * t, -1.5f + 0.5f * (1.3f * t + 0.25f) / 1.55f, 0.02f, 0.02f, 5, frame); }
+                b.Box(-0.29f, 1.24f, -1.0f, 0.29f, 1.3f, -0.4f, frame.Shade(0.95f));
+                // the chute: steep, then level at its foot
+                float[] cz = { -0.42f, 0.95f, 1.5f }, cy = { 1.3f, 0.34f, 0.27f };
+                for (int i = 0; i < 2; i++)
+                {
+                    for (int side = 0; side < 2; side++)
+                    {
+                        float up = side == 0 ? 0f : -0.03f, look2 = side == 0 ? -5f : 5f;
+                        TvColor c = chute.Shade(side == 0 ? 1.08f : 0.7f);
+                        b.Triangle(-0.24f, cy[i] + up, cz[i], 0.24f, cy[i] + up, cz[i], 0.24f, cy[i + 1] + up, cz[i + 1], 0f, look2, 0f, c);
+                        b.Triangle(-0.24f, cy[i] + up, cz[i], 0.24f, cy[i + 1] + up, cz[i + 1], -0.24f, cy[i + 1] + up, cz[i + 1], 0f, look2, 0f, c);
+                    }
+                    foreach (float x in new[] { -0.25f, 0.25f }) b.Limb(x, cy[i] + 0.08f, cz[i], x, cy[i + 1] + 0.08f, cz[i + 1], 0.045f, 0.045f, 5, chute);
+                }
+                foreach (float x in new[] { -0.2f, 0.2f }) b.Limb(x, Down, 1.3f, x, 0.27f, 1.3f, 0.025f, 0.025f, 5, frame);
+                break;
+            }
+            case Garden.Arbour:
+            {
+                // a rose arch with climbing plants over it and a seat under
+                TvColor post = look % 2 == 0 ? GWhite : GTimber;
+                foreach (float x in new[] { -0.8f, 0.8f }) foreach (float z in new[] { -0.35f, 0.35f }) b.Box(x - 0.045f, Down, z - 0.045f, x + 0.045f, 2.1f, z + 0.045f, post);
+                foreach (float z in new[] { -0.35f, 0.35f }) b.Box(-1.0f, 2.1f, z - 0.03f, 1.0f, 2.2f, z + 0.03f, post);
+                for (int i = 0; i < 7; i++) b.Box(-0.9f + i * 0.3f - 0.02f, 2.2f, -0.5f, -0.9f + i * 0.3f + 0.02f, 2.27f, 0.5f, post.Shade(0.96f));
+                b.Box(-0.74f, 0.4f, -0.3f, 0.74f, 0.45f, 0.1f, post.Shade(0.92f));
+                b.Box(-0.74f, 0.55f, -0.33f, 0.74f, 0.95f, -0.3f, post.Shade(0.96f));
+                if (look >= 8) break;
+                for (int i = 0; i < (plain ? 4 : 12); i++)
+                {
+                    // up both sides and over the top
+                    float t = (i + 0.5f) / (plain ? 4f : 12f), x = t < 0.35f ? -0.85f : t > 0.65f ? 0.85f : -0.85f + 1.7f * (t - 0.35f) / 0.3f, y = t < 0.35f ? t / 0.35f * 2f : t > 0.65f ? (1f - t) / 0.35f * 2f : 2.15f;
+                    FlowerBush(b, r, x, y, r.Range(-0.25f, 0.25f), 0.26f, 0.42f, Blooms[look % Blooms.Length], plain ? 2 : 5);
+                }
+                break;
+            }
             default:
             {
                 // a small football goal, its net as thin lines, and a ball
@@ -524,11 +649,43 @@ public partial class TvWorldBuilder
         }
     }
 
-    // The things on the lawns. Spots on a lattice of whole map metres, so each is the same in every piece that sees it;
+    static TvShape GardenShape(TvCityShapes.Garden kind, int look) =>
+        gardenShapes.GetOrAdd((int)kind * 16 + look, k => TvCityShapes.GardenThing(k * 37 + 5, (TvCityShapes.Garden)(k / 16), k % 16));
+
+    // The things on the lawns: each garden's own (TvPlots), and in gardens nobody has worked out (a forest map, an old map)
+    // as before. Spots on a lattice of whole map metres, so each is the same in every piece that sees it;
     // only well inside a garden, clear of its edge, its house, the trees and the paths
     void GardenThings()
     {
-        if (input.town == null || input.town.style == TvCityShapes.Style.OldStone) return;
+        if (input.town == null) return;
+        TvPlots plots = Plots;
+        if (plots != null)
+            foreach (TvPlots.Item item in plots.items)
+            {
+                float x = (float)(item.e - input.centerE), z = (float)(item.n - input.centerN);
+                if (x > R) break;       // (they lie in order of e)
+                if (!Inside(x, z, 0f)) continue;
+                TvCityShapes.Garden kind = item.kind;
+                int look = item.look;
+                if (input.snow)
+                {
+                    // (no washing or vegetables, nothing in bloom, no fruit, a dry fountain)
+                    if (kind == TvCityShapes.Garden.Washing || kind == TvCityShapes.Garden.Beds || kind == TvCityShapes.Garden.Sandpit || kind == TvCityShapes.Garden.RoundBed) continue;
+                    if (kind >= TvCityShapes.Garden.Apple) look += 8;
+                }
+                float room = TvCityShapes.GardenRoom(kind), low = float.MaxValue, high = float.MinValue;
+                for (int k = 0; k < 8; k++)
+                {
+                    float a = k * 0.785398f, y = H(x + (float)Math.Cos(a) * room * 0.8f, z + (float)Math.Sin(a) * room * 0.8f);
+                    low = Math.Min(low, y); high = Math.Max(high, y);
+                }
+                bool tree = kind == TvCityShapes.Garden.Apple || kind == TvCityShapes.Garden.Orange;
+                if (high - low > (tree ? 1.2f : 0.5f)) continue;
+                if (OnPathLine(x, z, room) || NearFlag(x, z, 4f) || NearWallLine(x, z, room) || TownKeepOut(x, z, tree ? 1.2f : room) || !Free(x, z, room + 0.2f)) continue;
+                TownThing(GardenShape(kind, look), x, (tree ? H(x, z) : (H(x, z) + low) / 2f) + 0.01f, z, 1f, 1f, 1f, item.yaw);
+                Mark(x, z, room, 9);
+            }
+        if (input.town.style == TvCityShapes.Style.OldStone) return;
         const float Step = 6f;
         int i0 = (int)Math.Floor((-R + ox) / Step), i1 = (int)Math.Ceiling((R + ox) / Step), j0 = (int)Math.Floor((-R + oz) / Step), j1 = (int)Math.Ceiling((R + oz) / Step);
         for (int j = j0; j <= j1; j++)
@@ -538,12 +695,14 @@ public partial class TvWorldBuilder
                 if (h > 0.34f) continue;
                 float x = (i + 0.2f + 0.6f * h2) * Step - ox, z = (j + 0.2f + 0.6f * h4) * Step - oz;
                 if (!Inside(x, z, 0f) || Base(CellAt(x, z)) != WorldCell.Plot) continue;
+                if (plots != null && plots.At(input.centerE + x, input.centerN + z) != null) continue;
                 if (suburbPass && !input.suburbs.Has(input.centerE + x, input.centerN + z)) continue;
                 // (counted out over the lattice so that neighbours differ, no two flag poles or playhouses side by side)
                 const int Kinds = TvCityShapes.GardenKinds;
                 int turn = (int)(TvRandom.Hash((int)Math.Floor(i / 8f) * 7 + 5, (int)Math.Floor(j / 8f) * 11 - 3) * Kinds);
                 var kind = (TvCityShapes.Garden)((((i + 5 * j + turn) % Kinds) + Kinds) % Kinds);
                 // (tables are the commonest; no washing out in the snow)
+                if (kind == TvCityShapes.Garden.Playhouse) kind = TvCityShapes.Garden.Bench;     // (houses are on the map)
                 if (h3 < 0.12f) kind = TvCityShapes.Garden.Table;
                 if (input.snow && (kind == TvCityShapes.Garden.Washing || kind == TvCityShapes.Garden.Beds || kind == TvCityShapes.Garden.Sandpit)) kind = TvCityShapes.Garden.Wood;
                 float room = TvCityShapes.GardenRoom(kind), low = float.MaxValue, high = float.MinValue;
@@ -564,8 +723,7 @@ public partial class TvWorldBuilder
                 }
                 if (!clearOf || !house || high - low > 0.45f) continue;
                 if (ClearAt(x, z) < room + 0.4f || OnPathLine(x, z, room) || NearFlag(x, z, 4f) || NearWallLine(x, z, room) || TownKeepOut(x, z, room) || !Free(x, z, room + 0.4f)) continue;
-                int look = (int)(TvRandom.Hash(i + 71, j * 3 + 5) * 8f), key = (int)kind * 16 + look;
-                TvShape shape = gardenShapes.GetOrAdd(key, k2 => TvCityShapes.GardenThing(k2 * 37 + 5, (TvCityShapes.Garden)(k2 / 16), k2 % 16));
+                TvShape shape = GardenShape(kind, (int)(TvRandom.Hash(i + 71, j * 3 + 5) * 8f));
                 TownThing(shape, x, (H(x, z) + low) / 2f + 0.01f, z, 1f, 1f, 1f, h2 * 6.283f);
                 // (a forest map's gardens may be run through)
                 if (suburbPass) world.solids.Add(new TvSolid { x = x, z = z, r = kind == TvCityShapes.Garden.Flag ? 0.15f : room * 0.7f });

@@ -1862,6 +1862,10 @@ public partial class TvWorldBuilder
     void TownPathTracks()
     {
         TownLines();
+        // (a garden's own path: only kept clear, it is drawn over the lawn, PlotPaths)
+        if (gardenPaths != null)
+            foreach (var (c, w, _) in gardenPaths)
+                ForNear(c[0], c[1], c[2], c[3], w / 2f + 2f, (k, d, qx, qz) => clear[k] = Math.Min(clear[k], d - w / 2f));
         foreach (var (c, w, paved) in townPaths)
         {
             // A street as wide as the map draws it (2026-12-23: one of 8 m was 6 m wide)
@@ -4322,7 +4326,7 @@ public partial class TvWorldBuilder
             }
             // (nothing on the path or road itself, on any map, 2026-12-26, Anders)
             if (verge < 0f) continue;
-            if (input.town != null && TownBare(x, z, 0.05f)) continue;
+            if (input.town != null && (TownBare(x, z, 0.05f) || OnGardenPath(x, z, 0.06f))) continue;
             float cx = x - world.camX, cz = z - world.camZ;
             if (cx * cx + cz * cz < 6.25f) continue;   // nothing in front of the TV camera's lens
             int gi = (int)Math.Round(x) + R, gj = (int)Math.Round(z) + R;
