@@ -54,6 +54,11 @@ public partial class TvWorldBuilder
         // the deck (2026-11-23: blue patches on the Tranås bridge)
         var low = new float[N * N];
         for (int k = 0; k < low.Length; k++) low[k] = UnderBridgeDeck(k % N - R, k / N - R) && !OnTunnelWay(k % N - R, k / N - R) && !RoadOverDeck(k % N - R, k / N - R) ? F[k] - 1.6f : F[k];
+        // (where the water goes on under the deck it is as deep and dark as beside it: DeckBed)
+        if (lakeLevel != null)
+            for (int k = 0; k < low.Length; k++)
+                if (!float.IsNaN(lakeLevel[k]) && wLvl[k] > 0f && low[k] > lakeLevel[k] - DeckBed && UnderBridgeDeck(k % N - R, k / N - R)
+                    && !OnTunnelWay(k % N - R, k / N - R) && !RoadOverDeck(k % N - R, k / N - R)) low[k] = lakeLevel[k] - DeckBed;
         for (int j = 0; j < N; j++)
         {
             for (int i = 0; i < N; i++)
@@ -125,6 +130,7 @@ public partial class TvWorldBuilder
         foreach (StreamLine s in streams) StreamBand(s);
     }
 
+    const float DeckBed = 1.4f;         // the lake's bed under a bridge's deck, below the surface
     const float WaterMargin = 0.6f;     // the lake's surface reaches this far beyond its edge, under the bank
 
     // The part of a triangle of the water's surface inside the lake's edge (vertices a, b, c at corners qa, qb, qc)

@@ -341,7 +341,8 @@ public static partial class TvCityShapes
         }
     }
 
-    // An orange tree of the south: a short trunk, a dark round crown with oranges in it
+    // An orange tree of the south: a short trunk, a dark round crown with oranges in it; none from look 8
+    // on: winter (2026-12-26, Anders)
     public static TvShape OrangeTree(TvRandom random, int look)
     {
         TvShape Make(bool far)
@@ -358,7 +359,7 @@ public static partial class TvCityShapes
                     b.Limb(lean, h * 1.05f, 0f, lean + c * r * 0.55f, y + 0.1f * k, s * r * 0.55f, 0.045f, 0.02f, 4, TvColor.Hex("#5b5145"));
                 }
             LeafCrown(b, random, lean, y, 0f, r, r * 0.85f, far ? 14 : 44, far ? 1.25f : 0.8f, TvAtlas.BroadLeaves, new TvColor(86, 90, 74), new TvColor(190, 188, 160));
-            for (int i = 0; i < (far ? 0 : 16); i++)
+            for (int i = 0; i < (far || look >= 8 ? 0 : 16); i++)
             {
                 float a = i * 2.4f, e = -0.5f + 1.3f * ((i * 7) % 10) / 10f, c = (float)Math.Cos(e) * r * 0.93f;
                 b.Blob(0.045f, 1f, 0.95f, 1f, lean + (float)Math.Cos(a) * c, y + (float)Math.Sin(e) * r * 0.75f, (float)Math.Sin(a) * c, 0f, 0, false, TvColor.Hex("#d07a24"));

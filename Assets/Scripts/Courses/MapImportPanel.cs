@@ -61,6 +61,7 @@ public class MapImportPanel : MonoBehaviour
         MapImportPanel panel = dim.gameObject.AddComponent<MapImportPanel>();
         panel.onImported = onImported;
         panel.Build(dim.transform);
+        OutsideClick.Add(dim.transform, (RectTransform)dim.transform.GetChild(0), panel.CloseOutside);
         IsOpen = true;
         return panel;
     }
@@ -513,6 +514,19 @@ public class MapImportPanel : MonoBehaviour
     {
         if (working) return;
         Destroy(gameObject);
+    }
+
+    // A click outside the card. With a map file chosen the first one only warns, so a slip does not throw it all away
+    float outsideUntil = -1f;
+    void CloseOutside()
+    {
+        if (!working && mapFile != null && Time.unscaledTime > outsideUntil)
+        {
+            outsideUntil = Time.unscaledTime + 6f;
+            SetStatus("Click outside once more to close without importing the map.", true);
+            return;
+        }
+        Close();
     }
 
     // ---- Import ----

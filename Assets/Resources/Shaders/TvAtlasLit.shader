@@ -185,7 +185,9 @@ Shader "O-Manager/TvAtlasLit"
             {
                 float3 place = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
                 float over = 1.0 - (place.y - mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).y);
-                if (over > 0.0) v.color.rgb *= 1.0 - 0.6 * min(over, 1.0) * TvFootDark(place, distance(place, _WorldSpaceCameraPos));
+                // (as much as the ground they stand on and no more: with 0.6 the heather at a stone's foot, in its shadow besides,
+                // was black, 2026-12-26, Anders)
+                if (over > 0.0) v.color.rgb *= 1.0 - 0.25 * min(over, 1.0) * TvFootDark(place, distance(place, _WorldSpaceCameraPos));
             }
             #endif
             // Leaves and needles stir a little in the wind: more at the tip of a card (v near 1) than at its base
@@ -358,9 +360,7 @@ Shader "O-Manager/TvAtlasLit"
                 float w = smoothstep(0.3, 0.7, TvNoise(IN.worldPos * 0.23 + 3.0));
                 tex.rgb = lerp(tex.rgb, tex2.rgb, w);
             }
-            // The moss skin of a stone (32, TV/TvMoss.cs) has no picture: painted below like the moss on the bare rock
-            bool cap = tile > 31.5 && tile < 32.5;
-            if (tile < -0.5 || cap) tex = half4(1, 1, 1, 1);
+            if (tile < -0.5) tex = half4(1, 1, 1, 1);
             c *= tex.rgb;
             // Night-O: a street lamp's glass, and a window with a lit room behind it (the builder paints those warm,
             // TvTownHouses.Window), shine at night
@@ -439,18 +439,17 @@ Shader "O-Manager/TvAtlasLit"
             // has some everywhere)
             float shelf = 0.0;          // where snow can lie on a cliff
             UNITY_BRANCH
-            if ((tile > 19.5 && tile < 21.5) || cap)
+            if (tile > 19.5 && tile < 21.5)
             {
                 float3 wp = IN.worldPos;
                 float3 wn = normalize(IN.worldNormal);
-                float3 bare = c;
                 c *= (tile < 20.5 ? 0.66 : 0.84) + 0.3 * TvNoise(wp * 0.35 + 5.0);     // (boulders in the sun were white as chalk, 2026-12-24)
                 c = lerp(c, c * float3(1.14, 0.98, 0.88), smoothstep(0.55, 0.75, TvNoise(wp * 0.6 + 17.0)));
                 c = lerp(c, c * float3(0.88, 0.9, 0.93), smoothstep(0.6, 0.8, TvNoise(wp * 0.45 + 40.0)));
                 // A cliff in layers and blocks, and the moss sits along the cracks and hangs from them instead of lying in
                 // round spots all over like camouflage cloth (2026-12-23)
                 float seam = 0.0;
-                bool wall = tile > 20.5 && !cap;
+                bool wall = tile > 20.5;
                 if (wall)
                 {
                     c *= TvRockWall(wp, wn, fw, seam, shelf) * 0.88;
@@ -482,7 +481,7 @@ Shader "O-Manager/TvAtlasLit"
                 float ln2 = TvNoise(wp * 1.3 + 21.0) * 0.65 + TvNoise(wp * 4.1 + 6.0) * 0.35;
                 float lw = smoothstep(0.6, wall ? 0.8 : 0.66, ln2 + (wall ? (TvNoiseAA(wp * 31.0, fw * 31.0) - 0.5) * 0.12 : 0.0)) * (1.0 - mm);
                 c = lerp(c, float3(0.6, 0.61, 0.53) * (0.9 + 0.2 * TvNoise(wp * 9.0)), lw * (tile < 20.5 ? 0.28 : 0.4));
-                c = cap ? mc * bare * 1.25 : lerp(c, mc, mm);
+                c = lerp(c, mc, mm);
             }
             // (not on leaves and needles: at most 2 % on colours that vary far more by themselves)
             bool foliage = TvIsPlant(tile);
@@ -506,14 +505,22 @@ Shader "O-Manager/TvAtlasLit"
                 // (far off the edge is smaller than a pixel: there the branch is a blend of both, or the whole forest is white
                 // and black specks, 2026-12-24)
                 float soft = 0.04 + 0.20 * saturate(TvDepth(IN) / 35.0), light = dot(tex.rgb, float3(0.3, 0.5, 0.2));
-                // lumps of snow on the branches with the green showing between and under them
+                // The snow lies on top of every branch, and only here and there a little of it is seen from below (2026-12-26,
+                // Anders). Which side one looks at comes from the picture's own plane, turned towards the eyes: the normals are
+                // bent round the crown and the same on both sides. A hanging spray, on edge, has lumps of it as before
                 // (their edge follows the needles, which stick out of it: a soft edge looked like fog on the branch, 2026-12-23)
-                float cover = needles ? smoothstep(0.56 - soft * 0.5, 0.56 + soft * 1.6, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.5 + TvNoise(IN.worldPos * 9.0) * 0.22 + sn.y * 0.3 + (light - 0.13) * 1.3) * 0.95
+                float3 face = cross(dpx, dpy);
+                face *= (dot(face, IN.tvRel) > 0.0 ? -1.0 : 1.0) / max(length(face), 1e-12);
+                float over = smoothstep(0.05, 0.4, face.y), below = smoothstep(0.05, 0.3, -face.y);
+                float full = lerp(lerp(0.5 - sn.y * 0.3, 0.13, over), 0.74, below);
+                // on some trees the snow has blown onto the trunk as well, on the others hardly any (2026-12-26, Anders)
+                float blown = smoothstep(0.42, 0.62, TvNoise(float3(IN.worldPos.x * 0.29, 7.0, IN.worldPos.z * 0.29)));
+                float cover = needles ? smoothstep(full - soft * 0.5, full + soft * 1.6, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.5 + TvNoise(IN.worldPos * 9.0) * 0.22 + (light - 0.13) * 1.3) * 0.95
                             : bark ? max(smoothstep(0.45, 0.9, sn.y) * 0.8,
                                          // snow blown onto the trunks' windward side in patches, not only on top
                                          // (2026-12-17, Anders: "trädstammarna kan också vara lite snöiga ... på sidan")
-                                         smoothstep(0.05, 0.6, dot(sn.xz, float2(-0.6, 0.8)))
-                                         * smoothstep(0.5, 0.72, TvNoise(IN.worldPos * float3(1.6, 0.7, 1.6) + 3.0)
+                                         smoothstep(lerp(0.05, -0.45, blown), 0.6, dot(sn.xz, float2(-0.6, 0.8))) * (0.25 + 0.75 * blown)
+                                         * smoothstep(0.5 - 0.06 * blown, 0.72 - 0.06 * blown, TvNoise(IN.worldPos * float3(1.6, 0.7, 1.6) + 3.0)
                                              + (TvNoise(IN.worldPos * 11.0) - 0.5) * 0.22 + (light - 0.2) * 0.5) * 0.85)     // it holds in the bark's cracks and edges
                             : smoothstep(0.35, 0.8, sn.y) * patch;
                 if (tile > 14.5 && tile < 15.5) cover = max(cover, 0.35);   // dead twigs: frosted
@@ -546,12 +553,12 @@ Shader "O-Manager/TvAtlasLit"
                 // level or two up), so only real cracks and plates stand out, not each texel's grain
                 float2 bx = duvx * 3.0, by = duvy * 3.0;
                 float hgt = dot(TvTile(tile, IN.atlas.xy, bx, by).rgb, float3(0.3, 0.5, 0.2));
-                bool rock = (tile > 19.5 && tile < 21.5) || cap;
+                bool rock = tile > 19.5 && tile < 21.5;
                 // the picture's slope from two more looks one pixel over, not ddx/ddy of the height (those are the
                 // same for 2 x 2 pixels, which showed as square specks up close)
                 float hx = dot(TvTile(tile, IN.atlas.xy + duvx * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
                 float hy = dot(TvTile(tile, IN.atlas.xy + duvy * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
-                float dhx = cap ? 0.0 : (hx - hgt) * 0.5, dhy = cap ? 0.0 : (hy - hgt) * 0.5;
+                float dhx = (hx - hgt) * 0.5, dhy = (hy - hgt) * 0.5;
                 // Rock and the moss on it are uneven by themselves too, lumps of a few centimetres and grains between
                 // them, so the light breaks over a stone and its faces do not read as flat paper
                 if (rock)

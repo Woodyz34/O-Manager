@@ -6,10 +6,11 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // The people of a town in the run-yourself game mode (sprint maps, 2026-11-20, Anders: people who watch, sit and walk
-// with fun animations). TvWorldBuilderTown puts them out (TvWorld.people); those sitting on benches are part of the
-// street and never move. Here, for the pieces round the runner only:
+// with fun animations). TvWorldBuilderTown puts them out (TvWorld.people).
+// Here, for the pieces round the runner only:
 //  - watchers stand by the street, shifting their weight and looking about, some at their phones; when the runner
 //    comes within 25 m they turn to follow, within 12 m they cheer with their arms up, clap or wave (children jump);
+//  - sitters (kind 3) rest on the benches, looking about and at the runner;
 //  - walkers stroll back and forth along the street, their steps in time with the ground they cover.
 // The bodies, faces and animations are TvCityShapes.Person / Animate (TV/TvPeople.cs).
 // Nothing is moved further than 70 m from the runner. Each pose is one small shared mesh; a person is one renderer.
@@ -42,7 +43,7 @@ public class RunPeople : MonoBehaviour
         public float ground;            // the ground's height at home
         public int index;
         public float yaw, len, phase, turned;
-        public int kind, look, shown = -1;
+        public int kind, look, shown = -1;   // kind: 0 watcher, 1 walker, 2 child, 3 sitting on a bench
         public int level = 2;           // of detail: 0 close by, 1, 2 far away (Levels)
         public float hitAt = -100f;     // when a snowball hit them (Time.time)
         public Vector3 hitHome;         // where they stood when hit (a walker stops there)
@@ -80,10 +81,11 @@ public class RunPeople : MonoBehaviour
                 Vector3 feet = p.t.position;
                 if ((feet - b).sqrMagnitude > 900f) continue;
                 bool small = p.kind == 2;
-                Vector3 body = feet + Vector3.up * (small ? 0.65f : 1.1f);
+                bool sits = p.kind == 3;
+                Vector3 body = feet + Vector3.up * (small ? 0.65f : sits ? 0.8f : 1.1f);
                 float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(body - a, ab) / ab.sqrMagnitude) : 0f;
                 Vector3 q = a + ab * t - body;
-                if (new Vector2(q.x, q.z).magnitude > (small ? 0.35f : 0.45f) || q.y < (small ? -0.65f : -1.1f) || q.y > (small ? 0.5f : 0.7f)) continue;
+                if (new Vector2(q.x, q.z).magnitude > (small ? 0.35f : 0.45f) || q.y < (small ? -0.65f : sits ? -0.8f : -1.1f) || q.y > (small ? 0.5f : 0.7f)) continue;
                 if (Time.time - p.hitAt > FlinchSeconds)
                 {
                     p.hitHome = new Vector3(p.t.localPosition.x, 0f, p.t.localPosition.z);
@@ -111,8 +113,15 @@ public class RunPeople : MonoBehaviour
         Vector3 at = p.kind == 1 ? p.hitHome : p.home;
         if (since < FlinchSeconds)
         {
-            Show(p, TvCityShapes.Act.Idle, p.phase);
-            Place(p, at, p.turned + Mathf.Sin(since * 45f) * 0.3f * (1f - since / FlinchSeconds), -0.06f);
+            Show(p, p.kind == 3 ? TvCityShapes.Act.Sit : TvCityShapes.Act.Idle, p.phase);
+            Place(p, at, p.turned + Mathf.Sin(since * 45f) * 0.3f * (1f - since / FlinchSeconds), p.kind == 3 ? 0f : -0.06f);
+            return;
+        }
+        if (p.kind == 3)
+        {
+            // Stays on the bench
+            Show(p, TvCityShapes.Act.SitFist, time * 2.2f + p.phase);
+            Place(p, at, p.yaw, 0f);
             return;
         }
         float want = Mathf.Atan2(-dx, -dz);
@@ -123,8 +132,13 @@ public class RunPeople : MonoBehaviour
         Place(p, at, p.turned, 0f);
     }
 
-    public void Init(bool shadows)
+    TvCityShapes.Season season = TvCityShapes.Season.Summer;
+
+    // winter: the season of the race (2026-12-26, Anders: winter jackets when it is winter, summer clothes and hats
+    // when it is summer)
+    public void Init(bool shadows, bool winter)
     {
+        season = winter ? TvCityShapes.Season.Winter : TvCityShapes.Season.Summer;
         // Their own material (2026-12-23, TvPeople.shader; no snow on it, 2026-12-18, Anders: snow lay on the people's
         // heads and knees), with the world's fog
         if (material == null) material = TvPeopleMaterial.New(12f);
@@ -187,7 +201,7 @@ public class RunPeople : MonoBehaviour
         {
             try
             {
-                made[key] = new TvPeopleMaterial.Arrays(TvCityShapes.Person(new TvRandom(look * 13 + 5), look, child, TvCityShapes.Animate(act, frame, look), Levels[level]));
+                made[key] = new TvPeopleMaterial.Arrays(TvCityShapes.Person(new TvRandom(look * 13 + 5), look, child, TvCityShapes.Animate(act, frame, look), Levels[level], season));
             }
             catch (Exception e) { Debug.LogWarning("RunPeople: " + e.Message); }
         });
@@ -199,6 +213,7 @@ public class RunPeople : MonoBehaviour
     {
         bool child = p.kind == 2;
         var acts = p.kind == 1 ? new[] { TvCityShapes.Act.Walk }
+            : p.kind == 3 ? new[] { TvCityShapes.Act.Sit }
             : child ? new[] { TvCityShapes.Act.Idle, TvCityShapes.Act.Jump }
             : new[] { TvCityShapes.Act.Idle, p.look % 4 == 3 ? TvCityShapes.Act.Phone : TvCityShapes.Act.Idle,
                       p.look % 3 == 0 ? TvCityShapes.Act.Cheer : p.look % 3 == 1 ? TvCityShapes.Act.Clap : TvCityShapes.Act.Wave };
@@ -215,9 +230,10 @@ public class RunPeople : MonoBehaviour
         if (byPiece.ContainsKey(key) || root == null) return;
         var list = new List<Person>();
         List<float> d = world.people;
-        for (int i = 0, n = 0; i + 5 < d.Count; i += 6, n++)
+        for (int i = 0, n = 0; i + 5 < d.Count; i += 6)
         {
-            if ((n & 1) == 1) continue;   // every second person only
+            bool sits = (int)d[i + 3] == 3;
+            if (!sits && (n++ & 1) == 1) continue;   // every second person only (all those on benches)
             var person = new Person
             {
                 world = world,
@@ -227,9 +243,9 @@ public class RunPeople : MonoBehaviour
                 look = (int)d[i + 4] % Looks,
                 len = d[i + 5],
                 phase = (float)((i * 0.61803) % 1.0) * 10f,
-                index = n
+                index = i / 6
             };
-            person.ground = world.HeightAt(person.home.x, person.home.z);
+            person.ground = sits ? person.len : world.HeightAt(person.home.x, person.home.z);
             person.at = root.TransformPoint(person.home);
             person.turned = person.yaw;
             var go = new GameObject("Person");
@@ -245,7 +261,7 @@ public class RunPeople : MonoBehaviour
             r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
             person.renderer = r;
             AskAhead(person);
-            Show(person, person.kind == 1 ? TvCityShapes.Act.Walk : TvCityShapes.Act.Idle, 0f);
+            Show(person, person.kind == 1 ? TvCityShapes.Act.Walk : sits ? TvCityShapes.Act.Sit : TvCityShapes.Act.Idle, 0f);
             Place(person, person.home, person.yaw, 0f);
             list.Add(person);
         }
@@ -360,7 +376,8 @@ public class RunPeople : MonoBehaviour
     Model ModelOf(Person p)
     {
         bool child = p.kind == 2;
-        int key = p.look * 2 + (child ? 1 : 0), look = p.look;
+        bool sits = p.kind == 3;
+        int key = p.look * 4 + (sits ? 2 : 0) + (child ? 1 : 0), look = p.look;
         if (!models.TryGetValue(key, out Model m))
         {
             models[key] = m = new Model();
@@ -369,7 +386,7 @@ public class RunPeople : MonoBehaviour
             {
                 try
                 {
-                    making.body = TvCityShapes.TownBody(look, child, false);
+                    making.body = TvCityShapes.TownBody(look, child, sits, season);
                     making.body.Skin(Levels[0]);
                     making.body.Skin(Levels[1]);
                     making.ready = true;
@@ -594,6 +611,7 @@ public class RunPeople : MonoBehaviour
                 // Far ones move a third of the frames (each on its own frame, so the work is spread out)
                 if (d2 > NearEveryFrame * NearEveryFrame && (frameNo + p.index) % 3 != 0) continue;
                 if (p.kind == 1) Walk(p, time);
+                else if (p.kind == 3) Show(p, TvCityShapes.Act.Sit, time * 0.12f + p.phase);
                 else Watch(p, time, dt * (d2 > NearEveryFrame * NearEveryFrame ? 3f : 1f), dx, dz, d2);
             }
         }

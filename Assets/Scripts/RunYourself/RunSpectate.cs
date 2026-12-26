@@ -8,6 +8,8 @@ using UnityEngine.UI;
 // up the screen). Click a runner to see through their eyes: their head, their map when they hold it up (the leg they
 // look at, turned, zoomed and dragged as they have it), their running. The list says how far everyone has got ("Leg 3 of 7") and the
 // times of those in. The clock is the race clock everyone shares (everyone started together).
+// Someone is always followed (2026-12-26, Anders: "man vill alltid kolla på en person"): the first runner still out at
+// once, another when that one is in or leaves. Only when there is nobody at all does the camera stand by itself.
 public partial class RunSession
 {
     Canvas watchCanvas;
@@ -165,23 +167,18 @@ public partial class RunSession
             nextWatchRefresh = Time.unscaledTime + 0.5f;
             FillWatchList();
         }
-        if (!Watching)
+        if (!CanFollow(watching))
         {
-            if (watching != null)
+            // Nobody followed yet, or the one followed left: on to someone else by itself
+            NetworkPlayer other = NextRunner() ?? AnyRunner();
+            if (other == null)
             {
-                StopWatching();
-                autoPicked = false;
+                if (!ReferenceEquals(watching, null)) StopWatching();
+                return;
             }
-            return;
+            Watch(other);
         }
         Remote r = remotes[watching];
-        if (watching.Object == null || !watching.Object.IsValid || !r.placed)
-        {
-            StopWatching();
-            // Only watching: on to someone else by itself (it used to stop there, at the start, with nobody moving)
-            autoPicked = false;
-            return;
-        }
         // Their beeps, heard as if standing beside them (2026-11-27, Anders): a control punched, and the finish
         BeepForWatched();
 
@@ -192,9 +189,13 @@ public partial class RunSession
             if (Time.unscaledTime - watchedDoneSince > 4f)
             {
                 NetworkPlayer next = NextRunner();
-                if (next != null) Watch(next);
-                else StopWatching();
-                return;
+                if (next != null)
+                {
+                    Watch(next);
+                    return;
+                }
+                // Nobody is out: stays with this one, and looks again in a while
+                watchedDoneSince = Time.unscaledTime - 3f;
             }
         }
 
@@ -243,10 +244,21 @@ public partial class RunSession
         for (int k = 1; k <= all.Count; k++)
         {
             NetworkPlayer p = all[(start + k) % all.Count];
-            if (p != NetworkPlayer.Local && !p.raceFinished && remotes.ContainsKey(p)) return p;
+            if (CanFollow(p) && !p.raceFinished) return p;
         }
         return null;
     }
+
+    // Someone to stay with when nobody is out any more
+    NetworkPlayer AnyRunner()
+    {
+        foreach (NetworkPlayer p in Players()) if (CanFollow(p)) return p;
+        return null;
+    }
+
+    // Still in the race and out in the forest (one still loading it has no place yet)
+    bool CanFollow(NetworkPlayer p) => p != null && p != NetworkPlayer.Local && p.Object != null && p.Object.IsValid
+        && (p.run3dFlags & FlagReady) != 0 && remotes.TryGetValue(p, out Remote r) && r.placed;
 
     void FillWatchList()
     {
@@ -283,16 +295,7 @@ public partial class RunSession
             else state = "Leg " + Mathf.Min(p.run3dPunched + 1, legs) + " of " + legs;
             bool on = p == watching;
             Color colour = me ? ColourOf(p, 0) : remotes.TryGetValue(p, out Remote r) ? r.track.color : ColourOf(p, 1);
-            AddWatchRow(p, name + (me ? " (you)" : ""), state, colour, on, !me && remotes.ContainsKey(p));
-        }
-        if (watching != null)
-        {
-            Button stop = CourseUI.Button("Stop", watchList, "Stop watching", CourseUI.ButtonKind.Light, () =>
-            {
-                StopWatching();
-                nextWatchRefresh = 0f;
-            }, 22);
-            CourseUI.Size(stop, 52);
+            AddWatchRow(p, name + (me ? " (you)" : ""), state, colour, on, CanFollow(p));
         }
     }
 

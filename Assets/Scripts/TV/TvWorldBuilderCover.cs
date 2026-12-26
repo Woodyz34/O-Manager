@@ -16,7 +16,7 @@ public partial class TvWorldBuilder
     // (CoverNear); then the far ones, the same on every graphics level: the plain young trees, the clumps, the stands
     public const int YoungKinds = 7;    // three spruces, three leafy ones, the juniper
     const int CoverSparse = YoungKinds, CoverClumps = CoverSparse + YoungKinds, CoverStands = CoverClumps + 6;
-    public const int CoverKinds = CoverStands + 3;
+    public const int CoverKinds = CoverStands + 4;
 
     // A far shape (its number in CoverFar) that is only leaves: a leafy clump, a stand
     public static bool CoverIsLeafy(int far) => far >= CoverClumps - YoungKinds + 3;
@@ -55,6 +55,7 @@ public partial class TvWorldBuilder
                 list.Add(f.raspberrySet[0]);
                 list.Add(f.fireweedSet[0]);
                 list.Add(f.brackenSet[0]);
+                list.Add(f.nettleSet[0]);
             }
             return coverFar = list.ToArray();
         }
@@ -181,10 +182,11 @@ public partial class TvWorldBuilder
                 if (kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees)
                 {
                     float tall = TallStand(x, z);
-                    if (tall > 0.6f) shape = 0;
-                    else if (tall < 0.38f) shape = 1;
+                    if (tall > Raspberries) shape = 0;
+                    else if (NettleStand(x, z)) shape = 3;
+                    else if (tall < Fireweeds) shape = 1;
                     else continue;
-                    if (pick > 0.6f) continue;
+                    if (pick > (shape == 1 ? 0.3f : 0.6f)) continue;
                 }
                 else if (kind == WorldCell.Forest && look.forest != TerrainLook.Spruce && BrackenGrows() && Glade(x, z) > 0.66f)
                 {
@@ -197,8 +199,10 @@ public partial class TvWorldBuilder
             }
     }
 
-    // Where the wild raspberry (over 0.6) and the fireweed (under 0.38) stand on a clear-cut, and where the bracken does (over 0.66)
+    // Where the wild raspberry (over Raspberries) and the fireweed (under Fireweeds) stand on a clear-cut, and where the bracken does (over 0.66)
     float TallStand(float x, float z) => TvRandom.Patches((x + ox) * 0.065f + 61f, (z + oz) * 0.065f + 17f);
+    const float Raspberries = 0.65f, Fireweeds = 0.27f;       // (0.38 until 2026-12-26, Anders: too much pink)
+    bool NettleStand(float x, float z) => TvRandom.Patches((x + ox) * 0.085f + 33f, (z + oz) * 0.085f + 91f) > 0.61f;
     float Glade(float x, float z) => TvRandom.Patches((x + ox) * 0.045f + 83f, (z + oz) * 0.045f + 29f);
     bool BrackenGrows() => look.ground != TerrainLook.Lichen && look.ground != TerrainLook.Hard && look.ground != TerrainLook.Stone && look.ground != TerrainLook.Sand && look.ground != TerrainLook.Heather;
 }

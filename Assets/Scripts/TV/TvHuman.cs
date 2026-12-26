@@ -62,6 +62,11 @@ public static class TvHuman
         public float beard;           // 0 none .. 1 full
         public bool suit;             // an orienteering suit: patterned top, tights, studded shoes
         public bool leather;          // leather shoes, not trainers
+        // For the season (TvPeopleSeason): what is on the head and round the neck, and how thick the jacket is (metres)
+        public TvPeopleSeason.Hat hat;
+        public TvColor hatColor, hatBand, scarfColor, gloveColor;
+        public bool scarf, gloves, shades;
+        public float puff;
         public float[] face;          // the morphs (TvPeopleData.Morphs), about -1 .. 1 each
     }
 
@@ -122,7 +127,7 @@ public static class TvHuman
             lock (skins)
             {
                 if (skins[level] == null)
-                    skins[level] = TvPeopleData.Dress(figure, worn, look.face, look.height, p => PieceLevel(level, p));
+                    skins[level] = TvPeopleSeason.Add(TvPeopleData.Dress(figure, worn, look.face, look.height, p => PieceLevel(level, p)), look, rest, level);
                 return skins[level];
             }
         }
@@ -140,17 +145,17 @@ public static class TvHuman
     static List<TvPeopleData.Worn> Wears(Look l)
     {
         var list = new List<TvPeopleData.Worn>();
-        void Add(string piece, TvColor a, TvColor b, string sheet = null, float beard = 0f)
-            => list.Add(new TvPeopleData.Worn { piece = piece, a = a, b = b, sheet = sheet, beard = beard });
+        void Add(string piece, TvColor a, TvColor b, string sheet = null, float beard = 0f, bool cloth = false, float puff = 0f)
+            => list.Add(new TvPeopleData.Worn { piece = piece, a = a, b = b, sheet = sheet, beard = beard, cloth = cloth, puff = puff });
         TvColor brow = l.hair.Shade(0.8f);
         Add("head", l.skin, brow, null, l.child || l.female ? 0f : l.beard);
         Add("eyes", TvColor.Hex("#ece7e0"), l.eyes);
-        Add("hands", l.skin, l.skin);
+        Add("hands", l.gloves ? l.gloveColor : l.skin, l.gloves ? l.gloveColor : l.skin, cloth: l.gloves);
         Add("hair_" + l.hairPiece, l.hair, l.hair);
         if (l.sleeves == 2)
         {
             if (l.topPiece == "shirt") Add("shirt", l.top, l.top2, "shirt" + l.design);
-            else Add(l.topPiece, l.top, l.top2);
+            else Add(l.topPiece, l.top, l.top2, puff: l.puff);
         }
         else
         {
@@ -161,7 +166,7 @@ public static class TvHuman
         if (l.legs == 0) Add(l.suit ? "tights" : "jeans", l.bottom, l.suit ? l.top : l.bottom);
         else
         {
-            if (l.legs == 1) Add("shorts", l.bottom, l.suit ? l.top : l.bottom);
+            if (l.legs == 1) Add("shorts", l.bottom, l.suit ? l.top : l.bottom, puff: l.suit ? 0f : 0.008f);   // (or a sitting thigh comes through)
             else Add("skirt", l.skirt, l.skirt);
             Add(l.sockHigh > 0.2f ? "thighs" : "legs", l.skin, l.skin);
             if (l.sockHigh > 0.2f) Add("socks", l.sock, l.sock);

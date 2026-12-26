@@ -85,6 +85,7 @@ public class PlayerColorPicker : MonoBehaviour
         CourseUI.Stretch(dim.rectTransform);
         Image card = CourseUI.CardPanel("Card", dim.transform);
         CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(620, 830));
+        OutsideClick.Add(dim.transform, card.rectTransform, Cancel);
         CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 26, 28));
 
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "Your colour", 38, CourseUI.Ink, FontStyles.Bold);

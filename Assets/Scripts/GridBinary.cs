@@ -133,6 +133,9 @@ public static class GridBinary
     static readonly int[] directionX = { 0, 1, 1, 1, 0, -1, -1, -1 };
     static readonly int[] directionY = { 1, 1, 0, -1, -1, -1, 0, 1 };
 
+    // The steepest stairs of a town rise about 0.65 m a metre
+    const float SteepestStreet = 0.75f;
+
     private static bool ReadVersion2(BinaryReader reader, byte[] bytes, out GridData gridData, out float[,] speedGrid, out Dictionary<string, float[,]> slopeFactors)
     {
         var data = new GridData { bounds = new GridData.BoundsData() };
@@ -173,6 +176,7 @@ public static class GridBinary
         var made = new float[8][,];
         for (int d = 0; d < 8; d++) made[d] = new float[rows, cols];
         float[,] speeds = speedGrid;
+        bool town = steps != null && data.grid_size < 4f;     // (a forest map's cells are larger)
         System.Threading.Tasks.Parallel.For(0, 8, d =>
         {
             float[,] factors = made[d];
@@ -189,6 +193,9 @@ public static class GridBinary
                         continue;
                     }
                     float gradient = (height[ni, nj] - height[i, j]) / distance;
+                    // Nobody runs up that: the way goes in under the ground there (a tunnel, a bridge), or the edge of a
+                    // wall's top is in the cell (2026-12-26). It costs no climb
+                    if (town && (gradient > SteepestStreet || gradient < -SteepestStreet)) gradient = 0f;
                     factors[i, j] = TerrainSpeedModel.Factor(gradient, speeds[i, j]);
                 }
             }
