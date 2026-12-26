@@ -1,6 +1,7 @@
 # O-Manager hemsida
 
-En vanlig statisk hemsida: `index.html`, `styles.css`, `main.js`. Inget att bygga, inga paket.
+En vanlig statisk hemsida. Inget att bygga, inga paket. Startsidan är `index.html`, flikarna är `vagvalsspelet.html`
+(med `vagval.js`), `spellagen.html` och `vinter.html`. Sidhuvud och sidfot finns i alla fyra, så ändra på alla ställen.
 Sidan finns på svenska och engelska (knappen SV/EN uppe till höger).
 
 ## Lägga till en nyhet
@@ -51,9 +52,11 @@ Du behöver inget webbhotell hos Loopia.
 Adressen `https://<namn>.pages.dev` fortsätter fungera. Domänen går att byta eller lägga till när som helst
 utan att något i hemsidan ändras.
 
-## Bilder och video
-`Docs/website_assets.py` gör om skärmdumparna till små AVIF/WebP-bilder och klipper introfilmen
-till bakgrundsvideon. `Docs/website_contours.py` gör höjdkurvorna i bakgrunden.
+## Byta en bild
+Skärmdumparna ligger i projektets filer under `hemsida/spelbilder/` (de nya i `ny/`). Lägg den nya bilden där med
+samma namn och kör `ONLY=namn python Docs/website_assets.py <mappen>`, där `namn` är namnet i listan `PICS` i skriptet
+(flera namn skiljs med komma). Det gör om bilden till små AVIF/WebP-filer. `Docs/website_contours.py` gör höjdkurvorna
+i bakgrunden.
 
-Webbläsare sparar bilderna i 7 dagar. Byter du en bild men behåller filnamnet, öka siffran i `?v=2`
-efter bildadresserna i `index.html` (sök och ersätt `?v=2` med `?v=3`), annars ser besökare den gamla bilden.
+Webbläsare sparar bilderna i 7 dagar. Byter du en bild men behåller filnamnet, öka siffran i `?v=4`
+efter bildadresserna i alla fyra sidorna (sök och ersätt `?v=4` med `?v=5`), annars ser besökare den gamla bilden.
