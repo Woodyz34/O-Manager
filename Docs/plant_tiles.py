@@ -1240,6 +1240,35 @@ def fireweed():
     return finish(c, a, 1.25, cut=1.4)
 
 
+def nettle():
+    """Stinging nettle, 1.1 m: straight unbranched stems close together, pairs of dark toothed leaves, each pair across the
+    one below, and thin greenish tassels hanging from under the upper ones"""
+    seed(36)
+    m = Model()
+    for k in range(12):
+        x = (k - 5.5) * 0.06 + U(-0.025, 0.025)
+        st = curve((x * 0.9, 0, U(-0.15, 0.15)), (x * 0.45, 1, U(-0.1, 0.1)), U(0.72, 1.07), 14, 0.02)
+        m.tube(st, 0.0036, 0.0014, rgb('#6d7a3c'), 5)
+        pairs = 13
+        for j in range(pairs):
+            f = j / (pairs - 1)
+            p, d = along(st, 0.16 + 0.82 * f)
+            a = k * 1.3 + j * 1.571
+            for e in (0, 3.1416):
+                out = np.array([math.cos(a + e), 0.25 + 0.35 * f, math.sin(a + e)])
+                pt = curve(p, out, 0.03 * (1.1 - 0.6 * f), 4, 0.03)
+                m.tube(pt, 0.0011, 0.0009, rgb('#7d8a48'), 3)
+                l = 0.125 * (1.0 - 0.55 * f ** 1.5) * U(0.88, 1.12)
+                m.leaves(pt[-1][None], (out + np.array([0, -0.35, 0]))[None], np.array([[0.1, 0.75, 0.7]]), l, l * 0.6, shades('#2f5420', '#567c34', 1, 0.1),
+                         vein=rgb('#7f9a56'), profile='egg', teeth=0.16, steps=13, fold=0.2, curl=0.35)
+                if f > 0.4 and f < 0.95:
+                    for q in range(3):
+                        tas = curve(p, (math.cos(a + e + q * 0.7 - 0.7), 0.1, math.sin(a + e + q * 0.7 - 0.7)), U(0.035, 0.06), 6, 0.04, (0, -1.6, 0))
+                        m.balls(tas[1:], 0.0028, shades('#98a662', '#b4bd80', len(tas) - 1, 0.08), 5)
+    c, a = picture(m, -0.4, 0.4, 0.0, 1.1, top_light=0.7)
+    return finish(c, a, 1.25, cut=1.3)
+
+
 def raspberry():
     """Wild raspberry, 1 m: arching prickly canes, leaves of three or five toothed leaflets, a few red berries"""
     seed(32)
@@ -1369,7 +1398,7 @@ TILES = {
     'heathertop': (37, heather_top), 'sprigslow': (40, sprigs_low), 'sprigshigh': (63, sprigs_high),
     'sprucehang': (48, spruce_hang), 'rowan': (49, rowan_leaves), 'crowberry': (50, crowberry), 'bogshrub': (51, bog_shrub),
     'mosssprigs': (24, moss_sprigs), 'lichensprigs': (39, lichen_sprigs), 'slash': (36, slash), 'deadtwigs': (15, dead_twigs), 'leaves': (13, fallen_leaves), 'mossfringe': (52, moss_fringe), 'herbs': (53, herbs), 'meadow': (54, meadow), 'lingontop': (55, lingon_top), 'crowtop': (56, crow_top),
-    'fireweed': (57, fireweed), 'raspberry': (58, raspberry), 'reed': (59, reed), 'bracken': (60, bracken), 'horsetail': (61, horsetail),
+    'fireweed': (57, fireweed), 'nettle': (47, nettle), 'raspberry': (58, raspberry), 'reed': (59, reed), 'bracken': (60, bracken), 'horsetail': (61, horsetail),
 }
 
 

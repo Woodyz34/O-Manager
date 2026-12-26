@@ -43,6 +43,7 @@ public class TerrainSpeedPanel : MonoBehaviour
         TerrainSpeeds onlyOverall = new TerrainSpeeds { overall = panel.speeds.overall };
         panel.showDetails = !panel.speeds.SameAs(onlyOverall);
         panel.Build(dim.transform);
+        OutsideClick.Add(dim.transform, (RectTransform)dim.transform.GetChild(0), panel.Done);   // keeps the changes
         return panel;
     }
 

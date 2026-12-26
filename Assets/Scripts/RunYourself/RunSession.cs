@@ -58,8 +58,7 @@ public partial class RunSession : MonoBehaviour
     }
 
     bool watchOnly;
-    bool autoPicked;
-    bool everyoneInShown;
+    string watchSays = "";
 
     // The best time on a course on this computer (real-life seconds), or 0
     public static float Best(string courseId) => PlayerPrefs.GetFloat(LocalPrefs.Key("RunYourself.Best." + courseId), 0f);
@@ -277,7 +276,7 @@ public partial class RunSession : MonoBehaviour
         handMap = RunMap.Create(player, mapDef, points, mainMask);
         handMap.transform.SetParent(transform, true);
         EnsureListener();
-        RunAmbience.Create(transform, world, data.layer);
+        RunAmbience.Create(transform, world, data.layer, data.heights, data.town != null);
         // The loading page goes only after the runner's eyes and the hand map have drawn a few frames behind it: the
         // first of them read the map picture and stopped for up to half a second (2026-11-26, Anders on Fossum)
         for (int i = 0; i < 3; i++)
@@ -297,7 +296,7 @@ public partial class RunSession : MonoBehaviour
             phase = Phase.Finished;
             player.controlsOn = false;
             bigText.text = "";
-            hintText.text = "You joined while the race was on: click a runner on the left to see what they see. You race from the next race.";
+            hintText.text = "You joined while the race was on: click a runner on the left to follow someone else. You race from the next race.";
             OpenWatchList();
             return;
         }
@@ -730,33 +729,23 @@ public partial class RunSession : MonoBehaviour
         Cursor.visible = true;
     }
 
-    // Watching only, every frame after the forest is built: the first runner still out is watched at once, and when
-    // everyone is in it says so until the host shows the results
+    // Watching only, every frame after the forest is built: when everyone is in it says so until the host shows the
+    // results, and when nobody is left at all it says how to get out
     void WatchOnlyTick()
     {
         if (!watchOnly || phase != Phase.Finished) return;
-        if (!autoPicked && watching == null)
-        {
-            foreach (NetworkPlayer p in Players())
-            {
-                // Only a runner who is out in the forest (one still loading it has no place yet)
-                if (p == NetworkPlayer.Local || p.raceFinished || !remotes.ContainsKey(p) || (p.run3dFlags & FlagReady) == 0) continue;
-                autoPicked = true;
-                Watch(p);
-                break;
-            }
-        }
         int inCount = 0, all = 0;
         foreach (NetworkPlayer p in Players())
         {
             all++;
             if (p.raceFinished) inCount++;
         }
-        bool everyoneIn = all > 0 && inCount >= all;
-        if (everyoneIn != everyoneInShown)
+        string say = all == 0 ? "<size=40%>Nobody is left to watch. Press Esc to leave the race.</size>"
+            : inCount >= all ? "<size=40%>Everyone is in. The results come when the host shows them.</size>" : "";
+        if (say != watchSays)
         {
-            everyoneInShown = everyoneIn;
-            bigText.text = everyoneIn ? "<size=40%>Everyone is in. The results come when the host shows them.</size>" : "";
+            watchSays = say;
+            bigText.text = say;
         }
     }
 
@@ -933,8 +922,7 @@ public partial class RunSession : MonoBehaviour
         bigText = CourseUI.Text("Big", hud.transform, "", 120, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Place(bigText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 120f), new Vector2(1500f, 420f));
         bigText.richText = true;
-        bigText.outlineWidth = 0.2f;
-        bigText.outlineColor = new Color32(0, 0, 0, 200);
+        TextEdge.Add(bigText, 5f);
         factsText = CourseUI.Text("Facts", hud.transform, "", 20, Color.white, FontStyles.Bold, TextAlignmentOptions.TopLeft);
         CourseUI.Place(factsText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -20f), new Vector2(700f, 140f));
         factsText.outlineWidth = 0.2f;

@@ -376,7 +376,7 @@ public class RunPlayer : MonoBehaviour
         RunWorld.TunnelSpot b = world.Tunnel(be, bn);
         // Out of bounds drawn over a hall: never onto it on the street over the hall's roof; its floor under it is open
         // (2026-12-10, Anders on the ML test map). The same over a forest map's tunnel (2026-12-12, Bondberget)
-        if (up && b.inside && (b.hall ? terrain.StreetClosed(be, bn) : terrain.RoofClosed(be, bn))) return true;
+        if (up && b.inside && (b.hall ? terrain.StreetClosed(be, bn) || terrain.HouseOver(be, bn) : terrain.RoofClosed(be, bn))) return true;
         // Off an underpass hall's roof into an entrance's way, which is open to the sky (2026-12-10, Bergen)
         RunWorld.TunnelSpot a = world.Tunnel(ae, an);
         if (overTunnel && a.hall && b.inside && !b.hall) return true;

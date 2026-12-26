@@ -315,8 +315,7 @@ public partial class RunSession
         {
             gpsFollow = true;
             PaintGpsFollow();
-            if (who != NetworkPlayer.Local) Watch(who);
-            else StopWatching();
+            Watch(who);   // the own dot, already in: goes on with the one followed
             nextWatchRefresh = 0f;
         });
         TextMeshProUGUI name = CourseUI.Text("Name", rect, "", 18, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Left);

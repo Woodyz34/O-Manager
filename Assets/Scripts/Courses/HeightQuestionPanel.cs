@@ -65,6 +65,7 @@ public class HeightQuestionPanel : MonoBehaviour
         panel.answers = answers;
         if (questions != null) panel.rest.AddRange(questions);
         panel.Build(dim.transform);
+        OutsideClick.Add(dim.transform, (RectTransform)dim.transform.GetChild(0), panel.Finish);   // the answers are kept
         IsOpen = true;
         panel.Next();
     }
@@ -168,6 +169,7 @@ public class HeightQuestionPanel : MonoBehaviour
         confirm = shade.gameObject;
         Image box = CourseUI.CardPanel("Box", shade.transform);
         CourseUI.Place(box.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(720, 260));
+        OutsideClick.Add(shade.transform, box.rectTransform, () => confirm.SetActive(false));
         confirmText = CourseUI.Text("Text", box.transform,
             "Are you aware that the map can become a little uncertain here if you skip this one?",
             24, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);

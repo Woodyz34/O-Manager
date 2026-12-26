@@ -47,8 +47,7 @@ public class RaceCountdown : MonoBehaviour
         big = CourseUI.Text("Big", transform, "", 140, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Place(big.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(1500f, 420f));
         big.raycastTarget = false;
-        big.outlineWidth = 0.2f;
-        big.outlineColor = new Color32(0, 0, 0, 200);
+        TextEdge.Add(big, 6f);
         source = gameObject.AddComponent<AudioSource>();
         source.playOnAwake = false;
         source.spatialBlend = 0f;

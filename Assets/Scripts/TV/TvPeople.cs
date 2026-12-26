@@ -32,7 +32,7 @@ public static partial class TvCityShapes
         public bool ground;              // the body rides as high as the leg that stands on the ground lets it
     }
 
-    public enum Act { Idle, Walk, Clap, Cheer, Wave, Phone, Sit, Jump, Fist, Boo, Photo }
+    public enum Act { Idle, Walk, Clap, Cheer, Wave, Phone, Sit, Jump, Fist, Boo, Photo, SitFist }
     public const int Frames = 8;
 
     static readonly TvColor[] Skins =
@@ -200,10 +200,35 @@ public static partial class TvCityShapes
                 break;
             }
             case Act.Sit:
+            case Act.SitFist:
                 j.sit = true;
                 j.hipL = j.hipR = 1.5f; j.kneeL = j.kneeR = 1.45f;
-                j.armL = j.armR = 0.75f; j.elbowL = j.elbowR = 0.55f; j.raiseL = j.raiseR = 0.05f;
-                j.lean = -0.08f; j.headYaw = 0.35f * s;
+                // (2026-12-26, Anders: a man on a bench held his hands up in the air) The hands rest: one on each thigh,
+                // together in the lap, or one on the seat beside; the elbows hang by the sides
+                j.lean = -0.06f + 0.012f * Drift(t * 0.5f, look); j.headYaw = 0.35f * s + 0.3f * d1; j.headPitch = 0.06f + 0.05f * d2;
+                j.reachL = j.reachR = true;
+                j.handL = j.handR = new V3(0.115f, -0.365f, 0.27f);
+                j.poleL = j.poleR = new V3(0.55f, -0.6f, -1f);
+                j.dirL = j.dirR = new V3(-0.12f, -0.12f, 1f);
+                j.rollL = j.rollR = 1.45f;
+                switch (look % 3)
+                {
+                    case 1:   // the hands in the lap, one over the other
+                        j.handL = new V3(0.075f, -0.375f, 0.205f); j.handR = new V3(0.065f, -0.35f, 0.225f);
+                        j.dirL = j.dirR = new V3(-0.85f, -0.12f, 0.55f);
+                        break;
+                    case 2:   // one hand on the seat beside, leaning a little on it
+                        j.handL = new V3(0.27f, -0.42f, 0.03f); j.dirL = new V3(0.15f, -0.45f, 1f); j.poleL = new V3(0.5f, 0f, -1f);
+                        j.side = -0.03f;
+                        break;
+                }
+                if (act == Act.SitFist)
+                {
+                    // Hit by a snowball: stays on the bench and shakes a fist
+                    j.reachR = false; j.rollR = 0f;
+                    j.armR = 1.15f + 0.08f * s2; j.raiseR = 0.28f; j.elbowR = 1.85f + 0.22f * s2; j.foreInR = 0.28f;
+                    j.lean = 0.05f; j.headYaw = 0f;
+                }
                 break;
             case Act.Jump:
                 // Jumping up and down with the arms up (the height of the jump is added by RunPeople)
@@ -260,9 +285,9 @@ public static partial class TvCityShapes
     // A person of a look in the given joints. child: a child of about 1.2 m. level: TvHuman.Town near .. TvHuman.Far.
     // (2026-11-25) The body is TvHuman's smooth skinned body, the same kind of person as the runners: the joints
     // below are turned into a pose of its bones and the skin follows. Drawn with TvPeople.shader.
-    public static TvPeopleShape Person(TvRandom random, int look, bool child, Joints j, int level = TvHuman.Town)
+    public static TvPeopleShape Person(TvRandom random, int look, bool child, Joints j, int level = TvHuman.Town, Season season = Season.Any)
     {
-        TvHuman.Body body = TownBody(Math.Abs(look), child, j.sit);
+        TvHuman.Body body = TownBody(Math.Abs(look), child, j.sit, season);
         TvHuman.Rig rig = TownRig(body, j);
         TvPeopleData.Skin skin = body.Skin(level);
         TvHuman.Posed(body, level, rig, out float[] pos, out float[] nrm);
@@ -291,7 +316,11 @@ public static partial class TvCityShapes
         return shape;
     }
 
-    public static TvHuman.Body TownBody(int l, bool child, bool sit) => TvHuman.Make(TownLook(l, child, sit), "town/" + l + "/" + (child ? 1 : 0) + "/" + (sit ? 1 : 0));
+    // Dressed for the time of year (TvPeopleSeason), or for any
+    public enum Season { Any, Summer, Winter }
+
+    public static TvHuman.Body TownBody(int l, bool child, bool sit, Season season = Season.Any) =>
+        TvHuman.Make(TownLook(l, child, sit, season), "town/" + l + "/" + (child ? 1 : 0) + "/" + (sit ? 1 : 0) + "/" + (int)season);
 
     // Where the thing in the hand is and how it is turned: a phone between the fingers with its screen to the face, a
     // flag's stick through the fist
@@ -356,7 +385,7 @@ public static partial class TvCityShapes
     }
 
     // What a person of a look wears and how they are built (the same mapping as the first town people)
-    public static TvHuman.Look TownLook(int l, bool child, bool sit)
+    public static TvHuman.Look TownLook(int l, bool child, bool sit, Season season = Season.Any)
     {
         bool female = l % 2 == 1;
         var lk = new TvHuman.Look
@@ -397,6 +426,7 @@ public static partial class TvCityShapes
         // Open hands for those who clap and wave (RunPeople: by l % 3), half closed for the rest
         int open = TvPeopleData.MorphIndex("open");
         if (open >= 0) lk.face[open] = !child && l % 3 != 0 ? 0.92f : l % 12 == 0 ? 0.05f : 0.5f;   // (a fist round the flag)
+        if (season != Season.Any) TvPeopleSeason.Dress(lk, l, sit, season == Season.Winter);
         return lk;
     }
 

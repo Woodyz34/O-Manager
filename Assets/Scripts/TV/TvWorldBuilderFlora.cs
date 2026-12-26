@@ -17,8 +17,8 @@ public partial class TvWorldBuilder
         public TvShape bigTree, bigTreeFar;
         public TvShape[] bushesPlain, bushesFar;     // the same bushes for further away
         public TvShape[] youngSpruce, youngLeafy, bushes;
-        public TvShape[] mossPads, berrySet, heathSet, lichens, lingonSet, crowSet, bogSet, grassSet, meadowSet, turfSet, lawnSet, fernSet, herbSet, mossSet,
-                         sedgeSet, fireweedSet, raspberrySet, reedSet, horsetailSet, brackenSet;
+        public TvShape[] berrySet, heathSet, lichens, lingonSet, crowSet, bogSet, grassSet, meadowSet, turfSet, lawnSet, fernSet, herbSet, mossSet,
+                         sedgeSet, fireweedSet, nettleSet, raspberrySet, reedSet, horsetailSet, brackenSet;
         public List<TvShape> thicket;
         public TvShape berry, berryNear, heath, heathNear, grass, dry, shortGrass, fern, lingon, sedge, flowers, juniper;
     }
@@ -59,7 +59,6 @@ public partial class TvWorldBuilder
         bushesPlain = f.bushesPlain;
         bushesFar = f.bushesFar;
         flora = f;
-        mossPads = f.mossPads;
         lichenShapes = f.lichens;
         berrySet = f.berrySet;
         heathSet = f.heathSet;
@@ -214,6 +213,7 @@ public partial class TvWorldBuilder
         // wood horsetail in the forest
         f.sedgeSet = Patches(601, 3, 0.7f, 0.5f, TvAtlas.Sedge, 0.6f, -1, 1f, 0.6f, 1);
         f.fireweedSet = Patches(611, 3, 0.62f, 1.15f, TvAtlas.Fireweed, 0.8f, -1, 1f, 0.6f);
+        f.nettleSet = Patches(616, 3, 0.62f, 1f, TvAtlas.Nettle, 0.8f, -1, 1f, 0.6f, 1);
         f.raspberrySet = Patches(621, 3, 0.75f, 0.9f, TvAtlas.Raspberry, 1f, -1, 1f, 0.5f);
         f.reedSet = Patches(631, 3, 0.75f, 1.7f, TvAtlas.Reed, 1.36f, -1, 1f, 0.65f);
         f.horsetailSet = Patches(641, 3, 0.55f, 0.38f, TvAtlas.Horsetail, 0.42f, -1, 1f, 0.7f, 1);
@@ -223,8 +223,6 @@ public partial class TvWorldBuilder
         f.mossSet = new[] { TvPlants.Patch(595, 0.5f, 0.085f, sides, TvAtlas.MossFringe, 0.3f, 0, -1, 1f, 0.75f), TvPlants.Patch(596, 0.62f, 0.1f, sides, TvAtlas.MossFringe, 0.3f, 0, -1, 1f, 0.75f) };
         // The young trees of the thickets as copies too (never thinned out with distance)
         f.thicket = new List<TvShape>(f.youngSpruce); f.thicket.AddRange(f.youngLeafy);
-        // The small mats of moss shoots on the stones (TvMoss.cs); from some metres off the stone's own moss skin is enough
-        f.mossPads = new[] { TvUndergrowth.Moss(681, false, 0.19f, 0.03f, 0, 8, 0), TvUndergrowth.Moss(682, false, 0.17f, 0.03f, 0, 8, 0), TvUndergrowth.Moss(683, false, 0.15f, 0.04f, 0, 7, 0) };
         // Reindeer lichen: low springy cushions, never round (2026-11-25, Anders: the flat white rings looked sick)
         f.lichens = new TvShape[LichenSizes.Length];
         for (int k = 0; k < f.lichens.Length; k++) f.lichens[k] = TvUndergrowth.Lichen(691 + k, false, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3] / 2, 0);
@@ -474,6 +472,149 @@ public partial class TvWorldBuilder
 
     const bool ScarifiedRows = false;
 
+    // A stick on the ground of a clear-cut, one end a little up
+    void LooseStick(TvShapeBuilder b, float x, float z)
+    {
+        float a = Rr(0f, 6.283f), l = Rr(0.7f, 2.2f), r = Rr(0.011f, 0.03f), ca = (float)Math.Cos(a) * l * 0.5f, sa = (float)Math.Sin(a) * l * 0.5f, up = Rr(0f, 0.5f) * Rr(0.4f, 1f), bend = Rr(-0.06f, 0.1f) * l;
+        if (ClearAt(x + ca, z + sa) < 0.1f || ClearAt(x - ca, z - sa) < 0.1f) return;
+        TvColor c = Grey(Rr(0.75f, 1f));
+        b.Limb(new[] { x - ca, H(x - ca, z - sa) + r, z - sa, x - sa * bend, H(x, z) + r + up * 0.5f + Rr(0f, 0.06f), z + ca * bend, x + ca, H(x + ca, z + sa) + r + up, z + sa },
+               new[] { r, r * 0.8f, r * 0.45f }, 3, random.Value() < 0.25f ? TvAtlas.SpruceBark : TvAtlas.DeadWood, 1f, 0.8f, new[] { c, c, c });
+    }
+
+    // ---- Brush piles: branches and tops heaped up all over a clear-cut (2026-12-26, Anders: up to 1.5 m high and some 2 m
+    // wide, in different shapes, so one sees at once that it is a clear-cut) ----
+
+    // The same places and the same shapes on every 3D quality, out to where one sees: someone behind one is hidden for all.
+    // They are solid: one runs round them
+    void BrushPiles()
+    {
+        const float Step = 10f;
+        float first = -R + 4f, last = R - 4f, firstX = first, firstZ = first;
+        if (chunk)
+        {
+            firstX = FirstCell(ox, Step);
+            firstZ = FirstCell(oz, Step);
+            last = R - CellEdge;
+        }
+        TvShape[] piles = null;
+        for (float gz = firstZ; gz < last; gz += Step)
+            for (float gx = firstX; gx < last; gx += Step)
+            {
+                if (chunk) Reseed(gx + Step * 0.5f, gz + Step * 0.5f, 37);
+                // (at least three metres between two of them, always a way through)
+                float x = gx + Rr(2.2f, Step - 2.2f), z = gz + Rr(2.2f, Step - 2.2f), chance = random.Value(), yaw = Rr(0f, 6.283f), size = Rr(0.85f, 1.12f), high = Rr(0.85f, 1.08f), tint = Rr(0.82f, 1.05f);
+                int which = (int)(random.Value() * PileShapes) % PileShapes;
+                if (chance > 0.62f || !Inside(x, z, 0f)) continue;
+                byte cell = CellAt(x, z);
+                if (!CutKind(Base(cell)) || (cell & WorldCell.Marsh) != 0) continue;
+                float sx = (H(x + 1f, z) - H(x - 1f, z)) / 2f, sz = (H(x, z + 1f) - H(x, z - 1f)) / 2f;
+                if (sx * sx + sz * sz > 0.35f) continue;                     // (not on a cliff)
+                float half = PileSize[which][0] * size, wide = PileSize[which][1] * size, r = wide * 0.86f, off = Math.Max(0f, half * 0.92f - r);
+                if (ClearAt(x, z) < half + 0.8f || Blocked(x, z, 0.5f)) continue;
+                // (not half out over a path, a marsh or into the trees either)
+                bool room = true;
+                for (int k = 0; k < 8 && room; k++)
+                {
+                    float px = x + (float)Math.Cos(k * 0.785f) * (half + 0.4f), pz = z + (float)Math.Sin(k * 0.785f) * (half + 0.4f);
+                    byte c = CellAt(px, pz);
+                    room = CutKind(Base(c)) && (c & WorldCell.Marsh) == 0 && !NearFlag(px, pz, 1.6f);
+                }
+                if (!room) continue;
+                piles ??= Piles();
+                // (with the stones: they are there on every quality and all the way out, which the dead wood is not)
+                rockMesh.Add(piles[which], x, H(x, z) - 0.04f, z, size, size * high, size, yaw, tint, slopeX: sx, slopeZ: sz);
+                float ca = (float)Math.Cos(yaw), sa = (float)Math.Sin(yaw);
+                world.solids.Add(new TvSolid { x = x + ca * off, z = z - sa * off, r = r });
+                if (off > 0.2f) world.solids.Add(new TvSolid { x = x - ca * off, z = z + sa * off, r = r });
+            }
+    }
+
+    // Half the length and the width, the height, and how square they are (2 round, more: corners)
+    static readonly float[][] PileSize = { new[] { 1.05f, 1.0f, 1.4f, 2f }, new[] { 1.6f, 0.9f, 1.15f, 2.4f }, new[] { 1.05f, 1.05f, 1.2f, 4f }, new[] { 1.3f, 1.15f, 0.95f, 2.6f }, new[] { 0.95f, 0.85f, 1.5f, 2.2f }, new[] { 1.45f, 1.05f, 1.35f, 3f } };
+    static int PileShapes => PileSize.Length;
+    static TvShape[] pileShapes;
+    static readonly object pileLock = new object();
+
+    static TvShape[] Piles()
+    {
+        lock (pileLock)
+        {
+            if (pileShapes != null) return pileShapes;
+            var made = new TvShape[PileShapes];
+            for (int i = 0; i < made.Length; i++) made[i] = Pile(8800 + i * 17, PileSize[i][0], PileSize[i][1], PileSize[i][2], PileSize[i][3]);
+            return pileShapes = made;
+        }
+    }
+
+    static TvShape Pile(int seed, float a, float c, float high, float square)
+    {
+        var r = new TvRandom(seed);
+        var b = new TvShapeBuilder(r);
+        float Between(float lo, float hi) => lo + (hi - lo) * r.Value();
+        // The heap's own height at a place
+        float Top(float x, float z)
+        {
+            float rho = (float)Math.Pow(Math.Pow(Math.Abs(x / a), square) + Math.Pow(Math.Abs(z / c), square), 1.0 / square);
+            return rho >= 1f ? 0f : high * 0.9f * (float)Math.Pow(1f - rho * rho, 0.55);
+        }
+        TvColor Wood(float light)
+        {
+            float pick = r.Value();
+            return pick < 0.35f ? Tint(light, light * 0.93f, light * 0.85f) : pick < 0.6f ? Tint(light * 0.88f, light * 0.76f, light * 0.64f) : Grey(light * 0.95f);
+        }
+        // (the picture of brush is a warm brown: old brush is greyer)
+        TvColor Brush(float light) => Tint(light * Between(0.72f, 0.95f), light * 0.9f, light);
+        int Bark() { float pick = r.Value(); return pick < 0.22f ? TvAtlas.SpruceBark : pick < 0.8f ? TvAtlas.DeadWood : pick < 0.93f ? TvAtlas.PineBarkHigh : TvAtlas.BirchBark; }
+
+        // The dark inside: brush seen between the sticks, so one does not look straight through
+        for (int k = 0; k < 9; k++)
+        {
+            float az = k * 0.698f + Between(-0.2f, 0.2f), ca = (float)Math.Cos(az), sa = (float)Math.Sin(az), w = (a + c) * 0.5f * Between(0.62f, 0.8f);
+            b.Card(ca * a * 0.72f, -0.1f, sa * c * 0.72f, -sa * w, 0f, ca * w, -ca * a * 0.5f, high * 0.95f, -sa * c * 0.5f, ca, 0.6f, sa, TvAtlas.Slash, Brush(0.34f), Brush(0.6f));
+        }
+        // Brush on the outside, and dry spruce tops with the needles gone brown
+        for (int k = 0; k < 22; k++)
+        {
+            float az = k * 2.39996f, rho = 0.2f + 0.8f * (k + 0.5f) / 22f, x = (float)Math.Cos(az) * a * rho, z = (float)Math.Sin(az) * c * rho, y = Top(x, z);
+            float nx = (Top(x - 0.15f, z) - Top(x + 0.15f, z)) / 0.3f, nz = (Top(x, z - 0.15f) - Top(x, z + 0.15f)) / 0.3f, l = (float)Math.Sqrt(nx * nx + 1f + nz * nz);
+            nx /= l; nz /= l;
+            float ny = 1f / l, turn = Between(0f, 6.283f), tx = (float)Math.Cos(turn), tz = (float)Math.Sin(turn), ty = -(tx * nx + tz * nz) / Math.Max(0.35f, ny), tl = (float)Math.Sqrt(tx * tx + ty * ty + tz * tz);
+            tx /= tl; ty /= tl; tz /= tl;
+            // (the other way across it: the normal times the first)
+            float ux = ny * tz - nz * ty, uy = nz * tx - nx * tz, uz = nx * ty - ny * tx, s = Between(0.42f, 0.66f);
+            bool spray = k % 7 == 3;
+            TvColor low = spray ? Tint(0.62f, 0.4f, 0.27f) : Brush(Between(0.55f, 0.75f)), top = spray ? Tint(0.85f, 0.56f, 0.38f) : Brush(Between(0.8f, 1f));
+            b.Card(x - ux * s + nx * 0.05f, y - uy * s + 0.03f, z - uz * s + nz * 0.05f, tx * s, ty * s, tz * s, ux * 2f * s, uy * 2f * s, uz * 2f * s, nx, ny, nz, spray ? TvAtlas.SpruceSpray : TvAtlas.Slash, low, top);
+        }
+        // Sticks lying across the heap every way
+        for (int k = 0; k < 64; k++)
+        {
+            float az = k * 2.39996f + Between(-0.3f, 0.3f), rho = (float)Math.Sqrt((k + 0.5f) / 64f) * 1.02f, x = (float)Math.Cos(az) * a * rho, z = (float)Math.Sin(az) * c * rho;
+            float turn = Between(0f, 6.283f), len = Between(0.8f, 2f), dx = (float)Math.Cos(turn) * len * 0.5f, dz = (float)Math.Sin(turn) * len * 0.5f, thick = Between(0.012f, 0.036f);
+            float y = Top(x, z) * Between(0.86f, 1.08f) + 0.06f, slope = (Top(x + dx * 0.5f, z + dz * 0.5f) - Top(x - dx * 0.5f, z - dz * 0.5f)) * Between(0.5f, 1.1f) + Between(-0.12f, 0.12f);
+            TvColor w = Wood(Between(0.7f, 1f));
+            b.Limb(new[] { x - dx, Math.Max(-0.02f, y - slope), z - dz, x + dx, Math.Max(-0.02f, y + slope), z + dz }, new[] { thick, thick * 0.5f }, 3, Bark(), 1f, 0.7f, new[] { w, w });
+        }
+        // Long ones leaning up against it from the ground, some standing out over the top
+        for (int k = 0; k < 18; k++)
+        {
+            float az = k * 0.349f + Between(-0.2f, 0.2f), ca = (float)Math.Cos(az), sa = (float)Math.Sin(az), over = Between(-0.6f, 0.25f), thick = Between(0.014f, 0.036f), side = Between(-0.7f, 0.7f);
+            float fx = ca * a * 1.08f, fz = sa * c * 1.08f, tx = -ca * a * over - sa * side, tz = -sa * c * over + ca * side, ty = Math.Min(high * 1.05f, Top(tx, tz) + Between(0.05f, 0.25f));
+            TvColor w = Wood(Between(0.75f, 1f));
+            b.Limb(new[] { fx, -0.05f, fz, (fx + tx) * 0.5f, ty * 0.56f + Between(0f, 0.08f), (fz + tz) * 0.5f, tx, ty, tz }, new[] { thick, thick * 0.8f, thick * 0.4f }, 3, Bark(), 1f, 0.7f, new[] { w.Shade(0.75f), w, w });
+        }
+        // A few thick tops and short logs, sawn at one end
+        for (int k = 0; k < 5; k++)
+        {
+            float turn = k * 1.9f + Between(-0.4f, 0.4f), len = Between(1.3f, 2f), dx = (float)Math.Cos(turn) * len * 0.5f, dz = (float)Math.Sin(turn) * len * 0.5f, x = Between(-0.4f, 0.4f) * a, z = Between(-0.4f, 0.4f) * c, thick = Between(0.05f, 0.085f);
+            float y = Top(x, z) * Between(0.45f, 0.95f) + 0.05f, slope = Between(-0.22f, 0.22f);
+            TvColor w = Grey(Between(0.8f, 1f));
+            b.Limb(new[] { x - dx, y - slope, z - dz, x - dx, y - slope, z - dz, x + dx, y + slope, z + dz }, new[] { 0.002f, thick, thick * 0.7f }, 5, k % 2 == 0 ? TvAtlas.SpruceBark : TvAtlas.PineBarkHigh, 1f, 0.8f, new[] { Tint(1f, 0.85f, 0.6f), w, w });
+        }
+        return b.Done();
+    }
+
     void ClearCut()
     {
         if (input.town != null) return;
@@ -488,6 +629,7 @@ public partial class TvWorldBuilder
         var g = new TvShapeBuilder(random);
         float Height(float x, float z) => H(x, z);
         int found = 0;
+        BrushPiles();
         for (float gz = firstZ; gz < last; gz += Step)
             for (float gx = firstX; gx < last; gx += Step)
             {
@@ -499,25 +641,27 @@ public partial class TvWorldBuilder
                 found++;
                 if (ClearAt(x, z) < 0.8f || Blocked(x, z, 0.5f)) continue;
                 float y = H(x, z), roll = random.Value();
-                if (roll < 0.2f)
+                if (roll < 0.22f)
                 {
-                    // A stump: low, sawn flat; fresh ones pale yellow on top, old ones grey and cracked
+                    // A stump: sawn flat, some low, some knee-high and wide (2026-12-26, Anders: other heights and sizes); fresh ones pale yellow on top, old ones grey and cracked
                     bool fresh = random.Value() < 0.55f;
-                    float r = Rr(0.13f, 0.32f), h = Rr(0.1f, 0.42f);
+                    float big = random.Value(), r = 0.15f + 0.3f * big * big + Rr(0f, 0.06f), h = Rr(0.16f, 0.5f) + (random.Value() < 0.3f ? Rr(0.1f, 0.35f) : 0f);
                     int bark = random.Value() < 0.5f ? TvAtlas.PineBarkLow : TvAtlas.SpruceBark;
                     Stump(x, y, z, r, h, bark, fresh);
                     world.solids.Add(new TvSolid { x = x, z = z, r = r });
                 }
-                else if (roll < 0.55f)
+                else if (roll < 0.7f)
                 {
                     // Slash lying on the ground, a branch or two over it
-                    int n = 2 + (int)(random.Value() * 3.5f);
+                    int n = 3 + (int)(random.Value() * 3.5f);
                     for (int k = 0; k < n; k++)
                     {
                         float sx = x + Rr(-1f, 1f), sz = z + Rr(-1f, 1f), size = Rr(0.55f, 1.3f);
                         g.GroundCard(sx, sz, size, size * Rr(0.7f, 1f), Rr(0f, 6.283f), Height, TvAtlas.Slash, Grey(Rr(0.72f, 1f)), 0f, 1f, Rr(0.04f, 0.12f));
                     }
-                    if (random.Value() < 0.35f)
+                    // Branches the machine left, across each other, one end up on the next (2026-12-26, Anders: many more sticks)
+                    for (int k = 0; k < 5; k++) LooseStick(g, x + Rr(-1.1f, 1.1f), z + Rr(-1.1f, 1.1f));
+                    if (random.Value() < 0.12f)
                     {
                         float a = Rr(0f, 6.283f), l = Rr(1f, 3f), r0 = Rr(0.025f, 0.06f);
                         float bx = x + (float)Math.Cos(a) * l, bz = z + (float)Math.Sin(a) * l;
@@ -525,7 +669,7 @@ public partial class TvWorldBuilder
                             Log(x, y + r0 + 0.05f, z, bx, H(bx, bz) + r0 * 0.5f, bz, r0, r0 * 0.5f, random.Value() < 0.5f ? TvAtlas.SpruceBark : TvAtlas.DeadWood);
                     }
                 }
-                else if (roll < 0.585f)
+                else if (roll < 0.76f)
                 {
                     // A low heap of slash: branches leaning together
                     var b = new TvShapeBuilder(random);
@@ -540,12 +684,12 @@ public partial class TvWorldBuilder
                     b.Card(-hr * 0.5f, hh * 0.8f, 0f, 0f, 0f, hr * 0.5f, hr, 0f, 0f, 0f, 1f, 0f, TvAtlas.Slash, Grey(0.9f), Grey(0.9f));
                     woodMesh.Add(b.Done(), x, y, z, 1f, 1f, 1f, Rr(0f, 6.283f));
                 }
-                else if (roll < 0.66f)
+                else if (roll < 0.81f)
                 {
                     // Stones the machines turned up, half in the ground
                     AddRock(x, z, Rr(0.15f, 0.6f), 0.28f, false);
                 }
-                else if (roll < 0.7f && Q >= 1)
+                else if (roll < 0.85f && Q >= 1)
                 {
                     // Young trees coming up
                     bool leafy = random.Value() < 0.55f;
@@ -556,7 +700,7 @@ public partial class TvWorldBuilder
                         sc * Rr(0.85f, 1.2f), sc, sc * Rr(0.85f, 1.2f), Rr(0f, 6.283f), Rr(0.8f, 1.1f), Rr(-0.05f, 0.05f), Rr(-0.05f, 0.05f));
                     world.trees++;
                 }
-                else if (roll < 0.705f)
+                else if (roll > 0.995f)
                 {
                     // A tall snag: a dead trunk left standing, its top broken off
                     var b = new TvShapeBuilder(random);
@@ -723,12 +867,11 @@ public partial class TvWorldBuilder
         var list = new List<TvShape>();
         void Put(TvShape s) { if (s != null && !list.Contains(s)) list.Add(s); }
         foreach (TvShape[] set in new[] { f.berrySet, f.heathSet, f.lingonSet, f.crowSet, f.bogSet, f.grassSet, f.meadowSet, f.turfSet, f.lawnSet, f.fernSet, f.herbSet, f.mossSet,
-                                       f.sedgeSet, f.fireweedSet, f.raspberrySet, f.reedSet, f.horsetailSet, f.brackenSet })
+                                       f.sedgeSet, f.fireweedSet, f.nettleSet, f.raspberrySet, f.reedSet, f.horsetailSet, f.brackenSet })
             foreach (TvShape s in set) Put(s);
         foreach (TvShape s in new[] { f.dry, f.shortGrass, f.sedge, f.flowers, f.juniper }) Put(s);
         foreach (TvShape s in f.thicket) Put(s);
         foreach (TvShape s in f.lichens) Put(s);
-        foreach (TvShape s in f.mossPads) Put(s);
         TvShape[] shapes = list.ToArray();
         for (int i = 0; i < shapes.Length; i++) shapes[i].tuft = i;
         return shapes;
@@ -775,13 +918,13 @@ public partial class TvWorldBuilder
             Set(f.mossSet, 0.56f, 0.05f, (k, r, h) => TvUndergrowth.Moss(595 + k, full, r, h, k % 3 == 2 ? 2 : 0, 130, 60));
             Set(f.sedgeSet, 0.7f, 0.52f, (k, r, h) => TvUndergrowth.Grass(601 + k, full, r, h, 45, 0.005f, 1f, 0.2f, 0.55f, "#5c6a2e", "#a09a52", new[] { TvUndergrowth.Cotton, TvUndergrowth.Spike }, 0.25f, 0.02f, 75, k == 1 ? Tint(0.86f, 0.90f, 0.80f) : k == 2 ? Tint(1f, 0.84f, 0.66f) : Tint(0.94f, 0.88f, 0.74f)));
             Set(f.fireweedSet, 0.62f, 1.1f, (k, r, h) => TvUndergrowth.Fireweed(611 + k, full, r, h, 17));
+            Set(f.nettleSet, 0.62f, 0.95f, (k, r, h) => TvUndergrowth.Nettle(616 + k, full, r, h, 26));
             Set(f.raspberrySet, 0.75f, 0.9f, (k, r, h) => TvUndergrowth.Bush(621 + k, full, r, h, Ras, 120, 0.29f, 0.75f, 0.05f, Tint(0.84f, 0.77f, 0.76f), "#7a6040", 18, 0.045f, "#42562c", "#687c44", "#b03038", 0.011f));
             Set(f.reedSet, 0.75f, 1.7f, (k, r, h) => TvUndergrowth.Grass(631 + k, full, r, h, 125, 0.013f, 1f, 0.16f, 0.45f, "#5e6b3a", "#858c58", new[] { TvUndergrowth.Spike }, 0.15f, 0.05f, 30, Tint(0.82f, 0.82f, 0.70f)));
             Set(f.horsetailSet, 0.55f, 0.38f, (k, r, h) => TvUndergrowth.Horsetail(641 + k, full, r, h, 38, "#54782c", "#93b254"));
             Set(f.brackenSet, 0.8f, 0.8f, (k, r, h) => TvUndergrowth.Fern(651 + k, full, 8, k == 0 ? 0.75f : 0.65f, k == 0 ? 0.36f : 0.31f, 0.4f, 0.55f, "#4a7226"));
             for (int k = 0; k < f.lichens.Length; k++)
                 close[f.lichens[k]] = TvUndergrowth.Lichen(691 + k, full, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3], (int)LichenSizes[k][3]);
-            for (int k = 0; k < f.mossPads.Length; k++) close[f.mossPads[k]] = TvUndergrowth.Moss(671 + k, full, 0.19f, 0.03f, k == 2 ? 1 : 0, 24, 14);
             close[f.dry] = TvUndergrowth.Grass(561, full, 0.34f, 0.46f, 40, 0.006f, 0.35f, 0.6f, 1.2f, "#8a7444", "#c0a86c", new[] { TvUndergrowth.Straw }, 0.2f, 0.016f, 26, Tint(1f, 0.78f, 0.75f));
             close[f.sedge] = TvUndergrowth.Grass(563, full, 0.38f, 0.56f, 45, 0.006f, 0.35f, 0.5f, 0.9f, "#5a662c", "#a39c56", new[] { TvUndergrowth.Spike }, 0.2f, 0.02f, 30, Tint(1f, 0.9f, 0.7f));
             close[f.flowers] = TvUndergrowth.Grass(564, full, 0.45f, 0.46f, 60, 0.005f, 0.9f, 0.3f, 0.7f, "#4f7028", "#8ca848", new[] { "#ece9dc", "#ece9dc", "#ece9dc", "#dcb62c", "#dcb62c", "#7d68b0", "#a8648e" }, 0.65f, 0.025f, 45, White);

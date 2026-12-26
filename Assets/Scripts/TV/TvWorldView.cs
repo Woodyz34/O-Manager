@@ -733,7 +733,12 @@ public class TvWorldView : MonoBehaviour
         NightLight.Begin(cam.transform.position, 220f);
         NightLight.Headlamp(null);
         List<float> lamps = world.lamps;
-        for (int i = 0; i + 2 < lamps.Count; i += 3) NightLight.AddStreetLamp(transform.TransformPoint(new Vector3(lamps[i], lamps[i + 1], lamps[i + 2])));
+        if (lamps.Count >= 3)
+        {
+            var at = new List<Vector3>();
+            for (int i = 0; i + 2 < lamps.Count; i += 3) at.Add(transform.TransformPoint(new Vector3(lamps[i], lamps[i + 1], lamps[i + 2])));
+            NightLight.StreetLamps(this, 0, cam.transform.position, 220f, at);
+        }
         foreach (TvStickFigure f in figures.Values)
         {
             if (!f.HasHeadlamp || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;

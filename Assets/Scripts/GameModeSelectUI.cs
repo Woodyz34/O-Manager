@@ -15,6 +15,7 @@ public class GameModeSelect : MonoBehaviour
         PopulateGameModeList();
         // A pop-up card over the lobby, so its Close button doesn't cover "Leave lobby"
         CourseUI.MakePopup(gameModeSelectPanel, gameModeListParent.parent as RectTransform, 184f);
+        OutsideClick.Add(gameModeSelectPanel.transform, (RectTransform)gameModeSelectPanel.transform, ClosePanel, 200f);
         gameModeSelectPanel.SetActive(false);
     }
 

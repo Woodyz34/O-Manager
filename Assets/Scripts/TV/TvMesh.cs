@@ -331,6 +331,18 @@ public class TvShape
     public int[] triangles;
     public float[] uvs;          // u, v, atlas tile for each corner (TvAtlas), or null for a plain coloured shape
     public TvShape far;          // a simpler one that looks the same from some way off (RunThings), or null
+    float reach;
+    // How far out from its middle a corner of it lies at most (metres at size 1)
+    public float Reach
+    {
+        get
+        {
+            if (reach > 0f) return reach;
+            float most = 0.0001f;
+            for (int i = 0; i + 2 < positions.Length; i += 3) most = Math.Max(most, positions[i] * positions[i] + positions[i + 2] * positions[i + 2]);
+            return reach = (float)Math.Sqrt(most);
+        }
+    }
     public volatile int tree = -1, tuft = -1;   // its number among the copies (TvWorldBuilder.TreeShapes, TuftShapes), or -1
 }
 

@@ -298,7 +298,7 @@ public partial class RunSession
         }
         waitingForOthers = true;
         OpenWatchList();
-        bigText.text = Watching ? "" : "<size=40%>Waiting for the others: " + inCount + " of " + all + " in\n<size=80%>Click a runner on the left to see what they see</size></size>";
+        bigText.text = Watching ? "" : "<size=40%>Waiting for the others: " + inCount + " of " + all + " in</size>";
         Invoke(nameof(AfterFinish), 0.5f);
     }
 

@@ -39,6 +39,27 @@ public partial class TvWorldBuilder
         float sx = bx - ax, sz = bz - az, sl = (float)Math.Sqrt(sx * sx + sz * sz);
         if (sl < 0.05f) return;
         if (Math.Max(ax, bx) < -R - 3f || Math.Min(ax, bx) > R + 3f || Math.Max(az, bz) < -R - 3f || Math.Min(az, bz) > R + 3f) return;
+        if (water != 0 && townLines != null && townLines.Count > 0)
+        {
+            // A water's edge drawn along a bridge with water on both sides is no edge: the water goes on under the deck
+            // (WaterAcross). Only the parts of the line outside such a bridge are left
+            int parts = Math.Max(1, (int)Math.Ceiling(sl / 0.5f)), from = -1;
+            bool any = false;
+            var dry = new bool[parts];
+            for (int i = 0; i < parts; i++) any |= !(dry[i] = !WaterAcross(ax + sx * (i + 0.5f) / parts, az + sz * (i + 0.5f) / parts, 1.8f));
+            if (any)
+            {
+                for (int i = 0; i <= parts; i++)
+                {
+                    if (i < parts && dry[i]) { if (from < 0) from = i; continue; }
+                    if (from < 0) continue;
+                    float t0 = from / (float)parts, t1 = i / (float)parts;
+                    stepSegs.Add(new StepSeg { ax = ax + sx * t0, az = az + sz * t0, bx = ax + sx * t1, bz = az + sz * t1, nx = -sz / sl, nz = sx / sl, len = sl * (t1 - t0), id = id, step = step, water = water, force = force, joinA = joinA && from == 0, joinB = joinB && i == parts });
+                    from = -1;
+                }
+                return;
+            }
+        }
         stepSegs.Add(new StepSeg { ax = ax, az = az, bx = bx, bz = bz, nx = -sz / sl, nz = sx / sl, len = sl, id = id, step = step, water = water, force = force, joinA = joinA, joinB = joinB });
     }
 
