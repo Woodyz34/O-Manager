@@ -922,8 +922,7 @@ public partial class RunSession : MonoBehaviour
         bigText = CourseUI.Text("Big", hud.transform, "", 120, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Place(bigText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 120f), new Vector2(1500f, 420f));
         bigText.richText = true;
-        bigText.outlineWidth = 0.2f;
-        bigText.outlineColor = new Color32(0, 0, 0, 200);
+        TextEdge.Add(bigText, 5f);
         factsText = CourseUI.Text("Facts", hud.transform, "", 20, Color.white, FontStyles.Bold, TextAlignmentOptions.TopLeft);
         CourseUI.Place(factsText.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -20f), new Vector2(700f, 140f));
         factsText.outlineWidth = 0.2f;
