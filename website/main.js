@@ -29,29 +29,11 @@
     if (e.target.closest("a")) { nav.classList.remove("open"); burger.setAttribute("aria-expanded", "false"); }
   });
 
-  /* ---------- Hero video: start only after the page has loaded, and not for data savers ---------- */
-  var video = $("heroVideo");
-  var saveData = navigator.connection && (navigator.connection.saveData || /2g/.test(navigator.connection.effectiveType || ""));
-  // Phones keep the still picture: saves data and battery
-  if (!reduce && !saveData && window.matchMedia("(min-width: 700px)").matches) {
-    var startVideo = function () {
-      video.querySelectorAll("source").forEach(function (s) { s.src = s.dataset.src; });
-      video.load();
-      var p = video.play(); if (p && p.catch) p.catch(function () {});
-    };
-    if (document.readyState === "complete") setTimeout(startVideo, 150);
-    else window.addEventListener("load", function () { setTimeout(startVideo, 150); });
-    // Pause when the hero is off screen to save battery
-    new IntersectionObserver(function (es) {
-      es.forEach(function (e) { if (!video.currentSrc) return; e.isIntersecting ? video.play().catch(function () {}) : video.pause(); });
-    }).observe(video);
-  }
-
   /* ---------- Hero cards: fade in, tilt with the mouse ---------- */
   var cards = $("heroCards");
-  requestAnimationFrame(function () { cards.classList.add("in"); });
-  var mid = cards.querySelector(".c-mid");
-  if (!reduce && window.matchMedia("(hover: hover)").matches) {
+  if (cards) requestAnimationFrame(function () { cards.classList.add("in"); });
+  var mid = cards && cards.querySelector(".c-mid");
+  if (mid && !reduce && window.matchMedia("(hover: hover)").matches) {
     var raf = 0;
     window.addEventListener("pointermove", function (e) {
       if (raf) return;
@@ -93,6 +75,7 @@
   /* ---------- Course line: purple line from start to finish, drawn while scrolling ---------- */
   var course = $("course"), svg = $("courseLine"), path = $("coursePath"), pathLen = 0;
   function layoutCourse() {
+    if (!course) return;
     var box = course.getBoundingClientRect();
     var pts = Array.prototype.map.call(course.querySelectorAll(".marker svg"), function (m) {
       var r = m.getBoundingClientRect();
@@ -132,8 +115,10 @@
     var item = rail.querySelector(".g-item");
     rail.scrollBy({ left: dir * (item.getBoundingClientRect().width + 20), behavior: reduce ? "auto" : "smooth" });
   };
-  $("railPrev").addEventListener("click", function () { railStep(-1); });
-  $("railNext").addEventListener("click", function () { railStep(1); });
+  if (rail) {
+    $("railPrev").addEventListener("click", function () { railStep(-1); });
+    $("railNext").addEventListener("click", function () { railStep(1); });
+  }
 
   /* ---------- Picture viewer: click any screenshot to see it big, zoom and pan ---------- */
   var vw = $("viewer"), stage = $("vwStage"), vImg = $("vwImg");
@@ -280,7 +265,7 @@
   var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
   var pick = function (v) { return v && typeof v === "object" ? (v[lang()] || v.sv || v.en) : v; };
   function renderNews() {
-    var list = $("newsList"); if (!news.length) return;
+    var list = $("newsList"); if (!list || !news.length) return;
     var l = lang(), shown = newsAll ? news : news.slice(0, NEWS_FIRST);
     list.innerHTML = shown.map(function (n, i) {
       var d = n.date.split("-"), tag = n.tag || "new";
@@ -291,8 +276,8 @@
     }).join("");
     $("newsMore").hidden = newsAll || news.length <= NEWS_FIRST;
   }
-  $("newsMore").addEventListener("click", function () { newsAll = true; renderNews(); });
-  fetch("news.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
+  if ($("newsList")) $("newsMore").addEventListener("click", function () { newsAll = true; renderNews(); });
+  if ($("newsList")) fetch("news.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
     // Newest date first; same date keeps the order in the file
     news = j.map(function (n, i) { return [n, i]; }).sort(function (a, b) { return a[0].date < b[0].date ? 1 : a[0].date > b[0].date ? -1 : a[1] - b[1]; }).map(function (x) { return x[0]; });
     renderNews();
@@ -332,6 +317,7 @@
   }
   function renderDownload() {
     var meta = $("dlMeta"), l = lang(), btn = $("dlBtn"), asset = assetFor(os);
+    if (!btn) return;
     document.querySelectorAll(".dl-os").forEach(function (e) { e.textContent = osNames[os]; });
     $("dlIcon").innerHTML = os === "win" ? osIcons.win : osIcons.other;
     document.querySelectorAll(".dl-steps").forEach(function (e) { e.hidden = e.getAttribute("data-os") !== os; });
@@ -354,16 +340,16 @@
       $("heroMeta").innerHTML = '<span data-l="sv">Windows, Mac och Linux · Spela själv eller med dina vänner</span><span data-l="en">Windows, Mac and Linux · Play alone or with your friends</span>';
     }
   }
-  $("dlOther").addEventListener("click", function (e) {
+  if ($("dlBtn")) $("dlOther").addEventListener("click", function (e) {
     var b = e.target.closest("button");
     if (b) { os = b.getAttribute("data-os"); renderDownload(); }
   });
-  $("dlBtn").addEventListener("click", function (e) {
+  if ($("dlBtn")) $("dlBtn").addEventListener("click", function (e) {
     if ($("dlBtn").getAttribute("href") === "#download") e.preventDefault();
     else count("download-" + os, "Download " + osNames[os]);
   });
   renderDownload();
-  if (cfg.releasesRepo) {
+  if (cfg.releasesRepo && $("dlBtn")) {
     fetch("https://api.github.com/repos/" + cfg.releasesRepo + "/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
       .then(function (r) { if (r.status === 404) { releaseState = "none"; return null; } if (!r.ok) throw r; return r.json(); })
       .then(function (j) {

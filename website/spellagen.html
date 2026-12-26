@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spellägen – O-Manager</title>
+<meta name="description" content="Imposter, hemliga uppdrag, björnar, flyttade kontroller, vägvalsanalys och stafett i O-Manager.">
+<meta name="theme-color" content="#11291d">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32">
+<link rel="icon" href="assets/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Spellägen – O-Manager">
+<meta property="og:description" content="Imposter, hemliga uppdrag, björnar, flyttade kontroller, vägvalsanalys och stafett i O-Manager.">
+<meta property="og:image" content="assets/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="assets/fonts/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=6">
+<script>
+  // Pick language before first paint: saved choice, else browser language.
+  (function () {
+    var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
+    if (!l) l = /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
+    document.documentElement.lang = l;
+    document.documentElement.classList.add("js");
+  })();
+</script>
+<script src="config.js?v=3" defer></script>
+<script src="main.js?v=6" defer></script>
+</head>
+<body>
+<a class="skip" href="#main"><span data-l="sv">Hoppa till innehållet</span><span data-l="en">Skip to content</span></a>
+
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="index.html" aria-label="O-Manager">
+      <img src="assets/img/logo.webp?v=4" width="36" height="36" alt="">
+      <span>O-MANAGER</span>
+    </a>
+    <nav class="links" id="links" aria-label="Meny">
+      <a href="index.html#how"><span data-l="sv">Så funkar det</span><span data-l="en">How it works</span></a>
+      <a href="vagvalsspelet.html"><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice</span></a>
+      <a href="spellagen.html" aria-current="page"><span data-l="sv">Spellägen</span><span data-l="en">Game modes</span></a>
+      <a href="vinter.html"><span data-l="sv">Vinter &amp; natt</span><span data-l="en">Winter &amp; night</span></a>
+      <a href="index.html#run3d"><span data-l="sv">Spring i 3D</span><span data-l="en">Run in 3D</span></a>
+      <a href="index.html#contests"><span data-l="sv">Tävlingar</span><span data-l="en">Contests</span></a>
+      <a href="index.html#news"><span data-l="sv">Nyheter</span><span data-l="en">News</span></a>
+      <a href="index.html#faq"><span data-l="sv">FAQ</span><span data-l="en">FAQ</span></a>
+    </nav>
+    <div class="nav-end">
+      <button class="lang" id="lang" type="button" aria-label="Byt språk / Change language">
+        <span class="lang-opt" data-v="sv">SV</span><span class="lang-opt" data-v="en">EN</span>
+      </button>
+      <a class="btn btn-sm btn-orange" href="index.html#download"><span data-l="sv">Ladda ner</span><span data-l="en">Download</span></a>
+      <button class="burger" id="burger" type="button" aria-label="Meny" aria-expanded="false" aria-controls="links"><i></i><i></i></button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="page-head" style="--bg: url(assets/img/bg-crowd-l.webp?v=4)">
+  <div class="wrap">
+    <p class="eyebrow"><span class="dot"></span><span data-l="sv">Spellägen</span><span data-l="en">Game modes</span></p>
+    <h1><span data-l="sv">Samma skog, nya regler</span><span data-l="en">Same forest, new rules</span></h1>
+    <p><span data-l="sv">Så funkar imposter, hemliga uppdrag, björnar och de andra lägena.</span><span data-l="en">How imposter, secret tasks, bears and the other modes work.</span></p>
+  </div>
+</section>
+
+<section class="block topo">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker"><span data-l="sv">Grunden</span><span data-l="en">The basics</span></p>
+      <h2><span data-l="sv">Så går en tävling till</span><span data-l="en">How a race goes</span></h2>
+      <p class="sec-lead"><span data-l="sv">Alla spellägen bygger på samma sak: du är managern och din löpare följer det vägval du ritar.</span><span data-l="en">Every game mode is built on the same thing: you are the manager and your runner follows the route you draw.</span></p>
+    </header>
+    <div class="steps">
+      <article class="mode reveal"><b class="step-no">1</b><h3><span data-l="sv">Samla folket</span><span data-l="en">Gather everyone</span></h3><p><span data-l="sv">Värden öppnar en lobby och väljer karta, bana och spelläge. Alla väljer en löpare ur sin samling och en färg.</span><span data-l="en">The host opens a lobby and picks map, course and game mode. Everyone picks a runner from their collection and a colour.</span></p></article>
+      <article class="mode reveal"><b class="step-no">2</b><h3><span data-l="sv">Rita vägvalet</span><span data-l="en">Draw the route</span></h3><p><span data-l="sv">Du drar vägen sträcka för sträcka. Fart, backar, grönt och löparens teknik avgör tiden och risken att bomma.</span><span data-l="en">You draw your way leg by leg. Speed, hills, green and your runner's technique decide the time and the risk of a mistake.</span></p></article>
+      <article class="mode reveal"><b class="step-no">3</b><h3><span data-l="sv">Spring</span><span data-l="en">Run</span></h3><p><span data-l="sv">Följ alla live på kartan. Efteråt kommer resultat, mellantider och repris.</span><span data-l="en">Follow everyone live on the map. Afterwards come results, split times and the replay.</span></p></article>
+      <article class="mode reveal"><b class="step-no">4</b><h3><span data-l="sv">Tjäna pengar</span><span data-l="en">Earn money</span></h3><p><span data-l="sv">Alla som går i mål får pengar för speltiden och för varje löpare de slår. Köp nya paket för dem.</span><span data-l="en">Everyone who finishes gets money for time played and for every runner they beat. Buy new packs with it.</span></p></article>
+    </div>
+  </div>
+</section>
+
+<section class="block tint">
+  <div class="wrap duo-in">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/race-s.avif?v=4 800w, assets/img/race-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/race-s.webp?v=4" srcset="assets/img/race-s.webp?v=4 800w, assets/img/race-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="897" loading="lazy" decoding="async" alt="Runners on a forest map"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Imposter</span><span data-l="en">Imposter</span></p>
+      <h2><span data-l="sv">En av er vill komma sist</span><span data-l="en">One of you wants to come last</span></h2>
+      <p><span data-l="sv">En slumpad spelare får i hemlighet uppdraget att komma så långt bak som möjligt, utan att någon märker det. En märklig omväg? En bom för mycket? Håll koll.</span><span data-l="en">One random player secretly has to finish as far back as possible without anyone noticing. A strange detour? One mistake too many? Watch closely.</span></p>
+      <p><span data-l="sv">När loppet är klart gissar alla vem det var, sedan avslöjas sanningen.</span><span data-l="en">When the race is over everyone guesses who it was, then the truth is revealed.</span></p>
+      <ul class="ticks">
+        <li><span data-l="sv">Kräver minst tre spelare</span><span data-l="en">Needs at least three players</span></li>
+        <li><span data-l="sv">Rätt gissning ger pengar</span><span data-l="en">A right guess earns money</span></li>
+        <li><span data-l="sv">Impostern tjänar mer ju längre bak den kommer, och mest om ingen misstänker något</span><span data-l="en">The imposter earns more the further back they finish, and most if nobody suspects a thing</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="wrap duo-in flip">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/lobby-s.avif?v=4 800w, assets/img/lobby-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/lobby-s.webp?v=4" srcset="assets/img/lobby-s.webp?v=4 800w, assets/img/lobby-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="906" loading="lazy" decoding="async" alt="The lobby before a game"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Hemligt uppdrag</span><span data-l="en">Secret task</span></p>
+      <h2><span data-l="sv">Alla vet, utom en</span><span data-l="en">Everyone knows, except one</span></h2>
+      <p><span data-l="sv">Alla utom en får samma hemliga uppdrag, till exempel att springa förbi varje kontroll, sicksacka eller alltid hålla sig till vänster om strecket. Impostern får inget veta och måste smälta in.</span><span data-l="en">Everyone except one gets the same secret task, for example overrunning every control, zigzagging or always staying left of the straight line. The imposter is told nothing and has to blend in.</span></p>
+      <p><span data-l="sv">Åker impostern fast får den en sista chans att gissa uppdraget, och gissar den rätt vinner den ändå.</span><span data-l="en">A caught imposter gets one last chance to guess the task, and a right guess still wins.</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="block">
+  <div class="wrap duo-in">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/race3-s.avif?v=4 800w, assets/img/race3-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/race3-s.webp?v=4" srcset="assets/img/race3-s.webp?v=4 800w, assets/img/race3-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="A runner on a forest map"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Björnar</span><span data-l="en">Bears</span></p>
+      <h2><span data-l="sv">Något rör sig i skogen</span><span data-l="en">Something moves in the forest</span></h2>
+      <p><span data-l="sv">Medan ni ritar gömmer varje spelare björnar på kartan. Ingen annan ser dem förrän en löpare kommer för nära. Då ryter björnen till, löparen blir stel av skräck och får springa en omväg. Din egen björn skrämmer din egen löpare också.</span><span data-l="en">While drawing, every player hides bears on the map. Nobody else sees them until a runner gets too close. Then the bear roars, the runner freezes and has to run round it. Your own bear scares your own runner too.</span></p>
+    </div>
+  </div>
+  <div class="wrap duo-in flip">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/route-s.avif?v=4 800w, assets/img/route-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/route-s.webp?v=4" srcset="assets/img/route-s.webp?v=4 800w, assets/img/route-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="Drawing a route on the map"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Flytta en kontroll</span><span data-l="en">Move a control</span></p>
+      <h2><span data-l="sv">Ditt fina vägval, förstört</span><span data-l="en">Your fine route, ruined</span></h2>
+      <p><span data-l="sv">Medan du ritar får du flytta kontrollen du ritar till, upp till 100 meter i skogen och 50 meter i sprint. Värden bestämmer om var och en får en, två eller tre flyttar. Ingen ser det förrän alla har ritat. Då flyger kontrollen till sin nya plats.</span><span data-l="en">While drawing you may move the control you are drawing to, up to 100 metres in the forest and 50 in sprint. The host decides whether everyone gets one, two or three moves. Nobody sees it until everyone has drawn. Then the control flies to its new place.</span></p>
+    </div>
+  </div>
+  <div class="wrap duo-in">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/race2-s.avif?v=4 800w, assets/img/race2-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/race2-s.webp?v=4" srcset="assets/img/race2-s.webp?v=4 800w, assets/img/race2-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="A course on an orienteering map"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Vägvalsanalys</span><span data-l="en">Route analysis</span></p>
+      <h2><span data-l="sv">Träna vägval med klubben</span><span data-l="en">Train route choice with your club</span></h2>
+      <p><span data-l="sv">Ingen springer. Alla ritar hela banan så som de själva hade sprungit den. Sedan jämför ni sträcka för sträcka, med tider för en standardlöpare och datorns snabbaste väg.</span><span data-l="en">Nobody runs. Everyone draws the whole course the way they would run it. Then you compare leg by leg, with times for a standard runner and the computer's fastest route.</span></p>
+    </div>
+  </div>
+  <div class="wrap duo-in flip">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/tvlive-s.avif?v=4 800w, assets/img/tvlive-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/tvlive-s.webp?v=4" srcset="assets/img/tvlive-s.webp?v=4 800w, assets/img/tvlive-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="903" loading="lazy" decoding="async" alt="A runner at a TV control during a relay"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Stafett</span><span data-l="en">Relay</span></p>
+      <h2><span data-l="sv">Upp till tio sträckor</span><span data-l="en">Up to ten legs</span></h2>
+      <p><span data-l="sv">Gafflingar, jaktstart och rygghäng. Bestäm klass per sträcka, och följ TV-kontrollerna när loppet närmar sig.</span><span data-l="en">Forkings, chasing starts and drafting. Set a class for every leg, and watch the TV controls as the race comes in.</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="block tint">
+  <div class="wrap">
+    <p class="more reveal"><a class="btn btn-line" href="vagvalsspelet.html"><span data-l="sv">Vägvalsspelet</span><span data-l="en">The route choice game</span></a> <a class="btn btn-line" href="vinter.html"><span data-l="sv">Vinter och natt</span><span data-l="en">Winter and night</span></a> <a class="btn btn-line" href="index.html#run3d"><span data-l="sv">Spring själv i 3D</span><span data-l="en">Run it yourself in 3D</span></a></p>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap">
+    <h2><span data-l="sv">Testa själv</span><span data-l="en">Try it yourself</span></h2>
+    <p><a class="btn btn-orange btn-lg" href="index.html#download"><span data-l="sv">Ladda ner gratis</span><span data-l="en">Download for free</span></a></p>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href="index.html"><img src="assets/img/logo.webp?v=4" width="32" height="32" alt="" loading="lazy"><span>O-MANAGER</span></a>
+    <p><span data-l="sv">Ett orienteringsspel gjort med kärlek till sporten.</span><span data-l="en">An orienteering game made with love for the sport.</span></p>
+    <p class="small"><span data-l="sv">Kontakt:</span><span data-l="en">Contact:</span> <a href="mailto:anders.skoglund.tranas@gmail.com">anders.skoglund.tranas@gmail.com</a></p>
+    <p class="small">© <span id="year">2026</span> O-Manager</p>
+  </div>
+</footer>
+
+<dialog class="viewer" id="viewer" aria-label="Bild / Picture" tabindex="-1">
+  <div class="vw-stage" id="vwStage"><img id="vwImg" alt="" draggable="false"></div>
+  <div class="vw-top">
+    <span class="vw-count" id="vwCount"></span>
+    <div class="vw-tools">
+      <button class="vw-btn" type="button" id="vwOut" aria-label="Zooma ut / Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <span class="vw-zoom" id="vwZoom">100%</span>
+      <button class="vw-btn" type="button" id="vwIn" aria-label="Zooma in / Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+      <button class="vw-btn" type="button" id="vwClose" aria-label="Stäng / Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+  </div>
+  <button class="vw-btn vw-nav vw-prev" type="button" id="vwPrev" aria-label="Föregående / Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="vw-btn vw-nav vw-next" type="button" id="vwNext" aria-label="Nästa / Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  <div class="vw-bottom">
+    <p class="vw-cap" id="vwCap"></p>
+    <p class="vw-hint"><span data-l="sv">Scrolla, nyp eller dubbelklicka för att zooma. Dra för att flytta.</span><span data-l="en">Scroll, pinch or double-click to zoom. Drag to move.</span></p>
+  </div>
+</dialog>
+</body>
+</html>

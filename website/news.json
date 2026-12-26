@@ -1,8 +1,95 @@
 [
   {
+    "date": "2026-12-23",
+    "tag": "new",
+    "title": {
+      "sv": "Ny 3D-grafik",
+      "en": "New 3D graphics"
+    },
+    "text": {
+      "sv": "Skogen och städerna i 3D har byggts om: nya träd, ormbunkar, myrar, stenar med mossa, butiker, trädgårdar och människor. Dessutom riktiga fågel- och skogsljud.",
+      "en": "The 3D forest and towns have been rebuilt: new trees, ferns, marshes, mossy stones, shops, gardens and people. Plus real birds and forest sounds."
+    }
+  },
+  {
+    "date": "2026-12-18",
+    "tag": "new",
+    "title": {
+      "sv": "Vinter, snöbollar och tunn is",
+      "en": "Winter, snowballs and thin ice"
+    },
+    "text": {
+      "sv": "Välj vinter när du springer själv: snöfall, fotspår, snöbollskrig och sjöar att springa över, om isen håller.",
+      "en": "Choose winter when you run it yourself: falling snow, footprints, snowball fights and lakes to run across, if the ice holds."
+    }
+  },
+  {
+    "date": "2026-12-17",
+    "tag": "new",
+    "title": {
+      "sv": "Följ löpare live med GPS",
+      "en": "Watch runners live with GPS"
+    },
+    "text": {
+      "sv": "Titta på ett pågående lopp med GPS-spår, 3D-vy eller båda, och se hur många som är online.",
+      "en": "Watch a race in progress with GPS track, 3D view or both, and see how many are online."
+    }
+  },
+  {
+    "date": "2026-12-08",
+    "tag": "update",
+    "title": {
+      "sv": "Chatt, egna knappar och mer",
+      "en": "Chat, your own keys and more"
+    },
+    "text": {
+      "sv": "Chatta under loppet, ställ in egna knappar, och värden kan avsluta tävlingen för alla.",
+      "en": "Chat during the race, set your own keys, and the host can end the competition for everyone."
+    }
+  },
+  {
+    "date": "2026-12-07",
+    "tag": "new",
+    "title": {
+      "sv": "Natt-OL med pannlampa",
+      "en": "Night-O with headlamps"
+    },
+    "text": {
+      "sv": "Kör loppet i mörker med pannlampa, tända fönster och gatlyktor.",
+      "en": "Race in the dark with a headlamp, lit windows and street lamps."
+    }
+  },
+  {
+    "date": "2026-11-30",
+    "tag": "new",
+    "title": {
+      "sv": "Måndagsstafetten",
+      "en": "The Monday relay"
+    },
+    "text": {
+      "sv": "Varje måndag 21.00 går en stor stafett i en lobby som öppnar av sig själv.",
+      "en": "Every Monday at 21:00 Swedish time a big relay runs in a lobby that opens by itself."
+    }
+  },
+  {
+    "date": "2026-11-24",
+    "tag": "new",
+    "title": {
+      "sv": "Världsranking",
+      "en": "World ranking"
+    },
+    "text": {
+      "sv": "Se vem som är bäst i veckans och dagens tävlingar, med egna kurvor för varje spelare.",
+      "en": "See who is best in the weekly and daily contests, with charts for every player."
+    }
+  },
+  {
     "date": "2026-11-23",
     "tag": "new",
-    "title": { "sv": "Spring själv i 3D", "en": "Run it yourself in 3D" },
+    "title": {
+      "sv": "Spring själv i 3D",
+      "en": "Run it yourself in 3D"
+    },
     "text": {
       "sv": "Nytt spelläge där du själv springer banan i första person med kartan i handen och tumkompassen, i skog eller genom sprintstäder. Ensam eller online, med GPS-repris efteråt.",
       "en": "A new game mode where you run the course yourself in first person with the map in your hand and a thumb compass, in forests or through sprint towns. Alone or online, with a GPS replay afterwards."
@@ -11,7 +98,10 @@
   {
     "date": "2026-11-23",
     "tag": "new",
-    "title": { "sv": "Veckans och dagens tävlingar", "en": "Weekly and daily contests" },
+    "title": {
+      "sv": "Veckans och dagens tävlingar",
+      "en": "Weekly and daily contests"
+    },
     "text": {
       "sv": "Varje dag och vecka kör alla spelare samma banor, med ett försök var. Topplistor, repriser och paket till de tre bästa.",
       "en": "Every day and every week all players run the same courses, with one try each. Leaderboards, replays and packs for the top three."
@@ -20,7 +110,10 @@
   {
     "date": "2026-11-14",
     "tag": "update",
-    "title": { "sv": "Snabbare på svagare datorer", "en": "Faster on weaker computers" },
+    "title": {
+      "sv": "Snabbare på svagare datorer",
+      "en": "Faster on weaker computers"
+    },
     "text": {
       "sv": "TV-skogen laddas i bitar, långa listor visar bara det som syns och en FPS-mätare finns på F3. Spelet ska flyta även på äldre datorer.",
       "en": "The TV forest now loads in pieces, long lists only draw what is on screen, and F3 shows an FPS meter. The game should run smoothly on older computers too."
@@ -29,7 +122,10 @@
   {
     "date": "2026-11-14",
     "tag": "new",
-    "title": { "sv": "TV-kontroller i 3D", "en": "TV controls in 3D" },
+    "title": {
+      "sv": "TV-kontroller i 3D",
+      "en": "TV controls in 3D"
+    },
     "text": {
       "sv": "Varje karta blir en 3D-skog. Under stafetter klipper TV-produktionen till kameror vid kontrollerna, med mellantider och startbild.",
       "en": "Every map becomes a 3D forest. During relays the TV production cuts to cameras at the controls, with split times and a start shot."
@@ -38,7 +134,10 @@
   {
     "date": "2026-11-14",
     "tag": "new",
-    "title": { "sv": "Sprintfart på korten", "en": "Sprint speed on the cards" },
+    "title": {
+      "sv": "Sprintfart på korten",
+      "en": "Sprint speed on the cards"
+    },
     "text": {
       "sv": "Korten har nu Physics, Speed och Technique. Speed räknas fram från riktiga sprinttävlingar.",
       "en": "Cards now have Physics, Speed and Technique. Speed comes from real sprint races."
@@ -47,7 +146,10 @@
   {
     "date": "2026-11-13",
     "tag": "new",
-    "title": { "sv": "Damer och herrar i samma stafett", "en": "Women and men in the same relay" },
+    "title": {
+      "sv": "Damer och herrar i samma stafett",
+      "en": "Women and men in the same relay"
+    },
     "text": {
       "sv": "Välj kön per sträcka i stafetten, och öppna flera paket på en gång.",
       "en": "Choose gender per relay leg, and open several packs at once."
@@ -56,7 +158,10 @@
   {
     "date": "2026-11-06",
     "tag": "new",
-    "title": { "sv": "Egna OCAD-kartor och sprint", "en": "Your own OCAD maps and sprint" },
+    "title": {
+      "sv": "Egna OCAD-kartor och sprint",
+      "en": "Your own OCAD maps and sprint"
+    },
     "text": {
       "sv": "Importera OCAD-kartor, ställ in hur snabbt det går i varje terräng och spring sprint med smala passager och avspärrningar.",
       "en": "Import OCAD maps, set how fast each terrain is, and race sprints with narrow passages and barriers."
@@ -65,7 +170,10 @@
   {
     "date": "2026-11-02",
     "tag": "new",
-    "title": { "sv": "Över 600 riktiga elitlöpare", "en": "Over 600 real elite runners" },
+    "title": {
+      "sv": "Över 600 riktiga elitlöpare",
+      "en": "Over 600 real elite runners"
+    },
     "text": {
       "sv": "Alla kort bygger nu på riktiga resultat från Eventor och WinSplits, med meriter och sträcktider du kan klicka på.",
       "en": "Every card is now based on real results from Eventor and WinSplits, with merits and split times you can click."
@@ -74,7 +182,10 @@
   {
     "date": "2026-10-16",
     "tag": "new",
-    "title": { "sv": "Stafetter med gafflingar", "en": "Relays with forkings" },
+    "title": {
+      "sv": "Stafetter med gafflingar",
+      "en": "Relays with forkings"
+    },
     "text": {
       "sv": "Upp till tio sträckor, jaktstarter, rygghäng och statistik efter varje sträcka med repris.",
       "en": "Up to ten legs, chasing starts, drafting and stats after every leg with a replay."
@@ -83,7 +194,10 @@
   {
     "date": "2026-10-09",
     "tag": "new",
-    "title": { "sv": "Paketöppning och Mina löpare", "en": "Pack opening and My Runners" },
+    "title": {
+      "sv": "Paketöppning och Mina löpare",
+      "en": "Pack opening and My Runners"
+    },
     "text": {
       "sv": "Tjäna pengar i tävlingar, köp paket och samla löpare. Första paketet är gratis.",
       "en": "Earn money in races, buy packs and collect runners. Your first pack is free."

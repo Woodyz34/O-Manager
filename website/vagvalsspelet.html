@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vägvalsspelet – O-Manager</title>
+<meta name="description" content="Gissa vilket vägval som är snabbast. Så går vägvalsspelet i O-Manager till, och så räknar datorn ut vägvalen.">
+<meta name="theme-color" content="#11291d">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32">
+<link rel="icon" href="assets/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Vägvalsspelet – O-Manager">
+<meta property="og:description" content="Gissa vilket vägval som är snabbast. Så går vägvalsspelet i O-Manager till, och så räknar datorn ut vägvalen.">
+<meta property="og:image" content="assets/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="assets/fonts/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=6">
+<script>
+  // Pick language before first paint: saved choice, else browser language.
+  (function () {
+    var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
+    if (!l) l = /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
+    document.documentElement.lang = l;
+    document.documentElement.classList.add("js");
+  })();
+</script>
+<script src="config.js?v=3" defer></script>
+<script src="main.js?v=6" defer></script>
+<script src="vagval.js?v=1" defer></script>
+</head>
+<body>
+<a class="skip" href="#main"><span data-l="sv">Hoppa till innehållet</span><span data-l="en">Skip to content</span></a>
+
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="index.html" aria-label="O-Manager">
+      <img src="assets/img/logo.webp?v=4" width="36" height="36" alt="">
+      <span>O-MANAGER</span>
+    </a>
+    <nav class="links" id="links" aria-label="Meny">
+      <a href="index.html#how"><span data-l="sv">Så funkar det</span><span data-l="en">How it works</span></a>
+      <a href="vagvalsspelet.html" aria-current="page"><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice</span></a>
+      <a href="spellagen.html"><span data-l="sv">Spellägen</span><span data-l="en">Game modes</span></a>
+      <a href="vinter.html"><span data-l="sv">Vinter &amp; natt</span><span data-l="en">Winter &amp; night</span></a>
+      <a href="index.html#run3d"><span data-l="sv">Spring i 3D</span><span data-l="en">Run in 3D</span></a>
+      <a href="index.html#contests"><span data-l="sv">Tävlingar</span><span data-l="en">Contests</span></a>
+      <a href="index.html#news"><span data-l="sv">Nyheter</span><span data-l="en">News</span></a>
+      <a href="index.html#faq"><span data-l="sv">FAQ</span><span data-l="en">FAQ</span></a>
+    </nav>
+    <div class="nav-end">
+      <button class="lang" id="lang" type="button" aria-label="Byt språk / Change language">
+        <span class="lang-opt" data-v="sv">SV</span><span class="lang-opt" data-v="en">EN</span>
+      </button>
+      <a class="btn btn-sm btn-orange" href="index.html#download"><span data-l="sv">Ladda ner</span><span data-l="en">Download</span></a>
+      <button class="burger" id="burger" type="button" aria-label="Meny" aria-expanded="false" aria-controls="links"><i></i><i></i></button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="page-head" style="--bg: url(assets/img/bg-fireweed-l.webp?v=4)">
+  <div class="wrap">
+    <p class="eyebrow"><span class="dot"></span><span data-l="sv">Spelläge</span><span data-l="en">Game mode</span></p>
+    <h1><span data-l="sv">Vägvalsspelet</span><span data-l="en">The route choice game</span></h1>
+    <p><span data-l="sv">Samma sträcka, flera vägar. En är snabbast. Ser du vilken?</span><span data-l="en">One leg, several routes. One is fastest. Can you see which?</span></p>
+  </div>
+</section>
+
+<section class="block topo">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker"><span data-l="sv">Testa direkt</span><span data-l="en">Try it now</span></p>
+      <h2><span data-l="sv">Vilket vägval tar du?</span><span data-l="en">Which route do you take?</span></h2>
+      <p class="sec-lead"><span data-l="sv">Tre riktiga frågor ur spelet. I spelet har du 30 sekunder på dig, här får du tänka hur länge du vill.</span><span data-l="en">Three real questions from the game. In the game you have 30 seconds, here you can take your time.</span></p>
+    </header>
+    <div class="quiz reveal" id="quiz">
+      <figure class="quiz-map"><img id="quizImg" src="assets/img/rcq8-l.webp?v=4" alt="A sprint map with four coloured route choices" width="1275" height="1075"></figure>
+      <div class="quiz-panel">
+        <p class="quiz-leg" id="quizLeg"></p>
+        <p class="quiz-q"><span data-l="sv">Vilken väg är snabbast?</span><span data-l="en">Which route is fastest?</span></p>
+        <div class="quiz-btns" id="quizBtns"></div>
+        <ol class="quiz-times" id="quizTimes" hidden></ol>
+        <p class="quiz-verdict" id="quizVerdict" role="status"></p>
+        <button class="btn btn-line btn-sm" type="button" id="quizNext"><span data-l="sv">Nästa sträcka</span><span data-l="en">Next leg</span> &rarr;</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="block tint">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker"><span data-l="sv">Så går spelet till</span><span data-l="en">How a game goes</span></p>
+      <h2><span data-l="sv">Gissa, se facit, nästa sträcka</span><span data-l="en">Guess, see the answer, next leg</span></h2>
+      <p class="sec-lead"><span data-l="sv">Ingen springer. Det handlar bara om att läsa kartan och välja rätt.</span><span data-l="en">Nobody runs. It is all about reading the map and choosing right.</span></p>
+    </header>
+    <div class="steps">
+      <article class="mode reveal"><b class="step-no">1</b><h3><span data-l="sv">Starta</span><span data-l="en">Start</span></h3><p><span data-l="sv">Välj Vägvalsspelet som spelläge, ensam eller i en lobby med vänner. Varje sträcka på banan blir en fråga.</span><span data-l="en">Pick the Route choice game as game mode, alone or in a lobby with friends. Every leg of the course becomes a question.</span></p></article>
+      <article class="mode reveal"><b class="step-no">2</b><h3><span data-l="sv">Välj färg</span><span data-l="en">Pick a colour</span></h3><p><span data-l="sv">Två till fyra vägar ritas i blått, grönt, gult och rött. Svara med knappen eller 1–4. Håll Tab eller höger musknapp för att gömma linjerna och se kartan.</span><span data-l="en">Two to four routes are drawn in blue, green, yellow and red. Answer with the button or 1–4. Hold Tab or the right mouse button to hide the lines and see the map.</span></p></article>
+      <article class="mode reveal"><b class="step-no">3</b><h3><span data-l="sv">Få poäng</span><span data-l="en">Score points</span></h3><p><span data-l="sv">Rätt svar ger 500 till 1000 poäng, ju snabbare du svarar desto mer. Fel svar ger noll.</span><span data-l="en">A right answer gives 500 to 1000 points, more the quicker you answer. A wrong one gives nothing.</span></p></article>
+      <article class="mode reveal"><b class="step-no">4</b><h3><span data-l="sv">Jämför</span><span data-l="en">Compare</span></h3><p><span data-l="sv">Efteråt ser ni allas poäng sträcka för sträcka och kan gå tillbaka och titta på varje vägval.</span><span data-l="en">Afterwards you see everyone's points leg by leg and can go back to every route.</span></p></article>
+    </div>
+  </div>
+</section>
+
+<section class="block">
+  <div class="wrap duo-in">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/rcpanel-s.avif?v=4 800w, assets/img/rcpanel-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/rcpanel-s.webp?v=4" srcset="assets/img/rcpanel-s.webp?v=4 800w, assets/img/rcpanel-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="898" loading="lazy" decoding="async" alt="The answer: route times for leg 8"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Facit</span><span data-l="en">The answer</span></p>
+      <h2><span data-l="sv">Kortast är inte alltid snabbast</span><span data-l="en">Shortest is not always fastest</span></h2>
+      <p><span data-l="sv">En löpare med farten 100 springer varje väg. Underlaget, backarna och svängarna räknas, så den kortaste vägen kan förlora.</span><span data-l="en">A runner with speed 100 runs every route. Ground, hills and turns all count, so the shortest way can lose.</span></p>
+      <p><span data-l="sv">På den här sträckan är röd snabbast, fast gul är nästan hundra meter kortare.</span><span data-l="en">On this leg red is fastest, although yellow is almost a hundred metres shorter.</span></p>
+    </div>
+  </div>
+  <div class="wrap duo-in flip">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/rcforest-s.avif?v=4 800w, assets/img/rcforest-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/rcforest-s.webp?v=4" srcset="assets/img/rcforest-s.webp?v=4 800w, assets/img/rcforest-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="899" loading="lazy" decoding="async" alt="Route choice game on a forest map"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Sprint och skog</span><span data-l="en">Sprint and forest</span></p>
+      <h2><span data-l="sv">Funkar på båda</span><span data-l="en">Works on both</span></h2>
+      <p><span data-l="sv">I sprint handlar det om vilken väg runt husen du tar. I skogen om stigen runt eller rakt på genom terrängen. Vägvalsspelet finns också bland dagens och veckans tävlingar.</span><span data-l="en">In sprint it is about which way round the houses you take. In the forest it is the path round or straight through the terrain. The route choice game is also among the daily and weekly contests.</span></p>
+    </div>
+  </div>
+</section>
+
+<section class="block topo">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker"><span data-l="sv">Bakom kulisserna</span><span data-l="en">Behind the scenes</span></p>
+      <h2><span data-l="sv">Så hittar datorn vägvalen</span><span data-l="en">How the computer finds the routes</span></h2>
+      <p class="sec-lead"><span data-l="sv">Förenklat, i fem steg. Animationen visar sökningen på en påhittad liten stad.</span><span data-l="en">Simplified, in five steps. The animation shows the search in a small made-up town.</span></p>
+    </header>
+    <div class="algo reveal">
+      <canvas id="algo" width="960" height="600" aria-label="Animation: the computer searches for the fastest route, blocks it and searches again"></canvas>
+      <p class="algo-cap" id="algoCap" role="status"></p>
+    </div>
+    <div class="steps">
+      <article class="mode reveal"><b class="step-no">1</b><h3><span data-l="sv">Kartan blir rutor</span><span data-l="en">The map becomes squares</span></h3><p><span data-l="sv">Kartan delas upp i små rutor. Varje ruta får en fart: asfalt och stig går fort, grönt och sankmark går långsamt, hus och staket går inte att passera. Stigar och gränser mellan terräng följs noga.</span><span data-l="en">The map is split into small squares. Each gets a speed: road and path are fast, green and marsh are slow, houses and fences cannot be passed. Paths and terrain borders are followed closely.</span></p></article>
+      <article class="mode reveal"><b class="step-no">2</b><h3><span data-l="sv">Sök snabbaste vägen</span><span data-l="en">Search for the fastest way</span></h3><p><span data-l="sv">En sökalgoritm som heter A* går från start och provar alltid först den ruta som verkar lovande: tiden hit plus en gissning på tiden som är kvar.</span><span data-l="en">A search algorithm called A* starts at the control and always tries the most promising square first: the time so far plus a guess of the time left.</span></p></article>
+      <article class="mode reveal"><b class="step-no">3</b><h3><span data-l="sv">Stäng av och sök igen</span><span data-l="en">Block it and search again</span></h3><p><span data-l="sv">Sedan spärras delar av den bästa vägen och datorn söker om. Då hittar den andra sidan av kvarteret, nästa gata eller stigen genom parken.</span><span data-l="en">Then parts of the best way are blocked and the computer searches again. That finds the other side of the block, the next street or the path through the park.</span></p></article>
+      <article class="mode reveal"><b class="step-no">4</b><h3><span data-l="sv">Sålla</span><span data-l="en">Sift</span></h3><p><span data-l="sv">Vägar som nästan går på samma ställe sorteras bort, och de som är så långsamma att ingen skulle ta dem. Finns det bara ett vettigt sätt att springa blir det ingen fråga.</span><span data-l="en">Routes that run in almost the same place are thrown out, and those so slow nobody would take them. If there is only one sensible way, there is no question.</span></p></article>
+      <article class="mode reveal"><b class="step-no">5</b><h3><span data-l="sv">Ta tid</span><span data-l="en">Time them</span></h3><p><span data-l="sv">De två till fyra som blir kvar tidtas med samma löpare, med backar och svängar inräknade. Den med kortast tid är rätt svar.</span><span data-l="en">The two to four left are timed with the same runner, hills and turns included. The shortest time is the right answer.</span></p></article>
+    </div>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap">
+    <h2><span data-l="sv">Testa själv</span><span data-l="en">Try it yourself</span></h2>
+    <p><a class="btn btn-orange btn-lg" href="index.html#download"><span data-l="sv">Ladda ner gratis</span><span data-l="en">Download for free</span></a></p>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href="index.html"><img src="assets/img/logo.webp?v=4" width="32" height="32" alt="" loading="lazy"><span>O-MANAGER</span></a>
+    <p><span data-l="sv">Ett orienteringsspel gjort med kärlek till sporten.</span><span data-l="en">An orienteering game made with love for the sport.</span></p>
+    <p class="small"><span data-l="sv">Kontakt:</span><span data-l="en">Contact:</span> <a href="mailto:anders.skoglund.tranas@gmail.com">anders.skoglund.tranas@gmail.com</a></p>
+    <p class="small">© <span id="year">2026</span> O-Manager</p>
+  </div>
+</footer>
+
+<dialog class="viewer" id="viewer" aria-label="Bild / Picture" tabindex="-1">
+  <div class="vw-stage" id="vwStage"><img id="vwImg" alt="" draggable="false"></div>
+  <div class="vw-top">
+    <span class="vw-count" id="vwCount"></span>
+    <div class="vw-tools">
+      <button class="vw-btn" type="button" id="vwOut" aria-label="Zooma ut / Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <span class="vw-zoom" id="vwZoom">100%</span>
+      <button class="vw-btn" type="button" id="vwIn" aria-label="Zooma in / Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+      <button class="vw-btn" type="button" id="vwClose" aria-label="Stäng / Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+  </div>
+  <button class="vw-btn vw-nav vw-prev" type="button" id="vwPrev" aria-label="Föregående / Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="vw-btn vw-nav vw-next" type="button" id="vwNext" aria-label="Nästa / Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  <div class="vw-bottom">
+    <p class="vw-cap" id="vwCap"></p>
+    <p class="vw-hint"><span data-l="sv">Scrolla, nyp eller dubbelklicka för att zooma. Dra för att flytta.</span><span data-l="en">Scroll, pinch or double-click to zoom. Drag to move.</span></p>
+  </div>
+</dialog>
+</body>
+</html>
