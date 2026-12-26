@@ -73,6 +73,7 @@ RESULTS_DIR = os.path.join(os.path.dirname(HERE), "Assets", "Resources", "Runner
 EMBLEM_DIR = os.path.join(os.path.dirname(HERE), "Assets", "Resources", "Emblem")
 CLUBS_TXT = os.path.join(HERE, "klubbar.txt")
 COUNTRY_TXT = os.path.join(HERE, "nationalitet.txt")
+EXTRA_TXT = os.path.join(HERE, "extra_runners.txt")
 
 COUNTRIES = {
     "SWE": "SWEDEN", "NOR": "NORWAY", "FIN": "FINLAND", "DEN": "DENMARK", "SUI": "SWITZERLAND",
@@ -91,6 +92,7 @@ HALF_LIFE = 180
 MIN_CALIBRATORS = 3
 MIN_RACES_TO_CALIBRATE = 1     # 3 left every H/D18 and H/D20 race unadjusted with one year of data
 MIN_RACES_VISIBLE = 5
+MIN_RACES_EXTRA = 4            # for the runners named in extra_runners.txt (user 2026-12-26)
 # File name text that marks a VM/EM/VC race as a side race (not an anchor), on top of _kval
 SIDE_RACE = re.compile(r"(?<![a-z])(final[ _-]?[b-z]|[b-z][ _-]?final|semi|heat|kval|qual)", re.I)
 MISTAKE_SECONDS = 15            # user chose 15 s (was 30) on 2026-11-02
@@ -959,6 +961,15 @@ def write_emblem_list(cards, today):
         f.write("\n".join(lines))
 
 
+def extra_runners():
+    """(name, club) of the runners let into the game by hand, from extra_runners.txt."""
+    if not os.path.exists(EXTRA_TXT):
+        return set()
+    with open(EXTRA_TXT, encoding="utf-8") as f:
+        rows = [line.split("=", 1) for line in f if "=" in line and not line.lstrip().startswith("#")]
+    return {(match_name(name), norm_name(club)) for name, club in rows}
+
+
 # ---------- main ----------
 
 def main():
@@ -978,6 +989,7 @@ def main():
     best = merits([(groups, adjusted, c100, rating), (sprint_groups, s_adjusted, s_c100, s_rating)], today)
     anchored_keys = {r["_key"] for g in groups if g["international"] for r in g["runners"]}
     all_keys = {r["_key"] for g in all_groups for r in g["runners"]}
+    by_hand = extra_runners()
     runners = []
     for key in all_keys:
         inf = ids.info[key]
@@ -986,7 +998,8 @@ def main():
         n_all = sum(1 for g in groups for r in g["runners"] if r["_key"] == key
                     and (today - g["date"]).days <= WINDOW_DAYS)
         # Only forest races count here: a runner with sprints alone is saved but not in the game
-        visible = bool(rt) and (rt[2] >= MIN_RACES_VISIBLE or key in anchored_keys)
+        needed = MIN_RACES_EXTRA if (match_name(inf["name"]), norm_name(inf["club"])) in by_hand else MIN_RACES_VISIBLE
+        visible = bool(rt) and (rt[2] >= needed or key in anchored_keys)
         runners.append({
             "id": key, "name": inf["name"], "sex": inf["sex"], "birth_year": inf["birth_year"],
             "club": inf["club"], "country": inf["country"], "country_sure": inf["country_sure"],
