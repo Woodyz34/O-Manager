@@ -1,7 +1,7 @@
 # Poäng 2026-11-23
 
 Grupper (klass/bana per lopp): 383, justerade: 369, ojusterade: 14. Varv: 106.
-Löpare: 3440, med betyg: 3014, synliga i spelet: 985 (582 herrar, 403 damer). Frysta kort (inte längre med i paketen): 0.
+Löpare: 3440, med betyg: 3014, synliga i spelet: 986 (583 herrar, 403 damer). Frysta kort (inte längre med i paketen): 0.
 
 ## Herrar, topp 25 (synliga)
 
@@ -453,7 +453,7 @@ Löpare: 3440, med betyg: 3014, synliga i spelet: 985 (582 herrar, 403 damer). F
 
 ## Sprint
 
-Sprintgrupper: 50, justerade: 50, ojusterade: 0. Varv: 15. Löpare med sprintfart: 1469, varav i spelet: 617 av 985 (övriga visar - och springer med sin fysik).
+Sprintgrupper: 50, justerade: 50, ojusterade: 0. Varv: 15. Löpare med sprintfart: 1469, varav i spelet: 618 av 986 (övriga visar - och springer med sin fysik).
 
 ### Herrar, sprintfart topp 15 (synliga)
 

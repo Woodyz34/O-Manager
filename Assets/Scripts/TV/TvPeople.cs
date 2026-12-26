@@ -27,6 +27,7 @@ public static partial class TvCityShapes
         public bool reachL, reachR;
         public V3 handL, handR, poleL, poleR, dirL, dirR;
         public float rollL, rollR;
+        public bool mouth;               // the hands are measured from the mouth instead, along the head (calling out)
         public bool film;                // the phone held up in front of the face, taking a picture
         public float pitchL, pitchR;     // the foot: toes down (+) or up (-), walking
         public bool ground;              // the body rides as high as the leg that stands on the ground lets it
@@ -247,11 +248,18 @@ public static partial class TvCityShapes
                 j.lean = 0.08f; j.headPitch = 0.05f; j.kneeL = 0.08f; j.kneeR = 0.12f;
                 break;
             case Act.Boo:
-                // Hands cupped to the mouth, leaning into a long "Bu!"
-                j.armL = j.armR = 0.95f; j.raiseL = j.raiseR = 0.55f;
-                j.elbowL = j.elbowR = 2.45f; j.foreInL = j.foreInR = 1.25f;
-                j.lean = 0.06f + 0.04f * s2; j.headPitch = -0.12f + 0.05f * s2; j.kneeL = j.kneeR = 0.08f;
+            {
+                // Calling through the hands, leaning into a long "Bu!": a hand up along each side of the mouth, the
+                // palms towards each other and the fingers ahead of the lips (2026-12-26, Anders: they were folded under the chin)
+                j = Standing(look, ph * 0.5f, t);
+                j.mouth = true;
+                j.handL = new V3(0.080f, -0.108f, -0.010f); j.handR = new V3(0.078f, -0.104f, -0.006f);
+                j.poleL = j.poleR = new V3(0.62f, -1f, 0.05f);
+                j.dirL = j.dirR = new V3(-0.10f, 1f, 0.46f);
+                j.rollL = j.rollR = -0.6f;
+                j.lean = 0.05f + 0.035f * s2; j.headPitch = -0.10f + 0.05f * s2; j.headYaw = 0f;
                 break;
+            }
             default:
             {
                 // Standing: the weight going over from one leg to the other, looking about; each with their hands their way
@@ -524,7 +532,15 @@ public static partial class TvCityShapes
             V3 Out(V3 v) => r.chestRight * (side * v.x) + bodyUp * v.y + ahead * v.z;
             if (i == 0 ? j.reachL : j.reachR)
             {
-                V3 at = r.chest + Out((i == 0 ? j.handL : j.handR) * kb);
+                V3 hand = (i == 0 ? j.handL : j.handR) * kb;
+                V3 at = r.chest + Out(hand);
+                if (j.mouth)
+                {
+                    // (a child's head is nearly as big as a grown man's)
+                    float head = 0.5f + 0.5f * kb;
+                    V3 headRight = V3.Cross(r.headUp, r.headFwd).Normalized;
+                    at = r.neckTop + r.headFwd * (0.118f * head) + headRight * (side * hand.x) + r.headUp * hand.y + r.headFwd * hand.z;
+                }
                 float lifted = Math.Clamp(((at - sh).Normalized.y + 0.25f) / 1.1f, 0f, 1f) * kb;
                 sh += new V3(-side * 0.022f * lifted, 0.070f * lifted, 0f);
                 V3 bend = Bend(sh, ref at, body.upper, body.fore, Out(i == 0 ? j.poleL : j.poleR));
