@@ -85,7 +85,6 @@ PICS = {
     # Game modes and runner cards
     "runnerswomen": (N + "mina-lopare-dam.png", (0.0, 0.0, 1.0, 0.975)),
     "bear":      (N + "bjorn.png", None),
-    "movectl":   (N + "flytta-kontroll.png", None),
     "imposter":  (N + "imposter.png", None),
     # Winter and night
     "wice":      (N + "vinter-is.png", C3),
