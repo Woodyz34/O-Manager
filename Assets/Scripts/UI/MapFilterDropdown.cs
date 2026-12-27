@@ -35,11 +35,12 @@ public class HoverFill : MonoBehaviour, IPointerEnterHandler, IPointerExitHandle
     void Show() => image.color = chosen ? CourseUI.Accent : over ? Over : None;
 }
 
-// The list of maps under the course page's map filter: every map that has courses, with its picture and how many,
+// The list of maps beside the course page's map filter: every map that has courses, with its picture and how many,
 // and a search for its name. One click chooses a map and closes the list.
 public class MapFilterDropdown : MonoBehaviour
 {
     const float PanelWidth = 440f, RowHeight = 62f, ListHeight = 460f;
+    const float Beside = 38f;     // from the button's right edge past the panel that it lies in
 
     static MapFilterDropdown open;
 
@@ -52,7 +53,7 @@ public class MapFilterDropdown : MonoBehaviour
     string search = "";
 
     // counts: the maps to list and their courses. choose gets the map's id, or null for all maps.
-    public static void Open(RectTransform below, Dictionary<string, int> counts, int all, string chosen, Action<string> choose)
+    public static void Open(RectTransform button, Dictionary<string, int> counts, int all, string chosen, Action<string> choose)
     {
         CloseOpen();
         GameObject go = new GameObject("Map filter", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -72,7 +73,7 @@ public class MapFilterDropdown : MonoBehaviour
         }
         open.maps.Sort((a, b) => counts[a.id] != counts[b.id] ? counts[b.id].CompareTo(counts[a.id])
             : string.Compare(a.displayName, b.displayName, StringComparison.CurrentCultureIgnoreCase));
-        open.Build(below);
+        open.Build(button);
     }
 
     public static void CloseOpen()
@@ -80,7 +81,7 @@ public class MapFilterDropdown : MonoBehaviour
         if (open != null) open.Close();
     }
 
-    void Build(RectTransform below)
+    void Build(RectTransform opener)
     {
         Image outside = CourseUI.Panel("Outside", transform, new Color(0f, 0f, 0f, 0.001f), false);
         CourseUI.Stretch(outside.rectTransform);
@@ -95,16 +96,17 @@ public class MapFilterDropdown : MonoBehaviour
         shadow.effectColor = CourseUI.Hex("1F3D2B", 0.45f);
         shadow.effectDistance = new Vector2(0f, -8f);
 
-        // Under the button, kept inside the screen
+        // To the right of the button, over the cards, so all the filters stay in sight (2026-12-27, Anders), and kept
+        // inside the screen
         Vector3[] corners = new Vector3[4];
-        below.GetWorldCorners(corners);
-        Canvas parentCanvas = below.GetComponentInParent<Canvas>();
+        opener.GetWorldCorners(corners);
+        Canvas parentCanvas = opener.GetComponentInParent<Canvas>();
         if (parentCanvas != null) parentCanvas = parentCanvas.rootCanvas;
         Camera cam = parentCanvas != null && parentCanvas.renderMode != RenderMode.ScreenSpaceOverlay ? parentCanvas.worldCamera : null;
-        Vector2 local = ScreenSettings.ScreenToFitted(RectTransformUtility.WorldToScreenPoint(cam, corners[0]));
+        Vector2 local = ScreenSettings.ScreenToFitted(RectTransformUtility.WorldToScreenPoint(cam, corners[2]));
         Rect r = ScreenSettings.FittedRect();
         CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 1f),
-            new Vector2(Mathf.Clamp(local.x, r.xMin + 10f, r.xMax - PanelWidth - 10f), Mathf.Max(local.y - 6f, r.yMin + Height + 10f)), new Vector2(PanelWidth, Height));
+            new Vector2(Mathf.Clamp(local.x + Beside, r.xMin + 10f, r.xMax - PanelWidth - 10f), Mathf.Max(local.y, r.yMin + Height + 10f)), new Vector2(PanelWidth, Height));
 
         TMP_InputField field = CourseUI.Input("Search", card.transform, "Search maps...", 40, text =>
         {
@@ -116,7 +118,7 @@ public class MapFilterDropdown : MonoBehaviour
         content = CourseUI.ScrollList("List", card.transform, out ScrollRect scroll);
         CourseUI.Place((RectTransform)scroll.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -80f), new Vector2(PanelWidth - 32f, ListHeight));
         CourseUI.Column(content.gameObject, 2, new RectOffset(0, 0, 0, 0));
-        scroll.scrollSensitivity = 40f;
+        FastScroll.Add(scroll)?.OnLightCard().RowsGiveWay();
         Fill();
     }
 
@@ -164,6 +166,7 @@ public class MapFilterDropdown : MonoBehaviour
 
         TextMeshProUGUI title = CourseUI.Text("Name", row.transform, name, 23, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
         title.enableWordWrapping = false;
+        title.overflowMode = TextOverflowModes.Ellipsis;
         CourseUI.Stretch(title.rectTransform, 72f, 64f, kind.Length > 0 ? 5f : 0f, kind.Length > 0 ? 26f : 0f);
         if (kind.Length > 0)
         {
@@ -171,7 +174,7 @@ public class MapFilterDropdown : MonoBehaviour
             CourseUI.Stretch(under.rectTransform, 72f, 64f, 34f, 5f);
         }
         TextMeshProUGUI number = CourseUI.Text("Count", row.transform, count.ToString(), 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineRight);
-        CourseUI.Stretch(number.rectTransform, 340f, 14f);
+        CourseUI.Stretch(number.rectTransform, 310f, 14f);
     }
 
     public void Close()

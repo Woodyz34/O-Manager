@@ -265,7 +265,7 @@ public class EndScreenUI : MonoBehaviour
         rowsRect.anchorMax = new Vector2(1f, 1f);
         rowsRect.pivot = new Vector2(0.5f, 1f);
         rowsRect.offsetMin = new Vector2(0f, 0f);
-        rowsRect.offsetMax = new Vector2(-14f, 0f);
+        rowsRect.offsetMax = new Vector2(-22f, 0f);
         rowsRect.anchoredPosition = Vector2.zero;
         ContentSizeFitter fitter = rowsRect.GetComponent<ContentSizeFitter>();
         if (fitter == null) fitter = rowsRect.gameObject.AddComponent<ContentSizeFitter>();
@@ -279,7 +279,7 @@ public class EndScreenUI : MonoBehaviour
         barRect.anchorMin = new Vector2(1f, 0f);
         barRect.anchorMax = new Vector2(1f, 1f);
         barRect.pivot = new Vector2(1f, 0.5f);
-        barRect.sizeDelta = new Vector2(8f, 0f);
+        barRect.sizeDelta = new Vector2(14f, 0f);
         barRect.anchoredPosition = Vector2.zero;
         barObject.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.08f);
         GameObject handleObject = new GameObject("Handle", typeof(RectTransform), typeof(Image));

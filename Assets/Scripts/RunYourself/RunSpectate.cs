@@ -79,8 +79,8 @@ public partial class RunSession
         viewport.anchorMin = Vector2.zero;
         viewport.anchorMax = Vector2.one;
         viewport.offsetMin = new Vector2(14f, 16f);
-        viewport.offsetMax = new Vector2(-10f, -96f);
-        CourseUI.Column(watchList.gameObject, 6, new RectOffset(0, 18, 0, 6));
+        viewport.offsetMax = new Vector2(-28f, -96f);
+        CourseUI.Column(watchList.gameObject, 6, new RectOffset(0, 0, 0, 6));
         FastScroll.Add(scroll)?.OnLightCard();
         nextWatchRefresh = 0f;
     }

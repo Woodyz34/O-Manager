@@ -338,7 +338,8 @@ public class LobbyChat : MonoBehaviour
 
         RectTransform content = CourseUI.ScrollList("Messages", card.transform, out scroll);
         viewport = (RectTransform)scroll.transform;
-        CourseUI.Stretch(viewport, 16, 16, 60, 76);
+        CourseUI.Stretch(viewport, 16, 28, 60, 76);
+        FastScroll.Add(scroll)?.OnLightCard();
         CourseUI.Column(content.gameObject, 0, new RectOffset(4, 4, 4, 4));
         log = CourseUI.Text("Log", content, "", 22, CourseUI.Ink);
         log.richText = true;
@@ -434,7 +435,7 @@ public class LobbyChat : MonoBehaviour
         if (Mathf.Abs(height - shownInputHeight) < 0.5f) return;
         shownInputHeight = height;
         inputRect.sizeDelta = new Vector2(inputRect.sizeDelta.x, height);
-        CourseUI.Stretch(viewport, 16, 16, 60, 24 + height);
+        CourseUI.Stretch(viewport, 16, 28, 60, 24 + height);
         if (scroll != null) scroll.verticalNormalizedPosition = 0f;
     }
 
