@@ -4,41 +4,47 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>O-Manager – gratis orienteringsspel för dator</title>
-<meta name="description" content="Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga kartor, spring själv i 3D, kör natt-OL och tävla mot dina vänner.">
+<meta name="description" content="Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga orienteringskartor, orientera själv i 3D, kör natt-OL och tävla mot dina vänner.">
 <meta name="theme-color" content="#11291d">
 <link rel="icon" href="assets/icon-32.png" sizes="32x32">
 <link rel="icon" href="assets/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="O-Manager – gratis orienteringsspel för dator">
-<meta property="og:description" content="Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga kartor, spring själv i 3D, kör natt-OL och tävla mot dina vänner.">
+<meta property="og:description" content="Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga orienteringskartor, orientera själv i 3D, kör natt-OL och tävla mot dina vänner.">
 <meta property="og:image" content="https://o-manager.se/assets/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Orienteringsspelet O-Manager: tät skog med en bäck i 3D">
 <meta property="og:url" content="https://o-manager.se/">
 <meta property="og:site_name" content="O-Manager">
+<meta property="og:locale" content="sv_SE">
+<meta property="og:locale:alternate" content="en_GB">
 <link rel="canonical" href="https://o-manager.se/">
+<link rel="alternate" hreflang="sv" href="https://o-manager.se/">
+<link rel="alternate" hreflang="en" href="https://o-manager.se/en/">
+<link rel="alternate" hreflang="x-default" href="https://o-manager.se/en/">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://o-manager.se/assets/share.jpg">
 <meta name="twitter:image:alt" content="Orienteringsspelet O-Manager: tät skog med en bäck i 3D">
 <link rel="preload" href="assets/fonts/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/img/bg-stream-l.webp?v=4" as="image" fetchpriority="high">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 <script>
-  // Pick language before first paint: saved choice, else browser language.
+  // Language: this address is the Swedish page. Who chose English, or has a browser in another language than the
+  // Nordic ones, goes on to the English page (its own address, so that search engines find both).
   (function () {
-    var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
-    if (!l) l = /bot|crawl|spider|lighthouse/i.test(navigator.userAgent) || /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
-    document.documentElement.lang = l;
     document.documentElement.classList.add("js");
+    var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
+    if (!l && !/bot|crawl|spider|lighthouse/i.test(navigator.userAgent) && !/^(sv|nb|nn|no|da)/i.test(navigator.language || "sv")) l = "en";
+    if (l === "en") location.replace("/en/" + location.search + location.hash);
   })();
 </script>
 <script src="config.js?v=3" defer></script>
-<script src="main.js?v=7" defer></script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "SoftwareApplication"], "name": "O-Manager", "url": "https://o-manager.se/", "description": "Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga kartor, spring själv i 3D, kör natt-OL och tävla mot dina vänner.", "image": "https://o-manager.se/assets/share.jpg", "genre": ["Orienteering", "Sports", "Strategy"], "applicationCategory": "GameApplication", "gamePlatform": "PC", "operatingSystem": "Windows, macOS, Linux", "inLanguage": ["sv", "en"], "offers": {"@type": "Offer", "price": "0", "priceCurrency": "SEK"}}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "O-Manager", "url": "https://o-manager.se/"}</script>
+<script src="main.js?v=8" defer></script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "SoftwareApplication"], "name": "O-Manager", "url": "https://o-manager.se/", "description": "Gratis orienteringsspel för Windows, Mac och Linux. Rita vägval på riktiga orienteringskartor, orientera själv i 3D, kör natt-OL och tävla mot dina vänner.", "image": "https://o-manager.se/assets/share.jpg", "genre": ["Orienteering", "Sports", "Strategy"], "applicationCategory": "GameApplication", "gamePlatform": "PC", "operatingSystem": "Windows, macOS, Linux", "inLanguage": "sv", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "SEK"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "O-Manager", "url": "https://o-manager.se/", "inLanguage": "sv"}</script>
 </head>
 <body>
 <a class="skip" href="#main"><span data-l="sv">Hoppa till innehållet</span><span data-l="en">Skip to content</span></a>
@@ -51,18 +57,18 @@
     </a>
     <nav class="links" id="links" aria-label="Meny">
       <a href="#how"><span data-l="sv">Så funkar det</span><span data-l="en">How it works</span></a>
-      <a href="vagvalsspelet.html"><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice</span></a>
-      <a href="spellagen.html"><span data-l="sv">Spellägen</span><span data-l="en">Game modes</span></a>
-      <a href="vinter.html"><span data-l="sv">Vinter &amp; natt</span><span data-l="en">Winter &amp; night</span></a>
-      <a href="#run3d"><span data-l="sv">Spring i 3D</span><span data-l="en">Run in 3D</span></a>
+      <a href="/vagvalsspelet"><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice</span></a>
+      <a href="/spellagen"><span data-l="sv">Spellägen</span><span data-l="en">Game modes</span></a>
+      <a href="/vinter"><span data-l="sv">Vinter &amp; natt</span><span data-l="en">Winter &amp; night</span></a>
+      <a href="#run3d"><span data-l="sv">Orientera i 3D</span><span data-l="en">Orienteer in 3D</span></a>
       <a href="#contests"><span data-l="sv">Tävlingar</span><span data-l="en">Contests</span></a>
       <a href="#news"><span data-l="sv">Nyheter</span><span data-l="en">News</span></a>
       <a href="#faq"><span data-l="sv">FAQ</span><span data-l="en">FAQ</span></a>
     </nav>
     <div class="nav-end">
-      <button class="lang" id="lang" type="button" aria-label="Byt språk / Change language">
+      <a class="lang" id="lang" href="/en/" hreflang="en" aria-label="Byt språk / Change language">
         <span class="lang-opt" data-v="sv">SV</span><span class="lang-opt" data-v="en">EN</span>
-      </button>
+      </a>
       <a class="btn btn-sm btn-orange" href="#download"><span data-l="sv">Ladda ner</span><span data-l="en">Download</span></a>
       <button class="burger" id="burger" type="button" aria-label="Meny" aria-expanded="false" aria-controls="links"><i></i><i></i></button>
     </div>
@@ -82,10 +88,10 @@
   <div class="hero-shade" aria-hidden="true"></div>
   <div class="wrap hero-in">
     <div class="hero-copy">
-      <h1 class="hero-h1"><span class="eyebrow"><span class="dot"></span><span data-l="sv">Gratis orienteringsspel för PC</span><span data-l="en">Free orienteering game for PC</span></span><span class="hero-title">O-MANAGER</span></h1>
+      <h1 class="hero-h1"><span class="eyebrow"><span class="dot"></span><span data-l="sv">Gratis orienteringsspel</span><span data-l="en">Free orienteering game</span></span><span class="hero-title">O-MANAGER</span></h1>
       <p class="hero-lead">
-        <span data-l="sv">Samla riktiga elitlöpare. Rita vägvalen på riktiga kartor. Slå dina vänner.</span>
-        <span data-l="en">Collect real elite runners. Draw the route choices on real maps. Beat your friends.</span>
+        <span data-l="sv">Samla riktiga elitlöpare. Rita vägvalen på riktiga orienteringskartor. Slå dina vänner.</span>
+        <span data-l="en">Collect real elite runners. Draw the route choices on real orienteering maps. Beat your friends.</span>
       </p>
       <div class="hero-cta">
         <a class="btn btn-orange btn-lg" href="#download">
@@ -194,24 +200,24 @@
     <header class="sec-head reveal">
       <p class="kicker"><span data-l="sv">Utforska</span><span data-l="en">Explore</span></p>
       <h2><span data-l="sv">Vad vill du kika på?</span><span data-l="en">What do you want to see?</span></h2>
-      <p class="sec-lead"><span data-l="sv">Rita vägval, spring själv i 3D, kasta snöboll eller lura dina vänner. Välj var du vill börja.</span><span data-l="en">Draw route choices, run it yourself in 3D, throw snowballs or fool your friends. Pick where to start.</span></p>
+      <p class="sec-lead"><span data-l="sv">Rita vägval, orientera själv i 3D, kasta snöboll eller lura dina vänner. Välj var du vill börja.</span><span data-l="en">Draw route choices, orienteer in 3D, throw snowballs or fool your friends. Pick where to start.</span></p>
     </header>
     <div class="tiles">
-      <a class="tile reveal" href="vagvalsspelet.html">
+      <a class="tile reveal" href="/vagvalsspelet">
         <img src="assets/img/rcforest-s.webp?v=4" alt="" loading="lazy" decoding="async">
         <div><h3><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice game</span></h3><p><span data-l="sv">Vilken väg är snabbast? Testa själv och se hur datorn räknar ut den.</span><span data-l="en">Which way is fastest? Try it and see how the computer works it out.</span></p><span class="tile-go"><span data-l="sv">Läs mer</span><span data-l="en">Read more</span> &rarr;</span></div>
       </a>
-      <a class="tile reveal" href="spellagen.html">
+      <a class="tile reveal" href="/spellagen">
         <img src="assets/img/lobby-s.webp?v=4" alt="" loading="lazy" decoding="async">
         <div><h3><span data-l="sv">Imposter &amp; co</span><span data-l="en">Imposter &amp; friends</span></h3><p><span data-l="sv">Bluffar, hemliga uppdrag, björnar och flyttade kontroller.</span><span data-l="en">Bluffs, secret tasks, bears and moved controls.</span></p><span class="tile-go"><span data-l="sv">Läs mer</span><span data-l="en">Read more</span> &rarr;</span></div>
       </a>
-      <a class="tile reveal" href="vinter.html">
+      <a class="tile reveal" href="/vinter">
         <img src="assets/img/wsquare-s.webp?v=4" alt="" loading="lazy" decoding="async">
         <div><h3><span data-l="sv">Vinter &amp; natt</span><span data-l="en">Winter &amp; night</span></h3><p><span data-l="sv">Pannlampa, fotspår i snön, snöbollar och is som kan brista.</span><span data-l="en">Headlamp, footprints in the snow, snowballs and ice that can break.</span></p><span class="tile-go"><span data-l="sv">Läs mer</span><span data-l="en">Read more</span> &rarr;</span></div>
       </a>
       <a class="tile reveal" href="#run3d">
         <img src="assets/img/maphand-s.webp?v=4" alt="" loading="lazy" decoding="async">
-        <div><h3><span data-l="sv">Spring själv i 3D</span><span data-l="en">Run it yourself in 3D</span></h3><p><span data-l="sv">Med kartan i handen, i skogen eller genom stan.</span><span data-l="en">Map in hand, in the forest or through town.</span></p><span class="tile-go"><span data-l="sv">Läs mer</span><span data-l="en">Read more</span> &rarr;</span></div>
+        <div><h3><span data-l="sv">Orientera själv i 3D</span><span data-l="en">Orienteer in 3D</span></h3><p><span data-l="sv">Med kartan i handen, i skogen eller genom stan.</span><span data-l="en">Map in hand, in the forest or through town.</span></p><span class="tile-go"><span data-l="sv">Läs mer</span><span data-l="en">Read more</span> &rarr;</span></div>
       </a>
     </div>
   </div>
@@ -259,7 +265,7 @@
       <article class="mode reveal">
         <div class="mode-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="10" cy="38" r="4"/><circle cx="38" cy="10" r="4"/><path d="M13 35C13 20 20 14 35 13M13 35c12 0 22-8 22-22"/></svg></div>
         <h3><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice game</span></h3>
-        <p><span data-l="sv">Två till fyra vägar, en är snabbast. Hur ofta väljer du rätt?</span><span data-l="en">Two to four routes, one is fastest. How often do you pick right?</span> <a href="vagvalsspelet.html"><span data-l="sv">Testa</span><span data-l="en">Try it</span></a></p>
+        <p><span data-l="sv">Två till fyra vägar, en är snabbast. Hur ofta väljer du rätt?</span><span data-l="en">Two to four routes, one is fastest. How often do you pick right?</span> <a href="/vagvalsspelet"><span data-l="sv">Testa</span><span data-l="en">Try it</span></a></p>
       </article>
       <article class="mode reveal">
         <div class="mode-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="12" cy="24" r="5"/><circle cx="36" cy="12" r="5"/><circle cx="36" cy="36" r="5"/><path d="M17 22l14-8M17 26l14 8"/></svg></div>
@@ -267,7 +273,7 @@
         <p><span data-l="sv">Upp till tio sträckor med gafflingar, jaktstart och rygghäng. Precis som Tiomila.</span><span data-l="en">Up to ten legs with forkings, chasing starts and drafting. Just like the big Nordic relays.</span></p>
       </article>
     </div>
-    <p class="more reveal"><a class="btn btn-line" href="spellagen.html"><span data-l="sv">Så funkar varje spelläge</span><span data-l="en">How every game mode works</span></a></p>
+    <p class="more reveal"><a class="btn btn-line" href="/spellagen"><span data-l="sv">Så funkar varje spelläge</span><span data-l="en">How every game mode works</span></a></p>
   </div>
 </section>
 
@@ -275,7 +281,7 @@
 <section class="run3d" id="run3d">
   <div class="wrap">
     <header class="sec-head reveal">
-      <p class="kicker light"><span data-l="sv">Spring själv i 3D</span><span data-l="en">Run it yourself in 3D</span></p>
+      <p class="kicker light"><span data-l="sv">Orientera själv i 3D</span><span data-l="en">Orienteer in 3D</span></p>
       <h2><span data-l="sv">Ta kartan i handen. Spring själv.</span><span data-l="en">Map in hand. Run it yourself.</span></h2>
       <p class="sec-lead"><span data-l="sv">Här är det du som är löparen. Banan springs i första person genom en 3D-värld som byggs direkt från kartan, och ingen prick visar var du är. Bara du, kartan och tumkompassen.</span><span data-l="en">This time you are the runner. You run the course in first person through a 3D world built straight from the map, and no dot shows where you are. Just you, the map and the thumb compass.</span></p>
     </header>
@@ -294,7 +300,7 @@
       <li><span data-l="sv">Hör fåglar, ugglor och bäckar, och fotstegen som byter ljud mellan stig, asfalt, mossa och vatten</span><span data-l="en">Hear birds, owls and streams, and footsteps that change between path, asphalt, moss and water</span></li>
       <li><span data-l="sv">Spring ensam, eller online med jaktstart eller masstart där ni kan krocka</span><span data-l="en">Run alone, or online with individual or mass start where you can bump into each other</span></li>
       <li><span data-l="sv">Efteråt ser du allas vägval i GPS-reprisen</span><span data-l="en">Afterwards you see everyone's routes in the GPS replay</span></li>
-      <li><span data-l="sv">Välj dag eller natt, sommar eller vinter. <a href="vinter.html">Mer om vintern</a></span><span data-l="en">Pick day or night, summer or winter. <a href="vinter.html">More about winter</a></span></li>
+      <li><span data-l="sv">Välj dag eller natt, sommar eller vinter. <a href="/vinter">Mer om vintern</a></span><span data-l="en">Pick day or night, summer or winter. <a href="/vinter">More about winter</a></span></li>
     </ul>
     <div class="keys reveal" aria-hidden="true">
       <div class="keys-row"><b class="key k-w">W</b></div>
@@ -327,8 +333,8 @@
   <div class="wrap ct-in">
     <div class="ct-copy reveal">
       <p class="kicker"><span data-l="sv">Tävlingar</span><span data-l="en">Contests</span></p>
-      <h2><span data-l="sv">Veckans och dagens tävling</span><span data-l="en">Weekly and daily contests</span></h2>
-      <p><span data-l="sv">Varje dag och varje vecka väntar nya tävlingar där alla spelare kör samma bana: vägvalsspelet, ett vanligt lopp eller spring själv i 3D, i skog eller sprint. Du får ett försök. Sen öppnas topplistan och du kan se hur de bästa sprang.</span><span data-l="en">Every day and every week there are new contests where every player runs the same course: the route choice game, a normal race or run it yourself in 3D, in forest or sprint. You get one try. Then the leaderboard opens and you can see how the best ran.</span></p>
+      <h2><span data-l="sv">Veckans och dagens orienteringstävling</span><span data-l="en">Weekly and daily orienteering contests</span></h2>
+      <p><span data-l="sv">Varje dag och varje vecka väntar nya orienteringstävlingar där alla spelare kör samma bana: vägvalsspelet, ett vanligt lopp eller orientera själv i 3D, i skog eller sprint. Du får ett försök. Sen öppnas topplistan och du kan se hur de bästa sprang.</span><span data-l="en">Every day and every week there are new orienteering contests where every player runs the same course: the route choice game, a normal race or orienteering in 3D, in forest or sprint. You get one try. Then the leaderboard opens and you can see how the best ran.</span></p>
       <div class="clocks">
         <div class="clock-card">
           <small><span data-l="sv">Dagens tävling slutar om</span><span data-l="en">Today's contest ends in</span></small>

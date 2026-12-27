@@ -18,49 +18,55 @@
 <meta property="og:image:alt" content="Orienteringsspelet O-Manager: tät skog med en bäck i 3D">
 <meta property="og:url" content="https://o-manager.se/spellagen">
 <meta property="og:site_name" content="O-Manager">
+<meta property="og:locale" content="sv_SE">
+<meta property="og:locale:alternate" content="en_GB">
 <link rel="canonical" href="https://o-manager.se/spellagen">
+<link rel="alternate" hreflang="sv" href="https://o-manager.se/spellagen">
+<link rel="alternate" hreflang="en" href="https://o-manager.se/en/game-modes">
+<link rel="alternate" hreflang="x-default" href="https://o-manager.se/en/game-modes">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://o-manager.se/assets/share.jpg">
 <meta name="twitter:image:alt" content="Orienteringsspelet O-Manager: tät skog med en bäck i 3D">
 <link rel="preload" href="assets/fonts/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 <script>
-  // Pick language before first paint: saved choice, else browser language.
+  // Language: this address is the Swedish page. Who chose English, or has a browser in another language than the
+  // Nordic ones, goes on to the English page (its own address, so that search engines find both).
   (function () {
-    var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
-    if (!l) l = /bot|crawl|spider|lighthouse/i.test(navigator.userAgent) || /^(sv|nb|nn|no|da)/i.test(navigator.language || "") ? "sv" : "en";
-    document.documentElement.lang = l;
     document.documentElement.classList.add("js");
+    var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
+    if (!l && !/bot|crawl|spider|lighthouse/i.test(navigator.userAgent) && !/^(sv|nb|nn|no|da)/i.test(navigator.language || "sv")) l = "en";
+    if (l === "en") location.replace("/en/game-modes" + location.search + location.hash);
   })();
 </script>
 <script src="config.js?v=3" defer></script>
-<script src="main.js?v=7" defer></script>
+<script src="main.js?v=8" defer></script>
 </head>
 <body>
 <a class="skip" href="#main"><span data-l="sv">Hoppa till innehållet</span><span data-l="en">Skip to content</span></a>
 
 <header class="nav" id="nav">
   <div class="nav-in">
-    <a class="brand" href="index.html" aria-label="O-Manager">
+    <a class="brand" href="/" aria-label="O-Manager">
       <img src="assets/img/logo.webp?v=4" width="36" height="36" alt="">
       <span>O-MANAGER</span>
     </a>
     <nav class="links" id="links" aria-label="Meny">
-      <a href="index.html#how"><span data-l="sv">Så funkar det</span><span data-l="en">How it works</span></a>
-      <a href="vagvalsspelet.html"><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice</span></a>
-      <a href="spellagen.html" aria-current="page"><span data-l="sv">Spellägen</span><span data-l="en">Game modes</span></a>
-      <a href="vinter.html"><span data-l="sv">Vinter &amp; natt</span><span data-l="en">Winter &amp; night</span></a>
-      <a href="index.html#run3d"><span data-l="sv">Spring i 3D</span><span data-l="en">Run in 3D</span></a>
-      <a href="index.html#contests"><span data-l="sv">Tävlingar</span><span data-l="en">Contests</span></a>
-      <a href="index.html#news"><span data-l="sv">Nyheter</span><span data-l="en">News</span></a>
-      <a href="index.html#faq"><span data-l="sv">FAQ</span><span data-l="en">FAQ</span></a>
+      <a href="/#how"><span data-l="sv">Så funkar det</span><span data-l="en">How it works</span></a>
+      <a href="/vagvalsspelet"><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice</span></a>
+      <a href="/spellagen" aria-current="page"><span data-l="sv">Spellägen</span><span data-l="en">Game modes</span></a>
+      <a href="/vinter"><span data-l="sv">Vinter &amp; natt</span><span data-l="en">Winter &amp; night</span></a>
+      <a href="/#run3d"><span data-l="sv">Orientera i 3D</span><span data-l="en">Orienteer in 3D</span></a>
+      <a href="/#contests"><span data-l="sv">Tävlingar</span><span data-l="en">Contests</span></a>
+      <a href="/#news"><span data-l="sv">Nyheter</span><span data-l="en">News</span></a>
+      <a href="/#faq"><span data-l="sv">FAQ</span><span data-l="en">FAQ</span></a>
     </nav>
     <div class="nav-end">
-      <button class="lang" id="lang" type="button" aria-label="Byt språk / Change language">
+      <a class="lang" id="lang" href="/en/game-modes" hreflang="en" aria-label="Byt språk / Change language">
         <span class="lang-opt" data-v="sv">SV</span><span class="lang-opt" data-v="en">EN</span>
-      </button>
-      <a class="btn btn-sm btn-orange" href="index.html#download"><span data-l="sv">Ladda ner</span><span data-l="en">Download</span></a>
+      </a>
+      <a class="btn btn-sm btn-orange" href="/#download"><span data-l="sv">Ladda ner</span><span data-l="en">Download</span></a>
       <button class="burger" id="burger" type="button" aria-label="Meny" aria-expanded="false" aria-controls="links"><i></i><i></i></button>
     </div>
   </div>
@@ -155,14 +161,14 @@
 
 <section class="block tint">
   <div class="wrap">
-    <p class="more reveal"><a class="btn btn-line" href="vagvalsspelet.html"><span data-l="sv">Vägvalsspelet</span><span data-l="en">The route choice game</span></a> <a class="btn btn-line" href="vinter.html"><span data-l="sv">Vinter och natt</span><span data-l="en">Winter and night</span></a> <a class="btn btn-line" href="index.html#run3d"><span data-l="sv">Spring själv i 3D</span><span data-l="en">Run it yourself in 3D</span></a></p>
+    <p class="more reveal"><a class="btn btn-line" href="/vagvalsspelet"><span data-l="sv">Vägvalsspelet</span><span data-l="en">The route choice game</span></a> <a class="btn btn-line" href="/vinter"><span data-l="sv">Vinter och natt</span><span data-l="en">Winter and night</span></a> <a class="btn btn-line" href="/#run3d"><span data-l="sv">Orientera själv i 3D</span><span data-l="en">Orienteer in 3D</span></a></p>
   </div>
 </section>
 
 <section class="cta">
   <div class="wrap">
     <h2><span data-l="sv">Testa själv</span><span data-l="en">Try it yourself</span></h2>
-    <p><a class="btn btn-orange btn-lg" href="index.html#download"><span data-l="sv">Ladda ner gratis</span><span data-l="en">Download for free</span></a></p>
+    <p><a class="btn btn-orange btn-lg" href="/#download"><span data-l="sv">Ladda ner gratis</span><span data-l="en">Download for free</span></a></p>
   </div>
 </section>
 
@@ -170,7 +176,7 @@
 
 <footer class="foot">
   <div class="wrap foot-in">
-    <a class="brand" href="index.html"><img src="assets/img/logo.webp?v=4" width="32" height="32" alt="" loading="lazy"><span>O-MANAGER</span></a>
+    <a class="brand" href="/"><img src="assets/img/logo.webp?v=4" width="32" height="32" alt="" loading="lazy"><span>O-MANAGER</span></a>
     <p><span data-l="sv">Ett orienteringsspel gjort med kärlek till sporten.</span><span data-l="en">An orienteering game made with love for the sport.</span></p>
     <p class="small"><span data-l="sv">Kontakt:</span><span data-l="en">Contact:</span> <a href="mailto:anders.skoglund.tranas@gmail.com">anders.skoglund.tranas@gmail.com</a></p>
     <p class="small">© <span id="year">2026</span> O-Manager</p>
