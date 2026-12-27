@@ -367,10 +367,13 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // Relays: where this team's runner is, so the other runners can run behind it or hang on to it (PackRunning)
     [Networked] public int relayLeg { get; set; }
     [Networked] public int relayControl { get; set; }
-    // How far along the leg the runner is, counted in common controls (the ones every team runs): 3.5 = half way from the
-    // third common control to the next. On a fork two short controls and one long one both count as one step, so the
-    // live standings are even again once the fork is done (2026-11-16)
-    [Networked] public float relayProgress { get; set; }
+    // The place on the leaderboard (LeaderboardManager.Standings, 2026-12-27; set by WriteStanding). standPlace: how far
+    // the runner has come, the relay leg * 1000 + the controls taken that every team runs. The controls on a fork do not
+    // count: nobody passes anybody there, the board is put right at the next control they all have. standSince: the
+    // race clock when the runner left that control, or -1 while it is still there (drawing or waiting to start), when
+    // its clock as it stands counts.
+    [Networked] public int standPlace { get; set; }
+    [Networked] public float standSince { get; set; }
     [Networked] public NetworkBool relayRunning { get; set; }
     [Networked] public NetworkBool relayMistake { get; set; }   // the runner is making a mistake right now, shown on the map of a TV production
     [Networked] public NetworkBool relayLost { get; set; }      // the runner is off the plan right now; relayMistake only once it is a real mistake
@@ -474,6 +477,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             && !agentMovement.WaitingForAllPlayersToDraw && !agentMovement.WaitingForAllPlayersToChooseRunner && !CompetitionFlow.ResultsShown;
         if (drawingNow != drawingNowValue) drawingNow = drawingNowValue;
         if (raceLeg != agentMovement.currentKontroll) raceLeg = agentMovement.currentKontroll;
+        WriteStanding(drawing);
         float raceClock = RelayClock.ToPublish;
         if (relayRaceClock != raceClock)
         {
@@ -496,7 +500,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         }
         relayLeg = relay != null ? relay.Leg : 0; // an individual competition is "leg 0" for the replay
         relayControl = agentMovement.currentKontroll;
-        relayProgress = Progress(relay != null ? relay.Route : null, relayControl - 1); // currentKontroll is the control it runs to
         ManualPathDrawer drawer = agentMovement.manualPathDrawer;
         relayRunning = agentMovement.canRunNextSegment && !agentMovement.hasFinished && !agentMovement.relayHold
             && !agentMovement.WaitingForAllPlayersToReachKontroll && !agentMovement.WaitingForAllPlayersToDraw
@@ -527,20 +530,49 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         return Time.unscaledTime - lostSinceReal >= 3f && (Time.time - lostSinceRace) * PackRunning.GameSecondsPerSecond >= 20f;
     }
 
-    // The point index in the team's route (0 = start) as common controls: the last common point passed plus the part of
-    // the way to the next common point, by the number of controls between them
-    public static float Progress(LegRoute route, int index)
+    public const int StandFinished = 1000000, StandDisqualified = 900000;
+
+    void WriteStanding(ManualPathDrawer drawing)
+    {
+        int place;
+        float since = -1f;
+        if (ActiveScene.Name == "Lobby") place = 0;
+        else if (raceFinished && raceDisqualified) place = StandDisqualified;
+        else if (raceFinished || agentMovement.hasFinished) place = StandFinished;   // ordered by the time at the finish
+        else
+        {
+            RelayRace relay = RelayRace.Active;
+            int passed = Mathf.Max(0, agentMovement.currentKontroll - 1);   // currentKontroll is the control it runs to
+            if (relay == null || relay.Leg < 0) place = passed;
+            // In from a leg: the same place as those already drawing the next one
+            else if (relay.Leg < relayTotals.Length && relayTotals[relay.Leg] > 0) place = (relay.Leg + 1) * 1000;
+            else place = relay.Leg * 1000 + CommonPassed(relay.Route, passed);
+
+            bool off = agentMovement.canRunNextSegment && !agentMovement.relayHold && drawing != null && !drawing.timeToDraw
+                && !agentMovement.WaitingForAllPlayersToReachKontroll && !agentMovement.WaitingForAllPlayersToDraw
+                && !agentMovement.WaitingForAllPlayersToChooseRunner;
+            if (off)
+            {
+                since = place == standPlace ? standSince : -1f;
+                if (since < 0f && clock != null) since = clock.hourCount * 3600 + clock.minuterCount * 60 + clock.sekundercount;
+            }
+        }
+        if (standPlace != place) standPlace = place;
+        if (standSince != since) standSince = since;
+    }
+
+    // The race clock that counts among those who have come equally far: when the runner left the last control, or the
+    // clock now
+    public float StandClock => standSince >= 0f ? standSince : hourCount * 3600 + minuterCount * 60 + secoundCount;
+
+    // How many of the controls that every team runs the runner has passed. index: the last point passed in the team's
+    // own route (0 = start)
+    public static int CommonPassed(LegRoute route, int index)
     {
         if (route == null || route.commonOrdinal.Count == 0) return index;
-        int count = route.commonOrdinal.Count;
-        if (index >= count - 1) return route.commonOrdinal[count - 1] >= 0 ? route.commonOrdinal[count - 1] : index;
-        int before = Mathf.Clamp(index, 0, count - 1);
-        while (before > 0 && route.commonOrdinal[before] < 0) before--;
-        int after = Mathf.Clamp(index, 0, count - 1) + (index > before ? 0 : 1);
-        while (after < count - 1 && route.commonOrdinal[after] < 0) after++;
-        float from = Mathf.Max(0, route.commonOrdinal[before]);
-        if (after <= before || route.commonOrdinal[after] < 0) return from;
-        return from + (index - before) / (float)(after - before);
+        for (int i = Mathf.Min(index, route.commonOrdinal.Count - 1); i >= 0; i--)
+            if (route.commonOrdinal[i] >= 0) return route.commonOrdinal[i];
+        return 0;
     }
 
     public override void Despawned(NetworkRunner runner, bool hasState)
@@ -1702,7 +1734,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         // RPC:n kan komma fram efter att banan har laddats ur (t.ex. när tävlingen avslutas i förtid)
         if (LeaderboardManager.Instance != null)
         {
-            LeaderboardManager.Instance.BuildLeaderboardUI();
+            LeaderboardManager.Instance.Refresh();
         }
     }
 
