@@ -2,10 +2,38 @@ using System;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 // A button that keeps its softly rounded corners (ButtonShape makes every other button a round pill)
 public class KeepShape : MonoBehaviour { }
+
+// The background of a choice in the course page's left panel: orange when chosen, else nothing until the mouse is over
+// it, then a light grey (2026-12-27, Anders)
+public class HoverFill : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+{
+    static readonly Color None = new Color(1f, 1f, 1f, 0.001f), Over = new Color(0.12f, 0.24f, 0.17f, 0.13f);
+    bool chosen, over;
+    Image image;
+
+    public static void Paint(Button button, bool chosen)
+    {
+        HoverFill fill = button.GetComponent<HoverFill>();
+        if (fill == null)
+        {
+            fill = button.gameObject.AddComponent<HoverFill>();
+            fill.image = button.GetComponent<Image>();
+        }
+        fill.chosen = chosen;
+        fill.Show();
+    }
+
+    public void OnPointerEnter(PointerEventData eventData) { over = true; Show(); }
+    public void OnPointerExit(PointerEventData eventData) { over = false; Show(); }
+    void OnDisable() { over = false; if (image != null) Show(); }
+
+    void Show() => image.color = chosen ? CourseUI.Accent : over ? Over : None;
+}
 
 // The list of maps under the course page's map filter: every map that has courses, with its picture and how many,
 // and a search for its name. One click chooses a map and closes the list.

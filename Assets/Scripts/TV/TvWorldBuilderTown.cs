@@ -3299,15 +3299,27 @@ public partial class TvWorldBuilder
             float to = Math.Max(from + 2.5f, y + (Old ? 5.9f : 6.8f));
             if (!float.IsNaN(eaves) && eaves > from + 2.5f) to = Math.Min(eaves, from + 20f);
             float yaw = (float)Math.Atan2(-tp.uz, tp.ux), width = tp.half * 2f + 0.8f;
-            HouseOutline house = PassageHouse(tp, mx, mz, (s1 - s0) / 2f);
-            if (house != null && house.top > from + 1.5f)
+            HouseOutline house = PassageHouse(tp, mx, mz, (s1 - s0) / 2f, from + Storey);
+            if (house != null)
             {
                 // (as the houses: in the detail build too, which takes their place near the runner)
-                PassageFronts(townMesh, tp, house, s0, s1, from);
-                if (!input.chunkDetail) PassageFronts(townFarMesh, tp, house, s0, s1, from);
+                // A house that stands down by the passage's floor may end below what is over the passage: that part then
+                // goes up to the eaves round it (2026-12-27, Anders on the ML test map at 3035,1647: a blank block one
+                // could put one's head into, "roligt om du kan ha fönster och dörrar så blir det ett riktigt hus")
+                float top = house.top > from + Storey ? house.top : Math.Max(to, from + 2.9f);
+                PassageFronts(townMesh, tp, house, s0, s1, from, top);
+                if (!input.chunkDetail) PassageFronts(townFarMesh, tp, house, s0, s1, from, top);
                 continue;
             }
             if (input.chunkDetail) continue;
+            {
+                (float x, float z) Corner(float t, float left) => (tp.ax + tp.ux * t - tp.uz * left, tp.az + tp.uz * t + tp.ux * left);
+                var c0 = Corner(s0, width / 2f); var c1 = Corner(s0, -width / 2f); var c2 = Corner(s1, -width / 2f); var c3 = Corner(s1, width / 2f);
+                world.AddBlock(c0.x, c0.z, c1.x, c1.z, FrontHalf, from, from, to, to);
+                world.AddBlock(c1.x, c1.z, c2.x, c2.z, FrontHalf, from, from, to, to);
+                world.AddBlock(c2.x, c2.z, c3.x, c3.z, FrontHalf, from, from, to, to);
+                world.AddBlock(c3.x, c3.z, c0.x, c0.z, FrontHalf, from, from, to, to);
+            }
             // With the bridges: the houses near the runner are swapped for the detail build's, which has no arches
             townBuiltMesh.Add(Box(s1 - s0 + 0.04f, to - from, width, wall), mx, from, mz, 1f, 1f, 1f, yaw);
             townFarMesh.Add(Box(s1 - s0 + 0.04f, to - from, width, wall), mx, from, mz, 1f, 1f, 1f, yaw);
@@ -3317,8 +3329,9 @@ public partial class TvWorldBuilder
     }
 
     // The house a passage goes through: of the houses with a wall along it, the one with the most of it (the higher of two
-    // alike). mx, mz: the middle of the passage under the house, reach: half its length there
-    HouseOutline PassageHouse(TunnelPlan p, float mx, float mz, float reach)
+    // alike). mx, mz: the middle of the passage under the house, reach: half its length there. Those that reach over the
+    // height above come first: which houses a piece sees differs with where the race's pieces lie
+    HouseOutline PassageHouse(TunnelPlan p, float mx, float mz, float reach, float above)
     {
         if (blockOutlines == null) return null;
         HouseOutline best = null;
@@ -3335,20 +3348,28 @@ public partial class TvWorldBuilder
                 along += Math.Max(0f, Math.Min(reach, Math.Max(a, b)) - Math.Max(-reach, Math.Min(a, b)));
             }
             // (a flat roof goes on over the passage as it is; a sloping one ends at its own gable)
+            if (along > 1f && o.top > above) along += 1000f;
             along += o.top * 0.05f + (o.flat ? 0.5f : 0f);
             if (along > most) { most = along; best = o; }
         }
         return best;
     }
 
+    // Half the thickness of the walls over a passage to a runner: as far from their face as from a house's own (its walls
+    // keep 0.15 m besides the runner's reach, RunWorld.TakeWalls), so the eyes never come through them
+    const float FrontHalf = 0.18f;
+    // The least height of the house over a passage: room for a door
+    const float Storey = 2.7f;
+
     // The part of a house over a passage: its own wall, windows and cornice on over it at the same storeys, a ceiling under
     // and a flat roof on top (2026-12-23; a blank block before)
-    void PassageFronts(TvMesh m, TunnelPlan p, HouseOutline o, float s0, float s1, float from)
+    void PassageFronts(TvMesh m, TunnelPlan p, HouseOutline o, float s0, float s1, float from, float top)
     {
         var look = WallLook(o);
         var win = WindowLook(o);
         int own = OwnNumber(o);
-        float edge = p.half + 0.36f, first = o.baseY + o.plinth + GroundFloor(o), upper = UpperFloor(o), top = o.top;
+        float edge = p.half + 0.36f, first = o.baseY + o.plinth + GroundFloor(o), upper = UpperFloor(o);
+        bool raised = top != o.top;
         (float x, float z) At(float t, float left) => (p.ax + p.ux * t - p.uz * left, p.az + p.uz * t + p.ux * left);
         // The storey the wall starts on: the first whose floor is over the passage's roof
         int storey = 1;
@@ -3370,19 +3391,28 @@ public partial class TvWorldBuilder
                     foot = Math.Min(foot, Math.Max(p.RoofAt(t), StreetTop(p, q.x, q.z) - 0.15f));
                 }
             var w = new Wall { sg = new HouseSeg { ax = a.x, az = a.z, bx = b.x, bz = b.z }, ux = ux, uz = uz, nx = uz, nz = -ux, len = len };
-            if (m == townFarMesh) world.AddBlock(a.x, a.z, b.x, b.z, 0.05f, foot, foot, top, top);
-            if (sill > foot + 0.01f) PlainPanel(m, w, 0f, len, foot, sill, look.color, look.tile, own);
-            int count = Math.Max(1, (int)((len - 0.4f) / 2.4f));
-            if (top - sill > 1.5f)
-                Panel(m, w, 0f, len, sill, top, 0f, look.color, TvTownAtlas.Panel(look.tile, win.style, win.frame, own), TvTownAtlas.Measure(len / count, upper), 0f, count, storey, o.floors);
-            else if (top > sill + 0.01f) PlainPanel(m, w, 0f, len, sill, top, look.color, look.tile, own);
-            if (m != townFarMesh) Cornice(m, o, w, 1);
+            if (m == townFarMesh) world.AddBlock(a.x, a.z, b.x, b.z, FrontHalf, foot, foot, top, top);
+            int count = Math.Max(1, (int)((len - 0.4f) / 2.4f)), low = storey, high = o.floors;
+            float start = sill, each = upper;
+            // Storeys of its own, from the street up, where the house's begin at another height than the street over the passage
+            if (raised || t > 1f && t < p.len - 1f && sill - foot < 2.9f && top - foot > 2.6f)
+            {
+                int n = Math.Max(1, (int)Math.Round((top - foot) / 3f));
+                each = (top - foot) / n;
+                // (the street floor high enough for a door)
+                start = foot + Math.Max(each, Storey);
+                if (n > 1) each = (top - start) / (n - 1);
+                if (n == 1 || each < 1.9f) { start = top; n = 1; }
+                low = 1; high = Math.Max(2, n);
+            }
+            if (start > foot + 0.01f) PassageStreetFloor(m, o, p, w, foot, start, count, t, end, look, win, own);
+            if (top - start > 1.5f)
+                Panel(m, w, 0f, len, start, top, 0f, look.color, TvTownAtlas.Panel(look.tile, win.style, win.frame, own), TvTownAtlas.Measure(len / count, each), 0f, count, low, high);
+            else if (top > start + 0.01f) PlainPanel(m, w, 0f, len, start, top, look.color, look.tile, own);
+            if (m != townFarMesh && !raised) Cornice(m, o, w, 1);
             // The side over the lower house beside it
             var c = At(end == 0 ? s1 : s0, end == 0 ? -edge : edge);
-            if (m == townFarMesh) world.AddBlock(b.x, b.z, c.x, c.z, 0.05f, from, from, top, top);
-            PaintOn(look.tile);
-            WallQuad(m, b.x, b.z, c.x, c.z, end == 0 ? p.uz : -p.uz, end == 0 ? -p.ux : p.ux, from, top, look.color.Shade(0.95f));
-            PaintOff();
+            PassageSide(m, o, b.x, b.z, c.x, c.z, from, top, look, win, own);
         }
         var q0 = At(s0, edge); var q1 = At(s1, edge); var q2 = At(s1, -edge); var q3 = At(s0, -edge);
         PaintOn(TvTownAtlas.Plaster);
@@ -3392,6 +3422,97 @@ public partial class TvWorldBuilder
         PaintOn(TvTownAtlas.Concrete);
         Face(m, q0.x, top, q0.z, q1.x, top, q1.z, q2.x, top, q2.z, q3.x, top, q3.z, 0f, 1f, 0f, TvColor.Hex("#6a6c6e"));
         PaintOff();
+    }
+
+    // The long side of the house over a passage: blank where another house stands right against it, else a front with a
+    // door and windows too (2026-12-27, Anders)
+    void PassageSide(TvMesh m, HouseOutline o, float ax, float az, float bx, float bz, float from, float top, (int tile, TvColor color) look, (int style, int frame) win, int own)
+    {
+        float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz), ux = dx / len, uz = dz / len, nx = uz, nz = -ux;
+        var w = new Wall { sg = new HouseSeg { ax = ax, az = az, bx = bx, bz = bz }, ux = ux, uz = uz, nx = nx, nz = nz, len = len };
+        TvMapHouses mapHouses = MapHouses();
+        int count = Math.Max(1, (int)((len - 0.4f) / 2.8f)), open = 0;
+        float step = len / count, floor = from, foot = from;
+        var free = new bool[count];
+        var ground = new float[count];
+        for (int k = 0; k < count; k++)
+        {
+            bool clear = mapHouses != null && step > 1.5f;
+            float hi = float.MinValue, lo = float.MaxValue;
+            for (int q = 0; q <= 2 && clear; q++)
+            {
+                float u = step * (k + 0.1f + 0.4f * q);
+                // (a strip of the house under a metre and a half wide beside the passage is built as nothing of its own)
+                foreach (float d in new[] { 1.4f, 2.2f })
+                    if (mapHouses.Label(input.centerE + ax + ux * u + nx * d, input.centerN + az + uz * u + nz * d, 0f) >= 0) { clear = false; break; }
+                float h = DeckAt(ax + ux * u + nx * 1.4f, az + uz * u + nz * 1.4f);
+                hi = Math.Max(hi, h); lo = Math.Min(lo, h);
+            }
+            if (!clear) continue;
+            free[k] = true;
+            open++;
+            ground[k] = hi;
+            floor = Math.Max(floor, hi);
+            foot = Math.Min(foot, Math.Max(lo - 0.15f, from - 3f));
+        }
+        if (m == townFarMesh) world.AddBlock(ax, az, bx, bz, FrontHalf, foot, foot, top, top);
+        TvColor color = look.color.Shade(0.95f);
+        if (open == 0 || top - floor < 2f) { PlainPanel(m, w, 0f, len, foot, top, color, look.tile, own); return; }
+        int n = Math.Max(1, (int)Math.Round((top - floor) / 3f)), door = -1;
+        float each = (top - floor) / n, first = floor + each;
+        // (a door only where the street lies at the wall's foot)
+        int pick = (int)(TvRandom.Hash((int)(ax + ox) + 3, (int)(az + oz)) * open);
+        for (int k = 0; k < count; k++)
+            if (free[k] && pick-- == 0 && ground[k] > from - 0.6f && first - ground[k] > 2.4f) door = k;
+        for (int k = 0; k < count; k++)
+        {
+            float u0 = step * k, u1 = step * (k + 1);
+            if (!free[k]) { PlainPanel(m, w, u0, u1, foot, top, color, look.tile, own); continue; }
+            if (k == door)
+            {
+                PlainPanel(m, w, u0, u1, foot, first, color, look.tile, own);
+                Door(m, o, w, (u0 + u1) / 2f, ground[k] + 0.04f, step, m == townFarMesh ? 0 : 1, true, look.tile, win.frame, own);
+            }
+            else
+            {
+                if (floor > foot + 0.01f) PlainPanel(m, w, u0, u1, foot, floor, color, look.tile, own);
+                Panel(m, w, u0, u1, floor, first, 0f, color, TvTownAtlas.Panel(look.tile, win.style, win.frame, own), TvTownAtlas.Measure(step, each), k, k + 1, 0f, 1f);
+            }
+            if (n > 1) Panel(m, w, u0, u1, first, top, 0f, color, TvTownAtlas.Panel(look.tile, win.style, win.frame, own), TvTownAtlas.Measure(step, each), k, k + 1, 1f, n);
+        }
+    }
+
+    // The street floor of the wall over a passage where the house stands on the street over it: a door, windows beside it
+    // and the wall's painted foot, as on the house's own fronts. t, end: which of the passage's ends
+    void PassageStreetFloor(TvMesh m, HouseOutline o, TunnelPlan p, in Wall w, float foot, float to, int count, float t, int end, (int tile, TvColor color) look, (int style, int frame) win, int own)
+    {
+        // The street outside at u along the wall
+        float ax = w.sg.ax, az = w.sg.az, ux = w.ux, uz = w.uz, nx = w.nx, nz = w.nz;
+        float Street(float u) => StreetTop(p, ax + ux * u + nx * 0.4f, az + uz * u + nz * 0.4f);
+        float len = w.len, step = len / count, lowest = Math.Min(Street(0.3f), Math.Min(Street(len / 2f), Street(len - 0.3f)));
+        // (over the mouth of the passage itself, or too low for a storey: plain wall)
+        if (t <= 1f || t >= p.len - 1f || to - lowest < 2.5f) { PlainPanel(m, w, 0f, len, foot, to, look.color, look.tile, own); return; }
+        int door = count > 1 ? (int)(TvRandom.Hash((int)(ax + ox), (int)(az + oz)) * count) : 0;
+        float sill = Street(step * (door + 0.5f)) + 0.04f;
+        if (to - sill < 2.35f || step < 1.5f) door = -1;
+        for (int k = 0; k < count; k++)
+        {
+            float u0 = step * k, u1 = step * (k + 1), ground = Math.Max(foot, Math.Max(Street(u0 + 0.2f), Street(u1 - 0.2f)));
+            if (k != door && to - ground > 2.1f)
+            {
+                PlainPanel(m, w, u0, u1, foot, ground, look.color, look.tile, own);
+                Panel(m, w, u0, u1, ground, to, 0f, look.color, TvTownAtlas.Panel(look.tile, win.style, win.frame, own), TvTownAtlas.Measure(step, to - ground), k, k + 1, 0f, 1f);
+                continue;
+            }
+            PlainPanel(m, w, u0, u1, foot, to, look.color, look.tile, own);
+            if (k == door) Door(m, o, w, (u0 + u1) / 2f, sill, step, m == townFarMesh ? 0 : 1, true, look.tile, win.frame, own);
+        }
+        if (Old && look.tile == TvTownAtlas.Plaster && m != townFarMesh)
+        {
+            PaintOn(TvTownAtlas.Plaster);
+            WallQuad(m, ax, az, w.sg.bx, w.sg.bz, nx, nz, foot, lowest + 0.72f, o.colour.foot, 0.012f);
+            PaintOff();
+        }
     }
 
     // A sloping roof over that part, tiled as its house's own, from both fronts up to a ridge across the passage

@@ -144,7 +144,7 @@ public class MapSelectUI : MonoBehaviour
         }
     }
 
-    // The panel on the left: whose courses, on which map, what terrain and what kind of race
+    // The panel on the left: whose courses, what terrain, what kind of race and on which map
     void BuildSide()
     {
         Image side = CourseUI.Panel("Filters", mapSelectPanel.transform, CourseUI.Hex("ECE3C9"));
@@ -162,6 +162,11 @@ public class MapSelectUI : MonoBehaviour
         AddTab(rect, Filter.Mine, "My courses", ref y);
         AddTab(rect, Filter.Community, "Community", ref y);
         y -= 18f;
+
+        SideHeading(rect, "TERRAIN", ref y);
+        Segments(rect, ref y, new[] { "All", "Forest", "Sprint" }, () => terrain, i => terrain = i);
+        SideHeading(rect, "RACE", ref y);
+        Segments(rect, ref y, new[] { "All", "Individual", "Relay" }, () => race, i => race = i);
 
         SideHeading(rect, "MAP", ref y);
         Button map = Shaped("Map", rect, "All maps", 23, 14f, OpenMaps);
@@ -187,11 +192,6 @@ public class MapSelectUI : MonoBehaviour
         }
         HoverTip.Add(map, "List only the courses on one map.");
         y -= 62f + 24f;
-
-        SideHeading(rect, "TERRAIN", ref y);
-        Segments(rect, ref y, new[] { "All", "Forest", "Sprint" }, () => terrain, i => terrain = i);
-        SideHeading(rect, "RACE", ref y);
-        Segments(rect, ref y, new[] { "All", "Individual", "Relay" }, () => race, i => race = i);
 
         Button clear = CourseUI.Button("Clear filters", rect, "Clear filters", CourseUI.ButtonKind.Light, ClearFilters, 22);
         clear.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.001f);
@@ -222,8 +222,6 @@ public class MapSelectUI : MonoBehaviour
         image.pixelsPerUnitMultiplier = 32f / radius;
         return button;
     }
-
-    static readonly Color Clear = new Color(1f, 1f, 1f, 0.001f);
 
     void AddTab(Transform parent, Filter which, string label, ref float y)
     {
@@ -267,7 +265,7 @@ public class MapSelectUI : MonoBehaviour
             paintFilters.Add(() =>
             {
                 bool on = chosen() == index;
-                button.GetComponent<Image>().color = on ? CourseUI.Accent : Clear;
+                HoverFill.Paint(button, on);
                 text.color = on ? Color.white : CourseUI.Ink;
             });
         }
@@ -289,7 +287,7 @@ public class MapSelectUI : MonoBehaviour
         foreach (var pair in tabs)
         {
             bool on = pair.Key == filter;
-            pair.Value.GetComponent<Image>().color = on ? CourseUI.Accent : Clear;
+            HoverFill.Paint(pair.Value, on);
             pair.Value.GetComponentInChildren<TextMeshProUGUI>().color = on ? Color.white : CourseUI.Ink;
             tabCounts[pair.Key].color = on ? Color.white : CourseUI.InkMuted;
         }
@@ -337,6 +335,8 @@ public class MapSelectUI : MonoBehaviour
             : listScroll != null ? (RectTransform)listScroll.transform : mapListParent.parent as RectTransform;
         if (view == null) return;
         Rect seen = WorldRect(view);
+        // A row more each frame, until the cards reach a screen and a half below what is seen
+        if (made < waiting.Count && WorldRect((RectTransform)mapListParent).yMin > seen.yMin - seen.height * 1.5f) MakeCards(3);
         // Half a screen more above and below, so the pictures are there when they scroll in
         seen.yMin -= seen.height * 0.5f;
         seen.yMax += seen.height * 0.5f;
@@ -362,22 +362,37 @@ public class MapSelectUI : MonoBehaviour
     void PopulateMapList()
     {
         foreach (Transform child in mapListParent)
-            Destroy(child.gameObject);
-        pictures.Clear();
-
-        mine = CourseLibrary.Mine();
-        List<(CourseData course, string tag)> list = Listed(filter, true);
-        foreach (var entry in list)
         {
-            AddCard(entry.course, entry.tag);
+            child.gameObject.SetActive(false);     // (gone from the grid now, not first at the end of the frame)
+            Destroy(child.gameObject);
         }
+        pictures.Clear();
+        if (listScroll == null) listScroll = mapListParent.GetComponentInParent<ScrollRect>(true);
+
+        List<(CourseData course, string tag)> list = Listed(filter, true);
+        // The first cards at once, the rest a few at a time while the player scrolls (2026-12-27, Anders: a click on a
+        // filter took long with many courses, as every card was made)
+        waiting = list;
+        made = 0;
+        MakeCards(FirstCards);
+        if (listScroll != null) listScroll.verticalNormalizedPosition = 1f;
         foreach (var pair in tabCounts) pair.Value.text = (pair.Key == filter ? list.Count : Listed(pair.Key, true).Count).ToString();
         countText.text = list.Count == 1 ? "1 course" : list.Count + " courses";
         PaintFilters();
         UpdateStatus(list.Count);
     }
 
-    // This player's own courses, read from their files once each time the list is filled
+    const int FirstCards = 9;
+    List<(CourseData course, string tag)> waiting = new List<(CourseData, string)>();
+    int made;           // how many of them have a card
+
+    void MakeCards(int count)
+    {
+        for (; count > 0 && made < waiting.Count; count--, made++)
+            AddCard(waiting[made].course, waiting[made].tag);
+    }
+
+    // This player's own courses, read from their files when the page opens and when the community's have come
     List<CourseData> mine = new List<CourseData>();
 
     // The courses of one of the lists that the search and the filters let through (onMap: also the chosen map)
@@ -563,6 +578,7 @@ public class MapSelectUI : MonoBehaviour
         lastFetch = Time.unscaledTime;
         if (this != null && mapSelectPanel.activeSelf)
         {
+            mine = CourseLibrary.Mine();
             PopulateMapList();
         }
     }
@@ -572,6 +588,7 @@ public class MapSelectUI : MonoBehaviour
         mapSelectPanel.SetActive(true);
         // (a map that is no longer on this computer is no filter)
         if (mapId != null && !MapDefinition.Exists(mapId)) mapId = null;
+        mine = CourseLibrary.Mine();
         PopulateMapList();
         FetchCommunity(false);
     }
