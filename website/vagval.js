@@ -49,7 +49,6 @@
       : (l === "sv" ? "Inte riktigt. Du tappade " + mine[2] + " sekunder." : "Not quite. You lost " + mine[2] + " seconds.");
   }
   $("quizNext").addEventListener("click", function () { at = (at + 1) % LEGS.length; picked = null; img.src = src(false); draw(); });
-  $("lang").addEventListener("click", function () { setTimeout(draw, 0); });
   document.addEventListener("keydown", function (e) {
     if (picked !== null || document.querySelector("dialog[open]")) return;
     var r = $("quiz").getBoundingClientRect();
@@ -154,5 +153,4 @@
       else if (!on) running = false;
     }).observe(cv);
   }
-  $("lang").addEventListener("click", function () { setTimeout(paint, 0); });
 })();

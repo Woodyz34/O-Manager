@@ -6,23 +6,10 @@
   var $ = function (id) { return document.getElementById(id); };
   var lang = function () { return doc.lang === "en" ? "en" : "sv"; };
 
-  /* ---------- Language toggle ---------- */
-  // Picture descriptions (for screen readers) follow the language: Swedish in the page, English in data-alt-en
-  function alts() {
-    Array.prototype.forEach.call(document.querySelectorAll("img[data-alt-en]"), function (im) {
-      if (!im.hasAttribute("data-alt-sv")) im.setAttribute("data-alt-sv", im.alt);
-      im.alt = im.getAttribute(lang() === "en" ? "data-alt-en" : "data-alt-sv");
-    });
-  }
-  alts();
+  /* ---------- Language: each has its own address (Docs/website_english.py makes the English pages) ---------- */
   $("lang").addEventListener("click", function () {
-    var next = lang() === "sv" ? "en" : "sv";
-    doc.lang = next;
-    try { localStorage.setItem("om-lang", next); } catch (e) {}
-    alts();
-    renderNews();
-    renderDownload();
-    requestAnimationFrame(layoutCourse);
+    try { localStorage.setItem("om-lang", lang() === "sv" ? "en" : "sv"); } catch (e) {}
+    this.href = this.getAttribute("href").split("#")[0] + location.hash;
   });
 
   /* ---------- Nav: solid after scrolling, mobile menu ---------- */
@@ -286,7 +273,7 @@
     $("newsMore").hidden = newsAll || news.length <= NEWS_FIRST;
   }
   if ($("newsList")) $("newsMore").addEventListener("click", function () { newsAll = true; renderNews(); });
-  if ($("newsList")) fetch("news.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
+  if ($("newsList")) fetch("/news.json", { cache: "no-cache" }).then(function (r) { return r.json(); }).then(function (j) {
     // Newest date first; same date keeps the order in the file
     news = j.map(function (n, i) { return [n, i]; }).sort(function (a, b) { return a[0].date < b[0].date ? 1 : a[0].date > b[0].date ? -1 : a[1] - b[1]; }).map(function (x) { return x[0]; });
     renderNews();
@@ -395,7 +382,7 @@
     Array.prototype.slice.call(track.children).forEach(function (f) {
       var c = f.cloneNode(true);
       c.setAttribute("aria-hidden", "true");
-      var im = c.querySelector("img"); im.removeAttribute("tabindex"); im.removeAttribute("role"); im.alt = ""; im.removeAttribute("data-alt-en");
+      var im = c.querySelector("img"); im.removeAttribute("tabindex"); im.removeAttribute("role"); im.alt = "";
       c.addEventListener("click", function () { f.click(); });
       track.appendChild(c);
     });

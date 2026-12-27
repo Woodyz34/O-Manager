@@ -2,7 +2,10 @@
 
 En vanlig statisk hemsida. Inget att bygga, inga paket. Startsidan är `index.html`, flikarna är `vagvalsspelet.html`
 (med `vagval.js`), `spellagen.html` och `vinter.html`. Sidhuvud och sidfot finns i alla fyra, så ändra på alla ställen.
-Sidan finns på svenska och engelska (knappen SV/EN uppe till höger).
+Sidan finns på svenska och engelska (knappen SV/EN uppe till höger). Alla texter skrivs på båda språken i de svenska
+filerna. De engelska sidorna i `en/` görs av ett skript, så att Google hittar dem på egna adresser (`/en/`). **Kör
+`python Docs/website_english.py` efter varje ändring i en `.html`-fil** och ändra aldrig i `en/` för hand. Skriptet har
+också de engelska titlarna och beskrivningarna, och gör om `sitemap.xml`.
 
 ## Lägga till en nyhet
 Öppna `news.json` och lägg en ny rad **överst**:
@@ -59,4 +62,4 @@ samma namn och kör `ONLY=namn python Docs/website_assets.py <mappen>`, där `na
 i bakgrunden.
 
 Webbläsare sparar bilderna i 7 dagar. Byter du en bild men behåller filnamnet, öka siffran i `?v=4`
-efter bildadresserna i alla fyra sidorna (sök och ersätt `?v=4` med `?v=5`), annars ser besökare den gamla bilden.
+efter bildadresserna i alla fyra sidorna (sök och ersätt `?v=4` med `?v=5`, och kör sedan `website_english.py`), annars ser besökare den gamla bilden.
