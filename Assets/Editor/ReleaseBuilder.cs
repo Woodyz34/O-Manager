@@ -68,7 +68,7 @@ public class ReleaseBuilder : EditorWindow
         window.buildWindows = EditorPrefs.GetBool(WindowsKey, true);
         window.buildMac = EditorPrefs.GetBool(MacKey, true);
         window.buildLinux = EditorPrefs.GetBool(LinuxKey, true);
-        window.version = NextVersion(PlayerSettings.bundleVersion);
+        window.version = NextVersion(LastVersion());
         window.notes = EditorPrefs.GetString(NotesKey, "");
         window.Show();
     }
@@ -76,13 +76,14 @@ public class ReleaseBuilder : EditorWindow
     void OnGUI()
     {
         EditorGUILayout.Space(6);
-        EditorGUILayout.LabelField("Version now", PlayerSettings.bundleVersion);
+        string last = LastVersion();
+        EditorGUILayout.LabelField("Version now", last);
         version = EditorGUILayout.TextField("New version", version);
         EditorGUILayout.HelpBox("Use numbers like 1.0.4. It must be higher than the last release, or the games will not update.", MessageType.None);
         string typed = (version ?? "").Trim().TrimStart('v', 'V', '.', ' ');
-        if (typed.Length > 0 && !GameUpdater.IsNewer(typed, PlayerSettings.bundleVersion))
+        if (typed.Length > 0 && !GameUpdater.IsNewer(typed, last))
         {
-            EditorGUILayout.HelpBox("This is not higher than the version now (" + PlayerSettings.bundleVersion + "). The built game would say " +
+            EditorGUILayout.HelpBox("This is not higher than the version now (" + last + "). The built game would say " +
                                     typed + ", so if you publish it under a higher release number, every player's game downloads it, " +
                                     "still sees an old version, and ends up with \"The update did not finish\". Use a higher number.",
                                     MessageType.Warning);
@@ -157,6 +158,19 @@ public class ReleaseBuilder : EditorWindow
     }
 
     // 1.0 -> 1.0.1, 1.0.3 -> 1.0.4
+    // The version last built. The number in the project settings goes back to an old one when the settings were not
+    // committed before a change of branch (2026-12-27: 2.5.1 was suggested after 2.6.0), but the notes files stay.
+    static string LastVersion()
+    {
+        string last = PlayerSettings.bundleVersion;
+        foreach (string file in NotesFiles())
+            if (GameUpdater.IsNewer(VersionOfNotes(file), last)) last = VersionOfNotes(file);
+        return last;
+    }
+
+    static string[] NotesFiles() => Directory.Exists(ReleaseDir) ? Directory.GetFiles(ReleaseDir, "notes-*.txt") : new string[0];
+    static string VersionOfNotes(string file) => Path.GetFileNameWithoutExtension(file).Substring("notes-".Length);
+
     static string NextVersion(string current)
     {
         List<int> parts = (current ?? "1.0").Split('.').Select(p => int.TryParse(p.Trim(), out int n) ? n : 0).ToList();
@@ -380,6 +394,7 @@ public class ReleaseBuilder : EditorWindow
 
     static void BuildWindows(string version, List<string> made, List<string> problems, List<string> times, Stopwatch clock)
     {
+        IndexLastWindowsGame(version);
         bool built = BuildGame(BuildTarget.StandaloneWindows64, BuildDir, PlayerSettings.productName + ".exe", "Windows", problems);
         times.Add("Windows game: " + Took(clock));
         if (!built) return;
@@ -434,7 +449,9 @@ public class ReleaseBuilder : EditorWindow
             return;
         }
         made.Add(GameUpdater.SetupAssetName + " (" + SizeText(SetupPath) + ")");
-        StartPacking("Windows patch", null, null, () => MakePatch(BuildDir, Path.Combine(BuildDir, PlayerSettings.productName + "_Data"), GameUpdater.SetupAssetName, SetupPath, version));
+        // The name is read here: Unity refuses it in the background, and then there was no patch (2.6.0 and 2.7.0)
+        string data = Path.Combine(BuildDir, PlayerSettings.productName + "_Data");
+        StartPacking("Windows patch", null, null, () => MakePatch(BuildDir, data, GameUpdater.SetupAssetName, SetupPath, version));
         UnityEngine.Debug.Log("Release: " + SetupPath + " (" + SizeText(SetupPath) + ")");
     }
 
@@ -513,6 +530,31 @@ public class ReleaseBuilder : EditorWindow
         catch (Exception e)
         {
             lock (patches) patchTrouble.Add("No patch for " + asset + " (players download the whole game): " + e.Message);
+        }
+    }
+
+    // 2.6.0 and 2.7.0 left no index of the Windows game. The last version's game still lies in Builds/Windows until the
+    // next one is built, so its index can be made just before that, and its players get the small update after all.
+    static void IndexLastWindowsGame(string version)
+    {
+        try
+        {
+            string data = Path.Combine(BuildDir, PlayerSettings.productName + "_Data");
+            string made = Path.Combine(data, "globalgamemanagers");
+            if (!File.Exists(made)) return;
+            // The notes are written when a release is ready: the first ones after the game was made are its own
+            string notes = NotesFiles().Where(f => File.GetLastWriteTimeUtc(f) >= File.GetLastWriteTimeUtc(made))
+                                       .OrderBy(File.GetLastWriteTimeUtc).FirstOrDefault();
+            if (notes == null || !GameUpdater.IsNewer(version, VersionOfNotes(notes))) return;
+            string index = Path.Combine(HistoryDir, Path.GetFileNameWithoutExtension(GameUpdater.SetupAssetName) + "_" + VersionOfNotes(notes) + ".index");
+            if (File.Exists(index)) return;
+            EditorUtility.DisplayProgressBar("Build release", "Looking through the last Windows game, for the small update…", 0.1f);
+            Directory.CreateDirectory(HistoryDir);
+            GamePatch.WriteIndex(BuildDir, data, VersionOfNotes(notes), index);
+        }
+        catch (Exception e)
+        {
+            UnityEngine.Debug.LogWarning("Build release: no index of the last Windows game: " + e.Message);
         }
     }
 
