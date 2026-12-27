@@ -1518,6 +1518,7 @@ public partial class TvWorldBuilder
             }
             if (parts.Count == 1 && parts[0] == lines[i].xz) continue;
             var kind = lines[i].kind;
+            WallsOnRoofs(kind, lines[i].xz);
             // (a cliff's tags still say which side of what is left of it is the low one)
             bool tagged = tagSides.TryGetValue(lines[i].xz, out int low);
             lines.RemoveAt(i);
@@ -1529,6 +1530,63 @@ public partial class TvWorldBuilder
             }
         }
         points.RemoveAll(q => InTunnel(q.x, q.z, 0.8f) != null);
+    }
+
+    // A high wall across the ground on top of a tunnel (2026-12-27, Anders on the ML test map at 3032,1642: "here you can
+    // still run from one level to another"): it was cut away with the rest of the map's lines inside the tunnel, on the
+    // roof as well as in the passage, so there was a gap in the terrace's wall as wide as the tunnel and the runner went
+    // through it from the terrace onto the canopy. Now that part of the wall stands on the tunnel's roof, with its foot
+    // over the heads of those in the tunnel. Not on a bridge (a wall there stands down under it), nor under a house.
+    List<(float[] xz, TunnelPlan plan)> roofWalls;
+
+    void WallsOnRoofs(WorldLineKind kind, float[] xz)
+    {
+        if (kind != WorldLineKind.HighWall || input.town == null || input.chunkDetail) return;
+        foreach (TunnelPlan p in tunnelPlans)
+            if (!p.viaduct && !p.viaductBridge && !p.sunk && !p.hallGap && p.hall < 0 && p.deck == null)
+                (roofWalls ??= new List<(float[], TunnelPlan)>()).Add((xz, p));
+    }
+
+    void RoofWalls()
+    {
+        if (roofWalls == null) return;
+        TvMapHouses mapHouses = MapHouses();
+        const float Step = 0.4f;
+        foreach (var (c, p) in roofWalls)
+        {
+            // The ground on top there, and whether the wall is over the tunnel (not in front of its mouths)
+            bool Over(float x, float z, float pad)
+            {
+                float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o);
+                return t > (p.joinA ? 0f : 0.3f) - pad && t < p.len - (p.joinB ? 0f : 0.3f) + pad && Math.Abs(o) < p.half + 0.3f + pad;
+            }
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                float ax = c[q], az = c[q + 1], dx = c[q + 2] - ax, dz = c[q + 3] - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
+                if (len < 0.05f) continue;
+                dx /= len; dz /= len;
+                int parts = Math.Max(1, (int)Math.Ceiling(len / Step));
+                float pl = len / parts;
+                var run = new List<float[]>();
+                void Flush() { if (run.Count >= 2) WallRun(townBuiltMesh, run, 0.34f, WallStone, TvTownAtlas.Granite); run.Clear(); }
+                for (int i = 0; i < parts; i++)
+                {
+                    float m = (i + 0.5f) * pl, x = ax + dx * m, z = az + dz * m;
+                    bool here = Inside(x, z, 0f) && Over(x, z, pl) && !StairsThrough(x, z, dx, dz)
+                        && !(mapHouses != null && mapHouses.Label(input.centerE + x, input.centerN + z, 0f) >= 0);
+                    if (!here) { Flush(); continue; }
+                    // As the wall beside the tunnel (PlanWalls): 1.8 m over the lower side, at least 1.1 m over the higher
+                    // (right at the tunnel's side the ground under the roof's edge is lower than what one stands on)
+                    float roof = p.RoofAt(p.Along((x - p.ax) * p.ux + (z - p.az) * p.uz, -(x - p.ax) * p.uz + (z - p.az) * p.ux));
+                    float a = Math.Max(roof, DeckAt(x - dz, z + dx)), b = Math.Max(roof, DeckAt(x + dz, z - dx));
+                    float hi = Math.Max(DeckAt(x, z), Math.Max(a, b)), lo = Math.Min(a, b);
+                    float foot = lo - 0.3f, top = hi + Math.Max(1.1f, 1.8f - (hi - lo));
+                    if (run.Count == 0) run.Add(new[] { ax + dx * i * pl, az + dz * i * pl, top, foot });
+                    run.Add(new[] { ax + dx * (i + 1) * pl, az + dz * (i + 1) * pl, top, foot });
+                }
+                Flush();
+            }
+        }
     }
 
     // A wall drawn across a tunnel's mouth a little out from its end (2026-12-10, Anders on Bergen: "murar som täcker
@@ -3810,6 +3868,7 @@ public partial class TvWorldBuilder
         TownLines();
         EnsureTownMeshes();
         if (!suburbPass) TownStructures();
+        if (!suburbPass) RoofWalls();
         TownYards();
         if (!suburbPass) ViaductRailings();
         var style = input.town.style;
