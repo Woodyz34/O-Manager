@@ -495,6 +495,37 @@ namespace MapImport
         // map: a route ran over the purple area on a bridge, because the map lists the purple below the paving)
         public static bool IsPurpleOutOfBounds(MapSymbol s) => s != null && s.kind == SymbolKind.Area && (Isom2017Major(s) == 709 || Isom2017Major(s) == 714);
 
+        // The map maker's own working lines, not part of the map: the edge a big map is cut along for printing or for
+        // handing out a part of it ("Klippepolygon Bjørvika"), and the parts it is divided into ("omr 1"). They stop
+        // nobody, so the picture leaves them out (2026-12-27, Anders on Oslo Stolpejakten: a 36 m wide purple band and a
+        // red frame straight over the streets, which also covered a forbidden area). By their name only, never by their
+        // number or colour: mappers draw real things with the same course setting numbers (Fossum's yellow rides are
+        // 704, the edges of forbidden areas 709), and nothing that blocks, is terrain or is named as forbidden counts.
+        public static bool IsWorkingLine(MapSymbol s)
+        {
+            if (s == null || s.kind != SymbolKind.Line || MapExtent.IsTerrain(s)) return false;
+            string name = (s.name ?? "").Trim().ToLowerInvariant();
+            if (name.Length == 0 || ForbiddenName(name) || For(s, true).role != TerrainRole.None || For(s, false).role != TerrainRole.None) return false;
+            string joined = name.Replace(" ", "").Replace("-", "").Replace("_", "");
+            foreach (string w in WorkingLineNames) if (joined.Contains(w)) return true;
+            // "omr 1", "område 12", "sone 3": a part of the map with its number, nothing else in the name
+            foreach (string w in PartNames)
+                if (name.StartsWith(w))
+                {
+                    string rest = name.Substring(w.Length).Trim(' ', '.', ':');
+                    if (rest.Length > 0 && rest.Length <= 3 && int.TryParse(rest, out _)) return true;
+                }
+            return false;
+        }
+
+        // ("klippe" alone is a cliff in Norwegian and Danish)
+        static readonly string[] WorkingLineNames =
+        {
+            "klippepolyg", "klippolyg", "klipppolyg", "clippolyg", "clippingpolyg", "clippingpath", "croppolyg",
+            "beskärningspolyg", "beskjæringspolyg", "utklippspolyg", "kartutsnitt", "utskriftsram", "utskriftsområde", "printarea", "printframe"
+        };
+        static readonly string[] PartNames = { "omr", "område", "omrade", "sone", "zon", "zone", "delområde" };
+
         public static bool IsOutOfBounds(MapSymbol s) => s != null && (s.major >= 700 || (s.oldNumbers ? s.major == 527 || s.major == 528 : s.major == 520));
 
         // ISOM 2000 / ISSOM 2007 numbering. The names help where the two old standards differ (304 is uncrossable

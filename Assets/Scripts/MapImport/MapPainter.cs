@@ -74,7 +74,7 @@ namespace MapImport
             int order = 0;
             foreach (MapObject obj in map.objects)
             {
-                if (obj.symbol == null || obj.kind == SymbolKind.Text) continue;
+                if (obj.symbol == null || obj.kind == SymbolKind.Text || SymbolRules.IsWorkingLine(obj.symbol)) continue;
                 AddObject(obj, obj.symbol, ref order);
             }
             ops.Sort((a, b) => a.priority != b.priority ? b.priority.CompareTo(a.priority) : a.order.CompareTo(b.order));
