@@ -96,7 +96,7 @@ html[lang="sv"] [data-l="en"], html[lang="en"] [data-l="sv"] { display: none !im
 .nav.solid .links a { color: var(--ink); }
 .nav.solid .links a:hover { background: rgba(23, 54, 38, .07); }
 .nav-end { display: flex; align-items: center; gap: 10px; }
-.lang { display: flex; padding: 3px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
+.lang { display: flex; text-decoration: none; padding: 3px; border-radius: 999px; border: 0; background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
 .nav.solid .lang { background: rgba(23, 54, 38, .07); box-shadow: inset 0 0 0 1px rgba(23, 54, 38, .12); }
 .lang-opt { font-size: .75rem; font-weight: 800; letter-spacing: .06em; padding: 5px 9px; border-radius: 999px; color: rgba(255, 255, 255, .75); transition: background .25s, color .25s; }
 .nav.solid .lang-opt { color: var(--ink-soft); }
