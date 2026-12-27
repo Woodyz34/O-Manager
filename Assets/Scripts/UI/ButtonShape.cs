@@ -48,7 +48,7 @@ public class ButtonShape : MonoBehaviour
         Image image = button.targetGraphic as Image;
         if (image == null) image = button.GetComponent<Image>();
         if (image == null || image.sprite == pill) return;
-        if (image.color.a < 0.5f) return;
+        if (image.color.a < 0.5f || button.GetComponent<KeepShape>() != null) return;
         // Only the old shapes: no picture, Unity's built-in square, or the game's rounded square
         Sprite sprite = image.sprite;
         bool oldShape = sprite == null || sprite == rounded || sprite.name == "UISprite" || sprite.name == "ui_rounded";

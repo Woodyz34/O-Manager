@@ -585,7 +585,7 @@ public partial class TvWorldBuilder
             if (cracks != null)
             {
                 foreach (List<PV> piece in pieces)
-                    if (piece.Count >= 3) { MendSliver(piece, cand, mesh, v0, v1, v2); BridgeLevels(piece); }
+                    if (piece.Count >= 3) { MendSliver(piece, cand, mesh, v0, v1, v2); BridgeLevels(piece); ToTunnelFloor(piece, 0, piece.Count); }
                 if (pieces.Count > 1) CloseBetween(pieces, skirts);
             }
             foreach (List<PV> piece in pieces)
@@ -605,6 +605,8 @@ public partial class TvWorldBuilder
             if (!changed && pieces.Count == 1) continue;
         }
         CloseCracks(mesh, skirts);
+        if (!water)
+            for (int m = 0; m + 3 < skirts.Count; m += 4) ToTunnelFloor(skirts, m, 4);
         // The vertical faces of the steps, seen from both sides
         for (int m = 0; m + 3 < skirts.Count; m += 4)
         {
@@ -614,6 +616,42 @@ public partial class TvWorldBuilder
         }
         t.Clear();
         t.AddRange(kept);
+    }
+
+    // Inside a tunnel's walls the ground lies at its floor: where the lines of two stretches run on past each other in a
+    // bend, or a mouth's line meets a wall's, the cuts left corners at the street's height, and dark spikes of earth stood
+    // up along the walls (2026-12-27, Anders on ML test at 3050,1683: "i tunneln så är det lite konstiga väggar ...
+    // sticker ut kanter")
+    void ToTunnelFloor(List<PV> corners, int from, int count)
+    {
+        if (tunnelPlans == null || count < 3) return;
+        // (a piece that reaches in between the walls is the tunnel's all of it, its corners in the middle of a wall too)
+        float cx = 0f, cz = 0f;
+        for (int i = from; i < from + count; i++) { cx += corners[i].x / count; cz += corners[i].z / count; }
+        float reach = float.IsNaN(TunnelFloor(cx, cz, 0.03f)) ? 0.03f : WallMid + 0.02f;
+        for (int i = from; i < from + count; i++)
+        {
+            PV v = corners[i];
+            if (v.idx >= 0) continue;
+            float floor = TunnelFloor(v.x, v.z, reach);
+            if (float.IsNaN(floor) || v.y < floor + 0.15f) continue;
+            v.y = floor;
+            corners[i] = v;
+        }
+    }
+
+    // The floor of the town tunnel a point lies in, between its walls (NaN: in none; not a wide opening under a bridge,
+    // whose floor is the land)
+    float TunnelFloor(float x, float z, float reach)
+    {
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            if (p.sunk || p.deck != null || WideOpening(p)) continue;
+            float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = dx * p.ux + dz * p.uz;
+            if (Math.Abs(o) > p.half + reach || t < p.SideFrom(o) - (p.joinA ? 0.02f : 3f * reach) || t > p.SideTo(o) + (p.joinB ? 0.02f : 3f * reach)) continue;
+            return p.FloorAt(p.Along(t, o));
+        }
+        return float.NaN;
     }
 
     // Splits the one piece (a triangle) along two step segments that meet inside it (their shared end P): each side of

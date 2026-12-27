@@ -50,7 +50,7 @@ public static class CourseFilter
 
     public static Kind Next(Kind kind) => (Kind)(((int)kind + 1) % 5);
 
-    // The search matches the course name, the author and words like "relay" or "forked"
+    // The search matches the course name, the author, the map and words like "relay" or "forked"
     public static bool Matches(CourseData course, string search, Kind kind)
     {
         if (course == null) return false;
@@ -59,7 +59,8 @@ public static class CourseFilter
         if (kind == Kind.Forest && course.IsSprint()) return false;
         if (kind == Kind.Sprint && !course.IsSprint()) return false;
         if (string.IsNullOrWhiteSpace(search)) return true;
-        string text = (course.name + " " + course.author + " " + (course.IsRelay() ? "relay stafett " + course.legs + " legs" + (course.AnyForks() ? " forked gafflad" : "") : "individual") + (course.IsSprint() ? " sprint" : " forest skog")).ToLowerInvariant();
+        MapDefinition map = MapDefinition.FindExact(course.mapId);
+        string text = (course.name + " " + course.author + " " + (map != null ? map.displayName + " " : "") + (course.IsRelay() ? "relay stafett " + course.legs + " legs" + (course.AnyForks() ? " forked gafflad" : "") : "individual") + (course.IsSprint() ? " sprint" : " forest skog")).ToLowerInvariant();
         foreach (string word in search.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
         {
             if (!text.Contains(word)) return false;
