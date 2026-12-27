@@ -202,6 +202,11 @@ public class EscMenu : MonoBehaviour
             }
             return;
         }
+        // Escape while writing in the chat closes the chat
+        if (LobbyChat.CloseOnEscape())
+        {
+            return;
+        }
         // Esc skips the pack opening show, so leave it to that while it plays
         if (FindAnyObjectByType<PackOpening>() != null)
         {

@@ -1322,13 +1322,14 @@ public class ContestReplay : MonoBehaviour
         // The routes, fastest first, with how much slower each is and who picked it
         List<int> order = new List<int>();
         for (int i = 0; i < shownLeg.routes.Count; i++) order.Add(i);
-        order.Sort((a, b) => shownLeg.routes[a].seconds.CompareTo(shownLeg.routes[b].seconds));
+        // (the times are kept in whole seconds: of two the same, the fastest one is still first)
+        order.Sort((a, b) => a == b ? 0 : a == shownLeg.fastest ? -1 : b == shownLeg.fastest ? 1 : shownLeg.routes[a].seconds.CompareTo(shownLeg.routes[b].seconds));
         float best = shownLeg.routes[order[0]].seconds;
         foreach (int i in order)
         {
             ChoiceRoute route = shownLeg.routes[i];
             string colourName = RouteChoiceGame.ColourNames[Mathf.Clamp(route.colour, 0, RouteChoiceGame.ColourNames.Length - 1)];
-            string head = "<b>" + colourName + "</b>  " + (i == shownLeg.fastest ? "fastest" : "+" + RelayStats.Gap(route.seconds - best));
+            string head = "<b>" + colourName + "</b>  " + (i == shownLeg.fastest ? "fastest" : "+" + RelayStats.Gap(RouteChoiceGame.SlowerBy(route.seconds, best)));
             List<string> who = new List<string>();
             foreach (Runner r in runners)
             {

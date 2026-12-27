@@ -15,6 +15,9 @@ using UnityEngine.UI;
 // lobby. An arrow tucks it into the left edge and brings it out again (it takes some room); while tucked in, a red dot
 // and a short preview show that someone wrote. The text box wraps whole words onto new lines and grows upwards, like a
 // real chat, so long messages can be read while writing them. Enter writes (in a race too: Enter starts writing).
+// 2026-12-27 (Anders: in 3D there is no mouse to close it with): a key (KeyBinds, T) opens and closes it, Escape while
+// writing closes it, and one opened with Enter closes again when the message is sent. While it is closed the newest
+// messages, who wrote and what, are shown beside it for a while, in 3D too.
 public class LobbyChat : MonoBehaviour
 {
     // A message is sent in parts of at most PartLength characters (one network message each), so a long one still fits
@@ -58,10 +61,24 @@ public class LobbyChat : MonoBehaviour
     // The race's dock: the tab in the edge while tucked in, and the preview of a new message beside it
     GameObject tab;
     Image tabDot;
+    TextMeshProUGUI tabLabel;
     GameObject preview;
+    RectTransform previewRect;
     TextMeshProUGUI previewText;
-    float previewUntil;
+    readonly List<Fresh> fresh = new List<Fresh>();
+    bool freshChanged;
     bool raceTucked;
+    bool closeWhenSent;          // opened with Enter only to write one message
+    bool closeNow;
+    int typedFrame = -10;
+
+    // A message that came while the chat was closed, and how much longer it is shown beside it (seconds)
+    class Fresh
+    {
+        public Line line;
+        public float left;
+    }
+    const int MostFresh = 3;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
@@ -109,7 +126,7 @@ public class LobbyChat : MonoBehaviour
             if (!mine && (instance.window == null || !instance.window.activeInHierarchy))
             {
                 unread = true;
-                instance.ShowPreview(lines[lines.Count - 1]);
+                instance.ShowPreview(lines[lines.Count - 1], joinPrevious);
             }
         }
     }
@@ -157,6 +174,8 @@ public class LobbyChat : MonoBehaviour
             lines.Clear();
             unread = false;
             dirty = true;
+            fresh.Clear();
+            freshChanged = true;
         }
         // Nothing half-written stays focused over the next page
         if (mode == LoadSceneMode.Single && input != null && input.isFocused) input.DeactivateInputField();
@@ -204,6 +223,7 @@ public class LobbyChat : MonoBehaviour
             if (!show && input != null && input.isFocused) input.DeactivateInputField();
         }
         if (!show) return;
+        if (Typing) typedFrame = Time.frameCount;
 
         bool race = !InLobby;
         if (race != placedForRace)
@@ -212,13 +232,24 @@ public class LobbyChat : MonoBehaviour
             Place(race);
             // In a race the window is out (or tucked in) as the player left it; in the lobby it opens with its button
             window.SetActive(race && !raceTucked);
+            closeWhenSent = false;
             if (window.activeSelf) dirty = true;
         }
         if (tab.activeSelf != (race && raceTucked)) tab.SetActive(race && raceTucked);
         if (tabDot.gameObject.activeSelf != unread) tabDot.gameObject.SetActive(unread);
         if (dot != null && dot.gameObject.activeSelf != unread) dot.gameObject.SetActive(unread);
-        bool previewOn = race && raceTucked && Time.unscaledTime < previewUntil;
-        if (preview.activeSelf != previewOn) preview.SetActive(previewOn);
+        if (closeNow)
+        {
+            closeNow = false;
+            if (race && !raceTucked) SetTucked(true);
+        }
+        // The key opens it to read and closes it again
+        if (KeyBinds.Down(KeyBinds.Act.Chat) && !AnotherFieldFocused())
+        {
+            if (race) SetTucked(!raceTucked);
+            else ShowWindow(!window.activeSelf);
+        }
+        UpdatePreview(race);
 
         FitInput();
         if (window.activeSelf)
@@ -236,8 +267,19 @@ public class LobbyChat : MonoBehaviour
         {
             // Enter while tucked in: out it comes, ready to write
             SetTucked(false);
+            closeWhenSent = true;
             Focus();
         }
+    }
+
+    // Escape while writing: the chat closes (true: the Esc menu stays shut). The text box may already have let go of the
+    // keyboard this frame
+    public static bool CloseOnEscape()
+    {
+        if (instance == null || instance.window == null || !instance.window.activeInHierarchy || instance.typedFrame < Time.frameCount - 1) return false;
+        if (InLobby) instance.ShowWindow(false);
+        else instance.SetTucked(true);
+        return true;
     }
 
     // Some other text field (a pop-up, the lobby's settings) has the keyboard: Enter belongs to it
@@ -255,6 +297,8 @@ public class LobbyChat : MonoBehaviour
         if (race) CourseUI.Place(rt, Vector2.zero, Vector2.zero, new Vector2(0, 24), new Vector2(460, 340));
         else CourseUI.Place(rt, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(480, 420));
         if (tuckButton != null) tuckButton.gameObject.SetActive(race);
+        // The newest messages right of the closed chat's tab, or in the lobby where the window opens
+        CourseUI.Place(previewRect, Vector2.zero, Vector2.zero, race ? new Vector2(160, 24) : new Vector2(484, 48), previewRect.sizeDelta);
     }
 
     void Build()
@@ -289,6 +333,8 @@ public class LobbyChat : MonoBehaviour
         CourseUI.Place((RectTransform)tuckButton.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-62, -10), new Vector2(44, 44));
         HoverTip.Add(tuckButton, "Tuck the chat into the edge of the screen. A red dot shows when someone writes.");
         tuckButton.gameObject.SetActive(false);
+        keyHint = CourseUI.Text("Keys", card.transform, "", 16, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        CourseUI.Place(keyHint.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(92, -13), new Vector2(250, 40));
 
         RectTransform content = CourseUI.ScrollList("Messages", card.transform, out scroll);
         viewport = (RectTransform)scroll.transform;
@@ -331,10 +377,12 @@ public class LobbyChat : MonoBehaviour
         // The race's tab in the left edge, while tucked in: an arrow out, with the red dot for new messages
         Image tabCard = CourseUI.CardPanel("Chat tab", root.transform);
         tab = tabCard.gameObject;
-        CourseUI.Place(tabCard.rectTransform, Vector2.zero, Vector2.zero, new Vector2(0, 24), new Vector2(118, 56));
-        TextMeshProUGUI tabLabel = CourseUI.Text("Label", tab.transform, "Chat", 22, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        CourseUI.Place(tabCard.rectTransform, Vector2.zero, Vector2.zero, new Vector2(0, 24), new Vector2(150, 56));
+        tabLabel = CourseUI.Text("Label", tab.transform, "Chat", 22, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
         tabLabel.raycastTarget = false;
-        CourseUI.Place(tabLabel.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, 0), new Vector2(60, 40));
+        tabLabel.richText = true;
+        tabLabel.textWrappingMode = TextWrappingModes.NoWrap;
+        CourseUI.Place(tabLabel.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, 0), new Vector2(92, 40));
         Button open = CourseUI.IconButton("Open", tab.transform, CourseUI.Icon.Arrow, CourseUI.ButtonKind.Secondary, () => SetTucked(false));
         CourseUI.PointIcon(open, true);
         CourseUI.Place((RectTransform)open.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(40, 40));
@@ -346,18 +394,22 @@ public class LobbyChat : MonoBehaviour
         tabDot.gameObject.SetActive(false);
         tab.SetActive(false);
 
-        // The newest message for a few seconds beside the tab, so a message is seen without opening the chat
+        // The newest messages for a few seconds beside the tab, so a message is seen without opening the chat
         Image previewCard = CourseUI.CardPanel("Chat preview", root.transform);
         previewCard.raycastTarget = false;
         preview = previewCard.gameObject;
-        CourseUI.Place(previewCard.rectTransform, Vector2.zero, Vector2.zero, new Vector2(128, 24), new Vector2(420, 56));
+        previewRect = previewCard.rectTransform;
+        CourseUI.Place(previewRect, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(PreviewWidth, 56));
         previewText = CourseUI.Text("Text", preview.transform, "", 20, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
         previewText.richText = true;
         previewText.raycastTarget = false;
-        previewText.textWrappingMode = TextWrappingModes.NoWrap;
+        previewText.textWrappingMode = TextWrappingModes.Normal;
         previewText.overflowMode = TextOverflowModes.Ellipsis;
-        CourseUI.Stretch(previewText.rectTransform, 14, 14, 6, 6);
+        CourseUI.Stretch(previewText.rectTransform, 14, 14, 8, 8);
         preview.SetActive(false);
+        KeyBinds.Changed -= ShowKeys;
+        KeyBinds.Changed += ShowKeys;
+        ShowKeys();
 
         window.SetActive(false);
         placedForRace = false;
@@ -386,11 +438,55 @@ public class LobbyChat : MonoBehaviour
         if (scroll != null) scroll.verticalNormalizedPosition = 0f;
     }
 
-    void ShowPreview(Line line)
+    const float PreviewWidth = 460f, PreviewMaxHeight = 230f;
+    TextMeshProUGUI keyHint;
+
+    // The keys as they are set now
+    void ShowKeys()
     {
-        if (previewText == null) return;
-        previewText.text = "<b><color=#" + ColorUtility.ToHtmlStringRGB(Darker(line.color)) + ">" + line.name + ":</color></b> " + line.text;
-        previewUntil = Time.unscaledTime + 5f;
+        string key = KeyBinds.Text(KeyBinds.Act.Chat);
+        if (tabLabel != null) tabLabel.text = "Chat <size=75%><color=#5B7563>" + key + "</color></size>";
+        if (keyHint != null) keyHint.text = key + ": open / close   Enter: write";
+    }
+
+    void ShowPreview(Line line, bool more)
+    {
+        // The next part of a long message goes on in the same place
+        if (more && fresh.Count > 0 && fresh[fresh.Count - 1].line.sender == line.sender) fresh.RemoveAt(fresh.Count - 1);
+        // Long enough to look up from the map and read it
+        fresh.Add(new Fresh { line = line, left = Mathf.Clamp(6f + line.text.Length * 0.05f, 7f, 15f) });
+        while (fresh.Count > MostFresh) fresh.RemoveAt(0);
+        freshChanged = true;
+    }
+
+    // (only counted down while it can be seen: a message during a loading page is still there after it)
+    void UpdatePreview(bool race)
+    {
+        if (window.activeSelf && fresh.Count > 0)
+        {
+            fresh.Clear();
+            freshChanged = true;
+        }
+        for (int i = fresh.Count - 1; i >= 0; i--)
+        {
+            fresh[i].left -= Time.unscaledDeltaTime;
+            if (fresh[i].left > 0f) continue;
+            fresh.RemoveAt(i);
+            freshChanged = true;
+        }
+        if (preview.activeSelf != fresh.Count > 0) preview.SetActive(fresh.Count > 0);
+        if (!freshChanged) return;
+        freshChanged = false;
+        if (fresh.Count == 0) return;
+        var sb = new StringBuilder();
+        foreach (Fresh f in fresh)
+        {
+            if (sb.Length > 0) sb.Append('\n');
+            sb.Append("<b><color=#").Append(ColorUtility.ToHtmlStringRGB(Darker(f.line.color))).Append('>').Append(f.line.name).Append(":</color></b> ").Append(f.line.text);
+        }
+        previewText.text = sb.ToString();
+        float height = previewText.GetPreferredValues(previewText.text, PreviewWidth - 28f, 0f).y + 18f;
+        previewRect.sizeDelta = new Vector2(PreviewWidth, Mathf.Clamp(Mathf.Ceil(height), 56f, PreviewMaxHeight));
     }
 
     void SetTucked(bool tucked)
@@ -401,10 +497,10 @@ public class LobbyChat : MonoBehaviour
         if (window == null) return;
         if (input != null && input.isFocused) input.DeactivateInputField();
         window.SetActive(!tucked);
+        closeWhenSent = false;
         if (!tucked)
         {
             unread = false;
-            previewUntil = 0f;
             dirty = true;
         }
     }
@@ -437,12 +533,18 @@ public class LobbyChat : MonoBehaviour
     void Toggle()
     {
         if (window == null) return;
-        window.SetActive(!window.activeSelf);
-        if (window.activeSelf)
+        ShowWindow(!window.activeSelf);
+        if (window.activeSelf) Focus();
+    }
+
+    // Opens (without writing: that is Enter) or closes the lobby's window
+    void ShowWindow(bool on)
+    {
+        window.SetActive(on);
+        if (on)
         {
             unread = false;
             dirty = true;
-            Focus();
         }
         else if (input != null && input.isFocused) input.DeactivateInputField();
     }
@@ -461,12 +563,18 @@ public class LobbyChat : MonoBehaviour
         if (string.IsNullOrWhiteSpace(input.text))
         {
             // An empty Enter in a race gives the keyboard back to the game
-            if (!InLobby) input.DeactivateInputField();
+            if (!InLobby) DoneWriting();
             return;
         }
         Send();
         // In a race the keyboard goes back to the runner after a message; in the lobby the box stays ready
-        if (!InLobby) input.DeactivateInputField();
+        if (!InLobby) DoneWriting();
+    }
+
+    void DoneWriting()
+    {
+        input.DeactivateInputField();
+        closeNow = closeWhenSent;      // (not in the middle of the text box's own event)
     }
 
     void Send()

@@ -33,6 +33,13 @@ public class TwoLevels
         }
         public bool Lateral(int x, int y) => Mathf.Abs(Vector2.Dot(new Vector2(x + 0.5f, y + 0.5f) - from, side)) > half + 0.5f;
         public float Along(int x, int y) => Vector2.Dot(new Vector2(x + 0.5f, y + 0.5f) - from, dir) / lengthSq;
+        public float floorLo = float.NaN, floorHi = float.NaN;   // the ground's height right outside each end (SetGround)
+        public bool HighEnd(int x, int y) => Along(x, y) > (lo + hi) * 0.5f;
+        public bool NearEnd(int x, int y)
+        {
+            float t = Along(x, y), two = 2f / Mathf.Sqrt(lengthSq);
+            return t <= lo + two || t >= hi - two;
+        }
         // At or past an end: from the first or last row of its own cells (so a line drawn in at a slant, or a
         // runner stepping in from the side of the mouth, gets in), not from the middle where the other level is
         public bool Beyond(int x, int y)
@@ -289,15 +296,171 @@ public class TwoLevels
                 next = 0;
                 return false;
             }
-            if (StepOne(fx, fy, level, tx, fy, out int mid1) && StepOne(tx, fy, mid1, tx, ty, out next)) return true;
-            if (StepOne(fx, fy, level, fx, ty, out int mid2) && StepOne(fx, ty, mid2, tx, ty, out next)) return true;
+            if (StepOne(fx, fy, level, tx, fy, out int mid1) && StepOne(tx, fy, mid1, tx, ty, out next) && HeightsMeet(fx, fy, level, tx, ty, next)) return true;
+            if (StepOne(fx, fy, level, fx, ty, out int mid2) && StepOne(fx, ty, mid2, tx, ty, out next) && HeightsMeet(fx, fy, level, tx, ty, next)) return true;
             next = 0;
             return false;
         }
         return StepOne(fx, fy, level, tx, ty, out next);
     }
 
-    bool StepOne(int fx, int fy, int level, int tx, int ty, out int next)
+    bool StepOne(int fx, int fy, int level, int tx, int ty, out int next) =>
+        StepByWay(fx, fy, level, tx, ty, out next) && HeightsMeet(fx, fy, level, tx, ty, next);
+
+    // ---- The ground's height at the ends of the ways (2026-12-27) ----
+    // Anders on the ML test map: "you come from below, go up in the tunnel and are up on the little bridge over it; you
+    // should have to take the stairs." The mouth of a tunnel is cut into a bank: beside the opening, one cell away, the
+    // ground is as high as the bridge. A line went out of the mouth aslant onto that bank and back over the tunnel. So,
+    // where the map has heights, nobody goes out of (or into) a way onto ground much higher than the floor at that
+    // end, and nobody steps from the ground before the mouth straight up onto what lies over it.
+    float[,] ground;
+    float cellMeters;
+    const float MostStep = 1.5f;      // metres up or down in one step, steep stairs with some to spare
+
+    const float MostBank = 1.75f;      // the same beside a mouth, straight to the next cell
+
+    // Called when every way is added. open: the cells that can be run on (speed)
+    public void SetGround(float[,] heights, float[,] open, float cell)
+    {
+        ground = null;
+        if (cell >= 5f) return;   // forest maps: a cell is a slope long, not a step
+        if (heights == null || heights.GetLength(0) != rows || heights.GetLength(1) != cols) return;
+        cellMeters = cell;
+        foreach (Way w in ways) w.floorLo = w.floorHi = float.NaN;
+        ground = heights;
+        foreach (Way w in ways)
+        {
+            w.floorLo = Before(w, w.lo, -1f, open);
+            w.floorHi = Before(w, w.hi, 1f, open);
+        }
+        // An end where that would shut every way out gets the lowest ground a runner can go out onto there
+        GridSteps steps = GridSteps.For(rows, cols);
+        var lowest = new Dictionary<int, float>();
+        var fine = new HashSet<int>();
+        var walled = new Dictionary<int, List<(int x, int y, int dx, int dy)>>();   // steps straight out with a wall in the way
+        foreach (KeyValuePair<int, int> at in wayOf)
+        {
+            Way w = ways[at.Value];
+            int x = at.Key % cols, y = at.Key / cols;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx, ny = y + dy;
+                    if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= cols || ny >= rows || open[ny, nx] <= 0.01f) continue;
+                    if (wayOf.ContainsKey(ny * cols + nx) || float.IsNaN(heights[ny, nx])) continue;
+                    if (dx != 0 && dy != 0 && (open[y, nx] <= 0.01f || open[ny, x] <= 0.01f)) continue;   // no corners cut
+                    if (!OutOf(at.Value, x, y, nx, ny)) continue;
+                    int end = at.Value * 2 + (w.HighEnd(nx, ny) ? 1 : 0);
+                    if (steps != null && steps.Blocked(x, y, dx, dy))
+                    {
+                        if ((dx != 0 && dy != 0) || !own.Contains(at.Key)) continue;
+                        if (!walled.TryGetValue(end, out var list)) walled[end] = list = new List<(int, int, int, int)>();
+                        list.Add((x, y, dx, dy));
+                        continue;
+                    }
+                    if (!float.IsNaN(end % 2 == 1 ? w.floorHi : w.floorLo) && HeightsMeet(x, y, 1, nx, ny, 0)) fine.Add(end);
+                    if (!lowest.TryGetValue(end, out float h) || heights[ny, nx] < h) lowest[end] = heights[ny, nx];
+                }
+        }
+        // A mouth in a terrace's wall (ML test 2867,1522), the only ways out up on the bank beside it: out through the wall
+        foreach (KeyValuePair<int, List<(int x, int y, int dx, int dy)>> l in walled)
+        {
+            if (fine.Contains(l.Key)) continue;
+            float low = float.MaxValue;
+            foreach (var s in l.Value) low = Mathf.Min(low, heights[s.y + s.dy, s.x + s.dx]);
+            if (lowest.TryGetValue(l.Key, out float other) && other - low <= MostStep) continue;
+            foreach (var s in l.Value)
+                if (heights[s.y + s.dy, s.x + s.dx] - low <= MostStep) steps.Open(s.x, s.y, s.dx, s.dy);
+            lowest[l.Key] = low;
+        }
+        foreach (KeyValuePair<int, float> l in lowest)
+        {
+            if (fine.Contains(l.Key)) continue;
+            if (l.Key % 2 == 1) ways[l.Key / 2].floorHi = l.Value;
+            else ways[l.Key / 2].floorLo = l.Value;
+        }
+        if (steps == null) return;
+        // The bank or the wall right beside a mouth: nobody climbs it in one step from the ground before the mouth
+        foreach (Way w in ways)
+            foreach (bool high in new[] { false, true })
+            {
+                Vector2 at = w.from + w.dir * (high ? w.hi : w.lo);
+                float floor = high ? w.floorHi : w.floorLo;
+                if (float.IsNaN(floor)) continue;
+                int reach = Mathf.CeilToInt(w.half) + 4, cx = Mathf.FloorToInt(at.x), cy = Mathf.FloorToInt(at.y);
+                for (int y = Mathf.Max(1, cy - reach); y <= Mathf.Min(rows - 2, cy + reach); y++)
+                    for (int x = Mathf.Max(1, cx - reach); x <= Mathf.Min(cols - 2, cx + reach); x++)
+                    {
+                        if (wayOf.ContainsKey(y * cols + x)) continue;
+                        float bank = Mathf.Abs(heights[y, x] - floor) <= Most(w) ? MostBank : 2f * MostBank;
+                        for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                                if ((dx != 0 || dy != 0) && !wayOf.ContainsKey((y + dy) * cols + x + dx)
+                                    && heights[y + dy, x + dx] - heights[y, x] > (dx != 0 && dy != 0 ? 1.15f : 1f) * bank)
+                                    steps.Block(x, y, dx, dy);
+                    }
+            }
+    }
+
+    // The nearest ground straight out from an end: the way's floor there
+    float Before(Way w, float end, float outwards, float[,] open)
+    {
+        Vector2 along = w.dir.normalized;
+        Vector2 at = w.from + w.dir * end;
+        float low = float.NaN;
+        int wide = Mathf.FloorToInt(w.half * 0.5f);
+        for (int n = 0; n < 3 * (wide + 1); n++)
+        {
+            // Along the middle line first, then further and further to its sides
+            int k = n / 3, o = n % 3 + 1;
+            if (!float.IsNaN(low)) break;
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector2 p = at + along * (outwards * o) + w.side * (k * s);
+                int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+                if (x < 0 || y < 0 || x >= cols || y >= rows || open[y, x] <= 0.01f || wayOf.ContainsKey(y * cols + x)) continue;
+                float h = ground[y, x];
+                if (!float.IsNaN(h) && !(low <= h)) low = h;
+            }
+        }
+        return low;
+    }
+
+    bool HeightsMeet(int fx, int fy, int level, int tx, int ty, int next)
+    {
+        if (ground == null || fx < 0 || fy < 0 || tx < 0 || ty < 0 || fx >= cols || fy >= rows || tx >= cols || ty >= rows) return true;
+        int from = fy * cols + fx, to = ty * cols + tx;
+        bool fromOn = wayOf.TryGetValue(from, out int way), toOn = wayOf.TryGetValue(to, out int toWay);
+        if (!fromOn && !toOn) return true;
+        float fromHeight = ground[fy, fx], toHeight = ground[ty, tx];
+        if (float.IsNaN(fromHeight) || float.IsNaN(toHeight)) return true;
+        bool fromBelow = fromOn && (level == 1 || (own.Contains(from) && !roofOpen.Contains(from)));
+        if (fromOn != toOn && (fromBelow || next == 1))
+        {
+            // Out of a way or into it: the ground outside is about as high as the floor
+            Way w = ways[fromOn ? way : toWay];
+            float floor = w.HighEnd(fromOn ? tx : fx, fromOn ? ty : fy) ? w.floorHi : w.floorLo;
+            return float.IsNaN(floor) || (fromOn ? toHeight : fromHeight) - floor <= Most(w);
+        }
+        if (fromBelow || next == 1) return true;
+        // On the ground: not from the floor's height before a mouth up onto what lies over it, nor down again
+        if (fromOn && FromMouthUp(ways[way], fx, fy, tx, ty)) return false;
+        return !(toOn && (!fromOn || toWay != way) && FromMouthUp(ways[toWay], fx, fy, tx, ty));
+    }
+
+    // (a wide mouth on a slope: one side of it may lie higher than the other)
+    float Most(Way w) => MostStep + Mathf.Min(0.6f, 0.1f * w.half * cellMeters);
+
+    bool FromMouthUp(Way w, int ax, int ay, int bx, int by)
+    {
+        if (!w.NearEnd(ax, ay) && !w.NearEnd(bx, by)) return false;
+        float floor = w.HighEnd(ax, ay) ? w.floorHi : w.floorLo;
+        if (float.IsNaN(floor)) return false;
+        float low = Mathf.Min(ground[ay, ax], ground[by, bx]), high = Mathf.Max(ground[ay, ax], ground[by, bx]);
+        return low - floor <= Most(w) && high - low > MostStep;
+    }
+
+    bool StepByWay(int fx, int fy, int level, int tx, int ty, out int next)
     {
         next = 0;
         if (tx < 0 || ty < 0 || tx >= cols || ty >= rows) return true;

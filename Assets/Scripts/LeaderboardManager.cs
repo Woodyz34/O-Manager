@@ -93,20 +93,30 @@ public class LeaderboardManager : NetworkBehaviour
         if (image.color != color) image.color = color;
     }
 
-    // The standings as the race goes (2026-11-15): furthest on first (relay leg, then control; on a fork by NetworkPlayer.relayProgress, 2026-11-16), and at the same
-    // control the one with the least time. Before, the list was only put in order of time when someone punched (in
-    // relays only at the end of each leg). Everything it needs is already networked on the players, so each client
-    // works it out itself once a second; nothing is sent.
+    // The standings as the race goes (2026-11-15, again 2026-12-27): furthest on first (relay leg, then the controls that
+    // every team runs; NetworkPlayer.standPlace), and of those who have come equally far the one who was first away from
+    // that control. Whoever is still there, drawing, counts with its clock as it stands, so it drops below the others as
+    // the clock passes theirs, before anyone has run a metre. In a relay every running team has the same clock, so by
+    // that clock alone (as before) those running to the same control came in any order. Everything it needs is networked
+    // on the players, so each client works it out itself once a second; nothing is sent.
     public static List<NetworkPlayer> Standings()
     {
         // A player who has just left is still found for a moment, but its networked values can not be read any more.
         // A player who only watches (joined in the middle of the race) has no row.
         return NetworkPlayer.All()
             .Where(p => NetworkPlayer.Races(p))
-            .OrderByDescending(p => Mathf.Max(0, p.relayLeg))
-            .ThenByDescending(p => p.relayLeg < 0 ? 0f : p.relayProgress)
-            .ThenBy(p => p.hourCount * 3600 + p.minuterCount * 60 + p.secoundCount)
+            .OrderByDescending(p => p.standPlace)
+            .ThenBy(p => p.StandClock)
+            .ThenBy(p => p.Object.StateAuthority.PlayerId)   // the same order in everyone's game
             .ToList();
+    }
+
+    // Someone punched: the order at once. (The whole list used to be thrown away and built again, in every player's game
+    // at every punch.)
+    public void Refresh()
+    {
+        nextOrderRefresh = Time.unscaledTime + orderRefreshInterval;
+        RefreshOrder();
     }
 
     private readonly List<PlayerRef> shownOrder = new List<PlayerRef>();
@@ -143,7 +153,7 @@ public class LeaderboardManager : NetworkBehaviour
         {
             NetworkPlayer p = players[i];
             LeaderboardEntryUI entry = entries[p.Object.InputAuthority];
-            entry.transform.SetSiblingIndex(i);
+            if (entry.transform.GetSiblingIndex() != i) entry.transform.SetSiblingIndex(i);
             string timeString = $"{p.hourCount:00}:{p.minuterCount:00}:{p.secoundCount:00}";
             entry.SetData(i + 1, p.nickName.ToString(), p.relayRunnerName.ToString(), p.RunnerStatsText, timeString);
             ColorRow(entry, i + 1, p);
@@ -233,6 +243,9 @@ public class LeaderboardManager : NetworkBehaviour
             entry.UpdateTime(timeString);
         }
     }
+
+    // (by the player, not the name: several can have the same name)
+    public int RankOf(NetworkPlayer player) => shownOrder.IndexOf(player.Object.InputAuthority) + 1;
 
     public int GetPlayerRankByNickname(string nickName)
     {
