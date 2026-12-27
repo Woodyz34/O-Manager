@@ -422,6 +422,128 @@ public partial class TvWorldBuilder
             }
         }
         TunnelHeights();
+        if (input.town != null) FillHoles();
+    }
+
+    // ---- No holes in the ground (2026-12-27) ----
+    // Anders on the ML test map, by the stairs east of the bridge (2897,1520) and at the street's edge by its deck
+    // (2871,1532): "one could get stuck ... see to it that one can never get stuck in holes and that there are none". The
+    // walls, stairs, landings and bridges above each set the ground's corners near them, one after the other, and now and
+    // then a corner or two was left at another level: on top of a terrace at the height below its wall, a pit 2 m deep
+    // and 1 m wide. The map has no such pits (its smallest hollow is wider), so a hollow of a few corners is filled up
+    // to where it would run over, seen on its own side of the walls. The corners on the piece's edge, which the next
+    // piece has too, are looked at along the edge only, so both get the same.
+    const float HoleDepth = 0.3f;
+    const int HoleCorners = 8, OpenHoleCorners = 30;   // (the bigger ones only with no wall round any of it)
+
+    void FillHoles()
+    {
+        WallSegments();
+        bool Kept(int k)
+        {
+            float x = k % N - R, z = k / N - R;
+            return (wLvl != null && wLvl[k] > -0.5f) || InPool(x, z, 1f) != null || InTunnel(x, z, 0f) != null || OnSunkWay(x, z, 0f)
+                || HallAt(x, z, 1f) != null;
+        }
+        void Edge(int first, int step)
+        {
+            for (int i = 1; i + 1 < N; i++)
+            {
+                int k = first + i * step, a = k - step, b = k + step;
+                float side = Math.Min(F[a], F[b]);
+                if (F[k] > side - 2f * HoleDepth || Kept(k)) continue;
+                if (AcrossWall(k % N - R, k / N - R, a % N - R, a / N - R) || AcrossWall(k % N - R, k / N - R, b % N - R, b / N - R)) continue;
+                F[k] = side;
+            }
+        }
+        Edge(0, 1); Edge((N - 1) * N, 1); Edge(0, N); Edge(N - 1, N);
+        Notches(Kept);
+        var hole = new List<int>();
+        for (int j = 1; j + 1 < N; j++)
+            for (int i = 1; i + 1 < N; i++)
+            {
+                int k = j * N + i;
+                // (quick: most of the ground is flat, or has a lower corner beside it)
+                float f = F[k], rise = f + HoleDepth;
+                if (F[k - 1] < rise && F[k + 1] < rise && F[k - N] < rise && F[k + N] < rise) continue;
+                if (F[k - 1] < f && !AcrossWall(i - R, j - R, i - 1 - R, j - R) || F[k + 1] < f && !AcrossWall(i - R, j - R, i + 1 - R, j - R)) continue;
+                float level = f;
+                hole.Clear();
+                hole.Add(k);
+                bool closed = true, walled = false;
+                while (closed)
+                {
+                    // The lowest corner next to the hollow so far, on its side of the walls
+                    int next = -1;
+                    foreach (int h in hole)
+                        for (int dz = -1; dz <= 1; dz++)
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                int o = h + dz * N + dx;
+                                if ((next >= 0 && F[o] >= F[next]) || hole.Contains(o)) continue;
+                                if (AcrossWall(h % N - R, h / N - R, h % N + dx - R, h / N + dz - R)) { walled = true; continue; }
+                                next = o;
+                            }
+                    if (next < 0) { closed = false; break; }       // walls all round: a shaft of the map's own
+                    if (F[next] < level) break;                    // here it runs over
+                    level = F[next];
+                    int ni = next % N, nj = next / N;
+                    int deep = 0;
+                    foreach (int h in hole) if (F[h] < level - 0.15f) deep++;
+                    if (deep > (walled ? HoleCorners : OpenHoleCorners)) { closed = false; break; }
+                    // (up on level ground round it, or at the piece's edge: filled to here at least)
+                    if (hole.Count > deep + 10 || ni == 0 || nj == 0 || ni == N - 1 || nj == N - 1) break;
+                    hole.Add(next);
+                }
+                if (!closed || level - f < HoleDepth) continue;
+                foreach (int h in hole) if (F[h] < level - 0.02f && Kept(h)) { closed = false; break; }
+                if (!closed) continue;
+                foreach (int h in hole) if (F[h] < level) F[h] = level;
+            }
+    }
+
+    // A corner bitten out of the edge of a street that lies high over what is beside it (a bridge's deck, a terrace): five
+    // corners in a row round it on the street's level, the rest far below. It is raised to the street, so the edge is whole.
+    static readonly int[] RingX = { 1, 1, 0, -1, -1, -1, 0, 1 }, RingZ = { 0, 1, 1, 1, 0, -1, -1, -1 };
+
+    void Notches(Func<int, bool> kept)
+    {
+        for (int j = 1; j + 1 < N; j++)
+            for (int i = 1; i + 1 < N; i++)
+            {
+                int k = j * N + i;
+                float f = F[k], over = f + 0.5f;
+                int high = 0;
+                bool below = false;
+                for (int r = 0; r < 8; r++)
+                {
+                    float o = F[k + RingZ[r] * N + RingX[r]];
+                    if (o > over) high++;
+                    else if (o < f - 1f) below = true;
+                }
+                if (high < 5 || !below) continue;
+                float best = float.NaN;
+                for (int from = 0; from < 8; from++)
+                {
+                    float lo = float.MaxValue, hi = float.MinValue;
+                    for (int s = 0; s < 5; s++)
+                    {
+                        int r = (from + s) & 7;
+                        float o = F[k + RingZ[r] * N + RingX[r]];
+                        lo = Math.Min(lo, o);
+                        hi = Math.Max(hi, o);
+                    }
+                    if (lo <= over || hi - lo > 0.5f || (best >= lo)) continue;
+                    bool across = false;
+                    for (int s = 0; s < 5 && !across; s++)
+                    {
+                        int r = (from + s) & 7;
+                        across = AcrossWall(i - R, j - R, i - R + RingX[r], j - R + RingZ[r]);
+                    }
+                    if (!across) best = lo;
+                }
+                if (!float.IsNaN(best) && !kept(k)) F[k] = best;
+            }
     }
 
     // ---- Fountains and small pools on a square (2026-11-24, Anders: a fountain's water was the zigzag of the 2 m
