@@ -55,16 +55,11 @@ public class MapSelectUI : MonoBehaviour
 
     void BuildChrome()
     {
+        // The cards are placed by AddCard, as only those near what is seen are made
         GridLayoutGroup grid = mapListParent.GetComponent<GridLayoutGroup>();
-        if (grid != null)
-        {
-            grid.cellSize = new Vector2(412, 572);
-            grid.spacing = new Vector2(26, 28);
-            grid.padding = new RectOffset(10, 10, 10, 60);
-            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 3;
-            grid.childAlignment = TextAnchor.UpperLeft;
-        }
+        if (grid != null) grid.enabled = false;
+        ContentSizeFitter fitter = mapListParent.GetComponent<ContentSizeFitter>();
+        if (fitter != null) fitter.enabled = false;
 
         // A pop-up card over the lobby, so its Close button doesn't cover "Leave lobby"
         RectTransform list = mapListParent.parent as RectTransform;
@@ -76,8 +71,12 @@ public class MapSelectUI : MonoBehaviour
             RectTransform content = (RectTransform)mapListParent;
             content.anchorMin = new Vector2(0f, 1f);
             content.anchorMax = new Vector2(1f, 1f);
-            content.sizeDelta = new Vector2(0f, content.sizeDelta.y);
-            content.anchoredPosition = new Vector2(0f, content.anchoredPosition.y);
+            content.pivot = new Vector2(0.5f, 1f);
+            content.sizeDelta = Vector2.zero;
+            content.anchoredPosition = Vector2.zero;
+            // A bar beside the cards to drag, as long as the whole list (2026-12-27, Anders)
+            listScroll = mapListParent.GetComponentInParent<ScrollRect>(true);
+            FastScroll.Add(listScroll)?.OnLightCard().Wide();
         }
         OutsideClick.Add(mapSelectPanel.transform, (RectTransform)mapSelectPanel.transform, ClosePanel, 200f);
         HeadingAndClose();
@@ -329,14 +328,13 @@ public class MapSelectUI : MonoBehaviour
 
     void LateUpdate()
     {
-        if (pictures.Count == 0 || mapSelectPanel == null || !mapSelectPanel.activeInHierarchy) return;
+        if (waiting.Count == 0 || mapSelectPanel == null || !mapSelectPanel.activeInHierarchy) return;
         if (listScroll == null) listScroll = mapListParent.GetComponentInParent<ScrollRect>(true);
         RectTransform view = listScroll != null && listScroll.viewport != null ? listScroll.viewport
             : listScroll != null ? (RectTransform)listScroll.transform : mapListParent.parent as RectTransform;
         if (view == null) return;
         Rect seen = WorldRect(view);
-        // A row more each frame, until the cards reach a screen and a half below what is seen
-        if (made < waiting.Count && WorldRect((RectTransform)mapListParent).yMin > seen.yMin - seen.height * 1.5f) MakeCards(3);
+        MakeCards();
         // Half a screen more above and below, so the pictures are there when they scroll in
         seen.yMin -= seen.height * 0.5f;
         seen.yMax += seen.height * 0.5f;
@@ -359,37 +357,67 @@ public class MapSelectUI : MonoBehaviour
         return Rect.MinMaxRect(corners[0].x, corners[0].y, corners[2].x, corners[2].y);
     }
 
-    void PopulateMapList()
+    void PopulateMapList() => PopulateMapList(false);
+
+    // stay: the list is the same one with news in it, so the player is not thrown back to its top
+    void PopulateMapList(bool stay)
     {
         foreach (Transform child in mapListParent)
         {
-            child.gameObject.SetActive(false);     // (gone from the grid now, not first at the end of the frame)
             Destroy(child.gameObject);
         }
         pictures.Clear();
         if (listScroll == null) listScroll = mapListParent.GetComponentInParent<ScrollRect>(true);
 
         List<(CourseData course, string tag)> list = Listed(filter, true);
-        // The first cards at once, the rest a few at a time while the player scrolls (2026-12-27, Anders: a click on a
-        // filter took long with many courses, as every card was made)
+        // Only the cards that are seen are made, the others when the player scrolls to them (2026-12-27, Anders: a click
+        // on a filter took long with many courses, as every card was made)
         waiting = list;
-        made = 0;
-        MakeCards(FirstCards);
-        if (listScroll != null) listScroll.verticalNormalizedPosition = 1f;
+        made.Clear();
+        RectTransform content = (RectTransform)mapListParent;
+        int rows = (list.Count + Columns - 1) / Columns;
+        content.sizeDelta = new Vector2(content.sizeDelta.x, rows == 0 ? 0f : Above + rows * RowStep + Below);
+        if (listScroll != null) listScroll.StopMovement();
+        content.anchoredPosition = new Vector2(0f, stay ? Mathf.Clamp(content.anchoredPosition.y, 0f, Mathf.Max(0f, content.sizeDelta.y - ViewHeight())) : 0f);
+        MakeCards();
         foreach (var pair in tabCounts) pair.Value.text = (pair.Key == filter ? list.Count : Listed(pair.Key, true).Count).ToString();
         countText.text = list.Count == 1 ? "1 course" : list.Count + " courses";
         PaintFilters();
         UpdateStatus(list.Count);
     }
 
-    const int FirstCards = 9;
-    List<(CourseData course, string tag)> waiting = new List<(CourseData, string)>();
-    int made;           // how many of them have a card
+    // The cards' places in the list: three beside each other
+    const int Columns = 3;
+    const float CardWidth = 412f, CardHeight = 572f, ColumnStep = CardWidth + 26f, RowStep = CardHeight + 28f, Above = 10f, Below = 32f;
+    List<(CourseData course, string tag)> waiting = new List<(CourseData, string)>();   // all that the list shows
+    readonly HashSet<int> made = new HashSet<int>();                                    // which of them have a card
 
-    void MakeCards(int count)
+    float ViewHeight()
     {
-        for (; count > 0 && made < waiting.Count; count--, made++)
-            AddCard(waiting[made].course, waiting[made].tag);
+        RectTransform view = listScroll == null ? null : listScroll.viewport != null ? listScroll.viewport : (RectTransform)listScroll.transform;
+        return view != null && view.rect.height > 0f ? view.rect.height : 800f;
+    }
+
+    // Cards for the rows that are seen, also when the bar was dragged far down, and one row a frame of those just past
+    void MakeCards()
+    {
+        float top = ((RectTransform)mapListParent).anchoredPosition.y - Above, height = ViewHeight();
+        int first = Mathf.FloorToInt(top / RowStep), last = Mathf.FloorToInt((top + height) / RowStep);
+        for (int row = first; row <= last; row++) MakeRow(row);
+        for (int away = 1; away <= 2; away++)
+            if (MakeRow(last + away) || MakeRow(first - away)) return;
+    }
+
+    bool MakeRow(int row)
+    {
+        bool any = false;
+        for (int i = Mathf.Max(0, row * Columns); i < (row + 1) * Columns && i < waiting.Count; i++)
+        {
+            if (!made.Add(i)) continue;
+            AddCard(waiting[i].course, waiting[i].tag, i);
+            any = true;
+        }
+        return any;
     }
 
     // This player's own courses, read from their files when the page opens and when the community's have come
@@ -449,11 +477,12 @@ public class MapSelectUI : MonoBehaviour
 
     const float PictureWidth = 384f;
 
-    void AddCard(CourseData course, string tag)
+    void AddCard(CourseData course, string tag, int index)
     {
         bool selected = mapHandler.course != null && mapHandler.course.id == course.id;
         Image card = CourseUI.CardPanel("Course " + course.name, mapListParent);
         card.color = CourseUI.Hex("FBF7EA");
+        CourseUI.Place(card.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(10f + index % Columns * ColumnStep, -(Above + index / Columns * RowStep)), new Vector2(CardWidth, CardHeight));
         if (selected)
         {
             Outline outline = card.gameObject.AddComponent<Outline>();
@@ -579,7 +608,7 @@ public class MapSelectUI : MonoBehaviour
         if (this != null && mapSelectPanel.activeSelf)
         {
             mine = CourseLibrary.Mine();
-            PopulateMapList();
+            PopulateMapList(true);
         }
     }
 

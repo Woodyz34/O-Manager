@@ -501,7 +501,7 @@ public class ContestsPage : MonoBehaviour
         viewport.offsetMin = new Vector2(30, 24);
         viewport.offsetMax = new Vector2(-30, -24);
         CourseUI.Column(list.gameObject, 8, new RectOffset(0, 0, 0, 0));
-        FastScroll.Add(scroll);
+        FastScroll.Add(scroll)?.OnLightCard();
         foreach (ContestRecent r in recent)
         {
             ContestRecent item = r;
@@ -902,7 +902,7 @@ public class ContestsPage : MonoBehaviour
         viewport.offsetMin = new Vector2(40, 166);
         viewport.offsetMax = new Vector2(-40, -176);
         CourseUI.Column(list.gameObject, 6, new RectOffset(0, 0, 0, 0));
-        FastScroll.Add(scroll);
+        FastScroll.Add(scroll)?.OnLightCard();
 
         // Picked for the map: everyone at first (2026-12-03, the user: Show all as the default), those who did not
         // finish too, since their way round is kept as far as they got
@@ -1181,6 +1181,7 @@ public class ContestsPage : MonoBehaviour
         viewport.offsetMin = new Vector2(40, 110);
         viewport.offsetMax = new Vector2(-40, -100);
         CourseUI.Column(list.gameObject, 6, new RectOffset(0, 0, 0, 0));
+        FastScroll.Add(scroll)?.OnLightCard();
         for (int i = 0; i < lines.Count; i++)
         {
             string id = i < ids.Count ? ids[i] : null;

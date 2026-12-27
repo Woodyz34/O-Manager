@@ -500,8 +500,9 @@ public class CourseBuilder : MonoBehaviour
             mapFilterButtons[key] = CourseUI.Button(f.Item2, filters, f.Item2, CourseUI.ButtonKind.Light, () => { mapFilter = key; FillMapPicker(); }, 20);
         }
 
-        mapPickerList = CourseUI.ScrollList("Maps", card.transform, out _);
-        CourseUI.Column(mapPickerList.gameObject, 6, new RectOffset(0, 8, 0, 0));
+        mapPickerList = CourseUI.ScrollList("Maps", card.transform, out ScrollRect mapScroll);
+        CourseUI.Column(mapPickerList.gameObject, 6, new RectOffset(0, 0, 0, 0));
+        FastScroll.Add(mapScroll)?.OnLightCard().RowsGiveWay();
         CourseUI.Size(mapPickerList.parent.GetComponent<Image>(), 480).flexibleHeight = 1;
 
         CourseUI.Size(CourseUI.Button("Close", card.transform, "Cancel", CourseUI.ButtonKind.Light, CloseMapPicker, 22), 52);
@@ -4069,8 +4070,9 @@ public class CourseBuilder : MonoBehaviour
         summaryText.fontSizeMin = 15;
         summaryText.fontSizeMax = 22;
 
-        pointList = CourseUI.ScrollList("Points", left.transform, out _);
+        pointList = CourseUI.ScrollList("Points", left.transform, out ScrollRect pointScroll);
         CourseUI.Column(pointList.gameObject, 3, new RectOffset(0, 8, 0, 0));
+        FastScroll.Add(pointScroll)?.OnLightCard().RowsGiveWay();
         LayoutElement pointsLayout = CourseUI.Size(pointList.parent.GetComponent<Image>(), 200);
         pointsLayout.flexibleHeight = 1;
         pointsLayout.minHeight = 60;
@@ -4475,8 +4477,8 @@ public class CourseBuilder : MonoBehaviour
         }
 
         coursesList = CourseUI.ScrollList("Courses", card.transform, out ScrollRect scroll);
-        scroll.scrollSensitivity = 60f;
-        CourseUI.Column(coursesList.gameObject, 6, new RectOffset(0, 12, 0, 0));
+        CourseUI.Column(coursesList.gameObject, 6, new RectOffset(0, 0, 0, 0));
+        FastScroll.Add(scroll)?.OnLightCard().RowsGiveWay();
         CourseUI.Size(coursesList.parent.GetComponent<Image>(), 400).flexibleHeight = 1;
         FillMyCourses();
     }

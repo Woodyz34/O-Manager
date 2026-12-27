@@ -15,6 +15,7 @@ public class RaceResults : MonoBehaviour
     const float LeftWidth = 660f;
     const float ColumnWidth = 124f;
     const float HeaderHeight = 54f;
+    const float DragSpace = 28f;   // for the bar to drag to the right of the splits
 
     static readonly Color Dim = CourseUI.Hex("0B1A12", 0.9f);
     static readonly Color Stripe = CourseUI.Hex("1F3D2B", 0.045f);
@@ -163,7 +164,7 @@ public class RaceResults : MonoBehaviour
         headerView.anchorMin = new Vector2(0, 0);
         headerView.anchorMax = new Vector2(1, 1);
         headerView.offsetMin = new Vector2(LeftWidth, 0);
-        headerView.offsetMax = Vector2.zero;
+        headerView.offsetMax = new Vector2(-DragSpace, 0);
         headerView.gameObject.AddComponent<RectMask2D>();
         rightHeaderContent = CourseUI.Rect("Content", headerView);
         rightHeaderContent.anchorMin = rightHeaderContent.anchorMax = new Vector2(0, 0.5f);
@@ -186,7 +187,9 @@ public class RaceResults : MonoBehaviour
         RectTransform leftContent = ScrollView("Names", table, new Vector2(0, 0), new Vector2(0, 1), new Vector2(0, BarSpace), new Vector2(LeftWidth, -HeaderHeight), out leftScroll);
         leftContent.sizeDelta = new Vector2(LeftWidth, bodyHeight);
         leftScroll.horizontal = false;
-        RectTransform rightContent = ScrollView("Splits", table, new Vector2(0, 0), new Vector2(1, 1), new Vector2(LeftWidth, BarSpace), new Vector2(0, -HeaderHeight), out rightScroll);
+        RectTransform rightContent = ScrollView("Splits", table, new Vector2(0, 0), new Vector2(1, 1), new Vector2(LeftWidth, BarSpace), new Vector2(-DragSpace, -HeaderHeight), out rightScroll);
+        FastScroll.Add(rightScroll)?.OnLightCard();
+        leftScroll.scrollSensitivity = rightScroll.scrollSensitivity;
         rightContent.sizeDelta = new Vector2(legs * ColumnWidth + 20, bodyHeight);
         rightScroll.horizontal = true;
         rightScroll.horizontalScrollbar = SideBar(table, BarSpace);
@@ -296,7 +299,7 @@ public class RaceResults : MonoBehaviour
         rect.anchorMax = new Vector2(1, 0);
         rect.pivot = new Vector2(0.5f, 0);
         rect.offsetMin = new Vector2(LeftWidth + 8, 4);
-        rect.offsetMax = new Vector2(-8, space - 6);
+        rect.offsetMax = new Vector2(-8 - DragSpace, space - 6);
         RectTransform area = CourseUI.Rect("Area", rect);
         CourseUI.Stretch(area);
         Image handle = CourseUI.Panel("Handle", area, CourseUI.Hex("3F7D54", 0.75f));

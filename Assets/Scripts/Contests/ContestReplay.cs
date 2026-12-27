@@ -839,7 +839,7 @@ public class ContestReplay : MonoBehaviour
         listView.offsetMin = new Vector2(28, 110);
         listView.offsetMax = new Vector2(-28, top - 36);
         CourseUI.Column(list.gameObject, 8, new RectOffset(0, 0, 0, 0));
-        FastScroll.Add(listScroll);
+        FastScroll.Add(listScroll)?.OnLightCard();
         foreach (Runner r in runners)
         {
             Runner runner = r;

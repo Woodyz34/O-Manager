@@ -15,6 +15,9 @@ public class FastScroll : MonoBehaviour
     ScrollRect scroll;
     RectTransform bar;
     bool besideList;
+    float space = -1f;                // free width to the right of the list, where the bar goes (-1: up to the parent's edge)
+    LayoutGroup rows;                 // makes room for the bar inside the list, while the bar shows
+    int rowsRight;
     float boost = 1f;
     float lastNotch = -10f;
     Image trackImage, handleImage;
@@ -25,6 +28,38 @@ public class FastScroll : MonoBehaviour
     {
         if (trackImage != null) trackImage.color = new Color(0.12f, 0.24f, 0.17f, 0.14f);
         if (handleImage != null) handleImage.color = new Color(0.16f, 0.42f, 0.27f, 1f);
+        return this;
+    }
+
+    // A broader bar with round ends inside the list's right edge, easy to grab (the course page)
+    public FastScroll Wide()
+    {
+        if (besideList) return this;
+        bar.offsetMin = new Vector2(-20f, 12f);
+        bar.offsetMax = new Vector2(0f, -12f);
+        Sprite round = CourseUI.Skin != null ? CourseUI.Skin.rounded : null;
+        Style(trackImage, round, trackImage.color);
+        Style(handleImage, round, handleImage.color);
+        if (round != null) trackImage.pixelsPerUnitMultiplier = handleImage.pixelsPerUnitMultiplier = 3.2f;   // (32 px corners as 10)
+        return this;
+    }
+
+    // The bar lies inside the list: the rows give way to it while it shows, so it never covers their text
+    public FastScroll RowsGiveWay()
+    {
+        rows = scroll.content != null ? scroll.content.GetComponent<LayoutGroup>() : null;
+        if (rows != null) rowsRight = rows.padding.right;
+        return this;
+    }
+
+    // The bar outside a list that does not stretch with its card, in the free space to its right
+    public FastScroll Beside(float space)
+    {
+        this.space = space;
+        besideList = true;
+        bar.SetParent(scroll.transform.parent, false);
+        bar.SetSiblingIndex(scroll.transform.GetSiblingIndex() + 1);
+        FollowList();
         return this;
     }
 
@@ -106,17 +141,31 @@ public class FastScroll : MonoBehaviour
     void FollowList()
     {
         RectTransform list = (RectTransform)scroll.transform;
-        bar.anchorMin = new Vector2(1, list.anchorMin.y);
-        bar.anchorMax = new Vector2(1, list.anchorMax.y);
+        // In the middle of a narrow margin, so the bar never sticks out of the card (2026-12-27, Anders)
+        float free = space >= 0f ? space : -list.offsetMax.x;
+        float width = 18f, gap = 16f;
+        if (free >= 20f && free < 52f)
+        {
+            width = Mathf.Clamp(free - 14f, 10f, 18f);
+            gap = (free - width) / 2f;
+        }
+        bar.anchorMin = new Vector2(list.anchorMax.x, list.anchorMin.y);
+        bar.anchorMax = new Vector2(list.anchorMax.x, list.anchorMax.y);
         bar.pivot = new Vector2(0, 0.5f);
-        bar.offsetMin = new Vector2(list.offsetMax.x + 16f, list.offsetMin.y + 8f);
-        bar.offsetMax = new Vector2(list.offsetMax.x + 34f, list.offsetMax.y - 8f);
+        bar.offsetMin = new Vector2(list.offsetMax.x + gap, list.offsetMin.y + 8f);
+        bar.offsetMax = new Vector2(list.offsetMax.x + gap + width, list.offsetMax.y - 8f);
     }
 
     void LateUpdate()
     {
         if (scroll == null || bar == null) return;
         if (besideList) FollowList();
+        if (rows != null)
+        {
+            int right = bar.gameObject.activeSelf ? Mathf.Max(rowsRight, 26) : rowsRight;
+            RectOffset now = rows.padding;
+            if (now.right != right) rows.padding = new RectOffset(now.left, right, now.top, now.bottom);
+        }
         Scrollbar scrollbar = scroll.verticalScrollbar;
         float height = bar.rect.height;
         if (scrollbar != null && height > 0f && scrollbar.size < MinHandle / height)
