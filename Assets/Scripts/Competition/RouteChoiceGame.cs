@@ -512,7 +512,7 @@ public class RouteChoiceView : MonoBehaviour
     static bool AnyKeyForNext()
     {
         if (!Input.anyKeyDown) return false;
-        if (Input.GetKeyDown(KeyCode.Tab) || RouteChoiceGame.IsHideKeyDown()) return false;
+        if (Input.GetKeyDown(KeyCode.Tab) || RouteChoiceGame.IsHideKeyDown() || KeyBinds.Down(KeyBinds.Act.Chat)) return false;
         if (Input.GetMouseButtonDown(0) || Input.GetMouseButtonDown(1) || Input.GetMouseButtonDown(2)) return false;
         return !Input.GetKeyDown(KeyCode.Escape);
     }
