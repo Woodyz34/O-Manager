@@ -161,6 +161,12 @@ public static class RouteChoiceGame
         return Mathf.RoundToInt(MaxPoints * (0.5f + 0.5f * share));
     }
 
+    // How much slower than the fastest route, in whole seconds: 0.2 s rounded to "0 s slower" looked like a wrong answer
+    // to an equally quick route (2026-12-27, Anders), so a route that is not the fastest is at least 1 s slower. Its
+    // whole time shown is the fastest one's plus this, so that the two always agree.
+    public static int SlowerBy(float seconds, float fastest) =>
+        Mathf.Max(1, Mathf.RoundToInt(seconds) - Mathf.RoundToInt(fastest));
+
     public static string Points(int points) => points.ToString("N0", System.Globalization.CultureInfo.InvariantCulture).Replace(",", " ");
 
     // ---- Every player's answer on every leg, shared on NetworkPlayer.choiceLegs ----
@@ -591,7 +597,7 @@ public class RouteChoiceView : MonoBehaviour
         {
             RouteChoice mine = current.choices[choice];
             verdict = "<color=#C0392B><b>Not quite.</b></color> " + RouteChoiceGame.ColourNames[best.colour] + " was "
-                + RelayStats.Gap(mine.seconds - best.seconds) + " faster than " + RouteChoiceGame.ColourNames[mine.colour].ToLowerInvariant() + ".";
+                + RelayStats.Gap(RouteChoiceGame.SlowerBy(mine.seconds, best.seconds)) + " faster than " + RouteChoiceGame.ColourNames[mine.colour].ToLowerInvariant() + ".";
         }
         info.text = verdict;
 
@@ -603,8 +609,8 @@ public class RouteChoiceView : MonoBehaviour
         foreach (int i in order)
         {
             RouteChoice c = current.choices[i];
-            int seconds = Mathf.RoundToInt(c.seconds);
-            string time = i == fastest ? RelayStats.Time(seconds) : "<color=#C0392B>+" + RelayStats.Gap(seconds - bestSeconds) + "</color>";
+            int slower = i == fastest ? 0 : RouteChoiceGame.SlowerBy(c.seconds, best.seconds), seconds = bestSeconds + slower;
+            string time = i == fastest ? RelayStats.Time(seconds) : "<color=#C0392B>+" + RelayStats.Gap(slower) + "</color>";
             string name = "<b>" + RouteChoiceGame.ColourNames[c.colour] + "</b>" + (i == choice ? "  <size=80%>(your pick)</size>" : "")
                 + "\n<size=75%><color=#5B7563>" + Mathf.RoundToInt(c.meters) + " m" + (i == fastest ? ", fastest" : ", " + RelayStats.Time(seconds)) + "</color></size>";
             AddRow(RouteChoiceGame.Colours[c.colour], name, time, i == choice);
@@ -927,14 +933,14 @@ public class RouteChoiceView : MonoBehaviour
         foreach (int i in order)
         {
             RouteChoice c = current.choices[i];
-            int seconds = Mathf.RoundToInt(c.seconds);
+            int slower = i == fastest ? 0 : RouteChoiceGame.SlowerBy(c.seconds, current.choices[fastest].seconds);
             List<string> who = new List<string>();
             foreach (NetworkPlayer p in players)
             {
                 RouteChoiceGame.ReadLeg(p, k, out int pick, out _);
                 if (pick == i) who.Add(p.Object.HasStateAuthority ? "you" : BearMode.Name(p));
             }
-            string time = i == fastest ? RelayStats.Time(seconds) : "<color=#C0392B>+" + RelayStats.Gap(seconds - bestSeconds) + "</color>";
+            string time = i == fastest ? RelayStats.Time(bestSeconds) : "<color=#C0392B>+" + RelayStats.Gap(slower) + "</color>";
             string name = "<b>" + RouteChoiceGame.ColourNames[c.colour] + "</b>  <size=75%><color=#5B7563>" + Mathf.RoundToInt(c.meters) + " m</color></size>"
                 + "\n<size=75%><color=#5B7563>" + (who.Count > 0 ? string.Join(", ", who) : "nobody") + "</color></size>";
             AddRow(RouteChoiceGame.Colours[c.colour], name, time, i == mine);
