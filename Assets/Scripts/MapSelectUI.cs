@@ -46,7 +46,7 @@ public class MapSelectUI : MonoBehaviour
     // A map another player shared has been downloaded: its courses can be shown now
     void OnSharedMapsChanged()
     {
-        if (this != null && mapSelectPanel != null && mapSelectPanel.activeSelf) PopulateMapList();
+        if (this != null && mapSelectPanel != null && mapSelectPanel.activeSelf) PopulateMapList(true);
     }
 
     // The page (Anders' approved sketch, 2026-12-27): what to list on the left, the search over the cards, and the AI
