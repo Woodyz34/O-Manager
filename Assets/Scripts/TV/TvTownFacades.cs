@@ -159,11 +159,20 @@ public partial class TvWorldBuilder
                 for (int f = 1; f < o.floors; f++)
                 {
                     float y = first + upper * (f - 1);
+                    // (not where the street lies so high along the wall that it would hang at a runner's head)
+                    bool Here(int b)
+                    {
+                        if (TvRandom.Hash(o.look + b * 7, f * 13 + 5) >= 0.34f) return false;
+                        foreach (float at in new[] { 0.1f, 0.5f, 0.9f })
+                            foreach (float away in new[] { 0.4f, 1f })
+                                if (y - DeckAt(sg.ax + w.ux * step * (b + at) + w.nx * away, sg.az + w.uz * step * (b + at) + w.nz * away) < 2.2f) return false;
+                        return true;
+                    }
                     for (int k = 0; k < count;)
                     {
-                        bool here = TvRandom.Hash(o.look + k * 7, f * 13 + 5) < 0.34f;
+                        bool here = Here(k);
                         int to = k + 1;
-                        if (!here) while (to < count && TvRandom.Hash(o.look + to * 7, f * 13 + 5) >= 0.34f) to++;
+                        if (!here) while (to < count && !Here(to)) to++;
                         Panel(m, w, step * k, step * to, y, y + upper, 0f, wall, TvTownAtlas.Panel(tile, here ? TvTownAtlas.OldBalcony : win.style, win.frame, own), TvTownAtlas.Measure(step, upper), k, to, f, f + 1);
                         if (here) IronBalcony(m, w, step * (k + 0.5f), y, Math.Min(1.7f, step - 0.2f), 0.55f, detail);
                         k = to;

@@ -5151,10 +5151,20 @@ public partial class TvWorldBuilder
                 if (!Inside(px, pz, 0f) && !Inside((a.x + b.x) / 2f, (a.z + b.z) / 2f, 0f)) continue;
                 if (Base(CellAt(px, pz)) == WorldCell.Building) continue;
                 float gy = H(px, pz);
+                // Over a tunnel the post stands on its roof, where the canopy is, not down in the way through it
+                bool onRoof = false;
+                TunnelPlan below = InTunnel(px, pz, 0.6f);
+                if (below != null)
+                {
+                    float deck = StreetTop(below, px, pz);
+                    if (deck > gy + 1f && Roof(px, pz) - deck > 1.5f) { gy = deck; onRoof = true; }
+                }
                 var pb = new TvShapeBuilder(random);
-                pb.Box(-0.08f, -0.3f, -0.08f, 0.08f, Roof(px, pz) - gy, 0.08f, post);
+                pb.Box(-0.08f, onRoof ? -0.05f : -0.3f, -0.08f, 0.08f, Roof(px, pz) - gy, 0.08f, post);
                 m.Add(pb.Done(), px, gy, pz, 1f, 1f, 1f, 0f);
-                world.solids.Add(new TvSolid { x = px, z = pz, r = 0.15f });
+                // (a solid is taken to stand on the ground, so up there it stopped nobody: a block knows its height)
+                if (onRoof && !input.chunkDetail) world.AddBlock(px - 0.08f, pz, px + 0.08f, pz, 0.15f, gy, gy, Roof(px, pz), Roof(px, pz));
+                world.solids.Add(new TvSolid { x = px, z = pz, r = 0.15f, walled = onRoof });
             }
         }
     }
