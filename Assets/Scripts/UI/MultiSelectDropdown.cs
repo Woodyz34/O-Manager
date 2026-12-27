@@ -96,7 +96,7 @@ public class MultiSelectDropdown : MonoBehaviour
         content = CourseUI.ScrollList("List", card.transform, out scroll);
         CourseUI.Size(scroll, ListHeight);
         CourseUI.Column(content.gameObject, 4, new RectOffset(0, 0, 0, 0));
-        scroll.scrollSensitivity = 40f;
+        FastScroll.Add(scroll)?.OnLightCard().RowsGiveWay();
 
         Image footer = CourseUI.Panel("Footer", card.transform, Color.clear, false);
         CourseUI.Size(footer, 54);

@@ -243,7 +243,7 @@ public static class RunSettings
         Chips(left, "When the computer can't keep up", new[] { "Keep it smooth", "Always sharpest" }, KeepSmooth ? 0 : 1, i => { KeepSmooth = i == 0; changed?.Invoke(); },
             "Keep it smooth: the 3D picture gets a little softer while the graphics card is behind, and sharp again when it has time. The map and the text always stay sharp.");
         Chips(left, "Your runner", new[] { "Man", "Woman" }, Woman ? 1 : 0, i => { Woman = i == 1; changed?.Invoke(); },
-            "Your groans when you fall.");
+            "How the others see you in a mass start, and your groans when you fall.");
         Chips(left, "Map hand", new[] { "Left hand", "Right hand" }, RightHand ? 1 : 0, i => { RightHand = i == 1; changed?.Invoke(); },
             "The hand that holds the map and the thumb compass.");
         TextMeshProUGUI more = CourseUI.Text("More", card.transform, "Sounds and mouse speed: Esc > Settings > Your settings.", 19, CourseUI.InkMuted);

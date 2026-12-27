@@ -159,7 +159,7 @@ public class RelayStatsUI : MonoBehaviour
         scroll.horizontal = true;
         scroll.vertical = true;
         scroll.movementType = ScrollRect.MovementType.Clamped;
-        scroll.scrollSensitivity = 30f;
+        FastScroll.Add(scroll)?.OnLightCard().Beside(40f);
 
         footnote = CourseUI.Text("Note", card.transform, "", 18, CourseUI.InkMuted);
         CourseUI.Place(footnote.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(42, 92), new Vector2(1680, 50));

@@ -40,7 +40,8 @@ public static class TvPeopleData
         public string piece, sheet;  // sheet: another part of the picture than the piece's own (a top's pattern), or null
         public TvColor a, b;         // the colour, and the second colour
         public float beard;          // skin only
-        public float puff;           // stands out this much from the body (a padded jacket, metres)
+        public float puff;           // stands out this much from the body (a padded jacket, metres); below 0: drawn in
+        public bool under;           // arms or trousers whose top lies under a shirt: drawn in there, or it comes through the cloth
         public bool cloth;           // skin drawn as cloth (gloves)
         public int cell;             // which digit (the number bib)
     }
@@ -239,7 +240,8 @@ public static class TvPeopleData
                     if (Morphs[p.morph[m]] == "open") Facing(p, s, v0);
                 }
             for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] *= height;
-            if (w.puff > 0f) for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] += s.nrm[v0 * 3 + i] * w.puff;
+            if (w.puff != 0f) for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] += s.nrm[v0 * 3 + i] * w.puff;
+            bool[] gone = w.under ? DrawIn(fig, p, s, v0, height, w.puff) : null;
             float ar = Lin(w.a.r) * 2.5f, ag = Lin(w.a.g) * 2.5f, ab = Lin(w.a.b) * 2.5f, br = Lin(w.b.r) * 2.5f, bg = Lin(w.b.g) * 2.5f, bb = Lin(w.b.b) * 2.5f;
             for (int i = 0; i < n; i++)
             {
@@ -258,10 +260,61 @@ public static class TvPeopleData
                 s.bones[v * 2] = p.bones[i * 2]; s.bones[v * 2 + 1] = p.bones[i * 2 + 1];
                 s.weight[v] = p.weight[i];
             }
-            for (int i = 0; i < p.tri.Length; i++) s.tri[t0 + i] = p.tri[i] + v0;
-            v0 += n; t0 += p.tri.Length;
+            for (int i = 0; i < p.tri.Length; i += 3)
+            {
+                if (gone != null && gone[p.tri[i]] && gone[p.tri[i + 1]] && gone[p.tri[i + 2]]) continue;
+                for (int c = 0; c < 3; c++) s.tri[t0++] = p.tri[i + c] + v0;
+            }
+            v0 += n;
         }
+        if (t0 < s.tri.Length) Array.Resize(ref s.tri, t0);
         return s;
+    }
+
+    // (2026-12-27, Anders: the man on the park bench did not look good: bits of his arms and trousers came through the
+    // T-shirt.) What is hidden by a shirt is moved in under it: the arms from the sleeve's hem up, the shoulders,
+    // trousers at the waist.
+    // Returns the corners that are never seen (the top of the arms, the shoulders)
+    static bool[] DrawIn(Figure fig, Piece p, Skin s, int v0, float height, float puff)
+    {
+        bool head = p.name == "head", arms = p.kind == 1 && !head;
+        V3 hip = fig.joints[0] * height;
+        var gone = new bool[p.Corners];
+        for (int i = 0; i < p.Corners; i++)
+        {
+            int v = (v0 + i) * 3;
+            var at = new V3(s.pos[v], s.pos[v + 1], s.pos[v + 2]);
+            float hidden, most;
+            if (head)
+            {
+                // The head goes on down over the shoulders, inside the collar
+                V3 neck = V3.Lerp(fig.joints[2], fig.joints[3], 0.7f) * height;
+                if (at.y > neck.y) continue;
+                float out_ = (float)Math.Sqrt((at.x - neck.x) * (at.x - neck.x) + (at.z - neck.z) * (at.z - neck.z)) / height;
+                gone[i] = out_ > 0.056f;
+                hidden = (out_ - 0.037f) / 0.014f;
+                most = 0.022f;
+            }
+            else if (arms)
+            {
+                int side = at.x < 0f ? 0 : 1;
+                V3 shoulder = fig.joints[12 + side] * height, along = fig.joints[14 + side] * height - shoulder;
+                float down = V3.Dot(at - shoulder, along) / V3.Dot(along, along);
+                gone[i] = down < 0.16f;
+                hidden = (0.46f - down) / 0.2f;
+                most = 0.022f;
+            }
+            else
+            {
+                // (behind, the shirt hangs lower over the seat)
+                hidden = (at.y - hip.y + (at.z < hip.z ? 0.075f * height : 0f)) / (0.05f * height);
+                most = 0.016f + puff;
+            }
+            if (hidden <= 0f) continue;
+            most *= Math.Min(1f, hidden) * height / 1.75f;
+            for (int k = 0; k < 3; k++) s.pos[v + k] -= s.nrm[v + k] * most;
+        }
+        return gone;
     }
 
     // The middle of a part of the picture that is plain all over (things held in the hand)

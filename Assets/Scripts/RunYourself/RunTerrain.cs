@@ -641,10 +641,55 @@ public class RunTerrain
     public bool RoofClosed(double e, double n) => forestTunnels ? At(e, n, false).blocked
         : (gardens != null && gardens.Inside(e, n, WorldAreaKind.OutOfBounds)) || HouseOver(e, n);
 
+    // Out of bounds drawn on the street right beside a town's tunnel (2026-12-27, Anders on the ML test map at 3037,1644):
+    // the tunnel's way is a little wider than its roof, and in that strip the purple area was open
+    public bool ClosedBesideTunnel(double e, double n)
+    {
+        if (forestTunnels || gardens == null || !gardens.Inside(e, n, WorldAreaKind.OutOfBounds)) return false;
+        float x = (float)(e - layer.minE), z = (float)(n - layer.minN);
+        List<int> near = BucketAt(x, z);
+        if (near == null) return false;
+        bool tunnel = false;
+        foreach (int index in near)
+        {
+            Piece p = pieces[index];
+            if (IsStairs(p.kind) ? Dist(x, z, p) <= 1.2f : (p.kind == BridgeKind || p.kind == CourseBridgeKind) && Dist(x, z, p) <= p.way) return false;
+            // (the map's own dashed side lines, plain Bridge lines, each have a way of 1.4 m round them too)
+            if (p.kind == TunnelKind && Dist(x, z, p) <= p.way + 2f) tunnel = true;
+        }
+        return tunnel;
+    }
+
     // A house stands over a town's tunnel here (dark grey on the map): the runner goes through under it, never on top
     // (2026-12-26, Anders in Tranås at 1318,1943: "du ska inte kunna springa på toppen av tunnlar om det är mörkgrått").
     // A canopy (light grey) is no house: under it, on the tunnel's roof, one runs as on the street
     public bool HouseOver(double e, double n) => !forestTunnels && mapHouses != null && mapHouses.At(e, n) >= 0;
+
+    // Beside a town's tunnel inside the house that stands over it (2026-12-27, Anders on the ML test map at 3044,1658: from
+    // the canopy's terrace one ran along the tunnel's edge into the house, whose walls are not drawn from inside, so it
+    // was invisible). The map's dashed side lines open 1.4 m of the house round them; the way itself is only in the tunnel.
+    // A quarter of a metre in from the house's wall, so nobody is stopped at the tunnel's mouth.
+    public bool HouseBesideTunnel(double e, double n)
+    {
+        const double In = 0.25;
+        if (!HouseOver(e, n) || !HouseOver(e + In, n) || !HouseOver(e - In, n) || !HouseOver(e, n + In) || !HouseOver(e, n - In)) return false;
+        float x = (float)(e - layer.minE), z = (float)(n - layer.minN);
+        List<int> near = BucketAt(x, z);
+        if (near == null) return false;
+        bool tunnel = false, close = false, dashed = false;
+        foreach (int index in near)
+        {
+            Piece p = pieces[index];
+            float d = Dist(x, z, p);
+            if (IsStairs(p.kind) ? d <= 1.2f : (p.kind == BridgeKind || p.kind == CourseBridgeKind) && d <= p.way) return false;
+            if (p.kind == WorldLineKind.Bridge && d <= p.way) dashed = true;
+            if (p.kind != TunnelKind) continue;
+            if (d <= p.way + 2.5f) tunnel = true;
+            if (d <= p.way + 7f) close = true;    // (a side line that runs on past the tunnel, 2860,1531)
+        }
+        // (or into a small house by the tunnel, shut on the 2D map too: 2305,2540)
+        return tunnel || dashed && (close || passable != null && passable.Closed(e, n));
+    }
 
     // True when a runner reach metres wide cannot stand here: impassable ground, an impassable cliff, a high fence or wall
     public bool Blocked(double e, double n, float reach) => Blocked(e, n, reach, null);

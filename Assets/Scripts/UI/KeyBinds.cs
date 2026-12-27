@@ -15,6 +15,7 @@ public static class KeyBinds
         // General
         Fullscreen,
         FpsCounter,
+        Chat,
         // Leg views (route choice game, route analysis, replays)
         PreviousLeg,
         NextLeg,
@@ -62,6 +63,7 @@ public static class KeyBinds
     {
         new Bind { act = Act.Fullscreen, group = General, label = "Fullscreen / window", first = KeyCode.F11, tip = "Alt + Enter works too." },
         new Bind { act = Act.FpsCounter, group = General, label = "Frame rate (FPS)", first = KeyCode.F3, tip = "Shows how many pictures a second the game draws." },
+        new Bind { act = Act.Chat, group = General, label = "Chat: open / close", first = KeyCode.T, tip = "In the lobby and during a multiplayer race, in 3D too. Enter starts writing; new messages are shown beside the closed chat." },
 
         new Bind { act = Act.PreviousLeg, group = Legs, label = "Previous leg", first = KeyCode.LeftArrow, tip = "In the Route choice game, Route analysis and the replays after a race." },
         new Bind { act = Act.NextLeg, group = Legs, label = "Next leg", first = KeyCode.RightArrow, tip = "In the Route choice game, Route analysis and the replays after a race." },
@@ -96,7 +98,8 @@ public static class KeyBinds
         (General, "Long lists: top / bottom", "Home / End"),
         (General, "Long lists: page up / down", "Page Up / Page Down"),
         (General, "Pack opening: go on", "Space / Enter"),
-        (General, "Lobby chat: send", "Enter"),
+        (General, "Chat: write / send", "Enter"),
+        (General, "Chat: stop writing and close it", "Esc"),
         (Map2D, "Draw your route", "Left mouse"),
         (Map2D, "Move the map", "Right or middle mouse (drag)"),
         (Map2D, "Zoom", "Mouse wheel"),
@@ -167,7 +170,8 @@ public static class KeyBinds
         {
             foreach (Bind other in All)
             {
-                if (other.group != bind.group) continue;
+                // (the general keys work everywhere)
+                if (other.group != bind.group && other.group != General && bind.group != General) continue;
                 for (int s = 0; s < 2; s++)
                 {
                     if (other.act == act && s == slot) continue;

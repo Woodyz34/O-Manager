@@ -85,6 +85,9 @@ public class TvRunnerGait
     readonly Random mapRandom;
     bool swapped;
     float still, clock;
+    // How it stands when it stands still (at a mass start): 0 the map in both hands, 1 the arms down, 2 a hand on the hip
+    readonly int stance;
+    readonly int restLeg;    // the leg without the weight: -1 the left, 1 the right
 
 
     public TvRunnerGait(TvHuman.Body body, Random random)
@@ -103,6 +106,9 @@ public class TvRunnerGait
         mapRandom = random;
         mapHand = random.NextDouble() < 0.85 ? -1 : 1;
         phase = (float)random.NextDouble() * 6.28f;
+        stance = random.Next(3);
+        restLeg = random.Next(2) == 0 ? -1 : 1;
+        clock = (float)random.NextDouble() * 30f;
     }
 
 
@@ -175,6 +181,16 @@ public class TvRunnerGait
         b = nb; c = nc;
     }
 
+    // The knee of a leg from the hip to the ankle, bent forward
+    static V3 Knee(V3 hip, V3 ankle, float thigh, float shin, V3 fwd)
+    {
+        V3 d = ankle - hip;
+        float dist = Math.Min(d.Length, (thigh + shin) * 0.9995f);
+        d = d.Normalized;
+        float a = (thigh * thigh - shin * shin + dist * dist) / (2f * dist);
+        return hip + d * a + V3.ProjectOnPlane(fwd, d).Normalized * (float)Math.Sqrt(Math.Max(0f, thigh * thigh - a * a));
+    }
+
     // Moves the runner (on the ground at x, z) by the distance it ran since the last frame and poses it.
     // ground: the ground's height there; unit: the punching unit; near: 0 far from the control, 1 at it.
     // slope: how much the ground rises per metre ahead (negative downhill); hop: 0..1 through a jump over a fallen trunk.
@@ -229,7 +245,8 @@ public class TvRunnerGait
         float readNow = SmoothStep01(read);
         float stillNow = SmoothStep01(still);
         float lean = st.lean + near * 0.25f + 0.2f * uphill + 0.5f * climb - 0.16f * downhill * (1f - crouch) + 0.05f * crouch
-                     + 0.07f * (1f - effort) * (1f - walk) - 0.12f * walk - 0.1f * stillNow;
+                     + 0.07f * (1f - effort) * (1f - walk) - 0.12f * walk;
+        lean = Lerp(lean, 0.03f + 0.012f * Sin(clock * 1.7f), stillNow);
         lean = Lerp(lean, 0.75f + 0.05f * Sin(clock * 6f), tired);
 
         // ---- Legs: a stride from keyframes measured on runners (and walkers), angles from straight down ----
@@ -271,6 +288,10 @@ public class TvRunnerGait
             hipY += st.bounce * 0.05f * run * 4f * t * (1f - t);
         }
         hipY += Clamp(hurdle * 1.05f, 0.42f, 0.95f) * hop;
+        // Standing still (2026-12-27, Anders: the runners of a mass start looked ugly: they were stuck in the middle of a
+        // stride, on one leg): both feet on the ground, the weight on one leg and moved a little now and then
+        float shift = -restLeg * (0.02f + 0.012f * Sin(clock * 0.6f)) * stillNow * kb;
+        hipY = Lerp(hipY, body.rest.hip.y - 0.012f * kb, stillNow);
 
         // ---- The trunk: the pelvis turns with the leading leg, the shoulders against it ----
         V3 bodyUp = (fwd * Sin(lean) + V3.Up * Cos(lean)).Normalized;
@@ -281,7 +302,7 @@ public class TvRunnerGait
         hipRight = (hipRight + V3.Up * (st.drop / Math.Max(0.05f, hipW) * Cos(2f * ph - 0.6f) * 0.5f * run * Math.Sign(Sin(ph)))).Normalized;
         V3 chestRight = Turn(right, bodyUp, twist);                          // the right shoulder back
         V3 front = V3.Cross(chestRight, bodyUp).Normalized;
-        V3 hip = P(0f, hipY, 0f);
+        V3 hip = P(0f, hipY, shift);
         float waistUp = (body.rest.waist - body.rest.hip).Length, chestUp = body.rest.chest.y - body.rest.hip.y;
         // The back curves a little: the waist leans less than the chest
         V3 waistDir = (fwd * Sin(lean * 0.7f) + V3.Up * Cos(lean * 0.7f)).Normalized;
@@ -293,10 +314,12 @@ public class TvRunnerGait
         // The head stays fairly level: the neck leans less than the back, the eyes ahead (or down at the map)
         V3 neckDir = (fwd * Sin(lean * 0.35f + 0.12f) + V3.Up * Cos(lean * 0.35f + 0.12f)).Normalized;
         rig.neckTop = chest + neckDir * neckLen;
-        float nod = (14f * readNow + 8f * stillNow - 30f * tired) * 0.01745f + st.bob * 0.06f * Sin(2f * ph + 0.8f) * run + 0.08f * climb;
+        float nod = (14f * readNow + 6f * stillNow * readNow - 30f * tired) * 0.01745f + st.bob * 0.06f * Sin(2f * ph + 0.8f) * run + 0.08f * climb;
         V3 headFwd = (fwd * Cos(nod) - V3.Up * Sin(nod)).Normalized;
         // The head turns a little against the shoulders' turn, to keep looking ahead
         headFwd = Turn(headFwd, V3.Up, twist * 0.25f);
+        // Standing: looks about at the others, not while reading
+        headFwd = Turn(headFwd, V3.Up, 0.55f * Sin(clock * 0.43f) * Sin(clock * 0.29f + 1f) * stillNow * (1f - readNow));
         rig.headFwd = headFwd;
         rig.headUp = V3.Cross(headFwd, V3.Cross(V3.Up, headFwd)).Normalized;
 
@@ -309,12 +332,21 @@ public class TvRunnerGait
             V3 kn = hj + fwd * kneeF[k] + V3.Up * kneeU[k] + right * (wide * 0.5f - 0.004f * s);
             V3 an = hj + fwd * footF[k] + V3.Up * footU[k] + right * (wide - 0.006f * s);
             Fix(hj, ref kn, ref an, thighL, shinL);
+            bool loose = restLeg == (int)s;
+            float turned = (loose ? 0.24f : 0.12f) * s * stillNow;       // the toes a little outwards
+            if (stillNow > 0f)
+            {
+                V3 foot = P(body.rest.ankle[i].z - body.rest.hip.z + (loose ? 0.07f * kb : 0f), ankleH, (Math.Abs(body.rest.ankle[i].x) * 1.15f + (loose ? 0.025f * kb : 0f)) * s);
+                an = V3.Lerp(an, foot, stillNow);
+                kn = V3.Lerp(kn, Knee(hj, an, thighL, shinL, Turn(fwd, V3.Up, turned)), stillNow);
+                Fix(hj, ref kn, ref an, thighL, shinL);
+            }
             // The foot: flat under the body, the toes up reaching forward to land (on the heel), pointing down to push off
             float pitch = pitchOff[k];
             pitch += 0.5f * crouch;
             float baseA = (float)Math.Atan2(body.rest.ankle[0].y - body.rest.toe[0].y, body.rest.toe[0].z - body.rest.ankle[0].z);
-            float fa = baseA + pitch;
-            V3 toe = an + (fwd * Cos(fa) - V3.Up * Sin(fa)) * body.footLen + right * (0.004f * s);
+            float fa = baseA + pitch * (1f - stillNow);
+            V3 toe = an + (Turn(fwd, V3.Up, turned) * Cos(fa) - V3.Up * Sin(fa)) * body.footLen + right * (0.004f * s);
             rig.hipJ[i] = hj; rig.knee[i] = kn; rig.ankle[i] = an; rig.toe[i] = toe;
         }
 
@@ -325,6 +357,7 @@ public class TvRunnerGait
         int mapSide = swapped ? -mapHand : mapHand;
         int punchSide = -mapSide;
         V3 mapHandAt = new V3();
+        float bothHands = stillNow * (stance == 0 ? 1f : readNow);     // standing with the map held out in both hands
         V3 chestFront = front;
         V3 shoulderUp = bodyUp;
         float shY = body.rest.shoulder[0].y - body.rest.chest.y;
@@ -344,10 +377,16 @@ public class TvRunnerGait
                 el = Lerp(el, 1.55f, readNow);
                 fl = Lerp(fl, 0.02f, readNow);
                 handIn = Lerp(handIn, 0.08f, readNow);
-                a = Lerp(a, 0.3f, stillNow);
-                el = Lerp(el, 1.35f, stillNow);
-                handIn = Lerp(handIn, 0.03f, stillNow);
+                a = Lerp(a, 0.3f, bothHands);
+                el = Lerp(el, 1.35f, bothHands);
+                handIn = Lerp(handIn, 0.03f, bothHands);
             }
+            // An arm hanging down, a little bent
+            float down = stillNow - bothHands;
+            a = Lerp(a, 0.02f + 0.02f * Sin(clock * 1.7f), down);
+            el = Lerp(el, 0.28f, down);
+            fl = Lerp(fl, 0.045f, down);
+            handIn = Lerp(handIn, shW + 0.055f, down);
             V3 shoulder = chest + chestRight * (shW * side) + shoulderUp * shY;
             // The shoulder lifts a little as its arm drives forward
             shoulder = shoulder + V3.Up * (0.012f * Math.Max(0f, -Sin(p)) * run);
@@ -373,8 +412,10 @@ public class TvRunnerGait
             }
             if (tired > 0f)
                 Reach(shoulder, P(0.24f, hipY - 0.2f, 0.11f * side), side, right, tired, upperL, foreL, ref elbow, ref hand);
-            if (side != mapSide && stillNow > 0f)
-                Reach(shoulder, mapHandAt + right * (0.15f * side) + V3.Up * 0.01f, side, right, stillNow, upperL, foreL, ref elbow, ref hand);
+            if (side != mapSide && bothHands > 0f)
+                Reach(shoulder, mapHandAt + right * (0.15f * side) + V3.Up * 0.01f, side, right, bothHands, upperL, foreL, ref elbow, ref hand);
+            if (side != mapSide && stance == 2 && down > 0f)
+                Reach(shoulder, hip + right * ((hipW + 0.1f * kb) * side) + V3.Up * (0.1f * kb), side, right - fwd * (0.35f * side), down, upperL, foreL, ref elbow, ref hand);
             if (side == punchSide && near > 0f)
             {
                 V3 target = unit + V3.Up * 0.05f, d = target - shoulder;
@@ -397,7 +438,7 @@ public class TvRunnerGait
             {
                 mapHandAt = hand + foreDir * 0.06f;
                 // The map in the hand, tipped up towards the face when reading, folded along the forearm when not
-                mapPos = mapHandAt + V3.Up * 0.025f + fwd * 0.03f - right * (0.075f * side * stillNow);
+                mapPos = mapHandAt + V3.Up * 0.025f + fwd * 0.03f - right * (0.075f * side * bothHands);
                 Euler(fwd, V3.Up, -50f, 12f * side, out V3 rf, out V3 ru);
                 Euler(foreDir, V3.Up, -10f, 75f * side, out V3 cf, out V3 cu);
                 V3 mf = V3.Lerp(cf, rf, readNow).Normalized, mu = V3.Lerp(cu, ru, readNow);

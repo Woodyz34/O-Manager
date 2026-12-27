@@ -138,6 +138,8 @@ public static class Tunnels
             if (under > 0) Debug.Log($"Tunnels: {under} hall cells closed on the street only (out of bounds over the hall)");
         }
         houseAreas = null;
+        // (the heights are read with the grid, just before)
+        levels.SetGround(GridBinary.LastHeights, speed, map.gridSize);
         TwoLevels.Register(levels);
         Debug.Log($"Tunnels and bridges: {tunnels.Count} on {map.displayName}, {opened} cells opened, {edges} level edges, {levels.HallCount} underpass halls"
             + (tags.Count > 0 ? $"; {tags.Count} multi-level tag lines, {shut} cells closed, {deckEdges} pairs left as deck edges, {tied} tag ends tied to walls" : ""));

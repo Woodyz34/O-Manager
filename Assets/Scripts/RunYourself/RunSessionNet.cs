@@ -13,6 +13,8 @@ public partial class RunSession
     const int FlagMapUp = 1, FlagFallen = 2, FlagAir = 4, FlagReady = 8, FlagRightHand = 16;
     // Snow (2026-12-18): bent down making a snowball, a ball in the hand, the ice cracking, in the water, climbing out
     const int FlagPack = 32, FlagBall = 64, FlagIceCrack = 128, FlagInIce = 256, FlagClimb = 512;
+    // Your runner: Woman in the 3D settings. The others see that body (2026-12-27, Anders: one who runs as a man must not be shown as a woman)
+    const int FlagWoman = 1024;
 
     class Remote
     {
@@ -21,6 +23,7 @@ public partial class RunSession
         public Vector2 shown;
         public float yaw;
         public bool placed;
+        public bool woman;               // the body the figure has
         public RelayTrack track;
         public float finishedFor = -1f;   // seconds since this runner came in (mass start)
         public Vector2 leave;             // the way it walks off after the finish
@@ -106,6 +109,7 @@ public partial class RunSession
             }
             local.run3dPunched = inOrder;
             local.run3dFlags = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
+            if (RunSettings.Woman) local.run3dFlags |= FlagWoman;
         }
 
         if (Time.unscaledTime >= nextPlayerScan)
@@ -136,6 +140,8 @@ public partial class RunSession
                 PoseFinished(r, dt);
                 continue;
             }
+            // Told (or changed in Esc) after the figure was made: a new body
+            if (r.figure != null && r.woman != IsWoman(r.player)) MakeFigure(r);
             Vector2 at = r.player.run3dAt;
             if (!r.placed) { r.shown = at; r.yaw = r.player.run3dYaw; r.placed = true; }
             Vector2 before = r.shown;
@@ -240,10 +246,20 @@ public partial class RunSession
         string name = p.nickName.ToString();
         if (string.IsNullOrWhiteSpace(name)) name = "Player " + p.Object.StateAuthority.PlayerId;
         var r = new Remote { player = p, track = new RelayTrack { label = name, isLocal = false, color = color, runnerClock = true } };
-        if (Mass && world != null) r.figure = new TvStickFigure(world.transform, name, color, p.Object.StateAuthority.PlayerId * 7919 + 13);
-        // Night-O: everyone wears a headlamp (its light and glow: RunWorld.NightLights)
-        if (r.figure != null && ExtraModes.Night) r.figure.SetHeadlamp(true);
+        if (Mass && world != null) MakeFigure(r);
         return r;
+    }
+
+    static bool IsWoman(NetworkPlayer p) => (p.run3dFlags & FlagWoman) != 0;
+
+    // The runner's body: a man or a woman as the player chose, the rest of the look by the player's number (OwnLook: the same)
+    void MakeFigure(Remote r)
+    {
+        r.figure?.Destroy();
+        r.woman = IsWoman(r.player);
+        r.figure = new TvStickFigure(world.transform, r.track.label, r.track.color, r.player.Object.StateAuthority.PlayerId * 7919 + 13, r.woman);
+        // Night-O: everyone wears a headlamp (its light and glow: RunWorld.NightLights)
+        if (ExtraModes.Night) r.figure.SetHeadlamp(true);
     }
 
     // The player's colour on the map, never white (it can't be seen on the map); a colour of its own otherwise

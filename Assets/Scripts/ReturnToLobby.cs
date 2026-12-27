@@ -89,7 +89,7 @@ public class ReturnToLobby : MonoBehaviour
         SeeResultWithoutBetPanel.SetActive(true);
         LeaderboardManager.Instance.BuildLeaderboardUI();
 
-        int rank = LeaderboardManager.Instance.GetPlayerRankByNickname(NetworkPlayer.Local.nickName.ToString());
+        int rank = LeaderboardManager.Instance.RankOf(NetworkPlayer.Local);
         YourPositionText.text = $"You came {rank}th";
 
         // No trophies any more
@@ -119,7 +119,7 @@ public class ReturnToLobby : MonoBehaviour
 
         Money.Instance.AddMoney(money);
 
-        int yourRank = LeaderboardManager.Instance.GetPlayerRankByNickname(NetworkPlayer.Local.nickName.ToString());
+        int yourRank = LeaderboardManager.Instance.RankOf(NetworkPlayer.Local);
         BetYourPositionText.text = $"You came {yourRank}th";
 
         // No trophies any more

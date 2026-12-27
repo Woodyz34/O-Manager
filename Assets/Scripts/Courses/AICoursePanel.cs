@@ -516,8 +516,9 @@ public class AICoursePanel : MonoBehaviour
             mapFilterButtons[key] = CourseUI.Button(f.Item2, filters, f.Item2, CourseUI.ButtonKind.Light, () => { mapFilter = key; FillMapPicker(); }, 20);
         }
 
-        mapPickerList = CourseUI.ScrollList("Maps", card.transform, out _);
-        CourseUI.Column(mapPickerList.gameObject, 6, new RectOffset(0, 8, 0, 0));
+        mapPickerList = CourseUI.ScrollList("Maps", card.transform, out ScrollRect mapScroll);
+        CourseUI.Column(mapPickerList.gameObject, 6, new RectOffset(0, 0, 0, 0));
+        FastScroll.Add(mapScroll)?.OnLightCard().RowsGiveWay();
         CourseUI.Size(mapPickerList.parent.GetComponent<Image>(), 420).flexibleHeight = 1;
 
         CourseUI.Size(CourseUI.Button("Close", card.transform, "Cancel", CourseUI.ButtonKind.Light, CloseMapPicker, 22), 52);

@@ -63,7 +63,7 @@ public class LobbyPlayerListUI : MonoBehaviour
         scroll.horizontal = false;
         scroll.vertical = true;
         scroll.movementType = ScrollRect.MovementType.Clamped;
-        scroll.scrollSensitivity = 40f;
+        FastScroll.Add(scroll)?.OnLightCard().RowsGiveWay();
     }
 
     void FitViewport()

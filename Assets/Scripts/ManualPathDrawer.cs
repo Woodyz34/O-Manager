@@ -470,6 +470,8 @@ public class ManualPathDrawer : MonoBehaviour
         if (control == null) return lineEnd;
         Vector2Int at = CourseValidator.RunCell(manager.speedGrid2D, WorldToGrid(control.position));
         if (at.x < 0 || at == lineEnd || !Passable(lineEnd)) return lineEnd;
+        // (the line's end on the level it was drawn on, not the one under or over it)
+        if (atStart && gridPath.IndexOf(lineEnd) >= 0) boxGoalLevel = LevelAt(gridPath.IndexOf(lineEnd));
         List<Vector2Int> way = atStart ? SearchInBox(at, lineEnd, CorrectionCells, null) : SearchInBox(lineEnd, at, CorrectionCells, null);
         if (way == null || way.Count == 0) return lineEnd;
         route.AddRange(way);
@@ -710,6 +712,7 @@ public class ManualPathDrawer : MonoBehaviour
         int closedCells = gridPath.Count - 2 - from;
         boxStartLevel = LevelAt(from);
         boxStartNode = NodeIdAt(from);
+        boxGoalLevel = LevelAt(gridPath.Count - 1);   // round to the level the line goes on from here on
         List<Vector2Int> way = SearchInBox(NodeAt(from), g, strict ? SprintDetourMargin : CorrectionCells, null);
         if (way == null || way.Count == 0) return false;
         if (strict && way.Count > closedCells + 2 + SprintExtraDetourCells) return false;
@@ -960,6 +963,7 @@ public class ManualPathDrawer : MonoBehaviour
                 ClosedWeight(gridPath.Count - 2, out int softCells);
                 boxStartLevel = LevelAt(blockedFrom);
                 boxStartNode = NodeIdAt(blockedFrom);
+                boxGoalLevel = LevelAt(gridPath.Count - 1);
                 List<Vector2Int> way = SearchInBox(NodeAt(blockedFrom), g, strict ? SprintDetourMargin + 2 * softCells : CorrectionCells, null);
                 bool tooLong = way != null && (strict ? way.Count > closedCells + 2 + SprintExtraDetourCells + 3 * softCells
                                                       : way.Count > closedCells + 2 + 2 * ForestExtraDetourCells);
@@ -1254,6 +1258,8 @@ public class ManualPathDrawer : MonoBehaviour
     }
 
     int boxStartLevel = -1;   // the level at a for the next SearchInBox (-1: from the cell)
+    int boxGoalLevel = -1;    // the level to reach b on in the next SearchInBox (-1: any that fits, AStarPathfinder)
+    bool boxGoalLoose;        // on another level rather than not at all
     int boxStartNode = -1;    // the node at a for the next SearchInBox: a piece's spot (-1: the cell's own)
 
     int NodeIdAt(int i) => i >= 0 && i < cellNodeId.Count ? cellNodeId[i] : -1;
@@ -1295,6 +1301,11 @@ public class ManualPathDrawer : MonoBehaviour
         boxStartLevel = -1;
         search.startNode = boxStartNode;
         boxStartNode = -1;
+        int goalLevel = boxGoalLevel;
+        boxGoalLevel = -1;
+        search.goalLevel = goalLevel;   // (-1: AStarPathfinder's own rule, never "only")
+        search.goalLevelOnly = !boxGoalLoose;
+        boxGoalLoose = false;
         List<Vector2Int> path = search.FindPath(a - offset, b - offset, 1);
         if (path == null) return null;
         for (int i = 0; i < path.Count; i++) path[i] += offset;
@@ -1494,6 +1505,8 @@ public class ManualPathDrawer : MonoBehaviour
         }
         var around = new List<Vector2Int>(cells) { start, end };
         boxStartLevel = routeStartLevel;
+        boxGoalLevel = LevelAt(gridPath.LastIndexOf(end));   // the level the line got there on
+        boxGoalLoose = true;
         return SearchInBox(around, start, end, corridorRadius + 1, allowed);
     }
 }
