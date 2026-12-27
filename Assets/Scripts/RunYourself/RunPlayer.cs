@@ -463,6 +463,8 @@ public class RunPlayer : MonoBehaviour
         if (overTunnel && a.hall && b.inside && !b.hall) return true;
         // Onto an out-of-bounds area in the strip beside a tunnel (one that stands in it already may walk out)
         if (!b.inside && terrain.ClosedBesideTunnel(be, bn) && !(!a.inside && terrain.ClosedBesideTunnel(ae, an))) return true;
+        // The same into the house over the tunnel, beside the way through it
+        if (!b.inside && terrain.HouseBesideTunnel(be, bn) && !(!a.inside && terrain.HouseBesideTunnel(ae, an))) return true;
         if ((a.between || b.between || a.inside || b.inside) && Mathf.Abs(there - feet) > LevelStep) return true;
         // A wall's height within a metre ahead, on the level nearest: so short steps (running slowly) never climb a wall
         // bit by bit up the 1 m ground grid's slope at its foot, nor walk down beside a tunnel's tags (2026-11-28,
