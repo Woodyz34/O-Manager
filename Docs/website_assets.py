@@ -28,8 +28,8 @@ PICS = {
     "card":      (N + "lopare-kort.png", None),
     "live":      (N + "live-delad.png", (0.0, 0.0, 1.0, 0.96)),
     # Not changed in the game since the last version of the page
-    "aicourse":  (B + "ai-bana.png", None),
-    "maps":      (B + "valj-karta.png", None),
+    "aicourse":  (N + "ai-bana.png", None),
+    "maps":      (N + "valj-bana.png", None),
     "route":     (B + "rita-vagval.png", None),
     "race":      (B + "folj-loparen.png", None),
     "finished":  (B + "tavling-slut.png", None),
