@@ -196,6 +196,7 @@ public class RunPlayer : MonoBehaviour
         }
         speed = Mathf.MoveTowards(speed, target, rate * dt);
         if (Fallen || held) speed = 0f;
+        OutOfHole(wish && target > 0.1f, dt);
         if (speed < 0.01f) return;
 
         // The way in small steps, so nothing thin is jumped over between two frames
@@ -319,6 +320,86 @@ public class RunPlayer : MonoBehaviour
         return terrain.Blocked(te, tn, Reach, h => ground + h > feet + 0.3f);
     }
 
+    // ---- Never stuck in a hole (2026-12-27, Anders on the ML test map: "see to it that one can never get stuck") ----
+    // The ground has no holes of its own (TvWorldBuilder.FillHoles), but at the foot of high walls, between a wall and a
+    // bank, there may be a spot one can drop into and that is too steep to climb out of. A runner who has tried to run
+    // for a while and got nowhere, and who really is shut in (no way to anywhere 12 metres off by the runner's own
+    // steps), climbs back up to where it came from. Never forward, so nobody gets past a wall that way.
+    const float StuckSeconds = 2f, StuckMeters = 1.5f, FreeMeters = 12f;
+    readonly List<(double e, double n, bool over)> trail = new List<(double, double, bool)>();
+    double stuckE = double.MaxValue, stuckN;
+    float stuckFor;
+
+    void OutOfHole(bool trying, float dt)
+    {
+        if (world == null || airborne || Fallen) return;
+        double de = e - stuckE, dn = n - stuckN;
+        if (de * de + dn * dn > StuckMeters * StuckMeters)
+        {
+            stuckE = e;
+            stuckN = n;
+            stuckFor = 0f;
+            trail.Add((e, n, overTunnel));
+            if (trail.Count > 60) trail.RemoveRange(0, 20);
+            return;
+        }
+        if (trying) stuckFor += dt;
+        if (stuckFor < StuckSeconds) return;
+        stuckFor = 0f;
+        if (!ShutIn(e, n, overTunnel)) return;
+        for (int i = trail.Count - 1; i >= 0; i--)
+        {
+            var t = trail[i];
+            if (ShutIn(t.e, t.n, t.over)) continue;
+            trail.RemoveRange(i + 1, trail.Count - i - 1);
+            e = t.e;
+            n = t.n;
+            overTunnel = t.over;
+            speed = 0f;
+            stuckE = e;
+            stuckN = n;
+            return;
+        }
+    }
+
+    // No way from here to anywhere FreeMeters off, by the steps a runner can take
+    bool ShutIn(double fromE, double fromN, bool fromOver)
+    {
+        double keepE = e, keepN = n;
+        bool keepOver = overTunnel;
+        const float Step = 0.3f;
+        const double Cell = 0.25;
+        var seen = new HashSet<(int, int, bool)>();
+        // (the newest first: on open ground it is 12 m off after a few tries)
+        var queue = new Stack<(double e, double n, bool over)>();
+        queue.Push((fromE, fromN, fromOver));
+        bool shut = true;
+        while (queue.Count > 0 && shut)
+        {
+            var at = queue.Pop();
+            for (int d = 0; d < 12; d++)
+            {
+                double a = d * Math.PI / 6.0, ne = at.e + Math.Sin(a) * Step, nn = at.n + Math.Cos(a) * Step;
+                e = at.e;
+                n = at.n;
+                overTunnel = at.over;
+                if (MapBlocked(ne, nn) || TunnelBlocks(e, n, ne, nn)) continue;
+                if (terrain.Crosses(e, n, ne, nn, out _, out bool wall, out _) && wall) continue;
+                float feet = world.GroundY(e, n, overTunnel);
+                world.PushOut(ref ne, ref nn, Reach, feet);
+                if (MapBlocked(ne, nn) || TunnelBlocks(e, n, ne, nn)) continue;
+                LevelAt(ne, nn, feet, out bool over);
+                double fe = ne - fromE, fn = nn - fromN;
+                if (fe * fe + fn * fn > FreeMeters * FreeMeters) { shut = false; break; }
+                if (seen.Add(((int)Math.Floor(fe / Cell), (int)Math.Floor(fn / Cell), over))) queue.Push((ne, nn, over));
+            }
+        }
+        e = keepE;
+        n = keepN;
+        overTunnel = keepOver;
+        return shut;
+    }
+
     static readonly float[] SlideAngles = { 20f, -20f, 40f, -40f, 60f, -60f };
 
     bool Slide(ref double ne, ref double nn, float step)
@@ -380,6 +461,8 @@ public class RunPlayer : MonoBehaviour
         // Off an underpass hall's roof into an entrance's way, which is open to the sky (2026-12-10, Bergen)
         RunWorld.TunnelSpot a = world.Tunnel(ae, an);
         if (overTunnel && a.hall && b.inside && !b.hall) return true;
+        // Onto an out-of-bounds area in the strip beside a tunnel (one that stands in it already may walk out)
+        if (!b.inside && terrain.ClosedBesideTunnel(be, bn) && !(!a.inside && terrain.ClosedBesideTunnel(ae, an))) return true;
         if ((a.between || b.between || a.inside || b.inside) && Mathf.Abs(there - feet) > LevelStep) return true;
         // A wall's height within a metre ahead, on the level nearest: so short steps (running slowly) never climb a wall
         // bit by bit up the 1 m ground grid's slope at its foot, nor walk down beside a tunnel's tags (2026-11-28,

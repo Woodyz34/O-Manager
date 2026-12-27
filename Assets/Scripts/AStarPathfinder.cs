@@ -78,6 +78,8 @@ public class AStarPathfinder
     private TwoLevels levels;
     private Vector2Int levelOffset;
     public int startLevel = -1;   // the level at the start, -1 = from the start cell
+    public bool goalLevelOnly;    // no way at all rather than one that ends on another level
+    public int goalLevel = -1;    // the level to reach the goal on, -1 = on top when it lies over a tunnel
     // The node at the start (GridSteps, whole-grid number): the spot of a piece of the start cell cut by a wall, when the
     // runner is on that side; -1 = the cell's own spot
     public int startNode = -1;
@@ -555,6 +557,11 @@ public class AStarPathfinder
         int startExtra = StartExtra(start, cellCount);
         if (startExtra >= 0 && firstLevel <= 0) startState = startExtra + cellCount;
         int goalIndex = goal.y * width + goal.x;
+        // A goal on top of a tunnel is not reached from inside the tunnel under it (2026-12-27, Anders on the ML test map
+        // at 3032,1645: "here you can still run from one level to another"): the search stopped at the goal's cell on
+        // whichever level it came to first, so a way ended under the terrace and went on from there on top of it
+        int wantedLevel = goalLevel >= 0 ? goalLevel : levels.TopOpen(goal.x + ox, goal.y + oy) ? 0 : -1;
+        int otherLevel = -1;
         levelG[startState] = 0;
         HeapPush(startState, 0);
 
@@ -583,16 +590,14 @@ public class AStarPathfinder
             float currentG = levelG[state];
             if (currentF > currentG + Estimate(cx, cy, goal) + 0.0001f && state != startState)
                 continue;
-            if (current == goalIndex)
+            if (current == goalIndex && wantedLevel >= 0 && level != wantedLevel)
             {
-                var path = new List<Vector2Int>();
-                while (state >= 0)
-                {
-                    path.Add(state >= 2 * cellCount ? StateCell(state - cellCount, cellCount) : new Vector2Int(state % cellCount % width, state % cellCount / width));
-                    state = levelFrom[state];
-                }
-                path.Reverse();
-                return path;
+                // Under the goal (or over it), not at it: only when there is no way to its own level
+                if (otherLevel < 0) otherLevel = state;
+            }
+            else if (current == goalIndex)
+            {
+                return LevelPath(state, cellCount);
             }
 
             if (ExtraStates > 0 && level == 0)
@@ -653,7 +658,20 @@ public class AStarPathfinder
                 }
             }
         }
-        return null;
+        return otherLevel >= 0 && !(goalLevelOnly && goalLevel >= 0) ? LevelPath(otherLevel, cellCount) : null;
+    }
+
+    // The cells of the way found to a state (SearchWithLevels), from the start
+    private List<Vector2Int> LevelPath(int state, int cellCount)
+    {
+        var path = new List<Vector2Int>();
+        while (state >= 0)
+        {
+            path.Add(state >= 2 * cellCount ? StateCell(state - cellCount, cellCount) : new Vector2Int(state % cellCount % width, state % cellCount / width));
+            state = levelFrom[state];
+        }
+        path.Reverse();
+        return path;
     }
 
     // Min-heap: den billigaste cellen ligger alltid först, så varje uttag kostar log(n) i stället för att gå igenom hela kön

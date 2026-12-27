@@ -272,6 +272,11 @@ public class TwoLevels
     // Is there ground on top of this cell of a way a runner can be on (the road over a tunnel, the path under a bridge)?
     bool Top(int key) => own.Contains(key) ? roofOpen.Contains(key) : !roofShut.Contains(key);
 
+    // The same for a cell anywhere: true only on a tunnel's or a bridge's cell with ground on top (not in a hall, where a
+    // control may stand on the floor as well as on the street)
+    public bool TopOpen(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && wayOf.ContainsKey(y * cols + x)
+        && !hallOf.ContainsKey(y * cols + x) && Top(y * cols + x);
+
     // A cell of a tunnel or a bridge (its own cells or the ones it shares with the ground above or below)
     public bool IsWay(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && (wayOf.ContainsKey(y * cols + x) || hallOf.ContainsKey(y * cols + x));
 
