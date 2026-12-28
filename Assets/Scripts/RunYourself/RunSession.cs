@@ -23,7 +23,9 @@ public partial class RunSession : MonoBehaviour
     const float PunchHeight = 3.5f;
     const float SampleEvery = 0.25f;    // seconds between GPS points
 
-    public static bool On => (ExtraModes.Is(ExtraMode.RunYourself) || ExtraModes.Is(ExtraMode.RunMass)) && RelayRace.Active == null;
+    public static bool On => (ExtraModes.Is(ExtraMode.RunYourself) || ExtraModes.Is(ExtraMode.RunMass) || Guess) && RelayRace.Active == null;
+    // "Where did you start?" (GuessPlaceGame) is played in the same 3D world, without a course (RunSessionGuess)
+    static bool Guess => ExtraModes.Is(ExtraMode.Guess);
     public static bool Mass => ExtraModes.Is(ExtraMode.RunMass);
     public static RunSession Active { get; private set; }
 
@@ -141,6 +143,11 @@ public partial class RunSession : MonoBehaviour
     void Start()
     {
         if (IndividualRace.Active != null && !watchOnly) IndividualRace.Active.ManualStats = true;
+        if (Guess)
+        {
+            GuessStart();
+            return;
+        }
         RouteAnalysis.RealTimer = TimeRoute;
         Load();
     }
@@ -203,33 +210,8 @@ public partial class RunSession : MonoBehaviour
         loadingCard = UIProgressCard.Show((mapDef.IsSprint ? "Building the town of " : "Building the forest of ") + mapDef.name + "...");
         loadingCard.Set("Reading the map", 0.02f);
 
-        TvWorldData.Data data = null;
-        try { data = await TvWorldData.LoadAsync(mapDef, true); }
-        catch (Exception e) { Debug.LogWarning("RunSession: " + e); }
-        if (this == null) return;
-        if (data == null || data.layer == null)
-        {
-            Fail("This map has no 3D world. Import it again (OCAD or OOM) to run it yourself.");
-            return;
-        }
-        // The same ground as the TV controls get (RunGround.cs)
-        try { data = await RunGround.LoadAsync(mapDef, data, (text, p) => loadingCard.Set(text, p)); }
-        catch (Exception e) { Debug.LogWarning("RunSession: ground: " + e); }
-        // How much a flight of stairs may take between two contours (TvWorldBuilderDecks)
-        if (data?.town != null) data.town.contourInterval = TvWorldData.ContourInterval(mapDef);
-        if (this == null) return;
-        loadingCard.Set("Reading the terrain", 0.08f);
-        passable = RunGround.Passable(mapDef);
-        TvPassable gate = passable;
-        List<ForbiddenArea> forbidden = course.forbidden;
-        try { terrain = await Task.Run(() => new RunTerrain(data.layer, data.heights, data.speeds, data.town, forbidden, gate)); }
-        catch (Exception e)
-        {
-            Debug.LogWarning("RunSession: " + e);
-            if (this != null) Fail("The terrain could not be read.");
-            return;
-        }
-        if (this == null) return;
+        TvWorldData.Data data = await ReadGround(course.forbidden);
+        if (data == null || this == null) return;
 
         List<CoursePoint> flags = new List<CoursePoint>(points);
         flags.RemoveAt(0);
@@ -308,6 +290,38 @@ public partial class RunSession : MonoBehaviour
         hintText.text = Hint();
     }
 
+    // The map's 3D data and its ground (terrain, passable), or null when it failed (the player has been told)
+    async Task<TvWorldData.Data> ReadGround(List<ForbiddenArea> forbidden)
+    {
+        TvWorldData.Data data = null;
+        try { data = await TvWorldData.LoadAsync(mapDef, true); }
+        catch (Exception e) { Debug.LogWarning("RunSession: " + e); }
+        if (this == null) return null;
+        if (data == null || data.layer == null)
+        {
+            Fail("This map has no 3D world. Import it again (OCAD or OOM) to run it yourself.");
+            return null;
+        }
+        // The same ground as the TV controls get (RunGround.cs)
+        try { data = await RunGround.LoadAsync(mapDef, data, (text, p) => loadingCard.Set(text, p)); }
+        catch (Exception e) { Debug.LogWarning("RunSession: ground: " + e); }
+        // How much a flight of stairs may take between two contours (TvWorldBuilderDecks)
+        if (data?.town != null) data.town.contourInterval = TvWorldData.ContourInterval(mapDef);
+        if (this == null) return null;
+        loadingCard.Set("Reading the terrain", 0.08f);
+        passable = RunGround.PassableOf(mapDef);
+        TvPassable gate = passable;
+        try { terrain = await Task.Run(() => new RunTerrain(data.layer, data.heights, data.speeds, data.town, forbidden, gate)); }
+        catch (Exception e)
+        {
+            Debug.LogWarning("RunSession: " + e);
+            if (this != null) Fail("The terrain could not be read.");
+            return null;
+        }
+        if (this == null) return null;
+        return data;
+    }
+
     TvPassable passable;
 
 
@@ -367,6 +381,7 @@ public partial class RunSession : MonoBehaviour
 
     void Update()
     {
+        if (Guess && phase == Phase.Failed) return;
         if (Time.unscaledTime >= nextHide)
         {
             // Looking through the whole scene for windows is slow on a big map (Fossum has 68 000 map objects in the
@@ -376,6 +391,11 @@ public partial class RunSession : MonoBehaviour
             FindCanvases();
             if (twoDHidden) HideCanvases();
             RunPerf.Add(RunPerf.Part.WindowSearch, System.Diagnostics.Stopwatch.GetTimestamp() - w0);
+        }
+        if (guessing)
+        {
+            GuessTick();
+            return;
         }
         if (!atResults && CompetitionFlow.ResultsShown)
         {
@@ -994,6 +1014,7 @@ public partial class RunSession : MonoBehaviour
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SnowStop();
         LampStop();
+        GuessStop();
         if (Active == this) Active = null;
         PauseTwoDPhysics(false);
         RouteAnalysis.RealTimer = null;

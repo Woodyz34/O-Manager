@@ -60,6 +60,8 @@ public class SinglePlayerMenu : MonoBehaviour
     {
         ChosenGameMode = null;
         ChosenModes = ExtraMode.None;
+        GuessPlaceGame.Starting(null);
+        if (GuessPlaceGame.IsStandIn(CourseLibrary.Current)) CourseLibrary.Current = null;
         // The first time this session: the runner pool picked last time (here or in a lobby)
         if (!poolLoaded)
         {
@@ -87,6 +89,8 @@ public class SinglePlayerMenu : MonoBehaviour
     }
 
     CourseData Chosen => mapHandler != null ? mapHandler.course : CourseLibrary.CurrentOrDefault;
+    // What is raced on: the chosen course, or a stand-in on a random map in "Where did you start?"
+    CourseData RaceOn => GuessPlaceGame.CourseFor(modes, Chosen);
 
     // ---- Page ----
 
@@ -274,7 +278,8 @@ public class SinglePlayerMenu : MonoBehaviour
     void Refresh()
     {
         if (startButton == null) return;
-        CourseData course = Chosen;
+        CourseData course = RaceOn;
+        bool standIn = GuessPlaceGame.IsStandIn(course);
         MapWarmUp.Soon(course);
         string problem = Problem();
         string money = Money.Instance != null ? MoneyLabel.Format(Money.Instance.GetMoney()) : "";
@@ -291,7 +296,9 @@ public class SinglePlayerMenu : MonoBehaviour
         courseValue.text = course != null ? LobbySettingsUI.CourseTitle(course) : "Pick a course";
 
         int owned = GameModes.OwnedRunnerCount();
-        if (noRunners)
+        if ((modes & ExtraMode.Guess) != 0)
+            poolInfo.text = "No runner is needed: you look around in 3D and guess on the map.";
+        else if (noRunners)
             poolInfo.text = ExtraModes.Describe(modes) + " gives you a set runner, so the runner pool does not matter.";
         else if (GameModes.IsYourRunners(pool))
             poolInfo.text = "You run with the runners you own: you have " + owned + (owned == 1 ? " runner." : " runners.")
@@ -299,12 +306,13 @@ public class SinglePlayerMenu : MonoBehaviour
         else
             poolInfo.text = GameModes.PoolDescription(pool);
 
-        Texture2D thumbnail = course != null ? CourseThumbnail.Get(course) : null;
+        Texture2D thumbnail = course != null && !standIn ? CourseThumbnail.Get(course) : null;
         coursePicture.texture = thumbnail;
         coursePicture.enabled = thumbnail != null;
         if (thumbnail != null) coursePictureFit.aspectRatio = thumbnail.width / Mathf.Max(1f, thumbnail.height);
-        courseName.text = course != null ? course.name : "No course chosen";
-        if (course != null)
+        courseName.text = standIn ? GuessPlaceGame.CourseName(course) : course != null ? course.name : "No course chosen";
+        if (standIn) courseFacts.text = "No course is needed: you start somewhere on the map and point out where.";
+        else if (course != null)
         {
             string author = string.IsNullOrEmpty(course.author) ? "" : "by " + course.author + "  ·  ";
             courseFacts.text = author + CourseFilter.Facts(course);
@@ -321,7 +329,7 @@ public class SinglePlayerMenu : MonoBehaviour
     // Why the chosen course can't be run with what is picked, or null
     string Problem()
     {
-        CourseData course = Chosen;
+        CourseData course = RaceOn;
         string courseProblem = CourseLibrary.StartProblem(course);
         if (courseProblem != null) return courseProblem;
         string modeProblem = ExtraModes.CourseProblem(modes, course);
@@ -347,7 +355,7 @@ public class SinglePlayerMenu : MonoBehaviour
         try
         {
             // After a race on an AI course, a new one with the same settings is laid, as in the lobby
-            if (AICoursePanel.ShouldRemake(Chosen))
+            if ((modes & ExtraMode.Guess) == 0 && AICoursePanel.ShouldRemake(Chosen))
             {
                 await RemakeAICourse();
                 if (this == null) return;
@@ -372,7 +380,8 @@ public class SinglePlayerMenu : MonoBehaviour
         CourseLibrary.Current = course;
         ChosenGameMode = string.IsNullOrWhiteSpace(pool) ? GameModes.YourRunners : pool;
         ChosenModes = modes & ExtraModes.Solo;
-        if (MapSelectUI.IsAICourse(course)) AICoursePanel.RacedCourseId = course.id;
+        GuessPlaceGame.Starting(RaceOn);
+        if (GuessPlaceGame.RaceCourse == null && MapSelectUI.IsAICourse(course)) AICoursePanel.RacedCourseId = course.id;
         await Launch();
     }
 
@@ -395,6 +404,7 @@ public class SinglePlayerMenu : MonoBehaviour
         CourseLibrary.Current = ContestRun.ActiveCourse;
         ChosenGameMode = ContestRun.GameModeFor(ContestRun.Active);
         ChosenModes = ContestRun.ModesFor(ContestRun.Active) & ExtraModes.Solo;
+        GuessPlaceGame.Starting(null);
         ContestRun.Started();
         bool ok = false;
         try { ok = await Launch(); }

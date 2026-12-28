@@ -32,18 +32,21 @@ public enum ExtraMode
     LampA = 1024,
     LampB = 2048,
     LampC = 4096,
+    // Where did you start? (2026-12-28, Anders: "ett nytt game mode som fungerar lite som geoguesser"): GuessPlaceGame.
+    // Its choices are packed in the bits after it (ExtraModes.GuessBits)
+    Guess = 8192,
 }
 
 public static class ExtraModes
 {
-    public static readonly ExtraMode[] All = { ExtraMode.Imposter, ExtraMode.SecretTask, ExtraMode.Bears, ExtraMode.MoveControl, ExtraMode.RouteAnalysis, ExtraMode.RouteChoice, ExtraMode.RunYourself, ExtraMode.RunMass };
+    public static readonly ExtraMode[] All = { ExtraMode.Imposter, ExtraMode.SecretTask, ExtraMode.Bears, ExtraMode.MoveControl, ExtraMode.RouteAnalysis, ExtraMode.RouteChoice, ExtraMode.RunYourself, ExtraMode.RunMass, ExtraMode.Guess };
 
     // Every mode, for "show them all" (and the time of day)
     public static ExtraMode AllMask
     {
         get
         {
-            ExtraMode all = Settings;
+            ExtraMode all = Settings | GuessBits;
             foreach (ExtraMode mode in All) all |= mode;
             return all;
         }
@@ -54,6 +57,9 @@ public static class ExtraModes
     public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Snow | LampBits;
     public const ExtraMode LampBits = ExtraMode.LampA | ExtraMode.LampB | ExtraMode.LampC;
     const int LampShift = 10;
+    // "Where did you start?": its choices, read and written by GuessPlaceGame.Setup
+    public const int GuessShift = 14;
+    public const ExtraMode GuessBits = (ExtraMode)(0xFF << GuessShift);
 
     // The lamp everybody must run with, None when everyone chooses for themselves (or it is not a night race)
     public static LampKind LampForAll(ExtraMode modes)
@@ -77,10 +83,10 @@ public static class ExtraModes
 
     // Modes that can be played alone in single player (2026-11-13). The imposter modes need someone to fool, a bear
     // you hid yourself is no surprise, and a control you moved yourself is no trick.
-    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Snow | LampBits;
+    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Snow | LampBits | ExtraMode.Guess | GuessBits;
 
     // Modes that cannot be combined with any other mode
-    public const ExtraMode Alone = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass;
+    public const ExtraMode Alone = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass | ExtraMode.Guess;
 
     // Extras that go on top of a game mode (Normal, Imposter or Secret task), never a game mode of their own
     // (2026-11-19: "Bears" alone looked like a mode without a base)
@@ -111,7 +117,7 @@ public static class ExtraModes
     }
 
     // Modes where nobody picks a runner (everyone gets the same one), so the runner pool does not matter
-    public const ExtraMode NoRunners = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass;
+    public const ExtraMode NoRunners = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass | ExtraMode.Guess;
 
     // Modes that only work on individual courses, not relays
     public const ExtraMode IndividualOnly = ExtraMode.SecretTask | ExtraMode.MoveControl | ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass;
@@ -135,6 +141,7 @@ public static class ExtraModes
             case ExtraMode.RouteChoice: return "Route choice game";
             case ExtraMode.RunYourself: return "Run it yourself (3D)";
             case ExtraMode.RunMass: return "Run it yourself (3D), mass start";
+            case ExtraMode.Guess: return "Where did you start?";
             default: return mode.ToString();
         }
     }
@@ -151,6 +158,7 @@ public static class ExtraModes
             case ExtraMode.RouteChoice: return "Nobody runs: on each leg, pick the fastest of 2 to 4 routes. Points for right answers, more the quicker you are. Played on its own.";
             case ExtraMode.RunYourself: return "Be the runner: run the course yourself in 3D with the map in your hand. Individual start online: everyone runs in their own forest; compare the times and routes afterwards. Forest maps, and sprint maps as a town.";
             case ExtraMode.RunMass: return "Run it yourself in 3D, all starting together in the same forest: you see the others run and read their maps, and you can bump into each other. Forest maps, and sprint maps as a town.";
+            case ExtraMode.Guess: return "You wake up somewhere on a random map, in 3D. Look around, then point out on the map where you started. The closer, the more points. Played on its own; no course is needed.";
             default: return "";
         }
     }
@@ -167,6 +175,7 @@ public static class ExtraModes
             case ExtraMode.RouteAnalysis: return "Nobody runs: draw your routes and compare them.";
             case ExtraMode.RouteChoice: return "Nobody runs: pick the fastest route on every leg.";
             case ExtraMode.RunYourself: return "Run the course in 3D with the map in your hand.";
+            case ExtraMode.Guess: return "Somewhere on a random map in 3D: point out where.";
             default: return Description(mode);
         }
     }
@@ -180,6 +189,11 @@ public static class ExtraModes
         foreach (ExtraMode mode in All)
         {
             if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
+        }
+        if ((modes & ExtraMode.Guess) != 0)
+        {
+            lines.Add(GuessPlaceGame.Setup.From(modes).Text());
+            return string.Join("\n", lines);
         }
         lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) : "Run by day.");
         if ((modes & ExtraMode.Snow) != 0) lines.Add(SnowTitle + ": " + SnowDescription);

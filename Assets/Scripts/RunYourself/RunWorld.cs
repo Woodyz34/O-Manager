@@ -281,7 +281,7 @@ public class RunWorld : MonoBehaviour
         // "snyggare om man kan göra det bara naturligt"; TvWorldBuilderYards). A map built before 2026-11-23 keeps no
         // outlines: its gardens and out-of-bounds cells all get the garden edges then.
         TvGardens outlines = data != null && data.town != null ? data.town.gardens : null;
-        if (outlines != null && flagE.Length > 0)
+        if (outlines != null)
         {
             double minE = anchorE, maxE = anchorE, minN = anchorN, maxN = anchorN;
             for (int i = 0; i < flagE.Length; i++)

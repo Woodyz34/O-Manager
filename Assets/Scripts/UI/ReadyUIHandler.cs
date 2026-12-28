@@ -106,11 +106,12 @@ public class ReadyUIHandler : NetworkBehaviour
         return true;
     }
 
-    void PublishCourseNow()
+    void PublishCourseNow(CourseData course = null)
     {
         NetworkPlayer local = NetworkPlayer.Local;
-        if (local == null || local.Object == null || !local.Object.IsValid || mapHandler == null || mapHandler.course == null) return;
-        local.SetLobbyCourseText(mapHandler.course.ToLobbyString());
+        if (course == null && mapHandler != null) course = mapHandler.course;
+        if (local == null || local.Object == null || !local.Object.IsValid || course == null) return;
+        local.SetLobbyCourseText(course.ToLobbyString());
     }
 
     public void StartGame()
@@ -140,14 +141,19 @@ public class ReadyUIHandler : NetworkBehaviour
         if (remaking) return false;
         // Already on the way to the race: a second press would load it twice and pick another imposter
         if (Spawner.SceneLoading || Time.unscaledTime < startingUntil) return false;
+        LobbySettingsUI lobbySettings = FindObjectOfType<LobbySettingsUI>();
+        ExtraMode extraModes = lobbySettings != null ? lobbySettings.modes : ExtraMode.None;
+        // The course raced on: the host's, or a stand-in on a random map ("Where did you start?", which needs no course)
+        CourseData raceCourse = MondayRelay.Active ? CourseLibrary.Current : GuessPlaceGame.CourseFor(extraModes, CourseLibrary.Current);
+        bool standIn = GuessPlaceGame.IsStandIn(raceCourse);
         // No course chosen: tell the host instead of starting a race that can't be set up
-        string courseProblem = CourseLibrary.StartProblem(CourseLibrary.Current);
+        string courseProblem = CourseLibrary.StartProblem(raceCourse);
         if (courseProblem != null)
         {
             UIToast.Show(courseProblem);
             return false;
         }
-        if (AICoursePanel.ShouldRemake(CourseLibrary.Current))
+        if (!standIn && AICoursePanel.ShouldRemake(raceCourse))
         {
             RemakeAICourseThenStart();
             return false;
@@ -155,8 +161,6 @@ public class ReadyUIHandler : NetworkBehaviour
 
         // "Your runners": every player needs a runner of their own for every leg of a relay
         string chosenMode = gameModeHandler != null && !string.IsNullOrWhiteSpace(gameModeHandler.gameMode) ? gameModeHandler.gameMode : GameModes.YourRunners;
-        LobbySettingsUI lobbySettings = FindObjectOfType<LobbySettingsUI>();
-        ExtraMode extraModes = lobbySettings != null ? lobbySettings.modes : ExtraMode.None;
         // The Monday relay is run by day, like the weekly and daily contests (Night-O, 2026-12-06)
         if (MondayRelay.Active) extraModes &= ~ExtraModes.Settings;
         // Imposter and Secret task are always raced with Same stats
@@ -172,7 +176,7 @@ public class ReadyUIHandler : NetworkBehaviour
             UIToast.Show(tooFew);
             return false;
         }
-        string modeProblem = ExtraModes.CourseProblem(extraModes, CourseLibrary.Current);
+        string modeProblem = ExtraModes.CourseProblem(extraModes, raceCourse);
         if (modeProblem != null)
         {
             UIToast.Show(modeProblem);
@@ -198,7 +202,7 @@ public class ReadyUIHandler : NetworkBehaviour
             }
         }
         // A course on the host's private map: everyone needs their copy of the map before the race can start
-        string mapProblem = ignoreMaps ? null : PrivateMaps.StartProblem(CourseLibrary.Current);
+        string mapProblem = ignoreMaps ? null : PrivateMaps.StartProblem(raceCourse);
         if (mapProblem != null)
         {
             UIToast.Show(mapProblem);
@@ -207,7 +211,7 @@ public class ReadyUIHandler : NetworkBehaviour
         // Everyone in the lobby must have the course (and its map) before it starts (2026-11-26, the user: a player
         // who had not got the course yet was taken into the race anyway). The course is sent again first, in case the
         // host changed it a moment ago.
-        PublishCourseNow();
+        PublishCourseNow(raceCourse);
         // (The Monday relay waits a few minutes at most, then starts without those still missing it: ignoreMaps.
         // Its lobby shows the wait itself, so no toast twice a second.)
         string waitProblem = ignoreMaps ? null : LobbySettingsUI.CourseStartProblem(Runner);
@@ -265,9 +269,10 @@ public class ReadyUIHandler : NetworkBehaviour
         }
 
         // Remember the AI course, so the next Start game in this lobby gets a fresh one
-        if (MapSelectUI.IsAICourse(CourseLibrary.Current)) AICoursePanel.RacedCourseId = CourseLibrary.Current.id;
+        if (!standIn && MapSelectUI.IsAICourse(CourseLibrary.Current)) AICoursePanel.RacedCourseId = CourseLibrary.Current.id;
 
         // Every course is run in the same scene; CourseLoader sets it up for the course picked in the lobby
+        GuessPlaceGame.Starting(raceCourse);
         startingUntil = Time.unscaledTime + 10f;
         Runner.LoadScene(CourseScenes.Competition);
         return true;
