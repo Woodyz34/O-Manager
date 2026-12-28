@@ -31,14 +31,16 @@ public class TerrainSpeedPanel : MonoBehaviour
     Button detailsButton;
     TextMeshProUGUI summary;
     bool refreshing;
+    bool sprint;                    // a sprint map: asphalt sets the pace there, and no path is quicker (SymbolRules.For)
 
-    public static TerrainSpeedPanel Open(Transform canvas, TerrainSpeeds current, Action<TerrainSpeeds> onDone)
+    public static TerrainSpeedPanel Open(Transform canvas, TerrainSpeeds current, bool sprint, Action<TerrainSpeeds> onDone)
     {
         var dim = CourseUI.Panel("Terrain speeds", canvas, new Color(0.08f, 0.14f, 0.1f, 0.7f), false);
         CourseUI.Stretch(dim.rectTransform);
         TerrainSpeedPanel panel = dim.gameObject.AddComponent<TerrainSpeedPanel>();
         panel.speeds = current != null ? current.Copy() : new TerrainSpeeds();
         panel.onDone = onDone;
+        panel.sprint = sprint;
         // Details open straight away when one of them was already moved
         TerrainSpeeds onlyOverall = new TerrainSpeeds { overall = panel.speeds.overall };
         panel.showDetails = !panel.speeds.SameAs(onlyOverall);
@@ -102,11 +104,11 @@ public class TerrainSpeedPanel : MonoBehaviour
 
         // Each kind of ground, quickest first; the slow end of each slider on the left
         AddRow(card.transform, "Asphalt", "Like open land", "Quicker", true,
-            s => s.paved, (s, v) => s.paved = v, s => Percent(s.Ground(TerrainKind.Paved, TerrainSpeeds.NormalPaved)));
+            s => s.paved, (s, v) => s.paved = v, s => Percent(s.Asphalt(sprint)));
         AddRow(card.transform, "Roads", "Like white forest", "Like asphalt", true,
-            s => s.roads, (s, v) => s.roads = v, s => Percent(s.Line(TerrainKind.Road, TerrainSpeeds.NormalRoad)));
+            s => s.roads, (s, v) => s.roads = v, s => Percent(Way(s, TerrainKind.Road, TerrainSpeeds.NormalRoad)));
         AddRow(card.transform, "Small paths", "Like white forest", "Like a vehicle track", true,
-            s => s.paths, (s, v) => s.paths = v, s => Percent(s.Line(TerrainKind.Path, TerrainSpeeds.NormalPath)));
+            s => s.paths, (s, v) => s.paths = v, s => Percent(Way(s, TerrainKind.Path, TerrainSpeeds.NormalPath)));
         AddRow(card.transform, "Open land", "Like white forest", "Like asphalt", true,
             s => s.open, (s, v) => s.open = v, s => Percent(s.Ground(TerrainKind.Open, TerrainSpeeds.NormalOpen)));
         AddRow(card.transform, "White forest", "A fight every step", "Quick as a road", true,
@@ -144,6 +146,9 @@ public class TerrainSpeedPanel : MonoBehaviour
 
         Refresh();
     }
+
+    float Way(TerrainSpeeds s, TerrainKind kind, float normal) =>
+        sprint ? Mathf.Min(s.Line(kind, normal), s.Asphalt(true)) : s.Line(kind, normal);
 
     static string Percent(float speed) => Mathf.RoundToInt(speed * 100f) + " %";
 

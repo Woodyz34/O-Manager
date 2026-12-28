@@ -147,12 +147,17 @@ public static class ExtraModes
         if ((modes & ~AddOns & ~Settings) == ExtraMode.None) lines.Add("Normal: everyone races to finish first.");
         foreach (ExtraMode mode in All)
         {
-            if ((modes & mode) != 0) lines.Add(Title(mode) + ": " + Description(mode));
+            if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
         }
         lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription : "Run by day.");
         if ((modes & ExtraMode.Snow) != 0) lines.Add(SnowTitle + ": " + SnowDescription);
         return string.Join("\n", lines);
     }
+
+    // A mass start is the run-yourself mode with everyone starting together, and both are on then: one name is enough
+    // (2026-12-28, Anders: "Run it yourself (3D) + Run it yourself (3D), mass start")
+    static bool Shown(ExtraMode modes, ExtraMode mode) =>
+        (modes & mode) != 0 && !(mode == ExtraMode.RunYourself && (modes & ExtraMode.RunMass) != 0);
 
     // "Normal", or the modes that are on: "Imposter + Bears"
     public static string Describe(ExtraMode modes, bool withBase = true)
@@ -162,7 +167,7 @@ public static class ExtraModes
         if (withBase && (modes & ~AddOns & ~Settings) == ExtraMode.None) names.Add("Normal");   // "Normal + Bears"
         foreach (ExtraMode mode in All)
         {
-            if ((modes & mode) != 0) names.Add(Title(mode));
+            if (Shown(modes, mode)) names.Add(Title(mode));
         }
         if ((modes & ExtraMode.Night) != 0) names.Add("Night");     // "Run it yourself (3D) + Night"
         if ((modes & ExtraMode.Snow) != 0) names.Add(SnowTitle);

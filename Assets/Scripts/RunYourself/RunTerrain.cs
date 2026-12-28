@@ -24,6 +24,8 @@ public class RunTerrain
     readonly WorldLayer layer;
     readonly TvHeights heights;
     readonly TerrainSpeeds speeds;
+    readonly float asphalt;         // how quick asphalt is on this map
+    readonly bool sprintTown;       // a sprint map: no path is quicker than the asphalt
     readonly double maxE, maxN;
 
     // The lines that matter to a runner, cut into pieces and sorted into squares, so a place only looks at a few
@@ -83,6 +85,8 @@ public class RunTerrain
         hasWaterOutlines = gardens != null && gardens.Has(WorldAreaKind.Water);
         this.heights = heights;
         this.speeds = speeds ?? new TerrainSpeeds();
+        sprintTown = passable != null && passable.sprint;
+        asphalt = this.speeds.Asphalt(sprintTown);
         // A sprint map's world layer from before 2026-11-20 has no Impassable cells: its dark green is ISSprOM 410
         oldSprintGreen = town != null && layer.version < 2;
         maxE = layer.minE + layer.cols * layer.cell;
@@ -363,7 +367,7 @@ public class RunTerrain
     public void OnDrawnPaving(ref Ground g)
     {
         if (g.blocked || g.stairs || g.surface == Surface.Paved || g.surface == Surface.Road || g.surface == Surface.Water) return;
-        g.speed = Math.Max(g.speed, speeds.Ground(TerrainKind.Paved, 1.5f));
+        g.speed = Math.Max(g.speed, asphalt);
         g.rough = Math.Min(g.rough, 0.3f);
         g.surface = Surface.Paved;
     }
@@ -402,7 +406,7 @@ public class RunTerrain
                 break;
             case WorldCell.BareRock: g.speed = speeds.Ground(TerrainKind.Open, 1.15f); g.rough = 0.8f; g.surface = Surface.Rock; break;
             case WorldCell.Sand: g.speed = 0.8f * forest; g.rough = 0.8f; g.surface = Surface.Sand; break;
-            case WorldCell.Paved: g.speed = speeds.Ground(TerrainKind.Paved, 1.5f); g.rough = 0.3f; g.surface = Surface.Paved; break;
+            case WorldCell.Paved: g.speed = asphalt; g.rough = 0.3f; g.surface = Surface.Paved; break;
             case WorldCell.Building: g.blocked = true; g.surface = Surface.Paved; break;
             case WorldCell.Plot: g.blocked = true; g.surface = Surface.Open; break;   // a private garden: out of bounds
             case WorldCell.Impassable: g.blocked = true; g.rough = 1.7f; g.surface = Surface.Thicket; break;
@@ -450,7 +454,7 @@ public class RunTerrain
             }
             if (g.blocked && !closed)
             {
-                g.speed = speeds.Ground(TerrainKind.Paved, 1.5f);
+                g.speed = asphalt;
                 g.rough = 0.3f;
                 g.surface = Surface.Paved;
             }
@@ -514,16 +518,16 @@ public class RunTerrain
             float d = Dist(x, z, p);
             switch (p.kind)
             {
-                case WorldLineKind.WideRoad: OnTrack(ref g, d, 3f, speeds.Line(TerrainKind.Road, 1.5f * SymbolRules.WayBoost), 0.3f, Surface.Road); break;
-                case WorldLineKind.Road: OnTrack(ref g, d, 2.2f, speeds.Line(TerrainKind.Road, 1.4f * SymbolRules.WayBoost), 0.32f, Surface.Road); break;
-                case WorldLineKind.Track: OnTrack(ref g, d, 1.7f, speeds.Line(TerrainKind.Road, 1.35f * SymbolRules.WayBoost), 0.4f, Surface.Path); break;
-                case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, speeds.Line(TerrainKind.Path, 1.25f * SymbolRules.WayBoost), 0.5f, Surface.Path); break;
-                case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, speeds.Line(TerrainKind.Path, 1.2f * SymbolRules.WayBoost), 0.55f, Surface.Path); break;
-                case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, speeds.Line(TerrainKind.Path, 1.1f * SymbolRules.WayBoost), 0.65f, Surface.Path); break;
-                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, speeds.Line(TerrainKind.Path, 1.05f * SymbolRules.WayBoost), 0.7f, Surface.Open); break;
+                case WorldLineKind.WideRoad: OnTrack(ref g, d, 3f, Way(TerrainKind.Road, 1.5f * SymbolRules.WayBoost), 0.3f, Surface.Road); break;
+                case WorldLineKind.Road: OnTrack(ref g, d, 2.2f, Way(TerrainKind.Road, 1.4f * SymbolRules.WayBoost), 0.32f, Surface.Road); break;
+                case WorldLineKind.Track: OnTrack(ref g, d, 1.7f, Way(TerrainKind.Road, 1.35f * SymbolRules.WayBoost), 0.4f, Surface.Path); break;
+                case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, Way(TerrainKind.Path, 1.25f * SymbolRules.WayBoost), 0.5f, Surface.Path); break;
+                case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, Way(TerrainKind.Path, 1.2f * SymbolRules.WayBoost), 0.55f, Surface.Path); break;
+                case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, Way(TerrainKind.Path, 1.1f * SymbolRules.WayBoost), 0.65f, Surface.Path); break;
+                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, Way(TerrainKind.Path, 1.05f * SymbolRules.WayBoost), 0.7f, Surface.Open); break;
                 case WorldLineKind.Railway: OnTrack(ref g, d, 2.4f, 1.1f, 0.9f, Surface.Rock); break;
                 // Tram rails lie flush in the street: as fast as the road
-                case WorldLineKind.Tram: OnTrack(ref g, d, 1.6f, speeds.Line(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
+                case WorldLineKind.Tram: OnTrack(ref g, d, 1.6f, Way(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
                 // A crossable stream is only a little slower than a small one (2026-11-26, Anders)
                 // In Snow the streams are frozen (2026-12-17, Anders): ice with snow on it, only a little slower
                 case WorldLineKind.SmallStream:
@@ -548,7 +552,7 @@ public class RunTerrain
             if (!IsWay(p.kind) || (!tunnels && p.kind == TunnelKind)) continue;
             if (Dist(x, z, p) > p.way) continue;
             g.blocked = false;
-            g.speed = Math.Max(g.speed, speeds.Ground(TerrainKind.Paved, 1.5f));
+            g.speed = Math.Max(g.speed, asphalt);
             g.rough = 0.3f;
             g.surface = Surface.Paved;
             break;
@@ -622,6 +626,12 @@ public class RunTerrain
             case WorldLineKind.FaintPath: return 0.8f;
             default: return 0f;
         }
+    }
+
+    float Way(TerrainKind kind, float normal)
+    {
+        float speed = speeds.Line(kind, normal);
+        return sprintTown ? Math.Min(speed, asphalt) : speed;
     }
 
     static void OnTrack(ref Ground g, float d, float half, float speed, float rough, Surface surface)

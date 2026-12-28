@@ -58,7 +58,7 @@ public partial class RunSession
         titleRect.anchorMin = new Vector2(0f, 1f);
         titleRect.anchorMax = new Vector2(1f, 1f);
         titleRect.pivot = new Vector2(0.5f, 1f);
-        titleRect.offsetMin = new Vector2(18f, -86f);
+        titleRect.offsetMin = new Vector2(18f, watchOnly ? -86f : -112f);
         titleRect.offsetMax = new Vector2(-104f, -14f);
         watchTitle.richText = true;
 
@@ -79,7 +79,7 @@ public partial class RunSession
         viewport.anchorMin = Vector2.zero;
         viewport.anchorMax = Vector2.one;
         viewport.offsetMin = new Vector2(14f, 16f);
-        viewport.offsetMax = new Vector2(-28f, -96f);
+        viewport.offsetMax = new Vector2(-28f, watchOnly ? -96f : -122f);
         CourseUI.Column(watchList.gameObject, 6, new RectOffset(0, 0, 0, 6));
         FastScroll.Add(scroll)?.OnLightCard();
         nextWatchRefresh = 0f;
@@ -276,7 +276,8 @@ public partial class RunSession
         int inCount = 0;
         foreach (NetworkPlayer p in all) if (p.raceFinished) inCount++;
         // Someone who joined in the middle of the race has no clock of the race (it started before they came)
-        string clock = watchOnly ? "" : "   Race clock " + RaceTime(gameSeconds * player.gameSpeed);
+        // (on a line of its own: beside the - and + buttons its last figure was cut off, 2026-12-28, Anders)
+        string clock = watchOnly ? "" : "\nRace clock " + RaceTime(gameSeconds * player.gameSpeed);
         watchTitle.text = "Watch a runner\n<size=70%><color=#5B7563>" + inCount + " of " + all.Count + " in" + clock + "</color></size>";
 
         int place = 0;

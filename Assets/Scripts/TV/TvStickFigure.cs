@@ -58,7 +58,7 @@ public class TvStickFigure
         gait = new TvRunnerGait(body, random);
 
         // The skin on 16 bones, in three levels of detail (2026-12-23): close by about 9 000 triangles, further off 2 500,
-        // far away 1 100. Only the level that is drawn is worked out (LODGroup)
+        // far away 1 700. Only the level that is drawn is worked out (LODGroup)
         var bind = new Matrix4x4[TvHuman.BoneCount];
         for (int b = 0; b < TvHuman.BoneCount; b++)
         {
@@ -104,11 +104,11 @@ public class TvStickFigure
     static V3 V(Vector3 v) => new V3(v.x, v.y, v.z);
     static Quaternion Turn(TvHuman.Frame f) => Quaternion.LookRotation(V(f.z), V(f.y));
 
-    static void Pose(Transform[] bones, TvHuman.Frame[] frames)
+    static void Pose(Transform[] bones, TvHuman.Frame[] frames, Vector3 from = default)
     {
         for (int b = 0; b < frames.Length; b++)
         {
-            bones[b].localPosition = V(frames[b].o);
+            bones[b].localPosition = V(frames[b].o) - from;
             bones[b].localRotation = Turn(frames[b]);
         }
     }
@@ -289,10 +289,14 @@ public class TvStickFigure
         gait.fall = fall; gait.sink = sink; gait.struggle = struggle; gait.pack = pack; gait.aim = aim; gait.throwT = throwT;
         gait.Pose(x, ground, z, moved, V(unit), near, dt, slope, hop, hurdle);
         position = V(gait.position);
-        Pose(bones, TvHuman.Frames(gait.rig));
-        map.localPosition = V(gait.mapPos);
+        // The figure's own object goes with the runner and the parts are placed from it: Unity measures from that object
+        // which level of detail to draw. It used to stay at the corner of the map, so in a mass start nearly everybody
+        // was drawn with the body made for far away, however close they ran (2026-12-28, Anders: ugly, no shorts)
+        root.transform.localPosition = position;
+        Pose(bones, TvHuman.Frames(gait.rig), position);
+        map.localPosition = V(gait.mapPos) - position;
         map.localRotation = Quaternion.LookRotation(V(gait.mapFwd), V(gait.mapUp));
         if (ball.gameObject.activeSelf != gait.ballShown) ball.gameObject.SetActive(gait.ballShown);
-        if (gait.ballShown) ball.localPosition = V(gait.ballPos);
+        if (gait.ballShown) ball.localPosition = V(gait.ballPos) - position;
     }
 }

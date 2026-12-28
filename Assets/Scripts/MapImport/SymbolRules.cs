@@ -47,7 +47,7 @@ namespace MapImport
         //    edges (hedges, walls, fences) run straight along them instead of the zigzag of the 2 m cells.
         // 7 (2026-11-24): forest maps: a road close beside a cliff, fence or shore it does not cross is no longer cut
         //    off by it (GridBuilder.OpenPathsAlongLines; the road over the water at Delsjön).
-        public const int RulesVersion = 26;  // 26 (2026-12-21): the purple out-of-bounds area (709, 714) lies over all other ground and is not opened by the streets under it (GridBuilder, WorldLayer: IsPurpleOutOfBounds); 25 (2026-12-20): marsh adds to the vegetation it lies in (GridBuilder: green marsh = green x marsh); 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
+        public const int RulesVersion = 27;  // 27 (2026-12-28): asphalt never slower than roads and paths (TerrainSpeeds.NormalPaved, SprintPaved); 26 (2026-12-21): the purple out-of-bounds area (709, 714) lies over all other ground and is not opened by the streets under it (GridBuilder, WorldLayer: IsPurpleOutOfBounds); 25 (2026-12-20): marsh adds to the vegetation it lies in (GridBuilder: green marsh = green x marsh); 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
 
         // Stairs: up (and on the flat) as quick as a road (Anders, 2026-11-20: running up stairs is quick), down slowly.
         // Which way is down is worked out from the heights when the grid is loaded (StairsSlopes).
@@ -73,15 +73,19 @@ namespace MapImport
             if (s == null || rule.role == TerrainRole.None || rule.role == TerrainRole.Blocked) return rule;
             if (speeds == null) speeds = TerrainSpeeds.Default;
             TerrainKind kind = KindOf(s);
-            if (kind == TerrainKind.Other) return rule;
-            switch (rule.role)
+            switch (kind == TerrainKind.Other ? TerrainRole.None : rule.role)
             {
                 case TerrainRole.Ground: rule.speed = Math.Max(0f, speeds.Ground(kind, rule.speed)); break;
                 case TerrainRole.Path: rule.speed = speeds.Line(kind, rule.speed); break;
                 case TerrainRole.SlowArea: rule.speed = speeds.StonyFactor(rule.speed); break;
             }
+            // In a town nothing is quicker than its asphalt (TerrainSpeeds.SprintPaved)
+            if (sprint && rule.role == TerrainRole.Path) rule.speed = Math.Min(rule.speed, speeds.Asphalt(true));
             return rule;
         }
+
+        // Asphalt, and gravel or paving stones a little slower: compared with roads and paths, so WayBoost in the forest
+        static TerrainRule Paving(float speed, bool sprint) => Ground(sprint ? speed : speed * WayBoost, sprint);
 
         // Which slider a symbol belongs to
         public static TerrainKind KindOf(MapSymbol s)
@@ -192,9 +196,9 @@ namespace MapImport
                     case 213: return Ground(0.85f, sprint);                               // sandy ground
                     case 214: return Ground(1.2f, sprint);                                // bare rock
                     case 501:
-                        if (name.Contains("grus") || name.Contains("gravel") || name.Contains("unpaved")) return Ground(1.4f, sprint);
-                        return Ground(1.5f, sprint);                                      // paved area
-                    case 503: return Ground(1.4f, sprint);                                // meeting places, squares
+                        if (name.Contains("grus") || name.Contains("gravel") || name.Contains("unpaved")) return Paving(1.4f, sprint);
+                        return Paving(1.5f, sprint);                                      // paved area
+                    case 503: return Paving(1.4f, sprint);                                // meeting places, squares
                     case 520: return Blocked();                                           // area that shall not be entered (olive green)
                     case 521:
                         // Building; some symbol sets put the canopy under the building number (521.1 "Skärmtak")
@@ -518,6 +522,30 @@ namespace MapImport
             return false;
         }
 
+        // A white patch the map maker laid over a part of the map to hide it on one printed copy ("white hide", "Täckande
+        // Vit"), not part of the map: the picture leaves it out, and what is mapped under it shows (2026-12-28, Anders on
+        // Skärsjön: a white sheet over the contours). An area that is filled with nothing but white and is named as a
+        // cover; the ground under it was never closed or changed by it. A white area of any other name ("Skog", a
+        // clearing in the yellow) is the map's own.
+        public static bool IsWhiteCover(MapSymbol s, System.Collections.Generic.List<MapColor> colors)
+        {
+            if (s == null || s.kind != SymbolKind.Area || s.area == null || MapExtent.IsTerrain(s)) return false;
+            string name = (s.name ?? "").Trim().ToLowerInvariant();
+            if (name.Length == 0 || ForbiddenName(name) || For(s, true).role != TerrainRole.None || For(s, false).role != TerrainRole.None) return false;
+            int fill = s.area.fillColor;
+            if (fill < 0 || fill >= colors.Count || s.area.hatchColor >= 0) return false;
+            MapColor c = colors[fill];
+            if (c.r < 250 || c.g < 250 || c.b < 250) return false;
+            foreach (string w in name.Split(' ', '-', '_', '.', ',', '/', '(', ')')) foreach (string cover in CoverWords) if (w == cover) return true;
+            return false;
+        }
+
+        static readonly string[] CoverWords =
+        {
+            "hide", "hiding", "mask", "masking", "cover", "whiteout", "täckande", "täckvit", "täckvitt", "dölj", "döljande",
+            "dekkende", "dekkhvit", "skjul", "maskering"
+        };
+
         // ("klippe" alone is a cliff in Norwegian and Danish)
         static readonly string[] WorkingLineNames =
         {
@@ -574,8 +602,8 @@ namespace MapImport
                     case 527: return Blocked();                                           // forbidden area / settlement
                     case 528: return Blocked();                                           // permanently out of bounds
                     case 529:                                                             // paved area
-                        if (name.Contains("grus") || name.Contains("gravel")) return Ground(1.4f, sprint);
-                        return Ground(1.5f, sprint);
+                        if (name.Contains("grus") || name.Contains("gravel")) return Paving(1.4f, sprint);
+                        return Paving(1.5f, sprint);
                     case 709: case 714: return Blocked();                                 // out of bounds (course setting)
                 }
                 if (m == 206 && impassable) return Blocked();
