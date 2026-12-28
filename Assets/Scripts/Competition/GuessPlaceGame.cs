@@ -51,7 +51,7 @@ public static class GuessPlaceGame
         }
 
         public static string TimeName(int time) => Seconds[time] <= 0f ? "No limit" : Mathf.RoundToInt(Seconds[time] / 60f) + " min";
-        public static string TerrainName(Terrain t) => t == Terrain.Both ? "Forest and sprint" : t == Terrain.Chosen ? "Chosen map" : t.ToString();
+        public static string TerrainName(Terrain t) => t == Terrain.Both ? "Forest and sprint" : t == Terrain.Chosen ? "Chosen maps" : t.ToString();
 
         // For the tile in the Game mode window and the lobby's hover text
         public string Text(bool alone = false) => TerrainName(terrain) + "  ·  " + level + "  ·  "
@@ -91,13 +91,24 @@ public static class GuessPlaceGame
     // not been played lately
     public static MapDefinition RandomMap(Terrain terrain)
     {
+        return OneOf(Offered(false).FindAll(m => !(terrain == Terrain.Forest && m.IsSprint || terrain == Terrain.Sprint && !m.IsSprint)));
+    }
+
+    // The maps this can be played on. alone: also this player's own maps
+    public static List<MapDefinition> Offered(bool alone)
+    {
         var fits = new List<MapDefinition>();
         foreach (MapDefinition m in MapDefinition.All)
         {
-            if (m == null || m.isPrivate || MapDefinition.BuiltInVersion(m.id) < 0) continue;
-            if (terrain == Terrain.Forest && m.IsSprint || terrain == Terrain.Sprint && !m.IsSprint) continue;
+            if (m == null || !alone && (m.isPrivate || MapDefinition.BuiltInVersion(m.id) < 0)) continue;
             if (TvWorldData.HasWorld(m, true)) fits.Add(m);
         }
+        fits.Sort((a, b) => string.Compare(a.displayName, b.displayName, StringComparison.CurrentCultureIgnoreCase));
+        return fits;
+    }
+
+    static MapDefinition OneOf(List<MapDefinition> fits)
+    {
         if (fits.Count == 0) return null;
         while (lately.Count > fits.Count / 2) lately.RemoveAt(0);
         List<MapDefinition> fresh = fits.FindAll(m => !lately.Contains(m.id));
@@ -106,6 +117,46 @@ public static class GuessPlaceGame
         lately.Remove(map.id);
         lately.Add(map.id);
         return map;
+    }
+
+    // The maps picked in GuessMapPicker (Terrain.Chosen), kept on this computer. Only the host's count
+    static List<string> picked;
+    static string PickedKey => LocalPrefs.Key("Guess.Maps");
+
+    public static List<string> Picked
+    {
+        get
+        {
+            if (picked == null) picked = new List<string>(PlayerPrefs.GetString(PickedKey, "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
+            return picked;
+        }
+        set
+        {
+            picked = new List<string>(value);
+            PlayerPrefs.SetString(PickedKey, string.Join("|", picked));
+            PlayerPrefs.Save();
+        }
+    }
+
+    // Those of them that can be played on here (one's own maps only alone)
+    public static List<MapDefinition> PickedMaps(bool alone)
+    {
+        var maps = new List<MapDefinition>();
+        if (Picked.Count == 0) return maps;
+        foreach (string id in Picked)
+        {
+            MapDefinition m = MapDefinition.FindExact(id);
+            if (m != null && (alone || !m.isPrivate && MapDefinition.BuiltInVersion(m.id) >= 0) && TvWorldData.HasWorld(m, true)) maps.Add(m);
+        }
+        return maps;
+    }
+
+    // The map of the next round, for the player who leads the game; null: the same one again
+    public static MapDefinition NextMap(Setup setup, bool alone)
+    {
+        if (setup.terrain != Terrain.Chosen) return setup.newMaps ? RandomMap(setup.terrain) : null;
+        // (a host who took over after another has not picked the maps of this game)
+        return RaceCourse != null ? OneOf(PickedMaps(alone)) : null;
     }
 
     public static int MapKey(MapDefinition map) => map != null ? LobbySettingsUI.CourseKey(map.id) : 0;
@@ -122,7 +173,7 @@ public static class GuessPlaceGame
     // A race needs a course: it tells everyone in the lobby which map to have ready, and the race's scene loads its map.
     // This one is only a start and a finish in the middle of the map. The start of a round is never sent with it.
 
-    const string IdStart = "guess-";
+    const string IdStart = "guess-", AnyMap = "A random map";
     public static bool IsStandIn(CourseData course) => course != null && course.id != null && course.id.StartsWith(IdStart, StringComparison.Ordinal);
 
     // The game being played, on the computer that started it (the others get it as the host's course)
@@ -140,15 +191,16 @@ public static class GuessPlaceGame
 
     // The course the lobby (or the single player page) goes out on with these game modes: the chosen one, or in this game a
     // stand-in on a random map, the same one until the game has been played
-    public static CourseData CourseFor(ExtraMode modes, CourseData chosen)
+    public static CourseData CourseFor(ExtraMode modes, CourseData chosen, bool alone = false)
     {
         if ((modes & ExtraMode.Guess) == 0) return chosen;
         Terrain terrain = Setup.From(modes).terrain;
-        MapDefinition map = terrain == Terrain.Chosen && chosen != null && !IsStandIn(chosen) ? MapDefinition.FindExact(chosen.mapId) : null;
-        string key = terrain + "|" + (map != null ? map.id : "");
+        string key = terrain + "|" + (terrain == Terrain.Chosen ? alone + string.Join("|", Picked) : "");
         if (next != null && nextFor == key) return next;
-        if (map == null) map = RandomMap(terrain == Terrain.Chosen ? Terrain.Both : terrain);
+        List<MapDefinition> maps = terrain == Terrain.Chosen ? PickedMaps(alone) : new List<MapDefinition>();
+        MapDefinition map = maps.Count > 0 ? OneOf(maps) : RandomMap(terrain == Terrain.Chosen ? Terrain.Both : terrain);
         next = map != null ? StandIn(map) : null;
+        if (maps.Count > 0) next.name = maps.Count == 1 ? map.displayName : "One of " + maps.Count + " chosen maps";
         nextFor = key;
         return next;
     }
@@ -161,7 +213,7 @@ public static class GuessPlaceGame
             id = IdStart + Guid.NewGuid().ToString("N").Substring(0, 8),
             mapId = map.id,
             background = map.defaultBackground ?? "",
-            name = "A random map",
+            name = AnyMap,
             author = "",
             authorId = "",
             start = middle,
@@ -179,7 +231,8 @@ public static class GuessPlaceGame
     // "A random forest map": in the lobby and on the single player page
     public static string CourseName(CourseData course)
     {
+        if (!string.IsNullOrEmpty(course.name) && course.name != AnyMap) return course.name;
         MapDefinition map = MapDefinition.FindExact(course.mapId);
-        return map == null ? "A random map" : map.IsSprint ? "A random sprint map" : "A random forest map";
+        return map == null ? AnyMap : map.IsSprint ? "A random sprint map" : "A random forest map";
     }
 }

@@ -8,11 +8,14 @@ public class TvLampItem
     public readonly LampKind kind;
     public readonly Transform root;
     readonly Transform door, flame, glow;
+    // How the flame is blown over (degrees; x: ahead, y: to the left) in a runner looking the way of LeanYaw
+    public Vector2 Lean;
+    public float LeanYaw;
     readonly MeshRenderer body, glass, doorGlass, glowRenderer;
     readonly MaterialPropertyBlock glowBlock = new MaterialPropertyBlock(), glassBlock = new MaterialPropertyBlock();
     public bool Lit { get; private set; } = true;
 
-    static Mesh torch, whole, bent, doorFrame, panes, doorPane, candle, match, matchFlame;
+    static Mesh torch, whole, bent, doorFrame, panes, doorPane, candle, candleShell, match, matchFlame, matchShell;
     static Material shining;
 
     // paint: what it is drawn with (a hand camera's is lit as by day). The flame always shines by itself at night
@@ -36,6 +39,10 @@ public class TvLampItem
         {
             flame = Part("Flame", root, kind == LampKind.Lantern ? candle : matchFlame, shining, false, layer).transform;
             flame.localPosition = kind == LampKind.Lantern ? new Vector3(0f, WickY, 0f) : new Vector3(0f, 0f, TvLamps.MatchLength);
+            MeshRenderer shell = Part("Flame's outside", flame, kind == LampKind.Lantern ? candleShell : matchShell, Clear(), false, layer);
+            var thin = new MaterialPropertyBlock();
+            thin.SetColor("_Color", new Color(1f, 1f, 1f, 0.55f));
+            shell.SetPropertyBlock(thin);
         }
         glowRenderer = Part("Glow", root, NightLight.Quad(), NightLight.GlowMaterial(), false, layer);
         glow = glowRenderer.transform;
@@ -44,7 +51,8 @@ public class TvLampItem
     }
 
     const float WickY = -0.238f;
-    float FlameHeight => kind == LampKind.Lantern ? 0.032f : 0.024f;
+    float FlameHeight => kind == LampKind.Lantern ? 0.032f : MatchFlame;
+    const float MatchFlame = 0.034f;
 
     static Vector3 V(V3 v) => new Vector3(v.x, v.y, v.z);
 
@@ -100,8 +108,11 @@ public class TvLampItem
         {
             // The flame stands up however the lamp is held, and lives
             float h = 0.86f + 0.28f * level * Mathf.PerlinNoise(Time.time * 6.3f, root.GetInstanceID() * 0.13f);
-            flame.rotation = Quaternion.Euler((Mathf.PerlinNoise(Time.time * 2.7f, 3f) - 0.5f) * 14f, 0f, (Mathf.PerlinNoise(5f, Time.time * 2.9f) - 0.5f) * 14f);
-            flame.localScale = new Vector3(1f, h, 1f);
+            // (in the wind it flutters more, and is drawn out)
+            float wind = Mathf.Clamp01(Lean.magnitude / 30f), shake = 14f + 16f * wind, fast = 1f + 2f * wind;
+            flame.rotation = Quaternion.Euler(0f, LeanYaw, 0f)
+                * Quaternion.Euler(Lean.x + (Mathf.PerlinNoise(Time.time * 2.7f * fast, 3f) - 0.5f) * shake, 0f, Lean.y + (Mathf.PerlinNoise(5f, Time.time * 2.9f * fast) - 0.5f) * shake);
+            flame.localScale = new Vector3(1f - 0.14f * wind, h * (1f + 0.12f * wind), 1f - 0.14f * wind);
         }
         Vector3 to = eye - glow.position;
         float d = to.magnitude;
@@ -165,7 +176,9 @@ public class TvLampItem
         panes = TvWorldView.ToMesh(TvLamps.LanternGlass(false), "Lantern glass");
         doorPane = TvWorldView.ToMesh(TvLamps.LanternGlass(true), "Lantern door glass");
         candle = TvWorldView.ToMesh(TvLamps.Flame(0.032f), "Candle flame");
+        candleShell = TvWorldView.ToMesh(TvLamps.FlameShell(0.032f), "Candle flame's outside");
         match = TvWorldView.ToMesh(TvLamps.Match(), "Match");
-        matchFlame = TvWorldView.ToMesh(TvLamps.Flame(0.024f), "Match flame");
+        matchFlame = TvWorldView.ToMesh(TvLamps.Flame(MatchFlame), "Match flame");
+        matchShell = TvWorldView.ToMesh(TvLamps.FlameShell(MatchFlame), "Match flame's outside");
     }
 }

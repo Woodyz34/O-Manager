@@ -406,13 +406,14 @@ public static class TvLamps
     }
 
     // The match: from the fingers (0) along +z. length: what is left of the wood; the tip is burnt
-    public const float MatchLength = 0.05f;
+    public const float MatchLength = 0.07f;
     public static TvShape Match()
     {
         var b = new TvShapeBuilder(new TvRandom(8));
-        b.Limb(0f, 0f, -0.012f, 0f, 0f, MatchLength * 0.72f, 0.0013f, 0.0013f, 6, Wood);
-        b.Limb(0f, 0f, MatchLength * 0.72f, 0f, 0f, MatchLength, 0.0013f, 0.0011f, 6, TvColor.Hex("#6b4a2c"), TvColor.Hex("#1c1613"));
-        b.Blob(1f, 0.0021f, 0.0021f, 0.0028f, 0f, 0f, MatchLength, 0f, 1, false, TvColor.Hex("#2a1a16"));
+        const float Thick = 0.0021f;        // (a little thicker than a real one, so that it is seen running)
+        b.Limb(0f, 0f, -0.014f, 0f, 0f, MatchLength * 0.7f, Thick, Thick, 6, Wood);
+        b.Limb(0f, 0f, MatchLength * 0.7f, 0f, 0f, MatchLength, Thick, Thick * 0.8f, 6, TvColor.Hex("#7a5630"), TvColor.Hex("#1c1613"));
+        b.Blob(1f, 0.0032f, 0.0032f, 0.0044f, 0f, 0f, MatchLength, 0f, 1, false, TvColor.Hex("#2a1a16"));
         return b.Done();
     }
 
@@ -420,9 +421,26 @@ public static class TvLamps
     public static TvShape Flame(float h)
     {
         var b = new TvShapeBuilder(new TvRandom(8));
-        float w = h * 0.2f;
-        b.Lathe(new V3(), V3.Up, new List<(float, float, TvColor)> { (0f, 0f, Glow), (w * 0.62f, h * 0.06f, Glow), (w, h * 0.24f, Glow), (w * 0.92f, h * 0.42f, Glow), (w * 0.55f, h * 0.7f, Glow), (0f, h, Glow) }, 12);
+        b.Lathe(new V3(), V3.Up, Drop(h * 0.1f, h * 0.76f, h * 0.115f, (t) => Glow), 14);
         return b.Done();
+    }
+
+    // The flame's thin orange outside, blue at its foot, seen through (TvLampItem). Its colours are light as such (linear)
+    public static TvShape FlameShell(float h)
+    {
+        var b = new TvShapeBuilder(new TvRandom(8));
+        TvColor blue = TvColor.Hex("#0b1ab5"), amber = TvColor.Hex("#ff7a12"), red = TvColor.Hex("#ff3c04");
+        b.Lathe(new V3(), V3.Up, Drop(0f, h, h * 0.2f, (t) => t < 0.12f ? blue : t < 0.55f ? amber : red), 16);
+        return b.Done();
+    }
+
+    // The outline of a flame from `low` up to `top`, w wide each way: round below, drawn out to a point
+    static List<(float, float, TvColor)> Drop(float low, float top, float w, System.Func<float, TvColor> color)
+    {
+        float[] at = { 0f, 0.03f, 0.09f, 0.18f, 0.28f, 0.4f, 0.54f, 0.7f, 0.86f, 1f }, wide = { 0f, 0.45f, 0.76f, 0.96f, 1f, 0.92f, 0.71f, 0.43f, 0.18f, 0f };
+        var line = new List<(float, float, TvColor)>();
+        for (int i = 0; i < at.Length; i++) line.Add((w * wide[i], low + (top - low) * at[i], color(at[i])));
+        return line;
     }
 
     // The matchbox: a sleeve with a drawer in it, brown striking sides, no words

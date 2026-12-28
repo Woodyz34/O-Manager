@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -292,13 +293,18 @@ public class ModesPopup : MonoBehaviour
             PlayerPrefs.SetInt(GuessKey, (int)(modes & ExtraModes.GuessBits));
             OpenGuessOptions();
         }
-        AddChoices(card.transform, "Map", new[] { "Forest", "Sprint", "Both", "Chosen map" },
+        AddChoices(card.transform, "Map", new[] { "Forest", "Sprint", "Both", "Chosen maps" },
             s.terrain == GuessPlaceGame.Terrain.Forest ? 0 : s.terrain == GuessPlaceGame.Terrain.Sprint ? 1 : s.terrain == GuessPlaceGame.Terrain.Both ? 2 : 3,
-            oneMap ? "The map of the course you have chosen." : "A random map of the game.", i =>
+            oneMap ? PickedText() : "A random map of the game.", i =>
             {
-                s.terrain = i == 0 ? GuessPlaceGame.Terrain.Forest : i == 1 ? GuessPlaceGame.Terrain.Sprint : i == 2 ? GuessPlaceGame.Terrain.Both : GuessPlaceGame.Terrain.Chosen;
+                if (i == 3)
+                {
+                    OpenGuessMaps();
+                    return;
+                }
+                s.terrain = i == 0 ? GuessPlaceGame.Terrain.Forest : i == 1 ? GuessPlaceGame.Terrain.Sprint : GuessPlaceGame.Terrain.Both;
                 Set(s);
-            });
+            }, 3);
         string[] levels = { "A ring on the map shows about where, and you can run around.", "No ring on the map. You can run around.",
             "You stand still and can only look around.", "One still view. You cannot even look around." };
         AddChoices(card.transform, "Difficulty", new[] { "Easy", "Normal", "Hard", "Extreme" }, (int)s.level, levels[(int)s.level], i =>
@@ -332,8 +338,32 @@ public class ModesPopup : MonoBehaviour
         CourseUI.Size(done, 58);
     }
 
-    // A heading, a row of buttons (the chosen one green) and a line about the choice
-    void AddChoices(Transform parent, string heading, string[] names, int chosenNow, string note, Action<int> set)
+    // The maps to search among and pick (the button Chosen maps, also when it is chosen already)
+    void OpenGuessMaps()
+    {
+        GuessMapPicker.Open(transform, GuessAlone, GuessPlaceGame.Picked, maps =>
+        {
+            GuessPlaceGame.Picked = maps;
+            GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+            s.terrain = GuessPlaceGame.Terrain.Chosen;
+            modes = s.Into(modes);
+            PlayerPrefs.SetInt(GuessKey, (int)(modes & ExtraModes.GuessBits));
+        }, OpenGuessOptions);
+    }
+
+    // "Delsjön, Illern and 2 more. Click again to change them."
+    string PickedText()
+    {
+        if (readOnly) return "The maps the host has chosen.";
+        List<MapDefinition> maps = GuessPlaceGame.PickedMaps(GuessAlone);
+        if (maps.Count == 0) return "No map is chosen yet, so it will be a random one. Click again to choose.";
+        string names = maps[0].displayName;
+        for (int i = 1; i < maps.Count && i < 3; i++) names += ", " + maps[i].displayName;
+        return names + (maps.Count > 3 ? " and " + (maps.Count - 3) + " more" : "") + ". Click again to change.";
+    }
+
+    // A heading, a row of buttons (the chosen one green; again: one that can be clicked also when it is chosen) and a line about the choice
+    void AddChoices(Transform parent, string heading, string[] names, int chosenNow, string note, Action<int> set, int again = -1)
     {
         RectTransform block = CourseUI.Rect(heading, parent);
         CourseUI.Size(block, 114);
@@ -349,7 +379,7 @@ public class ModesPopup : MonoBehaviour
             int at = i;
             Button button = CourseUI.Button(names[i], buttons, names[i], i == chosenNow ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
             {
-                if (!readOnly && at != chosenNow) set(at);
+                if (!readOnly && (at != chosenNow || at == again)) set(at);
             }, 23);
             CourseUI.Size(button, 52, 0, 1);    // (all as wide)
         }

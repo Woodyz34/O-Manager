@@ -589,7 +589,7 @@ public class TvRunnerGait
         // The middle of the closed hand, where what it holds goes through; the match between the thumb and the first finger
         TvHuman.Frame h = TvHuman.Frames(rig)[TvHuman.HandL + i];
         float l = body.handLen, inward = i == 0 ? 1f : -1f;
-        holdPos = hold == LampKind.Match ? h.o + h.y * (0.55f * l) + h.x * (0.13f * inward * l) + h.z * (0.13f * l)
+        holdPos = hold == LampKind.Match ? TvLampHand.Pinch(h, l, i)
                                          : h.o + h.y * (0.5f * l) + h.x * (0.125f * inward * l) - h.z * (0.08f * l);
         holdUp = V3.Up;
         holdFwd = fwd;
