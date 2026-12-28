@@ -44,7 +44,7 @@ public class TvLampItem
             thin.SetColor("_Color", new Color(1f, 1f, 1f, 0.55f));
             shell.SetPropertyBlock(thin);
         }
-        glowRenderer = Part("Glow", root, NightLight.Quad(), NightLight.GlowMaterial(), false, layer);
+        glowRenderer = Part("Glow", root, NightLight.Quad(), kind == LampKind.Torch ? NightLight.GlowMaterial() : FlameGlow(), false, layer);
         glow = glowRenderer.transform;
         glow.localPosition = kind == LampKind.Torch ? new Vector3(0f, 0f, TvLamps.TorchLens + 0.004f) : flame.localPosition + new Vector3(0f, FlameHeight * 0.45f, 0f);
         Tint();
@@ -114,6 +114,8 @@ public class TvLampItem
                 * Quaternion.Euler(Lean.x + (Mathf.PerlinNoise(Time.time * 2.7f * fast, 3f) - 0.5f) * shake, 0f, Lean.y + (Mathf.PerlinNoise(5f, Time.time * 2.9f * fast) - 0.5f) * shake);
             flame.localScale = new Vector3(1f - 0.14f * wind, h * (1f + 0.12f * wind), 1f - 0.14f * wind);
         }
+        // (the light sits in the middle of the flame, wherever it is blown)
+        if (flame != null) glow.position = flame.position + flame.up * (FlameHeight * 0.45f * flame.lossyScale.y);
         Vector3 to = eye - glow.position;
         float d = to.magnitude;
         if (d < 1e-3f) return;
@@ -121,13 +123,15 @@ public class TvLampItem
         float strength = kind == LampKind.Torch ? Mathf.Clamp01((Vector3.Dot(root.forward, to) - 0.2f) / 0.6f) : 1f;
         glowRenderer.enabled = strength > 0.02f && d >= near;
         if (!glowRenderer.enabled) return;
-        glow.rotation = Quaternion.LookRotation(-to, Vector3.up);
+        // A flame's glow has the flame's own shape and leans with it (2026-12-28, Anders: it was a round bubble that did not
+        // fit the flame)
+        glow.rotation = Quaternion.LookRotation(-to, flame != null ? flame.up : Vector3.up);
         float size = kind == LampKind.Torch ? (0.1f + Mathf.Min(d, 250f) * 0.006f) * (0.5f + 0.5f * strength)
-                                            : (kind == LampKind.Lantern ? 0.17f : 0.1f) + Mathf.Min(d, 120f) * 0.003f;
+                                            : FlameHeight * GlowTall + Mathf.Max(0f, Mathf.Min(d, 120f) - 1.5f) * 0.004f;
         Vector3 scale = root.lossyScale;
         glow.localScale = new Vector3(size / Mathf.Max(scale.x, 1e-4f), size / Mathf.Max(scale.y, 1e-4f), 1f);
         Color c = kind == LampKind.Torch ? new Color(1f, 0.97f, 0.88f) : new Color(1f, 0.7f, 0.34f);
-        c.a = kind == LampKind.Torch ? strength : 0.55f * level;
+        c.a = kind == LampKind.Torch ? strength : 0.6f * level;
         glowBlock.SetColor("_Color", c);
         glowRenderer.SetPropertyBlock(glowBlock);
     }
@@ -144,6 +148,36 @@ public class TvLampItem
     public void Destroy()
     {
         if (root != null) Object.Destroy(root.gameObject);
+    }
+
+    // The glow round a flame: its own outline, going out softly round it. GlowTall: the picture's height, in flames
+    const float GlowTall = 2f;
+    static Material flameGlow;
+    static Material FlameGlow()
+    {
+        if (flameGlow != null) return flameGlow;
+        const int Size = 96, Line = 40;
+        var t = new Texture2D(Size, Size, TextureFormat.RGBA32, false) { name = "Flame's glow", wrapMode = TextureWrapMode.Clamp };
+        var px = new Color32[Size * Size];
+        var wide = new float[Line + 1];
+        for (int i = 0; i <= Line; i++) wide[i] = TvLamps.FlameWide(i / (float)Line);
+        for (int y = 0; y < Size; y++)
+            for (int x = 0; x < Size; x++)
+            {
+                // In flame heights: the foot of the flame is 0.45 below the middle of the picture
+                float u = Mathf.Abs((x + 0.5f) / Size - 0.5f) * GlowTall, v = ((y + 0.5f) / Size - 0.5f) * GlowTall + 0.45f, off = 9f;
+                for (int i = 0; i <= Line; i++)
+                {
+                    float dx = Mathf.Max(0f, u - wide[i]), dy = v - i / (float)Line;
+                    off = Mathf.Min(off, dx * dx + dy * dy);
+                }
+                float a = Mathf.Clamp01(1f - Mathf.Sqrt(off) / 0.34f);
+                px[y * Size + x] = new Color32(255, 255, 255, (byte)(a * a * a * 255f));
+            }
+        t.SetPixels32(px);
+        t.Apply(false, true);
+        flameGlow = new Material(Shader.Find("Sprites/Default")) { name = "Flame's glow", mainTexture = t, renderQueue = 3100 };
+        return flameGlow;
     }
 
     static Material clearMaterial;

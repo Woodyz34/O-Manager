@@ -283,24 +283,41 @@ public static class TvLamps
     // ---- In the hand ----
 
     // The torch: from the hand (0) along +z. The lens at TorchLens
-    public const float TorchLens = 0.118f;
+    // (2026-12-28, Anders: it was too small for the hand; he wants a proper black one: a wide head, a square neck with
+    // cooling slits and the button on it, a ribbed grip and a cap with a notched edge)
+    public const float TorchLens = 0.128f, TorchGrip = 0.0195f;
+    public static readonly V3 TorchButton = new V3(0f, 0.0262f, 0.056f);
     public static TvShape Torch()
     {
         var b = new TvShapeBuilder(new TvRandom(8));
-        const float R = 0.0148f;
-        var p = new List<(float r, float y, TvColor c)> { (0f, -0.074f, Metal), (R * 0.86f, -0.074f, Metal), (R * 0.98f, -0.072f, Metal), (R * 0.98f, -0.06f, Metal), (R * 0.88f, -0.0592f, Black), (R * 0.88f, -0.057f, Black) };
-        // The grip: fine rings
-        for (int i = 0; i < 16; i++)
+        V3 X = V3.Right, Y = V3.Up, Z = V3.Fwd;
+        const float R = TorchGrip;
+        // The cap at the end
+        var p = new List<(float r, float y, TvColor c)> { (0f, -0.096f, Metal), (0.0145f, -0.096f, Metal), (0.0175f, -0.0935f, Metal), (0.0185f, -0.09f, Metal), (0.0185f, -0.0665f, Metal), (0.0172f, -0.0655f, Glass), (0.0172f, -0.0635f, Glass), (R, -0.0625f, Metal), (R, -0.055f, Metal) };
+        // The grip: fine ribs
+        for (int i = 0; i < 24; i++)
         {
-            float y = -0.056f + i * 0.0068f;
-            p.Add((R, y, Black)); p.Add((R, y + 0.0044f, Black)); p.Add((R * 0.94f, y + 0.0048f, Metal)); p.Add((R * 0.94f, y + 0.0064f, Metal));
+            float y = -0.0545f + i * 0.0036f;
+            p.Add((R * 0.965f, y, Glass)); p.Add((R * 0.965f, y + 0.001f, Glass)); p.Add((R, y + 0.0015f, Black)); p.Add((R, y + 0.0033f, Black));
         }
-        p.Add((R, 0.054f, Metal)); p.Add((R, 0.066f, Metal)); p.Add((0.0225f, 0.084f, Metal));
-        for (int i = 0; i < 3; i++) { float y = 0.0855f + i * 0.0048f; p.Add((0.0236f, y, Black)); p.Add((0.0236f, y + 0.003f, Black)); p.Add((0.0216f, y + 0.0032f, Metal)); p.Add((0.0216f, y + 0.0046f, Metal)); }
-        p.Add((0.0246f, 0.1005f, Metal)); p.Add((0.0246f, 0.1165f, Metal)); p.Add((0.0232f, 0.1185f, Steel)); p.Add((0.0212f, 0.1185f, Steel)); p.Add((0.0085f, 0.107f, Chrome));
-        b.Lathe(new V3(), V3.Fwd, p, 24);
-        b.Disc(new V3(0f, 0f, 0.1075f), V3.Fwd, 0.009f, 16, Glow);
-        b.Slab(new V3(0f, R + 0.0002f, 0.044f), V3.Right, V3.Fwd, V3.Up, 0.011f, 0.017f, 0.0052f, -0.004f, 0.0018f, Strap, Thread);
+        p.Add((R, 0.034f, Metal)); p.Add((0.021f, 0.036f, Metal)); p.Add((0.021f, 0.074f, Glass));
+        // The head and the mirror in it
+        p.Add((0.0245f, 0.0745f, Metal)); p.Add((0.0315f, 0.084f, Metal)); p.Add((0.0335f, 0.087f, Metal)); p.Add((0.0335f, 0.108f, Metal)); p.Add((0.0325f, 0.109f, Glass)); p.Add((0.0325f, 0.1105f, Glass));
+        p.Add((0.0345f, 0.1115f, Black)); p.Add((0.0345f, 0.1265f, Black)); p.Add((0.033f, 0.1285f, Metal)); p.Add((0.029f, 0.1285f, Metal)); p.Add((0.028f, 0.1255f, Steel)); p.Add((0.021f, 0.113f, Chrome)); p.Add((0.0095f, 0.104f, Chrome));
+        b.Lathe(new V3(), Z, p, 32);
+        b.Disc(new V3(0f, 0f, 0.1045f), Z, 0.0098f, 18, Glow);
+        // Flat sides and notches round the cap
+        for (int i = 0; i < 8; i++)
+        {
+            double a = Math.PI * i / 4;
+            V3 o = X * (float)Math.Cos(a) + Y * (float)Math.Sin(a), side = V3.Cross(Z, o);
+            b.Slab(o * 0.0168f, side, o, Z, 0.0088f, 0.0062f, 0.0012f, -0.0915f, -0.0695f, Black, Black);
+        }
+        // The neck: a block with rounded corners, cut by slits, and the button in its ring on top
+        b.Slab(new V3(), X, Y, Z, 0.047f, 0.047f, 0.011f, 0.0385f, 0.0605f, Metal, Metal, 1f, 0.94f);
+        for (int i = 0; i < 3; i++) b.Slab(new V3(), X, Y, Z, 0.0475f, 0.0475f, 0.012f, 0.0628f + i * 0.0042f, 0.0652f + i * 0.0042f, Metal, Metal);
+        V3 top = TorchButton - Y * 0.0027f;
+        b.Lathe(top, Y, new List<(float, float, TvColor)> { (0.0098f, -0.003f, Black), (0.0098f, 0.0012f, Black), (0.0091f, 0.0019f, Thread), (0.0080f, 0.0019f, Thread), (0.0077f, 0.0006f, Glass), (0.0072f, 0.0006f, Glass), (0.0070f, 0.0020f, Strap), (0.0045f, 0.0027f, Strap), (0f, 0.0027f, Strap) }, 22);
         return b.Done();
     }
 
@@ -432,6 +449,15 @@ public static class TvLamps
         TvColor blue = TvColor.Hex("#0b1ab5"), amber = TvColor.Hex("#ff7a12"), red = TvColor.Hex("#ff3c04");
         b.Lathe(new V3(), V3.Up, Drop(0f, h, h * 0.2f, (t) => t < 0.12f ? blue : t < 0.55f ? amber : red), 16);
         return b.Done();
+    }
+
+    // How wide the flame's outside is, t of the way up it (0 to 1), as a share of its height (its glow: TvLampItem)
+    public static float FlameWide(float t)
+    {
+        List<(float r, float y, TvColor c)> line = Drop(0f, 1f, 0.2f, _ => Glow);
+        for (int i = 0; i + 1 < line.Count; i++)
+            if (t <= line[i + 1].y) return line[i].r + (line[i + 1].r - line[i].r) * Math.Max(0f, t - line[i].y) / (line[i + 1].y - line[i].y);
+        return 0f;
     }
 
     // The outline of a flame from `low` up to `top`, w wide each way: round below, drawn out to a point

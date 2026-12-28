@@ -490,7 +490,7 @@ public partial class RunSession
 
     // ---- The lamp in the hand ----
 
-    static Vector3 GripOf(LampKind kind, float sd) => kind == LampKind.Torch ? new Vector3(0.17f * sd, -0.17f, 0.42f)
+    static Vector3 GripOf(LampKind kind, float sd) => kind == LampKind.Torch ? new Vector3(0.16f * sd, -0.15f, 0.42f)
         : kind == LampKind.Lantern ? new Vector3(0.27f * sd, 0.03f, 0.6f) : new Vector3(0.11f * sd, -0.105f, 0.36f);
 
     Vector3 LampBob(float much)
@@ -659,7 +659,8 @@ public partial class RunSession
         lampGrip = new GameObject("Lamp hand").transform;
         lampGrip.SetParent(handMap.EyeSpace, false);
         lampGrip.gameObject.layer = RunMap.HandLayer;
-        LampPart("Arm", lampGrip, TvLampHand.Holding(body, kind, side), lampPaint, RunMap.HandLayer);
+        TvHuman.Body holder = kind == LampKind.Torch ? TvHuman.Make(TvLampHand.OpenHanded(OwnLook())) : body;
+        LampPart("Arm", lampGrip, TvLampHand.Holding(holder, kind, side), lampPaint, RunMap.HandLayer);
         lampItem = new TvLampItem(kind, lampGrip, lampPaint, false, RunMap.HandLayer);
         if (kind == LampKind.Match)
         {
