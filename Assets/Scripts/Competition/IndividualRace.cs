@@ -197,7 +197,7 @@ public class IndividualRace : MonoBehaviour, IRaceStats
         int count = 0;
         foreach (NetworkPlayer player in NetworkPlayer.All())
         {
-            if (!NetworkPlayer.Races(player)) continue;
+            if (!NetworkPlayer.WaitedFor(player)) continue;
             count++;
             if (!player.raceFinished || player.relayTotals[0] <= 0) return false;
         }

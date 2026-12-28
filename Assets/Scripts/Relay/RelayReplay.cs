@@ -700,9 +700,39 @@ public class RelayReplayView : MonoBehaviour
         CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
     }
 
-    // The track the map follows: your own, else the first one with something to show
+    int picked = -1;            // the runner whose circle was clicked
+    Vector3 clickFrom;
+    bool clickStarted;
+
+    // A click on a runner's circle follows that runner (2026-12-28, Anders)
+    void ClickOnRunner(bool overUI)
+    {
+        if (Input.GetMouseButtonDown(0))
+        {
+            clickStarted = !overUI;
+            clickFrom = Input.mousePosition;
+        }
+        if (!clickStarted || !Input.GetMouseButtonUp(0)) return;
+        clickStarted = false;
+        float scale = Screen.height / 1080f;
+        if ((Input.mousePosition - clickFrom).magnitude > 7f * Mathf.Max(1f, scale)) return;
+        int hit = -1;
+        float nearest = 24f * scale;
+        for (int k = 0; k < markers.Count; k++)
+        {
+            if (markers[k] == null || !markers[k].gameObject.activeInHierarchy) continue;
+            float d = ((Vector2)cam.WorldToScreenPoint(markers[k].position) - (Vector2)Input.mousePosition).magnitude;
+            if (d < nearest) { nearest = d; hit = k; }
+        }
+        if (hit < 0) return;
+        picked = hit;
+        if (!follow) ToggleFollow();
+    }
+
+    // The track the map follows: the one clicked, your own, else the first one with something to show
     int FollowIndex()
     {
+        if (picked >= 0 && picked < markers.Count && markers[picked].gameObject.activeSelf) return picked;
         for (int k = 0; k < tracks.Count; k++) if (tracks[k].isLocal && markers[k].gameObject.activeSelf) return k;
         for (int k = 0; k < markers.Count; k++) if (markers[k].gameObject.activeSelf) return k;
         return -1;
@@ -758,6 +788,7 @@ public class RelayReplayView : MonoBehaviour
     {
         if (cam == null) return;
         bool overUI = UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject();
+        ClickOnRunner(overUI);
         float scroll = Input.mouseScrollDelta.y;
         if (!overUI && Mathf.Abs(scroll) > 0.01f)
         {

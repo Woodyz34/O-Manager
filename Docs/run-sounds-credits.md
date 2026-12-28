@@ -41,3 +41,8 @@ marked it public domain. aporee = Radio Aporee sound map, `https://archive.org/d
 
 amb_stream was taken from github.com/rafaelmardojai/blanket, and the woodpecker from github.com/AntumMT/mod-sounds, which
 carry the same recordings.
+
+## Drawing a route (2026-12-28)
+
+Sounds/draw_pen is made by `Docs/draw_sounds.py` from "Pencil Sounds" by AntumDeluge
+(https://opengameart.org/content/pencil-sounds, CC0). Sounds/draw_done (the pling) is made in the same script.

@@ -199,7 +199,7 @@ public partial class RunSession
         there = all = 0;
         foreach (NetworkPlayer p in Players())
         {
-            if (!Alive(p)) continue;
+            if (!Alive(p) || LinkWatch.Lost(p)) continue;
             all++;
             if (MarkOf(p, lead.Round) >= mark) there++;
         }

@@ -130,7 +130,7 @@ public static class CompetitionFlow
             local.raceFinished = true;
         }
 
-        if (!IsHostRunner(local.Runner))
+        if (!LocalIsHost())
         {
             return;
         }
@@ -184,7 +184,7 @@ public static class CompetitionFlow
     public static bool LocalIsHost()
     {
         NetworkPlayer local = NetworkPlayer.Local;
-        return local != null && IsHostRunner(local.Runner);
+        return local != null && (IsHostRunner(local.Runner) || LinkWatch.StandsInForHost(local));
     }
 
     // The host of a shared session, or the only player in a single-player game
@@ -543,6 +543,7 @@ public static class CompetitionFlow
         int count = 0;
         foreach (NetworkPlayer p in ValidPlayers())
         {
+            if (LinkWatch.Lost(p)) continue;
             count++;
             if (!condition(p))
             {

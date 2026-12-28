@@ -512,7 +512,7 @@ public class TvDirector : MonoBehaviour
             foreach (Spot spot in spots) Follow(spot, now);   // who has passed what, for building the worlds ahead
             foreach (IPackRunner runner in PackRegistry.All)
             {
-                if (runner is NetworkPlayer player && player.IsValidRunner && player.tvShot != 0)
+                if (runner is NetworkPlayer player && player.IsValidRunner && player.tvShot != 0 && !LinkWatch.Quiet(player))
                 {
                     shot = player.tvShot;
                     break;
@@ -1106,17 +1106,23 @@ public class TvDirector : MonoBehaviour
         into.Sort((a, b) => a.running != b.running ? a.running.CompareTo(b.running) : a.running ? b.seconds.CompareTo(a.seconds) : a.seconds.CompareTo(b.seconds));
     }
 
-    // ---- Mistakes, for the map: the runners making a mistake right now ----
+    // ---- Mistakes, for the map: the runners making a mistake right now, the best placed first ----
 
-    public void Mistakes(List<(Vector3 position, string name, bool own)> into)
+    // Only those at the front are shown (2026-12-28, Anders: someone far behind should not take over the broadcast): the
+    // best fifth of the field, at least three. Your own runner's mistake is always marked: the map is there already.
+    const float MistakesOfTop = 0.2f;
+    const int MistakesAtLeast = 3;
+
+    public void Mistakes(List<NetworkPlayer> into)
     {
         into.Clear();
-        foreach (IPackRunner runner in PackRegistry.All)
+        List<NetworkPlayer> order = LeaderboardManager.Standings();
+        int shown = Mathf.Max(MistakesAtLeast, Mathf.CeilToInt(order.Count * MistakesOfTop - 0.001f));
+        for (int i = 0; i < order.Count; i++)
         {
-            if (runner is NetworkPlayer player && player.IsValidRunner && player.relayRunning && player.relayMistake)
-            {
-                into.Add((player.RunnerPosition, player.RunnerLabel, player.IsLocalRunner));
-            }
+            NetworkPlayer player = order[i];
+            if (i >= shown && !player.IsLocalRunner) continue;
+            if (player.relayRunning && player.relayMistake && !LinkWatch.Quiet(player)) into.Add(player);
         }
     }
 }

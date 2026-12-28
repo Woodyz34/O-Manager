@@ -39,7 +39,12 @@ public partial class RunSession
     KeyBinds.Act? lampPrompt;
     int lampKeyFrame = -1;
 
-    const float RepairTime = 2.9f, LightTime = 5.1f, StrikeTime = 1.25f, MatchLife = 14f, LampNear = 2.4f;
+    const float RepairTime = 2.9f, LightTime = 5.1f, StrikeTime = 1.25f, MatchLife = 14f;
+    // From this far off the runner goes up to the lantern by itself (2026-12-28, Anders: it stood metres away while its
+    // hands flew off to the lantern), and works on it from this close
+    const float LampNear = 8f, LampStand = 0.62f;
+    bool lampWalks;
+    float lampWalked, lampClosest;      // seconds without coming closer, and how close it has been
     const int Shards = 6;
 
     int LampSide => lampRight ? 0 : 1;      // the hand without the map: 0 left, 1 right
@@ -71,7 +76,9 @@ public partial class RunSession
         }
         lampIce = inIce;
 
-        if (lampStep == LampStep.Repairing) Repairing(dt);
+        if (lampWalks) WalkToLantern(dt);
+        if (lampWalks) { }
+        else if (lampStep == LampStep.Repairing) Repairing(dt);
         else if (lampStep == LampStep.Lighting) LightingUp(dt);
         else if (lampStep == LampStep.Striking) Striking();
         else if (lampStep == LampStep.Held && kind == LampKind.Match && !others) MatchBurns(running, dt);
@@ -159,17 +166,14 @@ public partial class RunSession
         else if (running && lampKind == LampKind.Lantern && !player.Fallen && (lampStep == LampStep.Broken || lampStep == LampStep.Dark))
         {
             bool broken = lampStep == LampStep.Broken;
-            Vector3 at = LanternSpot() + Vector3.up * 0.15f, to = at - player.cam.transform.position;
             float dx = (float)(lampE - player.e), dz = (float)(lampN - player.n), d = Mathf.Sqrt(dx * dx + dz * dz);
-            bool seen = Vector3.Angle(player.cam.transform.forward, to) < 34f;
             bool reached = d < LampNear && !(terrain.Crosses(player.e, player.n, lampE, lampN, out _, out bool wall, out bool cliff) && (wall || cliff));
-            if (reached && seen)
+            if (reached)
             {
                 KeyBinds.Act act = broken ? KeyBinds.Act.LampRepair : KeyBinds.Act.LampLight;
                 text = "Press " + Key(act) + (broken ? " to repair your lantern" : " to light your lantern");
                 if (free) lampPrompt = act;
             }
-            else if (reached) text = broken ? "Your lantern broke. Look at it to repair it" : "Look at your lantern to light it";
             else if (lampSince < 12f || d < 25f)
             {
                 float off = Mathf.DeltaAngle(player.yaw, Mathf.Atan2(dx, dz) * Mathf.Rad2Deg);
@@ -214,9 +218,38 @@ public partial class RunSession
         lampMapBack = player.mapUp;
         if (player.mapUp) handMap.SetUp(false);
         if (step == LampStep.Striking) return;
-        player.held = lampHolds = true;
         player.eyesHeld = true;
-        // Up close to it, unless something is in the way
+        lampWalks = true;
+        lampWalked = 0f;
+        lampClosest = float.MaxValue;
+        player.led = true;
+        player.ledE = lampE;
+        player.ledN = lampN;
+        player.ledStop = LampStand;
+    }
+
+    // Up to the lantern first, on foot, looking at it; then down on the knees
+    void WalkToLantern(float dt)
+    {
+        lampTimer = lampBefore = 0f;
+        double de = lampE - player.e, dn = lampN - player.n;
+        float d = (float)System.Math.Sqrt(de * de + dn * dn);
+        if (d < lampClosest - 0.03f) { lampClosest = d; lampWalked = 0f; }
+        else lampWalked += dt;
+        bool there = d < LampStand + 0.06f, stuck = lampWalked > 1.2f;
+        if (player.Fallen || (stuck && d > 1.1f))
+        {
+            // Something is in the way (or the runner was knocked over): the keys back, and the lantern as it was
+            LampStep back = lampStep == LampStep.Repairing ? LampStep.Broken : LampStep.Dark;
+            EndWork(true);
+            lampStep = back;
+            return;
+        }
+        LookDown(dt, 0f);
+        if (!there && !stuck) return;
+        lampWalks = false;
+        player.led = false;
+        player.held = lampHolds = true;
         lampStepIn = !(terrain.Crosses(player.e, player.n, lampE, lampN, out float height, out bool wall, out bool cliff) && (wall || cliff || height > 0.4f));
     }
 
@@ -225,6 +258,8 @@ public partial class RunSession
     {
         if (!lampBusy) return;
         lampBusy = false;
+        lampWalks = false;
+        player.led = false;
         if (letGo && lampHolds) player.held = false;
         lampHolds = false;
         player.eyesHeld = false;
@@ -238,8 +273,8 @@ public partial class RunSession
         if (workMatch != null) workMatch.root.gameObject.SetActive(false);
     }
 
-    // The runner bends down to the lantern and looks at it
-    void BendOver(float dt, float down)
+    // The eyes on the lantern, bent down over it or (0) walking up to it
+    void LookDown(float dt, float down)
     {
         handMap.blockUp = true;
         player.crouch = Mathf.Clamp01(down);
@@ -250,9 +285,15 @@ public partial class RunSession
         // (up again: the eyes come up with the back)
         float want = down < 1f && lampTimer > 1f ? 8f : Mathf.Atan2(-to.y, Mathf.Max(0.2f, flat)) * Mathf.Rad2Deg - bow;
         player.pitch = Mathf.Lerp(player.pitch, Mathf.Clamp(want, -30f, 75f), k);
+    }
+
+    // The runner bends down to the lantern and looks at it
+    void BendOver(float dt, float down)
+    {
+        LookDown(dt, down);
         if (!lampStepIn) return;
         double de = lampE - player.e, dn = lampN - player.n, d = System.Math.Sqrt(de * de + dn * dn);
-        const double Stand = 0.62;
+        const double Stand = LampStand;
         double step = System.Math.Min(System.Math.Max(d - Stand, -0.4), 2.6 * dt);
         if (System.Math.Abs(d - Stand) < 0.02 || d < 0.05) return;
         step = System.Math.Max(step, -1.2 * dt);

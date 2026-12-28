@@ -52,7 +52,7 @@ public static class TvLampHand
     // (2026-12-28, Anders sent a picture: a whole hand round a thick torch) The torch lies askew through the hand, along the
     // roots of the fingers: these close round it from below, and the thumb lies along its top, on the button
 
-    const float TorchAskew = 0.6f;              // between the torch and the way from the little finger to the first (radians)
+    const float TorchAskew = 0.95f;              // between the torch and the way from the little finger to the first (radians)
     const float TorchRoll = 0.3f;               // the hand turned about the torch, over it (radians)
     static readonly V3 TorchThumb = new V3(0.2f, 0.6f, -0.36f);
     static readonly float[,] TorchBend = { { 0.7f, 1.1f, 0.7f }, { 0.8f, 1.1f, 0.75f }, { 0.85f, 1.15f, 0.75f }, { 0.9f, 1.15f, 0.7f } };
@@ -68,7 +68,7 @@ public static class TvLampHand
         r.wrist[i] = (palm * (0.105f + TvLamps.TorchGrip / l) + handY * 0.47f - little * 0.02f) * -l;
         r.hand[i] = r.wrist[i] + handY * l;
         // The forearm from behind and a little from the side
-        r.elbow[i] = r.wrist[i] - new V3(0.36f * inward, 0.34f, 0.87f).Normalized * body.fore;
+        r.elbow[i] = r.wrist[i] - new V3(0.36f * inward, 0.58f, 0.73f).Normalized * body.fore;
         r.shoulder[i] = r.elbow[i] - new V3(0.2f * inward, -0.7f, 0.6f).Normalized * body.upper;
         TvHuman.Frame h = Palm(r, i, palm);
         // (the same torch in a smaller hand: the fingers do not reach as far round it)
