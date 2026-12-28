@@ -104,6 +104,24 @@ public static class RunGround
         return new TvPassable(speed, ForbiddenAreas.CompetitionCells, map.minx, map.miny, map.maxx, map.maxy, map.IsSprint, kinds);
     }
 
+    // The same for a map that is not the scene's (GuessPlaceGame: a new map every round): its grid is read from the map's
+    // own files and opened and closed as PathfindingManager does it. Takes a second or two on a big map.
+    public static TvPassable PassableOf(MapDefinition map)
+    {
+        PathfindingManager manager = UnityEngine.Object.FindAnyObjectByType<PathfindingManager>();
+        if (manager != null && map != null && manager.jsonFileName == map.gridName + ".json") return Passable(map);
+        if (map == null || !MapPackages.IsPackagePath(map.gridName)) return null;
+        byte[] bytes = MapPackages.LoadBytes(map.gridName, ".bytes");
+        if (bytes == null || !GridBinary.TryRead(bytes, out _, out float[,] speed, out _)) return null;
+        if (speed.GetLength(0) != map.rows || speed.GetLength(1) != map.cols) return null;
+        RaceGreen.Apply(map.gridName, speed);
+        Passages.Apply(map.gridName, speed);
+        RoadsBesideLines.Apply(map.gridName, speed);
+        Tunnels.Apply(map.gridName, speed);
+        byte[] kinds = map.gridName.EndsWith("grid") ? MapPackages.LoadBytes(map.gridName.Substring(0, map.gridName.Length - 4) + "kinds", ".bytes") : null;
+        return new TvPassable(speed, null, map.minx, map.miny, map.maxx, map.maxy, map.IsSprint, kinds);
+    }
+
     // The world with the hills made higher (a copy). Heights are stretched round the mean, so the lowest and highest
     // ground move apart and every slope gets steeper by the same share.
     static TvWorldData.Data WithHills(TvWorldData.Data data, float scale)

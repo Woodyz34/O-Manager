@@ -54,6 +54,7 @@ public class RunPlayer : MonoBehaviour
     public float slowFactor = 1f;
     public float speedCap = float.MaxValue;   // real-life m/s at most (making a snowball slows the runner down to it)
     public float crouch;
+    public float lookScale = 1f;         // the mouse turns the head slower when the view is zoomed in (RunSessionGuess)
     public float puppetSpeed;
     public bool puppetFallen;
     // Through the ice (RunSessionIce): held still in the water or climbing out; the eyes lowered (metres), tipped down
@@ -115,6 +116,23 @@ public class RunPlayer : MonoBehaviour
         return p;
     }
 
+    // Put somewhere else, standing still ("Where did you start?": the round's start, and back to it)
+    public void Place(double atE, double atN, float look)
+    {
+        e = atE;
+        n = atN;
+        yaw = look;
+        pitch = 0f;
+        speed = 0f;
+        gradient = 0f;
+        jumpY = jumpV = 0f;
+        airborne = manualJump = overTunnel = false;
+        fallTimer = stumbleTimer = landTimer = 0f;
+        Jolt = 0f;
+        world.SetPlayer(e, n);
+        PlaceCamera(0f);
+    }
+
     // ---- Every frame (RunSession calls it) ----
 
     public void Tick(float dt)
@@ -146,7 +164,7 @@ public class RunPlayer : MonoBehaviour
     void Look()
     {
         if (Cursor.lockState != CursorLockMode.Locked || lookHeld || eyesHeld || Fallen) return;
-        float s = RunSettings.MouseSpeed;
+        float s = RunSettings.MouseSpeed * lookScale;
         yaw = Mathf.Repeat(yaw + Input.GetAxisRaw("Mouse X") * s, 360f);
         pitch = Mathf.Clamp(pitch - Input.GetAxisRaw("Mouse Y") * s, -75f, 80f);
     }

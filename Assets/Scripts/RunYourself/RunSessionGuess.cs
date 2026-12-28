@@ -1,0 +1,681 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using UnityEngine;
+
+// The rounds of "Where did you start?" (GuessPlaceGame) in the 3D world of "Run it yourself".
+//
+// Online the host leads: its NetworkPlayer says which round it is, on which map, where it starts and how far it has come
+// (guessStage ...). Everybody follows what is furthest on among all players, so if the host leaves, the next one goes on
+// from there. Every player works out its own points and tells them with its pin; what each loses is worked out by all in the
+// same way from those (Settle), when the host has said that the round is over.
+//
+// A round: Load (the map is read, the host finds a place, everyone builds the world there and says Ready) - Play - Result (until the
+// host presses Next round) - Load ... - End.
+public partial class RunSession
+{
+    // What the host says
+    struct GuessLead
+    {
+        public int stage, map, spotRound, spotE, spotN;
+        public float yaw;
+        public int Round => stage >> 3;
+        public GuessPlaceGame.Stage Stage => (GuessPlaceGame.Stage)(stage & 7);
+        public CoursePoint Spot => new CoursePoint(spotE / 100.0, spotN / 100.0);
+        public bool After(GuessLead other) => stage != other.stage ? stage > other.stage : spotRound > other.spotRound;
+    }
+
+    // One player's round, worked out from what they told
+    class GuessRow
+    {
+        public int id;                      // the player's number
+        public string name;
+        public Color color;
+        public bool me, pin, closest, wasOut, left;
+        public CoursePoint at;
+        public float metres;
+        public int points, total, lifeBefore, life, times, timesAfter;   // times: the player's own multiplier this round
+        public int Lost => lifeBefore - life;
+        public int outRound;                // the round the player went out in, 0 while in
+    }
+
+    class GuessRound
+    {
+        public int number;
+        public MapDefinition map;
+        public CoursePoint start;
+        public List<GuessRow> rows;
+    }
+
+    bool guessing;                          // this session plays "Where did you start?"
+    GuessPlaceGame.Setup guessSetup;
+    bool guessLives;                        // lives, not five rounds
+    GuessLead lead;
+    readonly List<GuessRound> guessRounds = new List<GuessRound>();
+    int guessRound;                         // the round this computer is in
+    bool guessBuilt;                        // its world is built round the start
+    bool guessPlaying, guessDone, guessShown, guessEnded;
+    float guessLeft;                        // seconds left (max: no limit)
+    float guessOver;                        // the host: seconds since the time ran out
+    float guessResultSince, guessBuiltSince;
+    bool guessHurried;                      // someone has guessed: 15 seconds
+    CoursePoint guessPin;
+    bool guessHasPin;
+    int myLife, myTimes, myTotal, myOut;
+    MapDefinition guessWorldMap;            // the map the world is built from
+    TvWorldData.Data guessData;
+    RunAmbience guessAmbience;
+    GuessSpots guessSpots;
+    float guessZoom = 1f, guessZoomWanted = 1f;
+    float guessBeep;
+    const float GuessFov = 62f, GuessMostZoom = 5f;
+
+    bool GuessMoves => guessSetup.level == GuessPlaceGame.Level.Easy || guessSetup.level == GuessPlaceGame.Level.Normal;
+    bool GuessLooks => guessSetup.level != GuessPlaceGame.Level.Extreme;
+    bool GuessIn => !watchOnly && myOut == 0;    // plays this round (not watching, not knocked out)
+
+    static bool Told(NetworkPlayer p) => p != null && p.Object != null && p.Object.IsValid;
+
+    void GuessStart()
+    {
+        guessing = true;
+        guessSetup = GuessPlaceGame.Now;
+        guessLives = !guessSetup.fiveRounds && Online;
+        myLife = GuessPlaceGame.Lives;
+        myTimes = 1;
+        course = CourseLoader.Loaded;
+        mapDef = CourseLoader.LoadedMap;
+        HideTwoD();
+        GuessBuildUI();
+        ShowGuessLoading("Getting ready");
+        EscMenu.Prepare();
+        if (mapDef == null) Fail("The map could not be found.");
+    }
+
+    void GuessStop()
+    {
+        if (!guessing) return;
+        guessing = false;
+        if (guessCanvas != null) Destroy(guessCanvas.gameObject);
+    }
+
+    // ---- What the host says, and the host itself ----
+
+    // The furthest on of what all players say
+    void ReadLead()
+    {
+        foreach (NetworkPlayer p in NetworkPlayer.All())
+        {
+            if (!Told(p) || p.Object.HasStateAuthority && lead.stage > 0) continue;
+            var said = new GuessLead { stage = p.guessStage, map = p.guessMap, spotRound = p.guessSpotRound, spotE = p.guessSpotE, spotN = p.guessSpotN, yaw = p.guessSpotYaw };
+            if (said.After(lead)) lead = said;
+        }
+    }
+
+    void SayLead()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (!Told(local) || !local.Object.HasStateAuthority) return;
+        // (the place first: with the stage it all arrives together anyway)
+        if (local.guessMap != lead.map) local.guessMap = lead.map;
+        if (local.guessSpotE != lead.spotE) local.guessSpotE = lead.spotE;
+        if (local.guessSpotN != lead.spotN) local.guessSpotN = lead.spotN;
+        if (local.guessSpotYaw != lead.yaw) local.guessSpotYaw = lead.yaw;
+        if (local.guessSpotRound != lead.spotRound) local.guessSpotRound = lead.spotRound;
+        if (local.guessStage != lead.stage) local.guessStage = lead.stage;
+    }
+
+    void SetStage(int round, GuessPlaceGame.Stage stage) => lead.stage = round * 8 + (int)stage;
+
+    void HostRound(int round)
+    {
+        MapDefinition map = null;
+        if (round > 1 && guessSetup.newMaps && guessSetup.terrain != GuessPlaceGame.Terrain.Chosen) map = GuessPlaceGame.RandomMap(guessSetup.terrain);
+        if (map == null) map = mapDef;
+        lead.map = GuessPlaceGame.MapKey(map);
+        SetStage(round, GuessPlaceGame.Stage.Load);
+    }
+
+    // The host, every frame: on to the next stage when everyone is there
+    void HostTick(float dt)
+    {
+        switch (lead.Stage)
+        {
+            case GuessPlaceGame.Stage.None:
+                HostRound(1);
+                break;
+            case GuessPlaceGame.Stage.Load:
+                if (!guessBuilt || lead.spotRound != lead.Round) break;
+                CountMarks(GuessPlaceGame.Mark.Ready, out int ready, out int all);
+                // A computer that never gets there does not hold up the others
+                if (ready >= all || Time.unscaledTime - guessBuiltSince > 90f) SetStage(lead.Round, GuessPlaceGame.Stage.Play);
+                break;
+            case GuessPlaceGame.Stage.Play:
+                CountMarks(GuessPlaceGame.Mark.NoGuess, out int done, out int players);
+                guessOver = guessLeft <= 0f ? guessOver + dt : 0f;
+                if (done >= players || guessOver > 3f) SetStage(lead.Round, GuessPlaceGame.Stage.Result);
+                break;
+        }
+    }
+
+    // The host's Next round button
+    void HostNext()
+    {
+        if (!CompetitionFlow.LocalIsHost() || lead.Stage != GuessPlaceGame.Stage.Result || !guessShown) return;
+        if (GuessIsLast) SetStage(lead.Round, GuessPlaceGame.Stage.End);
+        else HostRound(lead.Round + 1);
+    }
+
+    // The round just shown was the last one
+    bool GuessIsLast
+    {
+        get
+        {
+            if (guessRounds.Count == 0) return false;
+            if (!guessLives) return guessRound >= GuessPlaceGame.Rounds;
+            int left = 0;
+            foreach (GuessRow r in guessRounds[guessRounds.Count - 1].rows) if (r.life > 0 && !Gone(r)) left++;
+            return left <= 1;
+        }
+    }
+
+    // The player has left the lobby since
+    static bool Gone(GuessRow row)
+    {
+        foreach (NetworkPlayer p in Players()) if (p.Object.StateAuthority.PlayerId == row.id) return false;
+        return true;
+    }
+
+    // ---- The players ----
+
+    static GuessPlaceGame.Mark MarkOf(NetworkPlayer p, int round) => p.guessState >> 2 == round ? (GuessPlaceGame.Mark)(p.guessState & 3) : GuessPlaceGame.Mark.Loading;
+
+    // Still in the game (with lives); a player who has not begun the round yet counts as in
+    bool Alive(NetworkPlayer p) => !guessLives || p.guessState == 0 || p.guessLife > 0;
+
+    // How many of those who play this round have come at least this far
+    void CountMarks(GuessPlaceGame.Mark mark, out int there, out int all)
+    {
+        there = all = 0;
+        foreach (NetworkPlayer p in Players())
+        {
+            if (!Alive(p)) continue;
+            all++;
+            if (MarkOf(p, lead.Round) >= mark) there++;
+        }
+    }
+
+    void Say(GuessPlaceGame.Mark mark)
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (watchOnly || !Told(local) || !local.Object.HasStateAuthority) return;
+        local.guessState = guessRound * 4 + (int)mark;
+    }
+
+    // ---- Every frame ----
+
+    void GuessTick()
+    {
+        float dt = Time.unscaledDeltaTime;
+        if (Time.unscaledTime >= nextMenuCheck)
+        {
+            nextMenuCheck = Time.unscaledTime + 0.15f;
+            menuOpen = MenuOpen();
+        }
+        bool host = CompetitionFlow.LocalIsHost();
+        ReadLead();
+        if (host) HostTick(dt);
+        if (host) SayLead();
+
+        if (lead.Stage != GuessPlaceGame.Stage.None && lead.Round != guessRound && lead.Stage != GuessPlaceGame.Stage.End) BeginRound();
+        if (phase == Phase.Failed) return;
+        GuessPlaceGame.Stage stage = lead.Stage;
+        if (stage == GuessPlaceGame.Stage.Load && guessBuilt) GuessWaiting();
+        if (stage == GuessPlaceGame.Stage.Play && guessBuilt && !guessPlaying) BeginPlay();
+        if (guessPlaying && stage == GuessPlaceGame.Stage.Play) PlayTick(dt);
+        if (stage >= GuessPlaceGame.Stage.Result && lead.Round == guessRound && !guessShown) TryShowResult(dt);
+        if (stage == GuessPlaceGame.Stage.End && !guessEnded && (guessShown || lead.Round != guessRound)) ShowGuessEnd();
+        if (guessShown) ResultTick();
+
+        // The mouse turns the head only while one looks round in the world
+        bool looking = guessPlaying && stage == GuessPlaceGame.Stage.Play && !guessMapOpen && GuessLooks && !menuOpen;
+        Cursor.lockState = looking ? CursorLockMode.Locked : CursorLockMode.None;
+        Cursor.visible = !looking;
+        if (player != null && guessPlaying && !guessShown)
+        {
+            player.inputOff = menuOpen;
+            player.controlsOn = GuessMoves && stage == GuessPlaceGame.Stage.Play;
+            player.eyesHeld = !GuessLooks;
+            player.Tick(Time.deltaTime);
+        }
+    }
+
+    // ---- Load ----
+
+    async void BeginRound()
+    {
+        guessRound = lead.Round;
+        guessBuilt = guessPlaying = guessDone = guessShown = guessHurried = guessHasPin = false;
+        guessOver = 0f;
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (!watchOnly && Told(local) && local.Object.HasStateAuthority)
+        {
+            // What this player has as the round begins; the others work out the round from these
+            local.guessPoints = 0;
+            local.guessMetres = 0f;
+            local.guessLife = myLife;
+            local.guessDamage = myTimes;
+            local.guessTotal = myTotal;
+        }
+        Say(GuessPlaceGame.Mark.Loading);
+        CloseGuessPages();
+        ShowGuessLoading("Loading the map");
+        int round = guessRound;
+        try { await BuildRound(round); }
+        catch (Exception e)
+        {
+            Debug.LogException(e);
+            if (this != null && guessRound == round && phase != Phase.Failed) Fail("The 3D world could not be built on this computer.");
+        }
+    }
+
+    bool Overtaken(int round) => this == null || phase == Phase.Failed || guessRound != round;
+
+    async Task BuildRound(int round)
+    {
+        MapDefinition map = GuessPlaceGame.MapOf(lead.map);
+        if (map == null)
+        {
+            Fail("The map is not on this computer. Everyone needs the same version of the game.");
+            return;
+        }
+        bool newMap = guessWorldMap != map;
+        // Only one build at a time (a round that begins while the last one is still being built, on a slow computer)
+        while (guessBuilding)
+        {
+            await Task.Yield();
+            if (Overtaken(round)) return;
+        }
+        guessBuilding = true;
+        loadingCard = UIProgressCard.Show((map.IsSprint ? "Building the town of " : "Building the forest of ") + map.displayName + "...");
+        loadingCard.Set("Reading the map", 0.02f);
+        try
+        {
+            if (newMap)
+            {
+                DropGuessWorld();
+                mapDef = map;
+                CourseLoader.MoveTo(course, map);
+                // (two frames: the old world gives back its settings as it goes)
+                await Task.Yield();
+                await Task.Yield();
+                if (Overtaken(round)) return;
+                guessData = await ReadGround(new List<ForbiddenArea>());
+                if (guessData == null || Overtaken(round)) return;
+                guessWorldMap = map;
+                guessSpots = null;
+            }
+            guessMap.Show(map);
+            if (CompetitionFlow.LocalIsHost() && lead.spotRound < round) FindSpot(round);
+            // The others wait for the host's place (and look for one themselves, should they become the host)
+            while (lead.spotRound < round)
+            {
+                loadingCard.Set("Finding a place to start", 0.09f);
+                await Task.Yield();
+                if (Overtaken(round)) return;
+                if (CompetitionFlow.LocalIsHost() && lead.spotRound < round) FindSpot(round);
+            }
+            CoursePoint spot = lead.Spot;
+            bool fresh = world == null;
+            if (fresh)
+            {
+                world = RunWorld.Create(guessData, terrain, spot, new List<CoursePoint>(), passable, null);
+                world.transform.SetParent(transform, true);
+            }
+            world.Loading = true;
+            if (player != null) player.cam.enabled = true;
+            if (player != null) player.Place(spot.e, spot.n, lead.yaw);
+            world.SetPlayer(spot.e, spot.n);
+            float waited = 0f;
+            while (waited < 30f)
+            {
+                float share = world.Ready(spot.e, spot.n, Mathf.Min(world.ViewDistance, 120f), true);
+                loadingCard.Set("Building the world", 0.1f + 0.9f * share);
+                if (share >= 1f && waited > 0.3f) break;
+                await Task.Yield();
+                if (Overtaken(round)) return;
+                waited += Time.unscaledDeltaTime;
+            }
+            await WarmUp(spot.e, spot.n);
+            if (Overtaken(round)) return;
+            GC.Collect();
+            world.Loading = false;
+            if (player == null)
+            {
+                if (sounds == null) sounds = RunSounds.Create(transform, RunSettings.Woman, UnityEngine.Random.Range(0, int.MaxValue));
+                player = RunPlayer.Create(world, terrain, sounds, spot.e, spot.n, lead.yaw, UnityEngine.Random.Range(0, int.MaxValue));
+                RunSmooth.Create(player.cam, world);
+                player.transform.SetParent(transform, true);
+                player.gameSpeed = RunSettings.GameSpeed;
+                EnsureListener();
+            }
+            world.viewCamera = player.cam;
+            player.Place(spot.e, spot.n, lead.yaw);
+            if (guessAmbience == null) guessAmbience = RunAmbience.Create(transform, world, guessData.layer, guessData.heights, guessData.town != null);
+            for (int i = 0; i < 3; i++)
+            {
+                await Task.Yield();
+                if (Overtaken(round)) return;
+            }
+            guessZoom = guessZoomWanted = 1f;
+            guessBuilt = true;
+            guessBuiltSince = Time.unscaledTime;
+            Say(GuessPlaceGame.Mark.Ready);
+        }
+        finally
+        {
+            guessBuilding = false;
+            if (loadingCard != null) loadingCard.Close();
+            loadingCard = null;
+        }
+    }
+
+    bool guessBuilding;
+
+    void FindSpot(int round)
+    {
+        if (guessSpots == null) guessSpots = new GuessSpots(guessData.layer, terrain, passable, mapDef);
+        double e = 0, n = 0;
+        float yaw = 0f;
+        // Not close to an earlier round's start on the same map
+        double apart = Math.Min(mapDef.maxx - (double)mapDef.minx, mapDef.maxy - (double)mapDef.miny) * 0.12;
+        bool found = false;
+        for (int go = 0; go < 12; go++)
+        {
+            if (!guessSpots.Find(random3, !GuessMoves, out double te, out double tn, out float look)) continue;
+            found = true;
+            e = te; n = tn; yaw = look;
+            if (!guessRounds.Exists(r => r.map == mapDef && Apart(r.start, new CoursePoint(te, tn)) < apart)) break;
+        }
+        if (!found)
+        {
+            Fail("No place to start could be found on " + mapDef.displayName + ".");
+            return;
+        }
+        lead.spotE = (int)Math.Round(e * 100.0);
+        lead.spotN = (int)Math.Round(n * 100.0);
+        lead.yaw = yaw;
+        lead.spotRound = round;
+        Debug.Log("[Guess] Round " + round + " on " + mapDef.displayName);
+    }
+
+    readonly System.Random random3 = new System.Random();
+
+    static double Apart(CoursePoint a, CoursePoint b) => Math.Sqrt((a.e - b.e) * (a.e - b.e) + (a.n - b.n) * (a.n - b.n));
+
+    void DropGuessWorld()
+    {
+        if (guessAmbience != null) Destroy(guessAmbience.gameObject);
+        if (player != null) Destroy(player.gameObject);
+        if (world != null) Destroy(world.gameObject);
+        guessAmbience = null;
+        player = null;
+        world = null;
+        terrain = null;
+        passable = null;
+        guessData = null;
+        guessWorldMap = null;
+    }
+
+    // ---- Play ----
+
+    void BeginPlay()
+    {
+        guessPlaying = true;
+        guessDone = !GuessIn;
+        float limit = GuessPlaceGame.Setup.Seconds[guessSetup.time];
+        guessLeft = limit > 0f ? limit : float.MaxValue;
+        guessBeep = 6f;
+        ShowGuessPlay();
+    }
+
+    void PlayTick(float dt)
+    {
+        guessLeft = Mathf.Max(0f, guessLeft == float.MaxValue ? float.MaxValue : guessLeft - dt);
+        // Someone has guessed: 15 seconds for the others
+        if (!guessHurried)
+        {
+            foreach (NetworkPlayer p in Players())
+            {
+                if (MarkOf(p, guessRound) != GuessPlaceGame.Mark.Guessed) continue;
+                guessHurried = true;
+                CountMarks(GuessPlaceGame.Mark.NoGuess, out int done, out int all);
+                if (done >= all) break;
+                guessLeft = Mathf.Min(guessLeft, GuessPlaceGame.LastSeconds);
+                if (!guessDone) GuessSay(BearMode.Name(p) + " has guessed! " + Mathf.CeilToInt(guessLeft) + " seconds left");
+                break;
+            }
+        }
+        if (!guessDone && guessLeft < guessBeep && guessLeft < 5.5f)
+        {
+            guessBeep = Mathf.Floor(guessLeft);
+            if (sounds != null) sounds.StartBeep(false);
+        }
+        // Out of time: the pin counts if there is one
+        if (!guessDone && guessLeft <= 0f) SendGuess();
+
+        if (!menuOpen)
+        {
+            if (!guessMapOpen && KeyBinds.Down(KeyBinds.Act.GuessMap) && !OverGuessList()) OpenGuessMap(true);
+            else if (guessMapOpen && KeyBinds.Down(KeyBinds.Act.GuessMap) && !Input.GetMouseButtonDown(0) && !Input.GetMouseButtonDown(1)) OpenGuessMap(false);
+            if (GuessMoves && KeyBinds.Down(KeyBinds.Act.GuessBack)) GuessBack();
+            if (!guessMapOpen && GuessLooks)
+            {
+                float wheel = Input.mouseScrollDelta.y;
+                if (wheel != 0f) guessZoomWanted = Mathf.Clamp(guessZoomWanted * Mathf.Pow(1.2f, Mathf.Clamp(wheel, -3f, 3f)), 1f, GuessMostZoom);
+            }
+        }
+        guessZoom = Mathf.Lerp(guessZoom, guessZoomWanted, 1f - Mathf.Exp(-dt * 14f));
+        player.cam.fieldOfView = 2f * Mathf.Atan(Mathf.Tan(GuessFov * 0.5f * Mathf.Deg2Rad) / guessZoom) * Mathf.Rad2Deg;
+        player.lookScale = 1f / guessZoom;
+        GuessPlayUI();
+    }
+
+    // Back to the start. Far off the world there may have to be built again: a moment behind a sheet
+    async void GuessBack()
+    {
+        if (player == null || world == null || !guessPlaying || guessGoingBack) return;
+        CoursePoint spot = lead.Spot;
+        int round = guessRound;
+        bool far = Apart(spot, new CoursePoint(player.e, player.n)) > 40.0;
+        guessGoingBack = true;
+        try
+        {
+            guessZoomWanted = 1f;
+            if (guessMapOpen) OpenGuessMap(false);
+            player.Place(spot.e, spot.n, lead.yaw);
+            if (!far) return;
+            guessSheet.SetActive(true);
+            float waited = 0f;
+            while (waited < 8f)
+            {
+                await Task.Yield();
+                if (Overtaken(round) || world == null || guessShown) return;
+                waited += Time.unscaledDeltaTime;
+                if (waited > 0.15f && world.Ready(spot.e, spot.n, 70f) >= 1f) break;
+            }
+            if (player != null) player.Place(spot.e, spot.n, lead.yaw);
+        }
+        finally
+        {
+            guessGoingBack = false;
+            if (this != null && guessSheet != null) guessSheet.SetActive(false);
+        }
+    }
+
+    bool guessGoingBack;
+
+    void PlacePin(CoursePoint at)
+    {
+        if (guessDone || !guessPlaying) return;
+        guessPin = at;
+        guessHasPin = true;
+        ShowMyPin();
+    }
+
+    // The Guess button, or the time is out
+    void SendGuess()
+    {
+        if (guessDone || !GuessIn) return;
+        guessDone = true;
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (Told(local) && local.Object.HasStateAuthority)
+        {
+            double metres = guessHasPin ? Apart(guessPin, lead.Spot) : 0.0;
+            local.guessPinE = guessHasPin ? (int)Math.Round(guessPin.e * 100.0) : 0;
+            local.guessPinN = guessHasPin ? (int)Math.Round(guessPin.n * 100.0) : 0;
+            local.guessMetres = (float)metres;
+            local.guessPoints = guessHasPin ? GuessPlaceGame.Points(metres, mapDef) : 0;
+        }
+        Say(guessHasPin ? GuessPlaceGame.Mark.Guessed : GuessPlaceGame.Mark.NoGuess);
+        if (guessHasPin && sounds != null) sounds.Punch();
+        OpenGuessMap(false);
+    }
+
+    // ---- The result ----
+
+    // When everybody's guess has come (or after a few seconds without the last ones)
+    void TryShowResult(float dt)
+    {
+        if (!guessDone && GuessIn && guessPlaying) SendGuess();
+        CountMarks(GuessPlaceGame.Mark.NoGuess, out int done, out int all);
+        guessResultSince += dt;
+        if (done < all && guessResultSince < 3f) return;
+        guessResultSince = 0f;
+        guessShown = true;
+        guessPlaying = false;
+        Settle();
+        if (player != null) player.controlsOn = false;
+        if (!GuessIsLast || lead.Stage == GuessPlaceGame.Stage.Result) ShowGuessResult();
+    }
+
+    // Everybody's round, worked out the same way on every computer
+    void Settle()
+    {
+        var rows = new List<GuessRow>();
+        GuessRound before = guessRounds.Count > 0 ? guessRounds[guessRounds.Count - 1] : null;
+        int index = 0;
+        foreach (NetworkPlayer p in Players())
+        {
+            bool me = p.Object.HasStateAuthority;
+            int id = p.Object.StateAuthority.PlayerId;
+            GuessPlaceGame.Mark mark = MarkOf(p, guessRound);
+            GuessRow old = before != null ? before.rows.Find(r => r.id == id) : null;
+            var row = new GuessRow
+            {
+                id = id, me = me, name = BearMode.Name(p), color = me ? TrackColour() : ColourOf(p, index),
+                // (a player who never got into the round: what they had after the one before)
+                lifeBefore = p.guessState >> 2 == guessRound ? p.guessLife : old != null ? old.life : GuessPlaceGame.Lives,
+                times = p.guessState >> 2 == guessRound ? p.guessDamage : old != null ? old.timesAfter : 1,
+                total = p.guessState >> 2 == guessRound ? p.guessTotal : old != null ? old.total : 0,
+                outRound = old != null ? old.outRound : 0
+            };
+            index++;
+            row.wasOut = guessLives && row.lifeBefore <= 0;
+            row.pin = mark == GuessPlaceGame.Mark.Guessed && !row.wasOut;
+            if (row.pin)
+            {
+                row.at = new CoursePoint(p.guessPinE / 100.0, p.guessPinN / 100.0);
+                row.metres = p.guessMetres;
+                row.points = p.guessPoints;
+            }
+            rows.Add(row);
+        }
+        float nearest = float.MaxValue;
+        int best = 0;
+        foreach (GuessRow r in rows)
+        {
+            if (!r.pin) continue;
+            nearest = Mathf.Min(nearest, r.metres);
+            best = Mathf.Max(best, r.points);
+        }
+        foreach (GuessRow r in rows)
+        {
+            r.closest = r.pin && r.metres <= nearest;
+            r.total += r.points;
+            r.life = r.lifeBefore;
+            r.timesAfter = r.times;
+            if (!guessLives || r.wasOut) continue;
+            r.life = Mathf.Max(0, r.lifeBefore - (best - r.points) * r.times);
+            // Everyone but the closest loses more from now on (Anders: a multiplier of one's own)
+            if (!r.closest && best > 0) r.timesAfter = r.times + 1;
+            if (r.life <= 0) r.outRound = guessRound;
+        }
+        // The best of the round first, those who are out last
+        rows.Sort((a, b) => a.wasOut != b.wasOut ? a.wasOut.CompareTo(b.wasOut) : a.pin != b.pin ? b.pin.CompareTo(a.pin)
+            : a.points != b.points ? b.points.CompareTo(a.points) : a.metres.CompareTo(b.metres));
+        guessRounds.Add(new GuessRound { number = guessRound, map = mapDef, start = lead.Spot, rows = rows });
+        GuessRow mine = rows.Find(r => r.me);
+        if (mine == null || watchOnly) return;
+        myLife = mine.life;
+        myTimes = mine.timesAfter;
+        myTotal = mine.total;
+        myOut = mine.outRound;
+    }
+
+    // Everyone at the end, the winner first
+    List<GuessRow> GuessStandings()
+    {
+        var rows = guessRounds.Count > 0 ? new List<GuessRow>(guessRounds[guessRounds.Count - 1].rows) : new List<GuessRow>();
+        rows.Sort((a, b) => GuessBehind(a, b) ? 1 : GuessBehind(b, a) ? -1 : 0);
+        return rows;
+    }
+
+    // a came after b in the game
+    bool GuessBehind(GuessRow a, GuessRow b)
+    {
+        if (!guessLives) return a.total < b.total;
+        int outA = a.outRound == 0 ? int.MaxValue : a.outRound, outB = b.outRound == 0 ? int.MaxValue : b.outRound;
+        if (outA != outB) return outA < outB;
+        return outA == int.MaxValue ? a.life < b.life : a.total < b.total;
+    }
+
+    // ---- The prize money ----
+
+    bool guessPaid;
+    int guessPaidTime, guessPaidPlace, guessPlace, guessPlaceOf;
+    bool guessRecord;
+
+    // For the time played, and for everyone one came before (as in the other games)
+    void GuessPay()
+    {
+        if (guessPaid || watchOnly) return;
+        guessPaid = true;
+        CompetitionFlow.MarkEveryoneDone();
+        List<GuessRow> rows = GuessStandings();
+        GuessRow mine = rows.Find(r => r.me);
+        if (mine == null) return;
+        int beaten = 0;
+        guessPlace = 1;
+        foreach (GuessRow r in rows)
+        {
+            if (GuessBehind(r, mine)) beaten++;
+            if (GuessBehind(mine, r)) guessPlace++;
+        }
+        guessPlaceOf = rows.Count;
+        guessPaidTime = CompetitionRewards.ForTime(CompetitionFlow.PlayedSeconds);
+        guessPaidPlace = CompetitionRewards.ForBeaten(beaten, rows.Count, true);
+        if (Money.Instance != null)
+        {
+            Money.Instance.AddMoney(guessPaidTime + guessPaidPlace);
+            GameAnalytics.RecordRace("money_earned", "source", "guess_place", "kr", guessPaidTime + guessPaidPlace);
+        }
+        if (Online) return;
+        // Alone: one's best on this level and these maps
+        string key = LocalPrefs.Key("Guess.Best." + guessSetup.level + "." + guessSetup.terrain);
+        int best = PlayerPrefs.GetInt(key, 0);
+        guessRecord = myTotal > best && best > 0;
+        if (myTotal > best) PlayerPrefs.SetInt(key, myTotal);
+        PlayerPrefs.Save();
+    }
+}

@@ -339,8 +339,31 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // Per leg (index 1 = start to control 1): the route picked and the points (RouteChoiceGame.WriteLeg / ReadLeg)
     [Networked, Capacity(52)] public NetworkArray<int> choiceLegs => default;
 
+    // Where did you start? (GuessPlaceGame, RunSessionGuess, 2026-12-28). The host's own player leads the game: the
+    // stage (round x 8 + GuessPlaceGame.Stage), the map (LobbySettingsUI.CourseKey of its id), the round its place is
+    // from, and the place everyone starts at (centimetres, the map's own coordinates) and looks from
+    [Networked] public int guessStage { get; set; }
+    [Networked] public int guessMap { get; set; }
+    [Networked] public int guessSpotRound { get; set; }
+    [Networked] public int guessSpotE { get; set; }
+    [Networked] public int guessSpotN { get; set; }
+    [Networked] public float guessSpotYaw { get; set; }
+    // This player: round x 4 + GuessPlaceGame.Mark, the guess (centimetres) with its points and how far off it was, and
+    // what the player had when the round began: life, multiplier (of the life the player loses) and total points
+    [Networked] public int guessState { get; set; }
+    [Networked] public int guessPinE { get; set; }
+    [Networked] public int guessPinN { get; set; }
+    [Networked] public int guessPoints { get; set; }
+    [Networked] public float guessMetres { get; set; }
+    [Networked] public int guessLife { get; set; }
+    [Networked] public int guessDamage { get; set; }
+    [Networked] public int guessTotal { get; set; }
+
     void ClearModeChoices()
     {
+        guessStage = guessMap = guessSpotRound = guessSpotE = guessSpotN = 0;
+        guessState = guessPinE = guessPinN = guessPoints = guessLife = guessDamage = guessTotal = 0;
+        guessMetres = guessSpotYaw = 0f;
         analysisDone = false;
         analysisLegCount = 0;
         choiceScore = 0;
@@ -654,7 +677,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         if (spectator || Runner == null || !Runner.IsSharedModeMasterClient || Runner.GameMode == GameMode.Single) return;
         if (Time.unscaledTime < nextRaceKeep) return;
         nextRaceKeep = Time.unscaledTime + 2f;
-        CourseData course = CourseLibrary.Current;
+        CourseData course = GuessPlaceGame.RaceCourse ?? CourseLibrary.Current;
         if (course == null) return;
         bool courseThere = false, modesThere = false;
         foreach (NetworkPlayer p in All())

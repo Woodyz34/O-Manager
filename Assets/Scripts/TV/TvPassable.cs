@@ -62,6 +62,26 @@ public class TvPassable
         return de * de / (sx * sx) + dn * dn / (sy * sy) <= RoomAroundSpot * RoomAroundSpot;
     }
 
+    // At least this many cells hang together with this one, so it is no walled-in corner (GuessSpots)
+    public bool Roomy(double e, double n, int cells)
+    {
+        if (!Cell(e, n, out int i, out int j) || speed[i, j] <= 0.01f) return false;
+        var seen = new HashSet<int> { i * cols + j };
+        var next = new Queue<int>();
+        next.Enqueue(i * cols + j);
+        while (next.Count > 0 && seen.Count < cells)
+        {
+            int at = next.Dequeue(), r = at / cols, c = at % cols;
+            for (int k = 0; k < 4; k++)
+            {
+                int rr = r + (k == 0 ? 1 : k == 1 ? -1 : 0), cc = c + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                if (rr < 0 || cc < 0 || rr >= rows || cc >= cols || speed[rr, cc] <= 0.01f) continue;
+                if (seen.Add(rr * cols + cc)) next.Enqueue(rr * cols + cc);
+            }
+        }
+        return seen.Count >= cells;
+    }
+
     // The grid cell of a map point, the same way MapDefinition.ToCell works; false when off the grid
     bool Cell(double e, double n, out int i, out int j)
     {

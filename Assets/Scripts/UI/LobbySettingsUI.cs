@@ -69,8 +69,12 @@ public class LobbySettingsUI : MonoBehaviour
     bool wasHost;
     float nextRefresh;
 
+    // The course the race goes out on: the host's, or a stand-in on a random map in "Where did you start?"
+    CourseData RaceOn => MondayRelay.Active ? mapHandler.course : GuessPlaceGame.CourseFor(modes, mapHandler.course);
+
     void Start()
     {
+        GuessPlaceGame.Starting(null);
         imposterToggle.onClick.AddListener(OpenGameModes);
         imposterToggle.gameObject.SetActive(false);
         Rename();
@@ -196,11 +200,14 @@ public class LobbySettingsUI : MonoBehaviour
             {
                 if (!string.IsNullOrEmpty(seenMode)) gameModeHandler.gameMode = seenMode;
                 // CourseLibrary.Current already holds the course the old host had picked
-                if (CourseLibrary.Current != null) mapHandler.Select(CourseLibrary.Current);
+                if (CourseLibrary.Current != null && !GuessPlaceGame.IsStandIn(CourseLibrary.Current)) mapHandler.Select(CourseLibrary.Current);
                 modes = seenModes;
                 SecretTasks.HostOff = seenTasksOff;
                 hasSeenHostSettings = false;   // taken over once; from now on this host's own choices count
             }
+
+            // (a guest of a "Where did you start?" lobby who is now the host has its stand-in as the course: no course to race)
+            if (GuessPlaceGame.IsStandIn(CourseLibrary.Current)) CourseLibrary.Current = null;
 
             // A course on the old host's private map cannot be raced once that host has left
             if (mapHandler.course != null && !MapDefinition.Exists(mapHandler.course.mapId) && CourseLibrary.BuiltIn.Count > 0)
@@ -209,7 +216,8 @@ public class LobbySettingsUI : MonoBehaviour
                 mapHandler.Select(CourseLibrary.BuiltIn[0]);
             }
             // A course on this player's own private map: the others in the lobby get a copy for the race (PrivateMaps)
-            MapDefinition courseMap = mapHandler.course != null ? MapDefinition.FindExact(mapHandler.course.mapId) : null;
+            CourseData raceOn = RaceOn;
+            MapDefinition courseMap = raceOn != null ? MapDefinition.FindExact(raceOn.mapId) : null;
             string mapOwner = "";
             if (PrivateMaps.IsMine(courseMap))
             {
@@ -235,13 +243,13 @@ public class LobbySettingsUI : MonoBehaviour
 
             if (local.lobbyGameMode.ToString() != gameModeHandler.gameMode) local.lobbyGameMode = gameModeHandler.gameMode;
             if (local.lobbyMap.ToString() != mapHandler.map) local.lobbyMap = mapHandler.map;
-            string courseText = mapHandler.course != null ? mapHandler.course.ToLobbyString() : "";
+            string courseText = raceOn != null ? raceOn.ToLobbyString() : "";
             local.SetLobbyCourseText(courseText);
             if (local.lobbyModes != (int)modes) local.lobbyModes = (int)modes;
             if (local.lobbyTasksOff != SecretTasks.HostOff) local.lobbyTasksOff = SecretTasks.HostOff;
 
-            MapWarmUp.Soon(mapHandler.course);
-            Show(gameModeHandler.gameMode, modes, CourseTitle(mapHandler.course));
+            MapWarmUp.Soon(raceOn);
+            Show(gameModeHandler.gameMode, modes, CourseTitle(raceOn));
         }
         else
         {
@@ -437,6 +445,7 @@ public class LobbySettingsUI : MonoBehaviour
     public static string CourseTitle(CourseData course)
     {
         if (course == null) return "...";
+        if (GuessPlaceGame.IsStandIn(course)) return GuessPlaceGame.CourseName(course);
         // Everyone sees whether it is a sprint or a forest course, next to the name and who made it
         string type = course.IsSprint() ? "<color=#E8742A>Sprint</color>" : "<color=#3F7D54>Forest</color>";
         if (course.IsRelay()) type = "<color=#2C6E8F>Relay · " + course.legs + (course.legs == 1 ? " leg" : " legs") + "</color>  ·  " + type;

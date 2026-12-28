@@ -96,6 +96,7 @@ public static class GameAnalytics
     {
         if (ExtraModes.Is(ExtraMode.RouteChoice)) return "route_choice";
         if (ExtraModes.Is(ExtraMode.RouteAnalysis)) return "route_analysis";
+        if (ExtraModes.Is(ExtraMode.Guess)) return "guess_place";
         if (ExtraModes.Is(ExtraMode.RunMass)) return "run_mass";
         if (ExtraModes.Is(ExtraMode.RunYourself)) return "run_yourself";
         if (RelayRace.Active != null) return "relay";

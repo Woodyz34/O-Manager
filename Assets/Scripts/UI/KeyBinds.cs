@@ -37,6 +37,9 @@ public static class KeyBinds
         SnowballThrow,
         LampRepair,
         LampLight,
+        // Where did you start?
+        GuessMap,
+        GuessBack,
         // Course builder
         BuilderFork,
         BuilderFinish,
@@ -56,10 +59,10 @@ public static class KeyBinds
     }
 
     public const string General = "General", Legs = "Leg views and replays", Map2D = "Race map (2D)",
-        RouteChoice = "Route choice game", Run3D = "Run it yourself (3D)", Builder = "Course builder", Tv = "TV view";
+        RouteChoice = "Route choice game", Run3D = "Run it yourself (3D)", Guess = GuessPlaceGame.Title, Builder = "Course builder", Tv = "TV view";
 
     // The order the groups are shown in
-    public static readonly string[] Groups = { General, Map2D, RouteChoice, Legs, Run3D, Builder, Tv };
+    public static readonly string[] Groups = { General, Map2D, RouteChoice, Legs, Run3D, Guess, Builder, Tv };
 
     public static readonly Bind[] All =
     {
@@ -88,6 +91,9 @@ public static class KeyBinds
         new Bind { act = Act.LampLight, group = Run3D, label = "Night-O: light the lantern / a match", first = KeyCode.T, tip = "Only when the game asks for it; else the key opens the chat, if they are the same." },
         new Bind { act = Act.GpsView, group = Run3D, label = "Watching: 3D / Split / GPS", first = KeyCode.G, tip = "While you watch the others (after your finish, or as a spectator): switches between the 3D view, half 3D and half live GPS, and the live GPS map." },
 
+        new Bind { act = Act.GuessMap, group = Guess, label = "Open the map", first = KeyCode.Mouse0, second = KeyCode.M, allowMouse = true, leftMouse = true, tip = "The big map, where you click where you started. A key of the keyboard closes it too." },
+        new Bind { act = Act.GuessBack, group = Guess, label = "Back to the start", first = KeyCode.B, tip = "Puts you back where the round began." },
+
         new Bind { act = Act.BuilderFork, group = Builder, label = "New fork after the last control", first = KeyCode.G, tip = "Relay courses only." },
         new Bind { act = Act.BuilderFinish, group = Builder, label = "Last control becomes the finish", first = KeyCode.F, tip = "With the mouse over the last control." },
         new Bind { act = Act.BuilderFree, group = Builder, label = "Place freely (hold)", first = KeyCode.LeftShift, second = KeyCode.RightShift, tip = "Places without grabbing a mark or snapping to another leg." },
@@ -114,6 +120,10 @@ public static class KeyBinds
         (Run3D, "Zoom the map", "Mouse wheel (map up)"),
         (Run3D, "Live GPS: follow a runner", "Left mouse on the dot"),
         (Run3D, "Live GPS: zoom / move the map", "Mouse wheel / drag"),
+        (Guess, "Zoom in on something far away", "Mouse wheel"),
+        (Guess, "Map: place your pin", "Left mouse"),
+        (Guess, "Map: zoom / move it", "Mouse wheel / right mouse (drag)"),
+        (Guess, "Map: close it", "Click beside it"),
         (Builder, "Place or drag a mark", "Left mouse"),
         (Builder, "Remove a mark / cancel a move", "Right mouse (click)"),
         (Builder, "Move the map", "Right or middle mouse (drag), arrows, W A S D"),

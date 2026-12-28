@@ -1,0 +1,185 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+// Where did you start? (2026-12-28, Anders: "ett nytt game mode som fungerar lite som geoguesser"). Everyone wakes up at
+// the same place on a random map, in the 3D world of "Run it yourself", and points out on the map where that was.
+//   - Up to 5 000 points a round, fewer the further from the start the guess is (Points).
+//   - Five rounds and the most points win, or lives: everyone has 6 000, and each round every player loses what the best
+//     had more in points, times the player's own multiplier. That starts at 1 and goes up by one after every round for
+//     everyone but the closest (Anders: "alla har sin personliga multiplier"). The last one with life left wins.
+//   - When one has guessed, the others have 15 seconds. Without a pin on the map: 0 points.
+// This file: the choices, the maps, the points. The rounds: RunSessionGuess; what is on screen: RunSessionGuessUI; the
+// place: GuessSpots; the map one clicks on: GuessMapView.
+public static class GuessPlaceGame
+{
+    public const string Title = "Where did you start?";
+    public const int MaxPoints = 5000, Lives = 6000, Rounds = 5;
+    public const float LastSeconds = 15f;      // for the others when one has guessed
+
+    public enum Terrain { Both, Forest, Sprint, Chosen }
+    // Easy: a ring on the map with the start inside. Normal: none. Hard: one stands still and looks round. Extreme: one still view
+    public enum Level { Easy, Normal, Hard, Extreme }
+    // How far a round has come (NetworkPlayer.guessStage: round x 8 + this)
+    public enum Stage { None, Load, Play, Result, End }
+    // How far a player has come in a round (NetworkPlayer.guessState: round x 4 + this)
+    public enum Mark { Loading, Ready, NoGuess, Guessed }
+
+    public static bool On => ExtraModes.Is(ExtraMode.Guess) && RelayRace.Active == null;
+
+    // The choices, packed in the game modes' bits so that they follow the host's modes everywhere. All zero: the defaults
+    public struct Setup
+    {
+        public Terrain terrain;
+        public Level level;
+        public bool fiveRounds;     // online; else lives. Alone it is always five rounds
+        public int time;            // index in Seconds
+        public bool newMaps;        // another map every round
+
+        public static readonly float[] Seconds = { 120f, 60f, 300f, 0f };   // 0: no limit
+
+        public static Setup From(ExtraMode modes)
+        {
+            int b = (int)(modes & ExtraModes.GuessBits) >> ExtraModes.GuessShift;
+            return new Setup { terrain = (Terrain)(b & 3), level = (Level)(b >> 2 & 3), fiveRounds = (b >> 4 & 1) != 0, time = b >> 5 & 3, newMaps = (b >> 7 & 1) != 0 };
+        }
+
+        public ExtraMode Into(ExtraMode modes)
+        {
+            int b = (int)terrain | (int)level << 2 | (fiveRounds ? 16 : 0) | time << 5 | (newMaps ? 128 : 0);
+            return (modes & ~ExtraModes.GuessBits) | (ExtraMode)(b << ExtraModes.GuessShift);
+        }
+
+        public static string TimeName(int time) => Seconds[time] <= 0f ? "No limit" : Mathf.RoundToInt(Seconds[time] / 60f) + " min";
+        public static string TerrainName(Terrain t) => t == Terrain.Both ? "Forest and sprint" : t == Terrain.Chosen ? "Chosen map" : t.ToString();
+
+        // For the tile in the Game mode window and the lobby's hover text
+        public string Text(bool alone = false) => TerrainName(terrain) + "  ·  " + level + "  ·  "
+            + (alone || fiveRounds ? Rounds + " rounds" : "Lives") + "  ·  " + TimeName(time);
+    }
+
+    public static Setup Now => Setup.From(ExtraModes.Active);
+
+    // ---- The points ----
+
+    // 5 000 within a few metres of the start, then fewer the further off, by the size of the map: on a map 1.2 km from
+    // corner to corner 100 m off gives about 2 300, on one of 4 km about 4 000
+    public static int Points(double metres, MapDefinition map)
+    {
+        double w = map.maxx - (double)map.minx, h = map.maxy - (double)map.miny;
+        double size = Math.Min(6000.0, Math.Sqrt(w * w + h * h));
+        double near = map.IsSprint ? 5.0 : 10.0;
+        if (metres <= near) return MaxPoints;
+        return (int)Math.Round(MaxPoints * Math.Exp(-(metres - near) / Math.Max(40.0, size * 0.1)));
+    }
+
+    // Easy: the ring the start lies in. The same on every computer: made from the start itself
+    public static void Ring(MapDefinition map, CoursePoint start, int round, out CoursePoint middle, out double radius)
+    {
+        double w = map.maxx - (double)map.minx, h = map.maxy - (double)map.miny;
+        radius = Math.Max(60.0, 0.17 * Math.Sqrt(w * h));
+        var random = new System.Random(unchecked((int)(Math.Round(start.e) * 31 + Math.Round(start.n) * 17 + round)));
+        double a = random.NextDouble() * Math.PI * 2.0, r = Math.Sqrt(random.NextDouble()) * 0.85 * radius;
+        middle = new CoursePoint(start.e + Math.Cos(a) * r, start.n + Math.Sin(a) * r);
+    }
+
+    // ---- The maps ----
+
+    static readonly List<string> lately = new List<string>();
+
+    // A random map with a 3D world. Only maps that came with the game, so that everyone has them, and rather one that has
+    // not been played lately
+    public static MapDefinition RandomMap(Terrain terrain)
+    {
+        var fits = new List<MapDefinition>();
+        foreach (MapDefinition m in MapDefinition.All)
+        {
+            if (m == null || m.isPrivate || MapDefinition.BuiltInVersion(m.id) < 0) continue;
+            if (terrain == Terrain.Forest && m.IsSprint || terrain == Terrain.Sprint && !m.IsSprint) continue;
+            if (TvWorldData.HasWorld(m, true)) fits.Add(m);
+        }
+        if (fits.Count == 0) return null;
+        while (lately.Count > fits.Count / 2) lately.RemoveAt(0);
+        List<MapDefinition> fresh = fits.FindAll(m => !lately.Contains(m.id));
+        if (fresh.Count == 0) fresh = fits;
+        MapDefinition map = fresh[UnityEngine.Random.Range(0, fresh.Count)];
+        lately.Remove(map.id);
+        lately.Add(map.id);
+        return map;
+    }
+
+    public static int MapKey(MapDefinition map) => map != null ? LobbySettingsUI.CourseKey(map.id) : 0;
+
+    public static MapDefinition MapOf(int key)
+    {
+        // (the lobby host's private map is not in All)
+        if (CourseLoader.LoadedMap != null && MapKey(CourseLoader.LoadedMap) == key) return CourseLoader.LoadedMap;
+        foreach (MapDefinition m in MapDefinition.All) if (MapKey(m) == key) return MapDefinition.FindExact(m.id);
+        return null;
+    }
+
+    // ---- The course that stands in for one ----
+    // A race needs a course: it tells everyone in the lobby which map to have ready, and the race's scene loads its map.
+    // This one is only a start and a finish in the middle of the map. The start of a round is never sent with it.
+
+    const string IdStart = "guess-";
+    public static bool IsStandIn(CourseData course) => course != null && course.id != null && course.id.StartsWith(IdStart, StringComparison.Ordinal);
+
+    // The game being played, on the computer that started it (the others get it as the host's course)
+    public static CourseData RaceCourse { get; private set; }
+    static CourseData next;
+    static string nextFor;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void Reset()
+    {
+        RaceCourse = next = null;
+        nextFor = null;
+        lately.Clear();
+    }
+
+    // The course the lobby (or the single player page) goes out on with these game modes: the chosen one, or in this game a
+    // stand-in on a random map, the same one until the game has been played
+    public static CourseData CourseFor(ExtraMode modes, CourseData chosen)
+    {
+        if ((modes & ExtraMode.Guess) == 0) return chosen;
+        Terrain terrain = Setup.From(modes).terrain;
+        MapDefinition map = terrain == Terrain.Chosen && chosen != null && !IsStandIn(chosen) ? MapDefinition.FindExact(chosen.mapId) : null;
+        string key = terrain + "|" + (map != null ? map.id : "");
+        if (next != null && nextFor == key) return next;
+        if (map == null) map = RandomMap(terrain == Terrain.Chosen ? Terrain.Both : terrain);
+        next = map != null ? StandIn(map) : null;
+        nextFor = key;
+        return next;
+    }
+
+    public static CourseData StandIn(MapDefinition map)
+    {
+        var middle = new CoursePoint(Math.Round((map.minx + (double)map.maxx) / 2.0), Math.Round((map.miny + (double)map.maxy) / 2.0));
+        return new CourseData
+        {
+            id = IdStart + Guid.NewGuid().ToString("N").Substring(0, 8),
+            mapId = map.id,
+            background = map.defaultBackground ?? "",
+            name = "A random map",
+            author = "",
+            authorId = "",
+            start = middle,
+            finish = new CoursePoint(middle.e + 1, middle.n)
+        };
+    }
+
+    // The game starts now, or (null) another kind of race, or nothing does any more
+    public static void Starting(CourseData course)
+    {
+        RaceCourse = IsStandIn(course) ? course : null;
+        if (RaceCourse != null) next = null;
+    }
+
+    // "A random forest map": in the lobby and on the single player page
+    public static string CourseName(CourseData course)
+    {
+        MapDefinition map = MapDefinition.FindExact(course.mapId);
+        return map == null ? "A random map" : map.IsSprint ? "A random sprint map" : "A random forest map";
+    }
+}
