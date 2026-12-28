@@ -53,6 +53,14 @@ public static class ReplayTail
         PlayerPrefs.Save();
     }
 
+    // How long a replay goes on after the last runner is in, in units of its times: until that tail too has drawn in
+    // to its end (2026-12-28, Anders: the tails froze at their length when the runners came in)
+    public static float RunOut(float gamePerUnit = 1f)
+    {
+        float tail = Options[Index];
+        return tail > 0f && gamePerUnit > 0f ? tail / gamePerUnit : 0f;
+    }
+
     // The first point to draw: the points reached no longer than the tail ago. 'from' is the first point of the
     // runner's piece, 'last' the last point reached; 'whole' draws everything (Route choices). The tail is in race
     // seconds: 'gamePerUnit' is how many race seconds one unit of 'times' is (2026-12-17, Anders: "tailen med bara 15
@@ -67,6 +75,8 @@ public static class ReplayTail
         float cut = clock - tail;
         int first = from;
         while (first < last && times[first] < cut) first++;
+        // In since longer ago than the tail is long: nothing of it is left
+        if (times[last] < cut) return last;
         // keep the point just before the cut so the tail's end does not jump
         return Mathf.Max(from, first - 1);
     }

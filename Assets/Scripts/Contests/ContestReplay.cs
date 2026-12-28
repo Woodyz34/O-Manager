@@ -138,7 +138,8 @@ public class ContestReplay : MonoBehaviour
     TextMeshProUGUI legTitle;
     RectTransform legList;
     readonly List<UIRouteLine> legLines = new List<UIRouteLine>();
-    float time, endTime;
+    float time, endTime;   // endTime: the last runner is in
+    float PlayEnd => routesOnly ? endTime : endTime + ReplayTail.RunOut();   // and the tails are gone
     float speed = 1f;      // x1 = the race's own pace (20 game seconds per real second)
     bool playing = true;
     bool settingSlider;
@@ -932,7 +933,7 @@ public class ContestReplay : MonoBehaviour
         CourseUI.Size(playButton, 60, 130);
         speedButton = CourseUI.Button("Speed", bar.transform, "Speed x" + speed, CourseUI.ButtonKind.Light, NextSpeed, 22);
         CourseUI.Size(speedButton, 60, 160);
-        slider = CourseUI.SliderControl("Time", bar.transform, 0f, Mathf.Max(1f, endTime), 0f, false, v =>
+        slider = CourseUI.SliderControl("Time", bar.transform, 0f, Mathf.Max(1f, PlayEnd), 0f, false, v =>
         {
             if (settingSlider) return;
             if (routesOnly)
@@ -1062,7 +1063,7 @@ public class ContestReplay : MonoBehaviour
             SetRoutesOnly(false);
             return;
         }
-        if (!playing && time >= endTime) time = 0f;
+        if (!playing && time >= PlayEnd) time = 0f;
         playing = !playing;
         CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
     }
@@ -1076,6 +1077,7 @@ public class ContestReplay : MonoBehaviour
     void Apply()
     {
         if (routeChoice || background == null) return;
+        time = Mathf.Min(time, PlayEnd);   // (a shorter tail was picked)
         foreach (Runner r in runners)
         {
             float clock = time + r.viewOffset;
@@ -1117,6 +1119,7 @@ public class ContestReplay : MonoBehaviour
         if (slider != null)
         {
             settingSlider = true;
+            slider.maxValue = Mathf.Max(1f, PlayEnd);
             slider.value = time;
             settingSlider = false;
         }
@@ -1249,7 +1252,7 @@ public class ContestReplay : MonoBehaviour
         if (slider != null)
         {
             settingSlider = true;
-            slider.maxValue = Mathf.Max(1f, endTime);
+            slider.maxValue = Mathf.Max(1f, PlayEnd);
             settingSlider = false;
         }
         time = routesOnly ? endTime : 0f;
@@ -1428,9 +1431,9 @@ public class ContestReplay : MonoBehaviour
         if (!routeChoice && playing && background != null)
         {
             time += Time.unscaledDeltaTime * PackRunning.GameSecondsPerSecond * speed;
-            if (time >= endTime)
+            if (time >= PlayEnd)
             {
-                time = endTime;
+                time = PlayEnd;
                 playing = false;
                 CourseUI.SetButtonText(playButton, "Play");
             }
