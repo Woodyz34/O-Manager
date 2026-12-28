@@ -28,7 +28,9 @@ public partial class RunSession
     Transform lampGrip;                 // the hand with the lamp, 0 where it holds it
     readonly Transform[] workHands = new Transform[2];
     readonly float[] workReach = new float[2];
-    Transform workBox;
+    Transform workBox, workBoxHand;     // the matchbox and the hand holding it
+    float workBoxReach;
+    Quaternion workBoxTurn;             // how the box lies in that hand
     readonly List<Mesh> lampMeshes = new List<Mesh>();
     readonly List<Transform> lampShards = new List<Transform>();
     readonly List<Vector3> shardAt = new List<Vector3>();
@@ -232,6 +234,7 @@ public partial class RunSession
         lampMapBack = false;
         foreach (Transform h in workHands) if (h != null) h.gameObject.SetActive(false);
         if (workBox != null) workBox.gameObject.SetActive(false);
+        if (workBoxHand != null) workBoxHand.gameObject.SetActive(false);
         if (workMatch != null) workMatch.root.gameObject.SetActive(false);
     }
 
@@ -323,7 +326,7 @@ public partial class RunSession
         lampGround.OpenDoor(t < 3f ? (t - 0.45f) / 0.35f : 1f - (t - 4.3f) / 0.25f);
         // (the hand goes with the door's knob)
         Vector3 knob = eye.InverseTransformPoint(lampGround.Knob), pocket = new Vector3(0.34f * sd, -0.5f, -0.12f), pocket2 = new Vector3(-0.34f * sd, -0.5f, -0.12f);
-        Vector3 before = new Vector3(0.035f * sd, -0.1f, 0.4f), struck = new Vector3(0.09f * sd, -0.07f, 0.4f), box = new Vector3(-0.03f * sd, -0.075f, 0.425f);
+        Vector3 before = StrikeFrom(sd, 0f), struck = StrikeFrom(sd, 1f), box = BoxHeld(sd);
         // The match's head is held at the wick
         Vector3 wick = eye.InverseTransformPoint(root.TransformPoint(TvLampItem.Wick)) - MatchWay(sd, t) * (TvLamps.MatchLength + 0.004f);
         Vector3 blow = new Vector3(0.01f * sd, -0.09f, 0.27f), low = new Vector3(0.24f * sd, -0.6f, 0.15f);
@@ -343,7 +346,7 @@ public partial class RunSession
         second = Glide(second, box, 1.3f, 1.7f, t);
         second = Glide(second, new Vector3(-0.17f * sd, -0.2f, 0.42f), StrikeAt + 0.25f, StrikeAt + 0.6f, t);
         second = Glide(second, pocket2, BlowAt + 0.1f, BlowAt + 0.45f, t);
-        WorkHand(b, second, t > 0.6f && t < BlowAt + 0.5f);
+        BoxHand(b, second, t > 0.6f && t < BlowAt + 0.5f);
         WorkThings(at, second, sd, t > 1.25f && t < BlowAt + 0.4f, t > 1.25f && t < BlowAt + 0.45f, t >= StrikeAt && t < BlowAt, t);
 
         if (LampPassed(0.45f) || LampPassed(4.3f)) sounds.LampDoor(0.8f);
@@ -373,14 +376,14 @@ public partial class RunSession
         float sd = a == 0 ? -1f : 1f;
         const float Lit = 0.62f;
         Vector3 low = new Vector3(0.2f * sd, -0.5f, 0.2f), low2 = new Vector3(-0.2f * sd, -0.5f, 0.2f);
-        Vector3 at = Glide(low, new Vector3(0.035f * sd, -0.1f, 0.4f), 0f, 0.4f, t);
-        at = Glide(at, new Vector3(0.09f * sd, -0.07f, 0.4f), Lit - 0.12f, Lit + 0.05f, t);
+        Vector3 at = Glide(low, StrikeFrom(sd, 0f), 0f, 0.4f, t);
+        at = Glide(at, StrikeFrom(sd, 1f), Lit - 0.12f, Lit + 0.05f, t);
         at = Glide(at, GripOf(LampKind.Match, sd), Lit + 0.15f, StrikeTime, t);
-        Vector3 second = Glide(low2, new Vector3(-0.03f * sd, -0.075f, 0.425f), 0f, 0.4f, t);
+        Vector3 second = Glide(low2, BoxHeld(sd), 0f, 0.4f, t);
         second = Glide(second, low2, Lit + 0.15f, StrikeTime - 0.05f, t);
         Vector3 bob = LampBob(0.6f);
         WorkHand(a, at + bob, true);
-        WorkHand(b, second + bob, t < StrikeTime - 0.05f);
+        BoxHand(b, second + bob, t < StrikeTime - 0.05f);
         WorkThings(at + bob, second + bob, sd, true, t < StrikeTime - 0.05f, t >= Lit, 0f);
         if (LampPassed(0.12f)) sounds.MatchBox();
         if (LampPassed(Lit - 0.1f)) sounds.MatchStrike();
@@ -404,17 +407,36 @@ public partial class RunSession
         return Vector3.Slerp(new Vector3(-0.42f * sd, 0.8f, 0.4f).normalized, new Vector3(-0.45f * sd, 0.1f, 0.89f).normalized, over);
     }
 
-    // A hand reaching from its shoulder to a place before the eyes
-    void WorkHand(int i, Vector3 at, bool shown)
+    // Where the middle of the matchbox is held while a match is struck. sd: the side of the hand with the match
+    static Vector3 BoxHeld(float sd) => new Vector3(-0.04f * sd, -0.085f, 0.42f);
+
+    // The fingers round the match while its head is drawn along the box's near side, outwards (0 to 1)
+    static Vector3 StrikeFrom(float sd, float way)
     {
-        Transform h = workHands[i];
+        TvLampHand.BoxLies(sd > 0f ? 0 : 1, out V3 a, out V3 u);
+        Vector3 along = new Vector3(a.x, a.y, a.z), near = Vector3.Cross(along, new Vector3(u.x, u.y, u.z));
+        if (near.z > 0f) near = -near;
+        Vector3 head = BoxHeld(sd) + near * (TvLamps.BoxWide * 0.5f + 0.002f) + along * Mathf.Lerp(0.002f, 0.036f, way);
+        return head - MatchWay(sd, 0f) * TvLamps.MatchLength;
+    }
+
+    static Vector3 WorkShoulder(int i) => new Vector3(i == 0 ? -0.2f : 0.2f, -0.3f, -0.05f);
+
+    // A hand reaching from its shoulder to a place before the eyes
+    void WorkHand(int i, Vector3 at, bool shown) => PlaceHand(workHands[i], workReach[i], i, at, shown);
+
+    // The hand with the matchbox, the thumb on the lid
+    void BoxHand(int i, Vector3 at, bool shown) => PlaceHand(workBoxHand, workBoxReach, i, at, shown);
+
+    static void PlaceHand(Transform h, float reach, int i, Vector3 at, bool shown)
+    {
         if (h == null) return;
         if (h.gameObject.activeSelf != shown) h.gameObject.SetActive(shown);
         if (!shown) return;
-        Vector3 shoulder = new Vector3(i == 0 ? -0.2f : 0.2f, -0.3f, -0.05f), along = at - shoulder;
+        Vector3 along = at - WorkShoulder(i);
         h.localPosition = at;
         h.localRotation = Quaternion.LookRotation(along, Vector3.up);
-        h.localScale = new Vector3(1f, 1f, Mathf.Clamp(along.magnitude / Mathf.Max(0.1f, workReach[i]), 0.6f, 1.5f));
+        h.localScale = new Vector3(1f, 1f, Mathf.Clamp(along.magnitude / Mathf.Max(0.1f, reach), 0.6f, 1.5f));
     }
 
     void WorkThings(Vector3 at, Vector3 second, float sd, bool match, bool box, bool lit, float t)
@@ -430,10 +452,8 @@ public partial class RunSession
         }
         if (workBox.gameObject.activeSelf != box) workBox.gameObject.SetActive(box);
         if (!box) return;
-        // (held at one end, the other sticks out)
-        Vector3 along = new Vector3(0.6f * sd, 0.5f, 0.3f).normalized;
-        workBox.localPosition = second + along * 0.018f;
-        workBox.localRotation = Quaternion.LookRotation(along, Vector3.up);
+        workBox.localPosition = second;
+        workBox.localRotation = Quaternion.LookRotation(second - WorkShoulder(sd > 0f ? 0 : 1), Vector3.up) * workBoxTurn;
     }
 
     // ---- The lantern on the ground ----
@@ -656,6 +676,13 @@ public partial class RunSession
             workHands[i] = LampPart(i == 0 ? "Left hand at work" : "Right hand at work", handMap.EyeSpace, arm, lampPaint, RunMap.HandLayer);
             workHands[i].gameObject.SetActive(false);
         }
+        // (the hand opposite the lamp holds the box)
+        int boxSide = 1 - side;
+        Vector3 held = BoxHeld(side == 0 ? -1f : 1f) - WorkShoulder(boxSide);
+        TvShape boxArm = TvLampHand.HoldingBox(TvHuman.Make(TvLampHand.OpenHanded(OwnLook())), boxSide, new V3(held.x, held.y, held.z), out workBoxReach, out V3 boxZ, out V3 boxY);
+        workBoxTurn = Quaternion.LookRotation(new Vector3(boxZ.x, boxZ.y, boxZ.z), new Vector3(boxY.x, boxY.y, boxY.z));
+        workBoxHand = LampPart("Hand with matchbox", handMap.EyeSpace, boxArm, lampPaint, RunMap.HandLayer);
+        workBoxHand.gameObject.SetActive(false);
         workBox = LampPart("Matchbox", handMap.EyeSpace, TvLamps.Matchbox(), lampPaint, RunMap.HandLayer);
         workBox.gameObject.SetActive(false);
         workMatch = new TvLampItem(LampKind.Match, handMap.EyeSpace, lampPaint, false, RunMap.HandLayer);
@@ -702,6 +729,7 @@ public partial class RunSession
         if (lampGrip != null) Destroy(lampGrip.gameObject);
         for (int i = 0; i < 2; i++) if (workHands[i] != null) Destroy(workHands[i].gameObject);
         if (workBox != null) Destroy(workBox.gameObject);
+        if (workBoxHand != null) Destroy(workBoxHand.gameObject);
         foreach (Transform s in lampShards) if (s != null) Destroy(s.gameObject);
         lampShards.Clear();
         foreach (Mesh m in lampMeshes) if (m != null) Destroy(m);

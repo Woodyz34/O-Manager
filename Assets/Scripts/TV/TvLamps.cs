@@ -444,15 +444,18 @@ public static class TvLamps
     }
 
     // The matchbox: a sleeve with a drawer in it, brown striking sides, no words
+    public const float BoxWide = 0.045f, BoxThick = 0.016f, BoxLong = 0.074f;
+
     public static TvShape Matchbox()
     {
         var b = new TvShapeBuilder(new TvRandom(8));
         TvColor blue = TvColor.Hex("#2f5f8a"), yellow = TvColor.Hex("#e3b93c"), brown = TvColor.Hex("#5a3d2e"), card = TvColor.Hex("#d8c7a4");
-        b.Box(-0.018f, -0.0065f, -0.0265f, 0.018f, 0.0065f, 0.0265f, blue);
-        b.Box(-0.0165f, -0.005f, -0.0285f, 0.0165f, 0.005f, 0.0285f, card);
-        b.Box(-0.0184f, -0.005f, -0.0255f, 0.0184f, 0.005f, 0.0255f, brown);
-        b.Disc(new V3(0f, 0.0068f, 0f), V3.Up, 0.0115f, 20, yellow);
-        b.Disc(new V3(0f, 0.0069f, 0f), V3.Up, 0.0065f, 16, TvColor.Hex("#c94a2c"));
+        float w = BoxWide * 0.5f, h = BoxThick * 0.5f, l = BoxLong * 0.5f;
+        b.Box(-w, -h, -l, w, h, l, blue);
+        b.Box(-w + 0.0018f, -h + 0.0018f, -l - 0.0015f, w - 0.0018f, h - 0.0018f, l + 0.0015f, card);
+        b.Box(-w - 0.0004f, -h + 0.002f, -l + 0.0015f, w + 0.0004f, h - 0.002f, l - 0.0015f, brown);
+        b.Disc(new V3(0f, h + 0.0003f, 0.012f), V3.Up, 0.0145f, 20, yellow);
+        b.Disc(new V3(0f, h + 0.0004f, 0.012f), V3.Up, 0.008f, 16, TvColor.Hex("#c94a2c"));
         return b.Done();
     }
 }
