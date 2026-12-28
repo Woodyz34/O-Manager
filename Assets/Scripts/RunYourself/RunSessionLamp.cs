@@ -408,7 +408,7 @@ public partial class RunSession
     }
 
     // Where the middle of the matchbox is held while a match is struck. sd: the side of the hand with the match
-    static Vector3 BoxHeld(float sd) => new Vector3(-0.04f * sd, -0.085f, 0.42f);
+    static Vector3 BoxHeld(float sd) => new Vector3(-0.025f * sd, -0.085f, 0.4f);
 
     // The fingers round the match while its head is drawn along the box's near side, outwards (0 to 1)
     static Vector3 StrikeFrom(float sd, float way)
