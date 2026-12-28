@@ -47,7 +47,9 @@ float4 _TvStreetCol;    // rgb: colour times strength; w: how far one lamp reach
 // What eyes used to the dark make out right round the runner: gone at TV_NIGHT_SEEN metres
 // (2026-12-28, Anders: with the match out every straw of grass was seen; one should only just make out that there is a tree.
 // So without a lamp of one's own there is about a quarter of it left; with one lit it is as he liked it)
-#define TV_NIGHT_NEAR lerp(half3(0.080, 0.092, 0.120), half3(0.34, 0.38, 0.48), saturate(_TvLampPos.w))
+// (later the same day: still too light looking straight down: a good deal less, and least of all on the ground)
+#define TV_NIGHT_NEAR lerp(half3(0.048, 0.055, 0.072), half3(0.34, 0.38, 0.48), saturate(_TvLampPos.w))
+#define TV_NIGHT_GROUND lerp(-0.2, 0.4, saturate(_TvLampPos.w))
 #define TV_NIGHT_SEEN 4.0
 // What glows at night: a street lamp's glass, and the warm light out of a lit window
 #define TV_GLOW_LAMP half3(4.0, 3.2, 2.0)
@@ -175,7 +177,7 @@ half3 TvNightLights(float3 wp, half3 n, half foliage, half night, bool withReal)
     float3 eye = _WorldSpaceCameraPos.xyz - wp;
     // (from the feet up: the ground two metres ahead is as near as the trunk beside)
     eye.y *= 0.5;
-    sum += TV_NIGHT_NEAR * ((1.0 - smoothstep(0.8, TV_NIGHT_SEEN, length(eye))) * (1.0 - _TvNightLift) * (0.6 + 0.4 * saturate(n.y)));
+    sum += TV_NIGHT_NEAR * ((1.0 - smoothstep(0.8, TV_NIGHT_SEEN, length(eye))) * (1.0 - _TvNightLift) * (0.6 + TV_NIGHT_GROUND * saturate(n.y)));
     int count = (int)_TvLightCount;
     UNITY_LOOP
     for (int i = 0; i < TV_NIGHT_LIGHTS; i++)

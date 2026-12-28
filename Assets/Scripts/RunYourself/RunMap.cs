@@ -125,6 +125,9 @@ public class RunMap : MonoBehaviour
         Canvas canvas = new GameObject("Paper", typeof(Canvas)).GetComponent<Canvas>();
         canvas.renderMode = RenderMode.WorldSpace;
         canvas.worldCamera = handCam;
+        // After everything else seen through in the hand, whatever its own order (2026-12-28, Anders: the match's flame
+        // behind the raised map was seen on top of it). The compass comes after this (BuildCompass)
+        canvas.sortingOrder = 5;
         RectTransform rect = (RectTransform)canvas.transform;
         rect.SetParent(held, false);
         rect.sizeDelta = new Vector2(PaperW * 1000f + 12f, PaperH * 1000f + 12f);

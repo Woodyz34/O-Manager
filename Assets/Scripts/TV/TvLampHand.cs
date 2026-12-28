@@ -17,6 +17,7 @@ public static class TvLampHand
         switch (kind)
         {
             case LampKind.Lantern: fore = new V3(-0.5f * side, 0.5f, 0.7f); along = new V3(-0.22f * side, -0.05f, 0.97f); roll = 1.45f; break;
+            case LampKind.Torch: return HoldingTorch(body, i);
             case LampKind.Match: fore = new V3(-0.34f * side, 0.42f, 0.84f); along = new V3(-0.5f * side, 0.2f, 0.84f); roll = 0.7f; break;
             default: fore = new V3(-0.3f * side, 0.16f, 0.93f); along = new V3(-0.2f * side, -0.5f, 0.84f); roll = 0f; break;
         }
@@ -45,6 +46,46 @@ public static class TvLampHand
         V3 at = Pinch(body, r, i);
         reach = at.z - sh.z;
         return Cut(body, r, i, at, V3.Right, V3.Up, V3.Fwd);
+    }
+
+    // ---- The hand round the torch ----
+    // (2026-12-28, Anders sent a picture: a whole hand round a thick torch) The torch lies askew through the hand, along the
+    // roots of the fingers: these close round it from below, and the thumb lies along its top, on the button
+
+    const float TorchAskew = 0.6f;              // between the torch and the way from the little finger to the first (radians)
+    const float TorchRoll = 0.3f;               // the hand turned about the torch, over it (radians)
+    static readonly V3 TorchThumb = new V3(0.2f, 0.6f, -0.36f);
+    static readonly float[,] TorchBend = { { 0.7f, 1.1f, 0.7f }, { 0.8f, 1.1f, 0.75f }, { 0.85f, 1.15f, 0.75f }, { 0.9f, 1.15f, 0.7f } };
+
+    // 0 is on the torch's axis, +z the way it points, +y up. `body` must have open hands (OpenHanded)
+    static TvShape HoldingTorch(TvHuman.Body body, int i)
+    {
+        float inward = i == 0 ? 1f : -1f, l = body.handLen;
+        float c = (float)Math.Cos(TorchRoll), s = (float)Math.Sin(TorchRoll);
+        V3 palm = new V3(inward * c, -s, 0f), up = new V3(inward * s, c, 0f);
+        V3 handY = V3.Fwd * (float)Math.Sin(TorchAskew) - up * (float)Math.Cos(TorchAskew), little = V3.Cross(palm * inward, handY);
+        TvHuman.Rig r = body.rest.Copy();
+        r.wrist[i] = (palm * (0.105f + TvLamps.TorchGrip / l) + handY * 0.47f - little * 0.02f) * -l;
+        r.hand[i] = r.wrist[i] + handY * l;
+        // The forearm from behind and a little from the side
+        r.elbow[i] = r.wrist[i] - new V3(0.36f * inward, 0.34f, 0.87f).Normalized * body.fore;
+        r.shoulder[i] = r.elbow[i] - new V3(0.2f * inward, -0.7f, 0.6f).Normalized * body.upper;
+        TvHuman.Frame h = Palm(r, i, palm);
+        // (the same torch in a smaller hand: the fingers do not reach as far round it)
+        var bend = (float[,])TorchBend.Clone();
+        for (int k = 0; k < 4; k++) for (int j = 0; j < 3; j++) bend[k, j] *= Math.Min(1.05f, l / 0.2134f);
+        return Cut(body, r, i, new V3(), V3.Right, V3.Up, V3.Fwd, (ref V3 p, ref V3 n) => Bent(ref p, ref n, h, l, inward, TorchThumb, bend));
+    }
+
+    // The hand turned about itself until its palm looks the way of `palm`
+    static TvHuman.Frame Palm(TvHuman.Rig r, int i, V3 palm)
+    {
+        float inward = i == 0 ? 1f : -1f;
+        r.rollL = r.rollR = 0f;
+        TvHuman.Frame h = TvHuman.Frames(r)[TvHuman.HandL + i];
+        float roll = (float)Math.Atan2(V3.Dot(palm * inward, h.z), V3.Dot(palm * inward, h.x));
+        if (i == 0) r.rollL = roll; else r.rollR = -roll;
+        return TvHuman.Frames(r)[TvHuman.HandL + i];
     }
 
     // ---- The hand round the matchbox ----
@@ -96,17 +137,14 @@ public static class TvLampHand
         V3 way = (wrist - from).Normalized;
         V3 bend = V3.ProjectOnPlane(new V3(-2.2f * inward, -1f, 0f), way).Normalized;
         r.elbow[i] = from + way * a + bend * (float)Math.Sqrt(Math.Max(0f, body.upper * body.upper - a * a));
-        r.rollL = r.rollR = 0f;
-        TvHuman.Frame h = TvHuman.Frames(r)[TvHuman.HandL + i];
-        float roll = (float)Math.Atan2(V3.Dot(palm * inward, h.z), V3.Dot(palm * inward, h.x));
-        if (i == 0) r.rollL = roll; else r.rollR = -roll;
-        h = TvHuman.Frames(r)[TvHuman.HandL + i];
+        TvHuman.Frame h = Palm(r, i, palm);
+        V3 onLid = ThumbOver + new V3(0f, 0f, BoxUnder - thick - 0.045f);
 
         reach = at.Length;
         V3 z = at.Normalized, x = V3.Cross(V3.Up, z).Normalized, y = V3.Cross(z, x);
         boxZ = new V3(V3.Dot(along, x), V3.Dot(along, y), V3.Dot(along, z));
         boxY = new V3(V3.Dot(up, x), V3.Dot(up, y), V3.Dot(up, z));
-        return Cut(body, r, i, at, x, y, z, (ref V3 p, ref V3 n) => RoundBox(ref p, ref n, h, l, inward, thick));
+        return Cut(body, r, i, at, x, y, z, (ref V3 p, ref V3 n) => Bent(ref p, ref n, h, l, inward, onLid, FingerBend));
     }
 
     // The same person with open hands (their fingers can be bent one by one)
@@ -117,20 +155,20 @@ public static class TvLampHand
         return look;
     }
 
-    // A place on the open hand (and the way it faces) moved to where it is when the hand holds the box
-    static void RoundBox(ref V3 p, ref V3 n, TvHuman.Frame h, float l, float inward, float thick)
+    // A place on the open hand (and the way it faces) moved to where it is when the hand holds something: the tip of the
+    // thumb towards thumbTo (in the hand's own frame, for the left hand), the fingers' joints bent as in `bend`
+    static void Bent(ref V3 p, ref V3 n, TvHuman.Frame h, float l, float inward, V3 thumbTo, float[,] bend)
     {
         V3 q = p - h.o;
         q = new V3(V3.Dot(q, h.x) * inward, V3.Dot(q, h.y), V3.Dot(q, h.z)) / l;
         V3 m = new V3(V3.Dot(n, h.x) * inward, V3.Dot(n, h.y), V3.Dot(n, h.z));
 
-        // The thumb: over the box, its pad on the lid
         V3 thumb = (ThumbTip - ThumbRoot).Normalized;
         float s = V3.Dot(q - ThumbRoot, thumb), off = (q - ThumbRoot - thumb * s).Length;
         float isThumb = Soft((0.15f - off) / 0.07f) * Soft((0.6f - s) / 0.1f);
         if (isThumb > 0f && s > 0f)
         {
-            V3 to = (ThumbOver + new V3(0f, 0f, BoxUnder - thick - 0.045f) - ThumbRoot).Normalized;
+            V3 to = (thumbTo - ThumbRoot).Normalized;
             V3 axis = V3.Cross(thumb, to);
             float turn = (float)Math.Asin(Math.Min(1f, axis.Length)) * isThumb * Soft(s / 0.16f);
             Turn(ref q, ref m, ThumbRoot, axis.Normalized, turn);
@@ -145,9 +183,9 @@ public static class TvLampHand
                 V3 axis = V3.Cross(way, new V3(1f, 0f, 0f)).Normalized;
                 // Each joint from the tip inwards, then the finger laid beside the next one
                 float whole = Soft((f + 0.12f) / 0.2f);
-                Turn(ref q, ref m, root + way * 0.74f, axis, FingerBend[k, 2] * Soft((f - 0.68f) / 0.12f));
-                Turn(ref q, ref m, root + way * 0.45f, axis, FingerBend[k, 1] * Soft((f - 0.38f) / 0.14f));
-                Turn(ref q, ref m, root, axis, FingerBend[k, 0] * whole);
+                Turn(ref q, ref m, root + way * 0.74f, axis, bend[k, 2] * Soft((f - 0.68f) / 0.12f));
+                Turn(ref q, ref m, root + way * 0.45f, axis, bend[k, 1] * Soft((f - 0.38f) / 0.14f));
+                Turn(ref q, ref m, root, axis, bend[k, 0] * whole);
                 Turn(ref q, ref m, root, new V3(1f, 0f, 0f), (float)Math.Atan2(way.z, way.y) * -whole);
             }
         }

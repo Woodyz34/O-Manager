@@ -2,6 +2,7 @@ using UnityEngine;
 
 // Night-O's lamps (RunSessionLamp, 2026-12-28): the lantern's glass breaking, its splinters and its door, the match struck and
 // blown out. Made in code (LampSounds, plain C#); the break has the real glass of the ice recordings under it.
+// The match being struck is Anders' own recording (match_strike_1 and 2: two matches, the room's noise taken away, the flare lifted).
 public partial class RunSounds
 {
     AudioClip[] lampBreak, lampClink, lampDoor, lampStrike, lampPuff, lampBox, lampGlass;
@@ -16,7 +17,7 @@ public partial class RunSounds
         lampBreak = Made("lamp break", 2, i => LampSounds.Break(i));
         lampClink = Made("glass clink", 5, i => LampSounds.Clink(i));
         lampDoor = Made("lamp door", 3, i => LampSounds.Door(i));
-        lampStrike = Made("match strike", 3, i => LampSounds.Strike(i));
+        lampStrike = Load("match_strike", 2);
         lampPuff = Made("puff", 3, i => LampSounds.Puff(i));
         lampBox = Made("matchbox", 2, i => LampSounds.Box(i));
         lampGlass = Load("ice_crack", 5);
@@ -38,7 +39,7 @@ public partial class RunSounds
 
     public void GlassClink(float level) { MakeLamp(); Lamp(lampClink, level); }
     public void LampDoor(float level) { MakeLamp(); Lamp(lampDoor, level); }
-    public void MatchStrike() { MakeLamp(); Lamp(lampStrike, 0.9f); }
+    public void MatchStrike() { MakeLamp(); Lamp(lampStrike, 1f); }
     public void MatchBox() { MakeLamp(); Lamp(lampBox, 0.6f); }
     public void Puff() { MakeLamp(); Lamp(lampPuff, 0.8f); }
 }
@@ -132,27 +133,6 @@ public static class LampSounds
         Ring(d, r, 0.27f, 1500f, 0.018f, 0.5f, Iron);
         Ring(d, r, 0.285f, 2250f, 0.012f, 0.3f, Iron);
         return Level(d, 0.5f);
-    }
-
-    // The match: the scrape along the box, the head catching with a rush of air, then a soft flame
-    public static float[] Strike(int k)
-    {
-        var r = new System.Random(970 + k);
-        var d = new float[(int)(0.95f * Rate)];
-        float a = 0f, b = 0f, c = 0f, grit = 1f;
-        for (int i = 0; i < d.Length; i++)
-        {
-            float t = i / (float)Rate, x = N(r);
-            if (i % 60 == 0) grit = 0.35f + 0.65f * (float)r.NextDouble();
-            a += (x - a) * 0.55f;
-            b += (x - b) * 0.14f;
-            c += (x - c) * 0.03f;
-            float scrape = t < 0.13f ? Mathf.Sin(Mathf.PI * Mathf.Min(1f, t / 0.13f * 0.8f + 0.1f)) : 0f;
-            float u = t - 0.11f, flare = u < 0f ? 0f : Mathf.Min(1f, u / 0.03f) * Mathf.Exp(-u * 7.5f);
-            float burn = u < 0f ? 0f : Mathf.Min(1f, u / 0.15f) * Mathf.Exp(-u * 3.2f);
-            d[i] = (x - a) * scrape * grit * 0.75f + (a - c) * flare * 0.8f + (b - c) * burn * 0.5f * (0.7f + 0.3f * grit);
-        }
-        return Level(d, 0.8f);
     }
 
     // Blown out: a short breath over the lips
