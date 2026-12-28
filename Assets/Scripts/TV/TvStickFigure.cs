@@ -19,6 +19,8 @@ public class TvStickFigure
     readonly GameObject root;
     readonly Transform map, ball;
     readonly Transform[] bones = new Transform[TvHuman.BoneCount];
+    readonly SkinnedMeshRenderer[] skins = new SkinnedMeshRenderer[Levels.Length];
+    readonly float[] gripped = { 0f, 0f, 0f, 0f };     // how closed each hand is round a map (left, right) and a torch
     readonly Mesh[] bodyMeshes = new Mesh[Levels.Length];
     readonly TvRunnerGait gait;
     readonly TvHuman.Body body;
@@ -70,11 +72,12 @@ public class TvStickFigure
             bind[b] = Matrix4x4.TRS(V(f.o), Turn(f), Vector3.one).inverse;
         }
         var lods = new LOD[Levels.Length];
+        var grips = ExtraModes.Night ? new[] { TvHandGrip.Kind.Map, TvHandGrip.Kind.Torch } : new[] { TvHandGrip.Kind.Map };
         // (the lower graphics levels have a smaller lodBias; half of that counts here too)
         float bias = Mathf.Sqrt(Mathf.Max(0.05f, QualitySettings.lodBias));
         for (int k = 0; k < Levels.Length; k++)
         {
-            bodyMeshes[k] = TvPeopleMaterial.Skinned(body, Levels[k], bind);
+            bodyMeshes[k] = TvPeopleMaterial.Skinned(body, Levels[k], bind, grips);
             var skinGo = new GameObject("Body " + k);
             skinGo.transform.SetParent(root.transform, false);
             var skin = skinGo.AddComponent<SkinnedMeshRenderer>();
@@ -86,6 +89,7 @@ public class TvStickFigure
             skin.sharedMaterial = peopleMaterial;
             skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             // how much of the picture's height 1.8 m takes at that distance (60 degrees up and down)
+            skins[k] = skin;
             lods[k] = new LOD(k == Levels.Length - 1 ? 0f : 1.56f / Reach[k] * bias, new Renderer[] { skin });
         }
         var group = root.AddComponent<LODGroup>();
@@ -99,6 +103,14 @@ public class TvStickFigure
         ball = Part("Snowball", ballMesh);
         ball.localScale = Vector3.one * 0.065f;
         ball.gameObject.SetActive(false);
+    }
+
+    void Grip(int shape, float much)
+    {
+        if (Mathf.Abs(gripped[shape] - much) < 0.002f && (much > 0f || gripped[shape] == 0f)) return;
+        gripped[shape] = much;
+        foreach (SkinnedMeshRenderer s in skins)
+            if (shape < s.sharedMesh.blendShapeCount) s.SetBlendShapeWeight(shape, much * 100f);
     }
 
     static Vector3 V(V3 v) => new Vector3(v.x, v.y, v.z);
@@ -341,6 +353,11 @@ public class TvStickFigure
         // was drawn with the body made for far away, however close they ran (2026-12-28, Anders: ugly, no shorts)
         root.transform.localPosition = position;
         Pose(bones, TvHuman.Frames(gait.rig), position);
+        for (int i = 0; i < 2; i++)
+        {
+            Grip(i, gait.mapGrip[i]);
+            if (ExtraModes.Night) Grip(2 + i, gait.torchGrip[i]);
+        }
         map.localPosition = V(gait.mapPos) - position;
         map.localRotation = Quaternion.LookRotation(V(gait.mapFwd), V(gait.mapUp));
         if (ball.gameObject.activeSelf != gait.ballShown) ball.gameObject.SetActive(gait.ballShown);

@@ -131,6 +131,18 @@ public static class TvHuman
                 return skins[level];
             }
         }
+
+        // Only the hands, with their fingers stretched out, and where they start in Skin(level) (TvHandGrip)
+        public TvPeopleData.Skin OpenHands(int level, out int first)
+        {
+            Func<string, int> at = p => PieceLevel(level, p);
+            first = TvPeopleData.Before(figure, worn, "hands", at);
+            int open = TvPeopleData.MorphIndex("open");
+            if (first < 0 || open < 0) return null;
+            var face = (float[])look.face.Clone();
+            face[open] = 1f;
+            return TvPeopleData.Dress(figure, worn.FindAll(w => w.piece == "hands"), face, look.height, at);
+        }
     }
 
     // The town's people close by: the head as a runner's, the rest simpler

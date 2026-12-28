@@ -192,6 +192,20 @@ public static class TvPeopleData
     static byte Srgb(float v) => (byte)(255f * Math.Max(0f, Math.Min(1f, 1.055f * (float)Math.Pow(Math.Max(v, 0f), 0.416666667f) - 0.055f)) + 0.5f);
 
     // A person's pieces as one mesh, `height` metres tall. levelOf: which level each piece is taken in.
+    // How many corners there are before a piece in a dressed skin; -1 if it is not worn
+    public static int Before(Figure fig, List<Worn> worn, string piece, Func<string, int> levelOf)
+    {
+        int n = 0;
+        foreach (Worn w in worn)
+        {
+            if (levelOf(w.piece) == 2 && w.piece == "eyes") continue;
+            if (!fig.levels[levelOf(w.piece)].TryGetValue(w.piece, out Piece p)) continue;
+            if (w.piece == piece) return n;
+            n += p.Corners;
+        }
+        return -1;
+    }
+
     public static Skin Dress(Figure fig, List<Worn> worn, float[] morphs, float height, Func<string, int> levelOf)
     {
         int nv = 0, nt = 0;
