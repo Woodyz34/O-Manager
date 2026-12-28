@@ -21,6 +21,7 @@ public partial class RunSession
     float lampYaw;                      // the way the runner went when it fell
     Vector2 lampLag;                    // the hand comes a little after the head
     float lampLastYaw, lampLastPitch;
+    Vector2 lampLean;                   // how the match's flame is blown over
 
     Material lampPaint, lampGroundPaint;
     TvLampItem lampItem, lampGround, workMatch;
@@ -322,7 +323,7 @@ public partial class RunSession
         lampGround.OpenDoor(t < 3f ? (t - 0.45f) / 0.35f : 1f - (t - 4.3f) / 0.25f);
         // (the hand goes with the door's knob)
         Vector3 knob = eye.InverseTransformPoint(lampGround.Knob), pocket = new Vector3(0.34f * sd, -0.5f, -0.12f), pocket2 = new Vector3(-0.34f * sd, -0.5f, -0.12f);
-        Vector3 before = new Vector3(0.055f * sd, -0.1f, 0.4f), struck = new Vector3(0.09f * sd, -0.07f, 0.4f), box = new Vector3(-0.045f * sd, -0.125f, 0.42f);
+        Vector3 before = new Vector3(0.035f * sd, -0.1f, 0.4f), struck = new Vector3(0.09f * sd, -0.07f, 0.4f), box = new Vector3(-0.03f * sd, -0.075f, 0.425f);
         // The match's head is held at the wick
         Vector3 wick = eye.InverseTransformPoint(root.TransformPoint(TvLampItem.Wick)) - MatchWay(sd, t) * (TvLamps.MatchLength + 0.004f);
         Vector3 blow = new Vector3(0.01f * sd, -0.09f, 0.27f), low = new Vector3(0.24f * sd, -0.6f, 0.15f);
@@ -372,10 +373,10 @@ public partial class RunSession
         float sd = a == 0 ? -1f : 1f;
         const float Lit = 0.62f;
         Vector3 low = new Vector3(0.2f * sd, -0.5f, 0.2f), low2 = new Vector3(-0.2f * sd, -0.5f, 0.2f);
-        Vector3 at = Glide(low, new Vector3(0.055f * sd, -0.1f, 0.4f), 0f, 0.4f, t);
+        Vector3 at = Glide(low, new Vector3(0.035f * sd, -0.1f, 0.4f), 0f, 0.4f, t);
         at = Glide(at, new Vector3(0.09f * sd, -0.07f, 0.4f), Lit - 0.12f, Lit + 0.05f, t);
         at = Glide(at, GripOf(LampKind.Match, sd), Lit + 0.15f, StrikeTime, t);
-        Vector3 second = Glide(low2, new Vector3(-0.045f * sd, -0.125f, 0.42f), 0f, 0.4f, t);
+        Vector3 second = Glide(low2, new Vector3(-0.03f * sd, -0.075f, 0.425f), 0f, 0.4f, t);
         second = Glide(second, low2, Lit + 0.15f, StrikeTime - 0.05f, t);
         Vector3 bob = LampBob(0.6f);
         WorkHand(a, at + bob, true);
@@ -422,15 +423,17 @@ public partial class RunSession
         if (m.activeSelf != match) m.SetActive(match);
         if (match)
         {
-            workMatch.root.localPosition = at + new Vector3(-0.02f * sd, 0.009f, -0.012f);
+            workMatch.root.localPosition = at;
             workMatch.root.localRotation = Quaternion.LookRotation(MatchWay(sd, t), Vector3.back);
             workMatch.SetLit(lit);
             workMatch.Face(handMap.EyeSpace.position, 0f, 0.8f);
         }
         if (workBox.gameObject.activeSelf != box) workBox.gameObject.SetActive(box);
         if (!box) return;
-        workBox.localPosition = second + new Vector3(0.012f * sd, 0.014f, 0.01f);
-        workBox.localRotation = Quaternion.LookRotation(new Vector3(0.6f * sd, 0.5f, 0.3f), Vector3.up);
+        // (held at one end, the other sticks out)
+        Vector3 along = new Vector3(0.6f * sd, 0.5f, 0.3f).normalized;
+        workBox.localPosition = second + along * 0.018f;
+        workBox.localRotation = Quaternion.LookRotation(along, Vector3.up);
     }
 
     // ---- The lantern on the ground ----
@@ -468,7 +471,7 @@ public partial class RunSession
     // ---- The lamp in the hand ----
 
     static Vector3 GripOf(LampKind kind, float sd) => kind == LampKind.Torch ? new Vector3(0.17f * sd, -0.17f, 0.42f)
-        : kind == LampKind.Lantern ? new Vector3(0.27f * sd, 0.03f, 0.6f) : new Vector3(0.1f * sd, -0.1f, 0.42f);
+        : kind == LampKind.Lantern ? new Vector3(0.27f * sd, 0.03f, 0.6f) : new Vector3(0.11f * sd, -0.105f, 0.36f);
 
     Vector3 LampBob(float much)
     {
@@ -492,7 +495,7 @@ public partial class RunSession
         if (lampGrip.gameObject.activeSelf != shown) lampGrip.gameObject.SetActive(shown);
         if (!shown) return;
         float sd = LampSide == 0 ? -1f : 1f, k = Mathf.SmoothStep(0f, 1f, lampUp);
-        lampGrip.localPosition = GripOf(lampKind, sd) + LampBob(1f) + new Vector3(0.06f * sd, -0.45f, -0.05f) * (1f - k);
+        lampGrip.localPosition = GripOf(lampKind, sd) + LampBob(lampKind == LampKind.Match ? 1.7f : 1f) + new Vector3(0.06f * sd, -0.45f, -0.05f) * (1f - k);
         float phase = player.StepPhase * Mathf.PI * 2f;
         lampGrip.localRotation = lampKind == LampKind.Lantern ? Quaternion.identity
             : Quaternion.Euler(-lampLag.y * 0.8f + Mathf.Sin(phase * 2f) * 0.8f * player.Shake, -lampLag.x * 0.8f, 0f);
@@ -511,6 +514,16 @@ public partial class RunSession
             level = Quaternion.Slerp(Quaternion.identity, level, 0.75f);
             float swing = Mathf.Sin(phase) * 5f * Mathf.Clamp01(player.speed / 4f);
             item.localRotation = level * Quaternion.Euler(Mathf.Clamp(lampLag.y * 1.2f, -14f, 14f), 0f, swing + Mathf.Clamp(-lampLag.x * 1.4f, -18f, 18f));
+        }
+        else
+        {
+            // The hand rocks with the steps, and the flame is blown back by the run, to the sides by the steps and by every turn
+            float run = Mathf.Clamp01(player.speed / 4f);
+            lampGrip.localRotation *= Quaternion.Euler(0f, 0f, Mathf.Sin(phase) * 4.5f * run + Mathf.Clamp(-lampLag.x * 0.7f, -9f, 9f));
+            var want = new Vector2(-34f * run, Mathf.Sin(phase) * 13f * run + Mathf.Clamp(lampLag.x * 2.4f, -30f, 30f));
+            lampLean = Vector2.Lerp(lampLean, want, 1f - Mathf.Exp(-dt * 12f));
+            lampItem.Lean = lampLean;
+            lampItem.LeanYaw = player.yaw;
         }
         lampItem.SetLit(lampStep != LampStep.Dark);
         lampItem.Face(handMap.EyeSpace.position, 0f, lampLevel);
@@ -555,9 +568,9 @@ public partial class RunSession
         world.ownLightAt = at;
         world.ownLightWay = way;
         // (without a light the hands and the map are only just seen)
-        float seen = level <= 0f ? 0.16f : light == LampKind.Match ? 0.8f * level : light == LampKind.Lantern ? 0.9f * level : 1f;
+        float seen = level <= 0f ? 0.1f : light == LampKind.Match ? 0.8f * level : light == LampKind.Lantern ? 0.9f * level : 1f;
         if (lampPaint != null) lampPaint.color = light >= LampKind.Lantern && level > 0f ? new Color(seen, seen * 0.86f, seen * 0.66f) : new Color(seen, seen, seen);
-        handMap.Light = Mathf.Max(0.3f, seen);
+        handMap.Light = level <= 0f ? 0.13f : Mathf.Max(0.3f, seen);
         if (lampGround != null && lampGround.Lit && lampGround.root.gameObject.activeSelf) lampGround.Face(player.cam.transform.position, 0f, level);
     }
 
@@ -630,9 +643,9 @@ public partial class RunSession
         lampItem = new TvLampItem(kind, lampGrip, lampPaint, false, RunMap.HandLayer);
         if (kind == LampKind.Match)
         {
+            // Up out of the fingers, a little in towards the middle of the view
             float sd = side == 0 ? -1f : 1f;
-            lampItem.root.localPosition = new Vector3(-0.02f * sd, 0.009f, -0.012f);
-            lampItem.root.localRotation = Quaternion.LookRotation(MatchWay(sd, 0f), Vector3.back);
+            lampItem.root.localRotation = Quaternion.LookRotation(new Vector3(-0.22f * sd, 0.95f, 0.2f), Vector3.back);
         }
         lampGrip.gameObject.SetActive(false);
         if (kind == LampKind.Torch) return;

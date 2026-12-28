@@ -121,6 +121,7 @@ public partial class RunSession
 
         guessPlayPage.SetActive(false);
         OpenGuessMap(false);
+        JackpotShow.Prepare();
     }
 
     GameObject Page(string name)
@@ -416,7 +417,14 @@ public partial class RunSession
         guessNext = CourseUI.Button("Next", guessCard, "", CourseUI.ButtonKind.Primary, HostNext, 30);
         PlaceCardButton(guessNext);
         ResultTick();
+        // Full points: gold and fireworks
+        GuessRow mine = round.rows.Find(r => r.me);
+        if (mine != null && mine.pin && mine.points >= GuessPlaceGame.MaxPoints)
+            JackpotShow.Play(guessResultPage.transform, mine.points, "Right on the spot: only " + Metres(mine.metres) + " from the start");
     }
+
+    // Full points shine in gold in the lists
+    static Color PointsInk(int points) => points >= GuessPlaceGame.MaxPoints ? CourseUI.Hex("C48A00") : CourseUI.Ink;
 
     static void PlaceCardButton(Button button)
     {
@@ -494,7 +502,7 @@ public partial class RunSession
         Put(row, place.ToString(), 26, CourseUI.Ink, 18f, 12f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
         Dot(row, r.color, 60f, 20f);
         Put(row, r.me ? "You" : r.name, 26, CourseUI.Ink, 90f, 12f, 270f, 34f, TextAlignmentOptions.MidlineLeft);
-        Put(row, r.wasOut ? "" : Many(r.points), 26, CourseUI.Ink, -18f, 12f, 160f, 34f, TextAlignmentOptions.MidlineRight);
+        Put(row, r.wasOut ? "" : Many(r.points), 26, PointsInk(r.points), -18f, 12f, 160f, 34f, TextAlignmentOptions.MidlineRight);
         Put(row, r.wasOut ? "Out since round " + r.outRound : r.pin ? Metres(r.metres) : "No guess", 20, CourseUI.InkMuted, 60f, 47f, 200f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
         if (!guessLives)
         {
@@ -609,7 +617,7 @@ public partial class RunSession
                 if (r == null) continue;
                 Image row = ResultRow(list, 84f, false);
                 Put(row, "Round " + round.number, 26, CourseUI.Ink, 20f, 12f, 220f, 34f, TextAlignmentOptions.MidlineLeft);
-                Put(row, Many(r.points), 26, CourseUI.Ink, -18f, 12f, 160f, 34f, TextAlignmentOptions.MidlineRight);
+                Put(row, Many(r.points), 26, PointsInk(r.points), -18f, 12f, 160f, 34f, TextAlignmentOptions.MidlineRight);
                 Put(row, round.map.displayName, 20, CourseUI.InkMuted, 20f, 47f, 340f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
                 Put(row, r.pin ? Metres(r.metres) : "No guess", 20, CourseUI.InkMuted, -18f, 47f, 160f, 28f, TextAlignmentOptions.MidlineRight, FontStyles.Normal);
             }

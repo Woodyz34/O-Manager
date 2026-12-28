@@ -130,7 +130,7 @@ public partial class RunSession
     void HostRound(int round)
     {
         MapDefinition map = null;
-        if (round > 1 && guessSetup.newMaps && guessSetup.terrain != GuessPlaceGame.Terrain.Chosen) map = GuessPlaceGame.RandomMap(guessSetup.terrain);
+        if (round > 1) map = GuessPlaceGame.NextMap(guessSetup, !Online);
         if (map == null) map = mapDef;
         lead.map = GuessPlaceGame.MapKey(map);
         SetStage(round, GuessPlaceGame.Stage.Load);

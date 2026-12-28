@@ -46,12 +46,14 @@ public static class TvLampHand
         return Cut(body, r, i, at, V3.Right, V3.Up, V3.Fwd);
     }
 
-    // Between the thumb and the first finger (as TvRunnerGait.LampAt)
-    static V3 Pinch(TvHuman.Body body, TvHuman.Rig r, int i)
+    static V3 Pinch(TvHuman.Body body, TvHuman.Rig r, int i) => Pinch(TvHuman.Frames(r)[TvHuman.HandL + i], body.handLen, i);
+
+    // Where the tip of the thumb meets the first finger curled round it (2026-12-28, Anders: the match was not seen: it
+    // was held at the third finger, behind the hand). Also for the runner the others see (TvRunnerGait.LampAt)
+    public static V3 Pinch(TvHuman.Frame h, float l, int i)
     {
-        TvHuman.Frame h = TvHuman.Frames(r)[TvHuman.HandL + i];
-        float l = body.handLen, inward = i == 0 ? 1f : -1f;
-        return h.o + h.y * (0.55f * l) + h.x * (0.13f * inward * l) + h.z * (0.13f * l);
+        float inward = i == 0 ? 1f : -1f;
+        return h.o + h.y * (0.535f * l) + h.x * (0.185f * inward * l) - h.z * (0.25f * l);
     }
 
     // The skin of one arm, moved into the frame o, x, y, z

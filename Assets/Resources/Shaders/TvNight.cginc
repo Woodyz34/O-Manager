@@ -45,7 +45,9 @@ float4 _TvStreetCol;    // rgb: colour times strength; w: how far one lamp reach
 #define TV_NIGHT_SKY lerp(half3(0.0016, 0.0021, 0.0038), half3(0.012, 0.016, 0.028), _TvNightLift)
 #define TV_NIGHT_FOG lerp(half3(0.0010, 0.0016, 0.0035), half3(0.0033, 0.0052, 0.011), _TvNightLift)
 // What eyes used to the dark make out right round the runner: gone at TV_NIGHT_SEEN metres
-#define TV_NIGHT_NEAR half3(0.34, 0.38, 0.48)
+// (2026-12-28, Anders: with the match out every straw of grass was seen; one should only just make out that there is a tree.
+// So without a lamp of one's own there is about a quarter of it left; with one lit it is as he liked it)
+#define TV_NIGHT_NEAR lerp(half3(0.080, 0.092, 0.120), half3(0.34, 0.38, 0.48), saturate(_TvLampPos.w))
 #define TV_NIGHT_SEEN 4.0
 // What glows at night: a street lamp's glass, and the warm light out of a lit window
 #define TV_GLOW_LAMP half3(4.0, 3.2, 2.0)
