@@ -189,7 +189,6 @@ public class RaceResults : MonoBehaviour
         leftScroll.horizontal = false;
         RectTransform rightContent = ScrollView("Splits", table, new Vector2(0, 0), new Vector2(1, 1), new Vector2(LeftWidth, BarSpace), new Vector2(-DragSpace, -HeaderHeight), out rightScroll);
         FastScroll.Add(rightScroll)?.OnLightCard();
-        leftScroll.scrollSensitivity = rightScroll.scrollSensitivity;
         rightContent.sizeDelta = new Vector2(legs * ColumnWidth + 20, bodyHeight);
         rightScroll.horizontal = true;
         rightScroll.horizontalScrollbar = SideBar(table, BarSpace);
@@ -284,7 +283,7 @@ public class RaceResults : MonoBehaviour
         scroll.content = content;
         scroll.viewport = rect;
         scroll.vertical = true;
-        scroll.scrollSensitivity = 40f;
+        SmoothWheel.Add(scroll);
         scroll.movementType = ScrollRect.MovementType.Clamped;
         scroll.inertia = true;
         return content;

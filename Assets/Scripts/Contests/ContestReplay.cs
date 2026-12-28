@@ -1394,7 +1394,7 @@ public class ContestReplay : MonoBehaviour
         CourseUI.Size(row, 96);
         Image swatch = CourseUI.Panel("Colour", row.transform, colour);
         CourseUI.Place(swatch.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(12, 72));
-        TextMeshProUGUI text = CourseUI.Text("Text", row.transform, head + "\n<size=19>" + who + "</size>", 23, CourseUI.Ink);
+        TextMeshProUGUI text = CourseUI.Text("Text", row.transform, head + "\n<size=83%>" + who + "</size>", 23, CourseUI.Ink);
         text.richText = true;
         // Many runners on one route (no limit since 2026-11-26): the names shrink to fit
         text.enableAutoSizing = true;

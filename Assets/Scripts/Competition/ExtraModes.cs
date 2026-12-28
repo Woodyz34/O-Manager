@@ -139,6 +139,22 @@ public static class ExtraModes
         }
     }
 
+    // One line for the cards in the Game mode window; the whole explanation shows on hover (2026-12-28, Anders)
+    public static string Short(ExtraMode mode)
+    {
+        switch (mode)
+        {
+            case ExtraMode.Imposter: return "One player secretly has to finish last. Spot who!";
+            case ExtraMode.SecretTask: return "All but one have a secret task. Find the imposter.";
+            case ExtraMode.Bears: return "Hide bears that scare the runners.";
+            case ExtraMode.MoveControl: return "Move controls up to 100 m while drawing.";
+            case ExtraMode.RouteAnalysis: return "Nobody runs: draw your routes and compare them.";
+            case ExtraMode.RouteChoice: return "Nobody runs: pick the fastest route on every leg.";
+            case ExtraMode.RunYourself: return "Run the course in 3D with the map in your hand.";
+            default: return Description(mode);
+        }
+    }
+
     // The hover text of the game mode shown in the lobby: explains the modes that are on now, nothing else
     public static string Explain(ExtraMode modes)
     {
@@ -167,7 +183,8 @@ public static class ExtraModes
         if (withBase && (modes & ~AddOns & ~Settings) == ExtraMode.None) names.Add("Normal");   // "Normal + Bears"
         foreach (ExtraMode mode in All)
         {
-            if (Shown(modes, mode)) names.Add(Title(mode));
+            // (short: the lobby's bar at the top has little room)
+            if (Shown(modes, mode)) names.Add(mode == ExtraMode.RunMass ? "3D mass start" : Title(mode));
         }
         if ((modes & ExtraMode.Night) != 0) names.Add("Night");     // "Run it yourself (3D) + Night"
         if ((modes & ExtraMode.Snow) != 0) names.Add(SnowTitle);

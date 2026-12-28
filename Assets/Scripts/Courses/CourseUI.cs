@@ -326,8 +326,8 @@ public static class CourseUI
         scroll.content = content;
         scroll.viewport = (RectTransform)viewportImage.transform;
         scroll.horizontal = false;
-        scroll.scrollSensitivity = 30f;
         scroll.movementType = ScrollRect.MovementType.Clamped;
+        SmoothWheel.Add(scroll);
         return content;
     }
 

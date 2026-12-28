@@ -110,7 +110,8 @@ public class RunnerMarker : MonoBehaviour
         // Hidden while this runner's player draws, and also while you draw yourself: other players' runners standing
         // at the start were in the way of your line (not in relays, where team mates run while the next one draws)
         bool wasDrawing = drawing;
-        drawing = (drawer != null && drawer.timeToDraw) || LocalDrawing();
+        // (and in the lobby, where LobbyCrowd shows everyone)
+        drawing = (drawer != null && drawer.timeToDraw) || LocalDrawing() || ActiveScene.Name == "Lobby";
         UpdateTrail(wasDrawing && !drawing);
 
         Camera cam = Camera.main;

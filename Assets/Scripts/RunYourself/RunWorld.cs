@@ -133,7 +133,10 @@ public class RunWorld : MonoBehaviour
     // Behind the loading page nothing else runs: as many as the computer has cores to spare for (2026-12-12, Anders: the
     // game must start fast, everything heavy done before)
     static readonly int LoadingJobs = Math.Max(2, Math.Min(6, Environment.ProcessorCount - 2));
-    int MaxJobs => Loading ? LoadingJobs : rebuilding || quality < (int)RunSettings.Quality.Ultra ? 2 : 1;
+    int MaxJobs => Loading ? LoadingJobs : rebuilding || quality < (int)RunSettings.Quality.Ultra || LongView ? 2 : 1;
+    // A view past 600 m (2026-12-28) has up to 750 pieces, and seven new a second come into it while running: a computer with cores to spare
+    // builds two far pieces at once
+    bool LongView => look.view > 600f && Environment.ProcessorCount >= 8;
 
     // ---- Which piece is built next (2026-11-26, Anders: build what is right round me and where the course goes; the
     // pieces far away can wait and come slowly, a little now and then) ----
@@ -526,7 +529,6 @@ public class RunWorld : MonoBehaviour
 
     // Ultra's second, coarser map (2026-12-28)
     RunShade farShade;
-    const float FarShadeReach = 240f;
 
     void MakeShade()
     {
@@ -543,7 +545,7 @@ public class RunWorld : MonoBehaviour
         if (shade != null && look.fine)
         {
             farShade ??= shade.Further(atlasMaterial, townMaterial);
-            farShade.SetUp(FarShadeReach, 4096);
+            farShade.SetUp(look.farShadows, 4096);
         }
         else
         {
@@ -794,6 +796,7 @@ public class RunWorld : MonoBehaviour
         SetFogs();
         if (viewCamera != null) viewCamera.farClipPlane = look.view + 20f;
         if (trees != null) ReachTrees();
+        MakeShade();   // (the shadows reach no further than the view)
         nextPlan = 0f;
     }
 
@@ -1778,7 +1781,7 @@ public class RunWorld : MonoBehaviour
                 // less garbage at once, so the memory clean-up does not stop the game
                 if (!Urgent(nextBase))
                 {
-                    if (jobs > 0 || Time.unscaledTime - lastFarStart < Mathf.Min(FarCalm, 110f / look.view))
+                    if (jobs > (LongView ? 1 : 0) || Time.unscaledTime - lastFarStart < Mathf.Min(FarCalm, 110f / look.view))
                     {
                         nextBase = null;
                         continue;

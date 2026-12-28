@@ -23,8 +23,9 @@ public static class RunSettings
     }
 
     // How far the world is drawn, metres: a choice of its own since 2026-12-23 (Anders: two sliders, so that plain graphics
-    // can go with a long view and the other way round). Until it is chosen it follows the graphics level.
-    public const float ViewMin = 90f, ViewMax = 600f, ViewStep = 10f;
+    // can go with a long view and the other way round). Until it is chosen it follows the graphics level. Up to 1000 m on
+    // every level, and Ultra with a short view too (2026-12-28, Anders).
+    public const float ViewMin = 90f, ViewMax = 1000f, ViewStep = 10f;
 
     public static float ViewDistance
     {
@@ -170,9 +171,13 @@ public static class RunSettings
         // really good graphics card
         public float standingReach;   // metres: how far the shadows of what stands still are seen (RunShade); past it the far map on Ultra
         public int sky;               // 0 = one plain colour, 1 = sun and clouds that stand still, 2 = they drift, 3 = and finer (RunSky)
-        public bool fine;             // sunbeams, true reflections, soft edges to shadows, shadows out to 240 m, glow (RunFine, RunShade)
+        public bool fine;             // sunbeams, true reflections, soft edges to shadows, far shadows, glow (RunFine, RunShade)
+        public float farShadows;      // metres: how far Ultra's furthest shadows are seen (0 = none past standingReach)
         public float fullTrees, plainerTrees, plainestTrees;     // metres: how far the finest, the plainer and the next plainest trees go (High, Ultra)
     }
+
+    // Ultra's furthest shadows (2026-12-28, Anders: a share of the view, not always 240 m, at least about 100 m)
+    const float FarShadowShare = 0.53f, FarShadowLeast = 100f;
 
     // The graphics level with the player's own view distance
     public static Look Current
@@ -183,6 +188,10 @@ public static class RunSettings
             look.view = ViewDistance;
             // (a short view: nothing is drawn fine past it)
             look.near = Mathf.Min(look.near, look.view * 0.7f);
+            // No shadow is worked out further off than the player sees; Ultra's furthest go with the view
+            look.standingReach = Mathf.Min(look.standingReach, look.view);
+            look.shadowDistance = Mathf.Min(look.shadowDistance, look.view);
+            look.farShadows = look.fine ? Mathf.Min(Mathf.Max(look.view * FarShadowShare, FarShadowLeast), look.view) : 0f;
             return look;
         }
     }
@@ -245,10 +254,10 @@ public static class RunSettings
         SliderRow(left, "Graphics", 0f, 3f, (int)Level, v => QualityName((Quality)Mathf.RoundToInt(v)), v => { Level = (Quality)Mathf.RoundToInt(v); showView?.Invoke(); changed?.Invoke(); },
             "Low: no shadows, plainer plants, flat bark. For weak computers. Medium: hard shadows, a sky with clouds, relief on bark and stones close by. "
             + "High: for good laptops: soft shadows further out, dense undergrowth, drifting clouds, sharp bark. "
-            + "Ultra: for computers with a strong graphics card: sunbeams through the trees, true reflections in water, shadows to 240 m that soften as in real life. "
+            + "Ultra: for computers with a strong graphics card: sunbeams through the trees, true reflections in water, shadows far off that soften as in real life. "
             + "The green areas hide just as much on every level.");
         showView = SliderRow(left, "View distance", ViewMin / ViewStep, ViewMax / ViewStep, ViewDistance / ViewStep, v => Mathf.RoundToInt(v * ViewStep) + " m", v => { ViewDistance = v * ViewStep; changed?.Invoke(); },
-            "How far you see before the haze. A longer view takes more of the computer: shorten it first if the game lags.",
+            "How far you see before the haze, on every graphics level. A longer view takes more of the computer: shorten it first if the game lags. Over 600 m is for strong computers. On Ultra the shadows reach about half as far as you see.",
             () => ViewDistance / ViewStep);
         Chips(left, "When the computer can't keep up", new[] { "Keep it smooth", "Always sharpest" }, KeepSmooth ? 0 : 1, i => { KeepSmooth = i == 0; changed?.Invoke(); },
             "Keep it smooth: the 3D picture gets a little softer while the graphics card is behind, and sharp again when it has time. The map and the text always stay sharp.");
