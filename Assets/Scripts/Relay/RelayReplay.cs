@@ -225,7 +225,8 @@ public class RelayReplayView : MonoBehaviour
     Button followButton;
     Slider slider;
     float time;
-    float endTime;
+    float endTime;           // the last runner is in
+    float PlayEnd => routesOnly ? endTime : endTime + ReplayTail.RunOut(PackRunning.GameSecondsPerSecond);   // and the tails are gone
     float speed = 2f;
     bool playing = true;
     bool settingSlider;
@@ -482,7 +483,7 @@ public class RelayReplayView : MonoBehaviour
         if (slider != null)
         {
             settingSlider = true;
-            slider.maxValue = Mathf.Max(0.1f, endTime);
+            slider.maxValue = Mathf.Max(0.1f, PlayEnd);
             settingSlider = false;
         }
         if (legButtonText != null) legButtonText.text = leg == 0 ? "Whole course" : LegName(leg);
@@ -637,7 +638,7 @@ public class RelayReplayView : MonoBehaviour
         CourseUI.Size(playButton, 58, 130);
         speedButton = CourseUI.Button("Speed", panel.transform, "Speed x2", CourseUI.ButtonKind.Light, NextSpeed, 22);
         CourseUI.Size(speedButton, 58, 150);
-        slider = CourseUI.SliderControl("Time", panel.transform, 0f, Mathf.Max(0.1f, endTime), 0f, false, value =>
+        slider = CourseUI.SliderControl("Time", panel.transform, 0f, Mathf.Max(0.1f, PlayEnd), 0f, false, value =>
         {
             if (settingSlider) return;
             // Dragging the time bar goes to the replay, from where it was dragged to
@@ -694,7 +695,7 @@ public class RelayReplayView : MonoBehaviour
             SetRoutesOnly(false);
             return;
         }
-        if (!playing && time >= endTime) time = 0f;
+        if (!playing && time >= PlayEnd) time = 0f;
         playing = !playing;
         CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
     }
@@ -804,9 +805,9 @@ public class RelayReplayView : MonoBehaviour
         }
         if (!playing) return;
         time += Time.deltaTime * speed;
-        if (time >= endTime)
+        if (time >= PlayEnd)
         {
-            time = endTime;
+            time = PlayEnd;
             playing = false;
             CourseUI.SetButtonText(playButton, "Play");
         }
@@ -815,6 +816,7 @@ public class RelayReplayView : MonoBehaviour
 
     void Apply()
     {
+        time = Mathf.Min(time, PlayEnd);   // (a shorter tail was picked)
         for (int k = 0; k < tracks.Count; k++)
         {
             RelayTrack track = tracks[k];
@@ -863,6 +865,7 @@ public class RelayReplayView : MonoBehaviour
         if (slider != null)
         {
             settingSlider = true;
+            slider.maxValue = Mathf.Max(0.1f, PlayEnd);
             slider.value = time;
             settingSlider = false;
         }

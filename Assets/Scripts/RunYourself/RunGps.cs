@@ -282,10 +282,11 @@ public partial class RunSession
             m.dot.localScale = Vector3.one;
             string label = p.nickName.ToString();
             if (string.IsNullOrWhiteSpace(label)) label = "Player " + p.Object.StateAuthority.PlayerId;
-            if (p.raceFinished) label += "  \u2713";
+            if (p.raceFinished) label += "  " + RaceTime(p.relayTotals[0]);   // (a tick was an empty box: not in the font)
             if (m.name.text != label) m.name.text = label;
             Tail(m.tail, t, colour);
         }
+        SpreadNames();
         // Gone from the race
         var gone = new List<NetworkPlayer>();
         foreach (var pair in gpsMarks) if (!seen.Contains(pair.Key)) gone.Add(pair.Key);
@@ -297,6 +298,35 @@ public partial class RunSession
             gpsMarks.Remove(p);
         }
     }
+
+    // Runners side by side (all of them at the finish): the names one under the other instead of on top of each other
+    readonly List<Vector2> namesAt = new List<Vector2>();
+
+    void SpreadNames()
+    {
+        const float high = 24f;
+        namesAt.Clear();
+        foreach (var m in gpsMarks.Values)
+        {
+            if (m.dot == null || !m.dot.gameObject.activeSelf) continue;
+            Vector2 at = m.dot.anchoredPosition;
+            float wide = m.name.preferredWidth, down = 0f;
+            for (int i = 0; i < namesAt.Count; i++)
+            {
+                // Placed names as (left, middle) with their width in namesWide
+                if (at.x >= namesAt[i].x + namesWide[i] || namesAt[i].x >= at.x + wide) continue;
+                if (Mathf.Abs(at.y - down - namesAt[i].y) >= high - 0.5f) continue;
+                down = at.y - namesAt[i].y + high;
+                i = -1;   // the new place may lie on another name
+            }
+            if (namesAt.Count < namesWide.Count) namesWide[namesAt.Count] = wide;
+            else namesWide.Add(wide);
+            namesAt.Add(new Vector2(at.x, at.y - down));
+            m.name.rectTransform.anchoredPosition = new Vector2(6f, -down);
+        }
+    }
+
+    readonly List<float> namesWide = new List<float>();
 
     (RectTransform dot, TextMeshProUGUI name, LineRenderer tail) NewMark(NetworkPlayer p, Color colour)
     {
@@ -337,13 +367,15 @@ public partial class RunSession
         return (rect, name, tail);
     }
 
-    // The last GpsTail seconds of a track
+    // The last GpsTail seconds of a track. The clock goes on for one who is in, so the tail draws in to the finish and is
+    // gone after GpsTail (2026-12-28, Anders: it froze at its length)
     void Tail(LineRenderer tail, RelayTrack t, Color colour)
     {
         if (tail == null || t == null) return;
         int n = t.positions.Count;
         if (n < 2) { tail.positionCount = 0; return; }
-        float last = t.times.Count > 0 ? t.times[t.times.Count - 1] : 0f;
+        float now = gameSeconds * player.gameSpeed / PackRunning.GameSecondsPerSecond;
+        float last = t.times.Count > 0 ? Mathf.Max(now, t.times[t.times.Count - 1]) : 0f;
         int from = n - 1;
         while (from > 0 && from - 1 < t.times.Count && last - t.times[from - 1] <= GpsTail / PackRunning.GameSecondsPerSecond) from--;
         int count = n - from;

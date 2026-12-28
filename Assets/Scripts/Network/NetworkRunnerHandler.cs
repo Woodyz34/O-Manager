@@ -103,6 +103,14 @@ public class NetworkRunnerHandler : MonoBehaviour
             // (the page used to stay on "Creating lobby" forever)
             Debug.LogWarning($"Could not start or join {sessionName}: {result.ShutdownReason} {result.ErrorMessage}");
             SessionGuard.OnShutdown(runner, result.ShutdownReason);
+            return;
+        }
+        // The Monday relay is joined by its name, without a list to say that it is another version's
+        string other = GameVersion.Other(runner.SessionInfo);
+        if (other != null)
+        {
+            SessionGuard.ShowOnNextPage(GameVersion.Why(other));
+            SceneLoader.LeaveSession(runner, "MainMenu");
         }
     }
 

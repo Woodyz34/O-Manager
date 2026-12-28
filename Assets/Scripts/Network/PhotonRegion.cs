@@ -15,6 +15,7 @@ public static class PhotonRegion
     {
         FusionAppSettings settings = PhotonAppSettings.Global.AppSettings.GetCopy();
         settings.FixedRegion = Fixed;
+        settings.AppVersion = GameVersion.PhotonGroup;
         return settings;
     }
 }
