@@ -59,6 +59,7 @@ public class RunPlayer : MonoBehaviour
     // Through the ice (RunSessionIce): held still in the water or climbing out; the eyes lowered (metres), tipped down
     // and rolled (degrees) from outside
     public bool held;
+    public bool eyesHeld;                // the lamp being mended (RunSessionLamp): it steers where the eyes look
     public float eyeDrop, eyePitch, eyeRoll;
 
     // Mass start: where the other runners are (map metres), so nobody runs through anyone
@@ -73,6 +74,7 @@ public class RunPlayer : MonoBehaviour
     // only straight through, the road over it)
     bool overTunnel;
     // The height of the ground under the runner's feet, on the level it runs on (on a bridge or under it)
+    public bool OverTunnel => overTunnel;
     public float FeetY => world.GroundY(e, n, overTunnel);
     // How the runner moves in the scene (scene metres a second, level)
     public Vector3 Velocity => new Vector3(moveDirX, 0f, moveDirZ) * speed * gameSpeed;
@@ -143,7 +145,7 @@ public class RunPlayer : MonoBehaviour
 
     void Look()
     {
-        if (Cursor.lockState != CursorLockMode.Locked || lookHeld || Fallen) return;
+        if (Cursor.lockState != CursorLockMode.Locked || lookHeld || eyesHeld || Fallen) return;
         float s = RunSettings.MouseSpeed;
         yaw = Mathf.Repeat(yaw + Input.GetAxisRaw("Mouse X") * s, 360f);
         pitch = Mathf.Clamp(pitch - Input.GetAxisRaw("Mouse Y") * s, -75f, 80f);

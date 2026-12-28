@@ -321,6 +321,14 @@ public partial class RunSession : MonoBehaviour
     }
 
 
+    static string LampHint()
+    {
+        LampKind lamp = ExtraModes.Night ? NightLamps.Mine : LampKind.None;
+        string light = KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.LampLight, 0));
+        return lamp == LampKind.Match ? "    " + light + ": light a new match"
+             : lamp == LampKind.Lantern ? "    " + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.LampRepair, 0)) + " / " + light + ": repair / light a dropped lantern" : "";
+    }
+
     // The keys as they are set under Esc > Settings > Key bindings (KeyBinds)
     static string Hint()
     {
@@ -329,7 +337,8 @@ public partial class RunSession : MonoBehaviour
         string one(KeyBinds.Act act) => KeyBinds.Name(KeyBinds.Get(act, 0));
         return run + ": run    Mouse: look    " + one(KeyBinds.Act.Jump) + ": jump    " + one(KeyBinds.Act.MapUpDown) + ": map up/down    "
                + one(KeyBinds.Act.RunFacts) + ": speed and ground"
-               + (ExtraModes.Snow ? "    " + one(KeyBinds.Act.Snowball) + ": make a snowball, " + one(KeyBinds.Act.SnowballThrow) + ": throw it" : "") + "\n"
+               + (ExtraModes.Snow ? "    " + one(KeyBinds.Act.Snowball) + ": make a snowball, " + one(KeyBinds.Act.SnowballThrow) + ": throw it" : "")
+               + LampHint() + "\n"
                + "With the map up: scroll to zoom, hold " + one(KeyBinds.Act.MapMove) + " to move it, " + one(KeyBinds.Act.MapTurnLeft) + " / "
                + one(KeyBinds.Act.MapTurnRight) + " to turn it, " + one(KeyBinds.Act.MapNextLeg) + " / " + one(KeyBinds.Act.MapPreviousLeg)
                + " for the next / previous leg";
@@ -459,6 +468,7 @@ public partial class RunSession : MonoBehaviour
 
         long p0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (ExtraModes.Snow) SnowTick(dt, phase == Phase.Running && !menuOpen);
+        LampTick(dt, phase == Phase.Running && !menuOpen);
         player.Tick(dt);
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
         // only when its piece of forest is built, and a runner already standing there, or not moving, then still punches
@@ -983,6 +993,7 @@ public partial class RunSession : MonoBehaviour
         }
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SnowStop();
+        LampStop();
         if (Active == this) Active = null;
         PauseTwoDPhysics(false);
         RouteAnalysis.RealTimer = null;

@@ -9,7 +9,7 @@ using UnityEngine;
 // code (no free recording of a running breath was to be found) and follows the steps, as a runner's does; a
 // recorded breath can replace it: put breath_man_1.wav ... breath_woman_10.wav (one whole breath each) in
 // Resources/RunSounds. The beeps of the punching units and the start clock are made in code too.
-public class RunSounds : MonoBehaviour
+public partial class RunSounds : MonoBehaviour
 {
     const int Rate = 44100;
     public const string Credit = "Footsteps and voices: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0. "

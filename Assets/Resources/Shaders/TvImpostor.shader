@@ -91,7 +91,7 @@ Shader "O-Manager/TvImpostor"
                 }
                 half3 col = saturate(c.rgb * i.tint);
                 // Night-O: the far trees are dark shapes under the moon (the lamps do not reach them)
-                col *= lerp(1.0, 0.03, _TvNight);
+                col *= lerp(1.0, lerp(0.004, 0.03, _TvNightLift), _TvNight);
                 float fog = TvFogOver(_FogStart, _FogEnd, i.depth, i.way, _TvNight);
                 return float4(lerp(col, TvHaze(_TvNight, i.way), fog), TvAlphaOut(i.depth));
             }

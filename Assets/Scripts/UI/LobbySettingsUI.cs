@@ -49,6 +49,8 @@ public class LobbySettingsUI : MonoBehaviour
     static string seenMode;
     static string seenMap;
     static ExtraMode seenModes;
+    // What this lobby plays with now, the host's own choice or what the host has told (LampStrip)
+    public static ExtraMode Modes { get; private set; }
     static int seenTasksOff;
     static bool hasSeenHostSettings;
     static string seenLobby;   // the lobby they belong to
@@ -58,6 +60,7 @@ public class LobbySettingsUI : MonoBehaviour
         seenMode = null;
         seenMap = null;
         seenModes = ExtraMode.None;
+        Modes = ExtraMode.None;
         seenTasksOff = 0;
         hasSeenHostSettings = false;
         seenLobby = lobbyName;
@@ -450,6 +453,7 @@ public class LobbySettingsUI : MonoBehaviour
     {
         bool noRunners = (extra & ExtraModes.NoRunners) != 0;
         poolTip = GameModes.ExplainPool(mode, noRunners);
+        Modes = MondayRelay.Active ? extra & ~ExtraModes.Settings : extra;
         modeTip = mode == "..." ? "" : ExtraModes.Explain(extra);
         // Route analysis and the route choice game give everyone the same runner, so the pool does not matter then
         modeText.text = mode == "..." ? mode : (extra & ExtraModes.NoRunners) != 0 ? "No runners" : GameModes.PoolName(mode);

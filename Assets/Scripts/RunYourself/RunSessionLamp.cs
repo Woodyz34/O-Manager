@@ -1,0 +1,702 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+// Night-O (2026-12-28, Anders): the player's own lamp (NightLamps). A headlamp is not seen, only its light. The torch, the
+// lantern and the match are held in the hand without the map, seen with the runner's own eyes: the runner's real arm
+// (TvLampHand) and the lamp (TvLampItem), drawn by the map's hand camera (RunMap.EyeSpace).
+//  - The torch shines where the runner looks.
+//  - The lantern breaks when the runner falls and lies on the ground: look at it and press R to put it together, then T
+//    to light it: the door, a matchbox out of the back pocket, a match, the candle, the match blown out, the lantern up.
+//  - The match burns down to the fingers and is blown out; T lights a new one, as many as wanted. It can be done running.
+public partial class RunSession
+{
+    enum LampStep { Held, Broken, Repairing, Dark, Lighting, Striking }
+    LampStep lampStep;
+    LampKind lampKind;
+    bool lampReady, lampBusy, lampFell, lampIce, lampMapBack, lampStepIn, lampHolds, lampRight;
+    float lampTimer, lampBefore, lampSince, lampUp, lampLevel;
+    double lampE, lampN;                // where the lantern lies
+    float lampYaw;                      // the way the runner went when it fell
+    Vector2 lampLag;                    // the hand comes a little after the head
+    float lampLastYaw, lampLastPitch;
+
+    Material lampPaint, lampGroundPaint;
+    TvLampItem lampItem, lampGround, workMatch;
+    Transform lampGrip;                 // the hand with the lamp, 0 where it holds it
+    readonly Transform[] workHands = new Transform[2];
+    readonly float[] workReach = new float[2];
+    Transform workBox;
+    readonly List<Mesh> lampMeshes = new List<Mesh>();
+    readonly List<Transform> lampShards = new List<Transform>();
+    readonly List<Vector3> shardAt = new List<Vector3>();
+    GameObject lampPromptRoot;
+    TextMeshProUGUI lampPromptText;
+    KeyBinds.Act? lampPrompt;
+    int lampKeyFrame = -1;
+
+    const float RepairTime = 2.9f, LightTime = 5.1f, StrikeTime = 1.25f, MatchLife = 14f, LampNear = 2.4f;
+    const int Shards = 6;
+
+    int LampSide => lampRight ? 0 : 1;      // the hand without the map: 0 left, 1 right
+
+    // The key belongs to the lamp's prompt now, not to the chat (both are T)
+    public static bool LampWants(KeyBinds.Act act) => Active != null
+        && (Active.lampKeyFrame == Time.frameCount || (Active.lampPrompt.HasValue && KeyBinds.SameKey(Active.lampPrompt.Value, act)));
+
+    void LampTick(float dt, bool running)
+    {
+        if (!ExtraModes.Night || player == null || world == null || handMap == null) return;
+        bool others = Watching;
+        int flags = others ? watching.run3dFlags : 0;
+        LampKind kind = others ? LampOf(flags) : NightLamps.Mine;
+        // (the other hand picked in the settings: made anew, when nothing is going on with the lamp)
+        bool turned = lampRight != RunSettings.RightHand && lampStep == LampStep.Held && !lampBusy;
+        if (!lampReady || kind != lampKind || turned) LampStart(kind);
+
+        bool inIce = iceStep == IceStep.Dropping || iceStep == IceStep.InWater || iceStep == IceStep.Climbing;
+        lampBefore = lampTimer;
+        lampTimer += dt;
+        lampSince += dt;
+        if (others) LampWatched(flags);
+        else
+        {
+            if (inIce && !lampIce) LampInTheIce();
+            if (player.Fallen && !lampFell) LampFall();
+            lampFell = player.Fallen;
+        }
+        lampIce = inIce;
+
+        if (lampStep == LampStep.Repairing) Repairing(dt);
+        else if (lampStep == LampStep.Lighting) LightingUp(dt);
+        else if (lampStep == LampStep.Striking) Striking();
+        else if (lampStep == LampStep.Held && kind == LampKind.Match && !others) MatchBurns(running, dt);
+        LampPrompts(running && !others && !inIce);
+        PlaceLamp(dt, inIce);
+        LampLight();
+    }
+
+    // ---- What happens to it ----
+
+    void LampFall()
+    {
+        if (lampStep == LampStep.Held && lampKind == LampKind.Lantern) BreakLantern(0.75f);
+        else if (lampKind == LampKind.Match && lampStep != LampStep.Dark) MatchOut(false);
+    }
+
+    // Through the ice: the lantern is thrown ahead onto it, a match goes out
+    void LampInTheIce()
+    {
+        if (lampStep == LampStep.Repairing || lampStep == LampStep.Lighting)
+        {
+            // (what is held now is held by the ice)
+            LampStep back = lampStep == LampStep.Repairing ? LampStep.Broken : LampStep.Dark;
+            EndWork(false);
+            lampStep = back;
+            GroundLantern(back == LampStep.Broken);
+        }
+        else if (lampStep == LampStep.Held && lampKind == LampKind.Lantern) BreakLantern(2.1f);
+        else if (lampKind == LampKind.Match && lampStep != LampStep.Dark) MatchOut(false);
+    }
+
+    void BreakLantern(float ahead)
+    {
+        lampYaw = player.yaw;
+        float a = lampYaw * Mathf.Deg2Rad;
+        lampE = player.e;
+        lampN = player.n;
+        // Ahead of the runner, but never through a wall or into something nobody can reach
+        for (float d = ahead; d > 0.2f; d -= 0.15f)
+        {
+            double e = player.e + Mathf.Sin(a) * d, n = player.n + Mathf.Cos(a) * d;
+            if (terrain.Crosses(player.e, player.n, e, n, out _, out bool wall, out bool cliff) && (wall || cliff)) continue;
+            if (terrain.Blocked(e, n, 0.15f)) continue;
+            lampE = e;
+            lampN = n;
+            break;
+        }
+        lampStep = LampStep.Broken;
+        lampTimer = lampSince = 0f;
+        GroundLantern(true);
+        sounds.LampBreak(1f);
+    }
+
+    void MatchOut(bool burnt)
+    {
+        if (lampStep == LampStep.Striking) EndWork(true);
+        lampStep = LampStep.Dark;
+        lampTimer = lampSince = 0f;
+        sounds.Puff();
+        if (!burnt) return;
+        // Down to the fingers: a start, and it is blown out
+        sounds.Grunt();
+        player.Jolt += 0.7f;
+    }
+
+    void MatchBurns(bool running, float dt)
+    {
+        if (!running) lampTimer -= dt;      // (not before the start)
+        if (lampItem != null) lampItem.Burn(lampTimer / MatchLife);
+        if (lampTimer >= MatchLife) MatchOut(true);
+    }
+
+    // ---- What the player is told and may press ----
+
+    void LampPrompts(bool running)
+    {
+        lampPrompt = null;
+        string text = null;
+        bool free = running && !player.Fallen && !player.Airborne && !player.held && ballStep == BallStep.None;
+        if (running && lampKind == LampKind.Match && lampStep == LampStep.Dark && !player.Fallen)
+        {
+            text = "Press " + Key(KeyBinds.Act.LampLight) + " to light a new match";
+            if (free) lampPrompt = KeyBinds.Act.LampLight;
+        }
+        else if (running && lampKind == LampKind.Lantern && !player.Fallen && (lampStep == LampStep.Broken || lampStep == LampStep.Dark))
+        {
+            bool broken = lampStep == LampStep.Broken;
+            Vector3 at = LanternSpot() + Vector3.up * 0.15f, to = at - player.cam.transform.position;
+            float dx = (float)(lampE - player.e), dz = (float)(lampN - player.n), d = Mathf.Sqrt(dx * dx + dz * dz);
+            bool seen = Vector3.Angle(player.cam.transform.forward, to) < 34f;
+            bool reached = d < LampNear && !(terrain.Crosses(player.e, player.n, lampE, lampN, out _, out bool wall, out bool cliff) && (wall || cliff));
+            if (reached && seen)
+            {
+                KeyBinds.Act act = broken ? KeyBinds.Act.LampRepair : KeyBinds.Act.LampLight;
+                text = "Press " + Key(act) + (broken ? " to repair your lantern" : " to light your lantern");
+                if (free) lampPrompt = act;
+            }
+            else if (reached) text = broken ? "Your lantern broke. Look at it to repair it" : "Look at your lantern to light it";
+            else if (lampSince < 12f || d < 25f)
+            {
+                float off = Mathf.DeltaAngle(player.yaw, Mathf.Atan2(dx, dz) * Mathf.Rad2Deg);
+                string way = Mathf.Abs(off) < 45f ? "ahead" : Mathf.Abs(off) > 135f ? "behind you" : off > 0f ? "to the right" : "to the left";
+                text = (broken ? "Your broken lantern lies " : "Your lantern stands ") + Mathf.Max(1, Mathf.RoundToInt(d)) + " m " + way;
+            }
+        }
+        ShowPrompt(text);
+        if (!lampPrompt.HasValue || !KeyBinds.Down(lampPrompt.Value)) return;
+        lampKeyFrame = Time.frameCount;
+        LampStep next = lampPrompt.Value == KeyBinds.Act.LampRepair ? LampStep.Repairing : lampKind == LampKind.Match ? LampStep.Striking : LampStep.Lighting;
+        lampPrompt = null;
+        ShowPrompt(null);
+        StartWork(next);
+    }
+
+    static string Key(KeyBinds.Act act) => "<color=#FFB25E>" + KeyBinds.Name(KeyBinds.Get(act, 0) != KeyCode.None ? KeyBinds.Get(act, 0) : KeyBinds.Get(act, 1)) + "</color>";
+
+    void ShowPrompt(string text)
+    {
+        if (lampPromptRoot == null)
+        {
+            if (text == null || hud == null) return;
+            Image back = CourseUI.Panel("Lamp prompt", hud.transform, new Color(0.06f, 0.08f, 0.1f, 0.78f));
+            back.raycastTarget = false;
+            lampPromptRoot = back.gameObject;
+            CourseUI.Place(back.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 110f), new Vector2(620f, 64f));
+            lampPromptText = CourseUI.Text("Text", back.transform, "", 27, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
+            CourseUI.Stretch(lampPromptText.rectTransform, 16, 16, 4, 4);
+        }
+        if (lampPromptRoot.activeSelf != (text != null)) lampPromptRoot.SetActive(text != null);
+        if (text != null && lampPromptText.text != text) lampPromptText.text = text;
+    }
+
+    // ---- Down on the knees by the lantern, and the match lit on the move ----
+
+    void StartWork(LampStep step)
+    {
+        lampStep = step;
+        lampTimer = lampBefore = 0f;
+        lampBusy = true;
+        lampMapBack = player.mapUp;
+        if (player.mapUp) handMap.SetUp(false);
+        if (step == LampStep.Striking) return;
+        player.held = lampHolds = true;
+        player.eyesHeld = true;
+        // Up close to it, unless something is in the way
+        lampStepIn = !(terrain.Crosses(player.e, player.n, lampE, lampN, out float height, out bool wall, out bool cliff) && (wall || cliff || height > 0.4f));
+    }
+
+    // letGo: the runner may move again (not when the ice holds)
+    void EndWork(bool letGo)
+    {
+        if (!lampBusy) return;
+        lampBusy = false;
+        if (letGo && lampHolds) player.held = false;
+        lampHolds = false;
+        player.eyesHeld = false;
+        player.crouch = 0f;
+        handMap.blockUp = false;
+        if (letGo && lampMapBack) handMap.SetUp(true);
+        lampMapBack = false;
+        foreach (Transform h in workHands) if (h != null) h.gameObject.SetActive(false);
+        if (workBox != null) workBox.gameObject.SetActive(false);
+        if (workMatch != null) workMatch.root.gameObject.SetActive(false);
+    }
+
+    // The runner bends down to the lantern and looks at it
+    void BendOver(float dt, float down)
+    {
+        handMap.blockUp = true;
+        player.crouch = Mathf.Clamp01(down);
+        Vector3 to = LanternSpot() + Vector3.up * 0.17f - player.cam.transform.position;
+        float flat = Mathf.Sqrt(to.x * to.x + to.z * to.z), k = 1f - Mathf.Exp(-dt * 9f);
+        if (flat > 0.1f) player.yaw = Mathf.LerpAngle(player.yaw, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, k);
+        float bow = 38f * Mathf.SmoothStep(0f, 1f, player.crouch);      // (RunPlayer.PlaceCamera adds it)
+        // (up again: the eyes come up with the back)
+        float want = down < 1f && lampTimer > 1f ? 8f : Mathf.Atan2(-to.y, Mathf.Max(0.2f, flat)) * Mathf.Rad2Deg - bow;
+        player.pitch = Mathf.Lerp(player.pitch, Mathf.Clamp(want, -30f, 75f), k);
+        if (!lampStepIn) return;
+        double de = lampE - player.e, dn = lampN - player.n, d = System.Math.Sqrt(de * de + dn * dn);
+        const double Stand = 0.62;
+        double step = System.Math.Min(System.Math.Max(d - Stand, -0.4), 2.6 * dt);
+        if (System.Math.Abs(d - Stand) < 0.02 || d < 0.05) return;
+        step = System.Math.Max(step, -1.2 * dt);
+        double e = player.e + de / d * step, n = player.n + dn / d * step;
+        if (terrain.Blocked(e, n, 0.25f)) return;
+        player.e = e;
+        player.n = n;
+    }
+
+    bool LampPassed(float at) => lampBefore < at && lampTimer >= at;
+
+    float ShardTaken(int k) => 0.55f + 0.22f * k;
+
+    void Repairing(float dt)
+    {
+        float t = lampTimer;
+        BendOver(dt, t < RepairTime - 0.45f ? t / 0.4f : (RepairTime - t) / 0.45f);
+        // The pieces of glass picked up, one with each hand in turn; then the lantern set up and pressed straight
+        Vector3 mid = LanternSpot() + Vector3.up * 0.13f;
+        Transform eye = player.cam.transform;
+        const float Set = 2.0f, Whole = 2.3f;
+        float up = Mathf.SmoothStep(0f, 1f, (t - (Set - 0.1f)) / 0.35f);
+        PlaceGround(up);
+        for (int i = 0; i < 2; i++)
+        {
+            float sd = i == 0 ? -1f : 1f;
+            Vector3 low = new Vector3(0.22f * sd, -0.6f, 0.15f), at = low;
+            float last = 0.25f;
+            for (int k = 0; k < Shards; k++)
+            {
+                if (k % 2 != i) continue;
+                float take = ShardTaken(k), leave = take + 0.2f;
+                Vector3 there = eye.InverseTransformPoint(LanternSpot() + shardAt[k]), home = eye.InverseTransformPoint(mid);
+                at = Glide(at, there, last, take, t);
+                at = Glide(at, home, take, leave, t);
+                last = leave;
+                Transform s = lampShards[k];
+                s.gameObject.SetActive(t < leave);
+                s.position = t < take ? LanternSpot() + shardAt[k] : eye.TransformPoint(at);
+                if (LampPassed(leave)) sounds.GlassClink(0.55f);
+            }
+            // Both hands on its sides
+            Vector3 beside = eye.InverseTransformPoint(LanternSpot() + Vector3.up * 0.2f + Flat(eye.right) * (0.085f * sd));
+            at = Glide(at, beside, Mathf.Max(last, Set - 0.25f), Set, t);
+            at = Glide(at, low, Whole + 0.1f, Whole + 0.45f, t);
+            WorkHand(i, at, t < Whole + 0.45f);
+        }
+        if (LampPassed(Whole))
+        {
+            lampGround.SetBroken(false);
+            sounds.GlassClink(1f);
+            sounds.LampDoor(0.6f);
+        }
+        if (t < RepairTime) return;
+        EndWork(true);
+        lampStep = LampStep.Dark;
+        lampTimer = lampSince = 0f;
+        GroundLantern(false);
+    }
+
+    const float StrikeAt = 1.95f, CandleAt = 2.95f, BlowAt = 3.6f, TakeUp = 4.75f;
+
+    void LightingUp(float dt)
+    {
+        float t = lampTimer;
+        BendOver(dt, t < TakeUp ? t / 0.4f : (LightTime - t) / (LightTime - TakeUp));
+        PlaceGround(1f);
+        int a = LampSide, b = 1 - a;
+        float sd = a == 0 ? -1f : 1f;
+        Transform eye = player.cam.transform, root = lampGround.root;
+        lampGround.OpenDoor(t < 3f ? (t - 0.45f) / 0.35f : 1f - (t - 4.3f) / 0.25f);
+        // (the hand goes with the door's knob)
+        Vector3 knob = eye.InverseTransformPoint(lampGround.Knob), pocket = new Vector3(0.34f * sd, -0.5f, -0.12f), pocket2 = new Vector3(-0.34f * sd, -0.5f, -0.12f);
+        Vector3 before = new Vector3(0.055f * sd, -0.1f, 0.4f), struck = new Vector3(0.09f * sd, -0.07f, 0.4f), box = new Vector3(-0.045f * sd, -0.125f, 0.42f);
+        // The match's head is held at the wick
+        Vector3 wick = eye.InverseTransformPoint(root.TransformPoint(TvLampItem.Wick)) - MatchWay(sd, t) * (TvLamps.MatchLength + 0.004f);
+        Vector3 blow = new Vector3(0.01f * sd, -0.09f, 0.27f), low = new Vector3(0.24f * sd, -0.6f, 0.15f);
+        Vector3 at = Glide(low, knob, 0.1f, 0.42f, t);
+        if (t > 0.42f && t < 0.85f) at = knob;
+        at = Glide(at, pocket, 0.85f, 1.2f, t);
+        at = Glide(at, before, 1.35f, 1.75f, t);
+        at = Glide(at, struck, StrikeAt - 0.12f, StrikeAt + 0.06f, t);
+        at = Glide(at, wick, StrikeAt + 0.3f, CandleAt - 0.15f, t);
+        at = Glide(at, blow, CandleAt + 0.2f, BlowAt - 0.12f, t);
+        at = Glide(at, pocket, BlowAt + 0.15f, BlowAt + 0.4f, t);
+        at = Glide(at, knob, BlowAt + 0.45f, 4.3f, t);
+        if (t > 4.3f && t < 4.55f) at = knob;
+        at = Glide(at, eye.InverseTransformPoint(root.position), 4.55f, TakeUp, t);
+        WorkHand(a, at, t < TakeUp);
+        Vector3 second = Glide(new Vector3(-0.24f * sd, -0.6f, 0.15f), pocket2, 0.7f, 1f, t);
+        second = Glide(second, box, 1.3f, 1.7f, t);
+        second = Glide(second, new Vector3(-0.17f * sd, -0.2f, 0.42f), StrikeAt + 0.25f, StrikeAt + 0.6f, t);
+        second = Glide(second, pocket2, BlowAt + 0.1f, BlowAt + 0.45f, t);
+        WorkHand(b, second, t > 0.6f && t < BlowAt + 0.5f);
+        WorkThings(at, second, sd, t > 1.25f && t < BlowAt + 0.4f, t > 1.25f && t < BlowAt + 0.45f, t >= StrikeAt && t < BlowAt, t);
+
+        if (LampPassed(0.45f) || LampPassed(4.3f)) sounds.LampDoor(0.8f);
+        if (LampPassed(1.3f)) sounds.MatchBox();
+        if (LampPassed(StrikeAt - 0.1f)) sounds.MatchStrike();
+        if (LampPassed(CandleAt)) lampGround.SetLit(true);
+        if (LampPassed(BlowAt - 0.12f)) sounds.Puff();
+        // Taken up by its handle: from here it is in the hand
+        if (LampPassed(TakeUp))
+        {
+            lampGround.root.gameObject.SetActive(false);
+            lampUp = 0f;
+            sounds.LampDoor(0.35f);
+        }
+        if (t < LightTime) return;
+        EndWork(true);
+        lampStep = LampStep.Held;
+        lampTimer = 0f;
+    }
+
+    // A new match, running or standing
+    void Striking()
+    {
+        float t = lampTimer;
+        handMap.blockUp = true;
+        int a = LampSide, b = 1 - a;
+        float sd = a == 0 ? -1f : 1f;
+        const float Lit = 0.62f;
+        Vector3 low = new Vector3(0.2f * sd, -0.5f, 0.2f), low2 = new Vector3(-0.2f * sd, -0.5f, 0.2f);
+        Vector3 at = Glide(low, new Vector3(0.055f * sd, -0.1f, 0.4f), 0f, 0.4f, t);
+        at = Glide(at, new Vector3(0.09f * sd, -0.07f, 0.4f), Lit - 0.12f, Lit + 0.05f, t);
+        at = Glide(at, GripOf(LampKind.Match, sd), Lit + 0.15f, StrikeTime, t);
+        Vector3 second = Glide(low2, new Vector3(-0.045f * sd, -0.125f, 0.42f), 0f, 0.4f, t);
+        second = Glide(second, low2, Lit + 0.15f, StrikeTime - 0.05f, t);
+        Vector3 bob = LampBob(0.6f);
+        WorkHand(a, at + bob, true);
+        WorkHand(b, second + bob, t < StrikeTime - 0.05f);
+        WorkThings(at + bob, second + bob, sd, true, t < StrikeTime - 0.05f, t >= Lit, 0f);
+        if (LampPassed(0.12f)) sounds.MatchBox();
+        if (LampPassed(Lit - 0.1f)) sounds.MatchStrike();
+        if (t < StrikeTime) return;
+        EndWork(true);
+        lampStep = LampStep.Held;
+        lampTimer = 0f;
+        lampUp = 1f;
+        if (lampItem != null) lampItem.Burn(0f);
+    }
+
+    // From one place to the next between two moments, soft at both ends
+    static Vector3 Glide(Vector3 a, Vector3 b, float from, float to, float t) => t <= from ? a : Vector3.Lerp(a, b, Mathf.SmoothStep(0f, 1f, (t - from) / Mathf.Max(0.01f, to - from)));
+
+    static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z).normalized;
+
+    // The match points up and in; down towards the candle while it is lit
+    static Vector3 MatchWay(float sd, float t)
+    {
+        float over = Mathf.SmoothStep(0f, 1f, (t - StrikeAt - 0.3f) / 0.5f) * (1f - Mathf.SmoothStep(0f, 1f, (t - CandleAt - 0.2f) / 0.3f));
+        return Vector3.Slerp(new Vector3(-0.42f * sd, 0.8f, 0.4f).normalized, new Vector3(-0.45f * sd, 0.1f, 0.89f).normalized, over);
+    }
+
+    // A hand reaching from its shoulder to a place before the eyes
+    void WorkHand(int i, Vector3 at, bool shown)
+    {
+        Transform h = workHands[i];
+        if (h == null) return;
+        if (h.gameObject.activeSelf != shown) h.gameObject.SetActive(shown);
+        if (!shown) return;
+        Vector3 shoulder = new Vector3(i == 0 ? -0.2f : 0.2f, -0.3f, -0.05f), along = at - shoulder;
+        h.localPosition = at;
+        h.localRotation = Quaternion.LookRotation(along, Vector3.up);
+        h.localScale = new Vector3(1f, 1f, Mathf.Clamp(along.magnitude / Mathf.Max(0.1f, workReach[i]), 0.6f, 1.5f));
+    }
+
+    void WorkThings(Vector3 at, Vector3 second, float sd, bool match, bool box, bool lit, float t)
+    {
+        GameObject m = workMatch.root.gameObject;
+        if (m.activeSelf != match) m.SetActive(match);
+        if (match)
+        {
+            workMatch.root.localPosition = at + new Vector3(-0.02f * sd, 0.009f, -0.012f);
+            workMatch.root.localRotation = Quaternion.LookRotation(MatchWay(sd, t), Vector3.back);
+            workMatch.SetLit(lit);
+            workMatch.Face(handMap.EyeSpace.position, 0f, 0.8f);
+        }
+        if (workBox.gameObject.activeSelf != box) workBox.gameObject.SetActive(box);
+        if (!box) return;
+        workBox.localPosition = second + new Vector3(0.012f * sd, 0.014f, 0.01f);
+        workBox.localRotation = Quaternion.LookRotation(new Vector3(0.6f * sd, 0.5f, 0.3f), Vector3.up);
+    }
+
+    // ---- The lantern on the ground ----
+
+    Vector3 LanternSpot() => world.ToScene(lampE, lampN, world.GroundY(lampE, lampN, player.OverTunnel));
+
+    void GroundLantern(bool broken)
+    {
+        if (lampGround == null) return;
+        lampGround.root.gameObject.SetActive(true);
+        lampGround.SetLit(false);
+        lampGround.SetBroken(broken);
+        for (int k = 0; k < lampShards.Count; k++)
+        {
+            lampShards[k].gameObject.SetActive(broken);
+            lampShards[k].position = LanternSpot() + shardAt[k];
+        }
+        PlaceGround(broken ? 0f : 1f);
+    }
+
+    // up: 0 on its back where it fell, 1 standing with its door to the runner
+    void PlaceGround(float up)
+    {
+        Vector3 spot = LanternSpot();
+        float a = lampYaw * Mathf.Deg2Rad;
+        Vector3 ahead = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
+        Quaternion lying = Quaternion.LookRotation(Vector3.up, ahead), standing = Quaternion.LookRotation(-ahead, Vector3.up);
+        Vector3 to = Flat(player.cam.transform.position - spot);
+        if (up > 0f && up < 1f && to.sqrMagnitude > 0.5f) lampYaw = Mathf.LerpAngle(lampYaw, Mathf.Atan2(-to.x, -to.z) * Mathf.Rad2Deg, up);
+        Quaternion turn = Quaternion.Slerp(lying, standing, up);
+        lampGround.root.rotation = turn;
+        lampGround.root.position = spot + Vector3.up * Mathf.Lerp(0.067f, 0.15f, up) + turn * new Vector3(0f, Mathf.Lerp(0.2f, -TvLamps.LanternFoot - 0.15f, up), 0f);
+    }
+
+    // ---- The lamp in the hand ----
+
+    static Vector3 GripOf(LampKind kind, float sd) => kind == LampKind.Torch ? new Vector3(0.17f * sd, -0.17f, 0.42f)
+        : kind == LampKind.Lantern ? new Vector3(0.27f * sd, 0.03f, 0.6f) : new Vector3(0.1f * sd, -0.1f, 0.42f);
+
+    Vector3 LampBob(float much)
+    {
+        float phase = player.StepPhase * Mathf.PI * 2f, shake = player.Shake + player.Jolt * 0.5f;
+        return new Vector3(Mathf.Sin(phase) * 0.008f, Mathf.Abs(Mathf.Cos(phase)) * 0.012f - 0.006f, 0f) * (shake * much);
+    }
+
+    void PlaceLamp(float dt, bool inIce)
+    {
+        // The hand follows the head a moment later
+        lampLag.x = Mathf.Clamp(lampLag.x + Mathf.DeltaAngle(lampLastYaw, player.yaw), -14f, 14f);
+        lampLag.y = Mathf.Clamp(lampLag.y + Mathf.DeltaAngle(lampLastPitch, player.pitch), -10f, 10f);
+        lampLastYaw = player.yaw;
+        lampLastPitch = player.pitch;
+        lampLag *= Mathf.Exp(-dt * 11f);
+        if (lampGrip == null) return;
+        bool inHand = lampStep == LampStep.Held || (lampStep == LampStep.Lighting && lampTimer >= TakeUp);
+        bool free = inHand && !inIce && ballStep == BallStep.None && !player.Fallen;
+        lampUp = Mathf.MoveTowards(lampUp, free ? 1f : 0f, dt * (free ? 3f : 6f));
+        bool shown = lampUp > 0.01f && (inHand || lampKind == LampKind.Match) && lampStep != LampStep.Striking;
+        if (lampGrip.gameObject.activeSelf != shown) lampGrip.gameObject.SetActive(shown);
+        if (!shown) return;
+        float sd = LampSide == 0 ? -1f : 1f, k = Mathf.SmoothStep(0f, 1f, lampUp);
+        lampGrip.localPosition = GripOf(lampKind, sd) + LampBob(1f) + new Vector3(0.06f * sd, -0.45f, -0.05f) * (1f - k);
+        float phase = player.StepPhase * Mathf.PI * 2f;
+        lampGrip.localRotation = lampKind == LampKind.Lantern ? Quaternion.identity
+            : Quaternion.Euler(-lampLag.y * 0.8f + Mathf.Sin(phase * 2f) * 0.8f * player.Shake, -lampLag.x * 0.8f, 0f);
+        Transform item = lampItem.root;
+        if (lampKind == LampKind.Torch)
+        {
+            // Aimed at what the eyes look at some way ahead
+            Vector3 way = new Vector3(0f, 0f, 14f) - lampGrip.localPosition;
+            item.localRotation = Quaternion.LookRotation(way);
+        }
+        else if (lampKind == LampKind.Lantern)
+        {
+            // Hangs straight down however the head is held, and swings
+            Quaternion level = Quaternion.Inverse(handMap.EyeSpace.rotation) * Quaternion.Euler(0f, player.yaw, 0f);
+            // (only part of it: looking up or down the hand goes with the eyes)
+            level = Quaternion.Slerp(Quaternion.identity, level, 0.75f);
+            float swing = Mathf.Sin(phase) * 5f * Mathf.Clamp01(player.speed / 4f);
+            item.localRotation = level * Quaternion.Euler(Mathf.Clamp(lampLag.y * 1.2f, -14f, 14f), 0f, swing + Mathf.Clamp(-lampLag.x * 1.4f, -18f, 18f));
+        }
+        lampItem.SetLit(lampStep != LampStep.Dark);
+        lampItem.Face(handMap.EyeSpace.position, 0f, lampLevel);
+    }
+
+    // ---- Its light on the world (RunWorld.NightBeforeDraw), on the own hands and on the map ----
+
+    void LampLight()
+    {
+        Transform eye = handMap.EyeSpace;
+        LampKind light = lampKind;
+        Vector3 at = RunWorld.HeadlampAt, way = Vector3.forward;
+        float level = 1f;
+        float flicker = NightLamps.Flicker(Time.time);
+        if (NightLamps.InHand(lampKind))
+        {
+            bool inHand = lampStep == LampStep.Held || (lampStep == LampStep.Lighting && lampTimer >= TakeUp);
+            if (inHand)
+            {
+                at = lampItem != null && lampGrip.gameObject.activeSelf ? eye.InverseTransformPoint(lampItem.LightAt) : GripOf(lampKind, LampSide == 0 ? -1f : 1f);
+                if (lampKind == LampKind.Torch) way = lampGrip.localRotation * (new Vector3(0f, 0f, 14f) - lampGrip.localPosition).normalized;
+                else level = flicker;
+                // The match is nearly out at the end
+                if (lampKind == LampKind.Match) level *= Mathf.Clamp01((MatchLife - lampTimer) / 1.6f * 0.6f + 0.4f);
+            }
+            else if (lampStep == LampStep.Lighting && lampTimer >= CandleAt)
+            {
+                at = player.cam.transform.InverseTransformPoint(lampGround.LightAt);
+                level = flicker * Mathf.Clamp01((lampTimer - CandleAt) / 0.5f + 0.25f);
+            }
+            else if ((lampStep == LampStep.Lighting || lampStep == LampStep.Striking) && workMatch != null && workMatch.Lit && workMatch.root.gameObject.activeSelf)
+            {
+                light = LampKind.Match;
+                at = eye.InverseTransformPoint(workMatch.LightAt);
+                level = flicker;
+            }
+            else level = 0f;
+        }
+        lampLevel = level;
+        world.ownLight = light;
+        world.ownLevel = level;
+        world.ownLightAt = at;
+        world.ownLightWay = way;
+        // (without a light the hands and the map are only just seen)
+        float seen = level <= 0f ? 0.16f : light == LampKind.Match ? 0.8f * level : light == LampKind.Lantern ? 0.9f * level : 1f;
+        if (lampPaint != null) lampPaint.color = light >= LampKind.Lantern && level > 0f ? new Color(seen, seen * 0.86f, seen * 0.66f) : new Color(seen, seen, seen);
+        handMap.Light = Mathf.Max(0.3f, seen);
+        if (lampGround != null && lampGround.Lit && lampGround.root.gameObject.activeSelf) lampGround.Face(player.cam.transform.position, 0f, level);
+    }
+
+    // ---- Watching another runner: their lamp as their computer says ----
+
+    static LampKind LampOf(int flags)
+    {
+        int k = (flags >> LampFlagShift) & 7;
+        return k == 0 || k > (int)LampKind.Match ? LampKind.Race : (LampKind)k;
+    }
+
+    void LampWatched(int flags)
+    {
+        EndWork(false);
+        ShowPrompt(null);
+        lampPrompt = null;
+        bool down = (flags & FlagLampDown) != 0, lit = (flags & FlagLampLit) != 0;
+        LampStep now = down ? LampStep.Broken : lit ? LampStep.Held : LampStep.Dark;
+        if (now == LampStep.Dark && lampKind != LampKind.Match) now = LampStep.Held;
+        if (now == lampStep) return;
+        if (now == LampStep.Broken)
+        {
+            BreakLantern(0.75f);
+            return;
+        }
+        lampStep = now;
+        lampTimer = 0f;
+        if (lampItem != null) lampItem.Burn(0f);
+        if (lampGround != null) lampGround.root.gameObject.SetActive(false);
+        foreach (Transform s in lampShards) s.gameObject.SetActive(false);
+    }
+
+    // What the others are to see (RunSessionNet flags)
+    int LampFlags()
+    {
+        if (!ExtraModes.Night) return 0;
+        LampKind kind = Watching ? NightLamps.Mine : lampReady ? lampKind : NightLamps.Mine;
+        int f = (int)kind << LampFlagShift;
+        if (Watching || !lampReady) return f | FlagLampLit;
+        bool down = kind == LampKind.Lantern && lampStep != LampStep.Held && !(lampStep == LampStep.Lighting && lampTimer >= TakeUp);
+        if (down) f |= FlagLampDown;
+        else if (lampLevel > 0f) f |= FlagLampLit;
+        if (lampStep == LampStep.Repairing || lampStep == LampStep.Lighting) f |= FlagPack;
+        return f;
+    }
+
+    // ---- Made once for a race ----
+
+    void LampStart(LampKind kind)
+    {
+        LampStop();
+        lampReady = true;
+        lampRight = RunSettings.RightHand;
+        lampKind = kind;
+        lampStep = LampStep.Held;
+        lampTimer = lampBefore = 0f;
+        lampUp = 0f;
+        lampLastYaw = player.yaw;
+        lampLastPitch = player.pitch;
+        if (!NightLamps.InHand(kind)) return;
+        handMap.OtherHandBusy = true;
+        lampPaint = TvWorldView.NewMaterial(Color.white);
+        lampPaint.SetFloat("_DayAlways", 1f);       // seen as the hand holding the map; dimmed with the lamp (LampLight)
+        TvHuman.Body body = TvHuman.Make(OwnLook());
+        int side = LampSide;
+        lampGrip = new GameObject("Lamp hand").transform;
+        lampGrip.SetParent(handMap.EyeSpace, false);
+        lampGrip.gameObject.layer = RunMap.HandLayer;
+        LampPart("Arm", lampGrip, TvLampHand.Holding(body, kind, side), lampPaint, RunMap.HandLayer);
+        lampItem = new TvLampItem(kind, lampGrip, lampPaint, false, RunMap.HandLayer);
+        if (kind == LampKind.Match)
+        {
+            float sd = side == 0 ? -1f : 1f;
+            lampItem.root.localPosition = new Vector3(-0.02f * sd, 0.009f, -0.012f);
+            lampItem.root.localRotation = Quaternion.LookRotation(MatchWay(sd, 0f), Vector3.back);
+        }
+        lampGrip.gameObject.SetActive(false);
+        if (kind == LampKind.Torch) return;
+        // The two hands at work, the matchbox and the match
+        for (int i = 0; i < 2; i++)
+        {
+            TvShape arm = TvLampHand.Reaching(body, i, out workReach[i]);
+            workHands[i] = LampPart(i == 0 ? "Left hand at work" : "Right hand at work", handMap.EyeSpace, arm, lampPaint, RunMap.HandLayer);
+            workHands[i].gameObject.SetActive(false);
+        }
+        workBox = LampPart("Matchbox", handMap.EyeSpace, TvLamps.Matchbox(), lampPaint, RunMap.HandLayer);
+        workBox.gameObject.SetActive(false);
+        workMatch = new TvLampItem(LampKind.Match, handMap.EyeSpace, lampPaint, false, RunMap.HandLayer);
+        workMatch.root.gameObject.SetActive(false);
+        if (kind != LampKind.Lantern) return;
+        // The lantern on the ground and its splinters
+        lampGroundPaint = TvWorldView.NewMaterial(Color.white);
+        lampGround = new TvLampItem(LampKind.Lantern, world.transform, lampGroundPaint, true, 0);
+        lampGround.root.gameObject.SetActive(false);
+        var random = new System.Random(77);
+        shardAt.Clear();
+        for (int k = 0; k < Shards; k++)
+        {
+            float a = (k + 0.3f + 0.4f * (float)random.NextDouble()) * Mathf.PI * 2f / Shards, d = 0.13f + 0.13f * (float)random.NextDouble();
+            shardAt.Add(new Vector3(Mathf.Sin(a) * d, 0.012f, Mathf.Cos(a) * d));
+            Transform s = LampPart("Splinter", world.transform, TvLamps.Shard(k), lampGroundPaint, 0);
+            s.gameObject.SetActive(false);
+            lampShards.Add(s);
+        }
+    }
+
+    Transform LampPart(string name, Transform parent, TvShape shape, Material material, int layer)
+    {
+        Mesh mesh = TvWorldView.ToMesh(shape, name);
+        lampMeshes.Add(mesh);
+        var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer)) { layer = layer };
+        go.transform.SetParent(parent, false);
+        go.GetComponent<MeshFilter>().sharedMesh = mesh;
+        MeshRenderer r = go.GetComponent<MeshRenderer>();
+        r.sharedMaterial = material;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        r.receiveShadows = false;
+        return go.transform;
+    }
+
+    void LampStop()
+    {
+        if (lampBusy && player != null && handMap != null) EndWork(true);
+        lampBusy = false;
+        lampItem?.Destroy();
+        lampGround?.Destroy();
+        workMatch?.Destroy();
+        lampItem = lampGround = workMatch = null;
+        if (lampGrip != null) Destroy(lampGrip.gameObject);
+        for (int i = 0; i < 2; i++) if (workHands[i] != null) Destroy(workHands[i].gameObject);
+        if (workBox != null) Destroy(workBox.gameObject);
+        foreach (Transform s in lampShards) if (s != null) Destroy(s.gameObject);
+        lampShards.Clear();
+        foreach (Mesh m in lampMeshes) if (m != null) Destroy(m);
+        lampMeshes.Clear();
+        if (lampPaint != null) Destroy(lampPaint);
+        if (lampGroundPaint != null) Destroy(lampGroundPaint);
+        if (handMap != null) { handMap.OtherHandBusy = false; handMap.Light = 1f; }
+        lampPrompt = null;
+        lampReady = false;
+    }
+}

@@ -729,11 +729,11 @@ public class TvWorldView : MonoBehaviour
     void NightBefore()
     {
         nightDrawing = ExtraModes.Night;
-        cam.backgroundColor = nightDrawing ? NightLight.Sky : Sky;
+        cam.backgroundColor = nightDrawing ? NightLight.TvSky : Sky;
         sun.shadows = nightDrawing ? LightShadows.None : LightShadows.Soft;
         if (!nightDrawing) return;
-        NightLight.Begin(cam.transform.position, 220f);
-        NightLight.Headlamp(null);
+        NightLight.Begin(cam.transform.position, 220f, NightLight.MaxLights, true);
+        NightLight.NoLamp();
         List<float> lamps = world.lamps;
         if (lamps.Count >= 3)
         {
@@ -743,8 +743,8 @@ public class TvWorldView : MonoBehaviour
         }
         foreach (TvStickFigure f in figures.Values)
         {
-            if (!f.HasHeadlamp || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;
-            NightLight.AddHeadlamp(f.LampPosition, f.LampForward);
+            if (f.Lamp == LampKind.None || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;
+            NightLight.AddLamp(f.Lamp, f.LampPosition, f.LampForward);
             f.FaceGlow(cam.transform.position);
         }
         NightLight.End();
@@ -840,7 +840,7 @@ public class TvWorldView : MonoBehaviour
                 CardData card = string.IsNullOrEmpty(r.runner) ? null : RunnerCards.Find(r.runner);
                 bool? female = card != null ? !card.man : (bool?)null;
                 figure = new TvStickFigure(transform, r.label, r.color, (int)MondayRelay.Hash(who), female);
-                if (ExtraModes.Night) figure.SetHeadlamp(true);
+                if (ExtraModes.Night) figure.SetLamp(LampKind.Race);
                 figures[r.key] = figure;
                 figureRunner[r.key] = who;
                 // Comes into the picture after its punch here, well away from the control: that punch is long done

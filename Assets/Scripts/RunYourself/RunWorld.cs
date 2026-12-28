@@ -851,14 +851,31 @@ public class RunWorld : MonoBehaviour
     readonly List<TvStickFigure> lampFigures = new List<TvStickFigure>();
     static readonly Comparison<TvStickFigure> NearerLamp = (a, b) => a.lampDistance.CompareTo(b.lampDistance);
 
-    // The headlamp's light: about daylight at 6 m, dim at 40 m, gone at 70 m; a beam of 70 degrees
+    // The player's own lamp now (2026-12-28, RunSessionLamp sets them every frame): what light it is (the lantern's match
+    // while it is lit), how strong (0: out), and where it is and shines, seen from the eyes
+    public LampKind ownLight = LampKind.Race;
+    public float ownLevel = 1f;
+    public Vector3 ownLightAt = HeadlampAt, ownLightWay = Vector3.forward;
+    public static readonly Vector3 HeadlampAt = new Vector3(0f, 0.12f, 0.08f);
+
+    // The light of a lamp with a beam: how strong, wide and far (NightLamps). A flame's light has no shadows and is only
+    // summed in the shaders
+    static void Shine(Light l, LampKind kind, Vector3 at, Quaternion turn)
+    {
+        NightLamps.Spec s = NightLamps.Of(kind);
+        l.range = s.reach;
+        l.spotAngle = s.angle;
+        l.color = s.color;
+        // (the project's lights count their intensity before the step to linear light, GraphicsSettings' m_LightsUseLinearIntensity
+        // 0: given 2, the ground and the stones got 4.6 while the trees and the undergrowth, summed in the shaders, got 2)
+        l.intensity = Mathf.Pow(s.strength, 1f / 2.2f);
+        l.transform.SetPositionAndRotation(at, turn);
+        l.enabled = true;
+    }
+
     void SetUpLamp(Light l)
     {
         l.type = LightType.Spot;
-        l.range = NightLight.LampReach;
-        l.spotAngle = 70f;
-        l.color = new Color(1f, 0.97f, 0.9f);
-        l.intensity = NightLight.LampStrength;
         l.shadows = look.shadows == 0 ? LightShadows.None : look.shadows <= 1 ? LightShadows.Hard : LightShadows.Soft;
         l.shadowStrength = 1f;
         // (2026-12-18, Anders: a crackle of light and dark on the people's faces and hands at the edge of the beam: the
@@ -892,13 +909,16 @@ public class RunWorld : MonoBehaviour
         Transform eyes = c.transform;
         Vector3 around = eyes.position;
         NightLight.Begin(around, NightLightReach, NightLightCount);
+        // The own lamp: a headlamp sits a little above and in front of the eyes (so its shadows just show), tilted down
         // (also summed in the shaders, for the instanced trees and undergrowth the lamp pass does not reach)
-        NightLight.Headlamp(eyes, true);
-        // The own lamp on the forehead, a little above and in front of the eyes (so its shadows just show), tilted down
         Light own = Lamp(0);
-        own.transform.SetPositionAndRotation(eyes.position + eyes.up * 0.12f + eyes.forward * 0.08f,
-            Quaternion.AngleAxis(NightLight.LampTilt, eyes.right) * eyes.rotation);
-        own.enabled = true;
+        NightLamps.Spec spec = NightLamps.Of(ownLight);
+        bool beam = spec.Beam && ownLevel > 0f;
+        Vector3 from = eyes.TransformPoint(ownLightAt);
+        Quaternion way = Quaternion.AngleAxis(spec.tilt, eyes.right) * Quaternion.LookRotation(eyes.TransformDirection(ownLightWay), eyes.up);
+        NightLight.OwnLamp(ownLight, from, way * Vector3.forward, ownLevel, beam);
+        if (beam) Shine(own, ownLight, from, way);
+        else own.enabled = false;
         // Night is always handed to the shaders at the end, also if something below goes wrong: an error here once
         // left the whole world lit by day in the second race of a lobby (2026-12-08, Anders)
         try
@@ -925,18 +945,16 @@ public class RunWorld : MonoBehaviour
                 f.FaceGlow(around);
             }
             lampFigures.Sort(NearerLamp);
-            int real = Mathf.Min(OtherLampLights, lampFigures.Count);
+            int real = 0;
             for (int i = 0; i < lampFigures.Count; i++)
             {
                 TvStickFigure f = lampFigures[i];
-                if (i < real)
+                if (real < OtherLampLights && NightLamps.Of(f.Lamp).Beam)
                 {
-                    Light l = Lamp(i + 1);
-                    l.transform.SetPositionAndRotation(f.LampPosition, Quaternion.LookRotation(f.LampForward, Vector3.up));
-                    l.enabled = true;
-                    NightLight.AddHeadlamp(f.LampPosition, f.LampForward, true);
+                    Shine(Lamp(++real), f.Lamp, f.LampPosition, Quaternion.LookRotation(f.LampForward, Vector3.up));
+                    NightLight.AddLamp(f.Lamp, f.LampPosition, f.LampForward, true);
                 }
-                else NightLight.AddHeadlamp(f.LampPosition, f.LampForward);
+                else NightLight.AddLamp(f.Lamp, f.LampPosition, f.LampForward);
             }
             for (int i = real + 1; i < lampLights.Count; i++) lampLights[i].enabled = false;
         }

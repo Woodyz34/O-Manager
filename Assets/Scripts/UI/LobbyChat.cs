@@ -243,7 +243,7 @@ public class LobbyChat : MonoBehaviour
             if (race && !raceTucked) SetTucked(true);
         }
         // The key opens it to read and closes it again
-        if (KeyBinds.Down(KeyBinds.Act.Chat) && !AnotherFieldFocused())
+        if (KeyBinds.Down(KeyBinds.Act.Chat) && !AnotherFieldFocused() && !RunSession.LampWants(KeyBinds.Act.Chat))
         {
             if (race) SetTucked(!raceTucked);
             else ShowWindow(!window.activeSelf);

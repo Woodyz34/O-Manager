@@ -134,11 +134,13 @@ public class RunMap : MonoBehaviour
         sheet.transform.SetParent(rect, false);
         sheet.color = new Color(0.97f, 0.96f, 0.93f);
         sheet.raycastTarget = false;
+        paper = sheet;
         CourseUI.Stretch(sheet.rectTransform);
         RawImage picture = new GameObject("Map").AddComponent<RawImage>();
         picture.transform.SetParent(rect, false);
         picture.texture = texture;
         picture.raycastTarget = false;
+        print = picture;
         CourseUI.Stretch(picture.rectTransform, 6, 6, 6, 6);
     }
 
@@ -316,6 +318,24 @@ public class RunMap : MonoBehaviour
         handCam.enabled = on;
     }
 
+    // Night-O (RunSessionLamp): what is held before the eyes is drawn here, the lamp's hand does not take hold of the map,
+    // and with a weak light or none the map is hard to read
+    public Transform EyeSpace => handCam.transform;
+    public bool OtherHandBusy;
+    float light = 1f;
+    Image paper;
+    RawImage print;
+    public float Light
+    {
+        set
+        {
+            if (Mathf.Abs(value - light) < 0.004f) return;
+            light = value;
+            if (paper != null) paper.color = new Color(0.97f * light, 0.96f * light, 0.93f * light);
+            if (print != null) print.color = new Color(light, light, light);
+        }
+    }
+
     // A snowball in the hand (RunSessionSnow): the map can't be raised, and the map key throws instead
     public bool blockUp;
 
@@ -368,7 +388,7 @@ public class RunMap : MonoBehaviour
 
         lift = Mathf.MoveTowards(lift, Up ? 1f : 0f, dt * 2.6f);
         bool still = player.speed < 0.4f && !player.Fallen;
-        otherGrip = Mathf.MoveTowards(otherGrip, still && Up ? 1f : 0f, dt * 3f);
+        otherGrip = Mathf.MoveTowards(otherGrip, still && Up && !OtherHandBusy ? 1f : 0f, dt * 3f);
         handCam.transform.SetPositionAndRotation(HandCamSpot, player.cam.transform.rotation);
         handCam.fieldOfView = player.cam.fieldOfView;
         Place(dt);

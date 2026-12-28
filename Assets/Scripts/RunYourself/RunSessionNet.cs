@@ -15,6 +15,8 @@ public partial class RunSession
     const int FlagPack = 32, FlagBall = 64, FlagIceCrack = 128, FlagInIce = 256, FlagClimb = 512;
     // Your runner: Woman in the settings. The others see that body (2026-12-27, Anders: one who runs as a man must not be shown as a woman)
     const int FlagWoman = 1024;
+    // Night-O: which lamp the runner has (three bits, LampKind), whether it is lit, and a lantern dropped on the ground
+    const int LampFlagShift = 11, FlagLampLit = 16384, FlagLampDown = 32768;
 
     class Remote
     {
@@ -24,6 +26,7 @@ public partial class RunSession
         public float yaw;
         public bool placed;
         public bool woman;               // the body the figure has
+        public bool lampDown;            // the lantern lies on the ground
         public RelayTrack track;
         public float finishedFor = -1f;   // seconds since this runner came in (mass start)
         public Vector2 leave;             // the way it walks off after the finish
@@ -110,6 +113,7 @@ public partial class RunSession
             local.run3dPunched = inOrder;
             local.run3dFlags = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
             if (RunSettings.Woman) local.run3dFlags |= FlagWoman;
+            local.run3dFlags |= LampFlags();
         }
 
         if (Time.unscaledTime >= nextPlayerScan)
@@ -163,12 +167,26 @@ public partial class RunSession
             r.figure.mapHand = (flags & FlagRightHand) != 0 ? 1 : -1;
             r.figure.tired = 0f;
             SpecialPose(r, flags, dt);
+            ShowLamp(r, flags);
             r.figure.Pose(at3.x, at3.y, at3.z, moved, at3 + Vector3.up * 1000f, 0f, dt, (ahead - ground) / 2f, (flags & FlagAir) != 0 ? 0.6f : 0f);
             // Far away runners are not drawn (the forest hides them anyway)
             float far = Vector2.Distance(r.shown, new Vector2((float)player.e, (float)player.n));
             // The runner watched is not drawn: the camera is in its head
             r.figure.SetVisible(far < world.ViewDistance && r.player != watching);
         }
+    }
+
+    // Night-O: another runner's lamp as it is now, their torch where they look
+    void ShowLamp(Remote r, int flags)
+    {
+        if (!ExtraModes.Night) return;
+        LampKind lamp = LampOf(flags);
+        if (r.figure.Lamp != lamp) r.figure.SetLamp(lamp);
+        bool down = (flags & FlagLampDown) != 0;
+        if (down && !r.lampDown) sounds.LampBreak(Hear(r.shown));
+        r.lampDown = down;
+        r.figure.lookDown = r.player.run3dPitch;
+        r.figure.LampState((flags & FlagLampLit) != 0, down);
     }
 
     // Falls, the ice and snowballs on another runner (2026-12-18, Anders: "det ska se snyggt ut i multiplayer")
@@ -258,8 +276,8 @@ public partial class RunSession
         r.figure?.Destroy();
         r.woman = IsWoman(r.player);
         r.figure = new TvStickFigure(world.transform, r.track.label, r.track.color, r.player.Object.StateAuthority.PlayerId * 7919 + 13, r.woman);
-        // Night-O: everyone wears a headlamp (its light and glow: RunWorld.NightLights)
-        if (ExtraModes.Night) r.figure.SetHeadlamp(true);
+        // Night-O: the lamp the player has chosen (its light and glow: RunWorld.NightBeforeDraw)
+        if (ExtraModes.Night) r.figure.SetLamp(LampOf(r.player.run3dFlags));
     }
 
     // The player's colour on the map, never white (it can't be seen on the map); a colour of its own otherwise

@@ -35,6 +35,8 @@ public static class KeyBinds
         GpsView,
         Snowball,
         SnowballThrow,
+        LampRepair,
+        LampLight,
         // Course builder
         BuilderFork,
         BuilderFinish,
@@ -82,6 +84,8 @@ public static class KeyBinds
         new Bind { act = Act.RunFacts, group = Run3D, label = "Speed and ground", first = KeyCode.F4, tip = "Shows your pace and the ground under your feet." },
         new Bind { act = Act.Snowball, group = Run3D, label = "Snowball: make", first = KeyCode.F, tip = "Snow only. Press to slow down, bend and make a snowball; with the ball in your hand F throws it (Snowball: throw). A new one as soon as the last has left the hand." },
         new Bind { act = Act.SnowballThrow, group = Run3D, label = "Snowball: throw", first = KeyCode.Mouse0, second = KeyCode.F, allowMouse = true, leftMouse = true, tip = "Snow only. Throws the snowball in your hand at the cross: the left mouse button or F. On the same key as the map, that key throws while you hold a ball; on a key of its own, the map can go up with a ball in the hand." },
+        new Bind { act = Act.LampRepair, group = Run3D, label = "Night-O: repair the lantern", first = KeyCode.R, tip = "With the old lantern: it breaks if you fall. Look at it on the ground and press the key." },
+        new Bind { act = Act.LampLight, group = Run3D, label = "Night-O: light the lantern / a match", first = KeyCode.T, tip = "Only when the game asks for it; else the key opens the chat, if they are the same." },
         new Bind { act = Act.GpsView, group = Run3D, label = "Watching: 3D / Split / GPS", first = KeyCode.G, tip = "While you watch the others (after your finish, or as a spectator): switches between the 3D view, half 3D and half live GPS, and the live GPS map." },
 
         new Bind { act = Act.BuilderFork, group = Builder, label = "New fork after the last control", first = KeyCode.G, tip = "Relay courses only." },
@@ -189,8 +193,10 @@ public static class KeyBinds
         Changed?.Invoke();
     }
 
-    // (throwing a snowball may share a key with the map and with making one: 2026-12-18, Anders: "kasta med F")
-    static bool Shared(Act a, Act b) => (a == Act.SnowballThrow && (b == Act.MapUpDown || b == Act.Snowball))
+    // (lighting a lamp may share its key with the chat, which gives way when the lamp asks for it; throwing a snowball may share
+    // a key with the map and with making one: 2026-12-18, Anders: "kasta med F")
+    static bool Shared(Act a, Act b) => (a == Act.LampLight && b == Act.Chat) || (b == Act.LampLight && a == Act.Chat)
+        || (a == Act.SnowballThrow && (b == Act.MapUpDown || b == Act.Snowball))
         || (b == Act.SnowballThrow && (a == Act.MapUpDown || a == Act.Snowball));
 
     // Does a key of one action also do another (one of its two keys is one of the other's)?
