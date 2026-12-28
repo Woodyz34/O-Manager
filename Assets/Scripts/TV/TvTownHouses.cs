@@ -77,6 +77,9 @@ public partial class TvWorldBuilder
             }
         // A corner (I, J) of the grid is the lower left corner of cell (I, J); in the piece's metres:
         float x0 = refX + (minI - 1) * c - c / 2f, z0 = refZ + (minJ - 1) * c - c / 2f;
+        // Where the map has the houses' outlines, the cells are cut in four each way along them
+        float f = c;
+        if (snapHouses != null) lab = FineCells(lab, ref W, ref Hh, x0, z0, out f);
         int L(int i, int j) => i < 0 || j < 0 || i >= W || j >= Hh ? 0 : lab[j * W + i];
 
         // ---- 2. The borders: edges on the cell corners, each with the house on its left and on its right ----
@@ -154,7 +157,7 @@ public partial class TvWorldBuilder
                 }
                 if (keys.Count < 5 || keys[0] != keys[keys.Count - 1]) continue;
                 var ring = new List<(float x, float z)>(keys.Count);
-                foreach (int key in keys) ring.Add((x0 + key % (W + 1) * c, z0 + key / (W + 1) * c));
+                foreach (int key in keys) ring.Add((x0 + key % (W + 1) * f, z0 + key / (W + 1) * f));
                 var straight = StraightenLoop(ring, outerTol);
                 // On the map's own outline where it has one: exactly straight walls and real corners
                 float near = outerTol + 0.05f;
@@ -166,7 +169,7 @@ public partial class TvWorldBuilder
                     // the steps of the cells straightened came out with its corners cut off (2026-12-03, Anders: an
                     // eight-sided house that is square on the map). When the cells fill a rectangle well, the walls
                     // are that rectangle.
-                    var rect = CellRectangle(ring, c);
+                    var rect = CellRectangle(ring, f);
                     if (rect != null) { straight = rect; near = c * 1.2f;  }
                 }
                 if (straight.Count < 3) continue;
@@ -201,7 +204,7 @@ public partial class TvWorldBuilder
         }
         (float x, float z) Corner(int key)
         {
-            var at = outerPos.TryGetValue(key, out var o) ? o : (x0 + key % (W + 1) * c, z0 + key / (W + 1) * c);
+            var at = outerPos.TryGetValue(key, out var o) ? o : (x0 + key % (W + 1) * f, z0 + key / (W + 1) * f);
             var free = OutOfTunnels(at.Item1, at.Item2);
             return UpToTunnel(free.x, free.z);
         }
@@ -410,6 +413,73 @@ public partial class TvWorldBuilder
     }
 
     static int K(int i, int j, int W) => j * (W + 1) + i;
+
+    // A block's cells cut into half metres that follow the map's own building outlines, each with its house's number. A
+    // 2 m cell is as wide as many alleys, courtyards and narrow parts of a house: laid on the outline from those, a wall
+    // jumped to the one across the alley and closed it, or a narrow part of the house was left out (2026-12-28, Anders on
+    // Ängaryd at 1369,3732: "husen är i vägen ... byggnaden följer inte hela formen på kartan"). What was no house before
+    // though the map has one there (a passage through it, a cell the race lets a runner through) stays open, and a house
+    // the map has no outline of keeps its cells.
+    int[] FineCells(int[] lab, ref int W, ref int Hh, float x0, float z0, out float f)
+    {
+        const int Cut = 4;
+        float c = layer.cell;
+        f = c / Cut;
+        TvMapHouses mh = MapHouses();
+        int w0 = W, h0 = Hh;
+        W = w0 * Cut; Hh = h0 * Cut;
+        var fine = new int[W * Hh];
+        // Inside one of the block's own outlines
+        bool Own(double e, double n) { int r = mh.At(e, n); return r >= 0 && snapHouses.Contains(r); }
+        for (int j = 0; j < h0; j++)
+            for (int i = 0; i < w0; i++)
+            {
+                int here = lab[j * w0 + i];
+                bool near = here > 0;
+                for (int dj = -1; dj <= 1 && !near; dj++)
+                    for (int di = -1; di <= 1 && !near; di++)
+                        near = i + di >= 0 && j + dj >= 0 && i + di < w0 && j + dj < h0 && lab[(j + dj) * w0 + i + di] > 0;
+                if (!near) continue;
+                float mx = x0 + (i + 0.5f) * c, mz = z0 + (j + 0.5f) * c;
+                double e = input.centerE + mx, n = input.centerN + mz;
+                bool own = Own(e, n);
+                if (here == 0 && own) continue;
+                // A cell well inside its house, or one of a house with no outline: whole
+                int drawn = here > 0 ? mh.Label(e, n, c * 0.75f) : -1;
+                bool whole = here > 0 && (own ? mh.EdgeDist(drawn, e, n, c) > c * 0.72f : drawn < 0);
+                for (int b = 0; b < Cut; b++)
+                    for (int a = 0; a < Cut; a++)
+                    {
+                        float x = mx + (a + 0.5f) * f - c / 2f, z = mz + (b + 0.5f) * f - c / 2f;
+                        int l = here;
+                        if (!whole)
+                        {
+                            if (!Own(input.centerE + x, input.centerN + z)) continue;
+                            if (l == 0) l = NearestHouse(lab, w0, h0, i, j, x, z, mx, mz);
+                        }
+                        fine[(j * Cut + b) * W + i * Cut + a] = l;
+                    }
+            }
+        return fine;
+    }
+
+    // The house of the cell beside cell (i, j) that lies nearest to (x, z); 0 when that cell is another block's
+    int NearestHouse(int[] lab, int w0, int h0, int i, int j, float x, float z, float mx, float mz)
+    {
+        float c = layer.cell, best = float.MaxValue;
+        int found = 0;
+        for (int dj = -1; dj <= 1; dj++)
+            for (int di = -1; di <= 1; di++)
+            {
+                if (di == 0 && dj == 0 || i + di < 0 || j + dj < 0 || i + di >= w0 || j + dj >= h0) continue;
+                float cx = mx + di * c, cz = mz + dj * c;
+                int l = lab[(j + dj) * w0 + i + di];
+                if (l == 0 && (Base(CellAt(cx, cz)) != WorldCell.Building || input.passable != null && input.passable.NoHouse(input.centerE + cx, input.centerN + cz))) continue;
+                float d = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+                if (d < best) { best = d; found = l; }
+            }
+        return found;
+    }
 
     // A house's place on the map as a whole number, for its look and its random choices: the same in every piece, in
     // every race and on the TV (2026-12-17, Anders: a house was brick one time and white another, and houses stood in
