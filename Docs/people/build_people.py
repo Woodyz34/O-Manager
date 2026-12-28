@@ -554,6 +554,18 @@ def under_sleeve(body, V, P, N):
     return P - N * (0.17 * k)[:, None]
 
 
+def under_shorts(body, V, P, N):
+    """The thighs, drawn in under the shorts: bent legs came out through the cloth (2026-12-28, Anders)."""
+    P = P - N * 0.02
+    for s, m in ((".L", 1), (".R", -1)):
+        a, b = H.joint(V, "upperleg01" + s + "____head"), H.joint(V, "lowerleg01" + s + "____head")
+        mine = np.nonzero(P[:, 0] * m > 0)[0]
+        k = along(V, "upperleg01" + s, "lowerleg01" + s, P[mine])
+        out = P[mine] - (a + (b - a) * np.clip(k, 0, 1)[:, None])
+        P[mine] -= out * (0.42 * (1 - smooth(0.36, 0.56, k)))[:, None]
+    return P
+
+
 def push(amount):
     return lambda body, V, P, N: P + N * amount
 
@@ -585,19 +597,19 @@ def pieces():
         of_proxy("eyes", "eyes", "eye", "eyes_low-poly", (150, 70, 8)),
         of_skin("hands", "hands", (REG == 6) | arms(0, 1.05) & ~arms(0, 0.93), (950, 330, 44), lambda uv: np.where(uv[:, 1:] < 0.2, fold_hand(uv), fold_body(uv))),
         of_skin("arms", "body", arms(0.38, 1.0), (620, 170, 44), fold_body, under_sleeve),
-        of_skin("legs", "body", legs(0.18, 0.97), (760, 200, 56), fold_body, push(-0.02)),
-        of_skin("thighs", "body", legs(0.18, 0.32), (400, 110, 32), fold_body, push(-0.02)),   # with long socks on
-        of_skin("socks", "body", legs(1.02, 0.99) & legs(0.9, 0.99), (420, 110, 30), fold_body, push(0.09)),
-        of_proxy("shirt", "shirt", "cloth", "outfit_male_casualsuit02", (1500, 420, 130), [1], prepare=hug(0.09, 0.25, 0.16, 0.05)),
-        of_proxy("shirtshort", "shirt", "cloth", "outfit_male_casualsuit02", (1050, 310, 96), [1], shirt_cut(0.52), prepare=hug(0.12, 0.3, 0.16, 0.05)),
-        of_proxy("tights", "tights", "cloth", "outfit_female_sportsuit01", (1100, 330, 110), [1], prepare=hug(0.05, 0.2, 0, 0.035)),
-        of_proxy("shorts", "shorts", "cloth", "outfit_male_casualsuit02", (620, 190, 60), [0], leg_cut(0.62), prepare=hug(0.12, 0.7, 0, 0.05)),
-        of_proxy("jeans", "jeans", "cloth", "outfit_male_casualsuit02", (1100, 330, 110), [0], prepare=hug(0.10, 0.6, 0, 0.045)),
-        of_proxy("tee", "tee", "cloth", "outfit_male_casualsuit06", (1100, 430, 96), [0], prepare=hug(0.28, 0.7, 0.34, 0.08)),
+        of_skin("legs", "body", legs(0.18, 0.97), (760, 200, 110), fold_body, under_shorts),
+        of_skin("thighs", "body", legs(0.18, 0.32), (400, 110, 60), fold_body, under_shorts),   # with long socks on
+        of_skin("socks", "body", legs(1.02, 0.99) & legs(0.9, 0.99), (420, 110, 64), fold_body, push(0.09)),
+        of_proxy("shirt", "shirt", "cloth", "outfit_male_casualsuit02", (1500, 420, 230), [1], prepare=hug(0.09, 0.25, 0.16, 0.05)),
+        of_proxy("shirtshort", "shirt", "cloth", "outfit_male_casualsuit02", (1050, 310, 170), [1], shirt_cut(0.52), prepare=hug(0.12, 0.3, 0.16, 0.05)),
+        of_proxy("tights", "tights", "cloth", "outfit_female_sportsuit01", (1100, 330, 200), [1], prepare=hug(0.05, 0.2, 0, 0.035)),
+        of_proxy("shorts", "shorts", "cloth", "outfit_male_casualsuit02", (620, 190, 130), [0], leg_cut(0.62), prepare=hug(0.12, 0.7, 0, 0.05)),
+        of_proxy("jeans", "jeans", "cloth", "outfit_male_casualsuit02", (1100, 330, 170), [0], prepare=hug(0.10, 0.6, 0, 0.045)),
+        of_proxy("tee", "tee", "cloth", "outfit_male_casualsuit06", (1100, 430, 150), [0], prepare=hug(0.28, 0.7, 0.34, 0.08)),
         of_proxy("buttoned", "buttoned", "cloth", "outfit_male_casualsuit03", (1700, 440, 130), [0], bodies=adult),
         of_proxy("jacket", "jacket", "cloth", "outfit_male_casualsuit05", (2300, 560, 150), [0, 1, 2], bodies=adult),
-        of_proxy("trainers", "trainers", "cloth", "shoes_shoes05", (900, 210, 44), [0, 1]),
-        of_proxy("leather", "leather", "cloth", "shoes_shoes01", (900, 210, 44), [0, 1]),
+        of_proxy("trainers", "trainers", "cloth", "shoes_shoes05", (900, 210, 90), [0, 1]),
+        of_proxy("leather", "leather", "cloth", "shoes_shoes01", (900, 210, 80), [0, 1]),
         of_proxy("ankles", "trainers", "cloth", "shoes_shoes05", (150, 110, 30), [2, 3], prepare=hug(0.10, 0.0, 0, 0.08)),
     ]
     for q in out:

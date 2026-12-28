@@ -55,7 +55,12 @@ namespace MapImport
         public const float NormalMarsh = 0.8f;
         public const float NormalOpen = 1.15f;
         public const float NormalRoughOpen = 0.8f;    // felled areas (hygge): branches and stumps
-        public const float NormalPaved = 1.5f;
+        // Asphalt: never slower than a road (2026-12-28, Anders). It stayed at 1.5 when the roads and paths became 20 %
+        // quicker on 2026-12-20, below the gravel road's 1.68. Sprint maps: see SprintPaved
+        public const float NormalPaved = 1.5f * SymbolRules.WayBoost;
+        // On sprint maps nearly everything run on is asphalt and the race's pace is set from it, so there it stays at
+        // 1.5, and the paths that were drawn as lines are no quicker than it instead (SymbolRules.For)
+        public const float SprintPaved = 1.5f;
         public const float NormalRoad = 1.4f * SymbolRules.WayBoost;   // a road (gravel); wide roads 1.5, vehicle tracks 1.35, all x WayBoost (1.2) since 2026-12-20
         public const float NormalPath = 1.2f * SymbolRules.WayBoost;   // a small path; footpaths 1.25 (x WayBoost)
         public const float NormalTrack = 1.35f * SymbolRules.WayBoost; // a vehicle track: the quick end of the small path slider
@@ -129,10 +134,13 @@ namespace MapImport
                 case TerrainKind.Marsh: return normal * (MarshShare() / NormalMarsh) * w * f;
                 case TerrainKind.Open: return normal * (OpenBase() / NormalOpen) * f;
                 case TerrainKind.RoughOpen: return normal * (RoughOpenBase() / NormalRoughOpen) * f;
-                case TerrainKind.Paved: return normal * Slide(paved, NormalOpen, NormalPaved, NormalPaved * 1.12f) / NormalPaved;
+                case TerrainKind.Paved: return Slide(paved, Math.Min(NormalOpen, normal), normal, normal * 1.12f);
                 default: return normal;
             }
         }
+
+        // Asphalt on this map
+        public float Asphalt(bool sprint) => Ground(TerrainKind.Paved, sprint ? SprintPaved : NormalPaved);
 
         // The speed along a road or path. normal: the line's speed at the middle of the sliders.
         public float Line(TerrainKind kind, float normal)
