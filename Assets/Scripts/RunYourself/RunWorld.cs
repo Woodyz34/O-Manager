@@ -807,7 +807,11 @@ public class RunWorld : MonoBehaviour
             m.SetFloat("_FogEnd", look.view * 0.96f);
         }
         if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
+        // (a town's streets have clearer air than the forest)
+        Shader.SetGlobalVector(MistId, new Vector4(data != null && data.town != null ? 0.16f : 0.42f, 75f, 14f, 0f));
     }
+
+    public static readonly int MistId = Shader.PropertyToID("_TvMist");
 
     // The sky behind the world: nearly black in a night race (Night-O)
     public static Color SkyColor => ExtraModes.Night ? NightLight.Sky : Sky;
@@ -1010,6 +1014,7 @@ public class RunWorld : MonoBehaviour
         }
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
         Shader.SetGlobalVector(ThinId, Vector4.zero);
+        Shader.SetGlobalVector(MistId, Vector4.zero);
         farShade?.Destroy();
         farShade = null;
         shade?.Destroy();

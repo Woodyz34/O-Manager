@@ -123,8 +123,13 @@ public static class RunContourField
         // är att det får inte vara någon höjdkurva inuti": a ring with contours inside is part of the slope). Form
         // lines, spot heights and other brown marks inside are fine. Every point of the contour symbols counts as a
         // tick here, not only the real ones, so a hollow whose tick was drawn a little odd is never made a knoll.
+        // The same goes for a ring round nothing but such knolls (2026-12-28, Anders: a rocky outcrop on Illern drawn with two
+        // rings, one in the other, no ticks, was a hollow): a hollow must have its ticks, however many rings the hill has. So
+        // the smallest rings first.
         var bareKnoll = new bool[contours.Count + 1];
-        foreach (Contour c in contours)
+        var smallFirst = new List<Contour>(contours);
+        smallFirst.Sort((a, b) => { int d = Length(a.line.xy).CompareTo(Length(b.line.xy)); return d != 0 ? d : a.id.CompareTo(b.id); });
+        foreach (Contour c in smallFirst)
         {
             if (!c.line.closed || Length(c.line.xy) > SmallRing) continue;
             bool tick = false;
@@ -141,7 +146,7 @@ public static class RunContourField
             bool contourInside = false;
             foreach (Contour o in contours)
             {
-                if (o == c) continue;
+                if (o == c || bareKnoll[o.id]) continue;
                 double[] q = o.line.xy;
                 for (int i = 0; i + 1 < q.Length && !contourInside; i += 2)
                     if (q[i] > minX && q[i] < maxX && q[i + 1] > minY && q[i + 1] < maxY && Inside(r, q[i], q[i + 1])) contourInside = true;

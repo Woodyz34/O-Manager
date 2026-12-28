@@ -211,16 +211,13 @@ public static class MapFeatureIndex
                             if (a.sqrMagnitude < 36f || b.sqrMagnitude < 36f) continue;
                             if (Vector2.Dot(a.normalized, b.normalized) < 0.55f) { Sample q = smp[k]; q.distinct = true; smp[k] = q; }
                         }
-                    // The pylons of a power line stand where the line is drawn with a corner point
+                    // The pylons of a power line, where the map picture and the 3D world have them
                     if (lg == 510 || lg == 511)
                     {
-                        Vector2 last = new Vector2(float.MaxValue, 0f);
-                        foreach (Vector2 v in corners)
-                        {
-                            if ((v - last).sqrMagnitude < 20f * 20f) continue;
-                            pts.Add(new Point { p = v, group = Pylon, clarity = 0.7f });
-                            last = v;
-                        }
+                        var xy = new double[corners.Count * 2];
+                        for (int i = 0; i < corners.Count; i++) { xy[2 * i] = corners[i].x; xy[2 * i + 1] = corners[i].y; }
+                        foreach (var pole in MapImport.PowerPoles.Along(xy))
+                            pts.Add(new Point { p = new Vector2((float)pole.x, (float)pole.y), group = Pylon, clarity = 0.7f });
                     }
                 }
             }

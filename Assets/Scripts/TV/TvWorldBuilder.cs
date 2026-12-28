@@ -3365,7 +3365,11 @@ public partial class TvWorldBuilder
                 {
                     bool major = line.kind == WorldLineKind.MajorPowerLine;
                     float top = major ? 19f : 11f, spread = major ? 4.5f : 2.8f;
-                    int count = c.Length / 2;
+                    // The poles stand where the map picture has its bars (PowerPoles), the wires hang from pole to pole
+                    List<(double x, double y, double angle)> poles = MapImport.PowerPoles.Along(Array.ConvertAll(c, v => (double)v));
+                    int count = poles.Count;
+                    c = new float[count * 2];
+                    for (int i = 0; i < count; i++) { c[i * 2] = (float)poles[i].x; c[i * 2 + 1] = (float)poles[i].y; }
                     // A run-yourself piece takes every pole's height from the map's own heights, its own poles' too: a wire
                     // reaches over several pieces, and each must hang it from the same two heights, or it breaks at
                     // the pieces' edges on a hillside (2026-12-23)
@@ -3375,10 +3379,7 @@ public partial class TvWorldBuilder
                     {
                         float x = c[i * 2], z = c[i * 2 + 1];
                         if (!Inside(x, z, 4f)) continue;
-                        int other = i + 1 < count ? i + 1 : i - 1;
-                        float dx = c[other * 2] - x, dz = c[other * 2 + 1] - z, l = (float)Math.Sqrt(dx * dx + dz * dz);
-                        if (l < 0.01f) continue;
-                        float px = -dz / l, pz = dx / l, y = H(x, z), high = Top(i);
+                        float px = -(float)Math.Sin(poles[i].angle), pz = (float)Math.Cos(poles[i].angle), y = H(x, z), high = Top(i);
                         foreach (float side in new[] { -1f, 1f })
                         {
                             float sx = x + px * spread * 0.57f * side, sz = z + pz * spread * 0.57f * side;
@@ -4352,7 +4353,7 @@ public partial class TvWorldBuilder
                 // The marsh: sedge and cotton grass in the wet, heather, crowberry, marsh tea and bog bilberry on the drier
                 // hummocks between; the open: grass with flowers here and there
                 // (reed in stands of its own along the open water, 2026-12-23)
-                if (marsh && NearPool(x, z) && TvRandom.Patches((x + ox) * 0.06f + 71f, (z + oz) * 0.06f + 45f) > 0.5f) shape = r < 0.7f ? One(flora.reedSet) : One(flora.sedgeSet);
+                if (marsh && ReedStand(x, z)) shape = r < 0.7f ? One(flora.reedSet) : One(flora.sedgeSet);
                 else if (marsh) shape = damp < 0.48f ? (r < 0.6f ? One(flora.sedgeSet) : r < 0.85f ? tuftSedge : One(flora.grassSet)) : r < 0.3f ? One(flora.heathSet) : r < 0.55f ? One(flora.bogSet) : r < 0.75f ? One(flora.crowSet) : tuftSedge;
                 else
                 {

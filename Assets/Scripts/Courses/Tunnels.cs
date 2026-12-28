@@ -1382,7 +1382,7 @@ public static class Tunnels
     static bool IsStairs(string layer)
     {
         string lower = layer.ToLowerInvariant();
-        if (lower.Contains("kontur")) return false;   // "Konturlinje och trappa": every paved edge of the map
+        if (lower.Contains("kontur") || lower.Contains("kantlinje")) return false;   // "Konturlinje och trappa", "Trappsteg eller kantlinje": every paved edge of the map
         if (lower.Contains("trapp") || lower.Contains("stair") || lower.Contains("scalett") || lower.Contains("scalinat")) return true;
         return lower.StartsWith("532") && !lower.Contains("kontur") && !lower.Contains("edge") && !lower.Contains("outline");
     }

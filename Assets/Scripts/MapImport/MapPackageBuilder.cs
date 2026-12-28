@@ -101,6 +101,7 @@ namespace MapImport
             if (map != null)
             {
                 SymbolRules.MarkOldNumbers(map);
+                SymbolRules.MarkOwnForest(map);
                 return map;
             }
             throw new InvalidDataException("The file is not a map file the game knows. It reads OCAD files (.ocd, OCAD 6 or newer) and OpenOrienteering Mapper files (.omap/.xmap).");
@@ -120,6 +121,7 @@ namespace MapImport
             var pkg = new MapPackage();
             void Log(string s) { pkg.log.Add(s); }
             progress?.Invoke("Reading the map", 0.05f);
+            Log($"Walls and fences drawn out to what they end against: {WallJoints.Close(map, sprint)}");
             MapExtent whole = MapExtent.Of(map);
             MapExtent extent = MapBoundary.Clip(whole, map.boundary);
             float cell = sprint ? SprintCell : ForestCell;

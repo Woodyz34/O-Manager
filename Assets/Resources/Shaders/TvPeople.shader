@@ -185,7 +185,7 @@ Shader "O-Manager/TvPeople"
 
         void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
-            float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN));
+            float fog = TvFogOver(_FogStart, _FogEnd, TvDepth(IN), IN.tvRel, TvNightNow(0.0));
             #ifdef UNITY_PASS_FORWARDADD
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - fog);
             color.a = 0.0;

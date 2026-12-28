@@ -47,7 +47,7 @@ namespace MapImport
         //    edges (hedges, walls, fences) run straight along them instead of the zigzag of the 2 m cells.
         // 7 (2026-11-24): forest maps: a road close beside a cliff, fence or shore it does not cross is no longer cut
         //    off by it (GridBuilder.OpenPathsAlongLines; the road over the water at Delsjön).
-        public const int RulesVersion = 27;  // 27 (2026-12-28): asphalt never slower than roads and paths (TerrainSpeeds.NormalPaved, SprintPaved); 26 (2026-12-21): the purple out-of-bounds area (709, 714) lies over all other ground and is not opened by the streets under it (GridBuilder, WorldLayer: IsPurpleOutOfBounds); 25 (2026-12-20): marsh adds to the vegetation it lies in (GridBuilder: green marsh = green x marsh); 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
+        public const int RulesVersion = 28;  // 28 (2026-12-28): paved edges ("Trappsteg eller kantlinje") are no stairs and open no walls (StairsName), a wall that ends against another or a house is joined to it (WallJoints), a mapper's own white "Skog" is forest (MarkOwnForest), a power line has its poles in the same places on the map and in 3D (PowerPoles); 27 (2026-12-28): asphalt never slower than roads and paths (TerrainSpeeds.NormalPaved, SprintPaved); 26 (2026-12-21): the purple out-of-bounds area (709, 714) lies over all other ground and is not opened by the streets under it (GridBuilder, WorldLayer: IsPurpleOutOfBounds); 25 (2026-12-20): marsh adds to the vegetation it lies in (GridBuilder: green marsh = green x marsh); 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
 
         // Stairs: up (and on the flat) as quick as a road (Anders, 2026-11-20: running up stairs is quick), down slowly.
         // Which way is down is worked out from the heights when the grid is loaded (StairsSlopes).
@@ -64,6 +64,23 @@ namespace MapImport
                 if (s.kind == SymbolKind.Area && (s.major == 526 || s.major == 527 || s.major == 529)) { old = true; break; }
             }
             foreach (MapSymbol s in map.symbols.Values) s.oldNumbers = old;
+        }
+
+        // White forest drawn with a symbol of the mapper's own ("Skog" 11111.111, white over the yellow) is forest. With its
+        // high number and white fill it was taken for a mask over what lies outside the map, and nobody could run or
+        // draw there (2026-12-28, Anders' friend on the mega map, under a power line)
+        public static void MarkOwnForest(MapFile map)
+        {
+            foreach (MapSymbol s in map.symbols.Values)
+            {
+                if (s.kind != SymbolKind.Area || s.major < 600 || s.area == null || s.area.fillColor < 0 || s.area.fillColor >= map.colors.Count) continue;
+                MapColor c = map.colors[s.area.fillColor];
+                if (c.r < 250 || c.g < 250 || c.b < 250) continue;
+                string name = (s.name ?? "").Trim().ToLowerInvariant();
+                if (ForbiddenName(name) || ImpassableName(name)) continue;
+                foreach (string w in name.Split(' ', '-', '_', '.', ',', '/', '(', ')'))
+                    if (w == "skog" || w == "vitskog" || w == "forest" || w == "skov" || w == "wald") { s.major = 405; s.minor = 0; break; }
+            }
         }
 
         // The rule for a symbol with the map's terrain sliders (see TerrainSpeeds) applied; null = every slider in the middle
@@ -288,6 +305,16 @@ namespace MapImport
             return TerrainRule.None;
         }
 
+        // The poles of a power line drawn by hand as short lines across it ("Stolplinje", "Large carrying masts"): marks,
+        // not power lines of their own
+        public static bool IsPoleMark(MapSymbol s)
+        {
+            if (s == null || (s.kind != SymbolKind.Line && s.kind != SymbolKind.Point)) return false;
+            string n = (s.name ?? "").ToLowerInvariant();
+            if (s.kind == SymbolKind.Line) return s.major >= 510 && s.major <= 517 && (n.StartsWith("stolp") || n.Contains("carrying mast"));
+            return n.Contains("kraftledningsstolp") || n.Contains("kraftstolp") || n.Contains("pylon") || n.Contains("pilone");
+        }
+
         // Multi-level tags (2026-11-25): ISSprOM 2019-2 has no symbol for the entrance to a lower level, so maps that
         // show several levels draw their own line of small triangles: "Ingresso multilivello", "Multi-level entrance" ...
         public static bool MultiLevelTag(string lowerName) =>
@@ -313,9 +340,12 @@ namespace MapImport
             name != null && (name.Contains("skärmtak") || name.Contains("skarmtak") || name.Contains("canopy") || name.Contains("överbyggnad")
             || name.Contains("roof") || name.Contains("tak (") || name.EndsWith(" tak"));
 
-        // "Trappa", "Stairway", "Stairs" (not the outline of a paved area drawn together with the stairs)
+        // "Trappa", "Stairway", "Stairs" (not the outline of a paved area drawn together with the stairs). "Trappsteg eller
+        // kantlinje för belagd yta" (step or edge of a paved area) is every paved edge of the map: as stairs it opened the
+        // walls and fences it touched (2026-12-28, Anders: the fenced running track on Gooners University could be entered)
         static bool StairsName(string name) =>
-            (name.Contains("trapp") || name.Contains("stair")) && !name.Contains("kontur") && !name.Contains("edge") && !name.Contains("outline");
+            (name.Contains("trapp") || name.Contains("stair")) && !name.Contains("kontur") && !name.Contains("edge") && !name.Contains("outline")
+            && !name.Contains("kantlinje");
 
         static bool OneWayName(string name) => name.Contains("one direction") || name.Contains("en riktning") || name.Contains("ena riktning");
 
@@ -361,7 +391,7 @@ namespace MapImport
             if (s.kind == SymbolKind.Line)
             {
                 if (Has("kraftledning", "power line", "powerline", "kraftlinje", "kraftlina"))
-                    return Has("stor", "major", "kraftig", "hög") ? 511 : 510;
+                    return Has("stor", "störr", "major", "kraftig", "hög") ? 511 : 510;
                 if (Has("stängsel", "staket", "fence", "gjerde") && !Has("genomgång", "passage", "crossing", "överg"))
                 {
                     if (Has("raser", "ruin")) return 517;

@@ -35,7 +35,10 @@ Shader "O-Manager/TvAtlasLit"
         Cull Off
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal keepalpha addshadow alphatest:_Cutoff noambient novertexlights nofog nolightmap fullforwardshadows
+        // (no alphatest:_Cutoff here: with it Unity only writes the colours (ColorMask RGB), and the metres Ultra's sunbeams
+        // and hollows read from the picture's alpha were missing for every tree and plant: grey specks and glowing trunks,
+        // 2026-12-28, Anders. surf does the cutting itself)
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal keepalpha addshadow noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.0
         // The run-yourself world draws its trees as many copies of a few (RunTrees, Graphics.RenderMeshInstanced)
         #pragma multi_compile_instancing
@@ -70,6 +73,7 @@ Shader "O-Manager/TvAtlasLit"
         float _BarkHDOn;
         float _Tiles;
         float _Pad;
+        half _Cutoff;
         half _Surface;
         half _Wind;
         float _Bump;
@@ -283,7 +287,7 @@ Shader "O-Manager/TvAtlasLit"
             return TvNoise(p * 4.7 + 3.0) * 0.55 + TvNoiseAA(p * 13.0, fw * 13.0) * 0.3 + TvNoiseAA(p * 41.0, fw * 41.0) * 0.15;
         }
 
-        void surf (Input IN, inout SurfaceOutputTv o)
+        void tvSurf (Input IN, inout SurfaceOutputTv o)
         {
             // Cross-fade between two levels of detail of a piece (RunWorld, 2026-11-26): the coming one shows on a share
             // _Fade (0..1) of the pixels, the going one (_Fade -1..-2) on exactly the other pixels, so nothing pops
@@ -589,6 +593,13 @@ Shader "O-Manager/TvAtlasLit"
             o.Alpha = opaque ? 1.0 : tex.a;
         }
 
+        // ... and what the picture's alpha cuts away
+        void surf (Input IN, inout SurfaceOutputTv o)
+        {
+            tvSurf(IN, o);
+            clip(o.Alpha - _Cutoff);
+        }
+
         float3 TvFit (float3 v)
         {
             float3 a = v * (v + 0.0245786) - 0.000090537;
@@ -621,7 +632,7 @@ Shader "O-Manager/TvAtlasLit"
             color.a = 0.0;
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN)) * (1.0 - 0.75 * saturate(o.Glow));
+            float fog = TvFogOver(_FogStart, _FogEnd, TvDepth(IN), IN.tvRel, _TvNight) * (1.0 - 0.75 * saturate(o.Glow));
             color.rgb = lerp(c, TvHaze(_TvNight, IN.tvRel), fog);
             color.a = TvAlphaOut(TvDepth(IN));
             #endif
