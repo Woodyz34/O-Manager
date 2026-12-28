@@ -490,6 +490,7 @@ public class RunWorld : MonoBehaviour
         if (quality <= (int)RunSettings.Quality.Low) QualitySettings.globalTextureMipmapLimit = Math.Max(1, savedMipLimit);
 
         MakeShade();
+        MakeSky();
         MakeTrees();
         savedAniso = QualitySettings.anisotropicFiltering;
         anisoSaved = true;
@@ -523,6 +524,10 @@ public class RunWorld : MonoBehaviour
     RunShade shade;
     public bool StandingShade => shade != null;
 
+    // Ultra's second, coarser map (2026-12-28)
+    RunShade farShade;
+    const float FarShadeReach = 240f;
+
     void MakeShade()
     {
         if (night || look.shadows == 0)
@@ -533,13 +538,60 @@ public class RunWorld : MonoBehaviour
         else
         {
             shade ??= RunShade.Create(atlasMaterial, townMaterial, sun);
-            shade?.SetUp(look.shadowDistance, look.shadows >= 2 ? 4096 : 2048);
+            shade?.SetUp(look.standingReach, look.shadows >= 2 ? 4096 : 2048, look.fine);
+        }
+        if (shade != null && look.fine)
+        {
+            farShade ??= shade.Further(atlasMaterial, townMaterial);
+            farShade.SetUp(FarShadeReach, 4096);
+        }
+        else
+        {
+            farShade?.Destroy();
+            farShade = null;
         }
         // Unity's own map then holds only the people, and those only close by
-        SunShadowMap(sun, shade == null && look.shadows >= 2 && !plainShadows);
+        SunShadowMap(sun, (shade == null || look.fine) && look.shadows >= 2 && !plainShadows);
         QualitySettings.shadowDistance = ShadowReach;
         if (people != null) people.Throwing = shade != null;
     }
+
+    // ---- The sky (RunSky, 2026-12-28) ----
+    // From Medium up; null: one plain colour
+    RunSky sky;
+
+    void MakeSky()
+    {
+        if (look.sky == 0)
+        {
+            sky?.Destroy();
+            sky = null;
+            RunSky.Undress(viewCamera);
+            return;
+        }
+        sky ??= RunSky.Create(sun.transform.forward, night, ExtraModes.Snow);
+        sky?.SetUp(look.sky >= 3 ? 2048 : 1024, look.sky >= 2);
+    }
+
+    // The runner's camera, or the one that draws the first pictures behind the loading page, with the sky behind the world
+    public void Dress(Camera c)
+    {
+        if (c != null) sky?.Dress(c);
+    }
+
+    // Whether the finished picture is to be worked on (RunFine); and whether it is: then the water is drawn after the picture has
+    // been copied, among the see-through things, or it would not be in time for its own reflections
+    public bool WantsFine => look.fine;
+
+    public bool FineWater
+    {
+        set
+        {
+            if (waterMaterial != null && fineWater != value) waterMaterial.renderQueue = value ? 2600 : TvWorldView.AfterGround;
+            fineWater = value;
+        }
+    }
+    bool fineWater;
 
     RunFoot foot;       // the ground darker close to what stands on it
 
@@ -567,6 +619,12 @@ public class RunWorld : MonoBehaviour
     void DrawShade()
     {
         if (shade == null || trees == null || (Loading && !rebuilding)) return;
+        DrawShade(shade);
+        if (farShade != null) DrawShade(farShade);
+    }
+
+    void DrawShade(RunShade shade)
+    {
         Vector3 at = viewCamera != null ? viewCamera.transform.position : ToScene(playerE, playerN, HillY(playerE, playerN) + 1.7f);
         float reach = shade.Reach * 1.5f + 40f;
         long what = 17;
@@ -621,6 +679,8 @@ public class RunWorld : MonoBehaviour
             // (trees that are not copies throw their shadows Unity's way)
             shade.Destroy();
             shade = null;
+            farShade?.Destroy();
+            farShade = null;
             SunShadowMap(sun, look.shadows >= 2 && !plainShadows);
             QualitySettings.shadowDistance = ShadowReach;
         }
@@ -644,18 +704,18 @@ public class RunWorld : MonoBehaviour
         // The finest trees only right round the runner; shadows only as far as they are drawn (RunTrees)
         // 2026-11-26: the finest trees to 20 m on Ultra, 15 m on High (Anders: Ultra need not have full detail at 20 m) (on Low and Medium the trees are one level
         // out to the near distance anyway); the trees' shadows only to 50 m (70 on Ultra)
-        trees.shadowReach = Mathf.Min(look.shadowDistance + 4f, quality >= (int)RunSettings.Quality.Ultra ? 70f : 50f);
+        trees.shadowReach = Mathf.Min(look.shadowDistance + 4f, quality >= (int)RunSettings.Quality.High ? 70f : 50f);
         // The changes between the levels are gradual over a stretch: longest on Ultra (2026-11-26, Anders: start
         // a little earlier and take a longer stretch)
-        trees.fullBand = quality >= (int)RunSettings.Quality.Ultra ? 14f : 10f;
-        trees.nearBand = quality >= (int)RunSettings.Quality.Ultra ? 35f : quality >= (int)RunSettings.Quality.High ? 25f : quality >= 1 ? 15f : 10f;
-        trees.fullReach = quality >= (int)RunSettings.Quality.Ultra ? 24f : quality >= (int)RunSettings.Quality.High ? 18f
+        trees.fullBand = quality >= (int)RunSettings.Quality.High ? 14f : 10f;
+        trees.nearBand = quality >= (int)RunSettings.Quality.High ? 35f : quality >= 1 ? 15f : 10f;
+        trees.fullReach = quality >= (int)RunSettings.Quality.High ? look.fullTrees
             : Mathf.Min(look.near, look.shadows > 0 ? trees.shadowReach : look.near);
         // The plainer trees out to 70 m on High, 100 on Ultra (2026-12-23: were 96 and 130; pictures of both compared, no
         // difference to be seen since each tree is the same one at every level), the plainest where a tree is some
         // hundred dots high
-        trees.nearReach = Mathf.Min(look.near, quality >= (int)RunSettings.Quality.Ultra ? 100f : 70f);
-        trees.distantReach = quality >= (int)RunSettings.Quality.Ultra ? 180f : quality >= (int)RunSettings.Quality.High ? 130f : 110f;
+        trees.nearReach = Mathf.Min(look.near, quality >= (int)RunSettings.Quality.High ? look.plainerTrees : 70f);
+        trees.distantReach = quality >= (int)RunSettings.Quality.High ? look.plainestTrees : 110f;
         // On Low the full trees reach 20 m past the near distance, so the change to the plain far shapes (which lack
         // the side sprays and thin branches) comes where the fog has begun, not right in front of the runner
         // (2026-11-26, Anders: on Low some branches were half see-through at first and then came)
@@ -705,6 +765,7 @@ public class RunWorld : MonoBehaviour
         }
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
         MakeShade();
+        MakeSky();
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
         SlantedTextures();
         if (people != null) people.Init(look.shadows > 0, ExtraModes.Snow);
@@ -760,7 +821,7 @@ public class RunWorld : MonoBehaviour
     LightShadows SunShadows => night || look.shadows == 0 ? LightShadows.None : look.shadows == 1 ? LightShadows.Hard : LightShadows.Soft;
     // The headlamps' shadows reach a little further than the sun's on Medium (the lamp lights 40-60 m)
     // (with RunShade Unity's own shadows are only the people's)
-    float ShadowReach => night && look.shadows > 0 ? Mathf.Max(look.shadowDistance, 50f) : shade != null ? Mathf.Min(look.shadowDistance, PeopleShadows) : look.shadowDistance;
+    float ShadowReach => night && look.shadows > 0 ? Mathf.Max(look.shadowDistance, 50f) : shade != null ? Mathf.Min(look.shadowDistance, look.fine ? 55f : PeopleShadows) : look.shadowDistance;
     const float PeopleShadows = 30f;
     // One shadow map for the whole shadow distance, read straight by the shaders (TvShadow.cginc, 2026-12-22): 4 cm a dot
     // out to 60 m on High, where the two cascades had 5 cm close by and 14 cm further out. Every tree is drawn once
@@ -949,8 +1010,13 @@ public class RunWorld : MonoBehaviour
         }
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
         Shader.SetGlobalVector(ThinId, Vector4.zero);
+        farShade?.Destroy();
+        farShade = null;
         shade?.Destroy();
         shade = null;
+        RunSky.Undress(viewCamera);
+        sky?.Destroy();
+        sky = null;
         foot?.Destroy();
         foot = null;
         probe?.Dispose();
@@ -1505,6 +1571,8 @@ public class RunWorld : MonoBehaviour
         DrawCover();
         DrawThings();
         DrawShade();
+        sky?.Step();
+        Dress(viewCamera);
         DrawFoot();
         Fades();
         long t3 = perf.ElapsedTicks;

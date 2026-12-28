@@ -166,6 +166,12 @@ public static class RunSettings
         public float reliefFar;       // metres: bark and stone relief this far out (0 = none)
         public AnisotropicFiltering aniso;   // sharp textures on slanted ground and trunks
         public int anisoMost;         // how many looks a slanted texture gets at most (forced on every texture with ForceEnable)
+        // 2026-12-28, Anders: larger steps between the levels, Low and Medium as light as before, and Ultra for computers with a
+        // really good graphics card
+        public float standingReach;   // metres: how far the shadows of what stands still are seen (RunShade); past it the far map on Ultra
+        public int sky;               // 0 = one plain colour, 1 = sun and clouds that stand still, 2 = they drift, 3 = and finer (RunSky)
+        public bool fine;             // sunbeams, true reflections, soft edges to shadows, shadows out to 240 m, glow (RunFine, RunShade)
+        public float fullTrees, plainerTrees, plainestTrees;     // metres: how far the finest, the plainer and the next plainest trees go (High, Ultra)
     }
 
     // The graphics level with the player's own view distance
@@ -192,12 +198,16 @@ public static class RunSettings
             // undergrowth round the runner
             case Quality.Low:
                 return new Look { view = 90f, near = 30f, detail = 24f, undergrowth = 0.18f, shadows = 0, shadowDistance = 0f, msaa = 1, reliefFar = 0f, aniso = AnisotropicFiltering.Disable, anisoMost = 1 };
+            // High (2026-12-28): what Ultra was until now, with the new sky. Ultra: everything there is
             case Quality.High:
-                return new Look { view = 330f, near = 96f, detail = 56f, undergrowth = 0.6f, shadows = 2, shadowDistance = 60f, msaa = 4, reliefFar = 30f, aniso = AnisotropicFiltering.ForceEnable, anisoMost = 4 };
+                return new Look { view = 360f, near = 130f, detail = 50f, undergrowth = 0.76f, shadows = 2, shadowDistance = 80f, msaa = 4, reliefFar = 50f, aniso = AnisotropicFiltering.ForceEnable, anisoMost = 4,
+                    standingReach = 80f, sky = 2, fullTrees = 24f, plainerTrees = 100f, plainestTrees = 180f };
             case Quality.Ultra:
-                return new Look { view = 360f, near = 130f, detail = 50f, undergrowth = 1f, shadows = 3, shadowDistance = 80f, msaa = 4, reliefFar = 50f, aniso = AnisotropicFiltering.ForceEnable, anisoMost = 4 };
+                return new Look { view = 450f, near = 170f, detail = 70f, undergrowth = 1f, shadows = 3, shadowDistance = 80f, msaa = 4, reliefFar = 80f, aniso = AnisotropicFiltering.ForceEnable, anisoMost = 16,
+                    standingReach = 46f, sky = 3, fine = true, fullTrees = 34f, plainerTrees = 140f, plainestTrees = 240f };
             default:
-                return new Look { view = 230f, near = 60f, detail = 36f, undergrowth = 0.3f, shadows = 1, shadowDistance = 32f, msaa = 2, reliefFar = 15f, aniso = AnisotropicFiltering.Enable, anisoMost = 4 };
+                return new Look { view = 230f, near = 60f, detail = 36f, undergrowth = 0.3f, shadows = 1, shadowDistance = 32f, msaa = 2, reliefFar = 15f, aniso = AnisotropicFiltering.Enable, anisoMost = 4,
+                    standingReach = 32f, sky = 1 };
         }
     }
 
@@ -233,9 +243,9 @@ public static class RunSettings
         Transform left = card.transform;
         System.Action showView = null;
         SliderRow(left, "Graphics", 0f, 3f, (int)Level, v => QualityName((Quality)Mathf.RoundToInt(v)), v => { Level = (Quality)Mathf.RoundToInt(v); showView?.Invoke(); changed?.Invoke(); },
-            "Low: no shadows, plainer plants, flat bark. For weak computers. Medium: hard shadows, relief on bark and stones close by. "
-            + "High: soft shadows and sharp bark pictures twice the size. "
-            + "Ultra: for strong computers: the most detailed trees and plants, the sharpest shadows and relief furthest out. "
+            "Low: no shadows, plainer plants, flat bark. For weak computers. Medium: hard shadows, a sky with clouds, relief on bark and stones close by. "
+            + "High: for good laptops: soft shadows further out, dense undergrowth, drifting clouds, sharp bark. "
+            + "Ultra: for computers with a strong graphics card: sunbeams through the trees, true reflections in water, shadows to 240 m that soften as in real life. "
             + "The green areas hide just as much on every level.");
         showView = SliderRow(left, "View distance", ViewMin / ViewStep, ViewMax / ViewStep, ViewDistance / ViewStep, v => Mathf.RoundToInt(v * ViewStep) + " m", v => { ViewDistance = v * ViewStep; changed?.Invoke(); },
             "How far you see before the haze. A longer view takes more of the computer: shorten it first if the game lags.",

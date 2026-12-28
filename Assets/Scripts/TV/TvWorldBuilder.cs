@@ -4271,7 +4271,7 @@ public partial class TvWorldBuilder
 
     // Plants on a square metre at each quality: round a TV control, and in a run-yourself piece before the player's own
     // share (undergrowthShare). A patch is about a metre across
-    static readonly float[] UndergrowthTv = { 2.2f, 2.2f, 2.4f, 2.8f }, UndergrowthRun = { 8.6f, 5.9f, 3.7f, 2.8f };
+    static readonly float[] UndergrowthTv = { 2.2f, 2.2f, 2.4f, 2.8f }, UndergrowthRun = { 8.6f, 5.9f, 3.7f, 3.5f };
 
     // Something grows on every metre, low here and high there (2026-12-23, Anders: no bare spots): a plant in each square of
     // a fine grid, a little out of step, instead of plants thrown out by chance. The slider makes it higher everywhere, still uneven.

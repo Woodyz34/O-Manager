@@ -946,7 +946,7 @@ public partial class TvWorldBuilder
     static readonly Dictionary<int, TvShape[]> closeCache = new Dictionary<int, TvShape[]>();
 
     // How far from the runner the 3D plants reach on each quality: the full ones, and the plainer ones after them; from there on the cards
-    public static readonly float[] TuftFull = { 0f, 4f, 5.5f, 9f }, TuftLight = { 7f, 9f, 13f, 20f };
+    public static readonly float[] TuftFull = { 0f, 4f, 7f, 13f }, TuftLight = { 7f, 9f, 17f, 30f };
     public const float TuftBand = 2.5f;     // ... and over how many metres one turns into the next
 
     // A plant's number in TuftShapes, or -1 (then it is made into the mesh as before)
