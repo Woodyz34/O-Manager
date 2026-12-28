@@ -269,6 +269,21 @@ public class WallLines
         return kept;
     }
 
+    // The course setter's own bridges (from x, y to z, w): a wall under one is no wall there (ForbiddenAreas.OpenBridges)
+    List<Vector4> bridges = new List<Vector4>();
+    public void SetBridges(List<Vector4> lines) => bridges = lines;
+
+    bool UnderBridge(Vector2 at)
+    {
+        foreach (Vector4 b in bridges)
+        {
+            Vector2 a = new Vector2(b.x, b.y), ab = new Vector2(b.z, b.w) - a;
+            Vector2 q = a + ab * Mathf.Clamp01(Vector2.Dot(at - a, ab) / Mathf.Max(1e-9f, ab.sqrMagnitude));
+            if ((at - q).sqrMagnitude < 1f) return true;
+        }
+        return false;
+    }
+
     // Whether the straight line from a to b crosses a wall
     public bool Crosses(Vector2 a, Vector2 b)
     {
@@ -284,7 +299,7 @@ public class WallLines
                 for (int i = from[y * cols + x], end = from[y * cols + x + 1]; i < end; i++)
                 {
                     Vector4 w = walls[i];
-                    if (Cross(a, b, new Vector2(w.x, w.y), new Vector2(w.z, w.w), out _)) return true;
+                    if (Cross(a, b, new Vector2(w.x, w.y), new Vector2(w.z, w.w), out Vector2 at) && !UnderBridge(at)) return true;
                 }
             if (x == ex && y == ey) return false;
             if (tx > 1f && ty > 1f) return false;
@@ -310,7 +325,7 @@ public class WallLines
                     Vector2 a = new Vector2(w.x, w.y), ab = new Vector2(w.z, w.w) - a;
                     Vector2 q = a + ab * Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-9f, ab.sqrMagnitude));
                     float d = (p - q).sqrMagnitude;
-                    if (d >= best) continue;
+                    if (d >= best || UnderBridge(q)) continue;
                     best = d;
                     at = q;
                     any = true;

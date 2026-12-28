@@ -160,7 +160,7 @@ public partial class TvWorldBuilder
                 if (x < -R || z < -R || x >= R || z >= R) continue;
                 byte cell = CellAt(x, z);
                 int kind = Base(cell);
-                if ((kind != WorldCell.Open && kind != WorldCell.OpenTrees) || (cell & WorldCell.Marsh) != 0 || ClearAt(x, z) < 1.2f) continue;
+                if ((kind != WorldCell.Open && kind != WorldCell.OpenTrees) || (cell & WorldCell.Marsh) != 0 || ClearAt(x, z) < 1.2f || OnCourseBridge(x, z)) continue;
                 if (input.suburbs != null && input.suburbs.Has(input.centerE + x, input.centerN + z)) continue;
                 float size = Dice(mx, mz, 74f);
                 place(x, z, 0.5f + 0.95f * size * size, Dice(mx, mz, 75f) * 6.283f, 0.8f + 0.2f * Dice(mx, mz, 76f));

@@ -215,6 +215,36 @@ public class GridSteps
         blocked[ty * cols + tx] &= (byte)~(1 << Direction(-dx, -dy));
     }
 
+    // ---- The course setter's own bridges (2026-12-28) ----
+    // A bridge drawn over a fence, a wall or a shore opened its cells, but the steps between them still crossed the wall, so
+    // on a sprint map nobody got over. The steps belong to the map and are kept between races: what a course opens is
+    // remembered and closed again before the next course is read (CloseCourse).
+    readonly Dictionary<int, byte> beforeCourse = new Dictionary<int, byte>();
+    readonly Dictionary<int, ulong> masksBeforeCourse = new Dictionary<int, ulong>();
+
+    public void CloseCourse()
+    {
+        foreach (var c in beforeCourse) blocked[c.Key] = c.Value;
+        foreach (var c in masksBeforeCourse) pieceMask[c.Key] = c.Value;
+        beforeCourse.Clear();
+        masksBeforeCourse.Clear();
+    }
+
+    // Opens the step between two cells beside each other for the course's bridge
+    public void OpenForCourse(int x, int y, int tx, int ty)
+    {
+        if (x < 0 || y < 0 || x >= cols || y >= rows || tx < 0 || ty < 0 || tx >= cols || ty >= rows || !Blocked(x, y, tx - x, ty - y)) return;
+        foreach (int c in new[] { y * cols + x, ty * cols + tx })
+        {
+            if (!beforeCourse.ContainsKey(c)) beforeCourse[c] = blocked[c];
+            // The wall that cut the cell into pieces is no wall on the bridge: the whole cell is the bridge's
+            if (pieceMask == null || !pieceMask.TryGetValue(c, out ulong mask)) continue;
+            masksBeforeCourse[c] = mask;
+            pieceMask.Remove(c);
+        }
+        Open(x, y, tx - x, ty - y);
+    }
+
     // Blocks the step from (x, y) by (dx, dy) both ways: the edge of a covered passage (Tunnels.LevelEdge)
     public void Block(int x, int y, int dx, int dy)
     {

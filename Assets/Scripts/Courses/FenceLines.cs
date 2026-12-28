@@ -90,6 +90,19 @@ public static class FenceLines
             }
         }
 
+        // On a bridge the course setter drew (e0, n0, e1, n1, ... in the map's metres): the way over the fence is there
+        public bool OnBridge(List<float[]> bridges, Vector2 p, float reach)
+        {
+            foreach (float[] b in bridges)
+                for (int i = 0; i + 3 < b.Length; i += 2)
+                {
+                    var a = new Vector2((float)(b[i] - originE), (float)(b[i + 1] - originN));
+                    var c = new Vector2((float)(b[i + 2] - originE), (float)(b[i + 3] - originN));
+                    if (Vector2.Distance(p, Nearest(p, a, c)) <= reach) return true;
+                }
+            return false;
+        }
+
         // A gate, a crossing point, a tunnel, a bridge, a path through the fence or the open end of a fence near p
         public bool NearOpening(Vector2 p)
         {
@@ -188,7 +201,7 @@ public static class FenceLines
     // tunnel drawn as lines, and the free end of a fence (the gap beside it)
     const float PointReach = 20f;
     const float PathReach = 12f;
-    const float BridgeReach = 12f;
+    public const float BridgeReach = 12f;
     const float EndReach = 6f;
     const float Touching = 1.5f;   // a fence end this close to another blocking line is joined to it (no gap)
 

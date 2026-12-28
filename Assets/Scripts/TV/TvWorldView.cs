@@ -523,6 +523,8 @@ public class TvWorldView : MonoBehaviour
         var input = new TvWorldInput
         {
             town = data.town,
+            // The bridges of the course being run, when this is its map
+            courseBridges = CourseLoader.LoadedMap == map && CourseLoader.Loaded != null ? TvCourseBridges.Make(data.layer, data.town, ForbiddenAreas.BridgeLines(CourseLoader.Loaded.forbidden)) : null,
             passable = map != null && map.IsSprint ? RunGround.Passable(map) : null,
             layer = data.layer,
             heights = data.heights,

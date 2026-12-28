@@ -53,7 +53,7 @@ public partial class TvWorldBuilder
         // Under a bridge's deck the ground is drawn low (Ground): the deck's own height must not lift the water over
         // the deck (2026-11-23: blue patches on the Tranås bridge)
         var low = new float[N * N];
-        for (int k = 0; k < low.Length; k++) low[k] = UnderBridgeDeck(k % N - R, k / N - R) && !OnTunnelWay(k % N - R, k / N - R) && !RoadOverDeck(k % N - R, k / N - R) ? F[k] - 1.6f : F[k];
+        for (int k = 0; k < low.Length; k++) low[k] = ByCourseBridge(k) ? CourseLand(k) : UnderBridgeDeck(k % N - R, k / N - R) && !OnTunnelWay(k % N - R, k / N - R) && !RoadOverDeck(k % N - R, k / N - R) ? F[k] - 1.6f : F[k];
         // (where the water goes on under the deck it is as deep and dark as beside it: DeckBed)
         if (lakeLevel != null)
             for (int k = 0; k < low.Length; k++)
@@ -178,6 +178,7 @@ public partial class TvWorldBuilder
     // Where a stream's water is (no plants grow there)
     bool InStream(float x, float z)
     {
+        if (OnCourseBridge(x, z)) return true;
         if (streams.Count == 0) return false;
         int i = (int)Math.Floor(x) + R, j = (int)Math.Floor(z) + R;
         if (i < 0 || j < 0 || i >= N - 1 || j >= N - 1) return false;
@@ -194,6 +195,8 @@ public partial class TvWorldBuilder
         else h = H(x, z);
         if (input.town != null || HasBridges())
         {
+            float land = CourseLandAt(x, z, h);
+            if (land < h - 0.01f) return land;
             if (UnderBridgeDeck(x, z) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) h -= 1.6f;
             else if (BridgeWater(x, z)) h -= 0.7f;
         }

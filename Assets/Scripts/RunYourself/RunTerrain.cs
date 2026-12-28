@@ -142,11 +142,19 @@ public class RunTerrain
             }
             forestTunnels = true;
         }
+        // The course's bridges: the way along each as drawn (out to the shore), and what is built there as wide as its deck
+        List<float[]> courseBridges = ForbiddenAreas.BridgeLines(forbidden);
+        foreach (float[] way in TvCourseBridges.Ways(layer, town != null, courseBridges)) all.Add((CourseBridgeKind, way));
+        foreach (TvBridges.Span span in TvCourseBridges.Make(layer, town, courseBridges))
+        {
+            all.Add((CourseBridgeKind, span.xy));
+            wayHalf[span.xy] = span.width / 2f + 0.2f;
+        }
         if (forbidden != null)
         {
             foreach (ForbiddenArea area in forbidden)
             {
-                if (area == null || !area.IsValid) continue;
+                if (area == null || !area.IsValid || area.bridge) continue;
                 var xy = new float[area.corners.Count * 2 + (area.line ? 0 : 2)];
                 for (int k = 0; k < area.corners.Count; k++)
                 {
@@ -155,7 +163,7 @@ public class RunTerrain
                 }
                 if (area.line)
                 {
-                    all.Add((area.bridge ? CourseBridgeKind : CourseLineKind, xy));
+                    all.Add((CourseLineKind, xy));
                     continue;
                 }
                 // An area: its border is a line nobody crosses, and inside it is closed

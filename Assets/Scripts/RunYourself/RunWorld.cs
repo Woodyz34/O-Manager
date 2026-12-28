@@ -185,6 +185,7 @@ public class RunWorld : MonoBehaviour
         world.passable = passable;
         world.course = course;
         world.terrain = terrain;
+        world.courseBridges = course != null ? TvCourseBridges.Make(data.layer, data.town, ForbiddenAreas.BridgeLines(course.forbidden)) : null;
         // Whole metres, so every computer cuts the map the same way
         world.anchorE = Math.Floor(start.e);
         world.anchorN = Math.Floor(start.n);
@@ -218,11 +219,17 @@ public class RunWorld : MonoBehaviour
         public bool post, red;
     }
 
+    // The bridges the course setter drew (TvCourseBridges)
+    List<TvBridges.Span> courseBridges;
+
     readonly Dictionary<long, List<TapeBit>> tapeBits = new Dictionary<long, List<TapeBit>>();
 
     void AddTapeBit(TapeBit bit)
     {
         double e = bit.post ? bit.e0 : (bit.e0 + bit.e1) / 2.0, n = bit.post ? bit.n0 : (bit.n0 + bit.n1) / 2.0;
+        // No tape across a bridge of the course: the way over it is open
+        if (courseBridges != null)
+            foreach (TvBridges.Span b in courseBridges) if (TvBridges.OnLine(b.xy, (float)e, (float)n, b.width / 2f + 0.3f)) return;
         long key = Key((int)Math.Floor((e - anchorE) / PieceSize), (int)Math.Floor((n - anchorN) / PieceSize));
         if (!tapeBits.TryGetValue(key, out List<TapeBit> list)) tapeBits[key] = list = new List<TapeBit>();
         list.Add(bit);
@@ -2091,6 +2098,7 @@ public class RunWorld : MonoBehaviour
             baseHeight = baseHeight,
             seed = 1,
             town = data.town,
+            courseBridges = courseBridges,
             suburbs = data.suburbs,
             passable = passable,
             // The houses in full detail only on the High and Ultra 3D qualities; the others draw the leaner ones close by too
