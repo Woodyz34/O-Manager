@@ -35,7 +35,7 @@ Shader "O-Manager/TvAtlasLit"
         Cull Off
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow alphatest:_Cutoff noambient novertexlights nofog nolightmap fullforwardshadows
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal keepalpha addshadow alphatest:_Cutoff noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.0
         // The run-yourself world draws its trees as many copies of a few (RunTrees, Graphics.RenderMeshInstanced)
         #pragma multi_compile_instancing
@@ -618,10 +618,12 @@ Shader "O-Manager/TvAtlasLit"
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, TvDepth(IN)));
+            color.a = 0.0;
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
             float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN)) * (1.0 - 0.75 * saturate(o.Glow));
-            color.rgb = lerp(c, TvFogNow(_TvNight), fog);
+            color.rgb = lerp(c, TvHaze(_TvNight, IN.tvRel), fog);
+            color.a = TvAlphaOut(TvDepth(IN));
             #endif
         }
         ENDCG

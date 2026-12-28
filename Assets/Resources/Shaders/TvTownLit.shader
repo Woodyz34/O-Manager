@@ -41,7 +41,7 @@ Shader "O-Manager/TvTownLit"
         Cull Back
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow noambient novertexlights nofog nolightmap fullforwardshadows
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal keepalpha addshadow noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.5
 
         #define TV_SUN half3(1.75, 1.54, 1.18)
@@ -51,6 +51,7 @@ Shader "O-Manager/TvTownLit"
         #include "TvNight.cginc"
         #include "TvNoise.cginc"
         #include "TvShadow.cginc"
+        #include "TvSky.cginc"
 
         sampler2D _MainTex;
         sampler2D _Signs;
@@ -154,6 +155,13 @@ Shader "O-Manager/TvTownLit"
         float3 TvMirror (float3 r, float seed)
         {
             float3 sky = lerp(TV_FOG * 1.05, float3(0.24, 0.40, 0.66), saturate(r.y * 1.5));
+            // (the drawn sky with its clouds where there is one)
+            UNITY_BRANCH
+            if (_TvSkySun.w > 0.5)
+            {
+                half through;
+                sky = TvUntone(TvSkyIn(r, _TvNight, through));
+            }
             float a = r.x * 5.0 + r.z * 7.0 + seed;
             float line_ = 0.20 + 0.16 * TvHash(float3(floor(a), 3.0, seed)) ;
             float3 town = lerp(float3(0.10, 0.095, 0.085), float3(0.20, 0.17, 0.14), TvHash(float3(floor(a), 9.0, seed)));
@@ -843,10 +851,12 @@ Shader "O-Manager/TvTownLit"
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, TvDepth(IN)));
+            color.a = 0.0;
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
             float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN)) * (1.0 - 0.75 * saturate(o.Glow));
-            color.rgb = lerp(c, TvFogNow(_TvNight), fog);
+            color.rgb = lerp(c, TvHaze(_TvNight, IN.tvRel), fog);
+            color.a = TvAlphaOut(TvDepth(IN));
             #endif
         }
         ENDCG

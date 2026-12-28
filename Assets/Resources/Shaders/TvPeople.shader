@@ -23,7 +23,7 @@ Shader "O-Manager/TvPeople"
         Cull Off
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow noambient novertexlights nofog nolightmap fullforwardshadows
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal keepalpha addshadow noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.0
         #pragma multi_compile_instancing
 
@@ -188,8 +188,10 @@ Shader "O-Manager/TvPeople"
             float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN));
             #ifdef UNITY_PASS_FORWARDADD
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - fog);
+            color.a = 0.0;
             #else
-            color.rgb = lerp(TvTone(max(color.rgb, 0.0)), TvFogNow(TvNightNow(0.0)), fog);
+            color.rgb = lerp(TvTone(max(color.rgb, 0.0)), TvHaze(TvNightNow(0.0), IN.tvRel), fog);
+            color.a = TvAlphaOut(TvDepth(IN));
             #endif
         }
         ENDCG

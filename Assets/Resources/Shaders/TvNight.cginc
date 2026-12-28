@@ -66,6 +66,35 @@ half3 TvFogNow(half night)
     return lerp(TV_FOG, TV_NIGHT_FOG, night);
 }
 
+// The run-yourself world's drawn sky (RunSky.cs, TvSky.cginc, 2026-12-28). xyz: towards the sun, w: 1 when there is one;
+// all 0 on Low and at the TV controls, where the sky is one plain colour as before
+float4 _TvSkySun;
+// 1 while a picture is drawn that Ultra goes on working on (RunFine, TvFine.shader): the metres to what is seen are then
+// left in the picture's alpha
+float _TvFine;
+
+// The fog's colour the way one looks (way: from the eyes, any length): warmer and lighter towards the sun, a little bluer away
+// from it. The foot of the sky has the same colour, so the end of the world never shows as a line
+half3 TvHaze(half night, float3 way)
+{
+    half3 fog = TvFogNow(night);
+    UNITY_BRANCH
+    if (_TvSkySun.w > 0.5)
+    {
+        half s = dot(way, _TvSkySun.xyz) * rsqrt(max(dot(way, way), 1e-8)) * 0.5 + 0.5;
+        s *= s;
+        s *= s;
+        fog *= lerp(half3(1.0, 1.0, 1.0), lerp(half3(0.90, 0.95, 1.02), half3(1.46, 1.23, 1.08), s), 1.0 - night);
+    }
+    return fog;
+}
+
+// What a solid thing leaves in the picture's alpha
+float TvAlphaOut(float depth)
+{
+    return _TvFine > 0.5 ? max(depth, 0.01) : 1.0;
+}
+
 // A street lamp's glass (TvCityShapes "Glow" #fff0b8, give or take the few per cent a side is shaded): read from the
 // corner's own colour as written (sRGB), before any picture or grain
 bool TvIsLampGlass(half3 raw)

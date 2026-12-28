@@ -22,6 +22,10 @@ public class RunSmooth : MonoBehaviour
     Camera screen;          // draws the finished picture on the screen, before the hand and its map
     RunWorld world;
     RenderTexture picture;
+    // Ultra's own work on the finished picture (2026-12-28); null on the other levels: the picture is then only there when it
+    // is smaller than the screen
+    RunFine fine;
+    bool noFine;            // (this computer can't)
     int step;
     // How long all has to be well before a sharper step is tried; twice as long each time that turned out too much
     float patience = 8f, calm, sinceUp = 1000f;
@@ -50,6 +54,19 @@ public class RunSmooth : MonoBehaviour
         bool whole = eyes.rect.width > 0.999f && eyes.rect.height > 0.999f;
         if (!RunSettings.KeepSmooth) step = 0;
         else if (whole && eyes.enabled) Judge();
+        bool wanted = whole && eyes.enabled && world.WantsFine && !noFine;
+        if (wanted != (fine != null))
+        {
+            Drop();
+            fine?.Destroy();
+            fine = wanted ? RunFine.Create() : null;
+            if (wanted && fine == null)
+            {
+                noFine = true;
+                Debug.Log("RunSmooth: Ultra without sunbeams and reflections on this computer");
+            }
+        }
+        world.FineWater = fine != null;
         Apply(whole && eyes.enabled ? Steps[step] : 1f);
         world.PlainShadows = step >= 1 && !world.StandingShade;
     }
@@ -114,7 +131,7 @@ public class RunSmooth : MonoBehaviour
 
     void Apply(float scale)
     {
-        if (scale > 0.999f)
+        if (scale > 0.999f && fine == null)
         {
             if (picture != null) Drop();
             State = world.PlainShadows ? "100 %, smaller shadow map" : "100 %";
@@ -125,12 +142,20 @@ public class RunSmooth : MonoBehaviour
         if (picture == null || picture.width != wide || picture.height != high)
         {
             Drop();
-            picture = new RenderTexture(wide, high, 24, RenderTextureFormat.Default)
+            if (fine != null)
             {
-                name = "Run picture", antiAliasing = eyes.allowMSAA ? Mathf.Max(1, QualitySettings.antiAliasing) : 1,
-                filterMode = FilterMode.Bilinear, useMipMap = false
-            };
-            picture.Create();
+                picture = fine.Picture(wide, high, world.Msaa);
+                fine.Start(eyes, picture);
+            }
+            else
+            {
+                picture = new RenderTexture(wide, high, 24, RenderTextureFormat.Default)
+                {
+                    name = "Run picture", antiAliasing = eyes.allowMSAA ? Mathf.Max(1, QualitySettings.antiAliasing) : 1,
+                    filterMode = FilterMode.Bilinear, useMipMap = false
+                };
+                picture.Create();
+            }
             eyes.targetTexture = picture;
             State = Mathf.RoundToInt(scale * 100f) + " %";
         }
@@ -147,13 +172,26 @@ public class RunSmooth : MonoBehaviour
             screen.gameObject.AddComponent<RunScreen>();
         }
         screen.depth = eyes.depth + 0.5f;      // after the runner's eyes, before the hand's camera (RunMap)
-        screen.GetComponent<RunScreen>().picture = picture;
+        RunScreen show = screen.GetComponent<RunScreen>();
+        show.picture = picture;
+        show.fine = fine;
         screen.enabled = true;
+    }
+
+    void OnPreRender()
+    {
+        if (fine != null && picture != null) fine.DrawingBegins();
+    }
+
+    void OnPostRender()
+    {
+        fine?.DrawingEnds();
     }
 
     void Drop()
     {
         if (eyes != null) eyes.targetTexture = null;
+        fine?.Stop();
         if (picture == null) return;
         picture.Release();
         Destroy(picture);
@@ -163,6 +201,9 @@ public class RunSmooth : MonoBehaviour
     void OnDisable()
     {
         Drop();
+        fine?.Destroy();
+        fine = null;
+        if (world != null) world.FineWater = false;
         if (screen != null) screen.enabled = false;
     }
 
@@ -177,9 +218,11 @@ public class RunSmooth : MonoBehaviour
 public class RunScreen : MonoBehaviour
 {
     [NonSerialized] public RenderTexture picture;
+    [NonSerialized] public RunFine fine;
 
     void OnRenderImage(RenderTexture source, RenderTexture target)
     {
-        Graphics.Blit(picture != null ? picture : source, target);
+        if (fine != null && picture != null) fine.Finish(picture, target, ExtraModes.Night);
+        else Graphics.Blit(picture != null ? picture : source, target);
     }
 }
