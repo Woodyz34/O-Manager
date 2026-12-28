@@ -95,10 +95,10 @@ public class ModesPopup : MonoBehaviour
 
         // ---- The game mode: exactly one ----
         AddHeading("Game mode");
-        AddTile("Normal", "Everyone races to finish first.", baseMode == ExtraMode.None, () =>
+        HoverTip.Add(AddTile("Normal", "Everyone races to finish first.", baseMode == ExtraMode.None, () =>
         {
             if (!readOnly) modes &= ~bases;
-        });
+        }), "Pick a runner, draw your route on every leg and watch the race on the map. The first one in wins.");
         foreach (ExtraMode mode in ExtraModes.All)
         {
             if ((offered & mode) == 0 || (mode & ExtraModes.AddOns) != 0) continue;
@@ -143,7 +143,7 @@ public class ModesPopup : MonoBehaviour
             {
                 string why = ExtraModes.Title(modes & ExtraModes.Alone) + " is played without extras";
                 if (!readOnly) modes &= ~mode;
-                AddTile(ExtraModes.Title(mode), ExtraModes.Description(mode), false, () => UIToast.Show(why, 3f, CourseUI.Ink), true);
+                HoverTip.Add(AddTile(ExtraModes.Title(mode), ExtraModes.Short(mode), false, () => UIToast.Show(why, 3f, CourseUI.Ink), true), ExtraModes.Description(mode));
                 continue;
             }
             AddModeTile(mode, players, () => modes ^= mode);
@@ -153,7 +153,7 @@ public class ModesPopup : MonoBehaviour
     // A tile for one mode: greyed out when it can not be played here (sprint, relay, too few players)
     void AddModeTile(ExtraMode mode, int players, Action toggle)
     {
-        string description = ExtraModes.Description(mode);
+        string description = ExtraModes.Short(mode);   // (the whole of it on hover, 2026-12-28)
         string notHere = ExtraModes.NotOn(mode, CourseLibrary.Current);
         // The imposter modes need at least 3 players in the lobby (a host alone in single player never sees them)
         if (notHere == null && !readOnly && (offered & ExtraModes.ImposterKinds) == ExtraModes.ImposterKinds)
@@ -161,13 +161,15 @@ public class ModesPopup : MonoBehaviour
         if (notHere != null)
         {
             if (!readOnly) modes &= ~mode;
-            AddTile(ExtraModes.Title(mode), description, false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true);
+            HoverTip.Add(AddTile(ExtraModes.Title(mode), description, false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true),
+                ExtraModes.Description(mode) + "\n" + notHere + ".");
             return;
         }
         Image tile = AddTile(ExtraModes.Title(mode), description, (modes & mode) != 0, () =>
         {
             if (!readOnly) toggle();
         });
+        HoverTip.Add(tile, ExtraModes.Description(mode));
         if (mode == ExtraMode.SecretTask && (modes & mode) != 0)
         {
             // "Tasks" button: the host edits the list, the guests only look at it
@@ -190,10 +192,11 @@ public class ModesPopup : MonoBehaviour
         if (notHere != null)
         {
             if (!readOnly) modes &= ~ExtraModes.RunModes;
-            AddTile(ExtraModes.Title(ExtraMode.RunYourself), ExtraModes.Description(ExtraMode.RunYourself), false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true);
+            HoverTip.Add(AddTile(ExtraModes.Title(ExtraMode.RunYourself), ExtraModes.Short(ExtraMode.RunYourself), false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true),
+                ExtraModes.Description(ExtraMode.RunYourself) + "\n" + notHere + ".");
             return;
         }
-        string description = on ? RunChoicesText() : "Be the runner: run the course yourself in 3D with the map in your hand.";
+        string description = on ? RunChoicesText() : ExtraModes.Short(ExtraMode.RunYourself);
         Image tile = AddTile(ExtraModes.Title(ExtraMode.RunYourself), description, on, () =>
         {
             if (readOnly)
@@ -210,6 +213,7 @@ public class ModesPopup : MonoBehaviour
             modes = (modes & ~bases & ~ExtraModes.AddOns) | ExtraMode.RunYourself | (massOffered ? ExtraMode.RunMass : ExtraMode.None);
             OpenRunOptions();
         });
+        HoverTip.Add(tile, ExtraModes.Description((modes & ExtraMode.RunMass) != 0 ? ExtraMode.RunMass : ExtraMode.RunYourself));
         if (!on) return;
         Button options = CourseUI.Button("Options", tile.transform, readOnly ? "See options" : "Options", CourseUI.ButtonKind.Light, OpenRunOptions, 22);
         CourseUI.Place(options.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-20f, 0), new Vector2(170, 56));
@@ -375,7 +379,7 @@ public class ModesPopup : MonoBehaviour
         text.richText = true;
         text.raycastTarget = false;
         string muted = disabled ? "<color=#3F443F88>" : on ? "<color=#FFFFFFCC>" : "<color=#5B7563>";
-        text.text = "<b>" + name + "</b>\n<size=20>" + muted + description + "</color></size>";
+        text.text = "<b>" + name + "</b>\n<size=69%>" + muted + description + "</color></size>";
         return tile;
     }
 

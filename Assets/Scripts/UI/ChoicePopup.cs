@@ -72,7 +72,7 @@ public class ChoicePopup : MonoBehaviour
             text.alignment = TextAlignmentOptions.MidlineLeft;
             text.richText = true;
             string muted = on ? "<color=#FFFFFFCC>" : "<color=#5B7563>";
-            text.text = "<b>" + option.title + "</b>" + (on ? "   <size=20>CHOSEN</size>" : "") + "\n<size=21>" + muted + option.description + "</color></size>";
+            text.text = "<b>" + option.title + "</b>" + (on ? "   <size=67%>CHOSEN</size>" : "") + "\n<size=70%>" + muted + option.description + "</color></size>";
         }
 
         if (extra != null)

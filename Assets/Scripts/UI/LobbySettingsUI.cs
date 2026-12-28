@@ -86,6 +86,7 @@ public class LobbySettingsUI : MonoBehaviour
             mapText.fontSizeMin = Mathf.Min(14f, mapText.fontSize);
         }
         MoveHeaderUp();
+        LobbyCrowd.Add(mapText != null && mapText.canvas != null ? mapText.canvas.rootCanvas.transform : null);
         // Hover texts explain what is shown now (the pool and modes that are picked), not every possible choice
         if (modeText != null) HoverTip.Add(modeText.transform.parent, () => poolTip);
         if (imposterText != null) HoverTip.Add(imposterText.transform.parent, () => modeTip);
@@ -104,6 +105,7 @@ public class LobbySettingsUI : MonoBehaviour
         RectTransform rect = card as RectTransform;
         if (rect == null) return;
         rect.anchoredPosition = new Vector2(rect.anchoredPosition.x, -30f);
+        LobbyTopBar.Add(rect, modeText, imposterText, mapText);
     }
 
     void Rename()

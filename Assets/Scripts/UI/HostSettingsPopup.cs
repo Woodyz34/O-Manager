@@ -145,7 +145,7 @@ public class HostSettingsPopup : MonoBehaviour
     // A row: name and explanation on the left, the value on the right, the slider under them
     void AddSlider(Transform parent, string name, string explanation, int min, int max, Func<int> get, Action<int> set, Func<int, string> show)
     {
-        RectTransform row = Row(parent, name, explanation, 128, out TextMeshProUGUI value);
+        RectTransform row = Row(parent, name, explanation, 142, out TextMeshProUGUI value);
         Slider slider = CourseUI.SliderControl("Slider", row, min, max, get(), true, v =>
         {
             set(Mathf.RoundToInt(v));
@@ -164,7 +164,7 @@ public class HostSettingsPopup : MonoBehaviour
 
     void AddToggle(Transform parent, string name, string explanation, Func<bool> get, Action<bool> set)
     {
-        RectTransform row = Row(parent, name, explanation, 84, out TextMeshProUGUI value);
+        RectTransform row = Row(parent, name, explanation, 92, out TextMeshProUGUI value);
         value.gameObject.SetActive(false);
         Button button = null;
         button = CourseUI.Button("Toggle", row, "", CourseUI.ButtonKind.Secondary, () =>
@@ -191,10 +191,10 @@ public class HostSettingsPopup : MonoBehaviour
         Image tile = CourseUI.Panel(name, parent, CourseUI.Soft);
         CourseUI.Size(tile, height);
         RectTransform row = tile.rectTransform;
-        TextMeshProUGUI label = CourseUI.Text("Name", row, "<b>" + name + "</b>\n<size=19><color=#5B7563>" + explanation + "</color></size>", 24, CourseUI.Ink);
+        TextMeshProUGUI label = CourseUI.Text("Name", row, "<b>" + name + "</b>\n<size=79%><color=#5B7563>" + explanation + "</color></size>", 24, CourseUI.Ink);
         label.richText = true;
         label.enableWordWrapping = true;
-        CourseUI.Place(label.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20, -8), new Vector2(620, 66));
+        CourseUI.Place(label.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20, -8), new Vector2(620, height > 100f ? 90f : 76f));
         value = CourseUI.Text("Value", row, "", 30, CourseUI.Accent, FontStyles.Bold, TextAlignmentOptions.Right);
         CourseUI.Place(value.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-20, -10), new Vector2(160, 44));
         return row;
