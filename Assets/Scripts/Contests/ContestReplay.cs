@@ -181,12 +181,13 @@ public class ContestReplay : MonoBehaviour
     int routeListHover = -1, routeMapHover = -1, routeHighlighted = -2;
     const float HoverReach = 14f;      // UI units from a line that still counts as on it
 
-    // The course is part of the map: a control ring is always 75 m across on the map (2026-12-04, the user: 75 m and thinner lines), its line and the purple lines
+    // The course is part of the map: the marks are the race's own size (CourseRenderer; 75 m across on a forest map, smaller
+    // on a sprint map since 2026-12-28), the line and the purple lines
     // between the rings grow and shrink with it, so the course looks the same at every zoom (2026-12-03, the user:
     // zoomed far in, the ring was tiny next to the map). Sizes in metres; never thinner than MinLineWidth UI units.
-    const float RingRadiusMeters = 37.5f;
-    const float RingWidthMeters = 3.5f;
-    const float LegLineWidthMeters = 3f;
+    float RingRadiusMeters => CourseRenderer.DefaultControlRadiusMeters * CourseRenderer.SizeFor(map);
+    float RingWidthMeters => CourseRenderer.LineWidthMeters * CourseRenderer.SizeFor(map);
+    bool ringsCut;         // the map's objects are read and the rings opened for them (RingCuts)
     const float MinLineWidth = 1.5f;
     Vector2 ringUV;        // a ring's radius on the map, as a step in UV (RingUV)
     // Route lines as thick as in the route choice game, each with a dark edge (2026-11-29, the user: a bit too thin)
@@ -642,8 +643,12 @@ public class ContestReplay : MonoBehaviour
     {
         if (picture == null || markCenters.Count == 0) return;
         Vector2 size = picture.rectTransform.sizeDelta;
-        if (size.x < 1f || size.y < 1f || size == marksDrawnFor) return;
+        if (size.x < 1f || size.y < 1f) return;
+        RingCuts cuts = RingCuts.For(map);
+        if (size == marksDrawnFor && ringsCut == (cuts != null)) return;
         marksDrawnFor = size;
+        ringsCut = cuts != null;
+        List<CoursePoint> centres = course.AllPoints();
         Vector2 ToPixels(Vector2 uv) => Vector2.Scale(uv, size);
         Vector2 ToUV(Vector2 px) => new Vector2(px.x / size.x, px.y / size.y);
         List<Vector2> Ring(Vector2 centerPx, float radius, int corners, float angle0)
@@ -656,12 +661,34 @@ public class ContestReplay : MonoBehaviour
             }
             return ring;
         }
+        // A ring with its gaps, opened as much more as the line's round ends stick out
+        List<Vector2> CutRing(int mark, float radius, float share, float width)
+        {
+            List<RingCuts.Gap> arcs = cuts != null && mark < centres.Count ? RingCuts.Arcs(cuts.Gaps(centres[mark], RingRadiusMeters * share)) : null;
+            Vector2 centre = ToPixels(markCenters[mark]);
+            if (arcs == null || arcs.Count == 0) return Ring(centre, radius, 48, 0f);
+            List<Vector2> ring = new List<Vector2>();
+            float end = width * 0.5f / Mathf.Max(1f, radius);
+            foreach (RingCuts.Gap arc in arcs)
+            {
+                float from = arc.from + end, to = arc.to - end;
+                if (to <= from) continue;
+                int steps = Mathf.Max(2, Mathf.CeilToInt((to - from) / (Mathf.PI * 2f) * 48) + 1);
+                for (int k = 0; k < steps; k++)
+                {
+                    float a = Mathf.Lerp(from, to, k / (steps - 1f));
+                    ring.Add(ToUV(centre + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius));
+                }
+                ring.Add(UIRouteLine.Break);
+            }
+            return ring;
+        }
         int count = markCenters.Count;
         // A ring's radius and the line widths on the screen now
         float ringRadius = Vector2.Scale(RingUV(), size).magnitude;
         float perMeter = ringRadius / RingRadiusMeters;
         float ringWidth = Mathf.Max(MinLineWidth, RingWidthMeters * perMeter);
-        float legWidth = Mathf.Max(MinLineWidth, LegLineWidthMeters * perMeter);
+        float legWidth = ringWidth;
         foreach (UIRouteLine r in markRings) r.Width = ringWidth;
         foreach (UIRouteLine l in markLegs) l.Width = legWidth;
         if (finishInner != null) finishInner.Width = ringWidth;
@@ -679,8 +706,8 @@ public class ContestReplay : MonoBehaviour
                 }
                 markRings[i].Set(Ring(c, startRadius, 3, angle0), true);
             }
-            else markRings[i].Set(Ring(c, ringRadius, 40, 0f), true);
-            if (i == count - 1 && finishInner != null) finishInner.Set(Ring(c, ringRadius * 0.7f, 40, 0f), true);
+            else markRings[i].Set(CutRing(i, ringRadius, 1f, ringWidth), true);
+            if (i == count - 1 && finishInner != null) finishInner.Set(CutRing(i, ringRadius * 0.7f, 0.7f, ringWidth), true);
             if (i > 0)
             {
                 // From the edge of one mark to the edge of the next; nothing when they touch
@@ -1386,6 +1413,7 @@ public class ContestReplay : MonoBehaviour
 
     void Update()
     {
+        if (!ringsCut) DrawMarks();     // the rings get their gaps when the map's objects have been read
         HandleInput();
         Glide();
         FindMapHover();

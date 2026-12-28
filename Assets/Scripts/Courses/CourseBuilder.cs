@@ -427,6 +427,8 @@ public class CourseBuilder : MonoBehaviour
             cursorRenderer = new GameObject("Mark at the mouse").AddComponent<CourseRenderer>();
             cursorRenderer.sortingOrder = courseRenderer.sortingOrder + 2;
         }
+        courseRenderer.map = map;
+        cursorRenderer.cutRings = false;
         courseRenderer.sizeFactor = CourseRenderer.SizeFor(map);
         cursorRenderer.sizeFactor = courseRenderer.sizeFactor;
         areaRenderer.SetMapType(map.IsSprint);

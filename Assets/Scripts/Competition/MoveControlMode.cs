@@ -580,7 +580,7 @@ public static class MoveControlMode
         circle.sharedMaterial = LineMaterial;
         circle.useWorldSpace = false;
         circle.loop = true;
-        circle.widthMultiplier = 4.5f * size;
+        circle.widthMultiplier = CourseRenderer.LineWidthMeters * size;
         circle.startColor = circle.endColor = color;
         circle.sortingOrder = order;
         const int segments = 48;
