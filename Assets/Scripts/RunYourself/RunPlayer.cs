@@ -62,6 +62,12 @@ public class RunPlayer : MonoBehaviour
     public bool held;
     public bool eyesHeld;                // the lamp being mended (RunSessionLamp): it steers where the eyes look
     public float eyeDrop, eyePitch, eyeRoll;
+    // Led to a place (map metres) at a walk, without the keys: to the lantern on the ground (RunSessionLamp). It goes round
+    // what is in the way as the runner always does, and slows down as it gets there
+    public bool led;
+    public double ledE, ledN;
+    public float ledStop;                // metres from the place where it stops
+    const float LedPace = 0.65f;         // real-life m/s (the race runs gameSpeed times as fast)
 
     // Mass start: where the other runners are (map metres), so nobody runs through anyone
     public readonly List<Vector2> others = new List<Vector2>();
@@ -172,7 +178,7 @@ public class RunPlayer : MonoBehaviour
     void Move(float dt)
     {
         int fwd = 0, side = 0;
-        bool keys = controlsOn && !Fallen && !inputOff && !held;
+        bool keys = controlsOn && !Fallen && !inputOff && !held && !led;
         if (keys)
         {
             if (KeyBinds.Held(KeyBinds.Act.RunForward)) fwd++;
@@ -186,6 +192,19 @@ public class RunPlayer : MonoBehaviour
             float a = (yaw + Mathf.Atan2(side, fwd) * Mathf.Rad2Deg) * Mathf.Deg2Rad;
             moveDirX = Mathf.Sin(a);
             moveDirZ = Mathf.Cos(a);
+        }
+        float ledLeft = 0f;
+        if (led && !Fallen && !held)
+        {
+            double le = ledE - e, ln = ledN - n, ld = Math.Sqrt(le * le + ln * ln);
+            ledLeft = (float)ld - ledStop;
+            if (ledLeft > 0f)
+            {
+                wish = true;
+                fwd = 1;
+                moveDirX = (float)(le / ld);
+                moveDirZ = (float)(ln / ld);
+            }
         }
 
         // The slope the way the runner goes, over 6 m so bumps and the steps of cliffs don't count
@@ -201,6 +220,7 @@ public class RunPlayer : MonoBehaviour
             if (stumbleTimer > 0f) target *= 0.4f;
             target *= slowFactor;
             target = Mathf.Min(target, speedCap);
+            if (led) target = Mathf.Min(LedPace, 0.12f + ledLeft * 0.8f);
             // Bent down for a snowball: on the move, a little slower (2026-12-17, Anders: "inte stanna upp helt, utan
             // man ska kunna göra en snöboll i farten")
             if (crouch > 0.05f) target *= 1f - 0.25f * crouch;
@@ -556,7 +576,7 @@ public class RunPlayer : MonoBehaviour
     void Vertical(float dt)
     {
         if (landTimer > 0f) landTimer -= dt;
-        if (controlsOn && !Fallen && !held && !airborne && !inputOff && landTimer <= 0f && KeyBinds.Down(KeyBinds.Act.Jump))
+        if (controlsOn && !Fallen && !held && !led && !airborne && !inputOff && landTimer <= 0f && KeyBinds.Down(KeyBinds.Act.Jump))
         {
             airborne = true;
             manualJump = true;
@@ -603,7 +623,7 @@ public class RunPlayer : MonoBehaviour
     {
         if (fallTimer > 0f) fallTimer -= dt;
         if (stumbleTimer > 0f) stumbleTimer -= dt;
-        if (!controlsOn || Fallen || held || airborne || stumbleTimer > 0f) return;
+        if (!controlsOn || Fallen || held || led || airborne || stumbleTimer > 0f) return;
         float tired = 0.03f + fatigue;
         float down = 1f + Mathf.Clamp(-gradient, 0f, 0.5f) * 10f;
         float rough = ground.rough * ground.rough;

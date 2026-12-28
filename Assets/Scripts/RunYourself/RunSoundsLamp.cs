@@ -2,7 +2,7 @@ using UnityEngine;
 
 // Night-O's lamps (RunSessionLamp, 2026-12-28): the lantern's glass breaking, its splinters and its door, the match struck and
 // blown out. Made in code (LampSounds, plain C#); the break has the real glass of the ice recordings under it.
-// The match being struck is Anders' own recording (match_strike_1 and 2: two matches, the room's noise taken away, the flare lifted).
+// The match being struck is Anders' own recording (match_strike_1, the one of the two he chose; the room's noise taken away, the flare lifted).
 public partial class RunSounds
 {
     AudioClip[] lampBreak, lampClink, lampDoor, lampStrike, lampPuff, lampBox, lampGlass;
@@ -17,7 +17,7 @@ public partial class RunSounds
         lampBreak = Made("lamp break", 2, i => LampSounds.Break(i));
         lampClink = Made("glass clink", 5, i => LampSounds.Clink(i));
         lampDoor = Made("lamp door", 3, i => LampSounds.Door(i));
-        lampStrike = Load("match_strike", 2);
+        lampStrike = Load("match_strike", 1);
         lampPuff = Made("puff", 3, i => LampSounds.Puff(i));
         lampBox = Made("matchbox", 2, i => LampSounds.Box(i));
         lampGlass = Load("ice_crack", 5);

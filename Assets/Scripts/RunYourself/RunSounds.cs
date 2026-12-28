@@ -44,6 +44,9 @@ public partial class RunSounds : MonoBehaviour
     readonly System.Collections.Generic.List<(AudioSource source, float level, RunSettings.Sound kind)> sources =
         new System.Collections.Generic.List<(AudioSource, float, RunSettings.Sound)>();
     float nextVolume;
+    // A TV control (TvSounds): all of it with the picture, and the runner by how near it is (not the beeps)
+    public float air = 1f, near = 1f;
+    float airNow = 1f, nearNow = 1f;
 
     AudioSource Source(float volume, RunSettings.Sound kind)
     {
@@ -58,9 +61,11 @@ public partial class RunSounds : MonoBehaviour
     // The sound sliders count at once, also while the settings are open in a race
     void Update()
     {
-        if (Time.unscaledTime < nextVolume) return;
+        if (Time.unscaledTime < nextVolume && air == airNow && near == nearNow) return;
+        airNow = air;
+        nearNow = near;
         nextVolume = Time.unscaledTime + 0.2f;
-        foreach (var s in sources) s.source.volume = Mathf.Clamp01(s.level * RunSettings.Gain(s.kind));
+        foreach (var s in sources) s.source.volume = Mathf.Clamp01(s.level * RunSettings.Gain(s.kind)) * air * (s.kind == RunSettings.Sound.Beeps ? 1f : near);
     }
 
     void Make(bool woman)

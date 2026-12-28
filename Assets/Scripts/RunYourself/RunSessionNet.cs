@@ -83,9 +83,14 @@ public partial class RunSession
     int ReadyCount(out int all)
     {
         List<NetworkPlayer> players = Players();
-        all = players.Count;
+        all = 0;
         int ready = 0;
-        foreach (NetworkPlayer p in players) if ((p.run3dFlags & FlagReady) != 0) ready++;
+        foreach (NetworkPlayer p in players)
+        {
+            if (LinkWatch.Lost(p)) continue;
+            all++;
+            if ((p.run3dFlags & FlagReady) != 0) ready++;
+        }
         return ready;
     }
 
@@ -322,6 +327,7 @@ public partial class RunSession
         int inCount = 0, all = 0;
         foreach (NetworkPlayer p in Players())
         {
+            if (LinkWatch.Lost(p) && !p.raceFinished) continue;   // out of touch: not waited for
             all++;
             if (p.raceFinished) inCount++;
         }

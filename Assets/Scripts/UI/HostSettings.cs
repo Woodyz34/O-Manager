@@ -104,7 +104,7 @@ public static class HostSettings
                 if (CompetitionFlow.LocalIsHost()) return cached;
                 foreach (NetworkPlayer player in NetworkPlayer.All())
                 {
-                    if (player == null || player.Object == null || !player.Object.IsValid) continue;
+                    if (player == null || player.Object == null || !player.Object.IsValid || LinkWatch.Lost(player)) continue;
                     string text = player.hostOptions.ToString();
                     if (string.IsNullOrEmpty(text)) continue;
                     cached = Decode(text);
@@ -118,7 +118,7 @@ public static class HostSettings
             if (local == null || CompetitionFlow.LocalIsHost()) return cached;
             foreach (NetworkPlayer player in NetworkPlayer.All())
             {
-                if (player == null || player.Object == null || !player.Object.IsValid) continue;
+                if (player == null || player.Object == null || !player.Object.IsValid || LinkWatch.Lost(player)) continue;
                 string text = player.hostOptions.ToString();
                 if (string.IsNullOrEmpty(text)) continue;
                 cached = Decode(text);

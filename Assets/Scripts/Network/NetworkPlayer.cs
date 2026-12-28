@@ -111,6 +111,13 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // A player in the race: valid and not only watching. Use this wherever "every player" means "every runner".
     public static bool Races(NetworkPlayer p) => p != null && p.Object != null && p.Object.IsValid && !p.spectator;
 
+    // A player the others wait for: in the race, and still in touch (LinkWatch). Use this wherever everyone waits until
+    // every runner has done something (2026-12-28, Anders: a player who had lost contact held up the whole relay).
+    public static bool WaitedFor(NetworkPlayer p) => Races(p) && !LinkWatch.Lost(p);
+
+    // Goes up by itself in the player's own game: that game is in touch (LinkWatch)
+    [Networked] public int beat { get; set; }
+
     // True for the local player while it only watches the race
     public static bool LocalWatches => Local != null && Local.Object != null && Local.Object.IsValid && Local.spectator;
 
@@ -474,6 +481,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     public override void FixedUpdateNetwork()
     {
+        if (Object.HasStateAuthority)
+        {
+            int now = LinkWatch.Beat(Runner);
+            if (beat != now) beat = now;
+        }
         if (!Object.HasStateAuthority || agentMovement == null)
         {
             return;
@@ -753,8 +765,8 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     {
         foreach (var p in NetworkPlayer.All())
         {
-            // Spectators are not waited for
-            if (!Races(p))
+            // Spectators, and those who have lost contact, are not waited for
+            if (!WaitedFor(p))
             {
                 continue;
             }
@@ -1570,7 +1582,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         bool allReady = true;
         foreach (var p in players)
         {
-            if (!Races(p))
+            if (!WaitedFor(p))
             {
                 continue;
             }

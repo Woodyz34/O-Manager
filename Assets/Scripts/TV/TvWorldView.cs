@@ -20,6 +20,8 @@ public class TvWorldView : MonoBehaviour
     public CoursePoint control;
     public string mapId;
     public TvWorld world;
+    public TvWorldData.Data data;       // the map it is made from (TvSounds: the ground and the water)
+    public IEnumerable<TvStickFigure> Figures => figures.Values;
     public Camera cam;
     // About how much the world's meshes take on the graphics card, so TvDirector knows how many it can keep
     public long GpuBytes { get; private set; }
@@ -564,6 +566,7 @@ public class TvWorldView : MonoBehaviour
         view.control = control;
         view.mapId = map.id;
         view.world = world;
+        view.data = data;
         view.Make();
         long bytes = 0;
         foreach (MeshArrays m in arrays) bytes += (long)m.count * CornerBytes(m.HasUvs) + (long)m.IndexCount * (m.count <= 65535 ? 2 : 4);

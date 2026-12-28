@@ -282,7 +282,7 @@ public static class RouteAnalysis
         List<string> names = new List<string>();
         foreach (NetworkPlayer player in NetworkPlayer.All())
         {
-            if (!NetworkPlayer.Races(player) || player.analysisDone) continue;
+            if (!NetworkPlayer.WaitedFor(player) || player.analysisDone) continue;
             names.Add(player.Object.HasStateAuthority ? "you" : BearMode.Name(player));
         }
         return names;

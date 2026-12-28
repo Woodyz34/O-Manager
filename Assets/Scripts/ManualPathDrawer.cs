@@ -31,6 +31,7 @@ public class ManualPathDrawer : MonoBehaviour
 
     public void Awake()
     {
+        DrawSounds.Prepare();
         line = GetComponent<LineRenderer>();
         agent = GetComponent<AgentMovement>();
         SceneManager.sceneLoaded += OnSceneLoaded;
@@ -163,6 +164,7 @@ public class ManualPathDrawer : MonoBehaviour
                 }
                 if (isDrawing && Input.GetMouseButton(0))
                 {
+                    DrawSounds.Drawing();
                     // Sprint maps have 2 m cells, so points are kept at least once a cell there
                     if (smoothPath.Count == 0 ||
                         Vector3.Distance(smoothPath[smoothPath.Count - 1], worldPos) > Mathf.Min(minPointDistance, manager.cellSize))
@@ -176,6 +178,7 @@ public class ManualPathDrawer : MonoBehaviour
                         Debug.Log("har ritat färdigt");
                         // A tick at the control, so it is clear the stretch is drawn
                         if (line != null) DrawnMark.Show(targetControl.position, line.sharedMaterial, line.sortingOrder + 2, CircleRadiusWorld);
+                        DrawSounds.Done();
                         isDrawing = false;
                         timeToDraw = false;
                         OnPathFinished();

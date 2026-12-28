@@ -151,7 +151,7 @@ public class WaitingScreen : MonoBehaviour
         List<string> choosing = new List<string>();
         foreach (NetworkPlayer p in NetworkPlayer.All())
         {
-            if (!NetworkPlayer.Races(p)) continue;
+            if (!NetworkPlayer.WaitedFor(p)) continue;
             string name = p.nickName.ToString();
             if (string.IsNullOrEmpty(name)) name = "Player";
             (p.HasChoosenRunner ? ready : choosing).Add(name);
