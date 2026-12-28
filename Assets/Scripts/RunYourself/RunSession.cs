@@ -321,7 +321,7 @@ public partial class RunSession : MonoBehaviour
     }
 
 
-    // The keys as they are set under Esc > Settings > Your settings > Key bindings (KeyBinds)
+    // The keys as they are set under Esc > Settings > Key bindings (KeyBinds)
     static string Hint()
     {
         string run = KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunForward, 0)) + " " + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunLeft, 0)) + " "
@@ -484,7 +484,7 @@ public partial class RunSession : MonoBehaviour
     bool MenuOpen()
     {
         // (writing in the chat too: the mouse is free and the runner leaves the keys alone, 2026-12-08)
-        if (EscMenu.IsOpen || HostSettingsPopup.IsOpen || RunSettings.IsOpen || LobbyChat.Typing) return true;
+        if (EscMenu.IsOpen || LobbyChat.Typing) return true;
         foreach (Canvas c in canvases)
         {
             if (c == null || !c.enabled || !c.gameObject.activeInHierarchy || own.Contains(c) || c.renderMode == RenderMode.WorldSpace) continue;

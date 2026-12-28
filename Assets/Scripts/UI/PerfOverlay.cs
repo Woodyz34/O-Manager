@@ -23,14 +23,25 @@ public class PerfOverlay : MonoBehaviour
     int frames;
     float time, worst, shownFor;
 
+    // On or off, also from Settings > 3D graphics
+    public static bool Shown
+    {
+        get => instance != null && instance.panel != null && instance.panel.activeSelf;
+        set
+        {
+            if (instance == null || Shown == value) return;
+            if (instance.panel == null) instance.Build();
+            instance.panel.SetActive(value);
+            instance.frames = 0;
+            instance.time = instance.worst = instance.shownFor = 0f;
+        }
+    }
+
     void Update()
     {
         if (KeyBinds.Down(KeyBinds.Act.FpsCounter))
         {
-            if (panel == null) Build();
-            panel.SetActive(!panel.activeSelf);
-            frames = 0;
-            time = worst = shownFor = 0f;
+            Shown = !Shown;
         }
         if (panel == null || !panel.activeSelf) return;
 

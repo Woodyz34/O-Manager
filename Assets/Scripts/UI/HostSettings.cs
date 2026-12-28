@@ -2,7 +2,7 @@ using System.Text;
 using UnityEngine;
 
 // The host's lobby settings (2026-11-19, test night list): how the TV production of a relay runs, how fast the race
-// runs and how many bears and control moves every player gets. The host changes them in HostSettingsPopup, in the
+// runs and how many bears and control moves every player gets. The host changes them under Settings > Lobby, in the
 // lobby or during the race (Esc menu), and they are saved on the host's computer for the next lobby.
 // The host publishes them on its own player (NetworkPlayer.hostOptions) and everyone reads them from there, so all
 // players slow down, speed up and show the same thing at the same time.

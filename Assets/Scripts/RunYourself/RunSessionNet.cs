@@ -13,7 +13,7 @@ public partial class RunSession
     const int FlagMapUp = 1, FlagFallen = 2, FlagAir = 4, FlagReady = 8, FlagRightHand = 16;
     // Snow (2026-12-18): bent down making a snowball, a ball in the hand, the ice cracking, in the water, climbing out
     const int FlagPack = 32, FlagBall = 64, FlagIceCrack = 128, FlagInIce = 256, FlagClimb = 512;
-    // Your runner: Woman in the 3D settings. The others see that body (2026-12-27, Anders: one who runs as a man must not be shown as a woman)
+    // Your runner: Woman in the settings. The others see that body (2026-12-27, Anders: one who runs as a man must not be shown as a woman)
     const int FlagWoman = 1024;
 
     class Remote

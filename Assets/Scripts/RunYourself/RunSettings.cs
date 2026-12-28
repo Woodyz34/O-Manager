@@ -1,6 +1,4 @@
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 // The player's own settings for the run-yourself game mode, kept between games on this computer: how good the 3D
 // world looks (and so how quick it is on a weak computer), whether
@@ -85,13 +83,14 @@ public static class RunSettings
     // ---- Sound levels (2026-11-19, Anders: good sounds but a bit loud; one slider per kind and one for all, 50 % to
     // start with so they can go both up and down) ----
 
-    public enum Sound { All = 0, Steps = 1, Breathing = 2, Voice = 3, Beeps = 4, Nature = 5 }
-    static readonly float[] cachedVolume = { -1f, -1f, -1f, -1f, -1f, -1f };
+    public enum Sound { All = 0, Steps = 1, Breathing = 2, Voice = 3, Beeps = 4, Nature = 5, Water = 6, Menus = 7 }
+    static readonly float[] cachedVolume = { -1f, -1f, -1f, -1f, -1f, -1f, -1f, -1f };
 
     public static float Volume(Sound kind)
     {
         int i = (int)kind;
-        if (cachedVolume[i] < 0f) cachedVolume[i] = Mathf.Clamp01(PlayerPrefs.GetFloat(LocalPrefs.Key("RunYourself.Volume." + kind), 0.5f));
+        // (the water was in with the birds until 2026-12-28: it starts where they were set)
+        if (cachedVolume[i] < 0f) cachedVolume[i] = Mathf.Clamp01(PlayerPrefs.GetFloat(LocalPrefs.Key("RunYourself.Volume." + kind), kind == Sound.Water ? Volume(Sound.Nature) : 0.5f));
         return cachedVolume[i];
     }
 
@@ -102,54 +101,12 @@ public static class RunSettings
     }
 
     // What a sound of this kind is multiplied by: 0.6 of the first version's level at 50 % (it was too loud), up to
-    // 1.2 times it at 100 %. The game's volume (Esc > Settings > Your settings) turns every sound up or down on top.
+    // 1.2 times it at 100 %. The game's volume (Esc > Settings) turns every sound up or down on top.
     // (2026-11-20, Anders: no "all sounds" of its own for 3D; one sound section in the Esc menu for everything.)
     public static float Gain(Sound kind) => 0.6f * (2f * Volume(kind));
 
-    // The sliders for the 3D sounds, for the Esc menu's "Your settings": a name, the share, and the slider on one line
-    public static void SoundRows(Transform parent)
-    {
-        foreach (Sound kind in new[] { Sound.Steps, Sound.Nature, Sound.Voice, Sound.Beeps })
-        {
-            Sound k = kind;
-            RectTransform row = CourseUI.Rect(kind + " row", parent);
-            CourseUI.Row(row.gameObject, 12, new RectOffset(4, 4, 0, 0)).childAlignment = TextAnchor.MiddleLeft;
-            CourseUI.Size(row, 40);
-            TextMeshProUGUI label = CourseUI.Text("Label", row, ShortNames[(int)kind], 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-            CourseUI.Size(label, -1, 150);
-            TextMeshProUGUI value = CourseUI.Text("Value", row, "", 22, CourseUI.Accent, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-            CourseUI.Size(value, -1, 70);
-            System.Action show = () => value.text = Mathf.RoundToInt(Volume(k) * 100f) + "%";
-            show();
-            Slider slider = CourseUI.SliderControl(kind + " volume", row, 0f, 1f, Volume(kind), false, v => { SetVolume(k, v); show(); });
-            CourseUI.Size(slider, -1, -1, 1);
-            HoverTip.Add(row, SoundTips[(int)kind]);
-            value.transform.SetAsLastSibling();
-        }
-    }
-
-    static readonly string[] ShortNames = { "All", "Footsteps", "Breathing", "Voice", "Beeps", "Nature" };
-    static readonly string[] SoundTips =
-    {
-        "", "Your footsteps in \"Run it yourself\" (3D).", "", "Your groans and landings when you fall or jump in \"Run it yourself\" (3D).",
-        "The beeps at the start, at the controls and at the finish in \"Run it yourself\" (3D).",
-        "Birds, owls and streams around you in \"Run it yourself\" (3D)."
-    };
-
-    // The mouse speed for turning the head in "Run it yourself", for the Esc menu's "Your settings"
-    public static void MouseRow(Transform parent)
-    {
-        RectTransform row = CourseUI.Rect("Mouse row", parent);
-        CourseUI.Row(row.gameObject, 12, new RectOffset(4, 4, 0, 0)).childAlignment = TextAnchor.MiddleLeft;
-        CourseUI.Size(row, 40);
-        TextMeshProUGUI label = CourseUI.Text("Label", row, "Mouse look", 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Size(label, -1, 150);
-        Slider slider = CourseUI.SliderControl("Mouse", row, 0.3f, 6f, MouseSpeed, false, v => MouseSpeed = v);
-        CourseUI.Size(slider, -1, -1, 1);
-        RectTransform pad = CourseUI.Rect("Pad", row);
-        CourseUI.Size(pad, -1, 70);
-        HoverTip.Add(row, "How quickly the mouse turns your head when you look round in \"Run it yourself\" (3D).");
-    }
+    // The same for sounds outside the 3D run (the menus, the countdown on the map): as made at 50 %
+    public static float Share(Sound kind) => 2f * Volume(kind);
 
     public static string QualityName(Quality q) => q == Quality.Low ? "Low" : q == Quality.High ? "High" : q == Quality.Ultra ? "Ultra" : "Medium";
 
@@ -218,101 +175,5 @@ public static class RunSettings
                 return new Look { view = 230f, near = 60f, detail = 36f, undergrowth = 0.3f, shadows = 1, shadowDistance = 32f, msaa = 2, reliefFar = 15f, aniso = AnisotropicFiltering.Enable, anisoMost = 4,
                     standingReach = 32f, sky = 1 };
         }
-    }
-
-    // ---- The settings window (Esc > Settings > 3D settings) ----
-
-    static GameObject open;
-
-    public static bool IsOpen => open != null;
-
-    public static void Open(System.Action changed = null)
-    {
-        if (open != null) Object.Destroy(open);
-        open = new GameObject("Run settings", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        Canvas canvas = open.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 210;
-        ScreenSettings.Fit(open.GetComponent<CanvasScaler>());
-
-        Image dim = CourseUI.Panel("Dim", open.transform, new Color(0f, 0f, 0f, 0.45f), false);
-        CourseUI.Stretch(dim.rectTransform);
-        Image card = CourseUI.CardPanel("Card", open.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 882));
-        OutsideClick.Add(dim.transform, card.rectTransform, () => Object.Destroy(open));
-        card.gameObject.AddComponent<ClickCatcher>();
-        CourseUI.Column(card.gameObject, 12, new RectOffset(36, 36, 30, 30));
-        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "3D settings", 40, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Size(title, 52);
-        TextMeshProUGUI hint = CourseUI.Text("Hint", card.transform, RunSession.Active != null
-            ? "Graphics change at once, the rest from your next race. Saved on this computer."
-            : "For \"Run it yourself\". Saved on this computer.", 21, CourseUI.InkMuted);
-        CourseUI.Size(hint, 30);
-
-        Transform left = card.transform;
-        System.Action showView = null;
-        SliderRow(left, "Graphics", 0f, 3f, (int)Level, v => QualityName((Quality)Mathf.RoundToInt(v)), v => { Level = (Quality)Mathf.RoundToInt(v); showView?.Invoke(); changed?.Invoke(); },
-            "Low: no shadows, plainer plants, flat bark. For weak computers. Medium: hard shadows, a sky with clouds, relief on bark and stones close by. "
-            + "High: for good laptops: soft shadows further out, dense undergrowth, drifting clouds, sharp bark. "
-            + "Ultra: for computers with a strong graphics card: sunbeams through the trees, true reflections in water, shadows far off that soften as in real life. "
-            + "The green areas hide just as much on every level.");
-        showView = SliderRow(left, "View distance", ViewMin / ViewStep, ViewMax / ViewStep, ViewDistance / ViewStep, v => Mathf.RoundToInt(v * ViewStep) + " m", v => { ViewDistance = v * ViewStep; changed?.Invoke(); },
-            "How far you see before the haze, on every graphics level. A longer view takes more of the computer: shorten it first if the game lags. Over 600 m is for strong computers. On Ultra the shadows reach about half as far as you see.",
-            () => ViewDistance / ViewStep);
-        Chips(left, "When the computer can't keep up", new[] { "Keep it smooth", "Always sharpest" }, KeepSmooth ? 0 : 1, i => { KeepSmooth = i == 0; changed?.Invoke(); },
-            "Keep it smooth: the 3D picture gets a little softer while the graphics card is behind, and sharp again when it has time. The map and the text always stay sharp.");
-        Chips(left, "Your runner", new[] { "Man", "Woman" }, Woman ? 1 : 0, i => { Woman = i == 1; changed?.Invoke(); },
-            "How the others see you in a mass start, and your groans when you fall.");
-        Chips(left, "Map hand", new[] { "Left hand", "Right hand" }, RightHand ? 1 : 0, i => { RightHand = i == 1; changed?.Invoke(); },
-            "The hand that holds the map and the thumb compass.");
-        TextMeshProUGUI more = CourseUI.Text("More", card.transform, "Sounds and mouse speed: Esc > Settings > Your settings.", 19, CourseUI.InkMuted);
-        CourseUI.Size(more, 30);
-
-        Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, () => Object.Destroy(open), 24);
-        CourseUI.Size(done, 58);
-        TextMeshProUGUI credit = CourseUI.Text("Credit", card.transform, RunSounds.Credit, 15, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
-        CourseUI.Size(credit, 58);   // three lines
-    }
-
-    // A caption with the value beside it and a slider in whole steps under. Returns what sets the slider to now() again without
-    // it counting as the player's choice.
-    static System.Action SliderRow(Transform parent, string label, float min, float max, float value, System.Func<float, string> say, System.Action<float> pick, string tip, System.Func<float> now = null)
-    {
-        RectTransform head = CourseUI.Rect(label + " head", parent);
-        CourseUI.Row(head.gameObject, 12, new RectOffset(0, 0, 0, 0)).childAlignment = TextAnchor.MiddleLeft;
-        CourseUI.Size(head, 32);
-        TextMeshProUGUI caption = CourseUI.Text(label, head, label, 24, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Size(caption, -1, -1, 1);
-        TextMeshProUGUI shown = CourseUI.Text("Value", head, say(value), 24, CourseUI.Accent, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        CourseUI.Size(shown, -1, 160);
-        RectTransform row = CourseUI.Rect(label + " row", parent);
-        CourseUI.Row(row.gameObject, 12, new RectOffset(4, 4, 0, 0)).childAlignment = TextAnchor.MiddleLeft;
-        CourseUI.Size(row, 44);
-        Slider slider = CourseUI.SliderControl(label, row, min, max, value, true, v => { shown.text = say(v); pick(v); });
-        CourseUI.Size(slider, -1, -1, 1);
-        HoverTip.Add(head, tip);
-        HoverTip.Add(row, tip);
-        return () => { if (now == null) return; slider.SetValueWithoutNotify(now()); shown.text = say(now()); };
-    }
-
-    static void Chips(Transform parent, string label, string[] names, int chosen, System.Action<int> pick, string tip)
-    {
-        TextMeshProUGUI caption = CourseUI.Text(label, parent, label, 24, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Size(caption, 32);
-        RectTransform row = CourseUI.Rect(label + " row", parent);
-        HorizontalLayoutGroup layout = CourseUI.Row(row.gameObject, 12, new RectOffset(0, 0, 0, 0));
-        layout.childForceExpandWidth = true;
-        CourseUI.Size(row, 56);
-        var buttons = new Button[names.Length];
-        for (int i = 0; i < names.Length; i++)
-        {
-            int index = i;
-            buttons[i] = CourseUI.Button(names[i], row, names[i], i == chosen ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light, () =>
-            {
-                for (int k = 0; k < buttons.Length; k++) CourseUI.SetButtonColor(buttons[k], k == index ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
-                pick(index);
-            }, 22);
-        }
-        HoverTip.Add(row, tip);
     }
 }

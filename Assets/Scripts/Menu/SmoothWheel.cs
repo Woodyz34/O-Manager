@@ -60,6 +60,19 @@ public class SmoothWheel : MonoBehaviour, IScrollHandler
         scroll.StopMovement();
     }
 
+    public bool Gliding => gliding;
+
+    // Glides to a place in the list: pixels from its top
+    public void GoTo(float place)
+    {
+        float hidden = scroll != null ? Hidden : 0f;
+        if (hidden <= 0f) return;
+        target = Mathf.Clamp(place, 0f, hidden);
+        last = At(hidden);
+        gliding = true;
+        scroll.StopMovement();
+    }
+
     void Update()
     {
         if (!gliding) return;

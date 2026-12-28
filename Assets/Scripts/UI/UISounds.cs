@@ -215,7 +215,7 @@ public class UISounds : MonoBehaviour
     {
         if (clip != null && source != null)
         {
-            source.PlayOneShot(clip, volume);
+            source.PlayOneShot(clip, Mathf.Clamp01(volume * RunSettings.Share(RunSettings.Sound.Menus)));
         }
     }
 }

@@ -2,7 +2,7 @@ using Fusion;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// The game stands still while the Esc menu (or the 3D settings opened from it) is open, so you can stop, do
+// The game stands still while the Esc menu (or the settings opened from it) is open, so you can stop, do
 // something else and come back without losing time (2026-11-24, the user). Every game mode: a normal race, the route
 // choice game and Run it yourself (3D), also in the weekly and daily contests.
 // Only when playing alone (single player and contests): online the others go on racing in the same race, so a
