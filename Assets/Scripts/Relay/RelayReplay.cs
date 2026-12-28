@@ -207,9 +207,11 @@ public class RelayReplayView : MonoBehaviour
     readonly List<LineRenderer> edges = new List<LineRenderer>();   // a dark edge under each line
     // Sizes on the screen, as a share of the camera's half height, kept at every zoom (2026-11-29, the user: lines and
     // rings a bit thin, and their thickness changed with the zoom)
-    const float LineShare = 0.013f, EdgeShare = 0.021f, CourseLineShare = 0.0095f;
-    // The course's own lines (rings, start, purple legs): their width set to the zoom while the replay is open
-    readonly List<(LineRenderer line, float width)> courseLines = new List<(LineRenderer, float)>();
+    const float LineShare = 0.013f, EdgeShare = 0.021f;
+    // The course (rings, start, purple legs) lies on the map and grows and shrinks with it, as thick against the rings as in
+    // the race (2026-12-28, Anders: kept as thick on the screen, the rings were thin lines zoomed in and thick blobs zoomed
+    // out). Only never thinner than this, about a pixel and a half.
+    const float ThinnestCourseLine = 0.003f;
     // Routes only (individual races, the default since 2026-11-29, the user: "ingen replay som körde, bara tydligt
     // vilka vägval de tog"): every route on the shown leg drawn whole, no dots, the clock stopped
     bool routesOnly;
@@ -374,9 +376,8 @@ public class RelayReplayView : MonoBehaviour
             markerScales.Add(marker.transform.localScale);
         }
 
-        foreach (CourseRenderer course in FindObjectsByType<CourseRenderer>(FindObjectsSortMode.None))
-            foreach (LineRenderer line in course.GetComponentsInChildren<LineRenderer>())
-                courseLines.Add((line, line.widthMultiplier));
+        courses = FindObjectsByType<CourseRenderer>(FindObjectsSortMode.None);
+        KeepCourseSeen();
 
         HideRealRunners();
         BuildBar();
@@ -786,7 +787,7 @@ public class RelayReplayView : MonoBehaviour
         float ratio = fitSize > 0f ? cam.orthographicSize / fitSize : 1f;
         foreach (LineRenderer line in lines) if (line != null) line.widthMultiplier = baseLineWidth * ratio;
         foreach (LineRenderer edge in edges) if (edge != null) edge.widthMultiplier = cam.orthographicSize * EdgeShare;
-        foreach (var (line, _) in courseLines) if (line != null) line.widthMultiplier = cam.orthographicSize * CourseLineShare;
+        KeepCourseSeen();
         for (int k = 0; k < markers.Count && k < markerScales.Count; k++)
         {
             if (markers[k] != null) markers[k].localScale = markerScales[k] * ratio;
@@ -870,8 +871,15 @@ public class RelayReplayView : MonoBehaviour
     // The course's lines back to their own width
     void RestoreCourseLines()
     {
-        foreach (var (line, width) in courseLines) if (line != null) line.widthMultiplier = width;
-        courseLines.Clear();
+        foreach (CourseRenderer course in courses) if (course != null) course.Thinnest = 0f;
+        courses = new CourseRenderer[0];
+    }
+
+    CourseRenderer[] courses = new CourseRenderer[0];
+
+    void KeepCourseSeen()
+    {
+        foreach (CourseRenderer course in courses) if (course != null) course.Thinnest = cam.orthographicSize * ThinnestCourseLine;
     }
 
     public void Close()

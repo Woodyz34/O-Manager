@@ -3,13 +3,15 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // A route-style line on a UI picture: pieces of the full width with round joins and round ends, the same width on
-// the screen however far the picture is zoomed. Points are 0..1 across the parent picture.
+// the screen however far the picture is zoomed. Points are 0..1 across the parent picture. A Break between two points
+// leaves the line open there (a control ring with gaps).
 public class UIRouteLine : MaskableGraphic
 {
     List<Vector2> points;
     bool loop;
     float lineWidth;
     const int RoundSteps = 10;
+    public static readonly Vector2 Break = new Vector2(float.NaN, float.NaN);
 
     public static UIRouteLine Make(string name, RectTransform parent, Color color, float width)
     {
@@ -58,7 +60,7 @@ public class UIRouteLine : MaskableGraphic
         {
             Vector2 a = At(i), b = At((i + 1) % count);
             Vector2 d = b - a;
-            if (d.sqrMagnitude < 1e-6f) continue;
+            if (!(d.sqrMagnitude >= 1e-6f)) continue;   // (also at a Break)
             Vector2 n = new Vector2(-d.y, d.x).normalized * h;
             int start = vh.currentVertCount;
             v.position = a - n; vh.AddVert(v);
@@ -72,6 +74,7 @@ public class UIRouteLine : MaskableGraphic
         for (int i = 0; i < count; i++)
         {
             Vector2 c = At(i);
+            if (float.IsNaN(c.x)) continue;
             int centre = vh.currentVertCount;
             v.position = c; vh.AddVert(v);
             for (int k = 0; k <= RoundSteps; k++)
