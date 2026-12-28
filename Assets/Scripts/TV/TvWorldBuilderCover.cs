@@ -16,7 +16,7 @@ public partial class TvWorldBuilder
     // (CoverNear); then the far ones, the same on every graphics level: the plain young trees, the clumps, the stands
     public const int YoungKinds = 7;    // three spruces, three leafy ones, the juniper
     const int CoverSparse = YoungKinds, CoverClumps = CoverSparse + YoungKinds, CoverStands = CoverClumps + 6;
-    public const int CoverKinds = CoverStands + 4;
+    public const int CoverKinds = CoverStands + 5;
 
     // A far shape (its number in CoverFar) that is only leaves: a leafy clump, a stand
     public static bool CoverIsLeafy(int far) => far >= CoverClumps - YoungKinds + 3;
@@ -56,6 +56,7 @@ public partial class TvWorldBuilder
                 list.Add(f.fireweedSet[0]);
                 list.Add(f.brackenSet[0]);
                 list.Add(f.nettleSet[0]);
+                list.Add(f.reedSet[0]);
             }
             return coverFar = list.ToArray();
         }
@@ -179,6 +180,13 @@ public partial class TvWorldBuilder
                 if (!Inside(x, z, 0f)) continue;
                 byte cell = CellAt(x, z);
                 int kind = Base(cell), shape;
+                // Reed by the marshes' pools, seen as far as the world is (2026-12-28, Anders: it came up only close by)
+                if ((cell & WorldCell.Marsh) != 0)
+                {
+                    if (pick > 0.85f || !ReedStand(x, z) || Blocked(x, z, 1f) || PoolLevel(x, z, true, 0f) > -0.012f || InStream(x, z)) continue;
+                    AddTuft(CoverStands + 4, x, H(x, z) - 0.02f, z, size, yaw, tint, 0f, 0f);
+                    continue;
+                }
                 if (kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees)
                 {
                     float tall = TallStand(x, z);
@@ -194,7 +202,7 @@ public partial class TvWorldBuilder
                     shape = 2;
                 }
                 else continue;
-                if ((cell & WorldCell.Marsh) != 0 || Blocked(x, z, 1f)) continue;
+                if (Blocked(x, z, 1f)) continue;
                 AddTuft(CoverStands + shape, x, H(x, z) - 0.02f, z, size, yaw, tint, 0f, 0f);
             }
     }
@@ -203,6 +211,7 @@ public partial class TvWorldBuilder
     float TallStand(float x, float z) => TvRandom.Patches((x + ox) * 0.065f + 61f, (z + oz) * 0.065f + 17f);
     const float Raspberries = 0.65f, Fireweeds = 0.27f;       // (0.38 until 2026-12-26, Anders: too much pink)
     bool NettleStand(float x, float z) => TvRandom.Patches((x + ox) * 0.085f + 33f, (z + oz) * 0.085f + 91f) > 0.61f;
+    bool ReedStand(float x, float z) => NearPool(x, z) && TvRandom.Patches((x + ox) * 0.06f + 71f, (z + oz) * 0.06f + 45f) > 0.5f;
     float Glade(float x, float z) => TvRandom.Patches((x + ox) * 0.045f + 83f, (z + oz) * 0.045f + 29f);
     bool BrackenGrows() => look.ground != TerrainLook.Lichen && look.ground != TerrainLook.Hard && look.ground != TerrainLook.Stone && look.ground != TerrainLook.Sand && look.ground != TerrainLook.Heather;
 }

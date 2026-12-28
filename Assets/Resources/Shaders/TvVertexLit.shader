@@ -569,7 +569,7 @@ Shader "O-Manager/TvVertexLit"
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
             // A glowing lamp is seen far through the night (Night-O)
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Specular));
+            float fog = TvFogOver(_FogStart, _FogEnd, IN.tvDepth, IN.worldPos - _WorldSpaceCameraPos, TvNightNow(_DayAlways)) * (1.0 - 0.75 * saturate(o.Specular));
             color.rgb = lerp(c, TvHaze(TvNightNow(_DayAlways), IN.worldPos - _WorldSpaceCameraPos), fog);
             color.a = TvAlphaOut(IN.tvDepth);
             #endif

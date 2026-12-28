@@ -348,7 +348,7 @@ Shader "O-Manager/TvWater"
             color.rgb = TvTone(max(color.rgb, 0.0)) * (o.Alpha * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth)));
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth);
+            float fog = TvFogOver(_FogStart, _FogEnd, IN.tvDepth, IN.worldPos - _WorldSpaceCameraPos, TvNightNow(0.0));
             color.rgb = lerp(c, TvHaze(TvNightNow(0.0), IN.worldPos - _WorldSpaceCameraPos), fog);
             color.a = o.Alpha;
             #endif

@@ -89,6 +89,29 @@ half3 TvHaze(half night, float3 way)
     return fog;
 }
 
+// The thin mist between the trunks of a forest (RunWorld.SetFogs, 2026-12-28, Anders: he missed the misty feeling of the first
+// pictures once he had set a long view). x: how much of it (0: none, as at the TV controls), y: over how many metres it
+// builds up, z: how high up it thins out (m). The same on every graphics level, so nobody sees further than another
+float4 _TvMist;
+
+// How much of what is seen the fog takes: the mist, and the thicker fog where the world ends (from start to end metres).
+// way: from the eyes to it, in metres
+float TvFogOver(float start, float end, float depth, float3 way, half night)
+{
+    float far = smoothstep(start, end, depth);
+    UNITY_BRANCH
+    if (_TvMist.x > 0.001)
+    {
+        // It lies along the ground: looking up into the crowns there is less and less of it on the way
+        float up = clamp(way.y / _TvMist.z, 0.02, 12.0);
+        float air = length(way) * (1.0 - exp(-up)) / up;
+        float s = dot(way, _TvSkySun.xyz) * rsqrt(max(dot(way, way), 1e-8)) * 0.5 + 0.5;     // 1 towards the sun
+        float mist = _TvMist.x * (0.55 + 0.75 * s * s * s) * (1.0 - exp(-air / _TvMist.y)) * (1.0 - night);
+        far = 1.0 - (1.0 - far) * (1.0 - saturate(mist));
+    }
+    return far;
+}
+
 // What a solid thing leaves in the picture's alpha
 float TvAlphaOut(float depth)
 {

@@ -854,7 +854,7 @@ Shader "O-Manager/TvTownLit"
             color.a = 0.0;
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN)) * (1.0 - 0.75 * saturate(o.Glow));
+            float fog = TvFogOver(_FogStart, _FogEnd, TvDepth(IN), IN.tvRel, _TvNight) * (1.0 - 0.75 * saturate(o.Glow));
             color.rgb = lerp(c, TvHaze(_TvNight, IN.tvRel), fog);
             color.a = TvAlphaOut(TvDepth(IN));
             #endif
