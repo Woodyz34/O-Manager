@@ -222,12 +222,14 @@ public class ModesPopup : MonoBehaviour
     }
 
     // The settings of "Run it yourself" that sit beside the mode (cleared with it)
-    static ExtraMode RunExtras => ExtraMode.Night | ExtraMode.Snow;
+    static ExtraMode RunExtras => ExtraModes.Settings;
 
     // "Day · Mass start"
     string RunChoicesText()
     {
         string text = (modes & ExtraMode.Night) != 0 ? ExtraModes.NightTitle : "Day";
+        LampKind lamp = ExtraModes.LampForAll(modes);
+        if (lamp != LampKind.None) text += " (" + NightLamps.Name(lamp).ToLowerInvariant() + ")";
         if ((offered & ExtraMode.Snow) != 0) text += "  ·  " + ((modes & ExtraMode.Snow) != 0 ? "Winter" : "Summer");
         if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + ((modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
         return text + (readOnly ? "" : "  (click Options to change)");
@@ -252,7 +254,7 @@ public class ModesPopup : MonoBehaviour
 
         int rows = RunRowCount();
         Image card = CourseUI.CardPanel("Card", root);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, 190 + rows * 128 + 80));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(LampRow ? 760 : 640, 190 + rows * 128 + 80 + (LampRow ? 208 : 0)));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 14, new RectOffset(36, 36, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, ExtraModes.Title(ExtraMode.RunYourself), 38, CourseUI.Ink, FontStyles.Bold);
@@ -262,7 +264,8 @@ public class ModesPopup : MonoBehaviour
 
         if ((offered & ExtraMode.Night) != 0)
             AddChoiceRow(card.transform, "Time of day", "Day", ExtraModes.NightTitle, (modes & ExtraMode.Night) != 0,
-                ExtraModes.NightDescription, night => modes = night ? modes | ExtraMode.Night : modes & ~ExtraMode.Night);
+                ExtraModes.NightDescription, night => modes = night ? modes | ExtraMode.Night : modes & ~(ExtraMode.Night | ExtraModes.LampBits));
+        if (LampRow) AddLampRow(card.transform);
         AddMoreRunRows(card.transform);
         if ((offered & ExtraMode.RunMass) != 0)
             AddChoiceRow(card.transform, "Start", "Individual", "Mass start", (modes & ExtraMode.RunMass) != 0,
@@ -271,6 +274,27 @@ public class ModesPopup : MonoBehaviour
 
         Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
         CourseUI.Size(done, 58);
+    }
+
+    // Night-O (2026-12-28, Anders): which lamp. The host picks one for all or lets everyone choose; alone it is one's own
+    bool LampRow => (offered & ExtraMode.Night) != 0 && (modes & ExtraMode.Night) != 0;
+
+    void AddLampRow(Transform card)
+    {
+        RectTransform block = CourseUI.Rect("Lamp", card);
+        CourseUI.Size(block, 194);
+        CourseUI.Column(block.gameObject, 8, new RectOffset(0, 0, 0, 0));
+        TextMeshProUGUI label = CourseUI.Text("Heading", block, "Lamp", 24, CourseUI.Forest, FontStyles.Bold);
+        CourseUI.Size(label, 30);
+        bool alone = (offered & ExtraMode.RunMass) == 0;
+        LampChooser.Row(block, alone ? NightLamps.Chosen : ExtraModes.LampForAll(modes), !alone, readOnly, 84f, kind =>
+        {
+            if (alone) NightLamps.Chosen = kind;
+            else modes = ExtraModes.WithLamp(modes, kind);
+            OpenRunOptions();
+        });
+        TextMeshProUGUI small = CourseUI.Text("Note", block, alone ? "The lamp you run with. The further to the right, the harder it is." : "Everyone chooses: each runner picks a lamp in the lobby. Or give everyone the same.", 18, CourseUI.InkMuted);
+        CourseUI.Size(small, 22);
     }
 
     int RunRowCount()

@@ -21,6 +21,7 @@ public class TvStickFigure
     readonly Transform[] bones = new Transform[TvHuman.BoneCount];
     readonly Mesh[] bodyMeshes = new Mesh[Levels.Length];
     readonly TvRunnerGait gait;
+    readonly TvHuman.Body body;
 
     public float phase { get => gait.phase; set => gait.phase = value; }
     public Vector3 forward = Vector3.forward;
@@ -54,7 +55,7 @@ public class TvStickFigure
         var random = new System.Random(seed);
         Color32 c = color;
         TvHuman.Look look = TvHuman.RunnerLook(random, new TvColor(c.r, c.g, c.b), female);
-        TvHuman.Body body = TvHuman.Make(look);
+        body = TvHuman.Make(look);
         gait = new TvRunnerGait(body, random);
 
         // The skin on 16 bones, in three levels of detail (2026-12-23): close by about 9 000 triangles, further off 2 500,
@@ -134,14 +135,15 @@ public class TvStickFigure
         Lit.Remove(this);
         Object.Destroy(root);
         foreach (Mesh m in bodyMeshes) Object.Destroy(m);
+        if (lampMesh != null) Object.Destroy(lampMesh);
     }
 
-    // ---- Night-O: a headlamp on the forehead (2026-12-06) ----
-    // The lamp itself (a small black box on a strap) and its glow, a soft dot turned to the camera that is seen far
-    // into the dark when the runner looks your way. Its light on the world is one of NightLight's lights.
+    // ---- Night-O: the runner's lamp (2026-12-06; 2026-12-28: five kinds, NightLamps) ----
+    // A headlamp made to fit this runner's own head and hair (TvLamps.Wear) or a lamp held in the hand without the map
+    // (TvLampItem), and its glow, a soft dot turned to the camera that is seen far into the dark. Its light on the world
+    // is one of NightLight's lights.
 
-    static Mesh lampMesh;
-    // Every runner wearing a lit headlamp now (RunWorld and TvWorldView give their light to the shaders)
+    // Every runner with a lit lamp now (RunWorld and TvWorldView give their light to the shaders)
     public static readonly HashSet<TvStickFigure> Lit = new HashSet<TvStickFigure>();
 
     // Figures whose objects went with the last scene (a race that ended) are still in Lit: they were never Destroy()ed
@@ -171,59 +173,97 @@ public class TvStickFigure
 
     public Transform Root => root != null ? root.transform : null;
     public float lampDistance;      // (squared, to the eyes now: RunWorld picks the nearest lamps)
-    public bool HasHeadlamp => lamp != null;
+    public LampKind Lamp { get; private set; }
+    TvLampItem item;                // a lamp in the hand
+    Mesh lampMesh;                  // a headlamp, this head's own
+    bool lampLit, lampDown;
+    Vector3 downAt;                 // where a dropped lantern lies, and the way it was carried
+    Quaternion downTurn = Quaternion.identity;
 
-    public void SetHeadlamp(bool on)
+    public void SetLamp(LampKind kind)
     {
-        if (on == HasHeadlamp) return;
-        if (!on)
+        if (kind == Lamp) return;
+        if (lamp != null) Object.Destroy(lamp.gameObject);
+        if (lampMesh != null) Object.Destroy(lampMesh);
+        item?.Destroy();
+        lamp = glow = null;
+        glowRenderer = null;
+        lampMesh = null;
+        item = null;
+        Lamp = kind;
+        lampLit = lampDown = gait.handsBusy = false;
+        gait.hold = LampKind.None;
+        Lit.Remove(this);
+        if (kind == LampKind.None) return;
+        if (NightLamps.InHand(kind))
         {
-            Object.Destroy(lamp.gameObject);
-            lamp = glow = null;
-            glowRenderer = null;
-            Lit.Remove(this);
-            return;
+            item = new TvLampItem(kind, root.transform, paintedMaterial, true, root.layer);
+            gait.hold = kind;
         }
-        if (lampMesh == null)
+        else
         {
-            var b = new TvShapeBuilder(new TvRandom(8));
-            // the strap round the head and the lamp's box in front, the lens a little lighter
-            b.Box(-0.082f, -0.012f, -0.09f, 0.082f, 0.012f, 0.07f, TvColor.Hex("#1d1f22"));
-            b.Box(-0.03f, -0.02f, 0.07f, 0.03f, 0.02f, 0.1f, TvColor.Hex("#2a2c30"));
-            b.Box(-0.02f, -0.013f, 0.1f, 0.02f, 0.013f, 0.104f, TvColor.Hex("#d8dce0"));
-            lampMesh = TvWorldView.ToMesh(b.Done(), "Headlamp");
+            TvLamps.Worn worn = TvLamps.Wear(body, kind);
+            lampMesh = TvWorldView.ToMesh(worn.shape, "Headlamp");
+            var go = new GameObject("Headlamp") { layer = root.layer };
+            go.transform.SetParent(bones[TvHuman.Head], false);
+            go.AddComponent<MeshFilter>().sharedMesh = lampMesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = paintedMaterial;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            lamp = go.transform;
+            var g = new GameObject("Headlamp glow") { layer = root.layer };
+            g.transform.SetParent(lamp, false);
+            g.transform.localPosition = V(worn.lens) + new Vector3(0f, 0f, 0.012f);
+            g.AddComponent<MeshFilter>().sharedMesh = NightLight.Quad();
+            glowRenderer = g.AddComponent<MeshRenderer>();
+            glowRenderer.sharedMaterial = NightLight.GlowMaterial();
+            glowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            glowRenderer.receiveShadows = false;
+            glowBlock = new MaterialPropertyBlock();
+            glow = g.transform;
         }
-        var go = new GameObject("Headlamp");
-        go.transform.SetParent(bones[TvHuman.Head], false);
-        // on the forehead, above the eyes
-        go.transform.localPosition = new Vector3(0f, 0.148f, 0.02f);
-        go.AddComponent<MeshFilter>().sharedMesh = lampMesh;
-        var r = go.AddComponent<MeshRenderer>();
-        r.sharedMaterial = paintedMaterial;
-        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        lamp = go.transform;
-        var g = new GameObject("Headlamp glow");
-        g.transform.SetParent(lamp, false);
-        g.transform.localPosition = new Vector3(0f, 0f, 0.115f);
-        g.AddComponent<MeshFilter>().sharedMesh = NightLight.Quad();
-        glowRenderer = g.AddComponent<MeshRenderer>();
-        glowRenderer.sharedMaterial = NightLight.GlowMaterial();
-        glowRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        glowRenderer.receiveShadows = false;
-        glowBlock = new MaterialPropertyBlock();
-        glow = g.transform;
-        g.layer = go.layer = root.layer;
-        Lit.Add(this);
+        LampState(true, false);
     }
 
+    // lit: it shines (a match or a candle may be out). down: the lantern is dropped and lies broken on the ground
+    public void LampState(bool lit, bool down)
+    {
+        if (Lamp == LampKind.None) return;
+        down &= Lamp == LampKind.Lantern;
+        lit &= !down;
+        if (lit != lampLit)
+        {
+            lampLit = lit;
+            if (lit) Lit.Add(this); else Lit.Remove(this);
+            item?.SetLit(lit);
+        }
+        if (down == lampDown || item == null) return;
+        lampDown = down;
+        gait.hold = down ? LampKind.None : Lamp;
+        gait.handsBusy = down;
+        item.SetBroken(down);
+        if (down)
+        {
+            Vector3 f = new Vector3(forward.x, 0f, forward.z);
+            f = f.sqrMagnitude > 1e-6f ? f.normalized : Vector3.forward;
+            downAt = position + f * 0.7f;
+            // on its back, the door up
+            downTurn = Quaternion.LookRotation(Vector3.up, f);
+        }
+    }
+
+    // How far down the runner looks (degrees), for the torch and the headlamps' beams
+    public float lookDown;
+
     // Where the lamp shines from and the way it points (a little down, as a headlamp is worn)
-    public Vector3 LampPosition => lamp != null ? lamp.position : position + Vector3.up * 1.7f;
+    public Vector3 LampPosition => item != null ? item.LightAt : lamp != null ? glow.position : position + Vector3.up * 1.7f;
     public Vector3 LampForward
     {
         get
         {
+            if (item != null) return item.root.forward;
             Transform head = bones[TvHuman.Head];
-            return Quaternion.AngleAxis(NightLight.LampTilt + 6f, head.right) * head.forward;
+            return Quaternion.AngleAxis(NightLamps.Of(Lamp).tilt + 6f, head.right) * head.forward;
         }
     }
 
@@ -231,7 +271,13 @@ public class TvStickFigure
     // behind; it grows a little with distance so a far lamp is still a dot of light
     public void FaceGlow(Vector3 eye)
     {
-        if (glow == null || !root.activeInHierarchy) return;
+        if (!root.activeInHierarchy) return;
+        if (item != null)
+        {
+            item.Face(eye, 0.6f, NightLamps.Flicker(Time.time, root.GetInstanceID() & 63));
+            return;
+        }
+        if (glow == null) return;
         Vector3 to = eye - glow.position;
         float d = to.magnitude;
         if (d < 1e-3f) return;
@@ -241,7 +287,7 @@ public class TvStickFigure
         glowRenderer.enabled = strength > 0.02f && d > 0.6f;
         if (!glowRenderer.enabled) return;
         glow.rotation = Quaternion.LookRotation(-to, Vector3.up);
-        float size = (0.1f + Mathf.Min(d, 250f) * 0.006f) * (0.5f + 0.5f * strength);
+        float size = (0.1f + Mathf.Min(d, 250f) * 0.006f) * (0.5f + 0.5f * strength) * (Lamp == LampKind.Small ? 0.7f : 1f);
         Vector3 parentScale = glow.parent.lossyScale;
         glow.localScale = new Vector3(size / Mathf.Max(parentScale.x, 1e-4f), size / Mathf.Max(parentScale.y, 1e-4f), 1f);
         glowBlock.SetColor("_Color", new Color(1f, 0.97f, 0.88f, strength));
@@ -287,6 +333,7 @@ public class TvStickFigure
         gait.walk = walk;
         gait.readMode = readMode;
         gait.fall = fall; gait.sink = sink; gait.struggle = struggle; gait.pack = pack; gait.aim = aim; gait.throwT = throwT;
+        gait.look = lookDown * Mathf.Deg2Rad;
         gait.Pose(x, ground, z, moved, V(unit), near, dt, slope, hop, hurdle);
         position = V(gait.position);
         // The figure's own object goes with the runner and the parts are placed from it: Unity measures from that object
@@ -298,5 +345,17 @@ public class TvStickFigure
         map.localRotation = Quaternion.LookRotation(V(gait.mapFwd), V(gait.mapUp));
         if (ball.gameObject.activeSelf != gait.ballShown) ball.gameObject.SetActive(gait.ballShown);
         if (gait.ballShown) ball.localPosition = V(gait.ballPos) - position;
+        if (item == null) return;
+        if (lampDown)
+        {
+            // Left where it fell, while the runner moves about it
+            item.root.localPosition = downAt - position + Vector3.up * 0.067f - downTurn * new Vector3(0f, -0.2f, 0f);
+            item.root.localRotation = downTurn;
+        }
+        else
+        {
+            item.root.localPosition = V(gait.holdPos) - position;
+            item.root.localRotation = Quaternion.LookRotation(V(gait.holdFwd), V(gait.holdUp));
+        }
     }
 }

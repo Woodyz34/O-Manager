@@ -12,27 +12,22 @@ using UnityEngine;
 public static class NightLight
 {
     // The night sky behind the world (the camera's background): nearly black, a touch of blue
-    public static readonly Color Sky = new Color32(0x0b, 0x10, 0x1c, 255);
+    // (2026-12-28: darker to a runner's own eyes; a TV camera sees a little more, _TvNightLift)
+    public static readonly Color Sky = new Color32(0x04, 0x06, 0x0c, 255);
+    public static readonly Color TvSky = new Color32(0x0b, 0x10, 0x1c, 255);
 
     public const int MaxLights = 16;
 
-    // The player's headlamp: how bright it is (as a Unity light's intensity: TvNight.cginc falls off as Unity's lights
-    // do, so the same as the real spot light, RunWorld) and its beam's edge (cos of the half angle: about 32 degrees)
-    // (2026-12-07, Anders: stones and cliffs far too bright: 2.6 -> 2)
-    public const float LampStrength = 2f;
-    public const float LampReach = 70f;
-    public const float LampEdge = 0.85f;
-    // The lamp points a little below where the eyes look, as a headlamp sits on the forehead tilted down
-    public const float LampTilt = 9f;
-    // Another runner's headlamp, and a street lamp: strength and reach
+    // What lamp a runner has, how bright it is and how far it reaches: NightLamps.cs
+    // A street lamp's strength and reach
     // (2026-12-26, Anders: "gatulampor är ju inte superljusa", the town was almost as bright as by day: 3 -> 1.2, and
     // 24 m -> 17. The glass itself shines as before)
-    const float OtherLampStrength = LampStrength, OtherLampReach = LampReach;
     const float StreetStrength = 1.2f, StreetReach = 17f;
     static readonly Vector4 StreetColor = new Vector4(1f, 0.78f, 0.5f, 0f);   // warm
 
     static readonly int NightId = Shader.PropertyToID("_TvNight"),
         LampPosId = Shader.PropertyToID("_TvLampPos"), LampDirId = Shader.PropertyToID("_TvLampDir"),
+        LampColId = Shader.PropertyToID("_TvLampCol"), LiftId = Shader.PropertyToID("_TvNightLift"),
         CountId = Shader.PropertyToID("_TvLightCount"), PosId = Shader.PropertyToID("_TvLightPos"),
         ColId = Shader.PropertyToID("_TvLightCol"), DirId = Shader.PropertyToID("_TvLightDir");
 
@@ -70,32 +65,37 @@ public static class NightLight
 
     // A new frame of night lights round the camera at `around`; lights further than `within` metres are left out.
     // maxLights: how many the shaders sum (fewer on weak computers).
-    public static void Begin(Vector3 around, float within, int maxLights = MaxLights)
+    // tv: seen by a TV camera, not by a runner's eyes
+    public static void Begin(Vector3 around, float within, int maxLights = MaxLights, bool tv = false)
     {
         On = true;
         centre = around;
         reach2 = within * within;
         limit = Mathf.Clamp(maxLights, 0, MaxLights);
+        Shader.SetGlobalFloat(LiftId, tv ? 1f : 0f);
         candidates.Clear();
     }
 
     static readonly int LampRealId = Shader.PropertyToID("_TvLampReal");
 
-    // The player's own headlamp (at the eyes, pointing where they look); null for none (watching from the TV camera).
+    // The player's own lamp: where its light comes from and the way it shines. level: 0 (out) to 1, a flame flickers
     // real: it is also a Unity spot light (RunWorld): the shaders then add it only to the instanced copies.
-    public static void Headlamp(Transform eyes, bool real = false)
+    public static void OwnLamp(LampKind kind, Vector3 at, Vector3 forward, float level, bool real = false)
     {
+        NightLamps.Spec s = NightLamps.Of(kind);
         Shader.SetGlobalFloat(LampRealId, real ? 1f : 0f);
-        if (eyes == null)
+        if (s.strength * level <= 0f)
         {
-            Shader.SetGlobalVector(LampPosId, Vector4.zero);
+            NoLamp();
             return;
         }
-        Vector3 p = eyes.position;
-        Vector3 f = Quaternion.AngleAxis(LampTilt, eyes.right) * eyes.forward;
-        Shader.SetGlobalVector(LampPosId, new Vector4(p.x, p.y, p.z, LampStrength));
-        Shader.SetGlobalVector(LampDirId, new Vector4(f.x, f.y, f.z, LampEdge));
+        Shader.SetGlobalVector(LampPosId, new Vector4(at.x, at.y, at.z, s.strength * level));
+        Shader.SetGlobalVector(LampDirId, new Vector4(forward.x, forward.y, forward.z, s.Beam ? s.edge : -2f));
+        Shader.SetGlobalVector(LampColId, new Vector4(s.Linear.r, s.Linear.g, s.Linear.b, s.reach));
     }
+
+    // None (an unlit lantern, or the picture is a TV camera's)
+    public static void NoLamp() => Shader.SetGlobalVector(LampPosId, Vector4.zero);
 
     // ---- The street lamps ----
     // All of them out to the end of sight, on a map from above that says which two lamps stand nearest each square
@@ -177,20 +177,22 @@ public static class NightLight
         Shader.SetGlobalVector(StreetAtId, lamps.Count == 0 ? Vector4.zero : new Vector4(x0, z0, around.y, 1f / square));
     }
 
-    // Another runner's headlamp: a beam from `at` towards `forward`
+    // Another runner's lamp: a beam from `at` towards `forward`, or a flame's light all round
     // real: it is also a Unity spot light (RunWorld), so the shaders count it only for the instanced copies
-    public static void AddHeadlamp(Vector3 at, Vector3 forward, bool real = false)
+    public static void AddLamp(LampKind kind, Vector3 at, Vector3 forward, bool real = false)
     {
+        NightLamps.Spec s = NightLamps.Of(kind);
+        if (s.strength <= 0f) return;
         float d2 = (at - centre).sqrMagnitude;
         if (d2 > reach2 && !real) return;
         if (real) d2 = -1f;   // always kept
-        Vector3 f = forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
+        Vector3 f = !s.Beam ? Vector3.zero : forward.sqrMagnitude > 1e-6f ? forward.normalized : Vector3.forward;
         candidates.Add(new Candidate
         {
             d2 = d2,
-            pos = new Vector4(at.x, at.y, at.z, OtherLampReach),
-            col = new Vector4(1f, 0.97f, 0.9f, real ? 2f / OtherLampStrength : 1f / OtherLampStrength) * OtherLampStrength,
-            dir = new Vector4(f.x, f.y, f.z, LampEdge)
+            pos = new Vector4(at.x, at.y, at.z, s.reach),
+            col = new Vector4(s.Linear.r * s.strength, s.Linear.g * s.strength, s.Linear.b * s.strength, real ? 2f : 1f),
+            dir = new Vector4(f.x, f.y, f.z, s.edge)
         });
     }
 

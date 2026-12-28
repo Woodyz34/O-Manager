@@ -27,6 +27,11 @@ public enum ExtraMode
     // the runners have run, and snowballs (RunSessionSnow). Like the time of day, it goes with the 3D game mode; never in
     // the weekly/daily contests or the Monday relay.
     Snow = 512,
+    // Night-O: the lamp the host has picked for everybody (LampKind in three bits, 2026-12-28); none: everyone runs with
+    // the lamp of their own choice (NightLamps)
+    LampA = 1024,
+    LampB = 2048,
+    LampC = 4096,
 }
 
 public static class ExtraModes
@@ -46,7 +51,18 @@ public static class ExtraModes
 
     // Choices that are not game modes but go with any of them: the time of day (Night). Kept when a game mode is
     // picked, never listed with the game modes.
-    public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Snow;
+    public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Snow | LampBits;
+    public const ExtraMode LampBits = ExtraMode.LampA | ExtraMode.LampB | ExtraMode.LampC;
+    const int LampShift = 10;
+
+    // The lamp everybody must run with, None when everyone chooses for themselves (or it is not a night race)
+    public static LampKind LampForAll(ExtraMode modes)
+    {
+        int k = (int)(modes & LampBits) >> LampShift;
+        return (modes & ExtraMode.Night) != 0 && k <= (int)LampKind.Match ? (LampKind)k : LampKind.None;
+    }
+
+    public static ExtraMode WithLamp(ExtraMode modes, LampKind lamp) => (modes & ~LampBits) | (ExtraMode)((int)lamp << LampShift);
 
     // The race is a night race (headlamps in the 3D views)
     public static bool Night => Is(ExtraMode.Night);
@@ -61,7 +77,7 @@ public static class ExtraModes
 
     // Modes that can be played alone in single player (2026-11-13). The imposter modes need someone to fool, a bear
     // you hid yourself is no surprise, and a control you moved yourself is no trick.
-    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Snow;
+    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Snow | LampBits;
 
     // Modes that cannot be combined with any other mode
     public const ExtraMode Alone = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass;
@@ -165,7 +181,7 @@ public static class ExtraModes
         {
             if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
         }
-        lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription : "Run by day.");
+        lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) : "Run by day.");
         if ((modes & ExtraMode.Snow) != 0) lines.Add(SnowTitle + ": " + SnowDescription);
         return string.Join("\n", lines);
     }
@@ -192,7 +208,8 @@ public static class ExtraModes
     }
 
     public const string NightTitle = "Night-O";
-    public const string NightDescription = "Run in the dark with a headlamp.";
+    public const string NightDescription = "Run in the dark with a lamp.";
+    static string LampText(ExtraMode modes) => LampForAll(modes) == LampKind.None ? "Everyone chooses their own lamp." : "Lamp for all: " + NightLamps.Name(LampForAll(modes)) + ".";
     public const string SnowTitle = "Snow";
     public const string SnowDescription = "Winter: snow on everything, footprints, and snowballs to throw.";
 

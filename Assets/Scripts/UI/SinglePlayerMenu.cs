@@ -180,6 +180,8 @@ public class SinglePlayerMenu : MonoBehaviour
         HoverTip.Add(startButton, "Start the race with these settings.");
         HoverTip.Add(frame, "The course you will race. Click to choose another one.");
 
+        LampStrip.Add(page, () => modes);
+
         BuildCourseWindow(page);
     }
 

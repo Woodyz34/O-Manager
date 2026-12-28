@@ -70,6 +70,12 @@ public class TvRunnerGait
     public float pack;       // 0..1 bent down, the throwing hand scooping up snow
     public float aim;        // 0..1 a snowball held up by the shoulder, ready
     public float throwT = -1f;   // 0..1 through a throw (the arm whips forward), -1 none
+    // Night-O (2026-12-28): a lamp in the hand without the map (TvLamps: the torch, the lantern or the match), and where it is
+    public LampKind hold;
+    public float look;       // how far down the runner looks (radians; the torch points there)
+    public V3 holdPos, holdFwd = V3.Fwd, holdUp = V3.Up;
+    public bool handsBusy;   // bent down over a lantern, not for snow
+    float holding;
     public bool ballShown;   // a snowball in the throwing hand (at ballPos)
     public V3 ballPos;
 
@@ -457,6 +463,7 @@ public class TvRunnerGait
         int ti = side == 1 ? 1 : 0;
         ballShown = false;
         float ground = position.y;
+        HoldLamp(fwd, right, dt);
 
         // Bent down for snow: the back forward from the hips, the knees bent, the hand down to the snow
         if (pack > 0.001f)
@@ -466,7 +473,7 @@ public class TvRunnerGait
             Lower(0.3f * p, fwd, right);
             Reach(rig.shoulder[ti], position + fwd * 0.42f + right * (0.18f * side) + V3.Up * 0.06f, side, right, p, upperL, foreL, ref rig.elbow[ti], ref rig.wrist[ti]);
             Hand(ti, fwd);
-            if (pack > 0.6f) { ballShown = true; ballPos = rig.hand[ti]; }
+            if (pack > 0.6f && hold == LampKind.None && !handsBusy) { ballShown = true; ballPos = rig.hand[ti]; }
         }
         // A ball held up by the shoulder, then thrown: back and up, then a whip forward and down across the body
         float throwNow = throwT >= 0f ? Clamp01(throwT) : -1f;
@@ -541,10 +548,68 @@ public class TvRunnerGait
                 Fix(sh, ref rig.elbow[i], ref rig.wrist[i], upperL, foreL);
                 Hand(i, fwd);
             }
-            V3 look = V3.Lerp(rig.headFwd, (fwd + V3.Up * -0.3f).Normalized, k);
-            rig.headFwd = look.Normalized;
+            V3 ahead = V3.Lerp(rig.headFwd, (fwd + V3.Up * -0.3f).Normalized, k);
+            rig.headFwd = ahead.Normalized;
             rig.headUp = V3.Cross(rig.headFwd, V3.Cross(V3.Up, rig.headFwd)).Normalized;
         }
+        if (hold != LampKind.None) LampAt(mapHand == -1 ? 1 : 0, fwd, right);
+    }
+
+    // The hand without the map holds a lamp out: the torch low and straight ahead, the lantern higher with the hand flat
+    // over its handle, the match a little in front of the chest. It swings only a little with the steps.
+    void HoldLamp(V3 fwd, V3 right, float dt)
+    {
+        holding = MoveTowards(holding, hold == LampKind.None ? 0f : 1f, dt <= 0f ? 1f : dt * 3f);
+        int side = -mapHand, i = side == 1 ? 1 : 0;
+        rig.rollL = rig.rollR = 0f;
+        float k = SmoothStep01(holding) * (1f - Clamp01(Math.Max(fall, sink)));
+        if (hold != LampKind.None)
+        {
+            V3 sh = rig.shoulder[i];
+            float step = Sin(2f * phase) * 0.012f * Clamp01(pace / 3f), sway = Sin(phase) * 0.014f * Clamp01(pace / 3f);
+            V3 to = hold == LampKind.Torch ? sh + fwd * 0.27f - V3.Up * 0.25f + right * (0.05f * side)
+                  : hold == LampKind.Lantern ? sh + fwd * 0.33f - V3.Up * 0.1f + right * (0.1f * side)
+                  : sh + fwd * 0.33f - V3.Up * 0.12f - right * (0.05f * side);
+            to = to + V3.Up * step + right * sway;
+            Reach(sh, to, side, right, k, body.upper, body.fore, ref rig.elbow[i], ref rig.wrist[i]);
+            Fix(sh, ref rig.elbow[i], ref rig.wrist[i], body.upper, body.fore);
+            V3 fore = (rig.wrist[i] - rig.elbow[i]).Normalized;
+            // Over the lantern's handle the hand lies flat, the palm down
+            V3 along = hold == LampKind.Lantern ? (fwd + V3.Up * -0.12f).Normalized : hold == LampKind.Torch ? (fwd * 0.62f - V3.Up * 0.78f).Normalized : (fore * 0.7f + fwd * 0.5f).Normalized;
+            rig.hand[i] = rig.wrist[i] + V3.Lerp(rig.hand[i] - rig.wrist[i], along * body.handLen, k).Normalized * body.handLen;
+            float roll = hold == LampKind.Lantern ? 1.45f : hold == LampKind.Match ? 0.7f : 0f;
+            if (i == 0) rig.rollL = roll * k; else rig.rollR = roll * k;
+        }
+        LampAt(i, fwd, right);
+    }
+
+    // Where the lamp is in the hand now (again after the whole body has been moved, by a fall or a bow)
+    void LampAt(int i, V3 fwd, V3 right)
+    {
+        // The middle of the closed hand, where what it holds goes through; the match between the thumb and the first finger
+        TvHuman.Frame h = TvHuman.Frames(rig)[TvHuman.HandL + i];
+        float l = body.handLen, inward = i == 0 ? 1f : -1f;
+        holdPos = hold == LampKind.Match ? h.o + h.y * (0.55f * l) + h.x * (0.13f * inward * l) + h.z * (0.13f * l)
+                                         : h.o + h.y * (0.5f * l) + h.x * (0.125f * inward * l) - h.z * (0.08f * l);
+        holdUp = V3.Up;
+        holdFwd = fwd;
+        if (hold == LampKind.Torch)
+        {
+            holdFwd = (fwd * Cos(look) - V3.Up * Sin(look)).Normalized;
+            holdUp = V3.Cross(holdFwd, right).Normalized;
+        }
+        else if (hold == LampKind.Lantern)
+        {
+            // The handle lies through the hand; the lantern hangs from it and swings a little
+            V3 along = new V3(h.z.x, 0f, h.z.z);
+            if (along.Length > 0.2f) holdFwd = V3.Cross(along.Normalized, V3.Up);
+            if (V3.Dot(holdFwd, fwd) < 0f) holdFwd = holdFwd * -1f;
+            V3 across = V3.Cross(V3.Up, holdFwd);
+            float swing = 0.09f * Sin(phase) * Clamp01(pace / 3f);
+            holdUp = Turn(V3.Up, across, swing);
+            holdFwd = Turn(holdFwd, across, swing);
+        }
+        else if (hold == LampKind.Match) { holdFwd = (fwd * 0.75f + V3.Up * 0.65f).Normalized; holdUp = V3.Cross(holdFwd, right).Normalized; }
     }
 
     // The hand on from the wrist, along the forearm

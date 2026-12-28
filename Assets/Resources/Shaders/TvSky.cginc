@@ -40,7 +40,7 @@ half3 TvClearSky (float3 d, half night)
     float c2 = c * c, c4 = c2 * c2;
     // paler all round the sun
     day += half3(0.23, 0.24, 0.19) * (c4 * 0.45) + half3(0.52, 0.48, 0.38) * (pow(c, 48.0) * 0.45);
-    half3 dark = lerp(TV_NIGHT_FOG * 1.6, half3(0.0016, 0.0026, 0.0062), smoothstep(0.0, 0.7, el));
+    half3 dark = lerp(TV_NIGHT_FOG * 1.6, lerp(half3(0.0006, 0.0010, 0.0024), half3(0.0016, 0.0026, 0.0062), _TvNightLift), smoothstep(0.0, 0.7, el));
     return lerp(TvHaze(night, d), lerp(day, dark, night), smoothstep(0.015, 0.24, el));
 }
 
@@ -67,7 +67,7 @@ half3 TvSkyIn (float3 d, half night, out half through)
         // (they melt into the haze low over the horizon, where the forest's own edge is)
         half seen = smoothstep(0.025, 0.13, d.y);
         through = 1.0 - (1.0 - cloud.a) * seen;
-        sky = sky * through + cloud.rgb * (seen * lerp(1.0, 0.022, night));
+        sky = sky * through + cloud.rgb * (seen * lerp(1.0, lerp(0.007, 0.022, _TvNightLift), night));
     }
     return sky;
 }
