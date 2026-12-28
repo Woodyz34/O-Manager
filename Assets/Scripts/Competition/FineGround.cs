@@ -197,6 +197,10 @@ public class FineGround
 
     // ---- A piece of it ----
 
+    // The course setter's own bridges (e0, n0, e1, n1, ... in map metres): open whatever is under them (2026-12-28: the
+    // 2 m cells knew only the map, so a route could not go over a lake on a bridge the course has)
+    List<float[]> bridges = new List<float[]>();
+
     public class Patch
     {
         public int c0, r0, cols, rows;      // the layer's cells it covers
@@ -215,6 +219,7 @@ public class FineGround
         var p = new Patch { c0 = c0, r0 = r0, cols = w, rows = h, speed = new float[h, w] };
         var lineClosed = new bool[w * h];
         var closedAlong = new float[w * h];     // direction (radians, 0..pi) of the line that closed a cell
+        var unseen = new bool[w * h];           // outside the part that is searched
         var outside = new bool[w * h];          // closed by the 10 m grid for a reason the layer does not know
 
         for (int y = 0; y < h; y++)
@@ -228,7 +233,7 @@ public class FineGround
                 float s = known[b] ? ground[b] : Math.Max(0f, cv);
                 // A stream's little pool can be waded, as in the 10 m grid
                 if (s <= Closed && cv > Closed && (b & WorldCell.BaseMask) == WorldCell.Water && layer.Ford(e, n)) s = Math.Min(cv, 0.6f);
-                if (cv < 0f) { s = 0f; outside[y * w + x] = true; }
+                if (cv < 0f) { s = 0f; outside[y * w + x] = unseen[y * w + x] = true; }
                 else if (cv <= Closed && s > Closed)
                 {
                     // The 10 m cell is closed although the ground in its middle can be run on: closed for a reason of its
@@ -301,6 +306,12 @@ public class FineGround
                 }
             }
         }
+        foreach (float[] b in bridges)
+            for (int i = 0; i + 3 < b.Length; i += 2)
+                ForCells(b[i], b[i + 1], b[i + 2], b[i + 3], 0.9, c0, r0, w, h, (x, y) =>
+                {
+                    if (!unseen[y * w + x]) p.speed[y, x] = Math.Max(p.speed[y, x], ForbiddenAreas.BridgeSpeed);
+                });
         return p;
     }
 
@@ -345,13 +356,14 @@ public class FineGround
     {
         var pieces = new List<double>();
         var buckets = new Dictionary<long, List<int>>();
+        var ways = new List<float[]>(bridges);
         foreach (WorldLine line in lines)
+            if (mode[(int)line.kind & 0x3F] == Mode.Path && line.kind != WorldLineKind.Stairs) ways.Add(line.xy);
+        foreach (float[] xy in ways)
         {
-            int k = (int)line.kind & 0x3F;
-            if (mode[k] != Mode.Path || line.kind == WorldLineKind.Stairs) continue;
-            for (int i = 0; i + 3 < line.xy.Length; i += 2)
+            for (int i = 0; i + 3 < xy.Length; i += 2)
             {
-                double ae = line.xy[i], an = line.xy[i + 1], be = line.xy[i + 2], bn = line.xy[i + 3];
+                double ae = xy[i], an = xy[i + 1], be = xy[i + 2], bn = xy[i + 3];
                 if (ae == be && an == bn) continue;
                 int index = pieces.Count / 4;
                 pieces.Add(ae); pieces.Add(an); pieces.Add(be); pieces.Add(bn);
@@ -494,6 +506,7 @@ public class FineGround
     static float[,] pendingGrid;
     static float pendingMeters;
     static double pendingE, pendingN;
+    static List<float[]> pendingBridges;
 
     // Main thread: reads the map's world layer file (Resources can only be read there). Then Build() on any thread.
     public static void Load(MapDefinition map, float[,] coarse, float coarseMeters)
@@ -507,6 +520,7 @@ public class FineGround
         catch (Exception) { pendingWorld = null; }
         if (pendingWorld == null) return;
         pendingGrid = coarse;
+        pendingBridges = new List<float[]>(ForbiddenAreas.CompetitionBridges);
         pendingMeters = coarseMeters;
         // The grid's minx/miny are the middle of its first cell
         pendingE = map.minx - coarseMeters / 2.0;
@@ -523,6 +537,7 @@ public class FineGround
             FineGround made = null;
             try { made = Make(WorldLayer.FromBytes(pendingWorld), coarse, pendingMeters, pendingE, pendingN); }
             catch (Exception e) { UnityEngine.Debug.LogWarning("FineGround: " + e.Message); }
+            if (made != null) made.bridges = pendingBridges;
             cached = made;
             cachedGrid = coarse;
             pendingWorld = null;

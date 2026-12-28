@@ -108,6 +108,7 @@ public class TvWorldInput
     public List<float> flags;           // the course's controls in this piece: x, z (metres from its centre) for each
     public List<TvSolid> baseSolids;    // chunkDetail: the stones and trunks the piece itself has (nothing grows in them)
     public float undergrowthShare = 1f; // chunkDetail: how much undergrowth (the player's 3D quality)
+    public List<TvBridges.Span> courseBridges;     // the bridges the course setter drew (TvCourseBridges), or null
     public TvTown town;                 // a sprint map in the run-yourself game mode: build it as a town (TvWorldBuilderTown.cs)
     public TvSuburbs suburbs;           // a forest map in the run-yourself game mode: its built-up areas, or null (TvSuburbs.cs)
     public TvPassable passable;         // the town: the 2D race's grid; no house stands where it lets a runner through
@@ -681,6 +682,7 @@ public partial class TvWorldBuilder
                 if (chains.TryGetValue(line, out var ends)) stepEnds[xz] = ends;
             }
         }
+        OpenForCourseBridges(list);
         return list;
     }
 
@@ -2430,7 +2432,8 @@ public partial class TvWorldBuilder
                 // height): else the ground at the deck's height showed through the deck as a zigzag strip
                 // (2026-11-23, Anders on the Tranås bridge)
                 float gy = F[k];
-                if (UnderBridgeDeck(x, z) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = float.IsNaN(lakeLevel[k]) ? gy - 1.6f : Math.Min(gy - 1.6f, lakeLevel[k] - (wLvl[k] > 0f ? DeckBed : 0.6f));
+                if (ByCourseBridge(k)) gy = CourseLand(k);
+                else if (UnderBridgeDeck(x, z) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = float.IsNaN(lakeLevel[k]) ? gy - 1.6f : Math.Min(gy - 1.6f, lakeLevel[k] - (wLvl[k] > 0f ? DeckBed : 0.6f));
                 // (its last metre and a half too where that is over the water: the bed there stood up beside the deck as a
                 // pointed wedge, 2026-12-23, Anders on Tranås by 1588,2099: "någon spetsig formation som stack upp")
                 else if (wLvl[k] > 0f && !float.IsNaN(lakeLevel[k]) && gy > lakeLevel[k] && !float.IsNaN(BridgeDeckAt(x, z)) && !OnTunnelWay(x, z) && !RoadOverDeck(x, z)) gy = lakeLevel[k] - 0.4f;
@@ -2579,7 +2582,7 @@ public partial class TvWorldBuilder
         if (!Inside(x, z, 1.5f)) return;
         // No very small stones (2026-11-28, Anders): the smallest are lifted to 0.3-0.38, the big ones keep their size
         if (s < 0.38f) s = Math.Max(s, Rr(0.3f, 0.38f));
-        if (InTunnel(x, z, 0.6f + s * 0.5f) != null) return;
+        if (InTunnel(x, z, 0.6f + s * 0.5f) != null || OnCourseDeck(x, z, s * 0.9f, null)) return;
         // No loose stones on a town's streets or in its water (2026-11-24, Anders: stones on the street by a quay)
         if (!solid && input.town != null)
         {
@@ -4024,7 +4027,7 @@ public partial class TvWorldBuilder
         dx = x - world.camX;
         dz = z - world.camZ;
         if (dx * dx + dz * dz < 12f) return true;
-        if (ClearAt(x, z) < gap) return true;
+        if (ClearAt(x, z) < gap || OnCourseBridge(x, z)) return true;
         foreach (TvSolid s in world.solids)
         {
             float sx = x - s.x, sz = z - s.z, r = s.r + 0.8f;

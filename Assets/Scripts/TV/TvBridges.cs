@@ -18,6 +18,11 @@ public static class TvBridges
     public const int Fenced = 2;        // fences or walls on both sides already: no railings of its own
     public const int OverWater = 4;     // made from a path over water: the land strip under it is water in 3D
 
+    // The course setter's own bridges (TvCourseBridges)
+    public const int Course = 8;
+    public const int Plank = 16;        // a few planks on the ground, without railings
+    public const int Solid = 32;        // broad, on concrete piers
+
     public class Span
     {
         public float[] xy;              // e0, n0, e1, n1, ... in the game's coordinates
@@ -203,7 +208,7 @@ public static class TvBridges
         return any ? near : null;
     }
 
-    static bool OnLine(List<float[]> lines, float x, float z, float reach)
+    public static bool OnLine(List<float[]> lines, float x, float z, float reach)
     {
         if (lines == null) return false;
         foreach (float[] o in lines) if (OnLine(o, x, z, reach)) return true;
@@ -211,7 +216,7 @@ public static class TvBridges
     }
 
     // Within reach of the line's segments, not only its corners (a long bridge has its middle far from both ends)
-    static bool OnLine(float[] o, float x, float z, float reach)
+    public static bool OnLine(float[] o, float x, float z, float reach)
     {
         for (int q = 0; q + 3 < o.Length; q += 2)
         {

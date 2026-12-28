@@ -38,8 +38,11 @@ public class ForbiddenAreaRenderer : MonoBehaviour
         stripeSpacingMeters = sprint ? 3.2f : 12f;
         borderMeters = sprint ? 1f : 3.5f;
         boundaryMeters = sprint ? 2.4f : 7f;
-        bridgeHalfMeters = sprint ? 2.2f : 7f;
+        bridgeHalfMeters = BridgeHalfMeters(sprint);
     }
+
+    // From a bridge's middle to its purple lines
+    public static float BridgeHalfMeters(bool sprint) => sprint ? 2.2f : 7f;
 
     public void Clear()
     {
