@@ -43,6 +43,7 @@ public class RunTerrain
         // The line really ends at a / b (not a bend, not joined to another line): its end is square there, as the map
         // draws it, so the runner may pass close by the end (a gap between two walls) (RunTerrain.Hits)
         public bool capA, capB;
+        public bool ice;                 // a frozen lake's bank: no barrier (Shore)
     }
 
     // Bridges and tunnels of a town (TvTown): a way over water and through houses, fences and walls
@@ -200,6 +201,7 @@ public class RunTerrain
                     ax = (float)(line.xy[i] - layer.minE), az = (float)(line.xy[i + 1] - layer.minN),
                     bx = (float)(line.xy[i + 2] - layer.minE), bz = (float)(line.xy[i + 3] - layer.minN)
                 };
+                p.ice = ExtraModes.Snow && p.kind == WorldLineKind.Barrier && Shore(p);
                 int index = pieces.Count;
                 pieces.Add(p);
                 float Pad = Math.Max(4f, p.way + 1f);
@@ -211,6 +213,31 @@ public class RunTerrain
             }
         }
         Joints(town);
+    }
+
+    // The bank line of a lake or an uncrossable marsh, which most maps draw round the water as a line nobody crosses.
+    // Under snow the water is ice to run on, so its bank stops nobody either (2026-12-28, Anders on Skärsjön: in winter
+    // one could not get down onto the ice). Told from other barriers by the water right beside it; one that also has a
+    // garden or an out-of-bounds area beside it stays closed.
+    bool Shore(Piece p)
+    {
+        float dx = p.bx - p.ax, dz = p.bz - p.az, length = (float)Math.Sqrt(dx * dx + dz * dz);
+        int parts = Math.Max(1, (int)Math.Ceiling(length / layer.cell));
+        for (int i = 0; i < parts; i++)
+        {
+            float t = (i + 0.5f) / parts;
+            double e = layer.minE + p.ax + dx * t, n = layer.minN + p.az + dz * t;
+            bool water = false;
+            for (int y = -1; y <= 1; y++)
+                for (int x = -1; x <= 1; x++)
+                {
+                    int cell = layer.At(e + x * layer.cell, n + y * layer.cell) & WorldCell.BaseMask;
+                    if (cell == WorldCell.Water) water = true;
+                    else if (cell == WorldCell.Plot) return false;
+                }
+            if (!water) return false;
+        }
+        return true;
     }
 
     // ---- Where a line ends at another (2026-11-27, Anders: in a 3D sprint one often could not get between two walls) ----
@@ -731,7 +758,7 @@ public class RunTerrain
         foreach (int index in near)
         {
             Piece p = pieces[index];
-            if (Impassable(p.kind) && Hits(x, z, p, reach) && (reaches == null || reaches(LineHeight(p.kind))))
+            if (Impassable(p.kind) && !p.ice && Hits(x, z, p, reach) && (reaches == null || reaches(LineHeight(p.kind))))
                 return true;
         }
         return false;
@@ -821,6 +848,7 @@ public class RunTerrain
         foreach (int index in near)
         {
             Piece p = pieces[index];
+            if (p.ice) continue;
             float h;
             switch (p.kind)
             {

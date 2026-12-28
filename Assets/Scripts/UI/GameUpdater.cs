@@ -23,8 +23,10 @@ using UnityEngine.UI;
 // folder, so an update never touches them.
 //
 // On a Mac that runs the game straight from Downloads (not moved to Applications), macOS runs it from a hidden,
-// read-only copy, and on Mac/Linux the game's folder may not be writable. Then the card only says that a new
-// version is out and offers the website instead.
+// read-only copy that cannot be replaced. Then the new version is put in the Applications folder instead and started
+// there; from then on it updates itself in place (2026-12-28: a player had to fetch every version from the website and
+// had six copies). On Mac/Linux the game's folder may also not be writable: then the card only says that a new version
+// is out and offers the website instead.
 //
 // When the release also has a patch for this version (GamePatch: only what is new since then), that is downloaded
 // instead, often a few MB where the whole game is hundreds. The changed files are put together and checked while the
@@ -215,6 +217,15 @@ public class GameUpdater : MonoBehaviour
             yield break;
         }
 
+        // An old copy in Downloads was started again, but the new version is already in Applications: just open that
+        if (IsMac && IsTranslocated && InstalledAlready())
+        {
+            openInstalled = true;
+            state = State.Ready;
+            Refresh();
+            yield break;
+        }
+
         // One try with the patch; the next start takes the whole game
         if (TriesOf(newVersion) > 0 || (!IsMac && !CanWriteIn(GameFolder))) patchUrl = null;
         yield return Download();
@@ -243,6 +254,44 @@ public class GameUpdater : MonoBehaviour
     // Mac: Application.dataPath is ".../O-Manager.app/Contents"
     static string MacAppPath => Path.GetDirectoryName(Application.dataPath.TrimEnd('/'));
 
+    // macOS runs a downloaded app that was never moved from a hidden, read-only copy ("App Translocation")
+    static bool IsTranslocated => MacAppPath.Contains("/AppTranslocation/");
+    bool openInstalled;    // nothing to install: the new version is in Applications already
+
+    // Where the new version goes on a Mac: in the place of this one, or in the Applications folder (the player's own one
+    // when they may not change the computer's)
+    static string MacTarget
+    {
+        get
+        {
+            if (!IsTranslocated) return MacAppPath;
+            string folder = "/Applications";
+            if (!CanWriteIn(folder))
+            {
+                folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "Applications");
+                try { Directory.CreateDirectory(folder); } catch (Exception) { }
+            }
+            return Path.Combine(folder, "O-Manager.app");
+        }
+    }
+
+    // The version of the game in the Applications folder is the new one (or newer still)
+    bool InstalledAlready()
+    {
+        try
+        {
+            string plist = Path.Combine(MacTarget, "Contents", "Info.plist");
+            if (!File.Exists(plist)) return false;
+            var found = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(plist),
+                "<key>CFBundleShortVersionString</key>\\s*<string>([^<]*)</string>");
+            return found.Success && ParseVersion(found.Groups[1].Value) != null && !IsNewer(newVersion, found.Groups[1].Value);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     // Linux: Application.dataPath is ".../O-Manager_Data", next to the program "O-Manager.x86_64"
     static string LinuxFolder => Path.GetDirectoryName(Application.dataPath.TrimEnd('/'));
     static string LinuxDataName => Path.GetFileName(Application.dataPath.TrimEnd('/'));
@@ -262,11 +311,11 @@ public class GameUpdater : MonoBehaviour
         if (IsMac)
         {
             string app = MacAppPath;
-            if (app.Contains("/AppTranslocation/") || !app.EndsWith(".app"))
+            if (!app.EndsWith(".app") || (IsTranslocated && !CanWriteIn(Path.GetDirectoryName(MacTarget))))
             {
                 return "Move O-Manager to the Applications folder and start it from there, and it will update by itself.";
             }
-            if (!CanWriteIn(Path.GetDirectoryName(app)))
+            if (!IsTranslocated && !CanWriteIn(Path.GetDirectoryName(app)))
             {
                 return "This computer does not let the game replace itself. Download the new version from o-manager.se.";
             }
@@ -563,7 +612,25 @@ public class GameUpdater : MonoBehaviour
     {
         state = State.Installing;
         Refresh();
-        yield return new WaitForSecondsRealtime(1.2f); // let the player read "Installing"
+        yield return new WaitForSecondsRealtime(IsMac && IsTranslocated ? 5f : 1.2f); // let the player read what happens
+
+        if (openInstalled)
+        {
+            try
+            {
+                // (-n: a new one, though this one with the same name still runs)
+                RunAndWait("/usr/bin/open", "-n \"" + MacTarget + "\"");
+            }
+            catch (Exception e)
+            {
+                UnityEngine.Debug.LogWarning("Could not open the installed game: " + e.Message);
+                openInstalled = false;
+                InstallFailed();
+                yield break;
+            }
+            Application.Quit();
+            yield break;
+        }
 
         if (patching)
         {
@@ -664,7 +731,7 @@ public class GameUpdater : MonoBehaviour
 
     string MacScript(string newApp, string work)
     {
-        string app = MacAppPath;
+        string app = MacTarget;
         return "#!/bin/sh\n" +
                "PID=" + Process.GetCurrentProcess().Id + "\n" +
                "APP=" + Quote(app) + "\n" +
@@ -672,8 +739,9 @@ public class GameUpdater : MonoBehaviour
                "while kill -0 \"$PID\" 2>/dev/null; do sleep 0.5; done\n" +
                "xattr -dr com.apple.quarantine \"$NEW\" 2>/dev/null\n" +
                "rm -rf \"$APP.old\"\n" +
-               "if mv \"$APP\" \"$APP.old\"; then\n" +
-               "  if mv \"$NEW\" \"$APP\"; then rm -rf \"$APP.old\"; else mv \"$APP.old\" \"$APP\"; fi\n" +
+               // (nothing there yet when the game moves from Downloads to Applications)
+               "if [ ! -e \"$APP\" ] || mv \"$APP\" \"$APP.old\"; then\n" +
+               "  if mv \"$NEW\" \"$APP\"; then rm -rf \"$APP.old\"; else rm -rf \"$APP\"; [ -e \"$APP.old\" ] && mv \"$APP.old\" \"$APP\"; fi\n" +
                "fi\n" +
                "rm -rf " + Quote(work) + " " + Quote(setupPath) + "\n" +
                "open \"$APP\"\n";
@@ -911,7 +979,9 @@ public class GameUpdater : MonoBehaviour
             case State.Ready:
             case State.Installing:
                 barFill.anchorMax = new Vector2(1, 1);
-                statusText.text = "Installing. The game starts again by itself.";
+                statusText.text = !IsMac || !IsTranslocated ? "Installing. The game starts again by itself."
+                    : (openInstalled ? "The new version is in your Applications folder and opens now." : "The new version is put in your Applications folder and opens by itself.")
+                      + " Start O-Manager from there from now on. The old copies in Downloads can be thrown away.";
                 break;
             case State.Failed:
                 statusText.text = failReason ?? "The update could not be downloaded. Check your internet connection.";
