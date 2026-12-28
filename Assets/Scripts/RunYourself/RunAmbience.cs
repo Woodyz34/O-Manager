@@ -148,10 +148,10 @@ public class RunAmbience : MonoBehaviour
             nextLook = Time.unscaledTime + LookEvery;
             Look(ears);
         }
-        // Quiet while the Esc menu or the 3D settings are open (2026-12-23, Anders: no birds chirping in the menu)
-        menuFade = Mathf.MoveTowards(menuFade, EscMenu.IsOpen || RunSettings.IsOpen ? 0f : 1f, Time.unscaledDeltaTime / 0.25f);
+        // Quiet while the Esc menu or the settings are open (2026-12-23, Anders: no birds chirping in the menu)
+        menuFade = Mathf.MoveTowards(menuFade, EscMenu.IsOpen ? 0f : 1f, Time.unscaledDeltaTime / 0.25f);
         float gain = RunSettings.Gain(RunSettings.Sound.Nature) * menuFade;
-        PlayStream(gain);
+        PlayStream(RunSettings.Gain(RunSettings.Sound.Water) * menuFade);
 
         if (Time.time >= nextSinger)
         {

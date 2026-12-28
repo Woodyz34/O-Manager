@@ -4,7 +4,7 @@ using UnityEngine;
 
 // The sounds of the run-yourself game mode. Footsteps, landings, the rustle of a thicket and the groans of a fall are
 // real recordings (Resources/RunSounds, from "Oculus Audio Pack 01" by Oculus VR, LLC, CC BY 4.0: the credit is
-// shown in the 3D settings window and in Docs/run-sounds-credits.md). The kind of ground decides which recording is
+// shown under Settings > Sound and in Docs/run-sounds-credits.md). The kind of ground decides which recording is
 // played and how (earth, grass, hard ground, a squelch in a marsh, a splash in a stream). The breathing is made in
 // code (no free recording of a running breath was to be found) and follows the steps, as a runner's does; a
 // recorded breath can replace it: put breath_man_1.wav ... breath_woman_10.wav (one whole breath each) in
@@ -69,7 +69,7 @@ public class RunSounds : MonoBehaviour
         under = Source(0.45f, RunSettings.Sound.Steps);
         // Water and bog: as loud as the steps themselves (2026-12-23, Anders did not hear them at all: they lay about
         // 15 dB under the step)
-        wet = Source(0.95f, RunSettings.Sound.Steps);
+        wet = Source(0.95f, RunSettings.Sound.Water);
         breath = Source(0.32f, RunSettings.Sound.Breathing);
         voice = Source(0.85f, RunSettings.Sound.Voice);
         for (int i = 0; i < 4; i++)

@@ -4,7 +4,7 @@ using UnityEngine;
 // Every key in the game that can be changed (2026-11-29, Anders: "a Key bindings menu that lists every control, also
 // the hidden ones like right mouse to hide the routes in the Route choice game, and lets you change them").
 // Each action has a first key and maybe a second one; both are saved on this computer (PlayerPrefs "Keys.<id>.<slot>").
-// The Esc menu's Key bindings page (EscMenu) lists them in groups, with the keys that cannot be changed shown as text.
+// The Key bindings page (Esc > Settings, SettingsPages) lists them in groups, with the keys that cannot be changed shown as text.
 // The Route choice game's colour keys and hide keys keep their own saved keys (RouteChoiceGame.Key / HideKey).
 // EVERY NEW KEY GOES ON THIS PAGE (2026-12-17, Anders): a changeable one in All (and KeyBinds.Down in the game), a fixed one
 // in Fixed.

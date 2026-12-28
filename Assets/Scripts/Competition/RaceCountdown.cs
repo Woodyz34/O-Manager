@@ -62,11 +62,11 @@ public class RaceCountdown : MonoBehaviour
         for (int second = From; second >= 1; second--)
         {
             big.text = second.ToString();
-            source.PlayOneShot(shortBeep);
+            source.PlayOneShot(shortBeep, RunSettings.Share(RunSettings.Sound.Beeps));
             yield return new WaitForSecondsRealtime(1f);
         }
         big.text = "GO!";
-        source.PlayOneShot(longBeep);
+        source.PlayOneShot(longBeep, RunSettings.Share(RunSettings.Sound.Beeps));
         Busy = false;
         if (owner != null) go?.Invoke();
         yield return new WaitForSecondsRealtime(1.2f);
