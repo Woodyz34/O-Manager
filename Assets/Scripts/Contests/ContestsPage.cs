@@ -214,7 +214,7 @@ public class ContestsPage : MonoBehaviour
         cardsScroll.horizontal = true;
         cardsScroll.vertical = false;
         cardsScroll.movementType = ScrollRect.MovementType.Clamped;
-        cardsScroll.scrollSensitivity = 70f;
+        SmoothWheel.Add(cardsScroll);
         cardsScroll.inertia = true;
 
         // A scrollbar under the cards, arrows on their sides and "1-4 of 6", shown when the cards do not all fit

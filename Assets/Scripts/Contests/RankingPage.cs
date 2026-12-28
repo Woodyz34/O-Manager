@@ -174,7 +174,6 @@ public class RankingPage : MonoBehaviour
         viewport.offsetMin = new Vector2(20, 80);
         viewport.offsetMax = new Vector2(-28, -88);
         CourseUI.Column(list.gameObject, 6, new RectOffset(0, 0, 0, 6));
-        listScroll.scrollSensitivity = 60f;
         FastScroll.Add(listScroll)?.OnLightCard();
 
         footer = CourseUI.Text("You", card.transform, "", 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.Center);
