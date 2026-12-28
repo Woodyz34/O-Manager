@@ -101,7 +101,7 @@ public static class TvPeopleMaterial
     }
 
     // A level of a body in its rest pose, hung on its bones (a runner)
-    public static Mesh Skinned(TvHuman.Body body, int level, Matrix4x4[] bind)
+    public static Mesh Skinned(TvHuman.Body body, int level, Matrix4x4[] bind, TvHandGrip.Kind[] grips = null)
     {
         TvPeopleData.Skin s = body.Skin(level);
         int n = s.Corners;
@@ -133,6 +133,21 @@ public static class TvPeopleMaterial
         mesh.boneWeights = weights;
         mesh.bindposes = bind;
         mesh.RecalculateBounds();
+        // The hands holding something: two shapes each, the left hand first
+        if (grips != null)
+            foreach (TvHandGrip.Kind grip in grips)
+                for (int i = 0; i < 2; i++)
+                {
+                    var dp = new float[n * 3];
+                    var dn = new float[n * 3];
+                    TvHandGrip.Shape(body, level, grip, i, dp, dn);
+                    for (int v = 0; v < n; v++)
+                    {
+                        vertices[v] = new Vector3(dp[v * 3], dp[v * 3 + 1], dp[v * 3 + 2]);
+                        normals[v] = new Vector3(dn[v * 3], dn[v * 3 + 1], dn[v * 3 + 2]);
+                    }
+                    mesh.AddBlendShapeFrame(grip + (i == 0 ? " left" : " right"), 100f, vertices, normals, null);
+                }
         mesh.UploadMeshData(true);
         return mesh;
     }

@@ -81,6 +81,8 @@ public class TvRunnerGait
 
     // ---- The pose this frame ----
     public V3 position;
+    // How closed the hands (left, right) are round the map and round the torch (TvHandGrip)
+    public readonly float[] mapGrip = new float[2], torchGrip = new float[2];
     public V3 mapPos, mapFwd = V3.Fwd, mapUp = V3.Up;
     public float phase;
     float pace = 4f;
@@ -363,7 +365,7 @@ public class TvRunnerGait
         int mapSide = swapped ? -mapHand : mapHand;
         int punchSide = -mapSide;
         rig.rollL = rig.rollR = 0f;
-        V3 otherWrist = new V3(), otherHand = new V3(), otherThumb = new V3();     // the second hand on the map (both hands)
+        V3 otherWrist = new V3(), otherHand = new V3(), otherPalm = new V3();     // the second hand on the map (both hands)
         float bothHands = stillNow * (stance == 0 ? 1f : readNow);     // standing with the map held out in both hands
         V3 chestFront = front;
         V3 shoulderUp = bodyUp;
@@ -383,10 +385,10 @@ public class TvRunnerGait
                 a = Lerp(a * 0.8f, 0.35f + 0.08f * Sin(p), readNow);
                 el = Lerp(el, 1.55f, readNow);
                 fl = Lerp(fl, 0.02f, readNow);
-                handIn = Lerp(handIn, 0.08f, readNow);
+                handIn = Lerp(handIn, 0.15f, readNow);
                 a = Lerp(a, 0.3f, bothHands);
                 el = Lerp(el, 1.35f, bothHands);
-                handIn = Lerp(handIn, 0.1f, bothHands);
+                handIn = Lerp(handIn, 0.135f, bothHands);
             }
             // An arm hanging down, a little bent
             float down = stillNow - bothHands;
@@ -443,15 +445,17 @@ public class TvRunnerGait
             rig.shoulder[i] = shoulder; rig.elbow[i] = elbow; rig.wrist[i] = hand; rig.hand[i] = tip;
             if (side == mapSide)
             {
-                // The map lies between the thumb and the first finger (MapAt). Reading, the hand is lifted and turned so
-                // that the map looks at the face; running, it is held a little turned over, the thumb inwards
-                const float ReadTilt = 0.72f, ReadIn = 0.18f, RunRoll = 0.4f, HangRoll = 1.25f;
+                // The map lies on the palm and the fingers, the thumb on top (TvHandGrip). Reading, the hand is lifted and
+                // turned so that the map looks at the face; running, the palm looks up and in; hanging down, at the thigh
+                const float ReadTilt = 0.6f;
                 float turned = Math.Max(readNow, bothHands);
-                V3 ahead = Turn(fwd, V3.Up, -ReadIn * side * (1f - bothHands));
-                V3 lift = ahead * Cos(ReadTilt) + V3.Up * Sin(ReadTilt), face = V3.Up * Cos(ReadTilt) - ahead * Sin(ReadTilt);
-                rig.hand[i] = hand + V3.Lerp(tip - hand, lift * body.handLen, turned).Normalized * body.handLen;
-                float roll = Lerp(Lerp(RunRoll, HangRoll, down), ThumbTo(i, face), turned);
-                if (i == 0) rig.rollL = roll; else rig.rollR = roll;
+                V3 inwards = right * -side;
+                V3 lift = fwd * Cos(ReadTilt) + V3.Up * Sin(ReadTilt), face = V3.Up * Cos(ReadTilt) - fwd * Sin(ReadTilt);
+                V3 running = (foreDir * 0.93f + inwards * 0.3f + front * 0.12f).Normalized;
+                V3 along = V3.Lerp(V3.Lerp(running, foreDir, down), TvHandGrip.HandOn(lift, inwards, bothHands), turned).Normalized;
+                V3 palm = V3.Lerp(V3.Lerp(V3.Up * 0.86f + inwards * 0.5f - fwd * 0.1f, inwards + front * 0.25f, down), face, turned);
+                rig.hand[i] = hand + along * body.handLen;
+                PalmTo(i, V3.ProjectOnPlane(palm, along));
                 if (bothHands > 0f)
                 {
                     // The other hand the same on the other side of the map
@@ -460,43 +464,35 @@ public class TvRunnerGait
                     V3 Mirror(V3 v) => v - across * (2f * V3.Dot(v, across));
                     otherWrist = mapPos + Mirror(hand - mapPos);
                     otherHand = Mirror(rig.hand[i] - hand);
-                    otherThumb = Mirror(mapUp);
+                    otherPalm = Mirror(mapUp);
                 }
             }
             else if (bothHands > 0f)
             {
                 rig.hand[i] = hand + V3.Lerp(tip - hand, otherHand, bothHands).Normalized * body.handLen;
-                float roll = ThumbTo(i, otherThumb) * bothHands;
-                if (i == 0) rig.rollL = roll; else rig.rollR = roll;
+                PalmTo(i, V3.ProjectOnPlane(otherPalm, (rig.hand[i] - hand).Normalized), bothHands);
             }
+            mapGrip[i] = side == mapSide ? 1f : bothHands;
+            torchGrip[i] = side != mapHand && hold == LampKind.Torch ? 1f : 0f;
+            if (torchGrip[i] > 0f) mapGrip[i] = 0f;
         }
         Special(fwd, right, mapSide, dt);
         MapAt(mapSide == 1 ? 1 : 0, bothHands);
     }
 
-    // How far the hand must be turned about itself for its thumb to lie towards `up` (rig.rollL, rollR)
-    float ThumbTo(int i, V3 up)
+    // Turns a hand about itself until its palm looks the way of `palm`
+    void PalmTo(int i, V3 palm, float much = 1f)
     {
-        float l = rig.rollL, r = rig.rollR;
-        rig.rollL = rig.rollR = 0f;
+        if (i == 0) rig.rollL = 0f; else rig.rollR = 0f;
         TvHuman.Frame h = TvHuman.Frames(rig)[TvHuman.HandL + i];
-        rig.rollL = l;
-        rig.rollR = r;
-        V3 x = V3.Cross(up, h.y);
-        float roll = (float)Math.Atan2(V3.Dot(x, h.z), V3.Dot(x, h.x));
-        return i == 0 ? roll : -roll;
+        palm = palm * (i == 0 ? 1f : -1f);
+        float roll = (float)Math.Atan2(V3.Dot(palm, h.z), V3.Dot(palm, h.x)) * much;
+        if (i == 0) rig.rollL = roll; else rig.rollR = -roll;
     }
 
-    // Where the map is: held near its edge, between the thumb on top of it and the first finger under it, so it goes with
-    // the hand whatever the body does (2026-12-28, Anders: the hand went through the middle of the map)
-    void MapAt(int i, float bothHands)
-    {
-        TvHuman.Frame h = TvHuman.Frames(rig)[TvHuman.HandL + i];
-        float inward = i == 0 ? 1f : -1f;
-        mapFwd = h.y;
-        mapUp = h.z * -1f;
-        mapPos = TvLampHand.Pinch(h, body.handLen, i) + h.y * Lerp(0.065f, 0.035f, bothHands) + h.x * (inward * Lerp(0.05f, 0.066f, bothHands));
-    }
+    // Where the map is: it goes with the hand whatever the body does (2026-12-28, Anders: the hand went through it)
+    void MapAt(int i, float bothHands) =>
+        TvHandGrip.MapIn(TvHuman.Frames(rig)[TvHuman.HandL + i], body.handLen, i, bothHands, out mapPos, out mapFwd, out mapUp);
 
     // ---- Falls, the ice and snowballs: the whole body moved after the stride is posed ----
     void Special(V3 fwd, V3 right, int mapSide, float dt)
@@ -609,18 +605,26 @@ public class TvRunnerGait
         {
             V3 sh = rig.shoulder[i];
             float step = Sin(2f * phase) * 0.012f * Clamp01(pace / 3f), sway = Sin(phase) * 0.014f * Clamp01(pace / 3f);
-            V3 to = hold == LampKind.Torch ? sh + fwd * 0.2f - V3.Up * 0.2f + right * (0.05f * side)
+            V3 to = hold == LampKind.Torch ? sh + fwd * 0.27f - V3.Up * 0.25f + right * (0.05f * side)
                   : hold == LampKind.Lantern ? sh + fwd * 0.33f - V3.Up * 0.1f + right * (0.1f * side)
                   : sh + fwd * 0.33f - V3.Up * 0.12f - right * (0.05f * side);
             to = to + V3.Up * step + right * sway;
-            Reach(sh, to, side, right, k, body.upper, body.fore, ref rig.elbow[i], ref rig.wrist[i]);
+            Reach(sh, to, side, hold == LampKind.Torch ? right * 0.22f : right, k, body.upper, body.fore, ref rig.elbow[i], ref rig.wrist[i]);   // (the torch: the elbow hangs at the side)
             Fix(sh, ref rig.elbow[i], ref rig.wrist[i], body.upper, body.fore);
             V3 fore = (rig.wrist[i] - rig.elbow[i]).Normalized;
             // Over the lantern's handle the hand lies flat, the palm down
-            V3 along = hold == LampKind.Lantern ? (fwd + V3.Up * -0.12f).Normalized : hold == LampKind.Torch ? (fwd * 0.86f - V3.Up * 0.5f).Normalized : (fore * 0.7f + fwd * 0.5f).Normalized;
+            V3 along = hold == LampKind.Lantern ? (fwd + V3.Up * -0.12f).Normalized : (fore * 0.7f + fwd * 0.5f).Normalized;
             rig.hand[i] = rig.wrist[i] + V3.Lerp(rig.hand[i] - rig.wrist[i], along * body.handLen, k).Normalized * body.handLen;
             float roll = hold == LampKind.Lantern ? 1.45f : hold == LampKind.Match ? 0.7f : 0f;
             if (i == 0) rig.rollL = roll * k; else rig.rollR = roll * k;
+            if (hold == LampKind.Torch)
+            {
+                // The whole hand round the torch, which points the way the runner looks
+                V3 aim = (fwd * Cos(look) - V3.Up * Sin(look)).Normalized;
+                TvHandGrip.HandOnTorch(aim, V3.Cross(aim, right).Normalized, right * -side, out V3 palm, out V3 round);
+                rig.hand[i] = rig.wrist[i] + V3.Lerp(fore, round, k).Normalized * body.handLen;
+                PalmTo(i, V3.ProjectOnPlane(palm, (rig.hand[i] - rig.wrist[i]).Normalized));
+            }
         }
         LampAt(i, fwd, right);
     }
@@ -631,16 +635,16 @@ public class TvRunnerGait
         // The middle of the closed hand, where what it holds goes through; the match between the thumb and the first finger
         TvHuman.Frame h = TvHuman.Frames(rig)[TvHuman.HandL + i];
         float l = body.handLen, inward = i == 0 ? 1f : -1f;
-        holdPos = hold == LampKind.Match ? TvLampHand.Pinch(h, l, i)
-                                         : h.o + h.y * (0.5f * l) + h.x * ((hold == LampKind.Torch ? 0.15f : 0.125f) * inward * l) - h.z * (0.08f * l);
-        holdUp = V3.Up;
-        holdFwd = fwd;
         if (hold == LampKind.Torch)
         {
-            holdFwd = (fwd * Cos(look) - V3.Up * Sin(look)).Normalized;
-            holdUp = V3.Cross(holdFwd, right).Normalized;
+            TvHandGrip.TorchIn(h, l, i, out holdPos, out holdFwd, out holdUp);
+            return;
         }
-        else if (hold == LampKind.Lantern)
+        holdPos = hold == LampKind.Match ? TvLampHand.Pinch(h, l, i)
+                                         : h.o + h.y * (0.5f * l) + h.x * (0.125f * inward * l) - h.z * (0.08f * l);
+        holdUp = V3.Up;
+        holdFwd = fwd;
+        if (hold == LampKind.Lantern)
         {
             // The handle lies through the hand; the lantern hangs from it and swings a little
             V3 along = new V3(h.z.x, 0f, h.z.z);
