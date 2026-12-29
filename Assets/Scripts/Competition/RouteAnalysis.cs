@@ -853,9 +853,11 @@ public class RouteCompareView : MonoBehaviour
         next.interactable = leg < legs;
         previous.gameObject.SetActive(leg > 0);
         next.gameObject.SetActive(leg < legs);
+        CourseUI.SetButtonText(previous, leg == 1 ? "< Whole course" : "< Leg " + (leg - 1));
+        CourseUI.SetButtonText(next, leg == 0 ? "One leg at a time: leg 1 >" : "Leg " + (leg + 1) + " >");
         if (leg == 0)
         {
-            heading.text = "Whole course\n<size=60%><color=#5B7563>" + legs + " legs. Press Next for leg 1.</color></size>";
+            heading.text = "Whole course\n<size=60%><color=#5B7563>" + legs + " legs. Then go through them one at a time.</color></size>";
         }
         else
         {

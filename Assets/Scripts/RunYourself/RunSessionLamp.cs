@@ -547,12 +547,16 @@ public partial class RunSession
         if (kind == LampKind.Torch || handMap == null) return at;
         // How far out the view goes there: narrow windows have less room beside the paper
         float half = Mathf.Tan(player.cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * player.cam.aspect;
-        Vector3 by = kind == LampKind.Match ? new Vector3(0f, -0.035f, 0.262f) : new Vector3(0f, 0.2f, 0.25f);
-        // (2026-12-29, Anders: drawn in still nearer: the flame close to the paper's edge, the lantern's side just outside it)
-        float edge = 0.156f / 0.285f * by.z;
-        by.x = sd * Mathf.Min(edge + (kind == LampKind.Match ? 0.022f : TvLamps.LanternHalf + 0.014f), Mathf.Max(0.16f, (0.15f / 0.285f + half) * 0.5f * by.z));
+        Vector3 by = kind == LampKind.Match ? new Vector3(0f, -0.035f, 0.262f) : new Vector3(0f, 0.2f, LanternNear);
+        // (2026-12-29, Anders: drawn in still nearer. The flame close to the paper's edge; the lantern wholly in front of the
+        // map, which is held a little further off (RunMap.Back), only a little of it over the paper's edge in the view)
+        if (kind == LampKind.Match) by.x = sd * Mathf.Min(0.156f / 0.285f * by.z + 0.022f, Mathf.Max(0.16f, (0.15f / 0.285f + half) * 0.5f * by.z));
+        else by.x = sd * (0.15f / (0.285f + MapBack) * (by.z + TvLamps.LanternHalf) + TvLamps.LanternHalf - 0.02f);
         return Vector3.Lerp(at, by, Mathf.SmoothStep(0f, 1f, handMap.Lifted));
     }
+
+    // How near the lantern is held while the map is read, and how much further off the map is then
+    const float LanternNear = 0.245f, MapBack = 0.06f;
 
     Vector3 LampBob(float much)
     {
@@ -592,9 +596,11 @@ public partial class RunSession
             // Hangs straight down however the head is held, and swings
             Quaternion level = Quaternion.Inverse(handMap.EyeSpace.rotation) * Quaternion.Euler(0f, player.yaw, 0f);
             // (only part of it: looking up or down the hand goes with the eyes)
-            level = Quaternion.Slerp(Quaternion.identity, level, 0.75f);
+            // (and hardly any of it, nor of the swing, by the map: it is never to swing into the paper)
+            float calm = 1f - 0.85f * Mathf.SmoothStep(0f, 1f, handMap.Lifted);
+            level = Quaternion.Slerp(Quaternion.identity, level, 0.75f * calm);
             float swing = Mathf.Sin(phase) * 5f * Mathf.Clamp01(player.speed / 4f);
-            item.localRotation = level * Quaternion.Euler(Mathf.Clamp(lampLag.y * 1.2f, -14f, 14f), 0f, swing + Mathf.Clamp(-lampLag.x * 1.4f, -18f, 18f));
+            item.localRotation = level * Quaternion.Euler(Mathf.Clamp(lampLag.y * 1.2f, -14f, 14f) * calm, 0f, (swing + Mathf.Clamp(-lampLag.x * 1.4f, -18f, 18f)) * calm);
         }
         else
         {
@@ -780,6 +786,7 @@ public partial class RunSession
         lampLastPitch = player.pitch;
         if (!NightLamps.InHand(kind)) return;
         handMap.OtherHandBusy = true;
+        handMap.Back = kind == LampKind.Lantern ? MapBack : 0f;
         lampPaint = TvWorldView.NewMaterial(Color.white);
         lampPaint.SetFloat("_DayAlways", 1f);       // seen as the hand holding the map; dimmed with the lamp (LampLight)
         TvHuman.Look look = OwnLook();
@@ -858,7 +865,7 @@ public partial class RunSession
         lampMeshes.Clear();
         if (lampPaint != null) Destroy(lampPaint);
         if (lampGroundPaint != null) Destroy(lampGroundPaint);
-        if (handMap != null) { handMap.OtherHandBusy = false; handMap.Light = 1f; }
+        if (handMap != null) { handMap.OtherHandBusy = false; handMap.Back = 0f; handMap.Light = 1f; }
         lampPrompt = null;
         lampReady = false;
     }

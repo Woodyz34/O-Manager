@@ -67,6 +67,7 @@ public class TvRunnerGait
     public float fall;       // 0..1 down on the ground, face first, caught on the hands (a fall)
     public float sink;       // 0..1 through a hole in the ice: down to the chest in the water, the arms up on the edge
     public float struggle;   // a clock for the arms clawing at the ice edge (radians)
+    float deep;              // 0..1 the lower crouch by the lantern
     public float pack;       // 0..1 bent down, the throwing hand scooping up snow
     public float aim;        // 0..1 a snowball held up by the shoulder, ready
     public float throwT = -1f;   // 0..1 through a throw (the arm whips forward), -1 none
@@ -523,9 +524,11 @@ public class TvRunnerGait
         if (pack > 0.001f)
         {
             float p = SmoothStep01(pack);
-            bool low = work == TvLampWork.Kind.Repair;      // (down to the splinters)
-            Bow(rig.hip, right, (low ? 1.12f : atLantern ? 0.8f : 0.95f) * p);
-            Lower((low ? 0.53f : atLantern ? 0.42f : 0.3f) * p, fwd, right);
+            // (down to the splinters and the wick, and up again the same way when the work is done)
+            deep = atLantern && pack < 0.1f ? 1f : MoveTowards(deep, atLantern && !(work == TvLampWork.Kind.Light && workT >= TvLampWork.TakeUp) ? 1f : 0f, dt <= 0f ? 1f : dt * 2f);
+            float d = SmoothStep01(deep);
+            Bow(rig.hip, right, (0.95f + 0.17f * d) * p);
+            Lower((0.3f + 0.23f * d) * p, fwd, right);
             if (!atLantern) Reach(rig.shoulder[ti], position + fwd * 0.42f + right * (0.18f * side) + V3.Up * 0.06f, side, right, p, upperL, foreL, ref rig.elbow[ti], ref rig.wrist[ti]);
             if (!atLantern) Hand(ti, fwd);
             if (pack > 0.6f && hold == LampKind.None && !handsBusy) { ballShown = true; ballPos = rig.hand[ti]; }
@@ -685,6 +688,7 @@ public class TvRunnerGait
             if (hold == LampKind.Lantern && gone < 1f)
             {
                 V3 at = V3.Lerp(stands, holdPos, gone);
+                at.y = Math.Max(at.y, stands.y);
                 TvHandGrip.HandOnLamp(TvHandGrip.Kind.Lantern, fwd, V3.Up, right * -sd, out V3 palm, out V3 round);
                 Put(a, false, TvHandGrip.Kind.Lantern, at, palm, round, null, 1f, right);
                 LampAt(a, fwd, right);
@@ -846,7 +850,7 @@ public class TvRunnerGait
             float close = SmoothStep01(read) * k;
             if (hold != LampKind.Torch && close > 0f)
             {
-                V3 by = hold == LampKind.Match ? mapPos + right * (0.105f * side) + V3.Up * 0.005f : mapPos + right * (0.165f * side) + V3.Up * 0.25f;
+                V3 by = hold == LampKind.Match ? mapPos + right * (0.105f * side) + V3.Up * 0.005f : mapPos + right * (0.178f * side) - fwd * 0.02f + V3.Up * 0.25f;
                 TvHandGrip.HandOnLamp(lampKind, fwd, V3.Up, right * -side, out palm, out round);
                 Put(i, false, lampKind, by, palm, round, null, close, right);
             }
