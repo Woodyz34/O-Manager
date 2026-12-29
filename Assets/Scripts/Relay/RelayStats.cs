@@ -53,39 +53,54 @@ public static class RelayStats
         foreach (NetworkPlayer player in NetworkPlayer.All())
         {
             if (!NetworkPlayer.Races(player)) continue;
-            RelayTeamResult result = new RelayTeamResult
+            // One player whose numbers can not be read must not empty the page for everyone (2026-12-28, Anders)
+            try
             {
-                player = player,
-                team = string.IsNullOrWhiteSpace(player.nickName.ToString()) ? "Team " + player.Object.StateAuthority.PlayerId : player.nickName.ToString(),
-                runner = player.relayRunnerName.ToString(),
-                isLocal = player.Object.HasStateAuthority,
-                disqualified = player.raceDisqualified,
-                legTime = player.relayLegTimes[leg],
-                total = player.relayTotals[leg],
-                prevTotal = leg > 0 ? player.relayTotals[leg - 1] : 0
-            };
-            if (result.total <= 0) continue; // has not finished the leg (left the game)
-            // A disqualified runner's splits miss controls: no split places or mistake estimate from them
-            result.hasSplits = !result.disqualified && player.relaySplitLeg == leg && player.relaySplitCount >= points;
-            result.clocks = new int[points];
-            result.variants = new int[points];
-            if (result.hasSplits)
-            {
-                for (int i = 0; i < points; i++)
-                {
-                    result.clocks[i] = player.relaySplits[i];
-                    result.variants[i] = player.relaySplitVariants[i] - 1;
-                }
+                RelayTeamResult result = Read(player, leg, points);
+                if (result != null) teams.Add(result);
             }
-            result.split = new int[points];
-            result.splitPlace = new int[points];
-            result.cumPlace = new int[points];
-            result.loss = new int[points];
-            result.mistake = new bool[points];
-            teams.Add(result);
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("Results: a player's numbers could not be read (" + e.Message + ")");
+            }
         }
         Compute(teams, leg, points);
         return teams;
+    }
+
+    // What one player shares about the leg, or null when they have not finished it
+    static RelayTeamResult Read(NetworkPlayer player, int leg, int points)
+    {
+        RelayTeamResult result = new RelayTeamResult
+        {
+            player = player,
+            team = string.IsNullOrWhiteSpace(player.nickName.ToString()) ? "Team " + player.Object.StateAuthority.PlayerId : player.nickName.ToString(),
+            runner = player.relayRunnerName.ToString(),
+            isLocal = player.Object.HasStateAuthority,
+            disqualified = player.raceDisqualified,
+            legTime = player.relayLegTimes[leg],
+            total = player.relayTotals[leg],
+            prevTotal = leg > 0 ? player.relayTotals[leg - 1] : 0
+        };
+        if (result.total <= 0) return null; // has not finished the leg (left the game)
+        // A disqualified runner's splits miss controls: no split places or mistake estimate from them
+        result.hasSplits = !result.disqualified && player.relaySplitLeg == leg && player.relaySplitCount >= points;
+        result.clocks = new int[points];
+        result.variants = new int[points];
+        if (result.hasSplits)
+        {
+            for (int i = 0; i < points; i++)
+            {
+                result.clocks[i] = player.relaySplits[i];
+                result.variants[i] = player.relaySplitVariants[i] - 1;
+            }
+        }
+        result.split = new int[points];
+        result.splitPlace = new int[points];
+        result.cumPlace = new int[points];
+        result.loss = new int[points];
+        result.mistake = new bool[points];
+        return result;
     }
 
     // Places, split times and mistakes for teams whose times and clocks are filled in (public so it can be tested)
@@ -250,25 +265,3 @@ public static class RelayStats
     }
 }
 
-// What the statistics screen remembers about legs that are over, for the table with all the legs
-public class RelayHistory
-{
-    readonly Dictionary<int, Dictionary<NetworkPlayer, string>> runners = new Dictionary<int, Dictionary<NetworkPlayer, string>>();
-
-    public void Capture(IRaceStats race, int leg)
-    {
-        Dictionary<NetworkPlayer, string> names = new Dictionary<NetworkPlayer, string>();
-        foreach (NetworkPlayer player in NetworkPlayer.All())
-        {
-            if (!NetworkPlayer.Races(player)) continue;
-            names[player] = player.relayRunnerName.ToString();
-        }
-        runners[leg] = names;
-    }
-
-    public string Runner(int leg, NetworkPlayer player, int currentLeg)
-    {
-        if (leg == currentLeg) return player.relayRunnerName.ToString();
-        return runners.TryGetValue(leg, out var names) && names.TryGetValue(player, out string name) ? name : "";
-    }
-}

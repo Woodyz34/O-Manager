@@ -414,7 +414,7 @@ public class MapImportPanel : MonoBehaviour
     void OpenTerrain()
     {
         if (working) return;
-        TerrainSpeedPanel.Open(transform, terrain, chosen => { terrain = chosen; Refresh(); });
+        TerrainSpeedPanel.Open(transform, terrain, mapType != "forest", chosen => { terrain = chosen; Refresh(); });
     }
 
     void OpenLook()

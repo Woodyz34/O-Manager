@@ -567,6 +567,7 @@ namespace MapImport
             // A multi-level map's tag line (2026-11-25): the edge of a lower level, a wall nobody climbs (TvTown takes
             // away the ones at a tunnel's mouth)
             if (SymbolRules.MultiLevelTag(name)) return WorldLineKind.HighWall;
+            if (SymbolRules.IsPoleMark(s)) return WorldLineKind.None;   // the bars across a power line, not wires
             TerrainRole role = SymbolRules.For(s, sprint).role;
             if (role == TerrainRole.Stairs) return WorldLineKind.Stairs;
             int major = SymbolRules.Isom2017Major(s);

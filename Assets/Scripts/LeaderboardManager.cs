@@ -74,8 +74,6 @@ public class LeaderboardManager : NetworkBehaviour
         }
 
         ResizePanel(players.Count);
-        ScrollRect scroll = contentParent.GetComponentInParent<ScrollRect>();
-        if (scroll != null && scroll.transform.parent is RectTransform card) LeaderboardFrame.Attach(card);
         shownOrder.Clear();
         foreach (var p in players) shownOrder.Add(p.Object.InputAuthority);
     }
@@ -167,7 +165,6 @@ public class LeaderboardManager : NetworkBehaviour
     private const float panelRowHeight = LeaderboardEntryUI.RowHeight;
     private const float panelRowSpacing = 6f;
     private const float panelBottomPadding = 14f;
-    private const float panelMaxHeight = 560f;
 
     private void ResizePanel(int rowCount)
     {
@@ -177,8 +174,8 @@ public class LeaderboardManager : NetworkBehaviour
             return;
         }
         float rowsHeight = rowCount * panelRowHeight + Mathf.Max(0, rowCount - 1) * panelRowSpacing;
-        float height = Mathf.Min(panelMaxHeight, panelHeaderHeight + rowsHeight + panelBottomPadding);
-        panel.sizeDelta = new Vector2(panel.sizeDelta.x, height);
+        // (as long as its rows, the screen and the player let it be)
+        LeaderboardFrame.Attach(panel).Fit(panelHeaderHeight + rowsHeight + panelBottomPadding, panelHeaderHeight + panelRowHeight * 2f + panelRowSpacing + panelBottomPadding);
     }
 
     // Tiderna ligger redan som [Networked] värden på varje spelare, så varje klient läser dem själv

@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import meshoptimizer as mo                                          # noqa: E402
 
+import hands                                                        # noqa: E402
 import faces                                                        # noqa: E402
 import iris                                                         # noqa: E402
 import mh                                                           # noqa: E402
@@ -134,7 +135,7 @@ class Pose:
     """Bends the MakeHuman body into the game's rest pose. Worked out once on the average body and then used for its
     morphs too, so a morph never moves the bones."""
 
-    def __init__(self, V, child=False, open_hand=False):
+    def __init__(self, V):
         self.ops = []
         J = {n: H.joint(V, n) for n in H.joints}
         self.J = J
@@ -165,19 +166,6 @@ class Pose:
             turn("upperarm01" + s, between(arm, np.array([d * 0.36, -1.0, -0.04])))
             fore = J["wrist" + s + "____head"] - J["lowerarm01" + s + "____head"]
             turn("lowerarm01" + s, between(fore, np.array([d * 0.22, -1.0, 0.16])))
-            # a loose fist (or, for the ones who clap and wave, an open hand)
-            for f in range(1, 6):
-                for k in range(1, 4):
-                    b = f"finger{f}-{k}{s}"
-                    if b + "____head" not in J:
-                        continue
-                    way = norm(J[b + "____tail"] - J[b + "____head"])
-                    if f == 1:
-                        side = norm(np.cross(way, J["finger3-1" + s + "____head"] - J["finger1-2" + s + "____head"]))
-                        turn(b, rot(side, np.radians(((2, 4, 6) if open_hand else (8, 16, 22))[k - 1])))
-                    else:
-                        knuckles = J["finger5-1" + s + "____head"] - J["finger2-1" + s + "____head"]
-                        turn(b, rot(knuckles, d * np.radians(((3, 7, 6) if open_hand else (38, 52, 34))[k - 1] + (0 if open_hand else f * 2))))
 
     @staticmethod
     def foot_pitch(V):
@@ -223,8 +211,10 @@ MORPHS = {
     "brow": add(("eyebrows/eyebrows-trans-up", 0.7), ("eyebrows/eyebrows-angle-up", 0.4), ("forehead/forehead-trans-forward", 0.3)),
     "lips": add(("mouth/mouth-lowerlip-volume-incr", 0.6), ("mouth/mouth-upperlip-volume-incr", 0.6), ("mouth/mouth-scale-horiz-decr", 0.4)),
     "smile": None,
-    "open": None,                                                   # the hands open
+    # the hands (hands.py): open, half open, and round what they hold; TvPeopleData reads them in 16 bits
+    "open": None, "loose": None, "map": None, "torch": None, "lantern": None, "match": None,
 }
+HOLDS = ("open", "loose", "map", "torch", "lantern", "match")
 
 
 def smile(V, s):
@@ -260,7 +250,7 @@ class Body:
             return V
         self.V0 = make()
         self.pose = Pose(self.V0)
-        self.open = Pose(self.V0, open_hand=True)
+        self.hands = hands.Hands(H, W, self.V0)
         self.morphs = {}
         for m, f in MORPHS.items():
             if name == "child" and m in ("old", "strong", "jaw"):
@@ -277,16 +267,37 @@ class Body:
                 V = self.V0.copy()
                 smile(V, 0.6)
                 self.morphs[m] = V
-            elif m == "open":
+            elif m in HOLDS:
                 self.morphs[m] = self.V0
             else:
                 self.morphs[m] = f(self.V0)
         P = self.pose(self.V0, W)
         self.P = P
+        self.turn = self.wrist()
         shoe = mh.Proxy("shoes_shoes05")
         self.floor = self.fit(shoe, self.V0)[:, 1].min()
         self.top = P[:13380, 1].max()
         self.unit = 1.0 / (self.top - self.floor)                   # the whole person 1 high
+
+    def wrist(self):
+        """How the hand turns at the wrist to lie as the game's hand bone (TvHuman.Frames: y to the middle knuckle, x as near the
+        shoulders' right as it can)."""
+        J = self.J
+        flip = np.array([-1, 1, 1])
+        x = np.array([1.0, 0, 0])
+        for a, b in (("upperarm01", "lowerarm01"), ("lowerarm01", "wrist"), ("wrist", "finger3-1")):
+            y = norm((J(b + ".L") - J(a + ".L")) * flip)
+            z = norm(np.cross(x, y))
+            x = np.cross(y, z)
+        G, R0 = self.hands.frame()
+        arm = np.eye(3)
+        for mask, p, R in self.pose.ops:
+            if mask[H.bones.index("wrist.L")]:
+                arm = R @ arm
+        E = np.diag(flip) @ arm @ R0.T
+        T = E.T @ np.array([x, y, z]).T @ G
+        print(self.name, "wrist turned %.1f degrees" % np.degrees(np.arccos(np.clip((np.trace(T) - 1) / 2, -1, 1))))
+        return T
 
     def fit(self, proxy, V):
         w = (W[proxy.refs] * proxy.w[:, :, None]).sum(1)
@@ -554,6 +565,18 @@ def under_sleeve(body, V, P, N):
     return P - N * (0.17 * k)[:, None]
 
 
+def under_shorts(body, V, P, N):
+    """The thighs, drawn in under the shorts: bent legs came out through the cloth (2026-12-28, Anders)."""
+    P = P - N * 0.02
+    for s, m in ((".L", 1), (".R", -1)):
+        a, b = H.joint(V, "upperleg01" + s + "____head"), H.joint(V, "lowerleg01" + s + "____head")
+        mine = np.nonzero(P[:, 0] * m > 0)[0]
+        k = along(V, "upperleg01" + s, "lowerleg01" + s, P[mine])
+        out = P[mine] - (a + (b - a) * np.clip(k, 0, 1)[:, None])
+        P[mine] -= out * (0.42 * (1 - smooth(0.36, 0.56, k)))[:, None]
+    return P
+
+
 def push(amount):
     return lambda body, V, P, N: P + N * amount
 
@@ -583,21 +606,21 @@ def pieces():
     out = [
         of_skin("head", "head", (FACE | CHEST) & (np.isin(REG, (0, 1)) | CHEST) & ~SOCKET & ~MOUTH, (3000, 460, 110), lambda uv: np.where((uv[:, :1] > 0.63), fold_head(uv), fold_body(uv) + [0, 0]), shrink_below_neck),
         of_proxy("eyes", "eyes", "eye", "eyes_low-poly", (150, 70, 8)),
-        of_skin("hands", "hands", (REG == 6) | arms(0, 1.05) & ~arms(0, 0.93), (950, 330, 44), lambda uv: np.where(uv[:, 1:] < 0.2, fold_hand(uv), fold_body(uv))),
+        of_skin("hands", "hands", (REG == 6) | arms(0, 1.6) & ~arms(0, 0.93), (2800, 640, 44), lambda uv: np.where(uv[:, 1:] < 0.2, fold_hand(uv), fold_body(uv))),
         of_skin("arms", "body", arms(0.38, 1.0), (620, 170, 44), fold_body, under_sleeve),
-        of_skin("legs", "body", legs(0.18, 0.97), (760, 200, 56), fold_body, push(-0.02)),
-        of_skin("thighs", "body", legs(0.18, 0.32), (400, 110, 32), fold_body, push(-0.02)),   # with long socks on
-        of_skin("socks", "body", legs(1.02, 0.99) & legs(0.9, 0.99), (420, 110, 30), fold_body, push(0.09)),
-        of_proxy("shirt", "shirt", "cloth", "outfit_male_casualsuit02", (1500, 420, 130), [1], prepare=hug(0.09, 0.25, 0.16, 0.05)),
-        of_proxy("shirtshort", "shirt", "cloth", "outfit_male_casualsuit02", (1050, 310, 96), [1], shirt_cut(0.52), prepare=hug(0.12, 0.3, 0.16, 0.05)),
-        of_proxy("tights", "tights", "cloth", "outfit_female_sportsuit01", (1100, 330, 110), [1], prepare=hug(0.05, 0.2, 0, 0.035)),
-        of_proxy("shorts", "shorts", "cloth", "outfit_male_casualsuit02", (620, 190, 60), [0], leg_cut(0.62), prepare=hug(0.12, 0.7, 0, 0.05)),
-        of_proxy("jeans", "jeans", "cloth", "outfit_male_casualsuit02", (1100, 330, 110), [0], prepare=hug(0.10, 0.6, 0, 0.045)),
-        of_proxy("tee", "tee", "cloth", "outfit_male_casualsuit06", (1100, 430, 96), [0], prepare=hug(0.28, 0.7, 0.34, 0.08)),
+        of_skin("legs", "body", legs(0.18, 0.97), (760, 200, 110), fold_body, under_shorts),
+        of_skin("thighs", "body", legs(0.18, 0.32), (400, 110, 60), fold_body, under_shorts),   # with long socks on
+        of_skin("socks", "body", legs(1.02, 0.99) & legs(0.9, 0.99), (420, 110, 64), fold_body, push(0.09)),
+        of_proxy("shirt", "shirt", "cloth", "outfit_male_casualsuit02", (1500, 420, 230), [1], prepare=hug(0.09, 0.25, 0.16, 0.05)),
+        of_proxy("shirtshort", "shirt", "cloth", "outfit_male_casualsuit02", (1050, 310, 170), [1], shirt_cut(0.52), prepare=hug(0.12, 0.3, 0.16, 0.05)),
+        of_proxy("tights", "tights", "cloth", "outfit_female_sportsuit01", (1100, 330, 200), [1], prepare=hug(0.05, 0.2, 0, 0.035)),
+        of_proxy("shorts", "shorts", "cloth", "outfit_male_casualsuit02", (620, 190, 130), [0], leg_cut(0.62), prepare=hug(0.12, 0.7, 0, 0.05)),
+        of_proxy("jeans", "jeans", "cloth", "outfit_male_casualsuit02", (1100, 330, 170), [0], prepare=hug(0.10, 0.6, 0, 0.045)),
+        of_proxy("tee", "tee", "cloth", "outfit_male_casualsuit06", (1100, 430, 150), [0], prepare=hug(0.28, 0.7, 0.34, 0.08)),
         of_proxy("buttoned", "buttoned", "cloth", "outfit_male_casualsuit03", (1700, 440, 130), [0], bodies=adult),
         of_proxy("jacket", "jacket", "cloth", "outfit_male_casualsuit05", (2300, 560, 150), [0, 1, 2], bodies=adult),
-        of_proxy("trainers", "trainers", "cloth", "shoes_shoes05", (900, 210, 44), [0, 1]),
-        of_proxy("leather", "leather", "cloth", "shoes_shoes01", (900, 210, 44), [0, 1]),
+        of_proxy("trainers", "trainers", "cloth", "shoes_shoes05", (900, 210, 90), [0, 1]),
+        of_proxy("leather", "leather", "cloth", "shoes_shoes01", (900, 210, 80), [0, 1]),
         of_proxy("ankles", "trainers", "cloth", "shoes_shoes05", (150, 110, 30), [2, 3], prepare=hug(0.10, 0.0, 0, 0.08)),
     ]
     for q in out:
@@ -902,6 +925,48 @@ def skin_sheet(sheet, piece, body, file, bare_scalp=None):
     return c
 
 
+WRIST = {}                                                          # where the bit of arm by the hand finds its colour (hand_sheet)
+
+
+def hand_sheet(sheet, piece):
+    """The skin of the player's own hands (Resources/Hands, hands3d/skin2.py), smaller. Alpha: the nails (their colour is the skin's
+    second one, TvHuman.Wears)."""
+    own = os.path.join(HERE, "..", "..", "Assets", "Resources", "Hands")
+    pic = np.asarray(Image.open(os.path.join(own, "HandSkin.png")).convert("RGBA")).astype(np.float32) / 255
+    rel = np.asarray(Image.open(os.path.join(own, "HandRelief.png")).convert("RGB")).astype(np.float32) / 255
+    x0, y0, x1, y1 = sheet.box
+    u, v = np.meshgrid(x0 + (np.arange(sheet.w) + 0.5) / sheet.w * (x1 - x0), 1 - y0 - (np.arange(sheet.h) + 0.5) / sheet.h * (y1 - y0))
+    u = 0.5622 + np.abs(0.5622 - u)                                 # (the player's hand is the other half of the skin's picture)
+    k = 0.985 / (0.765 - 0.568)                                     # hands3d/tex.py: lay
+    at = [(1 - ((v - 0.006) * k + 0.006)) * pic.shape[0] - 0.5, ((u - 0.568) * k + 0.007) * pic.shape[1] - 0.5]
+    step = pic.shape[1] * k * (x1 - x0) / sheet.w                   # how many of its points go to one here
+    get = lambda q: np.dstack([ndimage.map_coordinates(ndimage.gaussian_filter(q[..., c], step * 0.42), at, order=1, mode="nearest") for c in range(q.shape[2])])
+    r = get(srgb_lin(pic[..., :3])) / 0.62
+    nail = np.clip(get(rel[..., 2:])[..., 0], 0, 1)
+    sheet.rgb = np.clip(np.where(nail[..., None] > 0.5, r, 1 + (r - 1) * 1.1) * NEUTRAL, 0, 1).astype(np.float32)
+    s = get(rel[..., :2]) * 2 - 1
+    s = s * np.array([-1.6, 1.6])                                   # (that other half, so the other way across)
+    sheet.n = norm(np.dstack([s, np.ones(s.shape[:2])])).astype(np.float32)
+    sheet.a = nail.astype(np.float32)
+    # The bit of arm by the hand lies elsewhere in the skin's picture: it gets the arm's own colour from a spot no hand uses
+    used = ndimage.distance_transform_edt(draw_on_mask(sheet, piece) == 0)
+    used[:12] = used[-12:] = 0
+    used[:, :12] = used[:, -12:] = 0
+    i, j = np.unravel_index(used.argmax(), used.shape)
+    uv = sheet.local(piece.uv)
+    arm = piece.uv[(uv < -0.02).any(1) | (uv > 1.02).any(1)]
+    skin = "skin_young_caucasian_male_bare.jpg"
+    mid = np.median(picture(skin, (0.70, 0.42, 0.95, 0.50), 128, 64).reshape(-1, 3), axis=0)
+    whole = picture(skin, (0, 0, 1, 1), 1024, 1024)
+    c = whole[np.clip(((1 - arm[:, 1]) * 1024).astype(int), 0, 1023), np.clip((arm[:, 0] * 1024).astype(int), 0, 1023)].mean(0) / mid
+    print("the wrist's spot", used.max(), c)
+    spot = np.zeros(sheet.a.shape, bool)
+    spot[i - 8:i + 9, j - 8:j + 9] = True
+    sheet.rgb[spot], sheet.a[spot], sheet.n[spot] = (1 + (c - 1) * 0.85) * NEUTRAL, 0, (0, 0, 1)
+    sheet.keep = spot
+    WRIST["uv"] = [(j + 0.5) / sheet.w, 1 - (i + 0.5) / sheet.h]
+
+
 def head_sheet(sheet, piece, body, sex):
     V = body.V0
     bare = f"skin_young_caucasian_{sex}_bare.jpg"
@@ -1201,7 +1266,7 @@ def pack(sizes, side):
 # ---------- all of it ----------
 
 SHEETS = {   # pixels wide for each piece's part of its picture (the height follows), at full size
-    "head": 700, "eyes": 150, "hands": 210, "body": 250, "tights": 300, "shorts": 260, "jeans": 480, "tee": 420, "buttoned": 420,
+    "head": 700, "eyes": 150, "hands": 440, "body": 250, "tights": 300, "shorts": 260, "jeans": 480, "tee": 420, "buttoned": 420,
     "digits": 480, "jacket": 520, "trainers": 270, "leather": 230, "skirt": 200,
 }
 
@@ -1264,7 +1329,9 @@ def build(out):
             head_sheet(sh, p, bodies["man" if n == "head_m" else "woman"], "male" if n == "head_m" else "female")
         elif s == "eyes":
             eye_sheet(sh)
-        elif s in ("hands", "body"):
+        elif s == "hands":
+            hand_sheet(sh, p)
+        elif s == "body":
             skin_sheet(sh, p, man, "skin_young_caucasian_male_bare.jpg")
         elif s == "shirt":
             shirt_sheet(sh, p, man, int(n[-1]))
@@ -1406,7 +1473,9 @@ def write_meshes(out, bodies, allp, sheets, at, col):
         for p in mine:
             sheet = {"head": "head_f" if bn == "woman" else "head_m", "shirt": "shirt0"}.get(p.sheet, p.sheet)
 
-            def place(V, pose=body.pose):
+            def place(V, pose=body.pose, hand="fist"):
+                if p.name == "hands":
+                    V = body.hands.posed(V, hand, body.turn)
                 q = p.place(V)
                 if p.prepare:
                     N = corner_normals(q[p.src], p.tri, p.src)
@@ -1422,15 +1491,15 @@ def write_meshes(out, bodies, allp, sheets, at, col):
             uv = sheets[sheet].local(p.uv)
             if p.sheet == "hands" or p.sheet == "head":             # a few corners reach onto the body's skin: any plain skin
                 far = (uv < -0.02).any(1) | (uv > 1.02).any(1)
-                uv[far] = [0.30, 0.5] if p.sheet == "hands" else [0.93, 0.90]
+                uv[far] = WRIST["uv"] if p.sheet == "hands" else [0.93, 0.90]
             if p.sheet == "digits":                                 # the first digit's cell, a little inside it
                 uv = np.column_stack([0.003 + p.uv[:, 0] * 0.094, 0.02 + p.uv[:, 1] * 0.96])
             uv = np.clip(uv, 0, 1)
             M = {}
             for m, V in body.morphs.items():
-                if m == "open" and p.name != "hands":
+                if m in HOLDS and p.name != "hands":
                     continue
-                d = place(V, body.open if m == "open" else body.pose) - P
+                d = place(V, hand=m if m in HOLDS else "fist") - P
                 if np.abs(d).max() > 0.0006:
                     M[names.index(m)] = d
             w = p.weights @ TO16
@@ -1458,7 +1527,11 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                     t = tri
                     if p.name == "head" and lod == 2:               # what is under the collar is left out
                         t = tri[AVG[p.src[tri], 1].min(1) > 5.35]
-                    t = thin(P, N, uv, t, p.budget[lod])
+                    if p.name == "hands":                           # judged with the fingers out, where each is seen on its own
+                        flat = place(body.V0, hand="open")
+                        t = thin(flat, corner_normals(flat, tri, p.src), uv, t, p.budget[lod])
+                    else:
+                        t = thin(P, N, uv, t, p.budget[lod])
                 used, inv = np.unique(t, return_inverse=True)
                 t = inv.reshape(t.shape)
                 t = mo_cache(t, len(used))
@@ -1496,7 +1569,8 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                 for k, d in M.items():
                     d = d[used]
                     big = max(np.abs(d).max(), 1e-6)
-                    b += struct.pack("<Bf", k, big) + np.round(d / big * 127).astype("i1").tobytes()
+                    b += struct.pack("<Bf", k, big)
+                    b += np.round(d / big * 32767).astype("<i2").tobytes() if names[k] in HOLDS else np.round(d / big * 127).astype("i1").tobytes()
         b += struct.pack("<B", len(roots))
         for n, a in roots.items():
             b += s(n)

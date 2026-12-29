@@ -5,53 +5,21 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The screen everyone sees when the competition is over: placings and times, the money you earned,
-// and in imposter mode the guessing and the reveal. The host has the button back to the lobby.
+// The page everyone sees when the competition is over, in 2D, in 3D, after a relay and in a contest (ResultsPage, the same look for every kind
+// of game since 2026-12-29): places and times, everybody's prize money, and the ways on to the replay, the route choices and
+// the split times, each on a page of its own. In imposter mode also the guessing and the reveal. The host has the button back to the lobby.
 public class EndScreenUI : MonoBehaviour
 {
     public static EndScreenUI Current;
 
-    [Header("General")]
-    public CanvasGroup rootGroup;
-    public TextMeshProUGUI subtitleText;
+    static readonly Color ImposterBack = new Color(0.96f, 0.80f, 0.80f, 1f);
 
-    [Header("Standings")]
-    public Transform rowParent;
-    public GameObject rowTemplate;
-
-    [Header("Reward")]
-    public GameObject rewardPanel;
-    public TextMeshProUGUI rewardTotalText;
-    public Transform rewardLineParent;
-    public GameObject rewardLineTemplate;
-    public TextMeshProUGUI balanceText;
-
-    [Header("Imposter vote")]
-    public GameObject votePanel;
-    public TextMeshProUGUI voteTitleText;
-    public TextMeshProUGUI voteHintText;
-    public Transform voteButtonParent;
-    public GameObject voteButtonTemplate;
-    public TextMeshProUGUI voteStatusText;
-
-    [Header("Footer")]
-    public Button lobbyButton;
-    public Button revealNowButton;
-    public TextMeshProUGUI waitingText;
-
-    [Header("Colours")]
-    public Color rowColor = new Color(1f, 1f, 1f, 0.78f);
-    public Color localRowColor = new Color(0.91f, 0.45f, 0.16f, 0.28f);
-    public Color imposterRowColor = new Color(0.88f, 0.16f, 0.24f, 0.25f);
-    public Color winnerBadgeColor = new Color(0.91f, 0.45f, 0.16f);
-    public Color badgeColor = new Color(0.25f, 0.49f, 0.33f);
-    public Color unfinishedBadgeColor = new Color(0.6f, 0.6f, 0.55f);
-    public Color accentColor = new Color(0.91f, 0.45f, 0.16f);
-    public Color dangerColor = new Color(0.78f, 0.13f, 0.2f);
-
+    ResultsPage page;
+    IRaceStats race;
     List<Standing> standings = new List<Standing>();
-    readonly Dictionary<PlayerRef, GameObject> rows = new Dictionary<PlayerRef, GameObject>();
     readonly List<Button> voteButtons = new List<Button>();
+    GameObject votePanel;
+    TextMeshProUGUI voteHint, voteStatus;
 
     bool imposterMode;
     PlayerRef imposter;
@@ -59,6 +27,7 @@ public class EndScreenUI : MonoBehaviour
     bool secretTaskMode;
     int secretTask;
     bool voting;
+    bool revealed;                  // who it was is known: shown in the table
     bool rewardsGiven;
     bool revealRunning;
     bool caught;
@@ -69,33 +38,27 @@ public class EndScreenUI : MonoBehaviour
 
     public static void Show()
     {
-        if (Current != null)
-        {
-            return;
-        }
-        GameObject prefab = Resources.Load<GameObject>("UI/EndScreen");
-        if (prefab == null)
-        {
-            Debug.LogError("Missing prefab Resources/UI/EndScreen");
-            return;
-        }
-        Instantiate(prefab);
+        if (Current == null) new GameObject("End screen").AddComponent<EndScreenUI>();
     }
 
     void Awake()
     {
         Current = this;
-        rowTemplate.SetActive(false);
-        rewardLineTemplate.SetActive(false);
-        voteButtonTemplate.SetActive(false);
-        rewardPanel.SetActive(false);
-        votePanel.SetActive(false);
-        lobbyButton.gameObject.SetActive(false);
-        revealNowButton.gameObject.SetActive(false);
-        waitingText.text = "";
+        race = RelayRace.Active != null ? RelayRace.Active : (IRaceStats)IndividualRace.Active;
+        page = ResultsPage.Create(null, "Results", About());
+        page.Mine("Counting the results", -1, null, false);
+        RelayStatsUI.HideFinishTexts();
+    }
 
-        lobbyButton.onClick.AddListener(OnLobbyButton);
-        revealNowButton.onClick.AddListener(ConfirmRevealNow);
+    // "Race in 3D  ·  Illern  ·  4.2 km  ·  14 controls"
+    string About()
+    {
+        MapDefinition map = CourseLoader.LoadedMap;
+        string kind = race == null ? "Race" : race.IsRelay ? "Relay, " + race.LegCount + (race.LegCount == 1 ? " leg" : " legs") : RunSession.Active != null ? "Race in 3D" : "Race";
+        if (map != null) kind += "  ·  " + map.displayName;
+        if (race != null && !race.IsRelay) kind += "  ·  " + race.Course.LengthText() + "  ·  " + race.Course.controls.Count + (race.Course.controls.Count == 1 ? " control" : " controls");
+        if (ContestRun.Active != null) kind += "  ·  " + ContestRun.SpanName(ContestRun.Active);
+        return kind;
     }
 
     // The host's "reveal now" asks first (2026-11-19: the host revealed the imposter before the others had guessed,
@@ -127,44 +90,31 @@ public class EndScreenUI : MonoBehaviour
 
     void OnDestroy()
     {
-        if (Current == this)
-        {
-            Current = null;
-        }
+        if (Current == this) Current = null;
+        if (page != null) page.Remove();
     }
 
     IEnumerator Start()
     {
-        subtitleText.text = "COUNTING THE RESULTS";
-        rootGroup.alpha = 0f;
-        for (float t = 0f; t < 0.35f; t += Time.unscaledDeltaTime)
-        {
-            rootGroup.alpha = t / 0.35f;
-            yield return null;
-        }
-        rootGroup.alpha = 1f;
-
         // Give the last finish times a moment to arrive from the other players, then lock the standings
         yield return new WaitForSecondsRealtime(0.8f);
         standings = CompetitionFlow.ComputeStandings();
         imposterMode = CompetitionFlow.TryGetImposter(out imposter);
         secretTaskMode = imposterMode && SecretTasks.TryGet(out secretTask);
-        subtitleText.text = secretTaskMode ? "SECRET TASK" : imposterMode ? "IMPOSTER MODE" : "COMPETITION FINISHED";
-        MakeRowsScroll();
-        yield return BuildRows();
+        if (imposterMode) page.Say("Results", (secretTaskMode ? "Secret task" : "Imposter") + "  ·  " + About());
+        FillTable(true);
+        AddChoices();
 
         if (imposterMode)
         {
             ShowVote();
-            // The reveal may already have been ordered while the rows were appearing
-            if (CompetitionFlow.RevealStarted)
-            {
-                BeginReveal();
-            }
+            // The reveal may already have been ordered
+            if (CompetitionFlow.RevealStarted) BeginReveal();
         }
         else
         {
             GiveRewards();
+            FillTable(true);
         }
     }
 
@@ -184,7 +134,6 @@ public class EndScreenUI : MonoBehaviour
                 NetworkPlayer local = NetworkPlayer.Local;
                 monday = MondayRelay.Active || MondayRelay.ActiveEvent.IsValid
                     || (local != null && local.Runner != null && MondayRelay.NamedLikeOne(local.Runner));
-                if (monday) CourseUI.SetButtonText(lobbyButton, "Main menu");
             }
             return monday;
         }
@@ -201,142 +150,154 @@ public class EndScreenUI : MonoBehaviour
         CompetitionFlow.HostReturnToLobby();
     }
 
+    string footer = "";
+
     void Update()
     {
         bool host = CompetitionFlow.LocalIsHost() || Monday;
-
-        if (lobbyButton.gameObject.activeSelf != (host && rewardsGiven))
+        // The host may leave, and somebody else be the host
+        string now = rewardsGiven ? (host ? "back" + monday : "wait") : host && voting && !CompetitionFlow.RevealStarted ? "reveal" : "";
+        if (now != footer)
         {
-            lobbyButton.gameObject.SetActive(host && rewardsGiven);
+            footer = now;
+            if (now == "reveal") page.Back("Reveal now", ConfirmRevealNow);
+            else if (now.StartsWith("back")) page.Back(monday ? "Main menu" : CompetitionFlow.BackButtonText, OnLobbyButton);
+            else page.Back("", null, now == "wait" ? "The host takes everyone back to the lobby" : "");
         }
-        bool showRevealNow = host && voting && !CompetitionFlow.RevealStarted;
-        if (revealNowButton.gameObject.activeSelf != showRevealNow)
-        {
-            revealNowButton.gameObject.SetActive(showRevealNow);
-        }
-        waitingText.text = (!host && rewardsGiven) ? "Waiting for the host to return to the lobby..." : "";
 
-        if (voting && !CompetitionFlow.RevealStarted)
+        if (voting && !CompetitionFlow.RevealStarted && voteStatus != null)
         {
             int guessed = 0;
             int voters = 0;
             foreach (Standing standing in standings)
             {
-                if (standing.player == imposter)
-                {
-                    continue;
-                }
+                if (standing.player == imposter) continue;
                 voters++;
                 NetworkPlayer player = CompetitionFlow.FindPlayer(standing.player);
-                if (player != null && player.hasGuessedImposter)
-                {
-                    guessed++;
-                }
+                if (player != null && player.hasGuessedImposter) guessed++;
             }
             int secondsLeft = Mathf.Max(0, Mathf.CeilToInt(CompetitionFlow.GuessDeadline - GamePause.PlayClock));
-            voteStatusText.text = voters > 0
+            voteStatus.text = voters > 0
                 ? guessed + " of " + voters + " have guessed. Reveal in " + secondsLeft + " s."
                 : "The reveal is coming...";
         }
     }
 
-    // ---- Standings ----
+    // ---- The table ----
 
-    // More runners than the card has room for (2026-12-17, Anders: 14 runners ran past the card and under the button):
-    // the rows sit in a box of the card's size that scrolls with the mouse wheel or the bar on the right.
-    void MakeRowsScroll()
+    void FillTable(bool drop)
     {
-        RectTransform rowsRect = rowParent as RectTransform;
-        if (rowsRect == null || rowsRect.parent == null || rowsRect.parent.GetComponent<ScrollRect>() != null) return;
-        GameObject viewportObject = new GameObject("Rows viewport", typeof(RectTransform), typeof(RectMask2D), typeof(Image));
-        RectTransform viewport = (RectTransform)viewportObject.transform;
-        viewport.SetParent(rowsRect.parent, false);
-        viewport.SetSiblingIndex(rowsRect.GetSiblingIndex());
-        viewport.anchorMin = rowsRect.anchorMin;
-        viewport.anchorMax = rowsRect.anchorMax;
-        viewport.pivot = rowsRect.pivot;
-        viewport.offsetMin = rowsRect.offsetMin;
-        viewport.offsetMax = rowsRect.offsetMax;
-        // Clear, but it takes the mouse wheel anywhere in the box
-        viewportObject.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0f);
-
-        rowsRect.SetParent(viewport, false);
-        rowsRect.anchorMin = new Vector2(0f, 1f);
-        rowsRect.anchorMax = new Vector2(1f, 1f);
-        rowsRect.pivot = new Vector2(0.5f, 1f);
-        rowsRect.offsetMin = new Vector2(0f, 0f);
-        rowsRect.offsetMax = new Vector2(-22f, 0f);
-        rowsRect.anchoredPosition = Vector2.zero;
-        ContentSizeFitter fitter = rowsRect.GetComponent<ContentSizeFitter>();
-        if (fitter == null) fitter = rowsRect.gameObject.AddComponent<ContentSizeFitter>();
-        fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
-        fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-        // A thin bar on the right, shown only when the rows don't fit
-        GameObject barObject = new GameObject("Scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
-        RectTransform barRect = (RectTransform)barObject.transform;
-        barRect.SetParent(viewport, false);
-        barRect.anchorMin = new Vector2(1f, 0f);
-        barRect.anchorMax = new Vector2(1f, 1f);
-        barRect.pivot = new Vector2(1f, 0.5f);
-        barRect.sizeDelta = new Vector2(14f, 0f);
-        barRect.anchoredPosition = Vector2.zero;
-        barObject.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.08f);
-        GameObject handleObject = new GameObject("Handle", typeof(RectTransform), typeof(Image));
-        RectTransform handle = (RectTransform)handleObject.transform;
-        handle.SetParent(barRect, false);
-        handle.offsetMin = Vector2.zero;
-        handle.offsetMax = Vector2.zero;
-        handleObject.GetComponent<Image>().color = new Color(badgeColor.r, badgeColor.g, badgeColor.b, 0.7f);
-        Scrollbar scrollbar = barObject.GetComponent<Scrollbar>();
-        scrollbar.handleRect = handle;
-        scrollbar.targetGraphic = handleObject.GetComponent<Image>();
-        scrollbar.direction = Scrollbar.Direction.BottomToTop;
-
-        ScrollRect scroll = viewportObject.AddComponent<ScrollRect>();
-        scroll.viewport = viewport;
-        scroll.content = rowsRect;
-        scroll.horizontal = false;
-        scroll.vertical = true;
-        scroll.movementType = ScrollRect.MovementType.Clamped;
-        scroll.scrollSensitivity = 30f;
-        scroll.verticalScrollbar = scrollbar;
-        scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
-    }
-
-    IEnumerator BuildRows()
-    {
-        foreach (Standing standing in standings)
+        bool alone = standings.Count <= 1;
+        var heads = new List<ResultsPage.Column>();
+        List<RelayTeamResult> teams = null;
+        int legs = race != null && race.IsRelay ? race.LegCount : 0;
+        try { if (race != null) teams = race.Results(race.RunLeg); }
+        catch (System.Exception e) { Debug.LogWarning("Results: no statistics (" + e.Message + ")"); }
+        bool splits = legs == 0 && !alone && teams != null && teams.Exists(t => t.hasSplits);
+        for (int l = 0; l < legs; l++) heads.Add(new ResultsPage.Column { head = "Leg " + (l + 1), width = 150f });
+        var ofLeg = new List<List<RelayTeamResult>>();
+        for (int l = 0; l < legs; l++) ofLeg.Add(race.Results(l));
+        if (splits)
         {
-            GameObject row = Instantiate(rowTemplate, rowParent);
-            row.SetActive(true);
-            rows[standing.player] = row;
-
-            row.GetComponent<Image>().color = standing.isLocal ? localRowColor : rowColor;
-            Image badge = row.transform.Find("Badge").GetComponent<Image>();
-            badge.color = !standing.finished ? unfinishedBadgeColor : (standing.place == 1 ? winnerBadgeColor : badgeColor);
-            Text(row, "Badge/Place").text = standing.finished ? standing.place.ToString() : "-";
-            Text(row, "Name").text = standing.name;
-            Text(row, "Tag").text = standing.isLocal ? "YOU" : "";
-            Text(row, "Time").text = standing.finished ? CompetitionFlow.FormatTime(standing.seconds) : standing.disqualified ? "DSQ" : "DNF";
-
-            // Rows drop in one after the other
-            CanvasGroup group = row.GetComponent<CanvasGroup>();
-            if (group != null)
-            {
-                for (float t = 0f; t < 0.12f; t += Time.unscaledDeltaTime)
-                {
-                    group.alpha = t / 0.12f;
-                    yield return null;
-                }
-                group.alpha = 1f;
-            }
+            heads.Add(new ResultsPage.Column { head = "Best legs", width = 150f });
+            heads.Add(new ResultsPage.Column { head = "Mistakes (est.)", width = 180f });
         }
+        heads.Add(new ResultsPage.Column { head = "Time", width = 170f, keeps = true });
+        if (Prizes) heads.Add(new ResultsPage.Column { head = "Prize", width = 150f, keeps = true });
+
+        var rows = new List<ResultsPage.Row>();
+        int first = standings.Count > 0 && standings[0].finished ? standings[0].seconds : -1;
+        for (int i = 0; i < standings.Count; i++)
+        {
+            Standing s = standings[i];
+            NetworkPlayer player = CompetitionFlow.FindPlayer(s.player);
+            var row = new ResultsPage.Row
+            {
+                place = s.finished ? s.place.ToString() : "-", name = s.name, me = s.isLocal, under = s.isLocal ? "You" : null,
+                color = player != null ? RouteEntry.ColorOf(player, i) : CourseUI.InkMuted
+            };
+            if (revealed && s.player == imposter)
+            {
+                row.tag = "IMPOSTER";
+                row.tagColor = CourseUI.Danger;
+                row.back = ImposterBack;
+            }
+            for (int l = 0; l < legs; l++) row.cells.Add(RelayLegPage.LegCell(player != null ? ofLeg[l].Find(x => x.player == player) : null, alone));
+            if (splits)
+            {
+                RelayTeamResult t = teams.Find(x => x.player == player && x.hasSplits);
+                int best = 0;
+                if (t != null) for (int c = 1; c < t.splitPlace.Length; c++) if (t.splitPlace[c] == 1) best++;
+                row.cells.Add(new ResultsPage.Cell { text = t == null ? "-" : best + (best == 1 ? " leg" : " legs"), color = t == null ? CourseUI.InkMuted : CourseUI.Ink });
+                row.cells.Add(new ResultsPage.Cell { text = t == null ? "-" : RelayStats.Time(t.totalLoss), color = t == null ? CourseUI.InkMuted : t.totalLoss > 0 ? CourseUI.Danger : CourseUI.Forest });
+            }
+            row.cells.Add(new ResultsPage.Cell
+            {
+                big = true, text = s.finished ? CompetitionFlow.FormatTime(s.seconds) : s.disqualified ? "DSQ" : "DNF", color = s.finished ? CourseUI.Ink : CourseUI.Danger,
+                under = s.finished ? (s.seconds > first ? "+" + RelayStats.Time(s.seconds - first) : null) : s.disqualified ? "missed a control" : "did not finish"
+            });
+            if (Prizes)
+            {
+                int money = 0;
+                foreach (KeyValuePair<string, int> line in MoneyOf(s)) money += line.Value;
+                row.cells.Add(new ResultsPage.Cell { text = "+" + MoneyLabel.Format(money), color = CourseUI.Forest });
+            }
+            rows.Add(row);
+        }
+        page.Table(heads, rows, drop);
     }
 
-    static TextMeshProUGUI Text(GameObject parent, string path)
+    // ---- The ways on ----
+
+    void AddChoices()
     {
-        return parent.transform.Find(path).GetComponent<TextMeshProUGUI>();
+        if (race == null) return;
+        // Of a relay every leg this game was there for
+        var parts = new List<IRaceStats>();
+        RelayRace relay = race as RelayRace;
+        if (relay == null) parts.Add(race);
+        else for (int l = 0; l < relay.LegCount; l++) if (relay.Kept(l) is KeptLeg k) parts.Add(k);
+        List<IRaceStats> run = parts.FindAll(p => p.Tracks != null && p.Tracks.Exists(t => t != null && t.positions.Count > 1));
+        if (run.Count > 0)
+        {
+            page.Choice("Replay", () => Which("Replay", run, p => RelayReplayView.Open(p.Tracks, Back, p)), "Everybody running on the map, the whole course or one leg at a time");
+            page.Choice("Route choices", () => Which("Route choices", run, p => RouteCompareView.Open(p, p.Tracks, 0, Back)), "Everybody's way on the map, the whole course or one leg at a time");
+        }
+        List<IRaceStats> timed = parts.FindAll(p =>
+        {
+            try { return p.Results(p.RunLeg).Count > 0; }
+            catch (System.Exception e) { Debug.LogWarning("Results: no split times (" + e.Message + ")"); return false; }
+        });
+        if (timed.Count > 0) page.Choice("Split times", () => Which("Split times", timed, p => RelayStatsUI.Open(p, Back)), "Everybody's time to every control, and where they lost time");
+    }
+
+    void Back()
+    {
+        if (page != null) page.Shown = true;
+    }
+
+    // Straight there, or first which leg of the relay
+    void Which(string heading, List<IRaceStats> parts, System.Action<IRaceStats> open)
+    {
+        void Go(IRaceStats part)
+        {
+            if (page == null) return;
+            page.Shown = false;
+            if (part is KeptLeg k && RelayRace.Active != null) RelayRace.Active.DrawCourseOf(k);
+            open(part);
+        }
+        if (parts.Count == 1)
+        {
+            Go(parts[0]);
+            return;
+        }
+        var places = new List<KeyValuePair<string, System.Action>>();
+        foreach (IRaceStats part in parts)
+        {
+            IRaceStats chosen = part;
+            places.Add(new KeyValuePair<string, System.Action>("Leg " + (part.RunLeg + 1), () => Go(chosen)));
+        }
+        ResultsPage.Pick(heading, "Which leg of the relay?", places);
     }
 
     Standing LocalStanding()
@@ -355,42 +316,52 @@ public class EndScreenUI : MonoBehaviour
     void ShowVote()
     {
         voting = true;
-        votePanel.SetActive(true);
+        votePanel = CourseUI.Rect("Vote", page.Middle).gameObject;
+        CourseUI.Stretch((RectTransform)votePanel.transform);
+        voteHint = CourseUI.Text("Hint", votePanel.transform, "", 23, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+        voteHint.rectTransform.anchorMin = new Vector2(0f, 1f);
+        voteHint.rectTransform.anchorMax = Vector2.one;
+        voteHint.rectTransform.offsetMin = new Vector2(0f, -96f);
+        voteHint.rectTransform.offsetMax = Vector2.zero;
+        voteStatus = CourseUI.Text("Status", votePanel.transform, "", 21, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        voteStatus.rectTransform.anchorMin = Vector2.zero;
+        voteStatus.rectTransform.anchorMax = new Vector2(1f, 0f);
+        voteStatus.rectTransform.offsetMin = Vector2.zero;
+        voteStatus.rectTransform.offsetMax = new Vector2(0f, 32f);
 
         Standing me = LocalStanding();
         bool amImposter = me != null && me.player == imposter;
         // Joined in the middle and only watched: nothing to guess
         if (me == null && NetworkPlayer.LocalWatches)
         {
-            voteTitleText.text = "The others are guessing";
-            voteHintText.text = "You watched this race, so you don't guess. You race with them next time.";
+            page.Mine("The others are guessing", -1, null, false);
+            voteHint.text = "You watched this race, so you don't guess. You race with them next time.";
             return;
         }
         if (amImposter)
         {
-            voteTitleText.text = "You were the imposter";
+            page.Mine("You were the imposter", -1, null, false);
             // Secret task mode: the task stays hidden, a caught imposter gets to guess it
-            voteHintText.text = secretTaskMode
+            voteHint.text = secretTaskMode
                 ? "The others are guessing now. Keep a straight face. If they catch you, you get one guess at their task."
                 : "The others are guessing now. Keep a straight face.";
             return;
         }
 
-        voteTitleText.text = "Who was the imposter?";
-        voteHintText.text = (secretTaskMode ? "One runner didn't know the task." : "One runner was trying to finish last.")
+        page.Mine("Who was the imposter?", -1, null, false);
+        voteHint.text = (secretTaskMode ? "One runner didn't know the task." : "One runner was trying to finish last.")
             + " Guess right for +" + MoneyLabel.Format(CompetitionRewards.CorrectGuess) + ".";
+        RectTransform list = CourseUI.ScrollList("Runners", votePanel.transform, out ScrollRect scroll);
+        CourseUI.Stretch((RectTransform)scroll.transform, 0f, 26f, 100f, 40f);
+        CourseUI.Column(list.gameObject, 8, new RectOffset(0, 0, 0, 4));
+        FastScroll.Add(scroll)?.OnLightCard();
         foreach (Standing standing in standings)
         {
-            if (standing.isLocal)
-            {
-                continue;
-            }
-            GameObject buttonObject = Instantiate(voteButtonTemplate, voteButtonParent);
-            buttonObject.SetActive(true);
-            Text(buttonObject, "Label").text = standing.name;
-            Button button = buttonObject.GetComponent<Button>();
+            if (standing.isLocal) continue;
             PlayerRef candidate = standing.player;
-            button.onClick.AddListener(() => Vote(candidate, button));
+            Button button = null;
+            button = CourseUI.Button("Runner", list, standing.name, CourseUI.ButtonKind.Light, () => Vote(candidate, button), 24);
+            CourseUI.Size(button, 54);
             voteButtons.Add(button);
         }
     }
@@ -409,9 +380,8 @@ public class EndScreenUI : MonoBehaviour
         {
             button.interactable = false;
         }
-        chosen.GetComponent<Image>().color = accentColor;
-        Text(chosen.gameObject, "Label").color = Color.white;
-        voteHintText.text = "You guessed " + NameOf(candidate) + ". Waiting for the others...";
+        CourseUI.SetButtonColor(chosen, CourseUI.ButtonKind.Primary);
+        voteHint.text = "You guessed " + NameOf(candidate) + ". Waiting for the others...";
     }
 
     // ---- Reveal ----
@@ -459,14 +429,9 @@ public class EndScreenUI : MonoBehaviour
 
         voting = false;
         votePanel.SetActive(false);
-        if (rows.TryGetValue(imposter, out GameObject imposterRow))
-        {
-            imposterRow.GetComponent<Image>().color = imposterRowColor;
-            TextMeshProUGUI tag = Text(imposterRow, "Tag");
-            tag.text = "IMPOSTER";
-            tag.color = dangerColor;
-        }
+        revealed = true;
         GiveRewards();
+        FillTable(false);
     }
 
     ImposterOverlay.RevealResult CountVotes()
@@ -587,118 +552,89 @@ public class EndScreenUI : MonoBehaviour
 
     // ---- Money ----
 
+    // A weekly or daily contest pays its own prizes when it is over (ContestsPage)
+    bool Prizes => rewardsGiven && ContestRun.Active == null;
+
     void GiveRewards()
     {
-        if (rewardsGiven)
+        if (rewardsGiven) return;
+        rewardsGiven = true;
+        if (ContestRun.Active != null)
         {
+            Standing mine = LocalStanding();
+            page.Mine(mine == null ? "" : mine.disqualified ? "You were disqualified" : !mine.finished ? "You did not finish" : "You finished", -1, null, false);
             return;
         }
-        rewardsGiven = true;
-        rewardPanel.SetActive(true);
 
         Standing me = LocalStanding();
         if (me == null)
         {
-            rewardTotalText.text = "+0 kr";
-            balanceText.text = Balance();
+            page.Mine("You watched this race", -1, null, false);
             return;
         }
-
-        int runners = standings.Count;
-        bool amImposter = imposterMode && me.player == imposter;
-        string placeLabel = me.finished
-            ? CompetitionFlow.Ordinal(me.place) + " place of " + runners
-            : me.disqualified ? "Disqualified" : "Did not finish";
-
+        List<KeyValuePair<string, int>> lines = MoneyOf(me);
         int total = 0;
-        // The base money for the time played, for everyone who reached the finish (2026-11-19)
-        if (me.finished)
-        {
-            float played = CompetitionFlow.PlayedSeconds;
-            total += AddLine(CompetitionRewards.TimeLabel(played), CompetitionRewards.ForTime(played));
-        }
-        else if (!me.disqualified)
-        {
-            // Still out when the host ended it (2026-12-08, Anders): half the money for the time, nothing for a place
-            float played = CompetitionFlow.PlayedSeconds;
-            total += AddLine(CompetitionRewards.TimeLabel(played) + ", did not finish (half)", CompetitionRewards.ForTimeNotFinished(played));
-        }
-        if (amImposter && secretTaskMode)
-        {
-            // Without a task, the imposter simply races: a normal place, plus money for getting away
-            total += AddLine(placeLabel, CompetitionRewards.ForBeaten(CompetitionRewards.Beaten(me, standings), runners, me.finished));
-            if (votersCount > 0)
-            {
-                // Caught, but the right guess at the task wins after all: the same money as getting away
-                bool won = !caught || taskGuessedRight;
-                total += AddLine(!caught ? "Got away with it" : taskGuessedRight ? "Caught, but guessed the task"
-                    : CompetitionFlow.ImposterTookOver ? "Caught by the others" : "Caught, and the guess was wrong",
-                    won ? CompetitionRewards.ForImposterEscape(votersCount) : 0);
-            }
-        }
-        else if (amImposter)
-        {
-            int forPlace = CompetitionRewards.ForImposterPlace(me.place, runners, me.finished);
-            total += AddLine(me.finished && forPlace == 0 ? placeLabel + ", too far up for an imposter" : placeLabel, forPlace);
-            if (votersCount > 0)
-            {
-                total += AddLine(caught ? "Caught by the others" : "Got away with it",
-                    caught ? 0 : CompetitionRewards.ForImposterEscape(votersCount));
-            }
-            int lastUnseen = CompetitionRewards.ForImposterLastUnseen(me.place, runners, me.finished, caught);
-            if (lastUnseen > 0) total += AddLine("Last, and nobody saw it", lastUnseen);
-        }
-        else
-        {
-            total += AddLine(placeLabel, CompetitionRewards.ForBeaten(CompetitionRewards.Beaten(me, standings), runners, me.finished));
-            if (imposterMode)
-            {
-                NetworkPlayer local = NetworkPlayer.Local;
-                bool guessed = local != null && local.hasGuessedImposter;
-                bool right = guessed && local.imposterGuess == imposter;
-                if (right && taskGuessedRight)
-                {
-                    // Secret task: the caught imposter guessed the task, so the imposter won after all
-                    total += AddLine("Found the imposter, but they guessed the task", 0);
-                }
-                else
-                {
-                    total += AddLine(right ? "Found the imposter" : (guessed ? "Wrong guess" : "No guess"),
-                        right ? CompetitionRewards.CorrectGuess : 0);
-                }
-            }
-        }
-
+        foreach (KeyValuePair<string, int> line in lines) total += line.Value;
         if (Money.Instance != null)
         {
             Money.Instance.AddMoney(total);
         }
         GameAnalytics.RecordRace("money_earned", "source", "race", "kr", total);
-        balanceText.text = Balance();
-        StartCoroutine(CountUp(total));
+        page.Mine(me.disqualified ? "You were disqualified" : !me.finished ? "You did not finish" : standings.Count <= 1 ? "You finished"
+            : me.place == 1 && !imposterMode ? "You won!" : "You came " + CompetitionFlow.Ordinal(me.place) + " of " + standings.Count, total, lines, true);
     }
 
-    int AddLine(string label, int amount)
+    // What a runner gets and for what. Everybody's is worked out here, the same on every computer
+    List<KeyValuePair<string, int>> MoneyOf(Standing who)
     {
-        GameObject line = Instantiate(rewardLineTemplate, rewardLineParent);
-        line.SetActive(true);
-        Text(line, "Label").text = label;
-        Text(line, "Amount").text = "+" + MoneyLabel.Format(amount);
-        return amount;
-    }
+        var lines = new List<KeyValuePair<string, int>>();
+        void Add(string label, int amount) => lines.Add(new KeyValuePair<string, int>(label, amount));
+        int runners = standings.Count;
+        bool wasImposter = imposterMode && who.player == imposter;
+        string placeLabel = who.finished
+            ? CompetitionFlow.Ordinal(who.place) + " place of " + runners
+            : who.disqualified ? "Disqualified" : "Did not finish";
 
-    static string Balance()
-    {
-        return Money.Instance != null ? MoneyLabel.Format(Money.Instance.GetMoney()) : "";
-    }
+        // The base money for the time played, for everyone who reached the finish (2026-11-19)
+        float played = CompetitionFlow.PlayedSeconds;
+        if (who.finished) Add(CompetitionRewards.TimeLabel(played), CompetitionRewards.ForTime(played));
+        // Still out when the host ended it (2026-12-08, Anders): half the money for the time, nothing for a place
+        else if (!who.disqualified) Add(CompetitionRewards.TimeLabel(played) + ", did not finish (half)", CompetitionRewards.ForTimeNotFinished(played));
 
-    IEnumerator CountUp(int total)
-    {
-        for (float t = 0f; t < 0.9f; t += Time.unscaledDeltaTime)
+        if (wasImposter && secretTaskMode)
         {
-            rewardTotalText.text = "+" + MoneyLabel.Format(Mathf.RoundToInt(Mathf.Lerp(0, total, t / 0.9f)));
-            yield return null;
+            // Without a task, the imposter simply races: a normal place, plus money for getting away
+            Add(placeLabel, CompetitionRewards.ForBeaten(CompetitionRewards.Beaten(who, standings), runners, who.finished));
+            if (votersCount > 0)
+            {
+                // Caught, but the right guess at the task wins after all: the same money as getting away
+                bool won = !caught || taskGuessedRight;
+                Add(!caught ? "Got away with it" : taskGuessedRight ? "Caught, but guessed the task"
+                    : CompetitionFlow.ImposterTookOver ? "Caught by the others" : "Caught, and the guess was wrong",
+                    won ? CompetitionRewards.ForImposterEscape(votersCount) : 0);
+            }
         }
-        rewardTotalText.text = "+" + MoneyLabel.Format(total);
+        else if (wasImposter)
+        {
+            int forPlace = CompetitionRewards.ForImposterPlace(who.place, runners, who.finished);
+            Add(who.finished && forPlace == 0 ? placeLabel + ", too far up for an imposter" : placeLabel, forPlace);
+            if (votersCount > 0) Add(caught ? "Caught by the others" : "Got away with it", caught ? 0 : CompetitionRewards.ForImposterEscape(votersCount));
+            int lastUnseen = CompetitionRewards.ForImposterLastUnseen(who.place, runners, who.finished, caught);
+            if (lastUnseen > 0) Add("Last, and nobody saw it", lastUnseen);
+        }
+        else
+        {
+            Add(placeLabel, CompetitionRewards.ForBeaten(CompetitionRewards.Beaten(who, standings), runners, who.finished));
+            if (imposterMode)
+            {
+                NetworkPlayer player = CompetitionFlow.FindPlayer(who.player);
+                bool guessed = player != null && player.hasGuessedImposter;
+                bool right = guessed && player.imposterGuess == imposter;
+                // Secret task: the caught imposter guessed the task, so the imposter won after all
+                if (right && taskGuessedRight) Add("Found the imposter, but they guessed the task", 0);
+                else Add(right ? "Found the imposter" : guessed ? "Wrong guess" : "No guess", right ? CompetitionRewards.CorrectGuess : 0);
+            }
+        }
+        return lines;
     }
 }

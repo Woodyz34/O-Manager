@@ -111,6 +111,13 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // A player in the race: valid and not only watching. Use this wherever "every player" means "every runner".
     public static bool Races(NetworkPlayer p) => p != null && p.Object != null && p.Object.IsValid && !p.spectator;
 
+    // A player the others wait for: in the race, and still in touch (LinkWatch). Use this wherever everyone waits until
+    // every runner has done something (2026-12-28, Anders: a player who had lost contact held up the whole relay).
+    public static bool WaitedFor(NetworkPlayer p) => Races(p) && !LinkWatch.Lost(p);
+
+    // Goes up by itself in the player's own game: that game is in touch (LinkWatch)
+    [Networked] public int beat { get; set; }
+
     // True for the local player while it only watches the race
     public static bool LocalWatches => Local != null && Local.Object != null && Local.Object.IsValid && Local.spectator;
 
@@ -324,6 +331,8 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public Vector2 run3dMapAt { get; set; }     // the map point in the middle of the sheet (zoomed and dragged)
     [Networked] public float run3dMapSize { get; set; }     // how far the map is zoomed out
     [Networked] public int run3dPunched { get; set; }
+    // Night-O: where the runner's dropped lantern is on the ground (map metres)
+    [Networked] public Vector2 run3dLampAt { get; set; }
     // Snow (RunSessionSnow, 2026-12-17): snowballs thrown (a count; each new one is drawn by everyone from where it
     // left the hand, map metres east, north and height, with its speed), and the snowballs that hit someone (a count,
     // and the PlayerId of the runner hit)
@@ -339,8 +348,31 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // Per leg (index 1 = start to control 1): the route picked and the points (RouteChoiceGame.WriteLeg / ReadLeg)
     [Networked, Capacity(52)] public NetworkArray<int> choiceLegs => default;
 
+    // Where did you start? (GuessPlaceGame, RunSessionGuess, 2026-12-28). The host's own player leads the game: the
+    // stage (round x 8 + GuessPlaceGame.Stage), the map (LobbySettingsUI.CourseKey of its id), the round its place is
+    // from, and the place everyone starts at (centimetres, the map's own coordinates) and looks from
+    [Networked] public int guessStage { get; set; }
+    [Networked] public int guessMap { get; set; }
+    [Networked] public int guessSpotRound { get; set; }
+    [Networked] public int guessSpotE { get; set; }
+    [Networked] public int guessSpotN { get; set; }
+    [Networked] public float guessSpotYaw { get; set; }
+    // This player: round x 4 + GuessPlaceGame.Mark, the guess (centimetres) with its points and how far off it was, and
+    // what the player had when the round began: life, multiplier (of the life the player loses) and total points
+    [Networked] public int guessState { get; set; }
+    [Networked] public int guessPinE { get; set; }
+    [Networked] public int guessPinN { get; set; }
+    [Networked] public int guessPoints { get; set; }
+    [Networked] public float guessMetres { get; set; }
+    [Networked] public int guessLife { get; set; }
+    [Networked] public int guessDamage { get; set; }
+    [Networked] public int guessTotal { get; set; }
+
     void ClearModeChoices()
     {
+        guessStage = guessMap = guessSpotRound = guessSpotE = guessSpotN = 0;
+        guessState = guessPinE = guessPinN = guessPoints = guessLife = guessDamage = guessTotal = 0;
+        guessMetres = guessSpotYaw = 0f;
         analysisDone = false;
         analysisLegCount = 0;
         choiceScore = 0;
@@ -451,6 +483,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
     public override void FixedUpdateNetwork()
     {
+        if (Object.HasStateAuthority)
+        {
+            int now = LinkWatch.Beat(Runner);
+            if (beat != now) beat = now;
+        }
         if (!Object.HasStateAuthority || agentMovement == null)
         {
             return;
@@ -654,7 +691,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         if (spectator || Runner == null || !Runner.IsSharedModeMasterClient || Runner.GameMode == GameMode.Single) return;
         if (Time.unscaledTime < nextRaceKeep) return;
         nextRaceKeep = Time.unscaledTime + 2f;
-        CourseData course = CourseLibrary.Current;
+        CourseData course = GuessPlaceGame.RaceCourse ?? CourseLibrary.Current;
         if (course == null) return;
         bool courseThere = false, modesThere = false;
         foreach (NetworkPlayer p in All())
@@ -730,8 +767,8 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     {
         foreach (var p in NetworkPlayer.All())
         {
-            // Spectators are not waited for
-            if (!Races(p))
+            // Spectators, and those who have lost contact, are not waited for
+            if (!WaitedFor(p))
             {
                 continue;
             }
@@ -1547,7 +1584,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         bool allReady = true;
         foreach (var p in players)
         {
-            if (!Races(p))
+            if (!WaitedFor(p))
             {
                 continue;
             }

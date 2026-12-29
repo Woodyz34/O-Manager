@@ -48,7 +48,7 @@ public class CourseLoader : MonoBehaviour
             return;
         }
         CourseLibrary.ApplyFromHost();
-        CourseData course = CourseLibrary.CurrentOrDefault;
+        CourseData course = GuessPlaceGame.RaceCourse ?? CourseLibrary.CurrentOrDefault;
         MapDefinition map = course != null ? MapDefinition.Find(course.mapId) : null;
         if (course == null || map == null)
         {
@@ -115,6 +115,13 @@ public class CourseLoader : MonoBehaviour
             CourseRenderer courseRenderer = new GameObject("Course").AddComponent<CourseRenderer>();
             courseRenderer.Draw(map, course);
         }
+    }
+
+    // "Where did you start?": the 3D world goes on to another map, while the scene stays as it is
+    public static void MoveTo(CourseData course, MapDefinition map)
+    {
+        Loaded = course;
+        LoadedMap = map;
     }
 
     void OnDestroy()

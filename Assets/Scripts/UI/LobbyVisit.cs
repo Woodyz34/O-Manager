@@ -92,6 +92,9 @@ public static class LobbyVisit
         LobbyChat.AttachButton(chat);
         HoverTip.Add(chat, "Chat with the others in the lobby.");
 
+        // Night-O: everyone's own lamp (2026-12-28)
+        LampStrip.Add(go.transform, () => LobbySettingsUI.Modes);
+
         // The lobby settings are in the Esc menu, under Settings (2026-11-19, the user: the button covered the long
         // lobby summary at the top)
     }

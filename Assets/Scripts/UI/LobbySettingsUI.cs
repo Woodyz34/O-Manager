@@ -49,6 +49,8 @@ public class LobbySettingsUI : MonoBehaviour
     static string seenMode;
     static string seenMap;
     static ExtraMode seenModes;
+    // What this lobby plays with now, the host's own choice or what the host has told (LampStrip)
+    public static ExtraMode Modes { get; private set; }
     static int seenTasksOff;
     static bool hasSeenHostSettings;
     static string seenLobby;   // the lobby they belong to
@@ -58,6 +60,7 @@ public class LobbySettingsUI : MonoBehaviour
         seenMode = null;
         seenMap = null;
         seenModes = ExtraMode.None;
+        Modes = ExtraMode.None;
         seenTasksOff = 0;
         hasSeenHostSettings = false;
         seenLobby = lobbyName;
@@ -66,8 +69,12 @@ public class LobbySettingsUI : MonoBehaviour
     bool wasHost;
     float nextRefresh;
 
+    // The course the race goes out on: the host's, or a stand-in on a random map in "Where did you start?"
+    CourseData RaceOn => MondayRelay.Active ? mapHandler.course : GuessPlaceGame.CourseFor(modes, mapHandler.course);
+
     void Start()
     {
+        GuessPlaceGame.Starting(null);
         imposterToggle.onClick.AddListener(OpenGameModes);
         imposterToggle.gameObject.SetActive(false);
         Rename();
@@ -86,13 +93,25 @@ public class LobbySettingsUI : MonoBehaviour
             mapText.fontSizeMin = Mathf.Min(14f, mapText.fontSize);
         }
         MoveHeaderUp();
+        LobbyCrowd.Add(mapText != null && mapText.canvas != null ? mapText.canvas.rootCanvas.transform : null);
         // Hover texts explain what is shown now (the pool and modes that are picked), not every possible choice
+        // and a click opens the window where it is chosen (2026-12-29, Anders)
+        if (modeText != null) HeaderButton.Add(modeText.transform.parent, ClickPool);
+        if (imposterText != null) HeaderButton.Add(imposterText.transform.parent, OpenGameModes);
+        if (mapText != null) HeaderButton.Add(mapText.transform.parent, ClickCourse);
         if (modeText != null) HoverTip.Add(modeText.transform.parent, () => poolTip);
         if (imposterText != null) HoverTip.Add(imposterText.transform.parent, () => modeTip);
         if (mapText != null) HoverTip.Add(mapText.transform.parent, UIHints.Course + " The host decides.");
         Show("...", ExtraMode.None, "...");
         LobbyVisit.AddButtons();
+        MapSelectUI maps = FindFirstObjectByType<MapSelectUI>(FindObjectsInactive.Include);
+        if (maps != null) maps.instead = ChooseMaps;
+        foreach (Button button in FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+                if (button.onClick.GetPersistentMethodName(i) == "OpenPanel" && button.onClick.GetPersistentTarget(i) is MapSelectUI) courseLabel = button.GetComponentInChildren<TMP_Text>(true);
     }
+
+    TMP_Text courseLabel;       // on the button "Change course"
 
     // The strip with runner pool, game mode and course sat so low that the Runner setup and Players panels
     // covered its ends. It goes up to the top row, between Leave lobby (left) and the money pill (right).
@@ -104,6 +123,7 @@ public class LobbySettingsUI : MonoBehaviour
         RectTransform rect = card as RectTransform;
         if (rect == null) return;
         rect.anchoredPosition = new Vector2(rect.anchoredPosition.x, -30f);
+        LobbyTopBar.Add(rect, modeText, imposterText, mapText);
     }
 
     void Rename()
@@ -124,6 +144,36 @@ public class LobbySettingsUI : MonoBehaviour
         Transform captionObject = value.transform.parent.Find("Caption");
         TextMeshProUGUI text = captionObject != null ? captionObject.GetComponent<TextMeshProUGUI>() : null;
         if (text != null) text.text = caption;
+    }
+
+    // The bar at the top: the runner pool. Only the host can change it, and not in a game without runners
+    void ClickPool()
+    {
+        if ((Modes & ExtraModes.NoRunners) != 0) UIToast.Show(UIHints.NoRunnerToChoose);
+        else if (MondayRelay.Active) UIToast.Show("The runner pool is set in the Monday Relay.");
+        else if (!CompetitionFlow.LocalIsHost()) UIToast.Show("Only the host can change the runner pool.");
+        else FindFirstObjectByType<GameModeSelect>(FindObjectsInactive.Include)?.OpenPanel();
+    }
+
+    // The course; in "Where did you start?" the maps, for there is no course
+    void ClickCourse()
+    {
+        bool guess = (Modes & ExtraMode.Guess) != 0;
+        if (MondayRelay.Active) UIToast.Show("The course is set in the Monday Relay.");
+        else if (!CompetitionFlow.LocalIsHost()) UIToast.Show(guess ? "Only the host can choose the maps." : "Only the host can choose the course.");
+        else FindFirstObjectByType<MapSelectUI>(FindObjectsInactive.Include)?.OpenPanel();
+    }
+
+    // "Change course" and the click above come here first: "Where did you start?" has maps to choose, no course
+    bool ChooseMaps()
+    {
+        if ((Modes & ExtraMode.Guess) == 0 || MondayRelay.Active) return false;
+        GuessMapPicker.OpenAlone(false, modes, now =>
+        {
+            modes = now;
+            nextRefresh = 0f;
+        });
+        return true;
     }
 
     // The host picks the game modes. Several can be on at once; none means a normal race.
@@ -191,11 +241,14 @@ public class LobbySettingsUI : MonoBehaviour
             {
                 if (!string.IsNullOrEmpty(seenMode)) gameModeHandler.gameMode = seenMode;
                 // CourseLibrary.Current already holds the course the old host had picked
-                if (CourseLibrary.Current != null) mapHandler.Select(CourseLibrary.Current);
+                if (CourseLibrary.Current != null && !GuessPlaceGame.IsStandIn(CourseLibrary.Current)) mapHandler.Select(CourseLibrary.Current);
                 modes = seenModes;
                 SecretTasks.HostOff = seenTasksOff;
                 hasSeenHostSettings = false;   // taken over once; from now on this host's own choices count
             }
+
+            // (a guest of a "Where did you start?" lobby who is now the host has its stand-in as the course: no course to race)
+            if (GuessPlaceGame.IsStandIn(CourseLibrary.Current)) CourseLibrary.Current = null;
 
             // A course on the old host's private map cannot be raced once that host has left
             if (mapHandler.course != null && !MapDefinition.Exists(mapHandler.course.mapId) && CourseLibrary.BuiltIn.Count > 0)
@@ -204,7 +257,8 @@ public class LobbySettingsUI : MonoBehaviour
                 mapHandler.Select(CourseLibrary.BuiltIn[0]);
             }
             // A course on this player's own private map: the others in the lobby get a copy for the race (PrivateMaps)
-            MapDefinition courseMap = mapHandler.course != null ? MapDefinition.FindExact(mapHandler.course.mapId) : null;
+            CourseData raceOn = RaceOn;
+            MapDefinition courseMap = raceOn != null ? MapDefinition.FindExact(raceOn.mapId) : null;
             string mapOwner = "";
             if (PrivateMaps.IsMine(courseMap))
             {
@@ -230,13 +284,13 @@ public class LobbySettingsUI : MonoBehaviour
 
             if (local.lobbyGameMode.ToString() != gameModeHandler.gameMode) local.lobbyGameMode = gameModeHandler.gameMode;
             if (local.lobbyMap.ToString() != mapHandler.map) local.lobbyMap = mapHandler.map;
-            string courseText = mapHandler.course != null ? mapHandler.course.ToLobbyString() : "";
+            string courseText = raceOn != null ? raceOn.ToLobbyString() : "";
             local.SetLobbyCourseText(courseText);
             if (local.lobbyModes != (int)modes) local.lobbyModes = (int)modes;
             if (local.lobbyTasksOff != SecretTasks.HostOff) local.lobbyTasksOff = SecretTasks.HostOff;
 
-            MapWarmUp.Soon(mapHandler.course);
-            Show(gameModeHandler.gameMode, modes, CourseTitle(mapHandler.course));
+            MapWarmUp.Soon(raceOn);
+            Show(gameModeHandler.gameMode, modes, CourseTitle(raceOn));
         }
         else
         {
@@ -432,6 +486,7 @@ public class LobbySettingsUI : MonoBehaviour
     public static string CourseTitle(CourseData course)
     {
         if (course == null) return "...";
+        if (GuessPlaceGame.IsStandIn(course)) return GuessPlaceGame.CourseName(course);
         // Everyone sees whether it is a sprint or a forest course, next to the name and who made it
         string type = course.IsSprint() ? "<color=#E8742A>Sprint</color>" : "<color=#3F7D54>Forest</color>";
         if (course.IsRelay()) type = "<color=#2C6E8F>Relay · " + course.legs + (course.legs == 1 ? " leg" : " legs") + "</color>  ·  " + type;
@@ -448,10 +503,12 @@ public class LobbySettingsUI : MonoBehaviour
     {
         bool noRunners = (extra & ExtraModes.NoRunners) != 0;
         poolTip = GameModes.ExplainPool(mode, noRunners);
+        Modes = MondayRelay.Active ? extra & ~ExtraModes.Settings : extra;
         modeTip = mode == "..." ? "" : ExtraModes.Explain(extra);
         // Route analysis and the route choice game give everyone the same runner, so the pool does not matter then
         modeText.text = mode == "..." ? mode : (extra & ExtraModes.NoRunners) != 0 ? "No runners" : GameModes.PoolName(mode);
         imposterText.text = mode == "..." ? "..." : ExtraModes.Describe(extra);
         mapText.text = map;
+        if (courseLabel != null) courseLabel.text = (extra & ExtraMode.Guess) != 0 ? "Choose maps" : "Change course";
     }
 }

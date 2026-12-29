@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -31,6 +32,7 @@ public static class ContestRun
     {
         Active = null;
         ActiveCourse = null;
+        GuessMaps = null;
         StartPending = false;
         ReturnToContests = false;
         JustFinished = null;
@@ -43,7 +45,7 @@ public static class ContestRun
 
     public static string Title(ContestInfo c)
     {
-        string what = c.RouteChoice ? "Route choice game" : c.Run3D ? "Run it yourself (3D)" : "Race";
+        string what = c.Guess ? GuessPlaceGame.Title : c.RouteChoice ? "Route choice game" : c.Run3D ? "Run it yourself (3D)" : "Race";
         return what + " · " + (c.Sprint ? "Sprint" : "Forest");
     }
 
@@ -52,6 +54,7 @@ public static class ContestRun
     // "Physics 100, speed 100, technique 37" for the races; the route choice game times its routes with a speed-100 runner
     public static string RunnerText(ContestInfo c)
     {
+        if (c.Guess) return "You wake up somewhere in 3D and can only look around. Point out on the map where. Most points after " + GuessPlaceGame.Rounds + " rounds wins.";
         if (c.RouteChoice) return "Pick the fastest route on every leg. Most points wins.";
         if (c.Run3D) return "Run the course yourself in 3D with the map in your hand. Fastest time wins; miss a control and it does not count.";
         int technique = c.Sprint ? 100 : c.technique;
@@ -60,7 +63,7 @@ public static class ContestRun
 
     public static string GameModeFor(ContestInfo c)
     {
-        if (c.RouteChoice) return GameModes.YourRunners;
+        if (c.RouteChoice || c.Guess) return GameModes.YourRunners;
         int technique = c.Sprint ? GameModes.MaxTechnique : Mathf.Clamp(c.technique, GameModes.MinTechnique, GameModes.MaxTechnique);
         return GameModes.MakeSameStats(new List<Vector2Int> { new Vector2Int(100, technique) }, new List<int> { 100 });
     }
@@ -69,16 +72,26 @@ public static class ContestRun
     // contest's seed will lay. Never the map.
     public static string CourseText(ContestInfo c, CourseData course)
     {
+        if (c.Guess) return GuessPlaceGame.Rounds + " rounds · random " + (c.Sprint ? "sprint" : "forest") + " maps · " + GuessPlaceGame.Setup.TimeName(0) + " each";
         CourseGenerator.Settings planned = SettingsFor(c);
         string kind = CourseGenerator.KindName(planned.kind);
         if (course != null && course.controls != null)
-            return kind + " · " + course.LengthText() + " · " + course.controls.Count + " controls";
+            return kind + " · " + course.LengthText() + " · " + course.controls.Count + (course.controls.Count == 1 ? " control" : " controls");
         if (c.laid && c.controls > 0)
             return kind + " · " + CourseData.KmText(c.length) + " · " + c.controls + " controls";
         return kind + " · about " + planned.lengthKm.ToString("0.0", CultureInfo.InvariantCulture) + " km · about " + planned.controls + " controls";
     }
 
-    public static ExtraMode ModesFor(ContestInfo c) => c.RouteChoice ? ExtraMode.RouteChoice : c.Run3D ? ExtraMode.RunYourself : ExtraMode.None;
+    public static ExtraMode ModesFor(ContestInfo c) => c.Guess ? GuessSetup(c).Into(ExtraMode.Guess) : c.RouteChoice ? ExtraMode.RouteChoice : c.Run3D ? ExtraMode.RunYourself : ExtraMode.None;
+
+    // "Where did you start?" in a contest (2026-12-29, Anders): one stands still and can only look round (Hard)
+    static GuessPlaceGame.Setup GuessSetup(ContestInfo c) => new GuessPlaceGame.Setup
+    {
+        terrain = c.Sprint ? GuessPlaceGame.Terrain.Sprint : GuessPlaceGame.Terrain.Forest, level = GuessPlaceGame.Level.Hard, fiveRounds = true, time = 0, newMaps = true
+    };
+
+    // The maps of the rounds of the guess contest being played, else null
+    public static List<string> GuessMaps { get; private set; }
 
     // How the contest's AI course is laid (2026-11-19, the user): a random length and number of controls, drawn from the
     // contest's seed so it is the same whoever lays it. Forest: middle 4-6 km or long 8-12 km, half and half. Sprint:
@@ -162,6 +175,7 @@ public static class ContestRun
     public static async Task<string> LayCourseAsync(ContestInfo c, CourseGenerator.Progress progress)
     {
         List<MapDefinition> maps = MapsFor(c);
+        if (c.Guess) return GuessCourse(c, maps);
         if (maps.Count == 0) throw new ContestException("There is no " + (c.Sprint ? "sprint" : "forest") + " map in the game for this contest.");
         long seed = c.seed;
         Exception last = null;
@@ -193,6 +207,37 @@ public static class ContestRun
         throw new ContestException("Could not lay the contest course: " + (last != null ? last.Message : "no map fits"));
     }
 
+    // A guess contest has no course, only its maps: five different ones, drawn from the contest's seed. The places are found
+    // when the first player gets to them (RunSession.ContestSpot)
+    static string GuessCourse(ContestInfo c, List<MapDefinition> maps)
+    {
+        maps = maps.FindAll(m => TvWorldData.HasWorld(m, true));
+        if (maps.Count == 0) throw new ContestException("There is no " + (c.Sprint ? "sprint" : "forest") + " map in 3D in the game for this contest.");
+        var random = new System.Random((int)(c.seed & 0x7fffffff));
+        var ids = new List<string>();
+        var left = new List<MapDefinition>();
+        MapDefinition first = null;
+        for (int i = 0; i < GuessPlaceGame.Rounds; i++)
+        {
+            if (left.Count == 0) left.AddRange(maps);
+            MapDefinition map = left[random.Next(left.Count)];
+            left.Remove(map);
+            if (first == null) first = map;
+            ids.Add(map.id);
+        }
+        CourseData course = GuessPlaceGame.StandIn(first);
+        course.name = SpanName(c) + " " + Title(c);
+        JObject json = JObject.FromObject(course);
+        json["guess"] = new JArray(ids.ToArray());
+        return json.ToString(Formatting.None);
+    }
+
+    static List<string> ReadGuessMaps(string json)
+    {
+        try { return JObject.Parse(json)["guess"]?.ToObject<List<string>>(); }
+        catch (Exception) { return null; }
+    }
+
     static string Finish(ContestInfo c, CourseData course)
     {
         course.id = "contest-" + c.id;
@@ -206,9 +251,10 @@ public static class ContestRun
 
     // ---- Starting ----
 
-    // The try is used: start the race from the single-player page
-    public static void Begin(ContestInfo c, CourseData course)
+    // The try is used: start the race from the single-player page. json: the course as the cloud sent it
+    public static void Begin(ContestInfo c, CourseData course, string json)
     {
+        GuessMaps = c.Guess ? ReadGuessMaps(json) : null;
         Active = c;
         ActiveCourse = course;
         StartPending = true;
@@ -228,6 +274,7 @@ public static class ContestRun
     {
         Active = null;
         ActiveCourse = null;
+        GuessMaps = null;
         StartPending = false;
         ReturnToContests = true;
     }
@@ -238,7 +285,7 @@ public static class ContestRun
     // legEnds: the track point at each control (RouteCompareView.LegEnds), so the replay can show one leg at a time
     public static void OnRaceFinished(int seconds, RelayTrack track, int[] legEnds = null)
     {
-        if (!InRace || resultSent || Active.RouteChoice) return;
+        if (!InRace || resultSent || Active.ByPoints) return;
         resultSent = true;
         JustFinished = Active;
         Send(Active, 0, seconds, EncodeRace(track, legEnds));
@@ -250,7 +297,7 @@ public static class ContestRun
     // the runner got to the finish, so the contests page opens on the leaderboard afterwards.
     public static void OnRaceDidNotFinish(RelayTrack track, int[] legEnds, bool finished)
     {
-        if (!InRace || resultSent || Active.RouteChoice) return;
+        if (!InRace || resultSent || Active.ByPoints) return;
         resultSent = true;
         if (finished) JustFinished = Active;
         string replay;
@@ -281,6 +328,16 @@ public static class ContestRun
         resultSent = true;
         JustFinished = Active;
         Send(Active, score, 0, EncodeChoices(legs));
+        PayTime(Active);
+    }
+
+    // The last round of "Where did you start?" is over: the points and all five guesses
+    public static void OnGuessFinished(int score, GuessRecord record)
+    {
+        if (!InRace || resultSent || !Active.Guess) return;
+        resultSent = true;
+        JustFinished = Active;
+        Send(Active, score, 0, record.Json());
         PayTime(Active);
     }
 

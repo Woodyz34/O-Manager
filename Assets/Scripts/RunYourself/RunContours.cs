@@ -63,7 +63,7 @@ public static class RunContours
     // here and keeps it in the map package as runheights.bytes, so a race only reads it. The file says which version of
     // this code made it and how long the lines and points it was made from were, so a stale one is never used.
 
-    public const int Version = 12;         // raise when the ground comes out differently (the old files are then remade)
+    public const int Version = 16;         // raise when the ground comes out differently (the old files are then remade)
                                            // 5 (2026-11-27): only real slope ticks, which way is up solved for the whole map at once
                                            // 6 (2026-11-27): index contours on one level over the whole map, lakes flat, half-index
                                            // contours joined, contour pieces with no known slope left out
@@ -73,9 +73,12 @@ public static class RunContours
                                            // 10 (2026-12-08): short contour pieces tied only to each other put on the ground round them (spikes in towns)
                                            // 11 (2026-12-08): every group not tied to the map's main body, however long (Ängaryd skog 280 m, Stöeryd 544 m)
                                            // 12 (2026-12-11)
-    const int BridgeVersion = 14;          // the same for a map that shows its bridges with triangles:
+                                           // 15 (2026-12-28): a small ring round nothing but knolls, with no slope tick, is a knoll too
+                                           // 16 (2026-12-29): no lake takes its level from loose contour pieces
+    const int BridgeVersion = 16;          // the same for a map that shows its bridges with triangles:
                                            // 13 (2026-12-12): contours that meet at a wall apart, and the ground by a bridge lies under its street
                                            // 14 (2026-12-18): no contour joined under a bridge across another contour
+                                           // 15 (2026-12-28), 16 (2026-12-29): as above
     public static int NewestVersion => Math.Max(Version, BridgeVersion);
     // The version that counts for a map with these lines (the others came out the same and need not be made again)
     public static int VersionOf(byte[] linesJson) => RunContourField.ReadTags(linesJson).Count > 0 ? BridgeVersion : Version;

@@ -23,7 +23,7 @@ Shader "O-Manager/TvPeople"
         Cull Off
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow noambient novertexlights nofog nolightmap fullforwardshadows
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal keepalpha addshadow noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.0
         #pragma multi_compile_instancing
 
@@ -151,7 +151,10 @@ Shader "O-Manager/TvPeople"
             half3 sunDir = normalize(_WorldSpaceLightPos0.xyz);
             half nh = saturate(dot(wn, normalize(sunDir + toEye)));
             half shine = pow(nh, 18.0) * (0.05 * skin + 0.10 * hair) + pow(nh, 90.0) * 0.8 * eye + pow(nh, 8.0) * 0.012 * cloth;
-            o.Gloss = shine * (1.0 - second * 0.5 * skin);
+            // (a second colour lighter than the skin itself is a nail, not a brow: smooth and a little shiny)
+            half nail = second * skin * step(dot(a, float3(1, 1, 1)), dot(b, float3(1, 1, 1)));
+            shine += pow(nh, 60.0) * 0.18 * nail;
+            o.Gloss = shine * (1.0 - second * 0.5 * (skin - nail));
             o.Albedo = c;
             half3 lamps = TvNightLights(IN.worldPos, wn, 0.0, night, false);
             half3 sky = TvAmbientNow(up, night);
@@ -185,11 +188,13 @@ Shader "O-Manager/TvPeople"
 
         void tvFinal (Input IN, SurfaceOutputTv o, inout fixed4 color)
         {
-            float fog = smoothstep(_FogStart, _FogEnd, TvDepth(IN));
+            float fog = TvFogOver(_FogStart, _FogEnd, TvDepth(IN), IN.tvRel, TvNightNow(0.0));
             #ifdef UNITY_PASS_FORWARDADD
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - fog);
+            color.a = 0.0;
             #else
-            color.rgb = lerp(TvTone(max(color.rgb, 0.0)), TvFogNow(TvNightNow(0.0)), fog);
+            color.rgb = lerp(TvTone(max(color.rgb, 0.0)), TvHaze(TvNightNow(0.0), IN.tvRel), fog);
+            color.a = TvAlphaOut(TvDepth(IN));
             #endif
         }
         ENDCG

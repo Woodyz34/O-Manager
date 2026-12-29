@@ -432,8 +432,8 @@ public static partial class TvCityShapes
         lk.hairPiece = hair[(l / 2 + own.Next(2)) % hair.Length];
         TvHuman.Own(lk, own);
         // Open hands for those who clap and wave (RunPeople: by l % 3), half closed for the rest
-        int open = TvPeopleData.MorphIndex("open");
-        if (open >= 0) lk.face[open] = !child && l % 3 != 0 ? 0.92f : l % 12 == 0 ? 0.05f : 0.5f;   // (a fist round the flag)
+        int open = TvPeopleData.MorphIndex(!child && l % 3 != 0 ? "open" : "loose");
+        if (open >= 0) lk.face[open] = l % 12 == 0 ? 0f : 1f;   // (a fist round the flag)
         if (season != Season.Any) TvPeopleSeason.Dress(lk, l, sit, season == Season.Winter);
         return lk;
     }

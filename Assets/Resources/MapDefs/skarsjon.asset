@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bdf7c09cbde9a0e429736d1cbce57569, type: 3}
+  m_Name: skarsjon
+  m_EditorClassIdentifier: Assembly-CSharp::MapDefinition
+  id: skarsjon
+  displayName: "Sk\xE4rsj\xF6n i Kongo"
+  mapType: forest
+  gridName: MapPackages/skarsjon/grid
+  minx: 1005.05
+  miny: 1005.55
+  maxx: 3295.05
+  maxy: 3655.55
+  gridSize: 10
+  rows: 266
+  cols: 230
+  pointsPath: MapPackages/skarsjon/points
+  linesPath: MapPackages/skarsjon/lines
+  editedAt: 1798459372
+  defaultBackground: map
+  backgrounds:
+  - id: map
+    spritePath: MapPackages/skarsjon/picture
+    thumbnailPath: MapPackages/skarsjon/thumb
+    position: {x: 0, y: 0, z: 0}
+    rotation: 0
+    scale: 1
+    courseInPicture: 0
+    pixelSize: {x: 1840, y: 2128}
+    pivotPixels: {x: 920, y: 1064}
+    pixelsPerUnit: 80

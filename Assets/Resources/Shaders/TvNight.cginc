@@ -17,7 +17,10 @@
 
 float _TvNight;
 float4 _TvLampPos;      // xyz: where; w: strength (0 = no lamp)
-float4 _TvLampDir;      // xyz: the way it points; w: cos of the edge of its beam
+float4 _TvLampDir;      // xyz: the way it points; w: cos of the edge of its beam; below -1.5: it lights all round (a lantern, a match)
+float4 _TvLampCol;      // rgb: its colour; w: how far it reaches (m) (NightLamps.cs: every player chooses a lamp)
+// 0: the runner's own eyes, in the dark but for the lamps. 1: a TV camera, which sees a little more than an eye does
+float _TvNightLift;
 // 1: the player's lamp is also a real Unity spot light (with shadows, run yourself), which lights everything drawn the
 // ordinary way in the shaders' lamp pass; here it then only lights the copies drawn many at a time (trees,
 // undergrowth, street things: Graphics.RenderMeshInstanced), which that pass does not reach (2026-12-07, Anders: the
@@ -37,11 +40,24 @@ float4 _TvStreetCol;    // rgb: colour times strength; w: how far one lamp reach
 #define TV_STREET_SQUARES 256.0
 
 // The night's own light (linear): a faint, cold moon, a dim sky, and black fog with a touch of blue
-#define TV_NIGHT_MOON half3(0.030, 0.036, 0.055)
-#define TV_NIGHT_SKY half3(0.012, 0.016, 0.028)
-#define TV_NIGHT_FOG half3(0.0033, 0.0052, 0.011)
-// The headlamp's colour: cold white LED
-#define TV_LAMP_COLOR half3(1.0, 0.97, 0.9)
+// (2026-12-28, Anders: without a lamp one should see only two or three metres; the moon let one run without any)
+#define TV_NIGHT_MOON lerp(half3(0.0036, 0.0045, 0.0072), half3(0.030, 0.036, 0.055), _TvNightLift)
+#define TV_NIGHT_SKY lerp(half3(0.0016, 0.0021, 0.0038), half3(0.012, 0.016, 0.028), _TvNightLift)
+#define TV_NIGHT_FOG lerp(half3(0.0010, 0.0016, 0.0035), half3(0.0033, 0.0052, 0.011), _TvNightLift)
+// What eyes used to the dark make out right round the runner: gone at TV_NIGHT_SEEN metres
+// (2026-12-28, Anders: with the match out every straw of grass was seen; one should only just make out that there is a tree.
+// So without a lamp of one's own there is about a quarter of it left; with one lit it is as he liked it)
+// (later the same day: still too light looking straight down: a good deal less, and least of all on the ground)
+// (2026-12-29, Anders: looking straight down the ground was still seen far too well, also beside a torch's beam, as a cylinder
+// of light round him: now a soft glow that thins out all the way from the eyes, and very little of it on the ground. A beam
+// lights only where it points: beside it there is a faint glow, little more than without a lamp. A flame lights all round, as he liked it)
+// (later the same day: a little too dark now without any lamp, and a match gave too much light. The glow is a ball round the
+// eyes, the same distance every way; a flame's light is a ball round the flame itself (TvLampLight), so little of it comes from here)
+#define TV_NIGHT_FLAME (saturate(_TvLampPos.w) * (_TvLampDir.w < -1.5 ? 1.0 : 0.17))
+#define TV_NIGHT_NEAR lerp(half3(0.190, 0.214, 0.274), half3(0.170, 0.185, 0.220), TV_NIGHT_FLAME)
+#define TV_NIGHT_GROUND lerp(-0.16, 0.0, TV_NIGHT_FLAME)
+#define TV_NIGHT_SEEN 4.0
+#define TV_NIGHT_SOFT lerp(2.0, 2.2, TV_NIGHT_FLAME)
 // What glows at night: a street lamp's glass, and the warm light out of a lit window
 #define TV_GLOW_LAMP half3(4.0, 3.2, 2.0)
 #define TV_GLOW_WINDOW half3(1.7, 1.15, 0.55)
@@ -64,6 +80,58 @@ half3 TvAmbientNow(half up, half night)
 half3 TvFogNow(half night)
 {
     return lerp(TV_FOG, TV_NIGHT_FOG, night);
+}
+
+// The run-yourself world's drawn sky (RunSky.cs, TvSky.cginc, 2026-12-28). xyz: towards the sun, w: 1 when there is one;
+// all 0 on Low and at the TV controls, where the sky is one plain colour as before
+float4 _TvSkySun;
+// 1 while a picture is drawn that Ultra goes on working on (RunFine, TvFine.shader): the metres to what is seen are then
+// left in the picture's alpha
+float _TvFine;
+
+// The fog's colour the way one looks (way: from the eyes, any length): warmer and lighter towards the sun, a little bluer away
+// from it. The foot of the sky has the same colour, so the end of the world never shows as a line
+half3 TvHaze(half night, float3 way)
+{
+    half3 fog = TvFogNow(night);
+    UNITY_BRANCH
+    if (_TvSkySun.w > 0.5)
+    {
+        half s = dot(way, _TvSkySun.xyz) * rsqrt(max(dot(way, way), 1e-8)) * 0.5 + 0.5;
+        s *= s;
+        s *= s;
+        fog *= lerp(half3(1.0, 1.0, 1.0), lerp(half3(0.90, 0.95, 1.02), half3(1.46, 1.23, 1.08), s), 1.0 - night);
+    }
+    return fog;
+}
+
+// The thin mist between the trunks of a forest (RunWorld.SetFogs, 2026-12-28, Anders: he missed the misty feeling of the first
+// pictures once he had set a long view). x: how much of it (0: none, as at the TV controls), y: over how many metres it
+// builds up, z: how high up it thins out (m). The same on every graphics level, so nobody sees further than another
+float4 _TvMist;
+
+// How much of what is seen the fog takes: the mist, and the thicker fog where the world ends (from start to end metres).
+// way: from the eyes to it, in metres
+float TvFogOver(float start, float end, float depth, float3 way, half night)
+{
+    float far = smoothstep(start, end, depth);
+    UNITY_BRANCH
+    if (_TvMist.x > 0.001)
+    {
+        // It lies along the ground: looking up into the crowns there is less and less of it on the way
+        float up = clamp(way.y / _TvMist.z, 0.02, 12.0);
+        float air = length(way) * (1.0 - exp(-up)) / up;
+        float s = dot(way, _TvSkySun.xyz) * rsqrt(max(dot(way, way), 1e-8)) * 0.5 + 0.5;     // 1 towards the sun
+        float mist = _TvMist.x * (0.55 + 0.75 * s * s * s) * (1.0 - exp(-air / _TvMist.y)) * (1.0 - night);
+        far = 1.0 - (1.0 - far) * (1.0 - saturate(mist));
+    }
+    return far;
+}
+
+// What a solid thing leaves in the picture's alpha
+float TvAlphaOut(float depth)
+{
+    return _TvFine > 0.5 ? max(depth, 0.01) : 1.0;
 }
 
 // A street lamp's glass (TvCityShapes "Glow" #fff0b8, give or take the few per cent a side is shaded): read from the
@@ -97,7 +165,7 @@ half3 TvLampLight(float3 wp, half3 n, half foliage, float3 pos, float reach, hal
     {
         float c = dot(-l, dir);
         float hot = smoothstep(cosEdge, lerp(cosEdge, 1.0, 0.6), c);
-        float spill = smoothstep(cosEdge - 0.3, cosEdge, c);
+        float spill = smoothstep(cosEdge - min(0.3, (1.0 - cosEdge) * 0.5), cosEdge, c);
         shape = hot * 0.85 + spill * 0.15;
     }
     half d = dot(n, (half3)l);
@@ -112,7 +180,10 @@ half3 TvNightLights(float3 wp, half3 n, half foliage, half night, bool withReal)
     half3 sum = half3(0, 0, 0);
     if (night < 0.001) return sum;
     if (_TvLampPos.w > 0.0 && (withReal || _TvLampReal < 0.5))
-        sum += TvLampLight(wp, n, foliage, _TvLampPos.xyz, 70.0, TV_LAMP_COLOR * _TvLampPos.w, 1.0, _TvLampDir.xyz, _TvLampDir.w);
+        sum += TvLampLight(wp, n, foliage, _TvLampPos.xyz, _TvLampCol.w, _TvLampCol.rgb * _TvLampPos.w, _TvLampDir.w > -1.5 ? 1.0 : 0.0, _TvLampDir.xyz, _TvLampDir.w);
+    float3 eye = _WorldSpaceCameraPos.xyz - wp;
+    float off0 = length(eye), thin = off0 / TV_NIGHT_SOFT;
+    sum += TV_NIGHT_NEAR * (exp(-thin * thin) * (1.0 - smoothstep(TV_NIGHT_SEEN * 0.6, TV_NIGHT_SEEN, off0)) * (1.0 - _TvNightLift) * (0.6 + TV_NIGHT_GROUND * saturate(n.y)));
     int count = (int)_TvLightCount;
     UNITY_LOOP
     for (int i = 0; i < TV_NIGHT_LIGHTS; i++)

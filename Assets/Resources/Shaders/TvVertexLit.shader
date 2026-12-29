@@ -35,7 +35,7 @@ Shader "O-Manager/TvVertexLit"
         Cull Back
 
         CGPROGRAM
-        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal addshadow noambient novertexlights nofog nolightmap fullforwardshadows
+        #pragma surface surf Tv vertex:tvVert finalcolor:tvFinal keepalpha addshadow noambient novertexlights nofog nolightmap fullforwardshadows
         #pragma target 3.0
 
         // Linear colours, already times their strength
@@ -529,7 +529,7 @@ Shader "O-Manager/TvVertexLit"
             {
                 // water standing in the moss: the sky in it, seen along the ground
                 half f = 1.0 - saturate(dot(wn, normalize(_WorldSpaceCameraPos - IN.worldPos)));
-                o.Emission = TvFogNow(night) * (wet * (0.03 + 0.42 * f * f * f * f));
+                o.Emission = TvHaze(night, reflect(IN.worldPos - _WorldSpaceCameraPos, wn)) * (wet * (0.03 + 0.42 * f * f * f * f));
             }
             else o.Emission = half3(0.0, 0.0, 0.0);
             o.Emission += c * (TvAmbientNow(up, night) * (0.4 + 0.6 * open) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
@@ -565,11 +565,13 @@ Shader "O-Manager/TvVertexLit"
             #ifdef UNITY_PASS_FORWARDADD
             // a lamp's own pass is added on top: its light tone mapped and faded out in the (black) fog
             color.rgb = TvTone(max(color.rgb, 0.0)) * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth));
+            color.a = 0.0;
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
             // A glowing lamp is seen far through the night (Night-O)
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth) * (1.0 - 0.75 * saturate(o.Specular));
-            color.rgb = lerp(c, TvFogNow(TvNightNow(_DayAlways)), fog);
+            float fog = TvFogOver(_FogStart, _FogEnd, IN.tvDepth, IN.worldPos - _WorldSpaceCameraPos, TvNightNow(_DayAlways)) * (1.0 - 0.75 * saturate(o.Specular));
+            color.rgb = lerp(c, TvHaze(TvNightNow(_DayAlways), IN.worldPos - _WorldSpaceCameraPos), fog);
+            color.a = TvAlphaOut(IN.tvDepth);
             #endif
         }
         ENDCG

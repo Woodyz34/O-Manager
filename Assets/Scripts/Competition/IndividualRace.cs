@@ -3,15 +3,38 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// What the statistics screen (RelayStatsUI) needs from the race it shows: a relay, or an individual competition
+// What the pages after a race (EndScreenUI, RelayReplayView, RouteCompareView, RelayStatsUI) need from it: an individual
+// competition, a relay on the leg just run, or a leg of it that is over (KeptLeg)
 public interface IRaceStats
 {
     CourseData Course { get; }
     bool IsRelay { get; }
     int LegCount { get; }
-    RelayHistory History { get; }
+    int RunLeg { get; }                     // the relay leg the rest is about (0 for an individual race)
     string LegDescription(int leg);
-    void HostContinue();
+    List<RelayTrack> Tracks { get; }        // everybody's way round
+    LegRoute RunRoute { get; }              // the course one ran (a relay: one's own leg, with its forks)
+    List<Transform> Points { get; }         // its start, controls and finish on the map
+    List<RelayTeamResult> Results(int leg);
+}
+
+// A leg of a relay that is over, as it was run: the recorder, the split times on the players and the points on the map are
+// used again for the next leg (2026-12-29, Anders: every leg has its replay, route choices and split times, also at the end).
+// Also a contest's runners, for their split times (ContestsPage).
+public class KeptLeg : IRaceStats
+{
+    public string about;
+    public List<RelayTeamResult> results = new List<RelayTeamResult>();
+    public CourseData Course { get; set; }
+    public bool IsRelay { get; set; }
+    public int LegCount { get; set; } = 1;
+    public int RunLeg { get; set; }
+    public List<RelayTrack> Tracks { get; set; }
+    public LegRoute RunRoute { get; set; }
+    public List<Transform> Points { get; set; }
+    public string LegDescription(int leg) => about;
+    public List<RelayTeamResult> Results(int leg) => results;
+    public bool HasTracks => Tracks != null && Tracks.Exists(t => t != null && t.positions.Count > 1);
 }
 
 // An individual competition in the competition scene. Created by CourseLoader for courses that are not relays.
@@ -24,8 +47,6 @@ public class IndividualRace : MonoBehaviour, IRaceStats
 
     CourseData course;
     RelayReplayRecorder recorder;
-    RelayStatsUI statsUI;
-    readonly RelayHistory history = new RelayHistory();
     bool started;
     bool statsShown;
     TextMeshProUGUI pickInfo;
@@ -47,15 +68,42 @@ public class IndividualRace : MonoBehaviour, IRaceStats
         started = true;
         recorder.Stop();
         SendContestResult(valid);
-        statsUI = RelayStatsUI.Create(this);
-        statsUI.Open(0, true, ownTracks);
+        ToResults();
     }
+
+    // The common results page opens by itself, with the replay, the route choices and the split times on it (2026-12-29, Anders), in
+    // a contest too
+    void ToResults()
+    {
+        FinalResultsAllowed = true;
+        CompetitionFlow.HostShowResults();
+    }
+
+    public List<RelayTrack> Tracks
+    {
+        get
+        {
+            if (recorder != null) recorder.Stop();
+            return ownTracks ?? recorder?.Tracks;
+        }
+    }
+
+    public LegRoute RunRoute => course.Route(0, null);
 
     public bool FinalResultsAllowed { get; private set; }
     public CourseData Course => course;
     public bool IsRelay => false;
     public int LegCount => 1;
-    public RelayHistory History => history;
+    public int RunLeg => 0;
+    public List<RelayTeamResult> Results(int leg) => RelayStats.ForLeg(this, 0);
+    public List<Transform> Points
+    {
+        get
+        {
+            PathfindingManager manager = FindObjectOfType<PathfindingManager>();
+            return manager != null ? manager.controlPoints : null;
+        }
+    }
 
     public static IndividualRace Create(CourseData course)
     {
@@ -80,7 +128,6 @@ public class IndividualRace : MonoBehaviour, IRaceStats
             catch (System.Exception e) { Debug.LogWarning("Contest: no DNF route (" + e.Message + ")"); }
         }
         if (Active == this) Active = null;
-        if (statsUI != null) Destroy(statsUI.gameObject);
     }
 
     // "Course: 12 controls, 4.3 km"
@@ -146,12 +193,7 @@ public class IndividualRace : MonoBehaviour, IRaceStats
             statsShown = true;
             recorder.Stop();
             SendContestResult();
-            statsUI = RelayStatsUI.Create(this);
-            statsUI.Open(0, true, ownTracks ?? recorder.Tracks);
-        }
-        if (CompetitionFlow.ResultsShown && statsUI != null && statsUI.IsOpen)
-        {
-            statsUI.Close();
+            ToResults();
         }
     }
 
@@ -197,25 +239,10 @@ public class IndividualRace : MonoBehaviour, IRaceStats
         int count = 0;
         foreach (NetworkPlayer player in NetworkPlayer.All())
         {
-            if (!NetworkPlayer.Races(player)) continue;
+            if (!NetworkPlayer.WaitedFor(player)) continue;
             count++;
             if (!player.raceFinished || player.relayTotals[0] <= 0) return false;
         }
         return count > 0;
-    }
-
-    // The host pressed "Show the results"
-    public void HostContinue()
-    {
-        if (!CompetitionFlow.LocalIsHost()) return;
-        // A weekly or daily contest has no results page or race money: its leaderboard and prizes are on the
-        // contests page (2026-11-19, the user)
-        if (ContestRun.Active != null)
-        {
-            CompetitionFlow.HostReturnToLobby();
-            return;
-        }
-        FinalResultsAllowed = true;
-        CompetitionFlow.HostShowResults();
     }
 }

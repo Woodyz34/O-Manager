@@ -20,6 +20,8 @@ public class TvWorldView : MonoBehaviour
     public CoursePoint control;
     public string mapId;
     public TvWorld world;
+    public TvWorldData.Data data;       // the map it is made from (TvSounds: the ground and the water)
+    public IEnumerable<TvStickFigure> Figures => figures.Values;
     public Camera cam;
     // About how much the world's meshes take on the graphics card, so TvDirector knows how many it can keep
     public long GpuBytes { get; private set; }
@@ -523,6 +525,8 @@ public class TvWorldView : MonoBehaviour
         var input = new TvWorldInput
         {
             town = data.town,
+            // The bridges of the course being run, when this is its map
+            courseBridges = CourseLoader.LoadedMap == map && CourseLoader.Loaded != null ? TvCourseBridges.Make(data.layer, data.town, ForbiddenAreas.BridgeLines(CourseLoader.Loaded.forbidden)) : null,
             passable = map != null && map.IsSprint ? RunGround.Passable(map) : null,
             layer = data.layer,
             heights = data.heights,
@@ -562,6 +566,7 @@ public class TvWorldView : MonoBehaviour
         view.control = control;
         view.mapId = map.id;
         view.world = world;
+        view.data = data;
         view.Make();
         long bytes = 0;
         foreach (MeshArrays m in arrays) bytes += (long)m.count * CornerBytes(m.HasUvs) + (long)m.IndexCount * (m.count <= 65535 ? 2 : 4);
@@ -727,11 +732,11 @@ public class TvWorldView : MonoBehaviour
     void NightBefore()
     {
         nightDrawing = ExtraModes.Night;
-        cam.backgroundColor = nightDrawing ? NightLight.Sky : Sky;
+        cam.backgroundColor = nightDrawing ? NightLight.TvSky : Sky;
         sun.shadows = nightDrawing ? LightShadows.None : LightShadows.Soft;
         if (!nightDrawing) return;
-        NightLight.Begin(cam.transform.position, 220f);
-        NightLight.Headlamp(null);
+        NightLight.Begin(cam.transform.position, 220f, NightLight.MaxLights, true);
+        NightLight.NoLamp();
         List<float> lamps = world.lamps;
         if (lamps.Count >= 3)
         {
@@ -741,8 +746,8 @@ public class TvWorldView : MonoBehaviour
         }
         foreach (TvStickFigure f in figures.Values)
         {
-            if (!f.HasHeadlamp || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;
-            NightLight.AddHeadlamp(f.LampPosition, f.LampForward);
+            if (f.Lamp == LampKind.None || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;
+            NightLight.AddLamp(f.Shines, f.LampPosition, f.LampForward);
             f.FaceGlow(cam.transform.position);
         }
         NightLight.End();
@@ -838,7 +843,7 @@ public class TvWorldView : MonoBehaviour
                 CardData card = string.IsNullOrEmpty(r.runner) ? null : RunnerCards.Find(r.runner);
                 bool? female = card != null ? !card.man : (bool?)null;
                 figure = new TvStickFigure(transform, r.label, r.color, (int)MondayRelay.Hash(who), female);
-                if (ExtraModes.Night) figure.SetHeadlamp(true);
+                if (ExtraModes.Night) figure.SetLamp(LampKind.Race);
                 figures[r.key] = figure;
                 figureRunner[r.key] = who;
                 // Comes into the picture after its punch here, well away from the control: that punch is long done

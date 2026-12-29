@@ -236,6 +236,8 @@ public class RunTrees
         // The pictures are taken by day, also in a night race (Night-O): TvImpostor darkens them where they stand
         float night = NightLight.Saved();
         NightLight.Pause();
+        Vector4 mist = Shader.GetGlobalVector(RunWorld.MistId);
+        Shader.SetGlobalVector(RunWorld.MistId, Vector4.zero);
         var made = new List<Mesh>();
         try
         {
@@ -286,6 +288,7 @@ public class RunTrees
         finally
         {
             NightLight.Restore(night);
+            Shader.SetGlobalVector(RunWorld.MistId, mist);
             material.SetFloat("_FogStart", fogStart);
             material.SetFloat("_FogEnd", fogEnd);
             material.SetFloat("_Wind", wind);

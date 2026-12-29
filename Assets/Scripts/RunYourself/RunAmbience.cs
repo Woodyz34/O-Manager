@@ -42,7 +42,13 @@ public class RunAmbience : MonoBehaviour
         public float next, pitch, level;
     }
 
-    RunWorld world;
+    // Where one hears from, and where on the map a place in the scene is: the runner's eyes, or a TV control's camera
+    public delegate void OnMap(Vector3 at, out double e, out double n);
+    System.Func<Camera> listener;
+    OnMap onMap;
+    bool tv;                            // the race's own time is slowed down then: real seconds
+    float Now => tv ? Time.unscaledTime : Time.time;
+    public float level = 1f;            // 0..1, from outside (TvSounds fades it with the picture)
     WorldLayer layer;
     Task<RunWaterSound> waters;         // where water runs, worked out on a thread of its own
     AudioSource stream;
@@ -60,12 +66,35 @@ public class RunAmbience : MonoBehaviour
 
     public static RunAmbience Create(Transform parent, RunWorld world, WorldLayer layer, TvHeights heights, bool sprint)
     {
+        return Make(parent, () => world != null ? world.viewCamera : null, world.FromScene, layer, heights, sprint, false);
+    }
+
+    // The sounds of a TV control
+    public static RunAmbience Create(Transform parent, System.Func<Camera> listener, OnMap onMap, WorldLayer layer, TvHeights heights, bool sprint)
+        => Make(parent, listener, onMap, layer, heights, sprint, true);
+
+    static RunAmbience Make(Transform parent, System.Func<Camera> listener, OnMap onMap, WorldLayer layer, TvHeights heights, bool sprint, bool tv)
+    {
         RunAmbience a = new GameObject("Run ambience").AddComponent<RunAmbience>();
         a.transform.SetParent(parent, false);
-        a.world = world;
+        a.listener = listener;
+        a.onMap = onMap;
+        a.tv = tv;
         a.layer = layer;
         a.Make(heights, sprint);
         return a;
+    }
+
+    // Somewhere else all at once (another TV control): the birds of the last place are not heard there
+    public void Moved()
+    {
+        foreach (Singer s in singers)
+        {
+            s.source.Stop();
+            s.kind = null;
+        }
+        nextLook = 0f;
+        nextSinger = Now + Random.Range(0.3f, 2.5f);
     }
 
     void Make(TvHeights heights, bool sprint)
@@ -102,7 +131,7 @@ public class RunAmbience : MonoBehaviour
         // Seconds from one bird beginning to the next one
         newMin = night ? 12f : snow ? 40f : 3f;
         newMax = night ? 45f : snow ? 120f : 14f;
-        nextSinger = Time.time + Random.Range(1f, newMin + 3f);
+        nextSinger = Now + (tv ? Random.Range(0.3f, 2.5f) : Random.Range(1f, newMin + 3f));
 
         singers = new Singer[night || snow ? 2 : 3];
         for (int i = 0; i < singers.Length; i++)
@@ -140,7 +169,7 @@ public class RunAmbience : MonoBehaviour
 
     void Update()
     {
-        Camera eyes = world != null ? world.viewCamera : null;
+        Camera eyes = listener();
         if (eyes == null) return;
         Transform ears = eyes.transform;
         if (Time.unscaledTime >= nextLook)
@@ -148,14 +177,14 @@ public class RunAmbience : MonoBehaviour
             nextLook = Time.unscaledTime + LookEvery;
             Look(ears);
         }
-        // Quiet while the Esc menu or the 3D settings are open (2026-12-23, Anders: no birds chirping in the menu)
-        menuFade = Mathf.MoveTowards(menuFade, EscMenu.IsOpen || RunSettings.IsOpen ? 0f : 1f, Time.unscaledDeltaTime / 0.25f);
-        float gain = RunSettings.Gain(RunSettings.Sound.Nature) * menuFade;
-        PlayStream(gain);
+        // Quiet while the Esc menu or the settings are open (2026-12-23, Anders: no birds chirping in the menu)
+        menuFade = Mathf.MoveTowards(menuFade, EscMenu.IsOpen ? 0f : 1f, Time.unscaledDeltaTime / 0.25f);
+        float gain = RunSettings.Gain(RunSettings.Sound.Nature) * menuFade * level;
+        PlayStream(RunSettings.Gain(RunSettings.Sound.Water) * menuFade * level);
 
-        if (Time.time >= nextSinger)
+        if (Now >= nextSinger)
         {
-            nextSinger = Time.time + Random.Range(newMin, newMax);
+            nextSinger = Now + Random.Range(newMin, newMax);
             NewSinger(ears);
         }
         foreach (Singer s in singers) if (s.kind != null) Sing(s, ears, gain);
@@ -189,7 +218,7 @@ public class RunAmbience : MonoBehaviour
         free.kind = chosen;
         free.at = at;
         free.songsLeft = Random.Range(1, chosen.songsMax + 1);
-        free.next = Time.time;
+        free.next = Now;
         free.pitch = Random.Range(0.97f, 1.03f);     // each bird its own voice
         free.level = Random.Range(0.7f, 1f);
     }
@@ -212,7 +241,7 @@ public class RunAmbience : MonoBehaviour
             float distance = Random.Range(15f, 70f);
             Vector3 way = Quaternion.Euler(0f, ears.eulerAngles.y + turn, 0f) * Vector3.forward;
             at = ears.position + way * distance;
-            world.FromScene(at, out double e, out double n);
+            onMap(at, out double e, out double n);
             int cell = layer.At(e, n) & WorldCell.BaseMask;
             if (cell != WorldCell.Water && cell != WorldCell.Building && cell != WorldCell.Paved) return true;
         }
@@ -235,7 +264,7 @@ public class RunAmbience : MonoBehaviour
         s.source.volume = Mathf.Clamp01(SongLevel * s.level * gain * loud * (ahead < 0f ? 1f + 0.2f * ahead : 1f));
         s.air.cutoffFrequency = Mathf.Lerp(16000f, 5000f, distance / FarSong);
 
-        if (s.source.isPlaying || Time.time < s.next) return;
+        if (s.source.isPlaying || Now < s.next) return;
         if (s.songsLeft <= 0) { s.kind = null; return; }
         Kind k = s.kind;
         int i = Random.Range(0, k.clips.Length);
@@ -245,7 +274,7 @@ public class RunAmbience : MonoBehaviour
         s.source.clip = k.clips[i];
         s.source.pitch = s.pitch;
         s.source.Play();
-        s.next = Time.time + k.clips[i].length / s.pitch + Random.Range(k.pauseMin, k.pauseMax);
+        s.next = Now + k.clips[i].length / s.pitch + Random.Range(k.pauseMin, k.pauseMax);
     }
 
     // ---- The stream ----
@@ -279,7 +308,7 @@ public class RunAmbience : MonoBehaviour
 
     void Look(Transform ears)
     {
-        world.FromScene(ears.position, out double e, out double n);
+        onMap(ears.position, out double e, out double n);
         float all = 0f, wood = 0f, built = 0f;
         for (int r = 0; r < Rings.Length; r++)
         {

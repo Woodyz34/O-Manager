@@ -606,7 +606,7 @@ public class MapEditPanel : MonoBehaviour
     void OpenTerrain()
     {
         if (working) return;
-        TerrainSpeedPanel.Open(transform, terrain, chosen =>
+        TerrainSpeedPanel.Open(transform, terrain, mapType == "sprint" || mapType == "both", chosen =>
         {
             terrain = chosen;
             terrainChanged = !chosen.SameAs(info.terrain);

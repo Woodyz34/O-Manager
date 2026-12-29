@@ -11,6 +11,8 @@ public class UIHints : MonoBehaviour
     public const string RunnerPool = "Choose which runners everyone races with.";
     public const string GameMode = "Choose extra rules for the race. Click to see what each one does.";
     public const string Course = "The map and course the race is run on.";
+    public const string ClickToChange = " Click to change it.";
+    public const string NoRunnerToChoose = "You can't choose a runner for this game mode.";
     public const string ChangeColor = "Pick the colour of your runner. It is the colour you and the other players see on the map.";
     public const string ChangeCourse = "Choose which map and course to race on. You can pick a ready-made course, a community course or let the game make one.";
     public const string Money = "Your money. You earn it by finishing races and spend it on runner packs in the shop.";

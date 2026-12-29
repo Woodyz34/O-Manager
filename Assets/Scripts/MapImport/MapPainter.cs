@@ -74,7 +74,7 @@ namespace MapImport
             int order = 0;
             foreach (MapObject obj in map.objects)
             {
-                if (obj.symbol == null || obj.kind == SymbolKind.Text || SymbolRules.IsWorkingLine(obj.symbol)) continue;
+                if (obj.symbol == null || obj.kind == SymbolKind.Text || SymbolRules.IsWorkingLine(obj.symbol) || SymbolRules.IsWhiteCover(obj.symbol, map.colors)) continue;
                 AddObject(obj, obj.symbol, ref order);
             }
             ops.Sort((a, b) => a.priority != b.priority ? b.priority.CompareTo(a.priority) : a.order.CompareTo(b.order));
@@ -111,9 +111,11 @@ namespace MapImport
                 // map file's own symbol says (white knockout dashes and missing pylon ticks gave other looks)
                 int major = SymbolRules.Isom2017Major(s);
                 if (major == 509) { AddRailway(obj, s, ref order); return; }
-                if (major == 510 || major == 511)
+                if ((major == 510 || major == 511) && !SymbolRules.IsPoleMark(s))
                 {
+                    powerLine = true;   // the symbol's own bars or squares go where the poles are, too
                     AddObjectBody(obj, s, ref order);
+                    powerLine = false;
                     AddPylonTicks(obj, s, ref order);
                     return;
                 }
@@ -162,26 +164,62 @@ namespace MapImport
             }
         }
 
-        // Short lines across a power line at every pylon, 1.8 mm long, about every 20 mm (not when the symbol has its own)
-        const double PylonLength = 1.8, PylonSpacing = 20, PylonLineWidth = 0.25;
+        // Short bars across a power line at every pole (PowerPoles: where the 3D world has them), not when the symbol has
+        // its own. 1 mm long since 2026-12-28 (Anders: 1.8 mm looked far too long), longer over a wide double line.
+        const double PylonLength = 1.0, PylonOver = 0.4, PylonLineWidth = 0.25;
+        bool powerLine;
+
+        List<(double x, double y, double a)> PoleSpots(double[] part)
+        {
+            var spots = new List<(double x, double y, double a)>();
+            // The 3D world's line is cut along the map's edge
+            List<double[]> pieces = map.boundary != null && map.boundary.Length >= 6 ? MapBoundary.ClipLine(part, map.boundary) : new List<double[]> { part };
+            foreach (double[] piece in pieces)
+            {
+                if (piece.Length < 4) continue;
+                foreach (var pole in PowerPoles.Along(piece, map.MetersPerMm))
+                    if (!PoleDrawn(pole.x, pole.y)) spots.Add((pole.x, pole.y, pole.angle * 180 / Math.PI));
+            }
+            return spots;
+        }
+
+        // Has the mapper drawn this pole by hand (a bar or a square on the line)?
+        List<(double x, double y)> drawnPoles;
+        bool PoleDrawn(double x, double y)
+        {
+            if (drawnPoles == null)
+            {
+                drawnPoles = new List<(double x, double y)>();
+                foreach (MapObject o in map.objects)
+                {
+                    if (!SymbolRules.IsPoleMark(o.symbol)) continue;
+                    foreach (double[] p in o.parts)
+                        if (p.Length >= 2) drawnPoles.Add(((p[0] + p[p.Length - 2]) / 2, (p[1] + p[p.Length - 1]) / 2));
+                }
+            }
+            double near = PowerPoles.Closest / map.MetersPerMm;
+            foreach (var d in drawnPoles) if ((d.x - x) * (d.x - x) + (d.y - y) * (d.y - y) < near * near) return true;
+            return false;
+        }
 
         void AddPylonTicks(MapObject obj, MapSymbol s, ref int order)
         {
             if (HasMidSymbols(s)) return;
             int black = BlackColor(s);
             if (black < 0) return;
+            double half = Math.Max(PylonLength / 2, GridBuilder.LineWidthMm(s) / 2 + PylonOver);
             var tick = new SymbolElement
             {
                 type = SymbolElement.ElementType.Line,
                 color = black,
                 lineWidth = PylonLineWidth,
                 x = new[] { 0.0, 0.0 },
-                y = new[] { -PylonLength / 2, PylonLength / 2 }
+                y = new[] { -half, half }
             };
             foreach (double[] part in obj.parts)
             {
                 if (part.Length < 4) continue;
-                List<(double x, double y, double a)> spots = AlongLine(part, PylonSpacing, 1, 0);
+                List<(double x, double y, double a)> spots = PoleSpots(part);
                 Add(black, () => { foreach (var sp in spots) DrawElement(tick, sp.x, sp.y, sp.a); }, ref order);
             }
         }
@@ -315,7 +353,7 @@ namespace MapImport
             {
                 double spacing = l.midSpacing > 0 ? l.midSpacing : (l.mainLength > 0 ? l.mainLength + l.mainGap : 0);
                 if (spacing <= 0.05) spacing = 1;
-                List<(double x, double y, double a)> spots = l.oomMid && !(l.mainGap > 0 && l.mainLength > 0)
+                List<(double x, double y, double a)> spots = powerLine ? PoleSpots(p) : l.oomMid && !(l.mainGap > 0 && l.mainLength > 0)
                     ? AlongLineOom(p, l.midSpacing, l.midEnd, l.midCount, l.midDistance, l.midAtLeastOne, l.midMinCount)
                     : AlongLine(p, spacing, l.midCount, l.midDistance);
                 double reach = OtherReach(l.midElements);

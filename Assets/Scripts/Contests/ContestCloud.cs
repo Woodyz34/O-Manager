@@ -12,7 +12,7 @@ public class ContestInfo
 {
     public string id;          // "w2026-47_rc-forest", "d2026-11-19_race-sprint"
     public string span;        // "w" weekly, "d" daily
-    public string kind;        // weekly: rc-forest, rc-sprint, race-forest, race-sprint, run-forest, run-sprint; daily: rc, race, run
+    public string kind;        // weekly: rc-forest, rc-sprint, race-forest, race-sprint, run-forest, run-sprint, guess-forest, guess-sprint; daily: rc, race, run, guess
     public bool sprint;        // a sprint map (else forest): for the daily contests the cloud draws it
     public long startsAt;      // unix milliseconds
     public long endsAt;
@@ -28,6 +28,8 @@ public class ContestInfo
     public bool Weekly => span == "w";
     public bool RouteChoice => kind != null && (kind == "rc" || kind.StartsWith("rc-"));
     public bool Run3D => kind != null && kind.StartsWith("run");
+    public bool Guess => kind != null && kind.StartsWith("guess");      // "Where did you start?" (GuessPlaceGame)
+    public bool ByPoints => RouteChoice || Guess;                       // the most points win, else the fastest time
     public bool Sprint => sprint || (kind != null && kind.EndsWith("sprint"));
     public bool Started => mine != null;
     public bool Done => mine != null && mine.state == "done";
@@ -106,7 +108,7 @@ public class RankRow
     public float pts;         // ranking points: the weighted average, at least RANK_FULL weight
     public float avg;         // the plain weighted average of the contests (game lists only)
     public int c;             // contests in the list during the last 30 days
-    public float[] parts;     // overall only: route choice game, race, 3D
+    public float[] parts;     // overall only: route choice game, race, 3D, Where did you start
     public int place;
     public int was;           // place at the update before, 0 = not in the list then
     public int ww;            // weekly contests won, all time
@@ -127,7 +129,7 @@ public class RankWins
 {
     public int ww;            // weekly
     public int wd;            // daily
-    public int rc, race, run; // by game
+    public int rc, race, run, guess; // by game
     public Dictionary<string, int[]> wk;   // wins per list: "rc", "rc-forest", ... -> [weekly, daily]
 
     public int[] Wins(string key)
@@ -216,7 +218,8 @@ public static class ContestCloud
 
     public static async Task<List<ContestInfo>> StatusAsync()
     {
-        JObject output = await Call("status", null);
+        // (guess: this game knows "Where did you start?"; older ones are not told about those contests)
+        JObject output = await Call("status", new { guess = true });
         if (output["prizes"] is JObject prizes)
         {
             foreach (var pair in prizes) PrizeRules[pair.Key] = pair.Value.ToObject<ContestPrizeRules>();
@@ -261,9 +264,48 @@ public static class ContestCloud
     // The contests that ended lately and still have their GPS routes, newest first
     public static async Task<List<ContestRecent>> RecentAsync()
     {
-        JObject output = await Call("recent", null);
+        JObject output = await Call("recent", new { guess = true });
         return output["contests"] != null ? output["contests"].ToObject<List<ContestRecent>>() : new List<ContestRecent>();
     }
+
+    // ---- "Where did you start?" (2026-12-29) ----
+
+    // The place of a round (1-5) in a guess contest: the one found here, unless somebody has been there before
+    public static async Task<(double e, double n, float yaw)> GuessSpotAsync(string id, int round, double e, double n, float yaw)
+    {
+        // (centimetres)
+        JObject output = await Call("guessSpot", new { id, round, e = Math.Round(e * 100.0), n = Math.Round(n * 100.0), yaw = Math.Round(yaw, 1) });
+        JToken spot = output["spot"];
+        if (spot == null) throw new ContestException("Unexpected answer from the contests.");
+        return ((double)spot["e"] / 100.0, (double)spot["n"] / 100.0, (float)spot["yaw"]);
+    }
+
+    // My result on a level (played alone): kept when it is my best
+    public static async Task<GuessPlacing> GuessSubmitAsync(string level, string name, string terrain, int limit, string rounds)
+        => (await Call("guessSubmit", new { level, name, terrain, limit, rounds })).ToObject<GuessPlacing>();
+
+    // Everyone's best on a level (the 200 best and me), and how many they are
+    // A page of the list, from this row (0 = the best). A script from before 2026-12-29 knows no pages: it sends the first 200 and
+    // one's own row whatever is asked for (paged false)
+    public class GuessPage
+    {
+        public List<GuessBestRow> rows = new List<GuessBestRow>();
+        public GuessBestRow mine;
+        public int of;
+        public bool paged;
+    }
+
+    public static async Task<GuessPage> GuessBoardAsync(string level, int from)
+    {
+        JObject output = await Call("guessBoard", new { level, from });
+        var page = new GuessPage { of = (int?)output["of"] ?? 0, paged = output["from"] != null };
+        if (output["rows"] is JArray rows) page.rows = rows.ToObject<List<GuessBestRow>>();
+        page.mine = output["mine"] is JObject mine ? mine.ToObject<GuessBestRow>() : page.rows.Find(r => r.me);
+        return page;
+    }
+
+    public static async Task<string> GuessResultAsync(string level, string player)
+        => (string)(await Call("guessResult", new { level, player }))["rounds"];
 
     // How many runners' replays the cloud sends at once
     public const int MaxReplays = 10;
@@ -381,6 +423,8 @@ public static class ContestCloud
     static string ScriptError(string body)
     {
         if (string.IsNullOrEmpty(body)) return null;
+        // The script in Unity Cloud is older than this game
+        if (body.IndexOf("Unknown action", StringComparison.Ordinal) >= 0) return "This is not open yet: the script in Unity Cloud must be updated first.";
         foreach (string known in Known)
         {
             if (body.IndexOf(known, StringComparison.Ordinal) >= 0) return known + ".";

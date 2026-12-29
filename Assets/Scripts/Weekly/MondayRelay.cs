@@ -47,13 +47,15 @@ public static class MondayRelay
     public struct Event
     {
         public DateTime startUtc;
+        // Read from the lobby's own name (FromName): the test run's ending in it ("" for the real relay)
+        public string runOfName;
         public DateTime OpensUtc => startUtc - OpensBefore;
         public DateTime VoteClosesUtc => startUtc - VoteClosesBefore;
         public DateTime LateStartUtc => startUtc + LateStart;
         public DateTime EndsUtc => startUtc + LastsFor;
         // The Swedish date of the relay, e.g. "2026-11-30"
         // A test run (Tools > Testing) adds its own number, e.g. "2026-11-30-t4821", so every test is a new lobby
-        public string Key => SwedishTime(startUtc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + TestRunSuffix;
+        public string Key => SwedishTime(startUtc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + (runOfName ?? TestRunSuffix);
         public string FunName => MondayRelay.FunName(Key);
         public string SessionName => MondayRelay.SessionName(Key);
         public bool IsValid => startUtc != default;
@@ -224,11 +226,40 @@ public static class MondayRelay
         if (runner == null || runner.SessionInfo == null || !runner.SessionInfo.IsValid) return default;
         string name = runner.SessionInfo.Name;
         if (string.IsNullOrEmpty(name)) return default;
+        // Worked out once per lobby and then kept: it is asked for many times a frame, and it must never change halfway
+        if (name == eventName) return eventOfName;
         DateTime now = NowUtc;
+        Event found = default;
         Event last = Last(now);
-        if (last.IsValid && name == last.SessionName) return last;
         Event next = Next(now);
-        if (name == next.SessionName) return next;
+        if (last.IsValid && name == last.SessionName) found = last;
+        else if (name == next.SessionName) found = next;
+        else found = FromName(name, now);
+        eventName = name;
+        eventOfName = found;
+        // From here on the lobby's own test run, also if the test clock is put back meanwhile
+        if (found.IsValid && found.runOfName == null) eventOfName.runOfName = TestRunSuffix;
+        return eventOfName;
+    }
+
+    static string eventName;
+    static Event eventOfName;
+
+    // The relay a lobby's name says it is ("Monday Relay · 28 Dec", "Monday Relay · 28 Dec · test 4821"), whatever this
+    // computer's clock or an old test says (2026-12-28, Anders: one player could pick a man on a leg for women. Its
+    // game did not know that it was in the Monday relay when the legs' classes were asked for).
+    static Event FromName(string name, DateTime nowUtc)
+    {
+        if (!name.StartsWith(Name + " · ", StringComparison.Ordinal)) return default;
+        int test = name.IndexOf(" · test ", StringComparison.Ordinal);
+        string run = test > 0 ? "-t" + name.Substring(test + " · test ".Length) : "";
+        DateTime near = SwedishTime(Next(nowUtc).startUtc).Date;
+        for (int k = 0; k <= 60; k++)
+        {
+            int weeks = (k & 1) == 0 ? -k / 2 : (k + 1) / 2;    // the nearest Mondays first: 0, 1, -1, 2, -2 ...
+            Event e = new Event { startUtc = StartUtcOf(near.AddDays(7 * weeks)), runOfName = run };
+            if (e.SessionName == name) return e;
+        }
         return default;
     }
 
@@ -271,6 +302,8 @@ public static class MondayRelay
     {
         AutoJoin = false;
         finishedRun = null;
+        eventName = null;
+        eventOfName = default;
         cachedKey = null;
         seenChoices = "";
         seenExtra = "";
@@ -414,6 +447,8 @@ public static class MondayRelay
     {
         if (course == null || !course.IsRelay() || course.legs <= 0) return null;
         Event e = ActiveEvent;
+        // The player's own object may not be there yet: the lobby says it as well
+        if (!e.IsValid && NetworkPlayer.Local == null) e = SessionEvent(UnityEngine.Object.FindAnyObjectByType<NetworkRunner>());
         if (!e.IsValid) return null;
         return LegClasses(e.Key, course.id ?? "", course.legs);
     }

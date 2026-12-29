@@ -42,6 +42,13 @@ public class SessionInfoListUIItem : MonoBehaviour
             isJoinButtonActive = false;
         }
 
+        string other = GameVersion.Other(sessionInfo);
+        if (other != null)
+        {
+            isJoinButtonActive = false;
+            playerCountText.text += " · version " + other;
+        }
+
         joinButton.gameObject.SetActive(isJoinButtonActive);
         TextMeshProUGUI joinText = joinButton.GetComponentInChildren<TextMeshProUGUI>(true);
         if (joinText != null)
@@ -50,7 +57,8 @@ public class SessionInfoListUIItem : MonoBehaviour
             joinText.text = racing && isJoinButtonActive ? "Watch" : joinLabel;
         }
         HoverTip.Add(joinButton, racing ? "Join this lobby and watch the race. You race with them from the next race on." : "Join this lobby.");
-        HoverTip.Add(transform, !SessionRacing.CanJoin(sessionInfo) ? "This lobby is out racing. You can join it when it is back in the lobby."
+        HoverTip.Add(transform, other != null ? GameVersion.Why(other)
+            : !SessionRacing.CanJoin(sessionInfo) ? "This lobby is out racing. You can join it when it is back in the lobby."
             : sessionInfo.PlayerCount >= sessionInfo.MaxPlayers ? "This lobby is full."
             : racing ? "This lobby is out racing. Click Watch to see the race; you race with them from the next race on."
             : "Click Join to enter this lobby. The numbers show how many players are in it out of the most it can hold.");

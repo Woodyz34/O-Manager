@@ -156,24 +156,51 @@ public class CameraController : MonoBehaviour
 
         FocusOnNewStretchToDraw();
 
-        if (!following && !EscMenu.IsOpen && !HostSettingsPopup.IsOpen && !TvViewer.BlocksMapInput && mapRenderer != null)
+        if (!following && !EscMenu.IsOpen && !TvViewer.BlocksMapInput && mapRenderer != null)
         {
             PanCamera();
         }
         
         // The wheel belongs to the list under the mouse (the leaderboard, for one), not to the map behind it
         float wheel = Input.GetAxis("Mouse ScrollWheel");
-        if (wheel != 0f && !PointerOverUI() && !EscMenu.IsOpen && !HostSettingsPopup.IsOpen && !TvViewer.BlocksMapInput && mapRenderer != null)
+        if (wheel != 0f && !PointerOverUI() && !EscMenu.IsOpen && !TvViewer.BlocksMapInput && mapRenderer != null)
         {
             if (wheel > 0f) { ZoomIn(); }
             else { ZoomOut(); }
         }
+
+        ClickOnRunner();
 
         if (following)
         {
             // Kom ihåg spelarens egen zoom till nästa gång kameran börjar följa
             followCamSize = cam.orthographicSize;
         }
+    }
+
+    // A click on a runner's circle on the map follows that runner; a click on another one goes over to it, and on your own
+    // back to your own (2026-12-28, Anders: only the leaderboard's rows did it)
+    private const float ClickLimit = 7f;     // pixels: moved more than this it was a drag
+    private Vector3 clickFrom;
+    private bool clickStarted;
+
+    private void ClickOnRunner()
+    {
+        bool drawing = agent != null && agent.manualPathDrawer != null && agent.manualPathDrawer.timeToDraw;
+        bool off = drawing || EscMenu.IsOpen || TvViewer.BlocksMapInput || GameModeTools.TakesMouse || RouteAnalysis.On || RouteChoiceGame.On;
+        if (Input.GetMouseButtonDown(0))
+        {
+            clickStarted = !off && !PointerOverUI();
+            clickFrom = Input.mousePosition;
+        }
+        if (!clickStarted || !Input.GetMouseButtonUp(0)) return;
+        clickStarted = false;
+        if (off || (Input.mousePosition - clickFrom).magnitude > ClickLimit * Mathf.Max(1f, Screen.height / 1080f)) return;
+        RunnerMarker hit = RunnerMarker.At(cam, Input.mousePosition);
+        if (hit == null) return;
+        Transform runner = hit.Runner;
+        Follow(runner);
+        if (runner == transform) Watched = null;
     }
 
     // Same test as for drawing: where you cannot draw because the interface is in the way, you cannot zoom either

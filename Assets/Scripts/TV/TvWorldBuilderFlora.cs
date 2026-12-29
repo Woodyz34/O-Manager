@@ -191,7 +191,7 @@ public partial class TvWorldBuilder
         TvShape[] Tussocks(int seed, int n, float w, float h, float lean, int tile, TvColor low, TvColor high)
         {
             var set = new TvShape[n];
-            for (int k = 0; k < n; k++) set[k] = TvPlants.Tussock(seed + k, w * (0.85f + 0.3f * k / n), h * (0.85f + 0.3f * ((k * 2) % n) / n), few, lean, tile, low, high);
+            for (int k = 0; k < n; k++) set[k] = TvPlants.Tussock(seed + k, w * (0.85f + 0.3f * k / n), h * (0.85f + 0.3f * ((k * 2) % n) / n), few + 1, lean, tile, low, high);
             return set;
         }
         f.grassSet = Tussocks(551, 3, 0.6f, 0.52f, 0.45f, TvAtlas.Grass, Grey(0.62f), White);
@@ -205,15 +205,15 @@ public partial class TvWorldBuilder
         f.dry = TvPlants.Tussock(561, 0.55f, 0.5f, few, 0.45f, TvAtlas.Grass, Tint(0.76f, 0.60f, 0.50f), Tint(1f, 0.82f, 0.76f));
         f.shortGrass = f.turfSet[0];
         f.sedge = TvPlants.Tussock(563, 0.6f, 0.6f, few + 1, 0.3f, TvAtlas.Sedge, Grey(0.6f), Tint(0.95f, 0.95f, 0.88f));
-        f.flowers = TvPlants.Tussock(564, 0.5f, 0.48f, few, 0.35f, TvAtlas.Flowers, Grey(0.62f), White);
+        f.flowers = TvPlants.Tussock(564, 0.6f, 0.48f, few + 3, 0.35f, TvAtlas.Flowers, Grey(0.62f), White);
         f.juniper = TvPlants.Juniper(571, q, 1.7f, 0.55f);
         f.fernSet = new[] { TvPlants.Fern(581, q >= 2 ? 7 : 5, 0.8f, q >= 1), TvPlants.Fern(582, q >= 2 ? 8 : 6, 0.65f, q >= 1) };
         f.fern = f.fernSet[0];
         // Taller plants (2026-12-23): fireweed and raspberry on the clear-cuts, reed and sedge in the marsh, bracken and
         // wood horsetail in the forest
         f.sedgeSet = Patches(601, 3, 0.7f, 0.5f, TvAtlas.Sedge, 0.6f, -1, 1f, 0.6f, 1);
-        f.fireweedSet = Patches(611, 3, 0.62f, 1.15f, TvAtlas.Fireweed, 0.8f, -1, 1f, 0.6f);
-        f.nettleSet = Patches(616, 3, 0.62f, 1f, TvAtlas.Nettle, 0.8f, -1, 1f, 0.6f, 1);
+        f.fireweedSet = Patches(611, 3, 0.62f, 1.15f, TvAtlas.Fireweed, 0.8f, -1, 1f, 0.6f, -2);
+        f.nettleSet = Patches(616, 3, 0.62f, 1f, TvAtlas.Nettle, 0.8f, -1, 1f, 0.6f, -1);
         f.raspberrySet = Patches(621, 3, 0.75f, 0.9f, TvAtlas.Raspberry, 1f, -1, 1f, 0.5f);
         f.reedSet = Patches(631, 3, 0.75f, 1.7f, TvAtlas.Reed, 1.36f, -1, 1f, 0.65f);
         f.horsetailSet = Patches(641, 3, 0.55f, 0.38f, TvAtlas.Horsetail, 0.42f, -1, 1f, 0.7f, 1);
@@ -221,12 +221,48 @@ public partial class TvWorldBuilder
         // The small herbs (wood sorrel, may lily, chickweed wintergreen) and the tallest mosses, just over the ground
         f.herbSet = new[] { TvPlants.Herbs(591, 0.5f, q >= 2 ? 3 : 2, TvAtlas.Herbs, 0.36f, 0.06f), TvPlants.Herbs(592, 0.62f, q >= 2 ? 3 : 2, TvAtlas.Herbs, 0.36f, 0.07f) };
         f.mossSet = new[] { TvPlants.Patch(595, 0.5f, 0.085f, sides, TvAtlas.MossFringe, 0.3f, 0, -1, 1f, 0.75f), TvPlants.Patch(596, 0.62f, 0.1f, sides, TvAtlas.MossFringe, 0.3f, 0, -1, 1f, 0.75f) };
+        // The same light and colour far off as close by (2026-12-28, Anders: reed far off was pale beige and turned dark green as
+        // one came near): each kind's cards, drawn the same size as its 3D plants (TuftClose), came out up to two and a half times
+        // too light. These bring the average of what is seen to the same (measured in linear light, red green blue)
+        void Match(float red, float green, float blue, params TvShape[] set) { foreach (TvShape s in set) TintBy(s, red, green, blue); }
+        Match(0.68f, 0.81f, 0.71f, f.heathSet);
+        Match(0.62f, 0.67f, 0.68f, f.lingonSet);
+        Match(0.56f, 0.61f, 0.65f, f.crowSet);
+        Match(0.6f, 0.66f, 0.6f, f.bogSet);
+        Match(0.94f, 0.87f, 0.94f, f.grassSet);
+        Match(1.1f, 0.88f, 1.2f, f.meadowSet);
+        Match(0.8f, 0.68f, 0.86f, f.turfSet);
+        Match(0.56f, 0.54f, 0.38f, f.fernSet);
+        Match(0.57f, 0.59f, 0.38f, f.herbSet);
+        Match(1.29f, 1.14f, 1.6f, f.mossSet);
+        Match(0.6f, 0.65f, 0.19f, f.sedgeSet);
+        Match(0.91f, 0.74f, 0.8f, f.fireweedSet);
+        Match(0.78f, 0.87f, 0.65f, f.nettleSet);
+        Match(0.81f, 0.78f, 0.57f, f.raspberrySet);
+        Match(0.43f, 0.42f, 0.38f, f.reedSet);
+        Match(0.5f, 0.57f, 0.44f, f.horsetailSet);
+        Match(0.51f, 0.5f, 0.33f, f.brackenSet);
+        Match(0.74f, 0.66f, 1f, f.dry);
+        Match(0.64f, 0.64f, 0.17f, f.sedge);
+        Match(0.84f, 0.7f, 0.35f, f.flowers);
         // The young trees of the thickets as copies too (never thinned out with distance)
         f.thicket = new List<TvShape>(f.youngSpruce); f.thicket.AddRange(f.youngLeafy);
         // Reindeer lichen: low springy cushions, never round (2026-11-25, Anders: the flat white rings looked sick)
         f.lichens = new TvShape[LichenSizes.Length];
         for (int k = 0; k < f.lichens.Length; k++) f.lichens[k] = TvUndergrowth.Lichen(691 + k, false, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3] / 2, 0);
         return f;
+    }
+
+    // Every corner's colour times this much light (linear)
+    static void TintBy(TvShape s, float red, float green, float blue)
+    {
+        for (int i = 0; i + 2 < s.colors.Length; i += 3)
+        {
+            s.colors[i] = Lit(s.colors[i], red);
+            s.colors[i + 1] = Lit(s.colors[i + 1], green);
+            s.colors[i + 2] = Lit(s.colors[i + 2], blue);
+        }
+        byte Lit(byte c, float by) => (byte)Math.Min(255, (int)(c * Math.Pow(by, 1.0 / 2.2) + 0.5));
     }
 
     // ---- Dead wood: fallen trunks and stumps ----
@@ -946,7 +982,7 @@ public partial class TvWorldBuilder
     static readonly Dictionary<int, TvShape[]> closeCache = new Dictionary<int, TvShape[]>();
 
     // How far from the runner the 3D plants reach on each quality: the full ones, and the plainer ones after them; from there on the cards
-    public static readonly float[] TuftFull = { 0f, 4f, 5.5f, 9f }, TuftLight = { 7f, 9f, 13f, 20f };
+    public static readonly float[] TuftFull = { 0f, 4f, 7f, 14f }, TuftLight = { 7f, 10f, 21f, 40f };
     public const float TuftBand = 2.5f;     // ... and over how many metres one turns into the next
 
     // A plant's number in TuftShapes, or -1 (then it is made into the mesh as before)

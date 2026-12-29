@@ -36,11 +36,59 @@ public class RelayRace : MonoBehaviour, IRaceStats
     int legStartSeconds;
 
     // Statistics and replay
-    public readonly RelayHistory history = new RelayHistory();
-    public RelayHistory History => history;
+    public LegRoute RunRoute => route;
+    public int RunLeg => leg;
+    public List<Transform> Points => pathfinding.controlPoints;
+
+    // Every leg that is over, with its routes, split times and points on the map
+    readonly Dictionary<int, KeptLeg> kept = new Dictionary<int, KeptLeg>();
+
+    // A leg that is over, or null when this game was not there. The leg just run is read again: the others' last numbers
+    // can come a moment later. But once a team has gone on to the next leg its split times are gone from its player, so
+    // what is known is never exchanged for less.
+    public KeptLeg Kept(int legIndex)
+    {
+        kept.TryGetValue(legIndex, out KeptLeg look);
+        if (legIndex != leg || leg < 0 || (statsShownForLeg < leg && !CompetitionFlow.ResultsShown)) return look;
+        if (look == null)
+        {
+            look = new KeptLeg
+            {
+                Course = course, IsRelay = true, LegCount = course.legs, RunLeg = leg, RunRoute = route, about = LegDescription(leg), Tracks = Tracks,
+                Points = new List<Transform>()
+            };
+            foreach (Transform point in pathfinding.controlPoints)
+            {
+                Transform copy = new GameObject("Leg " + (leg + 1) + " " + point.name).transform;
+                copy.SetParent(transform, false);
+                copy.position = point.position;
+                look.Points.Add(copy);
+            }
+            kept[leg] = look;
+        }
+        List<RelayTeamResult> now = RelayStats.ForLeg(this, leg);
+        if (now.Count >= look.results.Count && now.FindAll(t => t.hasSplits).Count >= look.results.FindAll(t => t.hasSplits).Count) look.results = now;
+        return look;
+    }
+
+    public List<RelayTeamResult> Results(int legIndex) => Kept(legIndex)?.results ?? RelayStats.ForLeg(this, legIndex);
+
+    // The course of a leg that is over, on the map (at the end, when an older leg is looked at)
+    public void DrawCourseOf(KeptLeg look)
+    {
+        if (look != null && look.RunRoute != null && courseRenderer != null) courseRenderer.Draw(map, look.RunRoute.course);
+    }
+    public List<RelayTrack> Tracks
+    {
+        get
+        {
+            if (recorder != null) recorder.Stop();
+            return recorder != null ? recorder.Tracks : null;
+        }
+    }
     public bool IsRelay => true;
     RelayReplayRecorder recorder;
-    RelayStatsUI statsUI;
+    RelayLegPage statsUI;     // between two legs
     int statsShownForLeg = -1;
     public bool FinalResultsAllowed { get; private set; }
 
@@ -84,7 +132,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         if (Active == this) Active = null;
         RelayClock.LegOver();
         if (hud != null) Destroy(hud);
-        if (statsUI != null) Destroy(statsUI.gameObject);
+        if (statsUI != null) statsUI.Close();
     }
 
     // ---- Points and course for one leg ----
@@ -173,6 +221,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
     // The team is complete: the legs are run in this order
     void TeamDone()
     {
+        KeepToRules();
         picks.Clear();
         picks.AddRange(team);
         CardManager cards = FindObjectOfType<CardManager>();
@@ -232,8 +281,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         for (int legIndex = FirstEmptyLeg(); legIndex >= 0; legIndex = FirstEmptyLeg())
         {
             List<CardData> left = AllowedFor(legIndex);
-            if (left.Count == 0) left = Pool().FindAll(c => RunnerRules.Fits(c, SexOf(legIndex)));
-            if (left.Count == 0) left = new List<CardData>(Pool());
+            if (left.Count == 0) left = AnyoneFor(legIndex);
             left = GameModes.WithSameStats(left, legIndex);
             if (left.Count == 0) break;
             team[legIndex] = left[random.Next(left.Count)];
@@ -297,7 +345,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         if (data == null || team == null || editing < 0 || editing >= team.Length) return false;
         // Only cards shown for this leg can be clicked, but check again: the leg's rule and what is left of the max
         List<CardData> allowed = AllowedFor(editing);
-        if (!allowed.Exists(c => c.RunnerName == data.RunnerName) && allowed.Count > 0)
+        if (!allowed.Exists(c => c.RunnerName == data.RunnerName) && (allowed.Count > 0 || !RunnerRules.Fits(data, SexOf(editing))))
         {
             UIToast.Show(data.RunnerName + " can't run leg " + (editing + 1) + ".", 3f);
             return false;
@@ -360,8 +408,55 @@ public class RelayRace : MonoBehaviour, IRaceStats
         return pool;
     }
 
+    // The rule of every leg. The Monday relay's classes are kept once they are known; until then they are asked for each
+    // time (2026-12-28, Anders: one player could pick anyone on a leg for D runners. The rules used to be read once, the
+    // first time, and "anyone may run" was then kept for the whole relay if the lobby was not known at that moment.)
     List<LegSex> legSexes;
-    List<LegSex> LegSexes => legSexes ?? (legSexes = RunnerRules.LegSexes(course));
+    List<LegSex> LegSexes
+    {
+        get
+        {
+            if (legSexes != null) return legSexes;
+            List<LegSex> monday = MondayRelay.ActiveLegRules(course);
+            if (monday != null)
+            {
+                legSexes = monday;
+                pool = null;          // the runners on loan are picked by the classes
+                return legSexes;
+            }
+            return RunnerRules.LegSexes(course);
+        }
+    }
+
+    // Runners for a leg when the usual ways gave none: the leg's rule still holds, with any runner in the game before one
+    // that is not allowed there
+    List<CardData> AnyoneFor(int legIndex)
+    {
+        LegSex rule = SexOf(legIndex);
+        List<CardData> left = Pool().FindAll(c => RunnerRules.Fits(c, rule));
+        if (left.Count == 0) left = RunnerCards.InPacks().FindAll(c => RunnerRules.Fits(c, rule));
+        return left.Count > 0 ? left : new List<CardData>(Pool());
+    }
+
+    // The team is checked once more before it counts: whoever may not run their leg is swapped for one who may
+    void KeepToRules()
+    {
+        if (team == null) return;
+        System.Random random = new System.Random();
+        for (int i = 0; i < team.Length; i++)
+        {
+            if (team[i] == null || RunnerRules.Fits(team[i], SexOf(i))) continue;
+            string was = team[i].RunnerName;
+            team[i] = null;
+            List<CardData> left = AllowedFor(i);
+            if (left.Count == 0) left = AnyoneFor(i);
+            left = GameModes.WithSameStats(left, i);
+            if (left.Count == 0) continue;
+            team[i] = left[random.Next(left.Count)];
+            Debug.LogWarning("RelayRace: " + was + " may not run leg " + (i + 1) + " (" + RunnerRules.RuleText(SexOf(i)) + "), " + team[i].RunnerName + " runs instead");
+            UIToast.Show("Leg " + (i + 1) + " is " + RunnerRules.RuleText(SexOf(i)) + ": " + team[i].RunnerName + " runs instead of " + was + ".", 6f);
+        }
+    }
 
     void ShowCardsForLeg(int legIndex)
     {
@@ -371,11 +466,9 @@ public class RelayRace : MonoBehaviour, IRaceStats
 
         // Runners not on another leg that may run this leg (women's/men's leg or class, and with a max average overall
         // the empty legs must still be possible), or everyone again when there are more legs than runners.
-        List<CardData> all = Pool();
         List<CardData> left = AllowedFor(legIndex);
         // Nothing fits (should not happen: loans fill up "Your runners"): the leg's rule still counts if it can
-        if (left.Count == 0) left = all.FindAll(c => RunnerRules.Fits(c, SexOf(legIndex)));
-        if (left.Count == 0) left = new List<CardData>(all);
+        if (left.Count == 0) left = AnyoneFor(legIndex);
         // "Same stats": this leg's values (a relay can have other values on each leg)
         left = GameModes.WithSameStats(left, legIndex);
 
@@ -762,12 +855,16 @@ public class RelayRace : MonoBehaviour, IRaceStats
         statsShownForLeg = leg;
         statsShownAt = Time.unscaledTime;
         recorder.Stop();
+        Kept(leg);
         if (hud != null) hud.SetActive(false);
-        if (statsUI == null)
+        // After the last leg: the common results page, with the split times and the replay on it (2026-12-29, Anders)
+        if (final)
         {
-            statsUI = RelayStatsUI.Create(this);
+            FinalResultsAllowed = true;
+            CompetitionFlow.HostShowResults();
+            return;
         }
-        statsUI.Open(leg, final, recorder.Tracks);
+        statsUI = RelayLegPage.Open(this, leg, leg + 1 < picks.Count && picks[leg + 1] != null ? picks[leg + 1].RunnerName : "");
     }
 
     // The host pressed the button on the statistics screen
@@ -783,14 +880,42 @@ public class RelayRace : MonoBehaviour, IRaceStats
         NetworkPlayer.Local.RPC_RelayStartLeg(leg + 1);
     }
 
+    // The others have gone on without this team (it was out of touch for a while, LinkWatch) and it is not in from the
+    // leg yet: it gets a minute more than the slowest team, or its own clock if that says more, and starts the next leg
+    // with the others
+    void CatchUp(NetworkPlayer local, AgentMovement agent)
+    {
+        if (leg < 0 || local.Object == null || !local.Object.HasStateAuthority || local.relayTotals[leg] > 0) return;
+        int total = ClockSeconds(agent);
+        foreach (NetworkPlayer player in NetworkPlayer.All())
+            if (NetworkPlayer.Races(player) && player != local) total = Mathf.Max(total, player.relayTotals[leg] + 60);
+        Clock clock = agent.GetComponent<Clock>();
+        if (clock != null)
+        {
+            clock.hourCount = total / 3600;
+            clock.minuterCount = total / 60 % 60;
+            clock.sekundercount = total % 60;
+        }
+        local.relayLegTimes.Set(leg, Mathf.Max(0, total - legStartSeconds));
+        local.relayTotals.Set(leg, total);
+        if (agent.packRunning != null)
+        {
+            agent.packRunning.StopHanging();
+            agent.packRunning.EndLeg();
+        }
+        agent.WaitingForAllPlayersToReachKontroll = false;
+        UIToast.Show("The others went on while you were out of touch. You start the next leg with them.", 6f);
+    }
+
     // Received by every player: the host started the next leg
     public void OnHostStartsLeg(int legIndex)
     {
         NetworkPlayer local = NetworkPlayer.Local;
         if (local == null || legIndex != leg + 1 || legIndex >= course.legs) return;
-        history.Capture(this, leg);
-        if (statsUI != null) statsUI.Close();
         AgentMovement agent = local.agentMovement;
+        CatchUp(local, agent);
+        Kept(leg);
+        if (statsUI != null) statsUI.Close();
         if (local.Object != null && local.Object.HasStateAuthority) local.hasDrawn = false;
         agent.relayHold = false;
         StartLeg(agent, legIndex);
@@ -864,10 +989,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         {
             ShowStats(statsDueFinal);
         }
-        if (CompetitionFlow.ResultsShown && statsUI != null && statsUI.IsOpen)
-        {
-            statsUI.Close();
-        }
+        if (CompetitionFlow.ResultsShown && statsUI != null) statsUI.Close();
 
         if (hud == null || leg < 0) return;
         NetworkPlayer local = NetworkPlayer.Local;
@@ -896,7 +1018,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         int count = 0;
         foreach (NetworkPlayer player in NetworkPlayer.All())
         {
-            if (!NetworkPlayer.Races(player)) continue;
+            if (!NetworkPlayer.WaitedFor(player)) continue;
             count++;
             if (player.relayTotals[legIndex] <= 0) return false;
         }

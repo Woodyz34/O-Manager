@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -95,10 +96,10 @@ public class ModesPopup : MonoBehaviour
 
         // ---- The game mode: exactly one ----
         AddHeading("Game mode");
-        AddTile("Normal", "Everyone races to finish first.", baseMode == ExtraMode.None, () =>
+        HoverTip.Add(AddTile("Normal", "Everyone races to finish first.", baseMode == ExtraMode.None, () =>
         {
             if (!readOnly) modes &= ~bases;
-        });
+        }), "Pick a runner, draw your route on every leg and watch the race on the map. The first one in wins.");
         foreach (ExtraMode mode in ExtraModes.All)
         {
             if ((offered & mode) == 0 || (mode & ExtraModes.AddOns) != 0) continue;
@@ -106,6 +107,11 @@ public class ModesPopup : MonoBehaviour
             if (mode == ExtraMode.RunYourself)
             {
                 AddRunTile(players);
+                continue;
+            }
+            if (mode == ExtraMode.Guess)
+            {
+                AddGuessTile();
                 continue;
             }
             AddModeTile(mode, players, () =>
@@ -130,6 +136,7 @@ public class ModesPopup : MonoBehaviour
 
         // Night-O only goes with "Run it yourself (3D)" (2026-12-17, Anders: the time of day is chosen on that tile)
         if (!readOnly && (modes & ExtraModes.RunModes) == 0) modes &= ~RunExtras;
+        if (!readOnly && (modes & ExtraMode.Guess) == 0) modes &= ~ExtraModes.GuessBits;
     }
 
     void AddExtras(int players)
@@ -143,7 +150,7 @@ public class ModesPopup : MonoBehaviour
             {
                 string why = ExtraModes.Title(modes & ExtraModes.Alone) + " is played without extras";
                 if (!readOnly) modes &= ~mode;
-                AddTile(ExtraModes.Title(mode), ExtraModes.Description(mode), false, () => UIToast.Show(why, 3f, CourseUI.Ink), true);
+                HoverTip.Add(AddTile(ExtraModes.Title(mode), ExtraModes.Short(mode), false, () => UIToast.Show(why, 3f, CourseUI.Ink), true), ExtraModes.Description(mode));
                 continue;
             }
             AddModeTile(mode, players, () => modes ^= mode);
@@ -153,7 +160,7 @@ public class ModesPopup : MonoBehaviour
     // A tile for one mode: greyed out when it can not be played here (sprint, relay, too few players)
     void AddModeTile(ExtraMode mode, int players, Action toggle)
     {
-        string description = ExtraModes.Description(mode);
+        string description = ExtraModes.Short(mode);   // (the whole of it on hover, 2026-12-28)
         string notHere = ExtraModes.NotOn(mode, CourseLibrary.Current);
         // The imposter modes need at least 3 players in the lobby (a host alone in single player never sees them)
         if (notHere == null && !readOnly && (offered & ExtraModes.ImposterKinds) == ExtraModes.ImposterKinds)
@@ -161,13 +168,15 @@ public class ModesPopup : MonoBehaviour
         if (notHere != null)
         {
             if (!readOnly) modes &= ~mode;
-            AddTile(ExtraModes.Title(mode), description, false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true);
+            HoverTip.Add(AddTile(ExtraModes.Title(mode), description, false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true),
+                ExtraModes.Description(mode) + "\n" + notHere + ".");
             return;
         }
         Image tile = AddTile(ExtraModes.Title(mode), description, (modes & mode) != 0, () =>
         {
             if (!readOnly) toggle();
         });
+        HoverTip.Add(tile, ExtraModes.Description(mode));
         if (mode == ExtraMode.SecretTask && (modes & mode) != 0)
         {
             // "Tasks" button: the host edits the list, the guests only look at it
@@ -190,10 +199,11 @@ public class ModesPopup : MonoBehaviour
         if (notHere != null)
         {
             if (!readOnly) modes &= ~ExtraModes.RunModes;
-            AddTile(ExtraModes.Title(ExtraMode.RunYourself), ExtraModes.Description(ExtraMode.RunYourself), false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true);
+            HoverTip.Add(AddTile(ExtraModes.Title(ExtraMode.RunYourself), ExtraModes.Short(ExtraMode.RunYourself), false, () => UIToast.Show(notHere, 3f, CourseUI.Ink), true),
+                ExtraModes.Description(ExtraMode.RunYourself) + "\n" + notHere + ".");
             return;
         }
-        string description = on ? RunChoicesText() : "Be the runner: run the course yourself in 3D with the map in your hand.";
+        string description = on ? RunChoicesText() : ExtraModes.Short(ExtraMode.RunYourself);
         Image tile = AddTile(ExtraModes.Title(ExtraMode.RunYourself), description, on, () =>
         {
             if (readOnly)
@@ -210,6 +220,7 @@ public class ModesPopup : MonoBehaviour
             modes = (modes & ~bases & ~ExtraModes.AddOns) | ExtraMode.RunYourself | (massOffered ? ExtraMode.RunMass : ExtraMode.None);
             OpenRunOptions();
         });
+        HoverTip.Add(tile, ExtraModes.Description((modes & ExtraMode.RunMass) != 0 ? ExtraMode.RunMass : ExtraMode.RunYourself));
         if (!on) return;
         Button options = CourseUI.Button("Options", tile.transform, readOnly ? "See options" : "Options", CourseUI.ButtonKind.Light, OpenRunOptions, 22);
         CourseUI.Place(options.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-20f, 0), new Vector2(170, 56));
@@ -217,13 +228,209 @@ public class ModesPopup : MonoBehaviour
         if (text != null) CourseUI.Stretch((RectTransform)text, 86, 200, 8, 8);
     }
 
+    // ---- "Where did you start?" (2026-12-28, Anders) ----
+
+    bool GuessAlone => (offered & ExtraMode.RunMass) == 0;    // the single player page
+
+    // Five rounds is all there is until somebody else is in the lobby. guessNoLives: as the window was last built
+    bool NoLives => GuessAlone || !GuessPlaceGame.Several;
+    bool guessNoLives;
+    float nextCount;
+
+    void Update()
+    {
+        // Somebody came or left while the choices are up
+        if (Time.unscaledTime < nextCount) return;
+        nextCount = Time.unscaledTime + 0.5f;
+        if (runWindow == null || runWindow.name != GuessWindow || guessNoLives == NoLives) return;
+        int at = runWindow.transform.GetSiblingIndex();     // (the maps may lie on top)
+        OpenGuessOptions();
+        runWindow.transform.SetSiblingIndex(at);
+    }
+
+    const string GuessWindow = "Where did you start options";
+
+    // Its tile, with a window for its choices as "Run it yourself" has
+    void AddGuessTile()
+    {
+        bool on = (modes & ExtraMode.Guess) != 0;
+        string description = on ? GuessPlaceGame.Setup.From(modes).Text(NoLives) : ExtraModes.Short(ExtraMode.Guess);
+        Image tile = AddTile(ExtraModes.Title(ExtraMode.Guess), description, on, () =>
+        {
+            if (readOnly)
+            {
+                if (on) OpenGuessOptions();
+                return;
+            }
+            if (on)
+            {
+                modes &= ~(ExtraMode.Guess | ExtraModes.GuessBits);
+                return;
+            }
+            modes = (modes & ~(ExtraModes.ImposterKinds | ExtraModes.Alone | ExtraModes.AddOns)) | ExtraMode.Guess;
+            // The choices made last on this computer
+            modes = GuessPlaceGame.Setup.From((ExtraMode)PlayerPrefs.GetInt(GuessKey, 0)).Into(modes);
+            OpenGuessOptions();
+        });
+        HoverTip.Add(tile, ExtraModes.Description(ExtraMode.Guess));
+        if (!on) return;
+        Button options = CourseUI.Button("Options", tile.transform, readOnly ? "See options" : "Options", CourseUI.ButtonKind.Light, OpenGuessOptions, 22);
+        CourseUI.Place(options.GetComponent<RectTransform>(), new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-20f, 0), new Vector2(170, 56));
+        Transform text = tile.transform.Find("Text");
+        if (text != null) CourseUI.Stretch((RectTransform)text, 86, 200, 8, 8);
+    }
+
+    public static string GuessKey => LocalPrefs.Key("Guess.Options");
+
+    void OpenGuessOptions()
+    {
+        if (runWindow != null) Destroy(runWindow);
+        runWindow = new GameObject(GuessWindow, typeof(RectTransform));
+        guessNoLives = NoLives;
+        RectTransform root = (RectTransform)runWindow.transform;
+        root.SetParent(transform, false);
+        CourseUI.Stretch(root);
+        Image dim = CourseUI.Panel("Dim", root, new Color(0f, 0f, 0f, 0.35f), false);
+        CourseUI.Stretch(dim.rectTransform);
+        Button outside = dim.gameObject.AddComponent<Button>();
+        outside.transition = Selectable.Transition.None;
+        outside.onClick.AddListener(CloseRunOptions);
+
+        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+        bool oneMap = s.terrain == GuessPlaceGame.Terrain.Chosen;
+        int rows = 3 + (NoLives ? 0 : 1) + (oneMap ? 0 : 1);
+        Image card = CourseUI.CardPanel("Card", root);
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 60 + 50 + rows * (114 + 12) + 58 + 12 + (GuessAlone ? 34 + 12 : 0)));
+        card.gameObject.AddComponent<ClickCatcher>();
+        CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
+        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, GuessPlaceGame.Title, 38, CourseUI.Ink, FontStyles.Bold);
+        CourseUI.Size(title, 50);
+
+        void Set(GuessPlaceGame.Setup to)
+        {
+            modes = to.Into(modes);
+            PlayerPrefs.SetInt(GuessKey, (int)(modes & ExtraModes.GuessBits));
+            OpenGuessOptions();
+        }
+        AddChoices(card.transform, "Map", new[] { "Forest", "Sprint", "Both", "Chosen maps" },
+            s.terrain == GuessPlaceGame.Terrain.Forest ? 0 : s.terrain == GuessPlaceGame.Terrain.Sprint ? 1 : s.terrain == GuessPlaceGame.Terrain.Both ? 2 : 3,
+            oneMap ? PickedText() : "A random map of the game.", i =>
+            {
+                if (i == 3)
+                {
+                    OpenGuessMaps();
+                    return;
+                }
+                s.terrain = i == 0 ? GuessPlaceGame.Terrain.Forest : i == 1 ? GuessPlaceGame.Terrain.Sprint : GuessPlaceGame.Terrain.Both;
+                Set(s);
+            }, 3);
+        string[] levels = { "A ring on the map shows about where, and you can run around.", "No ring on the map. You can run around.",
+            "You stand still and can only look around.", "One still view. You cannot even look around." };
+        AddChoices(card.transform, "Difficulty", new[] { "Easy", "Normal", "Hard", "Extreme" }, (int)s.level, levels[(int)s.level], i =>
+        {
+            s.level = (GuessPlaceGame.Level)i;
+            Set(s);
+        });
+        if (!NoLives)
+            AddChoices(card.transform, "Game", new[] { "Best of 5 rounds", "Lives: last one standing" }, s.fiveRounds ? 0 : 1,
+                s.fiveRounds ? "The most points after 5 rounds wins." : "6 000 lives each. Everyone but the closest loses more and more.", i =>
+                {
+                    s.fiveRounds = i == 0;
+                    Set(s);
+                });
+        int[] order = { 1, 0, 2, 3 };    // the shortest first
+        AddChoices(card.transform, "Time for each round", System.Array.ConvertAll(order, GuessPlaceGame.Setup.TimeName), System.Array.IndexOf(order, s.time),
+            NoLives ? "How long you have to guess." : "When someone has guessed, the others have 15 seconds.", i =>
+            {
+                s.time = order[i];
+                Set(s);
+            });
+        if (!oneMap)
+            AddChoices(card.transform, "New map", new[] { "Same map all game", "New map every round" }, s.newMaps ? 1 : 0,
+                s.newMaps ? "Every round takes a while to load." : "Only the first round takes a while to load.", i =>
+                {
+                    s.newMaps = i == 1;
+                    Set(s);
+                });
+
+        if (GuessAlone)
+        {
+            // Said before one plays (2026-12-29, Anders: which games count was not clear)
+            bool counts = GuessBest.Counts(s);
+            TextMeshProUGUI rule = CourseUI.Text("Counts", card.transform, counts ? "Counts on the leaderboard for " + s.level : "Does not count on the leaderboard: " + GuessBest.WhyNot(s),
+                22, counts ? CourseUI.Forest : CourseUI.Danger, FontStyles.Bold, TextAlignmentOptions.Center);
+            CourseUI.Size(rule, 34);
+        }
+        RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
+        CourseUI.Size(buttons, 58);
+        CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
+        Button best = CourseUI.Button("Leaderboard", buttons, "Leaderboard", CourseUI.ButtonKind.Secondary, () => GuessLeaderboard.Open(s.level), 24);
+        CourseUI.Size(best, 58, 0, 1);
+        HoverTip.Add(best, "Who has done best on each level, and every guess they made");
+        Button done = CourseUI.Button("Done", buttons, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
+        CourseUI.Size(done, 58, 0, 1);
+    }
+
+    // The maps to search among and pick (the button Chosen maps, also when it is chosen already)
+    void OpenGuessMaps()
+    {
+        bool counted = NoLives || GuessPlaceGame.Setup.From(modes).fiveRounds;
+        GuessMapPicker.Open(transform, GuessAlone, counted ? GuessPlaceGame.Rounds : 0, GuessPlaceGame.Picked, maps =>
+        {
+            GuessPlaceGame.Picked = maps;
+            GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+            s.terrain = GuessPlaceGame.Terrain.Chosen;
+            modes = s.Into(modes);
+            PlayerPrefs.SetInt(GuessKey, (int)(modes & ExtraModes.GuessBits));
+        }, OpenGuessOptions);
+    }
+
+    // "Delsjön, Illern and 2 more. Click again to change them."
+    string PickedText()
+    {
+        if (readOnly) return "The maps the host has chosen.";
+        List<MapDefinition> maps = GuessPlaceGame.PickedMaps(GuessAlone);
+        if (maps.Count == 0) return "No map is chosen yet, so it will be a random one. Click again to choose.";
+        string names = maps[0].displayName;
+        for (int i = 1; i < maps.Count && i < 3; i++) names += ", " + maps[i].displayName;
+        return names + (maps.Count > 3 ? " and " + (maps.Count - 3) + " more" : "") + "."
+            + ((NoLives || GuessPlaceGame.Setup.From(modes).fiveRounds) && maps.Count > GuessPlaceGame.Rounds ? " " + GuessPlaceGame.Rounds + " of them are played." : "") + " Click again to change.";
+    }
+
+    // A heading, a row of buttons (the chosen one green; again: one that can be clicked also when it is chosen) and a line about the choice
+    void AddChoices(Transform parent, string heading, string[] names, int chosenNow, string note, Action<int> set, int again = -1)
+    {
+        RectTransform block = CourseUI.Rect(heading, parent);
+        CourseUI.Size(block, 114);
+        CourseUI.Column(block.gameObject, 5, new RectOffset(0, 0, 0, 0));
+        TextMeshProUGUI label = CourseUI.Text("Heading", block, heading, 24, CourseUI.Forest, FontStyles.Bold);
+        CourseUI.Size(label, 30);
+        RectTransform buttons = CourseUI.Rect("Buttons", block);
+        CourseUI.Size(buttons, 52);
+        HorizontalLayoutGroup row = CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0));
+        row.childForceExpandWidth = true;
+        for (int i = 0; i < names.Length; i++)
+        {
+            int at = i;
+            Button button = CourseUI.Button(names[i], buttons, names[i], i == chosenNow ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
+            {
+                if (!readOnly && (at != chosenNow || at == again)) set(at);
+            }, 23);
+            CourseUI.Size(button, 52, 0, 1);    // (all as wide)
+        }
+        TextMeshProUGUI small = CourseUI.Text("Note", block, note, 19, CourseUI.InkMuted);
+        CourseUI.Size(small, 24);
+    }
+
     // The settings of "Run it yourself" that sit beside the mode (cleared with it)
-    static ExtraMode RunExtras => ExtraMode.Night | ExtraMode.Snow;
+    static ExtraMode RunExtras => ExtraModes.Settings;
 
     // "Day · Mass start"
     string RunChoicesText()
     {
         string text = (modes & ExtraMode.Night) != 0 ? ExtraModes.NightTitle : "Day";
+        LampKind lamp = ExtraModes.LampForAll(modes);
+        if (lamp != LampKind.None) text += " (" + NightLamps.Name(lamp).ToLowerInvariant() + ")";
         if ((offered & ExtraMode.Snow) != 0) text += "  ·  " + ((modes & ExtraMode.Snow) != 0 ? "Winter" : "Summer");
         if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + ((modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
         return text + (readOnly ? "" : "  (click Options to change)");
@@ -248,7 +455,7 @@ public class ModesPopup : MonoBehaviour
 
         int rows = RunRowCount();
         Image card = CourseUI.CardPanel("Card", root);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(640, 190 + rows * 128 + 80));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(LampRow ? 760 : 640, 190 + rows * 128 + 80 + (LampRow ? 208 : 0)));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 14, new RectOffset(36, 36, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, ExtraModes.Title(ExtraMode.RunYourself), 38, CourseUI.Ink, FontStyles.Bold);
@@ -258,7 +465,8 @@ public class ModesPopup : MonoBehaviour
 
         if ((offered & ExtraMode.Night) != 0)
             AddChoiceRow(card.transform, "Time of day", "Day", ExtraModes.NightTitle, (modes & ExtraMode.Night) != 0,
-                ExtraModes.NightDescription, night => modes = night ? modes | ExtraMode.Night : modes & ~ExtraMode.Night);
+                ExtraModes.NightDescription, night => modes = night ? modes | ExtraMode.Night : modes & ~(ExtraMode.Night | ExtraModes.LampBits));
+        if (LampRow) AddLampRow(card.transform);
         AddMoreRunRows(card.transform);
         if ((offered & ExtraMode.RunMass) != 0)
             AddChoiceRow(card.transform, "Start", "Individual", "Mass start", (modes & ExtraMode.RunMass) != 0,
@@ -267,6 +475,27 @@ public class ModesPopup : MonoBehaviour
 
         Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
         CourseUI.Size(done, 58);
+    }
+
+    // Night-O (2026-12-28, Anders): which lamp. The host picks one for all or lets everyone choose; alone it is one's own
+    bool LampRow => (offered & ExtraMode.Night) != 0 && (modes & ExtraMode.Night) != 0;
+
+    void AddLampRow(Transform card)
+    {
+        RectTransform block = CourseUI.Rect("Lamp", card);
+        CourseUI.Size(block, 194);
+        CourseUI.Column(block.gameObject, 8, new RectOffset(0, 0, 0, 0));
+        TextMeshProUGUI label = CourseUI.Text("Heading", block, "Lamp", 24, CourseUI.Forest, FontStyles.Bold);
+        CourseUI.Size(label, 30);
+        bool alone = (offered & ExtraMode.RunMass) == 0;
+        LampChooser.Row(block, alone ? NightLamps.Chosen : ExtraModes.LampForAll(modes), !alone, readOnly, 84f, kind =>
+        {
+            if (alone) NightLamps.Chosen = kind;
+            else modes = ExtraModes.WithLamp(modes, kind);
+            OpenRunOptions();
+        });
+        TextMeshProUGUI small = CourseUI.Text("Note", block, alone ? "The lamp you run with. The further to the right, the harder it is." : "Everyone chooses: each runner picks a lamp in the lobby. Or give everyone the same.", 18, CourseUI.InkMuted);
+        CourseUI.Size(small, 22);
     }
 
     int RunRowCount()
@@ -375,7 +604,7 @@ public class ModesPopup : MonoBehaviour
         text.richText = true;
         text.raycastTarget = false;
         string muted = disabled ? "<color=#3F443F88>" : on ? "<color=#FFFFFFCC>" : "<color=#5B7563>";
-        text.text = "<b>" + name + "</b>\n<size=20>" + muted + description + "</color></size>";
+        text.text = "<b>" + name + "</b>\n<size=69%>" + muted + description + "</color></size>";
         return tile;
     }
 

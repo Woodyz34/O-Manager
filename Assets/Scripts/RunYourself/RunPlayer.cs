@@ -12,9 +12,8 @@ using UnityEngine;
 // rough ground or a thicket, and sometimes falls.
 public class RunPlayer : MonoBehaviour
 {
-    // Real-life running speed (m/s) in white forest at the middle of every terrain slider: 3:58 min/km
-    // (2026-11-19: was 3.4, then 3.8; Anders's courses still felt slow, he expects about 6 min/km over a whole course)
-    public const float ForestSpeed = 4.2f;
+    // Real-life running speed (m/s) in white forest: the same as a 2D runner with 100 (TerrainSpeedModel), always
+    public const float ForestSpeed = TerrainSpeedModel.Speed100;
     // Half the runner's width: shoulder to shoulder about half a metre (2026-11-27: was 0.3, and with what the walls
     // and fences kept round them a gap between two walls that shows on the map was shut)
     const float Reach = 0.25f;
@@ -54,12 +53,20 @@ public class RunPlayer : MonoBehaviour
     public float slowFactor = 1f;
     public float speedCap = float.MaxValue;   // real-life m/s at most (making a snowball slows the runner down to it)
     public float crouch;
+    public float lookScale = 1f;         // the mouse turns the head slower when the view is zoomed in (RunSessionGuess)
     public float puppetSpeed;
     public bool puppetFallen;
     // Through the ice (RunSessionIce): held still in the water or climbing out; the eyes lowered (metres), tipped down
     // and rolled (degrees) from outside
     public bool held;
+    public bool eyesHeld;                // the lamp being mended (RunSessionLamp): it steers where the eyes look
     public float eyeDrop, eyePitch, eyeRoll;
+    // Led to a place (map metres) at a walk, without the keys: to the lantern on the ground (RunSessionLamp). It goes round
+    // what is in the way as the runner always does, and slows down as it gets there
+    public bool led;
+    public double ledE, ledN;
+    public float ledStop;                // metres from the place where it stops
+    const float LedPace = 0.65f;         // real-life m/s (the race runs gameSpeed times as fast)
 
     // Mass start: where the other runners are (map metres), so nobody runs through anyone
     public readonly List<Vector2> others = new List<Vector2>();
@@ -73,6 +80,7 @@ public class RunPlayer : MonoBehaviour
     // only straight through, the road over it)
     bool overTunnel;
     // The height of the ground under the runner's feet, on the level it runs on (on a bridge or under it)
+    public bool OverTunnel => overTunnel;
     public float FeetY => world.GroundY(e, n, overTunnel);
     // How the runner moves in the scene (scene metres a second, level)
     public Vector3 Velocity => new Vector3(moveDirX, 0f, moveDirZ) * speed * gameSpeed;
@@ -113,6 +121,23 @@ public class RunPlayer : MonoBehaviour
         return p;
     }
 
+    // Put somewhere else, standing still ("Where did you start?": the round's start, and back to it)
+    public void Place(double atE, double atN, float look)
+    {
+        e = atE;
+        n = atN;
+        yaw = look;
+        pitch = 0f;
+        speed = 0f;
+        gradient = 0f;
+        jumpY = jumpV = 0f;
+        airborne = manualJump = overTunnel = false;
+        fallTimer = stumbleTimer = landTimer = 0f;
+        Jolt = 0f;
+        world.SetPlayer(e, n);
+        PlaceCamera(0f);
+    }
+
     // ---- Every frame (RunSession calls it) ----
 
     public void Tick(float dt)
@@ -143,8 +168,8 @@ public class RunPlayer : MonoBehaviour
 
     void Look()
     {
-        if (Cursor.lockState != CursorLockMode.Locked || lookHeld || Fallen) return;
-        float s = RunSettings.MouseSpeed;
+        if (Cursor.lockState != CursorLockMode.Locked || lookHeld || eyesHeld || Fallen) return;
+        float s = RunSettings.MouseSpeed * lookScale;
         yaw = Mathf.Repeat(yaw + Input.GetAxisRaw("Mouse X") * s, 360f);
         pitch = Mathf.Clamp(pitch - Input.GetAxisRaw("Mouse Y") * s, -75f, 80f);
     }
@@ -152,7 +177,7 @@ public class RunPlayer : MonoBehaviour
     void Move(float dt)
     {
         int fwd = 0, side = 0;
-        bool keys = controlsOn && !Fallen && !inputOff && !held;
+        bool keys = controlsOn && !Fallen && !inputOff && !held && !led;
         if (keys)
         {
             if (KeyBinds.Held(KeyBinds.Act.RunForward)) fwd++;
@@ -166,6 +191,19 @@ public class RunPlayer : MonoBehaviour
             float a = (yaw + Mathf.Atan2(side, fwd) * Mathf.Rad2Deg) * Mathf.Deg2Rad;
             moveDirX = Mathf.Sin(a);
             moveDirZ = Mathf.Cos(a);
+        }
+        float ledLeft = 0f;
+        if (led && !Fallen && !held)
+        {
+            double le = ledE - e, ln = ledN - n, ld = Math.Sqrt(le * le + ln * ln);
+            ledLeft = (float)ld - ledStop;
+            if (ledLeft > 0f)
+            {
+                wish = true;
+                fwd = 1;
+                moveDirX = (float)(le / ld);
+                moveDirZ = (float)(ln / ld);
+            }
         }
 
         // The slope the way the runner goes, over 6 m so bumps and the steps of cliffs don't count
@@ -181,6 +219,7 @@ public class RunPlayer : MonoBehaviour
             if (stumbleTimer > 0f) target *= 0.4f;
             target *= slowFactor;
             target = Mathf.Min(target, speedCap);
+            if (led) target = Mathf.Min(LedPace, 0.12f + ledLeft * 0.8f);
             // Bent down for a snowball: on the move, a little slower (2026-12-17, Anders: "inte stanna upp helt, utan
             // man ska kunna göra en snöboll i farten")
             if (crouch > 0.05f) target *= 1f - 0.25f * crouch;
@@ -477,9 +516,6 @@ public class RunPlayer : MonoBehaviour
         return Mathf.Abs(ahead - feet) > wall;
     }
 
-    // Speed compared with flat ground on a slope (positive = uphill). Uphill from the energy it costs (Minetti); downhill
-    // a little quicker on a gentle slope, then slower the steeper it is, more so in rough ground, but never a crawl:
-    // a steep clear-cut slope downhill is still run at more than half speed (2026-11-19, Anders' test).
     // The ground's speed with the slope: on stairs as quick as a road going up, but slow going down
     // (SymbolRules.StairsDownSpeed, whatever the slope; the same rule as the 2D grid's StairsSlopes)
     public static float GroundSpeed(RunTerrain.Ground g, float gradient)
@@ -490,30 +526,8 @@ public class RunPlayer : MonoBehaviour
         return g.speed * SlopeFactor(gradient, g.rough);
     }
 
-    public static float SlopeFactor(float gradient, float rough)
-    {
-        // Uphill (2026-12-17, Anders: the steepest hills went too fast, the middle ones too slow, the gentle ones a
-        // little too slow too; it was the energy model, 0.3 from 30 % on): by hand, from a jog up a gentle rise to a
-        // walk with the hands on the knees up the steepest
-        if (gradient >= 0f) return Table(gradient, UpSlope, UpSpeed);
-        float down = -gradient;
-        if (down <= 0.08f) return 1f + down;                              // up to 8 % quicker
-        if (down <= 0.18f) return 1.08f - (down - 0.08f) * 0.8f;          // back to flat speed at 18 %
-        // (2026-12-17, Anders: steep downhill a little too slow: 0.8 instead of 1.1 a step, never under 0.55)
-        float steep = (down - 0.18f) * (0.8f + 0.5f * Mathf.Max(0f, rough - 1f));
-        return Mathf.Max(0.55f, 1f - steep);
-    }
-
-    static readonly float[] UpSlope = { 0f, 0.05f, 0.10f, 0.15f, 0.20f, 0.30f, 0.40f, 0.55f, 0.80f };
-    static readonly float[] UpSpeed = { 1f, 0.92f, 0.82f, 0.71f, 0.61f, 0.43f, 0.29f, 0.19f, 0.13f };
-
-    static float Table(float x, float[] xs, float[] ys)
-    {
-        if (x <= xs[0]) return ys[0];
-        for (int i = 1; i < xs.Length; i++)
-            if (x <= xs[i]) return Mathf.Lerp(ys[i - 1], ys[i], (x - xs[i - 1]) / (xs[i] - xs[i - 1]));
-        return ys[ys.Length - 1];
-    }
+    // The slope: the same as in 2D
+    public static float SlopeFactor(float gradient, float rough) => TerrainSpeedModel.SlopeFactor(gradient, rough);
 
     // A jump by itself over something in the way: just high enough
     void Hop(float hurdle)
@@ -536,7 +550,7 @@ public class RunPlayer : MonoBehaviour
     void Vertical(float dt)
     {
         if (landTimer > 0f) landTimer -= dt;
-        if (controlsOn && !Fallen && !held && !airborne && !inputOff && landTimer <= 0f && KeyBinds.Down(KeyBinds.Act.Jump))
+        if (controlsOn && !Fallen && !held && !led && !airborne && !inputOff && landTimer <= 0f && KeyBinds.Down(KeyBinds.Act.Jump))
         {
             airborne = true;
             manualJump = true;
@@ -583,7 +597,7 @@ public class RunPlayer : MonoBehaviour
     {
         if (fallTimer > 0f) fallTimer -= dt;
         if (stumbleTimer > 0f) stumbleTimer -= dt;
-        if (!controlsOn || Fallen || held || airborne || stumbleTimer > 0f) return;
+        if (!controlsOn || Fallen || held || led || airborne || stumbleTimer > 0f) return;
         float tired = 0.03f + fatigue;
         float down = 1f + Mathf.Clamp(-gradient, 0f, 0.5f) * 10f;
         float rough = ground.rough * ground.rough;

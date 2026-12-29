@@ -190,13 +190,14 @@ public class RelayReplayRecorder : MonoBehaviour
 
 // Plays back the recorded leg on the map: every runner's line grows as the time goes, with a dot and the team's name
 // at the front. The camera is taken over while it plays and given back when it closes.
-// After an individual race (normal game, run it yourself, weekly/daily contests) it can also show one leg at a time
+// After a race (normal game, run it yourself, a relay leg) it can also show one leg at a time
 // (2026-11-24, the user): everyone starts the leg together, so their route choices and leg times can be compared,
 // with the leg's times in a box in the corner.
 public class RelayReplayView : MonoBehaviour
 {
     List<RelayTrack> tracks;
     System.Action onClose;
+    string backLabel;
     Camera cam;
     CameraController cameraController;
     Vector3 savedPosition;
@@ -207,13 +208,13 @@ public class RelayReplayView : MonoBehaviour
     readonly List<LineRenderer> edges = new List<LineRenderer>();   // a dark edge under each line
     // Sizes on the screen, as a share of the camera's half height, kept at every zoom (2026-11-29, the user: lines and
     // rings a bit thin, and their thickness changed with the zoom)
-    const float LineShare = 0.013f, EdgeShare = 0.021f, CourseLineShare = 0.0095f;
-    // The course's own lines (rings, start, purple legs): their width set to the zoom while the replay is open
-    readonly List<(LineRenderer line, float width)> courseLines = new List<(LineRenderer, float)>();
-    // Routes only (individual races, the default since 2026-11-29, the user: "ingen replay som körde, bara tydligt
-    // vilka vägval de tog"): every route on the shown leg drawn whole, no dots, the clock stopped
-    bool routesOnly;
-    Button routesButton;
+    // (2026-12-29, Anders: the circles were far too large and the tail very thin beside them: now a circle about three times as
+    // wide as its tail, whatever size the runner's own circle has on the map)
+    const float LineShare = 0.016f, EdgeShare = 0.024f, DotShare = 0.046f, NameShare = 0.042f;
+    // The course (rings, start, purple legs) lies on the map and grows and shrinks with it, as thick against the rings as in
+    // the race (2026-12-28, Anders: kept as thick on the screen, the rings were thin lines zoomed in and thick blobs zoomed
+    // out). Only never thinner than this, about a pixel and a half.
+    const float ThinnestCourseLine = 0.003f;
     Button previousLegButton, nextLegButton;
     readonly List<Transform> markers = new List<Transform>();
     GameObject bar;
@@ -223,7 +224,8 @@ public class RelayReplayView : MonoBehaviour
     Button followButton;
     Slider slider;
     float time;
-    float endTime;
+    float endTime;           // the last runner is in
+    float PlayEnd => endTime + ReplayTail.RunOut(PackRunning.GameSecondsPerSecond);   // and the tails are gone
     float speed = 2f;
     bool playing = true;
     bool settingSlider;
@@ -235,8 +237,10 @@ public class RelayReplayView : MonoBehaviour
     Bounds fitBounds;
     bool haveFitBounds;
 
-    // One leg at a time (individual races only): 0 = the whole course, k = start or control k-1 to control k
+    // One leg at a time (after the race): 0 = the whole course, k = start or control k-1 to control k
     IRaceStats race;
+    List<Transform> stops;     // the start, the controls and the finish that everybody ran (RouteCompareView.StopsOf)
+    int[] numbers;
     int legCount;
     int shownLeg;
     int[][] legEnds;           // per track: the track point at each control (RouteCompareView.LegEnds)
@@ -251,12 +255,13 @@ public class RelayReplayView : MonoBehaviour
     // The replay on the screen, if any: the Follow runner button hides and the clock shows the replay's time
     public static RelayReplayView Current { get; private set; }
 
-    public static RelayReplayView Open(List<RelayTrack> tracks, System.Action onClose, IRaceStats race = null)
+    public static RelayReplayView Open(List<RelayTrack> tracks, System.Action onClose, IRaceStats race = null, string backLabel = "Back to the results")
     {
         RelayReplayView view = new GameObject("Relay replay").AddComponent<RelayReplayView>();
         view.tracks = tracks;
         view.onClose = onClose;
         view.race = race;
+        view.backLabel = backLabel;
         Current = view;
         view.Build();
         return view;
@@ -277,8 +282,6 @@ public class RelayReplayView : MonoBehaviour
         savedSize = cam.orthographicSize;
 
         PrepareLegs();
-        // Every replay starts at 0 s and plays (2026-12-03, the user: not the finished routes); Route choices shows them
-        routesOnly = false;
 
         // Fit the whole leg on the screen, north up
         Bounds bounds = new Bounds();
@@ -292,10 +295,10 @@ public class RelayReplayView : MonoBehaviour
             }
             if (track.times.Count > 0) endTime = Mathf.Max(endTime, track.times[track.times.Count - 1]);
         }
-        PathfindingManager pathfinding = FindObjectOfType<PathfindingManager>();
-        if (pathfinding != null)
+        List<Transform> course = race?.Points;
+        if (course != null)
         {
-            foreach (Transform point in pathfinding.controlPoints)
+            foreach (Transform point in course)
             {
                 if (!any) { bounds = new Bounds(point.position, Vector3.zero); any = true; }
                 else bounds.Encapsulate(point.position);
@@ -309,7 +312,7 @@ public class RelayReplayView : MonoBehaviour
         fitSize = cam.orthographicSize;
         float lineWidth = cam.orthographicSize * LineShare;
         baseLineWidth = lineWidth;
-        float dotSize = cam.orthographicSize * 0.045f;
+        float dotSize = cam.orthographicSize * DotShare, nameSize = cam.orthographicSize * NameShare;
         foreach (RelayTrack track in tracks)
         {
             LineRenderer edge = new GameObject("Replay line edge " + track.label).AddComponent<LineRenderer>();
@@ -337,7 +340,7 @@ public class RelayReplayView : MonoBehaviour
             lines.Add(line);
 
             // A runner who left the game has no dot of its own any more: a plain round one (2026-11-20, Anders: it was a square)
-            GameObject marker = track.plainDot || track.look == null ? PlainDot(track, dotSize * 1.3f) : CopyLook(track.look);
+            GameObject marker = track.plainDot || track.look == null ? PlainDot(track, dotSize) : CopyLook(track.look);
             if (marker == null)
             {
                 marker = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -349,18 +352,18 @@ public class RelayReplayView : MonoBehaviour
             }
             else
             {
-                // The runner's own dot, made as big as the replay needs to be seen on the whole map
+                // The runner's own dot, as big on the screen on every map and at every zoom
                 float size = 0f;
                 foreach (SpriteRenderer part in marker.GetComponentsInChildren<SpriteRenderer>()) size = Mathf.Max(size, part.bounds.size.x);
-                if (size > 0.0001f) marker.transform.localScale *= Mathf.Max(1f, dotSize * 1.3f / size);
+                if (size > 0.0001f) marker.transform.localScale *= dotSize / size;
             }
             marker.name = "Replay runner " + track.label;
             marker.transform.SetParent(transform, true);
             TextMeshPro label = new GameObject("Name").AddComponent<TextMeshPro>();
             label.transform.SetParent(marker.transform, false);
             float markerScale = Mathf.Max(0.0001f, marker.transform.lossyScale.x);
-            label.transform.localScale = Vector3.one * (dotSize / markerScale);
-            label.transform.localPosition = new Vector3(0f, 1.3f * dotSize / markerScale, 0f);
+            label.transform.localScale = Vector3.one * (nameSize / markerScale);
+            label.transform.localPosition = new Vector3(0f, (dotSize * 0.5f + nameSize * 0.75f) / markerScale, 0f);
             label.rectTransform.sizeDelta = new Vector2(12f, 2f);
             label.text = track.label;
             label.fontSize = 11f;
@@ -374,9 +377,8 @@ public class RelayReplayView : MonoBehaviour
             markerScales.Add(marker.transform.localScale);
         }
 
-        foreach (CourseRenderer course in FindObjectsByType<CourseRenderer>(FindObjectsSortMode.None))
-            foreach (LineRenderer line in course.GetComponentsInChildren<LineRenderer>())
-                courseLines.Add((line, line.widthMultiplier));
+        courses = FindObjectsByType<CourseRenderer>(FindObjectsSortMode.None);
+        KeepCourseSeen();
 
         HideRealRunners();
         BuildBar();
@@ -397,11 +399,12 @@ public class RelayReplayView : MonoBehaviour
         viewFrom = new int[n];
         viewTo = new int[n];
         viewOffset = new float[n];
-        PathfindingManager manager = FindObjectOfType<PathfindingManager>();
-        if (race == null || race.IsRelay || manager == null || manager.controlPoints == null || manager.controlPoints.Count < 2) return;
-        List<Transform> points = manager.controlPoints;
+        if (race == null) return;
+        stops = RouteCompareView.StopsOf(race, out numbers, out bool[] _);
+        if (stops.Count < 2) return;
+        List<Transform> points = stops;
         legCount = points.Count - 1;
-        List<RelayTeamResult> results = RelayStats.ForLeg(race, 0);
+        List<RelayTeamResult> results = race.Results(race.RunLeg);
         legEnds = new int[n][];
         legSeconds = new int[n][];
         for (int t = 0; t < n; t++)
@@ -461,13 +464,12 @@ public class RelayReplayView : MonoBehaviour
             }
             if (t < labels.Count && labels[t] != null) labels[t].text = track.label;
         }
-        PathfindingManager manager = FindObjectOfType<PathfindingManager>();
-        if (leg > 0 && manager != null)
+        if (leg > 0)
         {
-            Add(manager.controlPoints[leg - 1].position);
-            Add(manager.controlPoints[leg].position);
+            Add(stops[leg - 1].position);
+            Add(stops[leg].position);
         }
-        else if (manager != null) foreach (Transform point in manager.controlPoints) Add(point.position);
+        else if (race != null && race.Points != null) foreach (Transform point in race.Points) Add(point.position);
         if (any)
         {
             fitBounds = bounds;
@@ -476,40 +478,22 @@ public class RelayReplayView : MonoBehaviour
             Rescale();
             if (follow) ZoomForFollow();
         }
-        // A shorter leg clamps the slider's value, which calls its listener: without settingSlider that switched Route
-        // choices back to the replay on every new leg (2026-12-03, the user)
+        // (a shorter leg clamps the slider's value, which calls its listener)
         if (slider != null)
         {
             settingSlider = true;
-            slider.maxValue = Mathf.Max(0.1f, endTime);
+            slider.maxValue = Mathf.Max(0.1f, PlayEnd);
             settingSlider = false;
         }
         if (legButtonText != null) legButtonText.text = leg == 0 ? "Whole course" : LegName(leg);
         ShowLegBox();
-        time = routesOnly ? endTime : 0f;
-        playing = !routesOnly;
-        if (playButton != null) CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
+        time = 0f;
+        playing = true;
+        if (playButton != null) CourseUI.SetButtonText(playButton, "Pause");
         Apply();
     }
 
-    // Routes only: the clock at the end and stopped, so every route is drawn whole; off: the replay from the start
-    void SetRoutesOnly(bool on)
-    {
-        routesOnly = on;
-        if (routesButton != null)
-        {
-            CourseUI.SetButtonText(routesButton, on ? "Replay" : "Route choices");
-            CourseUI.SetButtonColor(routesButton, on ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
-        }
-        if (on && follow) ToggleFollow();
-        if (followButton != null) followButton.gameObject.SetActive(!on);
-        time = on ? endTime : 0f;
-        playing = !on;
-        if (playButton != null) CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
-        Apply();
-    }
-
-    string LegName(int leg) => "Leg " + leg + ": " + (leg == 1 ? "Start" : (leg - 1).ToString()) + " - " + (leg == legCount ? "Finish" : leg.ToString());
+    string LegName(int leg) => "Leg " + leg + ": " + (leg == 1 ? "Start" : numbers[leg - 1].ToString()) + " - " + (leg == legCount ? "Finish" : numbers[leg].ToString());
 
     // The times on the shown leg, fastest first
     void ShowLegBox()
@@ -536,7 +520,7 @@ public class RelayReplayView : MonoBehaviour
         }
         legBoxText.text = text.ToString();
         RectTransform box = (RectTransform)legBox.transform;
-        box.sizeDelta = new Vector2(box.sizeDelta.x, 70 + 34 * tracks.Count);
+        box.sizeDelta = new Vector2(box.sizeDelta.x, Mathf.Min(70 + 34 * tracks.Count, 880));     // (many runners: smaller text)
     }
 
     // A round dot in the track's colour with a dark ring round it, the size the replay draws every runner at least
@@ -628,7 +612,7 @@ public class RelayReplayView : MonoBehaviour
         if (canvas == null) return;
         Image panel = CourseUI.CardPanel("Replay controls", canvas.transform);
         bar = panel.gameObject;
-        CourseUI.Place(panel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 24), new Vector2(HasLegs ? 2150 : 1540, 96));
+        CourseUI.Place(panel.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 24), new Vector2(HasLegs ? 1970 : 1540, 96));
         FitScreenWidth.Add(panel.rectTransform);
         CourseUI.Row(panel.gameObject, 14, new RectOffset(20, 20, 18, 18)).childForceExpandWidth = false;
 
@@ -636,17 +620,15 @@ public class RelayReplayView : MonoBehaviour
         CourseUI.Size(playButton, 58, 130);
         speedButton = CourseUI.Button("Speed", panel.transform, "Speed x2", CourseUI.ButtonKind.Light, NextSpeed, 22);
         CourseUI.Size(speedButton, 58, 150);
-        slider = CourseUI.SliderControl("Time", panel.transform, 0f, Mathf.Max(0.1f, endTime), 0f, false, value =>
+        slider = CourseUI.SliderControl("Time", panel.transform, 0f, Mathf.Max(0.1f, PlayEnd), 0f, false, value =>
         {
             if (settingSlider) return;
-            // Dragging the time bar goes to the replay, from where it was dragged to
-            if (routesOnly) SetRoutesOnly(false);
             time = value;
             Apply();
         });
         CourseUI.Size(slider, 58, 300);
         RectTransform tailButton = ReplayTail.Control(panel.transform, 58, 190, 18, Apply);
-        HoverTip.Add(tailButton, "Drag: how long a tail each runner draws behind them in the replay, from none through 15 s up to 10 min to the whole route. Route choices always show the whole leg.");
+        HoverTip.Add(tailButton, "Drag: how long a tail each runner draws behind them in the replay, from none through 15 s up to 10 min to the whole route.");
         followButton = CourseUI.Button("Follow runner", panel.transform, "Follow runner: OFF", CourseUI.ButtonKind.Light, ToggleFollow, 20);
         CourseUI.Size(followButton, 58, 250);
         HoverTip.Add(followButton, "The map follows your runner, zoomed in. Off: the whole leg on the screen.");
@@ -666,41 +648,63 @@ public class RelayReplayView : MonoBehaviour
             HoverTip.Add(nextLeg, "The next leg (right arrow key)");
             previousLegButton = previous;
             nextLegButton = nextLeg;
-            routesButton = CourseUI.Button("Routes", panel.transform, "", CourseUI.ButtonKind.Light, () => SetRoutesOnly(!routesOnly), 20);
-            CourseUI.Size(routesButton, 58, 170);
-            HoverTip.Add(routesButton, "Route choices: everyone's whole route on the leg at once, without the replay");
-            CourseUI.SetButtonText(routesButton, routesOnly ? "Replay" : "Route choices");
-            CourseUI.SetButtonColor(routesButton, routesOnly ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
-            followButton.gameObject.SetActive(!routesOnly);
 
             Image box = CourseUI.CardPanel("Leg times", canvas.transform);
             box.raycastTarget = false;
             CourseUI.Place(box.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24, -24), new Vector2(460, 200));
             legBoxText = CourseUI.Text("Text", box.transform, "", 22, CourseUI.Ink);
             legBoxText.richText = true;
+            legBoxText.enableAutoSizing = true;
+            legBoxText.fontSizeMin = 11;
+            legBoxText.fontSizeMax = 22;
             CourseUI.Stretch(legBoxText.rectTransform, 22, 22, 16, 16);
             legBox = box.gameObject;
             legBox.SetActive(false);
         }
-        Button close = CourseUI.Button("Close", panel.transform, "Back to statistics", CourseUI.ButtonKind.Primary, Close, 20);
+        Button close = CourseUI.Button("Close", panel.transform, backLabel, CourseUI.ButtonKind.Primary, Close, 20);
         CourseUI.Size(close, 58, 220);
     }
 
     void TogglePlay()
     {
-        if (routesOnly)
-        {
-            SetRoutesOnly(false);
-            return;
-        }
-        if (!playing && time >= endTime) time = 0f;
+        if (!playing && time >= PlayEnd) time = 0f;
         playing = !playing;
         CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
     }
 
-    // The track the map follows: your own, else the first one with something to show
+    int picked = -1;            // the runner whose circle was clicked
+    Vector3 clickFrom;
+    bool clickStarted;
+
+    // A click on a runner's circle follows that runner (2026-12-28, Anders)
+    void ClickOnRunner(bool overUI)
+    {
+        if (Input.GetMouseButtonDown(0))
+        {
+            clickStarted = !overUI;
+            clickFrom = Input.mousePosition;
+        }
+        if (!clickStarted || !Input.GetMouseButtonUp(0)) return;
+        clickStarted = false;
+        float scale = Screen.height / 1080f;
+        if ((Input.mousePosition - clickFrom).magnitude > 7f * Mathf.Max(1f, scale)) return;
+        int hit = -1;
+        float nearest = 24f * scale;
+        for (int k = 0; k < markers.Count; k++)
+        {
+            if (markers[k] == null || !markers[k].gameObject.activeInHierarchy) continue;
+            float d = ((Vector2)cam.WorldToScreenPoint(markers[k].position) - (Vector2)Input.mousePosition).magnitude;
+            if (d < nearest) { nearest = d; hit = k; }
+        }
+        if (hit < 0) return;
+        picked = hit;
+        if (!follow) ToggleFollow();
+    }
+
+    // The track the map follows: the one clicked, your own, else the first one with something to show
     int FollowIndex()
     {
+        if (picked >= 0 && picked < markers.Count && markers[picked].gameObject.activeSelf) return picked;
         for (int k = 0; k < tracks.Count; k++) if (tracks[k].isLocal && markers[k].gameObject.activeSelf) return k;
         for (int k = 0; k < markers.Count; k++) if (markers[k].gameObject.activeSelf) return k;
         return -1;
@@ -756,6 +760,7 @@ public class RelayReplayView : MonoBehaviour
     {
         if (cam == null) return;
         bool overUI = UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject();
+        ClickOnRunner(overUI);
         float scroll = Input.mouseScrollDelta.y;
         if (!overUI && Mathf.Abs(scroll) > 0.01f)
         {
@@ -786,7 +791,7 @@ public class RelayReplayView : MonoBehaviour
         float ratio = fitSize > 0f ? cam.orthographicSize / fitSize : 1f;
         foreach (LineRenderer line in lines) if (line != null) line.widthMultiplier = baseLineWidth * ratio;
         foreach (LineRenderer edge in edges) if (edge != null) edge.widthMultiplier = cam.orthographicSize * EdgeShare;
-        foreach (var (line, _) in courseLines) if (line != null) line.widthMultiplier = cam.orthographicSize * CourseLineShare;
+        KeepCourseSeen();
         for (int k = 0; k < markers.Count && k < markerScales.Count; k++)
         {
             if (markers[k] != null) markers[k].localScale = markerScales[k] * ratio;
@@ -803,9 +808,9 @@ public class RelayReplayView : MonoBehaviour
         }
         if (!playing) return;
         time += Time.deltaTime * speed;
-        if (time >= endTime)
+        if (time >= PlayEnd)
         {
-            time = endTime;
+            time = PlayEnd;
             playing = false;
             CourseUI.SetButtonText(playButton, "Play");
         }
@@ -814,6 +819,7 @@ public class RelayReplayView : MonoBehaviour
 
     void Apply()
     {
+        time = Mathf.Min(time, PlayEnd);   // (a shorter tail was picked)
         for (int k = 0; k < tracks.Count; k++)
         {
             RelayTrack track = tracks[k];
@@ -822,7 +828,7 @@ public class RelayReplayView : MonoBehaviour
             int last = from - 1;     // the last point reached
             while (last + 1 <= to && track.times[last + 1] <= at) last++;
             int count = last - from + 1;
-            int first = count > 0 ? ReplayTail.FirstIndex(track.times, from, last, at, routesOnly, PackRunning.GameSecondsPerSecond) : from;
+            int first = count > 0 ? ReplayTail.FirstIndex(track.times, from, last, at, false, PackRunning.GameSecondsPerSecond) : from;
             int drawn = count > 0 ? last - first + 1 : 0;
             LineRenderer line = lines[k];
             line.positionCount = Mathf.Max(0, drawn);
@@ -833,7 +839,7 @@ public class RelayReplayView : MonoBehaviour
                 edge.positionCount = Mathf.Max(0, drawn);
                 for (int i = 0; i < drawn; i++) edge.SetPosition(i, new Vector3(track.positions[first + i].x, track.positions[first + i].y, -1.28f));
             }
-            bool shown = count > 0 && !(routesOnly && time >= endTime);
+            bool shown = count > 0;
             markers[k].gameObject.SetActive(shown);
             if (shown)
             {
@@ -862,6 +868,7 @@ public class RelayReplayView : MonoBehaviour
         if (slider != null)
         {
             settingSlider = true;
+            slider.maxValue = Mathf.Max(0.1f, PlayEnd);
             slider.value = time;
             settingSlider = false;
         }
@@ -870,8 +877,15 @@ public class RelayReplayView : MonoBehaviour
     // The course's lines back to their own width
     void RestoreCourseLines()
     {
-        foreach (var (line, width) in courseLines) if (line != null) line.widthMultiplier = width;
-        courseLines.Clear();
+        foreach (CourseRenderer course in courses) if (course != null) course.Thinnest = 0f;
+        courses = new CourseRenderer[0];
+    }
+
+    CourseRenderer[] courses = new CourseRenderer[0];
+
+    void KeepCourseSeen()
+    {
+        foreach (CourseRenderer course in courses) if (course != null) course.Thinnest = cam.orthographicSize * ThinnestCourseLine;
     }
 
     public void Close()

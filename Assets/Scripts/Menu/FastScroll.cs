@@ -2,15 +2,13 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Makes a long list of cards quick to get through: a scrollbar next to the list that can be dragged
-// (or clicked) to jump anywhere, a mouse wheel that speeds up when it is spun fast, and the keys
+// (or clicked) to jump anywhere, an even mouse wheel (SmoothWheel), and the keys
 // Page Up, Page Down, Home and End. Added from code, so the saved scenes need no rebuild.
 [DefaultExecutionOrder(1000)]   // after ScrollRect, which sets the handle size in its LateUpdate
 public class FastScroll : MonoBehaviour
 {
     const float MinHandle = 40f;      // the handle is never shorter than this, so it can be grabbed
-    const float WheelStep = 180f;     // pixels per wheel notch, about half a row of cards
-    const float MaxBoost = 5f;        // a fast spin moves up to this many times further per notch
-    const float SpinGap = 0.14f;      // notches closer than this count as one fast spin
+    const float WheelStep = 150f;     // pixels per wheel notch, a good third of a row of cards
 
     ScrollRect scroll;
     RectTransform bar;
@@ -18,8 +16,6 @@ public class FastScroll : MonoBehaviour
     float space = -1f;                // free width to the right of the list, where the bar goes (-1: up to the parent's edge)
     LayoutGroup rows;                 // makes room for the bar inside the list, while the bar shows
     int rowsRight;
-    float boost = 1f;
-    float lastNotch = -10f;
     Image trackImage, handleImage;
 
     // For a list on a cream card (Lobby settings): a green handle on a light track, so the bar is easy to see
@@ -133,7 +129,7 @@ public class FastScroll : MonoBehaviour
 
         scroll.verticalScrollbar = scrollbar;
         scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
-        scroll.scrollSensitivity = WheelStep;
+        SmoothWheel.Add(scroll, WheelStep);
     }
 
     // The list can move or change height after the bar is made (Choose a runner raises its bottom
@@ -196,14 +192,6 @@ public class FastScroll : MonoBehaviour
     void Update()
     {
         if (scroll == null || !scroll.isActiveAndEnabled) return;
-
-        // The wheel: notches that come quickly after each other move further and further
-        if (Input.mouseScrollDelta.y != 0f)
-        {
-            boost = Time.unscaledTime - lastNotch < SpinGap ? Mathf.Min(boost * 1.4f, MaxBoost) : 1f;
-            lastNotch = Time.unscaledTime;
-            scroll.scrollSensitivity = WheelStep * boost;
-        }
 
         // Keys, unless the player is typing in the search field
         if (TypingInField()) return;

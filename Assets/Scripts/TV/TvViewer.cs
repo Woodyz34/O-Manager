@@ -14,6 +14,7 @@ using UnityEngine.UI;
 public class TvViewer : MonoBehaviour
 {
     static TvViewer instance;
+    TvSounds sounds;                    // what the control on the air hears (not in the course builder's View)
 
     // While the TV fills the screen, or the mouse is over the TV half, the map must not move with the mouse
     public static bool BlocksMapInput => instance != null && (instance.fullscreen || (instance.split && Input.mousePosition.x > Screen.width * 0.5f));
@@ -36,6 +37,8 @@ public class TvViewer : MonoBehaviour
     RawImage panelImage;
     TextMeshProUGUI panelTitle, panelCaption, splitText;
     RectTransform splitBox;
+    // How far up the box with the split times reaches, 0 when it is not there (the leaderboard stops above it)
+    public static float SplitsTop { get; private set; }
     GameObject captionChip;
     GameObject full;
     RawImage fullImage;
@@ -50,18 +53,19 @@ public class TvViewer : MonoBehaviour
     Camera mapCamera;
     TvWorldView drawn;
     readonly List<TvDirector.Split> splits = new List<TvDirector.Split>();
-    readonly List<(Vector3 position, string name, bool own)> mistakes = new List<(Vector3, string, bool)>();
-    string watched;             // the other team's runner whose mistake the map is looking at
+    readonly List<NetworkPlayer> mistakes = new List<NetworkPlayer>();
+    NetworkPlayer watched;      // the other team's runner whose mistake the map is looking at
+    float nextMistakeLook;
     readonly List<TextMeshProUGUI> mistakeLabels = new List<TextMeshProUGUI>();
-    readonly Dictionary<string, float> mistakeSeen = new Dictionary<string, float>();
-    readonly Dictionary<string, Vector3> mistakeAt = new Dictionary<string, Vector3>();
-    readonly List<string> mistakeGone = new List<string>();
+    readonly Dictionary<NetworkPlayer, float> mistakeSince = new Dictionary<NetworkPlayer, float>();   // and since when it is shown
+    readonly List<NetworkPlayer> mistakeGone = new List<NetworkPlayer>();
 
     public static void ForRace(TvDirector director)
     {
         if (instance != null) Destroy(instance.gameObject);
         TvViewer viewer = Make();
         viewer.director = director;
+        viewer.sounds = TvSounds.Create();
     }
 
     public static void OpenPreview(MapDefinition map, CoursePoint point)
@@ -205,6 +209,7 @@ public class TvViewer : MonoBehaviour
         if (instance == this) instance = null;
         RestMap(false);
         if (previewView != null) Destroy(previewView.gameObject);
+        if (sounds != null) Destroy(sounds.gameObject);
         CameraController.LookHere = null;
         SetSplit(false);
     }
@@ -260,6 +265,7 @@ public class TvViewer : MonoBehaviour
     void SetSplit(bool on)
     {
         split = on;
+        if (!on) SplitsTop = 0f;
         Camera cam = on ? MapCamera() : mapCamera;
         if (cam == null) return;
         Rect rect = on ? new Rect(0f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);
@@ -303,6 +309,7 @@ public class TvViewer : MonoBehaviour
         }
         bool onAir = director.OnAir;
         TvWorldView view = director.View;
+        if (sounds != null) sounds.Hear(onAir ? view : null);
         if (!onAir && fullscreen) CloseFullscreen();
         SetSplit(onAir && !fullscreen);
         RestMap(onAir && fullscreen);
@@ -368,6 +375,7 @@ public class TvViewer : MonoBehaviour
     {
         bool show = director.ShowsSplits;
         if (splitBox.gameObject.activeSelf != show) splitBox.gameObject.SetActive(show);
+        SplitsTop = show ? 20f + 24f + 30f * (Mathf.Max(Mathf.Min(splits.Count, 8), 1) + 1) : 0f;
         if (!show) return;
         int rows = Mathf.Min(splits.Count, 8);
         var text = new System.Text.StringBuilder();
@@ -399,34 +407,48 @@ public class TvViewer : MonoBehaviour
 
     // ---- Mistakes on the map: a label at every runner who is making a mistake, kept a moment so it is seen ----
 
+    // Shown at least this long, however short the mistake was (2026-12-28, Anders: a second of it only made the picture
+    // jump), and until it is over
+    const float MistakeShownAtLeast = 3f;
+
     void ShowMistakes()
     {
-        director.Mistakes(mistakes);
+        if (Time.unscaledTime >= nextMistakeLook)
+        {
+            nextMistakeLook = Time.unscaledTime + 0.25f;
+            director.Mistakes(mistakes);
+        }
         float now = Time.unscaledTime;
-        foreach (var m in mistakes)
-        {
-            mistakeSeen[m.name] = now;
-            mistakeAt[m.name] = m.position;
-            // Something worth seeing: a map that follows the player's own runner goes to another team's mistake
-            if (!m.own && (watched == null || !mistakeAt.ContainsKey(watched))) watched = m.name;
-        }
         mistakeGone.Clear();
-        // Gone as soon as the runner knows where it is again (2026-11-19: it used to stay 1.5 s)
-        foreach (var pair in mistakeSeen) if (now - pair.Value > 0.5f) mistakeGone.Add(pair.Key);
-        foreach (string name in mistakeGone)
+        foreach (var pair in mistakeSince)
         {
-            mistakeSeen.Remove(name);
-            mistakeAt.Remove(name);
+            NetworkPlayer p = pair.Key;
+            // Once shown it stays until it is over, also if the runner drops down the field meanwhile
+            bool on = p != null && p.IsValidRunner && p.relayRunning;
+            if (!on || (!p.relayMistake && now - pair.Value >= MistakeShownAtLeast)) mistakeGone.Add(p);
         }
-        if (watched != null && !mistakeAt.ContainsKey(watched)) watched = null;
-        CameraController.LookHere = watched != null ? mistakeAt[watched] : (Vector3?)null;
+        foreach (NetworkPlayer p in mistakeGone) mistakeSince.Remove(p);
+        if (!ReferenceEquals(watched, null) && !mistakeSince.ContainsKey(watched)) watched = null;
+        foreach (NetworkPlayer p in mistakes)
+        {
+            if (p == null || !p.IsValidRunner || !p.relayMistake) continue;
+            if (!mistakeSince.ContainsKey(p)) mistakeSince[p] = now;
+            // Something worth seeing: a map that follows the player's own runner goes to another team's mistake (the best
+            // placed one), and stays there for the whole of it
+            if (ReferenceEquals(watched, null) && !p.IsLocalRunner)
+            {
+                watched = p;
+                mistakeSince[p] = now;
+            }
+        }
+        CameraController.LookHere = watched != null ? watched.RunnerPosition : (Vector3?)null;
         Camera cam = MapCamera();
         int used = 0;
         if (cam != null && !fullscreen)
         {
-            foreach (var pair in mistakeAt)
+            foreach (var pair in mistakeSince)
             {
-                Vector3 screen = cam.WorldToScreenPoint(pair.Value);
+                Vector3 screen = cam.WorldToScreenPoint(pair.Key.RunnerPosition);
                 if (!cam.pixelRect.Contains(screen)) continue;
                 if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screen, null, out Vector2 local)) continue;
                 if (used == mistakeLabels.Count)
@@ -439,7 +461,7 @@ public class TvViewer : MonoBehaviour
                     mistakeLabels.Add(made);
                 }
                 TextMeshProUGUI label = mistakeLabels[used++];
-                label.text = "MISTAKE  ·  " + pair.Key;
+                label.text = "MISTAKE  ·  " + pair.Key.RunnerLabel;
                 GameObject box = label.transform.parent.gameObject;
                 ((RectTransform)box.transform).anchoredPosition = local + new Vector2(0f, 30f);
                 if (!box.activeSelf) box.SetActive(true);
@@ -470,7 +492,7 @@ public class TvViewer : MonoBehaviour
         if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) move.y -= dt;
         if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) move.x += dt;
         if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) move.x -= dt;
-        float zoom = overBar || HostSettingsPopup.IsOpen ? 0f : Input.mouseScrollDelta.y;
+        float zoom = overBar || EscMenu.IsOpen ? 0f : Input.mouseScrollDelta.y;
         view.FreeCamera(turn, move, zoom);
     }
 

@@ -223,6 +223,8 @@ public static class RunTownGround
             if (layer != null && layer.cells != null) { Add(layer.cols); foreach (byte b in layer.cells) Add(b); }
             // (without carriage returns: a checkout may have turned the line ends into CR LF)
             if (linesJson != null) foreach (byte b in linesJson) if (b != 13) Add(b);
+            // (2026-12-29: long tag lines no longer part the ground; only a map with tag lines is worked out again)
+            if (linesJson != null && RunContourField.ReadTags(linesJson).Count > 0) Add(2);
             return (int)k;
         }
     }

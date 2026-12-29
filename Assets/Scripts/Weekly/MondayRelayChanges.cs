@@ -8,7 +8,7 @@ using UnityEngine.UI;
 // Lobby changes in the Monday relay (2026-11-29, Anders): the relay has no host to change the lobby settings (race
 // speed on the map, TV speed and shots, HostSettings), so anyone can suggest a change and the lobby votes on it.
 //
-// "Lobby changes" in the bottom right corner (in the lobby and during the race, and Lobby settings in the Esc menu)
+// "Lobby changes" in the bottom right corner (in the lobby and during the race, and Settings > Lobby in the Esc menu)
 // opens the settings window; whoever changes something there and presses "Suggest" puts it to the vote. Everyone gets
 // a card with Yes and No; the one who suggested it has voted yes already. After 30 seconds, or when everyone has
 // answered, the change is made if MORE than half of those who answered said yes (a tie keeps things as they are, so
@@ -204,9 +204,8 @@ public class MondayRelayChanges : MonoBehaviour
         NetworkPlayer open = OpenSuggestion(out int openKey);
         if (local.Runner.IsSharedModeMasterClient) HostTick(local, open, openKey);
         ShowVote(local, open, openKey);
-        // Hidden only while the statistics between the legs are up (their Continue corner); the component itself is
-        // always there in a relay, so ask whether its screen is open
-        bool stats = FindObjectOfType<RelayStatsUI>() is RelayStatsUI ui && ui.IsOpen;
+        // Hidden only while the results between the legs are up (their button in the corner)
+        bool stats = RelayLegPage.IsOpen;
         if (suggestButton != null && suggestButton.gameObject.activeSelf == stats) suggestButton.gameObject.SetActive(!stats);
     }
 
@@ -273,7 +272,7 @@ public class MondayRelayChanges : MonoBehaviour
 
     void OpenWindow()
     {
-        HostSettingsPopup.Open();
+        SettingsWindow.Open(SettingsWindow.Page.Lobby);
     }
 
     void ShowVote(NetworkPlayer local, NetworkPlayer open, int key)

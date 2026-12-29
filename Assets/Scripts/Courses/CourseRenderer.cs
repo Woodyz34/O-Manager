@@ -16,7 +16,9 @@ public class CourseRenderer : MonoBehaviour
     public float startSideMeters = 90f;
     public float finishInnerRadiusMeters = 28f;
     public float finishOuterRadiusMeters = 40f;
-    public float lineWidthMeters = 4.5f;
+    // As thick against the ring as on a printed map (0.35 mm on a 5 mm ring; 2026-12-28, Anders' pictures), at every zoom
+    public const float LineWidthMeters = 5f;
+    public float lineWidthMeters = LineWidthMeters;
     public float numberSizeMeters = 45f;
     public int sortingOrder = 4;
     // Sprint maps are drawn at 1:4000 instead of 1:10000-1:15000, so the same metres are much bigger on the picture.
@@ -25,6 +27,31 @@ public class CourseRenderer : MonoBehaviour
     public const float SprintSize = 0.3f;
 
     public static float SizeFor(MapDefinition map) => map != null && map.IsSprint ? SprintSize : 1f;
+
+    // The map the marks lie on, for the rings' gaps (RingCuts); Draw sets it, otherwise the race's map
+    public MapDefinition map;
+    public bool cutRings = true;
+
+    class Ring
+    {
+        public Vector3 center;
+        public float radius;
+        public LineRenderer line;
+    }
+    readonly List<Ring> wholeRings = new List<Ring>();      // not cut yet: the map's objects are still being read
+    readonly List<(LineRenderer line, float width)> lines = new List<(LineRenderer, float)>();
+    float thinnest;
+
+    // No line is drawn thinner than this (world units; 0 = as it is), so the course still shows when the whole of it is
+    // seen at once (RelayReplay)
+    public float Thinnest
+    {
+        set
+        {
+            thinnest = value;
+            foreach (var (line, width) in lines) if (line != null) line.widthMultiplier = Mathf.Max(width, thinnest);
+        }
+    }
 
     readonly List<GameObject> marks = new List<GameObject>();
     float widthFactor = 1f;     // for the mark being drawn (Mark.thick)
@@ -40,7 +67,53 @@ public class CourseRenderer : MonoBehaviour
             if (mark != null) Destroy(mark);
         }
         marks.Clear();
+        wholeRings.Clear();
+        lines.Clear();
     }
+
+    // The rings drawn before the map's objects were read get their gaps now
+    void LateUpdate()
+    {
+        if (wholeRings.Count == 0) return;
+        RingCuts cuts = RingCuts.For(CutMap);
+        if (cuts == null) return;
+        foreach (Ring ring in wholeRings) if (ring.line != null) Cut(ring, cuts);
+        wholeRings.Clear();
+    }
+
+    MapDefinition CutMap => map != null ? map : CourseLoader.LoadedMap;
+
+    // Leaves out the parts of a ring that would hide a stone, a cliff, a knoll ...
+    void Cut(Ring ring, RingCuts cuts)
+    {
+        MapDefinition on = CutMap;
+        CoursePoint at = on.FromWorld(ring.center);
+        List<RingCuts.Gap> arcs = RingCuts.Arcs(cuts.Gaps(at, ring.radius / MapDefinition.WorldUnitsPerMeter));
+        for (int i = 0; i < arcs.Count; i++)
+        {
+            LineRenderer line = ring.line;
+            if (i > 0)
+            {
+                line = Instantiate(ring.line.gameObject, transform).GetComponent<LineRenderer>();
+                line.name = ring.line.name;
+                marks.Add(line.gameObject);
+                lines.Add((line, WidthOf(ring.line)));
+            }
+            line.loop = false;
+            line.numCapVertices = 0;    // cut straight off
+            int steps = Mathf.Max(2, Mathf.CeilToInt((arcs[i].to - arcs[i].from) / (Mathf.PI * 2f) * RingSegments) + 1);
+            line.positionCount = steps;
+            for (int k = 0; k < steps; k++) line.SetPosition(k, OnRing(ring.center, ring.radius, Mathf.Lerp(arcs[i].from, arcs[i].to, k / (steps - 1f))));
+        }
+    }
+
+    float WidthOf(LineRenderer line)
+    {
+        foreach (var (known, width) in lines) if (known == line) return width;
+        return line.widthMultiplier;
+    }
+
+    static Vector3 OnRing(Vector3 center, float radius, float angle) => center + new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * radius;
 
     // errorIndex counts start = 0, controls 1..n, finish = n + 1. The mark at that index is drawn red.
     public void Draw(MapDefinition map, CourseData course, int errorIndex = -1)
@@ -50,6 +123,7 @@ public class CourseRenderer : MonoBehaviour
         {
             return;
         }
+        this.map = map;
         sizeFactor = SizeFor(map);
         List<Vector3> points = new List<Vector3>();
         foreach (CoursePoint point in course.AllPoints())
@@ -249,15 +323,17 @@ public class CourseRenderer : MonoBehaviour
 
     void AddCircle(Vector3 center, float radius, Color color, string label)
     {
-        const int segments = 48;
         LineRenderer line = NewLine(label, color, true);
-        line.positionCount = segments;
-        for (int k = 0; k < segments; k++)
-        {
-            float a = k * Mathf.PI * 2f / segments;
-            line.SetPosition(k, center + new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f) * radius);
-        }
+        line.positionCount = RingSegments;
+        for (int k = 0; k < RingSegments; k++) line.SetPosition(k, OnRing(center, radius, k * Mathf.PI * 2f / RingSegments));
+        if (!cutRings || CutMap == null) return;
+        Ring ring = new Ring { center = center, radius = radius, line = line };
+        RingCuts cuts = RingCuts.For(CutMap);
+        if (cuts != null) Cut(ring, cuts);
+        else wholeRings.Add(ring);
     }
+
+    const int RingSegments = 64;    // round also when zoomed far in
 
     void AddLeg(Vector3 from, Vector3 to, float fromGap, float toGap, Color color)
     {
@@ -304,7 +380,9 @@ public class CourseRenderer : MonoBehaviour
         line.sharedMaterial = lineMaterial;
         line.useWorldSpace = true;
         line.loop = loop;
-        line.widthMultiplier = lineWidthMeters * Scale * widthFactor;
+        float width = lineWidthMeters * Scale * widthFactor;
+        lines.Add((line, width));
+        line.widthMultiplier = Mathf.Max(width, thinnest);
         line.startColor = color;
         line.endColor = color;
         line.numCornerVertices = 2;

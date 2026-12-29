@@ -13,8 +13,12 @@ public partial class RunSession
     const int FlagMapUp = 1, FlagFallen = 2, FlagAir = 4, FlagReady = 8, FlagRightHand = 16;
     // Snow (2026-12-18): bent down making a snowball, a ball in the hand, the ice cracking, in the water, climbing out
     const int FlagPack = 32, FlagBall = 64, FlagIceCrack = 128, FlagInIce = 256, FlagClimb = 512;
-    // Your runner: Woman in the 3D settings. The others see that body (2026-12-27, Anders: one who runs as a man must not be shown as a woman)
+    // Your runner: Woman in the settings. The others see that body (2026-12-27, Anders: one who runs as a man must not be shown as a woman)
     const int FlagWoman = 1024;
+    // Night-O: which lamp the runner has (three bits, LampKind), whether it is lit, and a lantern dropped on the ground
+    const int LampFlagShift = 11, FlagLampLit = 16384, FlagLampDown = 32768;
+    // and what the runner is doing with it (three bits, TvLampWork.Kind)
+    const int LampWorkShift = 16;
 
     class Remote
     {
@@ -24,6 +28,10 @@ public partial class RunSession
         public float yaw;
         public bool placed;
         public bool woman;               // the body the figure has
+        public bool lampDown;            // the lantern lies on the ground
+        // What the runner does with the lamp and for how long, and for how long its match has burnt
+        public TvLampWork.Kind work;
+        public float workT, workBefore, matchFor;
         public RelayTrack track;
         public float finishedFor = -1f;   // seconds since this runner came in (mass start)
         public Vector2 leave;             // the way it walks off after the finish
@@ -80,9 +88,14 @@ public partial class RunSession
     int ReadyCount(out int all)
     {
         List<NetworkPlayer> players = Players();
-        all = players.Count;
+        all = 0;
         int ready = 0;
-        foreach (NetworkPlayer p in players) if ((p.run3dFlags & FlagReady) != 0) ready++;
+        foreach (NetworkPlayer p in players)
+        {
+            if (LinkWatch.Lost(p)) continue;
+            all++;
+            if ((p.run3dFlags & FlagReady) != 0) ready++;
+        }
         return ready;
     }
 
@@ -110,6 +123,7 @@ public partial class RunSession
             local.run3dPunched = inOrder;
             local.run3dFlags = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
             if (RunSettings.Woman) local.run3dFlags |= FlagWoman;
+            local.run3dFlags |= LampFlags();
         }
 
         if (Time.unscaledTime >= nextPlayerScan)
@@ -148,6 +162,7 @@ public partial class RunSession
             float follow = 1f - Mathf.Exp(-dt * 12f);
             r.shown = (r.shown - at).sqrMagnitude > 400f ? at : Vector2.Lerp(r.shown, at, follow);
             r.yaw = Mathf.LerpAngle(r.yaw, r.player.run3dYaw, follow);
+            LampWorkOf(r, dt);
             if (!Mass) continue;
             if (!r.player.raceFinished) player.others.Add(r.shown);
             if (r.figure == null) continue;
@@ -163,11 +178,70 @@ public partial class RunSession
             r.figure.mapHand = (flags & FlagRightHand) != 0 ? 1 : -1;
             r.figure.tired = 0f;
             SpecialPose(r, flags, dt);
+            ShowLamp(r, flags, dt);
             r.figure.Pose(at3.x, at3.y, at3.z, moved, at3 + Vector3.up * 1000f, 0f, dt, (ahead - ground) / 2f, (flags & FlagAir) != 0 ? 0.6f : 0f);
             // Far away runners are not drawn (the forest hides them anyway)
             float far = Vector2.Distance(r.shown, new Vector2((float)player.e, (float)player.n));
             // The runner watched is not drawn: the camera is in its head
             r.figure.SetVisible(far < world.ViewDistance && r.player != watching);
+        }
+    }
+
+    // Night-O: another runner's lamp as it is now, their torch where they look
+    void ShowLamp(Remote r, int flags, float dt)
+    {
+        if (!ExtraModes.Night) return;
+        LampKind lamp = LampOf(flags);
+        if (r.figure.Lamp != lamp) r.figure.SetLamp(lamp);
+        // (the work goes by the clock here, begun when it was told: the lantern is taken up in the middle of it)
+        bool down = lamp == LampKind.Lantern && (r.work == TvLampWork.Kind.Light ? r.workT < TvLampWork.TakeUp : (flags & FlagLampDown) != 0);
+        bool lit = r.work == TvLampWork.Kind.Strike ? r.workT >= TvLampWork.MatchLit : (flags & FlagLampLit) != 0 || r.work == TvLampWork.Kind.Light && !down;
+        // (the one watched is heard as one's own: LampTick)
+        if (r.player != watching)
+        {
+            float near = Hear(r.shown);
+            if (down && !r.lampDown) sounds.LampBreak(near);
+            if (near > 0.02f) HearLampWork(r, near);
+        }
+        r.lampDown = down;
+        Vector2 at = r.player.run3dLampAt;
+        r.figure.LampWork(r.work, r.workT, down || r.work != TvLampWork.Kind.None ? world.ToScene(at.x, at.y, world.GroundY(at.x, at.y)) : r.figure.position);
+        r.matchFor = lit && r.work != TvLampWork.Kind.Strike ? r.matchFor + dt : 0f;
+        if (lamp == LampKind.Match && lit) r.figure.Burn(r.matchFor / MatchLife);
+        r.figure.lookDown = r.player.run3dPitch;
+        r.figure.LampState(lit, down);
+    }
+
+    // What a runner says it does with its lamp, and the clock of it here
+    void LampWorkOf(Remote r, float dt)
+    {
+        if (!ExtraModes.Night) return;
+        var now = r.player.raceFinished ? TvLampWork.Kind.None : (TvLampWork.Kind)((r.player.run3dFlags >> LampWorkShift) & 7);
+        r.workBefore = r.workT;
+        r.workT += dt;
+        if (now == r.work) return;
+        r.work = now;
+        r.workT = 0f;
+        r.workBefore = -1f;
+    }
+
+    void HearLampWork(Remote r, float near)
+    {
+        bool Passed(float at) => r.workBefore < at && r.workT >= at;
+        if (r.work == TvLampWork.Kind.Strike)
+        {
+            if (Passed(TvLampWork.MatchLit - 0.1f)) sounds.MatchStrike(near);
+        }
+        else if (r.work == TvLampWork.Kind.Repair)
+        {
+            for (int k = 0; k < TvLampWork.Shards; k++) if (Passed(TvLampWork.ShardTaken(k) + 0.2f)) sounds.GlassClink(0.55f * near);
+            if (Passed(TvLampWork.Whole)) { sounds.GlassClink(near); sounds.LampDoor(0.6f * near); }
+        }
+        else if (r.work == TvLampWork.Kind.Light)
+        {
+            if (Passed(0.45f) || Passed(4.3f)) sounds.LampDoor(0.8f * near);
+            if (Passed(TvLampWork.StrikeAt - 0.1f)) sounds.MatchStrike(near);
+            if (Passed(TvLampWork.BlowAt - 0.12f)) sounds.Puff(near);
         }
     }
 
@@ -215,6 +289,7 @@ public partial class RunSession
             r.leave = new Vector2(Mathf.Sin(away), Mathf.Cos(away));
         }
         r.finishedFor += dt;
+        if (ExtraModes.Night) r.figure.LampWork(TvLampWork.Kind.None, 0f, r.figure.position);
         float t = r.finishedFor;
         if (t > 9f)
         {
@@ -258,8 +333,8 @@ public partial class RunSession
         r.figure?.Destroy();
         r.woman = IsWoman(r.player);
         r.figure = new TvStickFigure(world.transform, r.track.label, r.track.color, r.player.Object.StateAuthority.PlayerId * 7919 + 13, r.woman);
-        // Night-O: everyone wears a headlamp (its light and glow: RunWorld.NightLights)
-        if (ExtraModes.Night) r.figure.SetHeadlamp(true);
+        // Night-O: the lamp the player has chosen (its light and glow: RunWorld.NightBeforeDraw)
+        if (ExtraModes.Night) r.figure.SetLamp(LampOf(r.player.run3dFlags));
     }
 
     // The player's colour on the map, never white (it can't be seen on the map); a colour of its own otherwise
@@ -304,6 +379,7 @@ public partial class RunSession
         int inCount = 0, all = 0;
         foreach (NetworkPlayer p in Players())
         {
+            if (LinkWatch.Lost(p) && !p.raceFinished) continue;   // out of touch: not waited for
             all++;
             if (p.raceFinished) inCount++;
         }

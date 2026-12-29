@@ -13,7 +13,9 @@ public static class SessionRacing
     // Given when the lobby is created, so the property is one the lobby list can see
     public static Dictionary<string, SessionProperty> NewLobbyProperties()
     {
-        return new Dictionary<string, SessionProperty> { { Key, 0 } };
+        var properties = new Dictionary<string, SessionProperty> { { Key, 0 } };
+        GameVersion.AddTo(properties);
+        return properties;
     }
 
     // The host: the race starts (true) or the lobby is back (false). Never closes the lobby any more.

@@ -4,12 +4,12 @@ using UnityEngine;
 
 // The sounds of the run-yourself game mode. Footsteps, landings, the rustle of a thicket and the groans of a fall are
 // real recordings (Resources/RunSounds, from "Oculus Audio Pack 01" by Oculus VR, LLC, CC BY 4.0: the credit is
-// shown in the 3D settings window and in Docs/run-sounds-credits.md). The kind of ground decides which recording is
+// shown under Settings > Sound and in Docs/run-sounds-credits.md). The kind of ground decides which recording is
 // played and how (earth, grass, hard ground, a squelch in a marsh, a splash in a stream). The breathing is made in
 // code (no free recording of a running breath was to be found) and follows the steps, as a runner's does; a
 // recorded breath can replace it: put breath_man_1.wav ... breath_woman_10.wav (one whole breath each) in
 // Resources/RunSounds. The beeps of the punching units and the start clock are made in code too.
-public class RunSounds : MonoBehaviour
+public partial class RunSounds : MonoBehaviour
 {
     const int Rate = 44100;
     public const string Credit = "Footsteps and voices: \"Oculus Audio Pack 01\" by Oculus VR, LLC, CC BY 4.0. "
@@ -44,6 +44,9 @@ public class RunSounds : MonoBehaviour
     readonly System.Collections.Generic.List<(AudioSource source, float level, RunSettings.Sound kind)> sources =
         new System.Collections.Generic.List<(AudioSource, float, RunSettings.Sound)>();
     float nextVolume;
+    // A TV control (TvSounds): all of it with the picture, and the runner by how near it is (not the beeps)
+    public float air = 1f, near = 1f;
+    float airNow = 1f, nearNow = 1f;
 
     AudioSource Source(float volume, RunSettings.Sound kind)
     {
@@ -58,9 +61,11 @@ public class RunSounds : MonoBehaviour
     // The sound sliders count at once, also while the settings are open in a race
     void Update()
     {
-        if (Time.unscaledTime < nextVolume) return;
+        if (Time.unscaledTime < nextVolume && air == airNow && near == nearNow) return;
+        airNow = air;
+        nearNow = near;
         nextVolume = Time.unscaledTime + 0.2f;
-        foreach (var s in sources) s.source.volume = Mathf.Clamp01(s.level * RunSettings.Gain(s.kind));
+        foreach (var s in sources) s.source.volume = Mathf.Clamp01(s.level * RunSettings.Gain(s.kind)) * air * (s.kind == RunSettings.Sound.Beeps ? 1f : near);
     }
 
     void Make(bool woman)
@@ -69,7 +74,7 @@ public class RunSounds : MonoBehaviour
         under = Source(0.45f, RunSettings.Sound.Steps);
         // Water and bog: as loud as the steps themselves (2026-12-23, Anders did not hear them at all: they lay about
         // 15 dB under the step)
-        wet = Source(0.95f, RunSettings.Sound.Steps);
+        wet = Source(0.95f, RunSettings.Sound.Water);
         breath = Source(0.32f, RunSettings.Sound.Breathing);
         voice = Source(0.85f, RunSettings.Sound.Voice);
         for (int i = 0; i < 4; i++)

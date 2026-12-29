@@ -107,6 +107,8 @@ public partial class TvTown
         List<(float[] xy, float w, int flags)> ringWays = null;
         try { ringWays = town.UnderpassRings(layer); }
         catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: underpass rings: " + e.Message); }
+        try { JoinPieces(town.tunnels); }
+        catch (Exception) { }
         var sides = new List<float[]>(town.tunnels);
         try
         {
@@ -1651,6 +1653,50 @@ public partial class TvTown
     // wide (16 m lines 15 m apart) and was built as two narrow tunnels, one at each edge.
     // opening: how the way between two sides stands on the map at its ends (OpeningBetween): 2 open at both, 1 at one, 0 not
     // known, -1 walls across it. The surest ways are paired first, and no way goes between two walls.
+    // The side of a tunnel drawn in pieces that lie over each other or meet end to end is one line (2026-12-29, Anders on
+    // Bergen at 2690,2476: "två tunnlar ovanpå varandra ... men egentligen är det en enhetlig tunnel": the 28 m underpass is
+    // drawn as two dashed frames of 21 m, 6 m apart along the way. As two tunnels one was dropped, and the other ended
+    // inside the hill). Only straight pieces that run the same way, at most 0.6 m to the side of each other.
+    public static void JoinPieces(List<float[]> lines)
+    {
+        for (int i = 0; i < lines.Count; i++)
+            for (int j = 0; j < lines.Count; j++)
+            {
+                if (j == i || !Joined(lines[i], lines[j], out float[] one)) continue;
+                lines[i] = one;
+                lines.RemoveAt(j);
+                if (j < i) i--;
+                j = -1;
+            }
+    }
+
+    static bool Joined(float[] a, float[] b, out float[] one)
+    {
+        one = null;
+        if (a.Length < 4 || b.Length < 4) return false;
+        // Along the longer of the two
+        if (Dist(a[0], a[1], a[a.Length - 2], a[a.Length - 1]) < Dist(b[0], b[1], b[b.Length - 2], b[b.Length - 1])) { float[] s = a; a = b; b = s; }
+        float ax = a[0], az = a[1], len = Dist(ax, az, a[a.Length - 2], a[a.Length - 1]);
+        if (len < 2f) return false;
+        float ux = (a[a.Length - 2] - ax) / len, uz = (a[a.Length - 1] - az) / len;
+        for (int q = 2; q + 1 < a.Length; q += 2)
+            if (Math.Abs(-(a[q] - ax) * uz + (a[q + 1] - az) * ux) > 0.5f) return false;
+        float lo = float.MaxValue, hi = float.MinValue;
+        for (int q = 0; q + 1 < b.Length; q += 2)
+        {
+            float dx = b[q] - ax, dz = b[q + 1] - az, t = dx * ux + dz * uz;
+            if (Math.Abs(-dx * uz + dz * ux) > 0.6f) return false;
+            lo = Math.Min(lo, t); hi = Math.Max(hi, t);
+        }
+        if (hi - lo < 0.5f || lo > len + 0.3f || hi < -0.3f) return false;
+        if (lo >= 0f && hi <= len) { one = a; return true; }
+        // From the outermost end to the outermost end, each at the point the map has there
+        float bt0 = (b[0] - ax) * ux + (b[1] - az) * uz, bt1 = (b[b.Length - 2] - ax) * ux + (b[b.Length - 1] - az) * uz;
+        int bl = bt0 < bt1 ? 0 : b.Length - 2, bh = bt0 < bt1 ? b.Length - 2 : 0;
+        one = new[] { lo < 0f ? b[bl] : ax, lo < 0f ? b[bl + 1] : az, hi > len ? b[bh] : a[a.Length - 2], hi > len ? b[bh + 1] : a[a.Length - 1] };
+        return true;
+    }
+
     internal static void PairSides(List<float[]> lines, List<float> widths, bool wide = false, Func<float[], float[], int> opening = null)
     {
         var src = new List<float[]>(lines);

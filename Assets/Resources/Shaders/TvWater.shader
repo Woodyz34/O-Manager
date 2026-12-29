@@ -40,6 +40,12 @@ Shader "O-Manager/TvWater"
         #include "TvNight.cginc"
         #include "TvNoise.cginc"
         #include "TvShadow.cginc"
+        #include "TvSky.cginc"
+
+        // Ultra: the finished picture of everything solid, with the metres to it in the alpha (RunFine): what stands round the
+        // water is mirrored in it as it is. _TvSceneOn.x: 1 when there is one, y: how many metres a reflection reaches
+        sampler2D _TvSceneMap;
+        float4 _TvSceneOn;
 
         float _FogStart;
         float _FogEnd;
@@ -107,12 +113,71 @@ Shader "O-Manager/TvWater"
             float rag = TvNoise(rq + 13.0) * 0.6 + TvNoise(rq * 2.7 + 31.0) * 0.4;
             height *= 0.62 + 0.76 * rag;
             half3 sky = lerp(TV_FOG, half3(0.26, 0.40, 0.60), saturate(el * 1.5));
-            sky *= 0.9 + 0.35 * smoothstep(0.45, 0.75, TvNoise(float3(r.x, 0.0, r.z) / (el + 0.25) * 1.3 + 21.0));
+            UNITY_BRANCH
+            if (_TvSkySun.w > 0.5)
+            {
+                half through;
+                sky = TvUntone(TvSkyIn(normalize(float3(r.x, el, r.z)), night, through));
+            }
+            else sky *= 0.9 + 0.35 * smoothstep(0.45, 0.75, TvNoise(float3(r.x, 0.0, r.z) / (el + 0.25) * 1.3 + 21.0));
             half3 wood = lerp(half3(0.030, 0.046, 0.022), half3(0.075, 0.100, 0.045), tops * el / max(height, 0.01));
             wood *= 0.55 + 0.9 * rag;
             half trees = (1.0 - smoothstep(height * 0.8, height * 1.1 + 0.01, el)) * (1.0 - 0.75 * close * smoothstep(0.60, 0.70, rag) * smoothstep(0.05, 0.3, el));
             half3 day = lerp(sky, wood, trees);
-            return lerp(day, lerp(half3(0.006, 0.009, 0.017), half3(0.001, 0.0015, 0.002), trees), night);
+            half3 dark = lerp(half3(0.006, 0.009, 0.017), half3(0.001, 0.0015, 0.002), trees);
+            if (_TvSkySun.w > 0.5) dark = lerp(sky, half3(0.001, 0.0015, 0.002), trees);
+            return lerp(day, dark, night);
+        }
+
+        // Where a place is in the finished picture (0..1), and how far off it is
+        float3 TvInPicture (float3 wp)
+        {
+            float4 c = mul(UNITY_MATRIX_VP, float4(wp, 1.0));
+            return float3(float2(c.x, c.y * _ProjectionParams.x) / max(c.w, 1e-4) * 0.5 + 0.5, c.w);
+        }
+
+        // What the mirrored line of sight meets in the finished picture: followed in longer and longer steps till it has gone in
+        // behind something, then back and forth to the very place. a: how sure it is
+        half4 TvMirrored (float3 wp, float3 r, float turn)
+        {
+            half4 found = half4(0.0, 0.0, 0.0, 0.0);
+            float before = 0.0, at = 0.25 + 0.35 * turn;
+            float3 q = float3(0.0, 0.0, 0.0);
+            UNITY_LOOP
+            for (int i = 0; i < 40; i++)
+            {
+                q = TvInPicture(wp + r * at);
+                if (q.z < 0.1 || any(abs(q.xy - 0.5) > 0.5) || at > _TvSceneOn.y) break;
+                float behind = q.z - tex2Dlod(_TvSceneMap, float4(q.xy, 0.0, 0.0)).a;
+                if (behind > 0.0)
+                {
+                    float a = before, b = at;
+                    UNITY_LOOP
+                    for (int k = 0; k < 6; k++)
+                    {
+                        float m = (a + b) * 0.5;
+                        q = TvInPicture(wp + r * m);
+                        if (q.z > tex2Dlod(_TvSceneMap, float4(q.xy, 0.0, 0.0)).a) b = m; else a = m;
+                    }
+                    q = TvInPicture(wp + r * b);
+                    half4 seen = tex2Dlod(_TvSceneMap, float4(q.xy, 0.0, 0.0));
+                    // (gone in behind something near, and not into it: go on past it)
+                    // (nor at the rim of a tree, where the metres are those of the tree and the sky behind it mixed)
+                    float2 dot_ = 1.2 / _ScreenParams.xy;
+                    float other = max(abs(tex2Dlod(_TvSceneMap, float4(q.x + dot_.x, q.y, 0.0, 0.0)).a - seen.a), abs(tex2Dlod(_TvSceneMap, float4(q.x - dot_.x, q.y, 0.0, 0.0)).a - seen.a));
+                    // (nor in a thin twig: from one wave to the next it is hit and missed, which is a swarm of dots)
+                    other = max(other, max(abs(tex2Dlod(_TvSceneMap, float4(q.x, q.y + dot_.y * 2.0, 0.0, 0.0)).a - seen.a), abs(tex2Dlod(_TvSceneMap, float4(q.x, q.y - dot_.y * 2.0, 0.0, 0.0)).a - seen.a)));
+                    if (q.z - seen.a < 0.06 + (b - a) * 1.5 + max(b - 3.0, 0.0) * 0.03 && other < 0.3 + seen.a * (0.03 + seen.a * 0.0012))
+                    {
+                        float2 rim = min(q.xy, 1.0 - q.xy);
+                        found = half4(seen.rgb, saturate(min(rim.x * 12.0, rim.y * 16.0)) * saturate((_TvSceneOn.y - b) * 0.05));
+                        break;
+                    }
+                }
+                before = at;
+                at = at * 1.14 + 0.12;
+            }
+            return found;
         }
 
         // The slope of a little sea of round waves (xy) and its height (z)
@@ -232,6 +297,14 @@ Shader "O-Manager/TvWater"
                 half fresnel = (0.02 + 0.07 * stream + 0.98 * f2 * f2 * f0) * 0.9;
                 float3 r2 = reflect(-view, n);
                 half3 mirror = TvMirror(r2, wp, max(stream * 0.8, pool * 0.45), night);
+                UNITY_BRANCH
+                if (_TvSceneOn.x > 0.5)
+                {
+                    // (a ripple turns the line of sight; it is never sent down into the water)
+                    float3 r3 = normalize(float3(r2.x, max(r2.y, 0.015), r2.z));
+                    half4 seen = TvMirrored(wp, r3, TvPixelTurn(wp));
+                    mirror = lerp(mirror, TvUntone(seen.rgb), seen.a);
+                }
                 half cover = 1.0 - (1.0 - hide) * (1.0 - fresnel);
                 half3 foamC = half3(0.44, 0.48, 0.48);
                 half a1 = cover + (1.0 - cover) * foam;
@@ -275,8 +348,8 @@ Shader "O-Manager/TvWater"
             color.rgb = TvTone(max(color.rgb, 0.0)) * (o.Alpha * (1.0 - smoothstep(_FogStart, _FogEnd, IN.tvDepth)));
             #else
             float3 c = TvTone(max(color.rgb, 0.0));
-            float fog = smoothstep(_FogStart, _FogEnd, IN.tvDepth);
-            color.rgb = lerp(c, TvFogNow(TvNightNow(0.0)), fog);
+            float fog = TvFogOver(_FogStart, _FogEnd, IN.tvDepth, IN.worldPos - _WorldSpaceCameraPos, TvNightNow(0.0));
+            color.rgb = lerp(c, TvHaze(TvNightNow(0.0), IN.worldPos - _WorldSpaceCameraPos), fog);
             color.a = o.Alpha;
             #endif
         }

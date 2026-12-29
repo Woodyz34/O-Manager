@@ -75,9 +75,11 @@ public partial class TvWorldBuilder
                 float[] xz = Local(span.xy);
                 if (xz != null) townLines.Add((1, xz, span.width, span.flags));
             }
+            CourseBridgeLines(Local);
             return;
         }
         Take(t.bridges, 1, t.bridgeWidths, t.bridgeFlags);
+        CourseBridgeLines(Local);
         Take(t.tunnels, 2, t.tunnelWidths, t.tunnelFlags);
         // (No extra ways between a bridge's tunnels: 2026-12-11, Anders: "Jag vill ju bara ha 2 tunnlar, för det är bara 2
         // tunnlar på kartan. Men nu så har vi fått typ 6 igen")
@@ -406,6 +408,7 @@ public partial class TvWorldBuilder
             float[] c = l.xz;
             float bh = BridgeWidth(l.w) / 2f;
             BridgeProfile bp = ProfileOf(l.xz, l.flags);
+            if ((l.flags & TvBridges.Course) != 0) { CourseBridgeHeights(c, bh, bp); continue; }
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
                 int seg = q / 2;
@@ -1682,6 +1685,17 @@ public partial class TvWorldBuilder
                 float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o);
                 return t > (p.joinA ? 0f : 0.3f) - pad && t < p.len - (p.joinB ? 0f : 0.3f) + pad && Math.Abs(o) < p.half + 0.3f + pad;
             }
+            // Across the tunnel right at its mouth stands the mouth's own railing, as solid (MouthRailing): a wall as well was
+            // a stub of stone in the middle of it (2026-12-29, Bergen 2690,2476)
+            bool Railed(float x, float z, float dirX, float dirZ)
+            {
+                if (p.hill || p.underHouse || Math.Abs(dirX * p.ux + dirZ * p.uz) > 0.5f) return false;
+                float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o);
+                float mouth = !p.joinA && t < 1f ? -1.2f : !p.joinB && t > p.len - 1f ? p.len + 1.2f : float.NaN;
+                if (float.IsNaN(mouth)) return false;
+                float px = p.ax + p.ux * mouth - p.uz * o, pz = p.az + p.uz * mouth + p.ux * o;
+                return StreetTop(p, x, z) - H(px, pz) > 1.1f;
+            }
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
                 float ax = c[q], az = c[q + 1], dx = c[q + 2] - ax, dz = c[q + 3] - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
@@ -1694,7 +1708,7 @@ public partial class TvWorldBuilder
                 for (int i = 0; i < parts; i++)
                 {
                     float m = (i + 0.5f) * pl, x = ax + dx * m, z = az + dz * m;
-                    bool here = Inside(x, z, 0f) && Over(x, z, pl) && !StairsThrough(x, z, dx, dz)
+                    bool here = Inside(x, z, 0f) && Over(x, z, pl) && !Railed(x, z, dx, dz) && !StairsThrough(x, z, dx, dz)
                         && !(mapHouses != null && mapHouses.Label(input.centerE + x, input.centerN + z, 0f) >= 0);
                     if (!here) { Flush(); continue; }
                     // As the wall beside the tunnel (PlanWalls): 1.8 m over the lower side, at least 1.1 m over the higher
@@ -3063,7 +3077,7 @@ public partial class TvWorldBuilder
     Dictionary<float[], BridgeProfile> bridgeProfiles;
 
     // How high over the water a bridge's deck lies: a path's footbridge, a street's bridge (RunCauseways too)
-    public static float BridgeClear(int flags) => (flags & TvBridges.Wood) != 0 ? 0.9f : 1.2f;
+    public static float BridgeClear(int flags) => (flags & TvBridges.Plank) != 0 ? 0.4f : (flags & TvBridges.Solid) != 0 ? 1.5f : (flags & TvBridges.Wood) != 0 ? 0.9f : 1.2f;
 
     BridgeProfile ProfileOf(float[] c, int flags)
     {
@@ -4007,7 +4021,7 @@ public partial class TvWorldBuilder
         townMesh = new TvMesh { name = input.chunkDetail ? "Town houses full" : "Town houses", group = TvMesh.Near, ranks = new List<float>() };   // (ranks: the second number of TvTownAtlas)
         townFarMesh = new TvMesh { name = "Town houses far", group = TvMesh.Far, ranks = new List<float>() };
         townThingMesh = new TvMesh { name = "Town things", group = TvMesh.Near };
-        townBuiltMesh = new TvMesh { name = "Town bridges" };
+        if (townBuiltMesh == null || input.town != null) townBuiltMesh = new TvMesh { name = "Town bridges" };      // (a forest's bridges are made already)
         // The garden edges (TvWorldBuilderYards): drawn near and far, they show where the gardens are
         yardMesh = new TvMesh { name = "Town gardens" };
         // (and what of them is drawn finer close by and plainer further off, 2026-12-23: every picket of a fence, some
@@ -4495,6 +4509,7 @@ public partial class TvWorldBuilder
                 Canopy(c);
                 continue;
             }
+            if (l.kind == 1 && (l.flags & TvBridges.Course) != 0) { CourseBridge(c, l.w, l.flags); continue; }
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
                 float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
@@ -4803,6 +4818,7 @@ public partial class TvWorldBuilder
         {
             if (l.kind != 1) continue;
             float[] c = l.xz;
+            if ((l.flags & TvBridges.Course) != 0) { CourseBridge(c, l.w, l.flags); continue; }
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
                 float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
@@ -4824,7 +4840,7 @@ public partial class TvWorldBuilder
     // Between fences or walls (TvBridges.Fenced) the fences are its sides and it has no railings of its own.
     void BridgePiece(float w, int flags, float ax, float az, float bx, float bz, float len, float dx, float dz, float yaw, bool first, bool last)
     {
-        if (townBuiltMesh == null) townBuiltMesh = new TvMesh { name = "Town bridges" };
+        if (townBuiltMesh == null) townBuiltMesh = new TvMesh { name = input.town != null ? "Town bridges" : "Bridges" };
         bool old = Old, wood = (flags & TvBridges.Wood) != 0, fenced = (flags & TvBridges.Fenced) != 0, lake = (flags & TvBridges.OverWater) != 0;
         float W = BridgeWidth(w);
         // Its railings keep a runner on it (2026-12-23, Anders on Tranås by 1588,2099: "kolla varför jag kunde springa ner
@@ -5463,5 +5479,7 @@ public partial class TvWorldBuilder
             Keep(yardMesh);
             if (chunk) { Keep(yardNear); Keep(yardFar); }
         }
+        // A forest piece without any houses: its bridges alone (2026-12-28: they were built and never drawn)
+        else Keep(townBuiltMesh);
     }
 }

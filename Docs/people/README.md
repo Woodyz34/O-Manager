@@ -17,7 +17,9 @@ Do not use `shoes06`: it shows a real brand's logo.
   detail, with the shapes that make faces and bodies differ. Read by `TvPeopleData.cs`, put together by `TvHuman.cs`.
 - `PeopleAtlas.png`, `PeopleRelief.png`, `PeopleHair.png` (strands drawn along the hair, their relief, and where there is hair): the pictures and the relief, drawn by `TvPeople.shader`. A picture's colour is a
   ratio to the person's own colour, so one picture serves every skin, hair and club colour.
-- The hands are a loose fist; the shape `open` opens them (people who clap and wave).
+- The hands (`hands.py`, 2026-12-29) are bent joint by joint as the player's own (`hands3d`), with the same skin and nails: a loose
+  fist, and the shapes `open`, `loose`, `map`, `torch`, `lantern` and `match` (TV/TvHandGrip.cs). `hands3d/gmap.py` works out the
+  fist and the map, `hands3d/holds.py` prints the numbers of TvHandGrip.cs. After a change of HandSkin.png: run this again.
 - How the town's people move (clapping, waving, filming ...) is in `TvPeople.cs` (`Move`); near the runner they are bodies
   on bones posed every frame (`RunPeople.cs`, `Live`), further off eight still pictures a loop.
 

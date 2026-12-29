@@ -57,6 +57,8 @@ public static class RelayClock
         foreach (NetworkPlayer player in NetworkPlayer.All())
         {
             if (player == null || player.Object == null || !player.Object.IsValid) continue;
+            // A host who is not heard any more: its clock has stopped, so everyone's would
+            if (LinkWatch.Quiet(player)) continue;
             float clock = player.relayRaceClock;
             if (clock < 0f || string.IsNullOrEmpty(player.hostOptions.ToString())) continue;
             now = clock;

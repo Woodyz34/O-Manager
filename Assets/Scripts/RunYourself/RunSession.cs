@@ -23,7 +23,9 @@ public partial class RunSession : MonoBehaviour
     const float PunchHeight = 3.5f;
     const float SampleEvery = 0.25f;    // seconds between GPS points
 
-    public static bool On => (ExtraModes.Is(ExtraMode.RunYourself) || ExtraModes.Is(ExtraMode.RunMass)) && RelayRace.Active == null;
+    public static bool On => (ExtraModes.Is(ExtraMode.RunYourself) || ExtraModes.Is(ExtraMode.RunMass) || Guess) && RelayRace.Active == null;
+    // "Where did you start?" (GuessPlaceGame) is played in the same 3D world, without a course (RunSessionGuess)
+    static bool Guess => ExtraModes.Is(ExtraMode.Guess);
     public static bool Mass => ExtraModes.Is(ExtraMode.RunMass);
     public static RunSession Active { get; private set; }
 
@@ -122,8 +124,7 @@ public partial class RunSession : MonoBehaviour
 
     Canvas hud;
     TextMeshProUGUI clockText, bigText, hintText, factsText;
-    GameObject backdrop;
-    UIProgressCard loadingCard;
+    WorldLoading loadingCard;
     GameObject results;
 
     void Awake()
@@ -140,40 +141,18 @@ public partial class RunSession : MonoBehaviour
 
     void Start()
     {
-        if (IndividualRace.Active != null && !watchOnly) IndividualRace.Active.ManualStats = true;
-        RouteAnalysis.RealTimer = TimeRoute;
-        Load();
-    }
-
-    // The computer's route in the statistics, timed as this 3D runner would run it (2026-11-19, Anders: the computer
-    // was far quicker than a good run, because it was timed with the 2D runner's speeds): the same ground speeds,
-    // slopes and top speed as the runner, every 2 m along the line, at full speed (the computer doesn't read the map)
-    float TimeRoute(List<Vector3> line)
-    {
-        if (terrain == null || mapDef == null || line == null || line.Count < 2) return 0f;
-        double seconds = 0;
-        CoursePoint a = mapDef.FromWorld(line[0]);
-        for (int i = 1; i < line.Count; i++)
+        if (lookOnly)
         {
-            CoursePoint b = mapDef.FromWorld(line[i]);
-            double de = b.e - a.e, dn = b.n - a.n;
-            double length = Math.Sqrt(de * de + dn * dn);
-            int steps = Mathf.Max(1, (int)Math.Ceiling(length / 2.0));
-            double step = length / steps;
-            double ux = de / Math.Max(1e-6, length), uz = dn / Math.Max(1e-6, length);
-            for (int s = 0; s < steps; s++)
-            {
-                double f = (s + 0.5) / steps;
-                double e = a.e + de * f, n = a.n + dn * f;
-                RunTerrain.Ground g = terrain.At(e, n);
-                float rise = terrain.MapHeight(e + ux * 3.0, n + uz * 3.0) - terrain.MapHeight(e - ux * 3.0, n - uz * 3.0);
-                float gradient = Mathf.Clamp(rise / 6f / RunSettings.Hills, -1.2f, 1.2f);
-                float speed = RunPlayer.ForestSpeed * (g.blocked ? 0.05f : Mathf.Max(0.05f, RunPlayer.GroundSpeed(g, gradient)));
-                seconds += step / Mathf.Max(0.05f, speed);
-            }
-            a = b;
+            LookStart();
+            return;
         }
-        return (float)seconds;
+        if (IndividualRace.Active != null && !watchOnly) IndividualRace.Active.ManualStats = true;
+        if (Guess)
+        {
+            GuessStart();
+            return;
+        }
+        Load();
     }
 
     async void Load()
@@ -186,6 +165,9 @@ public partial class RunSession : MonoBehaviour
             if (this != null && phase == Phase.Loading) Fail("The 3D world could not be built on this computer.");
         }
     }
+
+    // "Illern  ·  Reading the map"
+    string LoadingText(string doing) => (mapDef != null ? mapDef.displayName + "  ·  " : "") + doing;
 
     async Task LoadWorld()
     {
@@ -200,36 +182,11 @@ public partial class RunSession : MonoBehaviour
 
         HideTwoD();
         BuildHud();
-        loadingCard = UIProgressCard.Show((mapDef.IsSprint ? "Building the town of " : "Building the forest of ") + mapDef.name + "...");
-        loadingCard.Set("Reading the map", 0.02f);
+        loadingCard = WorldLoading.Show(transform, "Run it yourself", LoadingText("Reading the map"));
+        if (loadingCard.Canvas != null) own.Add(loadingCard.Canvas);
 
-        TvWorldData.Data data = null;
-        try { data = await TvWorldData.LoadAsync(mapDef, true); }
-        catch (Exception e) { Debug.LogWarning("RunSession: " + e); }
-        if (this == null) return;
-        if (data == null || data.layer == null)
-        {
-            Fail("This map has no 3D world. Import it again (OCAD or OOM) to run it yourself.");
-            return;
-        }
-        // The same ground as the TV controls get (RunGround.cs)
-        try { data = await RunGround.LoadAsync(mapDef, data, (text, p) => loadingCard.Set(text, p)); }
-        catch (Exception e) { Debug.LogWarning("RunSession: ground: " + e); }
-        // How much a flight of stairs may take between two contours (TvWorldBuilderDecks)
-        if (data?.town != null) data.town.contourInterval = TvWorldData.ContourInterval(mapDef);
-        if (this == null) return;
-        loadingCard.Set("Reading the terrain", 0.08f);
-        passable = RunGround.Passable(mapDef);
-        TvPassable gate = passable;
-        List<ForbiddenArea> forbidden = course.forbidden;
-        try { terrain = await Task.Run(() => new RunTerrain(data.layer, data.heights, data.speeds, data.town, forbidden, gate)); }
-        catch (Exception e)
-        {
-            Debug.LogWarning("RunSession: " + e);
-            if (this != null) Fail("The terrain could not be read.");
-            return;
-        }
-        if (this == null) return;
+        TvWorldData.Data data = await ReadGround(course.forbidden);
+        if (data == null || this == null) return;
 
         List<CoursePoint> flags = new List<CoursePoint>(points);
         flags.RemoveAt(0);
@@ -249,7 +206,7 @@ public partial class RunSession : MonoBehaviour
         while (this != null && waited < 30f)
         {
             float share = world.Ready(se, sn, Mathf.Min(world.ViewDistance, 120f), true);
-            loadingCard.Set("Building the forest", 0.1f + 0.9f * share);
+            loadingCard.Set(LoadingText(mapDef.IsSprint ? "Building the town" : "Building the forest"), 0.1f + 0.9f * share);
             if (share >= 1f && waited > 0.3f) break;
             await Task.Yield();
             waited += Time.unscaledDeltaTime;
@@ -286,7 +243,6 @@ public partial class RunSession : MonoBehaviour
         }
         loadingCard.Close();
         loadingCard = null;
-        if (backdrop != null) Destroy(backdrop);
 
         track = new RelayTrack { label = RunnerName, isLocal = true, color = TrackColour(), runnerClock = true };
         if (watchOnly)
@@ -308,6 +264,38 @@ public partial class RunSession : MonoBehaviour
         hintText.text = Hint();
     }
 
+    // The map's 3D data and its ground (terrain, passable), or null when it failed (the player has been told)
+    async Task<TvWorldData.Data> ReadGround(List<ForbiddenArea> forbidden)
+    {
+        TvWorldData.Data data = null;
+        try { data = await TvWorldData.LoadAsync(mapDef, true); }
+        catch (Exception e) { Debug.LogWarning("RunSession: " + e); }
+        if (this == null) return null;
+        if (data == null || data.layer == null)
+        {
+            Fail("This map has no 3D world. Import it again (OCAD or OOM) to run it yourself.");
+            return null;
+        }
+        // The same ground as the TV controls get (RunGround.cs)
+        try { data = await RunGround.LoadAsync(mapDef, data, (text, p) => loadingCard?.Set(LoadingText(text), p)); }
+        catch (Exception e) { Debug.LogWarning("RunSession: ground: " + e); }
+        // How much a flight of stairs may take between two contours (TvWorldBuilderDecks)
+        if (data?.town != null) data.town.contourInterval = TvWorldData.ContourInterval(mapDef);
+        if (this == null) return null;
+        loadingCard?.Set(LoadingText("Reading the terrain"), 0.08f);
+        passable = RunGround.PassableOf(mapDef);
+        TvPassable gate = passable;
+        try { terrain = await Task.Run(() => new RunTerrain(data.layer, data.heights, data.speeds, data.town, forbidden, gate)); }
+        catch (Exception e)
+        {
+            Debug.LogWarning("RunSession: " + e);
+            if (this != null) Fail("The terrain could not be read.");
+            return null;
+        }
+        if (this == null) return null;
+        return data;
+    }
+
     TvPassable passable;
 
 
@@ -321,7 +309,15 @@ public partial class RunSession : MonoBehaviour
     }
 
 
-    // The keys as they are set under Esc > Settings > Your settings > Key bindings (KeyBinds)
+    static string LampHint()
+    {
+        LampKind lamp = ExtraModes.Night ? NightLamps.Mine : LampKind.None;
+        string light = KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.LampLight, 0));
+        return lamp == LampKind.Match ? "    " + light + ": light a new match"
+             : lamp == LampKind.Lantern ? "    " + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.LampRepair, 0)) + " / " + light + ": repair / light a dropped lantern" : "";
+    }
+
+    // The keys as they are set under Esc > Settings > Key bindings (KeyBinds)
     static string Hint()
     {
         string run = KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunForward, 0)) + " " + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.RunLeft, 0)) + " "
@@ -329,7 +325,8 @@ public partial class RunSession : MonoBehaviour
         string one(KeyBinds.Act act) => KeyBinds.Name(KeyBinds.Get(act, 0));
         return run + ": run    Mouse: look    " + one(KeyBinds.Act.Jump) + ": jump    " + one(KeyBinds.Act.MapUpDown) + ": map up/down    "
                + one(KeyBinds.Act.RunFacts) + ": speed and ground"
-               + (ExtraModes.Snow ? "    " + one(KeyBinds.Act.Snowball) + ": make a snowball, " + one(KeyBinds.Act.SnowballThrow) + ": throw it" : "") + "\n"
+               + (ExtraModes.Snow ? "    " + one(KeyBinds.Act.Snowball) + ": make a snowball, " + one(KeyBinds.Act.SnowballThrow) + ": throw it" : "")
+               + LampHint() + "\n"
                + "With the map up: scroll to zoom, hold " + one(KeyBinds.Act.MapMove) + " to move it, " + one(KeyBinds.Act.MapTurnLeft) + " / "
                + one(KeyBinds.Act.MapTurnRight) + " to turn it, " + one(KeyBinds.Act.MapNextLeg) + " / " + one(KeyBinds.Act.MapPreviousLeg)
                + " for the next / previous leg";
@@ -358,6 +355,13 @@ public partial class RunSession : MonoBehaviour
 
     void Update()
     {
+        // A place seen again in 3D (RunSessionLook)
+        if (look != null)
+        {
+            LookTick();
+            return;
+        }
+        if (lookOnly || Guess && phase == Phase.Failed) return;
         if (Time.unscaledTime >= nextHide)
         {
             // Looking through the whole scene for windows is slow on a big map (Fossum has 68 000 map objects in the
@@ -367,6 +371,11 @@ public partial class RunSession : MonoBehaviour
             FindCanvases();
             if (twoDHidden) HideCanvases();
             RunPerf.Add(RunPerf.Part.WindowSearch, System.Diagnostics.Stopwatch.GetTimestamp() - w0);
+        }
+        if (guessing)
+        {
+            GuessTick();
+            return;
         }
         if (!atResults && CompetitionFlow.ResultsShown)
         {
@@ -459,6 +468,7 @@ public partial class RunSession : MonoBehaviour
 
         long p0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (ExtraModes.Snow) SnowTick(dt, phase == Phase.Running && !menuOpen);
+        LampTick(dt, phase == Phase.Running && !menuOpen);
         player.Tick(dt);
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
         // only when its piece of forest is built, and a runner already standing there, or not moving, then still punches
@@ -484,7 +494,7 @@ public partial class RunSession : MonoBehaviour
     bool MenuOpen()
     {
         // (writing in the chat too: the mouse is free and the runner leaves the keys alone, 2026-12-08)
-        if (EscMenu.IsOpen || HostSettingsPopup.IsOpen || RunSettings.IsOpen || LobbyChat.Typing) return true;
+        if (EscMenu.IsOpen || LobbyChat.Typing) return true;
         foreach (Canvas c in canvases)
         {
             if (c == null || !c.enabled || !c.gameObject.activeInHierarchy || own.Contains(c) || c.renderMode == RenderMode.WorldSpace) continue;
@@ -725,6 +735,8 @@ public partial class RunSession : MonoBehaviour
         hiddenRenderers.Clear();
         if (cameraController != null) cameraController.enabled = true;
         ShowTwoDMap(true);
+        // (the replay on the results page: the ways run in 3D)
+        if (IndividualRace.Active != null && track != null) IndividualRace.Active.UseTracks(AllTracks());
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
@@ -901,15 +913,6 @@ public partial class RunSession : MonoBehaviour
         own.Add(hud);
         ScreenSettings.Fit(hud.GetComponent<CanvasScaler>());
 
-        backdrop = CourseUI.Panel("Loading", hud.transform, new Color(0.11f, 0.16f, 0.13f), false).gameObject;
-        CourseUI.Stretch((RectTransform)backdrop.transform);
-        TextMeshProUGUI loadingTitle = CourseUI.Text("Title", backdrop.transform, "Run it yourself\n<size=60%>" + (course != null ? course.name : "") + "</size>",
-            64, new Color(0.96f, 0.94f, 0.86f), FontStyles.Bold, TextAlignmentOptions.Center);
-        loadingTitle.richText = true;
-        CourseUI.Place(loadingTitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 80f), new Vector2(1400f, 240f));
-
-        LoadingSpinner.Add(backdrop.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -110f), 40f, 14f, new Color(0.96f, 0.94f, 0.86f));
-
         // Under the clock and the texts, over the forest: the edges glow at a punch
         punchGlow = RunPunchGlow.Create(hud.transform);
 
@@ -943,6 +946,12 @@ public partial class RunSession : MonoBehaviour
 
     void Fail(string message)
     {
+        if (look != null)
+        {
+            LookFailed(message);
+            return;
+        }
+        if (lookOnly || guessEnded) return;      // (a look that was closed while it loaded)
         if (watchOnly)
         {
             // Only watching: the simple waiting card instead (Spectator), and the 2D race is shown again
@@ -951,10 +960,10 @@ public partial class RunSession : MonoBehaviour
             return;
         }
         phase = Phase.Failed;
-        if (loadingCard != null) loadingCard.Close();
+        // ("Where did you start?" keeps its page behind the message: there may be no world to see)
+        if (loadingCard != null && !guessing) loadingCard.Close();
         loadingCard = null;
         if (hud == null) BuildHud();
-        if (backdrop != null) Destroy(backdrop);
         results = new GameObject("Run problem", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         results.transform.SetParent(transform, false);
         Canvas canvas = results.GetComponent<Canvas>();
@@ -983,9 +992,12 @@ public partial class RunSession : MonoBehaviour
         }
         SceneManager.sceneLoaded -= OnSceneLoaded;
         SnowStop();
+        LampStop();
+        GuessStop();
+        foreach (Canvas c in lookHid) if (c != null) c.enabled = true;
+        if (lookLoad != null) lookLoad.Close();
         if (Active == this) Active = null;
         PauseTwoDPhysics(false);
-        RouteAnalysis.RealTimer = null;
         if (loadingCard != null) loadingCard.Close();
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;

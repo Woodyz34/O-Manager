@@ -14,6 +14,7 @@ public class LoadingScreenUI : MonoBehaviour
     public TextMeshProUGUI tipText;
     public RawImage contours;
     public string message = "Getting things ready";
+    public int order = 1000;            // over everything; a page under the pop-ups has a lower one (WorldLoading)
 
     // Only things that are true in the game today
     static readonly string[] Tips =
@@ -46,12 +47,18 @@ public class LoadingScreenUI : MonoBehaviour
         if (canvas != null)
         {
             if (!canvas.isRootCanvas) canvas.overrideSorting = true;
-            canvas.sortingOrder = Mathf.Max(canvas.sortingOrder, 1000);
+            canvas.sortingOrder = order < 1000 ? order : Mathf.Max(canvas.sortingOrder, 1000);
         }
         // A circle that always turns in the corner: when the page is busy and the rest stands still, it shows the game is alive
         if (!spinnerAdded)
         {
             spinnerAdded = true;
+            // (a copy of a page that has been shown brings a ring that no longer turns)
+            foreach (LoadingSpinner old in GetComponentsInChildren<LoadingSpinner>(true))
+            {
+                old.enabled = false;
+                Destroy(old.gameObject);
+            }
             LoadingSpinner.Add(transform, new Vector2(1f, 1f), new Vector2(-100f, -100f), 34f, 12f, new Color(0.96f, 0.94f, 0.86f));
         }
         if (tipText != null)

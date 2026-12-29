@@ -131,6 +131,18 @@ public static class TvHuman
                 return skins[level];
             }
         }
+
+        // Only the hands, the way they hold something, and where they start in Skin(level) (TvHandGrip)
+        public TvPeopleData.Skin Holding(string what, int level, out int first)
+        {
+            Func<string, int> at = p => PieceLevel(level, p);
+            first = TvPeopleData.Before(figure, worn, "hands", at);
+            int hold = TvPeopleData.MorphIndex(what);
+            if (first < 0 || hold < 0) return null;
+            var face = (float[])look.face.Clone();
+            for (int k = TvPeopleData.FirstHold; k < face.Length; k++) face[k] = k == hold ? 1f : 0f;
+            return TvPeopleData.Dress(figure, worn.FindAll(w => w.piece == "hands"), face, look.height, at);
+        }
     }
 
     // The town's people close by: the head as a runner's, the rest simpler
@@ -150,7 +162,7 @@ public static class TvHuman
         TvColor brow = l.hair.Shade(0.8f);
         Add("head", l.skin, brow, null, l.child || l.female ? 0f : l.beard, under: true);
         Add("eyes", TvColor.Hex("#ece7e0"), l.eyes);
-        Add("hands", l.gloves ? l.gloveColor : l.skin, l.gloves ? l.gloveColor : l.skin, cloth: l.gloves);
+        Add("hands", l.gloves ? l.gloveColor : l.skin, l.gloves ? l.gloveColor : l.skin.Lerp(TvColor.Hex("#f0c6b9"), 0.55f), cloth: l.gloves);   // (the second: the nails)
         Add("hair_" + l.hairPiece, l.hair, l.hair);
         if (l.sleeves == 2)
         {
@@ -398,7 +410,7 @@ public static class TvHuman
             if (l.hair.r > 90) l.hair = l.hair.Lerp(TvColor.Hex("#1e1a18"), 0.8f);
         }
         l.face = new float[TvPeopleData.Morphs.Length];
-        for (int i = 0; i < l.face.Length; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 0.95f;
+        for (int i = 0; i < l.face.Length && i <= TvPeopleData.FirstHold; i++) l.face[i] = (float)(r.NextDouble() + r.NextDouble() - 1.0) * 0.95f;
         void Set(string name, float v) { int i = TvPeopleData.MorphIndex(name); if (i >= 0) l.face[i] = v; }
         // (2026-12-23, Anders: no pointed, skinny faces) hardly narrower, longer or more hollow than the middle
         void Within(string name, float lo, float hi) { int i = TvPeopleData.MorphIndex(name); if (i >= 0) l.face[i] = Math.Max(lo, Math.Min(hi, l.face[i])); }

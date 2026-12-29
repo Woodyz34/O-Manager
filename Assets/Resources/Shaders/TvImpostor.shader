@@ -54,6 +54,7 @@ Shader "O-Manager/TvImpostor"
                 float2 uv : TEXCOORD0;
                 float depth : TEXCOORD1;
                 half3 tint : TEXCOORD2;
+                float3 way : TEXCOORD3;
             };
 
             v2f vert (appdata v)
@@ -73,10 +74,11 @@ Shader "O-Manager/TvImpostor"
                 o.uv = float2((view + v.corner.x) / _Views, (v.card.z + v.corner.y) / _Rows);
                 o.depth = -UnityWorldToViewPos(p).z;
                 o.tint = v.color.rgb * 1.25;
+                o.way = p - _WorldSpaceCameraPos;
                 return o;
             }
 
-            half4 frag (v2f i) : SV_Target
+            float4 frag (v2f i) : SV_Target
             {
                 half4 c = tex2D(_MainTex, i.uv);
                 clip(c.a - _Cutoff);
@@ -89,9 +91,9 @@ Shader "O-Manager/TvImpostor"
                 }
                 half3 col = saturate(c.rgb * i.tint);
                 // Night-O: the far trees are dark shapes under the moon (the lamps do not reach them)
-                col *= lerp(1.0, 0.03, _TvNight);
-                float fog = smoothstep(_FogStart, _FogEnd, i.depth);
-                return half4(lerp(col, TvFogNow(_TvNight), fog), 1);
+                col *= lerp(1.0, lerp(0.004, 0.03, _TvNightLift), _TvNight);
+                float fog = TvFogOver(_FogStart, _FogEnd, i.depth, i.way, _TvNight);
+                return float4(lerp(col, TvHaze(_TvNight, i.way), fog), TvAlphaOut(i.depth));
             }
             ENDCG
         }

@@ -27,6 +27,14 @@ public class MapBackground
         Vector2 pixel = (Vector2)local * pixelsPerUnit + pivotPixels;
         return new Vector2(pixel.x / pixelSize.x, pixel.y / pixelSize.y);
     }
+
+    // The other way: a point on the picture (0 to 1) in the game world
+    public Vector3 UVToWorld(Vector2 uv)
+    {
+        Vector2 pixel = new Vector2(uv.x * pixelSize.x, uv.y * pixelSize.y);
+        Vector3 local = (pixel - pivotPixels) / pixelsPerUnit * scale;
+        return Quaternion.Euler(0f, 0f, rotation) * local + position;
+    }
 }
 
 // Everything the game needs to know about one map: its walkability grid, where it lies in the world and its pictures.

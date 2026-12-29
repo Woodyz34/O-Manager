@@ -564,7 +564,7 @@ public class AgentMovement : NetworkBehaviour
 
 
                 // Kombinera bas-hastighet och lutning
-                float targetSpeed2 = (baseSpeed * cellSpeed2) * slopeFactor2 * TerrainSpeedModel.RaceSpeedScale() * ReadingFactor
+                float targetSpeed2 = (baseSpeed * cellSpeed2) * slopeFactor2 * TerrainSpeedModel.RaceSpeedScale * ReadingFactor
                                      * RunnerRules.SurfaceFactor(cardPhysics, cardSprintSpeed, cellSpeed2);
 
                 // Lerp mot mål-hastighet för mjuk acceleration/deceleration
@@ -764,8 +764,8 @@ public class AgentMovement : NetworkBehaviour
             // Uphill, downhill, too steep and the kind of ground are all in the slope factor now (TerrainSpeedModel)
 
             // Kombinera bas-hastighet och lutning
-            // Sprint courses run slower than the grid alone says (see TerrainSpeedModel.SprintSpeedScale)
-            float targetSpeed = (baseSpeed * cellSpeed) * slopeFactor * TerrainSpeedModel.RaceSpeedScale() * ReadingFactor;
+            // The scale makes a runner with 100 as quick as the player in 3D (see TerrainSpeedModel)
+            float targetSpeed = (baseSpeed * cellSpeed) * slopeFactor * TerrainSpeedModel.RaceSpeedScale * ReadingFactor;
             // On asphalt, gravel and paths the runner's sprint speed counts instead of (or as well as) physics
             targetSpeed *= RunnerRules.SurfaceFactor(cardPhysics, cardSprintSpeed, cellSpeed);
             // Relays: a runner just ahead helps, hanging on sets the pace, and a tired runner is slower

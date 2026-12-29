@@ -6,8 +6,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // The weekly and daily contests page, opened from the main menu (2026-11-19, the user's wish).
-// Six contests each week (Monday 00:00 to Sunday 23:59, Swedish time): route choice game, race and run it yourself in
-// 3D, each in the forest and on a sprint map. Three each day: route choice game, race and 3D, each on a sprint or a
+// Eight contests each week (Monday 00:00 to Sunday 23:59, Swedish time): route choice game, race, run it yourself in
+// 3D and "Where did you start?", each in the forest and on a sprint map. Four each day: one of each, each on a sprint or a
 // forest map as the cloud draws it (2026-11-20). All on AI courses. One try each, played alone. The leaderboard, the replays and the route choices of the others show only after your own run. Prize money is
 // paid when the contest is over (the next time the game is opened): see Docs/cloud-code/Contests.js for the amounts.
 public class ContestsPage : MonoBehaviour
@@ -214,7 +214,7 @@ public class ContestsPage : MonoBehaviour
         cardsScroll.horizontal = true;
         cardsScroll.vertical = false;
         cardsScroll.movementType = ScrollRect.MovementType.Clamped;
-        cardsScroll.scrollSensitivity = 70f;
+        SmoothWheel.Add(cardsScroll);
         cardsScroll.inertia = true;
 
         // A scrollbar under the cards, arrows on their sides and "1-4 of 6", shown when the cards do not all fit
@@ -523,7 +523,7 @@ public class ContestsPage : MonoBehaviour
             TextMeshProUGUI me = CourseUI.Text("Mine", row.transform, mine, 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
             me.richText = true;
             CourseUI.Place(me.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(1190, 0), new Vector2(330, 70));
-            Button open = CourseUI.Button("Open", row.transform, c.RouteChoice ? "Leaderboard & routes" : "Leaderboard & GPS", CourseUI.ButtonKind.Secondary, () => ShowPastBoard(item.id), 20);
+            Button open = CourseUI.Button("Open", row.transform, c.Guess ? "Leaderboard & guesses" : c.RouteChoice ? "Leaderboard & routes" : "Leaderboard & GPS", CourseUI.ButtonKind.Secondary, () => ShowPastBoard(item.id), 20);
             CourseUI.Place((RectTransform)open.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-12, 0), new Vector2(250, 56));
         }
     }
@@ -541,7 +541,7 @@ public class ContestsPage : MonoBehaviour
 
     static string ResultText(ContestInfo c, int score, int seconds)
     {
-        return c.RouteChoice ? RouteChoiceGame.Points(score) + " p" : CompetitionFlow.FormatTime(seconds);
+        return c.ByPoints ? RouteChoiceGame.Points(score) + " p" : CompetitionFlow.FormatTime(seconds);
     }
 
     // A contest that is over, from the results list or the prize pop-up
@@ -622,13 +622,14 @@ public class ContestsPage : MonoBehaviour
         CourseUI.Size(card, 700, cardWidth);
         CourseUI.Column(card.gameObject, 10, new RectOffset(26, 26, 24, 24));
 
-        TextMeshProUGUI kind = CourseUI.Text("Kind", card.transform, (c.RouteChoice ? "ROUTE CHOICE GAME" : c.Run3D ? "RUN IT YOURSELF (3D)" : "RACE") + "  ·  " + (c.Sprint ? "SPRINT" : "FOREST"), 18, CourseUI.Accent, FontStyles.Bold);
+        TextMeshProUGUI kind = CourseUI.Text("Kind", card.transform, (c.Guess ? "WHERE DID YOU START?" : c.RouteChoice ? "ROUTE CHOICE GAME" : c.Run3D ? "RUN IT YOURSELF (3D)" : "RACE") + "  ·  " + (c.Sprint ? "SPRINT" : "FOREST"), 18, CourseUI.Accent, FontStyles.Bold);
         kind.enableWordWrapping = false;
         kind.enableAutoSizing = true;
         kind.fontSizeMin = 12;
         kind.fontSizeMax = 18;
         CourseUI.Size(kind, 26);
-        string heading = c.RouteChoice ? (c.Sprint ? "Sprint route choices" : "Forest route choices")
+        string heading = c.Guess ? (c.Sprint ? "Sprint guessing in 3D" : "Forest guessing in 3D")
+                         : c.RouteChoice ? (c.Sprint ? "Sprint route choices" : "Forest route choices")
                          : c.Run3D ? (c.Sprint ? "Sprint run in 3D" : "Forest run in 3D")
                          : (c.Sprint ? "Sprint race" : "Forest race");
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, heading, 32, CourseUI.Ink, FontStyles.Bold);
@@ -642,7 +643,7 @@ public class ContestsPage : MonoBehaviour
         Image frame = CourseUI.Panel("Picture", card.transform, CourseUI.CardSolid);
         CourseUI.Size(frame, 186);
         frame.gameObject.AddComponent<RectMask2D>();
-        Texture2D thumbnail = course != null ? CourseThumbnail.Get(course) : null;
+        Texture2D thumbnail = course != null && !c.Guess ? CourseThumbnail.Get(course) : null;
         if (thumbnail != null && (c.Started || c.Done))
         {
             RawImage map = CourseUI.Rect("Map", frame.transform).gameObject.AddComponent<RawImage>();
@@ -656,7 +657,7 @@ public class ContestsPage : MonoBehaviour
         else
         {
             // The course stays a secret until you run it, so nobody gets to study it first (2026-11-19, the user)
-            TextMeshProUGUI hidden = CourseUI.Text("Hidden", frame.transform, "Random map and AI course\nshown when you start", 22, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.Center);
+            TextMeshProUGUI hidden = CourseUI.Text("Hidden", frame.transform, c.Guess ? "Secret places on random maps:\nthe same for everyone" : "Random map and AI course\nshown when you start", 22, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.Center);
             CourseUI.Stretch(hidden.rectTransform, 16, 16, 16, 16);
         }
 
@@ -673,9 +674,9 @@ public class ContestsPage : MonoBehaviour
         CourseUI.Size(prizes, 78);
 
         string state;
-        if (c.Done) state = "<color=#3F7D54><b>Your result: " + (c.RouteChoice ? RouteChoiceGame.Points(c.mine.score) + " points" : CompetitionFlow.FormatTime(c.mine.seconds)) + "</b></color>";
+        if (c.Done) state = "<color=#3F7D54><b>Your result: " + (c.ByPoints ? RouteChoiceGame.Points(c.mine.score) + " points" : CompetitionFlow.FormatTime(c.mine.seconds)) + "</b></color>";
         else if (c.Started) state = "<color=#C0392B><b>You started but did not finish.</b></color> That was your try; you can still see the leaderboard.";
-        else state = c.entries + (c.entries == 1 ? " player has" : " players have") + " run it. Run it to see the leaderboard.";
+        else state = c.entries + (c.entries == 1 ? " player has" : " players have") + (c.Guess ? " played it. Play it to see the leaderboard." : " run it. Run it to see the leaderboard.");
         TextMeshProUGUI status = CourseUI.Text("Status", card.transform, state, 20, CourseUI.Ink);
         status.richText = true;
         status.raycastTarget = false;   // a long text must never sit over the Leaderboard button
@@ -691,7 +692,7 @@ public class ContestsPage : MonoBehaviour
         }
         else if (!c.Started)
         {
-            Button run = CourseUI.Button("Run", card.transform, "Run (one try)", CourseUI.ButtonKind.Primary, () => AskStart(c), 26);
+            Button run = CourseUI.Button("Run", card.transform, c.Guess ? "Play (one try)" : "Run (one try)", CourseUI.ButtonKind.Primary, () => AskStart(c), 26);
             CourseUI.Size(run, 64);
         }
     }
@@ -758,7 +759,7 @@ public class ContestsPage : MonoBehaviour
             return;
         }
         Popup(ContestRun.SpanName(c) + ": " + ContestRun.Title(c),
-            "You get <b>one try</b>. It starts as soon as you press Start, and leaving the race counts as your try.\n\n" + ContestRun.RunnerText(c),
+            "You get <b>one try</b>. It starts as soon as you press Start, and leaving " + (c.Guess ? "the game" : "the race") + " counts as your try.\n\n" + ContestRun.RunnerText(c),
             "Start", () => StartContest(c, name));
     }
 
@@ -775,7 +776,7 @@ public class ContestsPage : MonoBehaviour
             if (!c.laid)
             {
                 CourseGenerator.Progress progress = new CourseGenerator.Progress();
-                card = UIProgressCard.Show("You are first: laying this contest's AI course...");
+                card = UIProgressCard.Show(c.Guess ? "You are first: choosing the maps..." : "You are first: laying this contest's AI course...");
                 Task<string> laying = ContestRun.LayCourseAsync(c, progress);
                 while (!laying.IsCompleted)
                 {
@@ -807,7 +808,7 @@ public class ContestsPage : MonoBehaviour
             lastWeekly = c.Weekly;
             lastResults = false;
             focusId = c.id;
-            ContestRun.Begin(c, started);
+            ContestRun.Begin(c, started, startedJson);
         }
         catch (Exception e)
         {
@@ -908,17 +909,17 @@ public class ContestsPage : MonoBehaviour
         // finish too, since their way round is kept as far as they got
         bool kept = board.ReplaysKept;
         List<ContestRow> picked = new List<ContestRow>(rows);
-        Button watch = null, routes = null;
+        Button watch = null, routes = null, splits = null;
         List<(ContestRow row, Button toggle)> toggles = new List<(ContestRow, Button)>();
         void ShowWatch()
         {
             if (watch == null) return;
             // Races and Run it yourself: the replay, with the route choices inside it; the route choice game has no
             // replay, only its route choices (2026-12-03, the user)
-            string what = c.RouteChoice ? "See route choices" : "See replay";
-            CourseUI.SetButtonText(watch, !kept ? "GPS routes deleted" : what + " (" + picked.Count + ")");
+            string what = c.Guess ? "See everyone's guesses" : c.RouteChoice ? "Route choices" : "Replay";
+            CourseUI.SetButtonText(watch, !kept ? (c.Guess ? "Guesses deleted" : "GPS routes deleted") : what + " (" + picked.Count + ")");
             watch.interactable = kept && picked.Count > 0;
-            if (routes != null) routes.interactable = kept && picked.Count > 0;
+            foreach (Button b in new[] { routes, splits }) if (b != null) b.interactable = kept && picked.Count > 0;
         }
 
         foreach (ContestRow r in rows)
@@ -938,7 +939,7 @@ public class ContestsPage : MonoBehaviour
             CourseUI.Place(res.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(540, 0), new Vector2(160, 50));
             // The gap to the winner
             ContestRow first = rows.Count > 0 && !rows[0].dnf ? rows[0] : null;
-            string gap = r.dnf || first == null || r.place <= 1 ? "" : c.RouteChoice
+            string gap = r.dnf || first == null || r.place <= 1 ? "" : c.ByPoints
                 ? "-" + RouteChoiceGame.Points(first.score - r.score) + " p"
                 : "+" + RelayStats.Gap(r.seconds - first.seconds);
             TextMeshProUGUI behind = CourseUI.Text("Gap", line.transform, gap, 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineRight);
@@ -953,6 +954,15 @@ public class ContestsPage : MonoBehaviour
             CourseUI.Place(prize.rectTransform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(830, 0), new Vector2(200, 50));
             if (!kept) continue;
             Button toggle = null;
+            if (c.Guess)
+            {
+                // Where this player guessed, how far off, and on which maps
+                if (r.dnf) continue;
+                Button see = CourseUI.Button("Guesses", line.transform, "Guesses", CourseUI.ButtonKind.Light, () => OpenGuesses(c, rows, row), 18);
+                CourseUI.Place((RectTransform)see.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(124, 40));
+                HoverTip.Add(see, "See where " + (r.me ? "you" : r.name) + " guessed in every round, on the map");
+                continue;
+            }
             toggle = CourseUI.Button("GPS", line.transform, "", CourseUI.ButtonKind.Light, () =>
             {
                 if (picked.Contains(row)) picked.Remove(row);
@@ -967,9 +977,9 @@ public class ContestsPage : MonoBehaviour
         }
 
         string keptText = board.replaysUntil <= 0 ? "" : kept
-            ? "GPS routes are kept until " + DateTimeOffset.FromUnixTimeMilliseconds(board.replaysUntil).LocalDateTime.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture) + "."
-            : "The GPS routes of this contest have been deleted.";
-        TextMeshProUGUI keep = CourseUI.Text("Kept", body, (c.RouteChoice ? "Pick runners on the right, then see their picks leg by leg. " : "Pick runners on the right, then watch the replay; Route choices in there shows everyone's way leg by leg. ") + keptText,
+            ? (c.Guess ? "The guesses are kept until " : "GPS routes are kept until ") + "" + DateTimeOffset.FromUnixTimeMilliseconds(board.replaysUntil).LocalDateTime.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture) + "."
+            : c.Guess ? "The guesses of this contest have been deleted." : "The GPS routes of this contest have been deleted.";
+        TextMeshProUGUI keep = CourseUI.Text("Kept", body, (c.Guess ? "Click Guesses to see where somebody guessed, round by round, with the others beside. " : c.RouteChoice ? "Pick runners on the right, then see their picks leg by leg. " : "Pick runners on the right, then see their replay, route choices or split times. ") + keptText,
             18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
         keep.enableAutoSizing = true;
         keep.fontSizeMin = 13;
@@ -993,10 +1003,19 @@ public class ContestsPage : MonoBehaviour
             CourseUI.Place((RectTransform)hideAll.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(222, 34), new Vector2(170, 64));
             HoverTip.Add(hideAll, "Pick nobody, then tick the runners you want to see");
         }
-        watch = CourseUI.Button("Watch", body, "", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), false), 24);
-        CourseUI.Place((RectTransform)watch.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 34), new Vector2(400, 64));
-        // Races open on the replay from 0 s, playing (2026-12-03, the user); Route choices in there goes leg by leg
-        if (!c.RouteChoice) HoverTip.Add(watch, "The picked runners' race from the start. Route choices (bottom right in there) shows everyone's whole route, one leg at a time.");
+        watch = CourseUI.Button("Watch", body, "", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), Look.Replay), 24);
+        CourseUI.Place((RectTransform)watch.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 34), new Vector2(c.ByPoints ? 400 : 240, 64));
+        if (!c.ByPoints)
+        {
+            // Each a page of its own, as after a race (2026-12-29, Anders)
+            HoverTip.Add(watch, "The picked runners on the map, the whole course or one leg at a time");
+            routes = CourseUI.Button("Routes", body, "Route choices", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), Look.Routes), 24);
+            CourseUI.Place((RectTransform)routes.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-292, 34), new Vector2(220, 64));
+            HoverTip.Add(routes, "The picked runners' ways on the map, the whole course or one leg at a time");
+            splits = CourseUI.Button("Splits", body, "Split times", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), Look.Splits), 24);
+            CourseUI.Place((RectTransform)splits.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-524, 34), new Vector2(220, 64));
+            HoverTip.Add(splits, "The picked runners' time to every control, and where they lost time");
+        }
         ShowWatch();
     }
 
@@ -1025,12 +1044,12 @@ public class ContestsPage : MonoBehaviour
         else if (mine != null)
         {
             int ahead = done.FindAll(r => r.place < mine.place).Count;
-            string gap = c.RouteChoice ? RouteChoiceGame.Points(first.score - mine.score) + " points" : RelayStats.Gap(mine.seconds - first.seconds);
+            string gap = c.ByPoints ? RouteChoiceGame.Points(first.score - mine.score) + " points" : RelayStats.Gap(mine.seconds - first.seconds);
             text += "  You: <b>" + CompetitionFlow.Ordinal(mine.place) + "</b>, " + gap + " behind the winner; " + ahead + (ahead == 1 ? " runner beat you." : " runners beat you.");
             ContestRow next = done.FindLast(r => r.place < mine.place);
             if (next != null && next.place > 1)
             {
-                string nextGap = c.RouteChoice ? RouteChoiceGame.Points(next.score - mine.score) + " points" : RelayStats.Gap(mine.seconds - next.seconds);
+                string nextGap = c.ByPoints ? RouteChoiceGame.Points(next.score - mine.score) + " points" : RelayStats.Gap(mine.seconds - next.seconds);
                 text += " Just ahead of you: " + next.name + " (" + nextGap + ").";
             }
         }
@@ -1038,9 +1057,16 @@ public class ContestsPage : MonoBehaviour
         return text;
     }
 
-    async void OpenReplays(ContestInfo c, ContestBoard board, List<ContestRow> picked, bool routesOnly)
+    enum Look { Replay, Routes, Splits }
+
+    async void OpenReplays(ContestInfo c, ContestBoard board, List<ContestRow> picked, Look look)
     {
         if (picked.Count == 0) return;
+        if (c.Guess)
+        {
+            OpenGuesses(c, picked, picked.Find(r => r.me) ?? picked[0]);
+            return;
+        }
         CourseData course = ContestRun.ReadCourse(board.course);
         if (course == null) course = ContestRun.ReadCourse(c.course);
         if (course == null)
@@ -1103,7 +1129,80 @@ public class ContestsPage : MonoBehaviour
         // Runners who did not finish before 2026-12-03 have nothing saved; that is no news worth a message
         int missing = picked.Count - runners.Count - dnfMissing;
         if (missing > 0) UIToast.Show(missing + " of the runners have no GPS route saved.");
-        ContestReplay.Open(course, c.RouteChoice, runners, null, routesOnly);
+        if (look == Look.Splits) ShowSplits(c, course, runners);
+        else ContestReplay.Open(course, c.RouteChoice, runners, null, look == Look.Routes);
+    }
+
+    // The split times of a contest, from the times the game saved with everyone's way round
+    static void ShowSplits(ContestInfo c, CourseData course, List<ContestReplay.Runner> runners)
+    {
+        int points = course.controls.Count + 2, without = 0;
+        var teams = new List<RelayTeamResult>();
+        foreach (ContestReplay.Runner r in runners)
+        {
+            if (r.dnf || r.controlTimes.Count < points - 1)
+            {
+                without++;
+                continue;
+            }
+            var clocks = new int[points];
+            var variants = new int[points];
+            variants[0] = -1;
+            for (int k = 1; k < points; k++)
+            {
+                clocks[k] = Mathf.RoundToInt(r.controlTimes[k - 1]);
+                variants[k] = -1;
+            }
+            // (the time on the leaderboard is the last one's: the way round can end a second before the clock)
+            int total = clocks[points - 1];
+            teams.Add(new RelayTeamResult { team = r.name, runner = r.name, isLocal = r.me, legTime = total, total = total, hasSplits = true, clocks = clocks, variants = variants });
+        }
+        if (teams.Count == 0)
+        {
+            UIToast.Show("No split times are saved for these runners.");
+            return;
+        }
+        if (without > 0) UIToast.Show(without + (without == 1 ? " runner has" : " runners have") + " no split times: did not finish, or ran with an older version of the game.");
+        RelayStats.Compute(teams, 0, points);
+        RelayStatsUI.Open(new KeptLeg { Course = course, about = ContestRun.SpanName(c) + "  ·  " + ContestRun.Title(c) + "  ·  " + CourseFilter.Facts(course), results = teams }, null, "Back to the leaderboard", 400);
+    }
+
+    // "Where did you start?": everybody's guesses on the maps, with one player's in the middle of it
+    bool guessesLoading;
+
+    async void OpenGuesses(ContestInfo c, List<ContestRow> rows, ContestRow shown)
+    {
+        if (guessesLoading) return;
+        guessesLoading = true;
+        var players = new List<GuessResultsView.Player>();
+        try
+        {
+            List<ContestRow> done = rows.FindAll(r => !r.dnf);
+            for (int i = 0; i < done.Count; i += ContestCloud.MaxReplays)
+            {
+                List<ContestRow> part = done.GetRange(i, Mathf.Min(ContestCloud.MaxReplays, done.Count - i));
+                Dictionary<string, string> got = await ContestCloud.ReplaysAsync(c.id, part.ConvertAll(r => r.playerId));
+                if (this == null) return;
+                foreach (ContestRow r in part)
+                {
+                    GuessRecord record = got.TryGetValue(r.playerId, out string json) ? GuessRecord.Read(json) : null;
+                    if (record != null) players.Add(new GuessResultsView.Player { name = r.name, place = r.place, me = r.me, record = record });
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            UIToast.Show(e.Message);
+            return;
+        }
+        finally { guessesLoading = false; }
+        GuessResultsView.Player marked = players.Find(p => p.name == shown.name && p.place == shown.place && p.me == shown.me);
+        if (marked == null)
+        {
+            UIToast.Show("No guesses are saved for " + (shown.me ? "you." : shown.name + "."));
+            return;
+        }
+        GuessResultsView.Open(ContestRun.Title(c), ContestRun.SpanName(c) + "  ·  " + players.Count + (players.Count == 1 ? " player" : " players"), players, marked);
     }
 
     // ---- Pop-ups ----

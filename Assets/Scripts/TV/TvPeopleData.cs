@@ -24,7 +24,7 @@ public static class TvPeopleData
         public byte[] bones;         // two a corner
         public byte[] weight;        // of the first
         public ushort[] tri;
-        public int[] morph; public float[] morphSize; public sbyte[][] morphMove;
+        public int[] morph; public float[] morphSize; public sbyte[][] morphMove; public short[][] holdMove;   // (the hands' own: finer)
         public int Corners => weight.Length;
     }
 
@@ -59,6 +59,7 @@ public static class TvPeopleData
 
     public static bool Ready { get; private set; }
     public static string[] Morphs = new string[0];
+    public static int FirstHold { get; private set; } = int.MaxValue;   // from here on the morphs are the hands': open, loose, map, torch, lantern, match
     static readonly Dictionary<string, int> sheetOf = new Dictionary<string, int>();
     static float[][] sheets = new float[0][];
     public static readonly Dictionary<string, Figure> Figures = new Dictionary<string, Figure>();
@@ -76,6 +77,8 @@ public static class TvPeopleData
         int figures = B();
         Morphs = new string[B()];
         for (int i = 0; i < Morphs.Length; i++) Morphs[i] = S();
+        FirstHold = MorphIndex("open");
+        if (FirstHold < 0) FirstHold = Morphs.Length;
         sheets = new float[B()][];
         for (int i = 0; i < sheets.Length; i++) { sheetOf[S()] = i; sheets[i] = new[] { F(), F(), F(), F() }; }
         for (int f = 0; f < figures; f++)
@@ -109,10 +112,16 @@ public static class TvPeopleData
                 p.tri = new ushort[t * 3];
                 for (int i = 0; i < t * 3; i++) p.tri[i] = (ushort)U2();
                 int m = B();
-                p.morph = new int[m]; p.morphSize = new float[m]; p.morphMove = new sbyte[m][];
+                p.morph = new int[m]; p.morphSize = new float[m]; p.morphMove = new sbyte[m][]; p.holdMove = new short[m][];
                 for (int i = 0; i < m; i++)
                 {
                     p.morph[i] = B(); p.morphSize[i] = F();
+                    if (p.morph[i] >= FirstHold)
+                    {
+                        p.holdMove[i] = new short[n * 3];
+                        Buffer.BlockCopy(d, at, p.holdMove[i], 0, n * 6); at += n * 6;
+                        continue;
+                    }
                     p.morphMove[i] = new sbyte[n * 3];
                     Buffer.BlockCopy(d, at, p.morphMove[i], 0, n * 3); at += n * 3;
                 }
@@ -192,6 +201,20 @@ public static class TvPeopleData
     static byte Srgb(float v) => (byte)(255f * Math.Max(0f, Math.Min(1f, 1.055f * (float)Math.Pow(Math.Max(v, 0f), 0.416666667f) - 0.055f)) + 0.5f);
 
     // A person's pieces as one mesh, `height` metres tall. levelOf: which level each piece is taken in.
+    // How many corners there are before a piece in a dressed skin; -1 if it is not worn
+    public static int Before(Figure fig, List<Worn> worn, string piece, Func<string, int> levelOf)
+    {
+        int n = 0;
+        foreach (Worn w in worn)
+        {
+            if (levelOf(w.piece) == 2 && w.piece == "eyes") continue;
+            if (!fig.levels[levelOf(w.piece)].TryGetValue(w.piece, out Piece p)) continue;
+            if (w.piece == piece) return n;
+            n += p.Corners;
+        }
+        return -1;
+    }
+
     public static Skin Dress(Figure fig, List<Worn> worn, float[] morphs, float height, Func<string, int> levelOf)
     {
         int nv = 0, nt = 0;
@@ -234,20 +257,30 @@ public static class TvPeopleData
                 {
                     float by = p.morph[m] < morphs.Length ? morphs[p.morph[m]] : 0f;
                     if (Math.Abs(by) < 0.01f) continue;
+                    if (p.holdMove[m] != null)
+                    {
+                        by *= p.morphSize[m] / 32767f;
+                        short[] to = p.holdMove[m];
+                        for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] += to[i] * by;
+                        Facing(p, s, v0);
+                        continue;
+                    }
                     by *= p.morphSize[m] / 127f;
                     sbyte[] move = p.morphMove[m];
                     for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] += move[i] * by;
-                    if (Morphs[p.morph[m]] == "open") Facing(p, s, v0);
                 }
             for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] *= height;
             if (w.puff != 0f) for (int i = 0; i < n * 3; i++) s.pos[v0 * 3 + i] += s.nrm[v0 * 3 + i] * w.puff;
             bool[] gone = w.under ? DrawIn(fig, p, s, v0, height, w.puff) : null;
             float ar = Lin(w.a.r) * 2.5f, ag = Lin(w.a.g) * 2.5f, ab = Lin(w.a.b) * 2.5f, br = Lin(w.b.r) * 2.5f, bg = Lin(w.b.g) * 2.5f, bb = Lin(w.b.b) * 2.5f;
+            bool glove = w.cloth && p.kind == 1;       // (no nails or skin on a glove)
+            Plain(out float plainU, out float plainV);
             for (int i = 0; i < n; i++)
             {
                 int v = v0 + i;
                 s.uv[v * 2] = rect[0] + (rect[2] - rect[0]) * (p.uv[i * 2] + w.cell * 0.1f);
                 s.uv[v * 2 + 1] = rect[1] + (rect[3] - rect[1]) * p.uv[i * 2 + 1];
+                if (glove) { s.uv[v * 2] = plainU; s.uv[v * 2 + 1] = plainV; }
                 s.tint[v] = tint;
                 TvColor own = near != null && near[i] > 0 ? w.a.Lerp(root, near[i] / 255f) : w.a;
                 s.col[v * 4] = own.r; s.col[v * 4 + 1] = own.g; s.col[v * 4 + 2] = own.b; s.col[v * 4 + 3] = kind;

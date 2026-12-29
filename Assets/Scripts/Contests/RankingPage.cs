@@ -7,7 +7,7 @@ using UnityEngine.UI;
 
 // The world ranking, opened from the main menu (2026-11-24, the user: "vem är den bästa spelaren i O-Manager").
 // The best players of the weekly and daily contests of the last 30 days: overall first (the average of the route
-// choice game, the race and the 3D run), then each game, and each game on forest or sprint maps. Place, points, the
+// choice game, the race, the 3D run and "Where did you start?"), then each game, and each game on forest or sprint maps. Place, points, the
 // gap to the one ahead and how many places a player moved since yesterday. Clicking a player shows a line chart of
 // their points and places day by day. The points are worked out by the Cloud Code script (Contests.js,
 // "World ranking"); the page only shows them.
@@ -19,8 +19,8 @@ public class RankingPage : MonoBehaviour
     static void ResetStatics() { open = null; }
 
     // "relay": the Monday Relay (2026-11-29, Anders), its own lists, not part of Overall
-    static readonly string[] Games = { "overall", "rc", "race", "run", "relay" };
-    static readonly string[] GameNames = { "Overall", "Route choice game", "Race", "Run it yourself (3D)", "Monday Relay" };
+    static readonly string[] Games = { "overall", "rc", "race", "run", "guess", "relay" };
+    static readonly string[] GameNames = { "Overall", "Route choice game", "Race", "Run it yourself (3D)", "Where did you start?", "Monday Relay" };
     static readonly string[] Maps = { "", "forest", "sprint" };
     static readonly string[] MapNames = { "All maps", "Forest", "Sprint" };
 
@@ -32,6 +32,7 @@ public class RankingPage : MonoBehaviour
     static readonly Color LineRc = CourseUI.Hex("3F7D54");
     static readonly Color LineRace = CourseUI.Hex("2E6DA4");
     static readonly Color LineRun = CourseUI.Hex("8E44AD");
+    static readonly Color LineGuess = CourseUI.Hex("C48A00");
 
     int game;      // index in Games
     int map;       // index in Maps (not for overall)
@@ -124,7 +125,7 @@ public class RankingPage : MonoBehaviour
 
         // The game tabs, and under them forest or sprint (not for overall)
         RectTransform gameRow = CourseUI.Rect("Games", page);
-        CourseUI.Place(gameRow, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -202), new Vector2(1180, 58));
+        CourseUI.Place(gameRow, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -202), new Vector2(1640, 58));
         CourseUI.Row(gameRow.gameObject, 14, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
         gameTabs = new Button[Games.Length];
         for (int i = 0; i < Games.Length; i++)
@@ -132,7 +133,7 @@ public class RankingPage : MonoBehaviour
             int index = i;
             gameTabs[i] = CourseUI.Button(Games[i], gameRow, GameNames[i], CourseUI.ButtonKind.Light, () => { game = index; Fill(); }, 23);
         }
-        HoverTip.Add(gameTabs[0], "The average of the route choice game, the race and the 3D run: the best all-round player");
+        HoverTip.Add(gameTabs[0], "The average of the route choice game, the race, the 3D run and Where did you start?: the best all-round player");
 
         mapRow = CourseUI.Rect("Maps", page);
         CourseUI.Place(mapRow, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -272), new Vector2(660, 50));
@@ -174,7 +175,6 @@ public class RankingPage : MonoBehaviour
         viewport.offsetMin = new Vector2(20, 80);
         viewport.offsetMax = new Vector2(-28, -88);
         CourseUI.Column(list.gameObject, 6, new RectOffset(0, 0, 0, 6));
-        listScroll.scrollSensitivity = 60f;
         FastScroll.Add(listScroll)?.OnLightCard();
 
         footer = CourseUI.Text("You", card.transform, "", 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.Center);
@@ -357,6 +357,8 @@ public class RankingPage : MonoBehaviour
     // Overall: the three games' points; a game list: the plain average of the contests
     static string SubText(RankRow r)
     {
+        if (r.parts != null && r.parts.Length >= 4)
+            return "Route " + Pts(r.parts[0]) + "  ·  Race " + Pts(r.parts[1]) + "  ·  3D " + Pts(r.parts[2]) + "  ·  Guess " + Pts(r.parts[3]);
         if (r.parts != null && r.parts.Length >= 3)
             return "Route choice " + Pts(r.parts[0]) + "   ·   Race " + Pts(r.parts[1]) + "   ·   3D " + Pts(r.parts[2]);
         return "Average " + Pts(r.avg) + " per contest";
@@ -393,13 +395,13 @@ public class RankingPage : MonoBehaviour
         string text =
             "<b>Points in a contest.</b> Every weekly and daily contest that is over gives each player who finished it points. " +
             "In the race and the 3D run: <b>100 × the winner's time / your time</b>, so the winner gets 100 and twice the winner's time gives 50. " +
-            "In the route choice game: <b>100 × your points / the winner's points</b>. So how close you were counts, not only your place. " +
+            "In the route choice game and Where did you start?: <b>100 × your points / the winner's points</b>. So how close you were counts, not only your place. " +
             "A contest counts when at least " + rules.minFinishers + " players finished it.\n\n" +
             "<b>Your points in a list</b> are your average over the last " + rules.days + " days, where a weekly contest counts " +
             (rules.weekly == 2 * rules.daily ? "twice" : rules.weekly + " times") + " as much as a daily one. " +
             "Until you have " + rules.full + " daily contests' worth (or " + (rules.full / Mathf.Max(1, rules.weekly)) + " weekly) the missing ones count as 0, " +
             "so one lucky win is not enough to top the list.\n\n" +
-            "<b>Overall</b> is the average of your route choice game, race and 3D points. A game you have not played counts as 0, so the best all-round player is at the top.\n\n" +
+            "<b>Overall</b> is the average of your route choice game, race, 3D and Where did you start? points. A game you have not played counts as 0, so the best all-round player is at the top.\n\n" +
             "<b>Monday Relay</b> has its own lists (forest and sprint): every Monday Relay with at least " + rules.minFinishers + " teams gives <b>100 × the winning team's time / your team's time</b>, and counts like a weekly contest. It is not part of Overall.\n\n" +
             "<b>Updated</b> once a day, when the daily contest is over (3 hours after midnight, Swedish time, when late runs are in). " +
             "<color=#3F7D54>+2</color> / <color=#C0392B>-1</color> is how many places a player moved since the update before.\n\n" +
@@ -506,7 +508,7 @@ public class RankingPage : MonoBehaviour
         playerDays = history.days ?? new List<RankDay>();
         RankWins w = history.wins ?? new RankWins();
         if (w.Total > 0)
-            playerWins.text = "Wins in " + ListName + ": " + WinsText(w.Wins(playerList)[0], w.Wins(playerList)[1], playerList.StartsWith("relay")) + "   <color=#5B7563>·   All: " + w.Total + "  ·  Route choice " + w.rc + "  ·  Race " + w.race + "  ·  3D " + w.run + "</color>";
+            playerWins.text = "Wins in " + ListName + ": " + WinsText(w.Wins(playerList)[0], w.Wins(playerList)[1], playerList.StartsWith("relay")) + "   <color=#5B7563>·   All: " + w.Total + "  ·  Route choice " + w.rc + "  ·  Race " + w.race + "  ·  3D " + w.run + "  ·  Guess " + w.guess + "</color>";
         chart.EmptyMessage = "No history yet: the chart gets a new point every day the player is in the ranking.";
         ShowChart();
     }
@@ -539,10 +541,11 @@ public class RankingPage : MonoBehaviour
             lines.Add(PointsLine(key == "overall" ? "Overall" : ListNameOf(key), CourseUI.Accent, key));
             if (key == "overall")
             {
-                // With the three games under it, so you see which one pulls the overall up or down
+                // With the games under it, so you see which one pulls the overall up or down
                 lines.Add(PointsLine("Route choice", LineRc, "rc"));
                 lines.Add(PointsLine("Race", LineRace, "race"));
                 lines.Add(PointsLine("3D", LineRun, "run"));
+                lines.Add(PointsLine("Where did you start?", LineGuess, "guess"));
             }
             chart.Set(labels, lines, false, float.NaN, float.NaN);
         }

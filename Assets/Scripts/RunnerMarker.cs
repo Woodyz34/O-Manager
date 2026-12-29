@@ -51,6 +51,37 @@ public class RunnerMarker : MonoBehaviour
     bool drawing;
     float sizeFactor = 1f;
 
+    // The runner's own object, as the leaderboard picks it (CameraController)
+    public Transform Runner
+    {
+        get
+        {
+            NetworkPlayer player = GetComponentInParent<NetworkPlayer>();
+            return player != null ? player.transform : transform;
+        }
+    }
+
+    // The runner whose circle is under a place on the screen (pixels), the nearest one if several are; null = none
+    public static RunnerMarker At(Camera cam, Vector2 screen)
+    {
+        if (cam == null) return null;
+        RunnerMarker best = null;
+        float nearest = float.MaxValue;
+        foreach (RunnerMarker m in Shown)
+        {
+            if (m == null || m.drawing || m.circle == null || !m.circle.enabled || m.circle.sprite == null) continue;
+            float size = m.marker != null ? m.marker.localScale.x : m.sizeFactor;
+            float radius = m.circle.sprite.bounds.extents.x * m.transform.lossyScale.x * size;
+            float pixels = cam.orthographic ? radius / (cam.orthographicSize * 2f) * cam.pixelHeight : 0f;
+            float reach = Mathf.Max(18f * cam.pixelHeight / 1080f, pixels * 1.3f);
+            float d = ((Vector2)cam.WorldToScreenPoint(m.circle.transform.position) - screen).magnitude;
+            if (d > reach || d >= nearest) continue;
+            nearest = d;
+            best = m;
+        }
+        return best;
+    }
+
     void Awake()
     {
         if (trail != null) baseTrailWidth = trail.widthMultiplier;
@@ -110,7 +141,8 @@ public class RunnerMarker : MonoBehaviour
         // Hidden while this runner's player draws, and also while you draw yourself: other players' runners standing
         // at the start were in the way of your line (not in relays, where team mates run while the next one draws)
         bool wasDrawing = drawing;
-        drawing = (drawer != null && drawer.timeToDraw) || LocalDrawing();
+        // (and in the lobby, where LobbyCrowd shows everyone)
+        drawing = (drawer != null && drawer.timeToDraw) || LocalDrawing() || ActiveScene.Name == "Lobby";
         UpdateTrail(wasDrawing && !drawing);
 
         Camera cam = Camera.main;

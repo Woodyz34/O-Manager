@@ -3,59 +3,41 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The screen between relay legs: how every team ran the leg, the split times with estimated mistakes, all the legs so
-// far, and a replay. The clock is stopped while it is open. The host closes it for everyone by starting the next leg
-// (or, after the last leg, by showing the results).
+// The split times: everybody's time to every control and where they lost time. A page of its own from the results page, with a way back
+// (2026-12-29, Anders). race: the race, a relay leg (KeptLeg) or a contest's runners.
 public class RelayStatsUI : MonoBehaviour
 {
-    enum Tab { Results, Splits, Legs, Routes }
-
     static readonly Color MistakeBack = new Color(0.86f, 0.22f, 0.18f, 0.18f);
     static readonly Color LocalBack = new Color(0.91f, 0.45f, 0.16f, 0.16f);
     static readonly Color HeaderBack = new Color(0.12f, 0.24f, 0.17f, 0.10f);
     const string Muted = "#5B7563";
     const string Red = "#C0392B";
-    const string Green = "#3F7D54";
 
     IRaceStats race;
     int leg;
-    bool final;
-    List<RelayTrack> tracks;
-    Tab tab = Tab.Results;
-
-    GameObject root;
-    TextMeshProUGUI title;
-    TextMeshProUGUI subtitle;
+    System.Action closed;
     RectTransform content;
-    ScrollRect scroll;
     TextMeshProUGUI footnote;
-    Button continueButton;
-    TextMeshProUGUI waitingText;
-    readonly Dictionary<Tab, Button> tabButtons = new Dictionary<Tab, Button>();
-    RelayReplayView replay;
-    RouteCompareView routes;
-    Button replayButton;
-    float nextRefresh;
-    string lastSignature = "";
 
-    public bool IsOpen => root != null && (root.activeSelf || replay != null || routes != null);
-
-    public static RelayStatsUI Create(IRaceStats race)
+    public static RelayStatsUI Open(IRaceStats race, System.Action closed, string backLabel = "Back to the results", int order = 130)
     {
-        RelayStatsUI ui = new GameObject("Relay statistics").AddComponent<RelayStatsUI>();
+        GameObject go = new GameObject("Split times", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        Canvas canvas = go.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = order;
+        ScreenSettings.Fit(go.GetComponent<CanvasScaler>());
+        RelayStatsUI ui = go.AddComponent<RelayStatsUI>();
         ui.race = race;
+        ui.leg = race.RunLeg;
+        ui.closed = closed;
+        ui.Build(backLabel);
+        ui.Fill();
         return ui;
     }
 
-    public void Open(int legIndex, bool isFinal, List<RelayTrack> recorded)
+    // "Waiting for the other runners to finish" and the old lobby button under the clock
+    public static void HideFinishTexts()
     {
-        leg = legIndex;
-        final = isFinal;
-        tracks = recorded;
-        tab = Tab.Results;
-        if (root == null) Build();
-        root.SetActive(true);
-        // "Waiting for the other runners to finish" and the host's lobby button belong to individual races
         Clock clock = NetworkPlayer.Local != null ? NetworkPlayer.Local.clock : null;
         if (clock != null)
         {
@@ -63,80 +45,33 @@ public class RelayStatsUI : MonoBehaviour
             if (clock.multiplayerEndScreen != null) clock.multiplayerEndScreen.SetActive(false);
             clock.HideFinishTexts = true;
         }
-        lastSignature = "";
-        Refresh();
     }
 
     public void Close()
     {
-        if (replay != null) replay.Close();
-        if (routes != null) routes.Close();
-        if (root != null) root.SetActive(false);
-    }
-
-    void OnDestroy()
-    {
-        if (root != null) Destroy(root);
-    }
-
-    void Update()
-    {
-        if (root == null || !root.activeSelf) return;
-        // The other teams' numbers can arrive a moment after the screen opens
-        if (Time.unscaledTime > nextRefresh)
-        {
-            nextRefresh = Time.unscaledTime + 0.5f;
-            Refresh();
-        }
-        MondayCountdown();
-    }
-
-    // The Monday relay (MondayRelay): no Continue button, the next leg (or the results) comes by itself
-    void MondayCountdown()
-    {
-        RelayRace relay = race as RelayRace;
-        float left = relay != null ? relay.MondayContinueIn : -1f;
-        if (left < 0f) return;
-        if (continueButton.gameObject.activeSelf) continueButton.gameObject.SetActive(false);
-        if (!waitingText.gameObject.activeSelf) waitingText.gameObject.SetActive(true);
-        waitingText.text = (final ? "The results come in " : "Leg " + (leg + 2) + " starts in ") + MondayRelay.SecondsText(left);
+        Destroy(gameObject);
+        System.Action then = closed;
+        closed = null;
+        then?.Invoke();
     }
 
     // ---- Layout ----
 
-    void Build()
+    void Build(string backLabel)
     {
-        GameObject canvas = GameObject.FindGameObjectWithTag("Canvas");
-        Transform parent = canvas != null ? canvas.transform : null;
+        Image page = CourseUI.Panel("Page", transform, new Color(0.11f, 0.16f, 0.13f), false);
+        CourseUI.Stretch(page.rectTransform);
+        string which = race.IsRelay && race.LegCount > 1 ? ", leg " + (leg + 1) + " of " + race.LegCount : "";
+        ResultsPage.Backdrop(page.transform, "Split times" + which, race.LegDescription(leg), out _, out _);
 
-        Image dim = CourseUI.Panel("Relay statistics", parent, new Color(0.06f, 0.12f, 0.08f, 0.55f), false);
-        root = dim.gameObject;
-        CourseUI.Stretch(dim.rectTransform);
-        root.transform.SetAsLastSibling();
+        Image card = CourseUI.CardPanel("Card", page.transform);
+        CourseUI.Stretch(card.rectTransform, 40f, 40f, 152f, 124f);
 
-        Image card = CourseUI.CardPanel("Card", dim.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1760, 980));
-
-        title = CourseUI.Text("Title", card.transform, "", 44, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40, -24), new Vector2(1100, 56));
-        subtitle = CourseUI.Text("Subtitle", card.transform, "", 22, CourseUI.InkMuted);
-        CourseUI.Place(subtitle.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(42, -82), new Vector2(1300, 32));
-
-        RectTransform tabs = CourseUI.Rect("Tabs", card.transform);
-        CourseUI.Place(tabs, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(40, -126), new Vector2(1680, 56));
-        CourseUI.Row(tabs.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = false;
-        AddTab(tabs, Tab.Results, "Leg results");
-        AddTab(tabs, Tab.Splits, "Split times");
-        AddTab(tabs, Tab.Legs, "All legs");
-        AddTab(tabs, Tab.Routes, "Route choices");
-        replayButton = CourseUI.Button("Replay", tabs, "Replay the leg", CourseUI.ButtonKind.Secondary, OpenReplay, 22);
-        CourseUI.Size(replayButton, 54, 230);
-
-        // A scroll view that scrolls both ways, for wide split tables
+        // Scrolls both ways, for many controls
         Image viewport = CourseUI.Panel("Table", card.transform, new Color(1f, 1f, 1f, 0.55f));
-        CourseUI.Place(viewport.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -196), new Vector2(1680, 620));
+        CourseUI.Stretch(viewport.rectTransform, 30f, 60f, 26f, 86f);
         viewport.gameObject.AddComponent<RectMask2D>();
-        scroll = viewport.gameObject.AddComponent<ScrollRect>();
+        ScrollRect scroll = viewport.gameObject.AddComponent<ScrollRect>();
         content = CourseUI.Rect("Rows", viewport.transform);
         content.anchorMin = new Vector2(0f, 1f);
         content.anchorMax = new Vector2(0f, 1f);
@@ -149,8 +84,9 @@ public class RelayStatsUI : MonoBehaviour
         rows.childControlHeight = true;
         rows.childForceExpandWidth = true;
         rows.childForceExpandHeight = false;
-        // The rows are at least as wide as the card; a wider table (many splits) scrolls sideways
-        content.gameObject.AddComponent<LayoutElement>().minWidth = viewport.rectTransform.sizeDelta.x;
+        // The rows are at least as wide as the card
+        Canvas.ForceUpdateCanvases();
+        content.gameObject.AddComponent<LayoutElement>().minWidth = viewport.rectTransform.rect.width;
         ContentSizeFitter fitter = content.gameObject.AddComponent<ContentSizeFitter>();
         fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
         fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
@@ -162,144 +98,35 @@ public class RelayStatsUI : MonoBehaviour
         FastScroll.Add(scroll)?.OnLightCard().Beside(40f);
 
         footnote = CourseUI.Text("Note", card.transform, "", 18, CourseUI.InkMuted);
-        CourseUI.Place(footnote.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(42, 92), new Vector2(1680, 50));
+        footnote.rectTransform.anchorMin = Vector2.zero;
+        footnote.rectTransform.anchorMax = new Vector2(1f, 0f);
+        footnote.rectTransform.offsetMin = new Vector2(34f, 20f);
+        footnote.rectTransform.offsetMax = new Vector2(-34f, 76f);
 
-        continueButton = CourseUI.Button("Continue", card.transform, "", CourseUI.ButtonKind.Primary, () => race.HostContinue(), 26);
-        CourseUI.Place((RectTransform)continueButton.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40, 24), new Vector2(380, 62));
-        waitingText = CourseUI.Text("Waiting", card.transform, "", 24, CourseUI.InkMuted, FontStyles.Italic, TextAlignmentOptions.Right);
-        CourseUI.Place(waitingText.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40, 34), new Vector2(900, 44));
+        Button back = CourseUI.Button("Back", page.transform, backLabel, CourseUI.ButtonKind.Primary, Close, 28);
+        CourseUI.Place((RectTransform)back.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40f, 32f), new Vector2(ResultsPage.Side, 72f));
     }
 
-    void AddTab(Transform parent, Tab which, string label)
+    void Fill()
     {
-        Button button = CourseUI.Button("Tab " + label, parent, label, CourseUI.ButtonKind.Light, () =>
-        {
-            tab = which;
-            lastSignature = "";
-            Refresh();
-        }, 22);
-        CourseUI.Size(button, 54, 220);
-        tabButtons[which] = button;
-    }
-
-    void OpenReplay() => OpenReplay(0);
-
-    // leg 0 = the whole course; else that leg alone, everyone starting it together (individual races)
-    void OpenReplay(int leg)
-    {
-        if (tracks == null || tracks.Count == 0) return;
-        root.SetActive(false);
-        replay = RelayReplayView.Open(tracks, () =>
-        {
-            replay = null;
-            if (root != null && !CompetitionFlow.ResultsShown) root.SetActive(true);
-        }, race.IsRelay ? null : race);
-        if (leg > 0) replay.ShowLeg(leg);
-    }
-
-    // Everyone's routes on one leg, on the map (individual competitions)
-    void OpenRoutes(int leg)
-    {
-        root.SetActive(false);
-        routes = RouteCompareView.Open(race, tracks, leg, () =>
-        {
-            routes = null;
-            if (root != null && !CompetitionFlow.ResultsShown) root.SetActive(true);
-        });
-    }
-
-    // ---- Content ----
-
-    void Refresh()
-    {
-        List<RelayTeamResult> teams = RelayStats.ForLeg(race, leg);
+        List<RelayTeamResult> teams = new List<RelayTeamResult>(race.Results(leg));
         teams.Sort((a, b) => a.place.CompareTo(b.place));
-
-        // Only rebuild the table when something changed, so scrolling isn't reset every half second
-        string signature = tab + "|" + teams.Count;
-        foreach (RelayTeamResult t in teams) signature += "|" + t.total + "/" + t.hasSplits;
-        bool host = CompetitionFlow.LocalIsHost();
-        signature += "|" + host;
-        if (signature == lastSignature) return;
-        lastSignature = signature;
-
-        title.text = !race.IsRelay ? "Competition finished" : final ? "Relay finished: leg " + (leg + 1) + " of " + race.LegCount : "After leg " + (leg + 1) + " of " + race.LegCount;
-        subtitle.text = race.LegDescription(leg) + (race.IsRelay ? ". The clock is stopped while you look." : ".");
-        if (tabButtons.TryGetValue(Tab.Legs, out Button legsTab)) legsTab.gameObject.SetActive(race.IsRelay);
-        if (tabButtons.TryGetValue(Tab.Routes, out Button routesTab)) routesTab.gameObject.SetActive(!race.IsRelay);
-        if (tabButtons.TryGetValue(Tab.Results, out Button resultsTab)) CourseUI.SetButtonText(resultsTab, race.IsRelay ? "Leg results" : "Results");
-        if (replayButton != null) CourseUI.SetButtonText(replayButton, race.IsRelay ? "Replay the leg" : "Replay");
-        foreach (var pair in tabButtons)
-        {
-            CourseUI.SetButtonColor(pair.Value, pair.Key == tab ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
-        }
-
-        continueButton.gameObject.SetActive(host);
-        CourseUI.SetButtonText(continueButton, final ? (ContestRun.Active != null ? CompetitionFlow.BackButtonText : "Show the results") : "Start leg " + (leg + 2));
-        waitingText.gameObject.SetActive(!host);
-        waitingText.text = final ? "Waiting for the host to show the results..." : "Waiting for the host to start leg " + (leg + 2) + "...";
-
-        foreach (Transform child in content) Destroy(child.gameObject);
-        lastTeamCount = teams.Count;
-        switch (tab)
-        {
-            case Tab.Results: BuildResults(teams); break;
-            case Tab.Splits: BuildSplits(teams); break;
-            case Tab.Legs: BuildLegs(teams); break;
-            case Tab.Routes: BuildRoutes(teams); break;
-        }
+        teamCount = teams.Count;
+        BuildSplits(teams);
         // Alone (2026-11-19, the user): no places and no mistake estimate, they would always say 1st and 0:00
-        footnote.text = tab == Tab.Legs
-            ? (Alone ? "Each leg: leg time, then the total time after the leg." : "Each leg: leg time (place on the leg), then the team's total time (place after the leg).")
-            : tab == Tab.Routes
-            ? "Show routes: everyone's route on the leg next to the computer's fastest. GPS replay: the leg played back with everyone starting it together."
-            : Alone ? ""
+        footnote.text = Alone ? ""
             : "Mistakes (est.): every split is compared with the fastest 25 % of the runners on it, adjusted to the runner's own pace on the other splits. A split that took more than 30 s and 25 % longer than that is marked red, and the time lost is shown.";
     }
 
     // Only one team or player: places and mistake estimates mean nothing
-    bool Alone => lastTeamCount <= 1;
-    int lastTeamCount = 2;
+    bool Alone => teamCount <= 1;
+    int teamCount = 2;
 
-    // Reached the finish with a control missed (2026-11-26, the user)
-    static string Dsq => "<color=" + Red + ">DSQ</color>";
-
-    void BuildResults(List<RelayTeamResult> teams)
+    // The runner under the player's name. In 3D everybody runs as themselves (the runner is called "You"): then only who is oneself
+    static string RunnerLine(RelayTeamResult t)
     {
-        if (Alone)
-        {
-            if (race.IsRelay) Row(48, true, Cell("Team", 300), Cell("Runner", 300), Cell("Leg time", 170), Cell("Total", 170));
-            else Row(48, true, Cell(race.IsRelay ? "Team" : "Player", 300), Cell("Runner", 300), Cell("Time", 170));
-            foreach (RelayTeamResult t in teams)
-            {
-                if (race.IsRelay) Row(52, false, t.isLocal, Cell(t.team, 300, FontStyles.Bold), Cell(t.runner, 300), Cell(RelayStats.Time(t.legTime), 170), Cell(RelayStats.Time(t.total), 170));
-                else Row(52, false, t.isLocal, Cell(t.team, 300, FontStyles.Bold), Cell(t.runner, 300), Cell(t.disqualified ? Dsq : RelayStats.Time(t.total), 170));
-            }
-            return;
-        }
-        if (race.IsRelay) Row(48, true, Cell("Pl.", 80), Cell("+/-", 90), Cell("Team", 300), Cell("Runner", 300), Cell("Leg time", 170), Cell("Leg pl.", 110), Cell("Total", 170), Cell("Mistakes (est.)", 230));
-        // One leg only: no place changes or leg columns, and the time is the race clock the places are made from
-        else Row(48, true, Cell("Pl.", 80), Cell("Player", 300), Cell("Runner", 300), Cell("Time", 170), Cell("Mistakes (est.)", 230));
-        foreach (RelayTeamResult t in teams)
-        {
-            string change = "";
-            if (leg > 0 && t.prevPlace > 0)
-            {
-                int gained = t.prevPlace - t.place;
-                change = gained > 0 ? "<color=" + Green + ">+" + gained + "</color>" : gained < 0 ? "<color=" + Red + ">" + gained + "</color>" : "<color=" + Muted + ">0</color>";
-            }
-            string mistakes = !t.hasSplits ? "<color=" + Muted + ">-</color>" : t.totalLoss > 0 ? "<color=" + Red + ">" + RelayStats.Time(t.totalLoss) + "</color>" : "0:00";
-            if (!race.IsRelay)
-            {
-                Row(52, false, t.isLocal,
-                    Cell(t.disqualified ? "-" : t.place.ToString(), 80, FontStyles.Bold), Cell(t.team, 300, FontStyles.Bold), Cell(t.runner, 300),
-                    Cell(t.disqualified ? Dsq : RelayStats.Time(t.total), 170), Cell(mistakes, 230));
-                continue;
-            }
-            Row(52, false, t.isLocal,
-                Cell(t.place.ToString(), 80, FontStyles.Bold), Cell(change, 90), Cell(t.team, 300, FontStyles.Bold), Cell(t.runner, 300),
-                Cell(RelayStats.Time(t.legTime), 170), Cell(t.legPlace.ToString(), 110), Cell(RelayStats.Time(t.total), 170), Cell(mistakes, 230));
-        }
+        string runner = t.runner == RunSession.RunnerName ? (t.isLocal ? "You" : "") : t.runner;
+        return string.IsNullOrEmpty(runner) || runner == t.team ? "" : "\n<size=80%><color=" + Muted + ">" + runner + "</color></size>";
     }
 
     void BuildSplits(List<RelayTeamResult> teams)
@@ -331,7 +158,7 @@ public class RelayStatsUI : MonoBehaviour
 
         foreach (RelayTeamResult t in teams)
         {
-            List<CellData> cells = new List<CellData> { Cell("<b>" + t.team + "</b>\n<size=80%><color=" + Muted + ">" + t.runner + "</color></size>", 260) };
+            List<CellData> cells = new List<CellData> { Cell("<b>" + t.team + "</b>" + RunnerLine(t), 260) };
             for (int c = 1; c < points; c++)
             {
                 if (!t.hasSplits)
@@ -354,86 +181,6 @@ public class RelayStatsUI : MonoBehaviour
         Row(40, false, Cell("<size=85%><color=" + Muted + ">" + (Alone ? "Each box: time from the control before, then time since the start." : race.IsRelay
             ? "Times between the controls every team runs. Each box: time from the common control before (place among the teams that ran the same branch, shown by its letter), then time since the changeover (race position there)."
             : "Each box: time from the control before (place on that split), then time since the start (place at the control).") + "</color></size>", 1500));
-    }
-
-    void BuildLegs(List<RelayTeamResult> teams)
-    {
-        List<CellData> header = new List<CellData> { Cell("Team", 280) };
-        for (int l = 0; l <= leg; l++) header.Add(Cell("Leg " + (l + 1), 210));
-        Row(48, true, header.ToArray());
-
-        // Places on every leg, from the shared leg times and totals
-        int[,] legPlace = new int[teams.Count, leg + 1];
-        int[,] totalPlace = new int[teams.Count, leg + 1];
-        for (int l = 0; l <= leg; l++)
-        {
-            for (int i = 0; i < teams.Count; i++)
-            {
-                int legTime = teams[i].player.relayLegTimes[l];
-                int total = teams[i].player.relayTotals[l];
-                int lp = 1, tp = 1;
-                for (int j = 0; j < teams.Count; j++)
-                {
-                    if (teams[j].player.relayLegTimes[l] < legTime) lp++;
-                    if (teams[j].player.relayTotals[l] < total) tp++;
-                }
-                legPlace[i, l] = lp;
-                totalPlace[i, l] = tp;
-            }
-        }
-        for (int i = 0; i < teams.Count; i++)
-        {
-            RelayTeamResult t = teams[i];
-            List<CellData> cells = new List<CellData> { Cell("<b>" + t.team + "</b>", 280) };
-            for (int l = 0; l <= leg; l++)
-            {
-                string runner = race.History.Runner(l, t.player, leg);
-                cells.Add(Cell(RelayStats.Time(t.player.relayLegTimes[l]) + (Alone ? "" : " (" + legPlace[i, l] + ")")
-                    + "\n<size=80%>" + RelayStats.Time(t.player.relayTotals[l]) + (Alone ? "" : " (" + totalPlace[i, l] + ")") + "</size>"
-                    + (runner != "" ? "\n<size=75%><color=" + Muted + ">" + runner + "</color></size>" : ""), 210));
-            }
-            Row(92, false, t.isLocal, cells.ToArray());
-        }
-    }
-
-    // One row per leg with every player's time on it; a click shows the routes on the map
-    void BuildRoutes(List<RelayTeamResult> teams)
-    {
-        int points = race.Course.Route(leg, null).CommonCount;
-        List<RelayTeamResult> players = new List<RelayTeamResult>(teams);
-        players.Sort((a, b) => b.isLocal.CompareTo(a.isLocal));
-        List<CellData> header = new List<CellData> { Cell("Leg", 230), Cell("", 190), Cell("", 170) };
-        foreach (RelayTeamResult t in players) header.Add(Cell(t.team + (t.isLocal ? " (you)" : ""), 190));
-        Row(48, true, header.ToArray());
-        for (int c = 1; c < points; c++)
-        {
-            string name = (c - 1 == 0 ? "Start" : (c - 1).ToString()) + " - " + (c == points - 1 ? "Finish" : c.ToString());
-            List<CellData> cells = new List<CellData> { Cell("<b>" + c + ".</b>  " + name, 230) };
-            int captured = c;
-            CellData open = Cell("<color=" + Green + "><b>Show routes ></b></color>", 190);
-            open.click = () => OpenRoutes(captured);
-            cells.Add(open);
-            // The GPS replay of this leg alone (2026-11-24, the user)
-            CellData gps = Cell("<color=" + Green + "><b>GPS replay ></b></color>", 170);
-            gps.click = () => OpenReplay(captured);
-            cells.Add(gps);
-            foreach (RelayTeamResult t in players)
-            {
-                if (!t.hasSplits)
-                {
-                    cells.Add(Cell("<color=" + Muted + ">-</color>", 190));
-                    continue;
-                }
-                string text = RelayStats.Time(t.split[c]) + (Alone ? "" : " (" + t.splitPlace[c] + ")");
-                CellData cell = Cell(t.splitPlace[c] == 1 && !Alone ? "<b>" + text + "</b>" : text, 190);
-                cells.Add(cell);
-            }
-            Row(52, false, cells.ToArray());
-        }
-        Row(40, false, Cell("<size=85%><color=" + Muted + ">" + (RouteAnalysis.On
-            ? "Everyone ran with the same runner and nobody made mistakes, so the times show which route choice was best."
-            : Alone ? "Time on each leg."
-            : "Time on each leg (place on the leg). The runners have different speed and technique, so the times are not only about the route.") + "</color></size>", 1500));
     }
 
     // ---- Table helpers ----
@@ -491,5 +238,176 @@ public class RelayStatsUI : MonoBehaviour
                 button.onClick.AddListener(cell.click);
             }
         }
+    }
+}
+
+// After every leg of a relay but the last, the common results page (2026-12-29, Anders): the legs so far with everybody's times and
+// places, who gained and who lost, and this leg's replay, route choices and split times. The clock is stopped while it is up. The host starts
+// the next leg for everyone; in the Monday relay it starts by itself. After the last leg: EndScreenUI.
+public class RelayLegPage : MonoBehaviour
+{
+    static RelayLegPage current;
+    public static bool IsOpen => current != null;
+
+    RelayRace race;
+    int leg;
+    string nextRunner;
+    ResultsPage page;
+    TextMeshProUGUI about;
+    System.Action closeLook;        // the replay, route choices or split times on top
+    float nextRefresh;
+    string shown = "", footer;
+    bool gone;
+
+    public static RelayLegPage Open(RelayRace race, int leg, string nextRunner)
+    {
+        RelayLegPage p = new GameObject("After the leg").AddComponent<RelayLegPage>();
+        current = p;
+        p.race = race;
+        p.leg = leg;
+        p.nextRunner = nextRunner;
+        p.Build();
+        return p;
+    }
+
+    void Build()
+    {
+        RelayStatsUI.HideFinishTexts();
+        page = ResultsPage.Create(null, "After leg " + (leg + 1) + " of " + race.LegCount, race.LegDescription(leg) + (race.Map != null ? "  ·  " + race.Map.displayName : ""));
+        about = CourseUI.Text("About", page.Middle, "", 23, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+        about.richText = true;
+        about.enableAutoSizing = true;
+        about.fontSizeMin = 15;
+        about.fontSizeMax = 23;
+        CourseUI.Stretch(about.rectTransform);
+        KeptLeg look = race.Kept(leg);
+        const string Label = "Back to the results";
+        if (look != null && look.HasTracks)
+        {
+            page.Choice("Replay", () =>
+            {
+                page.Shown = false;
+                RelayReplayView view = RelayReplayView.Open(look.Tracks, Back, look, Label);
+                closeLook = view.Close;
+            }, "Everybody running on the map, the whole leg or from control to control");
+            page.Choice("Route choices", () =>
+            {
+                page.Shown = false;
+                RouteCompareView view = RouteCompareView.Open(look, look.Tracks, 0, Back, Label);
+                closeLook = view.Close;
+            }, "Everybody's way on the map, the whole leg or from control to control");
+        }
+        if (look != null)
+            page.Choice("Split times", () =>
+            {
+                page.Shown = false;
+                RelayStatsUI view = RelayStatsUI.Open(look, Back, Label);
+                closeLook = view.Close;
+            }, "Everybody's time to every control, and where they lost time");
+        Fill(true);
+    }
+
+    void Back()
+    {
+        closeLook = null;
+        if (page != null) page.Shown = true;
+    }
+
+    // The next leg starts, or the results at the end come up
+    public void Close()
+    {
+        if (gone) return;
+        gone = true;
+        if (current == this) current = null;
+        if (closeLook != null) closeLook();
+        if (page != null) page.Remove();
+        if (this != null) Destroy(gameObject);
+    }
+
+    void OnDestroy()
+    {
+        if (current == this) current = null;
+        if (page != null) page.Remove();
+    }
+
+    void Update()
+    {
+        if (page == null || gone) return;
+        // The other teams' numbers can arrive a moment after the page opens
+        if (Time.unscaledTime > nextRefresh)
+        {
+            nextRefresh = Time.unscaledTime + 0.5f;
+            Fill(false);
+        }
+        // The host may leave, and somebody else be the host
+        float left = race.MondayContinueIn;
+        string next = "leg " + (leg + 2);
+        string now = left >= 0f ? "Leg " + (leg + 2) + " starts in " + MondayRelay.SecondsText(left) : CompetitionFlow.LocalIsHost() ? "host" : "Waiting for the host to start " + next + "...";
+        if (now == footer) return;
+        footer = now;
+        if (now == "host") page.Back("Start " + next, race.HostContinue);
+        else page.Back("", null, now);
+    }
+
+    void Fill(bool first)
+    {
+        List<RelayTeamResult> teams = new List<RelayTeamResult>(race.Results(leg));
+        teams.Sort((a, b) => a.place.CompareTo(b.place));
+        string signature = teams.Count.ToString();
+        foreach (RelayTeamResult t in teams) signature += "|" + t.total + "/" + t.hasSplits + t.team;
+        if (signature == shown) return;
+        shown = signature;
+
+        bool alone = teams.Count <= 1;
+        var heads = new List<ResultsPage.Column>();
+        if (leg > 0 && !alone) heads.Add(new ResultsPage.Column { head = "+/-", width = 80f, keeps = true, centred = true });
+        for (int l = 0; l <= leg; l++) heads.Add(new ResultsPage.Column { head = "Leg " + (l + 1), width = 170f });
+        if (!alone) heads.Add(new ResultsPage.Column { head = "Mistakes (est.)", under = leg > 0 ? "this leg" : null, width = 170f });
+        heads.Add(new ResultsPage.Column { head = "Total", width = 170f, keeps = true });
+
+        var before = new List<List<RelayTeamResult>>();
+        for (int l = 0; l < leg; l++) before.Add(race.Results(l));
+        int best = teams.Count > 0 ? teams[0].total : 0;
+        var rows = new List<ResultsPage.Row>();
+        for (int i = 0; i < teams.Count; i++)
+        {
+            RelayTeamResult t = teams[i];
+            var row = new ResultsPage.Row
+            {
+                place = t.place.ToString(), name = t.team, me = t.isLocal, under = t.isLocal ? "You" : null, color = t.player != null ? RouteEntry.ColorOf(t.player, i) : CourseUI.InkMuted
+            };
+            if (leg > 0 && !alone)
+            {
+                int gained = t.prevPlace > 0 ? t.prevPlace - t.place : 0;
+                row.cells.Add(new ResultsPage.Cell { text = gained > 0 ? "+" + gained : gained.ToString(), color = gained > 0 ? CourseUI.Forest : gained < 0 ? CourseUI.Danger : CourseUI.InkMuted });
+            }
+            for (int l = 0; l <= leg; l++) row.cells.Add(LegCell(l == leg ? t : before[l].Find(x => x.player == t.player), alone));
+            if (!alone) row.cells.Add(new ResultsPage.Cell { text = t.hasSplits ? RelayStats.Time(t.totalLoss) : "-", color = !t.hasSplits ? CourseUI.InkMuted : t.totalLoss > 0 ? CourseUI.Danger : CourseUI.Forest });
+            row.cells.Add(new ResultsPage.Cell { big = true, text = RelayStats.Time(t.total), under = t.total > best ? "+" + RelayStats.Time(t.total - best) : null });
+            rows.Add(row);
+        }
+        page.Table(heads, rows, first);
+
+        RelayTeamResult mine = teams.Find(t => t.isLocal);
+        page.Mine(mine == null ? "You are watching" : alone ? "Leg " + (leg + 1) + " is done" : mine.place == 1 ? "You are in the lead" : "You are " + CompetitionFlow.Ordinal(mine.place) + " of " + teams.Count, -1, null, false);
+        string text = "";
+        if (mine != null)
+        {
+            text = "Leg time  <b>" + RelayStats.Time(mine.legTime) + "</b>" + (alone ? "" : "  (" + CompetitionFlow.Ordinal(mine.legPlace) + ")");
+            RelayTeamResult ahead = teams.FindLast(t => t.total < mine.total), behind = teams.Find(t => t.total > mine.total);
+            if (ahead != null) text += "\n<b>" + RelayStats.Gap(mine.total - ahead.total) + "</b> behind <noparse>" + ahead.team + "</noparse>";
+            if (behind != null) text += "\n<b>" + RelayStats.Gap(behind.total - mine.total) + "</b> ahead of <noparse>" + behind.team + "</noparse>";
+            text += "\n\n";
+        }
+        text += "<color=#5B7563><b>Next</b>\n" + race.LegDescription(leg + 1) + (mine != null && !string.IsNullOrEmpty(nextRunner) ? "\nYour runner: " + nextRunner : "") + "\n\nThe clock is stopped while you look.</color>";
+        about.text = text;
+    }
+
+    // A team's time on a leg, its place there and who ran it
+    public static ResultsPage.Cell LegCell(RelayTeamResult t, bool alone)
+    {
+        if (t == null || t.legTime <= 0) return new ResultsPage.Cell { text = "-", color = CourseUI.InkMuted };
+        string under = alone ? t.runner : CompetitionFlow.Ordinal(t.legPlace) + (string.IsNullOrEmpty(t.runner) ? "" : "  ·  " + t.runner);
+        return new ResultsPage.Cell { text = RelayStats.Time(t.legTime), under = under, good = !alone && t.legPlace == 1 };
     }
 }

@@ -358,6 +358,7 @@ public static class Tunnels
         if (overhead > 0) Debug.Log($"Tunnels: {overhead} tag lines are the edges of a deck on pillars, open ground under it");
         // A ring of dashed arcs round an underpass hall: no tunnels of their own (TwoLevels.AddHall)
         if (map.IsSprint && sides.Count >= 2) FindHalls(map, sides, sideLines, halls, tags);
+        if (map.IsSprint) JoinPieces(sides);
         if (map.IsSprint && sides.Count >= 2) TaggedMouths(map, sides, tags, tunnels);
 
         // (on a multi-level map a long lone dashed line is the edge of a roof or deck overhead, not a tunnel)
@@ -674,6 +675,17 @@ public static class Tunnels
             if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
         }
         return inside;
+    }
+
+    // A side drawn in pieces that lie over each other or meet end to end is one line, as in the 3D town (TvTown.JoinPieces)
+    static void JoinPieces(List<(Vector2 from, Vector2 to)> sides)
+    {
+        var lines = new List<float[]>(sides.Count);
+        foreach (var s in sides) lines.Add(new[] { s.from.x, s.from.y, s.to.x, s.to.y });
+        TvTown.JoinPieces(lines);
+        if (lines.Count == sides.Count) return;
+        sides.Clear();
+        foreach (float[] c in lines) sides.Add((new Vector2(c[0], c[1]), new Vector2(c[2], c[3])));
     }
 
     // The two side lines of a tunnel (or a bridge) run side by side, a few metres apart
@@ -1382,7 +1394,7 @@ public static class Tunnels
     static bool IsStairs(string layer)
     {
         string lower = layer.ToLowerInvariant();
-        if (lower.Contains("kontur")) return false;   // "Konturlinje och trappa": every paved edge of the map
+        if (lower.Contains("kontur") || lower.Contains("kantlinje")) return false;   // "Konturlinje och trappa", "Trappsteg eller kantlinje": every paved edge of the map
         if (lower.Contains("trapp") || lower.Contains("stair") || lower.Contains("scalett") || lower.Contains("scalinat")) return true;
         return lower.StartsWith("532") && !lower.Contains("kontur") && !lower.Contains("edge") && !lower.Contains("outline");
     }

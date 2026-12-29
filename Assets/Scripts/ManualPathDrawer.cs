@@ -31,6 +31,7 @@ public class ManualPathDrawer : MonoBehaviour
 
     public void Awake()
     {
+        DrawSounds.Prepare();
         line = GetComponent<LineRenderer>();
         agent = GetComponent<AgentMovement>();
         SceneManager.sceneLoaded += OnSceneLoaded;
@@ -163,6 +164,7 @@ public class ManualPathDrawer : MonoBehaviour
                 }
                 if (isDrawing && Input.GetMouseButton(0))
                 {
+                    DrawSounds.Drawing();
                     // Sprint maps have 2 m cells, so points are kept at least once a cell there
                     if (smoothPath.Count == 0 ||
                         Vector3.Distance(smoothPath[smoothPath.Count - 1], worldPos) > Mathf.Min(minPointDistance, manager.cellSize))
@@ -176,6 +178,7 @@ public class ManualPathDrawer : MonoBehaviour
                         Debug.Log("har ritat färdigt");
                         // A tick at the control, so it is clear the stretch is drawn
                         if (line != null) DrawnMark.Show(targetControl.position, line.sharedMaterial, line.sortingOrder + 2, CircleRadiusWorld);
+                        DrawSounds.Done();
                         isDrawing = false;
                         timeToDraw = false;
                         OnPathFinished();
@@ -773,21 +776,56 @@ public class ManualPathDrawer : MonoBehaviour
         Vector3 from = pointIndex == 0 ? point : smoothPath[pointIndex - 1];
         if (pointIndex > 0 && !CheckFences(from, point, pointIndex)) return false;
         int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, point) / (manager.cellSize * 0.5f)));
+        Vector3 before = OnCourseBridge(from);
         for (int s = pointIndex == 0 ? 0 : 1; s <= steps; s++)
         {
-            Vector3 at = Vector3.Lerp(from, point, s / (float)steps);
-            Vector2Int g = WorldToGrid(at);
-            if (gridPath.Count > 0 && gridPath[gridPath.Count - 1] == g) continue;
-            // A diagonal step goes through a cell beside it too: otherwise the line could slip between two closed
-            // cells that only touch at a corner (a fence across the grid)
-            if (gridPath.Count > 0)
-            {
-                Vector2Int last = gridPath[gridPath.Count - 1];
-                if (last.x != g.x && last.y != g.y && !AddCell(Corner(last, g), pointIndex, at)) return false;
-            }
-            if (!AddCell(g, pointIndex, at)) return false;
+            Vector3 to = OnCourseBridge(Vector3.Lerp(from, point, s / (float)steps));
+            // (on or off a bridge it may be a little further than half a cell: every cell on the way there)
+            int parts = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(before, to) / (manager.cellSize * 0.5f) - 0.01f));
+            for (int part = 1; part <= parts; part++)
+                if (!AddAt(Vector3.Lerp(before, to, part / (float)parts), pointIndex)) return false;
+            before = to;
         }
         return true;
+    }
+
+    // A place on a bridge the course setter drew is on its middle line, where its open cells are: the line may be drawn
+    // anywhere between the bridge's two purple lines (2026-12-28; a line two metres off the middle was over the water, and
+    // was stopped after a few metres). Any other place is as it is drawn.
+    Vector3 OnCourseBridge(Vector3 at)
+    {
+        MapDefinition map = CourseLoader.LoadedMap;
+        if (map == null || ForbiddenAreas.CompetitionBridges.Count == 0) return at;
+        float best = ForbiddenAreaRenderer.BridgeHalfMeters(map.IsSprint) * MapDefinition.WorldUnitsPerMeter;
+        Vector3 found = at;
+        foreach (float[] b in ForbiddenAreas.CompetitionBridges)
+            for (int i = 0; i + 3 < b.Length; i += 2)
+            {
+                Vector2 a = map.ToWorld(new CoursePoint(b[i], b[i + 1])), ab = (Vector2)map.ToWorld(new CoursePoint(b[i + 2], b[i + 3])) - a;
+                float t = Vector2.Dot((Vector2)at - a, ab) / Mathf.Max(1e-9f, ab.sqrMagnitude);
+                if ((t < 0f && i == 0) || (t > 1f && i + 4 >= b.Length)) continue;      // beyond its ends
+                Vector2 q = a + ab * Mathf.Clamp01(t);
+                float d = Vector2.Distance(at, q);
+                if (d > best) continue;
+                best = d;
+                found = new Vector3(q.x, q.y, at.z);
+            }
+        return found;
+    }
+
+    // The cells the line goes through to a place at most half a cell on. False when the line was stopped.
+    bool AddAt(Vector3 at, int pointIndex)
+    {
+        Vector2Int g = WorldToGrid(at);
+        if (gridPath.Count > 0 && gridPath[gridPath.Count - 1] == g) return true;
+        // A diagonal step goes through a cell beside it too: otherwise the line could slip between two closed
+        // cells that only touch at a corner (a fence across the grid)
+        if (gridPath.Count > 0)
+        {
+            Vector2Int last = gridPath[gridPath.Count - 1];
+            if (last.x != g.x && last.y != g.y && !AddCell(Corner(last, g), pointIndex, at)) return false;
+        }
+        return AddCell(g, pointIndex, at);
     }
 
     // The cell a diagonal step of the line goes through beside it: the one a runner could step through on the levels
@@ -987,7 +1025,7 @@ public class ManualPathDrawer : MonoBehaviour
     // in others. Checked against the fence lines themselves, not the cells:
     //  - a slip over the fence while drawing along it is fine: the line must get more than FenceFarMeters from the
     //    fence, or run more than FenceAlongMeters on the wrong side, before it is stopped;
-    //  - gates, crossing points, tunnels, bridges, paths through the fence and the ends of a fence are not checked
+    //  - gates, crossing points, tunnels, bridges (the course's own too), paths through and the ends of a fence are not checked
     //    (FenceLines.NearOpening), nor the fence right at the control the line starts from or goes to;
     //  - walls, cliffs, gardens, paved ground and sprint maps are not touched: the grid checks them as before.
     const float FenceFarMeters = 10f;
@@ -1046,7 +1084,7 @@ public class ManualPathDrawer : MonoBehaviour
         float lastT = 0f;
         foreach (FenceLines.Hit hit in fenceHits)
         {
-            if (fences.NearOpening(hit.at) || NearControl(map, fences, hit.at)) continue;
+            if (fences.NearOpening(hit.at) || fences.OnBridge(ForbiddenAreas.CompetitionBridges, hit.at, FenceLines.BridgeReach) || NearControl(map, fences, hit.at)) continue;
             Vector2[] f = fences.lines[hit.line];
             if (fenceLine < 0)
             {

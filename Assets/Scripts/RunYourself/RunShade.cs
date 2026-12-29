@@ -18,10 +18,17 @@ public class RunShade
 {
     // How far the runner gets from the middle of a map before the next one is begun, and how far ahead of the runner
     // the middle is put at most; the map reaches Spare metres further than the shadows are seen
-    const float Move = 5.5f, AheadMost = 9f, Spare = 11f;
-    const float Deep = 170f;                // metres towards the sun and away from it that the map holds
+    readonly float Move = 5.5f, AheadMost = 9f, Spare = 11f;
+    readonly float Deep = 170f;             // metres towards the sun and away from it that the map holds
     const float Push = 0.05f, In = 0.035f;  // see TvShade: along the light, and in along the normal
-    const int Frames = 24;                  // a map is drawn over about this many frames
+    readonly int Frames = 24;               // a map is drawn over about this many frames
+    // Ultra's second map (2026-12-28, Anders: shadows worked out further off): coarser, and out to some hundreds of metres
+    readonly bool far;
+    // The sun's disc as metres of blur for each metre between a thing and its shadow, a little more than the real sun's; 0:
+    // the same edge everywhere
+    const float SunDisc = 0.0075f;
+    bool canSoften;                         // the try-out has shown that the map can be read as metres here
+    bool soft;
     const int LeastAFrame = 20000;          // triangles
 
     class Item
@@ -55,10 +62,21 @@ public class RunShade
 
     static readonly int MapId = Shader.PropertyToID("_TvShadeMap"), FromId = Shader.PropertyToID("_TvShadeFrom"), LookId = Shader.PropertyToID("_TvShadeLook"),
         OnId = Shader.PropertyToID("_TvShadeOn"), ClipId = Shader.PropertyToID("_TvShadeClip"), SunId = Shader.PropertyToID("_TvShadeSun"),
+        FarMapId = Shader.PropertyToID("_TvShadeFarMap"), FarFromId = Shader.PropertyToID("_TvShadeFarFrom"), FarLookId = Shader.PropertyToID("_TvShadeFarLook"),
+        SoftId = Shader.PropertyToID("_TvShadeSoft"), FarSoftId = Shader.PropertyToID("_TvShadeFarSoft"),
         InId = Shader.PropertyToID("_TvShadeIn"), KindId = Shader.PropertyToID("_Kind"), AskId = Shader.PropertyToID("_TvShadeAsk");
 
-    RunShade(Shader shader, Material atlasSource, Material townSource, Vector3 sunWay)
+    RunShade(Shader shader, Material atlasSource, Material townSource, Vector3 sunWay, bool far)
     {
+        this.far = far;
+        if (far)
+        {
+            Move = 22f;
+            AheadMost = 20f;
+            Spare = 25f;
+            Deep = 350f;
+            Frames = 70;
+        }
         plain = new Material(shader) { name = "Shade plain", enableInstancing = true };
         atlas = new Material(shader) { name = "Shade atlas", enableInstancing = true };
         atlasOne = new Material(shader) { name = "Shade atlas one" };
@@ -86,9 +104,17 @@ public class RunShade
         RunShade shade = null;
         try
         {
-            shade = new RunShade(shader, atlas, town, sun.transform.forward);
-            string wrong = shade.Works();
-            if (wrong == null) return shade;
+            shade = new RunShade(shader, atlas, town, sun.transform.forward, false);
+            string wrong = shade.Works(false);
+            if (wrong == null)
+            {
+                // (reading the map as metres is asked for on Ultra only; the graphics cards' OpenGL leaves it undefined)
+                bool gl = SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLCore || SystemInfo.graphicsDeviceType == GraphicsDeviceType.OpenGLES3;
+                string wrongSoft = gl ? "OpenGL" : shade.Works(true);
+                shade.canSoften = wrongSoft == null;
+                if (wrongSoft != null) Debug.Log("RunShade: no soft edges on this computer (" + wrongSoft + ")");
+                return shade;
+            }
             Debug.LogWarning("RunShade: the standing shadows did not pass their test (" + wrong + "); Unity's own shadows are used");
         }
         catch (Exception e)
@@ -99,9 +125,18 @@ public class RunShade
         return null;
     }
 
-    // reach: how far off shadows are seen; dots: the map's width
-    public void SetUp(float reach, int dots)
+    // The far map beside this one (which has passed its test)
+    public RunShade Further(Material atlas, Material town) => new RunShade(plain.shader, atlas, town, sun, true);
+
+    // reach: how far off shadows are seen; dots: the map's width; soften: edges softer the further off what throws them is
+    public void SetUp(float reach, int dots, bool soften = false)
     {
+        soften &= canSoften;
+        if (soften != soft)
+        {
+            soft = soften;
+            Reach = -1f;
+        }
         dots = Mathf.Min(dots, SystemInfo.maxTextureSize);
         if (reach == Reach && dots == size && front != null) return;
         DropMaps();
@@ -158,7 +193,7 @@ public class RunShade
         return what != mark && Time.unscaledTime - lastStart > 0.7f;
     }
 
-    static bool Near(Vector3 a, Vector3 b) => Square(a.x - b.x) + Square(a.z - b.z) < Move * Move;
+    bool Near(Vector3 a, Vector3 b) => Square(a.x - b.x) + Square(a.z - b.z) < Move * Move;
     static float Square(float v) => v * v;
 
     Vector3 lastAt;
@@ -243,7 +278,7 @@ public class RunShade
         cmd.SetGlobalMatrix(ClipId, nextClip);
         cmd.SetGlobalVector(SunId, new Vector4(sun.x, sun.y, sun.z, Push));
         cmd.SetGlobalFloat(InId, In);
-        long budget = all || !has ? long.MaxValue : Math.Max(LeastAFrame, total / Frames);
+        long budget = all || (!has && !Calm) ? long.MaxValue : Math.Max(LeastAFrame, total / Frames);
         while (next < queue.Count && budget > 0)
         {
             Item i = queue[next++];
@@ -268,6 +303,18 @@ public class RunShade
 
     void Use(RenderTexture map, Matrix4x4 from, int dots)
     {
+        // (how deep the map is in metres: below 0 where 1 is towards the sun)
+        float deep = SystemInfo.usesReversedZBuffer ? -2f * Deep : 2f * Deep;
+        if (far)
+        {
+            Shader.SetGlobalTexture(FarMapId, map);
+            Shader.SetGlobalMatrix(FarFromId, from);
+            Shader.SetGlobalVector(FarSoftId, new Vector4(0f, 1f / (2f * half), deep, dots));
+            if (Calm) ShowTo(shown);
+            else Shader.SetGlobalVector(FarLookId, new Vector4(1f / dots, 5f / Mathf.Max(1f, Reach), Reach, 1f));
+            return;
+        }
+        Shader.SetGlobalVector(SoftId, new Vector4(soft ? SunDisc : 0f, 1f / (2f * half), deep, dots));
         Shader.SetGlobalTexture(MapId, map);
         Shader.SetGlobalMatrix(FromId, from);
         // (the shadows end where the map surely reaches, and thin out over the last sixth; 0.1: how light a shadow is, as the
@@ -278,14 +325,28 @@ public class RunShade
 
     public bool Has => has;
 
+    // The far map of a zoomed in view (RunWorld.ZoomShade): nothing hangs on its first drawing, so that is spread out too; and how
+    // far out its shadows are shown now (0: not at all)
+    public bool Calm;
+    float shown;
+
+    public void ShowTo(float reach)
+    {
+        shown = reach;
+        if (has) Shader.SetGlobalVector(FarLookId, reach > 0f ? new Vector4(1f / size, 5f / Mathf.Max(1f, reach), reach, 1f) : Vector4.zero);
+    }
+
     // ---- The try-out ----
 
     // null: all as it should be. A square of 8 x 8 m, up and to the right of the middle, is drawn into a map of 64 dots 32 m
     // across; under it is shade, over it and beside it on every side is sun.
-    string Works()
+    // softly: with the look-ups that soften the edges
+    string Works(bool softly)
     {
-        float keptReach = Reach;
+        float keptReach = Reach, keptHalf = half;
         Reach = 1000f;
+        half = 16f;
+        soft = softly;
         RenderTexture map = null, answer = null;
         Texture2D read = null;
         Mesh square = null;
@@ -336,7 +397,10 @@ public class RunShade
         {
             RenderTexture.active = before;
             Shader.SetGlobalFloat(OnId, 0f);
+            Shader.SetGlobalVector(SoftId, Vector4.zero);
             Reach = keptReach;
+            half = keptHalf;
+            soft = false;
             if (map != null) { map.Release(); UnityEngine.Object.Destroy(map); }
             if (answer != null) { answer.Release(); UnityEngine.Object.Destroy(answer); }
             if (read != null) UnityEngine.Object.Destroy(read);
@@ -349,7 +413,12 @@ public class RunShade
 
     void DropMaps()
     {
-        Shader.SetGlobalFloat(OnId, 0f);
+        if (far) Shader.SetGlobalVector(FarLookId, Vector4.zero);
+        else
+        {
+            Shader.SetGlobalFloat(OnId, 0f);
+            Shader.SetGlobalVector(SoftId, Vector4.zero);
+        }
         has = making = false;
         queue.Clear();
         foreach (RenderTexture map in new[] { front, back })

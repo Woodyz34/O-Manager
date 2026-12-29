@@ -65,7 +65,9 @@ public static class ForbiddenAreas
         }
         if (openGaps) closed -= OpenGaps(speed, map, shapes, changed);
         if (purpleCells != null) foreach (var c in changed) purpleCells.Add(c.Key);
-        OpenBridges(speed, map, areas, purpleCells);
+        var purple = new HashSet<int>();
+        foreach (var c in changed) purple.Add(c.Key);
+        LastBridges = OpenBridges(speed, map, areas, purpleCells, purple);
         return closed;
     }
 
@@ -74,33 +76,123 @@ public static class ForbiddenAreas
     // corner to corner), is opened at the speed of a footbridge, whatever closed it: a lake, a stream's banks, a fence.
     public const float BridgeSpeed = 1.2f;
 
-    public static void OpenBridges(float[,] speed, MapDefinition map, List<ForbiddenArea> areas, HashSet<int> purpleCells = null)
+    // The bridges of the last Block, and of the competition's course (map metres)
+    static List<float[]> LastBridges = new List<float[]>();
+    public static List<float[]> CompetitionBridges = new List<float[]>();
+
+    // The bridges as lines in the map's metres (e0, n0, e1, n1, ...), for the 3D world (TvCourseBridges)
+    public static List<float[]> BridgeLines(List<ForbiddenArea> areas)
     {
-        if (speed == null || map == null || areas == null) return;
-        int rows = speed.GetLength(0), cols = speed.GetLength(1);
-        float cell = map.CellSize;
+        var lines = new List<float[]>();
+        if (areas == null) return lines;
         foreach (ForbiddenArea area in areas)
         {
             if (area == null || !area.bridge || !area.IsValid) continue;
-            for (int k = 0; k + 1 < area.corners.Count; k++)
+            var xy = new float[area.corners.Count * 2];
+            for (int k = 0; k < area.corners.Count; k++)
             {
-                Vector3 wa = map.ToWorld(area.corners[k]), wb = map.ToWorld(area.corners[k + 1]);
-                Vector2 a = new Vector2(wa.x / cell + cols / 2f, wa.y / cell + rows / 2f);
-                Vector2 b = new Vector2(wb.x / cell + cols / 2f, wb.y / cell + rows / 2f);
-                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) * 4f));
+                xy[2 * k] = (float)area.corners[k].e;
+                xy[2 * k + 1] = (float)area.corners[k].n;
+            }
+            lines.Add(xy);
+        }
+        return lines;
+    }
+
+    // purple: the cells the course's own areas and lines closed. Returns the bridges as lines in the map's metres, out to the
+    // shore where an end was left in the water.
+    public static List<float[]> OpenBridges(float[,] speed, MapDefinition map, List<ForbiddenArea> areas, HashSet<int> purpleCells, HashSet<int> purple)
+    {
+        var lines = new List<float[]>();
+        if (speed == null || map == null) return lines;
+        int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        CloseCourse(rows, cols);
+        if (areas == null) return lines;
+        float cell = map.CellSize;
+        GridSteps steps = GridSteps.For(rows, cols);
+        var pieces = new List<Vector4>();
+        // First where they all go, on the grid as the map and the purple areas have it; then they are opened
+        var ways = new List<List<Vector2>>();
+        foreach (ForbiddenArea area in areas)
+        {
+            if (area == null || !area.bridge || !area.IsValid) continue;
+            var way = new List<Vector2>();
+            foreach (CoursePoint corner in area.corners)
+            {
+                Vector3 w = map.ToWorld(corner);
+                way.Add(new Vector2(w.x / cell + cols / 2f, w.y / cell + rows / 2f));
+            }
+            float reach = (map.IsSprint ? 6f : 20f) / Mathf.Max(0.5f, map.gridSize);
+            Ashore(way, way.Count - 1, way.Count - 2, reach, speed, purple);
+            Ashore(way, 0, 1, reach, speed, purple);
+            ways.Add(way);
+        }
+        foreach (List<Vector2> way in ways)
+        {
+            var xy = new float[way.Count * 2];
+            for (int k = 0; k < way.Count; k++)
+            {
+                CoursePoint p = map.FromWorld(new Vector3((way[k].x - cols / 2f) * cell, (way[k].y - rows / 2f) * cell, 0f));
+                xy[2 * k] = (float)p.e;
+                xy[2 * k + 1] = (float)p.n;
+            }
+            lines.Add(xy);
+            for (int k = 0; k + 1 < way.Count; k++)
+            {
+                Vector2 a = way[k], b = way[k + 1];
+                pieces.Add(new Vector4(a.x, a.y, b.x, b.y));
+                int count = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b) * 4f));
                 int lastI = int.MinValue, lastJ = int.MinValue;
-                for (int s = 0; s <= steps; s++)
+                for (int s = 0; s <= count; s++)
                 {
-                    Vector2 p = Vector2.Lerp(a, b, s / (float)steps);
+                    Vector2 p = Vector2.Lerp(a, b, s / (float)count);
                     int j = Mathf.FloorToInt(p.x), i = Mathf.FloorToInt(p.y);
                     if (i == lastI && j == lastJ) continue;
                     OpenCell(speed, i, j, rows, cols, purpleCells);
-                    // A diagonal step: open one of the two cells beside it too
-                    if (lastI != int.MinValue && i != lastI && j != lastJ) OpenCell(speed, lastI, j, rows, cols, purpleCells);
+                    if (lastI != int.MinValue)
+                    {
+                        // A diagonal step: open one of the two cells beside it too
+                        if (i != lastI && j != lastJ)
+                        {
+                            OpenCell(speed, lastI, j, rows, cols, purpleCells);
+                            steps?.OpenForCourse(lastJ, lastI, j, lastI);
+                            steps?.OpenForCourse(j, lastI, j, i);
+                        }
+                        // The walls drawn as lines between them (GridSteps)
+                        steps?.OpenForCourse(lastJ, lastI, j, i);
+                    }
                     lastI = i;
                     lastJ = j;
                 }
             }
+        }
+        WallLines.For(rows, cols)?.SetBridges(pieces);
+        return lines;
+    }
+
+    // What an earlier course opened in the map's walls is closed again
+    static void CloseCourse(int rows, int cols)
+    {
+        GridSteps.For(rows, cols)?.CloseCourse();
+        WallLines.For(rows, cols)?.SetBridges(new List<Vector4>());
+    }
+
+    // An end of a bridge left out in the water (or on other closed ground) is led straight on to the nearest open ground,
+    // at most reach cells, but never through one of the course's own purple areas or lines
+    static void Ashore(List<Vector2> way, int end, int before, float reach, float[,] speed, HashSet<int> purple)
+    {
+        int rows = speed.GetLength(0), cols = speed.GetLength(1);
+        Vector2 along = way[end] - way[before];
+        if (along.sqrMagnitude < 1e-6f) return;
+        along /= along.magnitude;
+        for (float s = 0f; s <= reach; s += 0.2f)
+        {
+            Vector2 p = way[end] + along * s;
+            int j = Mathf.FloorToInt(p.x), i = Mathf.FloorToInt(p.y);
+            if (i < 0 || j < 0 || i >= rows || j >= cols || (purple != null && purple.Contains(i * cols + j))) return;
+            if (speed[i, j] <= 0.01f) continue;
+            if (s > 0f) way[end] = p + along * 0.2f;
+            return;
         }
     }
 
@@ -244,7 +336,11 @@ public static class ForbiddenAreas
     // A copy of the grid with the course's out-of-bounds areas closed, or the grid itself when the course has none
     public static MapGrid WithAreas(MapDefinition map, MapGrid grid, CourseData course)
     {
-        if (grid == null || !Any(course)) return grid;
+        if (grid == null || !Any(course))
+        {
+            if (grid != null) CloseCourse(grid.Rows, grid.Cols);
+            return grid;
+        }
         MapGrid copy = new MapGrid { speed = (float[,])grid.speed.Clone(), slopes = grid.slopes };
         Block(copy.speed, map, course.forbidden, null, GapsMeant(course));
         return copy;
@@ -260,13 +356,19 @@ public static class ForbiddenAreas
         CourseData course = CourseLoader.Loaded;
         MapDefinition map = CourseLoader.LoadedMap;
         // Never the last race's cells on a course without any (2026-11-20)
-        if (manager != null && manager.speedGrid2D != null) CompetitionCells.Clear();
+        if (manager != null && manager.speedGrid2D != null)
+        {
+            CompetitionCells.Clear();
+            CompetitionBridges = new List<float[]>();
+            CloseCourse(manager.speedGrid2D.GetLength(0), manager.speedGrid2D.GetLength(1));
+        }
         if (manager == null || manager.speedGrid2D == null || map == null || !Any(course)) return;
         string gridName = manager.jsonFileName ?? "";
         if (gridName.EndsWith(".json")) gridName = gridName.Substring(0, gridName.Length - 5);
         if (gridName != map.gridName) return;   // a scene that runs another map
         CompetitionCells.Clear();
         int closed = Block(manager.speedGrid2D, map, course.forbidden, CompetitionCells, GapsMeant(course));
+        CompetitionBridges = LastBridges;
         Debug.Log("ForbiddenAreas: closed " + closed + " grid cells for " + course.forbidden.Count + " out-of-bounds areas and uncrossable boundaries");
     }
 

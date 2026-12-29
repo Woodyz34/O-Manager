@@ -28,6 +28,7 @@ public class SceneLoader : MonoBehaviour
         loading = false;
         leaving = false;
         hurrying = false;
+        covering = false;
         SceneManager.sceneLoaded -= RememberPage;
         SceneManager.sceneLoaded += RememberPage;
     }
@@ -38,6 +39,42 @@ public class SceneLoader : MonoBehaviour
     static void RememberPage(Scene scene, LoadSceneMode mode)
     {
         if (cachedPage == null) Page();
+        if (mode == LoadSceneMode.Single && (cachedPage != null) && scene.name == RaceScene) Runner().StartCoroutine(runner.CoverUntilCamera());
+    }
+
+    // The race's scene has no camera of its own: it comes with the player, a moment later. Until then nothing wiped the
+    // screen, so the race's back arrow and leaderboard were drawn on top of what was left of the loading page
+    // (2026-12-29, Anders' picture: "No cameras rendering"). So the page stays up until a camera shows the race.
+    const string RaceScene = "Competition";
+    const float LongestCover = 20f;
+    static bool covering;
+
+    IEnumerator CoverUntilCamera()
+    {
+        covering = true;
+        ShowBusy("Getting things ready");
+        LoadingScreenUI ui = cachedPage.GetComponent<LoadingScreenUI>();
+        if (ui != null && ui.slider != null) ui.slider.value = ui.slider.maxValue;
+        float until = Time.unscaledTime + LongestCover;
+        int seen = 0;
+        while (seen < 3 && Time.unscaledTime < until && ActiveScene.Name == RaceScene)
+        {
+            yield return null;
+            seen = CameraOnScreen() ? seen + 1 : 0;
+        }
+        covering = false;
+        if (!SceneLoading()) HideBusy();
+    }
+
+    static bool SceneLoading() => loading || Spawner.SceneLoading;
+
+    static bool CameraOnScreen()
+    {
+        foreach (Camera c in Camera.allCameras)
+        {
+            if (c.targetTexture == null) return true;
+        }
+        return false;
     }
 
     public static void Load(string scene, string message)
@@ -208,12 +245,25 @@ public class SceneLoader : MonoBehaviour
     }
 
     // The loading page is up (this one, or the network's own while Fusion changes scene)
-    public static bool Showing => (cachedPage != null && cachedPage.activeSelf) || loading || Spawner.SceneLoading;
+    public static bool Showing => (cachedPage != null && cachedPage.activeSelf) || loading || Spawner.SceneLoading || WorldLoading.Showing;
 
     public static void HideBusy()
     {
-        if (loading || cachedPage == null) return;
+        if (loading || covering || cachedPage == null) return;
         cachedPage.SetActive(false);
+    }
+
+    // A loading page of one's own, with its place among the windows. Null when none has been seen yet
+    public static LoadingScreenUI CopyPage(int order)
+    {
+        GameObject page = Page();
+        if (page == null || page.GetComponent<LoadingScreenUI>() == null) return null;
+        LoadingScreenUI copy = Instantiate(page).GetComponent<LoadingScreenUI>();
+        copy.gameObject.name = "Loading page (3D)";
+        copy.order = order;
+        Canvas canvas = copy.GetComponent<Canvas>();
+        if (canvas != null) canvas.sortingOrder = order;
+        return copy;
     }
 
     static GameObject Page()

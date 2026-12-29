@@ -102,7 +102,7 @@ public class PackOpening : MonoBehaviour
     // The pack opening was loud next to the rest of the game (2026-11-15: a bit lower). The prefab keeps its own
     // volume, so the lowering is here.
     const float Quieter = 0.6f;
-    float Level => volume * Quieter;
+    float Level => volume * Quieter * RunSettings.Share(RunSettings.Sound.Menus);
     static readonly Vector2 ChipLeft = new Vector2(-700f, 405f);
     static readonly Vector2 ChipRight = new Vector2(650f, 405f);
     static readonly Vector2 ChipClub = new Vector2(-545f, 405f);   // next to the flag in the corner

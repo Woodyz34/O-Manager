@@ -4,7 +4,7 @@ using UnityEngine;
 // Every key in the game that can be changed (2026-11-29, Anders: "a Key bindings menu that lists every control, also
 // the hidden ones like right mouse to hide the routes in the Route choice game, and lets you change them").
 // Each action has a first key and maybe a second one; both are saved on this computer (PlayerPrefs "Keys.<id>.<slot>").
-// The Esc menu's Key bindings page (EscMenu) lists them in groups, with the keys that cannot be changed shown as text.
+// The Key bindings page (Esc > Settings, SettingsPages) lists them in groups, with the keys that cannot be changed shown as text.
 // The Route choice game's colour keys and hide keys keep their own saved keys (RouteChoiceGame.Key / HideKey).
 // EVERY NEW KEY GOES ON THIS PAGE (2026-12-17, Anders): a changeable one in All (and KeyBinds.Down in the game), a fixed one
 // in Fixed.
@@ -35,6 +35,11 @@ public static class KeyBinds
         GpsView,
         Snowball,
         SnowballThrow,
+        LampRepair,
+        LampLight,
+        // Where did you start?
+        GuessMap,
+        GuessBack,
         // Course builder
         BuilderFork,
         BuilderFinish,
@@ -54,10 +59,10 @@ public static class KeyBinds
     }
 
     public const string General = "General", Legs = "Leg views and replays", Map2D = "Race map (2D)",
-        RouteChoice = "Route choice game", Run3D = "Run it yourself (3D)", Builder = "Course builder", Tv = "TV view";
+        RouteChoice = "Route choice game", Run3D = "Run it yourself (3D)", Guess = GuessPlaceGame.Title, Builder = "Course builder", Tv = "TV view";
 
     // The order the groups are shown in
-    public static readonly string[] Groups = { General, Map2D, RouteChoice, Legs, Run3D, Builder, Tv };
+    public static readonly string[] Groups = { General, Map2D, RouteChoice, Legs, Run3D, Guess, Builder, Tv };
 
     public static readonly Bind[] All =
     {
@@ -82,7 +87,12 @@ public static class KeyBinds
         new Bind { act = Act.RunFacts, group = Run3D, label = "Speed and ground", first = KeyCode.F4, tip = "Shows your pace and the ground under your feet." },
         new Bind { act = Act.Snowball, group = Run3D, label = "Snowball: make", first = KeyCode.F, tip = "Snow only. Press to slow down, bend and make a snowball; with the ball in your hand F throws it (Snowball: throw). A new one as soon as the last has left the hand." },
         new Bind { act = Act.SnowballThrow, group = Run3D, label = "Snowball: throw", first = KeyCode.Mouse0, second = KeyCode.F, allowMouse = true, leftMouse = true, tip = "Snow only. Throws the snowball in your hand at the cross: the left mouse button or F. On the same key as the map, that key throws while you hold a ball; on a key of its own, the map can go up with a ball in the hand." },
+        new Bind { act = Act.LampRepair, group = Run3D, label = "Night-O: repair the lantern", first = KeyCode.R, tip = "With the old lantern: it breaks if you fall. Look at it on the ground and press the key." },
+        new Bind { act = Act.LampLight, group = Run3D, label = "Night-O: light the lantern / a match", first = KeyCode.T, tip = "Only when the game asks for it; else the key opens the chat, if they are the same." },
         new Bind { act = Act.GpsView, group = Run3D, label = "Watching: 3D / Split / GPS", first = KeyCode.G, tip = "While you watch the others (after your finish, or as a spectator): switches between the 3D view, half 3D and half live GPS, and the live GPS map." },
+
+        new Bind { act = Act.GuessMap, group = Guess, label = "Open the map", first = KeyCode.Mouse0, second = KeyCode.M, allowMouse = true, leftMouse = true, tip = "The big map, where you click where you started. A key of the keyboard closes it too." },
+        new Bind { act = Act.GuessBack, group = Guess, label = "Back to the start", first = KeyCode.B, tip = "Puts you back where the round began." },
 
         new Bind { act = Act.BuilderFork, group = Builder, label = "New fork after the last control", first = KeyCode.G, tip = "Relay courses only." },
         new Bind { act = Act.BuilderFinish, group = Builder, label = "Last control becomes the finish", first = KeyCode.F, tip = "With the mouse over the last control." },
@@ -110,6 +120,10 @@ public static class KeyBinds
         (Run3D, "Zoom the map", "Mouse wheel (map up)"),
         (Run3D, "Live GPS: follow a runner", "Left mouse on the dot"),
         (Run3D, "Live GPS: zoom / move the map", "Mouse wheel / drag"),
+        (Guess, "Zoom in on something far away", "Mouse wheel"),
+        (Guess, "Map: place your pin", "Left mouse"),
+        (Guess, "Map: zoom / move it", "Mouse wheel / right mouse (drag)"),
+        (Guess, "Map: close it", "Click beside it"),
         (Builder, "Place or drag a mark", "Left mouse"),
         (Builder, "Remove a mark / cancel a move", "Right mouse (click)"),
         (Builder, "Move the map", "Right or middle mouse (drag), arrows, W A S D"),
@@ -189,8 +203,10 @@ public static class KeyBinds
         Changed?.Invoke();
     }
 
-    // (throwing a snowball may share a key with the map and with making one: 2026-12-18, Anders: "kasta med F")
-    static bool Shared(Act a, Act b) => (a == Act.SnowballThrow && (b == Act.MapUpDown || b == Act.Snowball))
+    // (lighting a lamp may share its key with the chat, which gives way when the lamp asks for it; throwing a snowball may share
+    // a key with the map and with making one: 2026-12-18, Anders: "kasta med F")
+    static bool Shared(Act a, Act b) => (a == Act.LampLight && b == Act.Chat) || (b == Act.LampLight && a == Act.Chat)
+        || (a == Act.SnowballThrow && (b == Act.MapUpDown || b == Act.Snowball))
         || (b == Act.SnowballThrow && (a == Act.MapUpDown || a == Act.Snowball));
 
     // Does a key of one action also do another (one of its two keys is one of the other's)?

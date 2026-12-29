@@ -235,7 +235,6 @@ public class LobbyChat : MonoBehaviour
             closeWhenSent = false;
             if (window.activeSelf) dirty = true;
         }
-        if (tab.activeSelf != (race && raceTucked)) tab.SetActive(race && raceTucked);
         if (tabDot.gameObject.activeSelf != unread) tabDot.gameObject.SetActive(unread);
         if (dot != null && dot.gameObject.activeSelf != unread) dot.gameObject.SetActive(unread);
         if (closeNow)
@@ -244,11 +243,13 @@ public class LobbyChat : MonoBehaviour
             if (race && !raceTucked) SetTucked(true);
         }
         // The key opens it to read and closes it again
-        if (KeyBinds.Down(KeyBinds.Act.Chat) && !AnotherFieldFocused())
+        if (KeyBinds.Down(KeyBinds.Act.Chat) && !AnotherFieldFocused() && !RunSession.LampWants(KeyBinds.Act.Chat))
         {
             if (race) SetTucked(!raceTucked);
             else ShowWindow(!window.activeSelf);
         }
+        // After the key: the tab and the window are never out together (2026-12-28: the tab lay on the text box)
+        if (tab.activeSelf != (race && !window.activeSelf)) tab.SetActive(race && !window.activeSelf);
         UpdatePreview(race);
 
         FitInput();
