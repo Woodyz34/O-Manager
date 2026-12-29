@@ -513,14 +513,8 @@ public partial class RunSession
         // The own arms on the edge of the ice, as the others see them (sleeves, cuffs, bare hands)
         for (int i = 0; i < 2; i++)
         {
-            var arm = new GameObject(i == 0 ? "Ice arm left" : "Ice arm right", typeof(MeshFilter), typeof(MeshRenderer));
-            arm.transform.SetParent(iceRoot.transform, false);
-            arm.GetComponent<MeshFilter>().sharedMesh = OwnArmMesh(true, IceArmLength);
-            var ar = arm.GetComponent<MeshRenderer>();
-            ar.sharedMaterial = snowThingMaterial;   // lit as the map hand, also at night
-            ar.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            iceArms[i] = arm.transform;
-            arm.SetActive(false);
+            iceArms[i] = RunHand.Make(i == 0 ? "Ice arm left" : "Ice arm right", iceRoot.transform, RunHand.Grip.Flat, i == 1, OwnLook(), 0);
+            iceArms[i].gameObject.SetActive(false);
         }
         BuildBar();
     }
@@ -626,10 +620,13 @@ public partial class RunSession
             hand.y = iceY.y;
             if (climb <= 0f) { if (i == 0) plantL = hand; else plantR = hand; }
             else hand = i == 0 ? plantL : plantR;
+            // The palm lies on the ice; what is further away than the arm is long lets go as the body rises
             Vector3 d = hand - shoulder;
-            arm.position = shoulder;
-            arm.rotation = Quaternion.LookRotation(d, Vector3.up);
-            arm.localScale = new Vector3(1f, 1f, d.magnitude / IceArmLength);
+            if (d.magnitude > RunHand.Reach) d = d.normalized * RunHand.Reach;
+            Vector3 ahead = new Vector3(d.x, 0f, d.z);
+            float down = Mathf.Max(0f, Mathf.Atan2(-d.y, ahead.magnitude) * Mathf.Rad2Deg - 5f);
+            arm.position = shoulder + d;
+            arm.rotation = Quaternion.LookRotation(ahead, Vector3.up) * Quaternion.Euler(down * 0.6f, 0f, 0f);
         }
     }
 
@@ -687,21 +684,5 @@ public partial class RunSession
     void OwnHandColours()
     {
         RunMap.Look = OwnLook();
-    }
-
-    // An arm from the shoulder (0) along +z: the sleeve (or bare forearm), the cuff, the bare hand at OwnArmLength.
-    // flat: the hand flat (on the ice), else a fist round a snowball
-    const float OwnArmLength = 0.46f, IceArmLength = 0.66f;
-    Mesh OwnArmMesh(bool flat, float L = OwnArmLength)
-    {
-        TvHuman.Look look = OwnLook();
-        TvColor skin = look.skin, sleeve = look.sleeves == 2 ? look.top : look.skin, cuff = look.sleeves == 2 ? look.top2 : look.skin;
-        var b = new TvShapeBuilder(new TvRandom(8));
-        b.Limb(0f, 0f, 0f, 0f, 0f, L - 0.1f, 0.058f, 0.045f, 10, sleeve);
-        b.Limb(0f, 0f, L - 0.1f, 0f, 0f, L - 0.075f, 0.047f, 0.046f, 10, cuff);
-        b.Limb(0f, 0f, L - 0.075f, 0f, 0f, L - 0.03f, 0.036f, 0.034f, 10, skin);   // the wrist
-        if (flat) b.Blob(1f, 0.05f, 0.022f, 0.06f, 0f, -0.005f, L + 0.02f, 0.05f, 1, false, skin);
-        else b.Blob(1f, 0.045f, 0.04f, 0.05f, 0f, 0f, L + 0.01f, 0.05f, 1, false, skin);
-        return TvWorldView.ToMesh(b.Done(), flat ? "Own arm (flat hand)" : "Own arm (fist)");
     }
 }
