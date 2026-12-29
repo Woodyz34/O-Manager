@@ -1105,6 +1105,7 @@ const GUESS_MAX = 5000;                 // points a round
 const GUESS_LEVELS = ["easy", "normal", "hard", "extreme"];
 const GUESS_KEEP = 3000;                // players kept on each level
 const GUESS_TOP = 200;                  // rows sent (plus my own)
+const GUESS_LIMIT = 120;                // only games with 2 minutes a round are on the lists (2026-12-29, the user)
 
 async function guessSpot(api, context, me, payload, now) {
   const id = checkId(payload.id);
@@ -1138,7 +1139,8 @@ async function loadGuessBest(api, context, level) {
 
 // Best first; the same points share the place, the earlier one first
 function guessRows(best, me) {
-  const rows = Object.keys(best.players).map(p => {
+  // (results from before that rule, with another time, are not shown)
+  const rows = Object.keys(best.players).filter(p => best.players[p].l === GUESS_LIMIT).map(p => {
     const x = best.players[p];
     return { playerId: p, name: x.n, score: x.s, at: x.at, terrain: x.t || "", limit: x.l || 0, me: p === me };
   });
@@ -1152,6 +1154,7 @@ async function guessSubmit(api, context, me, payload, now) {
   const name = String(payload.name || "Runner").replace(/[<>\n\r\t]/g, "").trim().substring(0, MAX_NAME) || "Runner";
   const text = String(payload.rounds || "");
   if (text.length < 2 || text.length > 6000) throw new Error("Bad result");
+  if (Math.round(Number(payload.limit) || 0) !== GUESS_LIMIT) return Object.assign(guessAnswer((await loadGuessBest(api, context, level)).best, me, false), { notCounted: true });
   const rounds = JSON.parse(text).rounds;
   if (!Array.isArray(rounds) || rounds.length !== GUESS_ROUNDS) throw new Error("Bad result");
   let score = 0;
@@ -1164,7 +1167,7 @@ async function guessSubmit(api, context, me, payload, now) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const { best, writeLock } = await loadGuessBest(api, context, level);
     const old = best.players[me];
-    if (old && old.s >= score) return guessAnswer(best, me, false);
+    if (old && old.l === GUESS_LIMIT && old.s >= score) return guessAnswer(best, me, false);
     // The rounds first: a row on the list always has them
     if (attempt === 0) await api.setPrivateCustomItem(context.projectId, "guess_best_r", { key: level + "_" + me, value: text });
     best.players[me] = mine;

@@ -22,6 +22,7 @@ public class GuessRecord
         public double[] p;      // the pin, null without one
         public float m;         // metres off
         public int pts;
+        public float? y;        // the way one looked at the start, degrees from north (since 2026-12-29; for the 3D view)
     }
 
     public int v = 1;
@@ -71,8 +72,16 @@ public class GuessPlacing
 
 public static class GuessBest
 {
-    // Only random maps count: with chosen ones one could play the same small map over and over
-    public static bool Counts(GuessPlaceGame.Setup setup) => setup.terrain != GuessPlaceGame.Terrain.Chosen;
+    // Only random maps count (with chosen ones one could play the same small map over and over) and only 2 minutes a round, so
+    // that all have had as long (2026-12-29, Anders). The same rule in Docs/cloud-code/Contests.js (GUESS_LIMIT)
+    public const float Seconds = 120f;
+    public static bool Counts(GuessPlaceGame.Setup setup) => RandomMaps(setup) && RightTime(setup);
+    static bool RandomMaps(GuessPlaceGame.Setup setup) => setup.terrain != GuessPlaceGame.Terrain.Chosen;
+    static bool RightTime(GuessPlaceGame.Setup setup) => GuessPlaceGame.Setup.Seconds[setup.time] == Seconds;
+
+    // Why a game does not count: "only games on random maps count"
+    public static string WhyNot(GuessPlaceGame.Setup setup) => !RandomMaps(setup) && !RightTime(setup) ? "only games on random maps with 2 min a round count"
+        : !RandomMaps(setup) ? "only games on random maps count" : "only games with 2 min a round count";
 
     static string UnsentKey(string level) => LocalPrefs.Key("Guess.Unsent." + level);
 
@@ -217,7 +226,7 @@ public class GuessLeaderboard : MonoBehaviour
         CourseUI.Place(footer.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 24), new Vector2(980, 80));
     }
 
-    const string Rule = "<size=88%><color=#5B7563>Your best game played alone: five rounds on random maps. Games on chosen maps do not count.</color></size>";
+    const string Rule = "<size=88%><color=#5B7563>What counts: a game alone with 5 rounds, <b>random maps</b> and <b>2 min</b> a round. Only your best game is on the list.</color></size>";
 
     async void Show(GuessPlaceGame.Level shown)
     {
@@ -242,7 +251,7 @@ public class GuessLeaderboard : MonoBehaviour
             return;
         }
         if (this == null || ask != asked) return;
-        message.text = rows.Count == 0 ? "Nobody is on this list yet.\n\nPlay \"" + GuessPlaceGame.Title + "\" alone on " + level + " and be the first." : "";
+        message.text = rows.Count == 0 ? "Nobody is on this list yet.\n\nPlay \"" + GuessPlaceGame.Title + "\" alone on " + level + "\nwith random maps and 2 min a round, and be the first." : "";
         foreach (GuessBestRow r in rows) AddRow(r);
         scroll.verticalNormalizedPosition = 1f;
         GuessBestRow mine = rows.Find(r => r.me);
@@ -260,15 +269,14 @@ public class GuessLeaderboard : MonoBehaviour
         colors.pressedColor = new Color(0.82f, 0.82f, 0.82f);
         button.colors = colors;
         button.onClick.AddListener(() => OpenResult(r));
-        HoverTip.Add(button, "See every guess: where, how far off and on which maps");
+        HoverTip.Add(button, "See every guess: where, how far off and on which maps, and stand at the same places in 3D");
         Color medal = r.place == 1 ? CourseUI.Hex("C9A227") : r.place == 2 ? CourseUI.Hex("8E9AA6") : r.place == 3 ? CourseUI.Hex("B0703C") : CourseUI.Ink;
         GuessResultsView.Put(line, r.place.ToString(), r.place <= 3 ? 32 : 27, medal, 10f, 15f, 70f, 40f, TextAlignmentOptions.Center);
         TextMeshProUGUI name = GuessResultsView.Put(line, r.name + (r.me ? "  (you)" : ""), 26, CourseUI.Ink, 96f, 8f, 520f, 34f, TextAlignmentOptions.MidlineLeft);
         name.richText = false;
         name.overflowMode = TextOverflowModes.Ellipsis;
         string when = DateTimeOffset.FromUnixTimeMilliseconds(r.at).LocalDateTime.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
-        string time = r.limit > 0 ? Mathf.RoundToInt(r.limit / 60f) + " min a round" : "No time limit";
-        GuessResultsView.Put(line, (string.IsNullOrEmpty(r.terrain) ? "" : r.terrain + "  ·  ") + time + "  ·  " + when, 18, CourseUI.InkMuted, 96f, 40f, 560f, 24f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+        GuessResultsView.Put(line, (string.IsNullOrEmpty(r.terrain) ? "" : r.terrain + "  ·  ") + when, 18, CourseUI.InkMuted, 96f, 40f, 560f, 24f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
         GuessResultsView.Put(line, RouteChoiceGame.Points(r.score) + " p", 30, CourseUI.Ink, -196f, 15f, 170f, 40f, TextAlignmentOptions.MidlineRight);
         GuessResultsView.Put(line, "See the guesses  >", 19, CourseUI.Forest, -18f, 15f, 170f, 40f, TextAlignmentOptions.MidlineRight);
     }
@@ -321,6 +329,7 @@ public class GuessResultsView : MonoBehaviour
     int round;
     GuessMapView map;
     TextMeshProUGUI noMap, mapName;
+    Button look;
     RectTransform card, list;
     readonly List<Button> picks = new List<Button>();
 
@@ -373,6 +382,8 @@ public class GuessResultsView : MonoBehaviour
         noMap = CourseUI.Text("No map", map.transform, "This map is not on this computer", 30, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.Center);
         noMap.raycastTarget = false;
         CourseUI.Stretch(noMap.rectTransform);
+
+        look = LookButton(map, ThreeD);
 
         Image panel = CourseUI.CardPanel("Card", back.transform);
         card = panel.rectTransform;
@@ -506,6 +517,7 @@ public class GuessResultsView : MonoBehaviour
         if (has && map.Map != m) has = map.Show(m);
         else map.ClearMarks();
         noMap.gameObject.SetActive(!has);
+        look.gameObject.SetActive(has && RunSession.CanLook && TvWorldData.HasWorld(m, true));
         if (!has)
         {
             map.Show(null);
@@ -529,6 +541,33 @@ public class GuessResultsView : MonoBehaviour
             places.Add(pin);
         }
         map.Fit(places);
+    }
+
+    // Stand where the round began and look round (2026-12-29, Anders)
+    void ThreeD()
+    {
+        Player who = Of(marked, round) != null ? marked : players.Find(p => Of(p, round) != null);
+        GuessRecord.Round r = who != null ? Of(who, round) : null;
+        MapDefinition m = r != null ? MapDefinition.FindExact(r.map) : null;
+        if (m == null) return;
+        string guess = r.p == null ? "no guess" : RouteChoiceGame.Points(r.pts) + " p, " + Metres(r.m) + " off";
+        RunSession.Look(new RunSession.LookPlace
+        {
+            map = m, start = GuessRecord.Point(r.s), pin = r.p != null ? GuessRecord.Point(r.p) : (CoursePoint?)null, yaw = r.y ?? 0f, color = who.color,
+            title = "Round " + (round + 1) + "  ·  " + m.displayName, under = (who.me ? "You" : who.name) + ": " + guess
+        });
+    }
+
+    // At the map's top right corner
+    public static Button LookButton(GuessMapView map, Action click)
+    {
+        Button b = CourseUI.Button("3D view", map.transform, "3D view", CourseUI.ButtonKind.Secondary, () => click(), 24);
+        Shadow under = b.gameObject.AddComponent<Shadow>();
+        under.effectColor = new Color(0.06f, 0.1f, 0.08f, 0.45f);
+        under.effectDistance = new Vector2(0f, -3f);
+        CourseUI.Place((RectTransform)b.transform, Vector2.one, Vector2.one, new Vector2(-24f, -24f), new Vector2(170f, 56f));
+        HoverTip.Add(b, "Stand where the round began and look round, as in the game");
+        return b;
     }
 
     static string Short(Player p) => p.me ? "You" : p.name.Length > 14 ? p.name.Substring(0, 13) + "…" : p.name;

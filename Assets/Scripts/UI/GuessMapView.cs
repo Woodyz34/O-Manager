@@ -189,10 +189,30 @@ public class GuessMapView : MonoBehaviour, IPointerClickHandler, IDragHandler, I
         Place(mark);
     }
 
-    public void AddLine(CoursePoint from, CoursePoint to, Color color, float width = 4f)
+    public GuessLines.Line AddLine(CoursePoint from, CoursePoint to, Color color, float width = 4f)
     {
-        lines.all.Add(new GuessLines.Line { places = new[] { from, to }, color = color, width = width, dash = 13f });
+        var line = new GuessLines.Line { places = new[] { from, to }, color = color, width = width, dash = 13f };
+        lines.all.Add(line);
         LayLines();
+        return line;
+    }
+
+    // How much of a line is drawn, from its first place (RunSessionGuessShow: the lines grow out from the start)
+    public void Grow(GuessLines.Line line, float share)
+    {
+        if (line.share == share) return;
+        line.share = share;
+        lines.SetVerticesDirty();
+    }
+
+    // As close (View.z) as this many metres fill the frame's shorter side
+    public float CloseTo(float metres) => map == null ? 1f : Mathf.Min(view.rect.width, view.rect.height) / Mathf.Max(1f, metres * PixelsPerMetre);
+
+    // The view (View) with this place in the middle
+    public Vector3 ViewOf(CoursePoint place, float close)
+    {
+        Vector2 at = Pixel(place);
+        return new Vector3(at.x, at.y, close);
     }
 
     public void AddRing(CoursePoint middle, double radius, Color color, float width = 5f)
@@ -326,7 +346,7 @@ public class GuessLines : MaskableGraphic
         public CoursePoint[] places;
         public Vector2[] points;
         public Color color;
-        public float width, dash;
+        public float width, dash, share = 1f;
     }
 
     public readonly List<Line> all = new List<Line>();
@@ -337,7 +357,7 @@ public class GuessLines : MaskableGraphic
         vh.Clear();
         foreach (Line line in all)
         {
-            if (line.points == null) continue;
+            if (line.points == null || line.share <= 0f) continue;
             float along = 0f, step = line.dash * 1.8f;
             for (int i = 0; i + 1 < line.points.Length; i++)
             {
@@ -345,6 +365,7 @@ public class GuessLines : MaskableGraphic
                 float length = (b - a).magnitude;
                 if (length < 0.01f) continue;
                 Vector2 dir = (b - a) / length;
+                length *= line.share;
                 // Only the part in sight (a line can be tens of thousands of units long when zoomed in)
                 float near = Vector2.Dot(-a, dir), from = Mathf.Max(0f, near - Far), to = Mathf.Min(length, near + Far);
                 for (float at = Mathf.Floor((along + from) / step) * step - along; at < to; at += step)

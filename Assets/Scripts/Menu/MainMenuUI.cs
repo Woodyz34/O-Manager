@@ -84,12 +84,17 @@ public class MainMenuUI : MonoBehaviour
     {
         if (homePanel == null || homePanel.transform.Find("Contests") != null) return;
         Button contests = CourseUI.Button("Contests", homePanel.transform, "Weekly & daily contests", CourseUI.ButtonKind.Primary, ContestsPage.Open, 26);
-        CourseUI.Place((RectTransform)contests.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-220, 44), new Vector2(420, 56));
+        CourseUI.Place((RectTransform)contests.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-430, 44), new Vector2(350, 56));
         HoverTip.Add(contests, "This week's and today's contests: one try each, a shared leaderboard and prize money for the best.");
         // The world ranking (2026-11-24): the best players of the contests, next to the contests button
         Button ranking = CourseUI.Button("Ranking", homePanel.transform, "World ranking", CourseUI.ButtonKind.Secondary, RankingPage.Open, 26);
-        CourseUI.Place((RectTransform)ranking.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(220, 44), new Vector2(420, 56));
+        CourseUI.Place((RectTransform)ranking.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-125, 44), new Vector2(220, 56));
         HoverTip.Add(ranking, "Who is the best player in O-Manager? The top players of the weekly and daily contests, overall and in each game.");
+        // The best at each level of "Where did you start?" (2026-12-29, Anders: one had to begin a game to find it). Not a part of
+        // the world ranking, which is for the contests only
+        Button guess = CourseUI.Button("Guess leaderboard", homePanel.transform, "Where did you start?  <size=80%>Leaderboard</size>", CourseUI.ButtonKind.Secondary, () => GuessLeaderboard.Open(GuessPlaceGame.Level.Hard), 26);
+        CourseUI.Place((RectTransform)guess.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(240, 44), new Vector2(470, 56));
+        HoverTip.Add(guess, "The best games of \"Where did you start?\" on Easy, Medium, Hard and Extreme, and every guess in them.");
     }
 
     static void BackGoesToLobby(GameObject panel)

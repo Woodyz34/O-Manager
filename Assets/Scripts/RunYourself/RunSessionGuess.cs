@@ -36,6 +36,7 @@ public partial class RunSession
         public float metres;
         public int points, total, lifeBefore, life, times, timesAfter;   // times: the player's own multiplier this round
         public int Lost => lifeBefore - life;
+        public int behind, damage;          // points behind the best; that times the multiplier (Lost is never more than was left)
         public bool ahead;                  // was in the next round already when this one was worked out here
         public int lifeAhead, timesAhead;
         public int outRound;                // the round the player went out in, 0 while in
@@ -46,6 +47,7 @@ public partial class RunSession
         public int number;
         public MapDefinition map;
         public CoursePoint start;
+        public float yaw;                   // the way one looked at the start
         public List<GuessRow> rows;
     }
 
@@ -166,7 +168,7 @@ public partial class RunSession
     // The host's Next round button
     void HostNext()
     {
-        if (!CompetitionFlow.LocalIsHost() || lead.Stage != GuessPlaceGame.Stage.Result || !guessShown) return;
+        if (!CompetitionFlow.LocalIsHost() || lead.Stage != GuessPlaceGame.Stage.Result || !guessShown || Time.unscaledTime < guessNextFrom) return;
         if (GuessIsLast) SetStage(lead.Round, GuessPlaceGame.Stage.End);
         else HostRound(lead.Round + 1);
     }
@@ -240,6 +242,7 @@ public partial class RunSession
         if (guessPlaying && stage == GuessPlaceGame.Stage.Play) PlayTick(dt);
         if (stage >= GuessPlaceGame.Stage.Result && lead.Round == guessRound && !guessShown) TryShowResult(dt);
         if (stage == GuessPlaceGame.Stage.End && !guessEnded && (guessShown || lead.Round != guessRound)) ShowGuessEnd();
+        GuessShowTick(dt);
         if (guessShown) ResultTick();
 
         // The mouse turns the head only while one looks round in the world
@@ -643,7 +646,8 @@ public partial class RunSession
             record.rounds.Add(new GuessRecord.Round
             {
                 map = round.map.id, s = GuessRecord.At(round.start), p = mine.pin ? GuessRecord.At(mine.at) : null,
-                m = mine.pin ? (float)Math.Round(mine.metres, 1) : 0f, pts = mine.points
+                m = mine.pin ? (float)Math.Round(mine.metres, 1) : 0f, pts = mine.points,
+                y = (float)Math.Round(round.yaw, 1)
             });
         }
         if (ContestRun.InRace) ContestRun.OnGuessFinished(myTotal, record);
@@ -706,20 +710,24 @@ public partial class RunSession
             r.life = r.lifeBefore;
             r.timesAfter = r.times;
             if (!guessLives || r.wasOut) continue;
-            r.life = Mathf.Max(0, r.lifeBefore - (best - r.points) * r.times);
+            r.behind = best - r.points;
+            r.damage = r.behind * r.times;
+            r.life = Mathf.Max(0, r.lifeBefore - r.damage);
             // Everyone but the closest loses more from now on (Anders: a multiplier of one's own)
             if (!r.closest && best > 0) r.timesAfter = r.times + 1;
             if (r.ahead)
             {
                 r.life = r.lifeAhead;
                 r.timesAfter = r.timesAhead;
+                r.damage = r.Lost;
+                r.behind = 0;
             }
             if (r.life <= 0) r.outRound = guessRound;
         }
         // The best of the round first, those who are out last
         rows.Sort((a, b) => a.wasOut != b.wasOut ? a.wasOut.CompareTo(b.wasOut) : a.pin != b.pin ? b.pin.CompareTo(a.pin)
             : a.points != b.points ? b.points.CompareTo(a.points) : a.metres.CompareTo(b.metres));
-        guessRounds.Add(new GuessRound { number = guessRound, map = mapDef, start = lead.Spot, rows = rows });
+        guessRounds.Add(new GuessRound { number = guessRound, map = mapDef, start = lead.Spot, yaw = lead.yaw, rows = rows });
         GuessRow mine = rows.Find(r => r.me);
         if (mine == null || watchOnly) return;
         myLife = mine.life;
