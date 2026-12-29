@@ -37,14 +37,19 @@ public static class TerrainSpeedModel
     // about 5.5 to 6 m/s on flat paving, so on a sprint course every speed is multiplied by this.
     public const float SprintSpeedScale = 0.75f;
 
-    // The speed scale for the course being raced now: SprintSpeedScale on a sprint course, 1 in the forest
+    // Forest races in 2D (2026-12-29, Anders: Gustav Runefors took 32 minutes on 4.3 km on Illern, a little too slow). Nothing
+    // was broken: about 3.4 m/s along the best way over the hills, 2.4 on a line straight over them, and the mistakes on
+    // top. So the whole forest is run this much faster; which way is the quickest stays the same.
+    public const float ForestSpeedScale = 1.2f;
+
+    // The speed scale for the course being raced now: SprintSpeedScale on a sprint course, ForestSpeedScale in the forest
     public static float RaceSpeedScale()
     {
         bool sprint = CourseLoader.Loaded != null ? CourseLoader.Loaded.IsSprint()
                     : CourseLoader.LoadedMap != null && CourseLoader.LoadedMap.IsSprint;
         return RaceSpeedScale(sprint);
     }
-    public static float RaceSpeedScale(bool sprint) => sprint ? SprintSpeedScale : 1f;
+    public static float RaceSpeedScale(bool sprint) => sprint ? SprintSpeedScale : ForestSpeedScale;
     const float MaxUphillGradient = 0.45f; // Minetti measured up to +/-45 %
 
     // Arrays already converted, so a grid that is cached and loaded twice is not converted twice

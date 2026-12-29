@@ -123,7 +123,7 @@ public static class TvLampHand
     const float BoxUnder = -0.2f;               // the side of the first finger (z)
     const float BoxTurn = -0.05f;                // the box turned in the hand, its far end away from the eyes (radians)
 
-    static readonly V3 ThumbRoot = new V3(0.12f, 0.2f, -0.2f), ThumbTip = new V3(0.26f, 0.52f, -0.33f), ThumbOver = new V3(0.17f, 0.56f, 0f);
+    public static readonly V3 ThumbRoot = new V3(0.12f, 0.2f, -0.2f), ThumbTip = new V3(0.26f, 0.52f, -0.33f), ThumbOver = new V3(0.17f, 0.56f, 0f);
 
     // The fingers of the open hand, from the first to the little one: where they start and end, and how far each joint is
     // bent, from the knuckle out (radians)
@@ -247,7 +247,7 @@ public static class TvLampHand
     }
 
     // The skin of one arm, moved into the frame o, x, y, z
-    static TvShape Cut(TvHuman.Body body, TvHuman.Rig rig, int i, V3 o, V3 x, V3 y, V3 z, Moved hand = null)
+    public static TvShape Cut(TvHuman.Body body, TvHuman.Rig rig, int i, V3 o, V3 x, V3 y, V3 z, Moved hand = null)
     {
         TvPeopleData.Skin s = body.Skin(TvHuman.Close);
         TvHuman.Posed(body, TvHuman.Close, rig, out float[] p, out float[] n);

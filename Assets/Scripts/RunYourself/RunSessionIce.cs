@@ -683,17 +683,10 @@ public partial class RunSession
 
     static Color Col(TvColor c) => new Color32(c.r, c.g, c.b, 255);
 
-    // The hands holding the map in the same colours (sleeve, cuff, skin)
+    // The hands holding the map are the own runner's
     void OwnHandColours()
     {
-        try
-        {
-            TvHuman.Look look = OwnLook();
-            RunMap.Skin = Col(look.skin);
-            RunMap.Sleeve = look.sleeves == 2 ? Col(look.top) : Col(look.skin);
-            RunMap.Band = look.sleeves == 2 ? Col(look.top2) : Col(look.skin);
-        }
-        catch (System.Exception e) { Debug.LogWarning("RunSession: own hand colours: " + e.Message); }
+        RunMap.Look = OwnLook();
     }
 
     // An arm from the shoulder (0) along +z: the sleeve (or bare forearm), the cuff, the bare hand at OwnArmLength.

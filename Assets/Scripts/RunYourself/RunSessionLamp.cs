@@ -391,7 +391,6 @@ public partial class RunSession
         WorkThings(at, second, sd, t > 1.25f && t < BlowAt + 0.4f, t > 1.25f && t < BlowAt + 0.45f, t >= StrikeAt && t < BlowAt, t);
 
         if (LampPassed(0.45f) || LampPassed(4.3f)) sounds.LampDoor(0.8f);
-        if (LampPassed(1.3f)) sounds.MatchBox();
         if (LampPassed(StrikeAt - 0.1f)) sounds.MatchStrike();
         if (LampPassed(CandleAt)) lampGround.SetLit(true);
         if (LampPassed(BlowAt - 0.12f)) sounds.Puff();
@@ -426,7 +425,6 @@ public partial class RunSession
         WorkHand(a, at + bob, true);
         BoxHand(b, second + bob, t < StrikeTime - 0.05f);
         WorkThings(at + bob, second + bob, sd, true, t < StrikeTime - 0.05f, t >= Lit, 0f);
-        if (LampPassed(0.12f)) sounds.MatchBox();
         if (LampPassed(Lit - 0.1f)) sounds.MatchStrike();
         if (t < StrikeTime) return;
         EndWork(true);
@@ -542,7 +540,8 @@ public partial class RunSession
 
     void PlaceLamp(float dt, bool inIce)
     {
-        // The hand follows the head a moment later
+        // How the head has just turned: only the lantern's swing and the match's flame follow it. The hand itself is fixed in
+        // the view (2026-12-29, Anders: the torch swung after the head; it is to sit completely still, with no delay)
         lampLag.x = Mathf.Clamp(lampLag.x + Mathf.DeltaAngle(lampLastYaw, player.yaw), -14f, 14f);
         lampLag.y = Mathf.Clamp(lampLag.y + Mathf.DeltaAngle(lampLastPitch, player.pitch), -10f, 10f);
         lampLastYaw = player.yaw;
@@ -556,10 +555,9 @@ public partial class RunSession
         if (lampGrip.gameObject.activeSelf != shown) lampGrip.gameObject.SetActive(shown);
         if (!shown) return;
         float sd = LampSide == 0 ? -1f : 1f, k = Mathf.SmoothStep(0f, 1f, lampUp);
-        lampGrip.localPosition = GripOf(lampKind, sd) + LampBob(lampKind == LampKind.Match ? 1.7f : 1f) + new Vector3(0.06f * sd, -0.45f, -0.05f) * (1f - k);
+        lampGrip.localPosition = GripOf(lampKind, sd) + (lampKind == LampKind.Torch ? Vector3.zero : LampBob(lampKind == LampKind.Match ? 1.7f : 1f)) + new Vector3(0.06f * sd, -0.45f, -0.05f) * (1f - k);
         float phase = player.StepPhase * Mathf.PI * 2f;
-        lampGrip.localRotation = lampKind == LampKind.Lantern ? Quaternion.identity
-            : Quaternion.Euler(-lampLag.y * 0.8f + Mathf.Sin(phase * 2f) * 0.8f * player.Shake, -lampLag.x * 0.8f, 0f);
+        lampGrip.localRotation = lampKind != LampKind.Match ? Quaternion.identity : Quaternion.Euler(Mathf.Sin(phase * 2f) * 0.8f * player.Shake, 0f, 0f);
         Transform item = lampItem.root;
         if (lampKind == LampKind.Torch)
         {
@@ -580,7 +578,7 @@ public partial class RunSession
         {
             // The hand rocks with the steps, and the flame is blown back by the run, to the sides by the steps and by every turn
             float run = Mathf.Clamp01(player.speed / 4f);
-            lampGrip.localRotation *= Quaternion.Euler(0f, 0f, Mathf.Sin(phase) * 4.5f * run + Mathf.Clamp(-lampLag.x * 0.7f, -9f, 9f));
+            lampGrip.localRotation *= Quaternion.Euler(0f, 0f, Mathf.Sin(phase) * 4.5f * run);
             var want = new Vector2(-34f * run, Mathf.Sin(phase) * 13f * run + Mathf.Clamp(lampLag.x * 2.4f, -30f, 30f));
             lampLean = Vector2.Lerp(lampLean, want, 1f - Mathf.Exp(-dt * 12f));
             lampItem.Lean = lampLean;
