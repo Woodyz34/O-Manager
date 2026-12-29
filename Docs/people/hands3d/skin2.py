@@ -1,5 +1,5 @@
 from skin import *
-NAILS={1:(-.0065,.0071,.0147,.0286),2:(-.0059,.0048,.0109,.0259),3:(-.007,.0038,.0109,.0247),4:(-.0059,.005,.01255,.0271),5:(-.0045,.0039,.01155,.0202)}
+NAILS={1:(-.0063,.0069,.0137,.0286),2:(-.0059,.0048,.0109,.0259),3:(-.007,.0038,.0109,.0247),4:(-.0059,.005,.01255,.0271),5:(-.0045,.0039,.01155,.0202)}
 free=np.zeros((S,S),np.float32); moon=free.copy(); fold=free.copy()
 for f,(a,b2,vb,vt) in NAILS.items():
     n=f'finger{f}-3'; J=JH[A[n]]; dd=bone(n); b_=back(f); b_=unit(b_-dd*(b_@dd)); side=np.cross(dd,b_)
@@ -8,8 +8,8 @@ for f,(a,b2,vb,vt) in NAILS.items():
     rad=np.where(vv<0,np.sqrt(((u-c)/hw)**2+(vv/r)**2),np.abs(u-c)/hw)      # 1 on the edge
     e=(1-rad)*hw                                                             # metres in from the edge
     m=soft((e+.0002)/.0005)*ok; nail=np.maximum(nail,m)
-    fr=soft((v-(vt-.0026))/.0005+.25*0)*m; free=np.maximum(free,fr)
-    mo=soft((vb+.0032-v-(u-c)**2*60)/.0009)*m; moon=np.maximum(moon,mo*(.9 if f==1 else .45))
+    fr=soft((v-(vt-(.0036 if f==1 else .0026))+(u-c)**2*22)/.0006)*m; free=np.maximum(free,fr)
+    mo=soft((vb+(.0046 if f==1 else .0030)-v-(u-c)**2*75)/.0010)*m; moon=np.maximum(moon,mo*(1 if f==1 else .6))
     fold=np.maximum(fold,np.exp(-((e)/.00045)**2)*ok*(vv<(vt-vb)*.8))
     h+=ok*0
     h+= -m*0 + np.where(m>.5,(np.cos(u*2*np.pi/.0009+noise3(X,300,77)*3))*.0000022,0)
@@ -27,8 +27,9 @@ c=big/mn; l=c.mean(2,keepdims=True); c=c*(np.clip(l,.72,1.18)/l)
 mott=(noise3(X,160,90)-.5)*.10+(noise3(X,520,91)-.5)*.07+(noise3(X,1700,92)-.5)*.06
 c=c*(1+mott[...,None]*np.array([.6,1.1,1.2]))
 hb=h-cv2.GaussianBlur(h,(0,0),7); cav=np.clip(1+hb*2600,.72,1.10)[...,None]; c=c*cav**np.array([.75,1.05,1.15])
-warm=np.clip(red*.30+crease*.25+fold*.55,0,.8)[...,None]; c=c*(1-warm*np.array([.06,.24,.26]))
-pn=np.array([1.12,1.00,1.00])*(.98+.04*noise3(X,300,95)[...,None]); pn=pn*(1-moon[...,None]*np.array([-.05,-.18,-.20])); pn=pn*(1-free[...,None])+free[...,None]*np.array([1.22,1.42,1.60])
+warm=np.clip(red*.30+crease*.25+fold*.40,0,.8)[...,None]; c=c*(1-warm*np.array([.06,.24,.26]))
+pn=(1+.02*(noise3(X,300,95)-.5)+.17*moon)*(1-free)+1.5*free
+pn=np.repeat(pn[...,None],3,2)
 c=c*(1-nail[...,None])+pn*nail[...,None]
 out=np.clip(c*.62,0,1)**(1/2.2); palm8=np.clip(palm*(1-nail),0,1)
 cv2.imwrite('out/HandSkin.png',np.uint8(np.dstack([out[:,:,::-1],palm8])*255+.5)); cv2.imwrite('out/HandRelief.png',np.uint8(rel[:,:,::-1]*255+.5))

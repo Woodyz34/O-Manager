@@ -20,7 +20,7 @@ public class TvStickFigure
     readonly Transform map, ball;
     readonly Transform[] bones = new Transform[TvHuman.BoneCount];
     readonly SkinnedMeshRenderer[] skins = new SkinnedMeshRenderer[Levels.Length];
-    readonly float[] gripped = { 0f, 0f, 0f, 0f };     // how closed each hand is round a map (left, right) and a torch
+    readonly float[] gripped = new float[8];           // how closed each hand (left, right) is round each thing (TvHandGrip.Kind)
     readonly Mesh[] bodyMeshes = new Mesh[Levels.Length];
     readonly TvRunnerGait gait;
     readonly TvHuman.Body body;
@@ -72,7 +72,7 @@ public class TvStickFigure
             bind[b] = Matrix4x4.TRS(V(f.o), Turn(f), Vector3.one).inverse;
         }
         var lods = new LOD[Levels.Length];
-        var grips = ExtraModes.Night ? new[] { TvHandGrip.Kind.Map, TvHandGrip.Kind.Torch } : new[] { TvHandGrip.Kind.Map };
+        var grips = ExtraModes.Night ? new[] { TvHandGrip.Kind.Map, TvHandGrip.Kind.Torch, TvHandGrip.Kind.Lantern, TvHandGrip.Kind.Match } : new[] { TvHandGrip.Kind.Map };
         // (the lower graphics levels have a smaller lodBias; half of that counts here too)
         float bias = Mathf.Sqrt(Mathf.Max(0.05f, QualitySettings.lodBias));
         for (int k = 0; k < Levels.Length; k++)
@@ -356,7 +356,8 @@ public class TvStickFigure
         for (int i = 0; i < 2; i++)
         {
             Grip(i, gait.mapGrip[i]);
-            if (ExtraModes.Night) Grip(2 + i, gait.torchGrip[i]);
+            if (!ExtraModes.Night) continue;
+            for (int k = 1; k < 4; k++) Grip(k * 2 + i, k == (int)gait.lampKind ? gait.lampGrip[i] : 0f);
         }
         map.localPosition = V(gait.mapPos) - position;
         map.localRotation = Quaternion.LookRotation(V(gait.mapFwd), V(gait.mapUp));

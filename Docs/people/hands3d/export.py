@@ -22,7 +22,7 @@ def strap():
     d=np.load('map.npz'); ps=fit.unflat(d['pose']); M=mats(ps); R,t=d['R'],d['t']
     def at(n,p): R1,t1=M[n]; return R@(R1@p+t1)+t
     a,b2=at('finger1-2',JH[A['finger1-2']]),at('finger1-2',JT[A['finger1-2']]); ax=unit(b2-a); L=np.linalg.norm(b2-a); u=unit(np.cross(ax,[0,0,1.])); v=np.cross(ax,u)
-    P=np.load('out/map.npz')['P']; W=.0215; mid=a+ax*(L*.60); near=np.linalg.norm(np.cross(P-mid,ax),axis=1)<.02
+    P=np.load('out/map.npz')['P']; W=.0215; mid=a+ax*(L*.40); near=np.linalg.norm(np.cross(P-mid,ax),axis=1)<.02
     K=96; rows=[-.5,-.5,-.47,-.36,-.18,0,.18,.36,.47,.5,.5]; lift=[-.0012,.0002,.0009,.0011,.0011,.0011,.0011,.0011,.0009,.0002,-.0012]; th=np.arange(K)*2*np.pi/K; rad=[]
     for r in rows:
         s=(P-mid)@ax-r*W; k=near&(np.abs(s)<.0022); q=np.c_[(P[k]-mid)@u,(P[k]-mid)@v]; H=q[ConvexHull(q).vertices]; n=len(H); o=np.zeros(K)

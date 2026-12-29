@@ -83,9 +83,12 @@ Shader "O-Manager/RunHand"
                 float nail = relief.z;
                 n = normalize(n - X * ((relief.x - 0.502) * 2.0 * 1.7) - Y * ((relief.y - 0.502) * 2.0 * 1.7));
                 float3 base = skin * skinPic.rgb / 0.62;
-                // (palms and nails are light on dark skin too)
+                // A nail is lighter and pinker than the skin round it; the picture says how white it is there (its half moon, its edge)
+                float3 bed = lerp(skin, float3(0.93, 0.66, 0.58), 0.62);
+                base = lerp(base, lerp(bed, float3(0.90, 0.84, 0.77), saturate((skinPic.g / 0.62 - 1.0) / 0.5)), nail);
+                // (palms are light on dark skin too)
                 float dark = saturate(1.0 - dot(skin, float3(0.3, 0.6, 0.1)) * 2.6);
-                base = lerp(base, max(base, float3(0.42, 0.25, 0.18) * skinPic.rgb / 0.62), dark * max(skinPic.a * 0.75, nail * 0.9));
+                base = lerp(base, max(base, float3(0.42, 0.25, 0.18) * skinPic.rgb / 0.62), dark * skinPic.a * 0.75);
                 float gloss = lerp(26.0, 110.0, nail), shine = lerp(0.055, 0.26, nail), into = 1.0;
                 open = saturate(open);
                 float isCloth = max(cloth, isLong * step(0.036, arm));
@@ -109,6 +112,9 @@ Shader "O-Manager/RunHand"
                 float fres = 0.35 + 2.2 * pow(1.0 - saturate(dot(n, toEye)), 4.0);
                 c += pow(saturate(dot(n, normalize(sun + toEye))), gloss) * shine * fres * 2.0 * open;
                 c += pow(1.0 - saturate(dot(n, toEye)), 3.0) * 0.05 * open * into;
+                // The sky in the smooth nail: a soft streak along it
+                float glaze = saturate(dot(n, normalize(normalize(float3(-0.30, 0.62, -0.72)) + toEye)));
+                c += nail * (pow(glaze, 45.0) * 0.16 + pow(glaze, 260.0) * 0.20) * open;
                 c *= light;
                 // The flame: near things much more than far ones, and it shines a little through thin skin
                 float3 to = lampAt - at;
