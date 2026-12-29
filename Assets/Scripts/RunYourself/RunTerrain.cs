@@ -889,6 +889,17 @@ public class RunTerrain
         return any;
     }
 
+    // Within a metre and a bit of a passable cliff's line
+    public bool BySmallCliff(double e, double n)
+    {
+        float x = (float)(e - layer.minE), z = (float)(n - layer.minN);
+        List<int> near = BucketAt(x, z);
+        if (near == null) return false;
+        foreach (int index in near)
+            if (pieces[index].kind == WorldLineKind.SmallCliff && Dist(x, z, pieces[index]) < 1.3f) return true;
+        return false;
+    }
+
     // How far the nearest line of this kind group is, for the sounds and for the hurdles ahead (null = far)
     List<int> BucketAt(float x, float z)
     {
