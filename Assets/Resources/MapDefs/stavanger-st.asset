@@ -16,9 +16,9 @@ MonoBehaviour:
   displayName: "Stavanger \xD8st"
   mapType: sprint
   gridName: MapPackages/stavanger-st/grid
-  minx: 1068.72
+  minx: 1067.72
   miny: 1004.38
-  maxx: 3452.72
+  maxx: 3451.72
   maxy: 3698.38
   gridSize: 2
   rows: 1348
