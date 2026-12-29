@@ -2106,6 +2106,9 @@ public partial class TvWorldBuilder
                 switch (line.kind)
                 {
                     case WorldLineKind.Barrier: case WorldLineKind.Wall: case WorldLineKind.HighWall: case WorldLineKind.HighFence:
+                    // (an ordinary fence too, along a street's quay: the ground is cut there (GatherSteps) but was not held up
+                    // to the street, holes along the edge, 2026-12-29, Anders on Bergen by 2758,2230)
+                    case WorldLineKind.Fence:
                         break;
                     default:
                         continue;
@@ -2124,6 +2127,7 @@ public partial class TvWorldBuilder
                     // Deep water only by a street's quay wall; by a wall or barrier along grass the shore shelves
                     // gently (2026-11-25, Anders: the grass by the water fell in 1 m jagged teeth)
                     bool street = QuayAlong(mx, mz, nx, nz, wSide, line.kind == WorldLineKind.Barrier);
+                    if (!street && line.kind == WorldLineKind.Fence) continue;
                     ForNear(ax, az, bx, bz, 4f, (k, d, qx, qz) =>
                     {
                         float vx = k % N - R, vz = k / N - R;

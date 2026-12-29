@@ -1685,6 +1685,17 @@ public partial class TvWorldBuilder
                 float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o);
                 return t > (p.joinA ? 0f : 0.3f) - pad && t < p.len - (p.joinB ? 0f : 0.3f) + pad && Math.Abs(o) < p.half + 0.3f + pad;
             }
+            // Across the tunnel right at its mouth stands the mouth's own railing, as solid (MouthRailing): a wall as well was
+            // a stub of stone in the middle of it (2026-12-29, Bergen 2690,2476)
+            bool Railed(float x, float z, float dirX, float dirZ)
+            {
+                if (p.hill || p.underHouse || Math.Abs(dirX * p.ux + dirZ * p.uz) > 0.5f) return false;
+                float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o);
+                float mouth = !p.joinA && t < 1f ? -1.2f : !p.joinB && t > p.len - 1f ? p.len + 1.2f : float.NaN;
+                if (float.IsNaN(mouth)) return false;
+                float px = p.ax + p.ux * mouth - p.uz * o, pz = p.az + p.uz * mouth + p.ux * o;
+                return StreetTop(p, x, z) - H(px, pz) > 1.1f;
+            }
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
                 float ax = c[q], az = c[q + 1], dx = c[q + 2] - ax, dz = c[q + 3] - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
@@ -1697,7 +1708,7 @@ public partial class TvWorldBuilder
                 for (int i = 0; i < parts; i++)
                 {
                     float m = (i + 0.5f) * pl, x = ax + dx * m, z = az + dz * m;
-                    bool here = Inside(x, z, 0f) && Over(x, z, pl) && !StairsThrough(x, z, dx, dz)
+                    bool here = Inside(x, z, 0f) && Over(x, z, pl) && !Railed(x, z, dx, dz) && !StairsThrough(x, z, dx, dz)
                         && !(mapHouses != null && mapHouses.Label(input.centerE + x, input.centerN + z, 0f) >= 0);
                     if (!here) { Flush(); continue; }
                     // As the wall beside the tunnel (PlanWalls): 1.8 m over the lower side, at least 1.1 m over the higher

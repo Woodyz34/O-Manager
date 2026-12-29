@@ -156,6 +156,17 @@ public static class RunTownLevels
             float ux = (bx - ax) / l * 1.5f, uz = (bz - az) / l * 1.5f;
             var xy = (float[])t.Clone();
             xy[0] -= ux; xy[1] -= uz; xy[xy.Length - 2] += ux; xy[xy.Length - 1] += uz;
+            // A long tag line runs along a whole raised road, not across a mouth. The 3D ground has no lower level there, so
+            // the height parted with nothing to hold it: the street's whole slope was gathered in a sharp fold along the
+            // line (2026-12-29, Anders on ML test at 2442,1778: "Varför är det inte jämnt sluttning här istället?").
+            // It parts the ground only by a way or a hall that is really built under it
+            if (TvTown.Length(t) > MouthTag)
+            {
+                for (int q = 0; q + 3 < xy.Length; q += 2)
+                    if (ByWay(town, (xy[q] + xy[q + 2]) / 2f, (xy[q + 1] + xy[q + 3]) / 2f, Dist(xy[q], xy[q + 1], xy[q + 2], xy[q + 3]) / 2f))
+                        Along(new[] { xy[q], xy[q + 1], xy[q + 2], xy[q + 3] }, res * 0.55f, (k, tt, d) => wall[k] = true);
+                continue;
+            }
             Along(xy, res * 0.55f, (k, tt, d) => wall[k] = true);
         }
 
@@ -994,6 +1005,40 @@ public static class RunTownLevels
         if (Math.Sqrt(rms / cells.Count) > 1.2) return false;
         for (int i = 0; i < cells.Count; i++) h[cells[i]] = Y(along[i]);
         return true;
+    }
+
+    const float MouthTag = 40f;          // m: a longer tag line is not the mouth of a way (TvTown.MultiLevel)
+    const float ByWayReach = 6f;         // m: this close to a tunnel's or hall's edge a long tag line still parts the ground
+
+    static float Dist(float ax, float az, float bx, float bz) => (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+
+    // A tunnel or an underpass hall lies within reach of a point (half: half the length of the stretch it is the middle of)
+    static bool ByWay(TvTown town, float x, float z, float half)
+    {
+        for (int s = 0; s < town.tunnels.Count; s++)
+        {
+            float[] c = town.tunnels[s];
+            if (c == null) continue;
+            float far = half + ByWayReach + (s < town.tunnelWidths.Count ? town.tunnelWidths[s] / 2f : 1.6f);
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                float dx = c[q + 2] - c[q], dz = c[q + 3] - c[q + 1], l2 = dx * dx + dz * dz;
+                float t = l2 > 1e-6f ? Math.Max(0f, Math.Min(1f, ((x - c[q]) * dx + (z - c[q + 1]) * dz) / l2)) : 0f;
+                if (Dist(x, z, c[q] + dx * t, c[q + 1] + dz * t) <= far) return true;
+            }
+        }
+        foreach (TvTown.Hall hall in town.halls)
+        {
+            float[] r = hall.ring;
+            if (r == null) continue;
+            for (int q = 0; q + 3 < r.Length; q += 2)
+            {
+                float dx = r[q + 2] - r[q], dz = r[q + 3] - r[q + 1], l2 = dx * dx + dz * dz;
+                float t = l2 > 1e-6f ? Math.Max(0f, Math.Min(1f, ((x - r[q]) * dx + (z - r[q + 1]) * dz) / l2)) : 0f;
+                if (Dist(x, z, r[q] + dx * t, r[q + 1] + dz * t) <= half + ByWayReach) return true;
+            }
+        }
+        return false;
     }
 
     static double Det3(double[,] m) => m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])
