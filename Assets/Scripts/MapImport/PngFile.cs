@@ -73,6 +73,168 @@ namespace MapImport
             return width > 0 && height > 0;
         }
 
+        // Reads a PNG a row at a time, from the top, so a map of 16000 x 16000 pixels never has to be unpacked whole (over 1 GB)
+        public sealed class Rows : IDisposable
+        {
+            public readonly int width, height;
+            readonly int bits, type, bytesPerPixel;
+            readonly byte[] palette = new byte[768];
+            byte[] row, before;
+            readonly DeflateStream unpacked;
+
+            // Throws NotSupportedException for the few kinds it can't read (interlaced, 16 bits a channel)
+            public Rows(Stream png)
+            {
+                var head = new byte[8];
+                Fill(png, head, 8);
+                if (head[0] != 137 || head[1] != 80) throw new InvalidDataException("Not a PNG.");
+                while (true)
+                {
+                    int length = ChunkHead(png, head, out string name);
+                    if (name == "IDAT")
+                    {
+                        if (width == 0) throw new InvalidDataException("The PNG has no header.");
+                        var data = new Parts(png, length);
+                        data.ReadByte();        // the zlib header
+                        data.ReadByte();
+                        unpacked = new DeflateStream(data, CompressionMode.Decompress);
+                        break;
+                    }
+                    if (name == "IEND") throw new InvalidDataException("The PNG has no picture.");
+                    var chunk = new byte[length + 4];
+                    Fill(png, chunk, chunk.Length);     // (with its check sum)
+                    if (name == "PLTE") Array.Copy(chunk, palette, Math.Min(length, 768));
+                    if (name != "IHDR") continue;
+                    width = Int(chunk, 0);
+                    height = Int(chunk, 4);
+                    bits = chunk[8];
+                    type = chunk[9];
+                    int channels = type == 2 ? 3 : type == 4 ? 2 : type == 6 ? 4 : 1;
+                    if (bits > 8 || chunk[12] != 0) throw new NotSupportedException("interlaced or 16 bits");
+                    bytesPerPixel = channels;
+                    int stride = (int)(((long)width * channels * bits + 7) / 8);
+                    row = new byte[stride + 1];
+                    before = new byte[stride + 1];
+                }
+            }
+
+            // The next row as RGBA, into rgba from `at`
+            public void Next(byte[] rgba, int at)
+            {
+                byte[] last = row;
+                row = before;
+                before = last;
+                Fill(unpacked, row, row.Length);
+                int n = row.Length, bpp = bytesPerPixel;
+                switch (row[0])
+                {
+                    case 1:
+                        for (int i = 1 + bpp; i < n; i++) row[i] += row[i - bpp];
+                        break;
+                    case 2:
+                        for (int i = 1; i < n; i++) row[i] += before[i];
+                        break;
+                    case 3:
+                        for (int i = 1; i < n; i++) row[i] += (byte)(((i > bpp ? row[i - bpp] : 0) + before[i]) / 2);
+                        break;
+                    case 4:
+                        for (int i = 1; i < n; i++)
+                        {
+                            int a = i > bpp ? row[i - bpp] : 0, b = before[i], c = i > bpp ? before[i - bpp] : 0;
+                            int p = a + b - c, pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+                            row[i] += (byte)(pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
+                        }
+                        break;
+                }
+                for (int x = 0; x < width; x++, at += 4)
+                {
+                    rgba[at + 3] = 255;
+                    if (type == 2 || type == 6)
+                    {
+                        int i = 1 + x * bpp;
+                        rgba[at] = row[i];
+                        rgba[at + 1] = row[i + 1];
+                        rgba[at + 2] = row[i + 2];
+                        if (type == 6) rgba[at + 3] = row[i + 3];
+                        continue;
+                    }
+                    int v = type == 4 ? row[1 + x * 2] : bits == 8 ? row[1 + x] : (row[1 + x * bits / 8] >> (8 - bits - x * bits % 8)) & ((1 << bits) - 1);
+                    if (type == 3)
+                    {
+                        rgba[at] = palette[v * 3];
+                        rgba[at + 1] = palette[v * 3 + 1];
+                        rgba[at + 2] = palette[v * 3 + 2];
+                        continue;
+                    }
+                    if (bits < 8) v = v * 255 / ((1 << bits) - 1);
+                    rgba[at] = rgba[at + 1] = rgba[at + 2] = (byte)v;
+                    if (type == 4) rgba[at + 3] = row[2 + x * 2];
+                }
+            }
+
+            public void Dispose() => unpacked?.Dispose();
+
+            static int Int(byte[] b, int at) => (b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3];
+
+            static int ChunkHead(Stream s, byte[] head, out string name)
+            {
+                Fill(s, head, 8);
+                name = "" + (char)head[4] + (char)head[5] + (char)head[6] + (char)head[7];
+                int length = Int(head, 0);
+                if (length < 0) throw new InvalidDataException("The PNG is damaged.");
+                return length;
+            }
+
+            static void Fill(Stream s, byte[] into, int count)
+            {
+                for (int at = 0; at < count;)
+                {
+                    int n = s.Read(into, at, count - at);
+                    if (n <= 0) throw new EndOfStreamException("The PNG ends early.");
+                    at += n;
+                }
+            }
+
+            // The picture's data, which may lie in many chunks after one another
+            sealed class Parts : Stream
+            {
+                readonly Stream png;
+                readonly byte[] head = new byte[8];
+                int left;
+                bool over;
+
+                public Parts(Stream png, int first)
+                {
+                    this.png = png;
+                    left = first;
+                }
+
+                public override int Read(byte[] buffer, int offset, int count)
+                {
+                    while (left == 0 && !over)
+                    {
+                        Fill(png, head, 4);     // the check sum
+                        left = ChunkHead(png, head, out string name);
+                        over = name != "IDAT";
+                    }
+                    if (over || count <= 0) return 0;
+                    int n = png.Read(buffer, offset, Math.Min(count, left));
+                    left -= n;
+                    return n;
+                }
+
+                public override bool CanRead => true;
+                public override bool CanSeek => false;
+                public override bool CanWrite => false;
+                public override long Length => throw new NotSupportedException();
+                public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+                public override void Flush() { }
+                public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+                public override void SetLength(long value) => throw new NotSupportedException();
+                public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            }
+        }
+
         // A smaller copy (rows from the top), each pixel the average of the ones it covers
         public static byte[] Shrink(byte[] rgba, int width, int height, int maxSide, out int newWidth, out int newHeight)
         {

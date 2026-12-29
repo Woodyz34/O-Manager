@@ -103,8 +103,9 @@ public static class MapPictureCache
         Texture2D texture = null;
         try
         {
-            byte[] bytes = File.ReadAllBytes(png);
             string hash = MapPictureFiles.HashOf(png);
+            if (MakeInStrips(id, png, hash)) return null;
+            byte[] bytes = File.ReadAllBytes(png);
             texture = new Texture2D(2, 2, TextureFormat.RGBA32, true);
             if (!texture.LoadImage(bytes, false)) return "the PNG could not be read";
             bytes = null;
@@ -150,6 +151,63 @@ public static class MapPictureCache
             if (texture != null) UnityEngine.Object.DestroyImmediate(texture);
             EditorUtility.UnloadUnusedAssetsImmediate();
             GC.Collect();
+        }
+    }
+
+    // The same file a strip of the picture at a time (2026-12-29, Anders: "System out of memory" on Oslo Stolpejakten, 16084 x 16380:
+    // whole it is over 1 GB, and the old way had it several times over). BC7 packs every 4 x 4 pixels by themselves, so the result
+    // is the same as of the whole picture. False for what it can't do: a picture with mipmaps, or an unusual kind of PNG.
+    static bool MakeInStrips(string id, string png, string hash)
+    {
+        const int Most = 1024;      // rows at a time
+        string file = MapPictureFiles.ReadyFile(id), temp = file + ".tmp";
+        Texture2D strip = null;
+        try
+        {
+            using (var source = new FileStream(png, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
+            using (var rows = new MapImport.PngFile.Rows(source))
+            {
+                int w = (rows.width + 3) / 4 * 4, h = (rows.height + 3) / 4 * 4;
+                if (IsPowerOfTwo(w) && IsPowerOfTwo(h) && Math.Max(w, h) <= 8192) return false;
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write))
+                using (var writer = new BinaryWriter(stream))
+                {
+                    MapPictureFiles.WriteHeader(writer, new MapPictureFiles.Header
+                    {
+                        width = w, height = h, pictureWidth = rows.width, pictureHeight = rows.height, format = Format, mipCount = 1,
+                        pngLength = new FileInfo(png).Length, pngHash = hash, dataLength = (long)w * h
+                    });
+                    writer.Flush();
+                    long start = stream.Position;
+                    // The PNG begins at the top, a texture at the bottom: the last strip of the file is made first
+                    for (int from = (h - 1) / Most * Most; from >= 0; from -= Most)
+                    {
+                        int high = Math.Min(Most, h - from);
+                        var rgba = new byte[w * high * 4];
+                        for (int i = 0; i < rgba.Length; i++) rgba[i] = 255;    // (white where the size was not a multiple of 4)
+                        for (int y = Math.Min(from + high, rows.height) - 1; y >= from; y--) rows.Next(rgba, (y - from) * w * 4);
+                        strip = new Texture2D(w, high, TextureFormat.RGBA32, false);
+                        strip.SetPixelData(rgba, 0);
+                        EditorUtility.CompressTexture(strip, Format, TextureCompressionQuality.Normal);
+                        byte[] packed = strip.format == Format ? strip.GetRawTextureData() : null;
+                        UnityEngine.Object.DestroyImmediate(strip);
+                        if (packed == null || packed.Length != w * high) return false;
+                        stream.Position = start + (long)from * w;
+                        stream.Write(packed, 0, packed.Length);
+                    }
+                }
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(temp, file);
+                Debug.Log("Map picture " + id + ": " + rows.width + " x " + rows.height + " " + Format + ", " + new FileInfo(file).Length / 1048576 + " MB");
+                return true;
+            }
+        }
+        catch (NotSupportedException) { return false; }
+        finally
+        {
+            if (strip != null) UnityEngine.Object.DestroyImmediate(strip);
+            if (File.Exists(temp)) File.Delete(temp);
         }
     }
 

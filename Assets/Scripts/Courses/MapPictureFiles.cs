@@ -84,6 +84,21 @@ public static class MapPictureFiles
         return header.width > 0 && header.height > 0 && header.mipCount > 0 && header.dataLength > 0;
     }
 
+    public static void WriteHeader(BinaryWriter writer, Header header)
+    {
+        writer.Write(Magic);
+        writer.Write(Version);
+        writer.Write(header.width);
+        writer.Write(header.height);
+        writer.Write(header.pictureWidth);
+        writer.Write(header.pictureHeight);
+        writer.Write((int)header.format);
+        writer.Write(header.mipCount);
+        writer.Write(header.pngLength);
+        writer.Write(header.pngHash ?? "");
+        writer.Write(header.dataLength);
+    }
+
     // Writes a texture (compressed or not, with its mipmaps) and what it was made from
     public static void Write(string file, Texture2D texture, int pictureWidth, int pictureHeight, long pngLength, string pngHash)
     {
@@ -93,17 +108,11 @@ public static class MapPictureFiles
         using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write))
         using (var writer = new BinaryWriter(stream))
         {
-            writer.Write(Magic);
-            writer.Write(Version);
-            writer.Write(texture.width);
-            writer.Write(texture.height);
-            writer.Write(pictureWidth);
-            writer.Write(pictureHeight);
-            writer.Write((int)texture.format);
-            writer.Write(texture.mipmapCount);
-            writer.Write(pngLength);
-            writer.Write(pngHash ?? "");
-            writer.Write((long)raw.Length);
+            WriteHeader(writer, new Header
+            {
+                width = texture.width, height = texture.height, pictureWidth = pictureWidth, pictureHeight = pictureHeight, format = texture.format,
+                mipCount = texture.mipmapCount, pngLength = pngLength, pngHash = pngHash, dataLength = raw.Length
+            });
             var buffer = new byte[4 << 20];
             for (int at = 0; at < raw.Length; at += buffer.Length)
             {
