@@ -18,7 +18,7 @@ public static class TvHandGrip
 
     // The sheet over the palm (hand lengths out of it), the place on the hand it is held at, and how far the fingers point in
     // over the map from its own up-and-down: one hand at its corner, or a hand on each side
-    const float Sheet = 0.139f, SheetAt = 0.5f;
+    const float Sheet = 0.1353f, SheetAt = 0.5f;
     public const float OneHand = 0.5f, EachSide = 0.62f;
 
     // The map in a hand. both: 0 held at a corner .. 1 at the middle of its side
@@ -43,10 +43,10 @@ public static class TvHandGrip
     // Where a lamp is in the hand (hand lengths), and the ways the lamp calls inwards, up and forwards, there
     // (Docs/people/hands3d/holds.py: the player's own grips, RunHand)
     struct Held { public V3 at, inwards, up, fwd; }
-    static readonly Held Torch = new Held { at = new V3(0.2316f, 0.4561f, -0.0155f), inwards = new V3(-0.0478f, 0.7247f, 0.6875f), up = new V3(0.9893f, -0.0608f, 0.1329f), fwd = new V3(0.1381f, 0.6864f, -0.7140f) };
-    static readonly Held Lantern = new Held { at = new V3(0.0512f, 0.3499f, -0.0144f), inwards = new V3(0.0019f, 0.4490f, -0.8935f), up = new V3(-0.9342f, 0.3195f, 0.1586f), fwd = new V3(0.3567f, 0.8344f, 0.4201f) };
-    static readonly Held Match = new Held { at = new V3(0.1728f, 0.5536f, -0.1403f), inwards = new V3(0.8093f, 0.0076f, -0.5873f), up = new V3(-0.2588f, 0.9022f, -0.3449f), fwd = new V3(0.5272f, 0.4312f, 0.7322f) };
-    static readonly V3 MatchWay = new V3(0.0378f, 0.9494f, -0.3119f);
+    static readonly Held Torch = new Held { at = new V3(0.2403f, 0.4624f, -0.0059f), inwards = new V3(-0.0582f, -0.5516f, -0.8321f), up = new V3(-0.9840f, 0.1721f, -0.0452f), fwd = new V3(0.1682f, 0.8162f, -0.5528f) };   // (from above: 2026-12-29, Anders)
+    static readonly Held Lantern = new Held { at = new V3(0.0500f, 0.3499f, -0.0147f), inwards = new V3(-0.0101f, 0.4565f, -0.8897f), up = new V3(-0.9329f, 0.3160f, 0.1727f), fwd = new V3(0.3600f, 0.8317f, 0.4226f) };
+    static readonly Held Match = new Held { at = new V3(0.1800f, 0.5013f, -0.1419f), inwards = new V3(0.8291f, -0.0605f, -0.5558f), up = new V3(-0.2119f, 0.8860f, -0.4125f), fwd = new V3(0.5174f, 0.4598f, 0.7217f) };
+    static readonly V3 MatchWay = new V3(0.0850f, 0.9245f, -0.3715f);
 
     static Held Of(Kind k) => k == Kind.Lantern ? Lantern : k == Kind.Match ? Match : Torch;
 

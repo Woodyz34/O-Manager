@@ -8,6 +8,15 @@ V=(b['V']-w0)@R0.T; JH=(JH-w0)@R0.T; JT=(JT-w0)@R0.T
 # (the runner's hand: 19 cm from the wrist to the tip)
 S=0.19/JT[A['finger3-3'],1]; V*=S; JH*=S; JT*=S
 W=b['W']/b['W'].sum(1,keepdims=True)
+# (2026-12-29, Anders: the thumb was far too long beside his own) its two outer bones shorter, and a little thicker
+THUMB=(.76,.90); THICK=1.07
+def short(P,WT):
+    P=P.copy(); h2,h3,t3=TH0; d2=(h3-h2)/np.linalg.norm(h3-h2); d3=(t3-h3)/np.linalg.norm(t3-h3); w2,w3=WT[:,A['finger1-2']][:,None],WT[:,A['finger1-3']][:,None]
+    a2=(P-h2)@d2; a3=(P-h3)@d3; r2=P-h2-np.outer(a2,d2); r3=P-h3-np.outer(a3,d3)
+    m2=(THUMB[0]-1)*np.outer(np.maximum(a2,0),d2)+(THICK-1)*r2; m3=(THUMB[0]-1)*(h3-h2)+(THUMB[1]-1)*np.outer(a3,d3)+(THICK-1)*r3
+    return P+w2*m2+w3*m3
+TH0=(JH[A['finger1-2']].copy(),JH[A['finger1-3']].copy(),JT[A['finger1-3']].copy()); V=short(V,W)
+_h2,_h3,_t3=TH0; JH[A['finger1-3']]=_h2+(_h3-_h2)*THUMB[0]; JT[A['finger1-2']]=JH[A['finger1-3']]; JT[A['finger1-3']]=JH[A['finger1-3']]+(_t3-_h3)*THUMB[1]
 order=['lowerarm01','lowerarm02','wrist','metacarpal1','metacarpal2','metacarpal3','metacarpal4']+[f'finger{f}-{j}' for f in range(1,6) for j in(1,2,3)]
 parent={'lowerarm02':None,'lowerarm01':'lowerarm02','wrist':'lowerarm02'}
 for k in range(1,5): parent[f'metacarpal{k}']='wrist'; parent[f'finger{k+1}-1']=f'metacarpal{k}'

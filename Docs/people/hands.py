@@ -68,6 +68,6 @@ class Hands:
             mats = ns["mats"]
             if name in HELD:
                 pose["turn"] = turn
-            q = ns["skin"](pose, here)
+            q = ns["skin"](pose, ns["short"](here, ns["W"]))            # (the thumb a little shorter than MakeHuman's)
             out[used] += (((q - here) / ns["S"]) @ ns["R0"]) * flip * share
         return out

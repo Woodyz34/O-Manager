@@ -1,7 +1,8 @@
 from grips import *
 import sys
-r0=.0198; TH=np.radians(41); d=np.array([0,np.sin(TH),-np.cos(TH)])
+r0=.0198; TH=np.radians(float(sys.argv[1]) if len(sys.argv)>1 else 56); d=np.array([0,np.sin(TH),-np.cos(TH)])
 Y3=JH[A['finger3-1'],1]; Z2=JH[A['finger2-1'],2]; Z5=JH[A['finger5-1'],2]; zm=(Z2+Z5)/2
+OUT=np.array([0,np.cos(TH),np.sin(TH)])   # the torch's far side, where the fingers go down round it
 NT=np.nonzero(sum(W[:,A[f'finger1-{j}']] for j in(1,2,3))<.35)[0]; NT=NT[(V[NT,1]>0)]
 ps={1:(-20,-20,0,0,5),2:(3,0,0,0),3:(0,0,0,0),4:(-1,0,0,0),5:(-5,0,0,0),'wrist':(0,0,0),'cup':8}
 def e_of(X,at): q=X-at; s=q@d; return np.linalg.norm(q-np.outer(s,d),axis=1)-r0, (s>-.1)&(s<.037)
@@ -21,28 +22,30 @@ for f in (2,3,4,5):
         for j in range(3):
             k=seg[j]
             if j==0: k=k[np.argsort(V[k,1])[len(k)//2:]]
-            r.append((np.min(e[k])+[.0012,.0006,.0004][j])*[300,700,900][j]); r+=list(np.minimum(0,e[k]+.0012)*400)
-        return np.array(r+list((v-np.array([48,42,34]))/25*.5))
-    bs=min((least_squares(fr,x0,bounds=([-5,0,0],[95,70 if f==2 else 105,60])) for x0 in ([30,30,25],[45,20,20],[15,45,35],[50,45,30],[10,20,40])),key=lambda s:s.cost)
+            r.append((np.min(e[k])+[.0012,.0006,.0004][j])*[60,120,200][j]); r+=list(np.minimum(0,e[k]+.0012)*400)
+        c=X[PAD[f]]-at; c=c-d*(c@d); r+=[(np.linalg.norm(c)-r0-.0006)*500,np.minimum(0,c@OUT-.004)*500]
+        r+=[(v[2]-.62*v[1])/12]
+        return np.array(r+list((v-np.array([48,42,30]))/25*.5))
+    bs=min((least_squares(fr,x0,bounds=([-5,0,0],[95,70 if f==2 else 105,60])) for x0 in ([30,30,25],[20,10,10],[35,45,45],[60,60,30],[45,20,20],[15,45,35],[50,45,30],[10,20,40])),key=lambda s:s.cost)
     ps[f]=(ps[f][0],*bs.x); print(f,np.round(bs.x),round(bs.cost,2))
 def res(v):
     q=dict(ps); q[1]=tuple(v); M=mats(q); X=skin(q); e,i=e_of(X,at); k=FING[1]; g=back(1)
     c=X[PAD[1]]-at; n=c-d*(c@d); n=unit(n)
     return np.array([(np.min(e[TIP[1]])+.0004)*700,*(np.minimum(0,e[k]+.0012)*300),*((M['finger1-3'][0]@g-n)*2.0),*((bdir(M,'finger1-3')-d)*1.2),*((v-np.array([-15,-5,5,5,10]))/20*.4)])
 s=least_squares(res,[-20,-10,0,5,10],bounds=([-60,-60,-60,-15,-20],[60,60,60,50,60])); ps[1]=tuple(s.x); print('thumb',np.round(s.x),round(s.cost,2))
-# into the torch's own frame: d is +z; the palm looks up and in
+# into the torch's own frame: d is +z; the palm looks down and in, so that the hand lies over the torch (Anders 2026-12-29)
 a=np.array([1.,0,0]); a=unit(a-d*(a@d)); B=np.array([a,np.cross(d,a),d]).T
 bw=None
-for ang in range(30,111,8):
+for ang in range(-86,-39,8):
     P=np.array([np.cos(np.radians(ang)),np.sin(np.radians(ang)),0]); T=np.array([P,np.cross([0,0,1.],P),[0,0,1.]]).T; R=T@B.T
-    fore=unit(np.array([.35,.32,.87]))
+    fore=unit(np.array([.12,.30,.94]))
     for fl in range(-30,41,5):
-        for dv in range(-22,27,4):
-            q=dict(ps); q['wrist']=(fl,dv,0); Rw=mats(q)['wrist'][0]; c=np.linalg.norm(R@Rw.T@bone('lowerarm02')-fore)*2+abs(fl)/120+abs(dv)/90+abs(ang-78)/120
+        for dv in range(-22,31,4):
+            q=dict(ps); q['wrist']=(fl,dv,0); Rw=mats(q)['wrist'][0]; c=np.linalg.norm(R@Rw.T@bone('lowerarm02')-fore)*5+abs(fl)/120+abs(dv)/90+abs(ang+62)/120
             if bw is None or c<bw[0]: bw=(c,fl,dv,ang,R)
 R=bw[4]
 print('wrist',bw[:4])
 ps['wrist']=(bw[1],bw[2],0); Rw=mats(ps)['wrist'][0]; o=JH[A['wrist']]
 # with the wrist bent the hand itself turns: undo it
 R2=R@Rw.T; t2=-R@at; t2=R@o-R2@o+t2
-np.savez('torch.npz',pose=flat(ps),R=R2,t=t2+np.array([0,0,-.012])); print('fore',(R2@bone('lowerarm02')).round(2))
+np.savez(sys.argv[2] if len(sys.argv)>2 else 'torch.npz',pose=flat(ps),R=R2,t=t2+np.array([0,0,-.012])); print('fore',(R2@bone('lowerarm02')).round(2))
