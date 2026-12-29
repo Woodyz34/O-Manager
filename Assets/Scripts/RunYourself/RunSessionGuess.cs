@@ -84,7 +84,7 @@ public partial class RunSession
     {
         guessing = true;
         guessSetup = GuessPlaceGame.Now;
-        guessLives = !guessSetup.fiveRounds && Online;
+        guessLives = !guessSetup.fiveRounds && Online && GuessPlaceGame.Several;
         myLife = GuessPlaceGame.Lives;
         myTimes = 1;
         course = CourseLoader.Loaded;

@@ -54,7 +54,7 @@ public class GuessMapPicker : MonoBehaviour
         canvas.sortingOrder = 200;
         ScreenSettings.Fit(go.GetComponent<CanvasScaler>());
         GuessPlaceGame.Setup setup = GuessPlaceGame.Setup.From(modes);
-        Open(go.transform, alone, alone || setup.fiveRounds ? GuessPlaceGame.Rounds : 0, GuessPlaceGame.Picked, maps =>
+        Open(go.transform, alone, alone || setup.fiveRounds || !GuessPlaceGame.Several ? GuessPlaceGame.Rounds : 0, GuessPlaceGame.Picked, maps =>
         {
             GuessPlaceGame.Picked = maps;
             setup.terrain = GuessPlaceGame.Terrain.Chosen;
