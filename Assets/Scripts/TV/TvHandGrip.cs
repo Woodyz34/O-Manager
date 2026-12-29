@@ -5,7 +5,7 @@ using System;
 // bone; what it holds decides the shape of its fingers, bent joint by joint by Docs/people/hands.py and kept in People.bytes
 // beside the faces. They are laid into the mesh as blend shapes (TvPeopleMaterial.Skinned), so they cost next to nothing.
 //   Map:     the sheet lies on the palm and all four fingers, the thumb on top of it.
-//   Torch:   the hand round it, the thumb along it.
+//   Torch:   the palm against its outer side, the thumb along the top of it.
 //   Lantern: the fingers hooked round its handle.
 //   Match:   between the thumb and the first finger, the others curled in.
 // In a hand's own frame (TvHuman.Frames): y along the hand, x * inward out of the palm, z towards the little finger.
@@ -43,7 +43,7 @@ public static class TvHandGrip
     // Where a lamp is in the hand (hand lengths), and the ways the lamp calls inwards, up and forwards, there
     // (Docs/people/hands3d/holds.py: the player's own grips, RunHand)
     struct Held { public V3 at, inwards, up, fwd; }
-    static readonly Held Torch = new Held { at = new V3(0.2403f, 0.4624f, -0.0059f), inwards = new V3(-0.0582f, -0.5516f, -0.8321f), up = new V3(-0.9840f, 0.1721f, -0.0452f), fwd = new V3(0.1682f, 0.8162f, -0.5528f) };   // (from above: 2026-12-29, Anders)
+    static readonly Held Torch = new Held { at = new V3(0.2507f, 0.4288f, -0.0282f), inwards = new V3(0.9776f, -0.2102f, -0.0129f), up = new V3(-0.0989f, -0.4039f, -0.9094f), fwd = new V3(0.1859f, 0.8903f, -0.4157f) };   // (the thumb on top: 2026-12-29, Anders)
     static readonly Held Lantern = new Held { at = new V3(0.0500f, 0.3499f, -0.0147f), inwards = new V3(-0.0101f, 0.4565f, -0.8897f), up = new V3(-0.9329f, 0.3160f, 0.1727f), fwd = new V3(0.3600f, 0.8317f, 0.4226f) };
     static readonly Held Match = new Held { at = new V3(0.1800f, 0.5013f, -0.1419f), inwards = new V3(0.8291f, -0.0605f, -0.5558f), up = new V3(-0.2119f, 0.8860f, -0.4125f), fwd = new V3(0.5174f, 0.4598f, 0.7217f) };
     static readonly V3 MatchWay = new V3(0.0850f, 0.9245f, -0.3715f);

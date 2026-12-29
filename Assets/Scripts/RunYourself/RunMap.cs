@@ -169,6 +169,10 @@ public class RunMap : MonoBehaviour
 
     readonly List<RawImage> compassPictures = new List<RawImage>();
 
+    // Held further off, so that a lantern has room in front of it (Night-O, RunSessionLamp; 2026-12-29, Anders: the lantern
+    // stood in the map)
+    public float Back;
+
     // Where the map is when it is held up, before the eyes
     static readonly Vector3 HeldAt = new Vector3(0f, -0.012f, 0.285f);
     static readonly Quaternion HeldUp = Quaternion.Euler(10f, 0f, 0f);
@@ -368,7 +372,7 @@ public class RunMap : MonoBehaviour
         float side = rightHand ? 1f : -1f;
         // Up: held straight in front of the eyes and close, so the map fills the view (2026-11-19, Anders: in real life
         // you only see the map when you read it)
-        Vector3 down = new Vector3(side * 0.14f, -0.46f, 0.26f), up = HeldAt;
+        Vector3 down = new Vector3(side * 0.14f, -0.46f, 0.26f), up = HeldAt + new Vector3(0f, 0f, Back);
         Vector3 position = Vector3.Lerp(down, up, t) + new Vector3(0f, -Mathf.Sin(Mathf.PI * t) * 0.03f, Mathf.Sin(Mathf.PI * t) * 0.04f);
         // Held up, the map is not rolled at all: rolled, the leg on it leaned off straight ahead, and with the map
         // oriented by the needle the runner ran that much off the leg (2026-11-22: 1.5 degrees, to the right in the left hand)
