@@ -471,11 +471,12 @@ public class RouteCompareView : MonoBehaviour
     PathfindingManager Manager => FindObjectOfType<PathfindingManager>();
     int Legs => stops != null ? stops.Count - 1 : 0;
 
-    // The stops of the leg that was run (the last leg of a relay). race null: every point
+    // The stops of the course (or relay leg) that was run. race null: every point
     public static List<Transform> StopsOf(IRaceStats race, out int[] numbers, out bool[] forked)
     {
         PathfindingManager manager = FindObjectOfType<PathfindingManager>();
-        var all = manager != null && manager.controlPoints != null ? manager.controlPoints : new List<Transform>();
+        var all = race != null ? race.Points : manager != null ? manager.controlPoints : null;
+        if (all == null) all = new List<Transform>();
         LegRoute route = race?.RunRoute;
         bool parts = route != null && route.commonOrdinal.Count == all.Count;
         var stops = new List<Transform>();
@@ -491,13 +492,13 @@ public class RouteCompareView : MonoBehaviour
     }
 
     // After a race: the recorded routes and the split times
-    public static RouteCompareView Open(IRaceStats race, List<RelayTrack> tracks, int leg, System.Action onClose)
+    public static RouteCompareView Open(IRaceStats race, List<RelayTrack> tracks, int leg, System.Action onClose, string backLabel = "Back to the results")
     {
         RouteCompareView view = new GameObject("Route choices").AddComponent<RouteCompareView>();
         view.onClose = onClose;
         view.stops = StopsOf(race, out view.numbers, out view.forked);
         view.entries = FromTracks(race, tracks ?? new List<RelayTrack>(), view.stops);
-        view.Build("Back to the results");
+        view.Build(backLabel);
         view.StartComputer();
         view.Show(leg);
         return view;
@@ -588,7 +589,7 @@ public class RouteCompareView : MonoBehaviour
 
     static List<RouteEntry> FromTracks(IRaceStats race, List<RelayTrack> tracks, List<Transform> points)
     {
-        List<RelayTeamResult> results = RelayStats.ForLeg(race, race.LegCount - 1);
+        List<RelayTeamResult> results = race.Results(race.RunLeg);
         List<RouteEntry> entries = new List<RouteEntry>();
         int legs = points.Count - 1;
         if (legs <= 0) return entries;

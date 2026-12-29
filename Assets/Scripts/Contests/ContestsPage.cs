@@ -909,17 +909,17 @@ public class ContestsPage : MonoBehaviour
         // finish too, since their way round is kept as far as they got
         bool kept = board.ReplaysKept;
         List<ContestRow> picked = new List<ContestRow>(rows);
-        Button watch = null, routes = null;
+        Button watch = null, routes = null, splits = null;
         List<(ContestRow row, Button toggle)> toggles = new List<(ContestRow, Button)>();
         void ShowWatch()
         {
             if (watch == null) return;
             // Races and Run it yourself: the replay, with the route choices inside it; the route choice game has no
             // replay, only its route choices (2026-12-03, the user)
-            string what = c.Guess ? "See everyone's guesses" : c.RouteChoice ? "See route choices" : "See replay";
+            string what = c.Guess ? "See everyone's guesses" : c.RouteChoice ? "Route choices" : "Replay";
             CourseUI.SetButtonText(watch, !kept ? (c.Guess ? "Guesses deleted" : "GPS routes deleted") : what + " (" + picked.Count + ")");
             watch.interactable = kept && picked.Count > 0;
-            if (routes != null) routes.interactable = kept && picked.Count > 0;
+            foreach (Button b in new[] { routes, splits }) if (b != null) b.interactable = kept && picked.Count > 0;
         }
 
         foreach (ContestRow r in rows)
@@ -979,7 +979,7 @@ public class ContestsPage : MonoBehaviour
         string keptText = board.replaysUntil <= 0 ? "" : kept
             ? (c.Guess ? "The guesses are kept until " : "GPS routes are kept until ") + "" + DateTimeOffset.FromUnixTimeMilliseconds(board.replaysUntil).LocalDateTime.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture) + "."
             : c.Guess ? "The guesses of this contest have been deleted." : "The GPS routes of this contest have been deleted.";
-        TextMeshProUGUI keep = CourseUI.Text("Kept", body, (c.Guess ? "Click Guesses to see where somebody guessed, round by round, with the others beside. " : c.RouteChoice ? "Pick runners on the right, then see their picks leg by leg. " : "Pick runners on the right, then watch the replay; Route choices in there shows everyone's way leg by leg. ") + keptText,
+        TextMeshProUGUI keep = CourseUI.Text("Kept", body, (c.Guess ? "Click Guesses to see where somebody guessed, round by round, with the others beside. " : c.RouteChoice ? "Pick runners on the right, then see their picks leg by leg. " : "Pick runners on the right, then see their replay, route choices or split times. ") + keptText,
             18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
         keep.enableAutoSizing = true;
         keep.fontSizeMin = 13;
@@ -1003,10 +1003,19 @@ public class ContestsPage : MonoBehaviour
             CourseUI.Place((RectTransform)hideAll.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(222, 34), new Vector2(170, 64));
             HoverTip.Add(hideAll, "Pick nobody, then tick the runners you want to see");
         }
-        watch = CourseUI.Button("Watch", body, "", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), false), 24);
-        CourseUI.Place((RectTransform)watch.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 34), new Vector2(400, 64));
-        // Races open on the replay from 0 s, playing (2026-12-03, the user); Route choices in there goes leg by leg
-        if (!c.ByPoints) HoverTip.Add(watch, "The picked runners' race from the start. Route choices (bottom right in there) shows everyone's whole route, one leg at a time.");
+        watch = CourseUI.Button("Watch", body, "", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), Look.Replay), 24);
+        CourseUI.Place((RectTransform)watch.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 34), new Vector2(c.ByPoints ? 400 : 240, 64));
+        if (!c.ByPoints)
+        {
+            // Each a page of its own, as after a race (2026-12-29, Anders)
+            HoverTip.Add(watch, "The picked runners on the map, the whole course or one leg at a time");
+            routes = CourseUI.Button("Routes", body, "Route choices", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), Look.Routes), 24);
+            CourseUI.Place((RectTransform)routes.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-292, 34), new Vector2(220, 64));
+            HoverTip.Add(routes, "The picked runners' ways on the map, the whole course or one leg at a time");
+            splits = CourseUI.Button("Splits", body, "Split times", CourseUI.ButtonKind.Primary, () => OpenReplays(c, board, new List<ContestRow>(picked), Look.Splits), 24);
+            CourseUI.Place((RectTransform)splits.transform, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-524, 34), new Vector2(220, 64));
+            HoverTip.Add(splits, "The picked runners' time to every control, and where they lost time");
+        }
         ShowWatch();
     }
 
@@ -1048,7 +1057,9 @@ public class ContestsPage : MonoBehaviour
         return text;
     }
 
-    async void OpenReplays(ContestInfo c, ContestBoard board, List<ContestRow> picked, bool routesOnly)
+    enum Look { Replay, Routes, Splits }
+
+    async void OpenReplays(ContestInfo c, ContestBoard board, List<ContestRow> picked, Look look)
     {
         if (picked.Count == 0) return;
         if (c.Guess)
@@ -1118,7 +1129,42 @@ public class ContestsPage : MonoBehaviour
         // Runners who did not finish before 2026-12-03 have nothing saved; that is no news worth a message
         int missing = picked.Count - runners.Count - dnfMissing;
         if (missing > 0) UIToast.Show(missing + " of the runners have no GPS route saved.");
-        ContestReplay.Open(course, c.RouteChoice, runners, null, routesOnly);
+        if (look == Look.Splits) ShowSplits(c, course, runners);
+        else ContestReplay.Open(course, c.RouteChoice, runners, null, look == Look.Routes);
+    }
+
+    // The split times of a contest, from the times the game saved with everyone's way round
+    static void ShowSplits(ContestInfo c, CourseData course, List<ContestReplay.Runner> runners)
+    {
+        int points = course.controls.Count + 2, without = 0;
+        var teams = new List<RelayTeamResult>();
+        foreach (ContestReplay.Runner r in runners)
+        {
+            if (r.dnf || r.controlTimes.Count < points - 1)
+            {
+                without++;
+                continue;
+            }
+            var clocks = new int[points];
+            var variants = new int[points];
+            variants[0] = -1;
+            for (int k = 1; k < points; k++)
+            {
+                clocks[k] = Mathf.RoundToInt(r.controlTimes[k - 1]);
+                variants[k] = -1;
+            }
+            // (the time on the leaderboard is the last one's: the way round can end a second before the clock)
+            int total = clocks[points - 1];
+            teams.Add(new RelayTeamResult { team = r.name, runner = r.name, isLocal = r.me, legTime = total, total = total, hasSplits = true, clocks = clocks, variants = variants });
+        }
+        if (teams.Count == 0)
+        {
+            UIToast.Show("No split times are saved for these runners.");
+            return;
+        }
+        if (without > 0) UIToast.Show(without + (without == 1 ? " runner has" : " runners have") + " no split times: did not finish, or ran with an older version of the game.");
+        RelayStats.Compute(teams, 0, points);
+        RelayStatsUI.Open(new KeptLeg { Course = course, about = ContestRun.SpanName(c) + "  ·  " + ContestRun.Title(c) + "  ·  " + CourseFilter.Facts(course), results = teams }, null, "Back to the leaderboard", 400);
     }
 
     // "Where did you start?": everybody's guesses on the maps, with one player's in the middle of it

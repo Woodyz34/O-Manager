@@ -190,7 +190,7 @@ public class RelayReplayRecorder : MonoBehaviour
 
 // Plays back the recorded leg on the map: every runner's line grows as the time goes, with a dot and the team's name
 // at the front. The camera is taken over while it plays and given back when it closes.
-// After a race (normal game, run it yourself, the last leg of a relay) it can also show one leg at a time
+// After a race (normal game, run it yourself, a relay leg) it can also show one leg at a time
 // (2026-11-24, the user): everyone starts the leg together, so their route choices and leg times can be compared,
 // with the leg's times in a box in the corner.
 public class RelayReplayView : MonoBehaviour
@@ -295,10 +295,10 @@ public class RelayReplayView : MonoBehaviour
             }
             if (track.times.Count > 0) endTime = Mathf.Max(endTime, track.times[track.times.Count - 1]);
         }
-        PathfindingManager pathfinding = FindObjectOfType<PathfindingManager>();
-        if (pathfinding != null)
+        List<Transform> course = race?.Points;
+        if (course != null)
         {
-            foreach (Transform point in pathfinding.controlPoints)
+            foreach (Transform point in course)
             {
                 if (!any) { bounds = new Bounds(point.position, Vector3.zero); any = true; }
                 else bounds.Encapsulate(point.position);
@@ -399,13 +399,12 @@ public class RelayReplayView : MonoBehaviour
         viewFrom = new int[n];
         viewTo = new int[n];
         viewOffset = new float[n];
-        PathfindingManager manager = FindObjectOfType<PathfindingManager>();
-        if (race == null || manager == null) return;
+        if (race == null) return;
         stops = RouteCompareView.StopsOf(race, out numbers, out bool[] _);
         if (stops.Count < 2) return;
         List<Transform> points = stops;
         legCount = points.Count - 1;
-        List<RelayTeamResult> results = RelayStats.ForLeg(race, race.LegCount - 1);
+        List<RelayTeamResult> results = race.Results(race.RunLeg);
         legEnds = new int[n][];
         legSeconds = new int[n][];
         for (int t = 0; t < n; t++)
@@ -465,13 +464,12 @@ public class RelayReplayView : MonoBehaviour
             }
             if (t < labels.Count && labels[t] != null) labels[t].text = track.label;
         }
-        PathfindingManager manager = FindObjectOfType<PathfindingManager>();
-        if (leg > 0 && manager != null)
+        if (leg > 0)
         {
             Add(stops[leg - 1].position);
             Add(stops[leg].position);
         }
-        else if (manager != null) foreach (Transform point in manager.controlPoints) Add(point.position);
+        else if (race != null && race.Points != null) foreach (Transform point in race.Points) Add(point.position);
         if (any)
         {
             fitBounds = bounds;

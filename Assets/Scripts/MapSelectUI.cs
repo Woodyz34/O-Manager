@@ -612,8 +612,12 @@ public class MapSelectUI : MonoBehaviour
         }
     }
 
+    // "Where did you start?" has no course: there the maps are chosen instead (2026-12-29). True: that was opened
+    public System.Func<bool> instead;
+
     public void OpenPanel()
     {
+        if (instead != null && instead()) return;
         mapSelectPanel.SetActive(true);
         // (a map that is no longer on this computer is no filter)
         if (mapId != null && !MapDefinition.Exists(mapId)) mapId = null;
