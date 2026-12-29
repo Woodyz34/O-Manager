@@ -204,9 +204,8 @@ public class MondayRelayChanges : MonoBehaviour
         NetworkPlayer open = OpenSuggestion(out int openKey);
         if (local.Runner.IsSharedModeMasterClient) HostTick(local, open, openKey);
         ShowVote(local, open, openKey);
-        // Hidden only while the statistics between the legs are up (their Continue corner); the component itself is
-        // always there in a relay, so ask whether its screen is open
-        bool stats = FindObjectOfType<RelayStatsUI>() is RelayStatsUI ui && ui.IsOpen;
+        // Hidden only while the results between the legs are up (their button in the corner)
+        bool stats = RelayLegPage.IsOpen;
         if (suggestButton != null && suggestButton.gameObject.activeSelf == stats) suggestButton.gameObject.SetActive(!stats);
     }
 

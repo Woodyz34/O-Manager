@@ -265,25 +265,3 @@ public static class RelayStats
     }
 }
 
-// What the statistics screen remembers about legs that are over, for the table with all the legs
-public class RelayHistory
-{
-    readonly Dictionary<int, Dictionary<NetworkPlayer, string>> runners = new Dictionary<int, Dictionary<NetworkPlayer, string>>();
-
-    public void Capture(IRaceStats race, int leg)
-    {
-        Dictionary<NetworkPlayer, string> names = new Dictionary<NetworkPlayer, string>();
-        foreach (NetworkPlayer player in NetworkPlayer.All())
-        {
-            if (!NetworkPlayer.Races(player)) continue;
-            names[player] = player.relayRunnerName.ToString();
-        }
-        runners[leg] = names;
-    }
-
-    public string Runner(int leg, NetworkPlayer player, int currentLeg)
-    {
-        if (leg == currentLeg) return player.relayRunnerName.ToString();
-        return runners.TryGetValue(leg, out var names) && names.TryGetValue(player, out string name) ? name : "";
-    }
-}
