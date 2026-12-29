@@ -28,7 +28,8 @@ public static class NightLamps
         // Long but narrow
         new Spec { strength = 5f, reach = 80f, angle = 36f, edge = 0.954f, tilt = 3f, color = new Color(1f, 0.95f, 0.84f) },
         new Spec { strength = 2.4f, reach = 14f, edge = 1f, color = Warm },
-        new Spec { strength = 2.6f, reach = 5.5f, edge = 1f, color = Warm },
+        // (2026-12-29, Anders: too much light, above all on the ground: half of it. 2.6 before)
+        new Spec { strength = 1.5f, reach = 5.5f, edge = 1f, color = Warm },
     };
 
     public static Spec Of(LampKind kind) => specs[Mathf.Clamp((int)kind, 0, specs.Length - 1)];

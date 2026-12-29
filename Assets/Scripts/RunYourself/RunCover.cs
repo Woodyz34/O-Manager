@@ -21,7 +21,10 @@ public class RunCover
     readonly List<Matrix4x4>[][] lists = new List<Matrix4x4>[Levels][];
     readonly Material[] materials = new Material[Levels];
     readonly Material source;
-    readonly float full, edge;
+    readonly float fullPlain, edgePlain;
+    public float Further = 1f;              // zoomed in: each level goes so much further out (RunWorld.EaseZoom)
+    float full => fullPlain * Further;
+    float edge => edgePlain * Further;
 
     public class Set
     {
@@ -33,8 +36,8 @@ public class RunCover
     {
         source = atlas;
         int q = Mathf.Clamp(quality, 0, 3);
-        full = FullReach[q];
-        edge = EdgeReach[q];
+        fullPlain = FullReach[q];
+        edgePlain = EdgeReach[q];
         TvShape[][] shapes = { full > 0f ? TvWorldBuilder.CoverNear(q, false) : new TvShape[0], TvWorldBuilder.CoverNear(q, true), TvWorldBuilder.CoverFar() };
         for (int level = 0; level < Levels; level++)
         {

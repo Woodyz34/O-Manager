@@ -138,10 +138,8 @@ public partial class RunSession
         lampStep = LampStep.Dark;
         lampTimer = lampSince = 0f;
         sounds.Puff();
-        if (!burnt) return;
-        // Down to the fingers: a start, and it is blown out
-        sounds.Grunt();
-        player.Jolt += 0.7f;
+        // Down to the fingers: a small start as it is blown out (no cry any more: 2026-12-29, Anders: it sounded as if it hurt)
+        if (burnt) player.Jolt += 0.35f;
     }
 
     void MatchBurns(bool running, float dt)
@@ -532,6 +530,19 @@ public partial class RunSession
     static Vector3 GripOf(LampKind kind, float sd) => kind == LampKind.Torch ? new Vector3(0.16f * sd, -0.15f, 0.42f)
         : kind == LampKind.Lantern ? new Vector3(0.27f * sd, 0.03f, 0.6f) : new Vector3(0.11f * sd, -0.105f, 0.36f);
 
+    // With the map up the match and the lantern are held up beside it, on the free side of the view and a little nearer than the
+    // paper, so they light the side one reads (2026-12-29, Anders: they were behind the map and the hand)
+    Vector3 GripBy(LampKind kind, float sd)
+    {
+        Vector3 at = GripOf(kind, sd);
+        if (kind == LampKind.Torch || handMap == null) return at;
+        // How far out the view goes there: narrow windows have less room beside the paper
+        float half = Mathf.Tan(player.cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * player.cam.aspect;
+        Vector3 by = kind == LampKind.Match ? new Vector3(0f, -0.035f, 0.262f) : new Vector3(0f, 0.075f, 0.30f);
+        by.x = sd * Mathf.Max(0.19f, (0.15f / 0.285f + half) * 0.5f * by.z);
+        return Vector3.Lerp(at, by, Mathf.SmoothStep(0f, 1f, handMap.Lifted));
+    }
+
     Vector3 LampBob(float much)
     {
         float phase = player.StepPhase * Mathf.PI * 2f, shake = player.Shake + player.Jolt * 0.5f;
@@ -555,7 +566,7 @@ public partial class RunSession
         if (lampGrip.gameObject.activeSelf != shown) lampGrip.gameObject.SetActive(shown);
         if (!shown) return;
         float sd = LampSide == 0 ? -1f : 1f, k = Mathf.SmoothStep(0f, 1f, lampUp);
-        lampGrip.localPosition = GripOf(lampKind, sd) + (lampKind == LampKind.Torch ? Vector3.zero : LampBob(lampKind == LampKind.Match ? 1.7f : 1f)) + new Vector3(0.06f * sd, -0.45f, -0.05f) * (1f - k);
+        lampGrip.localPosition = GripBy(lampKind, sd) + (lampKind == LampKind.Torch ? Vector3.zero : LampBob(lampKind == LampKind.Match ? 1.7f : 1f)) + new Vector3(0.06f * sd, -0.45f, -0.05f) * (1f - k);
         float phase = player.StepPhase * Mathf.PI * 2f;
         lampGrip.localRotation = lampKind != LampKind.Match ? Quaternion.identity : Quaternion.Euler(Mathf.Sin(phase * 2f) * 0.8f * player.Shake, 0f, 0f);
         Transform item = lampItem.root;

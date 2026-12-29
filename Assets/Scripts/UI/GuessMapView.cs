@@ -339,11 +339,13 @@ public class GuessPin : MaskableGraphic
     {
         vh.Clear();
         float r = height * 0.36f;
+        // (a pin only there beside others is drawn weaker: all of it)
+        Color edge = new Color(Edge.r, Edge.g, Edge.b, Edge.a * color.a), white = new Color(1f, 1f, 1f, color.a);
         if (flag)
         {
             r = height * 0.5f;
-            Drop(vh, Vector2.zero, r + 1.5f, 0f, Edge);
-            Drop(vh, Vector2.zero, r, 0f, Color.white);
+            Drop(vh, Vector2.zero, r + 1.5f, 0f, edge);
+            Drop(vh, Vector2.zero, r, 0f, white);
             Drop(vh, Vector2.zero, r * 0.86f, 0f, color);
             float u = r * 0.1f;
             Quad(vh, new Vector2(-3.6f * u, -5f * u), new Vector2(-2.4f * u, 5f * u), Color.white);
@@ -355,8 +357,8 @@ public class GuessPin : MaskableGraphic
             return;
         }
         Vector2 middle = new Vector2(0f, height - r);
-        Drop(vh, middle, r + 1.5f, height - r + 2f, Edge);
-        Drop(vh, middle, r, height - r, Color.white);
+        Drop(vh, middle, r + 1.5f, height - r + 2f, edge);
+        Drop(vh, middle, r, height - r, white);
         Drop(vh, middle, r * 0.76f, (height - r) * 0.74f, color);
     }
 

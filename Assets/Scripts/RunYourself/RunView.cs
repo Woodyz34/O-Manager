@@ -34,7 +34,7 @@ public class RunView
         if (!looking) return false;
         Transform t = cam.transform;
         return (t.position - lastAt).sqrMagnitude < KeepMetres * KeepMetres && Quaternion.Angle(t.rotation, lastTurn) < KeepDegrees
-               && Mathf.Abs(cam.fieldOfView - lastFov) < 0.2f && cam.aspect == lastAspect && cam.farClipPlane == lastFar;
+               && Mathf.Abs(cam.fieldOfView - lastFov) < Mathf.Min(0.2f, lastFov * 0.006f) && cam.aspect == lastAspect && cam.farClipPlane == lastFar;
     }
 
     // world: the run world, which the copies' places are counted in; sun: the way the sunlight goes

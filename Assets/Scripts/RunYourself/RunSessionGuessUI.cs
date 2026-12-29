@@ -449,11 +449,13 @@ public partial class RunSession
     }
 
     // The start with its flag, everybody's pin and a line from each to the start
-    void DrawGuessRound(GuessRound round)
+    // others: the map's other rounds are there too, weaker (at the end)
+    void DrawGuessRound(GuessRound round, bool others = false)
     {
         if (guessResultMap == null) return;
         if (guessResultMap.Map != round.map) guessResultMap.Show(round.map);
         else guessResultMap.ClearMarks();
+        if (others) DrawRounds(guessRounds.FindAll(r => r != round && r.map == round.map), null, 0.45f);
         var places = new List<CoursePoint> { round.start };
         bool names = round.rows.FindAll(r => r.pin).Count <= 12;
         foreach (GuessRow r in round.rows)
@@ -462,7 +464,7 @@ public partial class RunSession
             places.Add(r.at);
             guessResultMap.AddLine(r.at, round.start, new Color(0.05f, 0.07f, 0.06f, 0.95f));
         }
-        guessResultMap.AddPin(round.start, CourseUI.Ink, true, null, 48f);
+        guessResultMap.AddPin(round.start, CourseUI.Ink, true, others && guessRounds.Count > 1 ? "Round " + round.number : null, 48f);
         // The best on top
         for (int i = round.rows.Count - 1; i >= 0; i--)
         {
@@ -472,28 +474,113 @@ public partial class RunSession
         guessResultMap.Fit(places);
     }
 
-    // The start of every round and one's own pins (all rounds were on the same map)
-    void DrawAllRounds()
+    // All rounds on one map: the start of each and one's own pins
+    void DrawAllRounds(MapDefinition map)
     {
-        if (guessResultMap == null || guessRounds.Count == 0) return;
-        if (guessResultMap.Map != guessRounds[0].map) guessResultMap.Show(guessRounds[0].map);
+        if (guessResultMap == null) return;
+        if (guessResultMap.Map != map) guessResultMap.Show(map);
         else guessResultMap.ClearMarks();
         var places = new List<CoursePoint>();
-        foreach (GuessRound round in guessRounds)
-        {
-            GuessRow mine = round.rows.Find(r => r.me);
-            places.Add(round.start);
-            if (mine == null || !mine.pin) continue;
-            places.Add(mine.at);
-            guessResultMap.AddLine(mine.at, round.start, new Color(0.05f, 0.07f, 0.06f, 0.95f));
-        }
-        foreach (GuessRound round in guessRounds)
-        {
-            guessResultMap.AddPin(round.start, CourseUI.Ink, true, "Round " + round.number, 44f);
-            GuessRow mine = round.rows.Find(r => r.me);
-            if (mine != null && mine.pin) guessResultMap.AddPin(mine.at, mine.color, false, null, 46f);
-        }
+        DrawRounds(guessRounds.FindAll(r => r.map == map), places, 1f);
         guessResultMap.Fit(places);
+    }
+
+    // share: how strongly they are drawn (weaker when they are only there beside the round one looks at)
+    void DrawRounds(List<GuessRound> rounds, List<CoursePoint> places, float share)
+    {
+        Color Weak(Color c) => new Color(c.r, c.g, c.b, c.a * share);
+        foreach (GuessRound round in rounds)
+        {
+            GuessRow mine = round.rows.Find(r => r.me);
+            places?.Add(round.start);
+            if (mine == null || !mine.pin) continue;
+            places?.Add(mine.at);
+            guessResultMap.AddLine(mine.at, round.start, new Color(0.05f, 0.07f, 0.06f, 0.95f * share));
+        }
+        foreach (GuessRound round in rounds)
+        {
+            guessResultMap.AddPin(round.start, Weak(CourseUI.Ink), true, "Round " + round.number, 44f);
+            GuessRow mine = round.rows.Find(r => r.me);
+            if (mine != null && mine.pin) guessResultMap.AddPin(mine.at, Weak(mine.color), false, null, 46f);
+        }
+    }
+
+    // A line of small buttons on the card at the end
+    RectTransform GuessPicks(string name, int count, int perRow, ref float down)
+    {
+        const float Wide = 532f, Gap = 8f;      // the card without its edges
+        int lines = (count + perRow - 1) / perRow;
+        RectTransform picks = CourseUI.Rect(name, guessCard);
+        Top(picks, down, lines * 52f - Gap);
+        GridLayoutGroup grid = picks.gameObject.AddComponent<GridLayoutGroup>();
+        grid.cellSize = new Vector2(perRow == 7 ? 68f : (Wide - Gap * (perRow - 1)) / perRow, 44f);
+        grid.spacing = new Vector2(Gap, Gap);
+        down += lines * 52f + 8f;
+        return picks;
+    }
+
+    // Everybody's points in every round (2026-12-29, Anders: a results page when several play), where the map else is
+    GameObject GuessScoreTable(List<GuessRow> players)
+    {
+        const int Most = 14;                    // the last ones, when a game with lives has gone on for long
+        List<GuessRound> rounds = guessRounds.GetRange(Mathf.Max(0, guessRounds.Count - Most), Mathf.Min(Most, guessRounds.Count));
+        Image page = CourseUI.CardPanel("Scores", guessResultPage.transform);
+        page.raycastTarget = true;
+        CourseUI.Stretch(page.rectTransform, 24, 624 + 24, 24, 24);
+        TextMeshProUGUI title = CourseUI.Text("Title", page.transform, "Results", 42, CourseUI.Ink, FontStyles.Bold);
+        Top(title.rectTransform, 28f, 54f);
+        Canvas.ForceUpdateCanvases();
+        const float From = 330f, Last = 176f;
+        float wide = Mathf.Min(150f, (page.rectTransform.rect.width - 34f - 34f - From - Last) / rounds.Count);
+        bool roomy = wide >= 84f;
+        float size = roomy ? 25f : wide >= 58f ? 20f : 16f;
+        Image head = CourseUI.Panel("Head", page.transform, new Color(0f, 0f, 0f, 0f), false);
+        head.raycastTarget = false;
+        Top(head.rectTransform, 96f, 58f);
+        for (int k = 0; k < rounds.Count; k++)
+        {
+            Put(head, roomy ? "Round " + rounds[k].number : rounds[k].number.ToString(), roomy ? 21 : 19, CourseUI.Ink, From + wide * k, 2f, wide, 28f, TextAlignmentOptions.Center);
+            if (!roomy) continue;
+            TextMeshProUGUI map = Put(head, rounds[k].map.displayName, 16, CourseUI.InkMuted, From + wide * k + 4f, 30f, wide - 8f, 22f, TextAlignmentOptions.Center, FontStyles.Normal);
+            map.overflowMode = TextOverflowModes.Ellipsis;
+        }
+        Put(head, "Total", 21, CourseUI.Ink, -26f, 2f, Last - 20f, 28f, TextAlignmentOptions.MidlineRight);
+        RectTransform list = CourseUI.ScrollList("Players", page.transform, out ScrollRect scroll);
+        CourseUI.Stretch((RectTransform)scroll.transform, 34, 26, 160, 30);
+        CourseUI.Column(list.gameObject, 10, new RectOffset(0, 8, 0, 4));
+        FastScroll.Add(scroll)?.OnLightCard();
+        foreach (GuessRow r in players)
+        {
+            int place = 1;
+            foreach (GuessRow other in players) if (GuessBehind(r, other)) place++;
+            Image row = ResultRow(list, 78f, r.me);
+            Put(row, place.ToString(), 26, CourseUI.Ink, 18f, 20f, 40f, 36f, TextAlignmentOptions.MidlineLeft);
+            Dot(row, r.color, 58f, 30f);
+            TextMeshProUGUI name = Put(row, r.me ? "You" : r.name, 25, CourseUI.Ink, 88f, 20f, From - 96f, 36f, TextAlignmentOptions.MidlineLeft);
+            name.overflowMode = TextOverflowModes.Ellipsis;
+            for (int k = 0; k < rounds.Count; k++)
+            {
+                GuessRow then = rounds[k].rows.Find(x => x.id == r.id);
+                float x0 = From + wide * k;
+                if (then == null || then.wasOut)
+                {
+                    Put(row, "-", size, CourseUI.InkMuted, x0, 20f, wide, 36f, TextAlignmentOptions.Center);
+                    continue;
+                }
+                // The closest of the round on green
+                if (then.closest)
+                {
+                    Image won = CourseUI.Panel("Closest", row.transform, CourseUI.Hex("D5E8D6"));
+                    won.raycastTarget = false;
+                    CourseUI.Place(won.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(x0 + 2f, -8f), new Vector2(wide - 4f, 62f));
+                }
+                Put(row, Many(then.points), size, PointsInk(then.points), x0, roomy ? 10f : 20f, wide, 34f, TextAlignmentOptions.Center);
+                if (roomy) Put(row, then.pin ? Metres(then.metres) : then.ahead ? "" : "No guess", 17, CourseUI.InkMuted, x0, 42f, wide, 24f, TextAlignmentOptions.Center, FontStyles.Normal);
+            }
+            Put(row, Many(r.total), 28, CourseUI.Ink, -18f, guessLives ? 10f : 20f, Last - 20f, 36f, TextAlignmentOptions.MidlineRight);
+            if (guessLives) Put(row, r.outRound > 0 ? "Out in round " + r.outRound : Many(r.life) + " life left", 17, CourseUI.InkMuted, -18f, 44f, Last - 10f, 24f, TextAlignmentOptions.MidlineRight, FontStyles.Normal);
+        }
+        return page.gameObject;
     }
 
     void AddResultRow(RectTransform list, GuessRow r, int place)
@@ -576,32 +663,57 @@ public partial class RunSession
             : mine != null && !watchOnly && !rows[0].me ? "You came " + CompetitionFlow.Ordinal(guessPlace) + " of " + guessPlaceOf : "After " + guessRounds.Count + (guessRounds.Count == 1 ? " round" : " rounds");
         GuessResultPage(heading, under);
 
-        // Which round the map shows
-        bool oneMap = guessRounds.Count > 0 && guessRounds.TrueForAll(r => r.map == guessRounds[0].map);
+        // Which round or which map is shown: the rounds by number, and under them the maps, each with all its rounds on it
+        // (2026-12-29, Anders). Together: first everybody's points in every round
         float down = 130f;
-        if (guessRounds.Count > 1)
+        GameObject scores = alone || guessRounds.Count == 0 ? null : GuessScoreTable(rows);
+        if (guessRounds.Count > 1 || scores != null)
         {
-            RectTransform picks = CourseUI.Rect("Rounds", guessCard);
-            int all = guessRounds.Count + (oneMap ? 1 : 0), perRow = 7, lines = (all + perRow - 1) / perRow;
-            Top(picks, down, lines * 52f - 8f);
-            GridLayoutGroup grid = picks.gameObject.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(68f, 44f);
-            grid.spacing = new Vector2(8f, 8f);
-            down += lines * 52f + 8f;
+            var maps = new List<MapDefinition>();
+            foreach (GuessRound round in guessRounds) if (!maps.Contains(round.map)) maps.Add(round.map);
             var buttons = new List<Button>();
-            void Pick(int i)
+            void Pick(Button b, System.Action show)
             {
-                for (int k = 0; k < buttons.Count; k++) CourseUI.SetButtonColor(buttons[k], k == i ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light);
-                if (oneMap && i == 0) DrawAllRounds();
-                else DrawGuessRound(guessRounds[i - (oneMap ? 1 : 0)]);
+                foreach (Button other in buttons) CourseUI.SetButtonColor(other, other == b ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light);
+                if (scores != null) scores.SetActive(show == null);
+                show?.Invoke();
             }
-            for (int i = 0; i < all; i++)
+            void Add(Transform line, string name, float size, System.Action show)
             {
-                int at = i;
-                string name = oneMap && i == 0 ? "All" : guessRounds[i - (oneMap ? 1 : 0)].number.ToString();
-                buttons.Add(CourseUI.Button(name, picks, name, CourseUI.ButtonKind.Light, () => Pick(at), 22));
+                Button b = null;
+                b = CourseUI.Button(name, line, name, CourseUI.ButtonKind.Light, () => Pick(b, show), size);
+                buttons.Add(b);
             }
-            Pick(oneMap ? 0 : buttons.Count - 1);
+            if (scores != null)
+            {
+                RectTransform first = GuessPicks("Scores", 1, 1, ref down);
+                Add(first, "Everybody's points", 22, null);
+            }
+            RectTransform picks = GuessPicks("Rounds", guessRounds.Count, 7, ref down);
+            foreach (GuessRound round in guessRounds)
+            {
+                GuessRound shown = round;
+                Add(picks, round.number.ToString(), 22, () => DrawGuessRound(shown, true));
+            }
+            if (guessRounds.Count > 1)
+            {
+                RectTransform places = GuessPicks("Maps", maps.Count, 2, ref down);
+                foreach (MapDefinition map in maps)
+                {
+                    MapDefinition shown = map;
+                    List<string> numbers = guessRounds.FindAll(r => r.map == map).ConvertAll(r => r.number.ToString());
+                    // (with many rounds on one map only how many)
+                    string on = numbers.Count > 6 ? numbers.Count + " rounds" : string.Join(", ", numbers);
+                    Add(places, map.displayName + "  <size=80%><alpha=#A0>" + on + "</size>", 21, () => DrawAllRounds(shown));
+                    TextMeshProUGUI label = buttons[buttons.Count - 1].GetComponentInChildren<TextMeshProUGUI>();
+                    label.enableWordWrapping = false;
+                    label.overflowMode = TextOverflowModes.Ellipsis;
+                    CourseUI.Stretch(label.rectTransform, 12, 12, 0, 0);
+                }
+            }
+            // First: everybody's points; alone the only map, or the last round
+            if (scores != null) DrawGuessRound(guessRounds[guessRounds.Count - 1], true);
+            buttons[scores != null ? 0 : maps.Count == 1 ? buttons.Count - 1 : guessRounds.Count - 1].onClick.Invoke();
         }
         else if (guessRounds.Count == 1) DrawGuessRound(guessRounds[0]);
         else guessResultMap.Show(mapDef);

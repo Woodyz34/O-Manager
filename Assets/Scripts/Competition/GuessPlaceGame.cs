@@ -153,12 +153,19 @@ public static class GuessPlaceGame
         return maps;
     }
 
-    // The map of the next round, for the player who leads the game; null: the same one again
-    public static MapDefinition NextMap(Setup setup, bool alone)
+    // The map of the next round, for the player who leads the game; null: the same one again. played: the maps of the rounds
+    // so far, in order
+    public static MapDefinition NextMap(Setup setup, bool alone, List<MapDefinition> played)
     {
         if (setup.terrain != Terrain.Chosen) return setup.newMaps ? RandomMap(setup.terrain) : null;
-        // (a host who took over after another has not picked the maps of this game)
-        return RaceCourse != null ? OneOf(PickedMaps(alone)) : null;
+        // (a host who took over after another has not picked the maps of this game: on with those played so far)
+        List<MapDefinition> pool = RaceCourse != null ? PickedMaps(alone) : new List<MapDefinition>();
+        if (pool.Count == 0) foreach (MapDefinition m in played) if (!pool.Contains(m)) pool.Add(m);
+        if (pool.Count == 0) return null;
+        // Every chosen map once before any comes again, then any of them (2026-12-29, Anders), but not the same twice in a row
+        List<MapDefinition> left = pool.FindAll(m => !played.Exists(p => p.id == m.id));
+        if (left.Count == 0) left = pool.FindAll(m => pool.Count == 1 || m.id != played[played.Count - 1].id);
+        return left[UnityEngine.Random.Range(0, left.Count)];
     }
 
     public static int MapKey(MapDefinition map) => map != null ? LobbySettingsUI.CourseKey(map.id) : 0;

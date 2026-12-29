@@ -51,11 +51,13 @@ float4 _TvStreetCol;    // rgb: colour times strength; w: how far one lamp reach
 // (2026-12-29, Anders: looking straight down the ground was still seen far too well, also beside a torch's beam, as a cylinder
 // of light round him: now a soft glow that thins out all the way from the eyes, and very little of it on the ground. A beam
 // lights only where it points: beside it there is a faint glow, little more than without a lamp. A flame lights all round, as he liked it)
+// (later the same day: a little too dark now without any lamp, and a match gave too much light. The glow is a ball round the
+// eyes, the same distance every way; a flame's light is a ball round the flame itself (TvLampLight), so little of it comes from here)
 #define TV_NIGHT_FLAME (saturate(_TvLampPos.w) * (_TvLampDir.w < -1.5 ? 1.0 : 0.17))
-#define TV_NIGHT_NEAR lerp(half3(0.086, 0.098, 0.128), half3(0.36, 0.40, 0.50), TV_NIGHT_FLAME)
-#define TV_NIGHT_GROUND lerp(-0.40, 0.4, TV_NIGHT_FLAME)
+#define TV_NIGHT_NEAR lerp(half3(0.150, 0.170, 0.220), half3(0.170, 0.185, 0.220), TV_NIGHT_FLAME)
+#define TV_NIGHT_GROUND lerp(-0.25, 0.0, TV_NIGHT_FLAME)
 #define TV_NIGHT_SEEN 4.0
-#define TV_NIGHT_SOFT lerp(1.7, 2.2, TV_NIGHT_FLAME)
+#define TV_NIGHT_SOFT lerp(2.0, 2.2, TV_NIGHT_FLAME)
 // What glows at night: a street lamp's glass, and the warm light out of a lit window
 #define TV_GLOW_LAMP half3(4.0, 3.2, 2.0)
 #define TV_GLOW_WINDOW half3(1.7, 1.15, 0.55)
@@ -180,8 +182,6 @@ half3 TvNightLights(float3 wp, half3 n, half foliage, half night, bool withReal)
     if (_TvLampPos.w > 0.0 && (withReal || _TvLampReal < 0.5))
         sum += TvLampLight(wp, n, foliage, _TvLampPos.xyz, _TvLampCol.w, _TvLampCol.rgb * _TvLampPos.w, _TvLampDir.w > -1.5 ? 1.0 : 0.0, _TvLampDir.xyz, _TvLampDir.w);
     float3 eye = _WorldSpaceCameraPos.xyz - wp;
-    // (from the feet up: the ground two metres ahead is nearly as near as the trunk beside)
-    eye.y *= 0.7;
     float off0 = length(eye), thin = off0 / TV_NIGHT_SOFT;
     sum += TV_NIGHT_NEAR * (exp(-thin * thin) * (1.0 - smoothstep(TV_NIGHT_SEEN * 0.6, TV_NIGHT_SEEN, off0)) * (1.0 - _TvNightLift) * (0.6 + TV_NIGHT_GROUND * saturate(n.y)));
     int count = (int)_TvLightCount;
