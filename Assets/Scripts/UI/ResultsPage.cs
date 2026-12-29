@@ -92,25 +92,7 @@ public class ResultsPage : MonoBehaviour
 
     void Build(string heading, string under)
     {
-        Sprite forest = Resources.Load<Sprite>("Sprites/e2bf7ebc-02a1-4b78-b52f-e0211eeac746");     // the lobby's forest
-        if (forest != null)
-        {
-            RectTransform clip = CourseUI.Rect("Forest", transform);
-            CourseUI.Stretch(clip);
-            clip.gameObject.AddComponent<RectMask2D>();
-            Image picture = CourseUI.Panel("Picture", clip, new Color(0.50f, 0.60f, 0.52f), false);
-            picture.sprite = forest;
-            picture.type = Image.Type.Simple;
-            picture.raycastTarget = false;
-            AspectRatioFitter fit = picture.gameObject.AddComponent<AspectRatioFitter>();
-            fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
-            fit.aspectRatio = forest.rect.width / Mathf.Max(1f, forest.rect.height);
-        }
-        head = CourseUI.Text("Heading", transform, heading, 56, Color.white, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Place(head.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(52f, -26f), new Vector2(1500f, 72f));
-        small = CourseUI.Text("Under", transform, under, 25, new Color(1f, 1f, 1f, 0.88f), FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Place(small.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(54f, -98f), new Vector2(1700f, 36f));
-        small.enableWordWrapping = false;
+        Backdrop(transform, heading, under, out head, out small);
 
         Image left = CourseUI.CardPanel("Table", transform);
         table = left.rectTransform;
@@ -149,6 +131,30 @@ public class ResultsPage : MonoBehaviour
         wait = CourseUI.Text("Waiting", transform, "", 23, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Place(wait.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40f, 32f), new Vector2(Side, 72f));
         Canvas.ForceUpdateCanvases();
+    }
+
+    // The forest behind and the heading in white, also on the pages one gets to from here (the split times)
+    public static void Backdrop(Transform page, string heading, string under, out TextMeshProUGUI head, out TextMeshProUGUI small)
+    {
+        Sprite forest = Resources.Load<Sprite>("Sprites/e2bf7ebc-02a1-4b78-b52f-e0211eeac746");     // the lobby's forest
+        if (forest != null)
+        {
+            RectTransform clip = CourseUI.Rect("Forest", page);
+            CourseUI.Stretch(clip);
+            clip.gameObject.AddComponent<RectMask2D>();
+            Image picture = CourseUI.Panel("Picture", clip, new Color(0.50f, 0.60f, 0.52f), false);
+            picture.sprite = forest;
+            picture.type = Image.Type.Simple;
+            picture.raycastTarget = false;
+            AspectRatioFitter fit = picture.gameObject.AddComponent<AspectRatioFitter>();
+            fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            fit.aspectRatio = forest.rect.width / Mathf.Max(1f, forest.rect.height);
+        }
+        head = CourseUI.Text("Heading", page, heading, 56, Color.white, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        CourseUI.Place(head.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(52f, -26f), new Vector2(1500f, 72f));
+        small = CourseUI.Text("Under", page, under, 25, new Color(1f, 1f, 1f, 0.88f), FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        CourseUI.Place(small.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(54f, -98f), new Vector2(1700f, 36f));
+        small.enableWordWrapping = false;
     }
 
     public void Say(string heading, string under)

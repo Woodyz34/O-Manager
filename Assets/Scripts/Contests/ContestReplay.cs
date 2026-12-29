@@ -152,7 +152,6 @@ public class ContestReplay : MonoBehaviour
     bool dragging;
     Vector2 dragFrom;
     bool routesOnly;       // race: every route drawn whole, no dots, the clock stopped
-    Button routesButton;
     // Follow runner (2026-11-26, Anders: in every replay): the map keeps your runner (else the first shown one) in the
     // middle, zoomed in. Off: the whole course or leg fitted again.
     Button followButton;
@@ -210,7 +209,8 @@ public class ContestReplay : MonoBehaviour
     }
 
     // routesOnly: the race's routes drawn whole at once, no replay (2026-11-26, the user: "se vägvalen utan att
-    // behöva kolla på reprisen"); the Replay button starts the replay from there
+    // behöva kolla på reprisen"), the whole course first and then a leg at a time. A page of its own, without playback
+    // (2026-12-29, Anders: as after a race)
     public static ContestReplay Open(CourseData course, bool routeChoice, List<Runner> runners, Action onClose, bool routesOnly = false)
     {
         GameObject go = new GameObject("Contest replay", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -223,12 +223,10 @@ public class ContestReplay : MonoBehaviour
         view.routeChoice = routeChoice;
         view.runners = runners;
         view.onClose = onClose;
-        // Races open on the replay from 0 s, playing at once (2026-12-03, the user: "See replay", always from the
-        // start); the Route choices button shows the routes leg by leg. routesOnly opens straight on the first leg.
+        // The replay opens from 0 s, playing at once (2026-12-03, the user)
         view.routesOnly = routesOnly && !routeChoice;
         for (int i = 0; i < runners.Count; i++) runners[i].color = runners[i].me ? Palette[0] : ColourFor(i);
         view.Build();
-        if (view.routesOnly && view.raceLegs > 0) view.ShowRaceLeg(1);
         return view;
     }
 
@@ -244,7 +242,7 @@ public class ContestReplay : MonoBehaviour
         Image frame = CourseUI.Panel("Map", sheet.transform, CourseUI.Hex("DCE8D6"), false);
         frame.rectTransform.anchorMin = Vector2.zero;
         frame.rectTransform.anchorMax = Vector2.one;
-        frame.rectTransform.offsetMin = new Vector2(0, routeChoice ? 0 : 110);
+        frame.rectTransform.offsetMin = new Vector2(0, routeChoice || routesOnly ? 0 : 110);
         frame.rectTransform.offsetMax = new Vector2(-480, 0);
         frame.gameObject.AddComponent<RectMask2D>();
         viewport = frame.rectTransform;
@@ -275,12 +273,12 @@ public class ContestReplay : MonoBehaviour
         panel.rectTransform.sizeDelta = new Vector2(480, 0);
         panel.rectTransform.anchoredPosition = Vector2.zero;
         side = panel.rectTransform;
-        TextMeshProUGUI title = CourseUI.Text("Title", side, routeChoice ? "Route choices" : "Replay", 40, CourseUI.Ink, FontStyles.Bold);
+        TextMeshProUGUI title = CourseUI.Text("Title", side, routeChoice || routesOnly ? "Route choices" : "Replay", 40, CourseUI.Ink, FontStyles.Bold);
         titleText = title;
         CourseUI.Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, -24), new Vector2(424, 56));
         TextMeshProUGUI sub = CourseUI.Text("Course", side, course.name + "\n" + CourseFilter.Facts(course), 20, CourseUI.InkMuted);
         CourseUI.Place(sub.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(28, -82), new Vector2(424, 64));
-        Button close = CourseUI.Button("Close", side, "Close", CourseUI.ButtonKind.Light, Close, 24);
+        Button close = CourseUI.Button("Close", side, "Back to the leaderboard", CourseUI.ButtonKind.Primary, Close, 24);
         CourseUI.Place((RectTransform)close.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 28), new Vector2(424, 62));
 
         if (sprite == null)
@@ -916,10 +914,17 @@ public class ContestReplay : MonoBehaviour
                 if (on) listHover = runner;
                 else if (listHover == runner) listHover = null;
             });
-            HoverTip.Add(b, "Click to pick this runner: their line stays highlighted on every leg, and the replay follows them. Click again to let go. The box at the right shows or hides them.");
+            HoverTip.Add(b, "Click to pick this runner: their line stays highlighted on every leg" + (routesOnly ? "" : ", and the replay follows them") + ". Click again to let go. The box at the right shows or hides them.");
             ShowRunnerButton(runner);
         }
 
+        if (routesOnly)
+        {
+            time = endTime;
+            playing = false;
+            Apply();
+            return;
+        }
         // The time bar under the map
         Image bar = CourseUI.Panel("Time bar", viewport.parent, CourseUI.Card, false);
         bar.rectTransform.anchorMin = new Vector2(0, 0);
@@ -936,14 +941,6 @@ public class ContestReplay : MonoBehaviour
         slider = CourseUI.SliderControl("Time", bar.transform, 0f, Mathf.Max(1f, PlayEnd), 0f, false, v =>
         {
             if (settingSlider) return;
-            if (routesOnly)
-            {
-                // Dragging the time bar goes back to the replay, from where it was dragged to
-                routesOnly = false;
-                CourseUI.SetButtonText(routesButton, "Route choices");
-                if (titleText != null) titleText.text = "Replay";
-                if (followButton != null) followButton.gameObject.SetActive(true);
-            }
             time = v;
             Apply();
         });
@@ -951,11 +948,8 @@ public class ContestReplay : MonoBehaviour
         clockText = CourseUI.Text("Clock", bar.transform, "", 28, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Size(clockText, 60, 150);
         RectTransform tailButton = ReplayTail.Control(bar.transform, 60, 190, 20, Apply);
-        HoverTip.Add(tailButton, "Drag: how long a tail each runner draws behind them in the replay, from none through 15 s up to 10 min to the whole route. Route choices always show the whole leg.");
-        routesButton = CourseUI.Button("Routes", bar.transform, "", CourseUI.ButtonKind.Primary, () => SetRoutesOnly(!routesOnly), 22);
-        CourseUI.Size(routesButton, 60, 210);
-        HoverTip.Add(routesButton, "Route choices: everyone's whole route on one leg at a time, the leg running up the screen. The arrows go to the next leg.");
-        SetRoutesOnly(routesOnly);
+        HoverTip.Add(tailButton, "Drag: how long a tail each runner draws behind them in the replay, from none through 15 s up to 10 min to the whole route.");
+        Apply();
     }
 
     // Shown: a tint of the runner's colour, full colour dot and dark text. Hidden: almost see-through, a grey dot and
@@ -992,29 +986,6 @@ public class ContestReplay : MonoBehaviour
             ShowRunnerButton(runner);
         }
         highlightDirty = true;
-        Apply();
-    }
-
-    // Route choices: one leg at a time (the first when the whole course is shown), every route drawn whole; the
-    // Replay button goes back to the replay, from 0 s and playing (2026-12-03, the user)
-    void SetRoutesOnly(bool on)
-    {
-        routesOnly = on;
-        if (routesButton != null) CourseUI.SetButtonText(routesButton, on ? "Replay" : "Route choices");
-        if (titleText != null) titleText.text = on ? "Route choices" : "Replay";
-        // The picked runner stays picked: highlighted in Route choices, followed in the replay
-        bool wasFollowing = follow;
-        follow = !on && followed != null;
-        if (follow && background != null) { gliding = false; zoom = Mathf.Max(zoom, FollowZoom); }
-        if (on && raceLeg == 0 && raceLegs > 0)
-        {
-            ShowRaceLeg(1);
-            return;
-        }
-        time = on ? endTime : 0f;
-        playing = !on;
-        if (playButton != null) CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");
-        if (wasFollowing && !follow) Fit();
         Apply();
     }
 
@@ -1058,11 +1029,6 @@ public class ContestReplay : MonoBehaviour
 
     void TogglePlay()
     {
-        if (routesOnly)
-        {
-            SetRoutesOnly(false);
-            return;
-        }
         if (!playing && time >= PlayEnd) time = 0f;
         playing = !playing;
         CourseUI.SetButtonText(playButton, playing ? "Pause" : "Play");

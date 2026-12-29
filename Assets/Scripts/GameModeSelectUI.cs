@@ -99,6 +99,11 @@ public class GameModeSelect : MonoBehaviour
     {
         // Imposter and Secret task are always raced with Same stats: only its values can be changed
         LobbySettingsUI settings = FindObjectOfType<LobbySettingsUI>();
+        if (settings != null && (settings.modes & ExtraModes.NoRunners) != 0)
+        {
+            UIToast.Show(UIHints.NoRunnerToChoose);
+            return;
+        }
         if (settings != null && (settings.modes & ExtraModes.ImposterKinds) != 0)
         {
             UIToast.Show("Imposter and Secret task are raced with Same stats. Turn them off to pick another runner pool.", 4f);

@@ -16,7 +16,6 @@ public class EndScreenUI : MonoBehaviour
 
     ResultsPage page;
     IRaceStats race;
-    RelayStatsUI stats;
     List<Standing> standings = new List<Standing>();
     readonly List<Button> voteButtons = new List<Button>();
     GameObject votePanel;
@@ -93,7 +92,6 @@ public class EndScreenUI : MonoBehaviour
     {
         if (Current == this) Current = null;
         if (page != null) page.Remove();
-        if (stats != null) Destroy(stats.gameObject);
     }
 
     IEnumerator Start()
@@ -193,10 +191,12 @@ public class EndScreenUI : MonoBehaviour
         var heads = new List<ResultsPage.Column>();
         List<RelayTeamResult> teams = null;
         int legs = race != null && race.IsRelay ? race.LegCount : 0;
-        try { if (race != null) teams = RelayStats.ForLeg(race, race.LegCount - 1); }
+        try { if (race != null) teams = race.Results(race.RunLeg); }
         catch (System.Exception e) { Debug.LogWarning("Results: no statistics (" + e.Message + ")"); }
         bool splits = legs == 0 && !alone && teams != null && teams.Exists(t => t.hasSplits);
-        for (int l = 0; l < legs; l++) heads.Add(new ResultsPage.Column { head = "Leg " + (l + 1), width = 130f });
+        for (int l = 0; l < legs; l++) heads.Add(new ResultsPage.Column { head = "Leg " + (l + 1), width = 150f });
+        var ofLeg = new List<List<RelayTeamResult>>();
+        for (int l = 0; l < legs; l++) ofLeg.Add(race.Results(l));
         if (splits)
         {
             heads.Add(new ResultsPage.Column { head = "Best legs", width = 150f });
@@ -222,7 +222,7 @@ public class EndScreenUI : MonoBehaviour
                 row.tagColor = CourseUI.Danger;
                 row.back = ImposterBack;
             }
-            for (int l = 0; l < legs; l++) row.cells.Add(LegCell(player, l, alone));
+            for (int l = 0; l < legs; l++) row.cells.Add(RelayLegPage.LegCell(player != null ? ofLeg[l].Find(x => x.player == player) : null, alone));
             if (splits)
             {
                 RelayTeamResult t = teams.Find(x => x.player == player && x.hasSplits);
@@ -247,52 +247,57 @@ public class EndScreenUI : MonoBehaviour
         page.Table(heads, rows, drop);
     }
 
-    // A team's time on one leg of the relay and its place there
-    ResultsPage.Cell LegCell(NetworkPlayer player, int leg, bool alone)
-    {
-        int time = player != null ? player.relayLegTimes[leg] : 0;
-        if (time <= 0) return new ResultsPage.Cell { text = "-", color = CourseUI.InkMuted };
-        int place = 1;
-        foreach (Standing s in standings)
-        {
-            NetworkPlayer other = CompetitionFlow.FindPlayer(s.player);
-            if (other != null && other.relayLegTimes[leg] > 0 && other.relayLegTimes[leg] < time) place++;
-        }
-        return new ResultsPage.Cell { text = RelayStats.Time(time), under = alone ? null : CompetitionFlow.Ordinal(place), good = !alone && place == 1 };
-    }
-
     // ---- The ways on ----
 
     void AddChoices()
     {
         if (race == null) return;
-        List<RelayTrack> tracks = race.Tracks;
-        // (of a relay it is the last leg that was kept)
-        string which = race.IsRelay && race.LegCount > 1 ? "  <size=78%>last leg</size>" : "";
-        void Back() { if (page != null) page.Shown = true; }
-        if (tracks != null && tracks.Exists(t => t != null && t.positions.Count > 1))
+        // Of a relay every leg this game was there for
+        var parts = new List<IRaceStats>();
+        RelayRace relay = race as RelayRace;
+        if (relay == null) parts.Add(race);
+        else for (int l = 0; l < relay.LegCount; l++) if (relay.Kept(l) is KeptLeg k) parts.Add(k);
+        List<IRaceStats> run = parts.FindAll(p => p.Tracks != null && p.Tracks.Exists(t => t != null && t.positions.Count > 1));
+        if (run.Count > 0)
         {
-            page.Choice("Replay" + which, () =>
-            {
-                page.Shown = false;
-                RelayReplayView.Open(tracks, Back, race);
-            }, "Everybody running on the map, the whole course or one leg at a time");
-            page.Choice("Route choices" + which, () =>
-            {
-                page.Shown = false;
-                RouteCompareView.Open(race, tracks, 0, Back);
-            }, "Everybody's way on the map, the whole course or one leg at a time");
+            page.Choice("Replay", () => Which("Replay", run, p => RelayReplayView.Open(p.Tracks, Back, p)), "Everybody running on the map, the whole course or one leg at a time");
+            page.Choice("Route choices", () => Which("Route choices", run, p => RouteCompareView.Open(p, p.Tracks, 0, Back)), "Everybody's way on the map, the whole course or one leg at a time");
         }
-        List<RelayTeamResult> teams = null;
-        try { teams = RelayStats.ForLeg(race, race.LegCount - 1); }
-        catch (System.Exception e) { Debug.LogWarning("Results: no split times (" + e.Message + ")"); }
-        if (teams != null && teams.Count > 0)
-            page.Choice("Split times" + which, () =>
-            {
-                page.Shown = false;
-                if (stats == null) stats = RelayStatsUI.Create(race);
-                stats.Look(race.LegCount - 1, tracks, Back);
-            }, "Everybody's time to every control, and where they lost time");
+        List<IRaceStats> timed = parts.FindAll(p =>
+        {
+            try { return p.Results(p.RunLeg).Count > 0; }
+            catch (System.Exception e) { Debug.LogWarning("Results: no split times (" + e.Message + ")"); return false; }
+        });
+        if (timed.Count > 0) page.Choice("Split times", () => Which("Split times", timed, p => RelayStatsUI.Open(p, Back)), "Everybody's time to every control, and where they lost time");
+    }
+
+    void Back()
+    {
+        if (page != null) page.Shown = true;
+    }
+
+    // Straight there, or first which leg of the relay
+    void Which(string heading, List<IRaceStats> parts, System.Action<IRaceStats> open)
+    {
+        void Go(IRaceStats part)
+        {
+            if (page == null) return;
+            page.Shown = false;
+            if (part is KeptLeg k && RelayRace.Active != null) RelayRace.Active.DrawCourseOf(k);
+            open(part);
+        }
+        if (parts.Count == 1)
+        {
+            Go(parts[0]);
+            return;
+        }
+        var places = new List<KeyValuePair<string, System.Action>>();
+        foreach (IRaceStats part in parts)
+        {
+            IRaceStats chosen = part;
+            places.Add(new KeyValuePair<string, System.Action>("Leg " + (part.RunLeg + 1), () => Go(chosen)));
+        }
+        ResultsPage.Pick(heading, "Which leg of the relay?", places);
     }
 
     Standing LocalStanding()

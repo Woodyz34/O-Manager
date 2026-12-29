@@ -36,9 +36,48 @@ public class RelayRace : MonoBehaviour, IRaceStats
     int legStartSeconds;
 
     // Statistics and replay
-    public readonly RelayHistory history = new RelayHistory();
-    public RelayHistory History => history;
     public LegRoute RunRoute => route;
+    public int RunLeg => leg;
+    public List<Transform> Points => pathfinding.controlPoints;
+
+    // Every leg that is over, with its routes, split times and points on the map
+    readonly Dictionary<int, KeptLeg> kept = new Dictionary<int, KeptLeg>();
+
+    // A leg that is over, or null when this game was not there. The leg just run is read again: the others' last numbers
+    // can come a moment later. But once a team has gone on to the next leg its split times are gone from its player, so
+    // what is known is never exchanged for less.
+    public KeptLeg Kept(int legIndex)
+    {
+        kept.TryGetValue(legIndex, out KeptLeg look);
+        if (legIndex != leg || leg < 0 || (statsShownForLeg < leg && !CompetitionFlow.ResultsShown)) return look;
+        if (look == null)
+        {
+            look = new KeptLeg
+            {
+                Course = course, IsRelay = true, LegCount = course.legs, RunLeg = leg, RunRoute = route, about = LegDescription(leg), Tracks = Tracks,
+                Points = new List<Transform>()
+            };
+            foreach (Transform point in pathfinding.controlPoints)
+            {
+                Transform copy = new GameObject("Leg " + (leg + 1) + " " + point.name).transform;
+                copy.SetParent(transform, false);
+                copy.position = point.position;
+                look.Points.Add(copy);
+            }
+            kept[leg] = look;
+        }
+        List<RelayTeamResult> now = RelayStats.ForLeg(this, leg);
+        if (now.Count >= look.results.Count && now.FindAll(t => t.hasSplits).Count >= look.results.FindAll(t => t.hasSplits).Count) look.results = now;
+        return look;
+    }
+
+    public List<RelayTeamResult> Results(int legIndex) => Kept(legIndex)?.results ?? RelayStats.ForLeg(this, legIndex);
+
+    // The course of a leg that is over, on the map (at the end, when an older leg is looked at)
+    public void DrawCourseOf(KeptLeg look)
+    {
+        if (look != null && look.RunRoute != null && courseRenderer != null) courseRenderer.Draw(map, look.RunRoute.course);
+    }
     public List<RelayTrack> Tracks
     {
         get
@@ -49,7 +88,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
     }
     public bool IsRelay => true;
     RelayReplayRecorder recorder;
-    RelayStatsUI statsUI;
+    RelayLegPage statsUI;     // between two legs
     int statsShownForLeg = -1;
     public bool FinalResultsAllowed { get; private set; }
 
@@ -93,7 +132,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         if (Active == this) Active = null;
         RelayClock.LegOver();
         if (hud != null) Destroy(hud);
-        if (statsUI != null) Destroy(statsUI.gameObject);
+        if (statsUI != null) statsUI.Close();
     }
 
     // ---- Points and course for one leg ----
@@ -816,6 +855,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         statsShownForLeg = leg;
         statsShownAt = Time.unscaledTime;
         recorder.Stop();
+        Kept(leg);
         if (hud != null) hud.SetActive(false);
         // After the last leg: the common results page, with the split times and the replay on it (2026-12-29, Anders)
         if (final)
@@ -824,11 +864,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
             CompetitionFlow.HostShowResults();
             return;
         }
-        if (statsUI == null)
-        {
-            statsUI = RelayStatsUI.Create(this);
-        }
-        statsUI.Open(leg, final, recorder.Tracks);
+        statsUI = RelayLegPage.Open(this, leg, leg + 1 < picks.Count && picks[leg + 1] != null ? picks[leg + 1].RunnerName : "");
     }
 
     // The host pressed the button on the statistics screen
@@ -878,7 +914,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         if (local == null || legIndex != leg + 1 || legIndex >= course.legs) return;
         AgentMovement agent = local.agentMovement;
         CatchUp(local, agent);
-        history.Capture(this, leg);
+        Kept(leg);
         if (statsUI != null) statsUI.Close();
         if (local.Object != null && local.Object.HasStateAuthority) local.hasDrawn = false;
         agent.relayHold = false;
@@ -953,10 +989,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         {
             ShowStats(statsDueFinal);
         }
-        if (CompetitionFlow.ResultsShown && statsUI != null && statsUI.IsOpen)
-        {
-            statsUI.Close();
-        }
+        if (CompetitionFlow.ResultsShown && statsUI != null) statsUI.Close();
 
         if (hud == null || leg < 0) return;
         NetworkPlayer local = NetworkPlayer.Local;

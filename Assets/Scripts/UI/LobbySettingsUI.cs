@@ -104,7 +104,14 @@ public class LobbySettingsUI : MonoBehaviour
         if (mapText != null) HoverTip.Add(mapText.transform.parent, UIHints.Course + " The host decides.");
         Show("...", ExtraMode.None, "...");
         LobbyVisit.AddButtons();
+        MapSelectUI maps = FindFirstObjectByType<MapSelectUI>(FindObjectsInactive.Include);
+        if (maps != null) maps.instead = ChooseMaps;
+        foreach (Button button in FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+                if (button.onClick.GetPersistentMethodName(i) == "OpenPanel" && button.onClick.GetPersistentTarget(i) is MapSelectUI) courseLabel = button.GetComponentInChildren<TMP_Text>(true);
     }
+
+    TMP_Text courseLabel;       // on the button "Change course"
 
     // The strip with runner pool, game mode and course sat so low that the Runner setup and Players panels
     // covered its ends. It goes up to the top row, between Leave lobby (left) and the money pill (right).
@@ -154,12 +161,19 @@ public class LobbySettingsUI : MonoBehaviour
         bool guess = (Modes & ExtraMode.Guess) != 0;
         if (MondayRelay.Active) UIToast.Show("The course is set in the Monday Relay.");
         else if (!CompetitionFlow.LocalIsHost()) UIToast.Show(guess ? "Only the host can choose the maps." : "Only the host can choose the course.");
-        else if (!guess) FindFirstObjectByType<MapSelectUI>(FindObjectsInactive.Include)?.OpenPanel();
-        else GuessMapPicker.OpenAlone(false, modes, now =>
+        else FindFirstObjectByType<MapSelectUI>(FindObjectsInactive.Include)?.OpenPanel();
+    }
+
+    // "Change course" and the click above come here first: "Where did you start?" has maps to choose, no course
+    bool ChooseMaps()
+    {
+        if ((Modes & ExtraMode.Guess) == 0 || MondayRelay.Active) return false;
+        GuessMapPicker.OpenAlone(false, modes, now =>
         {
             modes = now;
             nextRefresh = 0f;
         });
+        return true;
     }
 
     // The host picks the game modes. Several can be on at once; none means a normal race.
@@ -495,5 +509,6 @@ public class LobbySettingsUI : MonoBehaviour
         modeText.text = mode == "..." ? mode : (extra & ExtraModes.NoRunners) != 0 ? "No runners" : GameModes.PoolName(mode);
         imposterText.text = mode == "..." ? "..." : ExtraModes.Describe(extra);
         mapText.text = map;
+        if (courseLabel != null) courseLabel.text = (extra & ExtraMode.Guess) != 0 ? "Choose maps" : "Change course";
     }
 }

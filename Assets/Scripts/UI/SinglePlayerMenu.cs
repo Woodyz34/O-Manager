@@ -51,7 +51,8 @@ public class SinglePlayerMenu : MonoBehaviour
     TextMeshProUGUI courseFacts;
     TextMeshProUGUI problemText;
     TextMeshProUGUI moneyText;
-    Button startButton;
+    Button startButton, courseButton;
+    TextMeshProUGUI pictureText;      // where there is no picture of a course
     bool starting;
     float nextRefresh;
     string shownState;
@@ -135,21 +136,9 @@ public class SinglePlayerMenu : MonoBehaviour
         modeValue = HeaderColumn(setup.transform, "GAME MODE", 300);
         courseValue = HeaderColumn(setup.transform, "COURSE", 460);
         // Each of them opens its own window (2026-12-29, Anders)
-        HeaderButton.Add(poolValue.transform.parent, () =>
-        {
-            if ((modes & ExtraModes.NoRunners) != 0) UIToast.Show(UIHints.NoRunnerToChoose);
-            else OpenPools();
-        });
+        HeaderButton.Add(poolValue.transform.parent, OpenPools);
         HeaderButton.Add(modeValue.transform.parent, OpenModes);
-        HeaderButton.Add(courseValue.transform.parent, () =>
-        {
-            if ((modes & ExtraMode.Guess) == 0) OpenCourses();
-            else GuessMapPicker.OpenAlone(true, modes, now =>
-            {
-                modes = now & ExtraModes.Solo;
-                nextRefresh = 0f;
-            });
-        });
+        HeaderButton.Add(courseValue.transform.parent, OpenCourses);
         HoverTip.Add(poolValue.transform.parent, () => GameModes.ExplainPool(pool, (modes & ExtraModes.NoRunners) != 0));
         HoverTip.Add(modeValue.transform.parent, () => ExtraModes.Explain(modes));
         HoverTip.Add(courseValue.transform.parent, UIHints.Course + UIHints.ClickToChange);
@@ -163,7 +152,7 @@ public class SinglePlayerMenu : MonoBehaviour
         TextMeshProUGUI setupTitle = CourseUI.Text("Title", left.transform, "Runner setup", 36, CourseUI.Ink, FontStyles.Bold);
         CourseUI.Size(setupTitle, 48);
         SetupButton(left.transform, "Change color", PlayerColorPicker.Open, UIHints.ChangeColor);
-        SetupButton(left.transform, "Change course", OpenCourses, UIHints.ChangeCourse);
+        courseButton = SetupButton(left.transform, "Change course", OpenCourses, UIHints.ChangeCourse);
         SetupButton(left.transform, "Runner pool", OpenPools, UIHints.RunnerPool);
         SetupButton(left.transform, "Game mode", OpenModes, UIHints.GameMode);
         poolInfo = CourseUI.Text("Pool info", left.transform, "", 20, CourseUI.InkMuted);
@@ -184,6 +173,8 @@ public class SinglePlayerMenu : MonoBehaviour
         coursePicture = CourseUI.Rect("Map", frame.transform).gameObject.AddComponent<RawImage>();
         coursePicture.raycastTarget = false;
         CourseUI.Stretch(coursePicture.rectTransform);
+        pictureText = CourseUI.Text("No picture", frame.transform, "", 24, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.Center);
+        CourseUI.Stretch(pictureText.rectTransform, 20, 20, 20, 20);
         coursePictureFit = coursePicture.gameObject.AddComponent<AspectRatioFitter>();
         coursePictureFit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
         courseName = CourseUI.Text("Name", right.transform, "", 28, CourseUI.Ink, FontStyles.Bold);
@@ -198,7 +189,7 @@ public class SinglePlayerMenu : MonoBehaviour
         CourseUI.Place((RectTransform)startButton.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 56), new Vector2(400, 100));
 
         HoverTip.Add(startButton, "Start the race with these settings.");
-        HoverTip.Add(frame, "The course you will race. Click to choose another one.");
+        HoverTip.Add(frame, () => (modes & ExtraMode.Guess) != 0 ? "The maps you can be asked about. Click to choose them." : "The course you will race. Click to choose another one.");
 
         LampStrip.Add(page, () => modes);
 
@@ -258,6 +249,16 @@ public class SinglePlayerMenu : MonoBehaviour
 
     void OpenCourses()
     {
+        // "Where did you start?" has no course: the maps to be asked about
+        if ((modes & ExtraMode.Guess) != 0)
+        {
+            GuessMapPicker.OpenAlone(true, modes, now =>
+            {
+                modes = now & ExtraModes.Solo;
+                nextRefresh = 0f;
+            });
+            return;
+        }
         if (courseWindow == null) return;
         courseWindow.OpenPanel();
         courseWindow.mapSelectPanel.transform.SetAsLastSibling();
@@ -265,6 +266,11 @@ public class SinglePlayerMenu : MonoBehaviour
 
     void OpenPools()
     {
+        if ((modes & ExtraModes.NoRunners) != 0)
+        {
+            UIToast.Show(UIHints.NoRunnerToChoose);
+            return;
+        }
         ChoicePopup.Open("Runner pool", GameModeSelect.PoolOptions(pool), GameModes.PoolId(pool),
             id => GameModeSelect.Choose(id, pool, mode =>
             {
@@ -325,6 +331,8 @@ public class SinglePlayerMenu : MonoBehaviour
         Texture2D thumbnail = course != null && !standIn ? CourseThumbnail.Get(course) : null;
         coursePicture.texture = thumbnail;
         coursePicture.enabled = thumbnail != null;
+        CourseUI.SetButtonText(courseButton, standIn ? "Choose maps" : "Change course");
+        pictureText.text = thumbnail != null ? "" : standIn ? "Secret places in 3D.\nClick to choose which maps they are on." : course == null ? "Click to choose a course" : "No picture of this map";
         if (thumbnail != null) coursePictureFit.aspectRatio = thumbnail.width / Mathf.Max(1f, thumbnail.height);
         courseName.text = standIn ? GuessPlaceGame.CourseName(course) : course != null ? course.name : "No course chosen";
         if (standIn) courseFacts.text = "No course is needed: you start somewhere on the map and point out where.";
