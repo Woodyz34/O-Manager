@@ -470,6 +470,9 @@ public static class MapImportMenu
     {
         if (MovePictureOut(folder, info.id) == null) Debug.LogWarning("Import map: " + info.name + " has no picture.png.");
         string packed = PackBigFiles(folder);
+        // The drawn picture is over 1 GB in memory on the largest maps: given back before the next step
+        EditorUtility.UnloadUnusedAssetsImmediate();
+        System.GC.Collect();
         AssetDatabase.Refresh();
         // The ready (compressed) picture for the game, made now so Play mode and the next build have it
         string problem = MapPictureCache.Make(info.id);
