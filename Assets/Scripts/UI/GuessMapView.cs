@@ -18,6 +18,9 @@ public class GuessMapView : MonoBehaviour, IPointerClickHandler, IDragHandler, I
         public GuessPin pin;
     }
 
+    // From the frame's edge to the picture: so far in that a square corner is within the frame's round one (its radius is 30)
+    const float Edge = 10f;
+
     RectTransform view;
     RawImage picture;
     GuessLines lines;
@@ -39,13 +42,18 @@ public class GuessMapView : MonoBehaviour, IPointerClickHandler, IDragHandler, I
         GuessMapView v = frame.gameObject.AddComponent<GuessMapView>();
         Image inside = CourseUI.Panel("View", frame.transform, Color.white, false);
         inside.raycastTarget = false;
-        CourseUI.Stretch(inside.rectTransform, 7, 7, 7, 7);
+        CourseUI.Stretch(inside.rectTransform, Edge, Edge, Edge, Edge);
         inside.gameObject.AddComponent<RectMask2D>();
         v.view = inside.rectTransform;
         v.picture = Middle("Picture", v.view).gameObject.AddComponent<RawImage>();
         v.picture.raycastTarget = false;
         v.lines = Middle("Lines", v.view).gameObject.AddComponent<GuessLines>();
         v.lines.raycastTarget = false;
+        // The picture's corners are round like the frame's (2026-12-29, Anders: its square corners stuck out)
+        GuessCorners corners = CourseUI.Rect("Corners", v.view).gameObject.AddComponent<GuessCorners>();
+        CourseUI.Stretch(corners.rectTransform);
+        corners.color = CourseUI.CardSolid;
+        corners.raycastTarget = false;
         v.marksRoot = Middle("Marks", v.view);
         return v;
     }
@@ -270,6 +278,42 @@ public class GuessMapView : MonoBehaviour, IPointerClickHandler, IDragHandler, I
         scale = Mathf.Clamp(scale, WholeScale, Mathf.Max(WholeScale, 40f / Mathf.Max(0.01f, PixelsPerMetre)));
         centre = pixel - at / scale;
         Lay();
+    }
+}
+
+// The four corners of the picture, covered in the frame's colour outside a round corner
+[RequireComponent(typeof(CanvasRenderer))]
+public class GuessCorners : MaskableGraphic
+{
+    const float Radius = 20f;
+    const int Steps = 12;
+
+    protected override void OnPopulateMesh(VertexHelper vh)
+    {
+        vh.Clear();
+        Rect r = GetPixelAdjustedRect();
+        Color32 full = color, none = new Color(color.r, color.g, color.b, 0f);
+        for (int c = 0; c < 4; c++)
+        {
+            Vector2 side = new Vector2(c == 0 || c == 3 ? 1f : -1f, c < 2 ? 1f : -1f);
+            Vector2 corner = r.center + Vector2.Scale(r.size * 0.5f, side), middle = corner - side * Radius;
+            int at = vh.currentVertCount;
+            vh.AddVert(corner, full, Vector2.zero);
+            for (int i = 0; i <= Steps; i++)
+            {
+                float a = Mathf.PI * 0.5f * i / Steps;
+                Vector2 dir = Vector2.Scale(new Vector2(Mathf.Cos(a), Mathf.Sin(a)), side);
+                vh.AddVert(middle + dir * Radius, full, Vector2.zero);
+                vh.AddVert(middle + dir * (Radius - 1.2f), none, Vector2.zero);     // a soft edge
+            }
+            for (int i = 0; i < Steps; i++)
+            {
+                int a = at + 1 + i * 2;
+                vh.AddTriangle(at, a, a + 2);
+                vh.AddTriangle(a, a + 1, a + 2);
+                vh.AddTriangle(a + 2, a + 1, a + 3);
+            }
+        }
     }
 }
 

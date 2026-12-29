@@ -124,8 +124,7 @@ public partial class RunSession : MonoBehaviour
 
     Canvas hud;
     TextMeshProUGUI clockText, bigText, hintText, factsText;
-    GameObject backdrop;
-    UIProgressCard loadingCard;
+    WorldLoading loadingCard;
     GameObject results;
 
     void Awake()
@@ -162,6 +161,9 @@ public partial class RunSession : MonoBehaviour
         }
     }
 
+    // "Illern  ·  Reading the map"
+    string LoadingText(string doing) => (mapDef != null ? mapDef.displayName + "  ·  " : "") + doing;
+
     async Task LoadWorld()
     {
         course = CourseLoader.Loaded;
@@ -175,8 +177,8 @@ public partial class RunSession : MonoBehaviour
 
         HideTwoD();
         BuildHud();
-        loadingCard = UIProgressCard.Show((mapDef.IsSprint ? "Building the town of " : "Building the forest of ") + mapDef.name + "...");
-        loadingCard.Set("Reading the map", 0.02f);
+        loadingCard = WorldLoading.Show(transform, "Run it yourself", LoadingText("Reading the map"));
+        if (loadingCard.Canvas != null) own.Add(loadingCard.Canvas);
 
         TvWorldData.Data data = await ReadGround(course.forbidden);
         if (data == null || this == null) return;
@@ -199,7 +201,7 @@ public partial class RunSession : MonoBehaviour
         while (this != null && waited < 30f)
         {
             float share = world.Ready(se, sn, Mathf.Min(world.ViewDistance, 120f), true);
-            loadingCard.Set("Building the forest", 0.1f + 0.9f * share);
+            loadingCard.Set(LoadingText(mapDef.IsSprint ? "Building the town" : "Building the forest"), 0.1f + 0.9f * share);
             if (share >= 1f && waited > 0.3f) break;
             await Task.Yield();
             waited += Time.unscaledDeltaTime;
@@ -236,7 +238,6 @@ public partial class RunSession : MonoBehaviour
         }
         loadingCard.Close();
         loadingCard = null;
-        if (backdrop != null) Destroy(backdrop);
 
         track = new RelayTrack { label = RunnerName, isLocal = true, color = TrackColour(), runnerClock = true };
         if (watchOnly)
@@ -271,12 +272,12 @@ public partial class RunSession : MonoBehaviour
             return null;
         }
         // The same ground as the TV controls get (RunGround.cs)
-        try { data = await RunGround.LoadAsync(mapDef, data, (text, p) => loadingCard.Set(text, p)); }
+        try { data = await RunGround.LoadAsync(mapDef, data, (text, p) => loadingCard?.Set(LoadingText(text), p)); }
         catch (Exception e) { Debug.LogWarning("RunSession: ground: " + e); }
         // How much a flight of stairs may take between two contours (TvWorldBuilderDecks)
         if (data?.town != null) data.town.contourInterval = TvWorldData.ContourInterval(mapDef);
         if (this == null) return null;
-        loadingCard.Set("Reading the terrain", 0.08f);
+        loadingCard?.Set(LoadingText("Reading the terrain"), 0.08f);
         passable = RunGround.PassableOf(mapDef);
         TvPassable gate = passable;
         try { terrain = await Task.Run(() => new RunTerrain(data.layer, data.heights, data.speeds, data.town, forbidden, gate)); }
@@ -899,15 +900,6 @@ public partial class RunSession : MonoBehaviour
         own.Add(hud);
         ScreenSettings.Fit(hud.GetComponent<CanvasScaler>());
 
-        backdrop = CourseUI.Panel("Loading", hud.transform, new Color(0.11f, 0.16f, 0.13f), false).gameObject;
-        CourseUI.Stretch((RectTransform)backdrop.transform);
-        TextMeshProUGUI loadingTitle = CourseUI.Text("Title", backdrop.transform, "Run it yourself\n<size=60%>" + (course != null ? course.name : "") + "</size>",
-            64, new Color(0.96f, 0.94f, 0.86f), FontStyles.Bold, TextAlignmentOptions.Center);
-        loadingTitle.richText = true;
-        CourseUI.Place(loadingTitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 80f), new Vector2(1400f, 240f));
-
-        LoadingSpinner.Add(backdrop.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -110f), 40f, 14f, new Color(0.96f, 0.94f, 0.86f));
-
         // Under the clock and the texts, over the forest: the edges glow at a punch
         punchGlow = RunPunchGlow.Create(hud.transform);
 
@@ -949,10 +941,10 @@ public partial class RunSession : MonoBehaviour
             return;
         }
         phase = Phase.Failed;
-        if (loadingCard != null) loadingCard.Close();
+        // ("Where did you start?" keeps its page behind the message: there may be no world to see)
+        if (loadingCard != null && !guessing) loadingCard.Close();
         loadingCard = null;
         if (hud == null) BuildHud();
-        if (backdrop != null) Destroy(backdrop);
         results = new GameObject("Run problem", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         results.transform.SetParent(transform, false);
         Canvas canvas = results.GetComponent<Canvas>();

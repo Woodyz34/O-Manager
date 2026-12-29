@@ -245,12 +245,25 @@ public class SceneLoader : MonoBehaviour
     }
 
     // The loading page is up (this one, or the network's own while Fusion changes scene)
-    public static bool Showing => (cachedPage != null && cachedPage.activeSelf) || loading || Spawner.SceneLoading;
+    public static bool Showing => (cachedPage != null && cachedPage.activeSelf) || loading || Spawner.SceneLoading || WorldLoading.Showing;
 
     public static void HideBusy()
     {
         if (loading || covering || cachedPage == null) return;
         cachedPage.SetActive(false);
+    }
+
+    // A loading page of one's own, with its place among the windows. Null when none has been seen yet
+    public static LoadingScreenUI CopyPage(int order)
+    {
+        GameObject page = Page();
+        if (page == null || page.GetComponent<LoadingScreenUI>() == null) return null;
+        LoadingScreenUI copy = Instantiate(page).GetComponent<LoadingScreenUI>();
+        copy.gameObject.name = "Loading page (3D)";
+        copy.order = order;
+        Canvas canvas = copy.GetComponent<Canvas>();
+        if (canvas != null) canvas.sortingOrder = order;
+        return copy;
     }
 
     static GameObject Page()
