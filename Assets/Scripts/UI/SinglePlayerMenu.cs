@@ -404,7 +404,7 @@ public class SinglePlayerMenu : MonoBehaviour
         CourseLibrary.Current = ContestRun.ActiveCourse;
         ChosenGameMode = ContestRun.GameModeFor(ContestRun.Active);
         ChosenModes = ContestRun.ModesFor(ContestRun.Active) & ExtraModes.Solo;
-        GuessPlaceGame.Starting(null);
+        GuessPlaceGame.Starting(ContestRun.Active.Guess ? ContestRun.ActiveCourse : null);
         ContestRun.Started();
         bool ok = false;
         try { ok = await Launch(); }

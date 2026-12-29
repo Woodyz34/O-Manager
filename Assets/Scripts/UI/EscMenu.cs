@@ -105,6 +105,11 @@ public class EscMenu : MonoBehaviour
             Close();
             return;
         }
+        // The guesses of "Where did you start?" and its leaderboard are closed first
+        if (GuessResultsView.CloseOnEscape() || GuessLeaderboard.CloseOnEscape())
+        {
+            return;
+        }
         // Escape while writing in the chat closes the chat
         if (LobbyChat.CloseOnEscape())
         {
