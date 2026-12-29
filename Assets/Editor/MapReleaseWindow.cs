@@ -126,6 +126,11 @@ public class MapReleaseWindow : EditorWindow
                 row.what = What.Leave;
             }
         }
+        else if (Unfinished(FolderOf(row.id)))
+        {
+            row.status = "Stopped halfway last time";
+            row.what = What.BuildIn;
+        }
         else if (built.rulesVersion < SymbolRules.RulesVersion)
         {
             row.status = "In the game, made with older map rules";
@@ -143,6 +148,10 @@ public class MapReleaseWindow : EditorWindow
         }
         return row;
     }
+
+    // Unity was closed (or ran out of memory) while the map was built in: the thumbnail is moved from the map's folder in the last
+    // step, after the picture (MapImportMenu.Bake)
+    static bool Unfinished(string folder) => File.Exists(Path.Combine(folder, "thumb.png"));
 
     // Two players' copies of the same map: only the newest is built in
     void OnlyNewestOfEach()
@@ -170,14 +179,15 @@ public class MapReleaseWindow : EditorWindow
         foreach (string folder in Directory.GetDirectories(MapPack.SourceRoot))
         {
             MapPackageInfo built = MapUpdates.ReadInfo(folder);
-            if (built == null || built.rulesVersion >= SymbolRules.RulesVersion) continue;
+            bool half = Unfinished(folder);
+            if (built == null || (built.rulesVersion >= SymbolRules.RulesVersion && !half)) continue;
             if (rows.Exists(r => r.id == built.id && r.what == What.BuildIn)) continue;
             string source = SourceOf(built);
             if (source == null) { noFile.Add(built.name); continue; }
             rows.Add(new Row
             {
                 id = built.id, name = built.name, info = built, source = source, what = What.BuildIn,
-                status = "In the game, made with older map rules", detail = "Built again from " + Path.GetFileName(Path.GetDirectoryName(source)) + "/" + Path.GetFileName(source)
+                status = half ? "Stopped halfway last time" : "In the game, made with older map rules", detail = "Built again from " + Path.GetFileName(Path.GetDirectoryName(source)) + "/" + Path.GetFileName(source)
             });
         }
     }
