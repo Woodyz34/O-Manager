@@ -108,6 +108,7 @@ public class RunMap : MonoBehaviour
         held = new GameObject("Map in hand").transform;
         held.SetParent(rig, false);
         BuildPaper();
+        RunHand.Daylight();
         BuildHand(held, rightHand, true);
         otherHand = BuildHand(held, !rightHand, false);
         foreach (Transform t in rig.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = HandLayer;
@@ -147,32 +148,25 @@ public class RunMap : MonoBehaviour
     }
 
     // A hand holding the map as on Anders' photo (2026-12-29): the thumb and the palm's side on top of the map, the fingers
-    // gripping round behind it, and the map in between. RunHandPicture, in the runner's own skin. The hand with the compass has
-    // its strap round the thumb.
+    // gripping round behind it, and the map in between. The runner's own 3D hand (RunHand), drawn once behind the sheet and once
+    // before it. The hand with the compass has its strap round the thumb.
     Transform BuildHand(Transform parent, bool right, bool withCompass)
     {
         Transform hand = new GameObject(right ? "Right hand" : "Left hand").transform;
         hand.SetParent(parent, false);
         hand.localPosition = HandSpot(right);
-        float size = RunCompassArt.CapsuleD * 0.5f * 0.001f * CompassSize / RunHandPicture.CapsuleR;
-        Vector3 eyes = Quaternion.Inverse(HeldUp) * -HeldAt - hand.localPosition;
-        TvColor s = Look != null ? Look.skin : TvColor.Hex("#e6b590");
-        skin = RunHandPicture.Tint(new Color(s.r / 255f, s.g / 255f, s.b / 255f));
-        // Behind the map's own sheet, and over it
-        handSkin.Add(RunHandPicture.Make("Fingers", hand, handCam, "MapHandUnder", 4, size, right, 0.001f, false, eyes));
-        handSkin.Add(RunHandPicture.Make("Thumb", hand, handCam, "MapHand", 11, size, right, RunHandPicture.OnMap, true, eyes));
-        foreach (RunHandPicture p in handSkin) p.color = skin;
+        // Behind the map's own sheet, and over it (its shadow first)
+        RunHand.Make("Fingers", hand, RunHand.Grip.Map, right, Look, HandLayer, RunHand.Behind, 4);
+        RunHand.Shadow(hand, right, HandLayer, 11, PaperW * 0.5f + 0.006f - Mathf.Abs(hand.localPosition.x), PaperH * 0.5f + 0.006f + hand.localPosition.y);
+        RunHand.Make("Thumb", hand, RunHand.Grip.Map, right, Look, HandLayer, RunHand.Before, 12);
         if (withCompass)
         {
-            strap = RunHandPicture.Make("Compass strap", hand, handCam, "MapHandStrap", 12, size, right, RunHandPicture.OnMap, true, eyes);
+            RunHand.Strap(hand, right, HandLayer, 13);
             BuildCompass(parent, right ? 1f : -1f);
         }
         return hand;
     }
 
-    readonly List<RunHandPicture> handSkin = new List<RunHandPicture>();
-    RunHandPicture strap;
-    Color skin = Color.white;
     readonly List<RawImage> compassPictures = new List<RawImage>();
 
     // Where the map is when it is held up, before the eyes
@@ -298,8 +292,6 @@ public class RunMap : MonoBehaviour
             light = value;
             if (paper != null) paper.color = new Color(0.97f * light, 0.96f * light, 0.93f * light);
             if (print != null) print.color = new Color(light, light, light);
-            foreach (RunHandPicture p in handSkin) p.color = new Color(skin.r * light, skin.g * light, skin.b * light);
-            if (strap != null) strap.color = new Color(light, light, light);
             foreach (RawImage p in compassPictures) p.color = new Color(light, light, light);
         }
     }

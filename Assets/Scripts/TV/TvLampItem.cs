@@ -11,11 +11,11 @@ public class TvLampItem
     // How the flame is blown over (degrees; x: ahead, y: to the left) in a runner looking the way of LeanYaw
     public Vector2 Lean;
     public float LeanYaw;
-    readonly MeshRenderer body, glass, doorGlass, glowRenderer;
+    readonly MeshRenderer body, glass, doorGlass, glowRenderer, shellRenderer;
     readonly MaterialPropertyBlock glowBlock = new MaterialPropertyBlock(), glassBlock = new MaterialPropertyBlock();
     public bool Lit { get; private set; } = true;
 
-    static Mesh torch, whole, bent, doorFrame, panes, doorPane, candle, candleShell, match, matchFlame, matchShell;
+    static Mesh torch, whole, bent, doorFrame, panes, doorPane, candle, candleShell, match, burntMatch, matchFlame, matchShell;
     static Material shining;
 
     // paint: what it is drawn with (a hand camera's is lit as by day). The flame always shines by itself at night
@@ -25,7 +25,7 @@ public class TvLampItem
         MakeShared();
         root = new GameObject(NightLamps.Name(kind)).transform;
         root.SetParent(parent, false);
-        body = Part("Lamp", root, kind == LampKind.Torch ? torch : kind == LampKind.Lantern ? whole : match, paint, shadows, layer);
+        body = Part("Lamp", root, kind == LampKind.Torch ? torch : kind == LampKind.Lantern ? whole : burntMatch, paint, shadows, layer);
         if (kind == LampKind.Lantern)
         {
             Material clear = Clear();
@@ -43,6 +43,7 @@ public class TvLampItem
             var thin = new MaterialPropertyBlock();
             thin.SetColor("_Color", new Color(1f, 1f, 1f, 0.55f));
             shell.SetPropertyBlock(thin);
+            shellRenderer = shell;
         }
         glowRenderer = Part("Glow", root, NightLight.Quad(), kind == LampKind.Torch ? NightLight.GlowMaterial() : FlameGlow(), false, layer);
         glow = glowRenderer.transform;
@@ -56,8 +57,27 @@ public class TvLampItem
 
     static Vector3 V(V3 v) => new Vector3(v.x, v.y, v.z);
 
+    // Where the match burns, in its own space, and how far down over the wood its flame begins (2026-12-29, Anders: the match's
+    // little ball was seen now in front of the flame, now behind it. It burns up at once, and the flame is all round the wood's end)
+    Vector3 tip = new Vector3(0f, 0f, TvLamps.MatchLength);
+    const float OverWood = 0.0045f;
+
+    // The match as it is before it is struck, with its head
+    public void Fresh()
+    {
+        if (kind == LampKind.Match) body.GetComponent<MeshFilter>().sharedMesh = match;
+    }
+
     // The middle of the light
     public Vector3 LightAt => glow.position;
+
+    // What is seen through (the glass, the flame's outside and its glow) in the drawing order among the map's sheets: a flame held
+    // nearer than the raised map is drawn after it
+    public void Order(int order)
+    {
+        if (glowRenderer.sortingOrder == order) return;
+        foreach (MeshRenderer r in new[] { glass, doorGlass, shellRenderer, glowRenderer }) if (r != null) r.sortingOrder = order;
+    }
 
     // The candle's wick, in the lantern's own space (where a match is held to light it)
     public static readonly Vector3 Wick = new Vector3(0f, WickY, 0f);
@@ -67,6 +87,7 @@ public class TvLampItem
         if (Lit == lit) return;
         Lit = lit;
         if (flame != null) flame.gameObject.SetActive(lit);
+        if (lit && kind == LampKind.Match) body.GetComponent<MeshFilter>().sharedMesh = burntMatch;
         if (!lit) glowRenderer.enabled = false;
         Tint();
     }
@@ -89,7 +110,7 @@ public class TvLampItem
         if (kind != LampKind.Match) return;
         float left = Mathf.Lerp(1f, 0.3f, Mathf.Clamp01(t));
         body.transform.localScale = new Vector3(1f, 1f, left);
-        flame.localPosition = new Vector3(0f, 0f, TvLamps.MatchLength * left);
+        tip = flame.localPosition = new Vector3(0f, 0f, TvLamps.MatchLength * left);
         glow.localPosition = flame.localPosition + new Vector3(0f, FlameHeight * 0.45f, 0f);
     }
 
@@ -113,6 +134,7 @@ public class TvLampItem
             flame.rotation = Quaternion.Euler(0f, LeanYaw, 0f)
                 * Quaternion.Euler(Lean.x + (Mathf.PerlinNoise(Time.time * 2.7f * fast, 3f) - 0.5f) * shake, 0f, Lean.y + (Mathf.PerlinNoise(5f, Time.time * 2.9f * fast) - 0.5f) * shake);
             flame.localScale = new Vector3(1f - 0.14f * wind, h * (1f + 0.12f * wind), 1f - 0.14f * wind);
+            if (kind == LampKind.Match) flame.position = root.TransformPoint(tip) - flame.up * (OverWood * root.lossyScale.y);
         }
         // (the light sits in the middle of the flame, wherever it is blown)
         if (flame != null) glow.position = flame.position + flame.up * (FlameHeight * 0.45f * flame.lossyScale.y);
@@ -211,7 +233,8 @@ public class TvLampItem
         doorPane = TvWorldView.ToMesh(TvLamps.LanternGlass(true), "Lantern door glass");
         candle = TvWorldView.ToMesh(TvLamps.Flame(0.032f), "Candle flame");
         candleShell = TvWorldView.ToMesh(TvLamps.FlameShell(0.032f), "Candle flame's outside");
-        match = TvWorldView.ToMesh(TvLamps.Match(), "Match");
+        match = TvWorldView.ToMesh(TvLamps.Match(false), "Match");
+        burntMatch = TvWorldView.ToMesh(TvLamps.Match(true), "Burnt match");
         matchFlame = TvWorldView.ToMesh(TvLamps.Flame(MatchFlame), "Match flame");
         matchShell = TvWorldView.ToMesh(TvLamps.FlameShell(MatchFlame), "Match flame's outside");
     }

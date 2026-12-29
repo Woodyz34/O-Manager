@@ -424,13 +424,14 @@ public static class TvLamps
 
     // The match: from the fingers (0) along +z. length: what is left of the wood; the tip is burnt
     public const float MatchLength = 0.07f;
-    public static TvShape Match()
+    // burnt: lit or gone out, its head is no more than the black end of the wood
+    public static TvShape Match(bool burnt)
     {
         var b = new TvShapeBuilder(new TvRandom(8));
         const float Thick = 0.0021f;        // (a little thicker than a real one, so that it is seen running)
         b.Limb(0f, 0f, -0.014f, 0f, 0f, MatchLength * 0.7f, Thick, Thick, 6, Wood);
-        b.Limb(0f, 0f, MatchLength * 0.7f, 0f, 0f, MatchLength, Thick, Thick * 0.8f, 6, TvColor.Hex("#7a5630"), TvColor.Hex("#1c1613"));
-        b.Blob(1f, 0.0032f, 0.0032f, 0.0044f, 0f, 0f, MatchLength, 0f, 1, false, TvColor.Hex("#2a1a16"));
+        b.Limb(0f, 0f, MatchLength * 0.7f, 0f, 0f, MatchLength, Thick, Thick * (burnt ? 0.55f : 0.8f), 6, TvColor.Hex("#7a5630"), TvColor.Hex("#1c1613"));
+        if (!burnt) b.Blob(1f, 0.0032f, 0.0032f, 0.0044f, 0f, 0f, MatchLength, 0f, 1, false, TvColor.Hex("#2a1a16"));
         return b.Done();
     }
 

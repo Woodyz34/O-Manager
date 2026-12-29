@@ -19,7 +19,7 @@ public partial class RunSession
     Material flakeMaterial, snowThingMaterial, printMaterial;
     float printView;
     Texture2D flakeTexture;
-    Mesh ballMesh, armMesh, printMesh;
+    Mesh ballMesh, printMesh;
 
     // ---- Footprints: one mesh, the newest MaxPrints prints, the oldest overwritten ----
     const int MaxPrints = 2400;
@@ -135,18 +135,14 @@ public partial class RunSession
         printView = 0f;
 
         ballMesh = Sphere("Snowball", new Vector3(0.065f, 0.065f, 0.065f), Vector3.zero, new Color32(238, 242, 248, 255), null);
-        // The arm from the shoulder (0) along +z, as the others see the runner's arm (2026-12-18, Anders: the same hand
-        // as in a mass start): the suit's sleeve and cuff, a bare hand round the ball (RunSessionIce.OwnArmMesh)
-        armMesh = OwnArmMesh(false);
-        arm = new GameObject("Snow arm", typeof(MeshFilter), typeof(MeshRenderer));
-        arm.GetComponent<MeshFilter>().sharedMesh = armMesh;
-        SetupRenderer(arm.GetComponent<MeshRenderer>());
+        // The runner's own hand under the ball, which is its middle (RunHand: the same hand as holds the map)
+        arm = new GameObject("Snow arm");
+        RunHand.Make("Hand", arm.transform, RunHand.Grip.Ball, !RunSettings.RightHand, OwnLook(), 0);
         arm.transform.SetParent(player.cam.transform, false);
         handBall = new GameObject("Snowball in hand", typeof(MeshFilter), typeof(MeshRenderer));
         handBall.GetComponent<MeshFilter>().sharedMesh = ballMesh;
         SetupRenderer(handBall.GetComponent<MeshRenderer>());
         handBall.transform.SetParent(arm.transform, false);
-        handBall.transform.localPosition = new Vector3(0f, 0.02f, ArmLength + 0.05f);
         arm.SetActive(false);
         MakeAim();
 
@@ -187,8 +183,6 @@ public partial class RunSession
         pr.sharedMaterial = printMaterial;
         pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
-
-    const float ArmLength = OwnArmLength;
 
     // A small round body (radii r, at c) with its own colour, added to the corners of 'with' if given
     static Mesh Sphere(string name, Vector3 r, Vector3 c, Color32 colour, Mesh with)
@@ -242,7 +236,7 @@ public partial class RunSession
         if (arm != null) Destroy(arm);
         IceStop();
         if (snowRoot != null) Destroy(snowRoot);
-        foreach (Object o in new Object[] { flakeMaterial, snowThingMaterial, printMaterial, flakeTexture, ballMesh, armMesh, printMesh })
+        foreach (Object o in new Object[] { flakeMaterial, snowThingMaterial, printMaterial, flakeTexture, ballMesh, printMesh })
             if (o != null) Destroy(o);
         snowReady = false;
     }
@@ -419,9 +413,9 @@ public partial class RunSession
         if (armOn)
         {
             Vector3 shoulder = new Vector3(0.3f * side, -0.42f, -0.05f), along = hand - shoulder;
-            arm.transform.localPosition = shoulder;
-            arm.transform.localRotation = Quaternion.LookRotation(along.normalized, Vector3.up);
-            arm.transform.localScale = new Vector3(1f, 1f, along.magnitude / ArmLength);
+            arm.transform.localPosition = hand + new Vector3(0f, 0.02f, 0.05f);
+            arm.transform.localRotation = Quaternion.LookRotation(along.normalized, Vector3.up) * Quaternion.Inverse(Quaternion.LookRotation(RunHand.BallArm, Vector3.up));
+            arm.transform.localScale = Vector3.one;
             handBall.SetActive(ballShown);
         }
         // The cross to aim with, while a ball is in the hand

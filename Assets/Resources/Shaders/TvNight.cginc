@@ -54,8 +54,8 @@ float4 _TvStreetCol;    // rgb: colour times strength; w: how far one lamp reach
 // (later the same day: a little too dark now without any lamp, and a match gave too much light. The glow is a ball round the
 // eyes, the same distance every way; a flame's light is a ball round the flame itself (TvLampLight), so little of it comes from here)
 #define TV_NIGHT_FLAME (saturate(_TvLampPos.w) * (_TvLampDir.w < -1.5 ? 1.0 : 0.17))
-#define TV_NIGHT_NEAR lerp(half3(0.150, 0.170, 0.220), half3(0.170, 0.185, 0.220), TV_NIGHT_FLAME)
-#define TV_NIGHT_GROUND lerp(-0.25, 0.0, TV_NIGHT_FLAME)
+#define TV_NIGHT_NEAR lerp(half3(0.190, 0.214, 0.274), half3(0.170, 0.185, 0.220), TV_NIGHT_FLAME)
+#define TV_NIGHT_GROUND lerp(-0.16, 0.0, TV_NIGHT_FLAME)
 #define TV_NIGHT_SEEN 4.0
 #define TV_NIGHT_SOFT lerp(2.0, 2.2, TV_NIGHT_FLAME)
 // What glows at night: a street lamp's glass, and the warm light out of a lit window
