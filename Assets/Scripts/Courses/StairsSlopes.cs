@@ -47,6 +47,8 @@ public static class StairsSlopes
                     float behind = HeightAt(heights, i - directionY[d] * reach, j - directionX[d] * reach, rows, cols, heights[i, j]);
                     if (ahead - behind < -MinDrop)
                         factors[d][i, j] = SymbolRules.StairsDownSpeed / speed[i, j];
+                    else if (factors[d][i, j] < 0.3f)
+                        factors[d][i, j] = 0.3f;   // up: steps are steep but easy, as in 3D (RunPlayer.GroundSpeed)
                 }
             }
         }

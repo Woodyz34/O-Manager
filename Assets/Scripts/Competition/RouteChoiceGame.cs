@@ -289,7 +289,7 @@ public class RouteChoiceView : MonoBehaviour
             spots[k] = spot;
         }
         RouteChoiceGenerator generator = new RouteChoiceGenerator(manager.speedGrid2D, manager.slopeFactors, manager.cellSize,
-            agent.originalBaseSpeed * TerrainSpeedModel.RaceSpeedScale(), PackRunning.GameSecondsPerSecond,
+            agent.originalBaseSpeed * TerrainSpeedModel.RaceSpeedScale, PackRunning.GameSecondsPerSecond,
             CourseLoader.LoadedMap != null ? CourseLoader.LoadedMap.IsSprint : manager.cellSize / MapDefinition.WorldUnitsPerMeter < 5f)
         {
             VariantSlower = RouteChoiceGenerator.Variants

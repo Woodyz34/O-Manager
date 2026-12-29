@@ -129,16 +129,12 @@ public static class RouteAnalysis
     }
 
     // The same smoothing and timing as the route choice game, with this runner's speed
-    // Run it yourself: the computer's route is timed by the 3D runner's own speeds (RunSession sets this), so it can be
-    // compared with the players' times. A line of map world points in, race seconds out.
-    public static System.Func<List<Vector3>, float> RealTimer;
-
     public static RouteChoiceGenerator Generator(PathfindingManager manager, float baseSpeed)
     {
         // Ground nobody can run on (a building, a fence, private land) counts as 100 times slower than open ground
         // when a drawn line goes over it, so going through is never faster than the way round
         return new RouteChoiceGenerator(manager.speedGrid2D, manager.slopeFactors, manager.cellSize,
-            baseSpeed * TerrainSpeedModel.RaceSpeedScale(), PackRunning.GameSecondsPerSecond, IsSprint(manager)) { BlockedSpeed = 0.01f, Fine = Fine(manager) };
+            baseSpeed * TerrainSpeedModel.RaceSpeedScale, PackRunning.GameSecondsPerSecond, IsSprint(manager)) { BlockedSpeed = 0.01f, Fine = Fine(manager) };
     }
 
     // Forest maps: the 2 m ground of the loaded map (FineGround), made the first time it is asked for; null on sprint maps
@@ -659,7 +655,9 @@ public class RouteCompareView : MonoBehaviour
         if (manager == null || manager.speedGrid2D == null || agent == null || legs <= 0) return;
         Vector2Int[] cells = new Vector2Int[legs + 1];
         for (int k = 0; k <= legs; k++) cells[k] = manager.WorldToGridPositionCentered(manager.controlPoints[k].position);
-        RouteChoiceGenerator generator = RouteAnalysis.Generator(manager, agent.originalBaseSpeed);
+        // After a run in 3D: the time a 2D runner with 100 had taken, whatever runner one has (2026-12-29, Anders). The
+        // player runs at that speed too (TerrainSpeedModel), so the times can be compared
+        RouteChoiceGenerator generator = RouteAnalysis.Generator(manager, RunSession.Active != null ? agent.UnscaledBaseSpeed : agent.originalBaseSpeed);
 
         // Everyone's lines in grid coordinates, leg by leg (not the ones over ground nobody can run on)
         Vector3 origin = manager.GridToWorldPosition(0, 0);
@@ -732,20 +730,7 @@ public class RouteCompareView : MonoBehaviour
         return sum;
     }
 
-    // Run it yourself: the computer's route is timed by the 3D runner's own speeds (RouteAnalysis.RealTimer)
-    readonly Dictionary<RouteChoice, int> realSeconds = new Dictionary<RouteChoice, int>();
-
-    int SecondsOf(RouteChoice c)
-    {
-        if (RouteAnalysis.RealTimer == null) return Mathf.RoundToInt(c.seconds);
-        if (realSeconds.TryGetValue(c, out int known)) return known;
-        PathfindingManager manager = Manager;
-        List<Vector3> line = new List<Vector3>();
-        foreach (Vector2 p in c.points) line.Add(RouteAnalysis.GridToWorld(manager, p));
-        int seconds = Mathf.RoundToInt(RouteAnalysis.RealTimer(line));
-        realSeconds[c] = seconds;
-        return seconds;
-    }
+    static int SecondsOf(RouteChoice c) => Mathf.RoundToInt(c.seconds);
 
     // ---- Showing a leg ----
 
