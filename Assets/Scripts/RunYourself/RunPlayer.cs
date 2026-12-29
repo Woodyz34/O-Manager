@@ -90,6 +90,7 @@ public class RunPlayer : MonoBehaviour
     float stumbleTimer;
     // After landing from a jump: a moment to find the stride again (slower, no new jump yet)
     float landTimer;
+    float cliffTimer;                    // after getting over a small cliff: no new landing for a moment
     float lastStep;
     System.Random random;
 
@@ -245,30 +246,8 @@ public class RunPlayer : MonoBehaviour
         for (int i = 0; i < parts && !Fallen; i++)
         {
             double ne = e + moveDirX * step, nn = n + moveDirZ * step;
-            if (terrain.Crosses(e, n, ne, nn, out float hurdle, out bool wall, out bool smallCliff))
+            if (terrain.Crosses(e, n, ne, nn, out float hurdle, out bool wall, out _))
             {
-                if (smallCliff)
-                {
-                    // A passable cliff: down it is a jump and a hard landing (fast, you may fall), up it is a slow
-                    // climb, safer than going down (2026-11-19, Anders)
-                    float drop = world.GroundY(e, n) - world.GroundY(ne + moveDirX * 0.8, nn + moveDirZ * 0.8);
-                    if (drop > 0.6f)
-                    {
-                        Jolt += 1.4f;
-                        sounds.Land(Heard);
-                        if (speed > ForestSpeed * 0.7f && random.NextDouble() < 0.2 + 0.3 * fatigue)
-                        {
-                            Fall(0.9f);
-                            break;
-                        }
-                        speed *= 0.6f;
-                    }
-                    else if (drop < -0.6f)
-                    {
-                        Jolt += 0.5f;
-                        speed = Mathf.Min(speed, ForestSpeed * 0.2f);
-                    }
-                }
                 if (wall)
                 {
                     speed *= 0.3f;
@@ -293,7 +272,7 @@ public class RunPlayer : MonoBehaviour
                     else
                     {
                         // Slowly: climbs over
-                        Jolt += 0.3f;
+                        Jolt = Mathf.Max(Jolt, 0.3f);
                         speed = Mathf.Min(speed, ForestSpeed * 0.25f);
                     }
                 }
@@ -333,7 +312,28 @@ public class RunPlayer : MonoBehaviour
             }
             if (MapBlocked(ne, nn) || TunnelBlocks(e, n, ne, nn)) break;
             // Pushed aside by a wall or another runner: never over a line nobody may cross
-            if (terrain.Crosses(e, n, ne, nn, out _, out bool over, out _) && over) break;
+            bool crossed = terrain.Crosses(e, n, ne, nn, out _, out bool over, out bool smallCliff);
+            if (crossed && over) break;
+            if (crossed && smallCliff && cliffTimer <= 0f)
+            {
+                // A passable cliff: down it is a jump and a hard landing (fast, you may fall), up it is a slow
+                // climb, safer than going down (2026-11-19, Anders). Only when the runner really gets over, and once: a
+                // runner held back at its edge got a new jolt every frame, and the hands shook wildly (2026-12-29, Anders)
+                float drop = world.GroundY(e, n) - world.GroundY(ne + moveDirX * 0.8, nn + moveDirZ * 0.8);
+                if (Mathf.Abs(drop) > 0.6f) cliffTimer = 0.5f;
+                if (drop > 0.6f)
+                {
+                    Jolt += 1.4f;
+                    sounds.Land(Heard);
+                    if (speed > ForestSpeed * 0.7f && random.NextDouble() < 0.2 + 0.3 * fatigue) Fall(0.9f);
+                    else speed *= 0.6f;
+                }
+                else if (drop < -0.6f)
+                {
+                    Jolt += 0.5f;
+                    speed = Mathf.Min(speed, ForestSpeed * 0.2f);
+                }
+            }
             // On whichever level there is nearest the runner's feet: on a bridge its deck, under it the ground
             LevelAt(ne, nn, world.GroundY(e, n, overTunnel), out overTunnel);
             double de = ne - e, dn = nn - n;
@@ -513,6 +513,9 @@ public class RunPlayer : MonoBehaviour
         double se = be - ae, sn = bn - an, sl = Math.Sqrt(se * se + sn * sn);
         if (sl < 1e-6) return false;
         float ahead = LevelAt(be + se / sl * 0.6, bn + sn / sl * 0.6, there, out _);
+        // A passable cliff may be higher than that: the map lets a runner over it (2026-12-29: those over 1.8 m stopped the
+        // runner at the edge, both ways)
+        if (!a.inside && !a.between && !b.inside && !b.between && terrain.BySmallCliff(be, bn)) return false;
         // On an underpass hall's floor more strictly: never up the wall round it (2026-12-08, Bergen)
         float wall = !up && (a.hall || b.hall) ? 0.6f : 1.8f;
         return Mathf.Abs(ahead - feet) > wall;
@@ -552,6 +555,7 @@ public class RunPlayer : MonoBehaviour
     void Vertical(float dt)
     {
         if (landTimer > 0f) landTimer -= dt;
+        if (cliffTimer > 0f) cliffTimer -= dt;
         if (controlsOn && !Fallen && !held && !led && !airborne && !inputOff && landTimer <= 0f && KeyBinds.Down(KeyBinds.Act.Jump))
         {
             airborne = true;
@@ -661,13 +665,21 @@ public class RunPlayer : MonoBehaviour
 
     // ---- The eyes ----
 
+    float eyeGround, eyeLag;
+
     void PlaceCamera(float dt)
     {
         float groundY = world.GroundY(e, n, overTunnel);
+        // Down or up a step in the ground (a cliff's edge) the eyes follow quickly but softly, not in one frame
+        float change = groundY - eyeGround;
+        if (dt <= 0f || Mathf.Abs(change) > 6f) eyeLag = 0f;
+        else if (Mathf.Abs(change) > 0.25f) eyeLag = Mathf.Clamp(eyeLag - change, -1f, 3f);
+        eyeGround = groundY;
+        eyeLag *= Mathf.Exp(-12f * dt);
         float sf = Mathf.Clamp01(speed / (ForestSpeed * 1.25f));
         float bob = airborne ? 0f : (Mathf.Abs(Mathf.Sin(Mathf.PI * StepPhase * 2f)) - 0.5f) * 0.055f * sf;
         float sway = Mathf.Sin(Mathf.PI * StepPhase * 2f) * 0.6f * sf;
-        float height = EyeHeight + jumpY + bob, extraPitch = 0f, roll = sway;
+        float height = EyeHeight + jumpY + bob + eyeLag, extraPitch = 0f, roll = sway;
         if (Fallen)
         {
             // Down on the ground, then up again over the last 0.35 s
