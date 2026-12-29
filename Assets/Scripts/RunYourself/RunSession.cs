@@ -735,6 +735,8 @@ public partial class RunSession : MonoBehaviour
         hiddenRenderers.Clear();
         if (cameraController != null) cameraController.enabled = true;
         ShowTwoDMap(true);
+        // (the replay on the results page: the ways run in 3D)
+        if (IndividualRace.Active != null && track != null) IndividualRace.Active.UseTracks(AllTracks());
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }

@@ -16,6 +16,7 @@ public partial class RunSession
         public MapDefinition map;
         public CoursePoint start;
         public CoursePoint? pin;
+        public CourseData course;       // its flags stand in the terrain and its lines are on the small map
         public float yaw;
         public Color color = CourseUI.Accent;
         public string title, under;
@@ -32,7 +33,7 @@ public partial class RunSession
     readonly List<Canvas> lookHid = new List<Canvas>();
 
     // The world can be shown now: no race is on
-    public static bool CanLook => Active == null || Active.guessing && Active.guessEnded || Active.lookOnly;
+    public static bool CanLook => Active == null || Active.guessing && Active.guessEnded || Active.lookOnly || Active.atResults && Active.world != null;
 
     public static void Look(LookPlace place)
     {
@@ -56,13 +57,8 @@ public partial class RunSession
 
     void LookStart()
     {
-        // The scene's own camera sees nothing meanwhile
-        mainCam = Camera.main;
-        if (mainCam != null)
-        {
-            mainMask = mainCam.cullingMask;
-            mainCam.cullingMask = 0;
-        }
+        // The scene's own camera and the 2D runners are out of the way meanwhile (OnDestroy brings them back)
+        HideTwoD();
         LookBegin(look);
     }
 
@@ -71,6 +67,12 @@ public partial class RunSession
         look = place;
         lookReady = false;
         LookCloseUI();
+        // After a race: its own world is still there
+        if (atResults)
+        {
+            guessWorldMap = mapDef;
+            if (mainCam != null) mainCam.cullingMask = 0;
+        }
         // Everything else on the screen goes away, but for a short message in the corner
         foreach (Canvas c in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
         {
@@ -115,12 +117,26 @@ public partial class RunSession
                 await Task.Yield();
                 await Task.Yield();
                 if (LookGone(asked)) return;
-                TvWorldData.Data data = await ReadGround(new List<ForbiddenArea>());
+                TvWorldData.Data data = await ReadGround(look.course != null ? look.course.forbidden : new List<ForbiddenArea>());
                 if (data == null || LookGone(asked)) return;
                 guessData = data;
                 guessWorldMap = look.map;
-                world = RunWorld.Create(guessData, terrain, spot, new List<CoursePoint>(), passable, null);
+                var flags = new List<CoursePoint>();
+                if (look.course != null)
+                {
+                    flags = look.course.AllPoints();
+                    flags.RemoveAt(0);
+                    for (int i = 0; i < flags.Count; i++) flags[i] = PunchSides.FlagPoint(look.course, flags[i]);
+                }
+                world = RunWorld.Create(guessData, terrain, spot, flags, passable, look.course);
                 world.transform.SetParent(transform, true);
+            }
+            if (look.course != null && terrain != null)
+            {
+                // (not in a wall or a fence that the control stands at)
+                double e = spot.e, n = spot.n;
+                FreeSpot(ref e, ref n);
+                spot = new CoursePoint(e, n);
             }
             world.gameObject.SetActive(true);
             world.Loading = true;
@@ -147,7 +163,7 @@ public partial class RunSession
                 player.transform.SetParent(transform, true);
                 EnsureListener();
             }
-            if (guessAmbience == null) guessAmbience = RunAmbience.Create(transform, world, guessData.layer, guessData.heights, guessData.town != null);
+            if (guessAmbience == null && guessData != null) guessAmbience = RunAmbience.Create(transform, world, guessData.layer, guessData.heights, guessData.town != null);
             player.controlsOn = false;
             player.cam.enabled = true;
             world.viewCamera = player.cam;
@@ -270,6 +286,7 @@ public partial class RunSession
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         if (player != null) player.cam.enabled = false;
+        if (atResults) ShowTwoDMap(true);
         // (in a game the session goes on; its world is kept for the next look)
         if (lookOnly) Destroy(gameObject);
     }

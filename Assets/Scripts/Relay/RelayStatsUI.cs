@@ -55,7 +55,14 @@ public class RelayStatsUI : MonoBehaviour
         tab = Tab.Results;
         if (root == null) Build();
         root.SetActive(true);
-        // "Waiting for the other runners to finish" and the host's lobby button belong to individual races
+        HideFinishTexts();
+        lastSignature = "";
+        Refresh();
+    }
+
+    // "Waiting for the other runners to finish" and the old lobby button under the clock
+    public static void HideFinishTexts()
+    {
         Clock clock = NetworkPlayer.Local != null ? NetworkPlayer.Local.clock : null;
         if (clock != null)
         {
@@ -63,8 +70,29 @@ public class RelayStatsUI : MonoBehaviour
             if (clock.multiplayerEndScreen != null) clock.multiplayerEndScreen.SetActive(false);
             clock.HideFinishTexts = true;
         }
+    }
+
+    // From the results page: only to look at, with a button back there
+    System.Action back;
+
+    public void Look(int legIndex, List<RelayTrack> recorded, System.Action closed)
+    {
+        back = closed;
+        Open(legIndex, true, recorded);
+        tab = Tab.Splits;
         lastSignature = "";
         Refresh();
+    }
+
+    void Continue()
+    {
+        if (back == null)
+        {
+            race.HostContinue();
+            return;
+        }
+        Close();
+        back();
     }
 
     public void Close()
@@ -94,6 +122,7 @@ public class RelayStatsUI : MonoBehaviour
     // The Monday relay (MondayRelay): no Continue button, the next leg (or the results) comes by itself
     void MondayCountdown()
     {
+        if (back != null) return;
         RelayRace relay = race as RelayRace;
         float left = relay != null ? relay.MondayContinueIn : -1f;
         if (left < 0f) return;
@@ -164,7 +193,7 @@ public class RelayStatsUI : MonoBehaviour
         footnote = CourseUI.Text("Note", card.transform, "", 18, CourseUI.InkMuted);
         CourseUI.Place(footnote.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(42, 92), new Vector2(1680, 50));
 
-        continueButton = CourseUI.Button("Continue", card.transform, "", CourseUI.ButtonKind.Primary, () => race.HostContinue(), 26);
+        continueButton = CourseUI.Button("Continue", card.transform, "", CourseUI.ButtonKind.Primary, Continue, 26);
         CourseUI.Place((RectTransform)continueButton.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40, 24), new Vector2(380, 62));
         waitingText = CourseUI.Text("Waiting", card.transform, "", 24, CourseUI.InkMuted, FontStyles.Italic, TextAlignmentOptions.Right);
         CourseUI.Place(waitingText.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40, 34), new Vector2(900, 44));
@@ -192,7 +221,7 @@ public class RelayStatsUI : MonoBehaviour
         replay = RelayReplayView.Open(tracks, () =>
         {
             replay = null;
-            if (root != null && !CompetitionFlow.ResultsShown) root.SetActive(true);
+            if (root != null && (back != null || !CompetitionFlow.ResultsShown)) root.SetActive(true);
         }, race.IsRelay ? null : race);
         if (leg > 0) replay.ShowLeg(leg);
     }
@@ -204,7 +233,7 @@ public class RelayStatsUI : MonoBehaviour
         routes = RouteCompareView.Open(race, tracks, leg, () =>
         {
             routes = null;
-            if (root != null && !CompetitionFlow.ResultsShown) root.SetActive(true);
+            if (root != null && (back != null || !CompetitionFlow.ResultsShown)) root.SetActive(true);
         });
     }
 
@@ -218,7 +247,7 @@ public class RelayStatsUI : MonoBehaviour
         // Only rebuild the table when something changed, so scrolling isn't reset every half second
         string signature = tab + "|" + teams.Count;
         foreach (RelayTeamResult t in teams) signature += "|" + t.total + "/" + t.hasSplits;
-        bool host = CompetitionFlow.LocalIsHost();
+        bool host = back != null || CompetitionFlow.LocalIsHost();
         signature += "|" + host;
         if (signature == lastSignature) return;
         lastSignature = signature;
@@ -235,7 +264,7 @@ public class RelayStatsUI : MonoBehaviour
         }
 
         continueButton.gameObject.SetActive(host);
-        CourseUI.SetButtonText(continueButton, final ? (ContestRun.Active != null ? CompetitionFlow.BackButtonText : "Show the results") : "Start leg " + (leg + 2));
+        CourseUI.SetButtonText(continueButton, back != null ? "Back to the results" : final ? (ContestRun.Active != null ? CompetitionFlow.BackButtonText : "Show the results") : "Start leg " + (leg + 2));
         waitingText.gameObject.SetActive(!host);
         waitingText.text = final ? "Waiting for the host to show the results..." : "Waiting for the host to start leg " + (leg + 2) + "...";
 

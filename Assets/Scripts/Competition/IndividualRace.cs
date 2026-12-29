@@ -12,6 +12,8 @@ public interface IRaceStats
     RelayHistory History { get; }
     string LegDescription(int leg);
     void HostContinue();
+    List<RelayTrack> Tracks { get; }      // everybody's way round (a relay: on the last leg)
+    CourseData RunCourse { get; }           // the course one ran (a relay: one's own last leg)
 }
 
 // An individual competition in the competition scene. Created by CourseLoader for courses that are not relays.
@@ -47,9 +49,33 @@ public class IndividualRace : MonoBehaviour, IRaceStats
         started = true;
         recorder.Stop();
         SendContestResult(valid);
+        if (ContestRun.Active == null)
+        {
+            ToResults();
+            return;
+        }
         statsUI = RelayStatsUI.Create(this);
         statsUI.Open(0, true, ownTracks);
     }
+
+    // The common results page opens by itself, with the split times and the replay on it (2026-12-29, Anders). A contest has
+    // its leaderboard instead, so there the statistics come up as before
+    void ToResults()
+    {
+        FinalResultsAllowed = true;
+        CompetitionFlow.HostShowResults();
+    }
+
+    public List<RelayTrack> Tracks
+    {
+        get
+        {
+            if (recorder != null) recorder.Stop();
+            return ownTracks ?? recorder?.Tracks;
+        }
+    }
+
+    public CourseData RunCourse => course;
 
     public bool FinalResultsAllowed { get; private set; }
     public CourseData Course => course;
@@ -146,8 +172,12 @@ public class IndividualRace : MonoBehaviour, IRaceStats
             statsShown = true;
             recorder.Stop();
             SendContestResult();
-            statsUI = RelayStatsUI.Create(this);
-            statsUI.Open(0, true, ownTracks ?? recorder.Tracks);
+            if (ContestRun.Active == null) ToResults();
+            else
+            {
+                statsUI = RelayStatsUI.Create(this);
+                statsUI.Open(0, true, ownTracks ?? recorder.Tracks);
+            }
         }
         if (CompetitionFlow.ResultsShown && statsUI != null && statsUI.IsOpen)
         {

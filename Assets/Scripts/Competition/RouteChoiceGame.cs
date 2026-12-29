@@ -391,7 +391,6 @@ public class RouteChoiceView : MonoBehaviour
     void ClearBody()
     {
         choiceButtons.Clear();
-        if (prizeShow != null) { StopCoroutine(prizeShow); prizeShow = null; }
         if (body == null) return;
         foreach (Transform child in body) Destroy(child.gameObject);
     }
@@ -490,9 +489,8 @@ public class RouteChoiceView : MonoBehaviour
                 {
                     nextRefresh = Time.unscaledTime + 0.5f;
                     RefreshOverlayButtons();   // the host may have left, and this player be the host now
-                    if (overlay == null || !overlay.activeSelf) ReadStandings();
-                    else if (page == Page.Legs) FillTable();
-                    else if (!paid) FillMoney();
+                    if (page == Page.Money && !paid) FillMoney();
+                    else if (page == Page.Legs && overlay != null && overlay.activeSelf) FillTable();
                     else ReadStandings();
                 }
                 break;
@@ -676,7 +674,6 @@ public class RouteChoiceView : MonoBehaviour
     RectTransform overlayBody;
     ScrollRect overlayScroll;
     Button overlayLobby;
-    Button overlayBack;
     TextMeshProUGUI panelHeading;
     TextMeshProUGUI panelInfo;
     RectTransform panelBody;
@@ -703,7 +700,8 @@ public class RouteChoiceView : MonoBehaviour
         panelInfo = info;
         panelBody = body;
         BuildOverlay();
-        ShowOverlay(Page.Legs);
+        // The common results page first (2026-12-29, Anders); a contest has its own
+        ShowOverlay(ContestRun.Active != null ? Page.Legs : Page.Money);
     }
 
     // A weekly or daily contest (ContestRun): the points, and every question's routes with the one picked, so the
@@ -751,19 +749,24 @@ public class RouteChoiceView : MonoBehaviour
         CourseUI.Column(overlayBody.gameObject, 6, new RectOffset(0, 0, 0, 0)).childForceExpandHeight = false;
         FastScroll.Add(overlayScroll);
 
-        // Bottom right: from the legs on to the results (places and prize money), and from there back to the lobby.
-        // Bottom left on the results: back to the legs.
-        overlayLobby = CourseUI.Button("Lobby", sheet.transform, "See results  >", CourseUI.ButtonKind.Primary, OnOverlayButton, 24);
+        // Bottom right: from the legs back to the results (a contest: back to the contests)
+        overlayLobby = CourseUI.Button("Lobby", sheet.transform, "Back to the results", CourseUI.ButtonKind.Primary, OnOverlayButton, 24);
         CourseUI.Place((RectTransform)overlayLobby.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-70, 36), new Vector2(560, 64));
-        overlayBack = CourseUI.Button("Back", sheet.transform, "<  Legs", CourseUI.ButtonKind.Light, () => ShowOverlay(Page.Legs), 22);
-        CourseUI.Place((RectTransform)overlayBack.transform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(70, 36), new Vector2(220, 64));
-        overlayBack.gameObject.SetActive(false);
+        if (ContestRun.Active != null) return;
+        MapDefinition map = CourseLoader.LoadedMap;
+        resultsPage = ResultsPage.Create(null, "Results", "Route choices" + (map != null ? "  ·  " + map.displayName : "") + "  ·  " + (question == 1 ? "1 leg" : question + " legs"));
+        if (question > 0) resultsPage.Choice("The legs on the map", () => ShowOverlay(Page.Legs), "Everybody's choice on every leg");
+        resultsPage.CourseIn3D(CourseLoader.Loaded);
+        resultsPage.Hint(question == 0 ? "This course has no legs with a clear route choice. Try another course or a longer one." : "Click a leg to see it on the map");
     }
+
+    ResultsPage resultsPage;
+    string moneyShown, footerShown;
 
     void OnOverlayButton()
     {
         // A contest has no results page of its own: its leaderboard and prizes are on the contests page
-        if (page == Page.Legs && ContestRun.Active == null) ShowOverlay(Page.Money);
+        if (ContestRun.Active == null) ShowOverlay(Page.Money);
         else CompetitionFlow.HostReturnToLobby();
     }
 
@@ -772,17 +775,12 @@ public class RouteChoiceView : MonoBehaviour
     {
         if (overlayLobby == null) return;
         bool host = CompetitionFlow.LocalIsHost();
-        if (page == Page.Legs)
-        {
-            CourseUI.SetButtonText(overlayLobby, ContestRun.Active != null ? CompetitionFlow.BackButtonText : "See results  >");
-            overlayLobby.interactable = true;
-        }
-        else
-        {
-            CourseUI.SetButtonText(overlayLobby, host ? CompetitionFlow.BackButtonText : "The host takes everyone back to the lobby");
-            overlayLobby.interactable = host;
-        }
-        if (overlayBack != null) overlayBack.gameObject.SetActive(page == Page.Money);
+        CourseUI.SetButtonText(overlayLobby, ContestRun.Active != null ? CompetitionFlow.BackButtonText : "Back to the results");
+        string footer = host ? CompetitionFlow.BackButtonText : "";
+        if (resultsPage == null || footer == footerShown) return;
+        footerShown = footer;
+        if (host) resultsPage.Back(footer, CompetitionFlow.HostReturnToLobby);
+        else resultsPage.Back("", null, "The host takes everyone back to the lobby");
     }
 
     void ShowOverlay(Page show)
@@ -792,7 +790,8 @@ public class RouteChoiceView : MonoBehaviour
         legShown = -1;
         ClearDrawn();
         if (panel != null) panel.SetActive(false);
-        overlay.SetActive(true);
+        overlay.SetActive(show == Page.Legs);
+        if (resultsPage != null) resultsPage.Shown = show == Page.Money;
         heading = overlayHeading;
         info = overlayInfo;
         body = overlayBody;
@@ -906,6 +905,8 @@ public class RouteChoiceView : MonoBehaviour
         if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
         legShown = k;
         overlay.SetActive(false);
+        if (resultsPage != null) resultsPage.Shown = false;
+        page = Page.Legs;
         if (panel != null) panel.SetActive(true);
         heading = panelHeading;
         info = panelInfo;
@@ -1006,35 +1007,79 @@ public class RouteChoiceView : MonoBehaviour
     // The prize money is paid once everyone is done, so the places are final
     void FillMoney()
     {
-        if (failed || body == null) return;
-        heading.text = "Results";
-        if (paid)
-        {
-            ShowPaid(false);
-            return;
-        }
-        ClearBody();
+        if (failed || resultsPage == null) return;
         List<NetworkPlayer> players = ReadStandings();
         List<string> waiting = new List<string>();
         foreach (NetworkPlayer p in players) if (!p.choiceDone) waiting.Add(BearMode.Name(p));
-        if (waiting.Count > 0)
+        bool first = moneyShown == null, pays = waiting.Count == 0 && !paid;
+        if (pays) Pay(lastPlace, lastPlayers, true);
+        // Only built again when something has changed
+        System.Text.StringBuilder seen = new System.Text.StringBuilder(paid ? "paid" : "");
+        foreach (NetworkPlayer p in players)
         {
-            info.text = "Waiting for " + string.Join(", ", waiting) + " to finish. The prize money is handed out when everyone is done.";
-            AddStandings(players);
-            TextMeshProUGUI note = CourseUI.Text("Note", body, "Everyone who plays to the end gets " + MoneyLabel.Format(CompetitionRewards.PerHalfMinute) + " for every 30 seconds played, and more for a good place among the others.", 20, CourseUI.InkMuted);
-            CourseUI.Size(note, 60);
+            seen.Append(p.GetInstanceID()).Append(':').Append(p.choiceScore).Append(p.choiceDone ? 'd' : 'p').Append(p.choiceAnswered);
+            for (int k = 1; k <= legs && k < p.choiceLegs.Length; k++) seen.Append(',').Append(p.choiceLegs[k]);
+        }
+        string now = seen.ToString();
+        if (now == moneyShown) return;
+        moneyShown = now;
+
+        // A column for every leg asked about, while they have room
+        List<int> asked = new List<int>();
+        for (int k = 1; k <= legs; k++) if (picks[k] != -2) asked.Add(k);
+        if (asked.Count > 14) asked.Clear();
+        var heads = new List<ResultsPage.Column>();
+        foreach (int k in asked)
+        {
+            int leg = k;
+            heads.Add(new ResultsPage.Column { head = asked.Count > 7 ? k.ToString() : "Leg " + k, width = 120f, click = () => ShowLeg(leg) });
+        }
+        heads.Add(new ResultsPage.Column { head = "Right", width = 110f, keeps = true });
+        heads.Add(new ResultsPage.Column { head = "Points", width = 170f, keeps = true });
+        if (paid) heads.Add(new ResultsPage.Column { head = "Prize", width = 150f, keeps = true });
+        var rows = new List<ResultsPage.Row>();
+        for (int i = 0; i < players.Count; i++)
+        {
+            NetworkPlayer p = players[i];
+            bool me = p.Object.HasStateAuthority;
+            var row = new ResultsPage.Row
+            {
+                place = PlaceOf(p, players).ToString(), name = BearMode.Name(p), me = me, color = RouteEntry.ColorOf(p, i),
+                under = p.choiceDone ? (me ? "You" : null) : "Still playing"
+            };
+            foreach (int k in asked)
+            {
+                RouteChoiceGame.ReadLeg(p, k, out int pick, out int points);
+                row.cells.Add(pick == -2 ? new ResultsPage.Cell { text = "-", color = CourseUI.InkMuted }
+                    : new ResultsPage.Cell { text = points > 0 ? RouteChoiceGame.Points(points) : "0", color = points > 0 ? CourseUI.Ink : CourseUI.Danger, under = pick < 0 ? "time up" : null, good = results[k] != null && pick == results[k].Fastest });
+            }
+            row.cells.Add(new ResultsPage.Cell { text = p.choiceRight + " of " + p.choiceQuestions });
+            row.cells.Add(new ResultsPage.Cell { text = RouteChoiceGame.Points(p.choiceScore) + " p", big = true });
+            if (paid)
+            {
+                int beaten = 0;
+                foreach (NetworkPlayer other in players) if (other.choiceScore < p.choiceScore) beaten++;
+                row.cells.Add(new ResultsPage.Cell { text = "+" + MoneyLabel.Format(paidTookPart + RouteChoiceGame.ForBeaten(beaten, players.Count)), color = CourseUI.Forest });
+            }
+            rows.Add(row);
+        }
+        resultsPage.Table(heads, rows, first);
+
+        if (!paid)
+        {
+            resultsPage.Mine("Waiting for " + (waiting.Count > 3 ? waiting.Count + " players" : string.Join(", ", waiting)) + " to finish", -1, null, false);
             return;
         }
-        Pay(lastPlace, lastPlayers, true);
-        ShowPaid(true);
+        if (!pays) return;
+        var lines = new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>("Time played", paidTookPart) };
+        if (paidPlaceOf > 1) lines.Add(new KeyValuePair<string, int>(CompetitionFlow.Ordinal(paidPlace) + " place of " + paidPlaceOf, paidForPlace));
+        resultsPage.Mine(paidPlaceOf <= 1 ? right + " of " + question + " right" : paidPlace == 1 ? "You won!" : "You came " + CompetitionFlow.Ordinal(paidPlace) + " of " + paidPlaceOf, paidTookPart + paidForPlace, lines, true);
     }
 
     int paidTookPart;
     int paidPlace;
     int paidPlaceOf;
     int paidForPlace;
-    int balanceBefore;
-    Coroutine prizeShow;
 
     // Money for taking part, and for the place when the game was played to the end
     void Pay(int place, int players, bool finished)
@@ -1049,136 +1094,9 @@ public class RouteChoiceView : MonoBehaviour
         paidForPlace = finished && place > 0 ? RouteChoiceGame.ForBeaten(lastBeaten, players) : 0;
         if (Money.Instance != null)
         {
-            balanceBefore = Money.Instance.GetMoney();
             Money.Instance.AddMoney(paidTookPart + paidForPlace);
             GameAnalytics.RecordRace("money_earned", "source", "route_choice", "kr", paidTookPart + paidForPlace);
         }
-    }
-
-    // The final places, like after a race, and the prize money handed out: the first time with the lines coming in
-    // one by one and the sum counting up, later at once
-    void ShowPaid(bool animate)
-    {
-        ClearBody();
-        if (prizeShow != null) StopCoroutine(prizeShow);
-        prizeShow = null;
-        info.text = paidPlace > 0
-            ? "You came <b>" + CompetitionFlow.Ordinal(paidPlace) + " of " + paidPlaceOf + "</b>."
-            : "Thanks for taking part.";
-        AddStandings(ReadStandings());
-
-        // The prize money card
-        Image card = CourseUI.Panel("Prize money", body, new Color(1f, 1f, 1f, 0.7f));
-        CourseUI.Size(card, 330);
-        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "Your prize money", 26, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28, -18), new Vector2(500, 40));
-
-        List<CanvasGroup> lines = new List<CanvasGroup>();
-        float y = -70f;
-        lines.Add(PrizeLine(card.transform, ref y, "Time played", "+" + MoneyLabel.Format(paidTookPart)));
-        if (paidPlace > 0) lines.Add(PrizeLine(card.transform, ref y, CompetitionFlow.Ordinal(paidPlace) + " place of " + paidPlaceOf, "+" + MoneyLabel.Format(paidForPlace)));
-
-        int total = paidTookPart + paidForPlace;
-        TextMeshProUGUI totalLabel = CourseUI.Text("Total label", card.transform, "Total", 24, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        CourseUI.Place(totalLabel.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-300, 70), new Vector2(200, 60));
-        TextMeshProUGUI totalText = CourseUI.Text("Total", card.transform, "+" + MoneyLabel.Format(total), 54, CourseUI.Accent, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        CourseUI.Place(totalText.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-28, 64), new Vector2(270, 72));
-        totalText.enableWordWrapping = false;
-        TextMeshProUGUI balance = CourseUI.Text("Balance", card.transform, "", 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineRight);
-        CourseUI.Place(balance.rectTransform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-28, 20), new Vector2(500, 34));
-        int after = Money.Instance != null ? Money.Instance.GetMoney() : 0;
-        balance.text = Money.Instance != null ? "You now have " + MoneyLabel.Format(after) : "";
-
-        if (animate && isActiveAndEnabled) prizeShow = StartCoroutine(PrizeShow(lines, totalText, total, balance, Money.Instance != null ? balanceBefore : -1, after));
-    }
-
-    CanvasGroup PrizeLine(Transform card, ref float y, string label, string amount)
-    {
-        RectTransform line = CourseUI.Rect("Line", card);
-        CourseUI.Place(line, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28, y), new Vector2(0, 46));
-        line.anchorMax = new Vector2(1f, 1f);
-        line.offsetMax = new Vector2(-28, line.offsetMax.y);
-        Image dot = CourseUI.Panel("Dot", line, CourseUI.Accent);
-        CourseUI.Place(dot.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(0, 0), new Vector2(14, 14));
-        TextMeshProUGUI name = CourseUI.Text("Label", line, label, 22, CourseUI.Ink);
-        CourseUI.Stretch(name.rectTransform, 28, 200, 0, 0);
-        name.alignment = TextAlignmentOptions.MidlineLeft;
-        TextMeshProUGUI value = CourseUI.Text("Amount", line, amount, 24, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        CourseUI.Place(value.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(0, 0), new Vector2(200, 40));
-        y -= 50f;
-        return line.gameObject.AddComponent<CanvasGroup>();
-    }
-
-    IEnumerator PrizeShow(List<CanvasGroup> lines, TextMeshProUGUI totalText, int total, TextMeshProUGUI balance, int before, int after)
-    {
-        foreach (CanvasGroup g in lines) g.alpha = 0f;
-        if (totalText == null) yield break;
-        totalText.text = "+0 kr";
-        if (before >= 0) balance.text = "You had " + MoneyLabel.Format(before);
-        yield return new WaitForSecondsRealtime(0.3f);
-        // The lines slide in one by one
-        foreach (CanvasGroup g in lines)
-        {
-            RectTransform r = (RectTransform)g.transform;
-            Vector2 at = r.anchoredPosition;
-            for (float t = 0f; t < 0.35f; t += Time.unscaledDeltaTime)
-            {
-                float k = t / 0.35f;
-                g.alpha = k;
-                r.anchoredPosition = at + new Vector2(40f * (1f - k) * (1f - k), 0f);
-                yield return null;
-            }
-            g.alpha = 1f;
-            r.anchoredPosition = at;
-            yield return new WaitForSecondsRealtime(0.15f);
-        }
-        // The sum counts up, then pops
-        for (float t = 0f; t < 1.1f; t += Time.unscaledDeltaTime)
-        {
-            float k = 1f - Mathf.Pow(1f - t / 1.1f, 3f);
-            totalText.text = "+" + MoneyLabel.Format(Mathf.RoundToInt(total * k));
-            if (before >= 0) balance.text = "You now have " + MoneyLabel.Format(Mathf.RoundToInt(Mathf.Lerp(before, after, k)));
-            yield return null;
-        }
-        totalText.text = "+" + MoneyLabel.Format(total);
-        if (before >= 0) balance.text = "You now have " + MoneyLabel.Format(after);
-        RectTransform pop = totalText.rectTransform;
-        for (float t = 0f; t < 0.3f; t += Time.unscaledDeltaTime)
-        {
-            if (pop == null) { prizeShow = null; yield break; }
-            pop.localScale = Vector3.one * (1f + 0.18f * Mathf.Sin(Mathf.PI * t / 0.3f));
-            yield return null;
-        }
-        if (pop != null) pop.localScale = Vector3.one;
-        prizeShow = null;
-    }
-
-    // Everyone in the game, best first: place, name, how many right and the points (like the list after a race)
-    void AddStandings(List<NetworkPlayer> players)
-    {
-        for (int i = 0; i < players.Count; i++)
-        {
-            NetworkPlayer p = players[i];
-            int place = PlaceOf(p, players);
-            bool mine = p.Object.HasStateAuthority;
-            Image row = CourseUI.Panel("Player", body, mine ? new Color(0.91f, 0.45f, 0.16f, 0.2f) : new Color(1f, 1f, 1f, 0.6f));
-            CourseUI.Size(row, 64);
-            Image badge = CourseUI.Panel("Place", row.transform, place == 1 ? CourseUI.Accent : CourseUI.Forest);
-            CourseUI.Place(badge.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12, 0), new Vector2(46, 46));
-            TextMeshProUGUI number = CourseUI.Text("Number", badge.transform, place.ToString(), 24, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
-            CourseUI.Stretch(number.rectTransform);
-            string name = "<b>" + BearMode.Name(p) + "</b>" + (mine ? " <color=#5B7563>(you)</color>" : "")
-                + "  <size=80%><color=#5B7563>" + p.choiceRight + " of " + p.choiceQuestions + " right" + (p.choiceDone ? "" : ", still playing") + "</color></size>";
-            TextMeshProUGUI label = CourseUI.Text("Name", row.transform, name, 24, CourseUI.Ink);
-            CourseUI.Stretch(label.rectTransform, 74, 220, 4, 4);
-            label.alignment = TextAlignmentOptions.MidlineLeft;
-            label.enableWordWrapping = false;
-            TextMeshProUGUI points = CourseUI.Text("Points", row.transform, RouteChoiceGame.Points(p.choiceScore) + " p", 26, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-            CourseUI.Place(points.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-16, 0), new Vector2(200, 56));
-            points.enableWordWrapping = false;
-        }
-        RectTransform gap = CourseUI.Rect("Gap", body);
-        CourseUI.Size(gap, 12);
     }
 
     void ShowBackButton()
@@ -1468,5 +1386,6 @@ public class RouteChoiceView : MonoBehaviour
         ClearDrawn();
         if (panel != null) Destroy(panel);
         if (overlay != null) Destroy(overlay);
+        if (resultsPage != null) resultsPage.Remove();
     }
 }
