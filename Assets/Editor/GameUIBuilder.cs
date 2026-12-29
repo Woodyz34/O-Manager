@@ -15,7 +15,6 @@ using UI = ModernUIBuilder;
 // Run it again from Tools > O-Manager > Developer > Apply Game UI after changing colours or layout here.
 public static class GameUIBuilder
 {
-    const string EndScreenPath = "Assets/Resources/UI/EndScreen.prefab";
     const string OverlayPath = "Assets/Resources/UI/ImposterOverlay.prefab";
     const string DashboardPath = "Assets/Prefabs/UI/GameDashboard.prefab";
     const string LeaderboardEntryPath = "Assets/Prefabs/UI/LeaderboardEntry.prefab";
@@ -89,7 +88,6 @@ public static class GameUIBuilder
         AssetDatabase.Refresh();
 
         BuildOverlayPrefab();
-        BuildEndScreenPrefab();
         StyleLeaderboardEntryPrefab();
         StyleDashboardPrefab();
 
@@ -224,158 +222,6 @@ public static class GameUIBuilder
         TextMeshProUGUI captionText = UI.Text(block, "Caption", caption, 16, UI.InkMuted, FontStyles.Bold, TextAlignmentOptions.Center);
         captionText.characterSpacing = 14;
         return UI.Text(block, "Value", "...", 26, UI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
-    }
-
-    // ---- Results screen ----
-
-    static void BuildEndScreenPrefab()
-    {
-        GameObject root = NewCanvasRoot("EndScreen", 500);
-        CanvasGroup rootGroup = root.AddComponent<CanvasGroup>();
-        EndScreenUI ui = root.AddComponent<EndScreenUI>();
-        Transform t = root.transform;
-
-        Image bg = Img(t, "Background");
-        bg.sprite = UI.background;
-        bg.color = Color.white;
-        AspectRatioFitter fitter = UI.GetOrAdd<AspectRatioFitter>(bg.gameObject);
-        fitter.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
-        fitter.aspectRatio = UI.background != null ? UI.background.rect.width / UI.background.rect.height : 1.5f;
-        UI.Stretch(bg.rectTransform, 0, 0, 0, 0);
-
-        TextMeshProUGUI title = UI.Text(t, "Title", "Results", 96, UI.Cream, FontStyles.Bold, TextAlignmentOptions.Center);
-        UI.Place(title.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -24), new Vector2(1400, 120));
-        UI.ApplyShadow(title);
-        TextMeshProUGUI subtitle = UI.Text(t, "Subtitle", "COMPETITION FINISHED", 28, UI.Cream, FontStyles.Bold, TextAlignmentOptions.Center);
-        subtitle.characterSpacing = 26;
-        UI.Place(subtitle.rectTransform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0, -142), new Vector2(1200, 40));
-        UI.ApplyShadow(subtitle);
-
-        // Standings
-        Transform card = UI.Child(t, "Standings card");
-        UI.Place((RectTransform)card, UI.Center, UI.Center, new Vector2(-300, -40), new Vector2(980, 700));
-        UI.StyleCard(card.gameObject);
-        TextMeshProUGUI heading = UI.Text(card, "Heading", "Standings", 40, UI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        UI.Place(heading.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(44, -30), new Vector2(500, 56));
-        TextMeshProUGUI runnerColumn = UI.Text(card, "Column runner", "RUNNER", 18, UI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        runnerColumn.characterSpacing = 14;
-        UI.Place(runnerColumn.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(106, -102), new Vector2(300, 26));
-        TextMeshProUGUI timeColumn = UI.Text(card, "Column time", "TIME", 18, UI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        timeColumn.characterSpacing = 14;
-        UI.Place(timeColumn.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-68, -102), new Vector2(200, 26));
-
-        Transform rows = UI.Child(card, "Rows");
-        UI.Stretch((RectTransform)rows, 44, 138, 44, 30);
-        UI.StackVertically(rows.gameObject, 0, 6, false);
-
-        Transform row = UI.Child(rows, "Row template");
-        Image rowImage = UI.GetOrAdd<Image>(row.gameObject);
-        UI.SoftSurface(rowImage);
-        rowImage.raycastTarget = false;
-        row.gameObject.AddComponent<CanvasGroup>();
-        Height(row.gameObject, 46);
-        Row(row.gameObject, 10, 24, 16);
-
-        Image badge = Img(row, "Badge");
-        badge.sprite = UI.pill;
-        badge.type = Image.Type.Simple;
-        badge.color = UI.Forest;
-        badge.raycastTarget = false;
-        Fixed(badge.gameObject, 34, 34);
-        TextMeshProUGUI place = UI.Text(badge.transform, "Place", "1", 20, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
-        UI.Stretch(place.rectTransform, 0, 0, 0, 0);
-
-        TextMeshProUGUI rowName = UI.Text(row, "Name", "Runner name", 26, UI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        rowName.overflowMode = TextOverflowModes.Ellipsis;
-        Flexible(rowName.gameObject, 80);
-        TextMeshProUGUI rowTag = UI.Text(row, "Tag", "YOU", 18, UI.Accent, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        rowTag.characterSpacing = 8;
-        TextMeshProUGUI rowTime = UI.Text(row, "Time", "00:00", 26, UI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-        Width(rowTime.gameObject, 150);
-
-        // Side card: reward, or the imposter vote
-        Transform side = UI.Child(t, "Side card");
-        UI.Place((RectTransform)side, UI.Center, UI.Center, new Vector2(530, -40), new Vector2(560, 700));
-        UI.StyleCard(side.gameObject);
-
-        Transform reward = UI.Child(side, "Reward panel");
-        UI.Stretch((RectTransform)reward, 40, 36, 40, 36);
-        UI.StackVertically(reward.gameObject, 0, 14, false);
-        UI.Text(reward, "Heading", "Your reward", 40, UI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        TextMeshProUGUI total = UI.Text(reward, "Total", "+0 kr", 92, UI.Accent, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        Transform lines = UI.Child(reward, "Lines");
-        UI.StackVertically(lines.gameObject, 0, 10, false);
-        Transform line = UI.Child(lines, "Line template");
-        Row(line.gameObject, 0, 0, 12);
-        TextMeshProUGUI lineLabel = UI.Text(line, "Label", "1st place of 4", 24, UI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
-        lineLabel.textWrappingMode = TextWrappingModes.Normal;
-        Flexible(lineLabel.gameObject, 80);
-        UI.Text(line, "Amount", "+0 kr", 24, UI.Ink, FontStyles.Bold, TextAlignmentOptions.TopRight);
-        Image divider = Img(reward, "Divider");
-        divider.color = new Color(UI.InkMuted.r, UI.InkMuted.g, UI.InkMuted.b, 0.35f);
-        divider.raycastTarget = false;
-        Height(divider.gameObject, 2);
-        Transform balanceRow = UI.Child(reward, "Balance row");
-        Row(balanceRow.gameObject, 0, 0, 12);
-        TextMeshProUGUI balanceLabel = UI.Text(balanceRow, "Label", "Your money", 26, UI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-        Flexible(balanceLabel.gameObject, 80);
-        TextMeshProUGUI balance = UI.Text(balanceRow, "Value", "0 kr", 34, UI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
-
-        Transform vote = UI.Child(side, "Vote panel");
-        UI.Stretch((RectTransform)vote, 40, 36, 40, 36);
-        UI.StackVertically(vote.gameObject, 0, 12, false);
-        TextMeshProUGUI voteTitle = UI.Text(vote, "Title", "Who was the imposter?", 38, UI.Ink, FontStyles.Bold, TextAlignmentOptions.TopLeft);
-        voteTitle.textWrappingMode = TextWrappingModes.Normal;
-        TextMeshProUGUI voteHint = UI.Text(vote, "Hint", "One runner was trying to finish last.", 24, UI.InkMuted, FontStyles.Normal, TextAlignmentOptions.TopLeft);
-        voteHint.textWrappingMode = TextWrappingModes.Normal;
-        Transform buttons = UI.Child(vote, "Buttons");
-        UI.StackVertically(buttons.gameObject, 0, 6, false);
-        Transform voteButton = UI.Child(buttons, "Button template");
-        UI.GetOrAdd<Image>(voteButton.gameObject);
-        Button voteButtonComponent = UI.GetOrAdd<Button>(voteButton.gameObject);
-        UI.Text(voteButton, "Label", "Runner name", 24, UI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
-        UI.StyleButton(voteButtonComponent, UI.ButtonKind.Soft, 46, 24, null);
-        Height(voteButton.gameObject, 46);
-        TextMeshProUGUI voteStatus = UI.Text(vote, "Status", "", 22, UI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-
-        // Footer
-        Button lobbyButton = NewButton(t, "Lobby button", "Back to lobby", UI.ButtonKind.Primary, new Vector2(380, 80), 34);
-        Button revealButton = NewButton(t, "Reveal now button", "Reveal now", UI.ButtonKind.Light, new Vector2(320, 68), 28);
-        foreach (Button button in new[] { lobbyButton, revealButton })
-        {
-            RectTransform rect = (RectTransform)button.transform;
-            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0f);
-            rect.anchoredPosition = new Vector2(0, 36);
-            UI.AddDropShadow(button.gameObject, 8);
-        }
-        TextMeshProUGUI waiting = UI.Text(t, "Waiting text", "", 28, UI.Cream, FontStyles.Bold, TextAlignmentOptions.Center);
-        UI.Place(waiting.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 52), new Vector2(1400, 44));
-        UI.ApplyShadow(waiting);
-
-        ui.rootGroup = rootGroup;
-        ui.subtitleText = subtitle;
-        ui.rowParent = rows;
-        ui.rowTemplate = row.gameObject;
-        ui.rewardPanel = reward.gameObject;
-        ui.rewardTotalText = total;
-        ui.rewardLineParent = lines;
-        ui.rewardLineTemplate = line.gameObject;
-        ui.balanceText = balance;
-        ui.votePanel = vote.gameObject;
-        ui.voteTitleText = voteTitle;
-        ui.voteHintText = voteHint;
-        ui.voteButtonParent = buttons;
-        ui.voteButtonTemplate = voteButton.gameObject;
-        ui.voteStatusText = voteStatus;
-        ui.lobbyButton = lobbyButton;
-        ui.revealNowButton = revealButton;
-        ui.waitingText = waiting;
-        ui.accentColor = UI.Accent;
-        ui.winnerBadgeColor = UI.Accent;
-        ui.badgeColor = UI.Forest;
-        ui.rowColor = UI.Soft;
-
-        SavePrefab(root, EndScreenPath);
     }
 
     // ---- Imposter overlay ----

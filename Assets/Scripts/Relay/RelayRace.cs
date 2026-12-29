@@ -38,6 +38,15 @@ public class RelayRace : MonoBehaviour, IRaceStats
     // Statistics and replay
     public readonly RelayHistory history = new RelayHistory();
     public RelayHistory History => history;
+    public CourseData RunCourse => route != null ? route.course : null;
+    public List<RelayTrack> Tracks
+    {
+        get
+        {
+            if (recorder != null) recorder.Stop();
+            return recorder != null ? recorder.Tracks : null;
+        }
+    }
     public bool IsRelay => true;
     RelayReplayRecorder recorder;
     RelayStatsUI statsUI;
@@ -808,6 +817,13 @@ public class RelayRace : MonoBehaviour, IRaceStats
         statsShownAt = Time.unscaledTime;
         recorder.Stop();
         if (hud != null) hud.SetActive(false);
+        // After the last leg: the common results page, with the split times and the replay on it (2026-12-29, Anders)
+        if (final)
+        {
+            FinalResultsAllowed = true;
+            CompetitionFlow.HostShowResults();
+            return;
+        }
         if (statsUI == null)
         {
             statsUI = RelayStatsUI.Create(this);
