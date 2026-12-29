@@ -18,6 +18,8 @@ import numpy as np
 CROP = (326, 1270, 944, 924)            # x, y, width, height in the photo of 2576 x 2194
 MORE = 300                              # rows of wrist added under the photo's lower edge
 REF = (240, 200, 166)
+# The thumb's joint on the cut-out, the way the thumb points from it, how many degrees it is turned, and over how far it bends
+JOINT, AXIS, TURN, BEND = (432, 470), (0.55, -0.835), 15, 85
 RNG = np.random.default_rng(3)
 
 
@@ -158,6 +160,21 @@ def main(photo, folder):
         out = np.dstack([gamma(rgb), np.clip(alpha, 0, 1) * 255]).round().astype(np.uint8)
         cv2.imwrite(os.path.join(folder, name), out[:, :, [2, 1, 0, 3]])
 
+    under = np.clip(blur(over, 1.5) * 1.02 + (cols < 340) * (rows < 520) * (rows > 330), 0, 1) * (rows < 520)
+    if TURN:
+        # The thumb turned a little outwards in its own joint (2026-12-29, Anders: it covered the compass's black edge). The skin
+        # over the joint goes with it more and more, from the back of the hand to the strap
+        turn = lambda a: cv2.remap(a.astype(np.float32), *way, cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT if a.ndim == 2 else cv2.BORDER_REPLICATE)
+        fx, fy = cols.copy(), rows.copy()
+        for _ in range(25):
+            s = np.clip(((fx - JOINT[0]) * AXIS[0] + (fy - JOINT[1]) * AXIS[1] + BEND) / (2 * BEND), 0, 1)
+            g = s * s * (3 - 2 * s) * np.radians(TURN)
+            dx, dy = cols - JOINT[0], rows - JOINT[1]
+            nx, ny = JOINT[0] + dx * np.cos(g) - dy * np.sin(g), JOINT[1] + dx * np.sin(g) + dy * np.cos(g)
+            fx, fy = fx * 0.4 + nx * 0.6, fy * 0.4 + ny * 0.6
+        way = fx.astype(np.float32), fy.astype(np.float32)
+        tone, grey, fair, whole, over, band, nailed, under = (turn(a) for a in (tone, grey, fair, whole, over, band, nailed, under))
+        whole, over, band, nailed = (np.clip(a, 0, 1) for a in (whole, over, band, nailed))
     front = np.clip(whole * (1 - blur(over, 1.5)), 0, 1)
     # The shadow on the paper: only over the map, not out in the air to the left of it
     edge = np.clip((cols - (290 - np.clip(rows - 380, 0, 2000) * 0.05)) / 26, 0, 1)
@@ -171,7 +188,7 @@ def main(photo, folder):
     total = front + shade * (1 - front)
     rgb = tone * (front / np.maximum(total, 1e-4))[..., None]
     save("MapHand.png", rgb, total)
-    save("MapHandUnder.png", tone, whole * np.clip(blur(over, 1.5) * 1.02 + (cols < 340) * (rows < 520) * (rows > 330), 0, 1) * (rows < 520))
+    save("MapHandUnder.png", tone, whole * np.clip(under, 0, 1))
     k = np.clip(blur(nailed, 3) * 1.1 - 0.1, 0, 1) * 0.45
     total = band + k * (1 - band)
     cast = np.clip(shadow(np.maximum(front, band)) - shade, 0, 1) * (1 - front) * (1 - total)

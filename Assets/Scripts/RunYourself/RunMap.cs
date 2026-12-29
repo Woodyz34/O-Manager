@@ -160,11 +160,11 @@ public class RunMap : MonoBehaviour
         skin = RunHandPicture.Tint(new Color(s.r / 255f, s.g / 255f, s.b / 255f));
         // Behind the map's own sheet, and over it
         handSkin.Add(RunHandPicture.Make("Fingers", hand, handCam, "MapHandUnder", 4, size, right, 0.001f, false, eyes));
-        handSkin.Add(RunHandPicture.Make("Thumb", hand, handCam, "MapHand", 11, size, right, -0.002f, true, eyes));
+        handSkin.Add(RunHandPicture.Make("Thumb", hand, handCam, "MapHand", 11, size, right, RunHandPicture.OnMap, true, eyes));
         foreach (RunHandPicture p in handSkin) p.color = skin;
         if (withCompass)
         {
-            strap = RunHandPicture.Make("Compass strap", hand, handCam, "MapHandStrap", 12, size, right, -0.002f, true, eyes);
+            strap = RunHandPicture.Make("Compass strap", hand, handCam, "MapHandStrap", 12, size, right, RunHandPicture.OnMap, true, eyes);
             BuildCompass(parent, right ? 1f : -1f);
         }
         return hand;
@@ -215,12 +215,12 @@ public class RunMap : MonoBehaviour
         RawImage plate = Picture("Baseplate", rect, RunCompassArt.Baseplate());
         CourseUI.Stretch(plate.rectTransform);
         RawImage capsuleFace = Picture("Capsule", rect, RunCompassArt.Capsule());
-        float d = RunCompassArt.CapsuleD;
+        float d = RunCompassArt.CapsulePicture;
         CourseUI.Place(capsuleFace.rectTransform, new Vector2(0f, 0f), new Vector2(0.5f, 0.5f),
             new Vector2(RunCompassArt.OriginX + RunCompassArt.CapsuleX, RunCompassArt.OriginY + RunCompassArt.CapsuleY), new Vector2(d, d));
         RawImage arrow = Picture("Needle", capsuleFace.rectTransform, RunCompassArt.Needle());
         needle = arrow.rectTransform;
-        CourseUI.Place(needle, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(7f, 28f));
+        CourseUI.Place(needle, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(RunCompassArt.NeedleW, RunCompassArt.NeedleH));
     }
 
     const float CompassSize = 1.7f;
