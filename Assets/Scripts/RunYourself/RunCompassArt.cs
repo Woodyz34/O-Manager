@@ -65,7 +65,7 @@ public static class RunCompassArt
         }
         Dot(px, w, h, new Vector2(5f, 5f), 0.8f, frost);
         Dot(px, w, h, new Vector2(2.5f, -3f), 0.8f, frost);
-        // (the elastic strap round the thumb is a real one: TvMapHand)
+        // (the elastic strap round the thumb is on the hand: RunHandPicture)
         return plate = Make("Thumb compass plate", w, h, px);
     }
 

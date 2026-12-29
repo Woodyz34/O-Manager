@@ -341,7 +341,8 @@ public class ModesPopup : MonoBehaviour
     // The maps to search among and pick (the button Chosen maps, also when it is chosen already)
     void OpenGuessMaps()
     {
-        GuessMapPicker.Open(transform, GuessAlone, GuessPlaceGame.Picked, maps =>
+        bool counted = GuessAlone || GuessPlaceGame.Setup.From(modes).fiveRounds;
+        GuessMapPicker.Open(transform, GuessAlone, counted ? GuessPlaceGame.Rounds : 0, GuessPlaceGame.Picked, maps =>
         {
             GuessPlaceGame.Picked = maps;
             GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
@@ -359,7 +360,8 @@ public class ModesPopup : MonoBehaviour
         if (maps.Count == 0) return "No map is chosen yet, so it will be a random one. Click again to choose.";
         string names = maps[0].displayName;
         for (int i = 1; i < maps.Count && i < 3; i++) names += ", " + maps[i].displayName;
-        return names + (maps.Count > 3 ? " and " + (maps.Count - 3) + " more" : "") + ". Click again to change.";
+        return names + (maps.Count > 3 ? " and " + (maps.Count - 3) + " more" : "") + "."
+            + ((GuessAlone || GuessPlaceGame.Setup.From(modes).fiveRounds) && maps.Count > GuessPlaceGame.Rounds ? " " + GuessPlaceGame.Rounds + " of them are played." : "") + " Click again to change.";
     }
 
     // A heading, a row of buttons (the chosen one green; again: one that can be clicked also when it is chosen) and a line about the choice

@@ -36,6 +36,8 @@ public partial class RunSession
         public float metres;
         public int points, total, lifeBefore, life, times, timesAfter;   // times: the player's own multiplier this round
         public int Lost => lifeBefore - life;
+        public bool ahead;                  // was in the next round already when this one was worked out here
+        public int lifeAhead, timesAhead;
         public int outRound;                // the round the player went out in, 0 while in
     }
 
@@ -89,7 +91,8 @@ public partial class RunSession
         GuessBuildUI();
         ShowGuessLoading("Getting ready");
         EscMenu.Prepare();
-        if (mapDef == null) Fail("The map could not be found.");
+        // (one who joined while the game is on has no course: the map comes with what the host says)
+        if (mapDef == null && !watchOnly) Fail("The map could not be found.");
     }
 
     void GuessStop()
@@ -130,7 +133,7 @@ public partial class RunSession
     void HostRound(int round)
     {
         MapDefinition map = null;
-        if (round > 1) map = GuessPlaceGame.NextMap(guessSetup, !Online);
+        if (round > 1) map = GuessPlaceGame.NextMap(guessSetup, !Online, guessRounds.ConvertAll(r => r.map));
         if (map == null) map = mapDef;
         lead.map = GuessPlaceGame.MapKey(map);
         SetStage(round, GuessPlaceGame.Stage.Load);
@@ -254,6 +257,9 @@ public partial class RunSession
 
     async void BeginRound()
     {
+        // The others went on before this computer had shown the round (it stood still, or the link did): worked out all the
+        // same, or this player would keep the life and the points from before it
+        if (guessRound > 0 && !guessShown && mapDef != null) Settle();
         guessRound = lead.Round;
         guessBuilt = guessPlaying = guessDone = guessShown = guessHurried = guessHasPin = false;
         guessOver = 0f;
@@ -581,6 +587,8 @@ public partial class RunSession
                 outRound = old != null ? old.outRound : 0
             };
             index++;
+            // Already in a later round: what it told of this one is gone, but not what it had after it
+            bool ahead = p.guessState >> 2 > guessRound;
             row.wasOut = guessLives && row.lifeBefore <= 0;
             row.pin = mark == GuessPlaceGame.Mark.Guessed && !row.wasOut;
             if (row.pin)
@@ -589,19 +597,26 @@ public partial class RunSession
                 row.metres = p.guessMetres;
                 row.points = p.guessPoints;
             }
+            else if (ahead)
+            {
+                row.points = Mathf.Clamp(p.guessTotal - row.total, 0, GuessPlaceGame.MaxPoints);
+                row.ahead = true;
+                row.lifeAhead = p.guessLife;
+                row.timesAhead = p.guessDamage;
+            }
             rows.Add(row);
         }
         float nearest = float.MaxValue;
         int best = 0;
         foreach (GuessRow r in rows)
         {
-            if (!r.pin) continue;
-            nearest = Mathf.Min(nearest, r.metres);
             best = Mathf.Max(best, r.points);
+            if (r.pin) nearest = Mathf.Min(nearest, Mathf.Round(r.metres));
         }
         foreach (GuessRow r in rows)
         {
-            r.closest = r.pin && r.metres <= nearest;
+            // Among several with 5 000 the closest wins; the same whole metre: they win together (2026-12-29, Anders)
+            r.closest = r.pin ? Mathf.Round(r.metres) <= nearest : r.ahead && r.timesAhead == r.times && r.points > 0;
             r.total += r.points;
             r.life = r.lifeBefore;
             r.timesAfter = r.times;
@@ -609,6 +624,11 @@ public partial class RunSession
             r.life = Mathf.Max(0, r.lifeBefore - (best - r.points) * r.times);
             // Everyone but the closest loses more from now on (Anders: a multiplier of one's own)
             if (!r.closest && best > 0) r.timesAfter = r.times + 1;
+            if (r.ahead)
+            {
+                r.life = r.lifeAhead;
+                r.timesAfter = r.timesAhead;
+            }
             if (r.life <= 0) r.outRound = guessRound;
         }
         // The best of the round first, those who are out last

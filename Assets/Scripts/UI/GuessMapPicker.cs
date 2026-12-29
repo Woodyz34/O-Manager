@@ -24,17 +24,20 @@ public class GuessMapPicker : MonoBehaviour
     readonly Dictionary<string, Button> filters = new Dictionary<string, Button>();
     string search = "", filter = "all";
     Button done, clear;
-    TextMeshProUGUI none;
+    TextMeshProUGUI none, hint;
+    int most;                   // so many can be picked at most (0: any number)
     RectTransform list;
     Action<List<string>> chosen;
     Action closed;
 
-    // alone: also this player's own maps (the others in a lobby would not have them). chosen: with Use; closed: always, after it
-    public static GuessMapPicker Open(Transform parent, bool alone, List<string> now, Action<List<string>> chosen, Action closed)
+    // alone: also this player's own maps (the others in a lobby would not have them). most: as many as there are rounds, 0 when
+    // nobody knows how many there will be. chosen: with Use; closed: always, after it
+    public static GuessMapPicker Open(Transform parent, bool alone, int most, List<string> now, Action<List<string>> chosen, Action closed)
     {
         RectTransform root = CourseUI.Rect("Choose maps", parent);
         CourseUI.Stretch(root);
         GuessMapPicker p = root.gameObject.AddComponent<GuessMapPicker>();
+        p.most = most;
         p.chosen = chosen;
         p.closed = closed;
         p.Build(root, alone, now);
@@ -53,7 +56,9 @@ public class GuessMapPicker : MonoBehaviour
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
         CourseUI.Size(CourseUI.Text("Title", card.transform, "Choose maps", 38, CourseUI.Ink, FontStyles.Bold), 50);
-        CourseUI.Size(CourseUI.Text("Hint", card.transform, "Pick one or more. With more than one, every round is on another map.", 21, CourseUI.InkMuted), 30);
+        hint = CourseUI.Text("Hint", card.transform, "", 21, CourseUI.InkMuted);
+        CourseUI.Size(hint, 30);
+        Hint(false);
         TMP_InputField field = CourseUI.Input("Search", card.transform, "Search for a map", 40, text => { search = text.Trim(); Filter(); });
         CourseUI.Size(field, 56);
         RectTransform line = CourseUI.Rect("Filters", card.transform);
@@ -72,7 +77,7 @@ public class GuessMapPicker : MonoBehaviour
         FastScroll.Add(scroll)?.OnLightCard();
         foreach (MapDefinition m in GuessPlaceGame.Offered(alone))
         {
-            if (now.Contains(m.id)) picked.Add(m.id);
+            if (now.Contains(m.id) && (most <= 0 || picked.Count < most)) picked.Add(m.id);
             AddRow(m);
         }
         none = CourseUI.Text("None", list, "No maps match.", 22, CourseUI.InkMuted, FontStyles.Italic);
@@ -81,7 +86,7 @@ public class GuessMapPicker : MonoBehaviour
         RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
         CourseUI.Size(buttons, 62);
         CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
-        clear = CourseUI.Button("Clear", buttons, "Clear", CourseUI.ButtonKind.Light, () => { picked.Clear(); Marks(); }, 24);
+        clear = CourseUI.Button("Clear", buttons, "Clear", CourseUI.ButtonKind.Light, () => { picked.Clear(); Hint(false); Marks(); }, 24);
         CourseUI.Size(clear, 62, 0, 1);
         done = CourseUI.Button("Use", buttons, "", CourseUI.ButtonKind.Primary, () => { chosen?.Invoke(new List<string>(picked)); Close(); }, 24);
         CourseUI.Size(done, 62, 0, 2);
@@ -103,7 +108,13 @@ public class GuessMapPicker : MonoBehaviour
         button.colors = colors;
         button.onClick.AddListener(() =>
         {
-            if (!picked.Remove(m.id)) picked.Add(m.id);
+            bool full = false;
+            if (!picked.Remove(m.id))
+            {
+                full = most > 0 && picked.Count >= most;
+                if (!full) picked.Add(m.id);
+            }
+            Hint(full);
             Marks();
         });
         Image frame = CourseUI.Panel("Picture", back.transform, new Color(0f, 0f, 0f, 0.07f), false);
@@ -128,6 +139,13 @@ public class GuessMapPicker : MonoBehaviour
         Stroke(tick.transform, new Vector2(-6.5f, -4f), 15f, -45f);
         Stroke(tick.transform, new Vector2(4f, 0.5f), 25f, 50f);
         rows.Add(new Row { map = m, back = back, tick = tick.gameObject, picture = picture, fit = fit });
+    }
+
+    void Hint(bool full)
+    {
+        hint.text = full ? "There are " + most + " rounds, so " + most + " maps at most. Click a picked map to take it away."
+            : most > 0 ? "Pick up to " + most + " maps. Every one of them is played." : "Pick as many as you like. All are played once before any comes again.";
+        hint.color = full ? CourseUI.Accent : CourseUI.InkMuted;
     }
 
     static void Stroke(Transform parent, Vector2 at, float length, float angle)

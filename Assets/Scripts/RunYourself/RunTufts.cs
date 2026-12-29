@@ -28,7 +28,10 @@ public class RunTufts
     readonly Material[] materials = new Material[Levels];
     readonly Material source;
     readonly int shapeCount;
-    readonly float full, light;                     // how far from the runner the first two levels go
+    public float Further = 1f;                      // zoomed in: each level goes so much further out (RunWorld.EaseZoom)
+    float full => fullPlain * Further;
+    float light => lightPlain * Further;
+    readonly float fullPlain, lightPlain;                     // how far from the runner the first two levels go
 
     // What one square's plants are. They lie in cells of a few metres, and in a cell by their own numbers, so that a look
     // through them leaves out a cell beside the picture as a whole and ends where the thinned-out ones begin (2026-12-23:
@@ -57,8 +60,8 @@ public class RunTufts
         TvShape[] cards = TvWorldBuilder.TuftShapes(quality);
         int q = Mathf.Clamp(quality, 0, 3);
         shapeCount = cards.Length;
-        full = TvWorldBuilder.TuftFull[q];
-        light = TvWorldBuilder.TuftLight[q];
+        fullPlain = TvWorldBuilder.TuftFull[q];
+        lightPlain = TvWorldBuilder.TuftLight[q];
         var made = new Dictionary<TvShape, Mesh>();
         for (int level = 0; level < Levels; level++)
         {

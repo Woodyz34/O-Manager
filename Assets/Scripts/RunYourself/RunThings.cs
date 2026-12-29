@@ -29,6 +29,7 @@ public class RunThings
     // One material for each stretch some level is seen over (a handful): a property block per draw would make the graphics
     // card change its settings for every draw
     readonly Dictionary<Vector4, Material> stretches = new Dictionary<Vector4, Material>();
+    public float Further = 1f;      // zoomed in: each level goes so much further out (RunWorld.EaseZoom)
     float stretchReach = -1f;
 
     static List<T>[] NewLists<T>(int n)
@@ -179,7 +180,7 @@ public class RunThings
                 ends.Add(Vector2.zero);
             }
             if (MeshOf(i, 0) == null) continue;
-            float wholeTo = ends[i].x, plainTo = ends[i].y;         // where the levels change over for this shape
+            float wholeTo = ends[i].x * Further, plainTo = ends[i].y * Further;         // where the levels change over for this shape
             float whole2 = Square(wholeTo + Ahead), plainIn2 = Square(wholeTo - Band - Ahead), plain2 = Square(plainTo + Ahead), farIn2 = Square(plainTo - Band - Ahead);
             List<Matrix4x4> l0 = lists[0][i], l1 = lists[1][i], l2 = lists[2][i], shade = lists[Levels][i];
             Vector3 size = sizes[i];
@@ -295,7 +296,7 @@ public class RunThings
         for (int i = 0; i < sizes.Count; i++)
         {
             bool small = Small(i);
-            float end = small ? reach * SmallShare : reach, wholeTo = Mathf.Min(ends[i].x, end), plainTo = Mathf.Min(ends[i].y, end);
+            float end = small ? reach * SmallShare : reach, wholeTo = Mathf.Min(ends[i].x * Further, end), plainTo = Mathf.Min(ends[i].y * Further, end);
             DrawLevel(0, i, 0f, 1f, wholeTo, wholeTo < end ? Band : band);
             DrawLevel(1, i, wholeTo, Band, plainTo, plainTo < end ? Band : band);
             DrawLevel(2, i, plainTo, Band, end, band);

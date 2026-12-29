@@ -34,6 +34,7 @@ public class RunMap : MonoBehaviour
 
     public bool Up { get; private set; }
     float lift;                      // 0 down .. 1 up (animated)
+    public float Lifted => lift;
     float otherGrip;                 // 0 .. 1: the second hand on the map (standing still)
     public int Leg { get; private set; }
 
@@ -145,54 +146,42 @@ public class RunMap : MonoBehaviour
         CourseUI.Stretch(picture.rectTransform, 6, 6, 6, 6);
     }
 
-    // A hand holding the map (2026-12-29, Anders' photo: he found the hands of blocks old): the runner's own real hand
-    // (TvMapHand), up from below at the map's side, the fingers behind the sheet and only the thumb on it. The holding hand has
-    // the thumb compass's strap round its thumb.
+    // A hand holding the map as on Anders' photo (2026-12-29): the thumb and the palm's side on top of the map, the fingers
+    // gripping round behind it, and the map in between. RunHandPicture, in the runner's own skin. The hand with the compass has
+    // its strap round the thumb.
     Transform BuildHand(Transform parent, bool right, bool withCompass)
     {
         Transform hand = new GameObject(right ? "Right hand" : "Left hand").transform;
         hand.SetParent(parent, false);
         hand.localPosition = HandSpot(right);
-        hand.localScale = Vector3.one * HandSize;
-        if (handPaint == null)
-        {
-            handPaint = TvWorldView.NewMaterial(Color.white);
-            // In the lamp's light, also at night (Night-O): lit as by day, and dimmed with the lamp (Light)
-            handPaint.SetFloat("_DayAlways", 1f);
-            holder = TvHuman.Make(TvLampHand.OpenHanded(Look));
-        }
-        TvShape arm = TvMapHand.Holding(holder, right ? 1 : 0, new TvColor(0x8a, 0x8c, 0x78), out TvShape strap);
-        Part("Arm", hand, arm);
+        float size = RunCompassArt.CapsuleD * 0.5f * 0.001f * CompassSize / RunHandPicture.CapsuleR;
+        Vector3 eyes = Quaternion.Inverse(HeldUp) * -HeldAt - hand.localPosition;
+        TvColor s = Look != null ? Look.skin : TvColor.Hex("#e6b590");
+        skin = RunHandPicture.Tint(new Color(s.r / 255f, s.g / 255f, s.b / 255f));
+        // Behind the map's own sheet, and over it
+        handSkin.Add(RunHandPicture.Make("Fingers", hand, handCam, "MapHandUnder", 4, size, right, 0.001f, false, eyes));
+        handSkin.Add(RunHandPicture.Make("Thumb", hand, handCam, "MapHand", 11, size, right, -0.002f, true, eyes));
+        foreach (RunHandPicture p in handSkin) p.color = skin;
         if (withCompass)
         {
-            Part("Compass strap", hand, strap);
+            strap = RunHandPicture.Make("Compass strap", hand, handCam, "MapHandStrap", 12, size, right, -0.002f, true, eyes);
             BuildCompass(parent, right ? 1f : -1f);
         }
         return hand;
     }
 
-    // A little larger than life beside the map, as the compass is (CompassSize)
-    const float HandSize = 1.25f;
-    Material handPaint;
-    TvHuman.Body holder;
-    readonly List<Mesh> handMeshes = new List<Mesh>();
+    readonly List<RunHandPicture> handSkin = new List<RunHandPicture>();
+    RunHandPicture strap;
+    Color skin = Color.white;
     readonly List<RawImage> compassPictures = new List<RawImage>();
 
-    // On the sheet under the thumb's strap: well in over the map (2026-12-29, Anders: the compass further in)
-    static Vector3 HandSpot(bool right) => new Vector3((right ? 1f : -1f) * (PaperW * 0.5f - 0.036f), -0.068f, 0f);
+    // Where the map is when it is held up, before the eyes
+    static readonly Vector3 HeldAt = new Vector3(0f, -0.012f, 0.285f);
+    static readonly Quaternion HeldUp = Quaternion.Euler(10f, 0f, 0f);
 
-    void Part(string name, Transform parent, TvShape shape)
-    {
-        Mesh mesh = TvWorldView.ToMesh(shape, name);
-        handMeshes.Add(mesh);
-        var go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
-        go.transform.SetParent(parent, false);
-        go.GetComponent<MeshFilter>().sharedMesh = mesh;
-        MeshRenderer r = go.GetComponent<MeshRenderer>();
-        r.sharedMaterial = handPaint;
-        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        r.receiveShadows = false;
-    }
+    // The middle of the compass's capsule on the sheet; the hand lies round it as on the photo, the sheet's edge in between the
+    // thumb and the first finger (the compass well in over the map: 2026-12-29, Anders)
+    static Vector3 HandSpot(bool right) => new Vector3((right ? 1f : -1f) * (PaperW * 0.5f - 0.073f), -0.0815f, 0f);
 
     // A thumb compass, as orienteers use: a clear plate on the thumb with a strap and a red direction arrow,
     // and a clear capsule with a long needle, red to the north and white to the south, that always points to the real
@@ -209,7 +198,7 @@ public class RunMap : MonoBehaviour
         // The picture's own millimetre origin (the thumb's middle) is the pivot
         rect.pivot = new Vector2(RunCompassArt.OriginX / RunCompassArt.PlateW, RunCompassArt.OriginY / RunCompassArt.PlateH);
         // Drawn for the left thumb, the plate reaching in over the map; the right thumb wears the mirror image
-        // 1.5 times the real size (2026-11-22, Anders: too small to read)
+        // 1.7 times the real size (2026-11-22, Anders: too small to read; 1.5 until the hand from the photo came)
         const float mm = 0.001f * CompassSize;
         rect.localScale = new Vector3(side < 0f ? mm : -mm, mm, mm);
         // As on Anders' photo (2026-12-29): the plate lies on the map under the thumb, with the strap round the thumb over it and
@@ -217,7 +206,7 @@ public class RunMap : MonoBehaviour
         // Not turned with the thumb: the straight edge lies exactly along the leg, which runs straight up the map
         // (2026-11-22, Anders: it was turned 12 degrees with the leaning thumb, so the edge pointed right of the
         // control and he ran off to the right following it)
-        rect.localPosition = HandSpot(side > 0f) + new Vector3(0f, 0f, -0.002f);
+        rect.localPosition = HandSpot(side > 0f) - new Vector3(-side * RunCompassArt.CapsuleX * mm, RunCompassArt.CapsuleY * mm, 0.0015f);
         rect.localRotation = Quaternion.identity;
 
         // Drawn after the map; the thumb and its strap, nearer the eyes, cover it
@@ -234,7 +223,7 @@ public class RunMap : MonoBehaviour
         CourseUI.Place(needle, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(7f, 28f));
     }
 
-    const float CompassSize = 1.5f;
+    const float CompassSize = 1.7f;
 
     RawImage Picture(string name, Transform parent, Texture2D texture)
     {
@@ -309,7 +298,8 @@ public class RunMap : MonoBehaviour
             light = value;
             if (paper != null) paper.color = new Color(0.97f * light, 0.96f * light, 0.93f * light);
             if (print != null) print.color = new Color(light, light, light);
-            if (handPaint != null) handPaint.color = new Color(light, light, light);
+            foreach (RunHandPicture p in handSkin) p.color = new Color(skin.r * light, skin.g * light, skin.b * light);
+            if (strap != null) strap.color = new Color(light, light, light);
             foreach (RawImage p in compassPictures) p.color = new Color(light, light, light);
         }
     }
@@ -386,11 +376,11 @@ public class RunMap : MonoBehaviour
         float side = rightHand ? 1f : -1f;
         // Up: held straight in front of the eyes and close, so the map fills the view (2026-11-19, Anders: in real life
         // you only see the map when you read it)
-        Vector3 down = new Vector3(side * 0.14f, -0.46f, 0.26f), up = new Vector3(0f, -0.012f, 0.285f);
+        Vector3 down = new Vector3(side * 0.14f, -0.46f, 0.26f), up = HeldAt;
         Vector3 position = Vector3.Lerp(down, up, t) + new Vector3(0f, -Mathf.Sin(Mathf.PI * t) * 0.03f, Mathf.Sin(Mathf.PI * t) * 0.04f);
         // Held up, the map is not rolled at all: rolled, the leg on it leaned off straight ahead, and with the map
         // oriented by the needle the runner ran that much off the leg (2026-11-22: 1.5 degrees, to the right in the left hand)
-        Quaternion rotation = Quaternion.Slerp(Quaternion.Euler(70f, side * 25f, side * -30f), Quaternion.Euler(10f, 0f, 0f), t);
+        Quaternion rotation = Quaternion.Slerp(Quaternion.Euler(70f, side * 25f, side * -30f), HeldUp, t);
 
         // The hand moves with the steps, and more the harder the running is
         float shake = player.Shake + player.Jolt * 0.6f;
@@ -454,7 +444,5 @@ public class RunMap : MonoBehaviour
             texture.Release();
             Destroy(texture);
         }
-        foreach (Mesh m in handMeshes) Destroy(m);
-        if (handPaint != null) Destroy(handPaint);
     }
 }

@@ -278,7 +278,7 @@ public class RunShade
         cmd.SetGlobalMatrix(ClipId, nextClip);
         cmd.SetGlobalVector(SunId, new Vector4(sun.x, sun.y, sun.z, Push));
         cmd.SetGlobalFloat(InId, In);
-        long budget = all || !has ? long.MaxValue : Math.Max(LeastAFrame, total / Frames);
+        long budget = all || (!has && !Calm) ? long.MaxValue : Math.Max(LeastAFrame, total / Frames);
         while (next < queue.Count && budget > 0)
         {
             Item i = queue[next++];
@@ -310,7 +310,8 @@ public class RunShade
             Shader.SetGlobalTexture(FarMapId, map);
             Shader.SetGlobalMatrix(FarFromId, from);
             Shader.SetGlobalVector(FarSoftId, new Vector4(0f, 1f / (2f * half), deep, dots));
-            Shader.SetGlobalVector(FarLookId, new Vector4(1f / dots, 5f / Mathf.Max(1f, Reach), Reach, 1f));
+            if (Calm) ShowTo(shown);
+            else Shader.SetGlobalVector(FarLookId, new Vector4(1f / dots, 5f / Mathf.Max(1f, Reach), Reach, 1f));
             return;
         }
         Shader.SetGlobalVector(SoftId, new Vector4(soft ? SunDisc : 0f, 1f / (2f * half), deep, dots));
@@ -323,6 +324,17 @@ public class RunShade
     }
 
     public bool Has => has;
+
+    // The far map of a zoomed in view (RunWorld.ZoomShade): nothing hangs on its first drawing, so that is spread out too; and how
+    // far out its shadows are shown now (0: not at all)
+    public bool Calm;
+    float shown;
+
+    public void ShowTo(float reach)
+    {
+        shown = reach;
+        if (has) Shader.SetGlobalVector(FarLookId, reach > 0f ? new Vector4(1f / size, 5f / Mathf.Max(1f, reach), reach, 1f) : Vector4.zero);
+    }
 
     // ---- The try-out ----
 
