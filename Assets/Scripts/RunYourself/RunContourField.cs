@@ -425,8 +425,6 @@ public static class RunContourField
             }
         }
         if (anyIndex) AlignIndex(contours, edges, diff, baseWeight, level, pieceOf, forced);
-        var lakes = LakeLevels(lake, contours, level, ids, C, R, res);
-        ids = null;
         var known = new bool[contours.Count + 1];
         // Only a contour tied to a neighbour by its slope has a level (2026-11-27: a 12 m piece of an index contour on
         // Delsjön whose slope nothing said kept the level 0 and stood as a spike 40 m above the hillside)
@@ -445,6 +443,8 @@ public static class RunContourField
         var sum = new double[R * C];
         var count = new int[R * C];
         bool[] loose = LooseGroups(contours, edges, baseWeight, known, certain, out int looseCount, out int[] groupOf);
+        var lakes = LakeLevels(lake, contours, level, ids, C, R, res, c => known[c] && !loose[c]);
+        ids = null;
         foreach (Contour c in contours)
         {
             if (!known[c.id]) continue;
@@ -1322,7 +1322,7 @@ public static class RunContourField
     // going out from it (within 25 m), when at least four in five of those contours are at the same level. Else it is
     // a river running downhill, or the contours round it don't agree: left to the contours. Returns each cell's water
     // level (in intervals; NaN on land), or null.
-    static double[] LakeLevels(int[] label, List<Contour> contours, double[] level, int[] ids, int C, int R, double res)
+    static double[] LakeLevels(int[] label, List<Contour> contours, double[] level, int[] ids, int C, int R, double res, Func<int, bool> levelled)
     {
         if (label == null) return null;
         var result = new double[R * C];
@@ -1359,7 +1359,10 @@ public static class RunContourField
             {
                 int c = front[qi], d = dist[c];
                 int v = ids[c];
-                if (v != 0)
+                // (a piece no slope ties to a neighbour has the level 0 of nothing, and one tied only to its like has none yet,
+                // LooseGroups: a few such by the harbour of ML test held the whole sea at 56 m, and the town by it rose
+                // steeply towards the water; 2026-12-29)
+                if (v != 0 && levelled(v))
                 {
                     if (contours[v - 1].orientation != 0) met.Add(Math.Round(level[v]));
                     continue;   // not beyond the first contour

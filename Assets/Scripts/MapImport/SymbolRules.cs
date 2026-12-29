@@ -47,7 +47,7 @@ namespace MapImport
         //    edges (hedges, walls, fences) run straight along them instead of the zigzag of the 2 m cells.
         // 7 (2026-11-24): forest maps: a road close beside a cliff, fence or shore it does not cross is no longer cut
         //    off by it (GridBuilder.OpenPathsAlongLines; the road over the water at Delsjön).
-        public const int RulesVersion = 28;  // 28 (2026-12-28): paved edges ("Trappsteg eller kantlinje") are no stairs and open no walls (StairsName), a wall that ends against another or a house is joined to it (WallJoints), a mapper's own white "Skog" is forest (MarkOwnForest), a power line has its poles in the same places on the map and in 3D (PowerPoles); 27 (2026-12-28): asphalt never slower than roads and paths (TerrainSpeeds.NormalPaved, SprintPaved); 26 (2026-12-21): the purple out-of-bounds area (709, 714) lies over all other ground and is not opened by the streets under it (GridBuilder, WorldLayer: IsPurpleOutOfBounds); 25 (2026-12-20): marsh adds to the vegetation it lies in (GridBuilder: green marsh = green x marsh); 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
+        public const int RulesVersion = 29;  // 29 (2026-12-29): Norwegian and other names of walls and fences ("Upasserbart steingjerde / mur" had become an ordinary fence, "Stängsel otillåten att passera" too): a number that says impassable is never made passable by the name, a stone fence is a wall (MajorByName, ImpassableName); 28 (2026-12-28): paved edges ("Trappsteg eller kantlinje") are no stairs and open no walls (StairsName), a wall that ends against another or a house is joined to it (WallJoints), a mapper's own white "Skog" is forest (MarkOwnForest), a power line has its poles in the same places on the map and in 3D (PowerPoles); 27 (2026-12-28): asphalt never slower than roads and paths (TerrainSpeeds.NormalPaved, SprintPaved); 26 (2026-12-21): the purple out-of-bounds area (709, 714) lies over all other ground and is not opened by the streets under it (GridBuilder, WorldLayer: IsPurpleOutOfBounds); 25 (2026-12-20): marsh adds to the vegetation it lies in (GridBuilder: green marsh = green x marsh); 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
 
         // Stairs: up (and on the flat) as quick as a road (Anders, 2026-11-20: running up stairs is quick), down slowly.
         // Which way is down is worked out from the heights when the grid is loaded (StairsSlopes).
@@ -329,7 +329,9 @@ namespace MapImport
             name.Contains("opasserb") || name.Contains("impassable") || name.Contains("uncrossable")
             || name.Contains("oöverstig") || name.Contains("ooverstig") || name.Contains("not crossable")
             || name.Contains("ogenomträng") || name.Contains("ogenomtrang") || name.Contains("ej passerb")
-            || name.Contains("inte passerb") || name.Contains("not passable");
+            || name.Contains("inte passerb") || name.Contains("not passable")
+            // Norwegian and Danish ("Upasserbart gjerde eller rekkverk", "Uoverstigelig mur") and "otillåten att passera"
+            || name.Contains("upasserb") || name.Contains("uoverstig") || name.Contains("ikke passerb") || name.Contains("otillåten att pass");
 
         static bool RuinedName(string name) => name.Contains("raser") || name.Contains("ruin");
 
@@ -392,10 +394,15 @@ namespace MapImport
             {
                 if (Has("kraftledning", "power line", "powerline", "kraftlinje", "kraftlina"))
                     return Has("stor", "störr", "major", "kraftig", "hög") ? 511 : 510;
+                // A stone fence is a wall ("steingjerde / mur", 2026-12-29, Anders: Bergen's 2 091 walls were wooden fences), and
+                // a number that says impassable (515, 518) is not made passable by a name the words below do not know
+                bool wall = Has("steingjerde", "steingard", "stengärd", "stengärde", "stone fence") || System.Text.RegularExpressions.Regex.IsMatch(n, @"mur(en)?\b") || Has("stone wall");
+                bool closedNumber = !s.oldNumbers && (s.major == 515 || s.major == 518);
+                if (wall || closedNumber) return 0;
                 if (Has("stängsel", "staket", "fence", "gjerde") && !Has("genomgång", "passage", "crossing", "överg"))
                 {
                     if (Has("raser", "ruin")) return 517;
-                    if (Has("högt", "hög ", "opasserb", "high", "impassable", "uncrossable")) return 518;
+                    if (Has("högt", "hög ", "høyt", "høy ", "high") || ImpassableName(n)) return 518;
                     return 516;
                 }
                 return 0;
@@ -403,6 +410,9 @@ namespace MapImport
             if (s.kind != SymbolKind.Point) return 0;
             // A pit, a hollow or a cave is never a stone, whatever stone words it has ("stengrop")
             if (Has("grop", "pit", "grotta", "cave", "sänka", "hollow", "depression")) return 0;
+            if (Has("stenbrott", "gruvhål", "quarry")) return 203;
+            // Water is no shed ("Shallow body of water")
+            if (Has("water", "vatten", "vann")) return 0;
             if (Has("lutning", "streck", "slope", "tick")) return 0;
             if (Has("röse", "cairn", "varde")) return 526;
             if (Has("torn", "tower")) return Has("högt", "hög ", "high") ? 524 : 525;
@@ -412,7 +422,7 @@ namespace MapImport
             if (Has("punkthöjd", "knoll", "kulle", "höjd (minim")) return Has("avlång", "elongated", "long") ? 110 : 109;
             if (Has("blockterräng", "boulder field", "stenfält")) return 208;
             if (Has("stenig", "stony")) return 210;
-            if (Has("blockgrupp", "boulder cluster", "stengrupp")) return 207;
+            if (Has("blockgrupp", "boulder cluster", "stengrupp", "grupp av sten") && !Has("stor")) return 207;
             if (Has("sten", "boulder", "block") && !Has("mur", "wall", "vägg"))
             {
                 if (Has("jättestor", "gigantic", "jättesten")) return 205;
