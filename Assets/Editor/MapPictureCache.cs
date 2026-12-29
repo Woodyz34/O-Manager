@@ -60,7 +60,7 @@ public static class MapPictureCache
             {
                 string id = ids[i];
                 EditorUtility.DisplayProgressBar("Map pictures", "Checking " + id, i / (float)Math.Max(1, ids.Count));
-                if (MapPictureFiles.IsUpToDate(id))
+                if (MapPictureFiles.IsUpToDate(id) && IsPressed(id))
                 {
                     result.reused.Add(id);
                     continue;
@@ -95,6 +95,11 @@ public static class MapPictureCache
         Debug.Log("Map pictures: " + result.Summary().Replace("\n", " "));
         return result;
     }
+
+    // Two pictures (Delsjön, Bergen sentrum) were kept uncompressed since November, when pressing them had failed: over 1 GB
+    // in the game's folder and on the graphics card for nothing. They are made again (2026-12-29)
+    static bool IsPressed(string id) =>
+        MapPictureFiles.TryReadHeader(MapPictureFiles.ReadyFile(id), out MapPictureFiles.Header header) && (header.format == Format || header.format == TextureFormat.DXT1);
 
     // Compresses one map's PNG into its ready file. Returns null when it worked, else what went wrong.
     public static string Make(string id)
