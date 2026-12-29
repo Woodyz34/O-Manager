@@ -189,8 +189,46 @@ public class TvStickFigure
     TvLampItem item;                // a lamp in the hand
     Mesh lampMesh;                  // a headlamp, this head's own
     bool lampLit, lampDown;
-    Vector3 downAt;                 // where a dropped lantern lies, and the way it was carried
-    Quaternion downTurn = Quaternion.identity;
+    Vector3 downAt, downAhead = Vector3.forward;    // where a dropped lantern lies, and the way it fell from the runner
+    // The work with it, or with a new match (TvLampWork; the moves: TvRunnerGait.LampWork)
+    TvLampWork.Kind atWork;
+    float workT;
+    bool whole;                     // the lantern on the ground is not broken any more
+    TvLampItem workMatch;
+    Transform box;
+    readonly Transform[] shards = new Transform[TvLampWork.Shards];
+    static readonly Mesh[] shardMeshes = new Mesh[TvLampWork.Shards];
+    static Mesh boxMesh;
+
+    // What the runner does with the lamp and for how many seconds; ground: where the lantern is, down on the ground (in the
+    // scene). Before LampState and Pose
+    public void LampWork(TvLampWork.Kind kind, float t, Vector3 ground)
+    {
+        bool begun = kind != atWork || t < workT;
+        atWork = kind;
+        workT = t;
+        downAt = ground;
+        gait.work = kind;
+        gait.workT = t;
+        gait.lanternAt = V(ground);
+        if (item == null) return;
+        if (Lamp == LampKind.Match)
+        {
+            if (begun && kind == TvLampWork.Kind.Strike) { item.SetLit(false); item.Burn(0f); item.Fresh(); }
+            return;
+        }
+        if (Lamp != LampKind.Lantern) return;
+        bool now = kind == TvLampWork.Kind.Standing || kind == TvLampWork.Kind.Light || kind == TvLampWork.Kind.Repair && t >= TvLampWork.Whole;
+        if (now != whole)
+        {
+            whole = now;
+            if (lampDown) item.SetBroken(!whole);
+        }
+        if (lampDown && kind == TvLampWork.Kind.Light) item.OpenDoor(TvLampWork.Door(t));
+    }
+
+    // How far a match in the hand has burnt down (0 to 1)
+    public void Burn(float t) => item?.Burn(t);
 
     public void SetLamp(LampKind kind)
     {
@@ -198,6 +236,11 @@ public class TvStickFigure
         if (lamp != null) Object.Destroy(lamp.gameObject);
         if (lampMesh != null) Object.Destroy(lampMesh);
         item?.Destroy();
+        workMatch?.Destroy();
+        workMatch = null;
+        whole = false;
+        atWork = gait.work = TvLampWork.Kind.None;
+        ClearGround();
         lamp = glow = null;
         glowRenderer = null;
         lampMesh = null;
@@ -237,30 +280,44 @@ public class TvStickFigure
         LampState(true, false);
     }
 
-    // lit: it shines (a match or a candle may be out). down: the lantern is dropped and lies broken on the ground
+    void ClearGround()
+    {
+        foreach (Transform s in shards) if (s != null && s.gameObject.activeSelf) s.gameObject.SetActive(false);
+    }
+
+    // The match in its hand burns while the lantern is lit with it
+    bool MatchLight => workMatch != null && workMatch.Lit && workMatch.root.gameObject.activeSelf;
+    // What the light is now: the lamp's own, or the match's
+    public LampKind Shines => !lampLit && MatchLight ? LampKind.Match : Lamp;
+
+    // lit: it shines (a match or a candle may be out). down: the lantern is dropped and lies on the ground (LampWork: where, and
+    // what is being done to it)
     public void LampState(bool lit, bool down)
     {
         if (Lamp == LampKind.None) return;
         down &= Lamp == LampKind.Lantern;
-        lit &= !down;
+        if (down) lit = atWork == TvLampWork.Kind.Light && workT >= TvLampWork.CandleAt;
         if (lit != lampLit)
         {
             lampLit = lit;
-            if (lit) Lit.Add(this); else Lit.Remove(this);
             item?.SetLit(lit);
         }
+        if (lampLit || down && atWork == TvLampWork.Kind.Light && workT >= TvLampWork.StrikeAt) Lit.Add(this); else Lit.Remove(this);
         if (down == lampDown || item == null) return;
         lampDown = down;
         gait.hold = down ? LampKind.None : Lamp;
         gait.handsBusy = down;
-        item.SetBroken(down);
+        item.SetBroken(down && !whole);
         if (down)
         {
             Vector3 f = new Vector3(forward.x, 0f, forward.z);
-            f = f.sqrMagnitude > 1e-6f ? f.normalized : Vector3.forward;
-            downAt = position + f * 0.7f;
-            // on its back, the door up
-            downTurn = Quaternion.LookRotation(Vector3.up, f);
+            downAhead = f.sqrMagnitude > 1e-6f ? f.normalized : Vector3.forward;
+        }
+        else
+        {
+            ClearGround();
+            // Taken up from the ground: the hand has it already
+            if (atWork == TvLampWork.Kind.Light) gait.HeldNow();
         }
     }
 
@@ -268,7 +325,7 @@ public class TvStickFigure
     public float lookDown;
 
     // Where the lamp shines from and the way it points (a little down, as a headlamp is worn)
-    public Vector3 LampPosition => item != null ? item.LightAt : lamp != null ? glow.position : position + Vector3.up * 1.7f;
+    public Vector3 LampPosition => !lampLit && MatchLight ? workMatch.LightAt : item != null ? item.LightAt : lamp != null ? glow.position : position + Vector3.up * 1.7f;
     public Vector3 LampForward
     {
         get
@@ -286,7 +343,9 @@ public class TvStickFigure
         if (!root.activeInHierarchy) return;
         if (item != null)
         {
-            item.Face(eye, 0.6f, NightLamps.Flicker(Time.time, root.GetInstanceID() & 63));
+            float flicker = NightLamps.Flicker(Time.time, root.GetInstanceID() & 63);
+            item.Face(eye, 0.6f, flicker);
+            if (MatchLight) workMatch.Face(eye, 0.6f, flicker);
             return;
         }
         if (glow == null) return;
@@ -357,8 +416,9 @@ public class TvStickFigure
         {
             Grip(i, gait.mapGrip[i]);
             if (!ExtraModes.Night) continue;
-            for (int k = 1; k < 4; k++) Grip(k * 2 + i, k == (int)gait.lampKind ? gait.lampGrip[i] : 0f);
+            for (int k = 1; k < 4; k++) Grip(k * 2 + i, k == (int)gait.gripKind[i] ? gait.lampGrip[i] : 0f);
         }
+        if (map.gameObject.activeSelf == gait.mapAway) map.gameObject.SetActive(!gait.mapAway);
         map.localPosition = V(gait.mapPos) - position;
         map.localRotation = Quaternion.LookRotation(V(gait.mapFwd), V(gait.mapUp));
         if (ball.gameObject.activeSelf != gait.ballShown) ball.gameObject.SetActive(gait.ballShown);
@@ -367,13 +427,71 @@ public class TvStickFigure
         if (lampDown)
         {
             // Left where it fell, while the runner moves about it
-            item.root.localPosition = downAt - position + Vector3.up * 0.067f - downTurn * new Vector3(0f, -0.2f, 0f);
-            item.root.localRotation = downTurn;
+            GroundLantern();
         }
         else
         {
             item.root.localPosition = V(gait.holdPos) - position;
             item.root.localRotation = Quaternion.LookRotation(V(gait.holdFwd), V(gait.holdUp));
+        }
+        if (atWork != TvLampWork.Kind.None || workMatch != null) WorkThings();
+    }
+
+    // The match and the matchbox in the hands at work
+    void WorkThings()
+    {
+        if (gait.matchShown && workMatch == null) workMatch = new TvLampItem(LampKind.Match, root.transform, paintedMaterial, true, root.layer);
+        if (workMatch != null)
+        {
+            GameObject m = workMatch.root.gameObject;
+            if (m.activeSelf != gait.matchShown)
+            {
+                m.SetActive(gait.matchShown);
+                if (gait.matchShown) workMatch.Fresh();
+            }
+            if (gait.matchShown)
+            {
+                Vector3 way = V(gait.matchWay);
+                workMatch.root.localPosition = V(gait.matchPos) - position;
+                workMatch.root.localRotation = Quaternion.LookRotation(way, Mathf.Abs(way.y) > 0.95f ? forward : Vector3.up);
+            }
+            workMatch.SetLit(gait.matchShown && workT >= TvLampWork.StrikeAt && workT < TvLampWork.BlowAt);
+        }
+        if (gait.boxShown && box == null)
+        {
+            if (boxMesh == null) boxMesh = TvWorldView.ToMesh(TvLamps.Matchbox(), "Matchbox");
+            box = Part("Matchbox", boxMesh);
+        }
+        if (box == null) return;
+        if (box.gameObject.activeSelf != gait.boxShown) box.gameObject.SetActive(gait.boxShown);
+        if (!gait.boxShown) return;
+        box.localPosition = V(gait.boxPos) - position;
+        box.localRotation = Quaternion.LookRotation(V(gait.boxFwd), V(gait.boxUp));
+    }
+
+    // The lantern on the ground: on its back as it fell, with its splinters round it, or standing with its door to the runner
+    void GroundLantern()
+    {
+        bool repairing = atWork == TvLampWork.Kind.Repair;
+        float up = whole ? 1f : repairing ? Mathf.SmoothStep(0f, 1f, (workT - TvLampWork.SetUp + 0.1f) / 0.35f) : 0f;
+        Vector3 to = downAt - position;
+        to.y = 0f;
+        if (up > 0f && to.sqrMagnitude > 0.01f) downAhead = Vector3.Slerp(downAhead, to.normalized, up);
+        Quaternion turn = Quaternion.Slerp(Quaternion.LookRotation(Vector3.up, downAhead), Quaternion.LookRotation(-downAhead, Vector3.up), up);
+        item.root.localRotation = turn;
+        item.root.localPosition = downAt - position + Vector3.up * Mathf.Lerp(0.067f, 0.15f, up) + turn * new Vector3(0f, Mathf.Lerp(0.2f, -TvLamps.LanternFoot - 0.15f, up), 0f);
+        for (int k = 0; k < TvLampWork.Shards; k++)
+        {
+            float take = TvLampWork.ShardTaken(k);
+            bool there = !whole && (!repairing || workT < take + 0.2f);
+            if (shards[k] == null)
+            {
+                if (!there) continue;
+                if (shardMeshes[k] == null) shardMeshes[k] = TvWorldView.ToMesh(TvLamps.Shard(k), "Splinter");
+                shards[k] = Part("Splinter", shardMeshes[k]);
+            }
+            if (shards[k].gameObject.activeSelf != there) shards[k].gameObject.SetActive(there);
+            if (there) shards[k].localPosition = (repairing && workT >= take ? V(gait.fingers[k % 2]) : downAt + V(TvLampWork.ShardAt(k))) - position;
         }
     }
 }

@@ -1066,10 +1066,10 @@ public class RunWorld : MonoBehaviour
                 TvStickFigure f = lampFigures[i];
                 if (real < OtherLampLights && NightLamps.Of(f.Lamp).Beam)
                 {
-                    Shine(Lamp(++real), f.Lamp, f.LampPosition, Quaternion.LookRotation(f.LampForward, Vector3.up));
-                    NightLight.AddLamp(f.Lamp, f.LampPosition, f.LampForward, true);
+                    Shine(Lamp(++real), f.Shines, f.LampPosition, Quaternion.LookRotation(f.LampForward, Vector3.up));
+                    NightLight.AddLamp(f.Shines, f.LampPosition, f.LampForward, true);
                 }
-                else NightLight.AddLamp(f.Lamp, f.LampPosition, f.LampForward);
+                else NightLight.AddLamp(f.Shines, f.LampPosition, f.LampForward);
             }
             for (int i = real + 1; i < lampLights.Count; i++) lampLights[i].enabled = false;
         }

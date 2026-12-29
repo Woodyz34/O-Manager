@@ -37,13 +37,13 @@ public partial class RunSession
     KeyBinds.Act? lampPrompt;
     int lampKeyFrame = -1;
 
-    const float RepairTime = 2.9f, LightTime = 5.1f, StrikeTime = 1.25f, MatchLife = 14f;
+    const float RepairTime = TvLampWork.RepairTime, LightTime = TvLampWork.LightTime, StrikeTime = TvLampWork.StrikeTime, MatchLife = 14f;
     // From this far off the runner goes up to the lantern by itself (2026-12-28, Anders: it stood metres away while its
     // hands flew off to the lantern), and works on it from this close
     const float LampNear = 8f, LampStand = 0.62f;
     bool lampWalks;
     float lampWalked, lampClosest;      // seconds without coming closer, and how close it has been
-    const int Shards = 6;
+    const int Shards = TvLampWork.Shards;
 
     int LampSide => lampRight ? 0 : 1;      // the hand without the map: 0 left, 1 right
 
@@ -66,6 +66,7 @@ public partial class RunSession
         lampTimer += dt;
         lampSince += dt;
         if (others) LampWatched(flags);
+        else if (lampWatched != null) LampOwnAgain();
         else
         {
             if (inIce && !lampIce) LampInTheIce();
@@ -79,7 +80,11 @@ public partial class RunSession
         else if (lampStep == LampStep.Repairing) Repairing(dt);
         else if (lampStep == LampStep.Lighting) LightingUp(dt);
         else if (lampStep == LampStep.Striking) Striking();
-        else if (lampStep == LampStep.Held && kind == LampKind.Match && !others) MatchBurns(running, dt);
+        else if (lampStep == LampStep.Held && kind == LampKind.Match)
+        {
+            if (!others) MatchBurns(running, dt);
+            else if (lampItem != null) lampItem.Burn(lampTimer / MatchLife);
+        }
         LampPrompts(running && !others && !inIce);
         PlaceLamp(dt, inIce);
         LampLight();
@@ -275,6 +280,8 @@ public partial class RunSession
     {
         handMap.blockUp = true;
         player.crouch = Mathf.Clamp01(down);
+        // (the one watched turns its own head and stands where it stands)
+        if (Watching) return;
         Vector3 to = LanternSpot() + Vector3.up * 0.17f - player.cam.transform.position;
         float flat = Mathf.Sqrt(to.x * to.x + to.z * to.z), k = 1f - Mathf.Exp(-dt * 9f);
         if (flat > 0.1f) player.yaw = Mathf.LerpAngle(player.yaw, Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, k);
@@ -288,7 +295,7 @@ public partial class RunSession
     void BendOver(float dt, float down)
     {
         LookDown(dt, down);
-        if (!lampStepIn) return;
+        if (!lampStepIn || Watching) return;
         double de = lampE - player.e, dn = lampN - player.n, d = System.Math.Sqrt(de * de + dn * dn);
         const double Stand = LampStand;
         double step = System.Math.Min(System.Math.Max(d - Stand, -0.4), 2.6 * dt);
@@ -302,7 +309,9 @@ public partial class RunSession
 
     bool LampPassed(float at) => lampBefore < at && lampTimer >= at;
 
-    float ShardTaken(int k) => 0.55f + 0.22f * k;
+    static float ShardTaken(int k) => TvLampWork.ShardTaken(k);
+
+    static Vector3 V(V3 v) => new Vector3(v.x, v.y, v.z);
 
     void Repairing(float dt)
     {
@@ -311,7 +320,7 @@ public partial class RunSession
         // The pieces of glass picked up, one with each hand in turn; then the lantern set up and pressed straight
         Vector3 mid = LanternSpot() + Vector3.up * 0.13f;
         Transform eye = player.cam.transform;
-        const float Set = 2.0f, Whole = 2.3f;
+        const float Set = TvLampWork.SetUp, Whole = TvLampWork.Whole;
         float up = Mathf.SmoothStep(0f, 1f, (t - (Set - 0.1f)) / 0.35f);
         PlaceGround(up);
         for (int i = 0; i < 2; i++)
@@ -351,7 +360,7 @@ public partial class RunSession
         GroundLantern(false);
     }
 
-    const float StrikeAt = 1.95f, CandleAt = 2.95f, BlowAt = 3.6f, TakeUp = 4.75f;
+    const float StrikeAt = TvLampWork.StrikeAt, CandleAt = TvLampWork.CandleAt, BlowAt = TvLampWork.BlowAt, TakeUp = TvLampWork.TakeUp;
 
     void LightingUp(float dt)
     {
@@ -361,7 +370,7 @@ public partial class RunSession
         int a = LampSide, b = 1 - a;
         float sd = a == 0 ? -1f : 1f;
         Transform eye = player.cam.transform, root = lampGround.root;
-        lampGround.OpenDoor(t < 3f ? (t - 0.45f) / 0.35f : 1f - (t - 4.3f) / 0.25f);
+        lampGround.OpenDoor(TvLampWork.Door(t));
         // (the hand goes with the door's knob)
         Vector3 knob = eye.InverseTransformPoint(lampGround.Knob), pocket = new Vector3(0.34f * sd, -0.5f, -0.12f), pocket2 = new Vector3(-0.34f * sd, -0.5f, -0.12f);
         Vector3 before = StrikeFrom(sd, 0f), struck = StrikeFrom(sd, 1f), box = BoxHeld(sd);
@@ -412,7 +421,7 @@ public partial class RunSession
         handMap.blockUp = true;
         int a = LampSide, b = 1 - a;
         float sd = a == 0 ? -1f : 1f;
-        const float Lit = 0.62f;
+        const float Lit = TvLampWork.MatchLit;
         Vector3 low = new Vector3(0.2f * sd, -0.5f, 0.2f), low2 = new Vector3(-0.2f * sd, -0.5f, 0.2f);
         Vector3 at = Glide(low, StrikeFrom(sd, 0f), 0f, 0.4f, t);
         at = Glide(at, StrikeFrom(sd, 1f), Lit - 0.12f, Lit + 0.05f, t);
@@ -443,24 +452,13 @@ public partial class RunSession
     static Vector3 HeldMatch(float sd) => new Vector3(-0.22f * sd, 0.95f, 0.2f).normalized;
 
     // The match points up and in; down towards the candle while it is lit
-    static Vector3 MatchWay(float sd, float t)
-    {
-        float over = Mathf.SmoothStep(0f, 1f, (t - StrikeAt - 0.3f) / 0.5f) * (1f - Mathf.SmoothStep(0f, 1f, (t - CandleAt - 0.2f) / 0.3f));
-        return Vector3.Slerp(new Vector3(-0.42f * sd, 0.8f, 0.4f).normalized, new Vector3(-0.4f * sd, 0.36f, 0.84f).normalized, over);
-    }
+    static Vector3 MatchWay(float sd, float t) => V(TvLampWork.MatchWay(sd, t));
 
     // Where the middle of the matchbox is held while a match is struck. sd: the side of the hand with the match
-    static Vector3 BoxHeld(float sd) => new Vector3(-0.025f * sd, -0.085f, 0.4f);
+    static Vector3 BoxHeld(float sd) => V(TvLampWork.BoxHeld(sd));
 
     // The fingers round the match while its head is drawn along the box's near side, outwards (0 to 1)
-    static Vector3 StrikeFrom(float sd, float way)
-    {
-        TvLampHand.BoxLies(sd > 0f ? 0 : 1, out V3 a, out V3 u);
-        Vector3 along = new Vector3(a.x, a.y, a.z), near = Vector3.Cross(along, new Vector3(u.x, u.y, u.z));
-        if (near.z > 0f) near = -near;
-        Vector3 head = BoxHeld(sd) + near * (TvLamps.BoxWide * 0.5f + 0.002f) + along * Mathf.Lerp(0.002f, 0.036f, way);
-        return head - MatchWay(sd, 0f) * TvLamps.MatchLength;
-    }
+    static Vector3 StrikeFrom(float sd, float way) => V(TvLampWork.StrikeFrom(sd, way));
 
     static Vector3 WorkShoulder(int i) => new Vector3(i == 0 ? -0.2f : 0.2f, -0.3f, -0.05f);
 
@@ -550,7 +548,9 @@ public partial class RunSession
         // How far out the view goes there: narrow windows have less room beside the paper
         float half = Mathf.Tan(player.cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * player.cam.aspect;
         Vector3 by = kind == LampKind.Match ? new Vector3(0f, -0.035f, 0.262f) : new Vector3(0f, 0.2f, 0.25f);
-        by.x = sd * Mathf.Max(0.19f, (0.15f / 0.285f + half) * 0.5f * by.z);
+        // (2026-12-29, Anders: drawn in still nearer: the flame close to the paper's edge, the lantern's side just outside it)
+        float edge = 0.156f / 0.285f * by.z;
+        by.x = sd * Mathf.Min(edge + (kind == LampKind.Match ? 0.022f : TvLamps.LanternHalf + 0.014f), Mathf.Max(0.16f, (0.15f / 0.285f + half) * 0.5f * by.z));
         return Vector3.Lerp(at, by, Mathf.SmoothStep(0f, 1f, handMap.Lifted));
     }
 
@@ -667,25 +667,82 @@ public partial class RunSession
         return k == 0 || k > (int)LampKind.Match ? LampKind.Race : (LampKind)k;
     }
 
+    NetworkPlayer lampWatched;          // whose lamp it is that is seen now
+    TvLampWork.Kind lampWatchedWork;
+
     void LampWatched(int flags)
     {
-        EndWork(false);
         ShowPrompt(null);
         lampPrompt = null;
-        bool down = (flags & FlagLampDown) != 0, lit = (flags & FlagLampLit) != 0;
-        LampStep now = down ? LampStep.Broken : lit ? LampStep.Held : LampStep.Dark;
-        if (now == LampStep.Dark && lampKind != LampKind.Match) now = LampStep.Held;
-        if (now == lampStep) return;
-        if (now == LampStep.Broken)
+        bool another = lampWatched != watching;
+        lampWatched = watching;
+        if (another) EndWork(false);
+        remotes.TryGetValue(watching, out Remote r);
+        TvLampWork.Kind work = r != null ? r.work : TvLampWork.Kind.None;
+        bool begun = another || work != lampWatchedWork;
+        lampWatchedWork = work;
+        bool down = lampKind == LampKind.Lantern && (flags & FlagLampDown) != 0, lit = (flags & FlagLampLit) != 0;
+        if (down)
         {
-            BreakLantern(0.75f);
+            lampE = watching.run3dLampAt.x;
+            lampN = watching.run3dLampAt.y;
+        }
+        // At work, seen with its own eyes: the same moves as one's own (2026-12-29, Anders), by the clock from when it was told
+        if (work == TvLampWork.Kind.Repair || work == TvLampWork.Kind.Light || work == TvLampWork.Kind.Strike)
+        {
+            if (!begun) return;
+            EndWork(false);
+            if (workMatch == null || work != TvLampWork.Kind.Strike && lampGround == null) return;
+            lampStep = work == TvLampWork.Kind.Repair ? LampStep.Repairing : work == TvLampWork.Kind.Light ? LampStep.Lighting : LampStep.Striking;
+            lampTimer = r.workT;
+            lampBefore = Mathf.Max(0f, lampTimer - 0.001f);
+            lampBusy = true;
+            lampMapBack = false;
+            workMatch.Fresh();
+            if (work != TvLampWork.Kind.Strike)
+            {
+                if (another) lampYaw = player.yaw;
+                bool broken = work == TvLampWork.Kind.Repair && lampTimer < TvLampWork.Whole;
+                GroundLantern(broken);
+                if (work == TvLampWork.Kind.Light && lampTimer >= CandleAt) lampGround.SetLit(true);
+                if (lampTimer >= TakeUp && work == TvLampWork.Kind.Light) lampGround.root.gameObject.SetActive(false);
+            }
             return;
         }
+        LampStep now = down ? work == TvLampWork.Kind.Standing ? LampStep.Dark : LampStep.Broken : lit ? LampStep.Held : LampStep.Dark;
+        if (now == LampStep.Dark && !down && lampKind != LampKind.Match) now = LampStep.Held;
+        if (now == lampStep && !another) return;
+        LampStep before = lampStep;
+        EndWork(false);
         lampStep = now;
-        lampTimer = 0f;
+        lampTimer = lampSince = 0f;
+        if (down)
+        {
+            if (another || before != LampStep.Repairing) lampYaw = player.yaw;
+            GroundLantern(now == LampStep.Broken);
+            if (now == LampStep.Broken && !another) sounds.LampBreak(1f);
+            return;
+        }
+        if (now == LampStep.Dark && !another) sounds.Puff();
         if (lampItem != null) lampItem.Burn(0f);
+        ClearGroundLantern();
+    }
+
+    void ClearGroundLantern()
+    {
         if (lampGround != null) lampGround.root.gameObject.SetActive(false);
         foreach (Transform s in lampShards) s.gameObject.SetActive(false);
+    }
+
+    // Nobody is watched any more: the lamp is one's own again, whole and lit
+    void LampOwnAgain()
+    {
+        lampWatched = null;
+        lampWatchedWork = TvLampWork.Kind.None;
+        EndWork(false);
+        ClearGroundLantern();
+        lampStep = LampStep.Held;
+        lampTimer = 0f;
     }
 
     // What the others are to see (RunSessionNet flags)
@@ -698,7 +755,13 @@ public partial class RunSession
         bool down = kind == LampKind.Lantern && lampStep != LampStep.Held && !(lampStep == LampStep.Lighting && lampTimer >= TakeUp);
         if (down) f |= FlagLampDown;
         else if (lampLevel > 0f) f |= FlagLampLit;
-        if (lampStep == LampStep.Repairing || lampStep == LampStep.Lighting) f |= FlagPack;
+        if (down && NetworkPlayer.Local != null) NetworkPlayer.Local.run3dLampAt = new Vector2((float)lampE, (float)lampN);
+        // (not while still walking up to it)
+        bool stands = kind == LampKind.Lantern && (lampStep == LampStep.Dark || lampStep == LampStep.Lighting && lampWalks);
+        TvLampWork.Kind work = stands ? TvLampWork.Kind.Standing : lampWalks ? TvLampWork.Kind.None : lampStep == LampStep.Repairing ? TvLampWork.Kind.Repair
+            : lampStep == LampStep.Lighting ? TvLampWork.Kind.Light : lampStep == LampStep.Striking ? TvLampWork.Kind.Strike : TvLampWork.Kind.None;
+        f |= (int)work << LampWorkShift;
+        if (work == TvLampWork.Kind.Repair || work == TvLampWork.Kind.Light) f |= FlagPack;
         return f;
     }
 
@@ -753,12 +816,10 @@ public partial class RunSession
         lampGroundPaint = TvWorldView.NewMaterial(Color.white);
         lampGround = new TvLampItem(LampKind.Lantern, world.transform, lampGroundPaint, true, 0);
         lampGround.root.gameObject.SetActive(false);
-        var random = new System.Random(77);
         shardAt.Clear();
         for (int k = 0; k < Shards; k++)
         {
-            float a = (k + 0.3f + 0.4f * (float)random.NextDouble()) * Mathf.PI * 2f / Shards, d = 0.13f + 0.13f * (float)random.NextDouble();
-            shardAt.Add(new Vector3(Mathf.Sin(a) * d, 0.012f, Mathf.Cos(a) * d));
+            shardAt.Add(V(TvLampWork.ShardAt(k)));
             Transform s = LampPart("Splinter", world.transform, TvLamps.Shard(k), lampGroundPaint, 0);
             s.gameObject.SetActive(false);
             lampShards.Add(s);
