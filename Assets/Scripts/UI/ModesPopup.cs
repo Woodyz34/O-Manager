@@ -281,7 +281,7 @@ public class ModesPopup : MonoBehaviour
         bool oneMap = s.terrain == GuessPlaceGame.Terrain.Chosen;
         int rows = 3 + (GuessAlone ? 0 : 1) + (oneMap ? 0 : 1);
         Image card = CourseUI.CardPanel("Card", root);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 60 + 50 + rows * (114 + 12) + 58 + 12));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 60 + 50 + rows * (114 + 12) + 58 + 12 + (GuessAlone ? 34 + 12 : 0)));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, GuessPlaceGame.Title, 38, CourseUI.Ink, FontStyles.Bold);
@@ -334,6 +334,14 @@ public class ModesPopup : MonoBehaviour
                     Set(s);
                 });
 
+        if (GuessAlone)
+        {
+            // Said before one plays (2026-12-29, Anders: which games count was not clear)
+            bool counts = GuessBest.Counts(s);
+            TextMeshProUGUI rule = CourseUI.Text("Counts", card.transform, counts ? "Counts on the leaderboard for " + s.level : "Does not count on the leaderboard: " + GuessBest.WhyNot(s),
+                22, counts ? CourseUI.Forest : CourseUI.Danger, FontStyles.Bold, TextAlignmentOptions.Center);
+            CourseUI.Size(rule, 34);
+        }
         RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
         CourseUI.Size(buttons, 58);
         CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;

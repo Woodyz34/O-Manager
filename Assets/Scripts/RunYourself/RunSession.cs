@@ -141,6 +141,11 @@ public partial class RunSession : MonoBehaviour
 
     void Start()
     {
+        if (lookOnly)
+        {
+            LookStart();
+            return;
+        }
         if (IndividualRace.Active != null && !watchOnly) IndividualRace.Active.ManualStats = true;
         if (Guess)
         {
@@ -350,7 +355,13 @@ public partial class RunSession : MonoBehaviour
 
     void Update()
     {
-        if (Guess && phase == Phase.Failed) return;
+        // A place seen again in 3D (RunSessionLook)
+        if (look != null)
+        {
+            LookTick();
+            return;
+        }
+        if (lookOnly || Guess && phase == Phase.Failed) return;
         if (Time.unscaledTime >= nextHide)
         {
             // Looking through the whole scene for windows is slow on a big map (Fossum has 68 000 map objects in the
@@ -933,6 +944,12 @@ public partial class RunSession : MonoBehaviour
 
     void Fail(string message)
     {
+        if (look != null)
+        {
+            LookFailed(message);
+            return;
+        }
+        if (lookOnly || guessEnded) return;      // (a look that was closed while it loaded)
         if (watchOnly)
         {
             // Only watching: the simple waiting card instead (Spectator), and the 2D race is shown again
@@ -975,6 +992,8 @@ public partial class RunSession : MonoBehaviour
         SnowStop();
         LampStop();
         GuessStop();
+        foreach (Canvas c in lookHid) if (c != null) c.enabled = true;
+        if (lookLoad != null) lookLoad.Close();
         if (Active == this) Active = null;
         PauseTwoDPhysics(false);
         if (loadingCard != null) loadingCard.Close();

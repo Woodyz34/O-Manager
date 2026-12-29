@@ -106,7 +106,7 @@ public class EscMenu : MonoBehaviour
             return;
         }
         // The guesses of "Where did you start?" and its leaderboard are closed first
-        if (GuessResultsView.CloseOnEscape() || GuessLeaderboard.CloseOnEscape())
+        if (RunSession.CloseLookOnEscape() || GuessResultsView.CloseOnEscape() || GuessLeaderboard.CloseOnEscape())
         {
             return;
         }
