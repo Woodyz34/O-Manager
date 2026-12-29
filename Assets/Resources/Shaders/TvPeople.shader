@@ -151,7 +151,10 @@ Shader "O-Manager/TvPeople"
             half3 sunDir = normalize(_WorldSpaceLightPos0.xyz);
             half nh = saturate(dot(wn, normalize(sunDir + toEye)));
             half shine = pow(nh, 18.0) * (0.05 * skin + 0.10 * hair) + pow(nh, 90.0) * 0.8 * eye + pow(nh, 8.0) * 0.012 * cloth;
-            o.Gloss = shine * (1.0 - second * 0.5 * skin);
+            // (a second colour lighter than the skin itself is a nail, not a brow: smooth and a little shiny)
+            half nail = second * skin * step(dot(a, float3(1, 1, 1)), dot(b, float3(1, 1, 1)));
+            shine += pow(nh, 60.0) * 0.18 * nail;
+            o.Gloss = shine * (1.0 - second * 0.5 * (skin - nail));
             o.Albedo = c;
             half3 lamps = TvNightLights(IN.worldPos, wn, 0.0, night, false);
             half3 sky = TvAmbientNow(up, night);

@@ -47,7 +47,7 @@ def mats(pose):
         # rotate about `at` (rest place) by R, in the parent's space
         M[n]=(Rp@R, Rp@(at-R@at)+tp)
     M['lowerarm02']=(np.eye(3),np.zeros(3)); M['lowerarm01']=M['lowerarm02']
-    fl,dv,tw=pose.get('wrist',(0,0,0)); add('wrist',rot([1,0,0],dv*D)@rot([0,0,-1],fl*D)@rot([0,1,0],tw*D),JH[A['wrist']])
+    fl,dv,tw=pose.get('wrist',(0,0,0)); add('wrist',rot([1,0,0],dv*D)@rot([0,0,-1],fl*D)@rot([0,1,0],tw*D)@pose.get('turn',np.eye(3)),JH[A['wrist']])
     for k in range(1,5):
         c=pose.get('cup',0)*[0,0,.35,1][k-1]; n=f'metacarpal{k}'; add(n,rot(np.cross(bone(n),[1,0,0]),c*D),JH[A[n]])
     for f in range(1,6):
