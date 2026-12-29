@@ -958,7 +958,7 @@ public class ForestMistakes
 
     float GameSeconds(float realSeconds)
     {
-        float gameMetresPerSecond = agent.UnscaledBaseSpeed * TerrainSpeedModel.RaceSpeedScale() * Mpu;
+        float gameMetresPerSecond = agent.UnscaledBaseSpeed * TerrainSpeedModel.RaceSpeedScale * Mpu;
         float seconds = gameMetresPerSecond > 0f ? realSeconds * RealSpeed100 / gameMetresPerSecond : 0.5f;
         return Mathf.Clamp(seconds, 0.05f, 3f);
     }

@@ -433,7 +433,7 @@ public static class CourseGenerator
         // choices must differ by a number of race seconds, so they matter too). In the forest the generator uses its forest rules
         // (path round or straight through, left or right of a hill or a marsh); no barriers there.
         bool sprintKind = settings.kind == Kind.Sprint;
-        var choices = new RouteChoiceGenerator(grid.speed, grid.slopes, map.CellSize, TerrainSpeedModel.RaceSpeedScale(sprintKind), PackRunning.GameSecondsPerSecond, sprintKind) { VariantSlower = VariantSlower };
+        var choices = new RouteChoiceGenerator(grid.speed, grid.slopes, map.CellSize, TerrainSpeedModel.RaceSpeedScale, PackRunning.GameSecondsPerSecond, sprintKind) { VariantSlower = VariantSlower };
         Result best = null;
         // Sprint with barriers: every course laid gets barriers on its dull legs, and the course is laid again
         // (keeping the best) while too few legs are fun even with barriers
@@ -615,11 +615,11 @@ public static class CourseGenerator
         float cs = map.CellSize;
         int rows = grid.Rows, cols = grid.Cols;
         float[,] work = (float[,])grid.speed.Clone();
-        RouteChoiceGenerator generator = new RouteChoiceGenerator(work, grid.slopes, cs, TerrainSpeedModel.RaceSpeedScale(settings.kind == Kind.Sprint), PackRunning.GameSecondsPerSecond, settings.kind == Kind.Sprint) { VariantSlower = VariantSlower };
+        RouteChoiceGenerator generator = new RouteChoiceGenerator(work, grid.slopes, cs, TerrainSpeedModel.RaceSpeedScale, PackRunning.GameSecondsPerSecond, settings.kind == Kind.Sprint) { VariantSlower = VariantSlower };
         SprintBarriers planner = new SprintBarriers(work, generator, map.gridSize, CloseChoice, budget, g => ToGrid(map, rows, cols, ToPoint(map, rows, cols, g)), LevelOf(settings));
         planner.Stop = () => Cancelled(settings);
         // Another copy of the grid with its own search, for legs planned at the same time
-        planner.SearchOn = copy => new RouteChoiceGenerator(copy, grid.slopes, cs, TerrainSpeedModel.RaceSpeedScale(settings.kind == Kind.Sprint), PackRunning.GameSecondsPerSecond, settings.kind == Kind.Sprint) { VariantSlower = VariantSlower };
+        planner.SearchOn = copy => new RouteChoiceGenerator(copy, grid.slopes, cs, TerrainSpeedModel.RaceSpeedScale, PackRunning.GameSecondsPerSecond, settings.kind == Kind.Sprint) { VariantSlower = VariantSlower };
         return planner;
     }
 
