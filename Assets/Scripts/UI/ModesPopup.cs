@@ -334,8 +334,14 @@ public class ModesPopup : MonoBehaviour
                     Set(s);
                 });
 
-        Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
-        CourseUI.Size(done, 58);
+        RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
+        CourseUI.Size(buttons, 58);
+        CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
+        Button best = CourseUI.Button("Leaderboard", buttons, "Leaderboard", CourseUI.ButtonKind.Secondary, () => GuessLeaderboard.Open(s.level), 24);
+        CourseUI.Size(best, 58, 0, 1);
+        HoverTip.Add(best, "Who has done best on each level, and every guess they made");
+        Button done = CourseUI.Button("Done", buttons, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
+        CourseUI.Size(done, 58, 0, 1);
     }
 
     // The maps to search among and pick (the button Chosen maps, also when it is chosen already)

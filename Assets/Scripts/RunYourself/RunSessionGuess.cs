@@ -133,7 +133,9 @@ public partial class RunSession
     void HostRound(int round)
     {
         MapDefinition map = null;
-        if (round > 1) map = GuessPlaceGame.NextMap(guessSetup, !Online, guessRounds.ConvertAll(r => r.map));
+        List<string> contest = ContestRun.InRace ? ContestRun.GuessMaps : null;
+        if (contest != null && contest.Count > 0) map = MapDefinition.FindExact(contest[(round - 1) % contest.Count]);
+        else if (round > 1) map = GuessPlaceGame.NextMap(guessSetup, !Online, guessRounds.ConvertAll(r => r.map));
         if (map == null) map = mapDef;
         lead.map = GuessPlaceGame.MapKey(map);
         SetStage(round, GuessPlaceGame.Stage.Load);
@@ -322,7 +324,12 @@ public partial class RunSession
                 guessSpots = null;
             }
             guessMap.Show(map);
-            if (CompetitionFlow.LocalIsHost() && lead.spotRound < round) FindSpot(round);
+            if (CompetitionFlow.LocalIsHost() && lead.spotRound < round)
+            {
+                FindSpot(round);
+                if (ContestRun.InRace) await ContestSpot(round);
+                if (Overtaken(round)) return;
+            }
             // The others wait for the host's place (and look for one themselves, should they become the host)
             while (lead.spotRound < round)
             {
@@ -393,12 +400,14 @@ public partial class RunSession
         if (guessSpots == null) guessSpots = new GuessSpots(guessData.layer, terrain, passable, mapDef);
         double e = 0, n = 0;
         float yaw = 0f;
+        // (in a contest the search is the same on every computer, should the cloud not answer with the place)
+        System.Random random = ContestRun.InRace ? new System.Random(unchecked((int)(ContestRun.Active.seed * 31 + round))) : random3;
         // Not close to an earlier round's start on the same map
         double apart = Math.Min(mapDef.maxx - (double)mapDef.minx, mapDef.maxy - (double)mapDef.miny) * 0.12;
         bool found = false;
         for (int go = 0; go < 12; go++)
         {
-            if (!guessSpots.Find(random3, !GuessMoves, out double te, out double tn, out float look)) continue;
+            if (!guessSpots.Find(random, !GuessMoves, out double te, out double tn, out float look)) continue;
             found = true;
             e = te; n = tn; yaw = look;
             if (!guessRounds.Exists(r => r.map == mapDef && Apart(r.start, new CoursePoint(te, tn)) < apart)) break;
@@ -413,6 +422,30 @@ public partial class RunSession
         lead.yaw = yaw;
         lead.spotRound = round;
         Debug.Log("[Guess] Round " + round + " on " + mapDef.displayName);
+    }
+
+    // In a contest everyone starts at the same places: the one the first player to get there found
+    async Task ContestSpot(int round)
+    {
+        for (int go = 0; go < 4; go++)
+        {
+            try
+            {
+                (double e, double n, float yaw) = await ContestCloud.GuessSpotAsync(ContestRun.Active.id, round, lead.spotE / 100.0, lead.spotN / 100.0, lead.yaw);
+                if (Overtaken(round)) return;
+                lead.spotE = (int)Math.Round(e * 100.0);
+                lead.spotN = (int)Math.Round(n * 100.0);
+                lead.yaw = yaw;
+                return;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Guess] The place of round " + round + ": " + e.Message);
+                if (Overtaken(round) || !ContestRun.InRace) return;
+                await Task.Delay(1500);
+                if (Overtaken(round)) return;
+            }
+        }
     }
 
     readonly System.Random random3 = new System.Random();
@@ -561,8 +594,33 @@ public partial class RunSession
         guessShown = true;
         guessPlaying = false;
         Settle();
+        GuessHandIn();
         if (player != null) player.controlsOn = false;
         if (!GuessIsLast || lead.Stage == GuessPlaceGame.Stage.Result) ShowGuessResult();
+    }
+
+    // The last round of a game alone: the result goes to the contest, or to the leaderboard of the level (GuessBoards).
+    // As soon as the round is over, so that nothing is lost if one leaves without looking at the end
+    Task<GuessPlacing> guessPlacing;
+    bool guessHandedIn;
+
+    void GuessHandIn()
+    {
+        if (Online || guessHandedIn || !GuessIsLast) return;
+        guessHandedIn = true;
+        var record = new GuessRecord();
+        foreach (GuessRound round in guessRounds)
+        {
+            GuessRow mine = round.rows.Find(r => r.me);
+            if (mine == null) return;
+            record.rounds.Add(new GuessRecord.Round
+            {
+                map = round.map.id, s = GuessRecord.At(round.start), p = mine.pin ? GuessRecord.At(mine.at) : null,
+                m = mine.pin ? (float)Math.Round(mine.metres, 1) : 0f, pts = mine.points
+            });
+        }
+        if (ContestRun.InRace) ContestRun.OnGuessFinished(myTotal, record);
+        else if (GuessBest.Counts(guessSetup) && myTotal > 0) guessPlacing = GuessBest.SendAsync(guessSetup, myTotal, record);
     }
 
     // Everybody's round, worked out the same way on every computer
@@ -672,6 +730,8 @@ public partial class RunSession
         if (guessPaid || watchOnly) return;
         guessPaid = true;
         CompetitionFlow.MarkEveryoneDone();
+        // (a contest pays for the time by itself, and for the place when it is over)
+        if (ContestRun.Active != null) return;
         List<GuessRow> rows = GuessStandings();
         GuessRow mine = rows.Find(r => r.me);
         if (mine == null) return;

@@ -647,6 +647,21 @@ public partial class RunSession
         return t;
     }
 
+    // "3rd of 14 on Hard" on the button to the leaderboard, when the cloud has answered
+    async void ShowPlacing(Button board)
+    {
+        if (!GuessBest.Counts(guessSetup))
+        {
+            HoverTip.Add(board, "Games on chosen maps do not count on the leaderboard");
+            return;
+        }
+        if (guessPlacing == null) return;
+        GuessPlacing placing = await guessPlacing;
+        if (this == null || board == null || placing == null || placing.place <= 0) return;
+        CourseUI.SetButtonText(board, placing.record ? "New best: " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + guessSetup.level
+            : "Your best is " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + guessSetup.level);
+    }
+
     // ---- The end ----
 
     void ShowGuessEnd()
@@ -657,9 +672,9 @@ public partial class RunSession
         GuessPay();
         List<GuessRow> rows = GuessStandings();
         GuessRow mine = rows.Find(r => r.me);
-        bool alone = rows.Count <= 1;
+        bool alone = rows.Count <= 1, contest = ContestRun.Active != null;
         string heading = rows.Count == 0 ? "The game is over" : alone ? Many(myTotal) + " points" : rows[0].me ? "You won!" : rows[0].name + " won";
-        string under = rows.Count == 0 ? "" : alone ? (guessRecord ? "Your best so far on " : "of " + Many(GuessPlaceGame.MaxPoints * guessRounds.Count) + "  ·  ") + guessSetup.level
+        string under = rows.Count == 0 ? "" : contest ? "of " + Many(GuessPlaceGame.MaxPoints * guessRounds.Count) + "  ·  " + ContestRun.SpanName(ContestRun.Active) : alone ? (guessRecord ? "Your best so far on " : "of " + Many(GuessPlaceGame.MaxPoints * guessRounds.Count) + "  ·  ") + guessSetup.level
             : mine != null && !watchOnly && !rows[0].me ? "You came " + CompetitionFlow.Ordinal(guessPlace) + " of " + guessPlaceOf : "After " + guessRounds.Count + (guessRounds.Count == 1 ? " round" : " rounds");
         GuessResultPage(heading, under);
 
@@ -718,8 +733,19 @@ public partial class RunSession
         else if (guessRounds.Count == 1) DrawGuessRound(guessRounds[0]);
         else guessResultMap.Show(mapDef);
 
-        bool money = guessPaid && !watchOnly;
-        RectTransform list = GuessCardList(down, money ? 224f : 116f);
+        bool money = guessPaid && !watchOnly && !contest, best = alone && !Online && !contest;
+        RectTransform list = GuessCardList(down, (money ? 224f : 116f) + (best ? 76f : 0f));
+        if (best)
+        {
+            Button board = CourseUI.Button("Leaderboard", guessCard, "Leaderboard on " + guessSetup.level, CourseUI.ButtonKind.Secondary, () => GuessLeaderboard.Open(guessSetup.level), 24);
+            RectTransform at = (RectTransform)board.transform;
+            at.anchorMin = Vector2.zero;
+            at.anchorMax = new Vector2(1f, 0f);
+            at.pivot = new Vector2(0.5f, 0f);
+            at.offsetMin = new Vector2(34f, money ? 222f : 114f);
+            at.offsetMax = new Vector2(-34f, money ? 282f : 174f);
+            ShowPlacing(board);
+        }
         if (alone)
         {
             // Alone: every round's points

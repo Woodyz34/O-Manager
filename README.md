@@ -19,7 +19,8 @@ Website and download: **[o-manager.se](https://o-manager.se)**
 
 - **Multiplayer** for friends in an online lobby, and single player against your own best times.
 - **Run it yourself in 3D.** The map is built into a 3D world and you run the course in first person with the map in your hand: a forest on forest maps, a town with houses, walls and people on sprint maps. Alone, or online with individual or mass start, and the usual split times and replay afterwards.
-- **Weekly and daily contests.** Every week six contests (route choice game, race and 3D run, each in the forest and on a sprint map) and every day three, on random maps and AI courses. Everyone gets one try, the leaderboard opens after your own run, and you can watch the top three's routes. The best win special runner packs, the rest win money.
+- **Where did you start?** You wake up somewhere in 3D and point out the place on the map. Alone, with a leaderboard for every level, or together with points or lives.
+- **Weekly and daily contests.** Every week eight contests (route choice game, race, 3D run and "Where did you start?", each in the forest and on a sprint map) and every day four, on random maps and AI courses. Everyone gets one try, the leaderboard opens after your own run, and you can watch the top three's routes. The best win special runner packs, the rest win money.
 - **Relays** with forked courses, chasing starts and a stats screen with a replay after every leg.
 - **Live TV production of relays**: the map becomes a 3D forest at chosen controls, and the race slows down to real running pace while the cameras film the runners punching, with split times on screen.
 - **Game modes** that can be combined: hide a bear that scares the other runners, move one of their controls, an imposter mode where one player secretly works against the others, and a route choice game where you compare your route with the fastest one.

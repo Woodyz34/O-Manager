@@ -1,18 +1,25 @@
 // Cloud Code script "Contests" for O-Manager (see Assets/Scripts/Contests/ContestCloud.cs).
 //
 // The weekly and daily contests: single player, one try each, a shared leaderboard and prize money when the
-// contest is over. Six contests run every week (Monday 00:00 to Sunday 23:59, Swedish time):
+// contest is over. Eight contests run every week (Monday 00:00 to Sunday 23:59, Swedish time):
 //   rc-forest    route choice game on an AI course on a forest map
 //   rc-sprint    route choice game on an AI course on a sprint map
 //   race-forest  a normal race, physics/speed 100 and a technique drawn for the contest (0-100)
 //   race-sprint  a normal race, every value 100
 //   run-forest   run it yourself in 3D on a forest map
 //   run-sprint   run it yourself in 3D on a sprint map (a town)
-// and three every day (2026-11-20, the user), each on a sprint or a forest map, half and half, drawn from the id:
+//   guess-forest "Where did you start?" on forest maps, guess-sprint on sprint maps (2026-12-29, the user): five rounds,
+//                each on its own map, standing still (Hard); the most points wins
+// and four every day (2026-11-20, the user), each on a sprint or a forest map, half and half, drawn from the id:
 //   rc           route choice game
 //   race         a normal race (forest: middle or long, half and half, like every forest contest)
 //   run          run it yourself in 3D
+//   guess        "Where did you start?"
 // "sprint" in the status tells the game which it is.
+//
+// The course of a guess contest is the list of its maps ("guess": [map ids]) in a stand-in course. The places are found by
+// the first player who gets to each round ("guessSpot"; the first one stays, "spots" on the board), so everyone starts at
+// the same ones and nobody can see them beforehand. A game older than 2.8.0 is not told about these contests.
 //
 // Everything is kept where players can not write it themselves, so nobody can run twice, peek at the results
 // before running or give themselves prize money:
@@ -39,6 +46,13 @@
 // Actions:
 //   status                       the current contests, my entry in each, entries so far; the course's length and
 //                                controls when laid, the course itself only when I have started it
+//   (status and recent: payload { guess: true } from a game that knows "Where did you start?")
+//   guessSpot  { id, round, e, n, yaw }   the place of a round (1-5) in a guess contest I have started: mine if nobody has
+//                                been there yet, else the one that is kept
+//   guessSubmit { level, name, score, terrain, limit, rounds }   my result in the game's own mode, alone: kept when it is my
+//                                best on that level; answers with my place
+//   guessBoard { level }         everyone's best on that level (easy, normal, hard, extreme)
+//   guessResult { level, player }   all five guesses of that player's best
 //   start      { id, name, maps, course? }   use my one try: answers with the course to run. "course" lays it when
 //                                nobody has yet (else the first one stays); "maps" lists the maps this game has,
 //                                and a course on a map not in it is refused without using the try
@@ -72,8 +86,8 @@
 const { DataApi } = require("@unity-services/cloud-save-1.4");
 
 const KINDS = {
-  w: ["rc-forest", "rc-sprint", "race-forest", "race-sprint", "run-forest", "run-sprint"],
-  d: ["rc", "race", "run"],
+  w: ["rc-forest", "rc-sprint", "race-forest", "race-sprint", "run-forest", "run-sprint", "guess-forest", "guess-sprint"],
+  d: ["rc", "race", "run", "guess"],
   m: ["relay-forest", "relay-sprint"]    // the Monday Relay (a lobby race, MondayRelay.cs in the game): only for the ranking
 };
 // Kinds that are no longer run, still known so their prizes are paid and their data cleaned up
@@ -142,14 +156,18 @@ module.exports = async ({ params, context, logger }) => {
   const now = Date.now();
 
   switch (action) {
-    case "status": return await status(api, context, me, now, logger);
+    case "status": return await status(api, context, me, payload, now, logger);
     case "start": return await start(api, context, me, payload, now, logger);
     case "submit": return await submit(api, context, me, payload, now, logger);
     case "dnf": return await dnf(api, context, me, payload, now);
     case "board": return await board(api, context, me, payload, now);
     case "replays": return await replays(api, context, me, payload, now);
     case "claim": return await claim(api, context, me, now, logger);
-    case "recent": return await recent(api, context, me, now, logger);
+    case "recent": return await recent(api, context, me, payload, now, logger);
+    case "guessSpot": return await guessSpot(api, context, me, payload, now);
+    case "guessSubmit": return await guessSubmit(api, context, me, payload, now);
+    case "guessBoard": return await guessBoard(api, context, me, payload);
+    case "guessResult": return await guessResult(api, context, payload);
     case "ranking": return await ranking(api, context, me, now, logger);
     case "rankHistory": return await rankHistory(api, context, payload);
     case "relaySubmit": return await relaySubmit(api, context, me, payload, now);
@@ -352,8 +370,11 @@ async function saveReplay(api, context, id, me, replay) {
 
 // ---- Standings and prizes ----
 
+// Won by points, not by time
+function byScore(kind) { const game = kind.split("-")[0]; return game === "rc" || game === "guess"; }
+
 function better(kind, a, b) {        // negative when a is ahead
-  if (kind === "rc" || kind.indexOf("rc-") === 0) return b.score - a.score;
+  if (byScore(kind)) return b.score - a.score;
   return a.seconds - b.seconds;
 }
 
@@ -393,10 +414,11 @@ function publicRows(list, me) {
 
 // ---- Actions ----
 
-async function status(api, context, me, now, logger) {
+async function status(api, context, me, payload, now, logger) {
   const p = periods(now);
   const list = [];
-  for (const span of ["w", "d"]) for (const kind of KINDS[span]) list.push({ span, kind, id: p[span].id + "_" + kind });
+  for (const span of ["w", "d"]) for (const kind of KINDS[span])
+    if (payload.guess || !isGuess(kind)) list.push({ span, kind, id: p[span].id + "_" + kind });
   const boards = await Promise.all(list.map(async x => {
     try { return (await loadBoard(api, context, x.id)).board; } catch (err) { logger.warning("status: " + x.id + " " + err); return emptyBoard(); }
   }));
@@ -532,9 +554,16 @@ function courseFacts(courseJson) {
   } catch (err) { return { length: 0, controls: 0 }; }
 }
 
-function mapOf(courseJson) {
-  try { return String(JSON.parse(courseJson).mapId || ""); } catch (err) { return ""; }
+// Every map of a course: one, or the five of a guess contest
+function mapsOf(courseJson) {
+  try {
+    const c = JSON.parse(courseJson);
+    return Array.isArray(c.guess) && c.guess.length > 0 ? c.guess.map(String) : [String(c.mapId || "")];
+  } catch (err) { return [""]; }
 }
+
+function isGuess(kind) { return kind.split("-")[0] === "guess"; }
+function kindOf(id) { return id.substring(id.indexOf("_") + 1); }
 
 async function start(api, context, me, payload, now, logger) {
   const id = checkId(payload.id);
@@ -545,13 +574,15 @@ async function start(api, context, me, payload, now, logger) {
   let course = payload.course ? String(payload.course) : "";
   if (course) {
     if (course.length < 10 || course.length > MAX_COURSE_CHARS) throw new Error("Bad course");
-    JSON.parse(course);
+    const c = JSON.parse(course);
+    if (isGuess(kindOf(id)) !== Array.isArray(c.guess)) throw new Error("Bad course");
+    if (Array.isArray(c.guess) && c.guess.length !== GUESS_ROUNDS) throw new Error("Bad course");
   }
   const { board, result } = await updateBoard(api, context, id, b => {
     if (b.entries[me]) return { unchanged: true, error: "You have already run this contest" };
     if (!b.course && !course) return { unchanged: true, error: "The course is not laid yet" };
     const use = b.course || course;
-    if (maps.length > 0 && maps.indexOf(mapOf(use)) < 0) return { unchanged: true, error: "The map of this contest is missing" };
+    if (maps.length > 0 && mapsOf(use).some(m => maps.indexOf(m) < 0)) return { unchanged: true, error: "The map of this contest is missing" };
     if (!b.course) b.course = course;
     b.entries[me] = { name, state: "started", at: now };
   }, me);
@@ -692,13 +723,14 @@ async function claim(api, context, me, now, logger) {
 // The contests that ended lately and still have their GPS routes (daily 7 days, weekly 30 days), newest first, each
 // with its winner, how many finished and my own place. Opened from the contests page ("Results") and from the prize
 // pop-up, so the players can go through the leaderboard and the routes after they got their prizes (2026-11-24).
-async function recent(api, context, me, now, logger) {
+async function recent(api, context, me, payload, now, logger) {
   const { history } = await loadHistory(api, context, me);
   const ran = history.list.map(h => h.id);
   const days = Math.max(REPLAY_DAYS.d, REPLAY_DAYS.w) + 7;
   const ids = finishedIds(now, 0, days).filter(id => {
     if (now > replaysUntil(id)) return false;
     if (id[0] === "m") return false;   // the Monday Relay is not a contest of the contests page
+    if (isGuess(kindOf(id)) && !payload.guess) return false;
     const kind = id.substring(id.indexOf("_") + 1);
     return KINDS[id[0]].indexOf(kind) >= 0 || ran.indexOf(id) >= 0;
   });
@@ -737,7 +769,7 @@ async function recent(api, context, me, now, logger) {
 //
 // Every weekly and daily contest that is over gives each player who finished it points:
 //   races and 3D runs        100 * winner's time / own time       (the winner 100, twice the winner's time 50)
-//   route choice game        100 * own score / winner's score
+//   route choice game        100 * own score / winner's score (also "Where did you start?")
 // so the gap to the winner counts, not only the place. A contest counts only when at least RANK_MIN_FINISHERS
 // finished (winning alone is no feat). A weekly contest weighs RANK_WEIGHT.w (2), a daily one RANK_WEIGHT.d (1).
 //
@@ -746,7 +778,8 @@ async function recent(api, context, me, now, logger) {
 // win is not enough to top the list (one daily win alone gives 25). From 4 dailies, or 2 weeklies, it is the plain
 // average.
 //   Lists: rc, race, run (each game), and each game on forest and on sprint maps ("rc-forest" ...).
-//   overall = the average of the three games (a game never played counts as 0): the best all-round player.
+//   overall = the average of the games (a game never played counts as 0): the best all-round player. A game without any
+//   contest in the window yet ("Where did you start?" the first days) is left out of it for everyone.
 //
 // The ranking is worked out again once a day, when the daily contest is final (3 hours after midnight, when late
 // runs are in): the first "ranking" or "claim" call after that does it. Each player's places and points of that day
@@ -760,10 +793,10 @@ const RANK_LOADS_PER_CALL = 400;   // contest boards read per call (the first ti
 const RANK_TOP = 200;              // rows sent per list (plus my own row)
 const RANK_HIST_SHARDS = 32;
 const RANK_HIST_KEEP = 3650;       // days of history per player
-const RANK_GAMES = ["rc", "race", "run"];
-// "relay": the Monday Relay (2026-11-29, the user), its own lists; it is not part of "overall" (the three contest games)
+const RANK_GAMES = ["rc", "race", "run", "guess"];
+// "relay": the Monday Relay (2026-11-29, the user), its own lists; it is not part of "overall" (the contest games)
 const RANK_LISTS = ["overall", "rc", "race", "run", "rc-forest", "rc-sprint", "race-forest", "race-sprint", "run-forest", "run-sprint",
-  "relay", "relay-forest", "relay-sprint"];
+  "guess", "guess-forest", "guess-sprint", "relay", "relay-forest", "relay-sprint"];
 
 function gameOf(id) { return id.substring(id.indexOf("_") + 1).split("-")[0]; }
 // Wins by list (2026-11-26): x.k[list] = [weekly, daily] for "rc", "rc-forest", "rc-sprint", "race", ... "run-sprint"
@@ -788,7 +821,7 @@ function lastRankDay(now) {
 // Each finisher's ranking points in one contest, or null when the contest does not count
 function contestPoints(id, list) {
   if (list.length < RANK_MIN_FINISHERS) return null;
-  const rc = gameOf(id) === "rc";
+  const rc = byScore(gameOf(id));
   const best = rc ? list[0].score : list[0].seconds;
   if (!(best > 0)) return null;
   return list.map(r => {
@@ -820,6 +853,8 @@ function computeLists(contests, names, prev) {
     }
   }
   const value = a => a.wp / Math.max(a.w, RANK_FULL);
+  const played = RANK_GAMES.map(g => contests.some(c => c.g === g));
+  const games = Math.max(1, played.filter(x => x).length);
   const lists = {};
   for (const key of RANK_LISTS) {
     const rows = [];
@@ -828,7 +863,7 @@ function computeLists(contests, names, prev) {
       if (key === "overall") {
         const parts = RANK_GAMES.map(g => p[g] ? round1(value(p[g])) : 0);
         const c = RANK_GAMES.reduce((sum, g) => sum + (p[g] ? p[g].c : 0), 0);
-        rows.push({ p: pid, n: names[pid] ? names[pid].n : "Runner", pts: round1((parts[0] + parts[1] + parts[2]) / 3), c, parts });
+        rows.push({ p: pid, n: names[pid] ? names[pid].n : "Runner", pts: round1(parts.reduce((sum, x) => sum + x, 0) / games), c, parts });
       } else if (p[key]) {
         const a = p[key];
         rows.push({ p: pid, n: names[pid] ? names[pid].n : "Runner", pts: round1(value(a)), avg: round1(a.wp / a.w), c: a.c });
@@ -991,7 +1026,7 @@ async function ranking(api, context, me, now, logger) {
   const myWins = wins[me] || {};
   return {
     day: stored.day, updatedAt: stored.updatedAt, me, lists, mine, counts,
-    myWins: { ww: myWins.w || 0, wd: myWins.d || 0, rc: myWins.rc || 0, race: myWins.race || 0, run: myWins.run || 0, wk: winsOf(myWins) },
+    myWins: { ww: myWins.w || 0, wd: myWins.d || 0, rc: myWins.rc || 0, race: myWins.race || 0, run: myWins.run || 0, guess: myWins.guess || 0, wk: winsOf(myWins) },
     rules: { days: RANK_DAYS, weekly: RANK_WEIGHT.w, daily: RANK_WEIGHT.d, full: RANK_FULL, minFinishers: RANK_MIN_FINISHERS }
   };
 }
@@ -1003,7 +1038,7 @@ async function rankHistory(api, context, payload) {
   const list = item.value && item.value.players && item.value.players[pid] ? item.value.players[pid] : [];
   const winsItem = await loadRankItem(api, context, "contests_rank", "wins");
   const x = winsItem.value && winsItem.value.players && winsItem.value.players[pid] ? winsItem.value.players[pid] : {};
-  return { player: pid, days: list, wins: { ww: x.w || 0, wd: x.d || 0, rc: x.rc || 0, race: x.race || 0, run: x.run || 0, wk: winsOf(x) } };
+  return { player: pid, days: list, wins: { ww: x.w || 0, wd: x.d || 0, rc: x.rc || 0, race: x.race || 0, run: x.run || 0, guess: x.guess || 0, wk: winsOf(x) } };
 }
 
 // ---- The Monday Relay (2026-11-29, the user: "lägg till detta i world ranking som ett event") ----
@@ -1056,6 +1091,119 @@ async function relayStatus(api, context, payload) {
     lastAt = Math.max(lastAt, e.at || 0);
   }
   return { id, finished, lastAt, startsAt: relayStartOf(id) };
+}
+
+// ---- "Where did you start?" (2026-12-29, the user) ----
+//
+// The places of a guess contest, and the leaderboards of the game's own mode played alone: everybody's best result on
+// each level, with all five guesses (where, how far off, on which maps).
+//   Private custom data "guess_best"      key "<level>": { players: { <playerId>: { n: name, s: score, at, t: maps, l: seconds } } }
+//   Private custom data "guess_best_r"    key "<level>_<playerId>": the five rounds of that result
+
+const GUESS_ROUNDS = 5;
+const GUESS_MAX = 5000;                 // points a round
+const GUESS_LEVELS = ["easy", "normal", "hard", "extreme"];
+const GUESS_KEEP = 3000;                // players kept on each level
+const GUESS_TOP = 200;                  // rows sent (plus my own)
+
+async function guessSpot(api, context, me, payload, now) {
+  const id = checkId(payload.id);
+  if (!isGuess(kindOf(id))) throw new Error("Bad contest id");
+  if (now > endOf(id) + LATE_MINUTES * 60000) throw new Error("Too late to hand in");
+  const round = Math.round(Number(payload.round));
+  if (!(round >= 1 && round <= GUESS_ROUNDS)) throw new Error("Bad round");
+  const mine = { e: Math.round(Number(payload.e)), n: Math.round(Number(payload.n)), yaw: Math.round((Number(payload.yaw) || 0) * 10) / 10 };
+  if (!isFinite(mine.e) || !isFinite(mine.n)) throw new Error("Bad place");
+  const { board, result } = await updateBoard(api, context, id, b => {
+    const e = b.entries[me];
+    if (!e || e.state !== "started") return { unchanged: true, error: "Start the contest first" };
+    if (!b.spots) b.spots = {};
+    if (b.spots[round]) return { unchanged: true };
+    b.spots[round] = mine;
+  });
+  if (result && result.error) throw new Error(result.error);
+  return { spot: board.spots[round] };
+}
+
+function guessLevel(payload) {
+  const level = String(payload.level || "");
+  if (GUESS_LEVELS.indexOf(level) < 0) throw new Error("Bad level");
+  return level;
+}
+
+async function loadGuessBest(api, context, level) {
+  const item = await loadRankItem(api, context, "guess_best", level);
+  return { best: item.value && item.value.players ? item.value : { players: {} }, writeLock: item.writeLock };
+}
+
+// Best first; the same points share the place, the earlier one first
+function guessRows(best, me) {
+  const rows = Object.keys(best.players).map(p => {
+    const x = best.players[p];
+    return { playerId: p, name: x.n, score: x.s, at: x.at, terrain: x.t || "", limit: x.l || 0, me: p === me };
+  });
+  rows.sort((a, b) => b.score - a.score || a.at - b.at);
+  for (let i = 0; i < rows.length; i++) rows[i].place = i > 0 && rows[i - 1].score === rows[i].score ? rows[i - 1].place : i + 1;
+  return rows;
+}
+
+async function guessSubmit(api, context, me, payload, now) {
+  const level = guessLevel(payload);
+  const name = String(payload.name || "Runner").replace(/[<>\n\r\t]/g, "").trim().substring(0, MAX_NAME) || "Runner";
+  const text = String(payload.rounds || "");
+  if (text.length < 2 || text.length > 6000) throw new Error("Bad result");
+  const rounds = JSON.parse(text).rounds;
+  if (!Array.isArray(rounds) || rounds.length !== GUESS_ROUNDS) throw new Error("Bad result");
+  let score = 0;
+  for (const r of rounds) {
+    const pts = Math.round(Number(r.pts));
+    if (!(pts >= 0 && pts <= GUESS_MAX)) throw new Error("Bad result");
+    score += pts;
+  }
+  const mine = { n: name, s: score, at: now, t: String(payload.terrain || "").substring(0, 20), l: Math.max(0, Math.min(3600, Math.round(Number(payload.limit) || 0))) };
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const { best, writeLock } = await loadGuessBest(api, context, level);
+    const old = best.players[me];
+    if (old && old.s >= score) return guessAnswer(best, me, false);
+    // The rounds first: a row on the list always has them
+    if (attempt === 0) await api.setPrivateCustomItem(context.projectId, "guess_best_r", { key: level + "_" + me, value: text });
+    best.players[me] = mine;
+    const rows = guessRows(best, me);
+    for (const r of rows.slice(GUESS_KEEP)) delete best.players[r.playerId];
+    try {
+      const body = { key: level, value: best };
+      if (writeLock) body.writeLock = writeLock;
+      await api.setPrivateCustomItem(context.projectId, "guess_best", body);
+      return guessAnswer(best, me, true);
+    } catch (err) {
+      const status = err && err.response ? err.response.status : 0;
+      if (status !== 409 && status !== 412) throw err;
+      await new Promise(r => setTimeout(r, 80 + Math.random() * 200));
+    }
+  }
+  throw new Error("The contest is busy, try again");
+}
+
+function guessAnswer(best, me, record) {
+  const rows = guessRows(best, me);
+  const row = rows.find(r => r.me);
+  return { record, place: row ? row.place : 0, of: rows.length, best: row ? row.score : 0 };
+}
+
+async function guessBoard(api, context, me, payload) {
+  const rows = guessRows((await loadGuessBest(api, context, guessLevel(payload))).best, me);
+  const top = rows.slice(0, GUESS_TOP);
+  const mine = rows.find(r => r.me);
+  if (mine && top.indexOf(mine) < 0) top.push(mine);
+  return { rows: top, of: rows.length };
+}
+
+async function guessResult(api, context, payload) {
+  const level = guessLevel(payload);
+  const pid = String(payload.player || "");
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(pid)) throw new Error("Bad player");
+  const item = await getItem(api, context.projectId, "guess_best_r", level + "_" + pid);
+  return { rounds: !item ? "" : typeof item.value === "string" ? item.value : JSON.stringify(item.value) };
 }
 
 // ---- Players online (2026-12-16, the user: "5 people online" on the New competition card) ----
