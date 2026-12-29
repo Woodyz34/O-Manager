@@ -95,6 +95,10 @@ public class LobbySettingsUI : MonoBehaviour
         MoveHeaderUp();
         LobbyCrowd.Add(mapText != null && mapText.canvas != null ? mapText.canvas.rootCanvas.transform : null);
         // Hover texts explain what is shown now (the pool and modes that are picked), not every possible choice
+        // and a click opens the window where it is chosen (2026-12-29, Anders)
+        if (modeText != null) HeaderButton.Add(modeText.transform.parent, ClickPool);
+        if (imposterText != null) HeaderButton.Add(imposterText.transform.parent, OpenGameModes);
+        if (mapText != null) HeaderButton.Add(mapText.transform.parent, ClickCourse);
         if (modeText != null) HoverTip.Add(modeText.transform.parent, () => poolTip);
         if (imposterText != null) HoverTip.Add(imposterText.transform.parent, () => modeTip);
         if (mapText != null) HoverTip.Add(mapText.transform.parent, UIHints.Course + " The host decides.");
@@ -133,6 +137,29 @@ public class LobbySettingsUI : MonoBehaviour
         Transform captionObject = value.transform.parent.Find("Caption");
         TextMeshProUGUI text = captionObject != null ? captionObject.GetComponent<TextMeshProUGUI>() : null;
         if (text != null) text.text = caption;
+    }
+
+    // The bar at the top: the runner pool. Only the host can change it, and not in a game without runners
+    void ClickPool()
+    {
+        if ((Modes & ExtraModes.NoRunners) != 0) UIToast.Show(UIHints.NoRunnerToChoose);
+        else if (MondayRelay.Active) UIToast.Show("The runner pool is set in the Monday Relay.");
+        else if (!CompetitionFlow.LocalIsHost()) UIToast.Show("Only the host can change the runner pool.");
+        else FindFirstObjectByType<GameModeSelect>(FindObjectsInactive.Include)?.OpenPanel();
+    }
+
+    // The course; in "Where did you start?" the maps, for there is no course
+    void ClickCourse()
+    {
+        bool guess = (Modes & ExtraMode.Guess) != 0;
+        if (MondayRelay.Active) UIToast.Show("The course is set in the Monday Relay.");
+        else if (!CompetitionFlow.LocalIsHost()) UIToast.Show(guess ? "Only the host can choose the maps." : "Only the host can choose the course.");
+        else if (!guess) FindFirstObjectByType<MapSelectUI>(FindObjectsInactive.Include)?.OpenPanel();
+        else GuessMapPicker.OpenAlone(false, modes, now =>
+        {
+            modes = now;
+            nextRefresh = 0f;
+        });
     }
 
     // The host picks the game modes. Several can be on at once; none means a normal race.

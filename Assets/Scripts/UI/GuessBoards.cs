@@ -269,7 +269,7 @@ public class GuessLeaderboard : MonoBehaviour
         string when = DateTimeOffset.FromUnixTimeMilliseconds(r.at).LocalDateTime.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
         string time = r.limit > 0 ? Mathf.RoundToInt(r.limit / 60f) + " min a round" : "No time limit";
         GuessResultsView.Put(line, (string.IsNullOrEmpty(r.terrain) ? "" : r.terrain + "  ·  ") + time + "  ·  " + when, 18, CourseUI.InkMuted, 96f, 40f, 560f, 24f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
-        GuessResultsView.Put(line, RouteChoiceGame.Points(r.score), 30, CourseUI.Ink, -196f, 15f, 170f, 40f, TextAlignmentOptions.MidlineRight);
+        GuessResultsView.Put(line, RouteChoiceGame.Points(r.score) + " p", 30, CourseUI.Ink, -196f, 15f, 170f, 40f, TextAlignmentOptions.MidlineRight);
         GuessResultsView.Put(line, "See the guesses  >", 19, CourseUI.Forest, -18f, 15f, 170f, 40f, TextAlignmentOptions.MidlineRight);
     }
 
@@ -454,7 +454,7 @@ public class GuessResultsView : MonoBehaviour
                 GuessRecord.Round r = players[0].record.rounds[i];
                 Image row = Row(i == round, () => Pick(at));
                 Put(row, "Round " + (i + 1), 26, CourseUI.Ink, 20f, 12f, 220f, 34f, TextAlignmentOptions.MidlineLeft);
-                Put(row, RouteChoiceGame.Points(r.pts), 26, PointsInk(r.pts), -18f, 12f, 160f, 34f, TextAlignmentOptions.MidlineRight);
+                Put(row, RouteChoiceGame.Points(r.pts) + " p", 26, PointsInk(r.pts), -18f, 12f, 160f, 34f, TextAlignmentOptions.MidlineRight);
                 Put(row, MapName(r.map), 20, CourseUI.InkMuted, 20f, 47f, 340f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal).overflowMode = TextOverflowModes.Ellipsis;
                 Put(row, r.p != null ? Metres(r.m) + " off" : "No guess", 20, CourseUI.InkMuted, -18f, 47f, 160f, 28f, TextAlignmentOptions.MidlineRight, FontStyles.Normal);
             }
@@ -480,7 +480,7 @@ public class GuessResultsView : MonoBehaviour
             TextMeshProUGUI name = Put(row, p.me ? "You" : p.name, 26, CourseUI.Ink, 50f, 12f, 310f, 34f, TextAlignmentOptions.MidlineLeft);
             name.richText = false;
             name.overflowMode = TextOverflowModes.Ellipsis;
-            Put(row, RouteChoiceGame.Points(r.pts), 26, PointsInk(r.pts), -18f, 12f, 160f, 34f, TextAlignmentOptions.MidlineRight);
+            Put(row, RouteChoiceGame.Points(r.pts) + " p", 26, PointsInk(r.pts), -18f, 12f, 160f, 34f, TextAlignmentOptions.MidlineRight);
             Put(row, p.place > 0 ? CompetitionFlow.Ordinal(p.place) + " in the contest" : "", 20, CourseUI.InkMuted, 50f, 47f, 300f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
             Put(row, r.p != null ? Metres(r.m) + " off" : "No guess", 20, CourseUI.InkMuted, -18f, 47f, 160f, 28f, TextAlignmentOptions.MidlineRight, FontStyles.Normal);
         }

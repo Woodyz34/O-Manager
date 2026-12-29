@@ -44,6 +44,26 @@ public class GuessMapPicker : MonoBehaviour
         return p;
     }
 
+    // On its own, from the bar at the top of the lobby or the single player page: "Where did you start?" has no course to choose, only
+    // maps. set gets the game modes with the chosen maps in them
+    public static void OpenAlone(bool alone, ExtraMode modes, Action<ExtraMode> set)
+    {
+        GameObject go = new GameObject("Choose maps", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        Canvas canvas = go.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 200;
+        ScreenSettings.Fit(go.GetComponent<CanvasScaler>());
+        GuessPlaceGame.Setup setup = GuessPlaceGame.Setup.From(modes);
+        Open(go.transform, alone, alone || setup.fiveRounds ? GuessPlaceGame.Rounds : 0, GuessPlaceGame.Picked, maps =>
+        {
+            GuessPlaceGame.Picked = maps;
+            setup.terrain = GuessPlaceGame.Terrain.Chosen;
+            ExtraMode now = setup.Into(modes);
+            PlayerPrefs.SetInt(ModesPopup.GuessKey, (int)(now & ExtraModes.GuessBits));
+            set(now);
+        }, () => Destroy(go));
+    }
+
     void Build(RectTransform root, bool alone, List<string> now)
     {
         Image dim = CourseUI.Panel("Dim", root, new Color(0f, 0f, 0f, 0.45f), false);

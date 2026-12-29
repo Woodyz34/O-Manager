@@ -249,8 +249,8 @@ public partial class RunSession
         if (player != null && guessPlaying && !guessShown)
         {
             player.inputOff = menuOpen;
-            player.controlsOn = GuessMoves && stage == GuessPlaceGame.Stage.Play;
-            player.eyesHeld = !GuessLooks;
+            player.controlsOn = GuessMoves && stage == GuessPlaceGame.Stage.Play && !GuessCounting;
+            player.eyesHeld = !GuessLooks || GuessCounting;
             player.Tick(Time.deltaTime);
         }
     }
@@ -305,8 +305,8 @@ public partial class RunSession
             if (Overtaken(round)) return;
         }
         guessBuilding = true;
-        loadingCard = UIProgressCard.Show((map.IsSprint ? "Building the town of " : "Building the forest of ") + map.displayName + "...");
-        loadingCard.Set("Reading the map", 0.02f);
+        loadingCard = guessLoad;
+        loadingCard.Set(map.displayName + "  ·  Reading the map", 0.02f);
         try
         {
             if (newMap)
@@ -333,7 +333,7 @@ public partial class RunSession
             // The others wait for the host's place (and look for one themselves, should they become the host)
             while (lead.spotRound < round)
             {
-                loadingCard.Set("Finding a place to start", 0.09f);
+                loadingCard?.Set(LoadingText("Finding a place to start"), 0.09f);
                 await Task.Yield();
                 if (Overtaken(round)) return;
                 if (CompetitionFlow.LocalIsHost() && lead.spotRound < round) FindSpot(round);
@@ -353,7 +353,7 @@ public partial class RunSession
             while (waited < 30f)
             {
                 float share = world.Ready(spot.e, spot.n, Mathf.Min(world.ViewDistance, 120f), true);
-                loadingCard.Set("Building the world", 0.1f + 0.9f * share);
+                loadingCard?.Set(LoadingText(mapDef.IsSprint ? "Building the town" : "Building the forest"), 0.1f + 0.9f * share);
                 if (share >= 1f && waited > 0.3f) break;
                 await Task.Yield();
                 if (Overtaken(round)) return;
@@ -388,7 +388,6 @@ public partial class RunSession
         finally
         {
             guessBuilding = false;
-            if (loadingCard != null) loadingCard.Close();
             loadingCard = null;
         }
     }
@@ -475,11 +474,37 @@ public partial class RunSession
         float limit = GuessPlaceGame.Setup.Seconds[guessSetup.time];
         guessLeft = limit > 0f ? limit : float.MaxValue;
         guessBeep = 6f;
+        guessCount = 3.7f;
+        guessCounted = 99;
         ShowGuessPlay();
+    }
+
+    // 3, 2, 1, GO! before every round (2026-12-29, Anders): one sees the place but stands still, and the clock has not started
+    float guessCount;
+    int guessCounted;
+    bool GuessCounting => guessPlaying && guessCount > 0f;
+
+    void CountTick(float dt)
+    {
+        // (a computer that stood still for a moment as the page went away does not skip the numbers)
+        guessCount -= Mathf.Min(dt, 0.1f);
+        int second = Mathf.CeilToInt(guessCount);
+        if (second > 3 || second == guessCounted) return;
+        guessCounted = second;
+        if (sounds != null) sounds.StartBeep(second <= 0);
+        guessBig.text = second > 0 ? second.ToString() : "GO!";
+        guessBigUntil = second > 0 ? float.MaxValue : Time.unscaledTime + 1f;
+        if (second <= 0) GuessSayStart();
     }
 
     void PlayTick(float dt)
     {
+        if (GuessCounting)
+        {
+            CountTick(dt);
+            GuessPlayUI();
+            return;
+        }
         guessLeft = Mathf.Max(0f, guessLeft == float.MaxValue ? float.MaxValue : guessLeft - dt);
         // Someone has guessed: 15 seconds for the others
         if (!guessHurried)
@@ -523,7 +548,7 @@ public partial class RunSession
     // Back to the start. Far off the world there may have to be built again: a moment behind a sheet
     async void GuessBack()
     {
-        if (player == null || world == null || !guessPlaying || guessGoingBack) return;
+        if (player == null || world == null || !guessPlaying || guessGoingBack || GuessCounting) return;
         CoursePoint spot = lead.Spot;
         int round = guessRound;
         bool far = Apart(spot, new CoursePoint(player.e, player.n)) > 40.0;
@@ -534,21 +559,23 @@ public partial class RunSession
             if (guessMapOpen) OpenGuessMap(false);
             player.Place(spot.e, spot.n, lead.yaw);
             if (!far) return;
-            guessSheet.SetActive(true);
+            guessLoad.Say("Back to the start", LoadingText("Going back"));
             float waited = 0f;
             while (waited < 8f)
             {
                 await Task.Yield();
                 if (Overtaken(round) || world == null || guessShown) return;
                 waited += Time.unscaledDeltaTime;
-                if (waited > 0.15f && world.Ready(spot.e, spot.n, 70f) >= 1f) break;
+                float share = world.Ready(spot.e, spot.n, 70f);
+                guessLoad.Set(LoadingText("Going back"), share);
+                if (waited > 0.15f && share >= 1f) break;
             }
             if (player != null) player.Place(spot.e, spot.n, lead.yaw);
         }
         finally
         {
             guessGoingBack = false;
-            if (this != null && guessSheet != null) guessSheet.SetActive(false);
+            if (this != null && guessRound == round && guessPlaying) guessLoad.Hide();
         }
     }
 
@@ -723,6 +750,14 @@ public partial class RunSession
     bool guessPaid;
     int guessPaidTime, guessPaidPlace, guessPlace, guessPlaceOf;
     bool guessRecord;
+
+    // What a player gets for this game: as much for the time as I (all have played as long), and 50 kr for everyone behind
+    int GuessMoneyOf(GuessRow row, List<GuessRow> rows)
+    {
+        int beaten = 0;
+        foreach (GuessRow r in rows) if (GuessBehind(r, row)) beaten++;
+        return guessPaidTime + CompetitionRewards.ForBeaten(beaten, rows.Count, true);
+    }
 
     // For the time played, and for everyone one came before (as in the other games)
     void GuessPay()

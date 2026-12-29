@@ -262,7 +262,7 @@ public class ModesPopup : MonoBehaviour
         if (text != null) CourseUI.Stretch((RectTransform)text, 86, 200, 8, 8);
     }
 
-    static string GuessKey => LocalPrefs.Key("Guess.Options");
+    public static string GuessKey => LocalPrefs.Key("Guess.Options");
 
     void OpenGuessOptions()
     {

@@ -134,9 +134,25 @@ public class SinglePlayerMenu : MonoBehaviour
         poolValue = HeaderColumn(setup.transform, "RUNNER POOL", 300);
         modeValue = HeaderColumn(setup.transform, "GAME MODE", 300);
         courseValue = HeaderColumn(setup.transform, "COURSE", 460);
+        // Each of them opens its own window (2026-12-29, Anders)
+        HeaderButton.Add(poolValue.transform.parent, () =>
+        {
+            if ((modes & ExtraModes.NoRunners) != 0) UIToast.Show(UIHints.NoRunnerToChoose);
+            else OpenPools();
+        });
+        HeaderButton.Add(modeValue.transform.parent, OpenModes);
+        HeaderButton.Add(courseValue.transform.parent, () =>
+        {
+            if ((modes & ExtraMode.Guess) == 0) OpenCourses();
+            else GuessMapPicker.OpenAlone(true, modes, now =>
+            {
+                modes = now & ExtraModes.Solo;
+                nextRefresh = 0f;
+            });
+        });
         HoverTip.Add(poolValue.transform.parent, () => GameModes.ExplainPool(pool, (modes & ExtraModes.NoRunners) != 0));
         HoverTip.Add(modeValue.transform.parent, () => ExtraModes.Explain(modes));
-        HoverTip.Add(courseValue.transform.parent, UIHints.Course);
+        HoverTip.Add(courseValue.transform.parent, UIHints.Course + UIHints.ClickToChange);
         HoverTip.Add(leave, "Back to the main menu.");
         HoverTip.Add(moneyPill, UIHints.Money);
 
