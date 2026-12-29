@@ -192,7 +192,7 @@ public static class ExtraModes
         }
         if ((modes & ExtraMode.Guess) != 0)
         {
-            lines.Add(GuessPlaceGame.Setup.From(modes).Text());
+            lines.Add(GuessPlaceGame.Setup.From(modes).Text(!GuessPlaceGame.Several));
             return string.Join("\n", lines);
         }
         lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) : "Run by day.");

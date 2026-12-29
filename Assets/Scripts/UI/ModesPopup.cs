@@ -232,11 +232,29 @@ public class ModesPopup : MonoBehaviour
 
     bool GuessAlone => (offered & ExtraMode.RunMass) == 0;    // the single player page
 
+    // Five rounds is all there is until somebody else is in the lobby. guessNoLives: as the window was last built
+    bool NoLives => GuessAlone || !GuessPlaceGame.Several;
+    bool guessNoLives;
+    float nextCount;
+
+    void Update()
+    {
+        // Somebody came or left while the choices are up
+        if (Time.unscaledTime < nextCount) return;
+        nextCount = Time.unscaledTime + 0.5f;
+        if (runWindow == null || runWindow.name != GuessWindow || guessNoLives == NoLives) return;
+        int at = runWindow.transform.GetSiblingIndex();     // (the maps may lie on top)
+        OpenGuessOptions();
+        runWindow.transform.SetSiblingIndex(at);
+    }
+
+    const string GuessWindow = "Where did you start options";
+
     // Its tile, with a window for its choices as "Run it yourself" has
     void AddGuessTile()
     {
         bool on = (modes & ExtraMode.Guess) != 0;
-        string description = on ? GuessPlaceGame.Setup.From(modes).Text(GuessAlone) : ExtraModes.Short(ExtraMode.Guess);
+        string description = on ? GuessPlaceGame.Setup.From(modes).Text(NoLives) : ExtraModes.Short(ExtraMode.Guess);
         Image tile = AddTile(ExtraModes.Title(ExtraMode.Guess), description, on, () =>
         {
             if (readOnly)
@@ -267,7 +285,8 @@ public class ModesPopup : MonoBehaviour
     void OpenGuessOptions()
     {
         if (runWindow != null) Destroy(runWindow);
-        runWindow = new GameObject("Where did you start options", typeof(RectTransform));
+        runWindow = new GameObject(GuessWindow, typeof(RectTransform));
+        guessNoLives = NoLives;
         RectTransform root = (RectTransform)runWindow.transform;
         root.SetParent(transform, false);
         CourseUI.Stretch(root);
@@ -279,7 +298,7 @@ public class ModesPopup : MonoBehaviour
 
         GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
         bool oneMap = s.terrain == GuessPlaceGame.Terrain.Chosen;
-        int rows = 3 + (GuessAlone ? 0 : 1) + (oneMap ? 0 : 1);
+        int rows = 3 + (NoLives ? 0 : 1) + (oneMap ? 0 : 1);
         Image card = CourseUI.CardPanel("Card", root);
         CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 60 + 50 + rows * (114 + 12) + 58 + 12 + (GuessAlone ? 34 + 12 : 0)));
         card.gameObject.AddComponent<ClickCatcher>();
@@ -312,7 +331,7 @@ public class ModesPopup : MonoBehaviour
             s.level = (GuessPlaceGame.Level)i;
             Set(s);
         });
-        if (!GuessAlone)
+        if (!NoLives)
             AddChoices(card.transform, "Game", new[] { "Best of 5 rounds", "Lives: last one standing" }, s.fiveRounds ? 0 : 1,
                 s.fiveRounds ? "The most points after 5 rounds wins." : "6 000 lives each. Everyone but the closest loses more and more.", i =>
                 {
@@ -321,7 +340,7 @@ public class ModesPopup : MonoBehaviour
                 });
         int[] order = { 1, 0, 2, 3 };    // the shortest first
         AddChoices(card.transform, "Time for each round", System.Array.ConvertAll(order, GuessPlaceGame.Setup.TimeName), System.Array.IndexOf(order, s.time),
-            GuessAlone ? "How long you have to guess." : "When someone has guessed, the others have 15 seconds.", i =>
+            NoLives ? "How long you have to guess." : "When someone has guessed, the others have 15 seconds.", i =>
             {
                 s.time = order[i];
                 Set(s);
@@ -355,7 +374,7 @@ public class ModesPopup : MonoBehaviour
     // The maps to search among and pick (the button Chosen maps, also when it is chosen already)
     void OpenGuessMaps()
     {
-        bool counted = GuessAlone || GuessPlaceGame.Setup.From(modes).fiveRounds;
+        bool counted = NoLives || GuessPlaceGame.Setup.From(modes).fiveRounds;
         GuessMapPicker.Open(transform, GuessAlone, counted ? GuessPlaceGame.Rounds : 0, GuessPlaceGame.Picked, maps =>
         {
             GuessPlaceGame.Picked = maps;
@@ -375,7 +394,7 @@ public class ModesPopup : MonoBehaviour
         string names = maps[0].displayName;
         for (int i = 1; i < maps.Count && i < 3; i++) names += ", " + maps[i].displayName;
         return names + (maps.Count > 3 ? " and " + (maps.Count - 3) + " more" : "") + "."
-            + ((GuessAlone || GuessPlaceGame.Setup.From(modes).fiveRounds) && maps.Count > GuessPlaceGame.Rounds ? " " + GuessPlaceGame.Rounds + " of them are played." : "") + " Click again to change.";
+            + ((NoLives || GuessPlaceGame.Setup.From(modes).fiveRounds) && maps.Count > GuessPlaceGame.Rounds ? " " + GuessPlaceGame.Rounds + " of them are played." : "") + " Click again to change.";
     }
 
     // A heading, a row of buttons (the chosen one green; again: one that can be clicked also when it is chosen) and a line about the choice

@@ -58,6 +58,18 @@ public static class GuessPlaceGame
             + (alone || fiveRounds ? Rounds + " rounds" : "Lives") + "  ·  " + TimeName(time);
     }
 
+    // At least two players in the lobby. Alone nobody can be the last one standing: then it is always five rounds, and
+    // "Lives" is not offered (2026-12-29, Anders)
+    public static bool Several
+    {
+        get
+        {
+            int n = 0;
+            foreach (NetworkPlayer p in NetworkPlayer.All()) if (p != null && p.Object != null && p.Object.IsValid) n++;
+            return n > 1;
+        }
+    }
+
     public static Setup Now => Setup.From(ExtraModes.Active);
 
     // ---- The points ----
