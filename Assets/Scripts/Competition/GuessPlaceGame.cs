@@ -62,15 +62,17 @@ public static class GuessPlaceGame
 
     // ---- The points ----
 
-    // 5 000 within a few metres of the start, then fewer the further off, by the size of the map: on a map 1.2 km from
-    // corner to corner 100 m off gives about 2 300, on one of 4 km about 4 000
+    // 5 000 close to the start, then fewer the further off, by the size of the map. (2026-12-29, Anders: 12 m off must be
+    // full points, the points fell far too fast, and far away there is to be a little more left.) On a big map like Illern
+    // (6 km counted): 36 m is full, 300 m about 4 000, 860 m about 2 500, 3 km about 420. On a map 1.2 km from corner to
+    // corner: 25 m is full (15 m on a sprint map), 100 m about 3 700, 500 m about 690
     public static int Points(double metres, MapDefinition map)
     {
         double w = map.maxx - (double)map.minx, h = map.maxy - (double)map.miny;
         double size = Math.Min(6000.0, Math.Sqrt(w * w + h * h));
-        double near = map.IsSprint ? 5.0 : 10.0;
+        double near = map.IsSprint ? 15.0 : Math.Min(40.0, Math.Max(25.0, size * 0.006));
         if (metres <= near) return MaxPoints;
-        return (int)Math.Round(MaxPoints * Math.Exp(-(metres - near) / Math.Max(40.0, size * 0.1)));
+        return (int)Math.Round(MaxPoints * Math.Exp(-(metres - near) / Math.Max(80.0, size * 0.2)));
     }
 
     // Easy: the ring the start lies in. The same on every computer: made from the start itself

@@ -5,7 +5,7 @@ using UnityEngine;
 // The match being struck is Anders' own recording (match_strike_1, the one of the two he chose; the room's noise taken away, the flare lifted).
 public partial class RunSounds
 {
-    AudioClip[] lampBreak, lampClink, lampDoor, lampStrike, lampPuff, lampBox, lampGlass;
+    AudioClip[] lampBreak, lampClink, lampDoor, lampStrike, lampPuff, lampGlass;
     AudioSource lampSource, lampHigh;
 
     void MakeLamp()
@@ -19,7 +19,6 @@ public partial class RunSounds
         lampDoor = Made("lamp door", 3, i => LampSounds.Door(i));
         lampStrike = Load("match_strike", 1);
         lampPuff = Made("puff", 3, i => LampSounds.Puff(i));
-        lampBox = Made("matchbox", 2, i => LampSounds.Box(i));
         lampGlass = Load("ice_crack", 5);
     }
 
@@ -40,7 +39,6 @@ public partial class RunSounds
     public void GlassClink(float level) { MakeLamp(); Lamp(lampClink, level); }
     public void LampDoor(float level) { MakeLamp(); Lamp(lampDoor, level); }
     public void MatchStrike() { MakeLamp(); Lamp(lampStrike, 1f); }
-    public void MatchBox() { MakeLamp(); Lamp(lampBox, 0.6f); }
     public void Puff() { MakeLamp(); Lamp(lampPuff, 0.8f); }
 }
 
@@ -151,20 +149,4 @@ public static class LampSounds
         return Level(d, 0.7f);
     }
 
-    // The matches rattling as the box is pushed open
-    public static float[] Box(int k)
-    {
-        var r = new System.Random(1010 + k);
-        var d = new float[(int)(0.36f * Rate)];
-        float a = 0f, b = 0f;
-        for (int i = 0; i < 0.16f * Rate; i++)
-        {
-            float t = i / (0.16f * Rate), x = N(r);
-            a += (x - a) * 0.3f;
-            b += (a - b) * 0.08f;
-            d[i] = (a - b) * Mathf.Sin(Mathf.PI * t) * 0.35f;
-        }
-        for (int j = 0; j < 11; j++) Ring(d, r, 0.03f + 0.26f * (float)r.NextDouble(), 1300f + 1500f * (float)r.NextDouble(), 0.004f, 0.25f + 0.25f * (float)r.NextDouble(), Iron);
-        return Level(d, 0.55f);
-    }
 }

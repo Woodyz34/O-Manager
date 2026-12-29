@@ -516,7 +516,11 @@ Shader "O-Manager/TvAtlasLit"
                 float3 face = cross(dpx, dpy);
                 face *= (dot(face, IN.tvRel) > 0.0 ? -1.0 : 1.0) / max(length(face), 1e-12);
                 float over = smoothstep(0.05, 0.4, face.y), below = smoothstep(0.05, 0.3, -face.y);
-                float full = lerp(lerp(0.5 - sn.y * 0.3, 0.13, over), 0.74, below);
+                // (2026-12-29, Anders with photos of real snowy forests: far too little of it. Every branch now carries it, the
+                // hanging sprays in lumps with dark needles between them, and from below about half is seen white)
+                float full = lerp(lerp(0.36 - sn.y * 0.26, -0.02, over), 0.51, below);
+                // Under a winter sky needles are dark and dull, with rime on them, not summer green
+                if (needles) c = lerp(c, light * float3(0.66, 0.80, 0.70), 0.62 * _Snow) * (1.0 - 0.18 * _Snow);
                 // on some trees the snow has blown onto the trunk as well, on the others hardly any (2026-12-26, Anders)
                 float blown = smoothstep(0.42, 0.62, TvNoise(float3(IN.worldPos.x * 0.29, 7.0, IN.worldPos.z * 0.29)));
                 float cover = needles ? smoothstep(full - soft * 0.5, full + soft * 1.6, TvNoise(IN.worldPos * 2.3 + 5.0) * 0.5 + TvNoise(IN.worldPos * 9.0) * 0.22 + (light - 0.13) * 1.3) * 0.95
@@ -529,7 +533,8 @@ Shader "O-Manager/TvAtlasLit"
                             : smoothstep(0.35, 0.8, sn.y) * patch;
                 if (tile > 14.5 && tile < 15.5) cover = max(cover, 0.35);   // dead twigs: frosted
                 cover = max(cover, smoothstep(0.35, 0.6, shelf * (0.4 + patch) * (1.9 * TvNoise(IN.worldPos * 3.1))));
-                if (twigs) cover = 0.05 + 0.2 * cover;
+                // the bare trees' twigs: white with rime and snow, darker here and there (his photos of birches and oaks)
+                if (twigs) cover = 0.42 + 0.45 * smoothstep(0.25, 0.7, TvNoise(IN.worldPos * 1.7 + 9.0) * 0.6 + TvNoise(IN.worldPos * 7.0) * 0.4);
                 float3 snowC = float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 3.1));
                 // the needles under it make it uneven, and it is greyer low in the lump
                 if (needles) snowC *= saturate(0.72 + light * 1.1) * (0.82 + 0.18 * saturate(sn.y * 1.5));

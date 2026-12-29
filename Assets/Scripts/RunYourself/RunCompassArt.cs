@@ -65,28 +65,7 @@ public static class RunCompassArt
         }
         Dot(px, w, h, new Vector2(5f, 5f), 0.8f, frost);
         Dot(px, w, h, new Vector2(2.5f, -3f), 0.8f, frost);
-        // The black elastic strap through the slots, over the thumb, ribbed, with a clear buckle at its end
-        Color strap = new Color(0.1f, 0.1f, 0.11f, 0.97f), rib = new Color(0.26f, 0.27f, 0.29f, 0.9f);
-        Vector2 sa = new Vector2(-10f, 15f), sb = new Vector2(9.5f, -13f);   // across the thumb
-        Vector2 se = (sb - sa).normalized, sn = new Vector2(-se.y, se.x);
-        float slen = Vector2.Distance(sa, sb), shalf = 5.2f;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                Vector2 mm = new Vector2((x + 0.5f) / Ppm - OriginX, (y + 0.5f) / Ppm - OriginY);
-                float t = Vector2.Dot(mm - sa, se), q = Vector2.Dot(mm - sa, sn);
-                float cover = Mathf.Clamp01(Mathf.Min(t, slen - t) * Ppm + 0.5f) * Mathf.Clamp01((shalf - Mathf.Abs(q)) * Ppm + 0.5f);
-                if (cover <= 0f) continue;
-                Over(px, w, x, y, strap, cover);
-                float ribbed = Mathf.Abs(Mathf.Sin(q * 2.4f + t * 0.3f));
-                Over(px, w, x, y, rib, cover * Mathf.Clamp01(1.2f - ribbed * 2f) * 0.5f);
-            }
-        Color buckle = new Color(0.8f, 0.85f, 0.88f, 0.95f);
-        Vector2 b0 = sa - se * 0.4f;
-        Line(px, w, h, b0 + sn * (shalf + 0.9f), b0 - sn * (shalf + 0.9f), 0.45f, buckle);
-        Line(px, w, h, b0 + se * 2.6f + sn * (shalf + 0.9f), b0 + se * 2.6f - sn * (shalf + 0.9f), 0.45f, buckle);
-        Line(px, w, h, b0 + sn * (shalf + 0.9f), b0 + se * 2.6f + sn * (shalf + 0.9f), 0.45f, buckle);
-        Line(px, w, h, b0 - sn * (shalf + 0.9f), b0 + se * 2.6f - sn * (shalf + 0.9f), 0.45f, buckle);
+        // (the elastic strap round the thumb is a real one: TvMapHand)
         return plate = Make("Thumb compass plate", w, h, px);
     }
 
