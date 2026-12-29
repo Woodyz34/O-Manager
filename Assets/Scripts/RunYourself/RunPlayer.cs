@@ -332,6 +332,8 @@ public class RunPlayer : MonoBehaviour
                 nn = o.y + oz / d * r;
             }
             if (MapBlocked(ne, nn) || TunnelBlocks(e, n, ne, nn)) break;
+            // Pushed aside by a wall or another runner: never over a line nobody may cross
+            if (terrain.Crosses(e, n, ne, nn, out _, out bool over, out _) && over) break;
             // On whichever level there is nearest the runner's feet: on a bridge its deck, under it the ground
             LevelAt(ne, nn, world.GroundY(e, n, overTunnel), out overTunnel);
             double de = ne - e, dn = nn - n;

@@ -750,6 +750,12 @@ public class RunTerrain
         float x = (float)(e - layer.minE), z = (float)(n - layer.minN);
         List<int> near = BucketAt(x, z);
         if (near == null) return false;
+        // The course's own barriers first: they stop a runner on stairs, on a bridge and in a tunnel too
+        foreach (int index in near)
+        {
+            Piece p = pieces[index];
+            if (p.kind == CourseLineKind && Hits(x, z, p, reach) && !OnCourseBridge(near, x, z)) return true;
+        }
         foreach (int index in near)
         {
             Piece p = pieces[index];
@@ -761,6 +767,16 @@ public class RunTerrain
             if (Impassable(p.kind) && !p.ice && Hits(x, z, p, reach) && (reaches == null || reaches(LineHeight(p.kind))))
                 return true;
         }
+        return false;
+    }
+
+    // The course setter's barriers close stairs, bridges and tunnels as they do in 2D. Before 2026-12-29 everything beside
+    // the middle of such a way was open, the barriers drawn right across it too: one ran straight through the tape (Anders:
+    // "kolla om man på riktigt kan det"). Only the course's own bridges lead over them, as in 2D (ForbiddenAreas.OpenBridges).
+    bool OnCourseBridge(List<int> near, float x, float z)
+    {
+        foreach (int index in near)
+            if (pieces[index].kind == CourseBridgeKind && Dist(x, z, pieces[index]) < pieces[index].way) return true;
         return false;
     }
 
@@ -831,11 +847,13 @@ public class RunTerrain
         List<int> near = BucketAt((ax + bx) / 2f, (az + bz) / 2f);
         if (near == null) return false;
         bool any = false;
-        // A deck's walls first: the deck's own tunnel lines run along them, and on a way nothing else is in the way
+        // A deck's walls and the course's barriers first: the deck's own tunnel lines run along its walls, and on a way
+        // nothing else is in the way
         foreach (int index in near)
         {
             Piece p = pieces[index];
-            if (p.kind != DeckWallKind || !Intersect(ax, az, bx, bz, p.ax, p.az, p.bx, p.bz)) continue;
+            if (p.kind == CourseLineKind && OnCourseBridge(near, (ax + bx) / 2f, (az + bz) / 2f)) continue;
+            if ((p.kind != DeckWallKind && p.kind != CourseLineKind) || !Intersect(ax, az, bx, bz, p.ax, p.az, p.bx, p.bz)) continue;
             blocked = true;
             return true;
         }

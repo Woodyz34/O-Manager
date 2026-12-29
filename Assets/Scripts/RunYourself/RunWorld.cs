@@ -222,6 +222,7 @@ public class RunWorld : MonoBehaviour
     {
         public double e0, n0, e1, n1;       // a stripe from e0, n0 to e1, n1; a post: e0, n0 only
         public bool post, red;
+        public bool course;                 // the course's own (closed on both levels); the map's out of bounds only on top
     }
 
     // The bridges the course setter drew (TvCourseBridges)
@@ -229,8 +230,11 @@ public class RunWorld : MonoBehaviour
 
     readonly Dictionary<long, List<TapeBit>> tapeBits = new Dictionary<long, List<TapeBit>>();
 
+    bool courseTape;
+
     void AddTapeBit(TapeBit bit)
     {
+        bit.course = courseTape;
         double e = bit.post ? bit.e0 : (bit.e0 + bit.e1) / 2.0, n = bit.post ? bit.n0 : (bit.n0 + bit.n1) / 2.0;
         // No tape across a bridge of the course: the way over it is open
         if (courseBridges != null)
@@ -273,7 +277,9 @@ public class RunWorld : MonoBehaviour
                 if (area == null || !area.IsValid || area.bridge) continue;
                 var pts = new List<(double e, double n)>(area.corners.Count);
                 foreach (CoursePoint q in area.corners) pts.Add((q.e, q.n));
+                courseTape = true;
                 TapeLine(pts, !area.line);
+                courseTape = false;
             }
         }
 
@@ -313,7 +319,19 @@ public class RunWorld : MonoBehaviour
         Vector3 at = ToScene(p.ce, p.cn, 0f);
         // The built ground, on the upper level; kept inside this piece (its neighbour may not be built yet)
         double lo = 0.05, hi = PieceSize - 0.05, e0p = p.ce - PieceSize / 2.0, n0p = p.cn - PieceSize / 2.0;
-        float Y(double e, double n) => GroundY(Math.Max(e0p + lo, Math.Min(e0p + hi, e)), Math.Max(n0p + lo, Math.Min(n0p + hi, n)), true);
+        bool upper = true;
+        float Y(double e, double n) => GroundY(Math.Max(e0p + lo, Math.Min(e0p + hi, e)), Math.Max(n0p + lo, Math.Min(n0p + hi, n)), upper);
+        // The course's tape also down in a tunnel or under a bridge: a barrier closes both levels, as in 2D (RunTerrain.Blocked)
+        bool Below(double e, double n)
+        {
+            if (!Tunnel(e, n).inside) return false;
+            upper = true;
+            float top = Y(e, n);
+            upper = false;
+            bool below = top - Y(e, n) > 1.8f;
+            upper = true;
+            return below;
+        }
         Vector3 Local(double e, double n, float y) => ToScene(e, n, y) - at;
 
         void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color32 colour)
@@ -331,8 +349,15 @@ public class RunWorld : MonoBehaviour
             }
         }
 
+        for (int level = 0; level < 2; level++)
         foreach (TapeBit bit in bits)
         {
+            upper = true;
+            if (level == 1)
+            {
+                if (!bit.course || !Below(bit.e0, bit.n0) || (!bit.post && !Below(bit.e1, bit.n1))) continue;
+                upper = false;
+            }
             if (bit.post)
             {
                 float y = Y(bit.e0, bit.n0);
