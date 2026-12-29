@@ -76,7 +76,7 @@ public static class ContestRun
         CourseGenerator.Settings planned = SettingsFor(c);
         string kind = CourseGenerator.KindName(planned.kind);
         if (course != null && course.controls != null)
-            return kind + " · " + course.LengthText() + " · " + course.controls.Count + " controls";
+            return kind + " · " + course.LengthText() + " · " + course.controls.Count + (course.controls.Count == 1 ? " control" : " controls");
         if (c.laid && c.controls > 0)
             return kind + " · " + CourseData.KmText(c.length) + " · " + c.controls + " controls";
         return kind + " · about " + planned.lengthKm.ToString("0.0", CultureInfo.InvariantCulture) + " km · about " + planned.controls + " controls";

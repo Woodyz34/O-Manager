@@ -6,10 +6,14 @@ using UnityEngine.UI;
 // The leaderboard during the race (2026-11-19, test night): it was too big on ordinary screens. Now it sits right at
 // the left edge, a little smaller, and a tab beside it hides it into the edge (and back) and makes it bigger or
 // smaller. The player's choice is remembered.
+// It reaches as far down the screen as it has rows for (2026-12-29, Anders: only the first 5 to 8 of 20 were seen), and its lower
+// edge can be dragged to make it shorter or longer.
 public class LeaderboardFrame : MonoBehaviour
 {
     const string ScaleKey = "Leaderboard.Scale";
     const string HiddenKey = "Leaderboard.Hidden";
+    const string LengthKey = "Leaderboard.Length";
+    const float FreeBelow = 134f, LeastBelow = 16f;     // left free under it (the chat's button) by itself, and when dragged
     const float DefaultScale = 0.8f, MinScale = 0.5f, MaxScale = 1.3f, Step = 0.1f;
 
     RectTransform panel;
@@ -19,10 +23,81 @@ public class LeaderboardFrame : MonoBehaviour
     Button toggle;
     GameObject showTab;   // only while hidden: the small tab at the screen edge that brings it back
 
-    public static void Attach(RectTransform panel)
+    float full, least;      // the height with every row, and the shortest it can be dragged to
+    float length;           // how long the player has dragged it, on the screen; 0: as far down as it goes by itself
+    float laidRoom = -1f, laidSplits;
+    GameObject grip;
+
+    public static LeaderboardFrame Attach(RectTransform panel)
     {
-        if (panel == null || panel.GetComponent<LeaderboardFrame>() != null) return;
-        panel.gameObject.AddComponent<LeaderboardFrame>().Setup(panel);
+        LeaderboardFrame frame = panel.GetComponent<LeaderboardFrame>();
+        if (frame != null) return frame;
+        frame = panel.gameObject.AddComponent<LeaderboardFrame>();
+        frame.Setup(panel);
+        return frame;
+    }
+
+    // The rows have become more or fewer
+    public void Fit(float all, float shortest)
+    {
+        full = all;
+        least = Mathf.Min(all, shortest);
+        LayLength();
+    }
+
+    // From its upper edge down to the lower edge of the screen
+    float Room => panel.parent is RectTransform page ? page.rect.height + panel.anchoredPosition.y : 1080f + panel.anchoredPosition.y;
+
+    void LayLength()
+    {
+        if (panel == null || full <= 0f) return;
+        laidRoom = Room;
+        laidSplits = TvViewer.SplitsTop;
+        bool ending = endButton != null && endButton.gameObject.activeSelf;    // (it hangs under the card)
+        float most = length > 0f ? Mathf.Min(length, laidRoom - LeastBelow) : laidRoom - Mathf.Max(FreeBelow, laidSplits + 14f) - (ending ? 60f : 0f);
+        panel.sizeDelta = new Vector2(panel.sizeDelta.x, Mathf.Clamp(most / scale, least, full));
+        if (grip != null) grip.SetActive(!hidden && full > least + 1f);
+    }
+
+    // The lower edge dragged down (or up, below 0)
+    void Drag(float down)
+    {
+        float now = Mathf.Clamp(panel.sizeDelta.y * scale + down, least * scale, laidRoom - LeastBelow);
+        // Every row is seen: as long as there is room for from now on too, when more players come
+        length = now >= full * scale - 1f ? laidRoom - LeastBelow : now;
+        LayLength();
+    }
+
+    class Grip : MonoBehaviour, IDragHandler, IBeginDragHandler, IEndDragHandler
+    {
+        public LeaderboardFrame frame;
+        public void OnBeginDrag(PointerEventData data) { }
+        public void OnDrag(PointerEventData data)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (data.button == PointerEventData.InputButton.Left) frame.Drag(-data.delta.y / Mathf.Max(0.01f, canvas != null ? canvas.rootCanvas.scaleFactor : 1f));
+        }
+        public void OnEndDrag(PointerEventData data) => frame.Save();
+    }
+
+    void MakeGrip()
+    {
+        // Broad enough to take hold of, over the card's lower edge; what is seen is a short bar
+        Image hold = CourseUI.Panel("Drag the edge", panel, new Color(1f, 1f, 1f, 0.001f), false);
+        RectTransform r = hold.rectTransform;
+        r.anchorMin = Vector2.zero;
+        r.anchorMax = new Vector2(1f, 0f);
+        r.pivot = new Vector2(0.5f, 0.5f);
+        r.sizeDelta = new Vector2(0f, 26f);
+        r.anchoredPosition = new Vector2(0f, 3f);
+        hold.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+        Image bar = CourseUI.Panel("Bar", hold.transform, new Color(0.12f, 0.24f, 0.17f, 0.45f));
+        bar.raycastTarget = false;
+        CourseUI.Place(bar.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 3f), new Vector2(84f, 6f));
+        bar.pixelsPerUnitMultiplier = 10f;
+        hold.gameObject.AddComponent<Grip>().frame = this;
+        HoverTip.Add(hold, "Drag the edge up or down: a shorter or a longer leaderboard.");
+        grip = hold.gameObject;
     }
 
     void Setup(RectTransform target)
@@ -37,6 +112,7 @@ public class LeaderboardFrame : MonoBehaviour
         panel.sizeDelta = new Vector2(width, panel.sizeDelta.y);
         scale = Mathf.Clamp(PlayerPrefs.GetFloat(ScaleKey, DefaultScale), MinScale, MaxScale);
         hidden = PlayerPrefs.GetInt(HiddenKey, 0) == 1;
+        length = Mathf.Max(0f, PlayerPrefs.GetFloat(LengthKey, 0f));
 
         // The buttons are drawn signs (2026-11-24): white minus and plus, and a green arrow in and out of the edge;
         // the tab that brings it back has the arrow too.
@@ -74,6 +150,7 @@ public class LeaderboardFrame : MonoBehaviour
         endButton.gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
         HoverTip.Add(endButton, "Ends the race for everyone and shows the results. Those still out get DNF and half the money for the time.");
         endButton.gameObject.SetActive(false);
+        MakeGrip();
         Apply();
     }
 
@@ -86,7 +163,9 @@ public class LeaderboardFrame : MonoBehaviour
         if (endButton == null || Time.unscaledTime < nextEndCheck) return;
         nextEndCheck = Time.unscaledTime + 0.3f;
         bool show = ShowEnd();
-        if (endButton.gameObject.activeSelf != show) endButton.gameObject.SetActive(show);
+        bool changed = endButton.gameObject.activeSelf != show;
+        if (changed) endButton.gameObject.SetActive(show);
+        if (changed || Mathf.Abs(Room - laidRoom) > 0.5f || laidSplits != TvViewer.SplitsTop) LayLength();      // (or another size of the window)
         if (show) CourseUI.SetButtonText(endButton, Time.unscaledTime < endConfirmUntil ? "Sure? Click again" : "End competition for all");
     }
 
@@ -137,6 +216,7 @@ public class LeaderboardFrame : MonoBehaviour
     void Save()
     {
         PlayerPrefs.SetFloat(ScaleKey, scale);
+        PlayerPrefs.SetFloat(LengthKey, length);
         PlayerPrefs.SetInt(HiddenKey, hidden ? 1 : 0);
         PlayerPrefs.Save();
     }
@@ -147,6 +227,7 @@ public class LeaderboardFrame : MonoBehaviour
         panel.localScale = new Vector3(scale, scale, 1f);
         panel.anchoredPosition = new Vector2(hidden ? -width * scale : 0f, panel.anchoredPosition.y);
         if (showTab != null) showTab.SetActive(hidden);
+        LayLength();
     }
 }
 

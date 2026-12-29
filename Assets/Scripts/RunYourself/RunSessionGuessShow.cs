@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // How the result of a round is shown (2026-12-29, Anders): first the place where one stood, close up. Then the map zooms out in
-// steps, tick, tick, tick, while the dashed lines grow out from the start; every guess they reach drops its pin, the nearest
+// one long, even movement (2026-12-29, Anders: in steps it looked jerky), tick, tick, tick, while the dashed lines grow out from the start; every guess they reach drops its pin, the nearest
 // first. With the whole picture there the points are counted up, and with lives the life ticks down in the bars, the
 // multipliers go up (x1 to x2) and those with nothing left are out, with a sound and a sign of their own.
 // A click goes straight to the end of it. The host's Next round waits as long as it takes, so that nobody misses it.
@@ -101,8 +101,21 @@ public partial class RunSession
             JackpotShow.Play(guessResultPage.transform, mine.points, "Right on the spot: only " + Metres(mine.metres) + " from the start");
     }
 
-    // Every step is soft: most of it at once, then it stands until the next tick
-    static float Step(float t) => Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.7f));
+    // The whole zoom, 0 to 1: soft off and soft in, the same speed all the way between
+    static float Glide(float t)
+    {
+        const float Soft = 0.3f;        // of the time, at each end
+        t = Mathf.Clamp01(t);
+        float Rise(float x)             // how far while the speed goes from 0 to 1 as a smooth step
+        {
+            x /= Soft;
+            return Soft * (x * x * x - 0.5f * x * x * x * x);
+        }
+        float far = 1f - Soft;          // the whole way at that speed
+        if (t < Soft) return Rise(t) / far;
+        if (t > 1f - Soft) return 1f - Rise(1f - t) / far;
+        return (0.5f * Soft + t - Soft) / far;
+    }
 
     // Up a little too far and back
     static float Pop(float t) => t <= 0f ? 0f : t >= 0.4f ? 1f : 1f + 0.35f * Mathf.Sin(t / 0.4f * Mathf.PI) - (1f - Mathf.Clamp01(t / 0.12f));
@@ -115,7 +128,7 @@ public partial class RunSession
         // ---- The map ----
         float at = (time - ShowStart) / TickTime;
         int tick = Mathf.FloorToInt(at);
-        float k = at <= 0f ? 0f : tick >= show.ticks ? 1f : (tick + Step(at - tick)) / show.ticks;
+        float k = Glide(at / show.ticks);
         if (tick >= 0 && tick < show.ticks && tick != show.ticked && !quiet) show.sounds.Tick(tick / (float)show.ticks);
         if (show.ticked < 0 && time > 0.12f && show.flag.pin.rectTransform.localScale.x <= 0f && !quiet) show.sounds.Flag();
         show.ticked = Mathf.Max(show.ticked, tick);

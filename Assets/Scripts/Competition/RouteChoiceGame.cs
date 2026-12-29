@@ -205,7 +205,6 @@ public static class RouteChoiceGame
 public class RouteChoiceView : MonoBehaviour
 {
     enum Step { Loading, Asking, Answered, Done }
-    enum Page { Legs, Money }
 
     PathfindingManager manager;
     Camera cam;
@@ -226,7 +225,6 @@ public class RouteChoiceView : MonoBehaviour
     // Enter goes on to the next leg or back to the table right now, so it does not open the chat
     public static bool UsesEnter => enterFrame <= Time.frameCount && Time.frameCount - enterFrame <= 1;
     int[] picks;       // per leg: the route picked, -1 time ran out, -2 no question
-    Page page;
     bool paid;
     int lastPlace;     // the place among the others the last time the standings were looked at (0 = unknown)
     int lastPlayers;
@@ -482,15 +480,14 @@ public class RouteChoiceView : MonoBehaviour
                     // Backspace back to the table (other keys do nothing, so a stray key does not throw you out)
                     if (KeyBinds.Down(KeyBinds.Act.PreviousLeg) || Input.GetKeyDown(KeyCode.UpArrow)) StepLeg(-1);
                     else if (KeyBinds.Down(KeyBinds.Act.NextLeg) || Input.GetKeyDown(KeyCode.DownArrow)) StepLeg(1);
-                    else if (!keysOpen && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Backspace))) ShowOverlay(Page.Legs);
+                    else if (!keysOpen && (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Backspace))) ShowResults();
                     break;
                 }
                 if (Time.unscaledTime > nextRefresh)
                 {
                     nextRefresh = Time.unscaledTime + 0.5f;
-                    RefreshOverlayButtons();   // the host may have left, and this player be the host now
-                    if (page == Page.Money && !paid) FillMoney();
-                    else if (page == Page.Legs && overlay != null && overlay.activeSelf) FillTable();
+                    RefreshBackButton();   // the host may have left, and this player be the host now
+                    if (!paid) FillResults();
                     else ReadStandings();
                 }
                 break;
@@ -665,20 +662,10 @@ public class RouteChoiceView : MonoBehaviour
     }
 
     // ---- The end ----
-    // No big map: a table over the whole screen with everyone's points on every leg. Click a leg to see it on the
-    // map again, turned as when it was asked, with your pick, the other routes and who took which.
+    // The common results page (2026-12-29, Anders) with everyone's points on every leg, and from there the legs on the map again,
+    // turned as when they were asked, with your pick, the other routes and who took which.
 
-    GameObject overlay;
-    TextMeshProUGUI overlayHeading;
-    TextMeshProUGUI overlayInfo;
-    RectTransform overlayBody;
-    ScrollRect overlayScroll;
-    Button overlayLobby;
-    TextMeshProUGUI panelHeading;
-    TextMeshProUGUI panelInfo;
-    RectTransform panelBody;
-    string tableShown;       // what the table showed last, so it is only built again when something changed
-    int legShown = -1;       // the leg looked at on the map, or -1 while the table is up
+    int legShown = -1;       // the leg looked at on the map, or -1 while the results are up
 
     void Finish()
     {
@@ -696,12 +683,13 @@ public class RouteChoiceView : MonoBehaviour
         }
         SendContestResult();
         ClearDrawn();
-        panelHeading = heading;
-        panelInfo = info;
-        panelBody = body;
-        BuildOverlay();
-        // The common results page first (2026-12-29, Anders); a contest has its own
-        ShowOverlay(ContestRun.Active != null ? Page.Legs : Page.Money);
+        MapDefinition map = CourseLoader.LoadedMap;
+        bool contest = ContestRun.Active != null;
+        resultsPage = ResultsPage.Create(null, "Results", "Route choice game" + (map != null ? "  ·  " + map.displayName : "") + "  ·  "
+            + (question == 0 ? "This course has no legs with a clear route choice. Try another course or a longer one." : (question == 1 ? "1 leg" : question + " legs"))
+            + (contest ? "  ·  " + ContestRun.SpanName(ContestRun.Active) : ""));
+        if (question > 0) resultsPage.Choice("The legs on the map", () => ShowLeg(Neighbour(0, 1)), "Every leg with its routes, and who picked which");
+        ShowResults();
     }
 
     // A weekly or daily contest (ContestRun): the points, and every question's routes with the one picked, so the
@@ -726,56 +714,13 @@ public class RouteChoiceView : MonoBehaviour
         GameAnalytics.RecordRace("route_choice_finished", "score", score, "legs", asked != null ? asked.Count : 0);
     }
 
-    void BuildOverlay()
-    {
-        GameObject canvas = GameObject.FindGameObjectWithTag("Canvas");
-        if (canvas == null) return;
-        // Covers the map completely
-        Image sheet = CourseUI.Panel("Route choice results", canvas.transform, CourseUI.CardSolid, false);
-        CourseUI.Stretch(sheet.rectTransform);
-        overlay = sheet.gameObject;
-
-        overlayHeading = CourseUI.Text("Heading", sheet.transform, "Results", 44, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Place(overlayHeading.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(70, -40), new Vector2(900, 60));
-        overlayInfo = CourseUI.Text("Info", sheet.transform, "", 24, CourseUI.InkMuted);
-        CourseUI.Place(overlayInfo.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(70, -104), new Vector2(1100, 70));
-
-        overlayBody = CourseUI.ScrollList("Rows", sheet.transform, out overlayScroll);
-        RectTransform list = (RectTransform)overlayScroll.transform;
-        list.anchorMin = Vector2.zero;
-        list.anchorMax = Vector2.one;
-        list.offsetMin = new Vector2(70, 120);
-        list.offsetMax = new Vector2(-90, -190);
-        CourseUI.Column(overlayBody.gameObject, 6, new RectOffset(0, 0, 0, 0)).childForceExpandHeight = false;
-        FastScroll.Add(overlayScroll);
-
-        // Bottom right: from the legs back to the results (a contest: back to the contests)
-        overlayLobby = CourseUI.Button("Lobby", sheet.transform, "Back to the results", CourseUI.ButtonKind.Primary, OnOverlayButton, 24);
-        CourseUI.Place((RectTransform)overlayLobby.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-70, 36), new Vector2(560, 64));
-        if (ContestRun.Active != null) return;
-        MapDefinition map = CourseLoader.LoadedMap;
-        resultsPage = ResultsPage.Create(null, "Results", "Route choices" + (map != null ? "  ·  " + map.displayName : "") + "  ·  " + (question == 1 ? "1 leg" : question + " legs"));
-        if (question > 0) resultsPage.Choice("The legs on the map", () => ShowOverlay(Page.Legs), "Everybody's choice on every leg");
-        resultsPage.CourseIn3D(CourseLoader.Loaded);
-        resultsPage.Hint(question == 0 ? "This course has no legs with a clear route choice. Try another course or a longer one." : "Click a leg to see it on the map");
-    }
-
     ResultsPage resultsPage;
     string moneyShown, footerShown;
 
-    void OnOverlayButton()
+    // The button at the bottom: the host may leave, and somebody else be the host
+    void RefreshBackButton()
     {
-        // A contest has no results page of its own: its leaderboard and prizes are on the contests page
-        if (ContestRun.Active == null) ShowOverlay(Page.Money);
-        else CompetitionFlow.HostReturnToLobby();
-    }
-
-    // The buttons at the bottom for the page shown
-    void RefreshOverlayButtons()
-    {
-        if (overlayLobby == null) return;
         bool host = CompetitionFlow.LocalIsHost();
-        CourseUI.SetButtonText(overlayLobby, ContestRun.Active != null ? CompetitionFlow.BackButtonText : "Back to the results");
         string footer = host ? CompetitionFlow.BackButtonText : "";
         if (resultsPage == null || footer == footerShown) return;
         footerShown = footer;
@@ -783,119 +728,16 @@ public class RouteChoiceView : MonoBehaviour
         else resultsPage.Back("", null, "The host takes everyone back to the lobby");
     }
 
-    void ShowOverlay(Page show)
+    void ShowResults()
     {
-        if (failed || overlay == null) return;
+        if (failed || resultsPage == null) return;
         if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
         legShown = -1;
         ClearDrawn();
         if (panel != null) panel.SetActive(false);
-        overlay.SetActive(show == Page.Legs);
-        if (resultsPage != null) resultsPage.Shown = show == Page.Money;
-        heading = overlayHeading;
-        info = overlayInfo;
-        body = overlayBody;
-        page = show;
-        tableShown = null;
-        RefreshOverlayButtons();
-        if (show == Page.Legs) FillTable();
-        else FillMoney();
-    }
-
-    // One row per leg with a question, one column per player (best first): the colour they picked and their points
-    void FillTable()
-    {
-        if (failed || overlayBody == null) return;
-        List<NetworkPlayer> players = ReadStandings();
-        System.Text.StringBuilder seen = new System.Text.StringBuilder();
-        foreach (NetworkPlayer p in players)
-        {
-            seen.Append(p.GetInstanceID()).Append(':').Append(p.choiceScore).Append(p.choiceDone ? 'd' : 'p');
-            for (int k = 1; k <= legs && k < p.choiceLegs.Length; k++) seen.Append(',').Append(p.choiceLegs[k]);
-            seen.Append(';');
-        }
-        string now = seen.ToString();
-        if (now == tableShown) return;
-        tableShown = now;
-
-        heading.text = "Legs";
-        int waiting = 0;
-        foreach (NetworkPlayer p in players) if (!p.choiceDone) waiting++;
-        info.text = (question == 0 ? "This course has no legs with a clear route choice. Try another course or a longer one."
-                : "You got <b>" + right + " of " + question + "</b> right: <b>" + RouteChoiceGame.Points(score) + " points</b>.")
-            + (waiting > 0 ? "  " + waiting + (waiting == 1 ? " player is" : " players are") + " still playing." : "")
-            + "\n<size=85%>Click a leg to see it on the map.</size>";
-
-        float scrollAt = overlayScroll != null ? overlayScroll.verticalNormalizedPosition : 1f;
-        ClearBody();
-        float legWidth = 170f;
-
-        // The players, best first, with their total
-        RectTransform top = CourseUI.Rect("Players", overlayBody);
-        CourseUI.Row(top.gameObject, 8, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = false;
-        CourseUI.Size(top, 74);
-        TextMeshProUGUI corner = CourseUI.Text("Leg", top, "", 22, CourseUI.InkMuted);
-        CourseUI.Size(corner, 74, legWidth);
-        for (int i = 0; i < players.Count; i++)
-        {
-            NetworkPlayer p = players[i];
-            bool me = p.Object.HasStateAuthority;
-            Image cell = CourseUI.Panel("Player", top, me ? new Color(0.91f, 0.45f, 0.16f, 0.18f) : new Color(1f, 1f, 1f, 0.6f));
-            CourseUI.Size(cell, 74, 0, 1);
-            Image swatch = CourseUI.Panel("Colour", cell.transform, RouteEntry.ColorOf(p, i));
-            CourseUI.Place(swatch.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12, 0), new Vector2(10, 50));
-            string status = p.choiceDone ? p.choiceRight + " of " + p.choiceQuestions + " right" : "playing, " + p.choiceAnswered + " answered";
-            TextMeshProUGUI name = CourseUI.Text("Name", cell.transform, PlaceOf(p, players) + ". <b>" + BearMode.Name(p) + "</b>" + (me ? " (you)" : "")
-                + "\n<size=80%><b>" + RouteChoiceGame.Points(p.choiceScore) + "</b> <color=#5B7563>· " + status + "</color></size>", 21, CourseUI.Ink);
-            CourseUI.Stretch(name.rectTransform, 30, 8, 4, 4);
-            name.alignment = TextAlignmentOptions.MidlineLeft;
-            name.enableWordWrapping = false;
-        }
-
-        // One row per leg
-        for (int k = 1; k <= legs; k++)
-        {
-            if (picks[k] == -2) continue;
-            int shown = k;
-            RouteChoiceLeg r = results[k];
-            Image rowImage = CourseUI.Panel("Leg " + k, overlayBody, new Color(1f, 1f, 1f, 0.55f));
-            CourseUI.Size(rowImage, 52);
-            Button row = rowImage.gameObject.AddComponent<Button>();
-            row.targetGraphic = rowImage;
-            ColorBlock colors = row.colors;
-            colors.highlightedColor = new Color(0.93f, 0.9f, 0.8f);
-            colors.pressedColor = new Color(0.85f, 0.82f, 0.7f);
-            row.colors = colors;
-            row.onClick.AddListener(() => ShowLeg(shown));
-            CourseUI.Row(rowImage.gameObject, 8, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = false;
-            TextMeshProUGUI label = CourseUI.Text("Leg", rowImage.transform, "  Leg " + k + "  <size=80%><color=#5B7563>></color></size>", 22, CourseUI.Ink, FontStyles.Bold);
-            label.alignment = TextAlignmentOptions.MidlineLeft;
-            label.raycastTarget = false;
-            CourseUI.Size(label, 52, legWidth);
-            foreach (NetworkPlayer p in players)
-            {
-                RectTransform cell = CourseUI.Rect("Cell", rowImage.transform);
-                CourseUI.Size(cell, 52, 0, 1);
-                RouteChoiceGame.ReadLeg(p, k, out int pick, out int points);
-                string text;
-                if (pick == -2) text = "<color=#5B7563>-</color>";
-                else if (pick < 0) text = "<color=#C0392B>time up</color>";
-                else if (pick >= r.choices.Count) text = "?";
-                else
-                {
-                    Image swatch = CourseUI.Panel("Picked", cell, RouteChoiceGame.Colours[r.choices[pick].colour]);
-                    swatch.raycastTarget = false;
-                    CourseUI.Place(swatch.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12, 0), new Vector2(34, 22));
-                    text = points > 0 ? "<b>+" + RouteChoiceGame.Points(points) + "</b>" : "<color=#C0392B>0</color>";
-                }
-                TextMeshProUGUI value = CourseUI.Text("Points", cell, text, 22, CourseUI.Ink);
-                CourseUI.Stretch(value.rectTransform, 58, 8, 0, 0);
-                value.alignment = TextAlignmentOptions.MidlineLeft;
-                value.raycastTarget = false;
-            }
-        }
-        Canvas.ForceUpdateCanvases();
-        if (overlayScroll != null) overlayScroll.verticalNormalizedPosition = scrollAt;
+        resultsPage.Shown = true;
+        RefreshBackButton();
+        FillResults();
     }
 
     // One leg on the map again: all its routes, fastest first, with who picked each one
@@ -904,13 +746,8 @@ public class RouteChoiceView : MonoBehaviour
         if (results == null || k < 1 || k > legs || results[k] == null || picks[k] == -2) return;
         if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
         legShown = k;
-        overlay.SetActive(false);
         if (resultsPage != null) resultsPage.Shown = false;
-        page = Page.Legs;
         if (panel != null) panel.SetActive(true);
-        heading = panelHeading;
-        info = panelInfo;
-        body = panelBody;
         leg = k;
         RouteChoiceLeg current = results[k];
         int fastest = current.Fastest;
@@ -948,7 +785,7 @@ public class RouteChoiceView : MonoBehaviour
         }
 
         nextButton.onClick.RemoveAllListeners();
-        nextButton.onClick.AddListener(() => ShowOverlay(Page.Legs));
+        nextButton.onClick.AddListener(ShowResults);
         CourseUI.SetButtonText(nextButton, "Back to the results");
         nextButton.interactable = true;
         nextButton.gameObject.SetActive(true);
@@ -1005,7 +842,7 @@ public class RouteChoiceView : MonoBehaviour
     }
 
     // The prize money is paid once everyone is done, so the places are final
-    void FillMoney()
+    void FillResults()
     {
         if (failed || resultsPage == null) return;
         List<NetworkPlayer> players = ReadStandings();
@@ -1031,12 +868,12 @@ public class RouteChoiceView : MonoBehaviour
         var heads = new List<ResultsPage.Column>();
         foreach (int k in asked)
         {
-            int leg = k;
-            heads.Add(new ResultsPage.Column { head = asked.Count > 7 ? k.ToString() : "Leg " + k, width = 120f, click = () => ShowLeg(leg) });
+            heads.Add(new ResultsPage.Column { head = asked.Count > 7 ? k.ToString() : "Leg " + k, width = 120f, centred = true });
         }
         heads.Add(new ResultsPage.Column { head = "Right", width = 110f, keeps = true });
         heads.Add(new ResultsPage.Column { head = "Points", width = 170f, keeps = true });
-        if (paid) heads.Add(new ResultsPage.Column { head = "Prize", width = 150f, keeps = true });
+        bool prizes = paid && ContestRun.Active == null;
+        if (prizes) heads.Add(new ResultsPage.Column { head = "Prize", width = 150f, keeps = true });
         var rows = new List<ResultsPage.Row>();
         for (int i = 0; i < players.Count; i++)
         {
@@ -1055,7 +892,7 @@ public class RouteChoiceView : MonoBehaviour
             }
             row.cells.Add(new ResultsPage.Cell { text = p.choiceRight + " of " + p.choiceQuestions });
             row.cells.Add(new ResultsPage.Cell { text = RouteChoiceGame.Points(p.choiceScore) + " p", big = true });
-            if (paid)
+            if (prizes)
             {
                 int beaten = 0;
                 foreach (NetworkPlayer other in players) if (other.choiceScore < p.choiceScore) beaten++;
@@ -1071,6 +908,12 @@ public class RouteChoiceView : MonoBehaviour
             return;
         }
         if (!pays) return;
+        if (ContestRun.Active != null)
+        {
+            // Its places and prizes are on the contests page
+            resultsPage.Mine(right + " of " + question + " right\n<size=70%>" + RouteChoiceGame.Points(score) + " points</size>", -1, null, false);
+            return;
+        }
         var lines = new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>("Time played", paidTookPart) };
         if (paidPlaceOf > 1) lines.Add(new KeyValuePair<string, int>(CompetitionFlow.Ordinal(paidPlace) + " place of " + paidPlaceOf, paidForPlace));
         resultsPage.Mine(paidPlaceOf <= 1 ? right + " of " + question + " right" : paidPlace == 1 ? "You won!" : "You came " + CompetitionFlow.Ordinal(paidPlace) + " of " + paidPlaceOf, paidTookPart + paidForPlace, lines, true);
@@ -1385,7 +1228,6 @@ public class RouteChoiceView : MonoBehaviour
         if (controller != null) controller.enabled = true;
         ClearDrawn();
         if (panel != null) Destroy(panel);
-        if (overlay != null) Destroy(overlay);
         if (resultsPage != null) resultsPage.Remove();
     }
 }

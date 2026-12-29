@@ -571,21 +571,17 @@ public partial class RunSession
         return picks;
     }
 
-    // The common results page: every round, everybody's points or life at the end, and the money each gets. A round's head shows it
-    // on the map
-    void FillGuessResults(List<GuessRow> players, System.Action<GuessRound> show)
+    // The common results page: every round, everybody's points or life at the end, and the money each gets
+    void FillGuessResults(List<GuessRow> players)
     {
         const int Most = 14;                    // the last ones, when a game with lives has gone on for long
         List<GuessRound> rounds = guessRounds.GetRange(Mathf.Max(0, guessRounds.Count - Most), Mathf.Min(Most, guessRounds.Count));
         bool money = guessPaid && ContestRun.Active == null, alone = players.Count <= 1;
         var heads = new List<ResultsPage.Column>();
         foreach (GuessRound round in rounds)
-        {
-            GuessRound shown = round;
-            heads.Add(new ResultsPage.Column { head = rounds.Count > 7 ? round.number.ToString() : "Round " + round.number, under = round.map.displayName, width = 150f, click = () => show(shown) });
-        }
-        heads.Add(new ResultsPage.Column { head = guessLives ? "Life left" : "Total", width = 180f, keeps = true });
-        if (money) heads.Add(new ResultsPage.Column { head = "Prize", width = 140f, keeps = true });
+            heads.Add(new ResultsPage.Column { head = rounds.Count > 7 ? round.number.ToString() : "Round " + round.number, under = round.map.displayName, width = 150f, centred = true });
+        heads.Add(new ResultsPage.Column { head = guessLives ? "Life left" : "Total", width = 165f, keeps = true });
+        if (money) heads.Add(new ResultsPage.Column { head = "Prize", width = 125f, keeps = true });
         var rows = new List<ResultsPage.Row>();
         foreach (GuessRow r in players)
         {
@@ -860,7 +856,7 @@ public partial class RunSession
         string kind = GuessPlaceGame.Title + "  ·  " + guessSetup.level + "  ·  " + (guessRounds.Count == 1 ? "1 round" : guessRounds.Count + " rounds") + (guessLives ? "  ·  with lives" : "");
         guessResults = ResultsPage.Create(guessCanvas.transform, "Results", contest ? kind + "  ·  " + ContestRun.SpanName(ContestRun.Active) : kind);
         void OnMap(GuessRound round) => ofRound[round].onClick.Invoke();
-        FillGuessResults(rows, OnMap);
+        FillGuessResults(rows);
         int most = GuessPlaceGame.MaxPoints * Mathf.Max(1, guessRounds.Count);
         string mineSays = rows.Count == 0 ? "The game is over" : alone ? Many(myTotal) + " of " + Many(most) + " points" + (guessRecord && !contest ? "\n<size=70%><color=#E8742A>Your best so far</color></size>" : "")
             : mine == null || watchOnly ? "You watched this game" : guessPlace == 1 && rows[0].me ? "You won!" : "You came " + CompetitionFlow.Ordinal(guessPlace) + " of " + guessPlaceOf;
@@ -870,8 +866,7 @@ public partial class RunSession
         guessResults.Mine(mineSays, money ? guessPaidTime + guessPaidPlace : -1, lines, true);
         if (guessRounds.Count > 0)
         {
-            guessResults.Hint("Click a round to see it on the map");
-            guessResults.Choice("The rounds on the map", () => OnMap(guessRounds[guessRounds.Count - 1]));
+            guessResults.Choice("The rounds on the map", () => OnMap(guessRounds[0]), "Where each round began, and everybody's guesses");
             guessResults.Choice("3D view", () =>
             {
                 var places = new List<KeyValuePair<string, System.Action>>();

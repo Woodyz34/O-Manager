@@ -5,9 +5,9 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The page everyone sees when the competition is over, in 2D, in 3D and after a relay (ResultsPage, the same look for every kind
-// of game since 2026-12-29): places and times, everybody's prize money, and the ways on to the replay, the split times and the
-// course in 3D. In imposter mode also the guessing and the reveal. The host has the button back to the lobby.
+// The page everyone sees when the competition is over, in 2D, in 3D, after a relay and in a contest (ResultsPage, the same look for every kind
+// of game since 2026-12-29): places and times, everybody's prize money, and the ways on to the replay, the route choices and
+// the split times, each on a page of its own. In imposter mode also the guessing and the reveal. The host has the button back to the lobby.
 public class EndScreenUI : MonoBehaviour
 {
     public static EndScreenUI Current;
@@ -57,7 +57,8 @@ public class EndScreenUI : MonoBehaviour
         MapDefinition map = CourseLoader.LoadedMap;
         string kind = race == null ? "Race" : race.IsRelay ? "Relay, " + race.LegCount + (race.LegCount == 1 ? " leg" : " legs") : RunSession.Active != null ? "Race in 3D" : "Race";
         if (map != null) kind += "  ·  " + map.displayName;
-        if (race != null && !race.IsRelay) kind += "  ·  " + race.Course.LengthText() + "  ·  " + race.Course.controls.Count + " controls";
+        if (race != null && !race.IsRelay) kind += "  ·  " + race.Course.LengthText() + "  ·  " + race.Course.controls.Count + (race.Course.controls.Count == 1 ? " control" : " controls");
+        if (ContestRun.Active != null) kind += "  ·  " + ContestRun.SpanName(ContestRun.Active);
         return kind;
     }
 
@@ -202,7 +203,7 @@ public class EndScreenUI : MonoBehaviour
             heads.Add(new ResultsPage.Column { head = "Mistakes (est.)", width = 180f });
         }
         heads.Add(new ResultsPage.Column { head = "Time", width = 170f, keeps = true });
-        if (rewardsGiven) heads.Add(new ResultsPage.Column { head = "Prize", width = 150f, keeps = true });
+        if (Prizes) heads.Add(new ResultsPage.Column { head = "Prize", width = 150f, keeps = true });
 
         var rows = new List<ResultsPage.Row>();
         int first = standings.Count > 0 && standings[0].finished ? standings[0].seconds : -1;
@@ -235,7 +236,7 @@ public class EndScreenUI : MonoBehaviour
                 big = true, text = s.finished ? CompetitionFlow.FormatTime(s.seconds) : s.disqualified ? "DSQ" : "DNF", color = s.finished ? CourseUI.Ink : CourseUI.Danger,
                 under = s.finished ? (s.seconds > first ? "+" + RelayStats.Time(s.seconds - first) : null) : s.disqualified ? "missed a control" : "did not finish"
             });
-            if (rewardsGiven)
+            if (Prizes)
             {
                 int money = 0;
                 foreach (KeyValuePair<string, int> line in MoneyOf(s)) money += line.Value;
@@ -266,23 +267,32 @@ public class EndScreenUI : MonoBehaviour
     {
         if (race == null) return;
         List<RelayTrack> tracks = race.Tracks;
+        // (of a relay it is the last leg that was kept)
+        string which = race.IsRelay && race.LegCount > 1 ? "  <size=78%>last leg</size>" : "";
+        void Back() { if (page != null) page.Shown = true; }
         if (tracks != null && tracks.Exists(t => t != null && t.positions.Count > 1))
-            page.Choice(race.IsRelay ? "Replay the last leg" : "Replay on the map", () =>
+        {
+            page.Choice("Replay" + which, () =>
             {
                 page.Shown = false;
-                RelayReplayView.Open(tracks, () => { if (page != null) page.Shown = true; }, race.IsRelay ? null : race);
-            });
+                RelayReplayView.Open(tracks, Back, race);
+            }, "Everybody running on the map, the whole course or one leg at a time");
+            page.Choice("Route choices" + which, () =>
+            {
+                page.Shown = false;
+                RouteCompareView.Open(race, tracks, 0, Back);
+            }, "Everybody's way on the map, the whole course or one leg at a time");
+        }
         List<RelayTeamResult> teams = null;
         try { teams = RelayStats.ForLeg(race, race.LegCount - 1); }
         catch (System.Exception e) { Debug.LogWarning("Results: no split times (" + e.Message + ")"); }
         if (teams != null && teams.Count > 0)
-            page.Choice("Split times", () =>
+            page.Choice("Split times" + which, () =>
             {
                 page.Shown = false;
                 if (stats == null) stats = RelayStatsUI.Create(race);
-                stats.Look(race.LegCount - 1, tracks, () => { if (page != null) page.Shown = true; });
-            }, "Every leg with its mistakes, and everyone's route choices");
-        page.CourseIn3D(race.RunCourse);
+                stats.Look(race.LegCount - 1, tracks, Back);
+            }, "Everybody's time to every control, and where they lost time");
     }
 
     Standing LocalStanding()
@@ -537,10 +547,19 @@ public class EndScreenUI : MonoBehaviour
 
     // ---- Money ----
 
+    // A weekly or daily contest pays its own prizes when it is over (ContestsPage)
+    bool Prizes => rewardsGiven && ContestRun.Active == null;
+
     void GiveRewards()
     {
         if (rewardsGiven) return;
         rewardsGiven = true;
+        if (ContestRun.Active != null)
+        {
+            Standing mine = LocalStanding();
+            page.Mine(mine == null ? "" : mine.disqualified ? "You were disqualified" : !mine.finished ? "You did not finish" : "You finished", -1, null, false);
+            return;
+        }
 
         Standing me = LocalStanding();
         if (me == null)

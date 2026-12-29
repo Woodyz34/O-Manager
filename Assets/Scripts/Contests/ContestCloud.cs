@@ -285,10 +285,23 @@ public static class ContestCloud
         => (await Call("guessSubmit", new { level, name, terrain, limit, rounds })).ToObject<GuessPlacing>();
 
     // Everyone's best on a level (the 200 best and me), and how many they are
-    public static async Task<(List<GuessBestRow> rows, int of)> GuessBoardAsync(string level)
+    // A page of the list, from this row (0 = the best). A script from before 2026-12-29 knows no pages: it sends the first 200 and
+    // one's own row whatever is asked for (paged false)
+    public class GuessPage
     {
-        JObject output = await Call("guessBoard", new { level });
-        return (output["rows"] != null ? output["rows"].ToObject<List<GuessBestRow>>() : new List<GuessBestRow>(), (int?)output["of"] ?? 0);
+        public List<GuessBestRow> rows = new List<GuessBestRow>();
+        public GuessBestRow mine;
+        public int of;
+        public bool paged;
+    }
+
+    public static async Task<GuessPage> GuessBoardAsync(string level, int from)
+    {
+        JObject output = await Call("guessBoard", new { level, from });
+        var page = new GuessPage { of = (int?)output["of"] ?? 0, paged = output["from"] != null };
+        if (output["rows"] is JArray rows) page.rows = rows.ToObject<List<GuessBestRow>>();
+        page.mine = output["mine"] is JObject mine ? mine.ToObject<GuessBestRow>() : page.rows.Find(r => r.me);
+        return page;
     }
 
     public static async Task<string> GuessResultAsync(string level, string player)
