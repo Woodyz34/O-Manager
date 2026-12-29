@@ -51,7 +51,8 @@
 //                                been there yet, else the one that is kept
 //   guessSubmit { level, name, score, terrain, limit, rounds }   my result in the game's own mode, alone: kept when it is my
 //                                best on that level; answers with my place
-//   guessBoard { level }         everyone's best on that level (easy, normal, hard, extreme)
+//   guessBoard { level, from }   everyone's best on that level (easy, normal, hard, extreme), a page from row "from" (0 = the best);
+//                                without "from" (games before 2026-12-29) the first 200 and my own
 //   guessResult { level, player }   all five guesses of that player's best
 //   start      { id, name, maps, course? }   use my one try: answers with the course to run. "course" lays it when
 //                                nobody has yet (else the first one stays); "maps" lists the maps this game has,
@@ -1104,7 +1105,7 @@ const GUESS_ROUNDS = 5;
 const GUESS_MAX = 5000;                 // points a round
 const GUESS_LEVELS = ["easy", "normal", "hard", "extreme"];
 const GUESS_KEEP = 3000;                // players kept on each level
-const GUESS_TOP = 200;                  // rows sent (plus my own)
+const GUESS_TOP = 200;                  // rows sent at a time
 const GUESS_LIMIT = 120;                // only games with 2 minutes a round are on the lists (2026-12-29, the user)
 
 async function guessSpot(api, context, me, payload, now) {
@@ -1137,7 +1138,8 @@ async function loadGuessBest(api, context, level) {
   return { best: item.value && item.value.players ? item.value : { players: {} }, writeLock: item.writeLock };
 }
 
-// Best first; the same points share the place, the earlier one first
+// Best first. With the same points the one who got there first is before the others, and a place of its own for each (2026-12-29,
+// the user: many will have 25 000 on Easy)
 function guessRows(best, me) {
   // (results from before that rule, with another time, are not shown)
   const rows = Object.keys(best.players).filter(p => best.players[p].l === GUESS_LIMIT).map(p => {
@@ -1145,7 +1147,7 @@ function guessRows(best, me) {
     return { playerId: p, name: x.n, score: x.s, at: x.at, terrain: x.t || "", limit: x.l || 0, me: p === me };
   });
   rows.sort((a, b) => b.score - a.score || a.at - b.at);
-  for (let i = 0; i < rows.length; i++) rows[i].place = i > 0 && rows[i - 1].score === rows[i].score ? rows[i - 1].place : i + 1;
+  for (let i = 0; i < rows.length; i++) rows[i].place = i + 1;
   return rows;
 }
 
@@ -1195,8 +1197,12 @@ function guessAnswer(best, me, record) {
 
 async function guessBoard(api, context, me, payload) {
   const rows = guessRows((await loadGuessBest(api, context, guessLevel(payload))).best, me);
-  const top = rows.slice(0, GUESS_TOP);
   const mine = rows.find(r => r.me);
+  if (payload.from !== undefined) {
+    const from = Math.max(0, Math.round(Number(payload.from) || 0));
+    return { rows: rows.slice(from, from + GUESS_TOP), of: rows.length, from, mine: mine || null };
+  }
+  const top = rows.slice(0, GUESS_TOP);
   if (mine && top.indexOf(mine) < 0) top.push(mine);
   return { rows: top, of: rows.length };
 }

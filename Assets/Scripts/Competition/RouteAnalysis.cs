@@ -411,7 +411,7 @@ public class RouteAnalysisWatcher : MonoBehaviour
 
 // Everyone's route on one leg, side by side on the map, with the time on it and the computer's fastest route.
 // Leg 0 is the whole course with everyone's total time.
-// Opened from the statistics screen after an individual competition (the routes are cut out of the replay recording,
+// Opened from the results page after a race (the routes are cut out of the replay recording,
 // with the split times), and in route analysis with the routes everyone drew (RouteAnalysis.SharedRoutes).
 public class RouteCompareView : MonoBehaviour
 {
@@ -427,7 +427,28 @@ public class RouteCompareView : MonoBehaviour
     Quaternion savedRotation;
     float savedSize;
 
+    // The points everybody ran between: the start, every control, the finish. In a relay with forks only those all teams have, and
+    // between them each took the branch of its own (no computer's route there)
+    List<Transform> stops;
+    int[] numbers;          // the controls' numbers, a fork counted as one
+    bool[] forked;          // the way to this stop had a fork
+
     readonly List<GameObject> drawn = new List<GameObject>();
+    // The lines on the map, to be shown clearly or faded without being made again
+    class DrawnLine
+    {
+        public int who;         // index of the player, -1 the computer
+        public int order;       // over its own edge
+        public MeshRenderer line;
+        public List<Vector3> points;    // null for an edge
+    }
+    readonly List<DrawnLine> lines = new List<DrawnLine>();
+    readonly Dictionary<int, Image> rows = new Dictionary<int, Image>();
+    int listHover = -2, mapHover = -2, lit = -3;    // the route under the mouse, in the list and on the map
+    RectTransform nameTag;
+    GameObject board;       // the leaderboard, hidden meanwhile
+    TextMeshProUGUI tagText;
+    MaterialPropertyBlock tint;
     GameObject panel;
     TextMeshProUGUI heading;
     RectTransform list;
@@ -448,17 +469,37 @@ public class RouteCompareView : MonoBehaviour
     static readonly HashSet<Canvas> hiddenRunnerCanvases = new HashSet<Canvas>();
 
     PathfindingManager Manager => FindObjectOfType<PathfindingManager>();
-    int Legs => Manager != null ? Manager.controlPoints.Count - 1 : 0;
+    int Legs => stops != null ? stops.Count - 1 : 0;
+
+    // The stops of the leg that was run (the last leg of a relay). race null: every point
+    public static List<Transform> StopsOf(IRaceStats race, out int[] numbers, out bool[] forked)
+    {
+        PathfindingManager manager = FindObjectOfType<PathfindingManager>();
+        var all = manager != null && manager.controlPoints != null ? manager.controlPoints : new List<Transform>();
+        LegRoute route = race?.RunRoute;
+        bool parts = route != null && route.commonOrdinal.Count == all.Count;
+        var stops = new List<Transform>();
+        for (int i = 0; i < all.Count; i++) if (!parts || route.commonOrdinal[i] >= 0) stops.Add(all[i]);
+        numbers = new int[stops.Count];
+        forked = new bool[stops.Count];
+        for (int k = 1; k < stops.Count; k++)
+        {
+            forked[k] = parts && k < route.segmentBranch.Count && route.segmentBranch[k] >= 0;
+            numbers[k] = numbers[k - 1] + (forked[k] ? 2 : 1);
+        }
+        return stops;
+    }
 
     // After a race: the recorded routes and the split times
     public static RouteCompareView Open(IRaceStats race, List<RelayTrack> tracks, int leg, System.Action onClose)
     {
         RouteCompareView view = new GameObject("Route choices").AddComponent<RouteCompareView>();
         view.onClose = onClose;
-        view.entries = FromTracks(race, tracks ?? new List<RelayTrack>(), view.Legs);
-        view.Build("Back to statistics");
+        view.stops = StopsOf(race, out view.numbers, out view.forked);
+        view.entries = FromTracks(race, tracks ?? new List<RelayTrack>(), view.stops);
+        view.Build("Back to the results");
         view.StartComputer();
-        view.Show(Mathf.Max(1, leg));
+        view.Show(leg);
         return view;
     }
 
@@ -467,6 +508,7 @@ public class RouteCompareView : MonoBehaviour
     {
         RouteCompareView view = new GameObject("Route choices").AddComponent<RouteCompareView>();
         view.shared = true;
+        view.stops = StopsOf(null, out view.numbers, out view.forked);
         view.source = RouteAnalysis.SharedRoutes;
         view.entries = view.source();
         view.Build(CompetitionFlow.LocalIsHost() ? CompetitionFlow.BackButtonText : "The host takes everyone back to the lobby");
@@ -489,15 +531,25 @@ public class RouteCompareView : MonoBehaviour
 
         GameObject canvas = GameObject.FindGameObjectWithTag("Canvas");
         if (canvas == null) return;
+        // The race's leaderboard would stick out behind the list
+        board = GameObject.Find("LeaderboardPanel");
+        if (board != null) board.SetActive(false);
         Image card = CourseUI.CardPanel("Route choices", canvas.transform);
         panel = card.gameObject;
-        CourseUI.Place(card.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(24, 0), new Vector2(560, 900));
+        CourseUI.Place(card.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(24, 0), new Vector2(560, 940));
         heading = CourseUI.Text("Heading", card.transform, "", 34, CourseUI.Ink, FontStyles.Bold);
         CourseUI.Place(heading.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28, -20), new Vector2(504, 90));
 
-        list = CourseUI.Rect("Routes", card.transform);
-        CourseUI.Place(list, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28, -120), new Vector2(504, 620));
+        // Everybody, however many there are
+        list = CourseUI.ScrollList("Routes", card.transform, out ScrollRect scroll);
+        CourseUI.Stretch((RectTransform)scroll.transform, 28, 36, 116, 246);
         CourseUI.Column(list.gameObject, 6, new RectOffset(0, 0, 0, 0)).childForceExpandHeight = false;
+        FastScroll.Add(scroll)?.OnLightCard();
+        TextMeshProUGUI note = CourseUI.Text("Note", card.transform, (shared
+            ? "Times are what the same standard runner would need on each drawn route, so only the route choice counts."
+            : "The runners have different speed and technique, so compare the lines more than the times.")
+            + " Point at a route to see whose it is, click a name to keep it. Hold " + RouteChoiceGame.KeyName(RouteChoiceGame.HideKey(0)) + " to hide the routes.", 17, CourseUI.InkMuted);
+        CourseUI.Place(note.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28, 160), new Vector2(504, 76));
 
         RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
         CourseUI.Place(buttons, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28, 22), new Vector2(504, 130));
@@ -510,6 +562,16 @@ public class RouteCompareView : MonoBehaviour
         back = CourseUI.Button("Back", buttons, backLabel, CourseUI.ButtonKind.Primary, Back, 22);
         CourseUI.Size(back, 56);
         if (shared && !CompetitionFlow.LocalIsHost()) back.interactable = false;
+
+        // Whose route the mouse is on
+        Image label = CourseUI.Panel("Route name", canvas.transform, new Color(0.08f, 0.12f, 0.1f, 0.9f));
+        label.raycastTarget = false;
+        nameTag = label.rectTransform;
+        CourseUI.Place(nameTag, new Vector2(0.5f, 0.5f), new Vector2(0f, 0f), Vector2.zero, new Vector2(200f, 42f));
+        tagText = CourseUI.Text("Text", nameTag, "", 21, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
+        tagText.enableWordWrapping = false;
+        CourseUI.Stretch(tagText.rectTransform);
+        label.gameObject.SetActive(false);
     }
 
     void Back()
@@ -524,13 +586,12 @@ public class RouteCompareView : MonoBehaviour
 
     // ---- The routes after a race, cut out of the replay recording ----
 
-    static List<RouteEntry> FromTracks(IRaceStats race, List<RelayTrack> tracks, int legs)
+    static List<RouteEntry> FromTracks(IRaceStats race, List<RelayTrack> tracks, List<Transform> points)
     {
-        List<RelayTeamResult> results = RelayStats.ForLeg(race, 0);
-        PathfindingManager manager = FindObjectOfType<PathfindingManager>();
+        List<RelayTeamResult> results = RelayStats.ForLeg(race, race.LegCount - 1);
         List<RouteEntry> entries = new List<RouteEntry>();
-        if (manager == null) return entries;
-        List<Transform> points = manager.controlPoints;
+        int legs = points.Count - 1;
+        if (legs <= 0) return entries;
         List<Color> used = new List<Color>();
         foreach (RelayTrack track in tracks)
         {
@@ -652,9 +713,10 @@ public class RouteCompareView : MonoBehaviour
         AgentMovement agent = NetworkPlayer.Local != null ? NetworkPlayer.Local.agentMovement : null;
         int legs = Legs;
         computer = new RouteChoice[legs + 1];
+        bool[] forked = this.forked;
         if (manager == null || manager.speedGrid2D == null || agent == null || legs <= 0) return;
         Vector2Int[] cells = new Vector2Int[legs + 1];
-        for (int k = 0; k <= legs; k++) cells[k] = manager.WorldToGridPositionCentered(manager.controlPoints[k].position);
+        for (int k = 0; k <= legs; k++) cells[k] = manager.WorldToGridPositionCentered(stops[k].position);
         // After a run in 3D: the time a 2D runner with 100 had taken, whatever runner one has (2026-12-29, Anders). The
         // player runs at that speed too (TerrainSpeedModel), so the times can be compared
         RouteChoiceGenerator generator = RouteAnalysis.Generator(manager, RunSession.Active != null ? agent.UnscaledBaseSpeed : agent.originalBaseSpeed);
@@ -686,8 +748,9 @@ public class RouteCompareView : MonoBehaviour
                 RouteChoice best = null;
                 try
                 {
+                    if (!forked[k])
                     best = generator.Fastest(cells[k - 1], cells[k]);
-                    foreach (List<Vector2> line in lines[k])
+                    if (!forked[k]) foreach (List<Vector2> line in lines[k])
                     {
                         if (stopWorking || run != computerRun) break;
                         RouteChoice near = generator.FastestNear(cells[k - 1], cells[k], line, radius);
@@ -746,11 +809,11 @@ public class RouteCompareView : MonoBehaviour
 
         // A leg is turned so that the control you leave is at the bottom of the screen and the one you go to at the
         // top, as you hold the map when you run; the whole course is shown north up
-        Vector3 origin = manager.controlPoints[first - 1].position;
+        Vector3 origin = stops[first - 1].position;
         Quaternion turn = Quaternion.identity;
         if (leg > 0)
         {
-            Vector2 along = manager.controlPoints[leg].position - origin;
+            Vector2 along = stops[leg].position - origin;
             if (along.sqrMagnitude > 0.000001f) turn = Quaternion.Euler(0f, 0f, Mathf.Atan2(along.y, along.x) * Mathf.Rad2Deg - 90f);
         }
         Quaternion back = Quaternion.Inverse(turn);
@@ -762,7 +825,7 @@ public class RouteCompareView : MonoBehaviour
             Vector3 local = back * new Vector3(p.x - origin.x, p.y - origin.y, 0f);
             bounds.Encapsulate(local);
         }
-        for (int i = first; i <= last; i++) Add(manager.controlPoints[i].position);
+        for (int i = first; i <= last; i++) Add(stops[i].position);
         foreach (RouteEntry entry in entries)
         {
             for (int i = first; i <= last; i++)
@@ -796,10 +859,10 @@ public class RouteCompareView : MonoBehaviour
         }
         else
         {
-            string fromName = leg - 1 == 0 ? "Start" : "Control " + (leg - 1);
-            string toName = leg == legs ? "Finish" : "Control " + leg;
-            float straight = Vector2.Distance(manager.controlPoints[leg - 1].position, manager.controlPoints[leg].position) / MapDefinition.WorldUnitsPerMeter;
-            heading.text = "Leg " + leg + " of " + legs + "\n<size=60%><color=#5B7563>" + fromName + " to " + toName + ", " + Mathf.RoundToInt(straight) + " m straight</color></size>";
+            string fromName = leg - 1 == 0 ? "Start" : "Control " + numbers[leg - 1];
+            string toName = leg == legs ? "Finish" : "Control " + numbers[leg];
+            float straight = Vector2.Distance(stops[leg - 1].position, stops[leg].position) / MapDefinition.WorldUnitsPerMeter;
+            heading.text = "Leg " + leg + " of " + legs + "\n<size=60%><color=#5B7563>" + fromName + " to " + toName + ", " + Mathf.RoundToInt(straight) + " m straight" + (forked[leg] ? ", with a fork" : "") + "</color></size>";
         }
         Redraw();
     }
@@ -809,6 +872,8 @@ public class RouteCompareView : MonoBehaviour
     {
         foreach (GameObject go in drawn) if (go != null) Destroy(go);
         drawn.Clear();
+        lines.Clear();
+        lit = -3;
         PathfindingManager manager = Manager;
         int legs = Legs;
         int first = leg == 0 ? 1 : leg;
@@ -821,16 +886,15 @@ public class RouteCompareView : MonoBehaviour
         for (int e = 0; e < entries.Count; e++)
         {
             RouteEntry entry = entries[e];
-            bool clear = focus == -2 || focus == e;
             Color colour = entry.color;
-            colour.a = clear ? 1f : 0.25f;
-            int order = 50 + 2 * e + (entry.isLocal ? 30 : 0) + (focus == e ? 60 : 0);
+            colour.a = 1f;
+            int order = 50 + 2 * e + (entry.isLocal ? 2 * entries.Count : 0);
             for (int i = first; i <= last; i++)
             {
                 List<Vector3> points = entry.legs[i];
                 if (points == null || points.Count < 2) continue;
-                drawn.Add(Line("Route edge " + entry.label + " leg " + i, points, new Color(0.08f, 0.08f, 0.08f, clear ? 0.75f : 0.2f), width * 1.6f, order, width));
-                drawn.Add(Line("Route " + entry.label + " leg " + i, points, colour, width, order + 1));
+                Add(e, order, Line("Route edge " + entry.label + " leg " + i, points, new Color(0.08f, 0.08f, 0.08f, 0.75f), width * 1.6f, order, width));
+                Add(e, order + 1, Line("Route " + entry.label + " leg " + i, points, colour, width, order + 1), points);
             }
         }
 
@@ -838,20 +902,95 @@ public class RouteCompareView : MonoBehaviour
         // player ran the same way it shows as a black band round that player's line
         if (ready)
         {
-            bool clear = focus == -2 || focus == -1;
-            int order = focus == -1 ? 200 : 30;
+            const int order = 30;
             for (int i = first; i <= last; i++)
             {
                 RouteChoice c = Computer(i);
                 if (c == null || c.points.Count < 2) continue;
-                List<Vector3> points = new List<Vector3> { manager.controlPoints[i - 1].position };
+                List<Vector3> points = new List<Vector3> { stops[i - 1].position };
                 foreach (Vector2 p in c.points) points.Add(RouteAnalysis.GridToWorld(manager, p));
-                points.Add(manager.controlPoints[i].position);
-                drawn.Add(Line("Computer's route edge leg " + i, points, new Color(1f, 1f, 1f, clear ? 0.95f : 0.3f), width * 2.9f, order, width * 1.9f));
-                drawn.Add(Line("Computer's route leg " + i, points, new Color(0.08f, 0.08f, 0.08f, clear ? 1f : 0.3f), width * 1.9f, order + 1));
+                points.Add(stops[i].position);
+                Add(-1, order, Line("Computer's route edge leg " + i, points, new Color(1f, 1f, 1f, 0.95f), width * 2.9f, order, width * 1.9f));
+                Add(-1, order + 1, Line("Computer's route leg " + i, points, new Color(0.08f, 0.08f, 0.08f, 1f), width * 1.9f, order + 1), points);
             }
         }
         FillList(ready);
+        Light();
+    }
+
+    void Add(int who, int order, GameObject go, List<Vector3> points = null)
+    {
+        drawn.Add(go);
+        lines.Add(new DrawnLine { who = who, order = order, line = go.GetComponent<MeshRenderer>(), points = points });
+    }
+
+    // The route under the mouse, else the one clicked: clear and on top, the others faded
+    void Light()
+    {
+        int who = listHover != -2 ? listHover : mapHover != -2 ? mapHover : focus;
+        if (who == lit) return;
+        lit = who;
+        if (tint == null) tint = new MaterialPropertyBlock();
+        foreach (DrawnLine l in lines)
+        {
+            if (l.line == null) continue;
+            bool on = who == l.who;
+            tint.SetColor("_Color", new Color(1f, 1f, 1f, who == -2 || on ? 1f : 0.22f));
+            l.line.SetPropertyBlock(tint);
+            l.line.sortingOrder = l.order + (on ? 1000 : 0);
+        }
+        foreach (KeyValuePair<int, Image> row in rows) if (row.Value != null) row.Value.color = RowColor(row.Key, row.Key == who);
+    }
+
+    Color RowColor(int who, bool on) => on ? new Color(0.13f, 0.30f, 0.20f, 0.26f)
+        : who >= 0 && who < entries.Count && entries[who].isLocal ? new Color(0.91f, 0.45f, 0.16f, 0.16f) : new Color(1f, 1f, 1f, 0.5f);
+
+    // Which route the mouse is on, on the map, with the name and the time beside it
+    void FindMapHover(bool hidden)
+    {
+        int hit = -2;
+        var events = UnityEngine.EventSystems.EventSystem.current;
+        if (!hidden && listHover == -2 && (events == null || !events.IsPointerOverGameObject()))
+        {
+            Vector2 at = cam.ScreenToWorldPoint(Input.mousePosition);
+            float reach = cam.orthographicSize * 2f * 14f / 1080f, best = reach;
+            foreach (DrawnLine l in lines)
+            {
+                if (l.points == null) continue;
+                // (a player's line lies on the computer's where they ran the same way: the player first)
+                float d = Away(l.points, at) + (l.who < 0 ? reach * 0.35f : 0f);
+                if (d < best) { best = d; hit = l.who; }
+            }
+        }
+        mapHover = hit;
+        if (nameTag == null) return;
+        if (nameTag.gameObject.activeSelf != (hit != -2)) nameTag.gameObject.SetActive(hit != -2);
+        if (hit == -2) return;
+        int time = hit < 0 ? ComputerTime() : TimeOf(entries[hit]);
+        string text = (hit < 0 ? "Computer's route" : entries[hit].label + (entries[hit].isLocal ? " (you)" : "")) + (time > 0 && time < int.MaxValue ? "   " + (hit < 0 || shared ? "~" : "") + RelayStats.Time(time) : "");
+        if (tagText.text != text)
+        {
+            tagText.text = text;
+            nameTag.sizeDelta = new Vector2(tagText.GetPreferredValues(text).x + 34f, 42f);
+        }
+        Canvas canvas = nameTag.GetComponentInParent<Canvas>().rootCanvas;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle((RectTransform)nameTag.parent, Input.mousePosition, canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera, out Vector2 place)) return;
+        // To the left of the mouse near the screen's right edge
+        bool left = Input.mousePosition.x > Screen.width * 0.8f;
+        nameTag.pivot = new Vector2(left ? 1f : 0f, 0f);
+        nameTag.localPosition = place + new Vector2(left ? -14f : 14f, 12f);
+    }
+
+    static float Away(List<Vector3> line, Vector2 p)
+    {
+        float best = float.MaxValue;
+        for (int i = 1; i < line.Count; i++)
+        {
+            Vector2 a = line[i - 1], ab = (Vector2)line[i] - a, ap = p - a;
+            float t = ab.sqrMagnitude > 1e-9f ? Mathf.Clamp01(Vector2.Dot(ap, ab) / ab.sqrMagnitude) : 0f;
+            best = Mathf.Min(best, (ap - ab * t).sqrMagnitude);
+        }
+        return Mathf.Sqrt(best);
     }
 
     void Update()
@@ -886,6 +1025,9 @@ public class RouteCompareView : MonoBehaviour
         {
             if (go != null && go.activeSelf == hide) go.SetActive(!hide);
         }
+        FindMapHover(hide);
+        if (mapHover != -2 && Input.GetMouseButtonDown(0)) Focus(mapHover);
+        Light();
     }
 
     int TimeOf(RouteEntry entry)
@@ -894,25 +1036,27 @@ public class RouteCompareView : MonoBehaviour
         return t > 0 ? t : int.MaxValue;
     }
 
-    // Click a row to see that route clearly (the others fade); click it again to see all
+    // Click a row or a line to keep that route clear (the others fade); click it again to see all
     void Focus(int index)
     {
         focus = focus == index ? -2 : index;
-        Redraw();
+        Light();
     }
 
     // The players, fastest first, and the computer's route last
     void FillList(bool ready)
     {
         foreach (Transform child in list) Destroy(child.gameObject);
-        List<int> rows = new List<int>();
-        for (int e = 0; e < entries.Count; e++) rows.Add(e);
-        rows.Sort((x, y) => TimeOf(entries[x]).CompareTo(TimeOf(entries[y])));
-        int fastest = rows.Count > 0 ? TimeOf(entries[rows[0]]) : int.MaxValue;
+        rows.Clear();
+        listHover = -2;
+        List<int> sorted = new List<int>();
+        for (int e = 0; e < entries.Count; e++) sorted.Add(e);
+        sorted.Sort((x, y) => TimeOf(entries[x]).CompareTo(TimeOf(entries[y])));
+        int fastest = sorted.Count > 0 ? TimeOf(entries[sorted[0]]) : int.MaxValue;
         string approx = shared ? "~" : "";
 
         int place = 0, shownPlace = 0, previousTime = -1;
-        foreach (int e in rows)
+        foreach (int e in sorted)
         {
             RouteEntry row = entries[e];
             int t = TimeOf(row);
@@ -930,7 +1074,7 @@ public class RouteCompareView : MonoBehaviour
             }
             string name = number + "<b>" + row.label + "</b>" + (row.isLocal ? " (you)" : "")
                 + (crosses ? "\n<size=75%><color=#C0392B>Goes through ground you may not run on</color></size>" : "");
-            AddRow(row.color, name, time + behind, row.isLocal, focus == e, () => Focus(index));
+            AddRow(row.color, name, time + behind, index);
         }
 
         if (ready)
@@ -941,32 +1085,30 @@ public class RouteCompareView : MonoBehaviour
             {
                 text += "  <color=#3F7D54>-" + RelayStats.Time(fastest - estimate) + "</color>";
             }
-            AddRow(new Color(0.08f, 0.08f, 0.08f), "<b>Computer's route</b>", text, false, focus == -1, () => Focus(-1));
+            if (leg == 0 ? !System.Array.Exists(forked, f => f) : !forked[leg]) AddRow(new Color(0.08f, 0.08f, 0.08f), "<b>Computer's route</b>", text, -1);
         }
         else
         {
-            AddRow(new Color(0.6f, 0.6f, 0.6f), "<color=#5B7563>Working out the computer's route...</color>", "", false, false, null);
+            if (leg == 0 || !forked[leg]) AddRow(new Color(0.6f, 0.6f, 0.6f), "<color=#5B7563>Working out the computer's route...</color>", "", -2);
         }
-
-        string note = (shared
-            ? "Times are what the same standard runner would need on each drawn route, so only the route choice counts."
-            : "The runners have different speed and technique, so compare the lines more than the times.")
-            + " Click a route to see it on its own. Hold " + RouteChoiceGame.KeyName(RouteChoiceGame.HideKey(0)) + " to hide the routes.";
-        TextMeshProUGUI noteText = CourseUI.Text("Note", list, note, 18, CourseUI.InkMuted);
-        CourseUI.Size(noteText, 104);
     }
 
-    void AddRow(Color color, string name, string time, bool local, bool focused, System.Action onClick)
+    // who: the player's index, -1 the computer, -2 only a text
+    void AddRow(Color color, string name, string time, int who)
     {
-        Color background = focused ? new Color(0.13f, 0.30f, 0.20f, 0.22f)
-            : local ? new Color(0.91f, 0.45f, 0.16f, 0.16f) : new Color(1f, 1f, 1f, 0.5f);
-        Image row = CourseUI.Panel("Row", list, background);
+        Image row = CourseUI.Panel("Row", list, RowColor(who, false));
         CourseUI.Size(row, 54);
-        if (onClick != null)
+        if (who != -2)
         {
+            rows[who] = row;
+            row.gameObject.AddComponent<HoverRow>().hover = on =>
+            {
+                if (on) listHover = who;
+                else if (listHover == who) listHover = -2;
+            };
             Button button = row.gameObject.AddComponent<Button>();
             button.targetGraphic = row;
-            button.onClick.AddListener(() => onClick());
+            button.onClick.AddListener(() => Focus(who));
         }
         Image swatch = CourseUI.Panel("Colour", row.transform, color);
         CourseUI.Place(swatch.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12, 0), new Vector2(34, 10));
@@ -1027,6 +1169,16 @@ public class RouteCompareView : MonoBehaviour
         if (cameraController != null) cameraController.enabled = true;
         foreach (GameObject go in drawn) if (go != null) Destroy(go);
         if (panel != null) Destroy(panel);
+        if (board != null) board.SetActive(true);
+        if (nameTag != null) Destroy(nameTag.gameObject);
+    }
+
+    // The mouse comes onto a row of the list, or leaves it
+    class HoverRow : MonoBehaviour, UnityEngine.EventSystems.IPointerEnterHandler, UnityEngine.EventSystems.IPointerExitHandler
+    {
+        public System.Action<bool> hover;
+        public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData data) => hover?.Invoke(true);
+        public void OnPointerExit(UnityEngine.EventSystems.PointerEventData data) => hover?.Invoke(false);
     }
 
     public void Close()

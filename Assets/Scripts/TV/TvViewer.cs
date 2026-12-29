@@ -37,6 +37,8 @@ public class TvViewer : MonoBehaviour
     RawImage panelImage;
     TextMeshProUGUI panelTitle, panelCaption, splitText;
     RectTransform splitBox;
+    // How far up the box with the split times reaches, 0 when it is not there (the leaderboard stops above it)
+    public static float SplitsTop { get; private set; }
     GameObject captionChip;
     GameObject full;
     RawImage fullImage;
@@ -263,6 +265,7 @@ public class TvViewer : MonoBehaviour
     void SetSplit(bool on)
     {
         split = on;
+        if (!on) SplitsTop = 0f;
         Camera cam = on ? MapCamera() : mapCamera;
         if (cam == null) return;
         Rect rect = on ? new Rect(0f, 0f, 0.5f, 1f) : new Rect(0f, 0f, 1f, 1f);
@@ -372,6 +375,7 @@ public class TvViewer : MonoBehaviour
     {
         bool show = director.ShowsSplits;
         if (splitBox.gameObject.activeSelf != show) splitBox.gameObject.SetActive(show);
+        SplitsTop = show ? 20f + 24f + 30f * (Mathf.Max(Mathf.Min(splits.Count, 8), 1) + 1) : 0f;
         if (!show) return;
         int rows = Mathf.Min(splits.Count, 8);
         var text = new System.Text.StringBuilder();

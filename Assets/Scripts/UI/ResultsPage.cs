@@ -6,7 +6,7 @@ using UnityEngine.UI;
 
 // The results after a game, the same page for every kind of game (2026-12-29, Anders: "one common way"): to the left a table with
 // everybody, what the game measures and what each gets; to the right one's own place and money, and the ways on (replay, split
-// times, 3D view). The button at the bottom right always takes one back. The games only fill it in: EndScreenUI (2D, 3D, relays
+// times, route choices: each a page of its own, with a way back here). The button at the bottom right always takes one back. The games only fill it in: EndScreenUI (2D, 3D, relays
 // and their modes), RouteChoiceView and RunSessionGuessUI.
 public class ResultsPage : MonoBehaviour
 {
@@ -15,7 +15,7 @@ public class ResultsPage : MonoBehaviour
         public string text = "", under;
         public Color color = CourseUI.Ink;
         public Color underColor = CourseUI.InkMuted;
-        public bool big, good;          // the column that decides; the best of its column, on green
+        public bool big, good;          // the column that decides; the best of its column, in green
         public float bar = -1f;         // life left, 0 to 1
         public Color barColor;
     }
@@ -25,7 +25,7 @@ public class ResultsPage : MonoBehaviour
         public string head, under;
         public float width = 150f;      // at most; they shrink together when there are many
         public bool keeps;              // never shrinks
-        public Action click;            // the round or the leg on the map
+        public bool centred;            // a round or a leg
     }
 
     public class Row
@@ -37,12 +37,13 @@ public class ResultsPage : MonoBehaviour
         public List<Cell> cells = new List<Cell>();
     }
 
-    public const float Side = 500f;
-    const float NameLeft = 116f, Edge = 34f;
+    public const float Side = 450f;
+    const float NameLeft = 116f, Edge = 34f, Air = 7f;
+    static readonly Color Best = CourseUI.Hex("2E8B57");
 
     Canvas own;
     RectTransform table, side;
-    TextMeshProUGUI head, small, hint, wait;
+    TextMeshProUGUI head, small, wait;
     ScrollRect scroll;
     RectTransform list, columns;
     Button back;
@@ -142,8 +143,6 @@ public class ResultsPage : MonoBehaviour
         Mine("", -1, null, false);
 
         // (the chat's button is in the corner to the left)
-        hint = CourseUI.Text("Hint", transform, "", 23, new Color(1f, 1f, 1f, 0.88f), FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Place(hint.rectTransform, Vector2.zero, Vector2.zero, new Vector2(200f, 36f), new Vector2(1080f, 64f));
         back = CourseUI.Button("Back", transform, "", CourseUI.ButtonKind.Primary, null, 28);
         CourseUI.Place((RectTransform)back.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-40f, 32f), new Vector2(Side, 72f));
         back.gameObject.SetActive(false);
@@ -157,8 +156,6 @@ public class ResultsPage : MonoBehaviour
         head.text = heading;
         small.text = under;
     }
-
-    public void Hint(string text) => hint.text = text;
 
     // The button at the bottom right; without anything to do: the text that says what one waits for
     public void Back(string text, Action click, string waiting = null)
@@ -188,7 +185,7 @@ public class ResultsPage : MonoBehaviour
             if (c.keeps) keep += c.width;
             else give += c.width;
         }
-        float name = heads.Count > 7 ? 190f : 270f;
+        float name = heads.Count > 7 ? 180f : 230f;
         float shrink = give <= 0f ? 1f : Mathf.Clamp((room - NameLeft - name - keep - 14f) / give, 0.1f, 1f);
         var wide = new List<float>();
         float all = 0f;
@@ -205,16 +202,11 @@ public class ResultsPage : MonoBehaviour
         {
             Column c = heads[k];
             bool tight = wide[k] < 90f;
-            if (c.click != null)
-            {
-                Button b = CourseUI.Button("Show " + c.head, columns, "", CourseUI.ButtonKind.Light, () => c.click(), 20);
-                CourseUI.Place((RectTransform)b.transform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(x + 4f, 0f), new Vector2(wide[k] - 8f, 58f));
-                HoverTip.Add(b, "See it on the map");
-            }
-            Label(columns, "Head", c.head, tight ? 18 : 21, c.click != null ? CourseUI.Ink : CourseUI.InkMuted, x, 4f, wide[k] - (c.click != null ? 0f : 8f), 30f,
-                c.click != null ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineRight);
+            // (as much air to the left as to the right: a column's texts never run into the next one's)
+            TextAlignmentOptions align = c.centred ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineRight;
+            Label(columns, "Head", c.head, tight ? 18 : 21, CourseUI.InkMuted, x + Air, 4f, wide[k] - Air * 2f, 30f, align);
             if (!string.IsNullOrEmpty(c.under) && !tight)
-                Label(columns, "Under", c.under, 16, CourseUI.InkMuted, x + 8f, 31f, wide[k] - 16f, 22f, c.click != null ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineRight, FontStyles.Normal);
+                Label(columns, "Under", c.under, 16, CourseUI.InkMuted, x + Air, 31f, wide[k] - Air * 2f, 22f, align, FontStyles.Normal);
             x += wide[k];
         }
 
@@ -239,18 +231,12 @@ public class ResultsPage : MonoBehaviour
             for (int k = 0; k < r.cells.Count && k < heads.Count; k++)
             {
                 Cell c = r.cells[k];
-                bool centred = heads[k].click != null, tight = wide[k] < 90f;
-                TextAlignmentOptions align = centred ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineRight;
-                float w = wide[k] - (centred ? 0f : 8f);
-                if (c.good)
-                {
-                    Image green = CourseUI.Panel("Best", row.transform, CourseUI.Hex("D5E8D6"));
-                    green.raycastTarget = false;
-                    CourseUI.Place(green.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(x + 3f, -7f), new Vector2(wide[k] - 6f, high - 14f));
-                }
+                bool tight = wide[k] < 90f;
+                TextAlignmentOptions align = heads[k].centred ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineRight;
+                float left = x + Air, w = wide[k] - Air * 2f;
                 bool under = !string.IsNullOrEmpty(c.under) && !tight;
                 float up = c.bar >= 0f ? 6f : under ? high * 0.5f - 34f : high * 0.5f - 20f;
-                Label(row.transform, "Value", c.text, c.big ? 31 : tight ? 17 : 25, c.color, x, up, w, 40f, align, FontStyles.Bold);
+                Label(row.transform, "Value", c.text, c.big ? 31 : tight ? 18 : 25, c.good ? Best : c.color, left, up, w, 40f, align, c.good || c.big ? FontStyles.Bold : FontStyles.Normal);
                 if (c.bar >= 0f)
                 {
                     Image track = CourseUI.Panel("Track", row.transform, new Color(0f, 0f, 0f, 0.13f));
@@ -264,7 +250,7 @@ public class ResultsPage : MonoBehaviour
                         life.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(c.bar), 1f);
                     }
                 }
-                if (under) Label(row.transform, "Under", c.under, 18, c.underColor, x, c.bar >= 0f ? 62f : high * 0.5f + 5f, w, 26f, align, FontStyles.Italic);
+                if (under) Label(row.transform, "Under", c.under, 18, c.underColor, left, c.bar >= 0f ? 62f : high * 0.5f + 5f, w, 26f, align, FontStyles.Italic);
                 x += wide[k];
             }
             if (!drop) continue;
@@ -308,13 +294,17 @@ public class ResultsPage : MonoBehaviour
         if (lines == null) return;
         foreach (KeyValuePair<string, int> line in lines)
         {
+            // What for and how much, on the same line; a long text on two
             RectTransform row = CourseUI.Rect("Line", mineLines);
-            CourseUI.Row(row.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = false;
-            TextMeshProUGUI what = CourseUI.Text("What", row, line.Key, 22, CourseUI.Ink);
-            CourseUI.Size(what, -1, 100, 1);
-            TextMeshProUGUI kr = CourseUI.Text("Kr", row, MoneyLabel.Format(line.Value), 22, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.TopRight);
+            CourseUI.Size(row, line.Key.Length > 24 ? 56f : 32f);
+            TextMeshProUGUI what = CourseUI.Text("What", row, line.Key, 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+            CourseUI.Stretch(what.rectTransform, 0f, 112f, 0f, 0f);
+            what.enableAutoSizing = true;
+            what.fontSizeMin = 16;
+            what.fontSizeMax = 22;
+            TextMeshProUGUI kr = CourseUI.Text("Kr", row, MoneyLabel.Format(line.Value), 22, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
+            CourseUI.Stretch(kr.rectTransform);
             kr.enableWordWrapping = false;
-            CourseUI.Size(kr, -1, 120);
         }
     }
 
@@ -339,35 +329,6 @@ public class ResultsPage : MonoBehaviour
     }
 
     // ---- A place to look at in 3D ----
-
-    // "3D view": a button for standing at a control of the course and looking round, when the map has a 3D world
-    public void CourseIn3D(CourseData run)
-    {
-        if (run == null || !RunSession.CanLook || !TvWorldData.HasWorld(CourseLoader.LoadedMap, true)) return;
-        Choice("3D view", () => PickPlace(run), "Stand at a control and look round");
-    }
-
-    static void PickPlace(CourseData run)
-    {
-        List<CoursePoint> points = run.AllPoints();
-        var places = new List<KeyValuePair<string, Action>>();
-        for (int i = 0; i < points.Count; i++)
-        {
-            int k = i;
-            string name = i == 0 ? "Start" : i == points.Count - 1 ? "Finish" : i.ToString();
-            places.Add(new KeyValuePair<string, Action>(name, () =>
-            {
-                // Looking the way the course goes on (from the finish: back)
-                CoursePoint at = points[k], next = points[k < points.Count - 1 ? k + 1 : k - 1];
-                RunSession.Look(new RunSession.LookPlace
-                {
-                    map = CourseLoader.LoadedMap, course = run, start = at, yaw = (float)(Math.Atan2(next.e - at.e, next.n - at.n) * 180.0 / Math.PI),
-                    title = k == 0 ? "The start" : k == points.Count - 1 ? "The finish" : "Control " + k, under = CourseLoader.LoadedMap.displayName
-                });
-            }));
-        }
-        Pick("Where do you want to stand?", "The course in 3D, from any control", places);
-    }
 
     // A small window with one button for each ("Start", "1", "2" ...)
     public static void Pick(string heading, string under, List<KeyValuePair<string, Action>> places)

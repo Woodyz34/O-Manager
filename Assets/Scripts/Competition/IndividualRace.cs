@@ -13,7 +13,7 @@ public interface IRaceStats
     string LegDescription(int leg);
     void HostContinue();
     List<RelayTrack> Tracks { get; }      // everybody's way round (a relay: on the last leg)
-    CourseData RunCourse { get; }           // the course one ran (a relay: one's own last leg)
+    LegRoute RunRoute { get; }              // the course one ran (a relay: one's own last leg, with its forks)
 }
 
 // An individual competition in the competition scene. Created by CourseLoader for courses that are not relays.
@@ -26,7 +26,6 @@ public class IndividualRace : MonoBehaviour, IRaceStats
 
     CourseData course;
     RelayReplayRecorder recorder;
-    RelayStatsUI statsUI;
     readonly RelayHistory history = new RelayHistory();
     bool started;
     bool statsShown;
@@ -49,17 +48,11 @@ public class IndividualRace : MonoBehaviour, IRaceStats
         started = true;
         recorder.Stop();
         SendContestResult(valid);
-        if (ContestRun.Active == null)
-        {
-            ToResults();
-            return;
-        }
-        statsUI = RelayStatsUI.Create(this);
-        statsUI.Open(0, true, ownTracks);
+        ToResults();
     }
 
-    // The common results page opens by itself, with the split times and the replay on it (2026-12-29, Anders). A contest has
-    // its leaderboard instead, so there the statistics come up as before
+    // The common results page opens by itself, with the replay, the route choices and the split times on it (2026-12-29, Anders), in
+    // a contest too
     void ToResults()
     {
         FinalResultsAllowed = true;
@@ -75,7 +68,7 @@ public class IndividualRace : MonoBehaviour, IRaceStats
         }
     }
 
-    public CourseData RunCourse => course;
+    public LegRoute RunRoute => course.Route(0, null);
 
     public bool FinalResultsAllowed { get; private set; }
     public CourseData Course => course;
@@ -106,7 +99,6 @@ public class IndividualRace : MonoBehaviour, IRaceStats
             catch (System.Exception e) { Debug.LogWarning("Contest: no DNF route (" + e.Message + ")"); }
         }
         if (Active == this) Active = null;
-        if (statsUI != null) Destroy(statsUI.gameObject);
     }
 
     // "Course: 12 controls, 4.3 km"
@@ -172,16 +164,7 @@ public class IndividualRace : MonoBehaviour, IRaceStats
             statsShown = true;
             recorder.Stop();
             SendContestResult();
-            if (ContestRun.Active == null) ToResults();
-            else
-            {
-                statsUI = RelayStatsUI.Create(this);
-                statsUI.Open(0, true, ownTracks ?? recorder.Tracks);
-            }
-        }
-        if (CompetitionFlow.ResultsShown && statsUI != null && statsUI.IsOpen)
-        {
-            statsUI.Close();
+            ToResults();
         }
     }
 
@@ -238,14 +221,6 @@ public class IndividualRace : MonoBehaviour, IRaceStats
     public void HostContinue()
     {
         if (!CompetitionFlow.LocalIsHost()) return;
-        // A weekly or daily contest has no results page or race money: its leaderboard and prizes are on the
-        // contests page (2026-11-19, the user)
-        if (ContestRun.Active != null)
-        {
-            CompetitionFlow.HostReturnToLobby();
-            return;
-        }
-        FinalResultsAllowed = true;
-        CompetitionFlow.HostShowResults();
+        ToResults();
     }
 }

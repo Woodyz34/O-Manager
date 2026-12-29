@@ -140,7 +140,8 @@ public static class GuessBest
     }
 }
 
-// Who has done best on each level
+// The leaderboard of the main menu: the game modes to the left (only "Where did you start?" so far), the levels, and everybody who
+// is on the list, however many (2026-12-29, Anders). Only the rows in sight are made, and they are fetched a page at a time.
 public class GuessLeaderboard : MonoBehaviour
 {
     static GuessLeaderboard open;
@@ -148,18 +149,25 @@ public class GuessLeaderboard : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() => open = null;
 
+    const float ModesWidth = 330f, RowWidth = 990f, RowHeight = 70f;
+
     GuessPlaceGame.Level level;
     readonly List<Button> tabs = new List<Button>();
-    RectTransform list;
     ScrollRect scroll;
+    VirtualGrid grid;
     TextMeshProUGUI message, footer;
     int asked;              // the list last asked for: an answer to an earlier one is dropped
     bool fetching;
+    GuessBestRow[] rows = new GuessBestRow[0];      // null: not fetched yet
+    int pageSize;
+    readonly HashSet<int> pagesAsked = new HashSet<int>();
+    float retryAt;
+    bool failed;
 
     public static void Open(GuessPlaceGame.Level level)
     {
         if (open != null) Destroy(open.gameObject);
-        GameObject go = new GameObject("Guess leaderboard", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        GameObject go = new GameObject("Leaderboard", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         Canvas canvas = go.GetComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 205;      // over the game modes' window (200), under the Esc menu (250)
@@ -197,14 +205,29 @@ public class GuessLeaderboard : MonoBehaviour
         Image card = CourseUI.CardPanel("Card", dim.transform);
         card.color = CourseUI.CardSolid;
         card.gameObject.AddComponent<ClickCatcher>();
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1060, 940));
-        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, GuessPlaceGame.Title + "  ·  The best", 36, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -30), new Vector2(780, 52));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(ModesWidth + RowWidth + 100f, 960f));
+        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "Leaderboard", 42, CourseUI.Ink, FontStyles.Bold);
+        CourseUI.Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -28), new Vector2(780, 56));
         Button close = CourseUI.Button("Close", card.transform, "Close", CourseUI.ButtonKind.Light, Close, 22);
         CourseUI.Place((RectTransform)close.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-30, -30), new Vector2(160, 56));
 
+        // ---- The game modes ----
+        Image modes = CourseUI.Panel("Game modes", card.transform, new Color(0.12f, 0.24f, 0.17f, 0.08f));
+        RectTransform side = modes.rectTransform;
+        side.anchorMin = Vector2.zero;
+        side.anchorMax = new Vector2(0f, 1f);
+        side.offsetMin = new Vector2(30f, 30f);
+        side.offsetMax = new Vector2(ModesWidth, -106f);
+        CourseUI.Column(modes.gameObject, 10, new RectOffset(16, 16, 18, 16));
+        CourseUI.Size(CourseUI.Text("Heading", side, "Game modes", 24, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.Center), 38);
+        // (more modes get a button each here)
+        Button mode = CourseUI.Button("Mode", side, GuessPlaceGame.Title, CourseUI.ButtonKind.Primary, null, 22);
+        CourseUI.Size(mode, 60);
+
+        // ---- The levels ----
+        const float Left = ModesWidth + 26f;
         RectTransform row = CourseUI.Rect("Levels", card.transform);
-        CourseUI.Place(row, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -104), new Vector2(980, 56));
+        CourseUI.Place(row, new Vector2(0, 1), new Vector2(0, 1), new Vector2(Left, -106), new Vector2(RowWidth, 56));
         CourseUI.Row(row.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
         foreach (GuessPlaceGame.Level l in Enum.GetValues(typeof(GuessPlaceGame.Level)))
         {
@@ -214,16 +237,24 @@ public class GuessLeaderboard : MonoBehaviour
             tabs.Add(tab);
         }
 
-        list = CourseUI.ScrollList("Rows", card.transform, out scroll);
-        CourseUI.Stretch((RectTransform)scroll.transform, 40, 32, 180, 118);
-        CourseUI.Column(list.gameObject, 8, new RectOffset(0, 8, 0, 4));
+        RectTransform list = CourseUI.ScrollList("Rows", card.transform, out scroll);
+        CourseUI.Stretch((RectTransform)scroll.transform, Left, 74f, 180, 118);
+        GridLayoutGroup cells = list.gameObject.AddComponent<GridLayoutGroup>();
+        cells.cellSize = new Vector2(RowWidth, RowHeight);
+        cells.spacing = new Vector2(0f, 8f);
+        cells.padding = new RectOffset(0, 0, 0, 4);
+        cells.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        cells.constraintCount = 1;
         FastScroll.Add(scroll)?.OnLightCard();
+        grid = new VirtualGrid(scroll, list, MakeRow, FillRow);
+
         message = CourseUI.Text("Message", card.transform, "", 26, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
         message.raycastTarget = false;
-        CourseUI.Stretch(message.rectTransform, 90, 90, 220, 160);
+        CourseUI.Stretch(message.rectTransform, Left + 50f, 124f, 220, 160);
         footer = CourseUI.Text("Footer", card.transform, "", 21, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.Center);
         footer.richText = true;
-        CourseUI.Place(footer.rectTransform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 24), new Vector2(980, 80));
+        CourseUI.Place(footer.rectTransform, Vector2.zero, Vector2.zero, new Vector2(Left, 24), new Vector2(RowWidth, 80));
+        Canvas.ForceUpdateCanvases();
     }
 
     const string Rule = "<size=88%><color=#5B7563>What counts: a game alone with 5 rounds, <b>random maps</b> and <b>2 min</b> a round. Only your best game is on the list.</color></size>";
@@ -233,17 +264,19 @@ public class GuessLeaderboard : MonoBehaviour
         level = shown;
         int ask = ++asked;
         for (int i = 0; i < tabs.Count; i++) CourseUI.SetButtonColor(tabs[i], i == (int)level ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
-        foreach (Transform child in list) Destroy(child.gameObject);
+        rows = new GuessBestRow[0];
+        pagesAsked.Clear();
+        failed = false;
+        grid.SetCount(0, true);
         message.text = "Loading the best on " + level + "...";
         footer.text = Rule;
-        List<GuessBestRow> rows;
-        int of;
+        ContestCloud.GuessPage page;
         try
         {
             // (a result that never got there)
             try { await GuessBest.SendWaiting(GuessBest.Level(shown)); }
             catch (Exception e) { Debug.LogWarning("GuessLeaderboard: unsent result: " + e.Message); }
-            (rows, of) = await ContestCloud.GuessBoardAsync(GuessBest.Level(shown));
+            page = await ContestCloud.GuessBoardAsync(GuessBest.Level(shown), 0);
         }
         catch (Exception e)
         {
@@ -251,34 +284,106 @@ public class GuessLeaderboard : MonoBehaviour
             return;
         }
         if (this == null || ask != asked) return;
-        message.text = rows.Count == 0 ? "Nobody is on this list yet.\n\nPlay \"" + GuessPlaceGame.Title + "\" alone on " + level + "\nwith random maps and 2 min a round, and be the first." : "";
-        foreach (GuessBestRow r in rows) AddRow(r);
-        scroll.verticalNormalizedPosition = 1f;
-        GuessBestRow mine = rows.Find(r => r.me);
-        footer.text = (mine != null ? "You: <b>" + CompetitionFlow.Ordinal(mine.place) + "</b> of " + of + " with <b>" + RouteChoiceGame.Points(mine.score) + "</b> points" : "You are not on this list yet") + "\n" + Rule;
+        message.text = page.rows.Count == 0 ? "Nobody is on this list yet.\n\nPlay \"" + GuessPlaceGame.Title + "\" alone on " + level + "\nwith random maps and 2 min a round, and be the first." : "";
+        pageSize = Mathf.Max(1, page.rows.Count);
+        pagesAsked.Add(0);
+        rows = new GuessBestRow[page.paged ? Mathf.Max(page.of, page.rows.Count) : page.rows.Count];
+        page.rows.CopyTo(rows);
+        grid.SetCount(rows.Length, true);
+        footer.text = (page.mine != null ? "You: <b>" + CompetitionFlow.Ordinal(page.mine.place) + "</b> of " + page.of + " with <b>" + RouteChoiceGame.Points(page.mine.score) + "</b> points" : "You are not on this list yet") + "\n" + Rule;
     }
 
-    void AddRow(GuessBestRow r)
+    void LateUpdate()
     {
-        Image line = CourseUI.Panel("Player", list, r.me ? CourseUI.Hex("FCE3CF") : CourseUI.Soft);
-        CourseUI.Size(line, 70);
-        Button button = line.gameObject.AddComponent<Button>();
-        button.targetGraphic = line;
-        ColorBlock colors = button.colors;
+        // (after a page that could not be fetched: the rows in sight ask again)
+        if (failed && Time.unscaledTime > retryAt)
+        {
+            failed = false;
+            grid.SetCount(rows.Length, false);
+        }
+        grid.Refresh();
+    }
+
+    // The page this row is on
+    async void Fetch(int index)
+    {
+        int page = index / pageSize, ask = asked;
+        if (failed || !pagesAsked.Add(page)) return;
+        try
+        {
+            ContestCloud.GuessPage more = await ContestCloud.GuessBoardAsync(GuessBest.Level(level), page * pageSize);
+            if (this == null || ask != asked) return;
+            for (int i = 0; i < more.rows.Count && page * pageSize + i < rows.Length; i++) rows[page * pageSize + i] = more.rows[i];
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("GuessLeaderboard: no more rows: " + e.Message);
+            if (this == null || ask != asked) return;
+            pagesAsked.Remove(page);
+            failed = true;
+            retryAt = Time.unscaledTime + 4f;
+            return;
+        }
+        grid.SetCount(rows.Length, false);
+    }
+
+    // A row, used again for other players as the list scrolls
+    class BoardRow : MonoBehaviour
+    {
+        public Image back;
+        public Button button;
+        public TextMeshProUGUI place, who, about, points, see;
+        public GuessBestRow shown;
+    }
+
+    RectTransform MakeRow()
+    {
+        Image line = CourseUI.Panel("Player", scroll.content, CourseUI.Soft);
+        BoardRow r = line.gameObject.AddComponent<BoardRow>();
+        r.back = line;
+        r.button = line.gameObject.AddComponent<Button>();
+        r.button.targetGraphic = line;
+        ColorBlock colors = r.button.colors;
         colors.highlightedColor = new Color(0.93f, 0.93f, 0.93f);
         colors.pressedColor = new Color(0.82f, 0.82f, 0.82f);
-        button.colors = colors;
-        button.onClick.AddListener(() => OpenResult(r));
-        HoverTip.Add(button, "See every guess: where, how far off and on which maps, and stand at the same places in 3D");
-        Color medal = r.place == 1 ? CourseUI.Hex("C9A227") : r.place == 2 ? CourseUI.Hex("8E9AA6") : r.place == 3 ? CourseUI.Hex("B0703C") : CourseUI.Ink;
-        GuessResultsView.Put(line, r.place.ToString(), r.place <= 3 ? 32 : 27, medal, 10f, 15f, 70f, 40f, TextAlignmentOptions.Center);
-        TextMeshProUGUI name = GuessResultsView.Put(line, r.name + (r.me ? "  (you)" : ""), 26, CourseUI.Ink, 96f, 8f, 520f, 34f, TextAlignmentOptions.MidlineLeft);
-        name.richText = false;
-        name.overflowMode = TextOverflowModes.Ellipsis;
+        colors.disabledColor = Color.white;
+        r.button.colors = colors;
+        r.button.onClick.AddListener(() => { if (r.shown != null) OpenResult(r.shown); });
+        HoverTip.Add(r.button, "See every guess: where, how far off and on which maps, and stand at the same places in 3D");
+        r.place = GuessResultsView.Put(line, "", 28, CourseUI.Ink, 10f, 15f, 84f, 40f, TextAlignmentOptions.Center);
+        r.place.enableAutoSizing = true;
+        r.place.fontSizeMin = 14;
+        r.place.fontSizeMax = 30;
+        r.who = GuessResultsView.Put(line, "", 26, CourseUI.Ink, 108f, 8f, 480f, 34f, TextAlignmentOptions.MidlineLeft);
+        r.who.richText = false;
+        r.about = GuessResultsView.Put(line, "", 18, CourseUI.InkMuted, 108f, 40f, 480f, 24f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+        r.points = GuessResultsView.Put(line, "", 30, CourseUI.Ink, -204f, 15f, 180f, 40f, TextAlignmentOptions.MidlineRight);
+        r.see = GuessResultsView.Put(line, "See the guesses  >", 19, CourseUI.Forest, -20f, 15f, 176f, 40f, TextAlignmentOptions.MidlineRight);
+        return line.rectTransform;
+    }
+
+    void FillRow(RectTransform card, int index)
+    {
+        BoardRow line = card.GetComponent<BoardRow>();
+        GuessBestRow r = index < rows.Length ? rows[index] : null;
+        line.shown = r;
+        line.button.interactable = r != null;
+        line.back.color = r != null && r.me ? CourseUI.Hex("FCE3CF") : CourseUI.Soft;
+        int place = r != null ? r.place : index + 1;
+        line.place.text = place.ToString();
+        line.place.color = place == 1 ? CourseUI.Hex("C9A227") : place == 2 ? CourseUI.Hex("8E9AA6") : place == 3 ? CourseUI.Hex("B0703C") : CourseUI.Ink;
+        line.see.gameObject.SetActive(r != null);
+        if (r == null)
+        {
+            line.who.text = "...";
+            line.about.text = line.points.text = "";
+            Fetch(index);
+            return;
+        }
+        line.who.text = r.name + (r.me ? "  (you)" : "");
         string when = DateTimeOffset.FromUnixTimeMilliseconds(r.at).LocalDateTime.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
-        GuessResultsView.Put(line, (string.IsNullOrEmpty(r.terrain) ? "" : r.terrain + "  ·  ") + when, 18, CourseUI.InkMuted, 96f, 40f, 560f, 24f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
-        GuessResultsView.Put(line, RouteChoiceGame.Points(r.score) + " p", 30, CourseUI.Ink, -196f, 15f, 170f, 40f, TextAlignmentOptions.MidlineRight);
-        GuessResultsView.Put(line, "See the guesses  >", 19, CourseUI.Forest, -18f, 15f, 170f, 40f, TextAlignmentOptions.MidlineRight);
+        line.about.text = (string.IsNullOrEmpty(r.terrain) ? "" : r.terrain + "  ·  ") + when;
+        line.points.text = RouteChoiceGame.Points(r.score) + " p";
     }
 
     async void OpenResult(GuessBestRow r)

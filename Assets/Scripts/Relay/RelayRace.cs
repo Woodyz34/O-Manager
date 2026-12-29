@@ -38,7 +38,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
     // Statistics and replay
     public readonly RelayHistory history = new RelayHistory();
     public RelayHistory History => history;
-    public CourseData RunCourse => route != null ? route.course : null;
+    public LegRoute RunRoute => route;
     public List<RelayTrack> Tracks
     {
         get
