@@ -18,9 +18,9 @@ public class RunHandPicture : MaskableGraphic
     const float Most = 0.014f;
     static readonly string[] Shape =
     {
-        "00000000000000000000", "00000000000012100000", "00000000000145200000", "00000000000365200000", "00000000002564100000",
-        "00001320014652000000", "00035640036641000000", "00366751156620000000", "01577752467510000000", "01578765676300000000",
-        "01688887886100000000", "02689999985100000000", "02799999985000000000", "02799999985000000000", "03799999985000000000",
+        "00000000001200000000", "00000000014520000000", "00000000025620000000", "00000000036520000000", "00000000046510000000",
+        "00000000156410000000", "00003200366400000000", "00346510466300000000", "01577631576200000000", "01578754676200000000",
+        "01688877886200000000", "02689988986100000000", "02799999985100000000", "02799999985000000000", "03799999985000000000",
         "03799999984000000000", "04899999973000000000", "04899999872000000000", "05899999861000000000", "16899999840000000000",
         "16899999730000000000", "16899999720000000000", "27999998610000000000", "27999998500000000000", "27999998400000000000",
         "37999997300000000000",
@@ -28,9 +28,14 @@ public class RunHandPicture : MaskableGraphic
 
     Texture picture;
     Vector3 eye;            // where the eyes are when the map is held up, in this picture's own units
+    float over;             // how far this picture is behind the hand's own plane (OnMap), in the same units
     float high;             // Most, in the same units (0: flat)
 
     public override Texture mainTexture => picture != null ? picture : s_WhiteTexture;
+
+    // Where the thumb's picture lies, in front of the sheet. One behind the sheet is drawn as large as if it lay there too, so the two
+    // meet without a step at the hand's edge
+    public const float OnMap = -0.002f;
 
     // The colour that makes the pictures' skin this skin
     public static Color Tint(Color skin) => new Color(Mathf.Min(1f, skin.r / Skin.r), Mathf.Min(1f, skin.g / Skin.g), Mathf.Min(1f, skin.b / Skin.b));
@@ -57,6 +62,7 @@ public class RunHandPicture : MaskableGraphic
         p.raycastTarget = false;
         p.picture = Resources.Load<Texture2D>("Hands/" + file);
         p.eye = new Vector3((mirrored ? -eyes.x : eyes.x) / size, eyes.y / size, (eyes.z - z) / size);
+        p.over = (z - OnMap) / size;
         p.high = raised ? Most / size : 0f;
         p.SetAllDirty();
         return p;
@@ -74,6 +80,11 @@ public class RunHandPicture : MaskableGraphic
             {
                 float u = c / (float)Columns, v = r / (float)Rows;
                 var at = new Vector3(u * W - CapsuleX, CapsuleY - v * H, 0f);
+                if (over > 0f && eye.z < -over - 1f)
+                {
+                    float k = -eye.z / (-over - eye.z);
+                    at = new Vector3(eye.x + (at.x - eye.x) * k, eye.y + (at.y - eye.y) * k, 0f);
+                }
                 float h = high * (Height(r - 1, c - 1) + Height(r - 1, c) + Height(r, c - 1) + Height(r, c)) * 0.25f;
                 // Nearer the eyes, along the line of sight: held up the picture is the photo's
                 if (eye.z < -1f) at += (eye - at) * (h / -eye.z);
