@@ -38,8 +38,8 @@ public partial class RunSounds
 
     public void GlassClink(float level) { MakeLamp(); Lamp(lampClink, level); }
     public void LampDoor(float level) { MakeLamp(); Lamp(lampDoor, level); }
-    public void MatchStrike() { MakeLamp(); Lamp(lampStrike, 1f); }
-    public void Puff() { MakeLamp(); Lamp(lampPuff, 0.8f); }
+    public void MatchStrike(float level = 1f) { MakeLamp(); Lamp(lampStrike, level); }
+    public void Puff(float level = 1f) { MakeLamp(); Lamp(lampPuff, 0.8f * level); }
 }
 
 public static class LampSounds

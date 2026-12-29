@@ -747,7 +747,7 @@ public class TvWorldView : MonoBehaviour
         foreach (TvStickFigure f in figures.Values)
         {
             if (f.Lamp == LampKind.None || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;
-            NightLight.AddLamp(f.Lamp, f.LampPosition, f.LampForward);
+            NightLight.AddLamp(f.Shines, f.LampPosition, f.LampForward);
             f.FaceGlow(cam.transform.position);
         }
         NightLight.End();
