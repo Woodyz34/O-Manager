@@ -45,6 +45,7 @@ public class AICoursePanel : MonoBehaviour
             controls = LastSettings.controls,
             barriers = LastSettings.barriers,
             barrierLevel = LastSettings.barrierLevel,
+            onObjects = LastSettings.onObjects,
             region = LastSettings.region,
             seed = Environment.TickCount,
             progress = progress
@@ -64,6 +65,8 @@ public class AICoursePanel : MonoBehaviour
     const string BarrierLevelPref = "AICourse.BarrierLevel";
     int barrierLevel = 1;   // 1 a few, 2 medium, 3 many, 4 extreme (SprintBarriers)
     static readonly string[] BarrierLevelNames = { "", "A few", "Medium", "Many", "Extreme" };
+    const string ObjectsPref = "AICourse.OnObjects";
+    bool onObjects;         // every control at something on the map (MapObjects)
     // The area drawn on each map this session (none: the whole map, the default)
     static readonly Dictionary<string, List<CoursePoint>> regions = new Dictionary<string, List<CoursePoint>>();
     List<CoursePoint> region;
@@ -124,13 +127,13 @@ public class AICoursePanel : MonoBehaviour
         shade.gameObject.AddComponent<GraphicRaycaster>();
 
         Image card = CourseUI.CardPanel("Window", shade.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1240, 950));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1240, 1012));
         // Closed with the cross or a click outside. A course being laid then stops too (OnDisable)
         OutsideClick.Add(shade.transform, card.rectTransform, () => shade.gameObject.SetActive(false), 200f);
 
         // Left: settings
         RectTransform left = CourseUI.Rect("Settings", card.transform);
-        CourseUI.Place(left, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -36), new Vector2(560, 880));
+        CourseUI.Place(left, new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -36), new Vector2(560, 942));
         CourseUI.Column(left.gameObject, 14, new RectOffset(0, 0, 0, 0));
 
         TextMeshProUGUI title = CourseUI.Text("Title", left, "AI course", 42, CourseUI.Ink, FontStyles.Bold);
@@ -168,6 +171,7 @@ public class AICoursePanel : MonoBehaviour
         panel.kindButtons[CourseGenerator.Kind.Sprint] = CourseUI.Button("Sprint", kindRow, "Sprint", CourseUI.ButtonKind.Light, () => panel.ChooseKind(CourseGenerator.Kind.Sprint), 24);
         panel.kindHint = CourseUI.Text("Kind hint", left, "", 20, CourseUI.InkMuted);
         CourseUI.Size(panel.kindHint, 52);
+        panel.BuildObjectsRow(left);
         panel.BuildBarriersRow(left);
 
         // The length in steps of 100 m
@@ -213,7 +217,7 @@ public class AICoursePanel : MonoBehaviour
         panel.preview.enabled = false;
 
         panel.resultText = CourseUI.Text("Result", card.transform, "Choose the settings and press Make course.", 22, CourseUI.Ink);
-        CourseUI.Place(panel.resultText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-40, -542), new Vector2(560, 150));
+        CourseUI.Place(panel.resultText.rectTransform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-40, -542), new Vector2(560, 240));
 
         RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
         CourseUI.Place(buttons, new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 36), new Vector2(560, 60));
@@ -284,6 +288,56 @@ public class AICoursePanel : MonoBehaviour
     TextMeshProUGUI barrierLevelText;
     Slider barrierLevelSlider;
 
+    // The tick box and the text on a clickable tile
+    static TextMeshProUGUI TickAndText(Image tile, out Image box, out TextMeshProUGUI mark)
+    {
+        box = CourseUI.Panel("Tick", tile.transform, Color.white);
+        CourseUI.Place(box.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12, 0), new Vector2(30, 30));
+        box.raycastTarget = false;
+        Outline outline = box.gameObject.AddComponent<Outline>();
+        outline.effectColor = CourseUI.FieldBorder;
+        outline.effectDistance = new Vector2(2, -2);
+        mark = CourseUI.Text("Mark", box.transform, "", 22, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
+        CourseUI.Stretch(mark.rectTransform);
+        TextMeshProUGUI text = CourseUI.Text("Text", tile.transform, "", 22, CourseUI.Ink);
+        CourseUI.Stretch(text.rectTransform, 56, 8, 4, 4);
+        text.alignment = TextAlignmentOptions.MidlineLeft;
+        text.richText = true;
+        text.raycastTarget = false;
+        return text;
+    }
+
+    Image objectsBox;
+    TextMeshProUGUI objectsMark;
+
+    // Every kind of course: a tick box for controls at real things on the map, as a course setter puts them, instead of
+    // anywhere (2026-12-30, Anders)
+    void BuildObjectsRow(RectTransform parent)
+    {
+        onObjects = PlayerPrefs.GetInt(ObjectsPref, 0) == 1;
+        Image tile = CourseUI.Panel("Map objects", parent, CourseUI.Soft);
+        CourseUI.Size(tile, 48);
+        Button row = tile.gameObject.AddComponent<Button>();
+        row.targetGraphic = tile;
+        TextMeshProUGUI text = TickAndText(tile, out objectsBox, out objectsMark);
+        text.text = "<b>Controls on map objects</b>  <size=18><color=#5B7563>boulders, path junctions, corners...</color></size>";
+        row.onClick.AddListener(() =>
+        {
+            if (busy) return;
+            onObjects = !onObjects;
+            PlayerPrefs.SetInt(ObjectsPref, onObjects ? 1 : 0);
+            ShowObjects();
+        });
+        HoverTip.Add(row, "Every control, the start and the finish are put at something that is drawn on the map, such as a boulder, a knoll, a cliff, a path junction or a house corner. Unticked they can be anywhere.");
+        ShowObjects();
+    }
+
+    void ShowObjects()
+    {
+        objectsBox.color = onObjects ? CourseUI.Forest : Color.white;
+        objectsMark.text = onObjects ? "X" : "";
+    }
+
     // Sprint only: a tick box for barrier lines that close the obvious straight way on some legs. Ticked, a slider
     // beside it says how many: a few, medium, many or extreme (2026-12-20, Anders)
     void BuildBarriersRow(RectTransform parent)
@@ -301,20 +355,7 @@ public class AICoursePanel : MonoBehaviour
             PlayerPrefs.SetInt(BarriersPref, barriers ? 1 : 0);
             ShowBarriers();
         });
-        barriersBox = CourseUI.Panel("Tick", tile.transform, Color.white);
-        CourseUI.Place(barriersBox.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12, 0), new Vector2(30, 30));
-        barriersBox.raycastTarget = false;
-        Outline outline = barriersBox.gameObject.AddComponent<Outline>();
-        outline.effectColor = CourseUI.FieldBorder;
-        outline.effectDistance = new Vector2(2, -2);
-        barriersMark = CourseUI.Text("Mark", barriersBox.transform, "", 22, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
-        CourseUI.Stretch(barriersMark.rectTransform);
-        TextMeshProUGUI text = CourseUI.Text("Text", tile.transform, "", 22, CourseUI.Ink);
-        CourseUI.Stretch(text.rectTransform, 56, 8, 4, 4);
-        text.alignment = TextAlignmentOptions.MidlineLeft;
-        text.richText = true;
-        text.raycastTarget = false;
-        barriersText = text;
+        barriersText = TickAndText(tile, out barriersBox, out barriersMark);
         // How many: the name of the level and a slider with four steps, on the right of the tile
         barrierLevelText = CourseUI.Text("Level", tile.transform, "", 20, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
         CourseUI.Place(barrierLevelText.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-232, 0), new Vector2(100, 40));
@@ -634,6 +675,7 @@ public class AICoursePanel : MonoBehaviour
             controls = controls,
             barriers = barriers && kind == CourseGenerator.Kind.Sprint,
             barrierLevel = barrierLevel,
+            onObjects = onObjects,
             region = region,
             seed = Environment.TickCount,
             progress = new CourseGenerator.Progress()
@@ -671,6 +713,7 @@ public class AICoursePanel : MonoBehaviour
         preview.enabled = preview.texture != null;
         resultText.text = $"<b>{generated.name}</b>\n{generated.controls.Count} controls  ·  {generated.LengthText()}  ·  legs {Mathf.RoundToInt(result.shortestLeg)} to {Mathf.RoundToInt(result.longestLeg)} m\nEvery control can be reached."
                           + (result.routeChoiceLegs >= 0 ? $" {result.routeChoiceLegs} of {result.legCount} legs have a close route choice." : "")
+                          + (string.IsNullOrEmpty(result.objects) ? "" : " Controls at: " + result.objects + ".")
                           + (settings.HasRegion ? " All controls are inside your area." : "")
                           + (result.barriers > 0 ? $" {result.barriers} barrier{(result.barriers == 1 ? "" : "s")} close the straight way on some legs." : settings.barriers ? " No leg needed a barrier." : "");
         useButton.interactable = true;
