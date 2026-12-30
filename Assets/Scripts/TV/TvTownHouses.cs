@@ -406,6 +406,8 @@ public partial class TvWorldBuilder
                         foreach (var sg in ring)
                             // (as high as the house, and a little under its foot, where the ground is cut lower beside it)
                             if (sg.other == 0) world.AddWall(sg.ax, sg.az, sg.bx, sg.bz, o.baseY - 1.5f, o.top);
+                // and what they hide from the runner (RunHides)
+                if (chunk) foreach (var ring in o.rings) foreach (var sg in ring) if (sg.other == 0) world.AddScreen(sg.ax, sg.az, sg.bx, sg.bz, o.baseY - 0.4f, o.top);
             }
             if (!input.chunkDetail) { HouseBeds(o); HouseThings(o); }
             townPlaced.Add((o.cx, o.cz, 0f, -1));

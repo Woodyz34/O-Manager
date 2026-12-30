@@ -232,6 +232,66 @@ public class TvWorld
         wallLevels.Add(foot); wallLevels.Add(top);
     }
 
+    // The houses' outside walls as what hides the things behind them (RunHides): ax, az, bx, bz, foot, top; out of the house is
+    // to the right of a to b. Only walls drawn whole from foot to top; the caller leaves out the ones one sees under (Screens)
+    readonly List<float> screens = new List<float>();
+
+    public void AddScreen(float ax, float az, float bx, float bz, float foot, float top)
+    {
+        screens.Add(ax); screens.Add(az); screens.Add(bx); screens.Add(bz); screens.Add(foot); screens.Add(top);
+    }
+
+    // The walls that reach down into the ground all along, as RunHides reads them (ox, oy, oz: where this piece's middle is).
+    // One over a tunnel's or a hall's way, on a deck or over a cut bank is left out: one may see in under it
+    public float[] Screens(float ox, float oy, float oz)
+    {
+        var kept = new List<float>(screens.Count);
+        for (int i = 0; i + 5 < screens.Count; i += 6)
+        {
+            float ax = screens[i], az = screens[i + 1], dx = screens[i + 2] - ax, dz = screens[i + 3] - az, foot = screens[i + 4];
+            float len = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (len < 0.05f) continue;
+            float nx = dz / len, nz = -dx / len;
+            int steps = Math.Max(1, (int)Math.Ceiling(len));
+            bool whole = true;
+            for (int k = 0; k <= steps && whole; k++)
+                for (int side = -1; side <= 1 && whole; side++)
+                {
+                    float x = ax + dx * k / steps + nx * 0.6f * side, z = az + dz * k / steps + nz * 0.6f * side;
+                    // (a house in this piece may reach out of it, where its ground is not known here)
+                    bool here = Math.Abs(x) <= radius && Math.Abs(z) <= radius;
+                    whole = !OverWay(x, z) && (!here || HeightAt(x, z) >= foot);
+                }
+            if (!whole) continue;
+            kept.Add(ax + ox); kept.Add(az + oz); kept.Add(ax + dx + ox); kept.Add(az + dz + oz); kept.Add(screens[i + 5] + oy);
+        }
+        return kept.ToArray();
+    }
+
+    // Numbers for each tunnel in the list above (RunWorld.Tunnel reads them)
+    const int TunnelSize = 16;
+
+    // Over (or right beside) a tunnel or an underpass hall
+    bool OverWay(float x, float z)
+    {
+        const float Beside = 1.5f, Ends = 4f;       // (a mouth may stand at a slant)
+        for (int i = 0; i + TunnelSize <= tunnels.Count; i += TunnelSize)
+        {
+            float px = x - tunnels[i], pz = z - tunnels[i + 1], ux = tunnels[i + 2], uz = tunnels[i + 3], along = px * ux + pz * uz;
+            if (along > -Ends && along < tunnels[i + 4] + Ends && Math.Abs(px * uz - pz * ux) < tunnels[i + 5] + Beside) return true;
+        }
+        foreach (float[] h in halls)
+        {
+            // floor, middle x, z, roof there, then the outline's points and the roof at each
+            int end = 4 + (h.Length - 4) / 3 * 2;
+            bool inside = false;
+            for (int i = 4, j = end - 2; i + 1 < end; j = i, i += 2)
+                if (h[i + 1] > z != h[j + 1] > z && x < h[i] + (z - h[i + 1]) / (h[j + 1] - h[i + 1]) * (h[j] - h[i])) inside = !inside;
+            if (inside) return true;
+        }
+        return false;
+    }
+
     // Everything built as a straight thick wall (run yourself): ax, az, bx, bz, half its thickness, its foot at a and b, its
     // top at a and b, for each. As the mesh stands, so nobody runs through a wall that is seen nor is stopped by one that
     // ends under the feet (2026-12-23, Anders on ML test at 2891,1511: the walls and piers under the bridge could be run

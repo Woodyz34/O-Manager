@@ -276,6 +276,7 @@ public class TvWorldView : MonoBehaviour
         public ushort[] small;      // the triangles, when the mesh has at most 65 535 corners
         public int[] big;           // else
         public Bounds bounds;       // worked out here, on the background thread, so the main thread need not
+        public RunHides.Tops tops;  // how high it reaches, square by square (Measure)
         public Mesh mesh;           // the run-yourself world makes the mesh ahead, one a frame (RunWorld.HandOver)
 
         public bool HasUvs { get; private set; }
@@ -371,6 +372,15 @@ public class TvWorldView : MonoBehaviour
                 hi = Vector3.Max(hi, v);
             }
             bounds.SetMinMax(lo, hi);
+        }
+
+        // For what the houses hide from the runner (RunHides); before the arrays go back to the pool
+        public void Measure()
+        {
+            if (count == 0) return;
+            Vector3 lo = bounds.min, hi = bounds.max;
+            tops = RunHides.Measure(indexCount / 3, k => small != null ? small[k] : big[k],
+                v => { Vector3 c = textured != null ? textured[v].p : plain[v].p; return (c.x, c.y, c.z); }, lo.x, lo.z, hi.x, hi.z);
         }
 
         // The working arrays of Split: as long as the whole mesh (a million corners and more for a piece's undergrowth),
