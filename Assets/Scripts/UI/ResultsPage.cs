@@ -31,6 +31,7 @@ public class ResultsPage : MonoBehaviour
     public class Row
     {
         public string place, name, under, tag;
+        public string tip;              // shown when the mouse is on the row (everybody in a team)
         public Color color = CourseUI.InkMuted, tagColor = CourseUI.Accent;
         public Color? back;
         public bool me;
@@ -222,7 +223,8 @@ public class ResultsPage : MonoBehaviour
             bool barred = r.cells.Exists(c => c.bar >= 0f);
             float high = barred ? 96f : tall ? 82f : 66f;
             Image row = CourseUI.Panel("Player", list, r.back ?? (r.me ? new Color(1f, 0.90f, 0.79f, 1f) : new Color(1f, 1f, 1f, 0.85f)));
-            row.raycastTarget = false;
+            row.raycastTarget = !string.IsNullOrEmpty(r.tip);
+            if (row.raycastTarget) HoverTip.Add(row, r.tip);
             CourseUI.Size(row, high);
             Label(row.transform, "Place", r.place, 28, CourseUI.Ink, 10f, high * 0.5f - 20f, 60f, 40f, TextAlignmentOptions.Center);
             Image dot = CourseUI.Panel("Colour", row.transform, r.color);
