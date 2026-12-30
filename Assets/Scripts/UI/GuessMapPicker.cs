@@ -299,7 +299,10 @@ public class GuessTeamPicker : MonoBehaviour
         open.Build();
     }
 
-    const float Tile = 128f, Gap = 12f;
+    const float Gap = 12f, NameLine = 27f;
+    const int LineRoom = 34, MostLines = 6;      // letters in a line of names; lines on a team's card
+    RectTransform cardRect;
+    GridLayoutGroup grid;
 
     void Build()
     {
@@ -308,10 +311,9 @@ public class GuessTeamPicker : MonoBehaviour
         Button outside = dim.gameObject.AddComponent<Button>();
         outside.transition = Selectable.Transition.None;
         outside.onClick.AddListener(Close);
-        // Two teams beside each other; from ten teams on the list scrolls
-        int lines = Mathf.Clamp((Pickable + 1) / 2, 1, 5);
         Image card = CourseUI.CardPanel("Card", transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980, 60 + 50 + 30 + 62 + 36 + lines * (Tile + Gap)));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980, 400));
+        cardRect = card.rectTransform;
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
         CourseUI.Size(CourseUI.Text("Title", card.transform, "Pick your team", 38, CourseUI.Ink, FontStyles.Bold), 50);
@@ -319,8 +321,7 @@ public class GuessTeamPicker : MonoBehaviour
         list = CourseUI.ScrollList("Teams", card.transform, out ScrollRect scroll);
         VerticalLayoutGroup column = list.GetComponent<VerticalLayoutGroup>();
         if (column != null) DestroyImmediate(column);
-        GridLayoutGroup grid = list.gameObject.AddComponent<GridLayoutGroup>();
-        grid.cellSize = new Vector2(436f, Tile);
+        grid = list.gameObject.AddComponent<GridLayoutGroup>();
         grid.spacing = new Vector2(Gap, Gap);
         grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
         grid.constraintCount = 2;
@@ -350,6 +351,13 @@ public class GuessTeamPicker : MonoBehaviour
         if (now.ToString() == shown) return;
         shown = now.ToString();
         foreach (Transform child in list) Destroy(child.gameObject);
+        // Two teams beside each other, all as high as the largest one needs for its names; when it is too much the list scrolls
+        List<string> NamesIn(int team) => players.FindAll(p => PickOf(p) == team).ConvertAll(p => p.Object.HasStateAuthority ? "You" : BearMode.Name(p));
+        int names = 2;
+        for (int t = 1; t <= teams; t++) names = Mathf.Max(names, Mathf.Min(MostLines, Mathf.CeilToInt(string.Join(", ", NamesIn(t)).Length / (float)LineRoom)));
+        float tile = 74f + names * NameLine;
+        grid.cellSize = new Vector2(436f, tile);
+        cardRect.sizeDelta = new Vector2(980f, 60 + 50 + 30 + 62 + 36 + Mathf.Min(700f, (teams + 1) / 2 * (tile + Gap)));
         for (int t = 1; t <= teams; t++)
         {
             int team = t;
@@ -382,11 +390,11 @@ public class GuessTeamPicker : MonoBehaviour
             CourseUI.Place(name.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(62f, -14f), new Vector2(240f, 38f));
             TextMeshProUGUI many = CourseUI.Text("Many", back.transform, mine ? "Your team" : inIt.Count == 0 ? "Join" : inIt.Count + (inIt.Count == 1 ? " player" : " players"), 20, mine ? CourseUI.Forest : CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
             CourseUI.Place(many.rectTransform, Vector2.one, Vector2.one, new Vector2(-22f, -14f), new Vector2(120f, 38f));
-            List<string> names = inIt.ConvertAll(p => p.Object.HasStateAuthority ? "You" : BearMode.Name(p));
-            TextMeshProUGUI who = CourseUI.Text("Who", back.transform, names.Count == 0 ? "Nobody yet" : string.Join(", ", names), 21, names.Count == 0 ? CourseUI.InkMuted : CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+            List<string> here = NamesIn(team);
+            TextMeshProUGUI who = CourseUI.Text("Who", back.transform, here.Count == 0 ? "Nobody yet" : GuessPlaceGame.Some(here, LineRoom * names), 21, here.Count == 0 ? CourseUI.InkMuted : CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
             who.richText = false;
             who.overflowMode = TextOverflowModes.Ellipsis;
-            CourseUI.Place(who.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -58f), new Vector2(390f, 60f));
+            CourseUI.Place(who.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -58f), new Vector2(390f, names * NameLine + 6f));
         }
     }
 
