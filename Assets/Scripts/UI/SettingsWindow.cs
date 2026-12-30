@@ -207,7 +207,7 @@ public partial class SettingsWindow : MonoBehaviour
         {
             Page p = (Page)i;
             bool on = p == page;
-            Button b = SideButton(PageNames[i], 62, 24, 25, () => { if (page != p) Show(p); else GoTo(0); });
+            Button b = SideButton(PageNames[i], parts.Count > 6 ? 54 : 62, 24, 25, () => { if (page != p) Show(p); else GoTo(0); });
             Paint(b, on ? CourseUI.Accent : Side, on ? Color.white : CourseUI.Ink);
             if (!on) continue;
             for (int k = 0; k < parts.Count; k++)
