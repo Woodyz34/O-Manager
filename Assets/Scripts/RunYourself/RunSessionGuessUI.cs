@@ -698,7 +698,7 @@ public partial class RunSession
         {
             int place = 1;
             foreach (GuessRow other in players) if (GuessBehind(r, other)) place++;
-            var row = new ResultsPage.Row { place = place.ToString(), name = r.name, me = r.me, under = r.members != null ? Members(r, 25) : r.me ? "You" : null, color = r.color };
+            var row = new ResultsPage.Row { place = place.ToString(), name = r.name, me = r.me, under = r.members != null ? Members(r, 25) : r.me ? "You" : null, color = r.color, tip = Everybody(r) };
             foreach (GuessRound round in rounds)
             {
                 GuessRow then = round.sides.Find(x => x.id == r.id);
@@ -794,6 +794,15 @@ public partial class RunSession
         return line;
     }
 
+    // The whole team, a name on each line, for when the mouse is on it. Null without teams
+    static string Everybody(GuessRow team)
+    {
+        if (team.members == null) return null;
+        List<string> names = team.members.FindAll(m => !m.me).ConvertAll(m => m.name);
+        if (team.me) names.Insert(0, "You");
+        return "<b>" + team.name + "</b>\n" + string.Join("\n", names);
+    }
+
     // "Anna, Bo and you"; without room for all of them (in letters): "You, Anna and 8 more"
     static string Members(GuessRow team, int room)
     {
@@ -871,6 +880,12 @@ public partial class RunSession
         foreach (GuessRound round in guessRounds) if (round.sides.Exists(x => x.id == r.id && x.closest)) wins++;
         float more = r.members != null ? 28f : 0f;
         Image row = ResultRow(list, (guessLives ? 108f : 84f) + more, r.me);
+        string everybody = Everybody(r);
+        if (everybody != null)
+        {
+            row.raycastTarget = true;
+            HoverTip.Add(row, everybody);
+        }
         if (more > 0f) Put(row, Members(r, 43), 20, CourseUI.InkMuted, 60f, guessLives ? 100f : 75f, 440f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal).overflowMode = TextOverflowModes.Ellipsis;
         Put(row, place.ToString(), 26, CourseUI.Ink, 18f, 12f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
         Dot(row, r.color, 60f, 20f);
