@@ -895,7 +895,7 @@ public class TreeLife
         else if (k < 0.85f) { sr = sl * 1.14f; sg = sl * 1.12f; sb = sl * 1.06f; }     // pale
         else { sr = sl * 1.04f; sg = sl * 0.96f; sb = sl * 0.84f; }                    // brownish
         float m2 = Next();
-        stoneMoss = m2 < 0.2f ? 0f : 0.3f + 1.4f * m2;
+        stoneMoss = m2 < 0.12f ? 0f : 0.3f + 1.4f * m2;
     }
 
     // A stone's tile with its moss share in the fraction (the shape's share times the stone's own)

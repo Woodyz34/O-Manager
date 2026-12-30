@@ -346,6 +346,13 @@ public class ContestsPage : MonoBehaviour
         catch (Exception e) { Debug.Log("Contests: no prizes checked (" + e.Message + ")"); }
     }
 
+    // Another player has logged in (CloudProgress): their prizes
+    public static void ClaimAgain()
+    {
+        claimedThisSession = false;
+        ClaimInBackground();
+    }
+
     static async Task ClaimPrizes(bool fromPage)
     {
         List<ContestPaid> paid = await ContestCloud.ClaimAsync();

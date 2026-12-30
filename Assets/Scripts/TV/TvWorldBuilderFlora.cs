@@ -114,9 +114,9 @@ public partial class TvWorldBuilder
         // Mostly forest-grown spruces (bare grey trunks, the crown high up), one keeps its branches low (an edge tree)
         TvShape[] Spruces(int d) => new[]
         {
-            TvPlants.Spruce(201, d, 19f, 0.42f, 2.6f, 27, 0.42f), TvPlants.Spruce(202, d, 21f, 0.34f, 2.7f, 31, 0.4f),
-            TvPlants.Spruce(203, d, 17f, 0.07f, 3.1f, 34, 0.4f), TvPlants.Spruce(204, d, 20f, 0.5f, 2.4f, 25, 0.45f),
-            TvPlants.Spruce(205, d, 18f, 0.26f, 2.8f, 30, 0.42f)
+            TvPlants.Spruce(201, d, 19f, 0.5f, 2.6f, 25, 0.42f), TvPlants.Spruce(202, d, 21f, 0.46f, 2.6f, 27, 0.4f),
+            TvPlants.Spruce(203, d, 17f, 0.07f, 3.1f, 34, 0.4f), TvPlants.Spruce(204, d, 20f, 0.56f, 2.4f, 23, 0.45f),
+            TvPlants.Spruce(205, d, 18f, 0.36f, 2.7f, 27, 0.42f)
         };
         // Young spruces, green to the ground (they stand at a fifth to half their size)
         TvShape[] SmallSpruces(int d) => new[]

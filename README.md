@@ -44,7 +44,7 @@ Website and download: **[o-manager.se](https://o-manager.se)**
 - **Map import pipeline** that reads OCAD/OMAP symbol sets (forest and sprint standards) and turns them into speed grids, ground types for the runners' map reading, passages through fences and walls, tunnels and bridges, and a 3D world for the TV cameras.
 - **Simulated orienteering**: fatigue, terrain and slope models, and realistic mistakes that depend on how hard the map is to read.
 - **Runner ratings** computed in Python from real race results, with times normalized between races.
-- **Unity Cloud Save** for shared courses and maps, and a **Cloud Code** script for the weekly and daily contests (one try each, leaderboards, prizes and clean-up after the contest is over).
+- **Unity Cloud Save** for shared courses and maps, and a **Cloud Code** script for the weekly and daily contests (one try each, leaderboards, prizes and clean-up after the contest is over). Runners and money are saved there too, and a username and password (Settings > Account) bring them to another computer.
 - A self-updating installer for Windows, macOS and Linux, and a static website.
 
 O-Manager is a hobby project by Anders Skoglund.
