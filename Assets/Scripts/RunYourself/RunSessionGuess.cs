@@ -18,6 +18,7 @@ public partial class RunSession
     struct GuessLead
     {
         public int stage, map, spotRound, spotE, spotN;
+        public int started, keep;           // elimination: how many there were to begin with, and how many stay after this round (1: the final)
         public float yaw;
         public int Round => stage >> 3;
         public GuessPlaceGame.Stage Stage => (GuessPlaceGame.Stage)(stage & 7);
@@ -42,6 +43,10 @@ public partial class RunSession
         public int outRound;                // the round the player went out in, 0 while in
         public int team;                    // 1 ...; 0: no teams
         public bool late;                   // never got into the round
+        // Elimination: how far off the player was when it went out; the guesses made this round (times: those it had for it)
+        public float outBy;
+        public int used;
+        public bool bluffed;
         // A whole team (GuessRound.sides): its players, and the one whose pin counts, the closest to the start
         public List<GuessRow> members;
         public GuessRow best;
@@ -95,7 +100,9 @@ public partial class RunSession
         guessSetup = GuessPlaceGame.Now;
         guessLives = !guessSetup.fiveRounds && Online && GuessPlaceGame.Several;
         guessTeams = guessSetup.teams > 0 && Online && GuessPlaceGame.Several;
-        myLife = GuessPlaceGame.Lives;
+        guessKnock = guessSetup.knock && Online && GuessPlaceGame.Several;
+        if (guessKnock) guessLives = guessTeams = false;
+        myLife = guessKnock ? 1 : GuessPlaceGame.Lives;
         myTimes = 1;
         course = CourseLoader.Loaded;
         mapDef = CourseLoader.LoadedMap;
@@ -122,7 +129,7 @@ public partial class RunSession
         foreach (NetworkPlayer p in NetworkPlayer.All())
         {
             if (!Told(p) || p.Object.HasStateAuthority && lead.stage > 0) continue;
-            var said = new GuessLead { stage = p.guessStage, map = p.guessMap, spotRound = p.guessSpotRound, spotE = p.guessSpotE, spotN = p.guessSpotN, yaw = p.guessSpotYaw };
+            var said = new GuessLead { stage = p.guessStage, map = p.guessMap, spotRound = p.guessSpotRound, spotE = p.guessSpotE, spotN = p.guessSpotN, yaw = p.guessSpotYaw, started = p.guessStarted, keep = p.guessKeep };
             if (said.After(lead)) lead = said;
         }
     }
@@ -137,6 +144,8 @@ public partial class RunSession
         if (local.guessSpotN != lead.spotN) local.guessSpotN = lead.spotN;
         if (local.guessSpotYaw != lead.yaw) local.guessSpotYaw = lead.yaw;
         if (local.guessSpotRound != lead.spotRound) local.guessSpotRound = lead.spotRound;
+        if (local.guessStarted != lead.started) local.guessStarted = lead.started;
+        if (local.guessKeep != lead.keep) local.guessKeep = lead.keep;
         if (local.guessStage != lead.stage) local.guessStage = lead.stage;
     }
 
@@ -159,19 +168,22 @@ public partial class RunSession
         switch (lead.Stage)
         {
             case GuessPlaceGame.Stage.None:
-                HostRound(1);
+                if (lead.Round == 0) HostRound(1);
+                else if (KnockBought()) HostRound(lead.Round);
                 break;
             case GuessPlaceGame.Stage.Load:
                 if (guessTeams) DealTeams();
                 if (!guessBuilt || lead.spotRound != lead.Round) break;
                 CountMarks(GuessPlaceGame.Mark.Ready, out int ready, out int all);
                 // A computer that never gets there does not hold up the others
-                if (ready >= all || Time.unscaledTime - guessBuiltSince > 90f) SetStage(lead.Round, GuessPlaceGame.Stage.Play);
+                if (ready < all && Time.unscaledTime - guessBuiltSince <= 90f) break;
+                if (guessKnock) KnockDecide();
+                SetStage(lead.Round, GuessPlaceGame.Stage.Play);
                 break;
             case GuessPlaceGame.Stage.Play:
                 CountMarks(GuessPlaceGame.Mark.NoGuess, out int done, out int players);
-                guessOver = guessLeft <= 0f ? guessOver + dt : 0f;
-                if (done >= players || guessOver > 3f) SetStage(lead.Round, GuessPlaceGame.Stage.Result);
+                guessOver = (guessKnock ? knockRest : guessLeft) <= 0f && guessPlaying ? guessOver + dt : 0f;
+                if (done >= players || guessOver > 3f || guessKnock && knockSettledFor > 1.5f) SetStage(lead.Round, GuessPlaceGame.Stage.Result);
                 break;
         }
     }
@@ -181,6 +193,7 @@ public partial class RunSession
     {
         if (!CompetitionFlow.LocalIsHost() || lead.Stage != GuessPlaceGame.Stage.Result || !guessShown || Time.unscaledTime < guessNextFrom) return;
         if (GuessIsLast) SetStage(lead.Round, GuessPlaceGame.Stage.End);
+        else if (KnockBuys) SetStage(lead.Round + 1, GuessPlaceGame.Stage.None);     // (the players buy guesses first)
         else HostRound(lead.Round + 1);
     }
 
@@ -190,7 +203,7 @@ public partial class RunSession
         get
         {
             if (guessRounds.Count == 0) return false;
-            if (!guessLives) return guessRound >= GuessPlaceGame.Rounds;
+            if (!GuessGoesOut) return guessRound >= GuessPlaceGame.Rounds;
             int left = 0;
             foreach (GuessRow r in guessRounds[guessRounds.Count - 1].sides) if (r.life > 0 && !Gone(r)) left++;
             return left <= 1;
@@ -210,7 +223,7 @@ public partial class RunSession
     static GuessPlaceGame.Mark MarkOf(NetworkPlayer p, int round) => p.guessState >> 2 == round ? (GuessPlaceGame.Mark)(p.guessState & 3) : GuessPlaceGame.Mark.Loading;
 
     // Still in the game (with lives); a player who has not begun the round yet counts as in
-    bool Alive(NetworkPlayer p) => !guessLives || p.guessState == 0 || p.guessLife > 0;
+    bool Alive(NetworkPlayer p) => !GuessGoesOut || p.guessState == 0 || p.guessLife > 0;
 
     // How many of those who play this round have come at least this far
     void CountMarks(GuessPlaceGame.Mark mark, out int there, out int all)
@@ -301,16 +314,17 @@ public partial class RunSession
         if (stage == GuessPlaceGame.Stage.Load && guessBuilt) GuessWaiting();
         if (stage == GuessPlaceGame.Stage.Play && guessBuilt && !guessPlaying) BeginPlay();
         if (guessPlaying && stage == GuessPlaceGame.Stage.Play) PlayTick(dt);
-        if (stage >= GuessPlaceGame.Stage.Result && lead.Round == guessRound && !guessShown) TryShowResult(dt);
+        if ((stage >= GuessPlaceGame.Stage.Result && lead.Round == guessRound || KnockBuying && lead.Round == guessRound + 1) && !guessShown) TryShowResult(dt);
+        if (KnockBuying && guessShown) KnockShopTick();
         if (stage == GuessPlaceGame.Stage.End && !guessEnded && (guessShown || lead.Round != guessRound)) ShowGuessEnd();
         GuessShowTick(dt);
         if (guessShown) ResultTick();
 
         // The mouse turns the head only while one looks round in the world
-        bool looking = guessPlaying && stage == GuessPlaceGame.Stage.Play && !guessMapOpen && GuessLooks && !menuOpen;
+        bool looking = guessPlaying && stage == GuessPlaceGame.Stage.Play && !guessMapOpen && GuessLooks && !menuOpen && !knockWatching;
         Cursor.lockState = looking ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !looking;
-        if (player != null && guessPlaying && !guessShown)
+        if (player != null && guessPlaying && !guessShown && !knockWatching)
         {
             player.inputOff = menuOpen;
             player.controlsOn = GuessMoves && stage == GuessPlaceGame.Stage.Play && !GuessCounting;
@@ -326,6 +340,7 @@ public partial class RunSession
         // The others went on before this computer had shown the round (it stood still, or the link did): worked out all the
         // same, or this player would keep the life and the points from before it
         if (guessRound > 0 && !guessShown && mapDef != null) Settle();
+        if (guessKnock) KnockBegin(lead.Round);
         guessRound = lead.Round;
         guessBuilt = guessPlaying = guessDone = guessShown = guessHurried = guessHasPin = false;
         guessOver = 0f;
@@ -336,12 +351,14 @@ public partial class RunSession
             local.guessPoints = 0;
             local.guessMetres = 0f;
             local.guessLife = myLife;
-            local.guessDamage = myTimes;
+            local.guessDamage = guessKnock ? myShots : myTimes;
+            local.guessShots = myShots;
             local.guessTotal = myTotal;
             local.guessPinRound = 0;
         }
         Say(GuessPlaceGame.Mark.Loading);
         CloseGuessPages();
+        CloseKnockShop();
         ShowGuessLoading("Loading the map");
         int round = guessRound;
         try { await BuildRound(round); }
@@ -544,10 +561,17 @@ public partial class RunSession
         guessDone = !GuessIn;
         float limit = GuessPlaceGame.Setup.Seconds[guessSetup.time];
         guessLeft = limit > 0f ? limit : float.MaxValue;
+        if (guessKnock) KnockTimes();
         guessBeep = 6f;
         guessCount = 3.7f;
         guessCounted = 99;
-        ShowGuessPlay();
+        // Elimination: those who are out follow it on the map
+        if (guessKnock && !GuessIn)
+        {
+            guessLoad.Hide();
+            ShowKnockWatch();
+        }
+        else ShowGuessPlay();
     }
 
     // 3, 2, 1, GO! before every round (2026-12-29, Anders): one sees the place but stands still, and the clock has not started
@@ -573,12 +597,14 @@ public partial class RunSession
         if (GuessCounting)
         {
             CountTick(dt);
-            GuessPlayUI();
+            if (!knockWatching) GuessPlayUI();
             return;
         }
         guessLeft = Mathf.Max(0f, guessLeft == float.MaxValue ? float.MaxValue : guessLeft - dt);
+        if (guessKnock) KnockTick(dt);
+        if (knockWatching) return;
         // Someone has guessed: 15 seconds for the others
-        if (!guessHurried)
+        if (!guessHurried && !guessKnock)
         {
             foreach (NetworkPlayer p in Players())
             {
@@ -654,7 +680,7 @@ public partial class RunSession
 
     void PlacePin(CoursePoint at)
     {
-        if (guessDone || !guessPlaying) return;
+        if (guessDone || !guessPlaying || guessKnock && myShots <= 0) return;
         guessPin = at;
         guessHasPin = true;
         ShowMyPin();
@@ -674,6 +700,11 @@ public partial class RunSession
     void SendGuess()
     {
         if (guessDone || !GuessIn) return;
+        if (guessKnock)
+        {
+            KnockDone();
+            return;
+        }
         guessDone = true;
         NetworkPlayer local = NetworkPlayer.Local;
         if (Told(local) && local.Object.HasStateAuthority)
@@ -749,15 +780,20 @@ public partial class RunSession
                 color = guessTeams && p.guessTeam > 0 ? GuessPlaceGame.TeamColour(p.guessTeam) : me ? TrackColour() : ColourOf(p, index),
                 late = p.guessState >> 2 < guessRound,
                 // (a player who never got into the round: what they had after the one before)
-                lifeBefore = p.guessState >> 2 == guessRound ? p.guessLife : old != null ? old.life : GuessPlaceGame.Lives,
+                lifeBefore = p.guessState >> 2 == guessRound ? p.guessLife : old != null ? old.life : guessKnock ? 1 : GuessPlaceGame.Lives,
                 times = p.guessState >> 2 == guessRound ? p.guessDamage : old != null ? old.timesAfter : 1,
                 total = p.guessState >> 2 == guessRound ? p.guessTotal : old != null ? old.total : 0,
-                outRound = old != null ? old.outRound : 0
+                outRound = old != null ? old.outRound : 0, outBy = old != null ? old.outBy : 0f
             };
             index++;
             // Already in a later round: what it told of this one is gone, but not what it had after it
             bool ahead = p.guessState >> 2 > guessRound;
-            row.wasOut = guessLives && row.lifeBefore <= 0;
+            row.wasOut = GuessGoesOut && row.lifeBefore <= 0;
+            if (guessKnock && p.guessState >> 2 == guessRound && !row.wasOut)
+            {
+                row.used = Mathf.Max(0, p.guessDamage - p.guessShots);
+                row.bluffed = p.guessBluff == guessRound;
+            }
             row.pin = mark == GuessPlaceGame.Mark.Guessed && !row.wasOut;
             if (row.pin)
             {
@@ -775,7 +811,12 @@ public partial class RunSession
             rows.Add(row);
         }
         List<GuessRow> sides = guessTeams ? TeamsOf(rows) : rows;
-        Score(sides, guessLives, guessRound);
+        if (guessKnock)
+        {
+            ScoreKnock(sides, guessRound);
+            KnockCheckTip(sides);
+        }
+        else Score(sides, guessLives, guessRound);
         if (guessTeams)
         {
             // What the team has, each of its players has
@@ -892,16 +933,18 @@ public partial class RunSession
     // a came after b in the game
     bool GuessBehind(GuessRow a, GuessRow b)
     {
-        if (!guessLives) return a.total < b.total;
+        if (!GuessGoesOut) return a.total < b.total;
         int outA = a.outRound == 0 ? int.MaxValue : a.outRound, outB = b.outRound == 0 ? int.MaxValue : b.outRound;
         if (outA != outB) return outA < outB;
+        // (one who left the game while still in it is not its winner)
+        if (guessKnock) return outA != int.MaxValue ? a.outBy > b.outBy : Gone(a) && !Gone(b);
         return outA == int.MaxValue ? a.life < b.life : a.total < b.total;
     }
 
     // ---- The prize money ----
 
     bool guessPaid;
-    int guessPaidTime, guessPaidPlace, guessPlace, guessPlaceOf;
+    int guessPaidTime, guessPaidPlace, guessPaidTips, guessPlace, guessPlaceOf;
     bool guessRecord;
 
     // What a player (each one in a team) gets for this game: as much for the time as I (all have played as long), and 50 kr for everyone behind
@@ -913,7 +956,7 @@ public partial class RunSession
             all += r.Heads;
             if (GuessBehind(r, row)) beaten += r.Heads;
         }
-        return guessPaidTime + CompetitionRewards.ForBeaten(beaten, all, true);
+        return guessPaidTime + CompetitionRewards.ForBeaten(beaten, all, true) + KnockTipMoney(row.id);
     }
 
     // For the time played, and for everyone one came before (as in the other games)
@@ -938,10 +981,11 @@ public partial class RunSession
         guessPlaceOf = rows.Count;
         guessPaidTime = CompetitionRewards.ForTime(CompetitionFlow.PlayedSeconds);
         guessPaidPlace = CompetitionRewards.ForBeaten(beaten, all, true);
+        guessPaidTips = KnockTipMoney(mine.id);
         if (Money.Instance != null)
         {
-            Money.Instance.AddMoney(guessPaidTime + guessPaidPlace);
-            GameAnalytics.RecordRace("money_earned", "source", "guess_place", "kr", guessPaidTime + guessPaidPlace);
+            Money.Instance.AddMoney(guessPaidTime + guessPaidPlace + guessPaidTips);
+            GameAnalytics.RecordRace("money_earned", "source", "guess_place", "kr", guessPaidTime + guessPaidPlace + guessPaidTips);
         }
         if (Online) return;
         // Alone: one's best on this level and these maps

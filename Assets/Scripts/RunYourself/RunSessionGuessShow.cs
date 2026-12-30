@@ -59,10 +59,10 @@ public partial class RunSession
         show.ticks = Mathf.Clamp(Mathf.RoundToInt(Mathf.Log(show.from.z / show.to.z) / Mathf.Log(1.32f)), 4, 12);
         foreach (GuessLine l in lines) if (l.pin != null) show.far = Mathf.Max(show.far, (float)l.metres);
         show.zoomed = ShowStart + show.ticks * TickTime + 0.45f;
-        show.counted = show.zoomed + CountTime + 0.35f;
-        show.outs = guessLives ? round.sides.FindAll(r => !r.wasOut && r.life <= 0) : new List<GuessRow>();
+        show.counted = show.zoomed + (guessKnock ? 0.4f : CountTime + 0.35f);
+        show.outs = GuessGoesOut ? round.sides.FindAll(r => !r.wasOut && r.life <= 0) : new List<GuessRow>();
         show.drained = show.counted + (guessLives ? DrainTime + 0.25f : 0f);
-        show.over = guessLives ? show.drained + 0.8f : show.counted;
+        show.over = GuessGoesOut ? show.drained + 0.8f : show.counted;
         guessNextFrom = Time.unscaledTime + (Online ? show.over + (show.outs.Count > 0 ? 1.4f : 0.2f) : 0.6f);
         show.sounds = GuessSounds.Add(guessResultPage);
         map.interactive = false;
@@ -97,7 +97,7 @@ public partial class RunSession
         if (show.hint != null) Destroy(show.hint.transform.parent.gameObject);
         // Full points: gold and fireworks
         GuessRow mine = show.round.sides.Find(r => r.me);
-        if (mine != null && mine.pin && mine.points >= GuessPlaceGame.MaxPoints)
+        if (!guessKnock && mine != null && mine.pin && mine.points >= GuessPlaceGame.MaxPoints)
             JackpotShow.Play(guessResultPage.transform, mine.points, "Right on the spot: only " + Metres(mine.metres) + " from the start");
     }
 
@@ -166,7 +166,7 @@ public partial class RunSession
         // ---- The points ----
         float count = Mathf.Clamp01((time - show.zoomed) / CountTime);
         int counts = time < show.zoomed ? -1 : Mathf.FloorToInt(count * 12f);
-        if (counts > show.counts && counts < 12 && !quiet) show.sounds.Count(count);
+        if (counts > show.counts && counts < 12 && !quiet && !guessKnock) show.sounds.Count(count);
         show.counts = Mathf.Max(show.counts, counts);
         // ---- The life ----
         float drain = guessLives ? Mathf.Clamp01((time - show.counted) / DrainTime) : 1f;
@@ -175,6 +175,7 @@ public partial class RunSession
         if (anyLost && drains > show.drains && drains < 14 && !quiet) show.sounds.Drain(drain);
         show.drains = Mathf.Max(show.drains, drains);
         foreach (GuessLine l in show.lines) LineAt(l, 1f - (1f - count) * (1f - count), time >= show.counted, drain, time - show.drained);
+        if (guessKnock) KnockShowAt(show, time, quiet);
         if (!guessLives) return;
 
         // ---- The multipliers, and those who are out ----
@@ -233,7 +234,7 @@ public class GuessOutSign : MonoBehaviour
     float time;
     bool me;
 
-    public static void Play(Transform map, Transform page, List<string> names, bool me, bool teams = false)
+    public static void Play(Transform map, Transform page, List<string> names, bool me, bool teams = false, string says = null)
     {
         RectTransform root = CourseUI.Rect("Out", me ? page : map);
         CourseUI.Stretch(root);
@@ -248,11 +249,11 @@ public class GuessOutSign : MonoBehaviour
             s.edge = all.gameObject.AddComponent<GuessOutEdge>();
             s.edge.raycastTarget = false;
         }
-        List<string> others = names.FindAll(n => n != "You");
-        string text = me ? (teams ? "YOUR TEAM IS OUT" : "YOU ARE OUT") : others.Count == 1 ? others[0] + " is out!" : others.Count <= 3 ? string.Join(", ", others) + " are out!" : others.Count + (teams ? " teams are out!" : " players are out!");
+        List<string> others = names == null ? new List<string>() : names.FindAll(n => n != "You");
+        string text = says != null ? says : me ? (teams ? "YOUR TEAM IS OUT" : "YOU ARE OUT") : others.Count == 1 ? others[0] + " is out!" : others.Count <= 3 ? string.Join(", ", others) + " are out!" : others.Count + (teams ? " teams are out!" : " players are out!");
         s.sign = CourseUI.Rect("Sign", root);
         CourseUI.Place(s.sign, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(1500f, 260f));
-        TextMeshProUGUI big = CourseUI.Text("Text", s.sign, text, me ? 150 : 72, me ? CourseUI.Hex("FF5A46") : Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
+        TextMeshProUGUI big = CourseUI.Text("Text", s.sign, text, me ? 150 : says != null ? 110 : 72, me ? CourseUI.Hex("FF5A46") : Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Stretch(big.rectTransform);
         big.richText = false;
         big.enableWordWrapping = false;

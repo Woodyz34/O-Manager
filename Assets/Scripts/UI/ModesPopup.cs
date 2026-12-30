@@ -282,7 +282,7 @@ public class ModesPopup : MonoBehaviour
         if (text != null) CourseUI.Stretch((RectTransform)text, 86, 200, 8, 8);
     }
 
-    public static string GuessKey => LocalPrefs.Key("Guess.Options");
+    public static string GuessKey => LocalPrefs.Key("Guess.Choices");
 
     void OpenGuessOptions()
     {
@@ -301,7 +301,8 @@ public class ModesPopup : MonoBehaviour
 
         GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
         bool oneMap = s.terrain == GuessPlaceGame.Terrain.Chosen;
-        bool teams = !NoLives && s.teams > 0;
+        bool knock = !NoLives && s.knock, teams = !NoLives && s.teams > 0;
+        // (elimination: its extras where the teams else are)
         int rows = 3 + (NoLives ? 0 : 2) + (oneMap ? 0 : 1) + (teams ? 1 : 0);
         choiceHeight = rows > 6 ? 100f : 114f;
         Image card = CourseUI.CardPanel("Card", root);
@@ -336,7 +337,7 @@ public class ModesPopup : MonoBehaviour
             s.level = (GuessPlaceGame.Level)i;
             Set(s);
         });
-        if (!NoLives)
+        if (!NoLives && !knock)
         {
             // (2026-12-30, Anders: teams, with lives and with five rounds)
             AddChoices(card.transform, "Play", new[] { "Everyone for themselves", "In teams" }, teams ? 1 : 0,
@@ -348,15 +349,18 @@ public class ModesPopup : MonoBehaviour
             if (teams) AddTeams(card.transform, s, Set);
         }
         if (!NoLives)
-            AddChoices(card.transform, "Game", new[] { "Best of 5 rounds", "Lives: last one standing" }, s.fiveRounds ? 0 : 1,
-                s.fiveRounds ? "The most points after 5 rounds wins." : teams ? "6 000 lives for each team. All but the closest team lose more and more." : "6 000 lives each. Everyone but the closest loses more and more.", i =>
+            AddChoices(card.transform, "Game", new[] { "Best of 5 rounds", "Lives", "Elimination" }, knock ? 2 : s.fiveRounds ? 0 : 1,
+                knock ? "Some guesses to spend, and you see how far off each was. The furthest off go out." : s.fiveRounds ? "The most points after 5 rounds wins." : teams ? "6 000 lives for each team. All but the closest team lose more and more." : "6 000 lives each. Everyone but the closest loses more and more.", i =>
                 {
                     s.fiveRounds = i == 0;
+                    s.knock = i == 2;
+                    if (s.knock) s.teams = 0;
                     Set(s);
                 });
-        int[] order = { 1, 0, 2, 3 };    // the shortest first
+        if (knock) AddKnockExtras(card.transform, s, Set);
+        int[] order = GuessPlaceGame.Setup.TimesInOrder;
         AddChoices(card.transform, "Time for each round", System.Array.ConvertAll(order, GuessPlaceGame.Setup.TimeName), System.Array.IndexOf(order, s.time),
-            NoLives ? "How long you have to guess." : "When someone has guessed, the others have 15 seconds.", i =>
+            NoLives ? "How long you have to guess." : knock ? "It ends sooner when none of those who would go out has a guess left." : "When someone has guessed, the others have 15 seconds.", i =>
             {
                 s.time = order[i];
                 Set(s);
@@ -385,6 +389,31 @@ public class ModesPopup : MonoBehaviour
         HoverTip.Add(best, "Who has done best on each level, and every guess they made");
         Button done = CourseUI.Button("Done", buttons, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
         CourseUI.Size(done, 58, 0, 1);
+    }
+
+    // Elimination: what the host can add to it, each on or off (2026-12-30, Anders)
+    void AddKnockExtras(Transform parent, GuessPlaceGame.Setup s, Action<GuessPlaceGame.Setup> set)
+    {
+        RectTransform block = CourseUI.Rect("Extras", parent);
+        RectTransform buttons = ChoiceRow(block, "Extras");
+        CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
+        void Switch(string name, bool on, bool can, string tip, Action flip)
+        {
+            Button b = CourseUI.Button(name, buttons, name + (on && can ? ": on" : ": off"), on && can ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
+            {
+                if (readOnly) return;
+                flip();
+                set(s);
+            }, 23);
+            b.interactable = can;
+            CourseUI.Size(b, ChoiceButton, 0, 1);
+            HoverTip.Add(b, tip);
+        }
+        Switch("Buy guesses", s.buy, s.CanBuy, s.CanBuy ? "Before each round, without seeing the place, you can buy more guesses. Each one costs a part of your time in that round."
+            : "Guesses are paid for with time, so the rounds need a time limit.", () => s.buy = !s.buy);
+        Switch("Bluff", s.bluff, true, "Once in the game each player can hide their distance from the others for the rest of a round.", () => s.bluff = !s.bluff);
+        TextMeshProUGUI small = CourseUI.Text("Note", block, s.CanBuy ? "Buy: more guesses for less time. Bluff: hide your distance, once a game." : "Buying guesses needs a time limit. Bluff: hide your distance, once a game.", 19, CourseUI.InkMuted);
+        CourseUI.Size(small, 24);
     }
 
     // The maps to search among and pick (the button Chosen maps, also when it is chosen already)

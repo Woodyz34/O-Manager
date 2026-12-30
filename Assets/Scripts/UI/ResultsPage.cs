@@ -35,6 +35,7 @@ public class ResultsPage : MonoBehaviour
         public Color color = CourseUI.InkMuted, tagColor = CourseUI.Accent;
         public Color? back;
         public bool me;
+        public int medal;               // 1 to 3: gold, silver or bronze behind the place
         public List<Cell> cells = new List<Cell>();
     }
 
@@ -226,6 +227,12 @@ public class ResultsPage : MonoBehaviour
             row.raycastTarget = !string.IsNullOrEmpty(r.tip);
             if (row.raycastTarget) HoverTip.Add(row, r.tip);
             CourseUI.Size(row, high);
+            if (r.medal >= 1 && r.medal <= 3)
+            {
+                Image medal = CourseUI.Panel("Medal", row.transform, CourseUI.Hex(r.medal == 1 ? "F2C230" : r.medal == 2 ? "C9D0D4" : "DB9A5E"));
+                medal.raycastTarget = false;
+                CourseUI.Place(medal.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -high * 0.5f + 22f), new Vector2(44f, 44f));
+            }
             Label(row.transform, "Place", r.place, 28, CourseUI.Ink, 10f, high * 0.5f - 20f, 60f, 40f, TextAlignmentOptions.Center);
             Image dot = CourseUI.Panel("Colour", row.transform, r.color);
             dot.raycastTarget = false;
