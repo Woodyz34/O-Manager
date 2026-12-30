@@ -312,7 +312,7 @@ public partial class RunSession
             {
                 if (pin != null) guessMap.Remove(pin.mark);
                 pin = new MatePin { at = at, guessed = guessed };
-                pin.mark = guessMap.AddPin(at, ColourOf(p, all.IndexOf(p)), false, BearMode.Name(p) + (guessed ? "  <color=#8FD6A3>guessed</color>" : ""), 44f);
+                pin.mark = guessMap.AddPin(at, ColourOf(p, all.IndexOf(p)), false, mates.Count > 4 ? (guessed ? "<color=#8FD6A3>" + BearMode.Name(p) + "</color>" : BearMode.Name(p)) : BearMode.Name(p) + (guessed ? "  <color=#8FD6A3>guessed</color>" : ""), 44f);
                 Transform label = pin.mark.pin.transform.Find("Back");
                 pin.label = label != null ? label.gameObject : null;
                 matePins[id] = pin;
@@ -594,7 +594,9 @@ public partial class RunSession
         else guessResultMap.ClearMarks();
         if (others) DrawRounds(guessRounds.FindAll(r => r != round && r.map == round.map), null, 0.45f);
         var places = new List<CoursePoint> { round.start };
+        // (many pins: in teams still a name on the one that counts, and on one's own)
         bool names = round.rows.FindAll(r => r.pin).Count <= 12;
+        bool Named(GuessRow r) => round.rows.Count > 1 && (names || r.team > 0 && (r.me || round.sides.Exists(s => s.best == r)));
         foreach (GuessRow r in round.rows)
         {
             if (!r.pin) continue;
@@ -617,7 +619,7 @@ public partial class RunSession
         {
             GuessRow r = round.rows[i];
             if (!r.pin) continue;
-            GuessMapView.Mark pin = guessResultMap.AddPin(r.at, r.color, false, names && round.rows.Count > 1 ? (r.me ? "You" : r.name) : null, r.team == 0 || round.sides.Exists(s => s.best == r) ? 50f : 40f);
+            GuessMapView.Mark pin = guessResultMap.AddPin(r.at, r.color, false, Named(r) ? (r.me ? "You" : r.name) : null, r.team == 0 || round.sides.Exists(s => s.best == r) ? 50f : 40f);
             GuessLine told = lines?.Find(l => l.r == r || l.r.best == r);
             if (told != null) told.pin = pin;
         }
@@ -696,7 +698,7 @@ public partial class RunSession
         {
             int place = 1;
             foreach (GuessRow other in players) if (GuessBehind(r, other)) place++;
-            var row = new ResultsPage.Row { place = place.ToString(), name = r.name, me = r.me, under = r.members != null ? Members(r) : r.me ? "You" : null, color = r.color };
+            var row = new ResultsPage.Row { place = place.ToString(), name = r.name, me = r.me, under = r.members != null ? Members(r, 25) : r.me ? "You" : null, color = r.color };
             foreach (GuessRound round in rounds)
             {
                 GuessRow then = round.sides.Find(x => x.id == r.id);
@@ -733,9 +735,23 @@ public partial class RunSession
         Dot(row, r.color, 60f, 20f);
         if (r.members != null)
         {
-            var each = new List<string>();
-            foreach (GuessRow m in r.members) each.Add(m == r.best ? "<color=#1F3D2B><b>" + m.Called + " " + Metres(m.metres) + "</b></color>" : m.Called + " " + (m.pin ? Metres(m.metres) : "no guess"));
-            TextMeshProUGUI who = Put(row, r.wasOut ? Members(r) : string.Join(",  ", each), 19, CourseUI.InkMuted, 60f, 75f, 450f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            // The closest first, as many as there is room for; everybody when the mouse is on the row
+            List<string> each = new List<string>(), plain = new List<string>();
+            var members = new List<GuessRow>(r.members);
+            members.Sort((a, b) => a.pin != b.pin ? b.pin.CompareTo(a.pin) : a.metres.CompareTo(b.metres));
+            foreach (GuessRow m in members)
+            {
+                plain.Add(m.Called + " " + (m.pin ? Metres(m.metres) : "no guess"));
+                each.Add(m == r.best ? "<color=#1F3D2B><b>" + plain[plain.Count - 1] + "</b></color>" : plain[plain.Count - 1]);
+            }
+            string some = r.wasOut ? Members(r, 46) : GuessPlaceGame.Some(each, 46, plain);
+            if (some.EndsWith(" more"))
+            {
+                row.raycastTarget = true;
+                string everybody = "<b>" + r.name + "</b>\n" + string.Join("\n", r.wasOut ? members.ConvertAll(m => m.Called) : plain);
+                HoverTip.Add(row, everybody);
+            }
+            TextMeshProUGUI who = Put(row, some, 19, CourseUI.InkMuted, 60f, 75f, 450f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
             who.overflowMode = TextOverflowModes.Ellipsis;
         }
         TextMeshProUGUI name = Put(row, r.Called, 26, CourseUI.Ink, 90f, 12f, 230f, 34f, TextAlignmentOptions.MidlineLeft);
@@ -778,12 +794,19 @@ public partial class RunSession
         return line;
     }
 
-    // "Anna, Bo and you"
-    static string Members(GuessRow team)
+    // "Anna, Bo and you"; without room for all of them (in letters): "You, Anna and 8 more"
+    static string Members(GuessRow team, int room)
     {
         List<string> names = team.members.FindAll(m => !m.me).ConvertAll(m => m.name);
         if (team.me) names.Add("you");
-        return And(names);
+        string all = And(names);
+        if (all.Length <= room) return all;
+        if (team.me)
+        {
+            names.RemoveAt(names.Count - 1);
+            names.Insert(0, "You");
+        }
+        return GuessPlaceGame.Some(names, room);
     }
 
     static void Bar(Image track, Color color, float share)
@@ -848,7 +871,7 @@ public partial class RunSession
         foreach (GuessRound round in guessRounds) if (round.sides.Exists(x => x.id == r.id && x.closest)) wins++;
         float more = r.members != null ? 28f : 0f;
         Image row = ResultRow(list, (guessLives ? 108f : 84f) + more, r.me);
-        if (more > 0f) Put(row, Members(r), 20, CourseUI.InkMuted, 60f, guessLives ? 100f : 75f, 440f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal).overflowMode = TextOverflowModes.Ellipsis;
+        if (more > 0f) Put(row, Members(r, 43), 20, CourseUI.InkMuted, 60f, guessLives ? 100f : 75f, 440f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal).overflowMode = TextOverflowModes.Ellipsis;
         Put(row, place.ToString(), 26, CourseUI.Ink, 18f, 12f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
         Dot(row, r.color, 60f, 20f);
         Put(row, r.Called, 26, CourseUI.Ink, 90f, 12f, 230f, 34f, TextAlignmentOptions.MidlineLeft);

@@ -107,6 +107,24 @@ public static class GuessPlaceGame
         return made;
     }
 
+    // As many of these as there is room for (in letters), at least the first: "You, Erik, Sara and 7 more" (2026-12-30, Anders: ten in a team)
+    // plain: how long each is without its colours
+    public static string Some(List<string> parts, int room, List<string> plain = null)
+    {
+        if (plain == null) plain = parts;
+        int all = -2;
+        foreach (string p in plain) all += p.Length + 2;
+        if (all <= room) return string.Join(", ", parts);
+        string text = parts[0];
+        int at = 1, length = plain[0].Length;
+        while (at < parts.Count && length + 2 + plain[at].Length + (at + 1 < parts.Count ? 12 : 0) <= room)
+        {
+            text += ", " + parts[at];
+            length += 2 + plain[at++].Length;
+        }
+        return at < parts.Count ? text + " and " + (parts.Count - at) + " more" : text;
+    }
+
     static readonly string[] teamNames = { "Red", "Blue", "Green", "Orange", "Purple", "Turquoise", "Pink", "Brown", "Lime", "Navy", "Yellow", "Grey" };
     static readonly string[] teamColours = { "D7372F", "2F7DE1", "2C9A4B", "F07D1A", "8B4BC8", "14A3A8", "E85BA5", "85552B", "93BE1E", "2B3F94", "DDA80C", "7C8791" };
 
