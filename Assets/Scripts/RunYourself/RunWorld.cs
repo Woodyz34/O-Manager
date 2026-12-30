@@ -98,17 +98,12 @@ public partial class RunWorld : MonoBehaviour
         public readonly List<Renderer> farTrees = new List<Renderer>();   // the far copy, drawn until the full trees are there
         public readonly List<Renderer> treeRenderers = new List<Renderer>();
         public readonly List<Mesh> treeMeshes = new List<Mesh>();
-        // RunTrees: where the piece's trees stand, its picture cards, and which kind of tree it draws now
-        // (0 full, 1 far shapes, 2 pictures)
+        // RunTrees: where the piece's trees stand, and whether the whole piece is past the near distance (far shapes)
         public RunTrees.Set treeSet;
-        public Mesh cardMesh;
-        public Renderer cardRenderer;
-        public int treeTier;
+        public bool treesFar;
         public float minY, maxY;
+        public bool hidden;                 // wholly behind a hill from the runner's eyes (Hidden): not drawn at all
         // A cross-fade between two levels of detail going on (FadeTime): what comes, what goes, what then to do
-        public bool hidden;
-        public float cardFadeStart = -1f;   // the picture cards fading in (cardsComing) or out
-        public bool cardsComing;                 // wholly behind a hill from the runner's eyes (Hidden): not drawn at all
         public float fadeStart = -1f;
         public readonly List<Renderer> fadeIn = new List<Renderer>(), fadeOut = new List<Renderer>();
         public Action fadeDone;
@@ -723,7 +718,7 @@ public partial class RunWorld : MonoBehaviour
     {
         // The trees as copies of a few (null: this computer can't, the pieces make tree meshes)
         trees?.Destroy();
-        trees = RunTrees.Create(quality, atlasMaterial, look.shadows > 0, sun);
+        trees = RunTrees.Create(quality, atlasMaterial, look.shadows > 0);
         if (trees != null) trees.standing = shade != null;
         else if (shade != null)
         {
@@ -745,7 +740,7 @@ public partial class RunWorld : MonoBehaviour
         if (trees != null)
         {
             ReachTrees();
-            Debug.Log("RunWorld: trees drawn as copies" + (trees.HasImpostors ? ", pictures beyond " + FarTreesReach.ToString("0") + " m" : " (no pictures)"));
+            Debug.Log("RunWorld: trees drawn as copies");
         }
     }
 
@@ -879,7 +874,7 @@ public partial class RunWorld : MonoBehaviour
         trees.farThinStart = Mathf.Max(130f, look.view * 0.4f);
         trees.farThinEnd = Mathf.Max(trees.farThinStart + 60f, look.view * 0.9f);
         trees.farThinShare = 0.33f;
-        trees.SetFog(look.view * 0.3f, look.view * 0.96f);
+        trees.SyncMaterials();
         plainTrees = new float[] { trees.fullReach, trees.nearReach, trees.distantReach, trees.farThinStart, trees.farThinEnd };
         TreesZoom();
     }
@@ -1343,17 +1338,6 @@ public partial class RunWorld : MonoBehaviour
         public bool bendA, bendB;              // a stretch of a bent tunnel: it goes on round a bend there, no mouth
         public bool hall;                      // in an underpass hall: off its floor only through an entrance's way
 
-        // Beside this same tunnel, between its mouths (its own band, not another tunnel's: where two sunk ways cross
-        // in an underpass hall, the way out of one mouth lies in the other's band, 2026-12-08, Anders on Bergen)
-        public bool BesideThis(double e, double n)
-        {
-            // Out of a hall anywhere but into an entrance's way (inside one, not this case) is through its walls
-            if (hall) return true;
-            float dx = (float)(e - ae), dz = (float)(n - an), left = -dx * uz + dz * ux, along = TvWorldBuilder.AlongSlant(dx * ux + dz * uz, left, len, skewA, skewB, skewReach), across = Mathf.Abs(left);
-            // Past an end where the tunnel goes on round a bend: not out of a mouth, through the corner's wall
-            if (along < 0f && bendA || along > len && bendB) return true;
-            return along >= 0f && along <= len && across <= half + 45f;
-        }
     }
 
     const float DeckBand = 2.4f;
@@ -1933,17 +1917,7 @@ public partial class RunWorld : MonoBehaviour
             }
             if (p.ready && !p.treesNear && !p.treesBuilding && p.failures < MaxFailures && p.dist <= TreesReach && (nextTrees == null || p.dist < nextTrees.dist)) nextTrees = p;
             if (p.treesOwn && p.dist > TreesReach + 60f) DropTrees(p);
-            if (p.ready && trees != null && p.treeSet != null)
-            {
-                int tier = p.dist < look.near ? 0 : p.dist < FarTreesReach || p.cardRenderer == null ? 1 : 2;
-                if (tier != p.treeTier)
-                {
-                    // The pictures cross-fade with the trees: coming, they fade in over the trees, which go on being
-                    // drawn until the pictures are whole; going, the trees are there at once and the pictures fade out
-                    if (p.cardRenderer != null && (tier == 2) != (p.treeTier == 2)) CardFade(p, tier == 2);
-                    p.treeTier = tier;
-                }
-            }
+            if (p.ready && p.treeSet != null) p.treesFar = p.dist >= look.near;
             long h0 = perf.ElapsedTicks;
             if (p.ready && !p.hidden && p.root != null && Hidden(p)) Hide(p, true);
             long h1 = perf.ElapsedTicks;
@@ -2022,14 +1996,9 @@ public partial class RunWorld : MonoBehaviour
     // The runner's eyes (RunSession sets it): pieces with far trees outside its picture are not drawn
     public Camera viewCamera;
 
-    // Out to here the far tree shapes; beyond, the pictures
-    // (only when there are pictures: RunTrees.UsePictures)
-    float FarTreesReach => look.near;
-
     readonly RunView treeView = new RunView(), thingView = new RunView(), tuftView = new RunView(), coverView = new RunView();
 
-    // As pictures: the trees only while the pictures fade in over them
-    static bool TreesShown(Piece p) => p.ready && !p.hidden && p.treeSet != null && !(p.treeTier == 2 && !(p.cardFadeStart >= 0f && p.cardsComing));
+    static bool TreesShown(Piece p) => p.ready && !p.hidden && p.treeSet != null;
 
     // (zoomed in: as much further out as the undergrowth goes)
     float TuftsFurther => Mathf.Max(1f, tuftReach / Mathf.Max(8f, look.detail - 2f));
@@ -2047,7 +2016,7 @@ public partial class RunWorld : MonoBehaviour
         // The same lists as in the last frame while the camera is nearly where it was and no piece's trees have changed
         long mark = 17 + lookWalls;
         foreach (Piece p in pieces.Values)
-            if (TreesShown(p)) mark = mark * 31 + (p.ix * 7919L + p.iz) * 4 + p.treeTier;
+            if (TreesShown(p)) mark = mark * 31 + (p.ix * 7919L + p.iz) * 4 + (p.treesFar ? 1 : 0);
         if (!treeView.Same(viewCamera, mark))
         {
             trees.Clear();
@@ -2060,9 +2029,9 @@ public partial class RunWorld : MonoBehaviour
                 if (!TreesShown(p)) continue;
                 // A piece outside the picture whose trees are all beyond the shadows: nothing of it is seen
                 Vector3 c = ToScene(p.ce, p.cn, 0f);
-                if ((p.treeTier == 1 || p.dist > trees.shadowReach) && !treeView.Sees(c.x, c.y + p.minY - 5f, c.y + p.maxY + 35f, c.z, PieceSize * 0.71f + 8f)) continue;
+                if ((p.treesFar || p.dist > trees.shadowReach) && !treeView.Sees(c.x, c.y + p.minY - 5f, c.y + p.maxY + 35f, c.z, PieceSize * 0.71f + 8f)) continue;
                 // (a piece only just past the near distance looks at each tree: the runner may have come closer since)
-                trees.Add(p.treeSet, p.treeTier == 1 && p.dist > trees.nearReach + 12f, me.x, me.z, toWorld, moved, treeView);
+                trees.Add(p.treeSet, p.treesFar && p.dist > trees.nearReach + 12f, me.x, me.z, toWorld, moved, treeView);
             }
         }
         Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
@@ -2322,43 +2291,8 @@ public partial class RunWorld : MonoBehaviour
         done?.Invoke();
     }
 
-    void CardFade(Piece p, bool coming)
-    {
-        p.cardsComing = coming;
-        p.cardFadeStart = Time.unscaledTime;
-        p.cardRenderer.enabled = true;
-        SetCardFade(p, 0f);
-        if (!cardFading.Contains(p)) cardFading.Add(p);
-    }
-
-    readonly List<Piece> cardFading = new List<Piece>();
-
-    void SetCardFade(Piece p, float t)
-    {
-        if (p.cardRenderer == null) return;
-        if (fadeBlock == null) fadeBlock = new MaterialPropertyBlock();
-        fadeBlock.SetFloat(FadeId, p.cardsComing ? t : -1f - t);
-        p.cardRenderer.SetPropertyBlock(fadeBlock);
-    }
-
     void Fades()
     {
-        for (int i = cardFading.Count - 1; i >= 0; i--)
-        {
-            Piece p = cardFading[i];
-            float t = (Time.unscaledTime - p.cardFadeStart) / FadeTime;
-            if (p.cardRenderer == null || p.gone || t >= 1f)
-            {
-                if (p.cardRenderer != null)
-                {
-                    p.cardRenderer.SetPropertyBlock(null);
-                    p.cardRenderer.enabled = p.cardsComing;
-                }
-                p.cardFadeStart = -1f;
-                cardFading.RemoveAt(i);
-            }
-            else SetCardFade(p, t);
-        }
         for (int i = fading.Count - 1; i >= 0; i--)
         {
             Piece p = fading[i];
@@ -2739,7 +2673,7 @@ public partial class RunWorld : MonoBehaviour
             lampVersion++;
             for (int i = 0; i < p.lamps.Length; i++) p.lamps[i] = at + new Vector3(lampList[i * 3], lampList[i * 3 + 1], lampList[i * 3 + 2]);
         }
-        // The trees as copies (RunTrees): nothing more to make for them; the picture cards for far away
+        // The trees as copies (RunTrees): nothing more to make for them
         float lo = float.MaxValue, hi = float.MinValue;
         if (p.world.ground != null) foreach (float g in p.world.ground) { if (g < lo) lo = g; if (g > hi) hi = g; }
         p.minY = lo <= hi ? lo : 0f;
@@ -2748,23 +2682,7 @@ public partial class RunWorld : MonoBehaviour
         {
             p.treeSet = done.treeSet;
             p.treesNear = true;
-            p.cardMesh = trees.CardMesh(done.treeSet, PieceSize);
-            if (p.cardMesh != null)
-            {
-                var go = new GameObject("Tree pictures");
-                go.transform.SetParent(p.root.transform, false);
-                go.AddComponent<MeshFilter>().sharedMesh = p.cardMesh;
-                var cr = go.AddComponent<MeshRenderer>();
-                cr.sharedMaterial = trees.impostorMaterial;
-                cr.shadowCastingMode = ShadowCastingMode.Off;
-                cr.receiveShadows = false;
-                cr.lightProbeUsage = LightProbeUsage.Off;
-                cr.reflectionProbeUsage = ReflectionProbeUsage.Off;
-                cr.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
-                p.cardRenderer = cr;
-            }
-            p.treeTier = p.dist < look.near ? 0 : p.dist < FarTreesReach || p.cardRenderer == null ? 1 : 2;
-            if (p.cardRenderer != null) p.cardRenderer.enabled = p.treeTier == 2;
+            p.treesFar = p.dist >= look.near;
         }
         // The solids, in metres from Origin
         List<TvSolid> list = p.world.solids;
@@ -2869,9 +2787,6 @@ public partial class RunWorld : MonoBehaviour
         p.treeRenderers.Clear();
         p.treesNear = p.treesOwn = false;
         p.farTrees.Clear();
-        if (p.cardMesh != null) Destroy(p.cardMesh);
-        p.cardMesh = null;
-        p.cardRenderer = null;
         p.treeSet = null;
         p.thingSet = null;
         if (p.lamps != null) lampVersion++;

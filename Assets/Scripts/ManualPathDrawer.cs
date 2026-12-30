@@ -416,34 +416,20 @@ public class ManualPathDrawer : MonoBehaviour
             // The drawn lines are taken off the map again.
             ClearKeptLines();
             agent.Initialize(new List<Vector2Int>(agent.relaySegments[0]));
-            if (manager.multiplayer)
-            {
-                if (!agent.Object.HasInputAuthority)
-                {
-                    return;
-                }
-                agent.WaitingForAllPlayersToDraw = true;
-                GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
-            }
-            else
-            {
-                RelayRace.Active?.OnAllDrawn(agent);
-            }
-            return;
-        }
-        if (manager.multiplayer)
-        {
             if (!agent.Object.HasInputAuthority)
             {
                 return;
             }
             agent.WaitingForAllPlayersToDraw = true;
             GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
+            return;
         }
-        else
+        if (!agent.Object.HasInputAuthority)
         {
-            agent.canRunNextSegment = true;
+            return;
         }
+        agent.WaitingForAllPlayersToDraw = true;
+        GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
 
         // Om vi hittade en bättre path i korridoren -> använd den
         if (corridorPath != null && corridorPath.Count > 0)
@@ -1374,12 +1360,9 @@ public class ManualPathDrawer : MonoBehaviour
     List<Vector2Int> WayRound(Vector2Int from, Vector2Int to)
     {
         AStarPathfinder pathfinder = new AStarPathfinder(manager.speedGrid2D, manager.slopeFactors, true);
-        List<List<Vector2Int>> paths = pathfinder.GetAllPaths(from, to, 1);
-        if (paths.Count == 0 || paths[0] == null || paths[0].Count == 0)
-        {
-            paths = pathfinder.GetAllPaths(WorldToGrid(ThisControll.position), WorldToGrid(targetControl.position), 1);
-        }
-        return paths.Count > 0 && paths[0] != null && paths[0].Count > 0 ? paths[0] : new List<Vector2Int>(gridPath);
+        List<Vector2Int> way = pathfinder.FindPath(from, to);
+        if (way == null || way.Count == 0) way = pathfinder.FindPath(WorldToGrid(ThisControll.position), WorldToGrid(targetControl.position));
+        return way != null && way.Count > 0 ? way : new List<Vector2Int>(gridPath);
     }
 
     Vector2Int WorldToGrid(Vector3 worldPos)
@@ -1478,15 +1461,6 @@ public class ManualPathDrawer : MonoBehaviour
             float a = i * Mathf.PI * 2f / RingSegments;
             eraserRing.SetPosition(i, centre + new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, 0f));
         }
-    }
-
-    public void usingMoveTool()
-    {
-        canDraw = false;
-    }
-    public void usingDrawTool()
-    {
-        canDraw = true;
     }
 
     // Throws away the line being drawn (e.g. when the control it was heading for is moved)

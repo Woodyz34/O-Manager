@@ -78,36 +78,6 @@ public static class SnowSounds
         return Normalize(Soften(d, 4000f), 0.55f);
     }
 
-    // Being hit yourself: close and loud, about 0.7 s
-    public static float[] GotHit(int choice, int seed)
-    {
-        var r = new Random(5300 + seed * 31 + choice);
-        var d = new float[(int)(Rate * 0.7f)];
-        switch (choice)
-        {
-            case 1:
-                // A wet splat right by the ear, crumbs and a soft slide of snow
-                Burst(d, r, 0.0f, 0.05f, 250f, 7000f, 1f);
-                Thump(d, 0.0f, 160f, 70f, 25f, 0.45f);
-                Crumbs(d, r, 0.03f, 0.5f, 40, 0.22f);
-                Swish(d, r, 0.08f, 0.45f, 2600f, 1200f, 0.12f);
-                break;
-            case 2:
-                // A dull thump and the snow that falls down over the shoulders
-                Thump(d, 0.0f, 95f, 55f, 18f, 0.9f);
-                Burst(d, r, 0.0f, 0.08f, 100f, 900f, 0.6f);
-                Pour(d, r, 0.05f, 0.6f, 0.35f);
-                break;
-            default:
-                // A heavy, muffled thud on the body
-                Thump(d, 0.0f, 85f, 50f, 14f, 1f);
-                Burst(d, r, 0.0f, 0.12f, 80f, 600f, 0.7f);
-                Crunch(d, r, 0.01f, 0.09f, 500f, 900f, 2500f, 0.25f);
-                break;
-        }
-        return Normalize(Soften(d, 3000f), 0.6f);
-    }
-
     // ---- Steps ----
 
     // A step in snow. packed: trodden snow on a street or a path (a little firmer); else loose snow in the forest.
@@ -144,44 +114,6 @@ public static class SnowSounds
     // ---- Round 2 (2026-12-17, Anders: none of the first ones sounded good; four new choices each) ----
     // Built from "crackle": noise through a band, switched on and off by many soft, overlapping grains, so it rustles
     // and crunches like real snow instead of clicking
-
-    public const int Choices2 = 4;
-
-    public static float[] Pack2(int choice, int seed)
-    {
-        var r = new Random(6100 + seed * 31 + choice);
-        var d = new float[(int)(Rate * 0.75f)];
-        switch (choice)
-        {
-            case 1:
-                // The hands turn the ball round and round: a rustle that swells and fades, and a pat at the end
-                Crackle(d, r, 0.02f, 0.55f, 0.05f, 700f, 0.8f, 0.6f, 350f, 7f);
-                Pat(d, r, 0.6f, 0.35f);
-                break;
-            case 2:
-                // A scoop of snow, then one long squeeze
-                Swish(d, r, 0.0f, 0.15f, 1100f, 800f, 0.25f);
-                Crackle(d, r, 0.18f, 0.38f, 0.08f, 850f, 0.9f, 0.75f, 450f, 0f);
-                break;
-            case 3:
-                // Three quick squeezes
-                for (int i = 0; i < 3; i++)
-                {
-                    float at = 0.03f + 0.22f * i;
-                    Crackle(d, r, at, 0.11f, 0.02f, 1000f, 0.9f, 0.7f, 450f, 0f);
-                    Pat(d, r, at, 0.2f);
-                }
-                break;
-            default:
-                // Two firm squeezes
-                Crackle(d, r, 0.03f, 0.18f, 0.04f, 900f, 0.9f, 0.7f, 420f, 0f);
-                Pat(d, r, 0.04f, 0.22f);
-                Crackle(d, r, 0.33f, 0.22f, 0.04f, 850f, 0.9f, 0.8f, 420f, 0f);
-                Pat(d, r, 0.34f, 0.25f);
-                break;
-        }
-        return Normalize(Soften(d, 5000f), 0.6f);
-    }
 
     public static float[] Hit2(int choice, int seed)
     {
@@ -246,40 +178,6 @@ public static class SnowSounds
                 break;
         }
         return Normalize(Soften(d, 5000f), 0.85f);
-    }
-
-    // A step in snow, four kinds (style); packed: a street or a path (shorter, a little brighter)
-    public static float[] Step2(int style, bool packed, int seed)
-    {
-        var r = new Random(6400 + seed * 17 + style * 101 + (packed ? 1000 : 0));
-        var d = new float[(int)(Rate * 0.3f)];
-        float k = packed ? 0.7f : 1f, up = packed ? 1.2f : 1f;
-        switch (style)
-        {
-            case 1:
-                // Deep powder: long, dark and soft
-                Crackle(d, r, 0.0f, 0.17f * k, 0.025f, 650f * up, 0.7f, 0.7f, 260f, 0f);
-                Burst(d, r, 0.0f, 0.07f, 80f, 400f, 0.35f);
-                Thump(d, 0.0f, 85f, 65f, 30f, 0.35f);
-                return Normalize(Soften(d, 3000f), 0.45f);
-            case 2:
-                // Heel and toe: two crunches close together
-                Crackle(d, r, 0.0f, 0.07f * k, 0.008f, 900f * up, 0.8f, 0.6f, 380f, 0f);
-                Crackle(d, r, 0.055f * k, 0.085f * k, 0.01f, 1250f * up, 0.8f, 0.7f, 380f, 0f);
-                Thump(d, 0.0f, 95f, 70f, 35f, 0.35f);
-                break;
-            case 3:
-                // Cold, firm snow: a brighter crunch, still soft grains
-                Crackle(d, r, 0.0f, 0.09f * k, 0.006f, 1600f * up, 1.1f, 0.8f, 600f, 0f);
-                Thump(d, 0.0f, 110f, 80f, 40f, 0.3f);
-                return Normalize(Soften(d, 5500f), 0.45f);
-            default:
-                // A soft crunch
-                Crackle(d, r, 0.0f, 0.11f * k, 0.012f, 1100f * up, 0.8f, 0.75f, 400f, 0f);
-                Thump(d, 0.0f, 90f, 68f, 32f, 0.35f);
-                break;
-        }
-        return Normalize(Soften(d, 4500f), 0.45f);
     }
 
     // A step on ice with snow on it, four kinds
@@ -543,20 +441,6 @@ public static class SnowSounds
     {
         Swish(d, r, at, dur, 3000f, 1500f, amp * 0.35f);
         Crumbs(d, r, at, dur, 60, amp);
-    }
-
-    // A rubbery squeak of cold, packed snow under a sole
-    static void Squeak(float[] d, Random r, float at, float dur, float f, float amp)
-    {
-        int start = (int)(at * Rate), len = (int)(dur * Rate);
-        double ph = 0;
-        for (int s = 0; s < len && start + s < d.Length; s++)
-        {
-            float u = (float)s / len;
-            ph += 2 * Math.PI * f * (1f + 0.25f * u + 0.02f * Noise(r)) / Rate;
-            float env = (float)Math.Sin(Math.PI * u);
-            d[start + s] += ((float)Math.Sin(ph) + 0.4f * (float)Math.Sin(ph * 3)) * env * amp;
-        }
     }
 
     // A clean bell-like tone

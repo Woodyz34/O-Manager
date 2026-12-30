@@ -10,7 +10,6 @@ public class Clock : MonoBehaviour
 {
     public AgentMovement agentMovement;
     private bool isClockRunning = true;
-    private float sekunderPerSekund = 20f;
     public float sekundercount;
     public int minuterCount;
     public int hourCount;
@@ -24,7 +23,6 @@ public class Clock : MonoBehaviour
     private Text secoundBox;
     private Text minuterBox;
     private Text hourBox;
-    private float elapsedTime;
 
     public GameObject EndScreen;
     // Relays: the statistics screen is up, so the finish texts stay hidden
@@ -90,8 +88,6 @@ public class Clock : MonoBehaviour
         sekundercount = 0;
         minuterCount = 0;
         hourCount = 0;
-        sekunderPerSekund = 20f;
-        elapsedTime = 0f;
         isClockRunning = true; 
         if (agentMovement == null)
         {
@@ -287,14 +283,6 @@ public class Clock : MonoBehaviour
             {
                 hourBox.text = "" + hourCount + ":";
             }
-
-            
-            if (player.Object.HasInputAuthority)
-            {
-               
-                
-               
-            }
         }
     }
     // The time the others see. A running clock goes 20 seconds a second, so it changed every time Fusion sends; it is
@@ -358,10 +346,6 @@ public class Clock : MonoBehaviour
             isClockRunning = true;
         }
     }
-    public void ChangeSekunderPerSekund(int x)
-    {
-        sekunderPerSekund = x;
-    }
 
     public string GetTime()
     {
@@ -369,10 +353,6 @@ public class Clock : MonoBehaviour
         int seconds = Mathf.FloorToInt(sekundercount);
         string time = minuterCount.ToString("00") + "." + seconds.ToString("00");
         return hourCount == 0 ? time : hourCount + ":" + time;
-    }
-    public void PlaySingelPlayerEndScreen()
-    {
-        EndScreen.SetActive(true);
     }
     public void PlayMultiPlayerEndScreen()
     {
@@ -464,12 +444,6 @@ public class Clock : MonoBehaviour
         });
     }
 
-    public void HideMultiPlayerEndScreen()
-    {
-        endScreenRequested = false;
-        multiplayerEndScreen.SetActive(false);
-    }
-
     // The results screen is taking over: stop the clock and hide the finish texts and buttons
     public void StopForResults()
     {
@@ -559,7 +533,7 @@ public class Clock : MonoBehaviour
         finishTime.gameObject.SetActive(true);
         PlaceFinishTimeAtTop();
         finishTime.text = "Time: " + GetTime();
-        if (agentMovement != null && agentMovement.pathfindingManager != null && agentMovement.pathfindingManager.multiplayer)
+        if (agentMovement != null && agentMovement.pathfindingManager != null)
         {
             finishTime.text += "\n<size=20>Waiting for the other runners to finish...</size>";
         }

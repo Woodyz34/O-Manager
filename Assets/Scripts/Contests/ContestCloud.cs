@@ -33,7 +33,6 @@ public class ContestInfo
     public bool Sprint => sprint || (kind != null && kind.EndsWith("sprint"));
     public bool Started => mine != null;
     public bool Done => mine != null && mine.state == "done";
-    public DateTime EndsLocal => DateTimeOffset.FromUnixTimeMilliseconds(endsAt).LocalDateTime;
 }
 
 public class ContestEntry

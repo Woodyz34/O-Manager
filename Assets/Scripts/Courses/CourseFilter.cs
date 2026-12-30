@@ -6,32 +6,6 @@ public static class CourseFilter
 {
     public enum Kind { All, Individual, Relay, Forest, Sprint }
 
-    public static string KindLabel(Kind kind)
-    {
-        switch (kind)
-        {
-            case Kind.Individual: return "Type: Individual";
-            case Kind.Relay: return "Type: Relay";
-            case Kind.Forest: return "Type: Forest";
-            case Kind.Sprint: return "Type: Sprint";
-            default: return "Type: All";
-        }
-    }
-
-    public static readonly string[] KindNames = { "All courses", "Individual", "Relay", "Forest", "Sprint" };
-
-    // Several types at once (2026-11-16, mix and match): ticked among Individual/Relay and among Forest/Sprint.
-    // Within a pair any ticked one matches; nothing ticked in a pair = both.
-    public static readonly string[] TypeOptions = { "Individual", "Relay", "Forest", "Sprint" };
-
-    public static string TypesLabel(HashSet<string> types)
-    {
-        if (types == null || types.Count == 0 || types.Count == TypeOptions.Length) return "Type: All";
-        var names = new List<string>();
-        foreach (string t in TypeOptions) if (types.Contains(t)) names.Add(t);
-        return "Type: " + string.Join(", ", names);
-    }
-
     public static bool MatchesTypes(CourseData course, HashSet<string> types)
     {
         if (course == null) return false;

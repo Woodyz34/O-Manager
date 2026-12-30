@@ -103,13 +103,6 @@ public sealed class MapFeatures
         return features;
     }
 
-    // Already read (so asking for it costs nothing)
-    public static bool IsLoaded(string path)
-    {
-        long stamp = Stamp(path);
-        lock (kept) return kept.Exists(e => e.path == path && e.stamp == stamp);
-    }
-
     static void Keep(string path, long stamp, MapFeatures features)
     {
         lock (kept)

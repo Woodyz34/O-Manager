@@ -453,13 +453,6 @@ public static class MondayRelay
         return LegClasses(e.Key, course.id ?? "", course.legs);
     }
 
-    public static string ClassList(List<LegSex> classes)
-    {
-        List<string> names = new List<string>();
-        foreach (LegSex c in classes) names.Add(RunnerRules.SexName(c));
-        return string.Join("  ·  ", names);
-    }
-
     // ---- Before, during and after (the main menu card, 2026-11-29, Anders) ----
 
     public enum Phase { Later, Open, Running, Completed }

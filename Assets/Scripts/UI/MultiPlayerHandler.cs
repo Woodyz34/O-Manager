@@ -23,7 +23,6 @@ public class MultiPlayerHandler : MonoBehaviour
     [Header("New game session")]
     public TMP_InputField sessionNameinputField;
 
-    SessionListUIHandler SessionListUIHandler;
     // Start is called before the first frame update
     void Start()
     {

@@ -17,9 +17,4 @@ public static class ConnectionTokenUtils
         return new Guid(token).GetHashCode();
     }
 
-    public static string TokenToString(byte[] token)
-    {
-        if (token == null || token.Length != 16) return "InvalidToken";
-        return new Guid(token).ToString();
-    }
 }

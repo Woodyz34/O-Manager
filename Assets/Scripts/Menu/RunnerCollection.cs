@@ -164,7 +164,6 @@ public static class RunnerCollection
     // Since 2026-11-16 "Your runners" lends only what is missing: one runner when the player owns none, and in a
     // relay the runners (and women or men) the legs need (RunnerRules.YourRunnersPool). It used to fill up to 10.
     // "Random runners" lends the host's number of random runners and the player picks only among those.
-    public const int RaceMinimum = 1;
     static List<CardData> loans;
     static bool randomLent;
 

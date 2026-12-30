@@ -12,7 +12,6 @@ public class LeaderboardManager : NetworkBehaviour
     [SerializeField] private Transform contentParent;
     [SerializeField] private GameObject leaderboardEntryPrefab;
 
-    private Dictionary<string, int> nicknameToRank = new();
 
     private Dictionary<PlayerRef, LeaderboardEntryUI> entries = new();
     private Dictionary<PlayerRef, int> shownSeconds = new();
@@ -52,7 +51,6 @@ public class LeaderboardManager : NetworkBehaviour
 
         entries.Clear();
         shownSeconds.Clear();
-        nicknameToRank.Clear();
 
         int rank = 1;
         foreach (var p in players)
@@ -69,7 +67,6 @@ public class LeaderboardManager : NetworkBehaviour
             entry.SetData(rank, p.nickName.ToString(), p.relayRunnerName.ToString(), p.RunnerStatsText, timeString);
 
             entries[p.Object.InputAuthority] = entry;
-            nicknameToRank[p.nickName.ToString()] = rank;
             rank++;
         }
 
@@ -146,7 +143,6 @@ public class LeaderboardManager : NetworkBehaviour
             return;
         }
         shownOrder.Clear();
-        nicknameToRank.Clear();
         for (int i = 0; i < players.Count; i++)
         {
             NetworkPlayer p = players[i];
@@ -156,7 +152,6 @@ public class LeaderboardManager : NetworkBehaviour
             entry.SetData(i + 1, p.nickName.ToString(), p.relayRunnerName.ToString(), p.RunnerStatsText, timeString);
             ColorRow(entry, i + 1, p);
             shownOrder.Add(p.Object.InputAuthority);
-            nicknameToRank[p.nickName.ToString()] = i + 1;
         }
     }
 
@@ -241,17 +236,4 @@ public class LeaderboardManager : NetworkBehaviour
             entry.UpdateTime(TimeText(seconds));
         }
     }
-
-    // (by the player, not the name: several can have the same name)
-    public int RankOf(NetworkPlayer player) => shownOrder.IndexOf(player.Object.InputAuthority) + 1;
-
-    public int GetPlayerRankByNickname(string nickName)
-    {
-        if (nicknameToRank.TryGetValue(nickName, out int rank))
-            return rank;
-
-        Debug.LogWarning($"Ingen spelare hittades med nickname: {nickName}");
-        return -1;
-    }
-
 }

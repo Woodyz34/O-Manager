@@ -69,14 +69,6 @@ public class CardDisplay : MonoBehaviour
         if (runnerImage != null) runnerImage.sprite = RunnerPicture;
         if (view != null) view.Show(card);
     }
-    public float getTechnique(CardData card)
-    {
-        return card.technique;
-    }
-    public float getSpeed(CardData card)
-    {
-        return card.physics;
-    }
     public void OnCardClick()
     {
         Debug.Log("a card got clicked");
@@ -86,27 +78,7 @@ public class CardDisplay : MonoBehaviour
             return;
         }
         PathfindingManager pathfindingManager = FindObjectOfType<PathfindingManager>();
-        if (NetworkPlayer.Local.BetMode == true)
-        {
-            if (NetworkPlayer.Local.IsInBetMode)
-            {
-                pathfindingManager.BetOnRunnerPanel.SetActive(false);
-                NetworkPlayer.Local.RPC_SetHasMadeBet(NetworkPlayer.Local.nickName.ToString());
-            }
-            else
-            {
-                string playerName = NetworkPlayer.Local.nickName.ToString();
-
-                Betting.Instance.AddSelectedCard(playerName, CardData);
-
-                NetworkPlayer.Local.GetComponent<AgentMovement>().SetRunner(this);
-
-
-                pathfindingManager.ChooseRunnerPanel.SetActive(false);
-                NetworkPlayer.Local.SetHasChoosenRunner();
-            }
-        }
-        else if (RelayRace.Active != null)
+        if (RelayRace.Active != null)
         {
             // Relays: one runner per leg. The panel stays open until every leg has a runner.
             if (RelayRace.Active.PickRunner(this))

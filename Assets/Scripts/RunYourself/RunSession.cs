@@ -100,13 +100,9 @@ public partial class RunSession : MonoBehaviour
     CameraController cameraController;
     readonly List<Canvas> hiddenCanvases = new List<Canvas>();
     readonly List<Renderer> hiddenRenderers = new List<Renderer>();
-    // The 2D map's own objects (GeoJsonSpawner, 68 000 on Fossum) are not simulated while the 3D race is on
-    // (2026-11-26, Anders chose it for Ultra's lag): the 2D runner stands still, nothing there needs them
+    // Unity's 2D physics stands still while the 3D race is on (2026-11-26, Anders chose it for Ultra's lag)
     SimulationMode2D savedSim2D = SimulationMode2D.FixedUpdate;
     bool sim2DPaused;
-    // The 2D map is out of sight under the 3D race: its objects wait to be made until it shows again (GeoJsonSpawner)
-    public static bool TwoDAway => Active != null && Active.sim2DPaused;
-
     void PauseTwoDPhysics(bool pause)
     {
         if (pause == sim2DPaused) return;
@@ -851,15 +847,6 @@ public partial class RunSession : MonoBehaviour
             mainMask = ~0;
         }
         PauseTwoDPhysics(true);
-        // The map's own objects, when they are drawn (GeoJsonSpawner.objectsVisible): out of the 3D camera's culling
-        GameObject features = GameObject.Find("Objects");
-        if (features != null)
-            foreach (Renderer r in features.GetComponentsInChildren<Renderer>())
-            {
-                if (!r.enabled) continue;
-                r.enabled = false;
-                hiddenRenderers.Add(r);
-            }
         // The 2D runners and their route lines would show on the map in the hand
         foreach (NetworkPlayer p in NetworkPlayer.All())
         {

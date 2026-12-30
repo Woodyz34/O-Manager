@@ -9,7 +9,7 @@ public static partial class TvCityShapes
     // ---- Colours ----
 
     static readonly TvColor Iron = TvColor.Hex("#262b28"), LampGreen = TvColor.Hex("#2f4038"), Glow = TvColor.Hex("#fff0b8"),
-        BinGreen = TvColor.Hex("#2e6a3c"), Steel = TvColor.Hex("#8b9092"), Wood = TvColor.Hex("#8a5a34"), WoodDark = TvColor.Hex("#6c4426"),
+        Steel = TvColor.Hex("#8b9092"), Wood = TvColor.Hex("#8a5a34"), WoodDark = TvColor.Hex("#6c4426"),
         Glass = TvColor.Hex("#2b3640"), GlassShop = TvColor.Hex("#34434c"), White = TvColor.Hex("#f1eee6"), Plinth = TvColor.Hex("#6e6b66"),
         RoofDark = TvColor.Hex("#43484b"), Copper = TvColor.Hex("#5c9783"), Tile = TvColor.Hex("#8e3f2e"), Gold = TvColor.Hex("#d4b04c"),
         Skin = TvColor.Hex("#e2b38e"), SkinDark = TvColor.Hex("#9a6a4a"), Shoe = TvColor.Hex("#2a2a2c");
@@ -175,39 +175,6 @@ public static partial class TvCityShapes
         return b.Done();
     }
 
-    // A black iron fence, 2 m: posts with knobs, two rails, spear-topped bars (along x, round the middle)
-    public static TvShape IronFence(TvRandom random)
-    {
-        var b = new TvShapeBuilder(random);
-        b.Box(-1f, 0f, -0.05f, -0.92f, 1.25f, 0.05f, Iron);
-        b.Blob(0.07f, 1f, 1f, 1f, -0.96f, 1.3f, 0f, 0f, 0, true, Iron);
-        b.Box(-1f, 0.12f, -0.02f, 1f, 0.17f, 0.02f, Iron);
-        b.Box(-1f, 1.0f, -0.02f, 1f, 1.05f, 0.02f, Iron);
-        for (int i = 0; i < 14; i++)
-        {
-            float x = -0.86f + i * 0.13f;
-            b.Box(x - 0.012f, 0.05f, -0.012f, x + 0.012f, 1.12f, 0.012f, Iron);
-            b.Cone(0.03f, 0.09f, 1.12f, 4, Iron, x, 0f);
-        }
-        return b.Done();
-    }
-
-    // A white wooden picket fence, 2 m, for gardens
-    public static TvShape PicketFence(TvRandom random)
-    {
-        var b = new TvShapeBuilder(random);
-        b.Box(-1f, 0f, -0.045f, -0.91f, 0.95f, 0.045f, White);
-        b.Box(-1f, 0.22f, 0.02f, 1f, 0.3f, 0.05f, White);
-        b.Box(-1f, 0.65f, 0.02f, 1f, 0.73f, 0.05f, White);
-        for (int i = 0; i < 11; i++)
-        {
-            float x = -0.84f + i * 0.17f;
-            b.Box(x - 0.04f, 0.05f, 0.05f, x + 0.04f, 0.8f, 0.07f, White);
-            b.Triangle(x - 0.04f, 0.8f, 0.07f, x + 0.04f, 0.8f, 0.07f, x, 0.88f, 0.07f, x, 0.8f, 0f, White);
-        }
-        return b.Done();
-    }
-
     // A Swedish flag hanging out from a pole top at (x, y, z), w long, turned by yaw (blue with a yellow cross)
     static void SwedishFlag(TvShapeBuilder b, float x, float y, float z, float w, float yaw)
     {
@@ -223,17 +190,6 @@ public static partial class TvCityShapes
         Part(0f, 0f, w, h, blue, 0.01f);
         Part(w * 0.3125f, 0f, w * 0.4375f, h, yellow, 0.025f);
         Part(0f, h * 0.4f, w, h * 0.6f, yellow, 0.025f);
-    }
-
-    // A white flag pole with a Swedish flag, 8 m
-    public static TvShape FlagPole(TvRandom random)
-    {
-        var b = new TvShapeBuilder(random);
-        b.Box(-0.3f, 0f, -0.3f, 0.3f, 0.15f, 0.3f, TvColor.Hex("#9c968c"));
-        b.Tube(0.07f, 0.045f, 8f, 0.15f, 8, White);
-        b.Blob(0.08f, 1f, 1f, 1f, 0f, 8.2f, 0f, 0f, 0, false, Gold);
-        SwedishFlag(b, 0.06f, 8f, 0f, 2.4f, 0f);
-        return b.Done();
     }
 
     // A street tree: a straight trunk in an iron grate and a round crown of a few lumps, look picks size and green
@@ -643,20 +599,4 @@ public static partial class TvCityShapes
         }
     }
 
-    // A dog on a lead's length, facing -z
-    public static TvShape Dog(TvRandom random, int look)
-    {
-        var b = new TvShapeBuilder(random);
-        TvColor fur = look % 3 == 0 ? TvColor.Hex("#c08a4a") : look % 3 == 1 ? TvColor.Hex("#2e2a28") : TvColor.Hex("#e8e2d4");
-        b.Blob(0.17f, 1f, 0.75f, 1.9f, 0f, 0.42f, 0f, 0.05f, 1, false, fur);
-        b.Blob(0.12f, 1f, 1f, 1.2f, 0f, 0.6f, -0.33f, 0.05f, 1, false, fur);
-        b.Blob(0.06f, 1f, 0.9f, 1.4f, 0f, 0.57f, -0.47f, 0f, 0, false, fur.Shade(0.8f));
-        b.Blob(0.03f, 1f, 1f, 1f, 0f, 0.6f, -0.55f, 0f, 0, false, Shoe);
-        foreach (float x in new[] { -0.09f, 0.09f })
-            foreach (float z in new[] { -0.22f, 0.22f })
-                Beam(b, x, 0.4f, z, x, 0f, z, 0.06f, 0.06f, fur);
-        Beam(b, 0f, 0.48f, 0.3f, 0f, 0.68f, 0.45f, 0.05f, 0.05f, fur);
-        foreach (float x in new[] { -0.07f, 0.07f }) b.Cone(0.04f, 0.1f, 0.68f, 4, fur.Shade(0.8f), x, -0.3f);
-        return b.Done();
-    }
 }

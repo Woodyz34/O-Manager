@@ -557,8 +557,8 @@ public static class CompetitionFlow
 // How much money a competition pays (2026-11-19, the user's new economy: some players earned money fast with
 // courses that were over in seconds).
 //  - Time played: 10 kr for every 30 seconds from the start to the results, nothing under 30 seconds, at most 2000 kr.
-//  - Place: 50 kr for every runner beaten, 50 more for the winner.
-//  - Nothing at all without reaching the finish (or after leaving).
+//  - Place: 50 kr for every runner beaten, nothing extra for the winner.
+//  - Still out when the host ended the competition: half the money for the time, no place money. Nothing after leaving.
 //  - The imposter gets no place money in the top third, then more and more steeply the further back it comes, and
 //    an extra boost for coming last without being found.
 public static class CompetitionRewards
@@ -578,7 +578,7 @@ public static class CompetitionRewards
     public const int ImposterEscapePerRunner = 50;
     public const int ImposterPlaceStep = 50;
 
-    // The base money for the time played (only for those who finished)
+    // The base money for the time played (those still out get a share of it: ForTimeNotFinished)
     public static int ForTime(float seconds)
     {
         if (seconds < MinPlayedSeconds) return 0;

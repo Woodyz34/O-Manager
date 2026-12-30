@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
 
-// What a player has earned: money, trophies, runners and packs that are not opened yet. This is what lies in the cloud
+// What a player has earned: money, runners and packs that are not opened yet. This is what lies in the cloud
 // (CloudProgress), and how two versions of it become one. Nothing here knows of Unity, so it can be tested on its own.
 public class ProgressSave
 {
     public int v = 1;
     public int money;
-    public int trophy;
     public int packsOpened;
     public Dictionary<string, int> runners = new Dictionary<string, int>();   // name -> copies
     public Dictionary<string, int> packs = new Dictionary<string, int>();     // kind (PrizePacks) -> how many wait
@@ -20,11 +19,11 @@ public class ProgressSave
 
     const int KeptStamps = 30;
 
-    public bool IsEmpty => money == 0 && trophy == 0 && packsOpened == 0 && runners.Count == 0 && packs.Count == 0;
+    public bool IsEmpty => money == 0 && packsOpened == 0 && runners.Count == 0 && packs.Count == 0;
 
     public ProgressSave Copy() => new ProgressSave
     {
-        v = v, money = money, trophy = trophy, packsOpened = packsOpened, nick = nick, contestName = contestName, savedAt = savedAt,
+        v = v, money = money, packsOpened = packsOpened, nick = nick, contestName = contestName, savedAt = savedAt,
         runners = new Dictionary<string, int>(runners), packs = new Dictionary<string, int>(packs), stamps = new List<string>(stamps)
     };
 
@@ -37,7 +36,6 @@ public class ProgressSave
         foreach (var counts in new[] { runners, packs })
             foreach (string key in new List<string>(counts.Keys)) if (counts[key] <= 0) counts.Remove(key);
         money = Math.Max(0, money);
-        trophy = Math.Max(0, trophy);
         packsOpened = Math.Max(0, packsOpened);
         return this;
     }
@@ -54,7 +52,6 @@ public class ProgressSave
     {
         ProgressSave sum = cloud.Copy();
         sum.money = Add(cloud.money, here.money, before.money);
-        sum.trophy = Add(cloud.trophy, here.trophy, before.trophy);
         sum.packsOpened = Add(cloud.packsOpened, here.packsOpened, before.packsOpened);
         foreach (string runner in Keys(here.runners, before.runners))
         {
@@ -70,7 +67,7 @@ public class ProgressSave
     }
 
     // The same money, runners, packs and names (not when or how it was saved)
-    public bool SameAs(ProgressSave other) => other != null && money == other.money && trophy == other.trophy && packsOpened == other.packsOpened
+    public bool SameAs(ProgressSave other) => other != null && money == other.money && packsOpened == other.packsOpened
         && (nick ?? "") == (other.nick ?? "") && (contestName ?? "") == (other.contestName ?? "")
         && Same(runners, other.runners) && Same(packs, other.packs);
 

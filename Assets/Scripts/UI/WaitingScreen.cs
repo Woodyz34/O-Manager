@@ -124,10 +124,8 @@ public class WaitingScreen : MonoBehaviour
         // properties throw when read then, so treat it as gone (2026-11-24)
         if (local != null && (local.Object == null || !local.Object.IsValid)) local = null;
         PathfindingManager manager = local != null ? local.manager : null;
-        // Single player has nobody to wait for: only the dimmed map shows for the moment before the race
-        bool multiplayer = manager != null && manager.multiplayer;
         AgentMovement agent = local != null ? local.GetComponent<AgentMovement>() : null;
-        bool waiting = multiplayer && agent != null && agent.WaitingForAllPlayersToChooseRunner && local.HasChoosenRunner
+        bool waiting = manager != null && agent != null && agent.WaitingForAllPlayersToChooseRunner && local.HasChoosenRunner
             && (manager.ChooseRunnerPanel == null || !manager.ChooseRunnerPanel.activeSelf);
         if (card.activeSelf != waiting) card.SetActive(waiting);
         if (forest != null && forest.activeSelf != waiting) forest.SetActive(waiting);

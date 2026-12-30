@@ -201,11 +201,6 @@ public static class RunnerRules
         return result;
     }
 
-    public static bool Allowed(CardData candidate, List<CardData> pool, List<CardData> picks, IList<LegSex> legs, int cap)
-    {
-        return candidate != null && AllowedList(pool, picks, legs, cap).Exists(c => c.RunnerName == candidate.RunnerName);
-    }
-
     public static int Spent(List<CardData> picks)
     {
         int spent = 0;

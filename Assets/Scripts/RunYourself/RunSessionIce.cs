@@ -33,7 +33,7 @@ public partial class RunSession
 
     enum IceStep { None, Cracking, Dropping, InWater, Climbing }
     IceStep iceStep;
-    float iceTimer, iceBar, iceGrace, coldFor, struggleClock, nextCrackSound, iceSlowBefore = 1f;
+    float iceTimer, iceBar, iceGrace, coldFor, struggleClock, nextCrackSound;
     Vector2 iceAt, climbFrom, climbTo;
 
     class Hole { public Vector2 at; public float radius, born; public GameObject go; public Transform[] bits; public float[] bob; }

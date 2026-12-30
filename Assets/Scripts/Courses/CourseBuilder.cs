@@ -1394,8 +1394,6 @@ public class CourseBuilder : MonoBehaviour
         else bridges.RemoveAt(i - areas.Count - boundaries.Count);
     }
 
-    string OpenName => openIsBridge ? "bridge" : openIsLine ? "uncrossable boundary" : "out-of-bounds area";
-
     void UpdateForbidden(Vector3 mouseWorld, bool overUI, bool typing)
     {
         areaRenderer.SetRubberEnd(openArea != null && !overUI && !draggingCorner ? mouseWorld : (Vector3?)null);

@@ -154,7 +154,6 @@ public class ContestReplay : MonoBehaviour
     bool routesOnly;       // race: every route drawn whole, no dots, the clock stopped
     // Follow runner (2026-11-26, Anders: in every replay): the map keeps your runner (else the first shown one) in the
     // middle, zoomed in. Off: the whole course or leg fitted again.
-    Button followButton;
     bool follow;
     // Follow any runner (2026-12-04, the user): click a runner in the list to follow them, again to stop; the box at
     // the right shows or hides them. The Follow runner button is gone from the time bar, which kept the slider small.

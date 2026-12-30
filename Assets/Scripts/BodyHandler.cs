@@ -66,19 +66,5 @@ public class BodyHandler : MonoBehaviour
         applied = true;
     }
 
-    public void NextAppearance()
-    {
-        currentIndex++;
-        if (currentIndex >= cirkelMaterials.Count)
-            currentIndex = 0;
-
-        ApplyAppearance(currentIndex);
-        var player = GetComponent<NetworkPlayer>();
-        if (player.Object.HasInputAuthority)
-        {
-            player.RPC_SetAppearance(currentIndex);
-        }
-    }
-
 
 }

@@ -100,8 +100,6 @@ namespace MapImport
             g.speed = new float[n];
             g.kind = new byte[n];
             g.outside = new bool[n];
-            var hard = new bool[n];           // buildings, out of bounds, impassable lines: paths don't open them
-            var path = new bool[n];
             var building = new bool[n];
             var purple = new bool[n];         // the course setter's out-of-bounds area: no street under it opens it
             for (int i = 0; i < n; i++) g.speed[i] = 1f;
@@ -111,7 +109,7 @@ namespace MapImport
             double ox = extent.minX, oy = extent.minY;
 
             // 1. Areas, bottom colour first, and the stony ground on them
-            Areas(map, sprint, g, ox, oy, scale, hard, building, purple);
+            Areas(map, sprint, g, ox, oy, scale, building, purple);
 
             // 2. Walls and fences
             // A cell is slowed once, by the slowest line in it (2026-12-30): it used to be slowed again for every bend of the
@@ -132,19 +130,14 @@ namespace MapImport
             {
                 if (building[idx] || purple[idx]) return;
                 g.speed[idx] = Math.Max(g.speed[idx], rule.speed);
-                hard[idx] = false;
-                path[idx] = true;
             });
             // 3b. Stairs (ISOM / ISSprOM 532): a way up or down with its own speed (quick up, slow down: the kind
             //     tells StairsSlopes which cells are stairs), so the speed of the stairs is set, not the quicker of the two
-            var stairs = new bool[n];
             ForLines(map, sprint, TerrainRole.Stairs, g, ox, oy, scale, (idx, rule) =>
             {
                 if (building[idx] || purple[idx]) return;
                 g.speed[idx] = rule.speed;
                 g.kind[idx] = GroundKind.Stairs;
-                hard[idx] = false;
-                stairs[idx] = true;
             });
 
             // 4. Impassable lines: kept as lines (StepWalls), they close no cells
@@ -154,7 +147,6 @@ namespace MapImport
             {
                 if (purple[idx]) return;
                 g.speed[idx] = Math.Max(g.speed[idx], rule.speed);
-                hard[idx] = false;
             });
             foreach (MapObject o in map.objects)
             {
@@ -201,8 +193,8 @@ namespace MapImport
         }
 
         // Step 1: the speed (and kind) of the ground itself, from the areas of the map; g.speed starts as white forest.
-        // hard, building and purple may be null when nobody asks for them.
-        static void Areas(MapFile map, bool sprint, MapGrid2 g, double ox, double oy, double scale, bool[] hard, bool[] building, bool[] purple)
+        // building and purple may be null when nobody asks for them.
+        static void Areas(MapFile map, bool sprint, MapGrid2 g, double ox, double oy, double scale, bool[] building, bool[] purple)
         {
             int n = g.rows * g.cols;
             // 1. Areas, bottom colour first
@@ -235,7 +227,6 @@ namespace MapImport
                     continue;
                 }
                 bool isBuilding = a.rule.role == TerrainRole.Blocked && SymbolRules.IsBuilding(a.obj.symbol);
-                bool isHard = a.rule.role == TerrainRole.Blocked && (isBuilding || SymbolRules.IsOutOfBounds(a.obj.symbol));
                 bool setsSpeed = a.rule.role == TerrainRole.Ground || a.rule.role == TerrainRole.Blocked;
                 bool isPurple = a.rule.role == TerrainRole.Blocked && SymbolRules.IsPurpleOutOfBounds(a.obj.symbol);
                 byte kind = GroundKind.Of(a.obj.symbol);
@@ -245,7 +236,6 @@ namespace MapImport
                     if (setsSpeed || kind != GroundKind.Forest) g.kind[idx] = kind;
                     if (!setsSpeed) return;
                     g.speed[idx] = a.rule.speed;
-                    if (hard != null) hard[idx] = isHard;
                     if (building != null) building[idx] = isBuilding;
                     if (purple != null) purple[idx] = isPurple;
                 });
@@ -286,7 +276,7 @@ namespace MapImport
                 g.speed = new float[n];
                 g.kind = new byte[n];
                 for (int i = 0; i < n; i++) g.speed[i] = 1f;
-                Areas(map, sprint, g, ox, oy + r0 / scale, scale, null, null, null);
+                Areas(map, sprint, g, ox, oy + r0 / scale, scale, null, null);
                 for (int i = 0; i < n; i++)
                     all[r0 * cols + i] = g.speed[i] <= 0.01f ? (byte)0 : (byte)Math.Max(1, Math.Min(255, (int)Math.Round(g.speed[i] * 100f)));
             }
@@ -354,21 +344,6 @@ namespace MapImport
                     }
                 }
             }
-        }
-
-        // Where two segments cross, if they do
-        static bool Cross(double[] a, double[] b, out double x, out double y)
-        {
-            x = y = 0;
-            double rx = a[2] - a[0], ry = a[3] - a[1], sx = b[2] - b[0], sy = b[3] - b[1];
-            double den = rx * sy - ry * sx;
-            if (Math.Abs(den) < 1e-12) return false;
-            double qx = b[0] - a[0], qy = b[1] - a[1];
-            double t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
-            if (t < 0 || t > 1 || u < 0 || u > 1) return false;
-            x = a[0] + t * rx;
-            y = a[1] + t * ry;
-            return true;
         }
 
         // How wide a line symbol is drawn on paper, mm
@@ -669,23 +644,6 @@ namespace MapImport
                     }
             }
             return dist;
-        }
-
-        // The cells of a line drawn one cell per step along its longer direction (like Bresenham): neighbouring cells of
-        // the chain can touch only at a corner
-        public static void ThinLine(double x0, double y0, double x1, double y1, int cols, int rows, Action<int, int> visit)
-        {
-            double dx = x1 - x0, dy = y1 - y0;
-            int steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(dx), Math.Abs(dy)) * 2));
-            int lastX = int.MinValue, lastY = int.MinValue;
-            for (int k = 0; k <= steps; k++)
-            {
-                double t = k / (double)steps;
-                int cx = (int)Math.Floor(x0 + dx * t), cy = (int)Math.Floor(y0 + dy * t);
-                if (cx == lastX && cy == lastY) continue;
-                lastX = cx; lastY = cy;
-                if (cx >= 0 && cy >= 0 && cx < cols && cy < rows) visit(cx, cy);
-            }
         }
 
         // Every cell a straight line passes through, in order (Amanatides & Woo)

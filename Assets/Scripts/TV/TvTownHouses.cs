@@ -922,17 +922,6 @@ public partial class TvWorldBuilder
         return pts;
     }
 
-    static bool Convex(List<(float x, float z)> p)
-    {
-        int n = p.Count;
-        for (int i = 0; i < n; i++)
-        {
-            var a = p[i]; var b = p[(i + 1) % n]; var c = p[(i + 2) % n];
-            if ((b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x) < 0f) return false;
-        }
-        return true;
-    }
-
     // How much of the roof edge from a to b is against a neighbour (0..1)
     static float SharedShare(HouseOutline o, (float x, float z) a, (float x, float z) b)
     {

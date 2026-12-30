@@ -263,15 +263,15 @@ public static class BearMode
         }
 
         AStarPathfinder astar = new AStarPathfinder(grid, slopes, true);   // grid: this detour's own copy
-        List<List<Vector2Int>> paths = astar.GetAllPaths(start, goal, 1);
-        if ((paths == null || paths.Count == 0 || paths[0] == null || paths[0].Count == 0) && rejoin >= 0)
+        List<Vector2Int> way = astar.FindPath(start, goal);
+        if ((way == null || way.Count == 0) && rejoin >= 0)
         {
             // The route can not be reached round the bear: straight to the control another way
             rejoin = -1;
-            paths = astar.GetAllPaths(start, controlCell, 1);
+            way = astar.FindPath(start, controlCell);
         }
-        if (paths == null || paths.Count == 0 || paths[0] == null || paths[0].Count == 0) return null;
-        List<Vector2Int> result = new List<Vector2Int>(paths[0]);
+        if (way == null || way.Count == 0) return null;
+        List<Vector2Int> result = new List<Vector2Int>(way);
         if (rejoin >= 0 && rejoin + 1 < path.Count)
         {
             result.AddRange(path.GetRange(rejoin + 1, path.Count - rejoin - 1));

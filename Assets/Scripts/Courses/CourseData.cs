@@ -1047,13 +1047,6 @@ public class RelayCourse
         return count;
     }
 
-    public int MostVariants()
-    {
-        int most = 1;
-        for (int c = 0; c < controls.Count; c++) most = Math.Max(most, VariantCount(c));
-        return most;
-    }
-
     public List<CoursePoint> AllPoints()
     {
         List<CoursePoint> points = new List<CoursePoint>(controls.Count + 2) { start };

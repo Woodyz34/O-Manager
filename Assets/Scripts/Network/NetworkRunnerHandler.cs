@@ -65,15 +65,6 @@ public class NetworkRunnerHandler : MonoBehaviour
         }
     }
 
-    public void StartHostMigration(HostMigrationToken hostMigrationToken)
-    {
-        networkRunner = Instantiate(networkRunnerPrefab);
-        networkRunner.name = "Network runner";
-
-        var clientTask = InitializeNetworkRunnerHostMigration(networkRunner, hostMigrationToken);
-        
-        Debug.Log($"Host migration started");
-    }
     // The most players one lobby holds (100 since 2026-11-19, the user wanted it just because Photon's free 100 CCU plan allows it).
     // Photon's 100 CCU are for all lobbies together: when that is reached nobody is thrown out, a new player just gets the "multiplayer is full" message (SessionGuard).
     public const int MaxPlayersPerLobby = 100;
@@ -113,105 +104,6 @@ public class NetworkRunnerHandler : MonoBehaviour
             SessionGuard.ShowOnNextPage(GameVersion.Why(other));
             SceneLoader.LeaveSession(runner, "MainMenu");
         }
-    }
-
-    protected virtual Task InitializeNetworkRunnerHostMigration(NetworkRunner runner, HostMigrationToken hostMigrationToken)
-    {
-        var sceneManager = GetSceneManager(runner);
-
-        runner.ProvideInput = true;
-
-        return runner.StartGame(new StartGameArgs
-        {
-            SceneManager = sceneManager,
-            HostMigrationToken = hostMigrationToken,
-            HostMigrationResume = HostMigrationResume,
-            ConnectionToken = GameManager.Instance.GetConnectionsToken(),
-            CustomPhotonAppSettings = PhotonRegion.Settings()
-        });
-    }
-
-    void HostMigrationResume(NetworkRunner runner)
-    {
-        Debug.Log("HostMigrationResume started");
-
-        var spawner = FindObjectOfType<Spawner>();
-        int localToken = ConnectionTokenUtils.HashToken(GameManager.Instance.GetConnectionsToken());
-
-        foreach (var resumeNetworkObject in runner.GetResumeSnapshotNetworkObjects())
-        {
-            if (resumeNetworkObject.TryGetBehaviour<AgentMovement>(out var characterController))
-            {
-                Vector3 spawnPos = characterController.transform.position;
-                Debug.Log("spawnPos" + spawnPos);
-                Quaternion spawnRot = characterController.transform.rotation;
-
-                runner.Spawn(resumeNetworkObject, position: spawnPos, rotation: spawnRot, onBeforeSpawned: (r, newNetworkObject) =>
-                {
-                    Debug.Log("pos" + runner.transform.position);
-                    // Kopiera snapshot-state först
-                    newNetworkObject.CopyStateFrom(resumeNetworkObject);
-
-                    if (resumeNetworkObject.TryGetBehaviour<NetworkPlayer>(out var oldNetworkPlayer))
-                    {
-                        var newPlayer = newNetworkObject.GetComponent<NetworkPlayer>();
-                        spawner?.SetConnectionTokenMapping(oldNetworkPlayer.token, newPlayer);
-
-                        // Om detta är vår lokala token och vi har blivit host (server)
-                        if (runner.IsServer && oldNetworkPlayer.token == localToken)
-                        {
-                            Vector3 restoredPos = Spawner.LastLocalPlayerPosition;
-                            Debug.Log("restoredPos" + restoredPos);
-                            if (newPlayer != null)
-                            { 
-               
-                                newPlayer.RestoredPosition = restoredPos;
-                                newPlayer.HasRestoredPosition = true;
-                                newPlayer.hasFinished = Spawner.hasFinished;
-                                newPlayer.canRunNextSegment = Spawner.canRunNextSegment;
-                                newPlayer.currentTargetIndex = Spawner.currentTargetIndex;
-                                newPlayer.currentKontroll = Spawner.currentKontroll;
-                                newPlayer.path = Spawner.path;
-                                newPlayer.shouldMiss = Spawner.shouldMiss;
-                                newPlayer.ThisControll = Spawner.ThisControll;
-                                newPlayer.targetControl = Spawner.targetControl;
-                                newPlayer.isDrawing = Spawner.isDrawing;
-                                newPlayer.timeToDraw = Spawner.timeToDraw;
-                                Debug.Log("currenttragetindex " + Spawner.currentTargetIndex);
-                                Debug.Log("currentkontroll " + Spawner.currentKontroll);
-                            }
-
-                            // Sätt också transform/agent direkt för att undvika hopp
-                            newNetworkObject.transform.position = restoredPos;
-                            Debug.Log("posRunner" + runner.transform.position);
-                            Debug.Log("posNewNetworkObject" + newNetworkObject.transform.position);
-                            var agent = newPlayer != null ? newPlayer.GetComponent<AgentMovement>() : null;
-                            if (agent != null)
-                            {
-                                Debug.Log("AgentIsNotNull");
-                                agent.SetInitialPosition(restoredPos);
-                                Debug.Log("posRunner2" + runner.transform.position);
-                                Debug.Log("posNewNetworkObject2" + newNetworkObject.transform.position);
-                            }
-
-                            Debug.Log($"[HostMigrationResume] Applied RestoredPosition for local token: {restoredPos}");
-                        }
-                    }
-                });
-            }
-        }
-
-        StartCoroutine(CleanUpHostMigrationCO());
-        Debug.Log("HostMigrationResume completed");
-    }
-
-
-
-    IEnumerator CleanUpHostMigrationCO()
-    {
-        yield return new WaitForSeconds(10.0f);
-
-        FindObjectOfType<Spawner>().OnHostMigrationCleanUp();
     }
 
     public void OnJoinLobby()

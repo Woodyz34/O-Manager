@@ -134,22 +134,6 @@ namespace MapImport
 
         public double MetersPerMm => scale / 1000.0;
 
-        // Paper mm to metres on the ground, measured from the paper origin with map north up.
-        // The game uses these as the map's coordinates, so the map is shown the right way up.
-        public void PaperToGround(double x, double y, out double e, out double n)
-        {
-            e = x * MetersPerMm;
-            n = y * MetersPerMm;
-        }
-
-        // Paper mm to the national grid (e.g. SWEREF 99 TM), when the file says where it lies
-        public void PaperToWorld(double x, double y, out double e, out double n)
-        {
-            double a = gridAngle * Math.PI / 180.0;
-            double gx = x * MetersPerMm, gy = y * MetersPerMm;
-            e = refEast + gx * Math.Cos(a) + gy * Math.Sin(a);
-            n = refNorth - gx * Math.Sin(a) + gy * Math.Cos(a);
-        }
     }
 
     // Small geometry helpers shared by the readers

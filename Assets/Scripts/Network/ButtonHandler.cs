@@ -1,11 +1,7 @@
-using Fusion;
 using UnityEngine;
 
 public class ButtonHandler : MonoBehaviour
 {
-    private MyNetworkBehaviour myNetScript;
-
-
     public void RemoveLineClick()
     {
         if (NetworkPlayer.Local == null)
