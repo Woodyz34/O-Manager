@@ -11,7 +11,8 @@ public static class RunSettings
 
     const string QualityKey = "RunYourself.Quality", WomanKey = "RunYourself.Woman",
         ViewKey = "RunYourself.View", SmoothKey = "RunYourself.Smooth",
-        MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand";
+        MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand",
+        DriftKey = "RunYourself.Drift";
 
 
     public static Quality Level
@@ -58,6 +59,13 @@ public static class RunSettings
     {
         get => PlayerPrefs.GetInt(LocalPrefs.Key(HandKey), 0) == 1;
         set => PlayerPrefs.SetInt(LocalPrefs.Key(HandKey), value ? 1 : 0);
+    }
+
+    // The runner turns a little by itself off the paths (RunDrift). Only asked when one runs alone
+    public static bool Drift
+    {
+        get => PlayerPrefs.GetInt(LocalPrefs.Key(DriftKey), 1) != 0;
+        set => PlayerPrefs.SetInt(LocalPrefs.Key(DriftKey), value ? 1 : 0);
     }
 
     // Degrees the head turns per unit of mouse movement
