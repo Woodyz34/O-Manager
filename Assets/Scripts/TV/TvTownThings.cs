@@ -762,7 +762,7 @@ public static partial class TvCityShapes
             b.Blob(0.024f, 1f, 0.7f, 1f, 0.30f, 1.065f, -0.2f, 0f, 1, false, chrome);
             b.Finish = TvShapeBuilder.Pane;
             b.Blob(0.034f, 0.4f, 1f, 1f, 0.47f, 0.895f, 0f, 0f, 1, false, TvColor.Hex("#e8ece4"));
-            b.Blob(0.026f, 0.6f, 1f, 1.3f, sport ? -0.25f : -0.93f, sport ? 0.80f : 0.60f, 0f, 0f, 1, false, TvColor.Hex("#b3201a"));
+            b.Blob(0.026f, 0.6f, 1f, 1.3f, sport ? -0.214f : -0.828f, sport ? 0.80f : 0.60f, 0f, 0f, 1, false, TvColor.Hex("#b3201a"));
             b.Finish = 0f;
             if (!sport)
             {
