@@ -54,6 +54,8 @@ public class EndScreenUI : MonoBehaviour
     string About()
     {
         MapDefinition map = CourseLoader.LoadedMap;
+        RunRelayRace threeD = RunRelayRace.Active;
+        if (threeD != null && threeD.LegCount > 0) return RunRelay.Title + "  ·  " + threeD.LegCount + (threeD.LegCount == 1 ? " leg" : " legs") + "  ·  " + threeD.teams.Count + " teams";
         string kind = race == null ? "Race" : race.IsRelay ? "Relay, " + race.LegCount + (race.LegCount == 1 ? " leg" : " legs") : RunSession.Active != null ? "Race in 3D" : "Race";
         if (map != null) kind += "  ·  " + map.displayName;
         if (race != null && !race.IsRelay) kind += "  ·  " + race.Course.LengthText() + "  ·  " + race.Course.controls.Count + (race.Course.controls.Count == 1 ? " control" : " controls");
@@ -185,8 +187,63 @@ public class EndScreenUI : MonoBehaviour
 
     // ---- The table ----
 
+    // The relay in 3D: a row for each team, with its runners' legs
+    void FillTeams(RunRelayRace relay, bool drop)
+    {
+        var heads = new List<ResultsPage.Column>();
+        var fastest = new int[relay.LegCount];
+        for (int l = 0; l < relay.LegCount; l++)
+        {
+            MapDefinition map = MapDefinition.FindExact(relay.CourseOf(l).mapId);
+            heads.Add(new ResultsPage.Column { head = "Leg " + (l + 1), under = map != null ? map.displayName : null, width = 170f });
+            foreach (RunRelayRace.Team t in relay.teams)
+                if (t.legs[l] != null && !t.legs[l].missed && (fastest[l] == 0 || t.legs[l].time < fastest[l])) fastest[l] = t.legs[l].time;
+        }
+        heads.Add(new ResultsPage.Column { head = "Time", width = 170f, keeps = true });
+        if (Prizes) heads.Add(new ResultsPage.Column { head = "Prize each", width = 150f, keeps = true });
+        var rows = new List<ResultsPage.Row>();
+        List<RunRelayRace.Team> order = relay.Standing();
+        RunRelayRace.Team first = order.Find(t => t.Done && !t.Missed);
+        foreach (RunRelayRace.Team team in order)
+        {
+            bool finished = team.Done && !team.Missed;
+            string names = string.Join(", ", team.order.ConvertAll(relay.NameOf));
+            var row = new ResultsPage.Row
+            {
+                place = finished ? relay.PlaceOf(team).ToString() : "-", name = team.Name, me = team == relay.Mine, color = team.Colour, tip = names,
+                under = GuessPlaceGame.Some(team.order.ConvertAll(relay.NameOf), 34)
+            };
+            for (int l = 0; l < relay.LegCount; l++)
+            {
+                RunRelayRace.Leg leg = team.legs[l];
+                row.cells.Add(leg == null ? new ResultsPage.Cell { text = "-", color = CourseUI.InkMuted }
+                    : new ResultsPage.Cell { text = leg.missed ? "DSQ" : RelayStats.Time(leg.time), color = leg.missed ? CourseUI.Danger : CourseUI.Ink, under = relay.NameOf(leg.runner), good = !leg.missed && leg.time == fastest[l] });
+            }
+            int behind = finished && first != null ? team.Total - first.Total : 0;
+            row.cells.Add(new ResultsPage.Cell
+            {
+                big = true, text = finished ? CompetitionFlow.FormatTime(team.Total) : team.Missed ? "DSQ" : "DNF", color = finished ? CourseUI.Ink : CourseUI.Danger,
+                under = finished ? (behind > 0 ? "+" + RelayStats.Time(behind) : null) : team.Missed ? "missed a control" : "did not finish"
+            });
+            if (Prizes)
+            {
+                Standing one = standings.Find(s => team.order.Contains(s.player.PlayerId));
+                int money = 0;
+                if (one != null) foreach (KeyValuePair<string, int> line in MoneyOf(one)) money += line.Value;
+                row.cells.Add(new ResultsPage.Cell { text = one != null ? "+" + MoneyLabel.Format(money) : "-", color = CourseUI.Forest });
+            }
+            rows.Add(row);
+        }
+        page.Table(heads, rows, drop, "Team");
+    }
+
     void FillTable(bool drop)
     {
+        if (RunRelayRace.Active != null && RunRelayRace.Active.LegCount > 0)
+        {
+            FillTeams(RunRelayRace.Active, drop);
+            return;
+        }
         bool alone = standings.Count <= 1;
         var heads = new List<ResultsPage.Column>();
         List<RelayTeamResult> teams = null;
@@ -255,13 +312,18 @@ public class EndScreenUI : MonoBehaviour
         // Of a relay every leg this game was there for
         var parts = new List<IRaceStats>();
         RelayRace relay = race as RelayRace;
-        if (relay == null) parts.Add(race);
+        if (RunRelayRace.Active != null) parts = RunRelayRace.Active.Parts();
+        else if (relay == null) parts.Add(race);
         else for (int l = 0; l < relay.LegCount; l++) if (relay.Kept(l) is KeptLeg k) parts.Add(k);
         List<IRaceStats> run = parts.FindAll(p => p.Tracks != null && p.Tracks.Exists(t => t != null && t.positions.Count > 1));
         if (run.Count > 0)
         {
             page.Choice("Replay", () => Which("Replay", run, p => RelayReplayView.Open(p.Tracks, Back, p)), "Everybody running on the map, the whole course or one leg at a time");
-            page.Choice("Route choices", () => Which("Route choices", run, p => RouteCompareView.Open(p, p.Tracks, 0, Back)), "Everybody's way on the map, the whole course or one leg at a time");
+            page.Choice("Route choices", () => Which("Route choices", run, p =>
+            {
+                if (RunRelayRace.Active != null) RunRelayRace.Active.ShowScene(p.RunLeg, true);
+                RouteCompareView.Open(p, p.Tracks, 0, Back);
+            }), "Everybody's way on the map, the whole course or one leg at a time");
         }
         List<IRaceStats> timed = parts.FindAll(p =>
         {
@@ -283,6 +345,7 @@ public class EndScreenUI : MonoBehaviour
         {
             if (page == null) return;
             page.Shown = false;
+            if (RunRelayRace.Active != null) RunRelayRace.Active.ShowScene(part.RunLeg);
             if (part is KeptLeg k && RelayRace.Active != null) RelayRace.Active.DrawCourseOf(k);
             open(part);
         }
@@ -297,7 +360,9 @@ public class EndScreenUI : MonoBehaviour
             IRaceStats chosen = part;
             places.Add(new KeyValuePair<string, System.Action>("Leg " + (part.RunLeg + 1), () => Go(chosen)));
         }
-        ResultsPage.Pick(heading, "Which leg of the relay?", places);
+        // (in 3D every leg can be on a map of its own)
+        string on = RunRelayRace.Active == null ? "" : "  " + GuessPlaceGame.Some(parts.ConvertAll(p => (p.RunLeg + 1) + ": " + (MapDefinition.FindExact(p.Course.mapId)?.displayName ?? "?")), 48);
+        ResultsPage.Pick(heading, "Which leg of the relay?" + on, places);
     }
 
     Standing LocalStanding()
@@ -581,6 +646,7 @@ public class EndScreenUI : MonoBehaviour
         }
         GameAnalytics.RecordRace("money_earned", "source", "race", "kr", total);
         page.Mine(me.disqualified ? "You were disqualified" : !me.finished ? "You did not finish" : standings.Count <= 1 ? "You finished"
+            : RunRelayRace.Active?.Mine != null ? (RunRelayRace.Active.PlaceOf(RunRelayRace.Active.Mine) == 1 ? "Your team won!" : "Your team came " + CompetitionFlow.Ordinal(RunRelayRace.Active.PlaceOf(RunRelayRace.Active.Mine)) + " of " + RunRelayRace.Active.teams.Count)
             : me.place == 1 && !imposterMode ? "You won!" : "You came " + CompetitionFlow.Ordinal(me.place) + " of " + standings.Count, total, lines, true);
     }
 
@@ -591,7 +657,9 @@ public class EndScreenUI : MonoBehaviour
         void Add(string label, int amount) => lines.Add(new KeyValuePair<string, int>(label, amount));
         int runners = standings.Count;
         bool wasImposter = imposterMode && who.player == imposter;
-        string placeLabel = who.finished
+        RunRelayRace.Team side = RunRelayRace.Active?.TeamOf(who.player.PlayerId);
+        string placeLabel = who.finished && side != null ? CompetitionFlow.Ordinal(RunRelayRace.Active.PlaceOf(side)) + " team of " + RunRelayRace.Active.teams.Count
+            : who.finished
             ? CompetitionFlow.Ordinal(who.place) + " place of " + runners
             : who.disqualified ? "Disqualified" : "Did not finish";
 

@@ -35,6 +35,9 @@ public enum ExtraMode
     // Where did you start? (2026-12-28, Anders: "ett nytt game mode som fungerar lite som geoguesser"): GuessPlaceGame.
     // Its choices are packed in the bits after it (ExtraModes.GuessBits)
     Guess = 8192,
+    // Run it yourself as a relay in teams (2026-12-30, RunRelay): on together with RunMass, and only read with a run mode, for
+    // the bit is one of GuessBits. How many teams, and who picks them: the same bits as in "Where did you start?"
+    RunRelay = 1 << 15,
 }
 
 public static class ExtraModes
@@ -60,6 +63,8 @@ public static class ExtraModes
     // "Where did you start?": its choices (sixteen bits, up to KnownBit), read and written by GuessPlaceGame.Setup
     public const int GuessShift = 14;
     public const ExtraMode GuessBits = (ExtraMode)(0xFFFF << GuessShift);
+    // Those of the bits that "Run it yourself" uses for choices of its own
+    public const ExtraMode RunBits = ExtraMode.RunRelay | RunRelay.TeamBits;
 
     // The lamp everybody must run with, None when everyone chooses for themselves (or it is not a night race)
     public static LampKind LampForAll(ExtraMode modes)
@@ -188,7 +193,8 @@ public static class ExtraModes
         if ((modes & ~AddOns & ~Settings) == ExtraMode.None) lines.Add("Normal: everyone races to finish first.");
         foreach (ExtraMode mode in All)
         {
-            if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
+            if (mode == ExtraMode.RunMass && RunRelay.In(modes)) lines.Add(RunRelay.Title + ": " + RunRelayDescription + " " + RunRelay.TeamsIn(modes) + " teams.");
+            else if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
         }
         if ((modes & ExtraMode.Guess) != 0)
         {
@@ -214,13 +220,14 @@ public static class ExtraModes
         foreach (ExtraMode mode in All)
         {
             // (short: the lobby's bar at the top has little room)
-            if (Shown(modes, mode)) names.Add(mode == ExtraMode.RunMass ? "3D mass start" : Title(mode));
+            if (Shown(modes, mode)) names.Add(mode == ExtraMode.RunMass ? RunRelay.In(modes) ? RunRelay.Title : "3D mass start" : Title(mode));
         }
         if ((modes & ExtraMode.Night) != 0) names.Add("Night");     // "Run it yourself (3D) + Night"
         if ((modes & ExtraMode.Snow) != 0) names.Add(SnowTitle);
         return string.Join(" + ", names);
     }
 
+    public const string RunRelayDescription = "Run it yourself in teams, one leg each and a course for each leg. Those who wait see their teammate run, without GPS.";
     public const string NightTitle = "Night-O";
     public const string NightDescription = "Run in the dark with a lamp.";
     static string LampText(ExtraMode modes) => LampForAll(modes) == LampKind.None ? "Everyone chooses their own lamp." : "Lamp for all: " + NightLamps.Name(LampForAll(modes)) + ".";

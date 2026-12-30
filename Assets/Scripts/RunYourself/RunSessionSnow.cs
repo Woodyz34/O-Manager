@@ -462,7 +462,7 @@ public partial class RunSession
         foreach (Remote r in remotes.Values)
         {
             NetworkPlayer p = r.player;
-            if (p == null || p.Object == null || !p.Object.IsValid || !r.placed || p.raceFinished) continue;
+            if (p == null || p.Object == null || !p.Object.IsValid || !r.placed || In(p)) continue;
             float ground = world.GroundY(r.shown.x, r.shown.y);
             Vector3 body = world.ToScene(r.shown.x, r.shown.y, ground + 1.15f);
             Vector3 ab = b - a;
