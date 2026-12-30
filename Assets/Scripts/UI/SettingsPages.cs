@@ -34,6 +34,10 @@ public partial class SettingsWindow
             () => RunSettings.RightHand ? 1 : 0, i => RunSettings.RightHand = i == 1,
             "The thumb compass is in the same hand. In the middle of a race it counts from the next one.");
 
+        ChoiceRow("Direction drift", "In 3D you slowly turn off your line in the forest.", OnOff,
+            () => RunSettings.Drift ? 0 : 1, i => RunSettings.Drift = i == 0,
+            "Check the compass now and then to keep your direction. There is none on roads and paths. Always on online and in contests.");
+
         Heading("Other");
         ChoiceRow("Usage statistics", "Anonymous: how many play and what is played. No names.", OnOff,
             () => GameAnalytics.Enabled ? 0 : 1, i => GameAnalytics.SetEnabled(i == 0), "They help make the game better.");

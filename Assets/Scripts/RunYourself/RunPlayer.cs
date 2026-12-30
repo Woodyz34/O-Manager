@@ -33,6 +33,9 @@ public class RunPlayer : MonoBehaviour
     public bool mapUp;                   // RunMap: the map is held up (a little slower)
     public bool lookHeld;
     public bool inputOff;                // a menu or window is open: no keys                // RunMap: the mouse moves the map, not the head
+    // The heading turns a little by itself (RunDrift); null or driftOn false: the runner holds the way exactly
+    public RunDrift drift;
+    public bool driftOn = true;
     public float raceSeconds;            // the race clock (real-life seconds), kept by RunSession
     public float distance;               // metres run
 
@@ -159,7 +162,9 @@ public class RunPlayer : MonoBehaviour
         }
 
         Look();
+        float before = distance;
         Move(dt);
+        Drift(distance - before);
         Vertical(dt);
         Stumbling(dt);
         ShakeAndBreath(dt);
@@ -174,6 +179,15 @@ public class RunPlayer : MonoBehaviour
         yaw = Mathf.Repeat(yaw + Input.GetAxisRaw("Mouse X") * s, 360f);
         pitch = Mathf.Clamp(pitch - Input.GetAxisRaw("Mouse Y") * s, -75f, 80f);
     }
+
+    // Off the way a little, by the metres just run (RunDrift). Not when something else moves the runner or its eyes
+    void Drift(float metres)
+    {
+        if (!Drifts) return;
+        yaw = Mathf.Repeat(yaw + drift.Turn(metres, RunDrift.Ground(ground.surface, ground.rough), fatigue, mapUp || lookHeld), 360f);
+    }
+
+    bool Drifts => drift != null && driftOn && controlsOn && !led && !held && !eyesHeld && !Fallen && !airborne && !overTunnel;
 
     void Move(float dt)
     {
@@ -290,7 +304,10 @@ public class RunPlayer : MonoBehaviour
                 }
             }
             float feet = world.GroundY(e, n, overTunnel);
+            double freeE = ne, freeN = nn;
             float deep = world.PushOut(ref ne, ref nn, Reach, feet);
+            // Round a trunk or a stone: the runner comes out of it turned a little to that side
+            if (Drifts) drift.Pushed((float)((ne - freeE) * moveDirZ - (nn - freeN) * moveDirX), RunDrift.Ground(ground.surface, ground.rough));
             if (deep > 0.08f)
             {
                 // Into a corner too narrow to stand in: no further (one already in it may still get out of it)
