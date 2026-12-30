@@ -209,6 +209,7 @@ public class RouteChoiceView : MonoBehaviour
     PathfindingManager manager;
     Camera cam;
     RouteChoiceLeg[] results;
+    volatile bool gone;   // the game is over: no more legs are worked out
     int legs;
     int leg;           // the leg being shown (1 = start to control 1)
     int question;      // questions shown so far
@@ -297,12 +298,15 @@ public class RouteChoiceView : MonoBehaviour
         // the map's world layer is read here, and made ready in the background
         float[,] grid = manager.speedGrid2D;
         FineGround.Load(CourseLoader.LoadedMap, grid, manager.cellSize / MapDefinition.WorldUnitsPerMeter);
-        Task.Run(() =>
+        // Several legs at a time (2026-12-30, Anders: finding the route choices takes long in the forest), always the next one
+        // not yet begun, so the first question is not held up. One processor core is left for the game itself, and a computer
+        // with little memory works out fewer at once (a leg of 2 km needs about 200 MB meanwhile).
+        int memory = SystemInfo.systemMemorySize;
+        int atOnce = Mathf.Clamp(SystemInfo.processorCount - 1, 1, memory < 6000 ? 1 : memory < 12000 ? 2 : 3);
+        int begun = 0, working = atOnce;
+        void Work()
         {
-            // (the 10 m grid still gives questions if the 2 m ground can not be made; the game used to wait for ever)
-            try { generator.Fine = FineGround.Build(grid); }
-            catch (System.Exception e) { Debug.LogException(e); }
-            for (int k = 1; k < target.Length; k++)
+            for (int k = Interlocked.Increment(ref begun); k < target.Length && !gone; k = Interlocked.Increment(ref begun))
             {
                 RouteChoiceLeg made;
                 try
@@ -317,6 +321,16 @@ public class RouteChoiceView : MonoBehaviour
                 }
                 Volatile.Write(ref target[k], made);
             }
+            // The last one lets the memory go
+            if (Interlocked.Decrement(ref working) == 0) RouteChoiceGenerator.ForgetSpare();
+        }
+        Task.Run(() =>
+        {
+            // (the 10 m grid still gives questions if the 2 m ground can not be made; the game used to wait for ever)
+            try { generator.Fine = FineGround.Build(grid); }
+            catch (System.Exception e) { Debug.LogException(e); }
+            for (int i = 1; i < atOnce; i++) Task.Run(Work);
+            Work();
         });
         leg = 0;
         NextLeg();
@@ -1215,6 +1229,7 @@ public class RouteChoiceView : MonoBehaviour
 
     void OnDestroy()
     {
+        gone = true;
         // The host took everyone back to the lobby before the money was paid: you still get paid for taking part,
         // and for your place if you had played to the end
         if (!paid && !failed && question > 0) Pay(lastPlace, lastPlayers, step == Step.Done && lastPlace > 0);
