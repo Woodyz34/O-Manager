@@ -72,9 +72,17 @@ half3 TvSunNow(half night)
     return lerp(TV_SUN, TV_NIGHT_MOON, night);
 }
 
+// The light in the shade of the run-yourself forest by day (RunWorld.SetFogs, 2026-12-30, against Anders' photos: his forest
+// floor was about twice as light as ours). How much more light than the plain sky gives; 0 in towns, at the TV controls and
+// for everything at night. The same on every graphics level, so nobody sees more than another
+float _TvWoodLight;
+
 half3 TvAmbientNow(half up, half night)
 {
-    return lerp(lerp(TV_GROUND_LIGHT, TV_SKY_LIGHT, up), lerp(half3(0, 0, 0), TV_NIGHT_SKY, up), night);
+    half3 day = lerp(TV_GROUND_LIGHT, TV_SKY_LIGHT, up);
+    // (it has come through the crowns, so it is less blue than the sky; what lights the undersides comes up from the ground)
+    day += _TvWoodLight * lerp(half3(0.19, 0.17, 0.11), half3(0.70, 0.71, 0.66), up);
+    return lerp(day, lerp(half3(0, 0, 0), TV_NIGHT_SKY, up), night);
 }
 
 half3 TvFogNow(half night)
