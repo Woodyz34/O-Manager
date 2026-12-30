@@ -3309,7 +3309,8 @@ public class CourseBuilder : MonoBehaviour
             background = "",
             terrain = terrain,
             builtIn = false,
-            createdAt = editing != null ? editing.createdAt : DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            createdAt = editing != null ? editing.createdAt : DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            editedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
         };
         foreach (List<Vector3> area in areas)
         {
@@ -3671,7 +3672,7 @@ public class CourseBuilder : MonoBehaviour
         }
         try
         {
-            await CloudCourses.PublishAsync(CourseLibrary.Mine());
+            await CloudCourses.PublishMineAsync();
             SetStatus("Saved and published. \"" + course.name + "\" is now in the course list in the lobby.", false);
         }
         catch (Exception e)
@@ -3767,7 +3768,7 @@ public class CourseBuilder : MonoBehaviour
         RefreshMyCourses();
         try
         {
-            await CloudCourses.PublishAsync(CourseLibrary.Mine());
+            await CloudCourses.PublishMineAsync();
             SetStatus("\"" + course.name + "\" was deleted.", false);
         }
         catch (Exception e)

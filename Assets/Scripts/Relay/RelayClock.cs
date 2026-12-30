@@ -13,12 +13,28 @@ public static class RelayClock
     static double seconds;
     static int leg = -1;
 
+    // Sent about once a second, not every time Fusion sends (2026-12-30): between two of them each game counts on by
+    // itself, at its own pace. When the pace of the race changes (TV) it is sent often for a while, as the games change
+    // over at slightly different moments.
+    const float SendEvery = 1f, SendOften = 0.15f, OftenFor = 1.5f;
+    static float sendValue = -1f, sentAt, oftenUntil, lastScale = 1f;
+
+    // On the others: the clock as last heard, counted on since
+    static NetworkPlayer heardFrom;
+    static int heardStamp;
+    static float heardClock;
+    static double heard;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void Reset()
     {
         on = false;
         seconds = 0;
         leg = -1;
+        sendValue = -1f;
+        sentAt = oftenUntil = 0f;
+        lastScale = 1f;
+        heardFrom = null;
     }
 
     // Every team has drawn the leg; the first team sets off with its time (the same on every computer)
@@ -36,13 +52,32 @@ public static class RelayClock
     }
 
     // RelayRace.Update, every frame
-    public static void Tick(float deltaTime)
+    public static void Tick(float deltaTime, float pace)
     {
         if (on) seconds += deltaTime * PackRunning.GameSecondsPerSecond;
+        heard += deltaTime * PackRunning.GameSecondsPerSecond;
+        if (Mathf.Abs(pace - lastScale) > 0.01f)
+        {
+            lastScale = pace;
+            oftenUntil = Time.unscaledTime + OftenFor;
+        }
     }
 
     // What the local player publishes: the race clock on the host, -1 on the others or between the legs
-    public static float ToPublish => on && RelayRace.Active != null && CompetitionFlow.LocalIsHost() ? (float)seconds : -1f;
+    public static float ToPublish
+    {
+        get
+        {
+            if (!on || RelayRace.Active == null || !CompetitionFlow.LocalIsHost()) return sendValue = -1f;
+            float now = Time.unscaledTime;
+            if (sendValue < 0f || now - sentAt >= (now < oftenUntil ? SendOften : SendEvery))
+            {
+                sendValue = (float)seconds;
+                sentAt = now;
+            }
+            return sendValue;
+        }
+    }
 
     // The race clock now, in game seconds, or false when no leg is under way
     public static bool TryNow(out double now)
@@ -61,15 +96,23 @@ public static class RelayClock
             if (LinkWatch.Quiet(player)) continue;
             float clock = player.relayRaceClock;
             if (clock < 0f || string.IsNullOrEmpty(player.hostOptions.ToString())) continue;
-            now = clock;
-            // The value is a little old when it gets here: add the time since the host read it
-            NetworkRunner runner = player.Runner;
             int stamped = player.relayRaceClockTick;
-            if (runner != null && stamped > 0)
+            if (heardFrom != player || heardStamp != stamped || heardClock != clock)
             {
-                int ticks = Mathf.Clamp((int)runner.Tick - stamped, 0, 200);
-                now += ticks * runner.DeltaTime * Time.timeScale * PackRunning.GameSecondsPerSecond;
+                heardFrom = player;
+                heardStamp = stamped;
+                heardClock = clock;
+                heard = clock;
+                // The value is a little old when it gets here: add the time since the host read it. From here on it is
+                // counted frame by frame (Tick), so a change of pace in between comes out right.
+                NetworkRunner runner = player.Runner;
+                if (runner != null && stamped > 0)
+                {
+                    int ticks = Mathf.Clamp((int)runner.Tick - stamped, 0, 200);
+                    heard += ticks * runner.DeltaTime * Time.timeScale * PackRunning.GameSecondsPerSecond;
+                }
             }
+            now = heard;
             return true;
         }
         return false;

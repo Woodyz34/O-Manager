@@ -84,6 +84,7 @@ public class Clock : MonoBehaviour
     public void Start()
     {
         endScreenRequested = false;
+        timeWaits = false;
         HideFinishTexts = false;
         StopTicking();
         sekundercount = 0;
@@ -263,10 +264,7 @@ public class Clock : MonoBehaviour
             }
             // The networked time is set after the minute and hour have rolled over. It used to be set before, so
             // for a moment the others saw e.g. 12:60 (a minute too much) on the leaderboard.
-            int wholeSeconds = (int)sekundercount;
-            if (player.secoundCount != wholeSeconds) player.secoundCount = wholeSeconds;
-            if (player.minuterCount != minuterCount) player.minuterCount = minuterCount;
-            if (player.hourCount != hourCount) player.hourCount = hourCount;
+            SendTime(player);
 
             // Whole seconds only. While a route is being drawn the clock moves in small steps,
             // and the decimals used to show.
@@ -299,6 +297,37 @@ public class Clock : MonoBehaviour
             }
         }
     }
+    // The time the others see. A running clock goes 20 seconds a second, so it changed every time Fusion sends; it is
+    // told twice a second (2026-12-30), and the others count on in between (NetworkPlayer.ShownSeconds). A clock that
+    // stops is told at once, and before the player says that it has drawn or reached the control (SendTimeNow).
+    const float TimeEvery = 0.5f;
+    float timeSentAt, timeChangedAt;
+    bool timeWaits;
+
+    void SendTime(NetworkPlayer player)
+    {
+        if ((int)sekundercount == player.secoundCount && minuterCount == player.minuterCount && hourCount == player.hourCount)
+        {
+            timeWaits = false;
+            return;
+        }
+        timeWaits = true;
+        timeChangedAt = Time.unscaledTime;
+        if (Time.unscaledTime - timeSentAt >= TimeEvery) SendTimeNow(player);
+    }
+
+    public void SendTimeNow(NetworkPlayer player)
+    {
+        if (!timeWaits) return;
+        timeWaits = false;
+        if (player == null || player.Object == null || !player.Object.IsValid || !player.Object.HasStateAuthority || player.raceFinished) return;
+        timeSentAt = Time.unscaledTime;
+        int wholeSeconds = (int)sekundercount;
+        if (player.secoundCount != wholeSeconds) player.secoundCount = wholeSeconds;
+        if (player.minuterCount != minuterCount) player.minuterCount = minuterCount;
+        if (player.hourCount != hourCount) player.hourCount = hourCount;
+    }
+
     // Relays: once the team's runner is off, its clock shows the race clock (RelayClock), so every team has exactly
     // the same time (2026-11-19: they were a second or so apart). Small differences are taken up over a few steps,
     // so the clock never jumps back and forth.
@@ -444,6 +473,7 @@ public class Clock : MonoBehaviour
     // The results screen is taking over: stop the clock and hide the finish texts and buttons
     public void StopForResults()
     {
+        SendTimeNow(GetComponent<NetworkPlayer>());
         isClockRunning = false;
         StopTicking();
         endScreenRequested = false;
@@ -509,6 +539,7 @@ public class Clock : MonoBehaviour
             }
             if (steps >= 100) tickTime = 0f;
         }
+        if (timeWaits && Time.unscaledTime - timeChangedAt > 0.1f) SendTimeNow(GetComponent<NetworkPlayer>());
 
         UpdateTestEndButton();
 
