@@ -952,9 +952,14 @@ public class RunWorld : MonoBehaviour
         if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
         // (a town's streets have clearer air than the forest)
         Shader.SetGlobalVector(MistId, new Vector4(data != null && data.town != null ? 0.16f : 0.42f, 75f, 14f, 0f));
+        // (and a town's streets are light enough already; the forest's shade is lifted to what it is in photos, less over snow, which
+        // would lose its shadows)
+        Shader.SetGlobalFloat(WoodLightId, data != null && data.town != null ? 0f : ExtraModes.Snow ? WoodLight * 0.3f : WoodLight);
     }
 
     public static readonly int MistId = Shader.PropertyToID("_TvMist");
+    const float WoodLight = 0.85f;      // how much more light in the forest's shade by day than the sky alone (TvNight.cginc)
+    static readonly int WoodLightId = Shader.PropertyToID("_TvWoodLight");
 
     // The sky behind the world: nearly black in a night race (Night-O)
     public static Color SkyColor => ExtraModes.Night ? NightLight.Sky : Sky;
@@ -1176,6 +1181,7 @@ public class RunWorld : MonoBehaviour
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
         Shader.SetGlobalVector(ThinId, Vector4.zero);
         Shader.SetGlobalVector(MistId, Vector4.zero);
+        Shader.SetGlobalFloat(WoodLightId, 0f);
         zoomShade?.Destroy();
         farShade?.Destroy();
         farShade = null;

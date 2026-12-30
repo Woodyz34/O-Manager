@@ -4114,7 +4114,7 @@ public partial class TvWorldBuilder
                 switch (kind)
                 {
                     case WorldCell.Forest:
-                        p = 0.2f * (0.55f + clump) * thin;
+                        p = (input.town == null ? 0.23f : 0.2f) * (0.55f + clump) * thin;
                         tree = ForestTree();
                         s = Rr(0.8f, 1.22f);
                         if (tree == Tree.Beech) p *= 0.5f;
@@ -4201,6 +4201,14 @@ public partial class TvWorldBuilder
                 TvShape Pick(TvShape[] set) => set == null ? null : set[Math.Min(set.Length - 1, (int)(pickAt * set.Length))];
                 TvShape far = Pick(farSet), shape = near ? Pick(nearSet) : far;
                 float y = H(x, z) - 0.15f, sy = s * Rr(0.9f, 1.12f), yaw = Rr(0f, 6.283f), tint = Rr(0.82f, 1.12f), tx = Rr(-0.03f, 0.03f), tz = Rr(-0.03f, 0.03f);
+                // Every third tree of a forest has been outgrown by the others: as high, but slender, with a narrow crown
+                // (2026-12-30, Anders' photos: many thin trunks between the thick ones). They take less room to run past too
+                if (kind == WorldCell.Forest && !marsh && input.town == null && random.Value() < 0.34f)
+                {
+                    float slim = Rr(0.55f, 0.75f);
+                    s *= slim;
+                    trunk *= slim;
+                }
                 if (chunk && input.treeRecords)
                 {
                     AddTree(shape, far, x, y, z, s, sy, yaw, tint, tx, tz);
