@@ -327,6 +327,7 @@ public static class CourseGenerator
         public CourseData course;
         public string error;
         public float shortestLeg, longestLeg;
+        public bool barriersLeftOut;       // some of the planned barriers did not get onto the course: routeChoiceLegs is only the plan
         public int routeChoiceLegs = -1;   // sprint: legs with two or more close route choices (-1: not checked)
         public int legCount;
         public int barriers;               // sprint: out-of-bounds barriers placed
@@ -729,9 +730,11 @@ public static class CourseGenerator
                 course.forbidden.RemoveAt(course.forbidden.Count - 1);
                 count--;
             }
+            result.barriersLeftOut = count < barriers.Count;
             CourseValidator.Result check = CourseValidator.Check(map, grid, course);
             if (!check.ok)
             {
+                result.barriersLeftOut = true;
                 Debug.LogWarning("AI course barriers: the course with barriers did not check out: " + check.message);
                 course.forbidden = new List<ForbiddenArea>();
                 return result;
@@ -742,6 +745,7 @@ public static class CourseGenerator
         catch (Exception e)
         {
             Debug.LogWarning("AI course barriers failed: " + e.Message);
+            result.barriersLeftOut = true;
             if (result.course != null) result.course.forbidden = new List<ForbiddenArea>();
         }
         return result;

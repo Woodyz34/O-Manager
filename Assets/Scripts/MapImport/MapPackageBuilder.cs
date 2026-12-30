@@ -433,7 +433,7 @@ namespace MapImport
                     points.Append("{\"type\":\"Feature\",\"properties\":{\"Layer\":\"").Append(layer).Append('"');
                     // A slope tick of a contour or form line: the way it points (downhill), so the 3D ground knows a
                     // knoll from a hollow (2026-11-23, Anders wanted the heights right everywhere)
-                    if (o.symbol != null && (o.symbol.major == 101 || o.symbol.major == 102 || o.symbol.major == 103)
+                    if (o.symbol != null && (SymbolRules.IsSlopeTick(o.symbol) || o.symbol.major == 103)
                         && ContourHeights.TickDirection(o.symbol, out double tx, out double ty))
                     {
                         double a = o.angle * Math.PI / 180;
