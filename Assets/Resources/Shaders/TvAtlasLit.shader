@@ -128,6 +128,10 @@ Shader "O-Manager/TvAtlasLit"
             half Glow;         // Night-O: how much it glows by itself (a lamp's glass, a lit window), less fogged
         };
 
+        // Car paint, glass and bare metal (TvShapeBuilder.Finish, 2026-12-30): which way they mirror, and how sharp a spot of sun
+        static float3 tvMirror = float3(0.0, 1.0, 0.0);
+        static half tvPolish = 0.0;
+
         // How far in front of the eyes
         float TvDepth (Input IN) { return -dot(IN.tvRel, UNITY_MATRIX_V[2].xyz); }
 
@@ -234,6 +238,15 @@ Shader "O-Manager/TvAtlasLit"
             #endif
             #else
             c.rgb = s.Albedo * TvSunNow(_TvNight) * (nl * atten);
+            UNITY_BRANCH
+            if (tvPolish > 0.0)
+            {
+                // the sun itself in it: a small sharp spot, and a soft shine round it
+                half spot = saturate(dot(tvMirror, lightDir)), wide = spot * spot * spot * spot;
+                wide *= wide; wide *= wide;
+                half sharp = wide * wide; sharp *= sharp; sharp *= sharp;
+                c.rgb += TvSunNow(_TvNight) * ((sharp * 2.2 + wide * 0.10) * tvPolish * atten);
+            }
             // (the light that comes through a leaf is yellower than the light off it)
             c.rgb *= 1.0 + saturate(s.Foliage - 1.0) * half3(1.5, 1.35, 0.5);
             #endif
@@ -584,10 +597,33 @@ Shader "O-Manager/TvAtlasLit"
                 float3 bent = abs(det) * n - grad * bump;
                 if (dot(bent, bent) > 1e-30) n = normalize(bent);
             }
+            half3 mirrored = half3(0, 0, 0);
+            UNITY_BRANCH
+            if (tile < -0.5 && code > 0.07)
+            {
+                // What it stands in, simply: the sky, paler low down, a dark band of houses and trees, and the street
+                float3 see = normalize(IN.tvRel);
+                if (dot(see, n) > 0.0) n = -n;
+                tvMirror = reflect(see, n);
+                bool pane = code > 0.21 && code < 0.35, metal = code > 0.35;
+                half edge = 1.0 - saturate(-dot(see, n));
+                half fres = edge * edge; fres *= fres * edge;
+                fres = metal ? 0.42 + 0.45 * fres : (pane ? 0.09 : 0.045) + 0.75 * fres;
+                float line_ = tvMirror.y + 0.10 * (TvNoise(float3(tvMirror.x * 5.0, 1.0, tvMirror.z * 5.0) + floor(IN.worldPos.x * 0.2)) - 0.5);
+                half3 sky = lerp(half3(0.78, 0.85, 0.88), half3(0.30, 0.46, 0.66), saturate(tvMirror.y * 1.3));
+                half3 below_ = lerp(half3(0.13, 0.125, 0.115), half3(0.16, 0.17, 0.15), saturate(tvMirror.y * 6.0));
+                half3 seen = lerp(below_, sky, smoothstep(0.10, 0.17, line_));
+                // snow lies on what faces up, and at night there is little to mirror
+                fres *= 1.0 - _Snow * smoothstep(0.35, 0.8, n.y);
+                mirrored = seen * fres * lerp(1.0, 0.035, _TvNight) * (metal ? c * 1.1 + 0.12 : half3(1, 1, 1));
+                c *= 1.0 - fres;
+                tvPolish = (metal ? 0.5 : 1.0) * (1.0 - _Snow * smoothstep(0.35, 0.8, n.y));
+                o.Albedo = c;
+            }
             o.WNormal = n;
             half up = n.y * 0.5 + 0.5;
             // Light from the sky and the ground; at night also the lamps' light, and what glows by itself
-            o.Emission = c * (TvAmbientNow(up, _TvNight) + TvNightLights(IN.worldPos, n, o.Foliage, _TvNight, TV_INSTANCED)) + glowCol * _TvNight;
+            o.Emission = c * (TvAmbientNow(up, _TvNight) + TvNightLights(IN.worldPos, n, o.Foliage, _TvNight, TV_INSTANCED)) + glowCol * _TvNight + mirrored;
             o.Glow = glow * _TvNight;
             // Only the plants are cut out by the picture's alpha. A solid tile (rock, cliff, stone, bark, walls) is never:
             // seen far off or at a slant its picture comes from a small mip level, where the leaf tile next to it in the

@@ -4046,11 +4046,15 @@ public partial class TvWorldBuilder
         List<float> rec = world.thingRecords;
         if (rec == null)
         {
-            townThingMesh.Add(shape, x, y, z, sx, sy, sz, yaw);
+            // (no copies: every one is in the mesh at any distance, so the plainer shape of it; 2026-12-30)
+            TvShape plain = shape.triangles.Length < 900 ? shape : meshShapes.GetOrAdd(shape, k => TvPlainer.Make(k, PlainError) ?? k);
+            townThingMesh.Add(plain, x, y, z, sx, sy, sz, yaw);
             return;
         }
         rec.Add(CopyIndex(shape)); rec.Add(x); rec.Add(y); rec.Add(z); rec.Add(sx); rec.Add(sy); rec.Add(sz); rec.Add(yaw);
     }
+
+    static readonly ConcurrentDictionary<TvShape, TvShape> meshShapes = new ConcurrentDictionary<TvShape, TvShape>();
 
     // The ready-made shapes drawn as copies, each with its number (the same shape object always has the same one)
     static readonly List<TvShape> copyShapes = new List<TvShape>();
@@ -4152,7 +4156,7 @@ public partial class TvWorldBuilder
             {
                 case Thing.Lamp: return TvCityShapes.StreetLamp(r, style == TvCityShapes.Style.OldStone || look > 5 ? -1 : look);
                 case Thing.Bench: return TvCityShapes.Bench(r, look);
-                case Thing.Bin: return TvCityShapes.Bin(r);
+                case Thing.Bin: return TvCityShapes.Bin(r, look);
                 case Thing.Tree: return style == TvCityShapes.Style.OldStone ? TvCityShapes.OrangeTree(r, look) : TvCityShapes.StreetTree(r, look);
                 case Thing.Car: return TvCityShapes.Car(r, look);
                 case Thing.Bike: return TvCityShapes.Bicycle(r, look);
@@ -4313,7 +4317,7 @@ public partial class TvWorldBuilder
                     }
                     if (h > 0.75f && h < 0.82f && FarFrom(x, z, 15f, 2) && Free(x, z, 0.8f) && LevelAt(x, z, y, 0.4f))
                     {
-                        TownThing(Shape(Thing.Bin, 0, style), x, y, z, 1f, 1f, 1f, faceOut);
+                        TownThing(Shape(Thing.Bin, look % 3, style), x, y, z, 1f, 1f, 1f, faceOut);
                         world.solids.Add(new TvSolid { x = x, z = z, r = 0.25f });
                         Mark(x, z, 0.5f, 2);
                         continue;
@@ -4355,6 +4359,16 @@ public partial class TvWorldBuilder
                         Mark(x, z, 0.6f, 6);
                         continue;
                     }
+                }
+                // Now and then something else at the street's edge (2026-12-30): a menu board outside a shop, a post box, a
+                // cabinet, a scooter somebody has left, a clock or a pillar with posters where there is room
+                if (min >= 0.6f && min < 1.6f && roomy && StreetDetail(x, z, y, h, h2, look, wall, across, faceOut, alongEdge)) continue;
+                // Pigeons out on a square
+                if (min >= 3f && across >= 10f && h > 0.42f && h < 0.445f && !input.snow && FarFrom(x, z, 40f, 15) && Free(x, z, 1.4f) && LevelAt(x, z, y, 1f))
+                {
+                    TownThing(DetailShape(TvCityShapes.Detail.Pigeons, look % 3), x, y, z, 1f, 1f, 1f, h2 * 6.28f);
+                    Mark(x, z, 1f, 15);
+                    continue;
                 }
                 // Trees on wide streets and squares
                 if (min >= 3f && across >= 12f && h > 0.3f && h < 0.42f && FarFrom(x, z, 9f, 7) && Free(x, z, 2.5f) && !TownKeepOut(x, z, 3.2f))
@@ -4400,6 +4414,30 @@ public partial class TvWorldBuilder
         }
         Crossings();
         GardenThings();
+    }
+
+    bool StreetDetail(float x, float z, float y, float h, float h2, int look, bool wall, float across, float faceOut, float alongEdge)
+    {
+        TvCityShapes.Detail what;
+        int kind, shape = 0;
+        float apart, r, yaw = faceOut;
+        bool nordic = !Old;
+        if (wall && h > 0.70f && h < 0.80f && !input.snow) { what = TvCityShapes.Detail.MenuBoard; kind = 10; shape = look % 6; apart = 16f; r = 0.35f; yaw = alongEdge + (h2 - 0.5f) * 0.6f + 1.5708f; }
+        else if (nordic && h > 0.80f && h < 0.86f) { what = TvCityShapes.Detail.Cabinet; kind = 11; shape = look % 9; apart = 45f; r = 0.5f; }
+        else if (nordic && h > 0.86f && h < 0.90f && !input.snow) { what = TvCityShapes.Detail.Scooter; kind = 12; shape = look % 3; apart = 25f; r = 0f; yaw = alongEdge + (h2 - 0.5f) * 0.7f; }
+        else if (nordic && h > 0.90f && h < 0.95f) { what = TvCityShapes.Detail.PostBox; kind = 13; apart = 70f; r = 0.3f; }
+        else if (!wall && across >= 9f && h > 0.42f && h < 0.55f && h2 < 0.6f)
+        {
+            bool clock = h2 < 0.25f;
+            what = clock ? TvCityShapes.Detail.Clock : TvCityShapes.Detail.AdColumn;
+            kind = 14; shape = clock ? 0 : look % 4; apart = 60f; r = clock ? 0.2f : 0.65f;
+        }
+        else return false;
+        if (!FarFrom(x, z, apart, kind) || !Free(x, z, Math.Max(0.9f, r + 0.5f)) || !LevelAt(x, z, y, 0.5f)) return false;
+        TownThing(DetailShape(what, shape), x, y, z, 1f, 1f, 1f, yaw);
+        if (r > 0f) world.solids.Add(new TvSolid { x = x, z = z, r = r });
+        Mark(x, z, Math.Max(0.6f, r), kind);
+        return true;
     }
 
     bool NearFlag(float x, float z, float gap)
