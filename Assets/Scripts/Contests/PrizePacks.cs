@@ -79,6 +79,9 @@ public static class PrizePacks
         Save(waiting);
     }
 
+    // The waiting packs from the cloud (CloudProgress)
+    public static void Replace(List<string> kinds) => Save(kinds);
+
     static void Remove(string kind)
     {
         List<string> waiting = Waiting();
