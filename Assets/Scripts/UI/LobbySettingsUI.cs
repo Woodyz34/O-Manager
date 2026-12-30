@@ -146,7 +146,7 @@ public class LobbySettingsUI : MonoBehaviour
     // The bar at the top: the runner pool. Only the host can change it, and not in a game without runners
     void ClickPool()
     {
-        if ((Modes & ExtraModes.NoRunners) != 0) UIToast.Show(UIHints.NoRunnerToChoose);
+        if (ExtraModes.NobodyPicks(Modes)) UIToast.Show(UIHints.NoRunnerToChoose);
         else if (MondayRelay.Active) UIToast.Show("The runner pool is set in the Monday Relay.");
         else if (!CompetitionFlow.LocalIsHost()) UIToast.Show("Only the host can change the runner pool.");
         else FindFirstObjectByType<GameModeSelect>(FindObjectsInactive.Include)?.OpenPanel();
@@ -512,13 +512,13 @@ public class LobbySettingsUI : MonoBehaviour
 
     void Show(string mode, ExtraMode extra, string map)
     {
-        bool noRunners = (extra & ExtraModes.NoRunners) != 0;
+        bool noRunners = ExtraModes.NobodyPicks(extra);
         mode = GameModes.OnCourse(mode, CourseLibrary.Current);
         poolTip = GameModes.ExplainPool(mode, noRunners);
         Modes = MondayRelay.Active ? extra & ~ExtraModes.Settings : extra;
         modeTip = mode == "..." ? "" : ExtraModes.Explain(extra);
         // Route analysis and the route choice game give everyone the same runner, so the pool does not matter then
-        modeText.text = mode == "..." ? mode : (extra & ExtraModes.NoRunners) != 0 ? "No runners" : GameModes.PoolName(mode);
+        modeText.text = mode == "..." ? mode : ExtraModes.NobodyPicks(extra) ? "No runners" : GameModes.PoolName(mode);
         imposterText.text = mode == "..." ? "..." : ExtraModes.Describe(extra);
         mapText.text = map;
         if (courseLabel != null) courseLabel.text = (extra & ExtraMode.Guess) != 0 ? "Choose maps" : RunRelay.In(extra) ? "Relay courses" : "Change course";

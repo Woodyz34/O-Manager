@@ -1190,8 +1190,8 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             return;
         }
 
-        // Run it yourself (3D): nobody picks a runner; the player is the runner
-        if (Object.HasStateAuthority && RunSession.On)
+        // Run it yourself (3D): nobody picks a runner; the player is the runner. As one's card it is picked as usual
+        if (Object.HasStateAuthority && RunSession.On && !ExtraModes.RunsAsCard(ExtraModes.Active))
         {
             RunSession.Begin(this);
             return;

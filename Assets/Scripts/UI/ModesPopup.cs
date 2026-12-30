@@ -136,7 +136,8 @@ public class ModesPopup : MonoBehaviour
 
         // Night-O only goes with "Run it yourself (3D)" (2026-12-17, Anders: the time of day is chosen on that tile)
         if (!readOnly && (modes & ExtraModes.RunModes) == 0) modes &= ~RunExtras;
-        if (!readOnly && (modes & ExtraMode.Guess) == 0) modes &= (modes & ExtraModes.RunModes) != 0 ? ~(ExtraModes.GuessBits & ~ExtraModes.RunBits) : ~ExtraModes.GuessBits;
+        if (!readOnly && (modes & ExtraMode.Guess) == 0)
+            modes &= ~((modes & ExtraModes.RunModes) != 0 ? ExtraModes.GuessBits & ~ExtraModes.RunBits : ExtraModes.GuessBits);
     }
 
     void AddExtras(int players)
@@ -213,11 +214,11 @@ public class ModesPopup : MonoBehaviour
             }
             if (on)
             {
-                modes &= ~(ExtraModes.RunModes | RunExtras);
+                modes &= ~(ExtraModes.RunModes | RunExtras | ExtraModes.RunBits);
                 return;
             }
             // Mass start is the default online (2026-12-17, Anders)
-            modes = (modes & ~bases & ~ExtraModes.AddOns & ~ExtraModes.GuessBits) | ExtraMode.RunYourself | (massOffered ? ExtraMode.RunMass : ExtraMode.None);
+            modes = (modes & ~(bases | ExtraModes.AddOns | ExtraModes.GuessBits)) | ExtraMode.RunYourself | (massOffered ? ExtraMode.RunMass : ExtraMode.None);
             OpenRunOptions();
         });
         HoverTip.Add(tile, ExtraModes.Description((modes & ExtraMode.RunMass) != 0 ? ExtraMode.RunMass : ExtraMode.RunYourself));
@@ -497,6 +498,7 @@ public class ModesPopup : MonoBehaviour
         if (lamp != LampKind.None) text += " (" + NightLamps.Name(lamp).ToLowerInvariant() + ")";
         if ((offered & ExtraMode.Snow) != 0) text += "  ·  " + ((modes & ExtraMode.Snow) != 0 ? "Winter" : "Summer");
         if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + (RunRelay.In(modes) ? "Relay, " + RunRelay.TeamsIn(modes) + " teams" : (modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
+        if (ExtraModes.RunsAsCard(modes)) text += "  ·  " + ExtraModes.CardTitle;
         return text + (readOnly ? "" : "  (click Options to change)");
     }
 
@@ -517,9 +519,11 @@ public class ModesPopup : MonoBehaviour
         outside.transition = Selectable.Transition.None;
         outside.onClick.AddListener(CloseRunOptions);
 
-        int rows = RunRowCount();
+        float height = 270 + RunRowCount() * 128 + (LampRow ? 208 : 0);
         Image card = CourseUI.CardPanel("Card", root);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(RunRelay.In(modes) ? 860 : LampRow ? 760 : 640, 190 + rows * 128 + 80 + (LampRow ? 208 : 0)));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(RunRelay.In(modes) ? 860 : LampRow ? 760 : 640, height));
+        // (a relay at night with a lamp has more rows than the screen is high)
+        card.rectTransform.localScale = Vector3.one * Mathf.Min(1f, 1040f / height);
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 14, new RectOffset(36, 36, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, ExtraModes.Title(ExtraMode.RunYourself), 38, CourseUI.Ink, FontStyles.Bold);
@@ -583,10 +587,13 @@ public class ModesPopup : MonoBehaviour
         return rows;
     }
 
-    // Summer or winter (the snow theme)
-    int MoreRunRows() => (offered & ExtraMode.Snow) != 0 ? 1 : 0;
+    // Who one runs as, and summer or winter (the snow theme)
+    int MoreRunRows() => 1 + ((offered & ExtraMode.Snow) != 0 ? 1 : 0);
     void AddMoreRunRows(Transform card)
     {
+        AddChoiceRow(card, "Runner", "Yourself", ExtraModes.CardTitle, ExtraModes.RunsAsCard(modes),
+            ExtraModes.RunsAsCard(modes) ? "Low technique: map and compass are hard to read." : "Everyone runs equally fast.",
+            asCard => modes = asCard ? modes | ExtraMode.RunCard : modes & ~ExtraMode.RunCard);
         if ((offered & ExtraMode.Snow) == 0) return;
         AddChoiceRow(card, "Season", "Summer", "Winter", (modes & ExtraMode.Snow) != 0, ExtraModes.SnowDescription,
             snow => modes = snow ? modes | ExtraMode.Snow : modes & ~ExtraMode.Snow);

@@ -37,8 +37,25 @@ public partial class RunSession : MonoBehaviour
         local.relayRunnerName = RunnerName;
         if (local.manager != null && local.manager.ChooseRunnerPanel != null) local.manager.ChooseRunnerPanel.SetActive(false);
         local.SetHasChoosenRunner();
+        HideBoard();
+    }
+
+    static void HideBoard()
+    {
         GameObject board = GameObject.Find("LeaderboardPanel");
         if (board != null) board.SetActive(false);
+    }
+
+    // Run as the runner on one's card (RunCardBody); null: as oneself, with 100 in everything
+    RunCardBody body;
+    bool RunsAsWoman => body != null ? !body.card.man : RunSettings.Woman;
+
+    void PickBody()
+    {
+        if (watchOnly || (relay != null && !relayRuns) || !ExtraModes.RunsAsCard(ExtraModes.Active)) return;
+        NetworkPlayer local = NetworkPlayer.Local;
+        CardData card = local != null && local.agentMovement != null ? local.agentMovement.Card : null;
+        if (card != null) body = new RunCardBody(card);
     }
 
     // Everyone is ready: nobody draws, the 2D runner stands still and its clock is stopped; the 3D race takes over
@@ -47,6 +64,7 @@ public partial class RunSession : MonoBehaviour
         agent.manualPathDrawer.timeToDraw = false;
         agent.canRunNextSegment = false;
         agent.WaitingForAllPlayersToDraw = true;
+        HideBoard();   // (as a card it was still there while picking)
         if (RunRelay.On) RunRelayRace.Begin();
         else if (Active == null) new GameObject("Run it yourself").AddComponent<RunSession>();
     }
@@ -218,9 +236,16 @@ public partial class RunSession : MonoBehaviour
         world.Loading = false;
 
         float yaw = Bearing(points[0], points[1]);
-        sounds = RunSounds.Create(transform, RunSettings.Woman, UnityEngine.Random.Range(0, int.MaxValue));
+        PickBody();
+        sounds = RunSounds.Create(transform, RunsAsWoman, UnityEngine.Random.Range(0, int.MaxValue));
         player = RunPlayer.Create(world, terrain, sounds, se, sn, yaw, UnityEngine.Random.Range(0, int.MaxValue));
         player.drift = new RunDrift(UnityEngine.Random.Range(0, int.MaxValue));
+        if (body != null)
+        {
+            player.body = body;
+            player.skill = new RunSkill(body.card.technique, UnityEngine.Random.Range(0, int.MaxValue));
+            player.drift.scale = player.skill.DriftScale;
+        }
         world.viewCamera = player.cam;
         RunSmooth.Create(player.cam, world);
         player.transform.SetParent(transform, true);
@@ -432,7 +457,7 @@ public partial class RunSession : MonoBehaviour
                 if (second >= 1) sounds.StartBeep(false);
                 else sounds.StartBeep(true);
             }
-            bigText.text = second >= 1 && second <= 4 ? second.ToString() : countdown > 4f ? "Get ready" : "";
+            bigText.text = second >= 1 && second <= 4 ? second.ToString() : countdown > 4f ? "Get ready" + (body != null ? "\n<size=32%>" + body.Text + "</size>" : "") : "";
             if (countdown <= 0f)
             {
                 phase = Phase.Running;
@@ -475,7 +500,8 @@ public partial class RunSession : MonoBehaviour
         if (ExtraModes.Snow) SnowTick(dt, phase == Phase.Running && !menuOpen);
         LampTick(dt, phase == Phase.Running && !menuOpen);
         // Alone it can be turned off (Settings); against others and in the contests it is the same for everyone
-        player.driftOn = Online || ContestRun.Active != null || RunSettings.Drift;
+        // (a card's technique cannot be turned off either)
+        player.driftOn = Online || ContestRun.Active != null || body != null || RunSettings.Drift;
         player.Tick(dt);
         PrintTick();
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
@@ -633,9 +659,11 @@ public partial class RunSession : MonoBehaviour
         resultSeconds = player.raceSeconds;
         float[] splits = Splits();
         ok = splits != null;
-        float best = Best(course.id);
+        // (a record of its own as a card: another race than with 100 in everything)
+        string recordId = course.id + (body != null ? ".card" : "");
+        float best = Best(recordId);
         bool record = ok && (best <= 0f || resultSeconds < best);
-        if (record) SetBest(course.id, resultSeconds);
+        if (record) SetBest(recordId, resultSeconds);
         PlayerPrefs.Save();
         finalSplits = splits;
         if (relay != null) RelayReport(splits);
