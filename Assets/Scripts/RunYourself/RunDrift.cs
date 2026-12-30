@@ -23,6 +23,7 @@ public class RunDrift
 
     readonly Random random;
     readonly float lean;
+    public float scale = 1f;             // more for a runner with low technique (RunSkill.DriftScale)
     float wander, target, left;
     float pending, budget = NudgeMost;
 
@@ -67,7 +68,7 @@ public class RunDrift
         wander += (target - wander) * (1f - (float)Math.Exp(-metres / Ease));
         float nudge = pending * (1f - (float)Math.Exp(-metres / NudgeEase));
         pending -= nudge;
-        float turn = (lean + wander) * metres * ground * (1f + 0.3f * fatigue) + nudge;
+        float turn = (lean + wander) * scale * metres * ground * (1f + 0.3f * fatigue) + nudge;
         return reading ? turn * WhileReading : turn;
     }
 }

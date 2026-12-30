@@ -145,6 +145,62 @@ public class RunMap : MonoBehaviour
         picture.raycastTarget = false;
         print = picture;
         CourseUI.Stretch(picture.rectTransform, 6, 6, 6, 6);
+        // The same picture blurred, a little and a lot, laid over it for the first moment (RunSkill.Blur)
+        if (player.skill == null || player.skill.BlurSeconds <= 0f) return;
+        for (int i = 0; i < haze.Length; i++)
+        {
+            haze[i] = new GameObject("Blurred map").AddComponent<RawImage>();
+            haze[i].transform.SetParent(rect, false);
+            haze[i].raycastTarget = false;
+            haze[i].enabled = false;
+            CourseUI.Stretch(haze[i].rectTransform, 6, 6, 6, 6);
+        }
+    }
+
+    // ---- The blur of the map just raised, for a runner with low technique (RunSkill) ----
+
+    readonly RawImage[] haze = new RawImage[2];
+    // Halved again and again and then brought up again: soft without a shader of its own. hazeOut: the little and the lot
+    readonly List<RenderTexture> halves = new List<RenderTexture>(), hazeOut = new List<RenderTexture>();
+    static readonly int[] HazeSteps = { 3, 5 };
+
+    void Haze()
+    {
+        if (haze[0] == null) return;
+        float blur = Up && player.skill != null && !player.puppet ? player.skill.Blur : 0f;
+        haze[0].enabled = haze[1].enabled = blur > 0f;
+        if (blur <= 0f) return;
+        if (hazeOut.Count == 0) MakeHaze();
+        RenderTexture was = RenderTexture.active;
+        for (int k = 0; k < HazeSteps.Length; k++)
+        {
+            RenderTexture from = texture;
+            for (int i = 0; i < HazeSteps[k]; i++) { Graphics.Blit(from, halves[i]); from = halves[i]; }
+            for (int i = HazeSteps[k] - 2; i >= 1; i--) { Graphics.Blit(from, halves[i]); from = halves[i]; }
+            Graphics.Blit(from, hazeOut[k]);
+        }
+        RenderTexture.active = was;
+        // First the lot, then the little, then the clear map
+        haze[1].color = Shade(Mathf.Clamp01(blur * 2f - 1f));
+        haze[0].color = Shade(Mathf.Clamp01(blur * 2f));
+    }
+
+    Color Shade(float alpha) => new Color(light, light, light, alpha);
+
+    void MakeHaze()
+    {
+        int w = texture.width, h = texture.height;
+        for (int i = 0; i < HazeSteps[HazeSteps.Length - 1]; i++)
+        {
+            w = Mathf.Max(1, w / 2);
+            h = Mathf.Max(1, h / 2);
+            halves.Add(new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32) { name = "Run map blur", filterMode = FilterMode.Bilinear });
+        }
+        for (int k = 0; k < haze.Length; k++)
+        {
+            hazeOut.Add(new RenderTexture(texture.width / 2, texture.height / 2, 0, RenderTextureFormat.ARGB32) { name = "Run map blurred", filterMode = FilterMode.Bilinear });
+            haze[k].texture = hazeOut[k];
+        }
     }
 
     // A hand holding the map as on Anders' photo (2026-12-29): the thumb and the palm's side on top of the map, the fingers
@@ -357,6 +413,7 @@ public class RunMap : MonoBehaviour
         handCam.fieldOfView = player.cam.fieldOfView;
         Place(dt);
 
+        Haze();
         mapCam.enabled = lift > 0.001f;
         if (!mapCam.enabled) return;
         mapCam.orthographicSize = size;
@@ -386,6 +443,13 @@ public class RunMap : MonoBehaviour
         float nr = Mathf.PerlinNoise(time * 5.2f, 2.9f) - 0.5f;
         position += new Vector3(Mathf.Sin(phase) * 0.006f + nx * 0.016f, Mathf.Abs(Mathf.Cos(phase)) * 0.008f + ny * 0.014f, 0f) * shake;
         rotation *= Quaternion.Euler(ny * 6f * shake, nx * 4f * shake, (Mathf.Sin(phase) * 2f + nr * 8f) * shake);
+        // A runner with low technique cannot hold the map still (RunSkill)
+        RunSkill skill = player.puppet ? null : player.skill;
+        if (skill != null)
+        {
+            position += new Vector3(skill.X, skill.Y, 0f) * t;
+            rotation *= Quaternion.Euler(skill.Tilt * t, 0f, skill.Roll * t);
+        }
         rig.localPosition = position;
         rig.localRotation = rotation;
         rig.gameObject.SetActive(lift > 0.001f);
@@ -407,6 +471,7 @@ public class RunMap : MonoBehaviour
         {
             Vector3 f = player.cam.transform.forward;
             float heading = Mathf.Atan2(f.x, f.z);
+            if (skill != null) heading -= skill.Needle * Mathf.Deg2Rad;   // (not settled yet, for a runner with low technique)
             Vector3 onScreen = handCam.transform.TransformDirection(new Vector3(-Mathf.Sin(heading), Mathf.Cos(heading), 0f));
             Vector3 north = needle.parent.InverseTransformVector(onScreen);
             if (north.x * north.x + north.y * north.y > 1e-12f) needle.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(-north.x, north.y) * Mathf.Rad2Deg);
@@ -440,5 +505,7 @@ public class RunMap : MonoBehaviour
             texture.Release();
             Destroy(texture);
         }
+        foreach (RenderTexture t in halves) { t.Release(); Destroy(t); }
+        foreach (RenderTexture t in hazeOut) { t.Release(); Destroy(t); }
     }
 }

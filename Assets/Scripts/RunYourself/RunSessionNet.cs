@@ -167,7 +167,7 @@ public partial class RunSession
             if (local.run3dWatch != watch) local.run3dWatch = watch;
             if (local.run3dPunched != inOrder) local.run3dPunched = inOrder;
             int told = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
-            if (RunSettings.Woman) told |= FlagWoman;
+            if (RunsAsWoman) told |= FlagWoman;
             told |= LampFlags();
             if (local.run3dFlags != told) local.run3dFlags = told;
         }
