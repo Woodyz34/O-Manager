@@ -4233,6 +4233,8 @@ public partial class TvWorldBuilder
                 if (InsideCanopy(x, z) || CanopyCell(x, z)) continue;
                 if (OnSunkWay(x, z, 1.5f)) continue;
                 if (NearWallLine(x, z, 0.9f)) continue;
+                // Nor in a garden's fence, wall or hedge, which follows the drawn outline and not the cells
+                if (ByGardenEdge(x, z, 0.6f)) continue;
                 // How far the paving reaches in 8 directions
                 float min = 99f;
                 int minDir = 0;
@@ -4427,6 +4429,18 @@ public partial class TvWorldBuilder
         }
         Crossings();
         GardenThings();
+    }
+
+    // The outline of a garden runs within gap of (x, z), or the spot is inside one
+    bool ByGardenEdge(float x, float z, float gap)
+    {
+        TvGardens gardens = input.town?.gardens;
+        if (gardens == null) return false;
+        double e = input.centerE + x, n = input.centerN + z;
+        if (gardens.Inside(e, n, WorldAreaKind.Garden)) return true;
+        for (int k = 0; k < 8; k++)
+            if (gardens.Inside(e + Math.Cos(k * 0.785398) * gap, n + Math.Sin(k * 0.785398) * gap, WorldAreaKind.Garden)) return true;
+        return false;
     }
 
     bool StreetDetail(float x, float z, float y, float h, float h2, int look, bool wall, float across, float faceOut, float alongEdge)
