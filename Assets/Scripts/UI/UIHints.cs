@@ -14,7 +14,7 @@ public class UIHints : MonoBehaviour
     public const string ClickToChange = " Click to change it.";
     public const string NoRunnerToChoose = "You can't choose a runner for this game mode.";
     public const string ChangeColor = "Pick the colour of your runner. It is the colour you and the other players see on the map.";
-    public const string ChangeCourse = "Choose which map and course to race on. You can pick a ready-made course, a community course or let the game make one.";
+    public const string ChangeCourse = "Choose which map and course to race on. You can pick one of your own courses, a community course or let the game make one.";
     public const string Money = "Your money. You earn it by finishing races and spend it on runner packs in the shop.";
 
     struct Hint
@@ -29,14 +29,14 @@ public class UIHints : MonoBehaviour
     {
         new Hint("MainMenu", "Home screen/Tile compete", "Start a race: play on your own or with friends online."),
         new Hint("MainMenu", "Home screen/Tile shop", "Open runner packs to get new runner cards. The first pack is free, the next ones cost money you have earned."),
-        new Hint("MainMenu", "Home screen/Tile runners", "Your collection: every runner card you own, with their speed and technique."),
+        new Hint("MainMenu", "Home screen/Tile runners", "Your collection: every runner card you own, with their physics, speed and technique."),
         new Hint("MainMenu", "Home screen/Course builder", "Build your own courses, import new maps and share them with the other players."),
         new Hint("MainMenu", "Home screen/Quit", "Close the game."),
         new Hint("MainMenu", "Shop screen/Back", "Back to the main menu."),
         new Hint("MainMenu", "Runners screen/Back", "Back to the main menu."),
 
         new Hint("NewCompetition", "Tile multiplayer", "Race against other players online. You create a lobby or join one that is already open."),
-        new Hint("NewCompetition", "Tile single player", "Race on your own against the clock and the computer runners."),
+        new Hint("NewCompetition", "Tile single player", "Race on your own against the clock."),
         new Hint("NewCompetition", "Back", "Back to the main menu."),
 
         new Hint("MultiPlayer", "Player details panel/Input name", "The name the other players see in the lobby and in the results."),
@@ -47,9 +47,9 @@ public class UIHints : MonoBehaviour
         new Hint("MultiPlayer", "Create Game Panel/Return", "Go back without creating a lobby."),
 
         new Hint("Lobby", "Player setup panel/InnerPanel/Change player outfit", ChangeColor),
-        new Hint("Lobby", "Player setup panel/InnerPanel/Change Map", "The host picks the map and course. The others can open this to see what has been picked."),
-        new Hint("Lobby", "Player setup panel/InnerPanel/Change GameMode", "The host chooses whether everyone races with their own runners or any runner. The others can look at the choice."),
-        new Hint("Lobby", "Player setup panel/InnerPanel/Imposter toggle", "The host picks the game modes. The others can open it to see which ones are on and what they mean."),
+        new Hint("Lobby", "Player setup panel/InnerPanel/Change Map", "Pick the map and course. The others see it at the top of the lobby."),
+        new Hint("Lobby", "Player setup panel/InnerPanel/Change GameMode", "Choose which runners everyone races with. The others see it at the top of the lobby."),
+        new Hint("Lobby", "Player setup panel/InnerPanel/Imposter toggle", "Pick the game modes. The others see which ones are on at the top of the lobby."),
         new Hint("Lobby", "StartGame", "Start the race for everyone in the lobby. Only the host can start it."),
         new Hint("Lobby", "LeaveLobby", "Leave this lobby and go back."),
         new Hint("Lobby", "Players panel/Header row", "Everyone who is in the lobby right now."),

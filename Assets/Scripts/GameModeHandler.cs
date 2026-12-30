@@ -181,6 +181,10 @@ public static class GameModes
         return Mathf.Clamp(cap, MinCap, MaxCap);
     }
 
+    // The pool as it counts on this course: the max average overall is for relays only (2026-11-16)
+    public static string OnCourse(string mode, CourseData course) =>
+        course != null && course.IsRelay() ? mode : WithCap(mode, 0);
+
     // The pool with this cap (0 = none). Pools that cannot have one are given back as they are.
     public static string WithCap(string mode, int cap)
     {

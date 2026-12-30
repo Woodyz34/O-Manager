@@ -67,7 +67,8 @@ public class SinglePlayerMenu : MonoBehaviour
         if (!poolLoaded)
         {
             poolLoaded = true;
-            pool = GameModeHandler.LastPool ?? GameModes.YourRunners;
+            // Without the max average overall of a lobby: this page has no button to see it or take it away
+            pool = GameModes.WithCap(GameModeHandler.LastPool ?? GameModes.YourRunners, 0);
         }
         if (GameManager.Instance == null)
         {

@@ -245,17 +245,18 @@ public class LobbySettingsUI : MonoBehaviour
                 modes = seenModes;
                 SecretTasks.HostOff = seenTasksOff;
                 hasSeenHostSettings = false;   // taken over once; from now on this host's own choices count
+                // A course on the old host's private map cannot be raced once that host has left: a new one must be picked
+                CourseData left = CourseLibrary.Current;
+                if (!MondayRelay.Active && left != null && !GuessPlaceGame.IsStandIn(left) && !MapDefinition.Exists(left.mapId))
+                {
+                    mapHandler.Select(null);
+                    UIToast.Show("You are the host now. The old host's map is not on this computer, so pick another course.", 6f);
+                }
             }
 
             // (a guest of a "Where did you start?" lobby who is now the host has its stand-in as the course: no course to race)
             if (GuessPlaceGame.IsStandIn(CourseLibrary.Current)) CourseLibrary.Current = null;
 
-            // A course on the old host's private map cannot be raced once that host has left
-            if (mapHandler.course != null && !MapDefinition.Exists(mapHandler.course.mapId) && CourseLibrary.BuiltIn.Count > 0)
-            {
-                UIToast.Show("The course was on the old host's private map, so a built-in course is picked instead.", 5f);
-                mapHandler.Select(CourseLibrary.BuiltIn[0]);
-            }
             // A course on this player's own private map: the others in the lobby get a copy for the race (PrivateMaps)
             CourseData raceOn = RaceOn;
             MapDefinition courseMap = raceOn != null ? MapDefinition.FindExact(raceOn.mapId) : null;
@@ -503,6 +504,7 @@ public class LobbySettingsUI : MonoBehaviour
     void Show(string mode, ExtraMode extra, string map)
     {
         bool noRunners = (extra & ExtraModes.NoRunners) != 0;
+        mode = GameModes.OnCourse(mode, CourseLibrary.Current);
         poolTip = GameModes.ExplainPool(mode, noRunners);
         Modes = MondayRelay.Active ? extra & ~ExtraModes.Settings : extra;
         modeTip = mode == "..." ? "" : ExtraModes.Explain(extra);

@@ -125,7 +125,7 @@ public class GameModeSelect : MonoBehaviour
             extra = "Max average overall: " + (cap > 0 ? cap.ToString() : "off");
             openCap = () => CapPopup.Open(gameModeHandler.gameMode, mode => gameModeHandler.gameMode = mode);
         }
-        ChoicePopup.Open("Runner pool", PoolOptions(current), GameModes.PoolId(current), SelectGameMode, null, extra, openCap);
+        ChoicePopup.Open("Runner pool", PoolOptions(GameModes.OnCourse(current, lobbyCourse)), GameModes.PoolId(current), SelectGameMode, null, extra, openCap);
     }
 
     // The runner pools to pick from (the lobby and single player offer the same ones)
