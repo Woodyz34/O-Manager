@@ -26,7 +26,7 @@ using MapImport;
 //  - the undergrowth and the young trees of thickets (by far the most triangles) are only made for the pieces right
 //    round the runner, and thrown away again when the runner moves on;
 //  - shadows only close by, and none on Low.
-public class RunWorld : MonoBehaviour
+public partial class RunWorld : MonoBehaviour
 {
     public const float PieceSize = 64f;
     const int Half = 32;
@@ -68,6 +68,7 @@ public class RunWorld : MonoBehaviour
         public readonly List<Mesh> meshes = new List<Mesh>();
         public readonly List<Renderer> casters = new List<Renderer>();      // what throws a shadow into the standing map (RunShade)
         public TvWorld world;
+        public float[] screens;             // its house walls, for what they hide (RunHides)
         public float[] solids;              // x, z, r for each, in metres from Origin
         public float[] walls;               // the houses' walls and everything built like a wall (TakeWalls), in metres from Origin
         public float wallMinX, wallMinZ, wallMaxX, wallMaxZ;    // the box they lie in
@@ -123,6 +124,7 @@ public class RunWorld : MonoBehaviour
         public RunTufts.Set tuftSet;
         public RunThings.Set thingSet;
         public RunCover.Set coverSet;
+        public float[] screens;
         public int made;            // how many of arrays have their mesh made (HandOver, one at a time)
     }
 
@@ -449,6 +451,7 @@ public class RunWorld : MonoBehaviour
             // Pavements along the houses, kerbs, patches, manholes; setts in the old town (2026-12-22)
             TvWorldView.TownPaving(pavedMaterial, cobbles);
             people = gameObject.AddComponent<RunPeople>();
+            people.Behind = PersonBehind;
             people.Init(look.shadows > 0, ExtraModes.Snow);
         }
         else
@@ -465,6 +468,7 @@ public class RunWorld : MonoBehaviour
                 TvWorldView.TownPaving(pavedMaterial, false);
                 pavedMaterial.SetFloat("_Paving", 1.25f);
                 people = gameObject.AddComponent<RunPeople>();
+                people.Behind = PersonBehind;
                 people.Init(look.shadows > 0, ExtraModes.Snow);
             }
         }
@@ -1759,6 +1763,7 @@ public class RunWorld : MonoBehaviour
         if (Loading || rebuilding || (t1 - t0) * 1000 < System.Diagnostics.Stopwatch.Frequency * 3) HandOver();
         long t2 = perf.ElapsedTicks;
         Reveal();
+        LookBehind();
         DrawTrees();
         DrawTufts();
         DrawCover();
@@ -2026,13 +2031,13 @@ public class RunWorld : MonoBehaviour
         Shader.SetGlobalVector(ThinId, Thinning);
         if (trees == null) return;
         // The same lists as in the last frame while the camera is nearly where it was and no piece's trees have changed
-        long mark = 17;
+        long mark = 17 + lookWalls;
         foreach (Piece p in pieces.Values)
             if (TreesShown(p)) mark = mark * 31 + (p.ix * 7919L + p.iz) * 4 + p.treeTier;
         if (!treeView.Same(viewCamera, mark))
         {
             trees.Clear();
-            treeView.Set(viewCamera, mark, transform, sun != null ? sun.transform.forward : Vector3.down);
+            treeView.Set(viewCamera, mark, transform, sun != null ? sun.transform.forward : Vector3.down, CopiesHide);
             Matrix4x4 toWorld = transform.localToWorldMatrix;
             bool moved = !toWorld.isIdentity;
             Vector3 me = ToScene(playerE, playerN, 0f);
@@ -2058,7 +2063,7 @@ public class RunWorld : MonoBehaviour
         // They fade out over the last 12 m of the undergrowth's reach, so a square coming or going never pops
         float reach = Mathf.Max(8f, tuftReach);
         tufts.Further = TuftsFurther;
-        long mark = 17 + (long)(reach * 2f);
+        long mark = 17 + (long)(reach * 2f) + lookWalls * 1009L;
         foreach (Piece p in pieces.Values)
         {
             if (!p.ready || p.hidden) continue;
@@ -2068,7 +2073,7 @@ public class RunWorld : MonoBehaviour
         if (!tuftView.Same(viewCamera, mark))
         {
             tufts.Clear();
-            tuftView.Set(viewCamera, mark, transform, Vector3.down);
+            tuftView.Set(viewCamera, mark, transform, Vector3.down, CopiesHide);
             Matrix4x4 toWorld = transform.localToWorldMatrix;
             bool moved = !toWorld.isIdentity;
             Vector3 me = ToScene(playerE, playerN, 0f);
@@ -2102,13 +2107,13 @@ public class RunWorld : MonoBehaviour
     void DrawCover()
     {
         if (cover == null) return;
-        long mark = 17;
+        long mark = 17 + lookWalls;
         foreach (Piece p in pieces.Values)
             if (p.ready && !p.hidden && p.coverSet != null) mark = mark * 31 + p.coverSet.GetHashCode();
         if (!coverView.Same(viewCamera, mark))
         {
             cover.Clear();
-            coverView.Set(viewCamera, mark, transform, Vector3.down);
+            coverView.Set(viewCamera, mark, transform, Vector3.down, CopiesHide);
             Matrix4x4 toWorld = transform.localToWorldMatrix;
             bool moved = !toWorld.isIdentity;
             Vector3 me = ToScene(playerE, playerN, 0f);
@@ -2128,13 +2133,13 @@ public class RunWorld : MonoBehaviour
         if (things == null) return;
         float reach = ThingsReach;
         things.Further = zoomStep;
-        long mark = 17 + (long)reach;
+        long mark = 17 + (long)reach + lookWalls * 1009L;
         foreach (Piece p in pieces.Values)
             if (p.ready && !p.hidden && p.thingSet != null && p.dist <= reach) mark = mark * 31 + p.ix * 7919L + p.iz;
         if (!thingView.Same(viewCamera, mark))
         {
             things.Clear();
-            thingView.Set(viewCamera, mark, transform, sun != null ? sun.transform.forward : Vector3.down);
+            thingView.Set(viewCamera, mark, transform, sun != null ? sun.transform.forward : Vector3.down, CopiesHide);
             Matrix4x4 toWorld = transform.localToWorldMatrix;
             bool moved = !toWorld.isIdentity;
             Vector3 me = ToScene(playerE, playerN, 0f);
@@ -2190,6 +2195,7 @@ public class RunWorld : MonoBehaviour
             p.root.GetComponentsInChildren(true, hideList);
             foreach (Renderer r in hideList) r.forceRenderingOff = hide;
             hideList.Clear();
+            if (!hide) KeepBehind(p);
         }
         if (hide) { if (!hiddenPieces.Contains(p)) hiddenPieces.Add(p); }
         else hiddenPieces.Remove(p);
@@ -2394,6 +2400,7 @@ public class RunWorld : MonoBehaviour
         RunCover coverCopies = cover;
         input.cover = coverCopies != null;
         Vector3 offset = ToScene(p.ce, p.cn, 0f);
+        bool houses = Houses;
         // The flags that stand in this piece
         input.flags = new List<float>();
         p.flags = new List<int>();
@@ -2417,7 +2424,8 @@ public class RunWorld : MonoBehaviour
                 done.world.thingRecords = null;
                 if (coverCopies != null) done.coverSet = coverCopies.Prepare(done.world.tuftRecords, offset);
                 done.world.tuftRecords = null;
-                done.arrays = Parts(done.world.meshes, false);
+                if (houses) done.screens = done.world.Screens(offset.x, offset.y, offset.z);
+                done.arrays = Parts(done.world.meshes, false, houses, Half, input.town != null);
                 done.world.meshes.Clear();
             }
             catch (Exception e)
@@ -2456,6 +2464,7 @@ public class RunWorld : MonoBehaviour
         input.tuftRecords = copies != null;
         input.cover = cover != null;
         Vector3 offset = ToScene(p.ce, p.cn, 0f);
+        bool houses = Houses;
         jobs++;
         Task.Run(() =>
         {
@@ -2464,7 +2473,7 @@ public class RunWorld : MonoBehaviour
             {
                 TvWorld w = TvWorldBuilder.Build(input);
                 if (copies != null) done.tuftSet = copies.Prepare(w.tuftRecords, offset);
-                done.arrays = Parts(w.meshes, true, radius);
+                done.arrays = Parts(w.meshes, true, houses, radius);
             }
             catch (Exception e)
             {
@@ -2496,7 +2505,7 @@ public class RunWorld : MonoBehaviour
             {
                 TvWorld w = TvWorldBuilder.Build(input);
                 w.meshes.RemoveAll(m => !IsFullTrees(m.name, m.group));
-                done.arrays = Parts(w.meshes, false);
+                done.arrays = Parts(w.meshes, false, false);
             }
             catch (Exception e)
             {
@@ -2512,7 +2521,7 @@ public class RunWorld : MonoBehaviour
     // squares behind the runner and beside the picture.
     const int MaxCorners = 48000;
 
-    static List<TvWorldView.MeshArrays> Parts(List<TvMesh> meshes, bool detail, int radius = Half)
+    static List<TvWorldView.MeshArrays> Parts(List<TvMesh> meshes, bool detail, bool houses, int radius = Half, bool town = false)
     {
         var list = new List<TvWorldView.MeshArrays>(meshes.Count);
         for (int i = 0; i < meshes.Count; i++)
@@ -2534,11 +2543,16 @@ public class RunWorld : MonoBehaviour
                     meshes[k] = null;
                 }
             bool cut = detail && m.name != "Town houses full";
+            // In a town in four, so that what stands behind the houses can be left out bit by bit (RunHides, 2026-12-30: with
+            // the hidden parts gone there are no more calls to the graphics card than before, and two thirds of the triangles go)
+            bool four = town && !detail && m.group != TvMesh.Far && m.triangles.Count >= 1800;
             TvMeshOrder.Reorder(m);
             // the undergrowth in 16 m squares, whatever size the build
-            list.AddRange(TvWorldView.MeshArrays.Split(m, radius, cut ? Math.Max(1, radius / 8) : 1, MaxCorners));
+            list.AddRange(TvWorldView.MeshArrays.Split(m, radius, cut ? Math.Max(1, radius / 8) : four ? 2 : 1, MaxCorners));
             m.Recycle();
         }
+        // How high each reaches, for what the houses hide (RunHides)
+        if (houses) foreach (TvWorldView.MeshArrays a in list) a.Measure();
         return list;
     }
 
@@ -2676,6 +2690,7 @@ public class RunWorld : MonoBehaviour
         r.reflectionProbeUsage = ReflectionProbeUsage.Off;
         r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
         r.allowOcclusionWhenDynamic = false;
+        if (owner != null) NotePart(owner, r, source.tops, transform.InverseTransformPoint(parent.position));
         return r;
     }
 
@@ -2696,6 +2711,8 @@ public class RunWorld : MonoBehaviour
                 if (m.name == "Trees far") p.farTrees.Add(r);
             }
         }
+        p.screens = done.screens;
+        wallsNew |= p.screens != null && p.screens.Length > 0;
         ShowTier(p);
         p.thingSet = things != null ? done.thingSet : null;
         p.coverSet = cover != null ? done.coverSet : null;
@@ -2818,6 +2835,8 @@ public class RunWorld : MonoBehaviour
     {
         p.gone = true;
         EndFade(p);
+        partsNew = true;
+        wallsNew |= p.screens != null && p.screens.Length > 0;
         hiddenPieces.Remove(p);
         p.hidden = false;
         if (p.peopleOn && people != null) people.Despawn(Key(p.ix, p.iz));
