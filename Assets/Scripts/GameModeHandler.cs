@@ -391,12 +391,4 @@ public static class GameModes
 
     // How many different runners the player owns
     public static int OwnedRunnerCount() => RunnerCollection.OwnedCards().Count;
-
-    // How many runners the player can race with in "Your runners": at least 10, with runners on loan
-    public static int RaceRunnerCount() => Mathf.Max(OwnedRunnerCount(), RunnerCollection.RaceMinimum);
-
-    // In "Your runners" a relay can only be run when every player owns at least as many runners as it has legs.
-    // Returns why not, or null when it is fine.
-    // Since 2026-11-16 the missing runners are lent (RunnerRules.YourRunnersPool), so a relay can always be run.
-    public static string RelayNeedsMoreRunners(CourseData course, string mode) => null;
 }

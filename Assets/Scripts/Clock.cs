@@ -287,14 +287,6 @@ public class Clock : MonoBehaviour
             {
                 hourBox.text = "" + hourCount + ":";
             }
-
-            
-            if (player.Object.HasInputAuthority)
-            {
-               
-                
-               
-            }
         }
     }
     // The time the others see. A running clock goes 20 seconds a second, so it changed every time Fusion sends; it is
@@ -369,10 +361,6 @@ public class Clock : MonoBehaviour
         int seconds = Mathf.FloorToInt(sekundercount);
         string time = minuterCount.ToString("00") + "." + seconds.ToString("00");
         return hourCount == 0 ? time : hourCount + ":" + time;
-    }
-    public void PlaySingelPlayerEndScreen()
-    {
-        EndScreen.SetActive(true);
     }
     public void PlayMultiPlayerEndScreen()
     {
@@ -559,7 +547,7 @@ public class Clock : MonoBehaviour
         finishTime.gameObject.SetActive(true);
         PlaceFinishTimeAtTop();
         finishTime.text = "Time: " + GetTime();
-        if (agentMovement != null && agentMovement.pathfindingManager != null && agentMovement.pathfindingManager.multiplayer)
+        if (agentMovement != null && agentMovement.pathfindingManager != null)
         {
             finishTime.text += "\n<size=20>Waiting for the other runners to finish...</size>";
         }

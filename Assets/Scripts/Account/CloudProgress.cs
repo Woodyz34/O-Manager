@@ -187,8 +187,7 @@ public class CloudProgress : MonoBehaviour
 
     static ProgressSave ReadHere()
     {
-        ProgressSave here = new ProgressSave { packsOpened = RunnerCollection.PacksOpened, runners = RunnerCollection.Copies() };
-        Money.Saved(out here.money, out here.trophy);
+        ProgressSave here = new ProgressSave { money = Money.Saved(), packsOpened = RunnerCollection.PacksOpened, runners = RunnerCollection.Copies() };
         foreach (string kind in PrizePacks.Waiting()) here.packs[kind] = here.packs.TryGetValue(kind, out int n) ? n + 1 : 1;
         here.nick = PlayerPrefs.GetString(LocalPrefs.Key(NickPref), "");
         here.contestName = PlayerPrefs.GetString(LocalPrefs.Key(ContestNamePref), "");
@@ -202,7 +201,7 @@ public class CloudProgress : MonoBehaviour
         {
             if (!string.IsNullOrEmpty(save.nick)) PlayerPrefs.SetString(LocalPrefs.Key(NickPref), save.nick);
             if (!string.IsNullOrEmpty(save.contestName)) PlayerPrefs.SetString(LocalPrefs.Key(ContestNamePref), save.contestName);
-            Money.Replace(save.money, save.trophy);
+            Money.Replace(save.money);
             RunnerCollection.Replace(save.runners, save.packsOpened);
             List<string> waiting = new List<string>();
             foreach (var pair in save.packs) for (int i = 0; i < pair.Value; i++) waiting.Add(pair.Key);

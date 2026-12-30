@@ -169,13 +169,6 @@ public class ReadyUIHandler : NetworkBehaviour
             chosenMode = SameStatsPopup.LastValuesMode();
             if (gameModeHandler != null) gameModeHandler.gameMode = chosenMode;
         }
-        // Route analysis and the route choice game give everyone the same runner, so nobody needs runners of their own
-        string tooFew = (extraModes & ExtraModes.NoRunners) != 0 ? null : GameModes.RelayNeedsMoreRunners(CourseLibrary.Current, chosenMode);
-        if (tooFew != null)
-        {
-            UIToast.Show(tooFew);
-            return false;
-        }
         string modeProblem = ExtraModes.CourseProblem(extraModes, raceCourse);
         if (modeProblem != null)
         {

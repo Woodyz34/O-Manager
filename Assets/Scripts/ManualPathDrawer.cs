@@ -416,34 +416,20 @@ public class ManualPathDrawer : MonoBehaviour
             // The drawn lines are taken off the map again.
             ClearKeptLines();
             agent.Initialize(new List<Vector2Int>(agent.relaySegments[0]));
-            if (manager.multiplayer)
-            {
-                if (!agent.Object.HasInputAuthority)
-                {
-                    return;
-                }
-                agent.WaitingForAllPlayersToDraw = true;
-                GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
-            }
-            else
-            {
-                RelayRace.Active?.OnAllDrawn(agent);
-            }
-            return;
-        }
-        if (manager.multiplayer)
-        {
             if (!agent.Object.HasInputAuthority)
             {
                 return;
             }
             agent.WaitingForAllPlayersToDraw = true;
             GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
+            return;
         }
-        else
+        if (!agent.Object.HasInputAuthority)
         {
-            agent.canRunNextSegment = true;
+            return;
         }
+        agent.WaitingForAllPlayersToDraw = true;
+        GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
 
         // Om vi hittade en bättre path i korridoren -> använd den
         if (corridorPath != null && corridorPath.Count > 0)

@@ -760,7 +760,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
         legMessage = "Leg " + (leg + 1) + " done in " + CompetitionFlow.FormatTime(legSeconds)
             + ". Waiting for the other teams to finish the leg...";
         RefreshHud();
-        if (pathfinding.multiplayer && np != null)
+        if (np != null)
         {
             np.RPC_SetHasReachedControl();
             agent.WaitingForAllPlayersToReachKontroll = true;

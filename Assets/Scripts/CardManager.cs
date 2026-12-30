@@ -11,7 +11,6 @@ public class CardManager : MonoBehaviour
     public GameObject parent;
     //MyCards MyCards = MyCards.getInstance();
     CardDisplay cardDisplay = CardDisplay.getInstance();
-    public List<CardDisplay> SelectedCards = new List<CardDisplay>();
 
     // The runners offered on the Choose a runner screen. RunnerPickerUI shows them, and makes cards only for the ones
     // that can be seen (a long list used to make hundreds of cards at once, which froze the screen for a moment).
@@ -58,7 +57,7 @@ public class CardManager : MonoBehaviour
         {
             AllCards.getInstance().SetAllCards();
         }
-        foreach (CardData card in GameModes.WithSameStats(UnderCap(RunnerCards.InPacks())))
+        foreach (CardData card in GameModes.WithSameStats(RunnerCards.InPacks()))
         {
 
             Offer(card);
@@ -86,13 +85,6 @@ public class CardManager : MonoBehaviour
         }
     }
 
-    // An individual race with a max overall (RunnerRules.Cap): only the runners at or under it
-    static List<CardData> UnderCap(List<CardData> cards)
-    {
-        // Since 2026-11-16 the max is for relays only, and RelayRace checks the whole team there
-        return cards;
-    }
-
     // The ON LOAN ribbon on runners the player only has for this round (lent, or out of an "Open packs" pack).
     // The cards are used again for other runners as the list scrolls, so the ribbon is also taken off.
     public void MarkCard(Transform card, CardData data)
@@ -117,67 +109,7 @@ public class CardManager : MonoBehaviour
         CourseUI.Stretch(text.rectTransform);
     }
 
-    public void ShowRandomCards(int amount)
-    {
-        // Se till att listan är fylld
-        if (AllCards.getInstance().GetAllCardsList().Count == 0)
-        {
-            AllCards.getInstance().SetAllCards();
-        }
 
-        List<CardData> allCards = RunnerCards.InPacks();
-
-        // Säkerhetskontroll om amount är större än antal kort
-        if (amount > allCards.Count)
-            amount = allCards.Count;
-
-        // Skapa en lista med slumpmässigt valda kort
-        List<CardData> randomCards = new List<CardData>();
-
-        // Skapa en kopia av listan för att undvika duplicering
-        List<CardData> tempList = new List<CardData>(allCards);
-
-        for (int i = 0; i < amount; i++)
-        {
-            int randIndex = UnityEngine.Random.Range(0, tempList.Count);
-            randomCards.Add(tempList[randIndex]);
-            tempList.RemoveAt(randIndex); // ta bort så inga duplicates uppstår
-        }
-
-        // Instansiera korten
-        foreach (CardData card in randomCards)
-        {
-            Offer(card);
-        }
-    }
-
-
-
-    public void AddCardToSelected(CardDisplay card)
-    {
-
-        cardDisplay = card;
-        SelectedCards.Add(cardDisplay);
-
-        // Gör vad du vill göra med det valda kortet här
-        // T.ex. skriv ut informationen om det valda kortet
-
-        Debug.Log(SelectedCards.Count);
-        Debug.Log("Selected Card: " + cardDisplay.runnerName);
-        Debug.Log("tec: " + cardDisplay.technique);
-
-
-    }
-    
-    public float GetRunnerTec(int z)
-    {
-
-        return SelectedCards[z].technique;
-    }
-    public string GetCardName(int z)
-    {
-        return SelectedCards[z].runnerName;
-    }
 
 }
 

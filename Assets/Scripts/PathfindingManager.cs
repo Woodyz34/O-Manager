@@ -6,23 +6,14 @@ using Newtonsoft.Json;
 
 public class PathfindingManager : MonoBehaviour
 {
-    public int howManyAI = 0;
-    public bool multiplayer = false;
     public Vector3 startPoint;
-    public GameObject agentPrefab;
     public string jsonFileName;
 
     public GridData gridData;
     public float[,] speedGrid2D;
-    private AgentMovement agentMovement;
-    private GameObject agentInstance;
-    private SpriteAlignerAuto spriteAligner;
     private GeoJsonSpawner objectSpawner; 
-    public bool spritealigner = false;
     public List<Transform> controlPoints;
     public GameObject ChooseRunnerPanel;
-    public GameObject BetOnRunnerPanel;
-    public bool ChooseRunnerOf3Mode = false;
     public bool ChooseWhomeverYouWantMode = false;
     // Run with the runners the player owns (RunnerCollection)
     [HideInInspector] public bool YourRunnersMode = false;
@@ -30,13 +21,6 @@ public class PathfindingManager : MonoBehaviour
     [HideInInspector] 
     public float cellSize;
 
-    public Transform end;
-    public Transform start;
-
-    
-    public bool DrawAllPath = false; // välj i Unity Inspector
-    [HideInInspector]
-    public bool AddObjects = true; // välj i Unity Inspector
 
     public Dictionary<string, float[,]> slopeFactors; // N, NE, E, SE, S, SW, W, NW
 
@@ -63,7 +47,6 @@ public class PathfindingManager : MonoBehaviour
 
     public void Start()
     {
-        spriteAligner = GetComponent<SpriteAlignerAuto>();
         objectSpawner = GetComponent<GeoJsonSpawner>();
         // The map's grid could not be read on this computer (missing or broken map files): say so instead of a
         // string of errors further on
@@ -73,88 +56,7 @@ public class PathfindingManager : MonoBehaviour
             UIToast.Show("This map could not be loaded on this computer. Press Esc to leave the race.", 10f);
             return;
         }
-        if (multiplayer)
-        {
-            // en for loop som skapar alla agents.
-        }
-        else
-        {
-            GameObject player = createNewPlayer(agentPrefab);
-            agentMovement = player.GetComponent<AgentMovement>();
-            agentMovement.useManualPath = true;
-            for (int i = 0; i < howManyAI; i++)
-            {
-                GameObject AI = createNewPlayer(agentPrefab);
-                AgentMovement AIMovement = AI.GetComponent<AgentMovement>();
-                AIMovement.useManualPath = false;
-                AIMovement.AI = true;
-            }
-        }
-
-       
-
-        
-
-
-
-        /*
-        // Skapa plattform som Plane och skala/positionera efter bounds
-        GameObject platformGO = GameObject.CreatePrimitive(PrimitiveType.Plane);
-
-        platformGO.transform.localScale = new Vector3(
-            (gridData.bounds.maxx - gridData.bounds.minx) / 10f,
-            1,
-            (gridData.bounds.maxy - gridData.bounds.miny) / 10f);
-
-        platformGO.transform.position = new Vector3(
-            (gridData.bounds.minx + gridData.bounds.maxx) / 2f,
-            0,
-            (gridData.bounds.miny + gridData.bounds.maxy) / 2f);
-
-        platformGO.name = "GridPlatform";
-
-        // Ladda textur från Resources mapp (se till att den ligger där)
-        Texture2D texture = Resources.Load<Texture2D>("KartBild/TestTävling1");
-        if (texture != null)
-        {
-            var renderer = platformGO.GetComponent<Renderer>();
-            var mat = new Material(Shader.Find("Standard"));
-            mat.mainTexture = texture;
-            mat.mainTextureScale = new Vector2(1, 1);
-            mat.mainTextureOffset = new Vector2(0, 0);
-
-            // Rotera UV-koordinaterna 90° CCW
-            Mesh mesh = platformGO.GetComponent<MeshFilter>().mesh;
-            Vector2[] uvs = mesh.uv;
-            for (int i = 0; i < uvs.Length; i++)
-            {
-                float u = uvs[i].x;
-                uvs[i].x = uvs[i].y;
-                uvs[i].y = 1f - u;
-            }
-            mesh.uv = uvs;
-
-            renderer.material = mat;
-        }
-        else
-        {
-            Debug.LogError("Kunde inte ladda texturen från Resources/KartBild/TestTävling1");
-        }
-        */
-        
-
-
-        
-        if (spritealigner)
-        {
-            spriteAligner.DoSpriteAlign(this);
-            DrawGrid();
-        }
-
-        if(AddObjects)
-        {
-            objectSpawner.LoadJson(gridData.bounds, this);
-        }
+        objectSpawner.LoadJson(gridData.bounds, this);
     }
 
   
@@ -367,77 +269,5 @@ public class PathfindingManager : MonoBehaviour
             for (int j = 0; j < cols; j++)
                 array2D[i, j] = jaggedArray[i][j];
         return array2D;
-    }
-    void DrawGrid()
-    {
-        int rows = speedGrid2D.GetLength(0);
-        int cols = speedGrid2D.GetLength(1);
-
-        for (int i = 0; i < rows; i++)
-        {
-            for (int j = 0; j < cols; j++)
-            {
-                float speed = speedGrid2D[i, j];
-
-                // Skapa en rektangel (Quad)
-                GameObject cell = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                cell.transform.localScale = new Vector3(cellSize, cellSize, 1f); //  ändrat (ingen *1.8f)
-
-
-                // Placera i världen
-                Vector3 pos = GridToWorldPosition(i, j);
-                cell.transform.position = new Vector3(pos.x, pos.y, 0f);
-
-                // Färgsätt efter hastighet
-                var renderer = cell.GetComponent<Renderer>();
-                if (Mathf.Approximately(speed, 1f))
-                    renderer.material.color = Color.white;
-                else if (speed >= 0.8f && speed < 1f)
-                    renderer.material.color = new Color(0.6f, 1f, 0.6f); // ljusgrön
-                else if (speed >= 0.1f && speed < 0.8f)
-                    renderer.material.color = new Color(0f, 0.5f, 0f); // mörkgrön
-                else if (speed > 1f)
-                    renderer.material.color = Color.black;
-                else
-                    renderer.material.color = Color.red; // fallback, för speed <= 0
-            }
-        }
-    }
-    public void DrawAllPaths(List<List<Vector2Int>> paths)
-    {
-        int pathIndex = 0;
-        foreach (var path in paths)
-        {
-            GameObject pathObj = new GameObject($"Path_{pathIndex}");
-            var line = pathObj.AddComponent<LineRenderer>();
-            line.positionCount = path.Count;
-            line.widthMultiplier = 0.05f;
-
-            // Välj färg baserat på index
-            Color col = Color.Lerp(Color.red, Color.blue, pathIndex / (float)paths.Count);
-            line.material = new Material(Shader.Find("Sprites/Default"));
-            line.startColor = col;
-            line.endColor = col;
-
-            for (int i = 0; i < path.Count; i++)
-            {
-                Vector3 worldPos = GridToWorldPosition(path[i].y, path[i].x);
-                worldPos.z = -1;
-                line.SetPosition(i, worldPos);
-            }
-
-            pathIndex++;
-        }
-    }
-    private GameObject createNewPlayer(GameObject prefab)
-    {
-        // Skapa en kopia av prefaben i världen
-        GameObject agentObj = Instantiate(prefab, startPoint, Quaternion.identity);
-       
-        return agentObj;
-    }
-    public void RemoveLine()
-    {
-        agentMovement.manualPathDrawer.RemoveLastPoints();
     }
 }

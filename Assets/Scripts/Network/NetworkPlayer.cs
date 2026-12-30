@@ -35,8 +35,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         return all;
     }
 
-    [Networked]  public int token {  get; set; }
-
     public TextMeshProUGUI playerNickName;
 
     [Networked]
@@ -45,26 +43,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     public PathfindingManager manager;
     public AgentMovement agentMovement;
     public Clock clock;
-    public Betting bet;
-
-    [Networked] public Vector3 RestoredPosition { get; set; }
-    [Networked] public bool HasRestoredPosition { get; set; }
-
-    [Networked] public int currenKontroll { get; set; }
-
-    [Networked] public bool hasFinished { get; set; }
-    [Networked] public bool canRunNextSegment { get; set; }
-    [Networked] public int currentTargetIndex { get; set; }
-    [Networked] public int currentKontroll { get; set; }
 
     [Networked] public bool hasReachedControl { get; set; }
 
     [Networked] public bool hasDrawn { get; set; }
     [Networked] public bool HasChoosenRunner { get; set; }
-    [Networked] public bool HasMadeABet { get; set; }
-    [Networked] public bool IsInBetMode { get; set; }
-    [Networked] public bool BetMode { get; set; }
-    [Networked] public string BetPlayer { get; set; }
     [Networked] public int secoundCount { get; set; }
     [Networked] public int minuterCount { get; set; }
     [Networked] public int hourCount { get; set; }
@@ -72,28 +55,12 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked, Capacity(40)] public NetworkArray<int> gameModePacked => default;
     readonly PackedText gameModeRead = new PackedText();
     public string gameMode { get => gameModeRead.Read(gameModePacked); set => PackedText.Write(gameModePacked, value); }
-    
-
-
-
-    public List<Vector2Int> path { get; set; }
-
-    public bool shouldMiss;
-
-    public Transform ThisControll;
-    public Transform targetControl;
-    public bool isDrawing;
-    public bool timeToDraw;
-
 
     [Networked]
     public int appearanceIndex { get; set; }
 
     // The player's own colour (0xRRGGBB + 1, 0 = none chosen), saved between games (PlayerColor)
     [Networked] public int playerColor { get; set; }
-
-    // How many different runners this player owns, so the lobby can stop relays with more legs than that
-    [Networked] public int ownedRunners { get; set; }
 
     // True when this player has reached the last control, so everyone can see who has finished
     [Networked] public bool raceFinished { get; set; }
@@ -846,28 +813,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         return true;
     }
 
-    // The runner's three map sensors (RunnerMap, WhatRunnerAreStandingOn, WhatRunnerSees) count the stones, paths and
-    // cliffs round the runner for the mistakes. Only the player's own runner uses them (the scripts on them do nothing
-    // for the others), so on the other players' runners they are switched off: the physics engine then does not have
-    // to follow what every other runner touches on the map, which is a lot of work on a big map with many players.
-    // Since the old mistakes are off (MistakeLogic.UseOldMistakes) there are no map objects to feel at all
-    // (GeoJsonSpawner makes none), so the sensors are off on every runner (2026-11-30).
-    void SenseTheMapOnlyIfOwn()
-    {
-        bool own = Object != null && Object.HasStateAuthority && MistakeLogic.UseOldMistakes;
-        foreach (Collider2D sensor in GetComponentsInChildren<Collider2D>(true))
-        {
-            if (sensor.GetComponent<RunnerMapCollision>() == null && sensor.GetComponent<RunnerCollision>() == null) continue;
-            if (sensor.enabled != own) sensor.enabled = own;
-        }
-    }
-
     public override async void Spawned()
     {
         RunnerVisibility.Remember(this);
         DontDestroyOnLoad(gameObject);
         PackRegistry.Add(this);
-        SenseTheMapOnlyIfOwn();
 
         changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
 
@@ -907,7 +857,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             Local = this;
             RPC_SetNickName(GameManager.Instance.playerNickName);
             playerColor = PlayerColor.SavedPacked();
-            ownedRunners = GameModes.RaceRunnerCount();
 
             if (isReadyScene)
             {
@@ -941,33 +890,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
                 hasReachedControl = false;
                 manager = FindObjectOfType<PathfindingManager>(true);
 
-                if (HasRestoredPosition)
-                {
-                    Vector3 desiredPos = RestoredPosition;
-                    transform.position = desiredPos;
-                    if (agentMovement != null)
-                    {
-                        agentMovement.SetInitialPosition(desiredPos);
-
-                        agentMovement.hasFinished = hasFinished;
-                        agentMovement.canRunNextSegment = canRunNextSegment;
-                        agentMovement.currentTargetIndex = currentTargetIndex;
-                        agentMovement.currentKontroll = currentKontroll;
-                        agentMovement.path = path;
-                        agentMovement.RunnerCollision.shouldMiss = shouldMiss;
-                        agentMovement.manualPathDrawer.ThisControll = ThisControll;
-                        agentMovement.manualPathDrawer.targetControl = targetControl;
-                        agentMovement.manualPathDrawer.isDrawing = isDrawing;
-                        agentMovement.manualPathDrawer.timeToDraw = timeToDraw;
-                        agentMovement.CamController.FocusOnSegment(
-                                 agentMovement.WorldToGridPositionCentered(agentMovement.pathfindingManager.controlPoints[currentKontroll-1].position),
-                                 agentMovement.WorldToGridPositionCentered(agentMovement.pathfindingManager.controlPoints[currentKontroll].position)
-                        );
-                        Debug.Log("currenttagrgetindex "+agentMovement.currentTargetIndex);
-                    }
-                    Debug.Log($"Spawned local player using RestoredPosition: {desiredPos}");
-                }
-                else if (manager == null || manager.controlPoints == null || manager.controlPoints.Count == 0)
+                if (manager == null || manager.controlPoints == null || manager.controlPoints.Count == 0)
                 {
                     // No course could be loaded (none chosen, or its map is missing): stop here instead of throwing
                     AbortRaceWithoutCourse();
@@ -975,7 +898,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
                 }
                 else
                 {
-                    // Fallback till normalt beteende (startpunkt)
                     transform.position = manager.controlPoints[0].transform.position;
                     if (agentMovement != null)
                     {
@@ -1300,17 +1222,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             return;
         }
 
-        if (Object.HasStateAuthority && effectiveGameMode.Contains("Choose a runner"))
-        {
-            Debug.Log("Choose runner startades");
-            manager.ChooseRunnerOf3Mode = true;
-            manager.ChooseRunnerPanel.SetActive(true);
-        }
-        else
-        {
-            Debug.Log("Choose runner startades inte " + Object.HasStateAuthority + " " + effectiveGameMode);
-        }
-
         if (Object.HasStateAuthority && GameModes.PicksFromCollection(effectiveGameMode))
         {
             manager.YourRunnersMode = true;
@@ -1329,10 +1240,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         }
 
         CardManager cardManager = FindObjectOfType<CardManager>();
-        if (manager.ChooseRunnerOf3Mode)
-        {
-            cardManager.ShowRandomCards(3);
-        }
         if (manager.ChooseWhomeverYouWantMode)
         {
             cardManager.ShowAllCards();
@@ -1467,13 +1374,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         
         CameraController cameraController = GetComponent<CameraController>();
         ManualPathDrawer manualPathDrawer = GetComponent<ManualPathDrawer>();
-        MistakeLogic mistakeLogic = GetComponent<MistakeLogic>();
         Clock clock = GetComponent<Clock>();
 
         agentMovement.Awake();
         cameraController.Awake();
         manualPathDrawer.Awake();
-        mistakeLogic.Start();
         agentMovement.Start();
 
         Debug.Log("Local player fully initialized after scene load");
@@ -1666,86 +1571,9 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
         if (allReady)
         {
-            BetMode = false;
-            Debug.Log($"är betMOde on {BetMode}");
-            if (BetMode)
-            {
-                foreach (var p in players)
-                {
-                    Debug.Log(p.name + " TJOHO");
-                    p.HasChoosenRunner = false;
-                    p.IsInBetMode = true;
-                    p.manager.BetOnRunnerPanel.SetActive(true);
-                    p.bet = FindObjectOfType<Betting>();
-                    p.bet.ShowAllBettingCards();
-                }
-            }
-            else
-            {
-                Debug.Log("Alla spelare har valt löpare. Spelet kan starta!");
-                StartGameLocally();
-            }
+            Debug.Log("Alla spelare har valt löpare. Spelet kan starta!");
+            StartGameLocally();
         }
-    }
-
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_SetHasMadeBet(string playerName)
-    {
-        HasMadeABet = true;
-        IsInBetMode = false;
-        BetPlayer = playerName;
-
-        Debug.Log($"{name} har bettat på {BetPlayer}");
-
-        // Efter varje spelare kan vi checka om alla är redo
-        CheckAllPlayersHasBet();
-    }
-
-    private void CheckAllPlayersHasBet()
-    {
-        var players = NetworkPlayer.All();
-        bool allReady = true;
-        Debug.Log("players  antal " + players.Length);
-        foreach (var p in players)
-        {
-            Debug.Log("player " + p.name + " has made bet " + p.HasMadeABet);
-            if (!p.HasMadeABet)
-            {
-                allReady = false;
-                break;
-            }
-        }
-
-        if (allReady)
-        {
-            Debug.Log("Alla spelare har bettat. Spelet kan starta!");
-            StartGameForAllPlayers();
-           
-        }
-    }
-
-    private void StartGameForAllPlayers()
-    {
-        var players = NetworkPlayer.All();
-        Debug.Log("players  antal " + players.Length);
-        foreach (var p in players)
-        {
-            p.HasChoosenRunner = false;
-            p.HasMadeABet = false;
-            p.RPC_StartGame();
-        }
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_StartGame()
-    {
-        // Denna kod körs på alla peers när alla är redo
-        // t.ex. slå på input, starta klocka, låta spelare rita
-        if (!Object.HasStateAuthority)
-        {
-            return;
-        }
-        StartGameLocally();
     }
 
     // Every 2D race starts with "Get ready", 3, 2, 1, GO! as in Run it yourself (2026-12-20, Anders). Until GO nothing
@@ -1847,26 +1675,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     {
         localGameModeOverride = mode;
         Debug.Log($"[RPC] BroadcastGameMode received: {mode} on {name}");
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_SeeResult()
-    {
-        Clock clock = GetComponent<Clock>();
-        clock.finishTime.gameObject.SetActive(false);
-        clock.EndScreen.SetActive(false);
-        clock.HideMultiPlayerEndScreen();
-
-        ReturnToLobby returnToLobby = FindObjectOfType<ReturnToLobby>();
-
-        if (BetMode == true)
-        {
-            returnToLobby.SeeBetResult();
-        }
-        else
-        {
-            returnToLobby.SeeResultWithoutBet();
-        }
     }
 
     // Sent by the host from its own player: the competition is over, everyone opens the results screen

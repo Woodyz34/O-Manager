@@ -545,12 +545,9 @@ public class MapSelectUI : MonoBehaviour
         details.fontSizeMin = 13f;
         details.fontSizeMax = 18f;
 
-        // In "Your runners" a relay needs a runner of your own for every leg
-        GameModeHandler modeHandler = FindObjectOfType<GameModeHandler>();
-        string tooFew = GameModes.RelayNeedsMoreRunners(course, modeHandler != null ? modeHandler.gameMode : GameModes.YourRunners);
-        Button choose = CourseUI.Button("Choose", card.transform, tooFew != null ? "Needs " + course.legs + " runners" : selected ? "Chosen" : "Choose",
-            tooFew != null ? CourseUI.ButtonKind.Light : selected ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Primary,
-            () => { if (tooFew != null) UIToast.Show(tooFew); else SelectCourse(course); }, 24);
+        Button choose = CourseUI.Button("Choose", card.transform, selected ? "Chosen" : "Choose",
+            selected ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Primary,
+            () => SelectCourse(course), 24);
         CourseUI.Place((RectTransform)choose.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 16), new Vector2(PictureWidth, 54));
     }
 
