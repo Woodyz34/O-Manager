@@ -215,13 +215,14 @@ public static partial class TvCityShapes
 
     // Summer flowers in a pot, a tub or a basket, r wide, their foot at (x, y, z): leaves as crossing pictures and small
     // flower heads over them
-    static void FlowerBush(TvShapeBuilder b, TvRandom random, float x, float y, float z, float r, float h, TvColor bloom, int heads, bool hang = false)
+    static void FlowerBush(TvShapeBuilder b, TvRandom random, float x, float y, float z, float r, float h, TvColor bloom, int heads, bool hang = false, int twigs = 0)
     {
         TvColor low = new TvColor(150, 150, 140), top = new TvColor(235, 235, 225);
         b.Star(x, y, z, 3, r * 2.2f, h, 0.25f, TvAtlas.Bilberry, low, top, random.Value() * 3.14f, 0.04f);
         // the round of leaves from above
         float a = random.Value() * 3.14f, ca = (float)Math.Cos(a) * r * 1.15f, sa = (float)Math.Sin(a) * r * 1.15f, up = y + h * 0.62f;
-        b.Card(x + sa, up, z - ca, ca, 0f, sa, -sa * 2f, 0f, ca * 2f, 0f, 1f, 0f, TvAtlas.BilberryTop, top, top);
+        if (twigs > 0) LeafCrown(b, random, x, y + h * 0.52f, z, r * 0.95f, h * 0.46f, twigs, r * 1.5f, TvAtlas.BroadLeaves, new TvColor(120, 134, 100), new TvColor(222, 232, 190));   // a tall plant: leaves all the way up instead
+        else b.Card(x + sa, up, z - ca, ca, 0f, sa, -sa * 2f, 0f, ca * 2f, 0f, 1f, 0f, TvAtlas.BilberryTop, top, top);
         for (int i = 0; i < heads; i++)
         {
             float t = (i + 0.5f) / heads, an = i * 2.4f + a, d = r * 0.95f * (float)Math.Sqrt(t);

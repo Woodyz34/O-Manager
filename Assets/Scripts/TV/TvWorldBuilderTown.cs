@@ -20,7 +20,8 @@ public partial class TvWorldBuilder
     TvMesh townMesh, townFarMesh, townThingMesh, townBuiltMesh, pavedMesh;
     List<(int kind, float[] xz, float w, int flags)> townLines;    // 1 bridge, 2 tunnel, 3 stairs, 4 canopy outline; the piece's metres; flags: TvBridges
     List<(float[] xz, float w, bool paved)> townPaths;
-    List<(float[] xz, float w, int look)> gardenPaths;               // the gardens' own paths near the piece (TvPlots)
+    List<(float[] xz, float w, int look)> gardenPaths;               // the gardens' own paths and drives near the piece (TvPlots)
+    List<TvPlots.Patio> gardenPatios;                                // ... and their terraces
     List<float[]> townEdges;                                         // the map's edge lines of paved areas near the piece              // the town's paths and paved ways near the piece
     readonly List<(float x, float z, float r, int kind)> townPlaced = new List<(float, float, float, int)>();
 
@@ -114,12 +115,18 @@ public partial class TvWorldBuilder
         if (plots != null)
         {
             gardenPaths = new List<(float[], float, int)>();
+            gardenPatios = new List<TvPlots.Patio>();
             foreach (TvPlots.Plot plot in plots.plots)
             {
-                TvPlots.Path p = plot.path;
-                if (p == null) continue;
+                if (plot.patio != null && Math.Abs(plot.patio.e - input.centerE) < R + 8f && Math.Abs(plot.patio.n - input.centerN) < R + 8f) gardenPatios.Add(plot.patio);
+                Lead(plot.path);
+                Lead(plot.drive);
+            }
+            void Lead(TvPlots.Path p)
+            {
+                if (p == null) return;
                 float ax = (float)(p.e0 - input.centerE), az = (float)(p.n0 - input.centerN), bx = (float)(p.e1 - input.centerE), bz = (float)(p.n1 - input.centerN);
-                if (Math.Min(ax, bx) >= R + 8f || Math.Max(ax, bx) <= -R - 8f || Math.Min(az, bz) >= R + 8f || Math.Max(az, bz) <= -R - 8f) continue;
+                if (Math.Min(ax, bx) >= R + 8f || Math.Max(ax, bx) <= -R - 8f || Math.Min(az, bz) >= R + 8f || Math.Max(az, bz) <= -R - 8f) return;
                 // (from the edge of the asphalt as it is drawn: a street's line may reach in over the garden's outline)
                 float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)), from = 0f;
                 for (float s = 0f; s < len; s += 0.2f)
@@ -129,7 +136,7 @@ public partial class TvWorldBuilder
                         for (int q = 0; q + 3 < c.Length; q += 2)
                             if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < Math.Max(0.6f, Math.Min(paved ? 8f : 3f, w / 2f)) + 0.05f) from = s + 0.2f;
                 }
-                if (len - from < 1f) continue;
+                if (len - from < (p.width > 2.2f ? 5f : 1f)) return;
                 gardenPaths.Add((new[] { ax + (bx - ax) * from / len, az + (bz - az) * from / len, bx, bz }, p.width, p.look));
             }
         }
@@ -360,6 +367,12 @@ public partial class TvWorldBuilder
                 float a = k * 0.785398f;
                 if (Base(CellAt(x + (float)Math.Cos(a) * gap, z + (float)Math.Sin(a) * gap)) == WorldCell.Building) return true;
             }
+        return BuiltKeepOut(x, z, gap);
+    }
+
+    // The same but for the houses
+    bool BuiltKeepOut(float x, float z, float gap)
+    {
         TownLines();
         if (InsideCanopy(x, z) || TownLineDist(x, z, 4) < gap) return true;
         if (CanopyCell(x, z)) return true;
@@ -4220,6 +4233,8 @@ public partial class TvWorldBuilder
                 if (InsideCanopy(x, z) || CanopyCell(x, z)) continue;
                 if (OnSunkWay(x, z, 1.5f)) continue;
                 if (NearWallLine(x, z, 0.9f)) continue;
+                // Nor in a garden's fence, wall or hedge, which follows the drawn outline and not the cells
+                if (ByGardenEdge(x, z, 0.6f)) continue;
                 // How far the paving reaches in 8 directions
                 float min = 99f;
                 int minDir = 0;
@@ -4414,6 +4429,18 @@ public partial class TvWorldBuilder
         }
         Crossings();
         GardenThings();
+    }
+
+    // The outline of a garden runs within gap of (x, z), or the spot is inside one
+    bool ByGardenEdge(float x, float z, float gap)
+    {
+        TvGardens gardens = input.town?.gardens;
+        if (gardens == null) return false;
+        double e = input.centerE + x, n = input.centerN + z;
+        if (gardens.Inside(e, n, WorldAreaKind.Garden)) return true;
+        for (int k = 0; k < 8; k++)
+            if (gardens.Inside(e + Math.Cos(k * 0.785398) * gap, n + Math.Sin(k * 0.785398) * gap, WorldAreaKind.Garden)) return true;
+        return false;
     }
 
     bool StreetDetail(float x, float z, float y, float h, float h2, int look, bool wall, float across, float faceOut, float alongEdge)
