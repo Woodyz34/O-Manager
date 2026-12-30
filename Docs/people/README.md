@@ -13,10 +13,12 @@ Do not use `shoes06`: it shows a real brand's logo.
 
     python3 build_people.py [out folder]         # about 20 s; writes Assets/Resources/People
 
-- `People.bytes`: a man, a woman and a child in pieces (head, hands, clothes, hair, shoes ...), each at three levels of
-  detail, with the shapes that make faces and bodies differ. Read by `TvPeopleData.cs`, put together by `TvHuman.cs`.
+- `People.bytes`: a man, a woman and a child in pieces (head, hands, clothes, hair, shoes ...), each at four levels of
+  detail (the last one for a crowd far off: TvCrowd.cs), with the shapes that make faces and bodies differ. Read by `TvPeopleData.cs`, put together by `TvHuman.cs`.
 - `PeopleAtlas.png`, `PeopleRelief.png`, `PeopleHair.png` (strands drawn along the hair, their relief, and where there is hair): the pictures and the relief, drawn by `TvPeople.shader`. A picture's colour is a
   ratio to the person's own colour, so one picture serves every skin, hair and club colour.
+- Hair (`HAIR`, 2026-12-30): a new hairstyle is one line, one of MakeHuman's or a reshaped one that shares its picture (`HAIR_OF`);
+  a ponytail or a braid is listed in `TAIL`, then it swings (TvRunnerGait.Hair). Who gets which: TvHuman.cs, WomensHair and MensHair.
 - The hands (`hands.py`, 2026-12-29) are bent joint by joint as the player's own (`hands3d`), with the same skin and nails: a loose
   fist, and the shapes `open`, `loose`, `map`, `torch`, `lantern` and `match` (TV/TvHandGrip.cs). `hands3d/gmap.py` works out the
   fist and the map, `hands3d/holds.py` prints the numbers of TvHandGrip.cs. After a change of HandSkin.png: run this again.
