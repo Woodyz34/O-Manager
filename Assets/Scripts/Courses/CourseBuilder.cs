@@ -3308,7 +3308,6 @@ public class CourseBuilder : MonoBehaviour
             mapId = map.id,
             background = "",
             terrain = terrain,
-            builtIn = false,
             createdAt = editing != null ? editing.createdAt : DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
             editedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
         };

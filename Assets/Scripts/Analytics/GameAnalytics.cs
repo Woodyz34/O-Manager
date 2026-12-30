@@ -116,7 +116,7 @@ public static class GameAnalytics
     // Extra values come after, as name, value, name, value ...
     public static void RecordRace(string eventName, params object[] extra)
     {
-        CourseData course = CourseLibrary.CurrentOrDefault;
+        CourseData course = CourseLibrary.Current;
         NetworkPlayer local = NetworkPlayer.Local;
         bool multi = local != null && local.Runner != null && local.Runner.GameMode != Fusion.GameMode.Single;
         object[] all = new object[extra.Length + 10];

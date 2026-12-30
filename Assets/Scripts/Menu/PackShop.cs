@@ -20,30 +20,19 @@ public static class PackShop
     // The very first pack costs nothing, so a new player gets a runner to start with
     public static readonly bool FirstPackFree = true;
 
-    // The chance of each tier, in percent (2026-11-19, the user: fixed odds, and Elite harder to get: 1 % instead of
-    // about 2 %, the percent moved to Gold). Before, every runner had a weight and the odds followed how many runners of
-    // each tier there were. A tier the player has collected completely drops out, and the others share its part.
-    public static int Percent(RunnerTier tier)
+    // The chance of each tier in each kind of pack, in percent: the one list, the same wherever the pack comes from (the
+    // shop, the contests, the "Open packs" runner pool) and whatever runners the player has (2026-12-30, Anders: "Bronze
+    // pack ska alltid ha den här statistiken"). Fixed since 2026-11-19 for Bronze: Elite 1 % instead of about 2 %.
+    public static int Percent(string pack, RunnerTier tier)
     {
-        switch (tier)
+        switch (pack)
         {
-            case RunnerTier.Elite: return 1;
-            case RunnerTier.Gold: return 5;
-            case RunnerTier.Silver: return 14;
-            default: return 80;
-        }
-    }
-
-    // How likely each runner of a tier is compared to the others, for the runners the game hands out itself (Same stats,
-    // RunnerRules). Packs use the fixed odds above.
-    public static int Weight(RunnerTier tier)
-    {
-        switch (tier)
-        {
-            case RunnerTier.Elite: return 1;
-            case RunnerTier.Gold: return 3;
-            case RunnerTier.Silver: return 6;
-            default: return 10;
+            case PackKinds.Gold:
+                switch (tier) { case RunnerTier.Elite: return 15; case RunnerTier.Gold: return 35; case RunnerTier.Silver: return 50; default: return 0; }
+            case PackKinds.Silver:
+                switch (tier) { case RunnerTier.Elite: return 5; case RunnerTier.Gold: return 25; case RunnerTier.Silver: return 70; default: return 0; }
+            default:
+                switch (tier) { case RunnerTier.Elite: return 1; case RunnerTier.Gold: return 5; case RunnerTier.Silver: return 14; default: return 80; }
         }
     }
 
@@ -90,19 +79,10 @@ public static class PackShop
         return Available().Count == 0;
     }
 
-    // The chance, from 0 to 1, that a pack rolls this tier. Always the fixed odds: a complete tier gives money.
+    // The chance, from 0 to 1, that a pack bought in the shop rolls this tier
     public static float Chance(RunnerTier tier)
     {
-        return Percent(tier) / 100f;
-    }
-
-    static float Chance(RunnerTier tier, List<CardData> available)
-    {
-        bool[] has = new bool[4];
-        foreach (CardData card in available) has[(int)RunnerCards.Tier(card)] = true;
-        float total = 0f;
-        for (int i = 0; i < has.Length; i++) if (has[i]) total += Percent((RunnerTier)i);
-        return total > 0f && has[(int)tier] ? Percent(tier) / total : 0f;
+        return Percent(PackKinds.Bronze, tier) / 100f;
     }
 
     // Picks the runner a pack will hold, without paying or adding anything yet. The pack is paid for and its runner
@@ -115,7 +95,7 @@ public static class PackShop
         {
             return null;
         }
-        return Draw();
+        return Draw(PackKinds.Bronze, CurrentPrice());
     }
 
     // Pays for the pack and puts its runner in the collection. Safe to call more than once.
@@ -140,20 +120,26 @@ public static class PackShop
         GameAnalytics.Record("pack_opened", "tier", RunnerCards.Tier(result.card).ToString(), "paid", result.paid, "is_new", result.isNew, "money", result.money);
     }
 
-    // First the tier, by the fixed odds (every tier counts, also complete ones); then any runner of that tier the
-    // player does not have yet. If the tier is complete the pack pays money and shows a runner of the tier.
-    static PackResult Draw()
+    // A tier by the pack's odds
+    static RunnerTier Roll(string pack)
     {
-        float roll = Random.value * (Percent(RunnerTier.Elite) + Percent(RunnerTier.Gold) + Percent(RunnerTier.Silver) + Percent(RunnerTier.Bronze));
-        RunnerTier picked = RunnerTier.Bronze;
-        for (int i = (int)RunnerTier.Elite; i >= 0; i--)
+        int roll = Random.Range(0, 100);
+        for (int i = (int)RunnerTier.Elite; i > 0; i--)
         {
-            picked = (RunnerTier)i;
-            roll -= Percent(picked);
-            if (roll <= 0f) break;
+            roll -= Percent(pack, (RunnerTier)i);
+            if (roll < 0) return (RunnerTier)i;
         }
+        return RunnerTier.Bronze;
+    }
+
+    // First the tier, by the pack's fixed odds (every tier counts, also complete ones); then any runner of that tier the
+    // player does not have yet. If the tier is complete the pack pays money and shows a runner of the tier. The packs won
+    // in contests (PrizePacks) are drawn here too, for nothing. Null only when the game has no runners at all.
+    public static PackResult Draw(string pack, int price)
+    {
+        RunnerTier picked = Roll(pack);
         List<CardData> unowned = Available().FindAll(c => RunnerCards.Tier(c) == picked);
-        PackResult result = new PackResult { paid = CurrentPrice(), isNew = true };
+        PackResult result = new PackResult { paid = price, isNew = true };
         if (unowned.Count > 0)
         {
             result.card = unowned[Random.Range(0, unowned.Count)];
@@ -163,28 +149,23 @@ public static class PackShop
         // all, any runner of the collection
         List<CardData> shown = RunnerCards.InPacks().FindAll(c => RunnerCards.Tier(c) == picked);
         if (shown.Count == 0) shown = RunnerCards.InPacks();
+        if (shown.Count == 0) return null;
         result.card = shown[Random.Range(0, shown.Count)];
         result.money = MoneyForTier(picked);
         result.isNew = false;
         return result;
     }
 
-    // A runner from these by the shop's fixed tier odds; also used for the normal pack won in a contest (PrizePacks)
-    public static CardData DrawFrom(List<CardData> cards)
+    // A runner from these by a pack's odds ("Open packs", where a leg may ask for a woman or a man). When none of these is
+    // of the tier that was rolled, the odds are rolled again.
+    public static CardData DrawFrom(List<CardData> cards, string pack)
     {
-        float roll = Random.value;
-        RunnerTier picked = RunnerTier.Bronze;
-        bool found = false;
-        for (int i = (int)RunnerTier.Elite; i >= 0 && !found; i--)
+        for (int attempt = 0; attempt < 200 && cards.Count > 0; attempt++)
         {
-            float chance = Chance((RunnerTier)i, cards);
-            if (chance <= 0f) continue;
-            picked = (RunnerTier)i;
-            roll -= chance;
-            if (roll <= 0f) found = true;
+            RunnerTier picked = Roll(pack);
+            List<CardData> ofTier = cards.FindAll(c => RunnerCards.Tier(c) == picked);
+            if (ofTier.Count > 0) return ofTier[Random.Range(0, ofTier.Count)];
         }
-        List<CardData> ofTier = cards.FindAll(c => RunnerCards.Tier(c) == picked);
-        if (ofTier.Count == 0) ofTier = cards;
-        return ofTier[Random.Range(0, ofTier.Count)];
+        return cards.Count > 0 ? cards[Random.Range(0, cards.Count)] : null;
     }
 }

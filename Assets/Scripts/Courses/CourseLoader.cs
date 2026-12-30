@@ -48,7 +48,7 @@ public class CourseLoader : MonoBehaviour
             return;
         }
         CourseLibrary.ApplyFromHost();
-        CourseData course = GuessPlaceGame.RaceCourse ?? CourseLibrary.CurrentOrDefault;
+        CourseData course = GuessPlaceGame.RaceCourse ?? CourseLibrary.Current;
         MapDefinition map = course != null ? MapDefinition.Find(course.mapId) : null;
         if (course == null || map == null)
         {
@@ -142,10 +142,6 @@ public class CourseLoader : MonoBehaviour
             mapRenderer.enabled = false;
         }
         CourseData course = CourseLibrary.Current;
-        if (course == null || MapDefinition.FindExact(course.mapId) == null)
-        {
-            course = CourseLibrary.BuiltIn.Find(c => MapDefinition.FindExact(c.mapId) != null);
-        }
         MapDefinition map = course != null ? MapDefinition.FindExact(course.mapId) : null;
         if (pointParent == null) pointParent = new GameObject("Course points").transform;
         if (course == null || map == null)

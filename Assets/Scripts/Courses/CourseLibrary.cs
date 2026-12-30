@@ -5,28 +5,15 @@ using Fusion;
 using Newtonsoft.Json;
 using UnityEngine;
 
-// Where courses come from: the ones shipped with the game (Resources/Courses), the ones this player has made
+// Where courses come from: the ones this player has made
 // (saved on this computer and published to the cloud) and the ones other players have published.
 public static class CourseLibrary
 {
-    static List<CourseData> builtIn;
     static List<CourseData> community = new List<CourseData>();
 
     // The course the next competition is run on. The host picks it in the lobby and the other players
     // receive it from the host; the competition scene reads it when it loads.
     public static CourseData Current { get; set; }
-
-    public static CourseData CurrentOrDefault
-    {
-        get
-        {
-            if (Current == null)
-            {
-                Current = BuiltIn.Count > 0 ? BuiltIn[0] : null;
-            }
-            return Current;
-        }
-    }
 
     // Why a competition can't start on this course, or null. Used by Start game in the lobby (and the same texts in single player).
     public static string StartProblem(CourseData course)
@@ -75,39 +62,6 @@ public static class CourseLibrary
                 return;
             }
         }
-    }
-
-    // ---- Shipped with the game ----
-
-    public static List<CourseData> BuiltIn
-    {
-        get
-        {
-            if (builtIn == null)
-            {
-                builtIn = new List<CourseData>();
-                foreach (TextAsset asset in Resources.LoadAll<TextAsset>("Courses"))
-                {
-                    CourseData course = Parse(asset.text);
-                    if (course != null)
-                    {
-                        course.builtIn = true;
-                        builtIn.Add(course);
-                    }
-                }
-                builtIn.Sort((a, b) => string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
-            }
-            return builtIn;
-        }
-    }
-
-    public static CourseData FindBuiltIn(string id)
-    {
-        foreach (CourseData course in BuiltIn)
-        {
-            if (course.id == id) return course;
-        }
-        return null;
     }
 
     // ---- Made by this player ----

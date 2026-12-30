@@ -31,10 +31,9 @@ public class CourseData
     public string id;
     public string name;
     public string author;
-    public string authorId;          // Unity player id of the author, empty for the courses shipped with the game
+    public string authorId;          // Unity player id of the author
     public string mapId;
     public string background;        // which picture of the map to show; empty = the map's own clean picture
-    public bool builtIn;
     public long createdAt;           // unix seconds
     [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
     public long editedAt;            // unix seconds, when it was last saved; 0 for courses from before 2026-12-30
@@ -220,7 +219,7 @@ public class CourseData
         CourseData result = new CourseData
         {
             id = id, name = name, author = author, authorId = authorId, mapId = mapId, background = background,
-            builtIn = builtIn, createdAt = createdAt, terrain = terrain, forbidden = forbidden
+            createdAt = createdAt, terrain = terrain, forbidden = forbidden
         };
         route.course = result;
         if (relayCourse == null) return route;
@@ -369,7 +368,7 @@ public class CourseData
     }
 
     // ---- Compact text form, small enough to send to the other players in the lobby ----
-    // v2|id|mapId|background|builtIn|name|author|authorId|points
+    // v2|id|mapId|background|0 (once: shipped with the game)|name|author|authorId|points
     // The points are whole metres written with 64 symbols per digit: the start as two 4-digit numbers, then every
     // later point as the step from the point before as two 3-digit numbers (up to 131 km either way). 50 controls
     // take about 300 characters.
@@ -392,7 +391,7 @@ public class CourseData
         bool relay = IsRelay();
         StringBuilder sb = new StringBuilder();
         sb.Append(relay ? "v5|" : "v2|").Append(Clean(id)).Append('|').Append(Clean(mapId)).Append('|').Append(Clean(background)).Append('|')
-          .Append(builtIn ? '1' : '0').Append('|').Append(Clean(name)).Append('|').Append(Clean(author)).Append('|').Append(Clean(authorId)).Append('|');
+          .Append('0').Append('|').Append(Clean(name)).Append('|').Append(Clean(author)).Append('|').Append(Clean(authorId)).Append('|');
         List<CoursePoint> points = new List<CoursePoint>();
         if (relay)
         {
@@ -621,10 +620,9 @@ public class CourseData
         return value;
     }
 
-    // The built-in courses are on every player's computer, so only their id needs sending
     public string ToLobbyString()
     {
-        return builtIn ? "b|" + id : ToCompact();
+        return ToCompact();
     }
 
     public static CourseData FromLobbyString(string text)
@@ -632,10 +630,6 @@ public class CourseData
         if (string.IsNullOrEmpty(text))
         {
             return null;
-        }
-        if (text.StartsWith("b|"))
-        {
-            return CourseLibrary.FindBuiltIn(text.Substring(2));
         }
         return FromCompact(text);
     }
@@ -657,7 +651,6 @@ public class CourseData
                 id = parts[1],
                 mapId = parts[2],
                 background = parts[3],
-                builtIn = parts[4] == "1",
                 name = parts[5],
                 author = parts[6],
                 authorId = parts[7]

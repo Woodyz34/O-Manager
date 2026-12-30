@@ -1344,7 +1344,7 @@ public class ManualPathDrawer : MonoBehaviour
         search.goalLevel = goalLevel;   // (-1: AStarPathfinder's own rule, never "only")
         search.goalLevelOnly = !boxGoalLoose;
         boxGoalLoose = false;
-        List<Vector2Int> path = search.FindPath(a - offset, b - offset, 1);
+        List<Vector2Int> path = search.FindPath(a - offset, b - offset);
         if (path == null) return null;
         for (int i = 0; i < path.Count; i++) path[i] += offset;
         return path;
