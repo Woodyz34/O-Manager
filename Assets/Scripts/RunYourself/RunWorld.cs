@@ -607,6 +607,7 @@ public partial class RunWorld : MonoBehaviour
         sky?.SetUp(look.sky >= 3 ? 2048 : 1024, look.sky >= 2);
     }
 
+    public RunPrints prints;    // the runners' footprints (RunSessionPrints; null: none yet)
     RunMotes motes;     // what floats in the sun between the trees (High, Ultra)
 
     void MakeMotes()
@@ -1213,6 +1214,8 @@ public partial class RunWorld : MonoBehaviour
         sky = null;
         motes?.Destroy();
         motes = null;
+        prints?.Destroy();
+        prints = null;
         foot?.Destroy();
         foot = null;
         probe?.Dispose();
@@ -1286,6 +1289,16 @@ public partial class RunWorld : MonoBehaviour
         int i = (int)Math.Round(e - p.ce) + r, j = (int)Math.Round(n - p.cn) + r;
         if (i < 0 || j < 0 || i >= size || j >= size) return false;
         return p.world.paved[j * size + i];
+    }
+
+    // On the bare sand and gravel of a lake's beach (TvWorld.beach: the nearest ground corner of its piece)
+    public bool BeachAt(double e, double n)
+    {
+        int ix = (int)Math.Floor((e - anchorE) / PieceSize), iz = (int)Math.Floor((n - anchorN) / PieceSize);
+        if (!pieces.TryGetValue(Key(ix, iz), out Piece p) || p.world == null || p.world.beach == null) return false;
+        int size = p.world.size, r = (int)p.world.radius;
+        int i = (int)Math.Round(e - p.ce) + r, j = (int)Math.Round(n - p.cn) + r;
+        return i >= 0 && j >= 0 && i < size && j < size && p.world.beach[j * size + i];
     }
 
     // Out in a town's lake, where the ground lies well under its surface (TvWorld.lake). Beside a bridge the 2D grid's 2 m
@@ -1771,6 +1784,7 @@ public partial class RunWorld : MonoBehaviour
         DrawShade();
         sky?.Step();
         motes?.Draw(viewCamera);
+        if (prints != null && sun != null) prints.Draw(viewCamera, -sun.transform.forward, quality > 0);
         Dress(viewCamera);
         DrawFoot();
         Fades();
