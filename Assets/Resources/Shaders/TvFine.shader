@@ -31,6 +31,7 @@ Shader "O-Manager/TvFine"
     // The eyes: where they are, and the ways to the middle of the picture and out to its right and upper edges (one metre ahead)
     float4 _TvEye, _TvAhead, _TvAside, _TvAbove;
     float4 _TvFineLook;         // x: sunbeams, y: hollows, z: glow, w: how far the beams are followed (m)
+    float _TvGrade;             // how much of the picture's own mood (0 none)
     float4 _TvStep;             // xy: the way the smoothing goes, in dots
 
     float3 TvWay (float2 uv)
@@ -252,6 +253,13 @@ Shader "O-Manager/TvFine"
                 c += beam * (1.0 - c);
                 float3 glow = tex2Dlod(_TvGlowMap, float4(i.uv, 0.0, 0.0)).rgb * _TvFineLook.z;
                 c += glow * (1.0 - 0.6 * saturate(c));
+                // The picture's own mood (2026-12-30): shadows a little cooler and deeper, what the sun shines on warmer, the
+                // colours a touch fuller. By night nothing
+                float on2 = _TvGrade * (1.0 - _TvNight), l2 = dot(saturate(c), float3(0.25, 0.60, 0.15));
+                float3 mood = lerp(float3(0.955, 1.0, 1.075), float3(1.055, 1.0, 0.925), smoothstep(0.02, 0.42, l2));
+                float3 graded = max(lerp(float3(l2, l2, l2), c, 1.03), 0.0) * mood;
+                graded *= lerp(0.86, 1.06, smoothstep(0.0, 0.30, l2));
+                c = lerp(c, graded, on2);
                 c += (TvGrain(i.pos.xy) - 0.5) * (1.0 / 255.0) * (0.25 + c);
                 return float4(max(c, 0.0), 1.0);
             }
