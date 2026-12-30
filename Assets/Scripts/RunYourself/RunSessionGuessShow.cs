@@ -250,7 +250,7 @@ public class GuessOutSign : MonoBehaviour
             s.edge.raycastTarget = false;
         }
         List<string> others = names == null ? new List<string>() : names.FindAll(n => n != "You");
-        string text = says != null ? says : me ? (teams ? "YOUR TEAM IS OUT" : "YOU ARE OUT") : others.Count == 1 ? others[0] + " is out!" : others.Count <= 3 ? string.Join(", ", others) + " are out!" : others.Count + (teams ? " teams are out!" : " players are out!");
+        string text = says != null ? says : me ? (teams ? "YOUR TEAM IS OUT" : "YOU ARE OUT") : others.Count == 1 ? others[0] + " is out!" : others.Count <= 3 ? string.Join(", ", others.GetRange(0, others.Count - 1)) + " and " + others[others.Count - 1] + " are out!" : others.Count + (teams ? " teams are out!" : " players are out!");
         s.sign = CourseUI.Rect("Sign", root);
         CourseUI.Place(s.sign, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 40f), new Vector2(1500f, 260f));
         TextMeshProUGUI big = CourseUI.Text("Text", s.sign, text, me ? 150 : says != null ? 110 : 72, me ? CourseUI.Hex("FF5A46") : Color.white, FontStyles.Bold, TextAlignmentOptions.Center);

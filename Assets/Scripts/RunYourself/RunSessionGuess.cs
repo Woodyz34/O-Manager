@@ -46,7 +46,7 @@ public partial class RunSession
         // Elimination: how far off the player was when it went out; the guesses made this round (times: those it had for it)
         public float outBy;
         public int used;
-        public bool bluffed;
+        public bool bluffed, inFinal;
         // A whole team (GuessRound.sides): its players, and the one whose pin counts, the closest to the start
         public List<GuessRow> members;
         public GuessRow best;

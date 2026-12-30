@@ -255,6 +255,8 @@ public partial class RunSession
             r.outRound = round;
             r.outBy = r.pin ? r.metres : float.MaxValue;
         }
+        bool final = inside.FindAll(r => r.life > 0).Count == 1;
+        foreach (GuessRow r in inside) r.inFinal = final;
         foreach (GuessRow r in rows)
         {
             r.closest = r.pin && r.metres <= nearest;
@@ -436,6 +438,8 @@ public partial class RunSession
     {
         if (!guessKnock) return;
         bool on = guessMapOpen && !guessDone && GuessIn;
+        // (in the middle of the big map, clear of its X)
+        guessSays.rectTransform.anchoredPosition = guessMapOpen ? new Vector2(324f, -166f) : new Vector2(0f, -160f);
         knockDoneButton.gameObject.SetActive(on && knockBest != null);
         guessButton.interactable = guessHasPin && myShots > 0 && !GuessCounting;
         knockGuessText.text = myShots > 0 ? "Guess  <size=78%>(" + myShots + " left)</size>" : "No guesses left";
@@ -474,7 +478,7 @@ public partial class RunSession
 
     void ShowKnockPlay()
     {
-        ((RectTransform)guessTitle.transform.parent).sizeDelta = new Vector2(620f, 118f);
+        ((RectTransform)guessTitle.transform.parent).sizeDelta = new Vector2(564f, 118f);
         knockDanger = 0;
         KnockTitle(knockFinal ? "The closest one wins" : KnockGoing(KnockOuts(KnockSeats().Count)));
         KnockButtons();
@@ -718,8 +722,8 @@ public partial class RunSession
         Put(row, r.wasOut ? "Out since round " + r.outRound : (r.used > 0 ? Guesses(r.used) + "  ·  " : "") + (r.times - r.used) + " saved" + (r.bluffed ? "  ·  <color=#C48A00>bluffed</color>" : ""),
             20, CourseUI.InkMuted, 60f, 42f, 330f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
         if (r.wasOut) return line;
-        Put(row, r.pin ? Metres(r.metres) : r.ahead ? "" : "No guess", 26, CourseUI.Ink, -110f, 22f, 150f, 34f, TextAlignmentOptions.MidlineRight);
-        line.left = Put(row, r.life <= 0 ? "OUT" : "", 28, CourseUI.Danger, -18f, 22f, 84f, 34f, TextAlignmentOptions.MidlineRight);
+        Put(row, r.pin ? Metres(r.metres) : r.ahead ? "" : "No guess", 26, CourseUI.Ink, -110f, 10f, 150f, 34f, TextAlignmentOptions.MidlineRight);
+        line.left = Put(row, r.life > 0 ? "" : r.inFinal ? CompetitionFlow.Ordinal(place) : "OUT", 28, r.inFinal ? CourseUI.Ink : CourseUI.Danger, -18f, 22f, 84f, 34f, TextAlignmentOptions.MidlineRight);
         line.left.rectTransform.pivot = new Vector2(0.5f, 0.5f);
         line.left.rectTransform.anchoredPosition = new Vector2(-60f, -39f);
         return line;
@@ -735,7 +739,7 @@ public partial class RunSession
             l.left.alpha = late >= 0f ? 1f : 0f;
             if (late < 0f) continue;
             l.left.rectTransform.localScale = Vector3.one * (1f + 1.3f * Mathf.Exp(-late * 9f));
-            l.back.color = Color.Lerp(l.back.color, new Color(0.93f, 0.77f, 0.72f, 1f), 0.2f);
+            if (!l.r.inFinal) l.back.color = Color.Lerp(l.back.color, new Color(0.93f, 0.77f, 0.72f, 1f), 0.2f);
         }
         if (show.outTold || time < show.drained) return;
         show.outTold = true;
