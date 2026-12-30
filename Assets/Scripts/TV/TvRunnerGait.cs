@@ -113,6 +113,7 @@ public class TvRunnerGait
     public TvRunnerGait(TvHuman.Body body, Random random)
     {
         this.body = body;
+        rig.tailAt = body.rest.tailAt;
         styleIndex = random.Next(Styles.Length);
         Style s = Styles[styleIndex];
         // A little of each runner's own
@@ -141,6 +142,14 @@ public class TvRunnerGait
     static readonly float[] WalkKnee = { 0f, 0.05f, 0.15f, 0.2f, 0.3f, 0.1f, 0.45f, 0.08f, 0.6f, 0.45f, 0.7f, 0.95f, 0.8f, 0.6f, 0.9f, 0.1f };
     static readonly float[] WalkPitch = { 0f, -0.25f, 0.1f, 0f, 0.45f, 0.1f, 0.6f, 0.5f, 0.75f, 0.2f, 0.9f, -0.1f };
 
+    // The pose's own scratch: a hundred runners are posed every frame, and none of them may leave rubbish behind
+    readonly float[] kneeF = new float[2], kneeU = new float[2], footF = new float[2], footU = new float[2], shinA = new float[2], legU = new float[2], pitchOff = new float[2];
+    readonly TvHuman.Frame[] frames = new TvHuman.Frame[TvHuman.BoneCount];
+
+    // Eased from frame to frame (2026-12-30, smoother moves): the slope, and how fast the runner turns (radians a second)
+    float slopeNow, turning, headed;
+    bool begun;
+
     static float Frac(float x) => x - (float)Math.Floor(x);
 
     // A smooth loop through keyframes (u, value, u, value ...), u from 0 up to below 1
@@ -157,8 +166,14 @@ public class TvRunnerGait
         float t = u - u1; if (t < 0f) t += 1f;
         t /= span;
         float p0 = k[i0 * 2 + 1], p1 = k[i * 2 + 1], p2 = k[i2 * 2 + 1], p3 = k[i3 * 2 + 1];
+        // The speed through a keyframe is the same from both sides, though the keyframes are not evenly apart (it was not
+        // before 2026-12-30: the legs jerked a little at each of them)
+        float before = u1 - k[i0 * 2], after = k[i3 * 2] - u2;
+        if (before <= 0f) before += 1f;
+        if (after <= 0f) after += 1f;
+        float m1 = (p2 - p0) / (before + span) * span, m2 = (p3 - p1) / (span + after) * span;
         float t2 = t * t, t3 = t2 * t;
-        return 0.5f * (2f * p1 + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
+        return p1 * (2f * t3 - 3f * t2 + 1f) + m1 * (t3 - 2f * t2 + t) + p2 * (3f * t2 - 2f * t3) + m2 * (t3 - t2);
     }
 
     static float Clamp01(float v) => v < 0f ? 0f : v > 1f ? 1f : v;
@@ -222,7 +237,9 @@ public class TvRunnerGait
         float hipW = Math.Abs(body.rest.hipJ[0].x), shW = Math.Abs(body.rest.shoulder[0].x);
         // Hills: shorter steps with high knees and a forward lean uphill, longer steps leaning back downhill.
         // Steep ground and cliffs: hands to the ground going up, a deep crouch going down.
-        float up = Clamp(slope, -1.3f, 1.3f);
+        // (eased: the ground ahead goes up and down with every stone)
+        slopeNow = begun && dt > 0f ? slopeNow + (Clamp(slope, -1.3f, 1.3f) - slopeNow) * (1f - (float)Math.Exp(-dt * 9f)) : Clamp(slope, -1.3f, 1.3f);
+        float up = slopeNow;
         float climb = SmoothStep01(InvLerp(0.5f, 0.95f, up));
         float crouch = SmoothStep01(InvLerp(-0.5f, -0.95f, up));
         float uphill = Clamp01(up / 0.45f), downhill = Clamp01(-up / 0.45f);
@@ -247,6 +264,12 @@ public class TvRunnerGait
         position = new V3(x, ground, z);
         V3 fwd = new V3(forward.x, 0f, forward.z).Normalized;
         V3 right = V3.Cross(V3.Up, fwd);
+        float heading = (float)Math.Atan2(fwd.x, fwd.z), swung = heading - headed;
+        swung -= (float)Math.Round(swung / 6.2831853f) * 6.2831853f;
+        if (!begun) turning = 0f;
+        else if (dt > 1e-5f) turning += (Clamp(swung / dt, -5f, 5f) - turning) * (1f - (float)Math.Exp(-dt * 7f));
+        headed = heading;
+        begun = true;
         V3 P(float f, float u, float s) => position + fwd * f + V3.Up * u + right * s;
 
         float ph = phase;
@@ -275,8 +298,6 @@ public class TvRunnerGait
         float thAmp = st.stride / 0.8f * (1f - near * 0.5f);
         float knAmp = st.knee / 1.4f * (1f + 0.6f * (st.kick - 1f) * run);
         float strikeA = st.strike > 0f ? -0.32f * st.strike : -0.6f * st.strike;   // heel: toes up; forefoot: toes down
-        var kneeF = new float[2]; var kneeU = new float[2]; var footF = new float[2]; var footU = new float[2]; var shinA = new float[2]; var legU = new float[2];
-        var pitchOff = new float[2];
         void Leg(float u, float lead, out float kx, out float ky, out float fx, out float fy, out float a2, out float po)
         {
             float rt = Key(RunThigh, u), rk = Key(RunKnee, u);
@@ -299,13 +320,15 @@ public class TvRunnerGait
             legU[k] = u;
             Leg(u, Sin(p) > 0f ? 1f : 0f, out kneeF[k], out kneeU[k], out footF[k], out footU[k], out shinA[k], out pitchOff[k]);
         }
-        float hipY = Math.Max(Support(footF[0], footU[0]), Support(footF[1], footU[1]));
+        // The foot that is lowest carries the body; over from one to the other without a corner in the hips' way
+        float one = Support(footF[0], footU[0]), other = Support(footF[1], footU[1]);
+        float hipY = 0.5f * (one + other + (float)Math.Sqrt((one - other) * (one - other) + 0.0002f));
         // Both feet off the ground between a push-off and the other foot landing: the body flies a little higher
         if (legU[0] >= sf && legU[1] >= sf)
         {
             float last = legU[0] < legU[1] ? legU[0] : legU[1];
             float t = Clamp01((last - sf) / Math.Max(0.02f, 0.5f - sf));
-            hipY += st.bounce * 0.05f * run * 4f * t * (1f - t);
+            hipY += st.bounce * 0.05f * run * 16f * t * t * (1f - t) * (1f - t);
         }
         hipY += Clamp(hurdle * 1.05f, 0.42f, 0.95f) * hop;
         // Standing still (2026-12-27, Anders: the runners of a mass start looked ugly: they were stuck in the middle of a
@@ -490,15 +513,29 @@ public class TvRunnerGait
             gripKind[i] = lampKind;
             if (lampGrip[i] > 0f) mapGrip[i] = 0f;
         }
+        // Into a bend the whole body leans, as a cyclist does
+        float bank = Clamp(turning * pace / 9.81f * 0.8f, -0.2f, 0.2f) * (1f - stillNow) * (1f - near) * (1f - Clamp01(Math.Max(fall, Math.Max(sink, pack))));
+        if (Math.Abs(bank) > 0.002f) Rotate(position, fwd, -bank);
         Special(fwd, right, mapSide, dt);
+        Hair(fwd, right, run);
         MapAt(mapSide == 1 ? 1 : 0, bothHands);
+    }
+
+    // A ponytail swings from side to side with the hips, a little after them, flies up with each step, trails behind at speed
+    // and out of the bend in a turn; standing, it hangs
+    void Hair(V3 fwd, V3 right, float run)
+    {
+        float share = run * Clamp01(pace / 3.5f);
+        float side = 0.42f * share * Sin(phase - 1.1f) - Clamp(turning * 0.16f, -0.4f, 0.4f) * share;
+        float back = 0.1f + share * (0.22f + 0.16f * Sin(2f * phase - 0.9f));
+        rig.tail = (V3.Up * -1f + right * side - fwd * back).Normalized;
     }
 
     // Turns a hand about itself until its palm looks the way of `palm`
     void PalmTo(int i, V3 palm, float much = 1f)
     {
         if (i == 0) rig.rollL = 0f; else rig.rollR = 0f;
-        TvHuman.Frame h = TvHuman.Frames(rig)[TvHuman.HandL + i];
+        TvHuman.Frame h = TvHuman.Frames(rig, frames)[TvHuman.HandL + i];
         palm = palm * (i == 0 ? 1f : -1f);
         float roll = (float)Math.Atan2(V3.Dot(palm, h.z), V3.Dot(palm, h.x)) * much;
         if (i == 0) rig.rollL = roll; else rig.rollR = -roll;
@@ -506,7 +543,7 @@ public class TvRunnerGait
 
     // Where the map is: it goes with the hand whatever the body does (2026-12-28, Anders: the hand went through it)
     void MapAt(int i, float bothHands) =>
-        TvHandGrip.MapIn(TvHuman.Frames(rig)[TvHuman.HandL + i], body.handLen, i, bothHands, out mapPos, out mapFwd, out mapUp);
+        TvHandGrip.MapIn(TvHuman.Frames(rig, frames)[TvHuman.HandL + i], body.handLen, i, bothHands, out mapPos, out mapFwd, out mapUp);
 
     // ---- Falls, the ice and snowballs: the whole body moved after the stride is posed ----
     void Special(V3 fwd, V3 right, int mapSide, float dt)
@@ -719,7 +756,7 @@ public class TvRunnerGait
         one = TvLampWork.Glide(one, stands, 4.55f, TvLampWork.TakeUp, t);
         matchShown = t > 1.2f && t < TvLampWork.BlowAt + 0.4f;
         WorkHand(a, one, matchShown ? way : (V3?)null, fwd, right, SmoothStep01(t / 0.35f));
-        TvHandGrip.LampIn(TvHandGrip.Kind.Match, TvHuman.Frames(rig)[TvHuman.HandL + a], body.handLen, a, out matchPos, out matchWay, out _, out _);
+        TvHandGrip.LampIn(TvHandGrip.Kind.Match, TvHuman.Frames(rig, frames)[TvHuman.HandL + a], body.handLen, a, out matchPos, out matchWay, out _, out _);
 
         TvLampHand.BoxLies(b, out V3 lies, out V3 lid);
         boxFwd = sx * lies.x + sy * lies.y + sz * lies.z; boxUp = sx * lid.x + sy * lid.y + sz * lid.z;
@@ -786,7 +823,7 @@ public class TvRunnerGait
             Fix(rig.shoulder[i], ref rig.elbow[i], ref rig.wrist[i], body.upper, body.fore);
             rig.hand[i] = rig.wrist[i] + along * l;
             PalmTo(i, V3.ProjectOnPlane(palm, along));
-            TvHuman.Frame h = TvHuman.Frames(rig)[TvHuman.HandL + i];
+            TvHuman.Frame h = TvHuman.Frames(rig, frames)[TvHuman.HandL + i];
             V3 now, points;
             if (map) TvHandGrip.MapIn(h, l, i, 0f, out now, out points, out _);
             else TvHandGrip.LampIn(kind, h, l, i, out now, out points, out _, out _);
@@ -816,7 +853,7 @@ public class TvRunnerGait
         Fix(rig.shoulder[i], ref rig.elbow[i], ref rig.wrist[i], body.upper, body.fore);
         rig.hand[i] = rig.wrist[i] + V3.Lerp(hand0, hand1, share).Normalized * l;
         if (i == 0) rig.rollL = roll0 + by * share; else rig.rollR = roll0 + by * share;
-        TvHuman.Frame f = TvHuman.Frames(rig)[TvHuman.HandL + i];
+        TvHuman.Frame f = TvHuman.Frames(rig, frames)[TvHuman.HandL + i];
         if (map) TvHandGrip.MapIn(f, l, i, 0f, out fingers[i], out _, out _);
         else TvHandGrip.LampIn(kind, f, l, i, out fingers[i], out _, out _, out _);
     }
@@ -861,7 +898,7 @@ public class TvRunnerGait
     // Where the lamp is in the hand now (again after the whole body has been moved, by a fall or a bow)
     void LampAt(int i, V3 fwd, V3 right)
     {
-        TvHuman.Frame h = TvHuman.Frames(rig)[TvHuman.HandL + i];
+        TvHuman.Frame h = TvHuman.Frames(rig, frames)[TvHuman.HandL + i];
         TvHandGrip.LampIn(lampKind, h, body.handLen, i, out holdPos, out holdFwd, out holdUp, out V3 handle);
         if (hold != LampKind.Lantern) return;
         // The handle lies through the hand; the lantern hangs from it and swings a little

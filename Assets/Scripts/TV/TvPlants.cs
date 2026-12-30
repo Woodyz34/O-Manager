@@ -165,6 +165,15 @@ public class TvPlants
         b.Card(x - ux * 0.5f, y - uy * 0.5f, z - uz * 0.5f, sx, sy, sz, ux, uy, uz, nx, ny, nz, tile, c0, c1);
     }
 
+    // A standing tree's dead twigs: a fraction on their tile tells the shader that they do not lie on the ground, where the
+    // moss would creep over them (2026-12-30: they were bright green on top)
+    static TvShape Dry(TvShape s)
+    {
+        if (s.uvs != null)
+            for (int i = 2; i < s.uvs.Length; i += 3) if (s.uvs[i] == TvAtlas.DeadWood) s.uvs[i] += 0.03f;
+        return s;
+    }
+
     int By(int far, int medium, int high, int ultra) => d == 0 ? far : d == 1 ? medium : d == 2 ? high : ultra;
     float By(float far, float medium, float high, float ultra) => d == 0 ? far : d == 1 ? medium : d == 2 ? high : ultra;
 
@@ -176,7 +185,7 @@ public class TvPlants
     {
         var p = new TvPlants(seed, detail);
         p.MakePine(h, crown, spread, pads, pad, bendBy, thick);
-        return p.b.Done();
+        return Dry(p.b.Done());
     }
 
     void MakePine(float h, float crown, float spread, int pads, float pad, float bendBy, float thick)
@@ -184,13 +193,13 @@ public class TvPlants
         SetTrunk(h, 0.2f * thick * Rr(0.85f, 1.1f), 0.04f * thick, bendBy, 0.35f);
         b.LimbShift = Rr(0f, 0.8f);
         // Thick grey-brown plates low down, thin orange bark higher up (the orange starts 4-9 m up)
-        float split = h * Rr(0.25f, 0.48f), top = h * 0.97f;
+        float split = h * Rr(0.3f, 0.55f), top = h * 0.97f;
         int bark = random.Value() < 0.5f ? TvAtlas.PineBarkLow : TvAtlas.PineBarkLow2;
         // (redder upwards, so that the plates run over into the orange without a line round the trunk)
         float lum = Rr(0.78f, 0.95f), warm = Rr(-0.04f, 0.05f);
         TvColor tint = Tint(lum * (1f + warm), lum, lum * (1f - warm));
         int sides = By(3, 6, 8, 10);
-        Trunk(-0.35f, split + 0.4f, By(2, 3, 5, 6), sides, bark, 0.4f, 0.8f, tint.Shade(0.86f), Tint(lum * 1.03f, lum * 0.92f, lum * 0.84f), d >= 2 ? 0.05f : 0f);
+        Trunk(-0.35f, split + 0.4f, By(2, 3, 5, 6), sides, bark, 0.4f, 0.8f, tint.Shade(0.86f), Tint(lum * 1.02f, lum * 0.94f, lum * 0.87f), d >= 2 ? 0.05f : 0f);
         b.LimbShift = 0f;
         Roots(bark, 0.8f, tint.Shade(0.86f));
         Trunk(split, top, By(2, 3, 5, 6), Math.Max(3, sides - 2), TvAtlas.PineBarkHigh, 0.45f, 0.45f, Tint(0.8f, 0.78f, 0.79f), Grey(1f), 0f, 0.985f);
@@ -247,7 +256,9 @@ public class TvPlants
             float ux = Cos(a1) * Cos(up), uy = Sin(up), uz = Sin(a1) * Cos(up);
             float l = big * (0.72f + 0.28f * outw) * r.Range(0.9f, 1.1f);
             float shade = (0.7f + 0.3f * rel) * (0.8f + 0.2f * outw) * r.Range(0.92f, 1.06f);
-            Spray(x - ux * l * 0.22f, y - uy * l * 0.22f, z - uz * l * 0.22f, ux, uy, uz, (k % 2 == 0 ? 1f : -1f) * r.Range(0.05f, 0.75f), l, l,
+            // (not all from one point: from below that was a star of branches, 2026-12-30, Anders' photo up into the pines)
+            float back = r.Range(0.1f, 0.42f) * l, ox = r.Range(-0.16f, 0.16f) * size, oy = r.Range(-0.12f, 0.12f) * size, oz = r.Range(-0.16f, 0.16f) * size;
+            Spray(x - ux * back + ox, y - uy * back + oy, z - uz * back + oz, ux, uy, uz, (k % 2 == 0 ? 1f : -1f) * r.Range(0.05f, 0.75f), l, l,
                   ux * 0.8f, uy * 0.6f + 0.8f, uz * 0.8f, TvAtlas.PineNeedles, Grey(shade * 0.72f), Grey(Math.Min(1f, shade)));
         }
     }
@@ -260,7 +271,7 @@ public class TvPlants
     {
         var p = new TvPlants(seed, detail);
         p.MakeSpruce(h, live, reach, whorls, hang, young);
-        return p.b.Done();
+        return Dry(p.b.Done());
     }
 
     void MakeSpruce(float h, float live, float reach, int whorls, float hang, bool young)
@@ -332,6 +343,26 @@ public class TvPlants
             float ca = Cos(az), sa = Sin(az), tip = r.Range(-0.3f, 0.05f);
             b.Card(x + ca * rr, y - len * 0.3f, z + sa * rr, -sa * 0.06f, len * 0.4f, ca * 0.06f, ca * len, tip * len, sa * len, ca, 0.6f, sa,
                    TvAtlas.DeadTwigs, Grey(0.7f), Grey(0.85f));
+        }
+        // ... and the bare branches themselves, in rings a year's growth apart as they once grew, thin and grey, most of them
+        // broken off (2026-12-30, Anders' photos: a spruce forest's trunks bristle with them)
+        if (d < 2) return;
+        int rings = (int)((y0 - 0.7f) / 0.34f);
+        for (int k = 0; k < rings; k++)
+        {
+            TvRandom r = Own(5000 + k);
+            float y = 0.7f + (y0 - 0.7f) * (k + r.Range(0.2f, 0.8f)) / rings, up = (y - 0.7f) / Math.Max(0.5f, y0 - 0.7f), a0 = r.Range(0f, 6.283f);
+            int n = 2 + (int)(r.Value() * (d == 3 ? 3.9f : 2.9f));
+            for (int i = 0; i < n; i++)
+            {
+                float az = a0 + i * 6.283f / n + r.Range(-0.4f, 0.4f), rr = TrunkR(y) * 0.8f, yy = y + r.Range(-0.05f, 0.05f);
+                TrunkAt(yy, out float x, out float z);
+                bool whole = r.Value() < 0.4f + 0.45f * up;
+                var s = new Branch { x = x + Cos(az) * rr, y = yy, z = z + Sin(az) * rr, dx = Cos(az), dz = Sin(az), rise = r.Range(-0.35f, 0.15f), curve = r.Range(-0.05f, 0.12f),
+                                     l = whole ? (0.7f + 1.1f * up) * r.Range(0.7f, 1.2f) : r.Range(0.1f, 0.4f) };
+                float grey = r.Range(0.75f, 1f);
+                Limb(s, 0f, 1f, whole && d == 3 ? 2 : 1, 3, whole ? 0.016f : 0.013f, whole ? 0.005f : 0.009f, TvAtlas.DeadWood, Tint(grey, grey * 0.97f, grey * 0.92f));
+            }
         }
     }
 

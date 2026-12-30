@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-// The player's personal money and trophies. Saved on this computer, so they survive between game sessions.
+// The player's personal money and trophies. Saved on this computer, and from there in the cloud (CloudProgress).
 public class Money : MonoBehaviour
 {
     public static Money Instance;
@@ -52,6 +52,28 @@ public class Money : MonoBehaviour
         PlayerPrefs.SetInt(Key("Trophy"), trophy);
         PlayerPrefs.Save();
         Changed?.Invoke();
+    }
+
+    // What is saved, also before the game's Money object is there
+    public static void Saved(out int savedMoney, out int savedTrophy)
+    {
+        savedMoney = Instance != null ? Instance.money : PlayerPrefs.GetInt(Key("Money"), 0);
+        savedTrophy = Instance != null ? Instance.trophy : PlayerPrefs.GetInt(Key("Trophy"), 0);
+    }
+
+    // The money and trophies from the cloud (CloudProgress)
+    public static void Replace(int newMoney, int newTrophy)
+    {
+        if (Instance != null)
+        {
+            Instance.money = newMoney;
+            Instance.trophy = newTrophy;
+            Instance.Save();
+            return;
+        }
+        PlayerPrefs.SetInt(Key("Money"), newMoney);
+        PlayerPrefs.SetInt(Key("Trophy"), newTrophy);
+        PlayerPrefs.Save();
     }
 
     public int GetMoney()

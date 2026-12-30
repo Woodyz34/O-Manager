@@ -168,7 +168,7 @@ public static class TvPeopleSeason
                 }
             }
         }
-        if (l.shades && level != TvHuman.Far)
+        if (l.shades && level < TvHuman.Far)
         {
             TvColor glass = TvColor.Hex("#17181c");
             float z = Math.Max(eyeFront + 0.013f * h, front - 0.012f * h);
@@ -201,7 +201,7 @@ public static class TvPeopleSeason
             float len = (rest.neckTop - rest.chest).Length;
             V3 mid = V3.Lerp(rest.chest, rest.neckTop, 0.62f);
             float wide = 0.078f * h, thick = 0.030f * h;
-            int tube = level == TvHuman.Far ? 4 : 6;
+            int tube = level >= TvHuman.Far ? 4 : 6;
             a.Rings(tube + 1, n, TvHuman.Neck, (r, ang) =>
             {
                 float t = r * 6.2831853f / tube, x = Cos(ang), z = Sin(ang), ct = Cos(t), st = Sin(t);

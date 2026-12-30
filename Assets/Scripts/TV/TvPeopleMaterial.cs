@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -100,55 +101,78 @@ public static class TvPeopleMaterial
         return mesh;
     }
 
-    // A level of a body in its rest pose, hung on its bones (a runner)
-    public static Mesh Skinned(TvHuman.Body body, int level, Matrix4x4[] bind, TvHandGrip.Kind[] grips = null)
+    // A level of a body in its rest pose, hung on its bones (a runner). Made in two steps: the slow one, SkinnedParts, may
+    // run on any thread (2026-12-30: a hundred runners came into the world in one long stop)
+    public static Mesh Skinned(TvHuman.Body body, int level, Matrix4x4[] bind, TvHandGrip.Kind[] grips = null) => new SkinnedParts(body, level, grips).ToMesh(bind);
+
+    public class SkinnedParts
     {
-        TvPeopleData.Skin s = body.Skin(level);
-        int n = s.Corners;
-        var vertices = new Vector3[n];
-        var normals = new Vector3[n];
-        var colors = new Color32[n];
-        var uv = new Vector2[n];
-        var tint = new Vector2[n];
-        var weights = new BoneWeight[n];
-        for (int i = 0; i < n; i++)
+        readonly int level;
+        readonly Vector3[] vertices, normals;
+        readonly Color32[] colors;
+        readonly Vector2[] uv, tint;
+        readonly BoneWeight[] weights;
+        readonly int[] triangles;
+        readonly List<(string name, Vector3[] moves, Vector3[] turns)> shapes = new List<(string, Vector3[], Vector3[])>();
+
+        public SkinnedParts(TvHuman.Body body, int level, TvHandGrip.Kind[] grips)
         {
-            vertices[i] = new Vector3(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]);
-            normals[i] = new Vector3(s.nrm[i * 3], s.nrm[i * 3 + 1], s.nrm[i * 3 + 2]);
-            colors[i] = new Color32(s.col[i * 4], s.col[i * 4 + 1], s.col[i * 4 + 2], s.col[i * 4 + 3]);
-            uv[i] = new Vector2(s.uv[i * 2], s.uv[i * 2 + 1]);
-            tint[i] = new Vector2(s.tint[i], 0f);
-            float w = s.weight[i] / 255f;
-            weights[i] = w >= 0.999f
-                ? new BoneWeight { boneIndex0 = s.bones[i * 2], weight0 = 1f }
-                : new BoneWeight { boneIndex0 = s.bones[i * 2], weight0 = w, boneIndex1 = s.bones[i * 2 + 1], weight1 = 1f - w };
-        }
-        var mesh = new Mesh { name = "Runner " + level };
-        mesh.vertices = vertices;
-        mesh.normals = normals;
-        mesh.colors32 = colors;
-        mesh.uv = uv;
-        mesh.uv2 = tint;
-        mesh.triangles = s.tri;
-        mesh.boneWeights = weights;
-        mesh.bindposes = bind;
-        mesh.RecalculateBounds();
-        // The hands holding something: two shapes each, the left hand first
-        if (grips != null)
-            foreach (TvHandGrip.Kind grip in grips)
-                for (int i = 0; i < 2; i++)
-                {
-                    var dp = new float[n * 3];
-                    var dn = new float[n * 3];
-                    TvHandGrip.Shape(body, level, grip, i, dp, dn);
-                    for (int v = 0; v < n; v++)
+            this.level = level;
+            TvPeopleData.Skin s = body.Skin(level);
+            int n = s.Corners;
+            vertices = new Vector3[n];
+            normals = new Vector3[n];
+            colors = new Color32[n];
+            uv = new Vector2[n];
+            tint = new Vector2[n];
+            weights = new BoneWeight[n];
+            triangles = s.tri;
+            for (int i = 0; i < n; i++)
+            {
+                vertices[i] = new Vector3(s.pos[i * 3], s.pos[i * 3 + 1], s.pos[i * 3 + 2]);
+                normals[i] = new Vector3(s.nrm[i * 3], s.nrm[i * 3 + 1], s.nrm[i * 3 + 2]);
+                colors[i] = new Color32(s.col[i * 4], s.col[i * 4 + 1], s.col[i * 4 + 2], s.col[i * 4 + 3]);
+                uv[i] = new Vector2(s.uv[i * 2], s.uv[i * 2 + 1]);
+                tint[i] = new Vector2(s.tint[i], 0f);
+                float w = s.weight[i] / 255f;
+                weights[i] = w >= 0.999f
+                    ? new BoneWeight { boneIndex0 = s.bones[i * 2], weight0 = 1f }
+                    : new BoneWeight { boneIndex0 = s.bones[i * 2], weight0 = w, boneIndex1 = s.bones[i * 2 + 1], weight1 = 1f - w };
+            }
+            // The hands holding something: two shapes each, the left hand first
+            if (grips != null)
+                foreach (TvHandGrip.Kind grip in grips)
+                    for (int i = 0; i < 2; i++)
                     {
-                        vertices[v] = new Vector3(dp[v * 3], dp[v * 3 + 1], dp[v * 3 + 2]);
-                        normals[v] = new Vector3(dn[v * 3], dn[v * 3 + 1], dn[v * 3 + 2]);
+                        var dp = new float[n * 3];
+                        var dn = new float[n * 3];
+                        TvHandGrip.Shape(body, level, grip, i, dp, dn);
+                        var moves = new Vector3[n];
+                        var turns = new Vector3[n];
+                        for (int v = 0; v < n; v++)
+                        {
+                            moves[v] = new Vector3(dp[v * 3], dp[v * 3 + 1], dp[v * 3 + 2]);
+                            turns[v] = new Vector3(dn[v * 3], dn[v * 3 + 1], dn[v * 3 + 2]);
+                        }
+                        shapes.Add((grip + (i == 0 ? " left" : " right"), moves, turns));
                     }
-                    mesh.AddBlendShapeFrame(grip + (i == 0 ? " left" : " right"), 100f, vertices, normals, null);
-                }
-        mesh.UploadMeshData(true);
-        return mesh;
+        }
+
+        public Mesh ToMesh(Matrix4x4[] bind)
+        {
+            var mesh = new Mesh { name = "Runner " + level };
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.colors32 = colors;
+            mesh.uv = uv;
+            mesh.uv2 = tint;
+            mesh.triangles = triangles;
+            mesh.boneWeights = weights;
+            mesh.bindposes = bind;
+            mesh.RecalculateBounds();
+            foreach (var s in shapes) mesh.AddBlendShapeFrame(s.name, 100f, s.moves, s.turns, null);
+            mesh.UploadMeshData(true);
+            return mesh;
+        }
     }
 }

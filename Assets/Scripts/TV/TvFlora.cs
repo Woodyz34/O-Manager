@@ -36,13 +36,13 @@ public static class TvAtlas
     public static readonly System.Collections.Generic.Dictionary<int, float[]> Trims = new System.Collections.Generic.Dictionary<int, float[]>
     {
         // <trims>
-        { 5, new[] { 0f, 0.979f, 0.01f, 1f, 0.0984f, 1f, 0.3f, 0.511f, 0f, 1f, 0.148f, 1f } },
+        { 5, new[] { 0f, 0.967f, 0.23f, 0.92f, 0.000301f, 0.997f, 0.392f, 0.54f, 0.0602f, 1f, 0.107f, 0.903f } },
         { 6, new[] { 0f, 0.931f, 0.11f, 0.79f, 0.00377f, 0.968f, 0.251f, 0.691f, 0f, 0.952f, 0.18f, 0.888f } },
         { 7, new[] { 0f, 0.894f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.289f, 0.736f } },
         { 8, new[] { 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
         { 9, new[] { 0f, 0.79f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.179f, 1f } },
         { 10, new[] { 0f, 0.879f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
-        { 11, new[] { 0f, 0.95f, 0f, 1f, 0.265f, 0.84f, 0.349f, 0.679f, 0.0431f, 0.969f, 0.451f, 0.616f } },
+        { 11, new[] { 0f, 0.948f, 0f, 1f, 0.187f, 0.746f, 0.364f, 0.656f, 0f, 0.993f, 0.456f, 0.592f } },
         { 12, new[] { 0f, 0.763f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
         { 16, new[] { 0f, 0.936f, 0.02f, 1f, 0.004f, 1f, 0.145f, 1f, 0.00625f, 1f, 0.169f, 1f } },
         { 17, new[] { 0f, 0.946f, 0f, 0.98f, 0f, 0.999f, 0.161f, 0.837f, 0f, 0.989f, 0f, 1f } },
@@ -58,7 +58,7 @@ public static class TvAtlas
         { 57, new[] { 0f, 0.84f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
         { 58, new[] { 0f, 0.809f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f } },
         { 59, new[] { 0f, 0.911f, 0f, 1f, 0f, 1f, 0.000936f, 1f, 0f, 1f, 0f, 1f } },
-        { 60, new[] { 0f, 0.963f, 0f, 1f, 0.0793f, 0.827f, 0.362f, 0.637f, 0f, 1f, 0.396f, 0.6f } },
+        { 60, new[] { 0f, 0.965f, 0f, 1f, 0.0829f, 0.823f, 0.378f, 0.632f, 0f, 1f, 0.397f, 0.599f } },
         { 61, new[] { 0f, 0.871f, 0f, 1f, 0f, 1f, 0f, 1f, 0f, 1f, 0.00843f, 1f } },
         // </trims>
     };
