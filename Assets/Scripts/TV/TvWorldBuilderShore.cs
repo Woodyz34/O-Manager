@@ -136,6 +136,16 @@ public partial class TvWorldBuilder
         return c.Lerp(beach, bare * on);
     }
 
+    // Where the beach is bare (null: nowhere in this piece)
+    bool[] BeachCorners()
+    {
+        if (lakeSize == null || wLvl == null) return null;
+        bool[] on = null;
+        for (int k = 0; k < lakeSize.Length; k++)
+            if (wLvl[k] > -1.3f && wLvl[k] < 1f && SoftShore(k) && Bare(k) > 0.35f) (on ??= new bool[N * N])[k] = true;
+        return on;
+    }
+
     // Nothing grows on the bare beach, nor where the waves wash
     bool OnBeach(float x, float z)
     {

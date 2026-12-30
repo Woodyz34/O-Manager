@@ -473,6 +473,7 @@ public partial class RunSession : MonoBehaviour
         // Alone it can be turned off (Settings); against others and in the contests it is the same for everyone
         player.driftOn = Online || ContestRun.Active != null || RunSettings.Drift;
         player.Tick(dt);
+        PrintTick();
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
         // only when its piece of forest is built, and a runner already standing there, or not moving, then still punches
         if (phase == Phase.Running) CheckPunch(player.e, player.n, player.e, player.n);

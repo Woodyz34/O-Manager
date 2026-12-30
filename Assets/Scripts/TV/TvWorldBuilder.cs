@@ -157,6 +157,7 @@ public class TvWorld
     public float[] ground;              // size * size heights, [j * size + i], i east and j north
     public bool[] paved;                // size * size: the corners drawn as asphalt or paving (null: none), for the runner's
                                         // feet: it runs and sounds on asphalt wherever asphalt is drawn (RunWorld.PavedAt)
+    public bool[] beach;                // size * size: the corners of bare beach (null: none here), for the footprints (RunWorld.BeachAt)
     public float[] lake;                // size * size: the lakes' surface at each corner (NaN: none; null: no lake here): a
                                         // runner never steps out where it is deep (RunWorld.InLake)
     public readonly List<TvMesh> meshes = new List<TvMesh>();
@@ -2523,6 +2524,7 @@ public partial class TvWorldBuilder
         // What the runner's feet stand on, as drawn (2026-12-17, Anders: on some maps the runner on asphalt sounded
         // and ran as in the forest: the 2 m cells there were no paving, but the asphalt drawn on them was)
         if (pavedCorner != null) world.paved = (bool[])pavedCorner.Clone();
+        world.beach = BeachCorners();
         for (int j = 0; j < N - 1; j++)
         {
             for (int i = 0; i < N - 1; i++)

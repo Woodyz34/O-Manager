@@ -291,6 +291,10 @@ public partial class TvWorldBuilder
                 // at the band's own edges, nor on a road the stream goes under
                 float top = Math.Min(bed + deep, ground + deep * 1.3f), depth = top - ground;
                 if (v == 0 || v == wide - 1) depth = Math.Min(depth, -0.02f);
+                // Out in a lake it has become the lake: its own surface lay on top of it as a grey sheet with sharp edges
+                // (2026-12-30, Tranås by the island)
+                float lake = IntoLake(px, pz);
+                if (lake > 0f) { depth = Math.Min(depth, depth * (1f - lake) - 0.06f * lake); top -= 0.12f * lake; }
                 if (OnFlat(px, pz)) { depth = -0.25f; top = ground - 0.1f; }
                 now[v] = waterMesh.Vertex(px, top, pz, dx * speed, fy, dz * speed, WaterColor(depth, froth, StreamKind));
             }
@@ -312,6 +316,17 @@ public partial class TvWorldBuilder
             else before = new int[wide];
             (before, now) = (now, before);
         }
+    }
+
+    // How far a place is into a lake: 0 on land, 1 at its edge (the lake's own surface reaches a little up the bank)
+    float IntoLake(float x, float z)
+    {
+        if (wLvl == null || lakeLevel == null) return 0f;
+        float fx = Math.Max(0f, Math.Min(N - 1.001f, x + R)), fz = Math.Max(0f, Math.Min(N - 1.001f, z + R));
+        int k = (int)fz * N + (int)fx;
+        if (float.IsNaN(lakeLevel[k])) return 0f;
+        float u = fx - (int)fx, v = fz - (int)fz;
+        return Sm(-1.4f, 0.1f, (wLvl[k] * (1f - u) + wLvl[k + 1] * u) * (1f - v) + (wLvl[k + N] * (1f - u) + wLvl[k + N + 1] * u) * v);
     }
 
     // Tarmac: the stream goes under it in a pipe
