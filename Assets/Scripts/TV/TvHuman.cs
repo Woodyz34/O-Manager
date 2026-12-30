@@ -37,11 +37,12 @@ public static class TvHuman
 {
     public const int Pelvis = 0, Spine = 1, Neck = 2, Head = 3, ThighL = 4, ThighR = 5, ShinL = 6, ShinR = 7, FootL = 8, FootR = 9,
         UpperL = 10, UpperR = 11, ForeL = 12, ForeR = 13, HandL = 14, HandR = 15,
-        HalfL = 16, HalfR = 17, LowerL = 18, LowerR = 19, BoneCount = 20;   // half way over the shoulder, the upper arm by the elbow
+        HalfL = 16, HalfR = 17, LowerL = 18, LowerR = 19,   // half way over the shoulder, the upper arm by the elbow
+        Tail = 20, BoneCount = 21;                          // a ponytail or a braid (2026-12-30)
 
-    // The levels of detail: a runner close by (about 8 000 triangles), one of the town's people close by, somewhat
-    // further off (2 000) and far away (600)
-    public const int Close = 0, Town = 1, Mid = 2, Far = 3, Levels = 4;
+    // The levels of detail: a runner close by (about 11 000 triangles), one of the town's people close by, somewhat
+    // further off (2 800), far away (1 200), and one of a crowd some 40 pixels tall (600)
+    public const int Close = 0, Town = 1, Mid = 2, Far = 3, Crowd = 4, Levels = 5;
 
     // Who the person is and what they wear
     public class Look
@@ -55,7 +56,7 @@ public static class TvHuman
         public int sleeves = 2;       // 1 short, 2 long
         public int legs;              // 0 long trousers or tights, 1 shorts, 2 a skirt
         public TvColor skirt = TvColor.Hex("#5a3a5a");
-        public string hairPiece = "short";   // short, swept, messy, side, long, pony, bun, bob, bangs, braid
+        public string hairPiece = "short";   // short, swept, messy, side, crop, fade, curly, long, pony, high, bun, bob, bangs, braid, braids, french
         public string topPiece = "shirt";    // shirt (a sports top), tee, buttoned, jacket
         public int design;            // the sports top's pattern: 0 plain, 1 chevron, 2 a sweep, 3 side panels, 4 bands
         public int number = -1;       // the number on the bib (0-999), or -1 for no bib
@@ -79,6 +80,7 @@ public static class TvHuman
         public V3 headFwd = V3.Fwd, headUp = V3.Up;
         public V3[] hipJ = new V3[2], knee = new V3[2], ankle = new V3[2], toe = new V3[2];
         public V3[] shoulder = new V3[2], elbow = new V3[2], wrist = new V3[2], hand = new V3[2];
+        public V3 tail = -V3.Up, tailAt;          // the way a ponytail hangs, and where it begins, from the top of the neck (right, up, ahead)
         public float rollL, rollR;                // the hand turned about the forearm (radians; + turns the palm down or forwards)
 
         public Rig Copy()
@@ -110,6 +112,7 @@ public static class TvHuman
             this.look = look;
             figure = TvPeopleData.Figures[look.child ? "child" : look.female ? "woman" : "man"];
             rest = RestRig(look, figure);
+            if (figure.levels[0].TryGetValue("hair_" + look.hairPiece, out TvPeopleData.Piece hair) && hair.tail.y > 0f) rest.tailAt = hair.tail * look.height - rest.neckTop;
             restFrames = Frames(rest);
             kb = rest.neckTop.y / 1.565f;                 // everything below the top of the neck, against a man of 1.78
             thigh = (rest.knee[0] - rest.hipJ[0]).Length;
@@ -150,7 +153,7 @@ public static class TvHuman
     {
         if (level == Close) return 0;
         if (level == Town) return piece == "head" || piece == "eyes" ? 0 : 1;
-        return level == Mid ? 1 : 2;
+        return level == Mid ? 1 : level == Far ? 2 : 3;
     }
 
     // The pieces a person of a look is dressed in
@@ -207,15 +210,23 @@ public static class TvHuman
     }
 
     // The bones of a pose
-    public static Frame[] Frames(Rig r)
+    public static Frame[] Frames(Rig r) => Frames(r, new Frame[BoneCount]);
+
+    // (into: where to, so a runner posed every frame leaves nothing for the garbage collector)
+    public static Frame[] Frames(Rig r, Frame[] f)
     {
-        var f = new Frame[BoneCount];
         f[Pelvis] = Make(r.hip, r.waist - r.hip, r.right);
         f[Spine] = Make(r.waist, r.chest - r.waist, r.chestRight);
         f[Neck] = Make(r.chest, r.neckTop - r.chest, r.chestRight);
         {
             V3 y = r.headUp.Normalized, z = V3.ProjectOnPlane(r.headFwd, y).Normalized;
-            f[Head] = new Frame { o = r.neckTop, y = y, z = z, x = V3.Cross(y, z) };
+            V3 x = V3.Cross(y, z);
+            f[Head] = new Frame { o = r.neckTop, y = y, z = z, x = x };
+            // The tail hangs outside the back, however the body leans
+            V3 down = (r.waist - r.neckTop).Normalized, behind = V3.Cross(down, r.chestRight).Normalized, way = r.tail;
+            float inside = 0.06f - V3.Dot(way, behind);
+            if (inside > 0f) way = way + behind * inside + down * (0.3f * Math.Min(1f, inside));
+            f[Tail] = Make(r.neckTop + x * r.tailAt.x + y * r.tailAt.y + z * r.tailAt.z, way, x);
         }
         for (int i = 0; i < 2; i++)
         {
@@ -387,14 +398,25 @@ public static class TvHuman
         l.shoe = Shoes[r.Next(Shoes.Length)];
         l.sole = Soles[r.Next(Soles.Length)];
         double h = r.NextDouble();
-        l.hairPiece = l.female ? (h < 0.5 ? "pony" : h < 0.68 ? "bun" : h < 0.84 ? "braid" : h < 0.92 ? "bob" : "bangs")
-                               : (h < 0.35 ? "short" : h < 0.6 ? "messy" : h < 0.8 ? "side" : "swept");
+        // (2026-12-30: twice as many hairstyles, those that orienteers run in: tied up, braided or cut short)
+        l.hairPiece = l.female ? Pick(h, WomensHair) : Pick(h, MensHair);
         double shave = r.NextDouble();
         l.beard = l.female ? 0f : shave < 0.2 ? 0.75f + (float)shave : shave < 0.5 ? 0.15f + (float)shave * 0.5f : 0f;
         l.design = 1 + r.Next(4);
         Own(l, r);
         l.number = 1 + r.Next(998);
         return l;
+    }
+
+    static readonly (string, double)[] WomensHair =
+        { ("pony", 0.24), ("high", 0.18), ("french", 0.14), ("braids", 0.12), ("braid", 0.08), ("bun", 0.1), ("curly", 0.05), ("bob", 0.05), ("swept", 0.04) };
+    static readonly (string, double)[] MensHair =
+        { ("short", 0.2), ("crop", 0.18), ("fade", 0.18), ("messy", 0.14), ("side", 0.1), ("swept", 0.1), ("curly", 0.07), ("bun", 0.03) };
+
+    static string Pick(double r, (string name, double share)[] from)
+    {
+        foreach (var f in from) if ((r -= f.share) < 0.0) return f.name;
+        return from[0].name;
     }
 
     static readonly TvColor[] EyeColours =

@@ -36,6 +36,7 @@ public partial class RunSession
         public float finishedFor = -1f;   // seconds since this runner came in (mass start)
         public Vector2 leave;             // the way it walks off after the finish
         // What the figure shows of falls, the ice and snowballs (eased here, from the runner's flags)
+        public float hop;                // into and out of a jump, eased (it came and went in one frame)
         public float fall, sink, climb = -1f, pack, aim, throwT = -1f, struggle;
     }
 
@@ -145,6 +146,8 @@ public partial class RunSession
         }
 
         player.others.Clear();
+        Crowd();
+        int made = 0;
         foreach (Remote r in remotes.Values)
         {
             if (r.player == null || r.player.Object == null || !r.player.Object.IsValid) continue;
@@ -155,7 +158,8 @@ public partial class RunSession
                 continue;
             }
             // Told (or changed in Esc) after the figure was made: a new body
-            if (r.figure != null && r.woman != IsWoman(r.player)) MakeFigure(r);
+            // (a few a frame: a hundred at once stopped the picture)
+            if (Mass && world != null && (r.figure == null || r.woman != IsWoman(r.player)) && made++ < 4) MakeFigure(r);
             Vector2 at = r.player.run3dAt;
             if (!r.placed) { r.shown = at; r.yaw = r.player.run3dYaw; r.placed = true; }
             Vector2 before = r.shown;
@@ -172,19 +176,52 @@ public partial class RunSession
             Vector3 at3 = world.ToScene(r.shown.x, r.shown.y, ground);
             float rad = r.yaw * Mathf.Deg2Rad;
             r.figure.forward = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
-            float ahead = world.GroundY(r.shown.x + Mathf.Sin(rad) * 2f, r.shown.y + Mathf.Cos(rad) * 2f);
             int flags = r.player.run3dFlags;
             r.figure.readMode = (flags & FlagMapUp) != 0 ? 1 : 0;
             r.figure.mapHand = (flags & FlagRightHand) != 0 ? 1 : -1;
             r.figure.tired = 0f;
             SpecialPose(r, flags, dt);
             ShowLamp(r, flags, dt);
-            r.figure.Pose(at3.x, at3.y, at3.z, moved, at3 + Vector3.up * 1000f, 0f, dt, (ahead - ground) / 2f, (flags & FlagAir) != 0 ? 0.6f : 0f);
+            r.hop = Mathf.MoveTowards(r.hop, (flags & FlagAir) != 0 ? 0.6f : 0f, dt * 5f);
+            // Far off or out of the picture: posed only now and then, but always where it is
+            r.figure.waited += dt;
+            r.figure.slid += moved;
+            if (r.figure.waited < TvCrowd.Every(r.figure.member) && !r.figure.Busy) r.figure.Slide(at3);
+            else
+            {
+                float ahead = world.GroundY(r.shown.x + Mathf.Sin(rad) * 2f, r.shown.y + Mathf.Cos(rad) * 2f);
+                r.figure.Pose(at3.x, at3.y, at3.z, r.figure.slid, at3 + Vector3.up * 1000f, 0f, r.figure.waited, (ahead - ground) / 2f, r.hop);
+            }
             // Far away runners are not drawn (the forest hides them anyway)
             float far = Vector2.Distance(r.shown, new Vector2((float)player.e, (float)player.n));
             // The runner watched is not drawn: the camera is in its head
             r.figure.SetVisible(far < world.ViewDistance && r.player != watching);
         }
+    }
+
+    readonly List<TvCrowd.Member> crowd = new List<TvCrowd.Member>();
+
+    // Mass start: how finely each of the others is drawn now, seen from the camera (TvCrowd)
+    void Crowd()
+    {
+        if (!Mass || world == null) return;
+        Camera eye = world.viewCamera != null ? world.viewCamera : player.cam;
+        if (eye == null) return;
+        Vector3 from = eye.transform.position, look = eye.transform.forward;
+        // The widest angle in the picture, corner to corner, and a runner's width more
+        float half = Mathf.Tan(eye.fieldOfView * 0.5f * Mathf.Deg2Rad), wide = Mathf.Cos(Mathf.Min(1.5f, Mathf.Atan(half * Mathf.Sqrt(1f + eye.aspect * eye.aspect)) + 0.12f));
+        crowd.Clear();
+        foreach (Remote r in remotes.Values)
+        {
+            if (r.figure == null || !r.placed || r.figure.Root == null || r.player == watching) continue;
+            Vector3 to = r.figure.Root.position + Vector3.up - from;
+            float far = to.magnitude;
+            r.figure.member.distance = far;
+            r.figure.member.seen = far < 2.5f || Vector3.Dot(to, look) > wide * far;
+            crowd.Add(r.figure.member);
+        }
+        TvCrowd.Choose(crowd, (int)RunSettings.Level, Mathf.Sqrt(Mathf.Max(0.05f, QualitySettings.lodBias)));
+        foreach (Remote r in remotes.Values) if (r.figure != null && r.placed) r.figure.Show(r.figure.member.level);
     }
 
     // Night-O: another runner's lamp as it is now, their torch where they look
@@ -310,7 +347,7 @@ public partial class RunSession
         r.figure.readMode = 0;
         r.figure.tired = Mathf.MoveTowards(r.figure.tired, t > 0.8f && !walking ? 1f : 0f, dt * 2.5f);
         r.figure.walk = Mathf.MoveTowards(r.figure.walk, walking ? 1f : 0f, dt * 2f);
-        r.figure.Pose(at3.x, at3.y, at3.z, Vector2.Distance(before, r.shown), unit, t < 0.8f ? 1f : 0f, dt);
+        r.figure.Pose(at3.x, at3.y, at3.z, Vector2.Distance(before, r.shown), unit, Mathf.SmoothStep(0f, 1f, t / 0.3f) * Mathf.SmoothStep(1f, 0f, (t - 0.65f) / 0.35f), dt);
         float far = Vector2.Distance(r.shown, new Vector2((float)player.e, (float)player.n));
         r.figure.SetVisible(far < world.ViewDistance);
     }
@@ -321,7 +358,6 @@ public partial class RunSession
         string name = p.nickName.ToString();
         if (string.IsNullOrWhiteSpace(name)) name = "Player " + p.Object.StateAuthority.PlayerId;
         var r = new Remote { player = p, track = new RelayTrack { label = name, isLocal = false, color = color, runnerClock = true } };
-        if (Mass && world != null) MakeFigure(r);
         return r;
     }
 
@@ -332,7 +368,7 @@ public partial class RunSession
     {
         r.figure?.Destroy();
         r.woman = IsWoman(r.player);
-        r.figure = new TvStickFigure(world.transform, r.track.label, r.track.color, r.player.Object.StateAuthority.PlayerId * 7919 + 13, r.woman);
+        r.figure = new TvStickFigure(world.transform, r.track.label, r.track.color, r.player.Object.StateAuthority.PlayerId * 7919 + 13, r.woman, true);
         // Night-O: the lamp the player has chosen (its light and glow: RunWorld.NightBeforeDraw)
         if (ExtraModes.Night) r.figure.SetLamp(LampOf(r.player.run3dFlags));
     }
