@@ -109,7 +109,7 @@ public class SessionListUIHandler : MonoBehaviour
     public void OnNoSessionsFound()
     {
         ClearList();
-        statusText.text = "No game lobbys found";
+        statusText.text = "No game lobbies found";
         statusText.gameObject.SetActive(true);
         dontCreateGame = false;
     }

@@ -548,7 +548,7 @@ public class RouteCompareView : MonoBehaviour
         FastScroll.Add(scroll)?.OnLightCard();
         TextMeshProUGUI note = CourseUI.Text("Note", card.transform, (shared
             ? "Times are what the same standard runner would need on each drawn route, so only the route choice counts."
-            : "The runners have different speed and technique, so compare the lines more than the times.")
+            : "The runners have different physics, speed and technique, so compare the lines more than the times.")
             + " Point at a route to see whose it is, click a name to keep it. Hold " + RouteChoiceGame.KeyName(RouteChoiceGame.HideKey(0)) + " to hide the routes.", 17, CourseUI.InkMuted);
         CourseUI.Place(note.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28, 160), new Vector2(504, 76));
 
