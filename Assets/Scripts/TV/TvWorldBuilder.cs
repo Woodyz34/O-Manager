@@ -2539,7 +2539,7 @@ public partial class TvWorldBuilder
         var made = new StoneSet();
         var random = new TvRandom(9001 + set * 131);
         // Rocks: granite broken by flat planes, moss on top where the ground is mossy, pale lichen spots
-        TvColor granite = TvColor.Hex("#9e9e99"), granite2 = TvColor.Hex("#94948f"), mossG = TvColor.Hex("#667a3a");
+        TvColor granite = TvColor.Hex("#8a8a85"), granite2 = TvColor.Hex("#7f7f7a"), mossG = TvColor.Hex("#667a3a");
         TvShape RockShape(float sx, float sy, float sz, float oy, int detail, int cuts, TvColor c)
         {
             var b = new TvShapeBuilder(random);
