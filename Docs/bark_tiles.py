@@ -87,7 +87,7 @@ def pine_low(seed):
     rough = noise(seed + 5, 22, 34, 5, 0.65) - 0.5
     e, k = cells(seed + 6, 8, 5, X + wx, Y + wy, 1.25)
     open_ = noise(seed + 7, 5, 4, 4)                           # where the furrow gapes and where the plates have grown together
-    plate = smooth(-0.02, 0.10 + 0.34 * open_, e + rough * 0.16)
+    plate = smooth(-0.02, 0.09 + 0.20 * open_, e + rough * 0.16)
     # three layers of thin scales, each with its own cracks and its own shade
     lay, tone = np.zeros((S, S), np.float32), np.zeros((S, S), np.float32)
     for i, (nx, ny) in enumerate(((14, 13), (20, 22), (30, 34))):
@@ -97,10 +97,10 @@ def pine_low(seed):
         tone += up * (0.4, 0.35, 0.25)[i]
     h = plate * (0.62 + 0.5 * lay) + 0.10 * lay + rough * 0.05
     t = np.clip(tone * 0.75 + (noise(seed + 30, 4, 4, 5) - 0.5) * 0.7 + 0.12, 0, 1)
-    base = mix(col('#6f5a4b'), col('#a4917f'), t)
-    base = mix(base, col('#9a6a4c'), smooth(0.5, 0.75, tone * 0.5 + noise(seed + 31, 6, 5, 5) * 0.5) * 0.55)
+    base = mix(col('#5f554c'), col('#a39a8e'), t)          # (grey-brown as in Anders' photos, not red; 2026-12-30)
+    base = mix(base, col('#94735e'), smooth(0.5, 0.75, tone * 0.5 + noise(seed + 31, 6, 5, 5) * 0.5) * 0.35)
     base = mix(base, col('#a3a197'), smooth(0.55, 0.8, noise(seed + 32, 3, 4, 6, 0.6)) * plate * 0.45)
-    furrow = mix(col('#54402f'), col('#8a6248'), noise(seed + 33, 10, 12, 5))
+    furrow = mix(col('#4c4035'), col('#776454'), noise(seed + 33, 10, 12, 5))
     rgb = mix(furrow, base, smooth(0.15, 0.85, plate))
     rgb = rgb * (0.84 + 0.32 * noise(seed + 34, 60, 80, 3, 0.8))[..., None]
     return light(rgb, blur(h, 0.7), 6.0, 0.8, 2.0) * 1.12
@@ -143,10 +143,10 @@ def spruce(seed=400):
         ids = np.where(lay, k + i * 1000, ids)
         top = np.where(lay, e, top)
     tone = rnd(ids, seed + 11)
-    rgb = mix(col('#4a4640'), col('#74726a'), np.clip(tone * 0.55 + noise(seed + 12, 5, 4, 5) * 0.5, 0, 1))
-    rgb = mix(rgb, col('#8d6450'), smooth(0.4, 1.0, noise(seed + 13, 7, 5, 4) * 0.7 + rnd(ids, seed + 13) * 0.3) * 0.16)
+    rgb = mix(col('#65594f'), col('#978a7d'), np.clip(tone * 0.55 + noise(seed + 12, 5, 4, 5) * 0.5, 0, 1))
+    rgb = mix(rgb, col('#8f6450'), smooth(0.4, 1.0, noise(seed + 13, 7, 5, 4) * 0.7 + rnd(ids, seed + 13) * 0.3) * 0.35)
     rgb = mix(col('#3d302a'), rgb, smooth(0.05, 0.4, h))
-    rgb = mix(rgb, col('#a9ab9e'), smooth(0.6, 0.72, noise(seed + 14, 11, 12, 5, 0.6)) * 0.12)      # crust lichen
+    rgb = mix(rgb, col('#a9ab9e'), smooth(0.6, 0.72, noise(seed + 14, 11, 12, 5, 0.6)) * 0.3)      # crust lichen
     rgb = rgb * (0.86 + 0.28 * noise(seed + 15, 50, 50, 3, 0.8))[..., None]
     return light(rgb, blur(h + 0.12 * r, 0.8), 3.5, 0.75)
 

@@ -36,6 +36,8 @@ public class CourseData
     public string background;        // which picture of the map to show; empty = the map's own clean picture
     public bool builtIn;
     public long createdAt;           // unix seconds
+    [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+    public long editedAt;            // unix seconds, when it was last saved; 0 for courses from before 2026-12-30
     public string terrain;           // "forest" or "sprint", chosen when the course is saved; empty = the map's type
     public CoursePoint start;
     public List<CoursePoint> controls = new List<CoursePoint>();
@@ -880,6 +882,7 @@ public class CourseData
         legSexes = IsRelay() ? CleanSexes(legSexes, legs) : null;
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (createdAt < 0) createdAt = 0;
+        if (editedAt < 0 || editedAt > now + 86400) editedAt = 0;
         if (createdAt > now + 86400) createdAt = now;   // a date in the future would keep the course on top of the list for ever
 
         if (controls == null) controls = new List<CoursePoint>();

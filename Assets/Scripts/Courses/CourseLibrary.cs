@@ -114,6 +114,46 @@ public static class CourseLibrary
 
     static string Folder => Path.Combine(Application.persistentDataPath, "Courses");
 
+    // The ids of deleted courses, one on each line: a course that is still in the cloud, or on another computer with the
+    // same account, must not come back (CloudCourses.PublishMineAsync)
+    static string DeletedFile => Path.Combine(Folder, "deleted.txt");
+
+    public static HashSet<string> Deleted()
+    {
+        HashSet<string> ids = new HashSet<string>();
+        if (!File.Exists(DeletedFile)) return ids;
+        foreach (string line in File.ReadAllLines(DeletedFile)) if (line.Trim().Length > 0) ids.Add(line.Trim());
+        return ids;
+    }
+
+    public static void SetDeleted(HashSet<string> ids)
+    {
+        Directory.CreateDirectory(Folder);
+        File.WriteAllLines(DeletedFile, ids);
+    }
+
+    // Another player uses this computer now (CloudProgress): the courses of the one before are put aside until they are
+    // back. Not in the Editor, which has the same folder as the built game but is another player.
+    public static void SwitchOwner(string before, string now)
+    {
+        if (Application.isEditor) return;
+        try
+        {
+            string aside = Folder + " " + before, theirs = Folder + " " + now;
+            if (Directory.Exists(Folder))
+            {
+                // (an old one is in the way only if the game was closed in the middle of this)
+                if (Directory.Exists(aside)) Directory.Move(aside, aside + " " + DateTime.UtcNow.Ticks);
+                Directory.Move(Folder, aside);
+            }
+            if (Directory.Exists(theirs)) Directory.Move(theirs, Folder);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("CourseLibrary: could not put the courses aside: " + e.Message);
+        }
+    }
+
     public static List<CourseData> Mine()
     {
         List<CourseData> courses = new List<CourseData>();
@@ -155,6 +195,8 @@ public static class CourseLibrary
         {
             File.Delete(file);
         }
+        HashSet<string> deleted = Deleted();
+        if (deleted.Add(id)) SetDeleted(deleted);
     }
 
     // ---- Published by other players ----

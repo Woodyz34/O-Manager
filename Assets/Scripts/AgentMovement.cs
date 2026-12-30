@@ -16,7 +16,26 @@ public class AgentMovement : NetworkBehaviour
     public string runnerName;
     private Camera cam;
     public Camera cameraPrefab;
-    [Networked] public Vector3 NetPosition { get; set; }
+    // Where the runner is on the map, in whole centimetres (a world unit is 100 m): a small whole number changes less
+    // than a float from one place to the next, so it takes less to send (2026-12-30)
+    [Networked] int netX { get; set; }
+    [Networked] int netY { get; set; }
+    [Networked] int netZ { get; set; }
+    const float NetSteps = 10000f;
+    public Vector3 NetPosition
+    {
+        get => new Vector3(netX / NetSteps, netY / NetSteps, netZ / NetSteps);
+        set
+        {
+            int x = Mathf.RoundToInt(value.x * NetSteps), y = Mathf.RoundToInt(value.y * NetSteps), z = Mathf.RoundToInt(value.z * NetSteps);
+            if (netX != x) netX = x;
+            if (netY != y) netY = y;
+            if (netZ != z) netZ = z;
+        }
+    }
+    readonly NetGlide glide = new NetGlide();
+    // How far behind its clock another player's runner is shown, in real seconds (for the replay)
+    public float ShownBehind => glide.Behind;
 
     // Another player's runner further than this from where it should be is moved there at once
     const float RemoteSnapDistance = 1f;
@@ -432,12 +451,13 @@ public class AgentMovement : NetworkBehaviour
             if ((NetPosition - transform.position).sqrMagnitude > RemoteSnapDistance * RemoteSnapDistance)
             {
                 transform.position = NetPosition;
+                glide.Reset();
                 return;
             }
             // Real time, not game time (2026-11-30): at TV pace the game runs at a twentieth of its speed, and with
             // Time.deltaTime the other players' runners fell far behind where they really were, then jumped or raced
             // to catch up on TV ("the others run crazy fast at the TV controls")
-            transform.position = Vector3.Lerp(transform.position, NetPosition, Mathf.Clamp01(15f * Time.unscaledDeltaTime));
+            transform.position = glide.Step(transform.position, NetPosition, Time.unscaledTime, Time.unscaledDeltaTime, 15f);
             return;
         }
 
@@ -694,7 +714,6 @@ public class AgentMovement : NetworkBehaviour
                                     
                                     NetworkPlayer np = GetComponent<NetworkPlayer>();
                                     np.RPC_SetHasReachedControl();
-                                    np.RPC_UpdateLeaderboardStep1();
                                     WaitingForAllPlayersToReachKontroll = true;
                                     if (ActiveScene.Name == "Lobby")
                                         return;
@@ -837,13 +856,53 @@ public class AgentMovement : NetworkBehaviour
         {
             // I Shared Mode kan klienten skriva direkt till [Networked] properties på objekt de äger!
             // Vi behöver ingen RPC.
-            NetPosition = transform.position;
+            SendPosition();
             
             if (clock == null)
             {
                 clock = GetComponent<Clock>();
             }
         }
+    }
+
+    float sentAt, nextPaceLook, sendEvery;
+    Vector3 lastTickAt;
+
+    // Tells the others where the runner is: as often as somebody needs it (NetPace). A runner that has stopped, or was
+    // moved somewhere else at once, is told right away.
+    void SendPosition()
+    {
+        Vector3 here = transform.position;
+        bool stopped = here == lastTickAt, jumped = (here - lastTickAt).sqrMagnitude > RemoteSnapDistance * RemoteSnapDistance;
+        lastTickAt = here;
+        float now = Time.unscaledTime;
+        if (!stopped && !jumped)
+        {
+            if (now >= nextPaceLook)
+            {
+                nextPaceLook = now + 0.25f;
+                sendEvery = PaceNow(here);
+            }
+            // (half a tick early rather than a whole one late)
+            if (now - sentAt < sendEvery - 0.015f) return;
+        }
+        sentAt = now;
+        NetPosition = here;
+    }
+
+    float PaceNow(Vector3 here)
+    {
+        // Near a TV control the runner is seen in 3D, and the host tells from its place when to go over to it
+        if (TvDirector.Active != null && TvDirector.Active.NearSpot(here, 250f)) return NetPace.EveryTime;
+        float near = float.MaxValue;
+        int me = Object.StateAuthority.PlayerId + 1;
+        foreach (IPackRunner other in PackRegistry.All)
+        {
+            if (!(other is NetworkPlayer p) || !p.IsValidRunner || p.IsLocalRunner || !p.relayRunning) continue;
+            if (p.hangsOn == me) return NetPace.EveryTime;   // follows this runner a few metres behind
+            near = Mathf.Min(near, Vector2.Distance(here, p.RunnerPosition) * PackRunning.MetersPerUnit);
+        }
+        return NetPace.For2D(near);
     }
 
     public void SetInitialPosition(Vector3 pos)

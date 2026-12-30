@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using UnityEngine;
 
 // A runner in the 3D views (TV controls, run-yourself mass starts): a real-looking orienteer in the team's colours.
@@ -13,11 +14,12 @@ public class TvStickFigure
 {
     static Mesh mapMesh, ballMesh;
     static Material paintedMaterial, peopleMaterial;
-    static readonly int[] Levels = { TvHuman.Close, TvHuman.Mid, TvHuman.Far };
+    static readonly int[] Levels = { TvHuman.Close, TvHuman.Mid, TvHuman.Far, TvHuman.Crowd };
     static readonly float[] Reach = { 9f, 28f };    // metres to the next level
 
     readonly GameObject root;
-    readonly Transform map, ball;
+    readonly Transform map;
+    Transform ball;
     readonly Transform[] bones = new Transform[TvHuman.BoneCount];
     readonly SkinnedMeshRenderer[] skins = new SkinnedMeshRenderer[Levels.Length];
     readonly float[] gripped = new float[8];           // how closed each hand (left, right) is round each thing (TvHandGrip.Kind)
@@ -49,8 +51,23 @@ public class TvStickFigure
     // A fall, the ice, snowballs (TvRunnerGait.fall/sink/struggle/pack/aim/throwT), set before Pose
     public float fall, sink, struggle, pack, aim, throwT = -1f;
 
-    public TvStickFigure(Transform parent, string name, Color color, int seed, bool? female = null)
+    // One of a mass start (RunSession): the session says which level is drawn (Show), and each body is made when it is first
+    // wanted, on a background thread. Otherwise Unity picks among three by the size on the screen (LODGroup)
+    readonly bool crowd;
+    readonly Matrix4x4[] bind = new Matrix4x4[TvHuman.BoneCount];
+    readonly TvHandGrip.Kind[] grips;
+    readonly Task<TvPeopleMaterial.SkinnedParts>[] making = new Task<TvPeopleMaterial.SkinnedParts>[Levels.Length];
+    static int uploadFrame = -1, uploads;
+    const int UploadsPerFrame = 2;
+    int drawn = -1;
+    readonly TvHuman.Frame[] frames = new TvHuman.Frame[TvHuman.BoneCount];
+    public readonly TvCrowd.Member member = new TvCrowd.Member();
+    // Since the last pose: time and metres run (Slide)
+    public float waited, slid;
+
+    public TvStickFigure(Transform parent, string name, Color color, int seed, bool? female = null, bool crowd = false)
     {
+        this.crowd = crowd;
         MakeShared();
         root = new GameObject("Runner " + name);
         root.transform.SetParent(parent, false);
@@ -62,7 +79,6 @@ public class TvStickFigure
 
         // The skin on 16 bones, in three levels of detail (2026-12-23): close by about 9 000 triangles, further off 2 500,
         // far away 1 700. Only the level that is drawn is worked out (LODGroup)
-        var bind = new Matrix4x4[TvHuman.BoneCount];
         for (int b = 0; b < TvHuman.BoneCount; b++)
         {
             TvHuman.Frame f = body.restFrames[b];
@@ -71,13 +87,14 @@ public class TvStickFigure
             bones[b] = go.transform;
             bind[b] = Matrix4x4.TRS(V(f.o), Turn(f), Vector3.one).inverse;
         }
-        var lods = new LOD[Levels.Length];
-        var grips = ExtraModes.Night ? new[] { TvHandGrip.Kind.Map, TvHandGrip.Kind.Torch, TvHandGrip.Kind.Lantern, TvHandGrip.Kind.Match } : new[] { TvHandGrip.Kind.Map };
+        int levels = crowd ? Levels.Length : Levels.Length - 1;
+        var lods = new LOD[levels];
+        grips = ExtraModes.Night ? new[] { TvHandGrip.Kind.Map, TvHandGrip.Kind.Torch, TvHandGrip.Kind.Lantern, TvHandGrip.Kind.Match } : new[] { TvHandGrip.Kind.Map };
         // (the lower graphics levels have a smaller lodBias; half of that counts here too)
         float bias = Mathf.Sqrt(Mathf.Max(0.05f, QualitySettings.lodBias));
-        for (int k = 0; k < Levels.Length; k++)
+        for (int k = 0; k < levels; k++)
         {
-            bodyMeshes[k] = TvPeopleMaterial.Skinned(body, Levels[k], bind, grips);
+            if (!crowd) bodyMeshes[k] = TvPeopleMaterial.Skinned(body, Levels[k], bind, grips);
             var skinGo = new GameObject("Body " + k);
             skinGo.transform.SetParent(root.transform, false);
             var skin = skinGo.AddComponent<SkinnedMeshRenderer>();
@@ -87,30 +104,89 @@ public class TvStickFigure
             skin.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.4f, 2.4f));
             skin.quality = SkinQuality.Bone2;
             skin.sharedMaterial = peopleMaterial;
-            skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            // (some forty pixels tall and further off than the shadows reach: none)
+            skin.shadowCastingMode = Levels[k] == TvHuman.Crowd ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+            skin.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            skin.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            skin.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
             // how much of the picture's height 1.8 m takes at that distance (60 degrees up and down)
             skins[k] = skin;
-            lods[k] = new LOD(k == Levels.Length - 1 ? 0f : 1.56f / Reach[k] * bias, new Renderer[] { skin });
+            if (crowd) skinGo.SetActive(false);
+            else lods[k] = new LOD(k == levels - 1 ? 0f : 1.56f / Reach[k] * bias, new Renderer[] { skin });
         }
-        var group = root.AddComponent<LODGroup>();
-        group.fadeMode = LODFadeMode.None;
-        group.SetLODs(lods);
-        group.localReferencePoint = new Vector3(0f, 0.9f, 0f);
-        group.size = 1.8f;
+        if (!crowd)
+        {
+            var group = root.AddComponent<LODGroup>();
+            group.fadeMode = LODFadeMode.None;
+            group.SetLODs(lods);
+            group.localReferencePoint = new Vector3(0f, 0.9f, 0f);
+            group.size = 1.8f;
+        }
         Pose(bones, body.restFrames);
 
         map = Part("Map", mapMesh);
-        ball = Part("Snowball", ballMesh);
-        ball.localScale = Vector3.one * 0.065f;
-        ball.gameObject.SetActive(false);
+    }
+
+    // Draws one of the four levels from now on (0 close .. 3 crowd). Until its body is made the nearest one there is
+    public void Show(int level)
+    {
+        if (!crowd || level < 0) return;
+        if (level == drawn) return;
+        if (bodyMeshes[level] == null) Make(level);
+        int best = -1;
+        for (int k = 0; k < Levels.Length; k++)
+            if (bodyMeshes[k] != null && (best < 0 || Mathf.Abs(k - level) < Mathf.Abs(best - level))) best = k;
+        if (best < 0 || best == drawn) return;
+        if (drawn >= 0) skins[drawn].gameObject.SetActive(false);
+        drawn = best;
+        for (int i = 0; i < gripped.Length; i++) SetGrip(skins[best], i);
+        skins[best].gameObject.SetActive(true);
+        // (the map is three pixels then)
+        bool sheet = best < Levels.Length - 1 && !gait.mapAway;
+        if (map.gameObject.activeSelf != sheet) map.gameObject.SetActive(sheet);
+    }
+
+    void Make(int level)
+    {
+        if (making[level] == null)
+        {
+            TvHandGrip.Kind[] holds = Levels[level] >= TvHuman.Far ? null : grips;
+            making[level] = Task.Run(() => new TvPeopleMaterial.SkinnedParts(body, Levels[level], holds));
+            return;
+        }
+        if (!making[level].IsCompleted) return;
+        if (uploadFrame != Time.frameCount) { uploadFrame = Time.frameCount; uploads = 0; }
+        if (uploads >= UploadsPerFrame) return;
+        uploads++;
+        if (making[level].IsFaulted) Debug.LogException(making[level].Exception);
+        // (should it ever fail, it is made here and now)
+        TvPeopleMaterial.SkinnedParts parts = making[level].IsFaulted ? new TvPeopleMaterial.SkinnedParts(body, Levels[level], null) : making[level].Result;
+        making[level] = null;
+        bodyMeshes[level] = parts.ToMesh(bind);
+        skins[level].sharedMesh = bodyMeshes[level];
+    }
+
+    // At work with a lamp or a match, which lie in the scene: posed every frame
+    public bool Busy => lampDown || atWork != TvLampWork.Kind.None || workMatch != null;
+
+    // Moves the runner on without a new pose (one far off or out of the picture: TvCrowd.Every)
+    public void Slide(Vector3 at)
+    {
+        position = at;
+        root.transform.localPosition = at;
     }
 
     void Grip(int shape, float much)
     {
         if (Mathf.Abs(gripped[shape] - much) < 0.002f && (much > 0f || gripped[shape] == 0f)) return;
         gripped[shape] = much;
-        foreach (SkinnedMeshRenderer s in skins)
-            if (shape < s.sharedMesh.blendShapeCount) s.SetBlendShapeWeight(shape, much * 100f);
+        if (crowd) { if (drawn >= 0) SetGrip(skins[drawn], shape); return; }
+        foreach (SkinnedMeshRenderer s in skins) if (s != null) SetGrip(s, shape);
+    }
+
+    void SetGrip(SkinnedMeshRenderer s, int shape)
+    {
+        if (shape < s.sharedMesh.blendShapeCount) s.SetBlendShapeWeight(shape, gripped[shape] * 100f);
     }
 
     static Vector3 V(V3 v) => new Vector3(v.x, v.y, v.z);
@@ -121,8 +197,7 @@ public class TvStickFigure
     {
         for (int b = 0; b < frames.Length; b++)
         {
-            bones[b].localPosition = V(frames[b].o) - from;
-            bones[b].localRotation = Turn(frames[b]);
+            bones[b].SetLocalPositionAndRotation(V(frames[b].o) - from, Turn(frames[b]));
         }
     }
 
@@ -133,7 +208,8 @@ public class TvStickFigure
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
         r.sharedMaterial = paintedMaterial;
-        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+        // (what is in the hands throws no shadow anybody sees, and each would be drawn once more)
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         return go.transform;
     }
 
@@ -146,7 +222,7 @@ public class TvStickFigure
     {
         Lit.Remove(this);
         Object.Destroy(root);
-        foreach (Mesh m in bodyMeshes) Object.Destroy(m);
+        foreach (Mesh m in bodyMeshes) if (m != null) Object.Destroy(m);
         if (lampMesh != null) Object.Destroy(lampMesh);
     }
 
@@ -411,17 +487,24 @@ public class TvStickFigure
         // which level of detail to draw. It used to stay at the corner of the map, so in a mass start nearly everybody
         // was drawn with the body made for far away, however close they ran (2026-12-28, Anders: ugly, no shorts)
         root.transform.localPosition = position;
-        Pose(bones, TvHuman.Frames(gait.rig), position);
+        waited = slid = 0f;
+        Pose(bones, TvHuman.Frames(gait.rig, frames), position);
         for (int i = 0; i < 2; i++)
         {
             Grip(i, gait.mapGrip[i]);
             if (!ExtraModes.Night) continue;
             for (int k = 1; k < 4; k++) Grip(k * 2 + i, k == (int)gait.gripKind[i] ? gait.lampGrip[i] : 0f);
         }
-        if (map.gameObject.activeSelf == gait.mapAway) map.gameObject.SetActive(!gait.mapAway);
+        bool sheet = !gait.mapAway && drawn < Levels.Length - 1;
+        if (map.gameObject.activeSelf != sheet) map.gameObject.SetActive(sheet);
         map.localPosition = V(gait.mapPos) - position;
         map.localRotation = Quaternion.LookRotation(V(gait.mapFwd), V(gait.mapUp));
-        if (ball.gameObject.activeSelf != gait.ballShown) ball.gameObject.SetActive(gait.ballShown);
+        if (gait.ballShown && ball == null)
+        {
+            ball = Part("Snowball", ballMesh);
+            ball.localScale = Vector3.one * 0.065f;
+        }
+        if (ball != null && ball.gameObject.activeSelf != gait.ballShown) ball.gameObject.SetActive(gait.ballShown);
         if (gait.ballShown) ball.localPosition = V(gait.ballPos) - position;
         if (item == null) return;
         if (lampDown)

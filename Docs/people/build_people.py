@@ -594,11 +594,105 @@ HAIR = {   # the game's hair: MakeHuman's hair, which bodies
     "side": ("hair_short04", ("man", "woman")),
     "long": ("hair_long01", ("woman", "child")),
     "pony": ("hair_ponytail01", ("woman", "child")),
-    "bun": ("hair_rehmanpolanski_hair_bun_brown", ("woman",)),
+    "bun": ("hair_rehmanpolanski_hair_bun_brown", ("man", "woman")),
     "bob": ("hair_toigo_curled_under_bob", ("woman", "child")),
     "bangs": ("hair_toigo_blunt_bob_with_bangs", ("woman", "child")),
     "braid": ("hair_braid01", ("woman", "child")),
+    # 2026-12-30: more of them, as orienteers wear it. The second name in HAIR_OF: whose picture and shape it is made from
+    "curly": ("hair_afro01", ("man", "woman")),
+    "braids": ("hair_elvs_double_mh_braid", ("woman",)),
+    "french": ("hair_elvs_french_braid_variation", ("woman",)),
+    "crop": ("hair_short04", ("man",)),
+    "fade": ("hair_short01", ("man",)),
+    "high": ("hair_ponytail01", ("woman",)),
 }
+HAIR_OF = {"crop": "side", "fade": "messy", "high": "pony"}        # made from another one's shape, with its picture
+# Hair that swings: where the tail begins (decimetres up on the body), and how far down it is loose
+TAIL = {"pony": (7.3, 6.7), "high": (7.3, 6.7), "braid": (6.0, 5.4), "braids": (6.0, 5.4), "french": (6.0, 5.4)}
+
+
+def tail_of(piece):
+    """Which of the corners of a hair piece are the tail (its strands hang from the back of the head)."""
+    n = piece.src.max() + 1
+    up = np.arange(n)
+
+    def top(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+    for a, b, c in piece.src[piece.tri].tolist():
+        up[top(b)] = top(a)
+        up[top(c)] = top(a)
+    bit = np.array([top(i) for i in range(n)])
+    P = piece.place(AVG)
+    out = np.zeros(len(P), bool)
+    for b in np.unique(bit[piece.src]):
+        i = np.nonzero(bit == b)[0]
+        # (high: the ponytail's strands reach up to the tie; the braids' hang wholly below the head)
+        out[i] = P[i, 1].min() < 5.75 and P[i, 2].max() < 0.1 and np.median(P[i, 1]) < 6.9
+    return out
+
+
+def lifted(piece):
+    """A ponytail tied higher up, standing out more from the head."""
+    tail = tail_of(piece)
+
+    def f(body, V, P, N):
+        top, low = P[tail, 1].max(), P[tail, 1].min()
+        o = np.array([0, top - 0.12, P[tail][P[tail, 1] > top - 0.3][:, 2].mean()])
+        q = P[tail] - o
+        k = 1 - smooth(0, top - low, -q[:, 1]) * 0.55              # (the end falls down again)
+        a = 0.62 * k
+        y, z = q[:, 1] * np.cos(a) - q[:, 2] * np.sin(a) * -1, q[:, 1] * np.sin(a) + q[:, 2] * np.cos(a)
+        P = P.copy()
+        P[tail] = np.column_stack([q[:, 0], y, z]) + o + (0, 0.24, 0.17)
+        return P
+    return f
+
+
+def clipped(sides, top):
+    """Cut short: hair within so far (decimetres) of the scalp, at the sides and on top."""
+    def f(body, V, P, N):
+        crown = V[:13380, 1].max()
+        near, far = hug(sides, 0.10, 0, 0.018)(body, V, P, N), hug(top, 0.35, 0, 0.018)(body, V, P, N)
+        k = smooth(crown - 0.50, crown - 0.16, P[:, 1])[:, None]
+        return near * (1 - k) + far * k
+    return f
+
+
+def shell(P, tri, src, centre, rounds):
+    """A simple closed shape round short hair, for far away: a ball's corners moved out to the hair (picked among its corners)."""
+    import bmesh
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=rounds, radius=1.0)
+    ways, faces = np.array([v.co[:] for v in bm.verts]), np.array([[v.index for v in q.verts] for q in bm.faces])
+    bm.free()
+    tree = BVHTree.FromPolygons(P.tolist(), tri.tolist())
+    used = np.unique(tri)
+    from scipy.spatial import cKDTree
+    near = cKDTree(P[used])
+    reach = np.linalg.norm(P[used] - centre, axis=1).max() * 1.2
+    hit, at = np.zeros(len(ways), bool), np.zeros((len(ways), 3))
+    for i, w in enumerate(ways):
+        h = tree.ray_cast(Vector(centre + w * reach), Vector(-w), reach)[0]
+        hit[i] = h is not None
+        at[i] = h if hit[i] else centre + w * np.linalg.norm(P[used] - centre, axis=1).mean()
+    pick = src[used[near.query(at)[1]]]                             # one corner for each place, whatever its picture
+    t = pick[faces[hit[faces].sum(1) >= 2]]
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    out = np.cross(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]])
+    turned = (out * (P[t].mean(1) - centre)).sum(1) < 0
+    whole = (np.cross(P[tri[:, 1]] - P[tri[:, 0]], P[tri[:, 2]] - P[tri[:, 0]]) * (P[tri].mean(1) - centre)).sum() < 0
+    t[turned != whole] = t[turned != whole][:, ::-1]
+    return t
+
+
+# Triangles of a piece in a crowd far off (the fourth level)
+CROWD = {"head": 44, "eyes": 8, "hands": 16, "arms": 20, "legs": 40, "thighs": 16, "socks": 28, "shirt": 90, "shirtshort": 72, "tights": 80, "shorts": 50,
+         "jeans": 70, "tee": 70, "buttoned": 70, "jacket": 90, "trainers": 36, "leather": 36, "ankles": 10, "skirt": 40, "bib0": 4, "bib1": 4, "bib2": 4}
 
 
 def pieces():
@@ -635,7 +729,18 @@ def pieces():
     out.append(skirt())
     out += [bib(k, next(p for p in out if p.name == "shirt")) for k in range(3)]
     for n, (p, bodies) in HAIR.items():
-        out.append(of_proxy("hair_" + n, "hair_" + n, "hair", p, (2100, 620, 170), bodies=bodies))
+        q = of_proxy("hair_" + n, "hair_" + HAIR_OF.get(n, n), "hair", p, {"crop": (900, 420, 120), "braid": (2100, 1300, 170), "braids": (2300, 1300, 170), "french": (2300, 1300, 170)}.get(n, (2100, 620, 170)), bodies=bodies)
+        if n == "crop":
+            q.prepare = clipped(0.012, 0.03)
+        elif n == "fade":
+            q.prepare = clipped(0.012, 0.16)
+        elif n == "high":
+            q.prepare = lifted(q)
+        if n in TAIL:
+            q.tail = tail_of(q)
+        out.append(q)
+    for q in out:
+        q.budget = tuple(q.budget) + (CROWD.get(q.name, 56),)
     return out
 
 
@@ -786,6 +891,8 @@ def thin(P, N, uv, tri, want):
         tried.append((area(out) / whole, out))
         if len(out) <= want * 1.15 and tried[-1][0] > enough:
             return out
+    if not tried:
+        return tri
     good = [t for t in tried if t[0] > enough]
     best = min(good, key=lambda t: len(t[1]))[1] if good else max(tried, key=lambda t: t[0])[1]
     return best
@@ -1189,6 +1296,10 @@ def hair_sheet(sheet, pname):
         l = l / np.maximum(g(l, 40), 0.05) ** 0.75
         l = l * (0.92 + 0.12 * np.cos(np.linspace(0, 9, l.shape[0]))[:, None])
         l /= max(np.median(l[al > 0.6]), 0.02)
+    if pname == "hair_elvs_double_mh_braid":                        # (its braids are painted much darker than the hair on the head)
+        m = (al > 0.35).astype(np.float32)
+        l = l / np.maximum(g(l * m, 30) / np.maximum(g(m, 30), 0.02), 0.08) ** 0.9
+        l /= max(np.median(l[al > 0.6]), 0.02)
     l = 1 + (l - 1) * 0.8
     # broad locks, each a shade of its own, dark in the gaps between them; the roots darker than the tips
     broad = unit(drawn_out(g(rng.normal(size=l.shape), 5.5).astype(np.float32), way, 34))
@@ -1433,6 +1544,12 @@ def write_pictures(out, sheets, at):
     return img, np.dstack([shine, img[..., 3:]])
 
 
+def hair_low(p):
+    """How far down the hair reaches that is not a tail."""
+    q = p.place(AVG)[p.src]
+    return q[~p.tail[p.src], 1].min() if hasattr(p, "tail") else q[:, 1].min()
+
+
 def near_hair(P, N, hair, tri, J):
     """0..1 at each corner of the head: under the hair or right beside it (so the hairline fades into the skin)."""
     from mathutils import Vector
@@ -1453,7 +1570,7 @@ def write_meshes(out, bodies, allp, sheets, at, col):
     b = bytearray()
     names = list(MORPHS)
     s = lambda t: struct.pack("<B", len(t)) + t.encode()
-    b += b"OMP1" + struct.pack("<BB", len(bodies), len(names))
+    b += b"OMP2" + struct.pack("<BB", len(bodies), len(names))
     for m in names:
         b += s(m)
     # where each picture lies in the atlas: x0 y0 x1 y1 (v up)
@@ -1468,7 +1585,7 @@ def write_meshes(out, bodies, allp, sheets, at, col):
         J = body.joints()
         b += s(bn) + J.astype("<f4").tobytes()
         mine = [p for p in allp if bn in p.bodies]
-        b += struct.pack("<H", len(mine) * 3)
+        b += struct.pack("<H", len(mine) * 4)
         roots = {}                                                  # how much hair's roots and shade colour the skin at each head corner
         for p in mine:
             sheet = {"head": "head_f" if bn == "woman" else "head_m", "shirt": "shirt0"}.get(p.sheet, p.sheet)
@@ -1487,7 +1604,9 @@ def write_meshes(out, bodies, allp, sheets, at, col):
             tri = p.tri[:, [0, 2, 1]]                               # mirrored: turned the other way
             N = corner_normals(P, tri, p.src)
             if p.kind == "hair":                                    # lit as the head it lies on, with some of each lock's own shape
-                N = norm(norm(N) * 0.45 + norm(P - (J[3] + (0, 0.05, 0))) * 0.75)
+                away = P - (J[3] + (0, 0.05, 0))
+                away[:, 1] = np.maximum(away[:, 1], 0.1 * np.hypot(away[:, 0], away[:, 2]) * np.sign(away[:, 1]))   # (what hangs below the head faces out, not
+                N = norm(norm(N) * 0.45 + norm(away) * 0.75)                                                       # down: tails and long hair were dark)
             uv = sheets[sheet].local(p.uv)
             if p.sheet == "hands" or p.sheet == "head":             # a few corners reach onto the body's skin: any plain skin
                 far = (uv < -0.02).any(1) | (uv > 1.02).any(1)
@@ -1508,24 +1627,37 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                 y = P[:, 1]
                 ny = J[3][1]
                 k = smooth(ny + 0.005, ny - 0.07, y) * 0.75
-                w = np.zeros_like(w)
+                w = np.zeros((len(w), 21))
                 w[:, 3], w[:, 2] = 1 - k, k * smooth(ny - 0.16, ny - 0.05, y)
                 w[:, 1] = k - w[:, 2]
+                if p.name[5:] in TAIL:                              # a tail or a braid swings on a bone of its own (TvHuman.Tail)
+                    y0, y1 = TAIL[p.name[5:]]
+                    t = smooth(y0, y1, p.place(AVG)[p.src, 1]) * p.tail[p.src]
+                    w *= (1 - t)[:, None]
+                    w[p.tail[p.src], 3] += w[p.tail[p.src], 1:3].sum(1)
+                    w[p.tail[p.src], 1:3] = 0
+                    w[:, 20] = t
             if p.name == "head":
                 skin_at, skin_n, skin_used = P, N, []
             if p.kind == "hair":
                 roots[p.name] = near_hair(skin_at, skin_n, P, tri, J)
-            for lod in range(3):
-                far = lod == 2 and (p.kind == "hair" or p.name in ("tee", "shorts", "jacket", "skirt"))
+            for lod in range(4):
+                far = lod >= 2 and (p.kind == "hair" or p.name in ("tee", "shorts", "jacket", "skirt"))
                 if far:                                             # far off: one closed shape in the hair's colour, no see-through picture
                     _, first, inv = np.unique(p.src, return_index=True, return_inverse=True)
                     weld = first[inv]
                     t = weld[tri]
                     t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
-                    t = thin(P, N, uv * 0, t, p.budget[2])
+                    if p.kind == "hair" and hair_low(p) > 5.6:       # short hair, or the hair on the head above a tail
+                        tail = getattr(p, "tail", np.zeros(p.src.max() + 1, bool))[p.src]
+                        hangs = tail[t].all(1)
+                        t = np.vstack([shell(P, t[~hangs], np.arange(len(P)), J[3] + (0, 0.05, 0), 3 if lod == 2 else 2)]
+                                      + ([thin(P, N, uv * 0, t[hangs], 70 if lod == 2 else 18)] if hangs.any() else []))
+                    else:
+                        t = thin(P, N, uv * 0, t, p.budget[lod])
                 else:
                     t = tri
-                    if p.name == "head" and lod == 2:               # what is under the collar is left out
+                    if p.name == "head" and lod >= 2:               # what is under the collar is left out
                         t = tri[AVG[p.src[tri], 1].min(1) > 5.35]
                     if p.name == "hands":                           # judged with the fingers out, where each is seen on its own
                         flat = place(body.V0, hand="open")
@@ -1544,7 +1676,7 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                 if p.kind == "hair" and lod:           # fewer corners cut the corners: a little further out, or the scalp shows
                     way = q - (J[3] + (0, 0.07, 0))         # (from the middle of the head, so the locks stay together)
                     q = q + norm(way) * (0.0035 * lod * smooth(J[3][1] + 0.03, J[3][1] + 0.07, q[:, 1]))[:, None]
-                if lod == 2:                   # few corners: the light follows the simple shape
+                if lod >= 2:                   # few corners: the light follows the simple shape
                     n = norm(n * 0.5 + corner_normals(q, t, np.unique(p.src[used], return_inverse=True)[1]))
                 top = np.argsort(-g, axis=1)[:, :2]
                 g2 = np.take_along_axis(g, top, 1)
@@ -1565,8 +1697,9 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                 b += col[p.kind == "hair" and not far][py, px].astype("u1").tobytes()             # the picture's colour there, for people drawn without it
                 b += top.astype("u1").tobytes() + np.round(g2[:, 0] * 255).astype("u1").tobytes()
                 b += t.astype("<u2").tobytes()
-                b += struct.pack("<B", len(M))
-                for k, d in M.items():
+                mine_m = {k: d for k, d in M.items() if lod < 3 or names[k] not in HOLDS}   # (nobody sees the fingers in a crowd)
+                b += struct.pack("<B", len(mine_m))
+                for k, d in mine_m.items():
                     d = d[used]
                     big = max(np.abs(d).max(), 1e-6)
                     b += struct.pack("<Bf", k, big)
@@ -1578,7 +1711,7 @@ def write_meshes(out, bodies, allp, sheets, at, col):
                 b += np.round(a[used] * 255).astype("u1").tobytes()
     open(os.path.join(out, "People.bytes"), "wb").write(bytes(b))
     print("People.bytes %.2f MB" % (len(b) / 1e6))
-    for lod in range(3):
+    for lod in range(4):
         print("man", lod, {n: v for (bn, l, n), v in total.items() if bn == "man" and l == lod})
 
 

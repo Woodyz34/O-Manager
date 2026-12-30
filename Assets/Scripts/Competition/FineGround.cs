@@ -347,7 +347,7 @@ public class FineGround
     const double SnapStep = 1.0;          // metres between the points looked at along a route
     const double SnapKeep = 0.25;         // metres: a point the line can do without is left out (Douglas-Peucker)
 
-    Dictionary<long, List<int>> wayBuckets;     // path pieces by square: index into wayPieces (4 floats a piece)
+    volatile Dictionary<long, List<int>> wayBuckets;     // path pieces by square: index into wayPieces (4 floats a piece)
     List<double> wayPieces;
 
     static long BucketKey(long x, long y) => (x << 32) ^ (y & 0xFFFFFFFFL);

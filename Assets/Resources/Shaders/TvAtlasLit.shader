@@ -431,7 +431,7 @@ Shader "O-Manager/TvAtlasLit"
             {
                 float3 wp = IN.worldPos;
                 float up = normalize(IN.worldNormal).y;
-                float n = TvNoise(wp * 1.7 + 3.0) * 0.6 + TvNoise(wp * 7.0) * 0.28 + TvNoiseAA(wp * 23.0, fw * 23.0) * 0.12 - (tile > 13.5 && tile < 14.5 ? 0.12 : 0.0);     // (an old stump's top: less)
+                float n = TvNoise(wp * 1.7 + 3.0) * 0.6 + TvNoise(wp * 7.0) * 0.28 + TvNoiseAA(wp * 23.0, fw * 23.0) * 0.12 - (tile > 13.5 && tile < 14.5 ? 0.26 : 0.0);     // (an old stump's top: less)
                 float mm = smoothstep(0.80, 0.90, n + saturate(up) * 0.42) * smoothstep(0.15, 0.45, up);
                 float shoots = tex2Dgrad(_FloorTex, wp.xz * 0.62, dpx.xz * 0.62, dpy.xz * 0.62).a * 2.2;
                 float3 mc = lerp(float3(0.070, 0.108, 0.014), float3(0.150, 0.185, 0.032), TvNoise(wp * 1.9 + 30.0));
@@ -447,7 +447,7 @@ Shader "O-Manager/TvAtlasLit"
             {
                 float3 wp = IN.worldPos;
                 float3 wn = normalize(IN.worldNormal);
-                c *= (tile < 20.5 ? 0.66 : 0.84) + 0.3 * TvNoise(wp * 0.35 + 5.0);     // (boulders in the sun were white as chalk, 2026-12-24)
+                c *= (tile < 20.5 ? 0.56 : 0.84) + 0.3 * TvNoise(wp * 0.35 + 5.0);     // (boulders in the sun were white as chalk, 2026-12-24)
                 c = lerp(c, c * float3(1.14, 0.98, 0.88), smoothstep(0.55, 0.75, TvNoise(wp * 0.6 + 17.0)));
                 c = lerp(c, c * float3(0.88, 0.9, 0.93), smoothstep(0.6, 0.8, TvNoise(wp * 0.45 + 40.0)));
                 // A cliff in layers and blocks, and the moss sits along the cracks and hangs from them instead of lying in
@@ -464,7 +464,8 @@ Shader "O-Manager/TvAtlasLit"
                 float n3 = TvNoise(wp * 2.1) * 0.55 + TvNoise(wp * 6.3 + 2.0) * 0.3 + TvNoiseAA(wp * 19.0 + 7.0, fw * 19.0) * 0.15;
                 if (wall) n3 = n3 * 0.62 + 0.38 * TvNoise(float3(wp.x * 1.7, wp.y * 0.45, wp.z * 1.7) + 11.0) + saturate(seam) * 0.16 - 0.10;
                 float upf = saturate((wn.y - 0.1) * 1.4);
-                float m = upf * (0.2 + mossAmt * 0.5) + (n3 - 0.5) * 1.5 + mossAmt * 0.35 - 0.30;     // (more its own patches than whole faces of the stone, 2026-12-23)
+                float m = upf * (0.2 + mossAmt * 0.5) + (n3 - 0.5) * 1.5 + mossAmt * 0.35 - (wall ? 0.30 : 0.24);     // (boulders: a cap of moss, as on Anders' photos, 2026-12-30)
+                // (more its own patches than whole faces of the stone, 2026-12-23)
                 float mm = mossAmt > 0.01 ? smoothstep(0.0, 0.08, m) : 0.0;
                 // The moss as dark and as green as the ground's round the stone (2026-12-22: it shone like paint), browner
                 // and yellower in patches, in small tufts with shade between them
@@ -478,7 +479,7 @@ Shader "O-Manager/TvAtlasLit"
                 float shoots = lerp(tex2Dgrad(_FloorTex, wp.xz * 0.62, dpx.xz * 0.62, dpy.xz * 0.62).a, tex2Dgrad(_FloorTex, su, sx, sy).a, side) * 2.2;
                 float3 mc = lerp(float3(0.070, 0.108, 0.014), float3(0.150, 0.185, 0.032), smoothstep(0.3, 0.75, TvNoise(wp * 1.9 + 30.0)));
                 float tufts = TvNoiseAA(wp * 17.0 + 3.0, fw * 17.0) * 0.4 + TvNoiseAA(wp * 47.0, fw * 47.0) * 0.6;
-                mc *= (0.10 + 0.9 * shoots) * (0.3 + 1.35 * smoothstep(0.15, 0.85, tufts)) * (0.7 + 0.6 * TvNoise(wp * 5.0 + 14.0));     // tufts on small cushions
+                mc *= (0.10 + 0.9 * shoots) * (0.3 + 1.35 * smoothstep(0.15, 0.85, tufts)) * (0.7 + 0.6 * TvNoise(wp * 5.0 + 14.0)) * (wall ? 1.0 : 0.72);     // tufts on small cushions
                 // rock in the shade and damp along the moss's edge
                 c *= 1.0 - 0.35 * smoothstep(-0.18, 0.0, m) * step(0.01, mossAmt);
                 // pale crust lichen in big patches where there is no moss (2026-11-25, Anders' photos: white parts)
