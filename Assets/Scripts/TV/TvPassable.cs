@@ -119,6 +119,14 @@ public class TvPassable
         return levels != null && levels.IsFloorOnly(j, i);
     }
 
+    // On the road over a tunnel, where the 2D race has whoever starts or punches here on top of it (TwoLevels.RoadOver)
+    public bool RoadOver(double e, double n)
+    {
+        if (!Cell(e, n, out int i, out int j)) return false;
+        TwoLevels levels = TwoLevels.For(rows, cols);
+        return levels != null && levels.RoadOver(j, i);
+    }
+
     // In an underpass hall's cell (TwoLevels): its floor below, the street over it
     public bool InHall(double e, double n)
     {

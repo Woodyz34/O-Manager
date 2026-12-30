@@ -84,6 +84,8 @@ public class RunPlayer : MonoBehaviour
     bool overTunnel;
     // The height of the ground under the runner's feet, on the level it runs on (on a bridge or under it)
     public bool OverTunnel => overTunnel;
+    // Someone else's eyes (puppet), or back at the runner's own place
+    public void SetOver(bool over) => overTunnel = over;
     public float FeetY => world.GroundY(e, n, overTunnel);
     // How the runner moves in the scene (scene metres a second, level)
     public Vector3 Velocity => new Vector3(moveDirX, 0f, moveDirZ) * speed * gameSpeed;
@@ -121,6 +123,7 @@ public class RunPlayer : MonoBehaviour
         p.cam.allowMSAA = world.Msaa > 1;
         p.cam.renderingPath = RenderingPath.Forward;
         p.cam.useOcclusionCulling = false;
+        p.overTunnel = world.OnRoof(e, n) && world.Tunnel(e, n).inside;
         p.PlaceCamera(0f);
         return p;
     }
@@ -135,7 +138,8 @@ public class RunPlayer : MonoBehaviour
         speed = 0f;
         gradient = 0f;
         jumpY = jumpV = 0f;
-        airborne = manualJump = overTunnel = false;
+        airborne = manualJump = false;
+        overTunnel = world.OnRoof(e, n) && world.Tunnel(e, n).inside;
         fallTimer = stumbleTimer = landTimer = 0f;
         Jolt = 0f;
         world.SetPlayer(e, n);
@@ -488,7 +492,7 @@ public class RunPlayer : MonoBehaviour
     // the piers between its openings and stopped the runner there, and stopped it dead at every change between them).
 
     // The level at a point nearest the height y (upper: the roof's)
-    float LevelAt(double pe, double pn, float y, out bool upper)
+    public float LevelAt(double pe, double pn, float y, out bool upper)
     {
         upper = false;
         float ground = world.GroundY(pe, pn);

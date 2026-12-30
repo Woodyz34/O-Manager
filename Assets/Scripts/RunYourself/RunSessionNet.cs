@@ -20,6 +20,8 @@ public partial class RunSession
     const int LampFlagShift = 11, FlagLampLit = 16384, FlagLampDown = 32768;
     // and what the runner is doing with it (three bits, TvLampWork.Kind)
     const int LampWorkShift = 16;
+    // On a bridge or on the road over a tunnel, not down under it
+    const int FlagOver = 1 << 19;
 
     class Remote
     {
@@ -30,6 +32,8 @@ public partial class RunSession
         public bool trackDone;            // the finish is on its GPS track
         public float yaw;
         public bool placed;
+        public bool over;                 // up on a bridge or a tunnel's roof (Level)
+        public float feet = float.NaN, levelOff;
         public bool woman;               // the body the figure has
         public bool lampDown;            // the lantern lies on the ground
         // What the runner does with the lamp and for how long, and for how long its match has burnt
@@ -169,6 +173,7 @@ public partial class RunSession
             int told = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
             if (RunSettings.Woman) told |= FlagWoman;
             told |= LampFlags();
+            if (ownSaved ? ownOver : player.OverTunnel) told |= FlagOver;   // (its own place, not the one it watches)
             if (local.run3dFlags != told) local.run3dFlags = told;
         }
 
@@ -214,6 +219,7 @@ public partial class RunSession
             if ((r.shown - at).sqrMagnitude > 400f)
             {
                 r.shown = at;
+                r.feet = float.NaN;
                 r.glide.Reset();
             }
             else r.shown = r.glide.Step(r.shown, at, Time.unscaledTime, dt, 12f);
@@ -226,12 +232,13 @@ public partial class RunSession
                 if (apart < NetPace.Near3D) closeOthers++;
             }
             LampWorkOf(r, dt);
+            float ground = Level(r, dt);
             if (!Mass) continue;
-            if (!r.player.raceFinished) player.others.Add(r.shown);
+            // (one on the bridge does not push one who runs under it)
+            if (!r.player.raceFinished && Mathf.Abs(ground - player.FeetY) < 1.8f) player.others.Add(r.shown);
             if (r.figure == null) continue;
 
             float moved = Vector2.Distance(before, r.shown);
-            float ground = world.GroundY(r.shown.x, r.shown.y);
             Vector3 at3 = world.ToScene(r.shown.x, r.shown.y, ground);
             float rad = r.yaw * Mathf.Deg2Rad;
             r.figure.forward = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
@@ -248,7 +255,7 @@ public partial class RunSession
             if (r.figure.waited < TvCrowd.Every(r.figure.member) && !r.figure.Busy) r.figure.Slide(at3);
             else
             {
-                float ahead = world.GroundY(r.shown.x + Mathf.Sin(rad) * 2f, r.shown.y + Mathf.Cos(rad) * 2f);
+                float ahead = world.GroundY(r.shown.x + Mathf.Sin(rad) * 2f, r.shown.y + Mathf.Cos(rad) * 2f, r.over);
                 r.figure.Pose(at3.x, at3.y, at3.z, r.figure.slid, at3 + Vector3.up * 1000f, 0f, r.figure.waited, (ahead - ground) / 2f, r.hop);
             }
             // Far away runners are not drawn (the forest hides them anyway)
@@ -256,6 +263,20 @@ public partial class RunSession
             // The runner watched is not drawn: the camera is in its head
             r.figure.SetVisible(far < world.ViewDistance && r.player != watching);
         }
+    }
+
+    // The height of the ground another runner stands on: on a bridge or a tunnel's roof, or under it. They were all drawn
+    // on the ground under the bridge (2026-12-30). As the runner itself (RunPlayer.LevelAt) it stays on the level nearest
+    // its feet; where it first stands, and if the two do not agree for a while, what it tells itself.
+    float Level(Remote r, float dt)
+    {
+        bool told = (r.player.run3dFlags & FlagOver) != 0;
+        if (float.IsNaN(r.feet)) r.over = told;
+        else player.LevelAt(r.shown.x, r.shown.y, r.feet, out r.over);
+        r.levelOff = r.over != told ? r.levelOff + dt : 0f;
+        if (r.levelOff > 1f && world.Tunnel(r.shown.x, r.shown.y).inside) r.over = told;
+        r.feet = world.GroundY(r.shown.x, r.shown.y, r.over);
+        return r.feet;
     }
 
     readonly List<TvCrowd.Member> crowd = new List<TvCrowd.Member>();
@@ -301,7 +322,7 @@ public partial class RunSession
         }
         r.lampDown = down;
         Vector2 at = r.player.run3dLampAt;
-        r.figure.LampWork(r.work, r.workT, down || r.work != TvLampWork.Kind.None ? world.ToScene(at.x, at.y, world.GroundY(at.x, at.y)) : r.figure.position);
+        r.figure.LampWork(r.work, r.workT, down || r.work != TvLampWork.Kind.None ? world.ToScene(at.x, at.y, world.GroundY(at.x, at.y, r.over)) : r.figure.position);
         r.matchFor = lit && r.work != TvLampWork.Kind.Strike ? r.matchFor + dt : 0f;
         if (lamp == LampKind.Match && lit) r.figure.Burn(r.matchFor / MatchLife);
         r.figure.lookDown = r.player.run3dPitch;
@@ -399,10 +420,10 @@ public partial class RunSession
         r.yaw = Mathf.MoveTowardsAngle(r.yaw, wantYaw, 120f * dt);
         float rad = r.yaw * Mathf.Deg2Rad;
         r.figure.forward = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
-        float ground = world.GroundY(r.shown.x, r.shown.y);
+        float ground = Level(r, dt);
         Vector3 at3 = world.ToScene(r.shown.x, r.shown.y, ground);
         world.Flag(world.FlagCount - 1, out double fe, out double fn);
-        Vector3 unit = world.ToScene(fe, fn, world.GroundY(fe, fn) + 0.9f);
+        Vector3 unit = world.ToScene(fe, fn, world.FlagY(world.FlagCount - 1) + 0.9f);
         r.figure.readMode = 0;
         r.figure.tired = Mathf.MoveTowards(r.figure.tired, t > 0.8f && !walking ? 1f : 0f, dt * 2.5f);
         r.figure.walk = Mathf.MoveTowards(r.figure.walk, walking ? 1f : 0f, dt * 2f);
