@@ -1639,12 +1639,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         else body.ApplyAppearance(appearanceIndex);
     }
 
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_SetAppearance(int index)
-    {
-        appearanceIndex = index;
-    }
-
 
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
     public void RPC_ResetTimer()

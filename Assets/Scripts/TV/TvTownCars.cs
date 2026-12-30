@@ -168,7 +168,6 @@ public static partial class TvCityShapes
             float bulge = 0.025f * (float)Math.Sin(up * 3.14159f);
             return new[] { x0 + (x1 - x0) * along, sill + (eave - sill) * up, side * (wb + (wt - wb) * up + bulge + off) };
         }
-        float[] Pillar(float[] p, float dx) => new[] { p[0] + dx, p[1], p[2] };
         TvColor glass = TvColor.Hex("#1a2023"), glassLow = TvColor.Hex("#0d1011");
         void Pane(float[] a, float[] c, float[] d, float[] e, TvColor lowC, TvColor highC, float finish, float cx, float cy)
         {

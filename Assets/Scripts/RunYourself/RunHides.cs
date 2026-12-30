@@ -44,12 +44,6 @@ public class RunHides
         for (int i = 0; i < Rays; i++) { cos[i] = (float)Math.Cos((i + 0.5) / PerRadian); sin[i] = (float)Math.Sin((i + 0.5) / PerRadian); }
     }
 
-    public void Nothing()
-    {
-        any = false;
-        stamp++;
-    }
-
     public void Begin(float x, float y, float z)
     {
         ex = x; ey = y + StepUp; ez = z;

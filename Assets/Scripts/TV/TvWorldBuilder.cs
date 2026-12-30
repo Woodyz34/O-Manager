@@ -1866,7 +1866,7 @@ public partial class TvWorldBuilder
 
     // ---- Paths and roads: a colour on the ground, and no trees on them ----
 
-    static readonly TvColor Gravel = TvColor.Hex("#9a917f"), Earth = TvColor.Hex("#8c7250"), Asphalt = TvColor.Hex("#6f6e6c"),
+    static readonly TvColor Earth = TvColor.Hex("#8c7250"), Asphalt = TvColor.Hex("#6f6e6c"),
         RideGrass = TvColor.Hex("#7d8a4a"), Ballast = TvColor.Hex("#7f7a73");
 
     void Tracks()

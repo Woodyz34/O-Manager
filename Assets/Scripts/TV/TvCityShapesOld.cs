@@ -416,33 +416,6 @@ public static partial class TvCityShapes
 
     // ---- Things in the old town ----
 
-    // A rough stone wall, 2 m long, round its middle along x (gardens, terraces)
-    public static TvShape StoneWall(TvRandom random, float height = 1.4f)
-    {
-        var b = new TvShapeBuilder(random);
-        b.Box(-1f, 0f, -0.28f, 1f, height, 0.28f, Rubble);
-        for (int i = 0; i < 14; i++)
-        {
-            float x = -0.95f + 1.9f * random.Value(), y = height * random.Value(), w = 0.25f + 0.25f * random.Value(), h = 0.15f + 0.15f * random.Value();
-            TvColor c = Rubble.Lerp(random.Value() < 0.5f ? TvColor.Hex("#c2b8a6") : TvColor.Hex("#6c6458"), 0.2f + 0.5f * random.Value());
-            float zs = random.Value() < 0.5f ? -1f : 1f;
-            b.Box(x - w / 2f, y, zs * 0.28f - 0.02f, x + w / 2f, Math.Min(height, y + h), zs * 0.31f, c);
-        }
-        b.Box(-1.02f, height, -0.32f, 1.02f, height + 0.12f, 0.32f, Granite);
-        // Moss and grass on top here and there
-        b.Blob(0.18f, 1.6f, 0.5f, 1f, -0.4f + random.Value(), height + 0.13f, 0f, 0.3f, 0, true, TvColor.Hex("#6f8a3e"));
-        return b.Done();
-    }
-
-    // Stone steps up a slope: steps of 0.16 m, going up towards -z, w wide
-    public static TvShape StoneSteps(TvRandom random, int steps, float w)
-    {
-        var b = new TvShapeBuilder(random);
-        for (int s = 0; s < steps; s++)
-            b.Box(-w / 2f, -0.6f, -s * 0.45f - 0.45f, w / 2f, 0.16f * (s + 1), -s * 0.45f, Granite.Lerp(GraniteDark, (s * 37 % 10) / 25f));
-        return b.Done();
-    }
-
     // ---- Far away: the same houses in a few boxes (the run-yourself town draws these past the near distance) ----
 
     // A house as a box with its roof and a dark band of windows per floor, in about the colours of the full one

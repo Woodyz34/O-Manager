@@ -10,7 +10,6 @@ public class Clock : MonoBehaviour
 {
     public AgentMovement agentMovement;
     private bool isClockRunning = true;
-    private float sekunderPerSekund = 20f;
     public float sekundercount;
     public int minuterCount;
     public int hourCount;
@@ -24,7 +23,6 @@ public class Clock : MonoBehaviour
     private Text secoundBox;
     private Text minuterBox;
     private Text hourBox;
-    private float elapsedTime;
 
     public GameObject EndScreen;
     // Relays: the statistics screen is up, so the finish texts stay hidden
@@ -90,8 +88,6 @@ public class Clock : MonoBehaviour
         sekundercount = 0;
         minuterCount = 0;
         hourCount = 0;
-        sekunderPerSekund = 20f;
-        elapsedTime = 0f;
         isClockRunning = true; 
         if (agentMovement == null)
         {
@@ -350,10 +346,6 @@ public class Clock : MonoBehaviour
             isClockRunning = true;
         }
     }
-    public void ChangeSekunderPerSekund(int x)
-    {
-        sekunderPerSekund = x;
-    }
 
     public string GetTime()
     {
@@ -450,12 +442,6 @@ public class Clock : MonoBehaviour
                 returnToLobby.GoToLobby();
             }
         });
-    }
-
-    public void HideMultiPlayerEndScreen()
-    {
-        endScreenRequested = false;
-        multiplayerEndScreen.SetActive(false);
     }
 
     // The results screen is taking over: stop the clock and hide the finish texts and buttons

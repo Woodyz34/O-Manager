@@ -1,6 +1,5 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
-using System.Linq;
 
 public class AStarPathfinder
 {
@@ -8,19 +7,11 @@ public class AStarPathfinder
     private int height;
     private float[,] speedGrid;
     private Dictionary<string, float[,]> slopeFactors;
-    private float[,] originalGrid; // Sparar originalet
 
-    // (2026-11-30, optimizing the 2D race) Every pathfinder used to make two full copies of the map's grid when it was
-    // made (on a big map tens of MB each, for every search while drawing, for a bear, a moved control ...). Now:
-    // - the working copy is only made when a penalty is really used by a later search (copy on write), and the
-    //   penalties are kept as a list until then, so a single search (k = 1) makes no working copy at all;
-    // - a pathfinder made with gridStaysUnchanged = true searches the given grid itself, without any copy. Only for
-    //   grids nobody changes while the pathfinder is in use (the race's own grid once the course is set up, or a grid
-    //   made for this one search). The course tools change their grids between searches and keep the copy.
-    // The results are the same as before: the same penalties in the same order on the same values.
-    private bool ownsWorkingGrid;
-    private readonly List<(Vector2Int[] cells, float factor)> pendingPenalties = new List<(Vector2Int[] cells, float factor)>();
-
+    // The grid is copied when the pathfinder is made, as the course tools change their grids between searches. One made
+    // with gridStaysUnchanged = true searches the given grid itself (2026-11-30: on a big map a copy is tens of MB):
+    // only for grids nobody changes while the pathfinder is in use (the race's own grid once the course is set up, or a
+    // grid made for this one search).
     public AStarPathfinder(float[,] speedGrid, Dictionary<string, float[,]> slopeFactors)
         : this(speedGrid, slopeFactors, false)
     {
@@ -28,9 +19,7 @@ public class AStarPathfinder
 
     public AStarPathfinder(float[,] speedGrid, Dictionary<string, float[,]> slopeFactors, bool gridStaysUnchanged)
     {
-        this.originalGrid = gridStaysUnchanged ? speedGrid : (float[,])speedGrid.Clone(); // sparar originalet
-        this.speedGrid = this.originalGrid;  // a working copy of its own only once a penalty needs it
-        ownsWorkingGrid = false;
+        this.speedGrid = gridStaysUnchanged ? speedGrid : (float[,])speedGrid.Clone();
 
         this.height = speedGrid.GetLength(0);
         this.width = speedGrid.GetLength(1);
@@ -219,117 +208,6 @@ public class AStarPathfinder
     /// </summary>
     public List<Vector2Int> FindPath(Vector2Int start, Vector2Int goal) => InternalFindPath(start, goal);
 
-    /// <summary>
-    /// Returnerar alla k kortaste vägar.
-    /// </summary>
-    public List<List<Vector2Int>> GetAllPaths(Vector2Int start, Vector2Int goal, int k = 5)
-    {
-        return FindPathsWithMiddlePenalty(start, goal, k, 2f, 1);
-    }
-
-    // -------- Yen’s algorithm (som i förra koden) --------
-    public List<List<Vector2Int>> FindKShortestPaths(Vector2Int start, Vector2Int goal, int k)
-    {
-        var resultPaths = new List<List<Vector2Int>>();
-
-        var bestPath = InternalFindPath(start, goal);
-        if (bestPath == null) return resultPaths;
-
-        resultPaths.Add(bestPath);
-        ApplyPenaltyToPath(bestPath, 2f);
-        var candidates = new SimplePriorityQueue<List<Vector2Int>>();
-
-        for (int i = 0; i < bestPath.Count - 1 && resultPaths.Count < k; i++)
-        {
-            var spurNode = bestPath[i];
-            var rootPath = bestPath.Take(i + 1).ToList();
-
-            var removedEdges = new List<(Vector2Int, Vector2Int)>();
-            foreach (var path in resultPaths)
-            {
-                if (path.Count > i && rootPath.SequenceEqual(path.Take(i + 1)))
-                {
-                    removedEdges.Add((path[i], path[i + 1]));
-                }
-            }
-
-            var spurPath = InternalFindPath(spurNode, goal, null, removedEdges);
-            
-            if (spurPath != null && spurPath.Count > 1)
-            {
-                var totalPath = new List<Vector2Int>(rootPath);
-                totalPath.AddRange(spurPath.Skip(1));
-
-                if (!resultPaths.Any(p => PathsEqual(p, totalPath)))
-                {
-                    float cost = CalculatePathCost(totalPath);
-                    candidates.Enqueue(totalPath, cost);
-                }
-            }
-        }
-
-        while (resultPaths.Count < k && candidates.Count > 0)
-        {
-            var nextBest = candidates.Dequeue();
-            resultPaths.Add(nextBest);
-        }
-
-        return resultPaths;
-    }
-
-    private bool PathsEqual(List<Vector2Int> a, List<Vector2Int> b)
-    {
-        if (a.Count != b.Count) return false;
-        for (int i = 0; i < a.Count; i++)
-            if (a[i] != b[i]) return false;
-        return true;
-    }
-
-    public float CalculatePathCost(List<Vector2Int> path)
-    {
-        ApplyPendingPenalties();
-        float cost = 0f;
-
-        for (int i = 0; i < path.Count - 1; i++)
-        {
-            Vector2Int from = path[i];
-            Vector2Int to = path[i + 1];
-
-            float cellSpeed = speedGrid[to.y, to.x];
-            if (cellSpeed <= 0f) return 10000f;
-
-            string dirName = GetDirectionName(from, to);
-
-            float slopeFactor = 1f;
-            if (slopeFactors != null && slopeFactors.ContainsKey(dirName))
-            {
-                slopeFactor = slopeFactors[dirName][from.y, from.x];
-            }
-
-            float distance = (Mathf.Abs(to.x - from.x) > 0 && Mathf.Abs(to.y - from.y) > 0) ? 1.414f : 1f;
-            cost += (distance / cellSpeed) / slopeFactor;
-        }
-
-        return cost;
-    }
-
-    private string GetDirectionName(Vector2Int from, Vector2Int to)
-    {
-        int dx = to.x - from.x;
-        int dy = to.y - from.y;
-
-        if (dx == 0 && dy > 0) return "N";
-        if (dx > 0 && dy > 0) return "NE";
-        if (dx > 0 && dy == 0) return "E";
-        if (dx > 0 && dy < 0) return "SE";
-        if (dx == 0 && dy < 0) return "S";
-        if (dx < 0 && dy < 0) return "SW";
-        if (dx < 0 && dy == 0) return "W";
-        if (dx < 0 && dy > 0) return "NW";
-
-        return "N";
-    }
-
     private static readonly int[] dirX = { 0, 1, 1, 1, 0, -1, -1, -1 };
     private static readonly int[] dirY = { 1, 1, 0, -1, -1, -1, 0, 1 };
     private static readonly string[] dirNames = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
@@ -341,11 +219,9 @@ public class AStarPathfinder
     private int[] heapItems = new int[1024];
     private int heapCount;
 
-    private List<Vector2Int> InternalFindPath(Vector2Int start, Vector2Int goal, float[,] customGrid = null,
-                                              List<(Vector2Int, Vector2Int)> blockedEdges = null)
+    private List<Vector2Int> InternalFindPath(Vector2Int start, Vector2Int goal)
     {
-        if (customGrid == null) ApplyPendingPenalties();
-        float[,] grid = customGrid ?? speedGrid;
+        float[,] grid = speedGrid;
         if (!IsInsideGrid(start) || !IsInsideGrid(goal)) return null;
         if (levels != null)
         {
@@ -354,7 +230,7 @@ public class AStarPathfinder
             {
                 levelG = levelBuffers.g;
                 levelFrom = levelBuffers.from;
-                return InternalFindPathOnLevels(start, goal, grid, blockedEdges);
+                return InternalFindPathOnLevels(start, goal, grid);
             }
             finally
             {
@@ -369,7 +245,7 @@ public class AStarPathfinder
         {
             gScore = buffers.g;
             cameFrom = buffers.from;
-            return InternalFindPathOnGround(start, goal, grid, blockedEdges);
+            return InternalFindPathOnGround(start, goal, grid);
         }
         finally
         {
@@ -419,8 +295,7 @@ public class AStarPathfinder
         };
     }
 
-    private List<Vector2Int> InternalFindPathOnGround(Vector2Int start, Vector2Int goal, float[,] grid,
-                                                     List<(Vector2Int, Vector2Int)> blockedEdges)
+    private List<Vector2Int> InternalFindPathOnGround(Vector2Int start, Vector2Int goal, float[,] grid)
     {
         int cellCount = width * height;
         for (int i = 0; i < cellCount + ExtraStates; i++)
@@ -495,8 +370,6 @@ public class AStarPathfinder
                 if (dirX[d] != 0 && dirY[d] != 0 && (grid[cy, nx] <= 0.01f || grid[ny, cx] <= 0.01f)) continue;
                 if (steps != null && steps.Blocked(cx + stepOffset.x, cy + stepOffset.y, dirX[d], dirY[d])) continue;
 
-                if (blockedEdges != null && blockedEdges.Contains((new Vector2Int(cx, cy), new Vector2Int(nx, ny))))
-                    continue;
 
                 float distance = (dirX[d] != 0 && dirY[d] != 0) ? 1.414f : 1f;
 
@@ -526,7 +399,7 @@ public class AStarPathfinder
     private float[] levelG;
     private int[] levelFrom;
 
-    private List<Vector2Int> InternalFindPathOnLevels(Vector2Int start, Vector2Int goal, float[,] grid, List<(Vector2Int, Vector2Int)> blockedEdges)
+    private List<Vector2Int> InternalFindPathOnLevels(Vector2Int start, Vector2Int goal, float[,] grid)
     {
         int cellCount = width * height;
         for (int i = 0; i < levelG.Length; i++)
@@ -630,8 +503,6 @@ public class AStarPathfinder
                 if (cellSpeed <= 0.01f) continue;
                 if (dirX[d] != 0 && dirY[d] != 0 && (grid[cy, nx] <= 0.01f || grid[ny, cx] <= 0.01f)) continue;
                 if (steps != null && steps.Blocked(cx + stepOffset.x, cy + stepOffset.y, dirX[d], dirY[d])) continue;
-                if (blockedEdges != null && blockedEdges.Contains((new Vector2Int(cx, cy), new Vector2Int(nx, ny))))
-                    continue;
                 if (!levels.Step(cx + ox, cy + oy, level, nx + ox, ny + oy, out int nextLevel)) continue;
                 // A diagonal step goes past the two cells beside it: no slipping between the levels at a corner
                 if (dirX[d] != 0 && dirY[d] != 0
@@ -727,62 +598,4 @@ public class AStarPathfinder
         totalPath.Reverse();
         return totalPath;
     }
-    /// <summary>
-    /// Straffar en path så att den blir mindre attraktiv vid nästa sökning.
-    /// </summary>
-    public void ApplyPenaltyToPath(List<Vector2Int> path, float penaltyFactor = 2f)
-    {
-        // Minska hastigheten (men inte till 0!). Kept until a search needs it (ApplyPendingPenalties); the cells are
-        // copied, as the caller may change its path list afterwards.
-        pendingPenalties.Add((path.ToArray(), penaltyFactor));
-    }
-    public void ResetGrid()
-    {
-        pendingPenalties.Clear();
-        this.speedGrid = originalGrid;
-        ownsWorkingGrid = false;
-    }
-    public void ApplyPenaltyToMiddleOfPath(List<Vector2Int> path, float penaltyFactor = 2f, int margin = 1)
-    {
-        if (path == null || path.Count <= 2 * margin) return;
-
-        pendingPenalties.Add((path.GetRange(margin, path.Count - 2 * margin).ToArray(), penaltyFactor));
-    }
-
-    // The penalties given since the last search, onto a working copy of the grid (made now, the first time)
-    private void ApplyPendingPenalties()
-    {
-        if (pendingPenalties.Count == 0) return;
-        if (!ownsWorkingGrid)
-        {
-            speedGrid = (float[,])originalGrid.Clone();
-            ownsWorkingGrid = true;
-        }
-        foreach (var (cells, factor) in pendingPenalties)
-        {
-            foreach (Vector2Int pos in cells)
-            {
-                speedGrid[pos.y, pos.x] /= factor;
-            }
-        }
-        pendingPenalties.Clear();
-    }
-    public List<List<Vector2Int>> FindPathsWithMiddlePenalty(Vector2Int start, Vector2Int goal, int iterations = 10, float penaltyFactor = 2f, int margin = 1)
-    {
-        var resultPaths = new List<List<Vector2Int>>();
-
-        for (int i = 0; i < iterations; i++)
-        {
-            var bestPath = InternalFindPath(start, goal);
-            if (bestPath == null) break;
-
-            resultPaths.Add(bestPath);
-
-            // Sätt penalty på mitten av pathen
-            ApplyPenaltyToMiddleOfPath(bestPath, penaltyFactor, margin);
-        }
-
-        return resultPaths;
-    }
-
 }

@@ -591,11 +591,6 @@ public class RelayRace : MonoBehaviour, IRaceStats
         return space > 0 && name.Length > 14 ? name.Substring(0, 1) + ". " + name.Substring(space + 1) : name;
     }
 
-    public string RunnerOfLeg(int legIndex)
-    {
-        return picks.Count > 0 ? picks[Mathf.Clamp(legIndex, 0, picks.Count - 1)].RunnerName : "";
-    }
-
     // ---- Legs ----
 
     // Everyone has picked their runners: draw the first leg

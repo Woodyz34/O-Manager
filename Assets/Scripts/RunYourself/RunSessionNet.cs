@@ -46,7 +46,6 @@ public partial class RunSession
     readonly Dictionary<NetworkPlayer, Remote> remotes = new Dictionary<NetworkPlayer, Remote>();
     float waitingSince;
     float nextPlayerScan;
-    bool waitingForOthers;
 
     // More than one player in the competition, decided when the race is loaded (someone leaving during the race must
     // not change the clock or the game speed for those still running)
@@ -487,7 +486,6 @@ public partial class RunSession
             ToResults();
             return;
         }
-        waitingForOthers = true;
         OpenWatchList();
         bigText.text = Watching ? "" : "<size=40%>Waiting for the others: " + inCount + " of " + all + " in</size>";
         Invoke(nameof(AfterFinish), 0.5f);

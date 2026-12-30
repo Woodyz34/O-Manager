@@ -63,9 +63,6 @@ public static class TvAtlas
         // </trims>
     };
 
-    // Tiles from this one on are leaves and plants: lit softly through, as light comes through a leaf
-    public const int FirstFoliage = 5;
-
     // As TvIsPlant in the shader: cards cut out by their picture
     public static bool IsPlant(int tile) => (tile >= 5 && tile < 20) || tile == 33 || tile == 34 || tile == 36 || tile == 37 || tile == 40 || (tile >= 47 && tile < 64);
 }
@@ -154,36 +151,6 @@ public partial class TvShapeBuilder
         float l = (float)Math.Sqrt(x * x + y * y + z * z);
         if (l < 1e-9f) { x = 0f; y = 1f; z = 0f; return; }
         x /= l; y /= l; z /= l;
-    }
-
-    // A flat triangle with a repeating picture laid on it from the side it faces most (a stone's face): `scale` metres
-    // per repeat. Faces away from (cx, cy, cz).
-    public void FlatTriTex(float ax, float ay, float az, float bx, float by, float bz, float qx, float qy, float qz,
-                           float cx, float cy, float cz, TvColor col, float tile, float scale, float shift = 0f)
-    {
-        float ux = bx - ax, uy = by - ay, uz = bz - az, vx = qx - ax, vy = qy - ay, vz = qz - az;
-        float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        float ox = (ax + bx + qx) / 3f - cx, oy = (ay + by + qy) / 3f - cy, oz = (az + bz + qz) / 3f - cz;
-        bool flip = nx * ox + ny * oy + nz * oz < 0f;
-        if (flip) { nx = -nx; ny = -ny; nz = -nz; }
-        float len = (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
-        if (len < 1e-9f) return;
-        nx /= len; ny /= len; nz /= len;
-        float k = 1f / scale;
-        float ax2 = Math.Abs(nx), ay2 = Math.Abs(ny), az2 = Math.Abs(nz);
-        void UV(float x, float y, float z, out float u, out float v)
-        {
-            if (ay2 >= ax2 && ay2 >= az2) { u = x * k + shift; v = z * k; }
-            else if (ax2 >= az2) { u = z * k + shift; v = y * k; }
-            else { u = x * k + shift; v = y * k; }
-        }
-        UV(ax, ay, az, out float u0, out float v0);
-        UV(bx, by, bz, out float u1, out float v1);
-        UV(qx, qy, qz, out float u2, out float v2);
-        int a = VT(ax, ay, az, nx, ny, nz, col, u0, v0, tile);
-        int b = flip ? VT(qx, qy, qz, nx, ny, nz, col, u2, v2, tile) : VT(bx, by, bz, nx, ny, nz, col, u1, v1, tile);
-        int q = flip ? VT(bx, by, bz, nx, ny, nz, col, u1, v1, tile) : VT(qx, qy, qz, nx, ny, nz, col, u2, v2, tile);
-        t.Add(a); t.Add(b); t.Add(q);
     }
 
     // The torn-up root plate of a fallen tree, standing on edge with the trunk along +z: a lumpy, ragged cake of earth,
@@ -354,41 +321,6 @@ public partial class TvShapeBuilder
         int a2 = VT(mx + ex - sx, my + ey - sy, mz + ez - sz, nx, ny, nz, top, u0, v1, tile);
         t.Add(a0); t.Add(b0); t.Add(b1); t.Add(a0); t.Add(b1); t.Add(a1);
         t.Add(a1); t.Add(b1); t.Add(b2); t.Add(a1); t.Add(b2); t.Add(a2);
-    }
-
-    // A cushion of moss on the forest floor (2026-11-25, Anders' photos of spruce forest: the ground is soft green humps
-    // over old stumps and stones): a low lumpy dome, wide radius rx by rz, h high, its edge sunk a little into the ground.
-    // The moss picture lies flat over it from above (u, v from x, z), every `size` metres.
-    public void Mound(float rx, float rz, float h, int tile, TvColor low, TvColor high, float size, float lumpy = 0f)
-    {
-        int rings = 5, around = 14;
-        int first = p.Count / 3;
-        float ph1 = (float)(random.Value() * 6.283), ph2 = (float)(random.Value() * 6.283);
-        for (int i = 0; i <= rings; i++)
-        {
-            float t = i / (float)rings;                 // 0 at the top, 1 at the edge
-            for (int j = 0; j < (i == 0 ? 1 : around); j++)
-            {
-                float a = j * 6.2832f / around;
-                float wob = 1f + 0.16f * (float)Math.Sin(a * 2f + ph1) + 0.1f * (float)Math.Sin(a * 3f + ph2)
-                          + lumpy * (0.14f * (float)Math.Sin(a * 5f + ph1 * 2f) + 0.09f * (float)Math.Sin(a * 7f + ph2 * 3f));
-                float r = t * wob;
-                float x = (float)Math.Cos(a) * rx * r, z = (float)Math.Sin(a) * rz * r;
-                float y = h * (1f - t * t) * (1f - t * t) * (0.85f + 0.15f * wob) - 0.05f * t * t;   // flat at the edge: no step
-                float nx = (float)Math.Cos(a) * t * 0.9f, nz = (float)Math.Sin(a) * t * 0.9f, ny = 1f;
-                Norm(ref nx, ref ny, ref nz);
-                VT(x, y, z, nx, ny, nz, high.Lerp(low, t * t), x / size, z / size, tile);
-            }
-        }
-        for (int i = 0; i < rings; i++)
-            for (int j = 0; j < around; j++)
-            {
-                int j1 = (j + 1) % around;
-                int b0 = first + 1 + i * around + j, b1 = first + 1 + i * around + j1;
-                if (i == 0) { t.Add(first); t.Add(b1); t.Add(b0); continue; }
-                int a0 = first + 1 + (i - 1) * around + j, a1 = first + 1 + (i - 1) * around + j1;
-                t.Add(a0); t.Add(a1); t.Add(b1); t.Add(a0); t.Add(b1); t.Add(b0);
-            }
     }
 
     // A plant on the ground as a star of cards leaning out from its middle (a bilberry clump, a tussock, heather):

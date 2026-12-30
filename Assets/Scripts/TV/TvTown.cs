@@ -995,21 +995,6 @@ public partial class TvTown
         public float[] rampA, rampB;        // a ramp's two side walls from the deck down to its foot (or null: no ramp)
         public float footX, footZ, topX, topZ; // the middle of the ramp's foot, and of its top at the deck
 
-        public bool InHull(float x, float z, float pad) => InPolygon(hull, x, z) || DistToRing(hull, x, z) <= pad;
-
-        public bool InRamp(float x, float z)
-        {
-            if (rampA == null) return false;
-            var ring = new float[rampA.Length + rampB.Length];
-            Array.Copy(rampA, ring, rampA.Length);
-            for (int i = 0; i + 1 < rampB.Length; i += 2)
-            {
-                ring[rampA.Length + i] = rampB[rampB.Length - 2 - i];
-                ring[rampA.Length + i + 1] = rampB[rampB.Length - 1 - i];
-            }
-            return InPolygon(ring, x, z);
-        }
-
         // How far up the ramp a point is: 0 at its foot, 1 at the deck
         public float RampShare(float x, float z)
         {

@@ -1360,12 +1360,9 @@ public class ManualPathDrawer : MonoBehaviour
     List<Vector2Int> WayRound(Vector2Int from, Vector2Int to)
     {
         AStarPathfinder pathfinder = new AStarPathfinder(manager.speedGrid2D, manager.slopeFactors, true);
-        List<List<Vector2Int>> paths = pathfinder.GetAllPaths(from, to, 1);
-        if (paths.Count == 0 || paths[0] == null || paths[0].Count == 0)
-        {
-            paths = pathfinder.GetAllPaths(WorldToGrid(ThisControll.position), WorldToGrid(targetControl.position), 1);
-        }
-        return paths.Count > 0 && paths[0] != null && paths[0].Count > 0 ? paths[0] : new List<Vector2Int>(gridPath);
+        List<Vector2Int> way = pathfinder.FindPath(from, to);
+        if (way == null || way.Count == 0) way = pathfinder.FindPath(WorldToGrid(ThisControll.position), WorldToGrid(targetControl.position));
+        return way != null && way.Count > 0 ? way : new List<Vector2Int>(gridPath);
     }
 
     Vector2Int WorldToGrid(Vector3 worldPos)
@@ -1464,15 +1461,6 @@ public class ManualPathDrawer : MonoBehaviour
             float a = i * Mathf.PI * 2f / RingSegments;
             eraserRing.SetPosition(i, centre + new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, 0f));
         }
-    }
-
-    public void usingMoveTool()
-    {
-        canDraw = false;
-    }
-    public void usingDrawTool()
-    {
-        canDraw = true;
     }
 
     // Throws away the line being drawn (e.g. when the control it was heading for is moved)

@@ -263,8 +263,8 @@ namespace MapImport
         }
 
         // The rule with every slider in the middle. Normal speeds (2026-11-13, the player's order, quickest first):
-        // asphalt 150 %, roads 140 % (vehicle tracks 135 %), small paths 120 %, open land 115 % (grass on a sprint map
-        // 130 %), white forest 100 %, rough open land / felled areas (hygge) 80 %, marsh 80 %, light green 70 %, mid green 55 %,
+        // asphalt 150 %, roads 140 % (vehicle tracks 135 %), small paths 120 % (all these times WayBoost), open land 115 % (grass on a sprint map
+        // 130 %), white forest 100 %, rough open land / felled areas (hygge) 80 %, marsh 80 %, light green 70 %, mid green 45 %,
         // dark green 35 %; stony ground 20 % slower than the ground under it.
         static TerrainRule Normal(MapSymbol s, bool sprint)
         {
@@ -867,7 +867,6 @@ namespace MapImport
 
         // Contours and slope lines used for heights
         public static bool IsContour(MapSymbol s) => s != null && s.kind == SymbolKind.Line && (s.major == 101 || s.major == 102);
-        public static bool IsIndexContour(MapSymbol s) => s != null && s.major == 102 && s.kind == SymbolKind.Line;
         // A point symbol of a contour is its slope tick, also when the map draws it as 101.0 itself (Stöeryd, Ängaryd)
         // The old standards number it 104 (2026-12-30: old maps lost which side of their contours is down)
         public static bool IsSlopeTick(MapSymbol s) => s != null && s.kind == SymbolKind.Point

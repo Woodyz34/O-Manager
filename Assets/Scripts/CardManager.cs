@@ -9,8 +9,6 @@ public class CardManager : MonoBehaviour
     private static readonly Lazy<CardManager> instance = new Lazy<CardManager>(() => new CardManager());
     public GameObject CardPrefab;
     public GameObject parent;
-    //MyCards MyCards = MyCards.getInstance();
-    CardDisplay cardDisplay = CardDisplay.getInstance();
 
     // The runners offered on the Choose a runner screen. RunnerPickerUI shows them, and makes cards only for the ones
     // that can be seen (a long list used to make hundreds of cards at once, which froze the screen for a moment).
@@ -29,7 +27,6 @@ public class CardManager : MonoBehaviour
         Offered.Clear();
         OfferedVersion++;
     }
-    Dictionary<int, CardData> LocalCardDatabase;
     PathfindingManager pathfindingManager;
 
     private CardManager()
@@ -65,7 +62,7 @@ public class CardManager : MonoBehaviour
 
     }
 
-    // "Your runners": the runners the player owns, plus runners on loan up to 10 (RunnerCollection.CardsForRace)
+    // "Your runners": the runners the player owns, plus the runners on loan a relay's legs need (RunnerCollection.CardsForRace)
     public void ShowOwnedCards()
     {
         // The max average overall is for relays only (2026-11-16), so an individual race offers every runner

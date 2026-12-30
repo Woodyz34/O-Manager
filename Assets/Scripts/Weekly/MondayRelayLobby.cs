@@ -173,7 +173,6 @@ public class MondayRelayLobby : MonoBehaviour
     int players;
     string hostNote = "";
     float nextTick;
-    float mapWaitSince = -1f;
 
     void Update()
     {

@@ -143,18 +143,6 @@ public class TvMapHouses
         return false;
     }
 
-    // Outside every house but within reach of one (a cell that reaches over a house's wall)
-    public bool OutsideNear(double e, double n, float reach)
-    {
-        if (At(e, n) >= 0) return false;
-        List<int> list = buckets[Row(n) * cols + Col(e)];
-        if (list == null) return false;
-        float x = (float)e, z = (float)n;
-        foreach (int r in list)
-            if (EdgeDist(polys[r], x, z, reach) < reach) return true;
-        return false;
-    }
-
     // Two houses meet near (e, n) (their outlines within 0.4 m of each other there): one block, built together
     public bool Touching(int a, int b, double e, double n)
     {

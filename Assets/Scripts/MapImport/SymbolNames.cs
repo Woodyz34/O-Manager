@@ -463,13 +463,6 @@ namespace MapImport
 
         // ---- Language ----
 
-        // The language most of the names are written in ("en", "sv", "no" ...), "" when none is known
-        public static string LanguageOf(IEnumerable<string> names)
-        {
-            Language best = Main(names, out _);
-            return best == null ? "" : best.id;
-        }
-
         static Language Main(IEnumerable<string> names, out int letters)
         {
             Language[] all = Languages();

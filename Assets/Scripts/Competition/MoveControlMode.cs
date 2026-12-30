@@ -469,16 +469,15 @@ public static class MoveControlMode
         AStarPathfinder astar = new AStarPathfinder(speed, slopes, true);
         if (drawn == null || drawn.Count == 0)
         {
-            List<List<Vector2Int>> direct = astar.GetAllPaths(startCell, goal, 1);
-            return direct.Count > 0 ? direct[0] : null;
+            return astar.FindPath(startCell, goal);
         }
         Vector2Int end = drawn[drawn.Count - 1];
         if (end == goal) return drawn;
         List<Vector2Int> combined = new List<Vector2Int>(drawn);
-        List<List<Vector2Int>> onward = astar.GetAllPaths(end, goal, 1);
-        if (onward.Count > 0 && onward[0] != null && onward[0].Count > 1)
+        List<Vector2Int> onward = astar.FindPath(end, goal);
+        if (onward != null && onward.Count > 1)
         {
-            combined.AddRange(onward[0].GetRange(1, onward[0].Count - 1));
+            combined.AddRange(onward.GetRange(1, onward.Count - 1));
         }
         else
         {

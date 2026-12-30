@@ -42,13 +42,11 @@ public partial class TvWorldBuilder
 
     static readonly TvColor HedgeA = TvColor.Hex("#4a6636"), HedgeB = TvColor.Hex("#5c7540"), HedgeTop = TvColor.Hex("#6d8649"),
         PicketWhite = TvColor.Hex("#f1efe8"), BrickPost = TvColor.Hex("#a5583f"), PillarCap = TvColor.Hex("#a7a39a"), StoneA = TvColor.Hex("#9b958c"), StoneB = TvColor.Hex("#7e7a72"),
-        BlockA = TvColor.Hex("#a39a8c"), BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#4a382c"), YardGravel = TvColor.Hex("#857c6f"),
+        BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#4a382c"), YardGravel = TvColor.Hex("#857c6f"),
         PlankA = TvColor.Hex("#8a7a66"), PlankB = TvColor.Hex("#6e6152"), Edging = TvColor.Hex("#a8a59f");
     static readonly TvColor[] PicketColours = { TvColor.Hex("#7a352d"), TvColor.Hex("#3a4d42"), TvColor.Hex("#7d776c"), TvColor.Hex("#b5a47c") };
     static readonly TvColor[] HedgeGreens = { TvColor.Hex("#4a6636"), TvColor.Hex("#5c7540"), TvColor.Hex("#3f5b37"), TvColor.Hex("#6b7d3f"), TvColor.Hex("#556d4a"), TvColor.Hex("#6b4a3c") };
     static readonly TvColor[] SlatColours = { TvColor.Hex("#8b7658"), TvColor.Hex("#4a4b49"), TvColor.Hex("#a49a88"), TvColor.Hex("#6b5543") };
-    static readonly TvColor[] YardFlowers =
-        { TvColor.Hex("#a93040"), TvColor.Hex("#c8a63a"), TvColor.Hex("#dcd6d2"), TvColor.Hex("#7d4b8c"), TvColor.Hex("#c77a93"), TvColor.Hex("#c07a35") };
 
     const float YardUnit = 2f, YardLattice = 20f;
 

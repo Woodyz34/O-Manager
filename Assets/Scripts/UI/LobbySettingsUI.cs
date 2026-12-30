@@ -41,9 +41,6 @@ public class LobbySettingsUI : MonoBehaviour
         ForgetSeen(null);
     }
 
-    // Imposter: one random player becomes the imposter when the game starts
-    public bool imposterEnabled => (modes & ExtraMode.Imposter) != 0;
-
     // What the host has picked, as last seen by a guest. Kept while racing (the lobby page is made again after every
     // race), so a guest who takes over from a host who left during the race still keeps the old host's choices.
     static string seenMode;
@@ -198,12 +195,6 @@ public class LobbySettingsUI : MonoBehaviour
             SecretTasks.HostOff = off;
             nextRefresh = 0f;
         });
-    }
-
-    public void ToggleImposter()
-    {
-        modes = ExtraModes.Toggle(modes, ExtraMode.Imposter);
-        nextRefresh = 0f;
     }
 
     void Update()

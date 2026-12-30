@@ -20,9 +20,6 @@ public class TvDirector : MonoBehaviour
 {
     public static TvDirector Active { get; private set; }
 
-    // The race clock runs 20 game seconds per real second (Clock); on TV the runners run a little faster than in real
-    // life (1.4 times), which looks right on a screen
-    public const float TvPace = 1.4f / 20f;
     const int StartShot = 99, FinishShot = 98;
     const float SeenWithin = 60f, Out = 5f;         // metres: how far the camera sees a runner; always shown this far out after the punch
     const float StartOut = 45f;                     // metres from the start: the runners are followed well down the first leg
@@ -155,7 +152,6 @@ public class TvDirector : MonoBehaviour
         return false;
     }
     public bool Failed => current != null && current.failed;
-    public bool AtStart => current != null && current.start;
     // A runner who only passes the TV control on the way to another control (2026-11-15: "TV 2" read as if the
     // runner was at TV 2). Then the title says where the runner is really going.
     public string Title
@@ -196,7 +192,6 @@ public class TvDirector : MonoBehaviour
 
     public Vector3? Subject { get; private set; }
     public bool RunnerInPicture { get; private set; }
-    public float ShotSeconds => current != null ? Time.unscaledTime - shotStart : 0f;
     // What the local player sends to the others: the producer's choice from the host, nothing from the others
     public int ShotToSend => IsProducer ? produced : 0;
 

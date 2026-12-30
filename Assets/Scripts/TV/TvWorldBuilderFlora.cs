@@ -501,12 +501,8 @@ public partial class TvWorldBuilder
 
     // ---- A clear-cut (hygge), 2026-11-25 after Anders' photos: the ground worked by the big machines ----
     // Stumps (some fresh and pale on top, some old and grey), logging slash lying everywhere and in low heaps, thin
-    // branches, stones turned up, a tall dead snag now and then, young birches and spruces coming up, rows of
-    // scarified soil (markberedning) and the wheel ruts of the forwarder. The rows and ruts follow one direction per
-    // stretch of map, from the map's own position, so they run on from piece to piece.
+    // branches, stones turned up, a tall dead snag now and then, young birches and spruces coming up.
     static bool CutKind(int kind) => kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees;
-
-    const bool ScarifiedRows = false;
 
     // A stick on the ground of a clear-cut, one end a little up
     void LooseStick(TvShapeBuilder b, float x, float z)
@@ -749,41 +745,8 @@ public partial class TvWorldBuilder
             }
         if (found == 0) return;
 
-        // Rows of scarified soil and the forwarder's wheel ruts, in global rows over the whole clear-cut
-        double bx0 = Math.Floor((ox) / 300f), bz0 = Math.Floor((oz) / 300f);
-        float dirA = TvRandom.Patches((float)bx0 * 0.73f + 11f, (float)bz0 * 0.71f + 5f) * 6.283f;
-        float dx = (float)Math.Cos(dirA), dz = (float)Math.Sin(dirA);   // along the rows
-        float nx = -dz, nz = dx;                                        // across
-        float corner = R * 1.42f;
-        float uC = ox * nx + oz * nz, vC = ox * dx + oz * dz;           // the piece's centre in row coordinates
-        void Strip(float u, float vFrom, float vTo, float step, float chance, float halfW, float len, int salt, TvColor col, float wobble)
-        {
-            for (float v = (float)Math.Floor((vC + vFrom) / step) * step; v < vC + vTo; v += step)
-            {
-                float uu = u + wobble * (float)Math.Sin(v * 0.045f + u * 0.37f);
-                float gxw = uu * nx + v * dx, gzw = uu * nz + v * dz;    // global (from the anchor)
-                float lx = gxw - ox, lz = gzw - oz;
-                if (!Inside(lx, lz, 1f)) continue;
-                random.Reseed((int)Math.Floor(gxw * 3f), (int)Math.Floor(gzw * 3f), salt);
-                if (random.Value() > chance) continue;
-                byte cell = CellAt(lx, lz);
-                if (!CutKind(Base(cell)) || ClearAt(lx, lz) < 0.6f || Blocked(lx, lz, 0.3f)) continue;
-                float yaw = (float)Math.Atan2(dz, dx) + Rr(-0.12f, 0.12f);
-                g.GroundCard(lx, lz, len * Rr(0.8f, 1.1f), halfW * Rr(0.8f, 1.2f), yaw, Height, TvAtlas.Soil, col, 0f, 1f, 0.025f);
-            }
-        }
-        // The scarified rows and the wheel ruts are left out since 2026-11-26 (Anders: the brown and light rectangles in
-        // rows looked odd, and ruts look like a path that is not on the map)
-        if (ScarifiedRows)
-        {
-            // Scarified rows every 2.4 m, broken
-            for (float u = (float)Math.Floor((uC - corner) / 2.4f) * 2.4f; u < uC + corner; u += 2.4f)
-                Strip(u, -corner, corner, 1.5f, 0.72f, 0.36f, 0.8f, 41, Grey(0.92f), 0.25f);
-            // Wheel ruts: a pair every 24 m, darker and wetter, unbroken
-            for (float u = (float)Math.Floor((uC - corner) / 24f) * 24f + 7f; u < uC + corner; u += 24f)
-                for (int side = -1; side <= 1; side += 2)
-                    Strip(u + side * 0.95f, -corner, corner, 1.2f, 0.95f, 0.26f, 0.7f, 43 + side, Tint(0.62f, 0.58f, 0.55f), 1.4f);
-        }
+        // (No rows of scarified soil and no wheel ruts, 2026-11-26, Anders: the brown and light rectangles in rows looked
+        // odd, and ruts look like a path that is not on the map)
         if (!g.Empty) woodMesh.Add(g.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
     }
 
@@ -1011,9 +974,6 @@ public partial class TvWorldBuilder
         for (int i = 0; i < shapes.Length; i++) shapes[i].tree = i;
         return shapes;
     }
-
-    // The full shape of far shape i (for the pictures of far trees: they are taken of the full trees): the same tree
-    public static int NearOf(int quality, int far) => far;
 
     float TreeIndex(TvShape shape, bool near)
     {

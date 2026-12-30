@@ -254,20 +254,6 @@ public partial class RunSounds : MonoBehaviour
         else if (surface == RunTerrain.Surface.Marsh) Wet(squelch, 1f);
     }
 
-    // effort 0..1: resting to flat out. Standing still the breath goes on by itself; running it follows the steps.
-    float nextStillBreath;
-
-    public void Breathe(float effort, bool running)
-    {
-        effortNow = Mathf.Clamp01(effort);
-        if (running) return;
-        if (Time.time < nextStillBreath) return;
-        Breath(breathIn);
-        breathIn = !breathIn;
-        float cycle = Mathf.Lerp(3.2f, 1.1f, effortNow);
-        nextStillBreath = Time.time + cycle * (breathIn ? 0.55f : 0.45f) * Vary(1f, 0.08f);
-    }
-
     void Breath(bool inward)
     {
         float level = 0.08f + 0.92f * effortNow * effortNow;

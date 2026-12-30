@@ -69,14 +69,6 @@ public class CardDisplay : MonoBehaviour
         if (runnerImage != null) runnerImage.sprite = RunnerPicture;
         if (view != null) view.Show(card);
     }
-    public float getTechnique(CardData card)
-    {
-        return card.technique;
-    }
-    public float getSpeed(CardData card)
-    {
-        return card.physics;
-    }
     public void OnCardClick()
     {
         Debug.Log("a card got clicked");

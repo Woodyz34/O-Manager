@@ -190,16 +190,6 @@ public static class CourseValidator
         return pa >= 0 && pa == pb;
     }
 
-    // The grid changed in place (out-of-bounds areas closed after the pieces were counted): count them again
-    public static void ForgetPieces()
-    {
-        lock (piecesLock)
-        {
-            piecesOf = null;
-            pieces = null;
-        }
-    }
-
     static Pieces PiecesOf(float[,] speed)
     {
         lock (piecesLock)
@@ -368,13 +358,12 @@ public static class CourseValidator
             {
                 return Fail(result, i, PointName(i, controls) + " is on top of " + PointName(i - 1, controls).ToLower() + ". Move it further away.");
             }
-            List<List<Vector2Int>> paths = pathfinder.FindKShortestPaths(from, to, 1);
-            pathfinder.ResetGrid();
-            if (paths.Count == 0)
+            List<Vector2Int> path = pathfinder.FindPath(from, to);
+            if (path == null)
             {
                 return Fail(result, i, PointName(i, controls) + " can not be reached from " + PointName(i - 1, controls).ToLower() + ". There is no way past water or out-of-bounds areas.");
             }
-            result.legMeters.Add(PathMeters(paths[0], map.gridSize));
+            result.legMeters.Add(PathMeters(path, map.gridSize));
         }
         result.ok = true;
         result.message = "The course works: every control can be reached.";
@@ -450,9 +439,8 @@ public static class CourseValidator
             }
             long key = ((long)from.x << 48) ^ ((long)from.y << 32) ^ ((long)to.x << 16) ^ to.y;
             if (!done.Add(key)) continue;
-            List<List<Vector2Int>> paths = pathfinder.FindKShortestPaths(from, to, 1);
-            pathfinder.ResetGrid();
-            if (paths.Count == 0)
+            List<Vector2Int> path = pathfinder.FindPath(from, to);
+            if (path == null)
             {
                 return FailAt(result, way.to.point, Capital(way.to.name) + " can not be reached from " + way.from.name + ".");
             }

@@ -403,7 +403,6 @@ public class TvRunnerGait
         V3 otherWrist = new V3(), otherHand = new V3(), otherPalm = new V3();     // the second hand on the map (both hands)
         // standing with the map held out in both hands (not with a lamp in one of them)
         float bothHands = hold != LampKind.None || handsBusy ? 0f : stillNow * (stance == 0 ? 1f : readNow);
-        V3 chestFront = front;
         V3 shoulderUp = bodyUp;
         float shY = body.rest.shoulder[0].y - body.rest.chest.y;
         for (int n = 0; n < 2; n++)

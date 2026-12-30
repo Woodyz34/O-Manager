@@ -321,8 +321,8 @@ public static class TvLamps
         return b.Done();
     }
 
-    // The lantern hangs from its handle (0) straight down. Its light is LanternFlame below the hand.
-    public const float LanternFlame = -0.225f, LanternFoot = -0.31f, LanternHalf = 0.058f;
+    // The lantern hangs from its handle (0) straight down
+    public const float LanternFoot = -0.31f, LanternHalf = 0.058f;
     const float DoorTop = -0.135f, DoorLow = -0.285f;
 
     // The whole lantern but its door, glass and flame. bent: knocked crooked (it lies broken on the ground)

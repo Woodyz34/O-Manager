@@ -377,7 +377,7 @@ public static class CourseGenerator
 
     public static int MinControlsFor(Kind kind, float lengthKm)
     {
-        // Sprint legs average at most 250 m, middle distance legs at most 500 m and long distance legs at most 800 m,
+        // Sprint legs average at most 500 m, middle distance legs at most 1000 m and long distance legs at most 1600 m,
         // so a longer course needs more controls
         float maxAverage = kind == Kind.Sprint ? SprintMaxAverageLeg : kind == Kind.Middle ? MiddleMaxAverageLeg : LongMaxAverageLeg;
         int needed = Mathf.CeilToInt(lengthKm * 1000f / maxAverage) - 1;
