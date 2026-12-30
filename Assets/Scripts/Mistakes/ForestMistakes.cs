@@ -34,7 +34,6 @@ public class ForestMistakes
     enum Mode { Route, Drift, Circle, Lost, Safe }
 
     const float H0 = 1f / 1500f;           // direction errors per metre at technique 0 in average ground
-    const float RealSpeed100 = 3.6f;       // m/s on speed-1 ground for a speed-100 runner in the real world
 
     readonly AgentMovement agent;
     readonly System.Random rng = new System.Random();
@@ -959,7 +958,7 @@ public class ForestMistakes
     float GameSeconds(float realSeconds)
     {
         float gameMetresPerSecond = agent.UnscaledBaseSpeed * TerrainSpeedModel.RaceSpeedScale * Mpu;
-        float seconds = gameMetresPerSecond > 0f ? realSeconds * RealSpeed100 / gameMetresPerSecond : 0.5f;
+        float seconds = gameMetresPerSecond > 0f ? realSeconds * TerrainSpeedModel.Speed100 / gameMetresPerSecond : 0.5f;
         return Mathf.Clamp(seconds, 0.05f, 3f);
     }
 

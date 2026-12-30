@@ -125,7 +125,6 @@ public static class CloudCourses
             course.Normalize();
             if (!mine.TryGetValue(course.id, out CourseData here) || here.editedAt < course.editedAt)
             {
-                course.builtIn = false;
                 CourseLibrary.SaveMine(course);
                 same++;
             }
@@ -190,7 +189,6 @@ public static class CloudCourses
                         // and nothing another player wrote is trusted as it is (CourseData.MakeSafe)
                         try
                         {
-                            course.builtIn = false;
                             course.authorId = entity.Id;
                             if (!course.MakeSafe()) continue;
                             course.Normalize();

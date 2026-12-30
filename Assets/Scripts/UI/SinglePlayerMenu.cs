@@ -90,7 +90,7 @@ public class SinglePlayerMenu : MonoBehaviour
         if (ContestRun.StartPending) StartContest();
     }
 
-    CourseData Chosen => mapHandler != null ? mapHandler.course : CourseLibrary.CurrentOrDefault;
+    CourseData Chosen => mapHandler != null ? mapHandler.course : CourseLibrary.Current;
     // What is raced on: the chosen course, or a stand-in on a random map in "Where did you start?"
     CourseData RaceOn => GuessPlaceGame.CourseFor(modes, Chosen, true);
 

@@ -396,7 +396,6 @@ public class MondayRelayLobby : MonoBehaviour
             }
             catch (Exception e) { Debug.LogWarning("Monday relay: could not read my own relays: " + e.Message); }
             foreach (CourseData course in all) if (course != null && !string.IsNullOrEmpty(course.id)) found[course.id] = course;
-            foreach (CourseData course in CourseLibrary.BuiltIn) if (course != null && !string.IsNullOrEmpty(course.id)) found[course.id] = course;
 
             if (this == null || ev.Key != key) return;
             // Only the first host finds the relays; a host who takes over keeps the ones already shown
@@ -404,22 +403,10 @@ public class MondayRelayLobby : MonoBehaviour
             if (seenState >= MondayRelay.StateVoting) return;
 
             List<CourseData> picked = MondayRelay.PickCandidates(all, key, true);
-            // Too few players' relays this week: built-in relays fill up the three
+            // Fewer than three (2026-11-29, Anders: always three to vote on): relays with shorter legs fill up
             if (picked.Count < MondayRelay.Candidates)
             {
-                List<CourseData> builtIn = MondayRelay.PickCandidates(CourseLibrary.BuiltIn, key, true);
-                foreach (CourseData course in builtIn)
-                {
-                    if (picked.Count >= MondayRelay.Candidates) break;
-                    if (!picked.Exists(c => c.id == course.id)) picked.Add(course);
-                }
-            }
-            // Still fewer than three (2026-11-29, Anders: always three to vote on): relays with shorter legs fill up
-            if (picked.Count < MondayRelay.Candidates)
-            {
-                List<CourseData> everything = new List<CourseData>(all);
-                everything.AddRange(CourseLibrary.BuiltIn);
-                foreach (CourseData course in MondayRelay.PickCandidates(everything, key, false, MondayRelay.Candidates * 3))
+                foreach (CourseData course in MondayRelay.PickCandidates(all, key, false, MondayRelay.Candidates * 3))
                 {
                     if (picked.Count >= MondayRelay.Candidates) break;
                     if (!picked.Exists(c => c.id == course.id)) picked.Add(course);

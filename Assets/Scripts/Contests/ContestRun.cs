@@ -159,7 +159,6 @@ public static class ContestRun
         {
             CourseData course = JsonConvert.DeserializeObject<CourseData>(json);
             if (course == null || course.controls == null) return null;
-            course.builtIn = false;
             if (!course.MakeSafe()) return null;
             course.Normalize();
             return course;
@@ -244,7 +243,6 @@ public static class ContestRun
         course.name = SpanName(c) + " " + Title(c);
         course.author = "O-Manager";
         course.authorId = "";
-        course.builtIn = false;
         course.createdAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         return JsonConvert.SerializeObject(course);
     }
