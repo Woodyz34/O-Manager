@@ -301,6 +301,8 @@ public class SprintBarriers
     public List<Vector2Int> Points => seqPoints;
     // Whether a control (the point with this number) may stand on a cell: set by the course generator. Null: no moving.
     public Func<int, Vector2Int, bool> PlaceOk;
+    // The places a control may be tried at for a spot where two ways meet. Null: just beside the spot, on its four sides
+    public Func<Vector2Int, List<Vector2Int>> PlacesNear;
 
     float SpotApartMeters => forest ? 70f : 30f;   // EvenSpots: the two ways run at least this far apart
     const float BesideMeters = 8f;           // places this far beside a spot where two ways are exactly as fast
@@ -408,8 +410,10 @@ public class SprintBarriers
         foreach (Vector2Int spot in spots)
         {
             if (places.Count >= MoveTries) break;
-            foreach (Vector2Int step in new[] { new Vector2Int(beside, 0), new Vector2Int(-beside, 0), new Vector2Int(0, beside), new Vector2Int(0, -beside) })
-                if (PlaceFits(points, c, spot + step, kept)) places.Add(spot + step);
+            IEnumerable<Vector2Int> near = PlacesNear != null ? PlacesNear(spot)
+                : new List<Vector2Int> { spot + new Vector2Int(beside, 0), spot + new Vector2Int(-beside, 0), spot + new Vector2Int(0, beside), spot + new Vector2Int(0, -beside) };
+            foreach (Vector2Int place in near)
+                if (PlaceFits(points, c, place, kept) && (PlacesNear == null || !places.Contains(place))) places.Add(place);
         }
         // ... and of them the nearest to where the control stood first: the course keeps its shape
         places.Sort((a, b) => (a - old).sqrMagnitude.CompareTo((b - old).sqrMagnitude));
@@ -492,7 +496,7 @@ public class SprintBarriers
     float MoveMaxMeters => forest ? 600f : 280f;
     const float MoveShorter = 0.4f, MoveLonger = 1.8f;
     const int MoveChain = 2, ChainTries = 3, MoveSpots = 250, MoveRounds = 3;
-    const float SharpestDegrees = 15f;       // no sharper turn at a control (out and back the same way)
+    const float SharpestDegrees = 20f;       // no sharper turn at a control (out and back the same way)
 
     bool PlaceFits(List<Vector2Int> points, int c, Vector2Int cell, List<Barrier> kept)
     {
@@ -508,18 +512,41 @@ public class SprintBarriers
                 float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude));
                 if (Vector2.Distance(p, a + ab * t) * cellMeters < MoveBarrierMeters) return false;
             }
-        // No out and back at the control, unless the course turned as sharply there already
-        if (c + 1 < points.Count)
+        // No out and back at the control or at the ones beside it, unless the course turned as sharply there already
+        for (int i = Mathf.Max(1, c - 1); i <= c + 1 && i + 1 < points.Count; i++)
         {
-            float now = Vector2.Angle((Vector2)(points[c - 1] - cell), (Vector2)(points[c + 1] - cell));
-            if (now < SharpestDegrees && now < Vector2.Angle((Vector2)(points[c - 1] - points[c]), (Vector2)(points[c + 1] - points[c]))) return false;
+            float Turn(Vector2Int at)
+            {
+                Vector2Int before = i - 1 == c ? at : points[i - 1], here = i == c ? at : points[i], after = i + 1 == c ? at : points[i + 1];
+                return Vector2.Angle((Vector2)(before - here), (Vector2)(after - here));
+            }
+            float now = Turn(cell);
+            if (now < SharpestDegrees && now < Turn(points[c])) return false;
         }
+        // Never more legs that cross than before
+        if (LegsCrossed(points, c, cell) > LegsCrossed(points, c, points[c])) return false;
         float longer = Vector2.Distance(points[c - 1], cell) - Vector2.Distance(points[c - 1], points[c]);
         if (c + 1 < points.Count) longer += Vector2.Distance(points[c + 1], cell) - Vector2.Distance(points[c + 1], points[c]);
         if (longer > 0f && TotalCells(points) + longer > mostCells) return false;
         // The leg on the control's far side not much longer or shorter than it was
         if (c + 1 < points.Count && !LengthOk(Vector2.Distance(points[c + 1], cell), Vector2.Distance(points[c + 1], points[c]))) return false;
         return LengthOk(Vector2.Distance(points[c - 1], cell), Vector2.Distance(points[c - 1], points[c]));
+    }
+
+    // How many other legs the legs to and from control c cross when it stands on a cell
+    static int LegsCrossed(List<Vector2Int> points, int c, Vector2Int cell)
+    {
+        long Side(Vector2Int a, Vector2Int b, Vector2Int p) => (long)(b.x - a.x) * (p.y - a.y) - (long)(b.y - a.y) * (p.x - a.x);
+        bool Cross(Vector2Int a, Vector2Int b, Vector2Int p, Vector2Int q) =>
+            Math.Sign(Side(p, q, a)) * Math.Sign(Side(p, q, b)) < 0 && Math.Sign(Side(a, b, p)) * Math.Sign(Side(a, b, q)) < 0;
+        int count = 0;
+        for (int i = 1; i < points.Count; i++)
+        {
+            if (i == c || i == c + 1) continue;
+            if (Cross(points[c - 1], cell, points[i - 1], points[i])) count++;
+            if (c + 1 < points.Count && Cross(cell, points[c + 1], points[i - 1], points[i])) count++;
+        }
+        return count;
     }
 
     bool LengthOk(float now, float was) => now * cellMeters >= Mathf.Max(MoveMinMeters, was * cellMeters * MoveShorter)
