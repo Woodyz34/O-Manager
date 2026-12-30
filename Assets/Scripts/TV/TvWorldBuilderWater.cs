@@ -44,7 +44,7 @@ public partial class TvWorldBuilder
                 // A lake: where a corner is inside the water's edge (a little beyond it, under the bank; the surface
                 // is cut along the edge below)
                 float inside = Math.Max(Math.Max(wLvl[a], wLvl[a + 1]), Math.Max(wLvl[a + N], wLvl[a + N + 1]));
-                if (inside >= -WaterMargin) { kind[a] = input.snow && !float.IsNaN(lakeLevel[a]) ? (byte)0 : (byte)1; continue; }
+                if (inside >= -Margin(a)) { kind[a] = input.snow && !float.IsNaN(lakeLevel[a]) ? (byte)0 : (byte)1; continue; }
                 if (Math.Max(Math.Max(pool[a], pool[a + 1]), Math.Max(pool[a + N], pool[a + N + 1])) > 0f) { kind[a] = 3; pools = true; }
             }
         }
@@ -110,21 +110,29 @@ public partial class TvWorldBuilder
                     int q = cj * N + ci;
                     if (corner[q] >= 0) return corner[q];
                     float top = k == 1 ? (!float.IsNaN(lakeLevel[q]) ? lakeLevel[q] : level[q] + 0.3f) : still[q] + 0.2f;
-                    corner[q] = waterMesh.Vertex(ci - R, top, cj - R, 0f, 1f, 0f, WaterColor(top - low[q], 0f, k == 1 ? LakeKind : PoolKind));
+                    if (k == 1 && lakeSize != null)
+                    {
+                        // What the waves need (TvWorldBuilderShore): the way to the shore as the normal's slant, how large the
+                        // water is as the froth (lakes have none of their own), how far off the shore is in the kind (under 60)
+                        float sx = shoreX[q] * 0.7f, sz = shoreZ[q] * 0.7f;
+                        corner[q] = waterMesh.Vertex(ci - R, top, cj - R, sx, (float)Math.Sqrt(1f - sx * sx - sz * sz), sz, WaterColor(top - low[q], lakeSize[q], (byte)(shoreOff[q] * (60f / SwellReach) + 0.5f)));
+                    }
+                    else corner[q] = waterMesh.Vertex(ci - R, top, cj - R, 0f, 1f, 0f, WaterColor(top - low[q], 0f, k == 1 ? LakeKind : PoolKind));
                     if (k == 1) waterTop[q] = top;
                     return corner[q];
                 }
                 int v0 = V(i, j), v1 = V(i + 1, j), v2 = V(i, j + 1), v3 = V(i + 1, j + 1);
                 int q0 = a, q1 = a + 1, q2 = a + N, q3 = a + N + 1;
-                if (k != 1 || (wLvl[q0] >= -WaterMargin && wLvl[q1] >= -WaterMargin && wLvl[q2] >= -WaterMargin && wLvl[q3] >= -WaterMargin))
+                float margin = Margin(a);
+                if (k != 1 || (wLvl[q0] >= -margin && wLvl[q1] >= -margin && wLvl[q2] >= -margin && wLvl[q3] >= -margin))
                 {
                     waterMesh.triangles.Add(v0); waterMesh.triangles.Add(v2); waterMesh.triangles.Add(v1);
                     waterMesh.triangles.Add(v1); waterMesh.triangles.Add(v2); waterMesh.triangles.Add(v3);
                     continue;
                 }
                 // The lake's edge square: only the part inside the edge (the map's bank line where near)
-                WaterPart(v0, v2, v1, q0, q2, q1);
-                WaterPart(v1, v2, v3, q1, q2, q3);
+                WaterPart(v0, v2, v1, q0, q2, q1, margin);
+                WaterPart(v1, v2, v3, q1, q2, q3, margin);
             }
         }
         foreach (StreamLine s in streams) StreamBand(s);
@@ -133,11 +141,14 @@ public partial class TvWorldBuilder
     const float DeckBed = 1.4f;         // the lake's bed under a bridge's deck, below the surface
     const float WaterMargin = 0.6f;     // the lake's surface reaches this far beyond its edge, under the bank
 
+    // (on a beach further up it: the waves run in over it)
+    float Margin(int a) => SoftShore(a) && SoftShore(a + 1) && SoftShore(a + N) && SoftShore(a + N + 1) ? WashReach : WaterMargin;
+
     // The part of a triangle of the water's surface inside the lake's edge (vertices a, b, c at corners qa, qb, qc)
-    void WaterPart(int a, int b, int c, int qa, int qb, int qc)
+    void WaterPart(int a, int b, int c, int qa, int qb, int qc, float margin)
     {
         int[] vs = { a, b, c };
-        float[] ls = { wLvl[qa] + WaterMargin, wLvl[qb] + WaterMargin, wLvl[qc] + WaterMargin };
+        float[] ls = { wLvl[qa] + margin, wLvl[qb] + margin, wLvl[qc] + margin };
         var poly = new List<int>(4);
         for (int e = 0; e < 3; e++)
         {

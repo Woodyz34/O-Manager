@@ -525,6 +525,7 @@ public partial class RunWorld : MonoBehaviour
 
         MakeShade();
         MakeSky();
+        MakeMotes();
         MakeTrees();
         savedAniso = QualitySettings.anisotropicFiltering;
         anisoSaved = true;
@@ -604,6 +605,21 @@ public partial class RunWorld : MonoBehaviour
         }
         sky ??= RunSky.Create(sun.transform.forward, night, ExtraModes.Snow);
         sky?.SetUp(look.sky >= 3 ? 2048 : 1024, look.sky >= 2);
+    }
+
+    RunMotes motes;     // what floats in the sun between the trees (High, Ultra)
+
+    void MakeMotes()
+    {
+        int many = night || ExtraModes.Snow ? 0 : RunMotes.For(quality, data != null && data.town != null);
+        if (many == 0)
+        {
+            motes?.Destroy();
+            motes = null;
+            return;
+        }
+        motes ??= RunMotes.Create();
+        motes?.SetUp(many);
     }
 
     // The runner's camera, or the one that draws the first pictures behind the loading page, with the sky behind the world
@@ -912,6 +928,7 @@ public partial class RunWorld : MonoBehaviour
         QualitySettings.shadows = look.shadows == 0 ? ShadowQuality.Disable : look.shadows == 1 ? ShadowQuality.HardOnly : ShadowQuality.All;
         MakeShade();
         MakeSky();
+        MakeMotes();
         if (savedMipLimit >= 0) QualitySettings.globalTextureMipmapLimit = quality <= (int)RunSettings.Quality.Low ? Math.Max(1, savedMipLimit) : savedMipLimit;
         SlantedTextures();
         if (people != null) people.Init(look.shadows > 0, ExtraModes.Snow);
@@ -1194,6 +1211,8 @@ public partial class RunWorld : MonoBehaviour
         RunSky.Undress(viewCamera);
         sky?.Destroy();
         sky = null;
+        motes?.Destroy();
+        motes = null;
         foot?.Destroy();
         foot = null;
         probe?.Dispose();
@@ -1751,6 +1770,7 @@ public partial class RunWorld : MonoBehaviour
         DrawThings();
         DrawShade();
         sky?.Step();
+        motes?.Draw(viewCamera);
         Dress(viewCamera);
         DrawFoot();
         Fades();

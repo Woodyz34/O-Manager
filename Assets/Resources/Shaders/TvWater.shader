@@ -5,11 +5,15 @@
 //    as in a Swedish forest lake, a bog's pool nearly black.
 //  - The surface mirrors a sky with a dark line of forest round it, worked out from the direction alone (no second picture
 //    of the world is drawn), more the flatter you look at it.
-//  - Lakes have small waves. Streams run: their ripples and foam move the way the corner's flow points, faster and
+//  - Large lakes have waves (2026-12-30, Anders: "några vågor som kommer upp mot kanten"): low swells out on the water, and
+//    nearer land longer ones that turn in towards the shore, rise, break in a little foam, run up the beach and draw back,
+//    leaving it wet (TvSwell). Ponds have none. In the shallows the sun draws its net of light on the bottom.
+//  - Lakes have small ripples. Streams run: their ripples and foam move the way the corner's flow points, faster and
 //    whiter where it is steep.
 // The corners carry what they need in the plain layout: the normal is the flow (x and z: which way and how fast, a flat
 // surface has none), the colour r the depth (0.2 = the waterline, 1 = 1 m), g how much it froths, b the kind (0 a lake,
-// 0.5 a stream, 1 a bog's pool).
+// 0.5 a stream, 1 a bog's pool). A lake's corners (TvWorldBuilderShore.cs) say something else: the normal which way the
+// shore is, g how large the water is, b (up to 0.235) how far off the shore is.
 // Drawn after the ground and still among the solid things (queue 2465), so the sun's shadows fall on it.
 Shader "O-Manager/TvWater"
 {
@@ -73,9 +77,46 @@ Shader "O-Manager/TvWater"
             half3 WView;       // towards the eye
         };
 
+        // The swell of a lake at a place: how high it stands over the still water (z, metres) and its slope (xy).
+        // off: metres to the shore, way: towards it (0 .. 1 long), size: how large the lake is
+        // crest: how close to breaking a wave is here
+        float3 TvSwell (float2 at, float off, float2 way, float size, float t, out float crest)
+        {
+            // Towards the shore: a crest every 4.4 m, one in 3.1 s. Not in straight rows: parts of it come earlier and higher
+            float bend = TvNoise(float3(at.x * 0.11, 3.0, at.y * 0.11)), high = TvNoise(float3(at.x * 0.16, t * 0.11, at.y * 0.16 + 9.0));
+            float turn = off * 1.43 + t * 2.03 + bend * 7.0;
+            float s = sin(turn), c = cos(turn);
+            // (narrow crests and wide hollows, as real waves; steeper in front)
+            float up = 0.5 + 0.5 * s, wave = up * up * (0.6 + 0.4 * up);
+            float near = saturate(1.35 - off * 0.115) * saturate(length(way) * 1.5) * size;
+            float high2 = 0.095 * (0.45 + 0.9 * high) * near;
+            float3 swell = float3(way * (-1.0 * high2 * c * up * (1.0 + up)), high2 * (wave - 0.36));
+            crest = wave * near * (0.45 + 0.9 * high);
+            // Out on the water: three low swells, across each other
+            float far = saturate(off * 0.16 - 0.1) * size * (0.5 + 0.8 * high);
+            float2 w1 = float2(1.15, 0.52), w2 = float2(0.35, 1.72), w3 = float2(-1.55, 1.95);
+            float3 a = float3(dot(at, w1), dot(at, w2), dot(at, w3)) + t * float3(1.75, 2.05, 2.5) + bend * float3(3.0, 5.0, 7.0);
+            float3 amp = float3(0.028, 0.017, 0.010) * far, co = cos(a) * amp;
+            swell += float3(w1 * co.x + w2 * co.y + w3 * co.z, dot(sin(a), amp));
+            return swell;
+        }
+
+        // A lake's corner: which way the shore is, and how far off
+        float2 TvShoreWay (float3 normal) { return normal.xz * 1.4286; }
+        float TvShoreOff (float b) { return b * 51.0; }
+
         void tvVert (inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
+            UNITY_BRANCH
+            if (_Snow < 0.001 && v.color.b < 0.25 && v.color.g > 0.01)
+            {
+                float3 at = mul(unity_ObjectToWorld, float4(v.vertex.xyz, 1.0)).xyz;
+                float crest;
+                float up = TvSwell(at.xz, TvShoreOff(v.color.b), TvShoreWay(v.normal), v.color.g, _Time.y, crest).z;
+                // (on the beach the water lies as a skin on the ground, however low the wave is: tvSurf says where it is wet)
+                v.vertex.y += max(up, 0.012 - (v.color.r - 0.2) * 1.25);
+            }
             o.tvDepth = -UnityObjectToViewPos(v.vertex).z;
         }
 
@@ -209,8 +250,21 @@ Shader "O-Manager/TvWater"
             half stream = saturate(1.0 - abs(IN.color.b - 0.5) * 4.0), pool = saturate(IN.color.b * 4.0 - 3.0);
             float3 wp = IN.worldPos;
             float3 view = normalize(_WorldSpaceCameraPos - wp);
+            // The waves of a lake: the water stands higher or lower with them, so its edge runs up the beach and back
+            half size = IN.color.b < 0.25 ? IN.color.g * (1.0 - step(0.001, _Snow)) : 0.0;
+            float3 swell = float3(0.0, 0.0, 0.0);
+            float crest = 0.0, off = TvShoreOff(IN.color.b), still = depth;
+            UNITY_BRANCH
+            if (size > 0.01)
+            {
+                froth = 0.0;
+                swell = TvSwell(wp.xz, off, TvShoreWay(IN.worldNormal), size, _Time.y, crest);
+                depth += swell.z;
+            }
             half edge = smoothstep(0.0, lerp(0.05, 0.03, stream), depth);
-            clip(edge - 0.01);
+            // (where a wave has just been the beach is wet: a dark skin with a shine)
+            half damp = size > 0.01 ? smoothstep(-0.075 * size, -0.01, still - swell.z * 0.3 + (TvNoise(wp * 2.3) - 0.5) * 0.03) * saturate(1.4 - still * 20.0) : 0.0;
+            clip(max(edge, damp) - 0.01);
             half3 up = half3(0.0, 1.0, 0.0);
 
             UNITY_BRANCH
@@ -274,7 +328,7 @@ Shader "O-Manager/TvWater"
                     // pool lies nearly like a mirror
                     float gust = smoothstep(0.30, 0.70, TvNoise(float3(wp.x * 0.045 + t * 0.03, 1.0, wp.z * 0.045 + t * 0.02)));
                     float calm = lerp(0.35 + 0.65 * gust, 0.10, pool) * saturate(0.3 + depth * 2.0);
-                    float big = saturate(1.6 - seen * 1.3), mid = saturate(1.6 - seen * 4.0), fine = saturate(1.6 - seen * 11.0) * _Fine;
+                    float big = saturate(1.6 - seen * 1.3), mid = saturate(1.6 - seen * 4.0) * max(_Fine, 1.0 - 2.0 * size), fine = saturate(1.6 - seen * 11.0) * _Fine;     // (Low has the swell instead of the middle ones)
                     float2 r = float2(wp.x * 0.8 + wp.z * 0.6, wp.z * 0.8 - wp.x * 0.6);
                     slope = TvWave(float3(wp.x * 0.9 + t * 0.42, t * 0.10, wp.z * 1.5 + t * 0.55)) * (0.10 * big);
                     // (far out only the big waves are left: nothing more is read there)
@@ -283,6 +337,26 @@ Shader "O-Manager/TvWater"
                     UNITY_BRANCH
                     if (fine > 0.01) slope += TvWave(float3(wp.x * 8.5 + t * 0.9, t * 0.5 + 3.0, wp.z * 10.0 - t * 1.1)) * (0.11 * fine);
                     slope *= calm;
+                    UNITY_BRANCH
+                    if (size > 0.01)
+                    {
+                        slope.xy += swell.xy * saturate(1.5 - seen * 1.6);
+                        UNITY_BRANCH
+                        if (off < 7.0 && dist < 90.0)
+                        {
+                            // Foam: along the water's edge where it runs up, and on a crest that breaks in the shallows; torn to
+                            // lace by two noises that drift apart
+                            float big3 = TvNoise(float3(wp.x * 1.7, t * 0.25, wp.z * 1.7)), n1 = TvNoise(float3(wp.x * 7.3, t * 0.5, wp.z * 7.3)), n2 = 0.5;
+                            UNITY_BRANCH
+                            if (_Fine > 0.5) n2 = TvNoise(float3(wp.x * 17.0 + 4.0, t * 0.7, wp.z * 17.0));
+                            // (threads round bubbles, not patches)
+                            float lace = (1.0 - abs(n1 * 2.0 - 1.0)) * 0.5 + (1.0 - abs(n2 * 2.0 - 1.0)) * 0.3 + big3 * 0.3;
+                            float rim = (1.0 - smoothstep(0.012, 0.075, depth)) * smoothstep(0.0, 0.012, depth);
+                            float torn = smoothstep(0.30, 0.95, crest * 1.5) * saturate(1.35 - off * 0.42);
+                            float left = saturate(1.0 - off * 0.30) * 0.45;      // (what the last one left behind)
+                            foam = smoothstep(0.70, 1.02, lace * 0.70 + max(max(rim * 0.42, torn * 0.36), left * 0.32)) * (0.35 + 0.30 * _Fine) * saturate(size * 1.6) * edge;
+                        }
+                    }
                 }
                 half3 n = normalize(half3(-slope.x, 1.0, -slope.y));
 
@@ -306,16 +380,39 @@ Shader "O-Manager/TvWater"
                     mirror = lerp(mirror, TvUntone(seen.rgb), seen.a);
                 }
                 half cover = 1.0 - (1.0 - hide) * (1.0 - fresnel);
+                // The sun's net of light on the bottom, where the water is shallow (seen a little shifted, as water bends the sight)
+                half net = 0.0;
+                UNITY_BRANCH
+                if (_Fine > 0.5 && stream < 0.01 && pool < 0.01 && depth > 0.03 && depth < 0.9 && dist < 26.0 && night < 0.5)
+                {
+                    float2 q = wp.xz - view.xz / max(view.y, 0.3) * depth * 0.6;
+                    float wob = TvNoise(float3(q.x * 1.1, t * 0.3 + 5.0, q.y * 1.1)) * 1.3;
+                    float r1 = 1.0 - abs(TvNoise(float3(q.x * 2.6 + wob, t * 0.55, q.y * 2.6 - wob)) * 2.0 - 1.0);
+                    float r2 = 1.0 - abs(TvNoise(float3(q.y * 3.3 - wob + 11.0, t * 0.47 + 7.0, q.x * 3.3 + wob)) * 2.0 - 1.0);
+                    net = pow(saturate(r1 * 0.55 + r2 * 0.45), 7.0) * saturate(depth * 9.0) * saturate(1.0 - depth * 1.1) * saturate(2.0 - dist * 0.077);
+                }
                 half3 foamC = half3(0.44, 0.48, 0.48);
-                half a1 = cover + (1.0 - cover) * foam;
+                half lit = net * 0.30 * (1.0 - hide) * (1.0 - fresnel) * (1.0 - foam);
+                half a1 = cover + (1.0 - cover) * max(foam, lit);
                 half k = 1.0 / max(a1, 0.01);
                 // (divided by the cover, as the blending multiplies by it again)
-                o.Albedo = (body * hide * (1.0 - fresnel) * (1.0 - foam) + foamC * foam) * k;
+                o.Albedo = (body * hide * (1.0 - fresnel) * (1.0 - foam) + foamC * foam + half3(0.46, 0.44, 0.30) * lit) * k;
                 o.WNormal = n;
                 o.WView = view;
                 o.Specular = 0.5 * k * (1.0 - foam) * saturate(1.3 - dist * 0.012) * (1.0 - night);
                 o.Emission = mirror * (fresnel * (1.0 - foam) * k) + o.Albedo * (TvAmbientNow(1.0, night) + TvNightLights(wp, n, 0.0, night, false));
                 o.Alpha = a1 * edge;
+                UNITY_BRANCH
+                if (damp > edge)
+                {
+                    // (only wet: the beach shows through, darker)
+                    half wet = damp * (0.42 + 0.35 * fresnel) * (1.0 - edge);
+                    half all_ = o.Alpha + wet * (1.0 - o.Alpha);
+                    o.Albedo *= o.Alpha / max(all_, 0.01);
+                    o.Emission = (o.Emission * o.Alpha + mirror * (fresnel * wet * 0.5)) / max(all_, 0.01);
+                    o.Specular *= edge;
+                    o.Alpha = all_;
+                }
             }
         }
 

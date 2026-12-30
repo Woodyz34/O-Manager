@@ -862,6 +862,7 @@ public partial class TvWorldBuilder
         Tracks();
         Ground();
         Waters();
+        ShoreStones();
         Stones();
         Structures();
         ForestHouses();
@@ -1009,6 +1010,7 @@ public partial class TvWorldBuilder
         if (input.thingRecords && (input.town != null || input.suburbs != null)) world.thingRecords = TvMesh.PooledFloats(true);
         Ground();
         Waters();
+        ShoreStones();
         Stones();
         int lineSolids = world.solids.Count;
         Structures();
@@ -1251,6 +1253,7 @@ public partial class TvWorldBuilder
         TownLines();
         EdgeField();
         LakeLevels();
+        ShoreField();
         if (input.town != null) PoolGround();
         for (int j = 0; j < N; j++)
         {
@@ -1280,7 +1283,9 @@ public partial class TvWorldBuilder
                         F[k] = Math.Min(F[k], lake - 0.12f - 0.5f * inside);
                         // A natural shore shelves gently under the surface, not a 1 m drop in jagged teeth at the
                         // edge (2026-11-25, Anders); by a quay wall the water stays deep
-                        if (quay == null || quay[k] < 0.05f) F[k] = Math.Max(F[k], lake - 0.15f - 0.3f * Math.Max(0f, wLvl[k]));
+                        // (from the waterline itself since 2026-12-30: no step there, TvWorldBuilderShore)
+                        if (SoftShore(k)) F[k] = lake + BeachHeight(Math.Max(0f, wLvl[k]));
+                        else if (quay == null || quay[k] < 0.05f) F[k] = Math.Max(F[k], lake - 0.15f - 0.3f * Math.Max(0f, wLvl[k]));
                     }
                 }
                 // The bank just outside the edge stays above the surface (the lake never spills onto the land)
@@ -1305,6 +1310,9 @@ public partial class TvWorldBuilder
                         float near = lake + 0.15f;
                         F[k] = Math.Min(F[k], near + (F[k] - near) * Sm(0f, 1.6f, -wLvl[k]));
                     }
+                    // ... and its last metre goes on down to the surface itself, for the waves to run up on
+                    if (wLvl[k] > -EdgeReach && SoftShore(k) && Base(cell) != WorldCell.Paved && Base(cell) != WorldCell.Building && (input.town == null || PavedWeight(i - R, j - R) < 0.02f))
+                        F[k] -= Math.Max(0f, 0.15f - (BeachHeight(wLvl[k])));
                 }
                 // Pools in a marsh are hollows with water in them
                 // (their banks slope in over a metre or so) and hummocks of bog moss between them
@@ -2455,10 +2463,11 @@ public partial class TvWorldBuilder
                     if (soil[k] > 0f) c = c.Lerp(Soil, soil[k]);
                     if (trackBlend[k] > 0f) c = c.Lerp(trackColor[k], trackBlend[k]);
                     if (water[k] > 0f) c = c.Lerp(StreamBed, water[k]);
-                    c = LakeBank(c, k, f2);
+                    c = BeachColour(LakeBank(c, k, f2), k, f, f2);
                     // A frozen lake (Snow): the water's colour, which the snow shader draws as ice with drifts
                     if (input.snow && lakeLevel != null && !float.IsNaN(lakeLevel[k]) && wLvl[k] > -0.05f) c = Water;
                 }
+                else if (kind == WorldCell.Water) c = BeachColour(c, k, f, f2);
                 if (gKind != null) gKind[k] = (byte)(pavedCorner != null && pavedCorner[k] ? WorldCell.Paved : Kind2(cell));
                 // Steep ground and cliff faces show the rock
                 float sx = F[k + (i < N - 1 ? 1 : 0)] - F[k - (i > 0 ? 1 : 0)], sz = F[k + (j < N - 1 ? N : 0)] - F[k - (j > 0 ? N : 0)];
@@ -4414,7 +4423,7 @@ public partial class TvWorldBuilder
             int gi = (int)Math.Round(x) + R, gj = (int)Math.Round(z) + R;
             float strip = gi >= 0 && gj >= 0 && gi < N && gj < N ? bog[gj * N + gi] : 0f;
             if (PoolLevel(x, z, (cell & WorldCell.Marsh) != 0, strip) > -0.012f) continue;   // open water
-            if (InStream(x, z)) continue;
+            if (InStream(x, z) || OnBeach(x, z)) continue;
             bool marsh = (cell & WorldCell.Marsh) != 0 || strip > 0.4f, open = kind == WorldCell.Open || kind == WorldCell.OpenTrees || kind == WorldCell.Plot;
             bool roughOpen = kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees;
             float rough = TvRandom.Patches((x + ox) * 0.07f + 20f, (z + oz) * 0.07f + 11f) + amount + ((cell & WorldCell.Undergrowth) != 0 ? 0.3f : 0f);
