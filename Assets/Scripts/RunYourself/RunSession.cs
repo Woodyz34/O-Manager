@@ -617,6 +617,9 @@ public partial class RunSession : MonoBehaviour
         phase = Phase.Finished;
         player.controlsOn = false;
         sounds.Finish();
+        // Where it came in, before the others are told that it is in (the place is not told every time: NetPace)
+        NetworkPlayer me = NetworkPlayer.Local;
+        if (me != null && me.Object != null && me.Object.IsValid && me.Object.HasStateAuthority) SendPlace(me);
         Sample();
         resultSeconds = player.raceSeconds;
         float[] splits = Splits();
