@@ -235,6 +235,8 @@ public class ModesPopup : MonoBehaviour
     // Five rounds is all there is until somebody else is in the lobby. guessNoLives: as the window was last built
     bool NoLives => GuessAlone || !GuessPlaceGame.Several;
     bool guessNoLives;
+    int guessPlayers;           // in the lobby when the window was built: there can be as many teams
+    float choiceHeight = 114f;  // of a row of choices (AddChoices); lower when there are many
     float nextCount;
 
     void Update()
@@ -242,7 +244,7 @@ public class ModesPopup : MonoBehaviour
         // Somebody came or left while the choices are up
         if (Time.unscaledTime < nextCount) return;
         nextCount = Time.unscaledTime + 0.5f;
-        if (runWindow == null || runWindow.name != GuessWindow || guessNoLives == NoLives) return;
+        if (runWindow == null || runWindow.name != GuessWindow || guessNoLives == NoLives && (NoLives || guessPlayers == ExtraModes.PlayersInLobby())) return;
         int at = runWindow.transform.GetSiblingIndex();     // (the maps may lie on top)
         OpenGuessOptions();
         runWindow.transform.SetSiblingIndex(at);
@@ -287,6 +289,7 @@ public class ModesPopup : MonoBehaviour
         if (runWindow != null) Destroy(runWindow);
         runWindow = new GameObject(GuessWindow, typeof(RectTransform));
         guessNoLives = NoLives;
+        guessPlayers = ExtraModes.PlayersInLobby();
         RectTransform root = (RectTransform)runWindow.transform;
         root.SetParent(transform, false);
         CourseUI.Stretch(root);
@@ -298,9 +301,11 @@ public class ModesPopup : MonoBehaviour
 
         GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
         bool oneMap = s.terrain == GuessPlaceGame.Terrain.Chosen;
-        int rows = 3 + (NoLives ? 0 : 1) + (oneMap ? 0 : 1);
+        bool teams = !NoLives && s.teams > 0;
+        int rows = 3 + (NoLives ? 0 : 2) + (oneMap ? 0 : 1) + (teams ? 1 : 0);
+        choiceHeight = rows > 6 ? 100f : 114f;
         Image card = CourseUI.CardPanel("Card", root);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 60 + 50 + rows * (114 + 12) + 58 + 12 + (GuessAlone ? 34 + 12 : 0)));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 60 + 50 + rows * (choiceHeight + 12) + 58 + 12 + (GuessAlone ? 34 + 12 : 0)));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, GuessPlaceGame.Title, 38, CourseUI.Ink, FontStyles.Bold);
@@ -332,8 +337,19 @@ public class ModesPopup : MonoBehaviour
             Set(s);
         });
         if (!NoLives)
+        {
+            // (2026-12-30, Anders: teams, with lives and with five rounds)
+            AddChoices(card.transform, "Play", new[] { "Everyone for themselves", "In teams" }, teams ? 1 : 0,
+                teams ? "You see your team's pins all the time. The one closest to the start counts." : "Every player against all the others.", i =>
+                {
+                    s.teams = i == 0 ? 0 : 2;
+                    Set(s);
+                });
+            if (teams) AddTeams(card.transform, s, Set);
+        }
+        if (!NoLives)
             AddChoices(card.transform, "Game", new[] { "Best of 5 rounds", "Lives: last one standing" }, s.fiveRounds ? 0 : 1,
-                s.fiveRounds ? "The most points after 5 rounds wins." : "6 000 lives each. Everyone but the closest loses more and more.", i =>
+                s.fiveRounds ? "The most points after 5 rounds wins." : teams ? "6 000 lives for each team. All but the closest team lose more and more." : "6 000 lives each. Everyone but the closest loses more and more.", i =>
                 {
                     s.fiveRounds = i == 0;
                     Set(s);
@@ -401,12 +417,7 @@ public class ModesPopup : MonoBehaviour
     void AddChoices(Transform parent, string heading, string[] names, int chosenNow, string note, Action<int> set, int again = -1)
     {
         RectTransform block = CourseUI.Rect(heading, parent);
-        CourseUI.Size(block, 114);
-        CourseUI.Column(block.gameObject, 5, new RectOffset(0, 0, 0, 0));
-        TextMeshProUGUI label = CourseUI.Text("Heading", block, heading, 24, CourseUI.Forest, FontStyles.Bold);
-        CourseUI.Size(label, 30);
-        RectTransform buttons = CourseUI.Rect("Buttons", block);
-        CourseUI.Size(buttons, 52);
+        RectTransform buttons = ChoiceRow(block, heading);
         HorizontalLayoutGroup row = CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0));
         row.childForceExpandWidth = true;
         for (int i = 0; i < names.Length; i++)
@@ -416,9 +427,62 @@ public class ModesPopup : MonoBehaviour
             {
                 if (!readOnly && (at != chosenNow || at == again)) set(at);
             }, 23);
-            CourseUI.Size(button, 52, 0, 1);    // (all as wide)
+            CourseUI.Size(button, ChoiceButton, 0, 1);    // (all as wide)
         }
         TextMeshProUGUI small = CourseUI.Text("Note", block, note, 19, CourseUI.InkMuted);
+        CourseUI.Size(small, 24);
+    }
+
+    float ChoiceButton => choiceHeight - 62f;
+
+    // A heading and room for buttons under it
+    RectTransform ChoiceRow(RectTransform block, string heading)
+    {
+        bool low = choiceHeight < 110f;
+        CourseUI.Size(block, choiceHeight);
+        CourseUI.Column(block.gameObject, low ? 3 : 5, new RectOffset(0, 0, 0, 0));
+        TextMeshProUGUI label = CourseUI.Text("Heading", block, heading, 24, CourseUI.Forest, FontStyles.Bold);
+        CourseUI.Size(label, 30);
+        RectTransform buttons = CourseUI.Rect("Buttons", block);
+        CourseUI.Size(buttons, ChoiceButton);
+        return buttons;
+    }
+
+    // How many teams, from two to as many as there are players, and who picks them (2026-12-30, Anders)
+    void AddTeams(Transform parent, GuessPlaceGame.Setup s, Action<GuessPlaceGame.Setup> set)
+    {
+        int players = ExtraModes.PlayersInLobby(), now = GuessPlaceGame.TeamsFor(s.teams, players);
+        RectTransform block = CourseUI.Rect("Teams", parent);
+        RectTransform buttons = ChoiceRow(block, "Teams");
+        HorizontalLayoutGroup row = CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0));
+        void Step(CourseUI.Icon icon, int by)
+        {
+            Button b = CourseUI.IconButton(by < 0 ? "Fewer" : "More", buttons, icon, CourseUI.ButtonKind.Light, () =>
+            {
+                if (readOnly) return;
+                s.teams = GuessPlaceGame.TeamsFor(now + by, players);
+                set(s);
+            }, 20f);
+            b.interactable = GuessPlaceGame.TeamsFor(now + by, players) != now;
+            CourseUI.Size(b, ChoiceButton, 70);
+        }
+        Step(CourseUI.Icon.Minus, -1);
+        TextMeshProUGUI many = CourseUI.Text("Many", buttons, now + " teams", 25, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
+        CourseUI.Size(many, ChoiceButton, 120);
+        Step(CourseUI.Icon.Plus, 1);
+        for (int i = 0; i < 2; i++)
+        {
+            bool pick = i == 1;
+            Button b = CourseUI.Button(pick ? "Pick" : "Random", buttons, pick ? "Everyone picks" : "Random teams", pick == s.pickTeams ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
+            {
+                if (readOnly || pick == s.pickTeams) return;
+                s.pickTeams = pick;
+                set(s);
+            }, 23);
+            CourseUI.Size(b, ChoiceButton, 0, 1);
+        }
+        TextMeshProUGUI small = CourseUI.Text("Note", block, (s.pickTeams ? "Everybody gets a menu to pick a team in when you press Done." : "The game draws even teams when it starts.")
+            + "  Now at most " + Mathf.Max(2, players) + " teams.", 19, CourseUI.InkMuted);
         CourseUI.Size(small, 24);
     }
 

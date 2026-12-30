@@ -94,6 +94,8 @@ public static class LobbyVisit
 
         // Night-O: everyone's own lamp (2026-12-28)
         LampStrip.Add(go.transform, () => LobbySettingsUI.Modes);
+        // "Where did you start?" in teams: one's team, in the same place (2026-12-30)
+        GuessTeamStrip.Add(go.transform);
 
         // The lobby settings are in the Esc menu, under Settings (2026-11-19, the user: the button covered the long
         // lobby summary at the top)

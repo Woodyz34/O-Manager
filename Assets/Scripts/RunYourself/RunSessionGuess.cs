@@ -40,6 +40,13 @@ public partial class RunSession
         public bool ahead;                  // was in the next round already when this one was worked out here
         public int lifeAhead, timesAhead;
         public int outRound;                // the round the player went out in, 0 while in
+        public int team;                    // 1 ...; 0: no teams
+        public bool late;                   // never got into the round
+        // A whole team (GuessRound.sides): its players, and the one whose pin counts, the closest to the start
+        public List<GuessRow> members;
+        public GuessRow best;
+        public int Heads => members != null ? members.Count : 1;
+        public string Called => me && members == null ? "You" : name;
     }
 
     class GuessRound
@@ -48,12 +55,14 @@ public partial class RunSession
         public MapDefinition map;
         public CoursePoint start;
         public float yaw;                   // the way one looked at the start
-        public List<GuessRow> rows;
+        public List<GuessRow> rows;         // every player
+        public List<GuessRow> sides;        // those who play against each other: the teams, or without teams the same as rows
     }
 
     bool guessing;                          // this session plays "Where did you start?"
     GuessPlaceGame.Setup guessSetup;
     bool guessLives;                        // lives, not five rounds
+    bool guessTeams;                        // in teams
     GuessLead lead;
     readonly List<GuessRound> guessRounds = new List<GuessRound>();
     int guessRound;                         // the round this computer is in
@@ -85,6 +94,7 @@ public partial class RunSession
         guessing = true;
         guessSetup = GuessPlaceGame.Now;
         guessLives = !guessSetup.fiveRounds && Online && GuessPlaceGame.Several;
+        guessTeams = guessSetup.teams > 0 && Online && GuessPlaceGame.Several;
         myLife = GuessPlaceGame.Lives;
         myTimes = 1;
         course = CourseLoader.Loaded;
@@ -152,6 +162,7 @@ public partial class RunSession
                 HostRound(1);
                 break;
             case GuessPlaceGame.Stage.Load:
+                if (guessTeams) DealTeams();
                 if (!guessBuilt || lead.spotRound != lead.Round) break;
                 CountMarks(GuessPlaceGame.Mark.Ready, out int ready, out int all);
                 // A computer that never gets there does not hold up the others
@@ -181,14 +192,15 @@ public partial class RunSession
             if (guessRounds.Count == 0) return false;
             if (!guessLives) return guessRound >= GuessPlaceGame.Rounds;
             int left = 0;
-            foreach (GuessRow r in guessRounds[guessRounds.Count - 1].rows) if (r.life > 0 && !Gone(r)) left++;
+            foreach (GuessRow r in guessRounds[guessRounds.Count - 1].sides) if (r.life > 0 && !Gone(r)) left++;
             return left <= 1;
         }
     }
 
-    // The player has left the lobby since
+    // The player has left the lobby since (a team: all of it)
     static bool Gone(GuessRow row)
     {
+        if (row.members != null) return row.members.TrueForAll(Gone);
         foreach (NetworkPlayer p in Players()) if (p.Object.StateAuthority.PlayerId == row.id) return false;
         return true;
     }
@@ -219,6 +231,54 @@ public partial class RunSession
         local.guessState = guessRound * 4 + (int)mark;
     }
 
+    // ---- The teams ----
+
+    // The host, while a round loads: everyone without a team gets one. Those who have one (also from a host who has left) keep it
+    void DealTeams()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (!Told(local) || !local.Object.HasStateAuthority) return;
+        List<NetworkPlayer> players = Players();
+        if (players.Count == 0 || players.TrueForAll(p => DealtTo(p) > 0)) return;
+        int teams = GuessPlaceGame.TeamsFor(guessSetup.teams, players.Count);
+        foreach (NetworkPlayer p in players) teams = Mathf.Max(teams, DealtTo(p));
+        int[] known = players.ConvertAll(p => DealtTo(p) > 0 ? DealtTo(p) : guessSetup.pickTeams ? p.guessTeamPick : 0).ToArray();
+        int[] made = GuessPlaceGame.Deal(known, teams, random3);
+        for (int i = 0; i < players.Count && i < local.guessTeams.Length; i++)
+            local.guessTeams.Set(i, players[i].Object.StateAuthority.PlayerId * 128 + made[i]);
+    }
+
+    // The team a player has, or has been given by a host
+    static int DealtTo(NetworkPlayer player)
+    {
+        if (player.guessTeam > 0) return player.guessTeam;
+        int id = player.Object.StateAuthority.PlayerId;
+        foreach (NetworkPlayer p in NetworkPlayer.All())
+        {
+            if (!Told(p)) continue;
+            for (int i = 0; i < p.guessTeams.Length && p.guessTeams[i] != 0; i++)
+                if (p.guessTeams[i] >> 7 == id) return p.guessTeams[i] & 127;
+        }
+        return 0;
+    }
+
+    int MyTeam => Told(NetworkPlayer.Local) ? NetworkPlayer.Local.guessTeam : 0;
+
+    void TakeTeam()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (watchOnly || !Told(local) || !local.Object.HasStateAuthority || local.guessTeam > 0) return;
+        int team = DealtTo(local);
+        if (team > 0) local.guessTeam = team;
+    }
+
+    // My team, without me
+    List<NetworkPlayer> Mates()
+    {
+        int team = guessTeams && !watchOnly ? MyTeam : 0;
+        return team == 0 ? new List<NetworkPlayer>() : Players().FindAll(p => p.guessTeam == team && !p.Object.HasStateAuthority);
+    }
+
     // ---- Every frame ----
 
     void GuessTick()
@@ -233,6 +293,7 @@ public partial class RunSession
         ReadLead();
         if (host) HostTick(dt);
         if (host) SayLead();
+        if (guessTeams) TakeTeam();
 
         if (lead.Stage != GuessPlaceGame.Stage.None && lead.Round != guessRound && lead.Stage != GuessPlaceGame.Stage.End) BeginRound();
         if (phase == Phase.Failed) return;
@@ -277,6 +338,7 @@ public partial class RunSession
             local.guessLife = myLife;
             local.guessDamage = myTimes;
             local.guessTotal = myTotal;
+            local.guessPinRound = 0;
         }
         Say(GuessPlaceGame.Mark.Loading);
         CloseGuessPages();
@@ -379,6 +441,12 @@ public partial class RunSession
             player.Place(spot.e, spot.n, lead.yaw);
             if (guessAmbience == null) guessAmbience = RunAmbience.Create(transform, world, guessData.layer, guessData.heights, guessData.town != null);
             for (int i = 0; i < 3; i++)
+            {
+                await Task.Yield();
+                if (Overtaken(round)) return;
+            }
+            // The host has dealt the teams long before this
+            for (float late = 0f; guessTeams && !watchOnly && MyTeam == 0 && late < 10f; late += Time.unscaledDeltaTime)
             {
                 await Task.Yield();
                 if (Overtaken(round)) return;
@@ -519,7 +587,7 @@ public partial class RunSession
                 CountMarks(GuessPlaceGame.Mark.NoGuess, out int done, out int all);
                 if (done >= all) break;
                 guessLeft = Mathf.Min(guessLeft, GuessPlaceGame.LastSeconds);
-                if (!guessDone) GuessSay(BearMode.Name(p) + " has guessed! " + Mathf.CeilToInt(guessLeft) + " seconds left");
+                if (!guessDone) GuessSay(BearMode.Name(p) + (guessTeams && p.guessTeam > 0 ? " (" + GuessPlaceGame.TeamShort(p.guessTeam) + ")" : "") + " has guessed! " + Mathf.CeilToInt(guessLeft) + " seconds left");
                 break;
             }
         }
@@ -590,6 +658,16 @@ public partial class RunSession
         guessPin = at;
         guessHasPin = true;
         ShowMyPin();
+        // The team sees it at once, long before the guess (2026-12-30, Anders)
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (guessTeams && Told(local) && local.Object.HasStateAuthority) TellPin(local);
+    }
+
+    void TellPin(NetworkPlayer local)
+    {
+        local.guessPinE = guessHasPin ? (int)Math.Round(guessPin.e * 100.0) : 0;
+        local.guessPinN = guessHasPin ? (int)Math.Round(guessPin.n * 100.0) : 0;
+        local.guessPinRound = guessHasPin ? guessRound : 0;
     }
 
     // The Guess button, or the time is out
@@ -601,8 +679,7 @@ public partial class RunSession
         if (Told(local) && local.Object.HasStateAuthority)
         {
             double metres = guessHasPin ? Apart(guessPin, lead.Spot) : 0.0;
-            local.guessPinE = guessHasPin ? (int)Math.Round(guessPin.e * 100.0) : 0;
-            local.guessPinN = guessHasPin ? (int)Math.Round(guessPin.n * 100.0) : 0;
+            TellPin(local);
             local.guessMetres = (float)metres;
             local.guessPoints = guessHasPin ? GuessPlaceGame.Points(metres, mapDef) : 0;
         }
@@ -668,7 +745,9 @@ public partial class RunSession
             GuessRow old = before != null ? before.rows.Find(r => r.id == id) : null;
             var row = new GuessRow
             {
-                id = id, me = me, name = BearMode.Name(p), color = me ? TrackColour() : ColourOf(p, index),
+                id = id, me = me, name = BearMode.Name(p), team = guessTeams ? p.guessTeam : 0,
+                color = guessTeams && p.guessTeam > 0 ? GuessPlaceGame.TeamColour(p.guessTeam) : me ? TrackColour() : ColourOf(p, index),
+                late = p.guessState >> 2 < guessRound,
                 // (a player who never got into the round: what they had after the one before)
                 lifeBefore = p.guessState >> 2 == guessRound ? p.guessLife : old != null ? old.life : GuessPlaceGame.Lives,
                 times = p.guessState >> 2 == guessRound ? p.guessDamage : old != null ? old.timesAfter : 1,
@@ -695,6 +774,81 @@ public partial class RunSession
             }
             rows.Add(row);
         }
+        List<GuessRow> sides = guessTeams ? TeamsOf(rows) : rows;
+        Score(sides, guessLives, guessRound);
+        if (guessTeams)
+        {
+            // What the team has, each of its players has
+            foreach (GuessRow side in sides)
+                foreach (GuessRow r in side.members)
+                {
+                    r.total = side.total;
+                    r.life = side.life;
+                    r.timesAfter = side.timesAfter;
+                    r.outRound = side.outRound;
+                }
+            rows.Sort(ByRound);
+        }
+        guessRounds.Add(new GuessRound { number = guessRound, map = mapDef, start = lead.Spot, yaw = lead.yaw, rows = rows, sides = sides });
+        GuessRow mine = rows.Find(r => r.me);
+        if (mine == null || watchOnly) return;
+        myLife = mine.life;
+        myTimes = mine.timesAfter;
+        myTotal = mine.total;
+        myOut = mine.outRound;
+    }
+
+    // The players of a round as teams. The pin closest to the start is the team's (2026-12-30, Anders)
+    static List<GuessRow> TeamsOf(List<GuessRow> rows)
+    {
+        var teams = new List<GuessRow>();
+        foreach (GuessRow r in rows)
+        {
+            // (one without a team, should it ever happen, is a team of one)
+            int id = r.team > 0 ? -r.team : r.id;
+            GuessRow team = teams.Find(t => t.id == id);
+            if (team == null) teams.Add(team = new GuessRow { id = id, team = r.team, name = r.team > 0 ? GuessPlaceGame.TeamName(r.team) : r.name, color = r.color, members = new List<GuessRow>() });
+            team.members.Add(r);
+            team.me |= r.me;
+        }
+        foreach (GuessRow team in teams)
+        {
+            // What the team had when the round began: all who were in it have told the same
+            GuessRow told = team.members.Find(r => !r.late) ?? team.members[0];
+            team.lifeBefore = told.lifeBefore;
+            team.times = told.times;
+            team.total = told.total;
+            team.outRound = told.outRound;
+            team.wasOut = told.wasOut;
+            foreach (GuessRow r in team.members)
+                if (r.pin && (team.best == null || r.metres < team.best.metres)) team.best = r;
+            // One of them is in the next round already: that one knows what the team got
+            GuessRow ahead = team.members.Find(r => r.ahead);
+            if (ahead != null)
+            {
+                team.ahead = true;
+                team.points = ahead.points;
+                team.lifeAhead = ahead.lifeAhead;
+                team.timesAhead = ahead.timesAhead;
+            }
+            else if (team.best != null)
+            {
+                team.pin = true;
+                team.at = team.best.at;
+                team.metres = team.best.metres;
+                team.points = team.best.points;
+            }
+        }
+        return teams;
+    }
+
+    // The best of the round first, those who are out last
+    static int ByRound(GuessRow a, GuessRow b) => a.wasOut != b.wasOut ? a.wasOut.CompareTo(b.wasOut) : a.pin != b.pin ? b.pin.CompareTo(a.pin)
+        : a.points != b.points ? b.points.CompareTo(a.points) : a.metres.CompareTo(b.metres);
+
+    // What each side (a player, or a team) gets and loses in a round, the best first
+    static void Score(List<GuessRow> rows, bool lives, int round)
+    {
         float nearest = float.MaxValue;
         int best = 0;
         foreach (GuessRow r in rows)
@@ -709,7 +863,7 @@ public partial class RunSession
             r.total += r.points;
             r.life = r.lifeBefore;
             r.timesAfter = r.times;
-            if (!guessLives || r.wasOut) continue;
+            if (!lives || r.wasOut) continue;
             r.behind = best - r.points;
             r.damage = r.behind * r.times;
             r.life = Mathf.Max(0, r.lifeBefore - r.damage);
@@ -722,24 +876,15 @@ public partial class RunSession
                 r.damage = r.Lost;
                 r.behind = 0;
             }
-            if (r.life <= 0) r.outRound = guessRound;
+            if (r.life <= 0) r.outRound = round;
         }
-        // The best of the round first, those who are out last
-        rows.Sort((a, b) => a.wasOut != b.wasOut ? a.wasOut.CompareTo(b.wasOut) : a.pin != b.pin ? b.pin.CompareTo(a.pin)
-            : a.points != b.points ? b.points.CompareTo(a.points) : a.metres.CompareTo(b.metres));
-        guessRounds.Add(new GuessRound { number = guessRound, map = mapDef, start = lead.Spot, yaw = lead.yaw, rows = rows });
-        GuessRow mine = rows.Find(r => r.me);
-        if (mine == null || watchOnly) return;
-        myLife = mine.life;
-        myTimes = mine.timesAfter;
-        myTotal = mine.total;
-        myOut = mine.outRound;
+        rows.Sort(ByRound);
     }
 
     // Everyone at the end, the winner first
     List<GuessRow> GuessStandings()
     {
-        var rows = guessRounds.Count > 0 ? new List<GuessRow>(guessRounds[guessRounds.Count - 1].rows) : new List<GuessRow>();
+        var rows = guessRounds.Count > 0 ? new List<GuessRow>(guessRounds[guessRounds.Count - 1].sides) : new List<GuessRow>();
         rows.Sort((a, b) => GuessBehind(a, b) ? 1 : GuessBehind(b, a) ? -1 : 0);
         return rows;
     }
@@ -759,12 +904,16 @@ public partial class RunSession
     int guessPaidTime, guessPaidPlace, guessPlace, guessPlaceOf;
     bool guessRecord;
 
-    // What a player gets for this game: as much for the time as I (all have played as long), and 50 kr for everyone behind
+    // What a player (each one in a team) gets for this game: as much for the time as I (all have played as long), and 50 kr for everyone behind
     int GuessMoneyOf(GuessRow row, List<GuessRow> rows)
     {
-        int beaten = 0;
-        foreach (GuessRow r in rows) if (GuessBehind(r, row)) beaten++;
-        return guessPaidTime + CompetitionRewards.ForBeaten(beaten, rows.Count, true);
+        int beaten = 0, all = 0;
+        foreach (GuessRow r in rows)
+        {
+            all += r.Heads;
+            if (GuessBehind(r, row)) beaten += r.Heads;
+        }
+        return guessPaidTime + CompetitionRewards.ForBeaten(beaten, all, true);
     }
 
     // For the time played, and for everyone one came before (as in the other games)
@@ -778,16 +927,17 @@ public partial class RunSession
         List<GuessRow> rows = GuessStandings();
         GuessRow mine = rows.Find(r => r.me);
         if (mine == null) return;
-        int beaten = 0;
+        int beaten = 0, all = 0;
         guessPlace = 1;
         foreach (GuessRow r in rows)
         {
-            if (GuessBehind(r, mine)) beaten++;
+            all += r.Heads;
+            if (GuessBehind(r, mine)) beaten += r.Heads;
             if (GuessBehind(mine, r)) guessPlace++;
         }
         guessPlaceOf = rows.Count;
         guessPaidTime = CompetitionRewards.ForTime(CompetitionFlow.PlayedSeconds);
-        guessPaidPlace = CompetitionRewards.ForBeaten(beaten, rows.Count, true);
+        guessPaidPlace = CompetitionRewards.ForBeaten(beaten, all, true);
         if (Money.Instance != null)
         {
             Money.Instance.AddMoney(guessPaidTime + guessPaidPlace);

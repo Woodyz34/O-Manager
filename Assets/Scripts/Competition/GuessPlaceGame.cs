@@ -8,6 +8,9 @@ using UnityEngine;
 //   - Five rounds and the most points win, or lives: everyone has 6 000, and each round every player loses what the best
 //     had more in points, times the player's own multiplier. That starts at 1 and goes up by one after every round for
 //     everyone but the closest (Anders: "alla har sin personliga multiplier"). The last one with life left wins.
+//   - In teams (2026-12-30, Anders), with lives or five rounds: everyone places a pin of their own and sees their team's
+//     all the time, and the team's pin closest to the start counts for all of it. The host picks how many teams, and
+//     whether they are drawn by lot (Deal) or everyone picks one (GuessTeams.cs).
 //   - When one has guessed, the others have 15 seconds. Without a pin on the map: 0 points.
 // This file: the choices, the maps, the points. The rounds: RunSessionGuess; what is on screen: RunSessionGuessUI; the
 // place: GuessSpots; the map one clicks on: GuessMapView.
@@ -35,18 +38,21 @@ public static class GuessPlaceGame
         public bool fiveRounds;     // online; else lives. Alone it is always five rounds
         public int time;            // index in Seconds
         public bool newMaps;        // another map every round
+        public int teams;           // how many the host wants (TeamsFor); 0: everyone for themselves
+        public bool pickTeams;      // everyone picks a team, else they are drawn by lot
 
         public static readonly float[] Seconds = { 120f, 60f, 300f, 0f };   // 0: no limit
 
         public static Setup From(ExtraMode modes)
         {
             int b = (int)(modes & ExtraModes.GuessBits) >> ExtraModes.GuessShift;
-            return new Setup { terrain = (Terrain)(b & 3), level = (Level)(b >> 2 & 3), fiveRounds = (b >> 4 & 1) != 0, time = b >> 5 & 3, newMaps = (b >> 7 & 1) != 0 };
+            return new Setup { terrain = (Terrain)(b & 3), level = (Level)(b >> 2 & 3), fiveRounds = (b >> 4 & 1) != 0, time = b >> 5 & 3, newMaps = (b >> 7 & 1) != 0,
+                teams = b >> 8 & 127, pickTeams = (b >> 15 & 1) != 0 };
         }
 
         public ExtraMode Into(ExtraMode modes)
         {
-            int b = (int)terrain | (int)level << 2 | (fiveRounds ? 16 : 0) | time << 5 | (newMaps ? 128 : 0);
+            int b = (int)terrain | (int)level << 2 | (fiveRounds ? 16 : 0) | time << 5 | (newMaps ? 128 : 0) | Mathf.Clamp(teams, 0, 127) << 8 | (pickTeams ? 1 << 15 : 0);
             return (modes & ~ExtraModes.GuessBits) | (ExtraMode)(b << ExtraModes.GuessShift);
         }
 
@@ -55,7 +61,7 @@ public static class GuessPlaceGame
 
         // For the tile in the Game mode window and the lobby's hover text
         public string Text(bool alone = false) => TerrainName(terrain) + "  ·  " + level + "  ·  "
-            + (alone || fiveRounds ? Rounds + " rounds" : "Lives") + "  ·  " + TimeName(time);
+            + (alone || fiveRounds ? Rounds + " rounds" : "Lives") + "  ·  " + TimeName(time) + (alone || teams == 0 ? "" : "  ·  " + TeamsFor(teams, ExtraModes.PlayersInLobby()) + " teams");
     }
 
     // At least two players in the lobby. Alone nobody can be the last one standing: then it is always five rounds, and
@@ -71,6 +77,44 @@ public static class GuessPlaceGame
     }
 
     public static Setup Now => Setup.From(ExtraModes.Active);
+
+    // ---- Teams ----
+
+    // So many teams there are with this many players: at least two, and never more than there are players
+    public static int TeamsFor(int wanted, int players) => Mathf.Clamp(wanted, 2, Mathf.Max(2, players));
+
+    // The team (1 ...) of every player. known: what they have already, or have picked (0: none). Those without one are put,
+    // in any order, in the team with the fewest, so that the teams are as even as they can be
+    public static int[] Deal(int[] known, int teams, System.Random random)
+    {
+        var made = new int[known.Length];
+        var size = new int[teams + 1];
+        var without = new List<int>();
+        for (int i = 0; i < known.Length; i++)
+        {
+            made[i] = known[i] >= 1 && known[i] <= teams ? known[i] : 0;
+            if (made[i] == 0) without.Add(i);
+            else size[made[i]]++;
+        }
+        while (without.Count > 0)
+        {
+            int at = random.Next(without.Count), fewest = 1;
+            for (int t = 2; t <= teams; t++) if (size[t] < size[fewest]) fewest = t;
+            made[without[at]] = fewest;
+            size[fewest]++;
+            without.RemoveAt(at);
+        }
+        return made;
+    }
+
+    static readonly string[] teamNames = { "Red", "Blue", "Green", "Orange", "Purple", "Turquoise", "Pink", "Brown", "Lime", "Navy", "Yellow", "Grey" };
+    static readonly string[] teamColours = { "D7372F", "2F7DE1", "2C9A4B", "F07D1A", "8B4BC8", "14A3A8", "E85BA5", "85552B", "93BE1E", "2B3F94", "DDA80C", "7C8791" };
+
+    public static string TeamShort(int team) => team >= 1 && team <= teamNames.Length ? teamNames[team - 1] : "Team " + team;
+    public static string TeamName(int team) => team >= 1 && team <= teamNames.Length ? teamNames[team - 1] + " team" : "Team " + team;
+    // (more teams than named colours: colours far from each other round the wheel)
+    public static Color TeamColour(int team) => team >= 1 && team <= teamColours.Length ? CourseUI.Hex(teamColours[team - 1])
+        : Color.HSVToRGB(Mathf.Repeat(team * 0.618034f, 1f), 0.62f + 0.18f * (team % 2), 0.6f + 0.12f * (team % 3));
 
     // ---- The points ----
 

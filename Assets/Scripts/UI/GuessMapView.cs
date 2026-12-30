@@ -183,6 +183,12 @@ public class GuessMapView : MonoBehaviour, IPointerClickHandler, IDragHandler, I
         return mark;
     }
 
+    public void Remove(Mark mark)
+    {
+        if (mark.pin != null) Destroy(mark.pin.gameObject);
+        marks.Remove(mark);
+    }
+
     public void Move(Mark mark, CoursePoint at)
     {
         mark.at = at;

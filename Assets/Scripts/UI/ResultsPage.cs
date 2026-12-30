@@ -176,7 +176,7 @@ public class ResultsPage : MonoBehaviour
 
     // ---- The table ----
 
-    public void Table(List<Column> heads, List<Row> rows, bool drop)
+    public void Table(List<Column> heads, List<Row> rows, bool drop, string who = "Runner")
     {
         float at = scroll.verticalNormalizedPosition;
         foreach (Transform old in columns) Destroy(old.gameObject);
@@ -202,7 +202,7 @@ public class ResultsPage : MonoBehaviour
         }
         name = room - NameLeft - all - 14f;     // what is left
 
-        Label(columns, "Name", "Runner", 21, CourseUI.InkMuted, NameLeft, 4f, name, 30f, TextAlignmentOptions.MidlineLeft);
+        Label(columns, "Name", who, 21, CourseUI.InkMuted, NameLeft, 4f, name, 30f, TextAlignmentOptions.MidlineLeft);
         float x = room - 14f - all;
         for (int k = 0; k < heads.Count; k++)
         {
