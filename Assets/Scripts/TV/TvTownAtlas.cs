@@ -37,6 +37,17 @@ public static class TvTownAtlas
     public const int ArchWindow = 19, Louvres = 20, Clock = 21;
     public const int NordicWords = 24, Words = 32;
 
+    // What the shop under each of those signs sells, for its windows (2026-12-30; TvRooms.cginc has the numbers): 1 bread,
+    // 2 a café, 3 books, 4 flowers, 5 shoes, 6 clothes, 7 a hairdresser, 8 ice cream, 9 clocks, 10 bicycles, 11 toys,
+    // 12 music, 13 sport and maps, 14 spectacles, 15 old things and tools
+    static readonly byte[] ShopSells = { 1, 2, 3, 4, 5, 7, 8, 1, 9, 10, 6, 15, 2, 11, 14, 15, 12, 13, 6, 2, 2, 6, 13, 9, 1, 2, 2, 3, 4, 14, 15, 2 };
+    // Added to the count of a shop's windows, so that the shader knows what stands in them
+    public static float ShopOf(int word) => 64f * ShopSells[word];
+    public static int SellsOf(int word) => ShopSells[word];
+
+    // How high over its storey's floor a window's sill lies (the shader's own table)
+    public static float SillOf(int style) => style == VillaWindow || style == FlatWindow ? 0.9f : style == OldWindow ? 0.8f : style == TallWindow ? 0.75f : style == HomeWindow ? 1f : 0.85f;
+
     // The frames' paint
     public const int White = 1, Cream = 2, Black = 3, Green = 4, Brown = 5, Blue = 6, Red = 7;
 

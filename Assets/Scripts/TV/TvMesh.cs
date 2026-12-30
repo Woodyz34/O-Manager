@@ -375,9 +375,18 @@ public partial class TvShapeBuilder
         p.Add(x); p.Add(y); p.Add(z);
         n.Add(nx); n.Add(ny); n.Add(nz);
         c.Add(col.r); c.Add(col.g); c.Add(col.b);
-        if (uv.Count > 0) { uv.Add(0f); uv.Add(0f); uv.Add(-1f); }
+        if (uv.Count > 0 || Finish > 0f)
+        {
+            while (uv.Count < p.Count - 3) { uv.Add(0f); uv.Add(0f); uv.Add(-1f); }
+            uv.Add(0f); uv.Add(0f); uv.Add(-1f + Finish);
+        }
         return p.Count / 3 - 1;
     }
+
+    // What the corners made from now on are of (2026-12-30): a fraction on the tile "no picture", which TvAtlasLit mirrors
+    // the sky in. 0: dull, as everything was.
+    public const float Paint = 0.14f, Pane = 0.28f, Metal = 0.42f;
+    public float Finish;
 
     // A flat triangle that faces away from (cx, cy, cz)
     void FlatTri(float ax, float ay, float az, float bx, float by, float bz, float qx, float qy, float qz,
