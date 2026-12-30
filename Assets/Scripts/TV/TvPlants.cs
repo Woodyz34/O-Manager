@@ -334,7 +334,7 @@ public class TvPlants
         if (young || d == 0 || y0 < 1.6f) return;
         // Dead grey twigs under the live branches: longer just under the crown, short broken stubs low down
         int twigs = (int)((y0 - 0.9f) / 0.24f);
-        for (int k = 0; k < twigs; k += d == 1 ? 3 : 1)
+        for (int k = 0; k < twigs; k += d == 1 ? 3 : 2)     // (close by the rest sit on the bare branches below)
         {
             TvRandom r = Own(3000 + k);
             float y = 0.9f + (y0 - 0.9f) * (k + r.Value()) / twigs, up = (y - 0.9f) / Math.Max(0.5f, y0 - 0.9f), az = r.Range(0f, 6.283f);
@@ -361,7 +361,13 @@ public class TvPlants
                 var s = new Branch { x = x + Cos(az) * rr, y = yy, z = z + Sin(az) * rr, dx = Cos(az), dz = Sin(az), rise = r.Range(-0.35f, 0.15f), curve = r.Range(-0.05f, 0.12f),
                                      l = whole ? (0.7f + 1.1f * up) * r.Range(0.7f, 1.2f) : r.Range(0.1f, 0.4f) };
                 float grey = r.Range(0.75f, 1f);
-                Limb(s, 0f, 1f, whole && d == 3 ? 2 : 1, 3, whole ? 0.016f : 0.013f, whole ? 0.005f : 0.009f, TvAtlas.DeadWood, Tint(grey, grey * 0.97f, grey * 0.92f));
+                Limb(s, 0f, 1f, whole && d == 3 ? 2 : 1, 3, whole ? 0.0115f : 0.012f, whole ? 0.003f : 0.008f, TvAtlas.DeadWood, Tint(grey, grey * 0.97f, grey * 0.94f));
+                // Its fine twigs, a flat fan along the outer part, so that it is no bare pole
+                if (!whole || (d == 2 && r.Value() < 0.3f)) continue;
+                s.At(0.22f, out float fx, out float fy, out float fz);
+                float fan = s.l * 0.88f, slope = s.rise + s.curve;
+                Spray(fx, fy, fz, s.dx * Cos(slope), Sin(slope), s.dz * Cos(slope), r.Range(-0.7f, 0.7f), fan, fan * r.Range(0.6f, 0.85f), s.dx * 0.5f, 1f, s.dz * 0.5f,
+                      TvAtlas.DeadTwigs, Grey(0.62f * grey), Grey(0.8f * grey));
             }
         }
     }
