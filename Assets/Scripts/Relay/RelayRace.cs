@@ -763,7 +763,6 @@ public class RelayRace : MonoBehaviour, IRaceStats
         if (pathfinding.multiplayer && np != null)
         {
             np.RPC_SetHasReachedControl();
-            np.RPC_UpdateLeaderboardStep1();
             agent.WaitingForAllPlayersToReachKontroll = true;
         }
         else
@@ -975,7 +974,7 @@ public class RelayRace : MonoBehaviour, IRaceStats
     void Update()
     {
         // The host's race clock of the leg runs until every team is in (RelayClock)
-        RelayClock.Tick(Time.deltaTime);
+        RelayClock.Tick(Time.deltaTime, Time.timeScale);
         MondayTick();
         if (leg >= 0 && AllTeamsFinished(leg)) RelayClock.LegOver();
         // After the last leg: the statistics come up once every team is in, before the results
