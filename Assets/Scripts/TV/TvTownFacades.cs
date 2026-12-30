@@ -84,6 +84,36 @@ public partial class TvWorldBuilder
     // The house's own number, for its curtains, its lit rooms and where its wall's picture starts
     static int OwnNumber(HouseOutline o) => ((o.look * 13) % 16 + 16) % 16;
 
+    // How a wall's street floor is divided: windows step apart, a door in one of them (or none: -1), shops or homes
+    struct WallPlan
+    {
+        public bool street, shops;
+        public int count, door;
+        public float step;
+    }
+
+    WallPlan PlanOf(HouseOutline o, in Wall w)
+    {
+        HouseSeg sg = w.sg;
+        float len = w.len;
+        bool hall = o.kind == TvCityShapes.Kind.Hall, school = o.kind == TvCityShapes.Kind.School, flats = o.kind == TvCityShapes.Kind.Apartments;
+        var p = new WallPlan { door = -1, step = len };
+        p.street = Base(CellAt((sg.ax + sg.bx) / 2f + w.nx * 2.5f, (sg.az + sg.bz) / 2f + w.nz * 2.5f)) == WorldCell.Paved;
+        p.shops = p.street && !Old && o.kind == TvCityShapes.Kind.TownHouse && !o.row && o.look % 3 != 0 && len >= 3.4f;
+        float spacing = hall ? 4.2f : school ? 3.0f : Old ? 2.8f : flats ? 3.0f : 2.4f;
+        p.count = (int)((len - 0.6f) / spacing);
+        if (p.count < 1 && !hall && len >= 1.9f) p.count = 1;   // a short wall gets its one window, no blank front
+        if (p.count < 1) return p;
+        p.step = len / p.count;
+        // The door: on the street floor, one per wall that is long enough, from the place
+        // (a school, a block of flats and a terraced home have doors towards their yard and garden too)
+        bool doorHere = (p.street || o.row || school || (flats && len >= 8f)) && len >= 2.2f;
+        // (a short bit of front only now and then: a bay with a door in every side looked like a row of booths)
+        if (doorHere && p.count == 1 && !o.row && o.rings[0].Count > 4 && TvRandom.Hash((int)(sg.bx + ox) + 31, (int)(sg.bz + oz) + 7) > 0.25f) doorHere = false;
+        if (doorHere) p.door = (int)(TvRandom.Hash((int)(sg.ax + ox), (int)(sg.az + oz)) * p.count);
+        return p;
+    }
+
     // The facade of one outside wall
     void Facade(TvMesh m, HouseOutline o, Wall w, int detail, int tile, TvColor wall)
     {
@@ -105,25 +135,16 @@ public partial class TvWorldBuilder
 
         // What the street floor looks out on: a street or square (shops and doors) or a yard
         float midX = (sg.ax + sg.bx) / 2f + w.nx * 2.5f, midZ = (sg.az + sg.bz) / 2f + w.nz * 2.5f;
-        bool street = Base(CellAt(midX, midZ)) == WorldCell.Paved;
-        bool shops = street && !Old && o.kind == TvCityShapes.Kind.TownHouse && !o.row && o.look % 3 != 0 && len >= 3.4f;
-
-        float spacing = hall ? 4.2f : school ? 3.0f : Old ? 2.8f : flats ? 3.0f : 2.4f;
-        int count = (int)((len - 0.6f) / spacing);
-        if (count < 1 && !hall && len >= 1.9f) count = 1;   // a short wall gets its one window, no blank front
+        WallPlan plan = PlanOf(o, w);
+        bool street = plan.street, shops = plan.shops;
+        int count = plan.count, door = plan.door;
         if (count < 1)
         {
             PlainPanel(m, w, 0f, len, foot, top, wall, tile, own);
             if (detail > 0) Cornice(m, o, w, detail);
             return;
         }
-        float step = len / count;
-        // The door: on the street floor, one per wall that is long enough, from the place
-        // (a school, a block of flats and a terraced home have doors towards their yard and garden too)
-        bool doorHere = (street || o.row || school || (flats && len >= 8f)) && len >= 2.2f;
-        // (a short bit of front only now and then: a bay with a door in every side looked like a row of booths)
-        if (doorHere && count == 1 && !o.row && o.rings[0].Count > 4 && TvRandom.Hash((int)(sg.bx + ox) + 31, (int)(sg.bz + oz) + 7) > 0.25f) doorHere = false;
-        int door = doorHere ? (int)(TvRandom.Hash((int)(sg.ax + ox), (int)(sg.az + oz)) * count) : -1;
+        float step = plan.step;
 
         // ---- The street floor: runs of windows, shop windows, and the door on plain wall ----
         int Sort(int k) => k == door ? 2 : shops && step >= 2.3f ? 1 : 0;
@@ -142,7 +163,13 @@ public partial class TvWorldBuilder
             {
                 int style = sort == 1 ? TvTownAtlas.ShopWindow : win.style;
                 int frame = sort == 1 ? (o.look % 2 == 0 ? TvTownAtlas.Black : win.frame) : win.frame;
-                Panel(m, w, step * k, step * to, foot, first, 0f, wall, TvTownAtlas.Panel(tile, style, frame, own), TvTownAtlas.Measure(step, first - foot), k, to, 0f, 1f);
+                // (each business its own panel, which says what it sells; far away nothing of that is seen)
+                for (int q = k, next; q < to; q = next)
+                {
+                    next = sort == 1 && detail > 0 ? Math.Min(to, (q / 2 + 1) * 2) : to;
+                    float sells = sort == 1 && detail > 0 ? TvTownAtlas.ShopOf(ShopWord(w, q / 2)) : 0f;
+                    Panel(m, w, step * q, step * next, foot, first, 0f, wall, TvTownAtlas.Panel(tile, style, frame, own), TvTownAtlas.Measure(step, first - foot), sells + q, sells + next, 0f, 1f);
+                }
                 if (sort == 1 && detail > 0) for (int q = k; q < to; q++) ShopFront(m, o, w, step * (q + 0.5f), Math.Min(step - 0.35f, 2.6f), foot, q, k, to, step, detail);
             }
             k = to;
@@ -321,15 +348,18 @@ public partial class TvWorldBuilder
     static readonly TvColor Ceiling = TvColor.Hex("#d8cfbd");
     static readonly TvColor StepStone = TvColor.Hex("#a7a49d"), Dark = TvColor.Hex("#3b3f45");
 
+    float DoorWide(HouseOutline o) => o.kind == TvCityShapes.Kind.Hall ? 3.2f : o.kind == TvCityShapes.Kind.School ? 2.4f : o.kind == TvCityShapes.Kind.Apartments ? 1.5f
+        : o.row || o.kind == TvCityShapes.Kind.Villa ? 1.24f : Old ? 1.25f : o.look % 3 == 0 ? 1.75f : 1.3f;
+    float DoorHigh(HouseOutline o) => o.kind == TvCityShapes.Kind.Hall ? 3.4f : o.kind == TvCityShapes.Kind.School ? 2.75f : o.kind == TvCityShapes.Kind.Apartments ? 2.6f
+        : o.row || o.kind == TvCityShapes.Kind.Villa ? 2.25f : Old ? 2.3f : 2.85f;
+
     // A door in the middle of its bit of wall, with its step and what stands over it
     void Door(TvMesh m, HouseOutline o, in Wall w, float u, float foot, float step, int detail, bool street, int tile, int frame, int own)
     {
         TvCityShapes.Palette col = o.colour;
         bool school = o.kind == TvCityShapes.Kind.School, flats = o.kind == TvCityShapes.Kind.Apartments, hall = o.kind == TvCityShapes.Kind.Hall;
         int style = hall ? TvTownAtlas.GarageDoor : school ? TvTownAtlas.ShopDoor : flats ? TvTownAtlas.GlassDoor : Old ? TvTownAtlas.PlankDoor : TvTownAtlas.PanelDoor;
-        float wd = hall ? 3.2f : school ? 2.4f : flats ? 1.5f : o.row || o.kind == TvCityShapes.Kind.Villa ? 1.24f : Old ? 1.25f : o.look % 3 == 0 ? 1.75f : 1.3f;
-        float ht = hall ? 3.4f : school ? 2.75f : flats ? 2.6f : o.row || o.kind == TvCityShapes.Kind.Villa ? 2.25f : Old ? 2.3f : 2.85f;
-        wd = Math.Min(wd, step - 0.1f);
+        float wd = Math.Min(DoorWide(o), step - 0.1f), ht = DoorHigh(o);
         TvColor leaf = hall ? TvColor.Hex("#8d9294") : col.door;
         Panel(m, w, u - wd / 2f, u + wd / 2f, foot, foot + ht, 0.03f, leaf, TvTownAtlas.Panel(tile, style, Old ? TvTownAtlas.Cream : frame, own), TvTownAtlas.Measure(wd, ht), 0f, 1f, 0f, 1f);
         if (detail == 0) return;
@@ -349,9 +379,7 @@ public partial class TvWorldBuilder
                       TvTownAtlas.NordicWords + (own * 3 + o.look) % (TvTownAtlas.Words - TvTownAtlas.NordicWords));
         }
         if (school || flats || o.row) EntranceRoof(m, w, u, school ? 2.2f : 1.1f, foot + ht + 0.12f, school ? 2.0f : 1.1f, detail);
-        else if (detail == 2 && street && !Old && !hall)
-            // a lamp over the door
-            WallBox(m, w.sg, w.ux, w.uz, w.nx, w.nz, u - 0.05f, u + 0.05f, foot + ht + 0.16f, foot + ht + 0.34f, 0.03f, 0.13f, TvColor.Hex("#2b2e30"));
+        // (the lantern beside it: HouseThings)
     }
 
     static readonly TvColor[] OldBoards = { TvColor.Hex("#28507c"), TvColor.Hex("#5b3a26"), TvColor.Hex("#e9e2cf"), TvColor.Hex("#2e4a35") };
@@ -368,6 +396,10 @@ public partial class TvWorldBuilder
         Panel(m, w, mid - half, mid + half, y0, y1, d, board, TvTownAtlas.Sign, word, 0.5f - half / wide, 0.5f + half / wide, 0.5f - above, 0.5f + above);
     }
 
+    // What it says over the business with this number along a wall
+    int ShopWord(in Wall w, int own) =>
+        ((int)(TvRandom.Hash((int)Math.Floor(w.sg.ax + ox), (int)Math.Floor(w.sg.az + oz)) * TvTownAtlas.NordicWords) + own * 7) % TvTownAtlas.NordicWords;
+
     // A shop window's own things: the painted board over it, and now and then an awning
     void ShopFront(TvMesh m, HouseOutline o, in Wall w, float u, float sw, float foot, int k, int from, int to, float step, int detail)
     {
@@ -379,7 +411,7 @@ public partial class TvWorldBuilder
             bool two = k % 2 == 0 && k + 1 < to;
             float mid = two ? u + step / 2f : u, half = Math.Min((two ? step + sw : sw) / 2f, two ? 2.3f : 1.5f);
             TvColor board = SignBoards[(own * 5 + o.look) % SignBoards.Length];
-            int word = ((int)(TvRandom.Hash((int)Math.Floor(sg.ax + ox), (int)Math.Floor(sg.az + oz)) * TvTownAtlas.NordicWords) + own * 7) % TvTownAtlas.NordicWords;
+            int word = ShopWord(w, own);
             if (detail == 2) WallBox(m, sg, w.ux, w.uz, w.nx, w.nz, mid - half, mid + half, foot + 2.84f, foot + 3.22f, 0f, 0.07f, board);
             SignPanel(m, w, mid, half, foot + 2.84f, foot + 3.22f, detail == 2 ? 0.075f : 0.05f, board, word);
         }

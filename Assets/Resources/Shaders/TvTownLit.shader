@@ -141,6 +141,8 @@ Shader "O-Manager/TvTownLit"
             return saturate((min(x + w * 0.5, b) - max(x - w * 0.5, a)) / w);
         }
 
+        #include "TvRooms.cginc"
+
         // Metres one picture covers (TvTownAtlas.Size)
         float TvSizeOf (float mat)
         {
@@ -195,7 +197,7 @@ Shader "O-Manager/TvTownLit"
             float2 uv = IN.atlas.xy, duvx = ddx(uv), duvy = ddy(uv);
             float wall = 1.0;                    // how much of the pixel is plain wall (and not window)
 
-            float style = -1.0, seed = 0.0, trimId = 0.0;
+            float style = -1.0, seed = 0.0, trimId = 0.0, sells = 0.0;
             float2 size = float2(1, 1);
             float2 at = uv, dax = duvx, day = duvy;
             if (code > 32767.5)
@@ -248,6 +250,8 @@ Shader "O-Manager/TvTownLit"
                     a.w = 0.14;
                 }
                 else p = float2((at.x - id.x - 0.5) * size.x, (at.y - id.y) * size.y - a.z);
+                // A shop's windows are counted from 64 times what it sells (TvTownAtlas.ShopOf)
+                if (style > 5.5 && style < 6.5) { sells = floor(id.x / 64.0); id.x -= sells * 64.0; }
                 wx = max(length(float2(dax.x, day.x)) * size.x, 1e-4); wy = max(length(float2(dax.y, day.y)) * size.y, 1e-4);
                 // (an arch's head is up to 0.22 m lower at its sides)
                 within = abs(p.x) < W * 0.5 - wx && p.y > wy && p.y < Hh - wy - (style > 6.5 && style < 7.5 ? 0.22 : 0.0);
@@ -576,97 +580,162 @@ Shader "O-Manager/TvTownLit"
 
                     // The pane: a room behind it, curtains or a blind just inside, and the mirrored sky over it all
                     float3 room = float3(0.045, 0.040, 0.034);
-                    float litDay = r1h < 0.07 ? 1.0 : 0.0;
+                    float litDay = r1h < 0.12 ? 1.0 : 0.0;
                     float litNight = r1h < 0.42 ? 1.0 : 0.0;
                     bool shop = style > 5.5 && style < 6.5;
                     if (shop) { litDay = 1.0; litNight = 1.0; }
-                    float veil = 0.0;
-                    float3 veilCol = float3(0.62, 0.60, 0.55);
+                    float veil = 0.0, onSill = 0.0;
+                    float3 veilCol = float3(0.62, 0.60, 0.55), sillThing = float3(0, 0, 0), shine = float3(0, 0, 0), sillShine = float3(0, 0, 0);
+                    bool home = !shop && !door && !(style > 3.5 && style < 4.5);
                     UNITY_BRANCH
                     if (near > 0.0 && !door)
                     {
-                        // the ray goes on into the room: which of its walls, floor or ceiling does it meet (3.5 m deep)
+                        // the ray goes on into the room: which of its walls, floor or ceiling does it meet (3.4 m deep)
                         float3 dir = float3(slope, 1.0);
-                        float halfW = size.x * 0.5 + 0.4, floorY = -a.z, ceilY = size.y - a.z - 0.3, deep = shop ? 4.5 : 3.4;
+                        float halfW = size.x * 0.5 + (shop ? 2.0 : 0.4), floorY = -a.z, ceilY = size.y - a.z - 0.3, deep = shop ? 4.5 : 3.4;
                         float tx = (sign(dir.x) * halfW - g.x) / (abs(dir.x) > 1e-3 ? dir.x : 1e-3);
                         float ty = ((dir.y > 0.0 ? ceilY : floorY) - g.y) / (abs(dir.y) > 1e-3 ? dir.y : 1e-3);
                         float tz = deep;
                         float hit = min(tz, min(abs(tx), abs(ty)));
                         float2 h2 = g + slope * hit;
-                        float3 paint = lerp(float3(0.42, 0.38, 0.30), float3(0.30, 0.36, 0.38), r2h) * (0.75 + 0.35 * r3h);
-                        if (shop) paint = lerp(paint, float3(0.40, 0.29, 0.18), 0.5) * 0.8;
-                        float3 inner = hit >= tz - 0.001 ? paint : abs(ty) < abs(tx) ? (dir.y > 0.0 ? float3(0.52, 0.51, 0.48) : float3(0.16, 0.10, 0.06)) : paint * 0.8;
-                        // a shelf, a picture or a cupboard on the far wall
+                        // how wide a pixel is there: it grows with the way
+                        float grows = 1.0 / max(length(wp - _WorldSpaceCameraPos) * into, 0.3), aa = max(wx, wy) * 1.1, aaIn = aa * (1.0 + hit * grows);
+                        float3 own3 = float3(r1h, r2h, r3h), re = frac(own3 * float3(47.0, 59.0, 83.0));
+                        float3 paint = re.x < 0.3 ? float3(0.50, 0.45, 0.35) : re.x < 0.5 ? float3(0.31, 0.38, 0.40) : re.x < 0.7 ? float3(0.33, 0.39, 0.29) : re.x < 0.85 ? float3(0.52, 0.34, 0.27) : float3(0.55, 0.53, 0.49);
+                        paint *= 0.85 + 0.3 * r3h;
+                        if (shop) paint = lerp(paint, float3(0.42, 0.32, 0.21), 0.5);
+                        float3 inner = paint * 0.8;
                         if (hit >= tz - 0.001)
                         {
-                            float2 q2 = float2(h2.x + (r2h - 0.5) * 1.2, h2.y - floorY);
-                            float thing = shop ? (frac(q2.y / 0.45) < 0.80 && q2.y < 2.1 ? 1.0 : 0.0) : (abs(q2.x) < 0.45 + 0.3 * r3h && q2.y < 1.1 + r1h && q2.y > (r3h < 0.5 ? 0.0 : 0.9) ? 1.0 : 0.0);
-                            float3 things = shop ? 0.03 + lerp(float3(0.52, 0.36, 0.22), float3(0.55, 0.50, 0.42), r2h) * lerp(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)) * float3(1, 1, 1), float3(1, 1, 1), 0.2) * float3(TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 1.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 2.0)), TvHash(float3(floor(q2.x * 5.0), floor(q2.y / 0.45), 3.0)))
-                                                 : lerp(float3(0.10, 0.06, 0.035), float3(0.25, 0.10, 0.07), r2h);
-                            inner = lerp(inner, things, thing);
+                            float2 q2 = float2(h2.x, h2.y - floorY);
+                            if (shop) inner = TvShopWall(sells, q2 + float2(id.x * size.x, 0.0), paint, seed, aaIn);
+                            else if (home) inner = TvHomeWall(q2, floor(re.y * 6.0), paint, re.zxy, aaIn, shine);
                         }
-                        // what the shop shows: things on a low shelf just inside the pane, each its own size and colour
-                        float lit0 = 1.0;
-                        if (shop)
+                        else if (abs(ty) < abs(tx))
                         {
-                            float2 q3 = g + slope * 0.45;
-                            float slot = 0.42 + 0.22 * r3h, sx = q3.x / slot + r1h * 5.0, sid = floor(sx);
-                            float hA = TvHash(float3(sid, r1h * 57.0, seed)), hB = TvHash(float3(sid, r2h * 91.0, seed + 2.0));
-                            float2 lq = float2((sx - sid - 0.5) * slot, q3.y - 0.16);
-                            float high = 0.18 + 0.38 * hA, aa = max(wx, wy) * 1.5;
-                            float3 wares = lerp(float3(0.5, 0.45, 0.38), float3(TvHash(float3(sid, hA * 31.0, 1.0)), TvHash(float3(sid, hA * 31.0, 2.0)), TvHash(float3(sid, hA * 31.0, 3.0))), 0.45);
-                            wares = lerp(dot(wares, float3(0.3, 0.6, 0.1)) * float3(1.08, 1.0, 0.86), wares, 0.75) * (0.5 + 0.7 * hB);
-                            float solid = 0.0, round_ = 0.0;
-                            if (r2h < 0.35)
-                            {
-                                // a tailor's dummy with its clothes on
-                                float up1 = lq.y / 1.15, wide = 0.15 + 0.05 * sin(up1 * 5.5 + 0.6) - 0.10 * smoothstep(0.80, 0.92, up1);
-                                solid = hB < 0.7 && up1 < 1.0 ? saturate((wide - abs(lq.x)) / aa + 0.5) * saturate((lq.y - 0.12) / aa) : saturate((0.012 - abs(lq.x)) / aa + 0.5) * (hB < 0.7 && up1 < 0.2 ? 1.0 : 0.0);
-                                round_ = lq.x / max(wide, 0.02);
-                            }
-                            else if (r2h < 0.7)
-                            {
-                                // boxes and books in piles, two or three on each other
-                                float row = floor(lq.y / 0.14), jog = (TvHash(float3(sid, row, seed + 7.0)) - 0.5) * 0.08, half_ = slot * (0.28 + 0.12 * TvHash(float3(row, sid, 3.0)));
-                                solid = lq.y < 0.14 * floor(1.5 + 3.4 * hA) ? saturate((half_ - abs(lq.x - jog)) / aa + 0.5) : 0.0;
-                                wares *= 0.65 + 0.6 * TvHash(float3(row, sid, 11.0));
-                                wares *= 1.0 - 0.5 * TvIn(frac(lq.y / 0.14), 0.9, 1.0, max(wy * 7.0, 0.05));
-                            }
+                            if (dir.y > 0.0) inner = float3(0.55, 0.54, 0.51);
                             else
                             {
-                                // pots, jars and bottles
-                                float up2 = saturate(lq.y / high), wide2 = (0.07 + 0.07 * hB) * (0.55 + 0.6 * sin(0.5 + up2 * 2.6)) * (up2 > 0.86 ? 0.75 : 1.0);
-                                solid = lq.y < high ? saturate((wide2 - abs(lq.x)) / aa + 0.5) : 0.0;
-                                round_ = lq.x / max(wide2, 0.02);
+                                // floorboards, and a rug
+                                float board = floor(h2.x / 0.14);
+                                inner = float3(0.27, 0.165, 0.09) * (0.75 + 0.5 * TvHash(float3(board, floor(hit / 1.2 + TvHash(float3(board, 1.0, 1.0))), seed)));
+                                float2 rug = abs(float2(h2.x, hit - 1.9)) - float2(0.95, 0.75);
+                                if (home && re.z < 0.7) inner = lerp(inner, TvHomeColour(re.z * 1.4) * (max(rug.x, rug.y) > -0.12 ? 1.5 : 1.0), TvInk(max(rug.x, rug.y), aaIn * 2.0));
                             }
-                            wares *= 1.05 - 0.55 * round_ * round_ + 0.2 * round_;
-                            float shelf = q3.y < 0.16 ? 1.0 : 0.0;
-                            wares = shelf > 0.5 ? paint * (q3.y > 0.12 ? 1.1 : 0.6) : wares;
-                            solid = lq.y < 0.0 ? shelf : solid;
-                            float nearer = hit > 0.45 ? 1.0 : 0.0;
-                            inner = lerp(inner, wares, solid * nearer);
-                            lit0 = lerp(1.0, 1.25, solid * nearer);
-                            hit = lerp(hit, 0.45, solid * nearer);
+                        }
+                        // a picture on a side wall
+                        else if (home) inner = lerp(inner, TvHomeColour(re.y), TvBlock(float2(hit, h2.y - floorY), float2(1.7, 1.6), float2(0.35, 0.26), aaIn * 2.0));
+                        float lit0 = 1.0, front = 0.0, at0 = 0.45;
+                        if (shop)
+                        {
+                            // Somebody behind the counter, or guests at the tables of a café; lamps hang from the ceiling
+                            float back = sells > 1.5 && sells < 2.5 ? 1.7 : 2.9;
+                            if (hit > back)
+                            {
+                                float2 q5 = g + slope * back - float2(0.0, floorY);
+                                float aa5 = aa * (1.0 + back * grows);
+                                float4 who = float4(0, 0, 0, 0);
+                                if (back < 2.0)
+                                {
+                                    // (they sit, one on each side of a round table)
+                                    float side = q5.x > 0.0 ? 1.0 : -1.0;
+                                    float gone_ = TvHash(float3(id.x * 2.0 + side, seed, 31.0));
+                                    if (gone_ < 0.62) who = TvSomebody(float2(q5.x - side * 0.62, q5.y + 0.42), gone_ * 1.6, aa5);
+                                    TvLay(who.rgb, who.a, float3(0.23, 0.13, 0.06), max(TvBlock(q5, float2(0.0, 0.73), float2(0.40, 0.020), aa5), TvBlock(q5, float2(0.0, 0.36), float2(0.025, 0.36), aa5)));
+                                    TvLay(who.rgb, who.a, float3(0.76, 0.74, 0.70), max(TvBlock(q5, float2(-0.18, 0.79), float2(0.035, 0.035), aa5), TvBlock(q5, float2(0.20, 0.79), float2(0.035, 0.035), aa5)));
+                                    TvLay(who.rgb, who.a, float3(0.62, 0.08, 0.07), TvDot(q5, float2(0.01, 0.86), 0.03, aa5));
+                                }
+                                else if (r3h < 0.45) who = TvSomebody(q5 - float2((r1h - 0.5) * 0.9, 0.0), r2h, aa5);
+                                inner = lerp(inner, who.rgb, who.a);
+                                if (who.a > 0.5) hit = back;
+                                float2 lamp = float2((frac(q5.x / 1.1) - 0.5) * 1.1, q5.y - (ceilY - floorY) + 0.75);
+                                float shade = TvInk(max(abs(lamp.x) - 0.05 - 0.55 * saturate(0.17 - lamp.y), max(-lamp.y, lamp.y - 0.19)), aa5);
+                                inner = lerp(inner, float3(0.05, 0.05, 0.05), TvInk(abs(lamp.x) - 0.006, aa5) * step(0.15, lamp.y));
+                                inner = lerp(inner, TvHomeColour(r1h) * 1.2, shade);
+                                shine += float3(1.3, 0.95, 0.55) * TvOval(lamp, float2(0.0, 0.0), float2(0.07, 0.035), aa5);
+                            }
+                            // What the shop shows, on a low shelf just inside the pane
+                            float2 q3 = g + slope * 0.45;
+                            float aa3 = aa * (1.0 + 0.45 * grows), shelfY = sells > 9.5 && sells < 10.5 ? 0.06 : 0.16;
+                            float slot = sells > 5.5 && sells < 6.5 ? 0.52 : sells > 3.5 && sells < 4.5 ? 0.36 : 0.32 + 0.10 * r3h, sx = q3.x / slot + r1h * 5.0, sid = floor(sx);
+                            float hA = TvHash(float3(sid, r1h * 57.0, seed)), hB = TvHash(float3(sid, r2h * 91.0, seed + 2.0));
+                            float2 lq = float2((sx - sid - 0.5) * slot, q3.y - shelfY);
+                            float4 ware = float4(0, 0, 0, 0);
+                            if (sells < 0.5)
+                            {
+                                // (no sign over this one: now this, now that)
+                                ware = TvWare(r2h < 0.25 ? 15.0 : r2h < 0.45 ? 6.0 : r2h < 0.65 ? 4.0 : r2h < 0.8 ? 11.0 : 3.0, lq, slot, hA, hB, aa3);
+                            }
+                            else if (sells > 9.5 && sells < 10.5) ware = TvBike(float2(q3.x * (r2h < 0.5 ? 1.0 : -1.0), lq.y), r1h, aa3);
+                            else if (sells > 6.5 && sells < 7.5) ware = hA < 0.4 ? TvWare(14.0, lq, slot, 0.7, hB, aa3) : ware;
+                            else if (sells > 1.5 && sells < 2.5)
+                            {
+                                // a half curtain on a brass rod, so one sees over it into the café
+                                float fold = 0.80 + 0.20 * sin(q3.x * 55.0) * saturate(1.0 - aa3 * 25.0);
+                                float up3 = q3.y - 0.72;
+                                TvLay(ware.rgb, ware.a, (r3h < 0.5 ? float3(0.36, 0.055, 0.045) : float3(0.68, 0.65, 0.58)) * fold, TvInk(up3 + 0.02 * abs(sin(q3.x * 27.0)), aa3));
+                                TvLay(ware.rgb, ware.a, float3(0.52, 0.36, 0.12), TvInk(abs(up3) - 0.012, aa3));
+                            }
+                            else if (hA > 0.10) ware = TvWare(sells, lq, slot, frac(hA * 7.0), hB, aa3);
+                            float shelf = q3.y < shelfY ? 1.0 : 0.0;
+                            front = max(ware.a, shelf);
+                            if (hit < at0) front = 0.0;
+                            float3 wares = lerp(paint * (q3.y > shelfY - 0.04 ? 1.1 : 0.6), ware.rgb, ware.a);
+                            inner = lerp(inner, wares, front);
+                            lit0 = lerp(1.0, 1.25, front);
+                            hit = lerp(hit, at0, front);
+                        }
+                        else if (home)
+                        {
+                            // Somebody at home, and the lamp over the table
+                            float2 q4 = g + slope * 1.5 - float2(0.0, floorY);
+                            float aa4 = aa * (1.0 + 1.5 * grows);
+                            if (hit > 1.5)
+                            {
+                                float2 lamp = q4 - float2((re.x - 0.5) * 0.4, ceilY - floorY - 0.62);
+                                float shade = re.y < 0.4 ? TvInk(max(abs(lamp.x) - 0.06 - 0.75 * saturate(0.16 - lamp.y), max(-lamp.y, lamp.y - 0.18)), aa4)
+                                            : re.y < 0.7 ? TvDot(lamp, float2(0.0, 0.10), 0.17, aa4) : TvBlock(lamp, float2(0.0, 0.10), float2(0.21, 0.09), aa4);
+                                inner = lerp(inner, float3(0.04, 0.04, 0.04), TvInk(abs(lamp.x) - 0.006, aa4) * step(0.1, lamp.y));
+                                inner = lerp(inner, re.y < 0.4 ? TvHomeColour(re.z) : float3(0.75, 0.70, 0.58), shade);
+                                shine += float3(1.5, 1.05, 0.55) * (re.y < 0.4 ? TvOval(lamp, float2(0.0, 0.0), float2(0.10, 0.03), aa4) : shade * 0.8);
+                                if (shade > 0.5) hit = 1.5;
+                                if (frac(re.x * 13.0 + re.z * 5.0) < 0.13)
+                                {
+                                    float4 who = TvSomebody(q4 - float2((re.z - 0.5) * W * 0.6, 0.0), re.y, aa4);
+                                    inner = lerp(inner, who.rgb, who.a);
+                                    if (who.a > 0.5) { hit = 1.2; shine *= 0.0; }
+                                }
+                            }
+                            // What stands on the sill
+                            float2 q6 = g + slope * 0.10;
+                            float4 thing = TvSill(q6, W, Hh, frac(own3 * float3(31.0, 71.0, 23.0)), _Snow, aa * (1.0 + 0.1 * grows), sillShine);
+                            sillThing = thing.rgb;
+                            onSill = thing.a * near;
                         }
                         // darker further in from the window; a lit room warm all through
-                        float day = 0.42 / (1.0 + hit * hit * 0.45);
-                        inner *= shop ? lerp(0.62 / (1.0 + hit * 0.45), 0.75, _TvNight) * lit0 : lerp(day, 0.75, litDay * 0.8);
+                        float day = 0.72 / (1.0 + hit * 0.42);
+                        inner *= shop ? lerp(0.95 / (1.0 + hit * 0.30), 0.75, _TvNight) * lit0 : lerp(day, 0.75, max(litDay * 0.6, _TvNight));
                         room = lerp(room, inner, near);
+                        shine *= near;
                     }
                     else if (shop) room = float3(0.13, 0.11, 0.09);
-                    if (!shop && !door && !(style > 3.5 && style < 4.5))
+                    if (home)
                     {
                         // curtains hang at the sides, more or less drawn; a blind now and then; a white net
-                        float open = 0.52 + 0.46 * r2h;
+                        float open = 0.62 + 0.36 * r2h;
                         float cur = 1.0 - TvIn(g.x + slope.x * 0.08, -W * 0.5 * open, W * 0.5 * open, wx);
                         float fold = 0.75 + 0.25 * sin((g.x + slope.x * 0.08) * 70.0 + r3h * 6.0) * saturate(1.0 - wx * 25.0);
                         float3 cloth = r3h < 0.55 ? float3(0.66, 0.63, 0.56) : r3h < 0.7 ? float3(0.36, 0.13, 0.09) : r3h < 0.85 ? float3(0.20, 0.29, 0.34) : float3(0.45, 0.36, 0.17);
                         veil = cur * 0.95;
+                        // a short valance along the top in some, in a pattern of its own
+                        float topAt = gHead - 0.05 - 0.17 - 0.02 * abs(sin(g.x * 24.0));
+                        if (frac(r1h * 23.0) < 0.4) veil = max(veil, TvIn(g.y + slope.y * 0.07, topAt, Hh + 1.0, wy) * 0.95);
+                        if (frac(r3h * 11.0) < 0.35) cloth *= 0.82 + 0.3 * TvIn(frac(g.x * 9.0), 0.0, 0.5, min(wx * 9.0, 1.0));
                         veilCol = cloth * fold;
                         float blind = r3h * 7.0 - floor(r3h * 7.0);
-                        if (blind < 0.30)
+                        if (blind < 0.18)
                         {
-                            float to = Hh * (0.35 + blind * 1.9);
+                            float to = Hh * (0.45 + blind * 2.6);
                             float down = TvIn(g.y + slope.y * 0.05, to, Hh + 1.0, wy);
                             float slat = 0.86 + 0.14 * sin(g.y * 160.0) * saturate(1.0 - wy * 60.0);
                             veil = max(veil * (1.0 - down), down);
@@ -676,9 +745,14 @@ Shader "O-Manager/TvTownLit"
                     // what lies behind the glass is lit by what comes in: the sky, and the sun when it reaches the pane
                     float3 behind = lerp(room, veilCol * (0.30 + 0.55 * sunPane * saturate(sunIn)), veil * 0.92);
                     if (litDay > 0.5 && !shop) behind = lerp(behind, veilCol * float3(0.85, 0.62, 0.36), veil * 0.6);
+                    // the lamps in there, seen past the curtains (by day only the rooms where they are lit)
+                    shine *= 1.0 - veil;
+                    behind += shine * (shop ? 0.55 : 0.4 * litDay);
+                    // the pots and the cat on the sill stand before the curtains, in the light from outside
+                    behind = lerp(behind, sillThing * (0.42 + 0.60 * sunPane * saturate(sunIn)), onSill) + sillShine * 0.35;
                     float3 gn = normalize(fn + (float3(TvHash(float3(pane, r1h * 91.0)), TvHash(float3(pane, r2h * 77.0)), TvHash(float3(pane, r3h * 53.0))) - 0.5) * 0.045);
                     float3 mirror = reflect(see, gn);
-                    float fres = 0.10 + 0.90 * pow(1.0 - saturate(-dot(see, gn)), 4.0);
+                    float fres = 0.065 + 0.935 * pow(1.0 - saturate(-dot(see, gn)), 4.0);
                     float3 mir = TvMirror(mirror, floor(seed * 0.5));
                     // the sun itself flashes in a pane now and then
                     float flash = pow(saturate(dot(mirror, sun)), 900.0) * 6.0 * sunPane;
@@ -763,13 +837,15 @@ Shader "O-Manager/TvTownLit"
                         o.Sun = lerp(o.Sun, lerp(saturate(dot(sun, revN)) > 0.0 ? 0.55 : 0.0, sunPane, onPane), hole);
                         n = normalize(lerp(n, lerp(revN, fn, onPane), hole));
                         glow = litNight * hole * glass;
+                        extra += TV_GLOW_WINDOW * sillShine * (hole * glass * near * _TvNight);
                         extra += _TvNight * hole * glass * (litNight > 0.5 ? float3(0, 0, 0) : float3(0.002, 0.003, 0.005));
                     }
                     if (_TvNight > 0.001 && glow > 0.0)
                     {
                         float3 warm = TV_GLOW_WINDOW * (door ? 0.7 : lerp(0.35 + 1.4 * dot(room, float3(0.3, 0.5, 0.2)), 0.55 + 0.4 * veilCol.r, veil)) * (0.55 + 0.6 * r2h);
-                        // a shop's lamps show its wares in their own colours
-                        if (style > 5.5 && style < 6.5) warm = TV_GLOW_WINDOW * (0.10 + 2.3 * room);
+                        // a shop's lamps show its wares in their own colours, and a lit home what is in it (close by)
+                        if (style > 5.5 && style < 6.5) warm = TV_GLOW_WINDOW * (0.03 + 1.45 * room * (0.5 + room) + shine);
+                        else if (home) warm = lerp(warm, lerp(TV_GLOW_WINDOW * (0.03 + 1.5 * room * (0.5 + room) * (1.0 - veil) + 0.6 * veil * veilCol + shine) * (0.6 + 0.6 * r2h), sillThing * TV_GLOW_WINDOW * 0.30, onSill), near);
                         extra += warm * glow * _TvNight;
                     }
                     n = lerp(n, fn, door ? hole : 0.0);
