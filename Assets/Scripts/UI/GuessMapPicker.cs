@@ -223,3 +223,245 @@ public class GuessMapPicker : MonoBehaviour
         closed?.Invoke();
     }
 }
+
+// "Where did you start?" in teams, when everyone picks a team (2026-12-30, Anders: "alla ska få upp en meny för att välja vilket
+// lag man vill vara i"): a card with every team and who is in it. A click on a team is one's choice, and it can be changed
+// until the game starts. One who has not picked then is put in the smallest team (GuessPlaceGame.Deal). It comes up by
+// itself for everybody when the host has chosen it, and again from the card in the lobby (GuessTeamStrip).
+public class GuessTeamPicker : MonoBehaviour
+{
+    static GuessTeamPicker open;
+    RectTransform list;
+    string shown;
+    float next;
+
+    // The teams there are to pick among in this lobby now; 0: none, or they are not picked
+    public static int Pickable
+    {
+        get
+        {
+            ExtraMode modes = LobbySettingsUI.Modes;
+            if ((modes & ExtraMode.Guess) == 0) return 0;
+            GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+            return s.pickTeams ? TeamsNow(s) : 0;
+        }
+    }
+
+    public static int TeamsNow(GuessPlaceGame.Setup s)
+    {
+        int players = s.teams > 0 ? ExtraModes.PlayersInLobby() : 0;
+        return players > 1 ? GuessPlaceGame.TeamsFor(s.teams, players) : 0;
+    }
+
+    static bool Here(NetworkPlayer p) => p != null && p.Object != null && p.Object.IsValid;
+
+    // The team a player has picked, 0 for none (also one that is no longer there)
+    public static int PickOf(NetworkPlayer p)
+    {
+        int teams = Pickable;
+        return Here(p) && p.guessTeamPick >= 1 && p.guessTeamPick <= teams ? p.guessTeamPick : 0;
+    }
+
+    static void Pick(int team)
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (Here(local) && local.Object.HasStateAuthority) local.guessTeamPick = team;
+    }
+
+    // The host, at Start game: everybody in one team is no game
+    public static string StartProblem(ExtraMode modes)
+    {
+        if ((modes & ExtraMode.Guess) == 0) return null;
+        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+        int teams = s.pickTeams ? TeamsNow(s) : 0, first = 0;
+        if (teams == 0) return null;
+        foreach (NetworkPlayer p in NetworkPlayer.All())
+        {
+            if (!Here(p)) continue;
+            int team = p.guessTeamPick >= 1 && p.guessTeamPick <= teams ? p.guessTeamPick : 0;
+            if (team == 0 || first != 0 && team != first) return null;     // (one without gets another team)
+            first = team;
+        }
+        return first == 0 ? null : "Everybody is in the " + GuessPlaceGame.TeamName(first) + ". Someone has to pick another team.";
+    }
+
+    public static bool IsOpen => open != null;
+
+    public static void Open()
+    {
+        if (open != null || Pickable == 0) return;
+        GameObject go = new GameObject("Pick your team", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        Canvas canvas = go.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 190;
+        ScreenSettings.Fit(go.GetComponent<CanvasScaler>());
+        open = go.AddComponent<GuessTeamPicker>();
+        open.Build();
+    }
+
+    const float Tile = 128f, Gap = 12f;
+
+    void Build()
+    {
+        Image dim = CourseUI.Panel("Dim", transform, new Color(0f, 0f, 0f, 0.45f), false);
+        CourseUI.Stretch(dim.rectTransform);
+        Button outside = dim.gameObject.AddComponent<Button>();
+        outside.transition = Selectable.Transition.None;
+        outside.onClick.AddListener(Close);
+        // Two teams beside each other; from ten teams on the list scrolls
+        int lines = Mathf.Clamp((Pickable + 1) / 2, 1, 5);
+        Image card = CourseUI.CardPanel("Card", transform);
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980, 60 + 50 + 30 + 62 + 36 + lines * (Tile + Gap)));
+        card.gameObject.AddComponent<ClickCatcher>();
+        CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
+        CourseUI.Size(CourseUI.Text("Title", card.transform, "Pick your team", 38, CourseUI.Ink, FontStyles.Bold), 50);
+        CourseUI.Size(CourseUI.Text("Hint", card.transform, "You see your team's pins on the map. The one closest to the start counts for all of you.", 21, CourseUI.InkMuted), 30);
+        list = CourseUI.ScrollList("Teams", card.transform, out ScrollRect scroll);
+        VerticalLayoutGroup column = list.GetComponent<VerticalLayoutGroup>();
+        if (column != null) DestroyImmediate(column);
+        GridLayoutGroup grid = list.gameObject.AddComponent<GridLayoutGroup>();
+        grid.cellSize = new Vector2(436f, Tile);
+        grid.spacing = new Vector2(Gap, Gap);
+        grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        grid.constraintCount = 2;
+        CourseUI.Size(scroll, 100).flexibleHeight = 1;
+        FastScroll.Add(scroll)?.OnLightCard();
+        Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, Close, 24);
+        CourseUI.Size(done, 62);
+        Fill();
+    }
+
+    void Update()
+    {
+        if (Time.unscaledTime < next) return;
+        next = Time.unscaledTime + 0.2f;
+        if (Pickable == 0) Close();         // the host has changed the game, or the others have left
+        else Fill();
+    }
+
+    void Fill()
+    {
+        int teams = Pickable;
+        var players = new List<NetworkPlayer>();
+        foreach (NetworkPlayer p in NetworkPlayer.All()) if (Here(p)) players.Add(p);
+        players.Sort((a, b) => a.Object.StateAuthority.PlayerId.CompareTo(b.Object.StateAuthority.PlayerId));
+        var now = new System.Text.StringBuilder().Append(teams);
+        foreach (NetworkPlayer p in players) now.Append('|').Append(PickOf(p)).Append(BearMode.Name(p)).Append(p.Object.HasStateAuthority);
+        if (now.ToString() == shown) return;
+        shown = now.ToString();
+        foreach (Transform child in list) Destroy(child.gameObject);
+        for (int t = 1; t <= teams; t++)
+        {
+            int team = t;
+            List<NetworkPlayer> inIt = players.FindAll(p => PickOf(p) == team);
+            bool mine = inIt.Exists(p => p.Object.HasStateAuthority);
+            Color colour = GuessPlaceGame.TeamColour(team);
+            // One's own team: a border in its colour
+            Image back = CourseUI.Panel(GuessPlaceGame.TeamName(team), list, mine ? colour : Color.white);
+            Button button = back.gameObject.AddComponent<Button>();
+            button.targetGraphic = back;
+            ColorBlock colors = button.colors;
+            colors.highlightedColor = new Color(0.94f, 0.94f, 0.94f);
+            colors.pressedColor = new Color(0.85f, 0.85f, 0.85f);
+            button.colors = colors;
+            button.onClick.AddListener(() =>
+            {
+                Pick(team);
+                next = 0f;
+            });
+            if (mine)
+            {
+                Image inside = CourseUI.Panel("Inside", back.transform, Color.Lerp(colour, Color.white, 0.86f));
+                inside.raycastTarget = false;
+                CourseUI.Stretch(inside.rectTransform, 5, 5, 5, 5);
+            }
+            Image dot = CourseUI.Panel("Colour", back.transform, colour);
+            dot.raycastTarget = false;
+            CourseUI.Place(dot.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f, -20f), new Vector2(26f, 26f));
+            TextMeshProUGUI name = CourseUI.Text("Name", back.transform, GuessPlaceGame.TeamName(team), 27, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+            CourseUI.Place(name.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(62f, -14f), new Vector2(240f, 38f));
+            TextMeshProUGUI many = CourseUI.Text("Many", back.transform, mine ? "Your team" : inIt.Count == 0 ? "Join" : inIt.Count + (inIt.Count == 1 ? " player" : " players"), 20, mine ? CourseUI.Forest : CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
+            CourseUI.Place(many.rectTransform, Vector2.one, Vector2.one, new Vector2(-22f, -14f), new Vector2(120f, 38f));
+            List<string> names = inIt.ConvertAll(p => p.Object.HasStateAuthority ? "You" : BearMode.Name(p));
+            TextMeshProUGUI who = CourseUI.Text("Who", back.transform, names.Count == 0 ? "Nobody yet" : string.Join(", ", names), 21, names.Count == 0 ? CourseUI.InkMuted : CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+            who.richText = false;
+            who.overflowMode = TextOverflowModes.Ellipsis;
+            CourseUI.Place(who.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -58f), new Vector2(390f, 60f));
+        }
+    }
+
+    void Close()
+    {
+        if (open == this) open = null;
+        Destroy(gameObject);
+    }
+
+    void OnDestroy()
+    {
+        if (open == this) open = null;
+    }
+}
+
+// The card about the teams at the bottom right of the lobby (where LampStrip is in a night race): how the teams are made, and
+// one's own team with a button to change it. It also brings up GuessTeamPicker when the host turns picking on
+public class GuessTeamStrip : MonoBehaviour
+{
+    GameObject card;
+    string shown = "";
+    float next;
+    int asked;          // so many teams there were when the menu last came up by itself; 0: it has not
+    bool wasOff;        // nobody had to pick a team, since this lobby page came up
+
+    public static void Add(Transform page)
+    {
+        RectTransform rect = CourseUI.Rect("Team strip", page);
+        CourseUI.Place(rect, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-48f, 30f), new Vector2(640f, 112f));
+        rect.gameObject.AddComponent<GuessTeamStrip>();
+    }
+
+    void Update()
+    {
+        if (Time.unscaledTime < next) return;
+        next = Time.unscaledTime + 0.2f;
+        ExtraMode modes = LobbySettingsUI.Modes;
+        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+        int teams = (modes & ExtraMode.Guess) != 0 ? GuessTeamPicker.TeamsNow(s) : 0;
+        int mine = GuessTeamPicker.PickOf(NetworkPlayer.Local);
+        if (teams == 0 || !s.pickTeams)
+        {
+            asked = 0;
+            wasOff = true;
+        }
+        // Once for every time the host turns it on, and again if one's team is gone. Not for one who comes back from a game with a team
+        else if (asked != teams && NetworkPlayer.Local != null)
+        {
+            bool on = asked == 0 && wasOff;
+            asked = teams;
+            if (on || mine == 0) GuessTeamPicker.Open();
+        }
+        string now = teams + "|" + s.pickTeams + "|" + mine;
+        if (now == shown) return;
+        shown = now;
+        if (card != null) Destroy(card);
+        card = null;
+        if (teams == 0) return;
+        Image panel = CourseUI.CardPanel("Teams", transform);
+        CourseUI.Stretch(panel.rectTransform);
+        card = panel.gameObject;
+        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, s.pickTeams ? mine > 0 ? "You are in the " + GuessPlaceGame.TeamName(mine) : "You have not picked a team yet" : teams + " random teams", 26, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        title.enableWordWrapping = false;
+        CourseUI.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(mine > 0 ? 66f : 28f, -18f), new Vector2(mine > 0 ? 340f : 380f, 38f));
+        TextMeshProUGUI under = CourseUI.Text("Under", card.transform, s.pickTeams ? mine > 0 ? "One of " + teams + " teams" : "Else the game puts you in one" : "The game draws them when it starts", 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        under.enableWordWrapping = false;
+        CourseUI.Place(under.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -60f), new Vector2(380f, 30f));
+        if (!s.pickTeams) return;
+        if (mine > 0)
+        {
+            Image dot = CourseUI.Panel("Colour", card.transform, GuessPlaceGame.TeamColour(mine));
+            dot.raycastTarget = false;
+            CourseUI.Place(dot.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -24f), new Vector2(26f, 26f));
+        }
+        Button pick = CourseUI.Button("Pick", card.transform, mine > 0 ? "Change team" : "Pick team", mine > 0 ? CourseUI.ButtonKind.Light : CourseUI.ButtonKind.Primary, GuessTeamPicker.Open, 24);
+        CourseUI.Place((RectTransform)pick.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-24f, 0f), new Vector2(190f, 62f));
+    }
+}

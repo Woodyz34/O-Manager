@@ -192,6 +192,12 @@ public class ReadyUIHandler : NetworkBehaviour
                 return false;
             }
         }
+        string teamProblem = GuessTeamPicker.StartProblem(extraModes);
+        if (teamProblem != null)
+        {
+            UIToast.Show(teamProblem);
+            return false;
+        }
         if ((extraModes & ExtraMode.SecretTask) != 0)
         {
             string noTask = SecretTasks.StartProblem(CourseLibrary.Current, SecretTasks.HostOff);

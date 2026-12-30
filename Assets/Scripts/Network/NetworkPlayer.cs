@@ -367,12 +367,22 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public int guessLife { get; set; }
     [Networked] public int guessDamage { get; set; }
     [Networked] public int guessTotal { get; set; }
+    // Teams (2026-12-30, Anders): the team this player has picked in the lobby (0: none; kept from game to game), the team it plays
+    // in now, and the round its pin on the map is from: the team sees it as soon as it is placed. The host's player also has
+    // every player's team as it was dealt (PlayerId x 128 + team); each takes its own from there (RunSessionGuess.TakeTeam)
+    [Networked] public int guessTeamPick { get; set; }
+    [Networked] public int guessTeam { get; set; }
+    [Networked] public int guessPinRound { get; set; }
+    [Networked, Capacity(100)] public NetworkArray<int> guessTeams => default;
 
     void ClearModeChoices()
     {
         guessStage = guessMap = guessSpotRound = guessSpotE = guessSpotN = 0;
         guessState = guessPinE = guessPinN = guessPoints = guessLife = guessDamage = guessTotal = 0;
         guessMetres = guessSpotYaw = 0f;
+        guessTeam = guessPinRound = 0;
+        // (never in the copy of another player: the host may have dealt the teams before this computer was in the race)
+        if (Object != null && Object.HasStateAuthority) for (int i = 0; i < guessTeams.Length; i++) if (guessTeams[i] != 0) guessTeams.Set(i, 0);
         analysisDone = false;
         analysisLegCount = 0;
         choiceScore = 0;

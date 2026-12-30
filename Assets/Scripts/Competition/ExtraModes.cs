@@ -57,9 +57,9 @@ public static class ExtraModes
     public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Snow | LampBits;
     public const ExtraMode LampBits = ExtraMode.LampA | ExtraMode.LampB | ExtraMode.LampC;
     const int LampShift = 10;
-    // "Where did you start?": its choices, read and written by GuessPlaceGame.Setup
+    // "Where did you start?": its choices (sixteen bits, up to KnownBit), read and written by GuessPlaceGame.Setup
     public const int GuessShift = 14;
-    public const ExtraMode GuessBits = (ExtraMode)(0xFF << GuessShift);
+    public const ExtraMode GuessBits = (ExtraMode)(0xFFFF << GuessShift);
 
     // The lamp everybody must run with, None when everyone chooses for themselves (or it is not a night race)
     public static LampKind LampForAll(ExtraMode modes)

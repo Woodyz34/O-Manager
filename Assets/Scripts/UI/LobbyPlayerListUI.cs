@@ -104,7 +104,7 @@ public class LobbyPlayerListUI : MonoBehaviour
         foreach (NetworkPlayer player in players)
         {
             signature.Append('|').Append(player.Object.Id).Append(':').Append(player.nickName.ToString()).Append(':').Append(player.Object.HasStateAuthority)
-                .Append(':').Append(LobbySettingsUI.HasCourse(player));
+                .Append(':').Append(LobbySettingsUI.HasCourse(player)).Append(':').Append(GuessTeamPicker.PickOf(player));
         }
         if (signature.ToString() == lastSignature)
         {
@@ -136,7 +136,10 @@ public class LobbyPlayerListUI : MonoBehaviour
             bool hasCourse = LobbySettingsUI.HasCourse(player);
             // The Monday Relay has no host anyone should know about (2026-11-30, Anders)
             tagText.text = isLocal ? (localIsHost && !MondayRelay.Active ? "You (host)" : "You") : "";
-            if (!hasCourse) tagText.text = (isLocal ? tagText.text + ", " : "") + "getting the course...";
+            // The team the player has picked ("Where did you start?")
+            int team = GuessTeamPicker.PickOf(player);
+            if (team > 0) tagText.text += (isLocal ? ", " : "") + "<color=#" + ColorUtility.ToHtmlStringRGB(GuessPlaceGame.TeamColour(team)) + ">" + (isLocal || !hasCourse ? GuessPlaceGame.TeamShort(team) : GuessPlaceGame.TeamName(team)) + "</color>";
+            if (!hasCourse) tagText.text = (isLocal || team > 0 ? tagText.text + ", " : "") + "getting the course...";
             dot.color = isLocal ? localDotColor : otherDotColor;
             // The host clicks another player's name to kick them (2026-12-08, Anders)
             LobbyKickRow kickRow = row.GetComponent<LobbyKickRow>();
