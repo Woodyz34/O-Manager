@@ -1867,7 +1867,13 @@ public partial class TvWorldBuilder
         // (a garden's own path: only kept clear, it is drawn over the lawn, PlotPaths)
         if (gardenPaths != null)
             foreach (var (c, w, _) in gardenPaths)
-                ForNear(c[0], c[1], c[2], c[3], w / 2f + 2f, (k, d, qx, qz) => clear[k] = Math.Min(clear[k], d - w / 2f));
+                ForNear(c[0], c[1], c[2], c[3], w / 2f + 2f, (k, d, qx, qz) => { clear[k] = Math.Min(clear[k], d - w / 2f); if (w > 2.2f) trod[k] = Math.Min(trod[k], d - w / 2f); });
+        if (gardenPatios != null)
+            foreach (TvPlots.Patio t in gardenPatios)
+            {
+                float px = (float)(t.e - input.centerE), pz = (float)(t.n - input.centerN), half = t.wide / 2f;
+                ForNear(px, pz, px + t.ue * t.deep, pz + t.un * t.deep, half + 1.5f, (k, d, qx, qz) => { clear[k] = Math.Min(clear[k], d - half); trod[k] = Math.Min(trod[k], d - half); });
+            }
         foreach (var (c, w, paved) in townPaths)
         {
             // A street as wide as the map draws it (2026-12-23: one of 8 m was 6 m wide)
