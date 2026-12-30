@@ -99,7 +99,7 @@ public class GameModeSelect : MonoBehaviour
     {
         // Imposter and Secret task are always raced with Same stats: only its values can be changed
         LobbySettingsUI settings = FindObjectOfType<LobbySettingsUI>();
-        if (settings != null && (settings.modes & ExtraModes.NoRunners) != 0)
+        if (settings != null && ExtraModes.NobodyPicks(settings.modes))
         {
             UIToast.Show(UIHints.NoRunnerToChoose);
             return;
