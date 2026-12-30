@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 
-// The runners the player has pulled from packs. Saved on this computer next to the money.
+// The runners the player has pulled from packs. Saved on this computer next to the money, and in the cloud (CloudProgress).
 public static class RunnerCollection
 {
     // Raised whenever a runner is added, so UI can refresh
@@ -254,6 +254,24 @@ public static class RunnerCollection
         save.runners.Add(new Entry { name = runnerName, count = 1 });
         Save();
         return true;
+    }
+
+    // Every runner's name and number of copies, also the ones that are not in the game any more
+    public static Dictionary<string, int> Copies()
+    {
+        Dictionary<string, int> copies = new Dictionary<string, int>();
+        foreach (Entry entry in Data().runners) if (entry.count > 0) copies[entry.name] = entry.count;
+        return copies;
+    }
+
+    // The collection from the cloud (CloudProgress)
+    public static void Replace(Dictionary<string, int> copies, int packsOpened)
+    {
+        SaveData save = new SaveData { packsOpened = packsOpened };
+        foreach (var pair in copies) save.runners.Add(new Entry { name = pair.Key, count = pair.Value });
+        MoveRenamed(save);
+        data = save;
+        Save();
     }
 
     // Empties the collection. Used by Tools > O-Manager > Reset runner collection while testing.
