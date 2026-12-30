@@ -110,13 +110,13 @@ public class TerrainSpeedPanel : MonoBehaviour
         AddRow(card.transform, "Small paths", "Like white forest", "Like a vehicle track", true,
             s => s.paths, (s, v) => s.paths = v, s => Percent(Way(s, TerrainKind.Path, TerrainSpeeds.NormalPath)));
         AddRow(card.transform, "Open land", "Like white forest", "Like asphalt", true,
-            s => s.open, (s, v) => s.open = v, s => Percent(s.Ground(TerrainKind.Open, TerrainSpeeds.NormalOpen)));
+            s => s.open, (s, v) => s.open = v, s => Percent(SymbolRules.AreaSpeed(401, sprint, s)));
         AddRow(card.transform, "White forest", "A fight every step", "Quick as a road", true,
-            s => s.forest, (s, v) => s.forest = v, s => Percent(s.Ground(TerrainKind.Forest, TerrainSpeeds.NormalForest)));
+            s => s.forest, (s, v) => s.forest = v, s => Percent(SymbolRules.AreaSpeed(405, sprint, s)));
         // Rough open land (ISOM 403/404, light yellow): mostly felled areas (hygge), also heath and newly planted ground.
         // "Felled area" is the IOF's own English word for it; the Swedish word in brackets, since everyone knows "hygge"
         AddRow(card.transform, "Felled area (hygge)", "Like mid green", "Like open land", true,
-            s => s.roughOpen, (s, v) => s.roughOpen = v, s => Percent(s.Ground(TerrainKind.RoughOpen, TerrainSpeeds.NormalRoughOpen)));
+            s => s.roughOpen, (s, v) => s.roughOpen = v, s => Percent(SymbolRules.AreaSpeed(403, sprint, s)));
         AddRow(card.transform, "Marsh", "Very heavy", "Like white forest", true,
             s => s.marsh, (s, v) => s.marsh = v, s => Percent(s.Ground(TerrainKind.Marsh, TerrainSpeeds.NormalMarsh)));
         AddRow(card.transform, "Light green", "Like mid green", "Like white forest", true,

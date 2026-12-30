@@ -712,7 +712,7 @@ public class AICoursePanel : MonoBehaviour
         preview.texture = CourseThumbnail.Get(generated);
         preview.enabled = preview.texture != null;
         resultText.text = $"<b>{generated.name}</b>\n{generated.controls.Count} controls  ·  {generated.LengthText()}  ·  legs {Mathf.RoundToInt(result.shortestLeg)} to {Mathf.RoundToInt(result.longestLeg)} m\nEvery control can be reached."
-                          + (result.routeChoiceLegs >= 0 ? $" {result.routeChoiceLegs} of {result.legCount} legs have a close route choice." : "")
+                          + (result.routeChoiceLegs >= 0 && !result.barriersLeftOut ? $" {result.routeChoiceLegs} of {result.legCount} legs have a close route choice." : "")
                           + (string.IsNullOrEmpty(result.objects) ? "" : " Controls at: " + result.objects + ".")
                           + (settings.HasRegion ? " All controls are inside your area." : "")
                           + (result.barriers > 0 ? $" {result.barriers} barrier{(result.barriers == 1 ? "" : "s")} close the straight way on some legs." : settings.barriers ? " No leg needed a barrier." : "");

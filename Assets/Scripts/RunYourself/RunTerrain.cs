@@ -63,6 +63,10 @@ public class RunTerrain
     // The course setter's out-of-bounds areas, in metres from the layer's lower left corner
     readonly List<float[]> outOfBounds = new List<float[]>();
 
+    // The 2D race's speeds for the kinds of ground (WorldCell), for maps whose layer does not keep them cell by cell
+    readonly float[] areaSpeed = new float[16];
+    readonly float marshSpeed, undergrowthSpeed, stonyFactor, boulderFactor;
+
     // A forest map: its tunnels open the way under, not the ground on top of them (RoofClosed)
     readonly bool forestTunnels;
 
@@ -88,6 +92,22 @@ public class RunTerrain
         this.speeds = speeds ?? new TerrainSpeeds();
         sprintTown = passable != null && passable.sprint;
         asphalt = this.speeds.Asphalt(sprintTown);
+        // One list of speeds for 2D and 3D (2026-12-30: grass in a town was 1.15 here and 1.3 in the 2D race)
+        float Area(int major) => SymbolRules.AreaSpeed(major, sprintTown, this.speeds);
+        areaSpeed[WorldCell.Open] = Area(401);
+        areaSpeed[WorldCell.OpenTrees] = Area(402);
+        areaSpeed[WorldCell.RoughOpen] = Area(403);
+        areaSpeed[WorldCell.RoughOpenTrees] = Area(404);
+        areaSpeed[WorldCell.LightGreen] = Area(406);
+        areaSpeed[WorldCell.Green] = Area(408);
+        areaSpeed[WorldCell.DarkGreen] = SymbolRules.AreaSpeed(410, false, this.speeds);
+        areaSpeed[WorldCell.Cultivated] = Area(412);
+        areaSpeed[WorldCell.Sand] = Area(213);
+        areaSpeed[WorldCell.BareRock] = Area(214);
+        marshSpeed = Area(308);
+        undergrowthSpeed = Area(407);
+        stonyFactor = Area(210);
+        boulderFactor = Area(208);
         // A sprint map's world layer from before 2026-11-20 has no Impassable cells: its dark green is ISSprOM 410
         oldSprintGreen = town != null && layer.version < 2;
         maxE = layer.minE + layer.cols * layer.cell;
@@ -412,17 +432,17 @@ public class RunTerrain
         float forest = speeds.Ground(TerrainKind.Forest, 1f);
         switch (cell & WorldCell.BaseMask)
         {
-            case WorldCell.Open: g.speed = speeds.Ground(TerrainKind.Open, 1.15f); g.rough = 0.7f; g.surface = Surface.Open; break;
-            case WorldCell.OpenTrees: g.speed = speeds.Ground(TerrainKind.Open, 1.1f); g.rough = 0.75f; g.surface = Surface.Open; break;
-            case WorldCell.RoughOpen: g.speed = speeds.Ground(TerrainKind.RoughOpen, 0.8f); g.rough = 1.3f; g.surface = Surface.Rough; break;
-            case WorldCell.RoughOpenTrees: g.speed = speeds.Ground(TerrainKind.RoughOpen, 0.8f); g.rough = 1.25f; g.surface = Surface.Rough; break;
-            case WorldCell.LightGreen: g.speed = speeds.Ground(TerrainKind.LightGreen, 0.7f); g.rough = 1.35f; g.surface = Surface.Thicket; break;
-            case WorldCell.Green: g.speed = speeds.Ground(TerrainKind.MidGreen, TerrainSpeeds.NormalMid); g.rough = 1.55f; g.surface = Surface.Thicket; break;
+            case WorldCell.Open: g.speed = areaSpeed[WorldCell.Open]; g.rough = 0.7f; g.surface = Surface.Open; break;
+            case WorldCell.OpenTrees: g.speed = areaSpeed[WorldCell.OpenTrees]; g.rough = 0.75f; g.surface = Surface.Open; break;
+            case WorldCell.RoughOpen: g.speed = areaSpeed[WorldCell.RoughOpen]; g.rough = 1.3f; g.surface = Surface.Rough; break;
+            case WorldCell.RoughOpenTrees: g.speed = areaSpeed[WorldCell.RoughOpenTrees]; g.rough = 1.25f; g.surface = Surface.Rough; break;
+            case WorldCell.LightGreen: g.speed = areaSpeed[WorldCell.LightGreen]; g.rough = 1.35f; g.surface = Surface.Thicket; break;
+            case WorldCell.Green: g.speed = areaSpeed[WorldCell.Green]; g.rough = 1.55f; g.surface = Surface.Thicket; break;
             case WorldCell.DarkGreen:
-                g.speed = speeds.Ground(TerrainKind.DarkGreen, 0.35f); g.rough = 1.7f; g.surface = Surface.Thicket;
+                g.speed = areaSpeed[WorldCell.DarkGreen]; g.rough = 1.7f; g.surface = Surface.Thicket;
                 if (oldSprintGreen) g.blocked = true;   // ISSprOM 410: impassable vegetation (maps imported before the Impassable cell)
                 break;
-            case WorldCell.Cultivated: g.speed = speeds.Ground(TerrainKind.Open, 1f); g.rough = 0.8f; g.surface = Surface.Open; break;
+            case WorldCell.Cultivated: g.speed = areaSpeed[WorldCell.Cultivated]; g.rough = 0.8f; g.surface = Surface.Open; break;
             // In Snow a lake is frozen and can be run on (2026-12-17, Anders chose it): ice with snow, about as quick as
             // open land
             case WorldCell.Water:
@@ -431,13 +451,24 @@ public class RunTerrain
                 else if ((passable == null || !passable.sprint) && layer.Ford(e, n)) { g.speed = 0.6f * forest; g.rough = 1.3f; g.surface = Surface.Water; }
                 else { g.blocked = true; g.surface = Surface.Water; }
                 break;
-            case WorldCell.BareRock: g.speed = speeds.Ground(TerrainKind.Open, 1.15f); g.rough = 0.8f; g.surface = Surface.Rock; break;
-            case WorldCell.Sand: g.speed = 0.8f * forest; g.rough = 0.8f; g.surface = Surface.Sand; break;
+            case WorldCell.BareRock: g.speed = areaSpeed[WorldCell.BareRock]; g.rough = 0.8f; g.surface = Surface.Rock; break;
+            case WorldCell.Sand: g.speed = areaSpeed[WorldCell.Sand]; g.rough = 0.8f; g.surface = Surface.Sand; break;
             case WorldCell.Paved: g.speed = asphalt; g.rough = 0.3f; g.surface = Surface.Paved; break;
             case WorldCell.Building: g.blocked = true; g.surface = Surface.Paved; break;
             case WorldCell.Plot: g.blocked = true; g.surface = Surface.Open; break;   // a private garden: out of bounds
             case WorldCell.Impassable: g.blocked = true; g.rough = 1.7f; g.surface = Surface.Thicket; break;
             default: g.speed = forest; g.rough = 1f; g.surface = Surface.Forest; break;
+        }
+        // The map says how quick the 2D race is right here (maps built with RulesVersion 31 on): the same speed, whatever the
+        // kind of ground. Shallow water is waded, as in 2D.
+        float same = layer.GroundSpeed(e, n);
+        bool exact = false;
+        bool water = (cell & WorldCell.BaseMask) == WorldCell.Water;
+        if (same > 0f && (water ? g.blocked : !g.blocked))   // (ice and a stream's pool are open already, with speeds of their own)
+        {
+            exact = true;
+            g.speed = same;
+            if (g.blocked) { g.blocked = false; g.rough = 1.3f; }
         }
         if (g.speed <= 0.02f) g.blocked = true;
         if (passable != null && passable.sprint)
@@ -481,7 +512,8 @@ public class RunTerrain
             }
             if (g.blocked && !closed)
             {
-                g.speed = asphalt;
+                exact = same > 0f;
+                g.speed = exact ? same : asphalt;
                 g.rough = 0.3f;
                 g.surface = Surface.Paved;
             }
@@ -501,24 +533,25 @@ public class RunTerrain
         }
         if ((cell & WorldCell.Marsh) != 0)
         {
-            g.speed *= speeds.Ground(TerrainKind.Marsh, 0.8f) / Math.Max(0.05f, forest);
+            // (never quicker than the marsh alone, as in GridBuilder)
+            if (!exact) g.speed = Math.Min(marshSpeed, g.speed * marshSpeed / Math.Max(0.05f, forest));
             g.rough = Math.Max(g.rough, 1.35f);
             g.surface = Surface.Marsh;
         }
         if ((cell & WorldCell.Undergrowth) != 0)
         {
-            g.speed *= 0.8f;
+            if (!exact) g.speed = Math.Min(g.speed, undergrowthSpeed);
             g.rough = Math.Max(g.rough, 1.3f);
             if (g.surface == Surface.Forest) g.surface = Surface.Rough;
         }
         if ((cell & WorldCell.Stony) != 0)
         {
-            g.speed *= speeds.StonyFactor(0.8f);
+            if (!exact) g.speed *= stonyFactor;
             g.rough = Math.Max(g.rough, 1.45f);
         }
         if ((cell & WorldCell.Boulders) != 0)
         {
-            g.speed *= speeds.StonyFactor(0.6f);
+            if (!exact) g.speed *= boulderFactor;
             g.rough = Math.Max(g.rough, 1.6f);
         }
 

@@ -565,7 +565,7 @@ public class RouteChoiceView : MonoBehaviour
             label.enableWordWrapping = false;
             choiceButtons.Add(button);
         }
-        TextMeshProUGUI note = CourseUI.Text("Note", body, "A runner with speed 100 runs every route. Ground, slope and turns all count, so the shortest route is not always the fastest.\nHold Tab or the right mouse button to hide the lines and see the map.", 18, CourseUI.InkMuted);
+        TextMeshProUGUI note = CourseUI.Text("Note", body, "A runner with speed 100 runs every route. Ground, slope and turns all count, so the shortest route is not always the fastest.\nHold " + RouteChoiceGame.KeyName(RouteChoiceGame.HideKey(1)) + " or " + RouteChoiceGame.KeyName(RouteChoiceGame.HideKey(0)) + " to hide the lines and see the map.", 18, CourseUI.InkMuted);
         CourseUI.Size(note, 100);
         ShowTimer(true);
     }
