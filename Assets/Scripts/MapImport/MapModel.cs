@@ -78,7 +78,8 @@ namespace MapImport
         public string code = "";    // as printed, e.g. "506" or "506.1"
         public int major;           // 506
         public int minor;           // 1 (from 506.1 or 506001)
-        public string name = "";
+        public string name = "";        // in English when it was in a language the rules do not read (SymbolNames)
+        public string ownName;          // the name as the map maker wrote it, when it was translated
         public SymbolKind kind = SymbolKind.Other;
         public bool hidden;
         public LineStyle line;
@@ -107,6 +108,8 @@ namespace MapImport
 
     public class MapFile
     {
+        public string language = "";        // what the symbols' names are written in ("sv", "no" ...), see SymbolNames
+        public bool eightBitNames;          // OCAD 6-10: names are bytes of an alphabet the file does not tell
         public string format = "";          // "OCAD 12", "OpenOrienteering Mapper"
         public string version = "";
         public double scale = 10000;        // 1:scale
