@@ -47,7 +47,7 @@ namespace MapImport
         //    edges (hedges, walls, fences) run straight along them instead of the zigzag of the 2 m cells.
         // 7 (2026-11-24): forest maps: a road close beside a cliff, fence or shore it does not cross is no longer cut
         //    off by it (GridBuilder.OpenPathsAlongLines; the road over the water at Delsjön).
-        public const int RulesVersion = 29;  // 29 (2026-12-29): Norwegian and other names of walls and fences ("Upasserbart steingjerde / mur" had become an ordinary fence, "Stängsel otillåten att passera" too): a number that says impassable is never made passable by the name, a stone fence is a wall (MajorByName, ImpassableName); 28 (2026-12-28): paved edges ("Trappsteg eller kantlinje") are no stairs and open no walls (StairsName), a wall that ends against another or a house is joined to it (WallJoints), a mapper's own white "Skog" is forest (MarkOwnForest), a power line has its poles in the same places on the map and in 3D (PowerPoles); 27 (2026-12-28): asphalt never slower than roads and paths (TerrainSpeeds.NormalPaved, SprintPaved); 26 (2026-12-21): the purple out-of-bounds area (709, 714) lies over all other ground and is not opened by the streets under it (GridBuilder, WorldLayer: IsPurpleOutOfBounds); 25 (2026-12-20): marsh adds to the vegetation it lies in (GridBuilder: green marsh = green x marsh); 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
+        public const int RulesVersion = 30;  // 30 (2026-12-30): symbol names in other languages are translated (SymbolNames), a map put together from maps with old and new numbers is read symbol by symbol (NamedNumbers), ground named as forbidden is closed whatever its number, an uncrossable watercourse stops the runner, marsh lines and rings of OCAD 6-8 as wide as in OCAD; 29 (2026-12-29): Norwegian and other names of walls and fences ("Upasserbart steingjerde / mur" had become an ordinary fence, "Stängsel otillåten att passera" too): a number that says impassable is never made passable by the name, a stone fence is a wall (MajorByName, ImpassableName); 28 (2026-12-28): paved edges ("Trappsteg eller kantlinje") are no stairs and open no walls (StairsName), a wall that ends against another or a house is joined to it (WallJoints), a mapper's own white "Skog" is forest (MarkOwnForest), a power line has its poles in the same places on the map and in 3D (PowerPoles); 27 (2026-12-28): asphalt never slower than roads and paths (TerrainSpeeds.NormalPaved, SprintPaved); 26 (2026-12-21): the purple out-of-bounds area (709, 714) lies over all other ground and is not opened by the streets under it (GridBuilder, WorldLayer: IsPurpleOutOfBounds); 25 (2026-12-20): marsh adds to the vegetation it lies in (GridBuilder: green marsh = green x marsh); 24 (2026-12-20): roads and paths 20 % quicker (WayBoost), mid green 0.45 (TerrainSpeeds.NormalMid); 23 (2026-12-17): sprint maps keep the outlines of impassable vegetation and water (WorldAreaKind.Impassable/Water: 3D opens the cells beside them); 22 (2026-12-16): a point or line symbol whose name says what it is (stone, fence, power line, knoll, small house, cairn) counts as that, whatever its number (MajorByName); 21 (2026-12-10): the grid's heights come from the 3D ground solved from the contours (MapPackageBuilder.HeightsFromGround); 20 (2026-12-10): every piece of a cell a wall cuts gets a runner spot of its own (StepWalls pieces; strips narrower than a cell); 19 (2026-12-08): tram lines (509 named tram/trikk/spårväg) are trams, not railways, in 3D (WorldLineKind.Tram); 18 (2026-12-03): tags on bridge/covered-passage lines (512) tell which side is a tunnel mouth (WorldLayer.TagSide; ramps and tunnels in 3D); 17 (2026-12-03): forest maps keep houses, gardens and lakes as closed cells (roads between them stay joined) (StepWalls); 16 (2026-12-03): runner spots keep off the walls and join up gaps (StepWalls); 15 (2026-12-02): impassable lines and the edges of houses, gardens and lakes are lines that block steps, not closed cells (StepWalls); 13 (2026-11-28): which side a cliff's tags are on (WorldLayer 4: the 3D cliff faces that way); 12 (2026-11-27): only real slope ticks set which way is up in the heights; 8 (2026-11-26): small buildings and ruins drawn as points; 9 (2026-11-26): forest buildings drawn as areas keep their outline (3D houses); 10 (2026-11-26): sprint maps too (straight town walls); 11 (2026-11-27): sprint maps: narrow passages also found on 0.5 m cells with the walls as wide as drawn (GridBuilder.Build)
 
         // Stairs: up (and on the flat) as quick as a road (Anders, 2026-11-20: running up stairs is quick), down slowly.
         // Which way is down is worked out from the heights when the grid is loaded (StairsSlopes).
@@ -63,7 +63,112 @@ namespace MapImport
             {
                 if (s.kind == SymbolKind.Area && (s.major == 526 || s.major == 527 || s.major == 529)) { old = true; break; }
             }
-            foreach (MapSymbol s in map.symbols.Values) s.oldNumbers = old;
+            // The names decide where they are clear (2026-12-30): one area symbol of the map maker's own must not turn every
+            // number of a new map into the old ones, and an old map without houses is still old
+            int oldNames = 0, newNames = 0;
+            foreach (MapSymbol s in map.symbols.Values)
+            {
+                int says = NamedNumbers(s);
+                if (says > 0) oldNames++;
+                else if (says < 0) newNames++;
+            }
+            if (oldNames >= 4 && oldNames >= 3 * newNames) old = true;
+            else if (newNames >= 4 && newNames >= 3 * oldNames) old = false;
+            // A map put together from several maps can hold both numberings at once (the mega map: 6 374 houses on 521 and 38
+            // on 526, gardens on 520 and on 527). Read with the old numbers its houses and gardens were open ground. There
+            // each symbol goes by its own name, and the ones whose name tells nothing by what most of the map does.
+            bool mixed = oldNames >= 4 && newNames >= 4;
+            if (mixed && oldNames != newNames) old = oldNames > newNames;
+            foreach (MapSymbol s in map.symbols.Values)
+            {
+                int says = mixed ? NamedNumbers(s) : 0;
+                s.oldNumbers = says == 0 ? old : says > 0;
+            }
+        }
+
+        // Does the symbol's own name fit the old numbers (1) or the new ones (-1)? 0 when it fits both or neither.
+        static int NamedNumbers(MapSymbol s)
+        {
+            int[] things = Named(s);
+            if (things == null) return 0;
+            bool kept = s.oldNumbers;
+            s.oldNumbers = false;
+            bool fitsNew = Array.IndexOf(things, NumberSays(s)) >= 0;
+            s.oldNumbers = true;
+            bool fitsOld = Array.IndexOf(things, NumberSays(s)) >= 0;
+            s.oldNumbers = kept;
+            return fitsNew == fitsOld ? 0 : fitsOld ? 1 : -1;
+        }
+
+        // What a plain name means, as ISOM 2017 numbers; null when it is not sure. Only things whose number differs between
+        // the old and the new standards.
+        static int[] Named(MapSymbol s)
+        {
+            string n = (s.name ?? "").ToLowerInvariant();
+            if (n.Length == 0) return null;
+            bool Is(params string[] words) { foreach (string w in words) if (n.Contains(w)) return true; return false; }
+            int[] It(params int[] majors) => majors;
+            bool closed = ImpassableName(n), edge = Is("edge", "outline", "kant", "kontur", "mask", "boundary", "border");
+            if (s.kind == SymbolKind.Area)
+            {
+                if (CanopyName(n)) return null;
+                if (ForbiddenName(n) || Is("settlement")) return It(520);
+                if (Is("byggnad", "building")) return Is("under") ? null : It(521);
+                if (Is("asfalt", "belagd", "paved") || n == "grus" || n == "gravel") return It(501);
+                if (Is("diffus sankmark", "indistinct marsh")) return It(310);
+                if (Is("sankmark", "marsh")) return closed ? It(307) : It(308);
+                if (Is("grunt vatten", "shallow")) return It(302);
+                if (Is("göl", "tjärn", "damm", "sjö", "lake", "pond")) return It(301);
+                if (Is("berg i dagen", "bare rock")) return It(214);
+                if (Is("sandområde", "sandy")) return It(213);
+                if (Is("stenig mark", "stony ground")) return It(210, 211, 212);
+                if (Is("odlad mark", "cultivated land")) return It(412);
+                return null;
+            }
+            if (s.kind == SymbolKind.Line)
+            {
+                if (Is("otydlig stig", "less distinct", "indistinct path")) return It(507);
+                if (Is("liten stig", "small path")) return It(506);
+                if (Is("stor stig", "footpath")) return It(505);
+                if (Is("körväg", "vehicle track")) return It(504);
+                if (Is("smal väg")) return It(503);
+                if (Is("rågång", "drivningsväg", "narrow ride")) return It(508);
+                if (Is("järnväg", "railway")) return It(509);
+                if (Is("surdrag", "smal sankmark", "narrow marsh")) return It(309);
+                if (Is("dike", "ditch", "minor water channel")) return It(306);
+                if (Is("exakt begränsning", "distinct vegetation boundary", "distinct cultivation boundary")) return It(415);
+                if (edge) return null;
+                if (Is("passerbart litet vattendrag", "crossable small watercourse")) return It(305);
+                if (Is("passerbar brant", "passable cliff", "passable rock face") && !closed) return It(202);
+                if (Is("skärning", "earth bank")) return It(104);
+                if (Is("jordvall", "earth wall")) return Is("liten", "small") ? It(106) : It(105);
+                if (Is("fåra", "gully")) return It(107, 108);
+                if (Is("stenmur", "stone wall") && !closed) return Is("raserad", "ruin", "otydlig") ? It(514) : It(513);
+                if (Is("staket", "stängsel", "fence")) return closed || Is("hög", "high") ? It(518) : Is("raser", "ruin") ? It(517) : It(516);
+                return null;
+            }
+            if (s.kind != SymbolKind.Point) return null;
+            if (Is("lutningsstreck", "slope line")) return It(101);
+            if (Is("p-höjd", "punkthöjd", "small knoll")) return Is("avl", "elongated") ? It(110) : It(109);
+            if (Is("naturlig grop", "small depression")) return It(111);
+            if (Is("grävd grop") || n == "pit") return It(111, 112);
+            if (Is("tunnel")) return It(512);
+            if (Is("transformator")) return It(521);
+            if (Is("småkuperad", "broken ground")) return It(113, 114);
+            if (Is("terrängföremål", "landform", "land form")) return It(115);
+            if (Is("grotta", "stenbrott", "cave")) return It(203);
+            if (Is("grupp av sten", "blockgrupp", "boulder cluster")) return It(207);
+            if (Is("diffus sankmark")) return It(310);
+            if (Is("sankmark")) return It(308);
+            if (Is("vegetationsföremål", "vegetation feature")) return It(417, 418, 419);
+            if (Is("brunn", "fountain")) return It(311);
+            if (Is("källa", "spring")) return It(312);
+            if (Is("genomgång i", "genomgång genom")) return It(519);
+            if (Is("röse", "cairn")) return It(526);
+            if (Is("torn", "tower")) return It(524, 525);
+            if (n == "sten" || n == "boulder") return It(204);
+            if (n == "stor sten" || n == "large boulder") return It(205);
+            return null;
         }
 
         // White forest drawn with a symbol of the mapper's own ("Skog" 11111.111, white over the yellow) is forest. With its
@@ -126,7 +231,7 @@ namespace MapImport
                 {
                     if (m == 308 || m == 309 || m == 311) return TerrainKind.Marsh;
                     if (m == 415) return TerrainKind.Open;
-                    if (m == 529) return TerrainKind.Paved;
+                    if (m == 529) return IsForbiddenArea(s) ? TerrainKind.Other : TerrainKind.Paved;
                 }
                 else
                 {
@@ -173,12 +278,14 @@ namespace MapImport
 
             if (area)
             {
+                // Ground whose name says nobody may enter it is closed, whatever its number is somewhere else
+                if (ClosedGround(name)) return Blocked();
                 switch (m)
                 {
                     case 301: return Blocked();                                           // uncrossable water
                     case 302: return Ground(sprint ? 0.4f : 0.5f, sprint);                 // shallow water: may be waded (blue edge; a black edge is a line of its own)
                     case 307: return Blocked();                                           // uncrossable marsh
-                    case 308: return Ground(0.8f, sprint);                                // marsh
+                    case 308: return ImpassableName(name) ? Blocked() : Ground(0.8f, sprint);  // marsh
                     case 310: return Ground(0.9f, sprint);                                // indistinct marsh
                     case 401: return Ground(sprint ? 1.3f : 1.15f, sprint);                            // open land
                     case 402: return Ground(sprint ? 1.2f : 1.1f, sprint);                             // open land, scattered trees
@@ -243,7 +350,9 @@ namespace MapImport
                 {
                     case 201: return new TerrainRule(TerrainRole.BlockingLine, 0f);       // impassable cliff
                     case 301: return new TerrainRule(TerrainRole.BlockingLine, 0f);       // uncrossable water: bank line
-                    case 304: return new TerrainRule(TerrainRole.SlowLine, 0.7f);         // crossable watercourse (over 2 m wide): wade it
+                    case 304: case 305:
+                        if (ImpassableName(name)) return new TerrainRule(TerrainRole.BlockingLine, 0f);
+                        return m == 304 ? new TerrainRule(TerrainRole.SlowLine, 0.7f) : TerrainRule.None;   // crossable watercourse (over 2 m wide): wade it
                     case 307: return new TerrainRule(TerrainRole.BlockingLine, 0f);       // uncrossable marsh edge
                     case 406: return GreenLine(name, sprint, 0.7f);                      // slow running, minimum width
                     case 407: return GreenLine(name, sprint, 0.7f);
@@ -333,6 +442,9 @@ namespace MapImport
             // Norwegian and Danish ("Upasserbart gjerde eller rekkverk", "Uoverstigelig mur") and "otillåten att passera"
             || name.Contains("upasserb") || name.Contains("uoverstig") || name.Contains("ikke passerb") || name.Contains("otillåten att pass");
 
+        // The name says nobody may pass or enter (SymbolNames: a translation must never lose that)
+        public static bool SaysClosed(string name) => name != null && (ImpassableName(name.ToLowerInvariant()) || ForbiddenName(name.ToLowerInvariant()));
+
         static bool RuinedName(string name) => name.Contains("raser") || name.Contains("ruin");
 
         static bool RetainingName(string name) => name.Contains("stödmur") || name.Contains("stodmur") || name.Contains("retain");
@@ -381,9 +493,24 @@ namespace MapImport
         // a club's own numbering: 203 "Sten", 510 "Stängsel", 107 "Punkthöjd", 515 "Minsta hus", 521 "Röse"): every
         // stone became a rocky pit (ISOM 2017 203) and every fence a power line (510) in 3D and in the map picture.
         // A fence has slanted ticks on one side; a power line straight ticks across, on both sides; the name tells.
+        // The number goes first where the two agree: a number that says large boulder, major power line or boulder cluster is
+        // kept when the name only says boulder or power line (2026-12-30: names in other languages leave such words out)
         public static int MajorByName(MapSymbol s)
         {
+            int byName = NameSays(s);
+            if (byName == 0) return 0;
+            int number = NumberSays(s);
+            if (byName == 204 && (number == 205 || number == 207 || number == 208 || number == 209)) return number;
+            if (byName == 510 && number == 511 || byName == 109 && number == 110 || byName == 525 && number == 524) return number;
+            if (byName == 516 && (number == 517 || number == 518)) return number;
+            return byName;
+        }
+
+        static int NameSays(MapSymbol s)
+        {
             if (s == null || string.IsNullOrEmpty(s.name)) return 0;
+            // The course's own symbols (controls, crossing points, forbidden areas) are what their numbers say
+            if (s.major >= 700 && s.major < 720) return 0;
             string n = s.name.ToLowerInvariant();
             bool Has(params string[] words)
             {
@@ -422,7 +549,7 @@ namespace MapImport
             if (Has("punkthöjd", "knoll", "kulle", "höjd (minim")) return Has("avlång", "elongated", "long") ? 110 : 109;
             if (Has("blockterräng", "boulder field", "stenfält")) return 208;
             if (Has("stenig", "stony")) return 210;
-            if (Has("blockgrupp", "boulder cluster", "stengrupp", "grupp av sten") && !Has("stor")) return 207;
+            if (Has("blockgrupp", "boulder cluster", "stengrupp", "grupp av sten")) return 207;
             if (Has("sten", "boulder", "block") && !Has("mur", "wall", "vägg"))
             {
                 if (Has("jättestor", "gigantic", "jättesten")) return 205;
@@ -438,7 +565,12 @@ namespace MapImport
         {
             if (s == null) return 0;
             int byName = MajorByName(s);
-            if (byName > 0) return byName;
+            return byName > 0 ? byName : NumberSays(s);
+        }
+
+        // The same from the number alone (and the name where the old standards differ)
+        static int NumberSays(MapSymbol s)
+        {
             if (!s.oldNumbers) return s.major;
             string name = (s.name ?? "").ToLowerInvariant();
             switch (s.major)
@@ -506,7 +638,7 @@ namespace MapImport
                 case 525: return 519;   // crossing point
                 case 526: return 521;   // building
                 case 527: case 528: return 520;   // settlement, permanently out of bounds
-                case 529: return 501;   // paved area
+                case 529: return ForbiddenName(name) ? 520 : 501;   // paved area ("Permanently out of bounds" in the first ISOM 2000 sets)
                 case 530: return 523;   // ruin
                 case 531: return 520;   // firing range
                 case 532: return 531;   // grave
@@ -530,6 +662,9 @@ namespace MapImport
             name.Contains("shall not be entered") || name.Contains("out of bounds") || name.Contains("out-of-bounds")
             || name.Contains("forbidden") || name.Contains("förbjud") || name.Contains("beträdas") || name.Contains("not be entered")
             || name.Contains("tomtmark") || name.Contains("private") || name.Contains("closed area") || name.Contains("avspärr");
+
+        // The same without fields that are closed only a part of the year ("Cultivated land (seasonally out of bounds)")
+        static bool ClosedGround(string name) => ForbiddenName(name) && !name.Contains("season") && !name.Contains("säsong");
 
         // An area symbol of the map maker's own whose name says nobody may enter it
         public static bool IsForbiddenArea(MapSymbol s) => s != null && ForbiddenName((s.name ?? "").ToLowerInvariant());
@@ -594,7 +729,7 @@ namespace MapImport
         };
         static readonly string[] PartNames = { "omr", "område", "omrade", "sone", "zon", "zone", "delområde" };
 
-        public static bool IsOutOfBounds(MapSymbol s) => s != null && (s.major >= 700 || (s.oldNumbers ? s.major == 527 || s.major == 528 : s.major == 520));
+        public static bool IsOutOfBounds(MapSymbol s) => s != null && (s.major >= 700 || (s.oldNumbers ? s.major == 527 || s.major == 528 || s.major == 529 && s.kind == SymbolKind.Area && IsForbiddenArea(s) : s.major == 520));
 
         // ISOM 2000 / ISSOM 2007 numbering. The names help where the two old standards differ (304 is uncrossable
         // water in ISSOM but a crossable stream in ISOM 2000).
@@ -610,6 +745,9 @@ namespace MapImport
 
             if (area)
             {
+                // The first ISOM 2000 sets (OCAD 6-8) have 528 settlement and 529 "Permanently out of bounds", where later
+                // sprint sets have the paved area on 529: a forbidden area became asphalt (2026-12-30)
+                if (ClosedGround(name)) return Blocked();
                 switch (m)
                 {
                     case 301: return Blocked();                                           // lake

@@ -100,6 +100,7 @@ namespace MapImport
             MapFile map = OcadReader.IsOcad(bytes) ? OcadReader.Read(bytes) : OmapReader.IsOmap(bytes) ? OmapReader.Read(bytes) : null;
             if (map != null)
             {
+                SymbolNames.Understand(map);
                 SymbolRules.MarkOldNumbers(map);
                 SymbolRules.MarkOwnForest(map);
                 return map;
@@ -409,7 +410,7 @@ namespace MapImport
         {
             // Always the ISOM 2017 number, also for maps drawn with the old numbering, so the game reads every map alike
             int major = SymbolRules.Isom2017Major(s);
-            string name = SwedishNames.TryGetValue(major, out string sv) ? sv : s.name;
+            string name = SwedishNames.TryGetValue(major, out string sv) ? sv : s.ownName == null ? s.name : s.name + " (" + s.ownName + ")";
             return (major * 1000 + Math.Min(s.minor, 999)).ToString("000000", CultureInfo.InvariantCulture) + " " + name;
         }
 

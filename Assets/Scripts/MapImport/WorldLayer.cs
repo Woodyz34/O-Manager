@@ -575,6 +575,8 @@ namespace MapImport
             if (role == TerrainRole.BlockingLine && (major == 410 || major == 411 || major == 421)) return WorldLineKind.Hedge;
             // The 3D runner jumps an ordinary wall or fence, but one the 2D rules say is impassable stays impassable
             if (role == TerrainRole.BlockingLine && (major == 513 || major == 516)) return major == 513 ? WorldLineKind.HighWall : WorldLineKind.HighFence;
+            // A watercourse nobody may cross ("Opasserbart vattendrag") stops the 3D runner like the bank of a lake
+            if (role == TerrainRole.BlockingLine && (major == 304 || major == 305)) return WorldLineKind.Barrier;
             switch (major)
             {
                 case 104: return WorldLineKind.EarthBank;
