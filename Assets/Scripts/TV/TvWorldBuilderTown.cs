@@ -360,6 +360,12 @@ public partial class TvWorldBuilder
                 float a = k * 0.785398f;
                 if (Base(CellAt(x + (float)Math.Cos(a) * gap, z + (float)Math.Sin(a) * gap)) == WorldCell.Building) return true;
             }
+        return BuiltKeepOut(x, z, gap);
+    }
+
+    // The same but for the houses
+    bool BuiltKeepOut(float x, float z, float gap)
+    {
         TownLines();
         if (InsideCanopy(x, z) || TownLineDist(x, z, 4) < gap) return true;
         if (CanopyCell(x, z)) return true;

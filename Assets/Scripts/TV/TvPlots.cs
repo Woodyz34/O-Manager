@@ -468,13 +468,15 @@ public class TvPlots
 
     // ---- Kinds ----
 
+    // (2026-12-30, Anders: "alltid något typ av staket, mur eller häck mot vägen": no open lawn, flower bed or row of stones
+    // as an edge any more, not by terraces and flats either)
     static readonly (Edge kind, int weight)[] VillaFronts =
     {
-        (Edge.Hedge, 24), (Edge.LowHedge, 9), (Edge.Picket, 13), (Edge.PicketColour, 6), (Edge.PicketBrick, 4), (Edge.Plank, 5), (Edge.Slats, 6), (Edge.Iron, 5),
-        (Edge.Stone, 9), (Edge.BlocksBed, 7), (Edge.BlocksGravel, 4), (Edge.Boulders, 3), (Edge.Bed, 3), (Edge.Open, 4)
+        (Edge.Hedge, 25), (Edge.LowHedge, 9), (Edge.Picket, 15), (Edge.PicketColour, 7), (Edge.PicketBrick, 6), (Edge.Plank, 4), (Edge.Slats, 7), (Edge.Iron, 6),
+        (Edge.Stone, 10), (Edge.BlocksBed, 8), (Edge.BlocksGravel, 3)
     };
-    static readonly (Edge kind, int weight)[] RowFronts = { (Edge.Open, 36), (Edge.LowHedge, 26), (Edge.Bed, 18), (Edge.Hedge, 14), (Edge.Iron, 6) };
-    static readonly (Edge kind, int weight)[] OldFronts = { (Edge.Stone, 48), (Edge.Iron, 16), (Edge.Hedge, 20), (Edge.Open, 8), (Edge.Bed, 8) };
+    static readonly (Edge kind, int weight)[] RowFronts = { (Edge.LowHedge, 32), (Edge.Hedge, 26), (Edge.Iron, 14), (Edge.Picket, 8), (Edge.Slats, 6), (Edge.Stone, 7), (Edge.BlocksBed, 7) };
+    static readonly (Edge kind, int weight)[] OldFronts = { (Edge.Stone, 56), (Edge.Iron, 20), (Edge.Hedge, 24) };
     // Between two gardens there is always something, and nothing that needs a front
     static readonly (Edge kind, int weight)[] Between = { (Edge.Hedge, 34), (Edge.LowHedge, 8), (Edge.Picket, 14), (Edge.PicketColour, 6), (Edge.Plank, 14), (Edge.Slats, 12), (Edge.Stone, 12) };
     static readonly (Edge kind, int weight)[] OldBetween = { (Edge.Stone, 60), (Edge.Hedge, 30), (Edge.Iron, 10) };
