@@ -72,7 +72,10 @@ public class RelayReplayRecorder : MonoBehaviour
         float seconds;
         if (runner is NetworkPlayer player && !player.IsLocalRunner)
         {
-            seconds = RelayRace.TeamSeconds(player);
+            seconds = player.ShownSeconds;
+            // The dot is shown a little behind the clock while it runs, the more the seldomer it is told (NetGlide)
+            if (player.relayRunning && player.agentMovement != null)
+                seconds = Mathf.Max(0f, seconds - player.agentMovement.ShownBehind * Time.timeScale * PackRunning.GameSecondsPerSecond);
         }
         else
         {

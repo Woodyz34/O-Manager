@@ -6,7 +6,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 // Esc > Settings: everything one can set in the game, in one window (2026-12-28, Anders approved the sketch). The
-// categories are on the left (General, Sound, 3D graphics, Key bindings, Lobby), the chosen one is orange, and the long
+// categories are on the left (General, Sound, 3D graphics, Key bindings, Lobby, Account), the chosen one is orange, and the long
 // ones have their parts under them, which jump to the right place in the list. Everything counts at once and is saved
 // at once, so there is only "Done".
 //
@@ -14,9 +14,9 @@ using UnityEngine.UI;
 // A NEW SETTING goes on one of the pages there.
 public partial class SettingsWindow : MonoBehaviour
 {
-    public enum Page { General, Sound, Graphics, Keys, Lobby }
+    public enum Page { General, Sound, Graphics, Keys, Lobby, Account }
 
-    static readonly string[] PageNames = { "General", "Sound", "3D graphics", "Key bindings", "Lobby" };
+    static readonly string[] PageNames = { "General", "Sound", "3D graphics", "Key bindings", "Lobby", "Account" };
 
     static SettingsWindow open;
     static Page lastPage;           // the page it was left on, until the game is closed
@@ -108,6 +108,7 @@ public partial class SettingsWindow : MonoBehaviour
         if (open != this) return;
         if (rebinding != null) ListenForKey();
         ShowPart();
+        if (page == Page.Account) NextField();
         if (Time.unscaledTime < nextRefresh) return;
         nextRefresh = Time.unscaledTime + RefreshEvery;
         // Another host, or the lobby is gone: other rules for who may change the lobby's settings
@@ -159,6 +160,7 @@ public partial class SettingsWindow : MonoBehaviour
     void Show(Page which)
     {
         rebinding = null;
+        fields.Clear();
         page = lastPage = which;
         parts.Clear();
         keyRows.Clear();
@@ -174,6 +176,7 @@ public partial class SettingsWindow : MonoBehaviour
             case Page.Graphics: BuildGraphics(); break;
             case Page.Keys: BuildKeys(); break;
             case Page.Lobby: BuildLobby(); break;
+            case Page.Account: BuildAccount(); break;
         }
         BuildCategories();
     }
@@ -204,7 +207,7 @@ public partial class SettingsWindow : MonoBehaviour
         {
             Page p = (Page)i;
             bool on = p == page;
-            Button b = SideButton(PageNames[i], 62, 24, 25, () => { if (page != p) Show(p); else GoTo(0); });
+            Button b = SideButton(PageNames[i], parts.Count > 6 ? 54 : 62, 24, 25, () => { if (page != p) Show(p); else GoTo(0); });
             Paint(b, on ? CourseUI.Accent : Side, on ? Color.white : CourseUI.Ink);
             if (!on) continue;
             for (int k = 0; k < parts.Count; k++)

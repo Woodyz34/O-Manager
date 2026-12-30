@@ -223,6 +223,7 @@ public partial class RunSession : MonoBehaviour
         float yaw = Bearing(points[0], points[1]);
         sounds = RunSounds.Create(transform, RunSettings.Woman, UnityEngine.Random.Range(0, int.MaxValue));
         player = RunPlayer.Create(world, terrain, sounds, se, sn, yaw, UnityEngine.Random.Range(0, int.MaxValue));
+        player.drift = new RunDrift(UnityEngine.Random.Range(0, int.MaxValue));
         world.viewCamera = player.cam;
         RunSmooth.Create(player.cam, world);
         player.transform.SetParent(transform, true);
@@ -469,6 +470,8 @@ public partial class RunSession : MonoBehaviour
         long p0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (ExtraModes.Snow) SnowTick(dt, phase == Phase.Running && !menuOpen);
         LampTick(dt, phase == Phase.Running && !menuOpen);
+        // Alone it can be turned off (Settings); against others and in the contests it is the same for everyone
+        player.driftOn = Online || ContestRun.Active != null || RunSettings.Drift;
         player.Tick(dt);
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
         // only when its piece of forest is built, and a runner already standing there, or not moving, then still punches
@@ -617,6 +620,9 @@ public partial class RunSession : MonoBehaviour
         phase = Phase.Finished;
         player.controlsOn = false;
         sounds.Finish();
+        // Where it came in, before the others are told that it is in (the place is not told every time: NetPace)
+        NetworkPlayer me = NetworkPlayer.Local;
+        if (me != null && me.Object != null && me.Object.IsValid && me.Object.HasStateAuthority) SendPlace(me);
         Sample();
         resultSeconds = player.raceSeconds;
         float[] splits = Splits();

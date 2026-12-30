@@ -481,6 +481,7 @@ public class LobbySettingsUI : MonoBehaviour
         }
         if (local.privateMapReady.ToString() != readyId) local.privateMapReady = readyId;
         if (local.privateMapProgress != progress) local.privateMapProgress = progress;
+        if (local.mapHeld != PrivateMaps.HeldKey) local.mapHeld = PrivateMaps.HeldKey;
     }
 
     public static string CourseTitle(CourseData course)
