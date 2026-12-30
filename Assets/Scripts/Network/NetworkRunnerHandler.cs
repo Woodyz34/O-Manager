@@ -55,7 +55,8 @@ public class NetworkRunnerHandler : MonoBehaviour
             networkRunner = Instantiate(networkRunnerPrefab);
             networkRunner.name = "Network runner";
 
-            if(SceneManager.GetActiveScene().name != "MultiPlayer")
+            // Play pressed in Unity with a race scene open: a lobby to test in. Never in the finished game (2026-12-30)
+            if(Application.isEditor && SceneManager.GetActiveScene().name != "MultiPlayer")
             {
                 var clientTask = InitializeNetworkRunner(networkRunner, GameMode.Shared, GameManager.Instance.GetConnectionsToken(), "TestLobby", NetAddress.Any(), SceneRef.FromIndex(SceneManager.GetActiveScene().buildIndex), null);
             }

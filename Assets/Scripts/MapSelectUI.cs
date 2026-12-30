@@ -13,7 +13,7 @@ public class MapSelectUI : MonoBehaviour
     public MapHandler mapHandler;
     public GameObject mapSelectPanel;
 
-    enum Filter { All, BuiltIn, Mine, Community }
+    enum Filter { All, Mine, Community }
 
     Filter filter = Filter.All;
     readonly Dictionary<Filter, Button> tabs = new Dictionary<Filter, Button>();
@@ -569,19 +569,6 @@ public class MapSelectUI : MonoBehaviour
         mapHandler.Select(course);
         Debug.Log($"Course selected: {course.name} by {course.author}");
         mapSelectPanel.SetActive(false);
-    }
-
-    // Kept for old button wiring: picks a course by name
-    public void SelectMap(string mapName)
-    {
-        foreach (CourseData course in CourseLibrary.BuiltIn)
-        {
-            if (course.name == mapName)
-            {
-                SelectCourse(course);
-                return;
-            }
-        }
     }
 
     async void FetchCommunity(bool force)

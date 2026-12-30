@@ -182,12 +182,18 @@ public class PackOpening : MonoBehaviour
 
     // "Open packs" (RunnerRules / OpenPacks.cs): a free pack in a competition. The runner is only on loan, so the
     // card says so and the only button goes on (to the next pack or to placing the runners).
-    // Also used for the packs won in contests (PrizePacks), with onLoan false: the runner is then the player's.
     string loanTitle;
     string loanButton;
     bool onLoan = true;
 
-    public void PlayLoan(CardData runner, string title, string buttonText, Action closed, bool loan = true, string kind = PackKinds.Bronze)
+    public void PlayLoan(CardData runner, string title, string buttonText, Action closed) =>
+        PlayOver(new PackResult { card = runner }, title, buttonText, closed, true, PackKinds.Bronze);
+
+    // A pack won in a contest (PrizePacks): the runner, or the money when the tier is complete, is the player's
+    public void PlayPrize(PackResult prize, string title, string buttonText, Action closed, string kind) =>
+        PlayOver(prize, title, buttonText, closed, false, kind);
+
+    void PlayOver(PackResult content, string title, string buttonText, Action closed, bool loan, string kind)
     {
         packKind = kind;
         loanTitle = title;
@@ -201,7 +207,7 @@ public class PackOpening : MonoBehaviour
             canvas.overrideSorting = true;
             canvas.sortingOrder = 500;
         }
-        Play(new PackResult { card = runner, isNew = !loan, paid = 0 }, exit => closed?.Invoke());
+        Play(content, exit => closed?.Invoke());
     }
 
     // ---------- the show ----------
@@ -773,7 +779,7 @@ public class PackOpening : MonoBehaviour
             sparks.streamRate = tier == RunnerTier.Elite ? 26f : 12f;
         }
 
-        if (loanTitle != null)
+        if (loanTitle != null && result.money <= 0)
         {
             titleText.text = loanTitle;
             subtitleText.text = RunnerCards.TierName(tier) + "   <color=#FBF4DA>OVERALL " + RunnerCards.Overall(result.card) + (onLoan ? "   ON LOAN" : "   NEW RUNNER") + "</color>";

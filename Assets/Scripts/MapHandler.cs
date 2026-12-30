@@ -6,11 +6,11 @@ public class MapHandler : MonoBehaviour
 {
     public string map;
 
-    public CourseData course => CourseLibrary.CurrentOrDefault;
+    public CourseData course => CourseLibrary.Current;
 
     void Awake()
     {
-        CourseData current = CourseLibrary.CurrentOrDefault;
+        CourseData current = CourseLibrary.Current;
         map = current != null ? current.name : "";
     }
 

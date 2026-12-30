@@ -8,7 +8,6 @@ public class AStarPathfinder
     private int height;
     private float[,] speedGrid;
     private Dictionary<string, float[,]> slopeFactors;
-    private System.Random rng = new System.Random();
     private float[,] originalGrid; // Sparar originalet
 
     // (2026-11-30, optimizing the 2D race) Every pathfinder used to make two full copies of the map's grid when it was
@@ -216,16 +215,9 @@ public class AStarPathfinder
 
 
     /// <summary>
-    /// Returnerar en slumpad väg bland de k kortaste.
+    /// Den bästa vägen (2026-12-30, Anders: förut en slumpad av de fem bästa, en rest från datorlöparna).
     /// </summary>
-    public List<Vector2Int> FindPath(Vector2Int start, Vector2Int goal, int k = 5)
-    {
-        var allPaths = FindPathsWithMiddlePenalty(start, goal, k, 2f, 1);
-        if (allPaths.Count == 0) return null;
-
-        int index = rng.Next(0, allPaths.Count);
-        return allPaths[index];
-    }
+    public List<Vector2Int> FindPath(Vector2Int start, Vector2Int goal) => InternalFindPath(start, goal);
 
     /// <summary>
     /// Returnerar alla k kortaste vägar.

@@ -483,7 +483,6 @@ public static class CourseGenerator
                 authorId = "",
                 mapId = map.id,
                 background = "",
-                builtIn = false,
                 createdAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 terrain = settings.kind == Kind.Sprint ? CourseData.Sprint : CourseData.Forest,
                 start = points[0],
