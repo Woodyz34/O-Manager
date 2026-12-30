@@ -9,7 +9,8 @@ using UnityEngine;
 // are looked through some eight times a second and not in every frame.
 public class RunView
 {
-    const float KeepMetres = 0.45f, KeepDegrees = 1.3f;
+    public const float KeepMetres = 0.45f;
+    const float KeepDegrees = 1.3f;
     const float SlackPerMetre = 0.024f;     // a little over the sine of KeepDegrees
 
     readonly float[] planes = new float[24];
@@ -17,6 +18,8 @@ public class RunView
     bool on;                                // false: everything counts as seen
     float eyeX, eyeZ;
     Vector3 lean;                           // where the shadow of something one metre high ends, on level ground
+
+    RunHides hides;                         // what the houses hide (null: nothing does)
 
     Camera camera;
     Vector3 lastAt;
@@ -33,13 +36,16 @@ public class RunView
         if (mark != lastMark || cam != camera || looking != lastOn) return false;
         if (!looking) return false;
         Transform t = cam.transform;
+        // (up a step or in a jump one sees over a house sooner than past its corner)
+        if (hides != null && Mathf.Abs(t.position.y - lastAt.y) > 0.2f) return false;
         return (t.position - lastAt).sqrMagnitude < KeepMetres * KeepMetres && Quaternion.Angle(t.rotation, lastTurn) < KeepDegrees
                && Mathf.Abs(cam.fieldOfView - lastFov) < Mathf.Min(0.2f, lastFov * 0.006f) && cam.aspect == lastAspect && cam.farClipPlane == lastFar;
     }
 
     // world: the run world, which the copies' places are counted in; sun: the way the sunlight goes
-    public void Set(Camera cam, long mark, Transform world, Vector3 sun)
+    public void Set(Camera cam, long mark, Transform world, Vector3 sun, RunHides behind = null)
     {
+        hides = behind;
         camera = cam;
         lastMark = mark;
         on = lastOn = cam != null && cam.isActiveAndEnabled;
@@ -68,17 +74,18 @@ public class RunView
     // How far off the lists may be, in metres, for a copy this far from the camera
     float Slack(float x, float z) => KeepMetres + SlackPerMetre * (Mathf.Abs(x - eyeX) + Mathf.Abs(z - eyeZ));
 
-    // An upright post at (x, z) from height y0 to y1, r metres out from its middle
+    // An upright post at (x, z) from height y0 to y1, r metres out from its middle: in the picture and not behind a house
     public bool Sees(float x, float y0, float y1, float z, float r)
     {
         if (!on) return true;
+        float wide = r;
         r += Slack(x, z);
         for (int i = 0; i < 24; i += 4)
         {
             float ny = planes[i + 1];
             if (planes[i] * x + ny * (ny > 0f ? y1 : y0) + planes[i + 2] * z + planes[i + 3] < -r) return false;
         }
-        return true;
+        return hides == null || !hides.Hidden(x, y1, z, wide);
     }
 
     // The same post, or its shadow on the ground

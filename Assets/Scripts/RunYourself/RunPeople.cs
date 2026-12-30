@@ -19,6 +19,9 @@ public class RunPeople : MonoBehaviour
     // 2026-11-26 (Anders: sprint still lagged, fewer or simpler people is fine): half the people, 16 looks instead
     // of 64 (a quarter of the bodies to make), moving only within 50 m (far ones a third of the frames), and
     // nobody drawn further than 110 m away.
+    // Whether a place is hidden behind a house (RunWorld): one standing there is not drawn, nor moved
+    public Func<Vector3, bool> Behind;
+
     const float AnimateReach = 50f, TurnReach = 25f, CheerReach = 12f, FilmReach = 17f, NearEveryFrame = 25f, DrawReach = 110f;
     const int Looks = 16;
     int frameNo;
@@ -52,6 +55,7 @@ public class RunPeople : MonoBehaviour
         public bool booer;              // hit by your ball: boos at you from now on instead of cheering
         public float booAt = -100f;     // when the last "Bu!" was heard
         public Live live;               // near the runner: moves smoothly (below)
+        public bool behind;             // a house stands in front (Behind)
         public float face;              // how far the head is turned to the runner (radians)
     }
 
@@ -478,6 +482,7 @@ public class RunPeople : MonoBehaviour
         Move(l, p, act, shown % TvCityShapes.Frames / (float)TvCityShapes.Frames);
         l.root.SetActive(true);
         p.renderer.forceRenderingOff = true;
+        l.skin.forceRenderingOff = p.behind;
         alive.Add(p);
     }
 
@@ -491,7 +496,7 @@ public class RunPeople : MonoBehaviour
         Live l = p.live;
         p.live = null;
         alive.Remove(p);
-        if (p.t != null) p.renderer.forceRenderingOff = false;
+        if (p.t != null) p.renderer.forceRenderingOff = p.behind;
         if (l.root == null || closing) return;     // went with its piece of the world, or the whole world is on its way out
         l.root.SetActive(false);
         l.root.transform.SetParent(transform, false);
@@ -601,13 +606,20 @@ public class RunPeople : MonoBehaviour
                     bool draw = d2 < DrawReach * DrawReach;
                     if (p.renderer.enabled != draw) p.renderer.enabled = draw;
                 }
+                // (not the walkers: they walk out from behind a house by themselves)
+                if (Behind != null && p.kind != 1 && (frameNo + p.index) % 4 == 0 && d2 < DrawReach * DrawReach)
+                {
+                    p.behind = Behind(p.t.position);
+                    if (p.live != null) p.live.skin.forceRenderingOff = p.behind;
+                    else p.renderer.forceRenderingOff = p.behind;
+                }
                 p.level = LevelAt(p.level, d2);
                 if (time - p.hitAt < UpsetSeconds) { Upset(p, time, dx, dz); continue; }
                 // A walker goes on from where it stood (2026-12-18, Anders: it jumped to where it would have been)
                 if (p.resume) { p.resume = false; p.phase = p.hitWalked - time * WalkPace; }
                 if (d2 > AnimateReach * AnimateReach) continue;
                 // Not in the picture (behind the runner, or beside it): nobody sees them move (2026-11-26)
-                if (!Seen(p) && p.shown >= 0) continue;
+                if ((p.behind || !Seen(p)) && p.shown >= 0) continue;
                 // Far ones move a third of the frames (each on its own frame, so the work is spread out)
                 if (d2 > NearEveryFrame * NearEveryFrame && (frameNo + p.index) % 3 != 0) continue;
                 if (p.kind == 1) Walk(p, time);
