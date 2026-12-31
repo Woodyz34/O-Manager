@@ -122,6 +122,16 @@ public class Spectator : MonoBehaviour
             return;
         }
 
+        // A relay in 3D: its courses went to those who were in the lobby
+        if (RunRelay.On)
+        {
+            CloseLoading();
+            cardHeading = RunRelay.Title;
+            cardNote = "The others are out on a relay in 3D. You are in on the next race.";
+            ShowCard();
+            return;
+        }
+
         CourseLibrary.ApplyFromHost();
         CourseData course = RaceCourse(out string owner, out string hostName);
         if (course == null)

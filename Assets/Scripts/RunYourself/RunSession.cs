@@ -52,7 +52,7 @@ public partial class RunSession : MonoBehaviour
 
     void PickBody()
     {
-        if (watchOnly || !ExtraModes.RunsAsCard(ExtraModes.Active)) return;
+        if (watchOnly || (relay != null && !relayRuns) || !ExtraModes.RunsAsCard(ExtraModes.Active)) return;
         NetworkPlayer local = NetworkPlayer.Local;
         CardData card = local != null && local.agentMovement != null ? local.agentMovement.Card : null;
         if (card != null) body = new RunCardBody(card);
@@ -65,7 +65,8 @@ public partial class RunSession : MonoBehaviour
         agent.canRunNextSegment = false;
         agent.WaitingForAllPlayersToDraw = true;
         HideBoard();   // (as a card it was still there while picking)
-        if (Active == null) new GameObject("Run it yourself").AddComponent<RunSession>();
+        if (RunRelay.On) RunRelayRace.Begin();
+        else if (Active == null) new GameObject("Run it yourself").AddComponent<RunSession>();
     }
 
     // A player who joined while the race was on (Spectator, 2026-11-24): the forest is built, but there is no runner
@@ -196,7 +197,7 @@ public partial class RunSession : MonoBehaviour
 
         HideTwoD();
         BuildHud();
-        loadingCard = WorldLoading.Show(transform, "Run it yourself", LoadingText("Reading the map"));
+        loadingCard = WorldLoading.Show(transform, relay != null ? RelayHeading : "Run it yourself", LoadingText("Reading the map"));
         if (loadingCard.Canvas != null) own.Add(loadingCard.Canvas);
 
         TvWorldData.Data data = await ReadGround(course.forbidden);
@@ -276,6 +277,11 @@ public partial class RunSession : MonoBehaviour
             bigText.text = "";
             hintText.text = "You joined while the race was on: click a runner on the left to follow someone else. You race from the next race.";
             OpenWatchList();
+            return;
+        }
+        if (relay != null && !relayRuns)
+        {
+            WatchTeammate();
             return;
         }
         phase = Online ? Phase.Waiting : Phase.Countdown;
@@ -429,7 +435,8 @@ public partial class RunSession : MonoBehaviour
         Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !locked;
 
-        if (phase == Phase.Waiting)
+        if (phase == Phase.Waiting && relay != null && relayLeg > 0) WaitForTeammate();
+        else if (phase == Phase.Waiting)
         {
             // Online: the countdown starts when everyone has built the forest
             int ready = ReadyCount(out int all);
@@ -485,6 +492,7 @@ public partial class RunSession : MonoBehaviour
                 SampleOthers(gameSeconds * player.gameSpeed);
             }
             WatchOnlyTick();
+            RelayWatchText();
             WatchTick(dt);
         }
 
@@ -504,6 +512,7 @@ public partial class RunSession : MonoBehaviour
         RunPerf.Add(RunPerf.Part.Runner, p1 - p0);
         RunPerf.Add(RunPerf.Part.HandMap, System.Diagnostics.Stopwatch.GetTimestamp() - p1);
         clockText.text = phase == Phase.Countdown || phase == Phase.Waiting ? "0:00"
+            : relay != null && !relayRuns ? RaceTime(relay.ClockOf(relay.Shown))
             : watchOnly && !(Watching && watching.raceFinished) ? "LIVE"
             : Watching ? (watching.raceFinished ? RaceTime(watching.relayTotals[0]) : RaceTime(gameSeconds * player.gameSpeed))
             : RaceTime(player.raceSeconds);
@@ -657,14 +666,15 @@ public partial class RunSession : MonoBehaviour
         if (record) SetBest(recordId, resultSeconds);
         PlayerPrefs.Save();
         finalSplits = splits;
-        Report(splits);   // at once, so the others know this runner is in
+        if (relay != null) RelayReport(splits);
+        else Report(splits);   // at once, so the others know this runner is in
 
         float km = player.distance / 1000f;
         string pace = km > 0.05f ? Pace(resultSeconds / km) + " min/km" : "";
         string missed = ok ? "" : "\n<size=45%><color=#FF8A6A>Disqualified: " + MissedText() + "</color></size>";
         bigText.text = (ok ? "Finish!" : "Finish") + "  " + RaceTime(resultSeconds)
                        + "\n<size=45%>You ran " + km.ToString("0.00") + " km   " + pace
-                       + (record && best > 0f ? "   New record!" : best > 0f && ok ? "   Record " + RaceTime(best) : "") + "</size>" + missed;
+                       + (record && best > 0f ? "   New record!" : best > 0f && ok ? "   Record " + RaceTime(best) : "") + "</size>" + missed + (relay != null ? "\n<size=45%>" + relay.NextText() + "</size>" : "");
         Invoke(nameof(AfterFinish), ok ? 4.5f : 6.5f);
     }
 

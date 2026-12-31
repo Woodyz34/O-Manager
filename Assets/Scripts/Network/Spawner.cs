@@ -126,6 +126,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ArraySegment<byte> data)
     {
         PrivateMaps.OnDataReceived(player, key, data);
+        RunRelay.OnDataReceived(key, data);
     }
 
     // True from the start of a network scene change until it is done: the chat and other pages that live on between

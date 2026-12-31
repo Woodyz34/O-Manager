@@ -38,6 +38,9 @@ public enum ExtraMode
     // Run it yourself as the runner on one's card (2026-12-30, Anders), RunCardBody. There are no free bits left: it is the
     // first of the bits of Guess, which is never on together with the run modes. Always asked with ExtraModes.RunsAsCard
     RunCard = 1 << 14,
+    // Run it yourself as a relay in teams (2026-12-30, RunRelay): on together with RunMass, and only read with a run mode, for
+    // the bit is one of GuessBits. How many teams, and who picks them: the same bits as in "Where did you start?"
+    RunRelay = 1 << 15,
 }
 
 public static class ExtraModes
@@ -65,7 +68,7 @@ public static class ExtraModes
     public const ExtraMode GuessBits = (ExtraMode)(0xFFFF << GuessShift);
 
     // Those of the same bits that mean something else in the run modes (Guess and they are never on together)
-    public const ExtraMode RunBits = ExtraMode.RunCard;
+    public const ExtraMode RunBits = ExtraMode.RunCard | ExtraMode.RunRelay | RunRelay.TeamBits;
 
     // Run it yourself (3D) as the runner on one's card
     public static bool RunsAsCard(ExtraMode modes) => (modes & RunModes) != 0 && (modes & ExtraMode.RunCard) != 0;
@@ -199,7 +202,8 @@ public static class ExtraModes
         if ((modes & ~AddOns & ~Settings) == ExtraMode.None) lines.Add("Normal: everyone races to finish first.");
         foreach (ExtraMode mode in All)
         {
-            if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
+            if (mode == ExtraMode.RunMass && RunRelay.In(modes)) lines.Add(RunRelay.Title + ": " + RunRelayDescription + " " + RunRelay.TeamsIn(modes) + " teams.");
+            else if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
         }
         if ((modes & ExtraMode.Guess) != 0)
         {
@@ -226,7 +230,7 @@ public static class ExtraModes
         foreach (ExtraMode mode in All)
         {
             // (short: the lobby's bar at the top has little room)
-            if (Shown(modes, mode)) names.Add(mode == ExtraMode.RunMass ? "3D mass start" : Title(mode));
+            if (Shown(modes, mode)) names.Add(mode == ExtraMode.RunMass ? RunRelay.In(modes) ? RunRelay.Title : "3D mass start" : Title(mode));
         }
         if (RunsAsCard(modes)) names.Add(CardTitle);
         if ((modes & ExtraMode.Night) != 0) names.Add("Night");     // "Run it yourself (3D) + Night"
@@ -234,6 +238,7 @@ public static class ExtraModes
         return string.Join(" + ", names);
     }
 
+    public const string RunRelayDescription = "Run it yourself in teams, one leg each and a course for each leg. Those who wait see their teammate run, without GPS.";
     public const string CardTitle = "Your card";
     public const string CardDescription = "Pick a runner and run as them. Low technique makes the map and compass hard to read.";
     public const string NightTitle = "Night-O";
