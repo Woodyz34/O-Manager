@@ -137,7 +137,7 @@ public class TvWorldInput
     public int quality = 2;
     // Winter (run-yourself Snow, 2026-12-17, Anders): every X (man-made object) is a Christmas sleigh with reindeer
     public bool snow;
-    public bool reflectors;             // the white of the controls' flags is reflector cloth (Night-O; never by day)
+    public bool reflectors;             // three rings of reflector tape on the controls' stands (Night-O; never by day)
 }
 
 // Something a runner cannot run through: a stone, a tree trunk, a pole
@@ -1176,8 +1176,8 @@ public partial class TvWorldBuilder
     }
 
     // The stand with the punching unit on top and the orange and white flag under it; it stands at 0, 0
-    // reflectors: at Night-O the whole white triangle of each side is reflector cloth (2026-12-31, Anders chose it before a few
-    // strips). Its colour only tells the shader what it is (TvIsTape in TvNight.cginc), so never by day
+    // reflectors: at Night-O three rings of reflector tape on the stand, none on the flag (2026-12-31, Anders chose them before
+    // the white of the flag). Their colour only tells the shader what they are (TvIsTape in TvNight.cginc), so never by day
     public static TvShape FlagShape(TvRandom random, bool reflectors = false)
     {
         TvColor white = TvColor.Hex("#f4f2ea"), orange = TvColor.Hex("#f26a1b");
@@ -1188,13 +1188,14 @@ public partial class TvWorldBuilder
             float t0 = i * 2.094395f, t1 = t0 + 2.094395f;
             float x0 = (float)Math.Cos(t0) * r, z0 = (float)Math.Sin(t0) * r, x1 = (float)Math.Cos(t1) * r, z1 = (float)Math.Sin(t1) * r;
             // Each face: white above the diagonal, orange under it; both sides of the cloth
-            b.Triangle(x0, 0.85f, z0, x1, 0.85f, z1, x0, 0.55f, z0, 0f, 0.7f, 0f, reflectors ? TvColor.Hex("#b08fd6") : white);
+            b.Triangle(x0, 0.85f, z0, x1, 0.85f, z1, x0, 0.55f, z0, 0f, 0.7f, 0f, white);
             b.Triangle(x1, 0.85f, z1, x1, 0.55f, z1, x0, 0.55f, z0, 0f, 0.7f, 0f, orange);
             b.Triangle(x0 * 0.98f, 0.85f, z0 * 0.98f, x1 * 0.98f, 0.85f, z1 * 0.98f, x0 * 0.98f, 0.55f, z0 * 0.98f, x0 + x1, 0.7f, z0 + z1, white);
             b.Triangle(x1 * 0.98f, 0.85f, z1 * 0.98f, x1 * 0.98f, 0.55f, z1 * 0.98f, x0 * 0.98f, 0.55f, z0 * 0.98f, x0 + x1, 0.7f, z0 + z1, orange);
         }
         b.Tube(0.018f, 0.018f, 1.0f, 0f, 6, TvColor.Hex("#d8d8d2"));
         b.Box(-0.05f, 0.985f, -0.075f, 0.05f, 1.055f, 0.075f, TvColor.Hex("#c8281e"));
+        for (int i = 0; reflectors && i < 3; i++) b.Tube(0.026f, 0.026f, 0.07f, 0.15f + i * 0.13f, 8, TvColor.Hex("#b08fd6"));
         return b.Done();
     }
 

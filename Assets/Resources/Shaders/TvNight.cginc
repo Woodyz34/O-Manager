@@ -181,7 +181,7 @@ half3 TvLampLight(float3 wp, half3 n, half foliage, float3 pos, float reach, hal
     return col * (shape * end * nl / (1.0 + 25.0 * r2));
 }
 
-// Reflector cloth, the white of a control's flag (TvWorldBuilder.FlagShape #b08fd6, a colour nothing else has; 2026-12-31): read from the corner's
+// Reflector tape, the rings on a control's stand (TvWorldBuilder.FlagShape #b08fd6, a colour nothing else has; 2026-12-31): read from the corner's
 // own colour as written (sRGB)
 bool TvIsTape(half3 raw)
 {
@@ -189,12 +189,12 @@ bool TvIsTape(half3 raw)
     return max(d.r, max(d.g, d.b)) < 0.006;
 }
 
-// By itself it is as white as the ordinary cloth (#f4f2ea, linear)
-#define TV_TAPE_CLOTH half3(0.905, 0.888, 0.823)
+// By itself it is silver grey (linear)
+#define TV_TAPE_GREY half3(0.17, 0.19, 0.21)
 // How much brighter than white paper it is, how much further off than the ground it shows, and how near the lamp the eye must
 // be (about the angle at the tape, in radians): it sends the light back to where it came from, so one sees it in the
 // light of one's own lamp, and in another runner's only when standing right by them. Close by it
-// looks as the ordinary cloth, from about ten metres it shines
+// is a grey ring on the white stand, from about ten metres it shines
 #define TV_TAPE_GAIN 9.0
 #define TV_TAPE_REACH 1.5
 #define TV_TAPE_ANGLE 0.09

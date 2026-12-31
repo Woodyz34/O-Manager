@@ -41,7 +41,7 @@ public enum ExtraMode
     // Run it yourself as a relay in teams (2026-12-30, RunRelay): on together with RunMass, and only read with a run mode, for
     // the bit is one of GuessBits. How many teams, and who picks them: the same bits as in "Where did you start?"
     RunRelay = 1 << 15,
-    // Night-O: the white of the controls' flags is reflector cloth (2026-12-31, Anders: on or off, the host's choice for everybody).
+    // Night-O: rings of reflector tape on the controls' stands (2026-12-31, Anders: on or off, the host's choice for everybody).
     // The last bit there is (the one before it is KnownBit), so the number is negative when it is on
     Reflectors = 1 << 31,
 }
@@ -250,7 +250,7 @@ public static class ExtraModes
     public const string CardDescription = "Pick a runner and run as them. Low technique makes the map and compass hard to read.";
     public const string NightTitle = "Night-O";
     public const string NightDescription = "Run in the dark with a lamp.";
-    public const string ReflectorsOn = "The white of the controls shines back in your lamp.";
+    public const string ReflectorsOn = "Rings on the controls' stands shine back in your lamp.";
     public const string ReflectorsOff = "No reflectors: harder to see the controls.";
     static string LampText(ExtraMode modes) => LampForAll(modes) == LampKind.None ? "Everyone chooses their own lamp." : "Lamp for all: " + NightLamps.Name(LampForAll(modes)) + ".";
     public const string SnowTitle = "Snow";
