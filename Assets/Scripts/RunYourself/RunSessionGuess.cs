@@ -452,7 +452,7 @@ public partial class RunSession
                 player = RunPlayer.Create(world, terrain, sounds, spot.e, spot.n, lead.yaw, UnityEngine.Random.Range(0, int.MaxValue));
                 RunSmooth.Create(player.cam, world);
                 player.transform.SetParent(transform, true);
-                player.gameSpeed = RunSettings.GameSpeed;
+                player.gameSpeed = RunSettings.NormalSpeed;   // (never the beginners' speed here)
                 EnsureListener();
             }
             world.viewCamera = player.cam;

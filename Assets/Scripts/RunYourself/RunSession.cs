@@ -662,7 +662,8 @@ public partial class RunSession : MonoBehaviour
         float[] splits = Splits();
         ok = splits != null;
         // (a record of its own as a card: another race than with 100 in everything)
-        string recordId = course.id + (body != null ? ".card" : "");
+        // (and one of its own at the beginners' speed, where there is more time to read the map)
+        string recordId = course.id + (body != null ? ".card" : "") + (ExtraModes.Beginner(ExtraModes.Active) ? ".beginner" : "");
         float best = Best(recordId);
         bool record = ok && (best <= 0f || resultSeconds < best);
         if (record) SetBest(recordId, resultSeconds);

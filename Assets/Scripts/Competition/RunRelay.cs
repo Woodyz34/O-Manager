@@ -68,8 +68,9 @@ public static class RunRelay
     public static int TeamsFor(int wanted, int players, int legs) => GuessPlaceGame.TeamsFor(Mathf.Max(wanted, Up(players, legs)), players);
 
     public static ExtraMode TurnOff(ExtraMode modes) => modes & ~TeamBits & ~ExtraMode.RunRelay;
-    // (Setup packs its choices as one number: all of its bits but the first two, which are RunCard and RunRelay)
-    public const ExtraMode TeamBits = ExtraModes.GuessBits & ~(ExtraMode)(3 << ExtraModes.GuessShift);
+    // (Setup packs its choices as one number: all of its bits but the first two, which are RunCard and RunRelay, and the
+    // level's two, which are the speed in the run modes, ExtraModes.PaceBits)
+    public const ExtraMode TeamBits = ExtraModes.GuessBits & ~(ExtraMode)(3 << ExtraModes.GuessShift) & ~ExtraModes.PaceBits;
 
     // ---- The host's courses ----
 
