@@ -458,8 +458,16 @@ public class RunPlayer : MonoBehaviour
                 if (MapBlocked(ne, nn) || TunnelBlocks(e, n, ne, nn)) continue;
                 if (terrain.Crosses(e, n, ne, nn, out _, out bool wall, out _) && wall) continue;
                 float feet = world.GroundY(e, n, overTunnel);
-                world.PushOut(ref ne, ref nn, Reach, feet);
+                // (the same as a step in Move: neither into a corner too narrow to stand in nor through a house's wall. Without
+                // it one shut in by a house's walls counted as free and stayed there, 2026-12-31)
+                float deep = world.PushOut(ref ne, ref nn, Reach, feet);
+                if (deep > 0.08f)
+                {
+                    double se = e, sn = n;
+                    if (world.PushOut(ref se, ref sn, Reach, feet) <= deep) continue;
+                }
                 if (MapBlocked(ne, nn) || TunnelBlocks(e, n, ne, nn)) continue;
+                if (world.IntoWall(e, n, ne, nn, feet)) continue;
                 LevelAt(ne, nn, feet, out bool over);
                 double fe = ne - fromE, fn = nn - fromN;
                 if (fe * fe + fn * fn > FreeMeters * FreeMeters) { shut = false; break; }
