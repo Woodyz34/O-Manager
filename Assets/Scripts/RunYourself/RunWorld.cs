@@ -525,6 +525,7 @@ public partial class RunWorld : MonoBehaviour
         MakeSky();
         MakeMotes();
         MakeTrees();
+        MakeMasts();
         savedAniso = QualitySettings.anisotropicFiltering;
         anisoSaved = true;
         SlantedTextures();
@@ -708,6 +709,7 @@ public partial class RunWorld : MonoBehaviour
                     shade.One(filter.sharedMesh, r.transform.localToWorldMatrix, m == townMaterial ? 2 : m == atlasMaterial ? 1 : 0);
                 }
             }
+            ShadeMasts(shade, reach);
             trees.GiveShade(shade);
             things?.GiveShade(shade);
             cover?.GiveShade(shade);
@@ -937,6 +939,7 @@ public partial class RunWorld : MonoBehaviour
             viewCamera.allowMSAA = look.msaa > 1;
         }
         MakeTrees();
+        MastsAgain();
         foreach (Piece p in pieces.Values) Drop(p);
         pieces.Clear();
         hiddenPieces.Clear();
@@ -1230,6 +1233,7 @@ public partial class RunWorld : MonoBehaviour
             Texture.SetGlobalAnisotropicFilteringLimits(-1, -1);
         }
         if (people != null) people.Closing();
+        DropMasts();
         foreach (Piece p in pieces.Values) Drop(p);
         pieces.Clear();
         if (plainMaterial != null) Destroy(plainMaterial);
@@ -1804,6 +1808,7 @@ public partial class RunWorld : MonoBehaviour
         DrawTufts();
         DrawCover();
         DrawThings();
+        ShowMasts();
         DrawShade();
         sky?.Step();
         motes?.Draw(viewCamera);
