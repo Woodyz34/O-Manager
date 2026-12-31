@@ -574,6 +574,7 @@ public class ModesPopup : MonoBehaviour
         if ((offered & ExtraMode.Snow) != 0) text += "  ·  " + ((modes & ExtraMode.Snow) != 0 ? "Winter" : "Summer");
         if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + (RunRelay.In(modes) ? "Relay, " + RunRelay.LegsIn(modes) + " legs, " + RunRelay.TeamsIn(modes) + " teams" : (modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
         if (ExtraModes.RunsAsCard(modes)) text += "  ·  " + ExtraModes.CardTitle;
+        if (ExtraModes.Beginner(modes)) text += "  ·  " + ExtraModes.BeginnerTitle;
         return text + (readOnly ? "" : "  (click Options to change)");
     }
 
@@ -666,10 +667,15 @@ public class ModesPopup : MonoBehaviour
         return rows;
     }
 
-    // Who one runs as, and summer or winter (the snow theme)
-    int MoreRunRows() => 1 + ((offered & ExtraMode.Snow) != 0 ? 1 : 0);
+    // How quick, who one runs as, and summer or winter (the snow theme)
+    int MoreRunRows() => 2 + ((offered & ExtraMode.Snow) != 0 ? 1 : 0);
     void AddMoreRunRows(Transform card)
     {
+        // (2026-12-31, Anders: Normal as before, Beginner slower; online the host's choice for everybody)
+        bool alone = (offered & ExtraMode.RunMass) == 0;
+        AddChoiceRow(card, "Speed", "Normal", "Beginner", ExtraModes.Beginner(modes),
+            ExtraModes.Beginner(modes) ? ExtraModes.BeginnerDescription : alone ? "The usual speed of the game." : "The usual speed of the game, the same for everyone.",
+            slow => modes = ExtraModes.WithBeginner(modes, slow));
         AddChoiceRow(card, "Runner", "Yourself", ExtraModes.CardTitle, ExtraModes.RunsAsCard(modes),
             ExtraModes.RunsAsCard(modes) ? "Low technique: map and compass are hard to read." : "Everyone runs equally fast.",
             asCard => modes = asCard ? modes | ExtraMode.RunCard : modes & ~ExtraMode.RunCard);

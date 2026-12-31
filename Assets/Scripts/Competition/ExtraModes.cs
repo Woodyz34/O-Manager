@@ -73,7 +73,17 @@ public static class ExtraModes
     public const ExtraMode GuessBits = (ExtraMode)(0xFFFF << GuessShift);
 
     // Those of the same bits that mean something else in the run modes (Guess and they are never on together)
-    public const ExtraMode RunBits = ExtraMode.RunCard | ExtraMode.RunRelay | RunRelay.TeamBits;
+    public const ExtraMode RunBits = ExtraMode.RunCard | ExtraMode.RunRelay | RunRelay.TeamBits | PaceBits;
+
+    // Run it yourself: how quick the game runs (2026-12-31, Anders: Normal as before, and a slower one for beginners;
+    // RunSettings.GameSpeed). In the two bits that are the level in "Where did you start?" (GuessPlaceGame.Setup keeps
+    // them as they are in a 3D relay), so it follows the host's modes to everyone. 0 = Normal, 1 = Beginner (2 and 3 free)
+    public const int PaceShift = GuessShift + 2;
+    public const ExtraMode PaceBits = (ExtraMode)(3 << PaceShift);
+    public static bool Beginner(ExtraMode modes) => (modes & RunModes) != 0 && (modes & PaceBits) == (ExtraMode)(1 << PaceShift);
+    public static ExtraMode WithBeginner(ExtraMode modes, bool on) => (modes & ~PaceBits) | (on ? (ExtraMode)(1 << PaceShift) : ExtraMode.None);
+    public const string BeginnerTitle = "Beginner speed";
+    public static string BeginnerDescription => "Slower: " + RunSettings.BeginnerSpeed.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " x real life instead of " + RunSettings.NormalSpeed.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " x. More time to read the map.";
 
     // Run it yourself (3D) as the runner on one's card
     public static bool RunsAsCard(ExtraMode modes) => (modes & RunModes) != 0 && (modes & ExtraMode.RunCard) != 0;
@@ -218,6 +228,7 @@ public static class ExtraModes
             return string.Join("\n", lines);
         }
         if (RunsAsCard(modes)) lines.Add(CardTitle + ": " + CardDescription);
+        if (Beginner(modes)) lines.Add(BeginnerTitle + ": " + BeginnerDescription);
         lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) + " " + (HasReflectors(modes) ? ReflectorsOn : ReflectorsOff) : "Run by day.");
         if ((modes & ExtraMode.Snow) != 0) lines.Add(SnowTitle + ": " + SnowDescription);
         return string.Join("\n", lines);
@@ -240,6 +251,7 @@ public static class ExtraModes
             if (Shown(modes, mode)) names.Add(mode == ExtraMode.RunMass ? RunRelay.In(modes) ? RunRelay.Title : "3D mass start" : Title(mode));
         }
         if (RunsAsCard(modes)) names.Add(CardTitle);
+        if (Beginner(modes)) names.Add("Beginner");
         if ((modes & ExtraMode.Night) != 0) names.Add("Night");     // "Run it yourself (3D) + Night"
         if ((modes & ExtraMode.Snow) != 0) names.Add(SnowTitle);
         return string.Join(" + ", names);
