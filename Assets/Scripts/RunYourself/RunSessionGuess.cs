@@ -320,12 +320,13 @@ public partial class RunSession
         if (stage == GuessPlaceGame.Stage.End && !guessEnded && (guessShown || lead.Round != guessRound)) ShowGuessEnd();
         GuessShowTick(dt);
         if (guessShown) ResultTick();
+        TellEyes();
 
         // The mouse turns the head only while one looks round in the world
-        bool looking = guessPlaying && stage == GuessPlaceGame.Stage.Play && !guessMapOpen && GuessLooks && !menuOpen && !knockWatching;
+        bool looking = guessPlaying && stage == GuessPlaceGame.Stage.Play && !guessMapOpen && GuessLooks && !menuOpen && !knockWatching && eyesPage == null;
         Cursor.lockState = looking ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !looking;
-        if (player != null && guessPlaying && !guessShown && !knockWatching)
+        if (player != null && guessPlaying && !guessShown && !knockWatching && eyesPage == null)
         {
             player.inputOff = menuOpen;
             player.controlsOn = GuessMoves && stage == GuessPlaceGame.Stage.Play && !GuessCounting;
@@ -572,7 +573,11 @@ public partial class RunSession
             guessLoad.Hide();
             ShowKnockWatch();
         }
-        else ShowGuessPlay();
+        else
+        {
+            ShowGuessPlay();
+            WatchFirst();
+        }
     }
 
     // 3, 2, 1, GO! before every round (2026-12-29, Anders): one sees the place but stands still, and the clock has not started
@@ -598,7 +603,12 @@ public partial class RunSession
         if (GuessCounting)
         {
             CountTick(dt);
-            if (!knockWatching) GuessPlayUI();
+            if (eyesPage != null) EyesTick(dt);
+            else if (!knockWatching)
+            {
+                GuessPlayUI();
+                WatchFirst();
+            }
             return;
         }
         guessLeft = Mathf.Max(0f, guessLeft == float.MaxValue ? float.MaxValue : guessLeft - dt);
@@ -618,6 +628,14 @@ public partial class RunSession
                 break;
             }
         }
+        if (eyesPage != null)
+        {
+            EyesTick(dt);
+            return;
+        }
+        if (!GuessIn && !menuOpen && KeyBinds.Down(KeyBinds.Act.GpsView)) eyesFree = false;
+        WatchFirst();
+        if (eyesPage != null) return;
         if (!guessDone && guessLeft < guessBeep && guessLeft < 5.5f)
         {
             guessBeep = Mathf.Floor(guessLeft);
@@ -959,6 +977,13 @@ public partial class RunSession
             if (GuessBehind(r, row)) beaten += r.Heads;
         }
         return guessPaidTime + CompetitionRewards.ForBeaten(beaten, all, true) + KnockTipMoney(row.id);
+    }
+
+    // Leaves by the Esc menu. One who is out has done its part and is paid as it goes (2026-12-31)
+    public static void Leaving()
+    {
+        RunSession s = Active;
+        if (s != null && s.guessLives | s.guessKnock && s.myOut > 0) s.GuessPay();
     }
 
     // For the time played, and for everyone one came before (as in the other games)
