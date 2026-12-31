@@ -194,7 +194,7 @@ public partial class RunSession
     {
         if (!CompetitionFlow.LocalIsHost() || lead.Stage != GuessPlaceGame.Stage.Result || !guessShown || Time.unscaledTime < guessNextFrom) return;
         if (GuessIsLast) SetStage(lead.Round, GuessPlaceGame.Stage.End);
-        else if (KnockBuys) SetStage(lead.Round + 1, GuessPlaceGame.Stage.None);     // (the players buy guesses first)
+        else if (KnockBuys || KnockTippers()) SetStage(lead.Round + 1, GuessPlaceGame.Stage.None);     // (guesses are bought and tips made first)
         else HostRound(lead.Round + 1);
     }
 

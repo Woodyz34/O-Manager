@@ -132,8 +132,9 @@ public static class GuessPlaceGame
         public const float GuessCost = 1f / 6f;
         public const int MostBought = 4;
         public const float BuySeconds = 15f;
-        // Those who are out tip who goes out next, before this share of the time has gone
-        public const float TipShare = 0.5f;
+        // Those who are out tip who goes out next, before the round, while the others buy guesses (2026-12-31, Anders: during it one
+        // could wait until it was as good as known). They have so long, also when no guesses are bought
+        public const float TipSeconds = 10f;
         public const int TipMoney = 25, BestTipsterMoney = 100;
 
         // The last round: all but the closest go out
