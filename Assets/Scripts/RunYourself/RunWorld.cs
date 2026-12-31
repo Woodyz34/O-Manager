@@ -58,6 +58,7 @@ public partial class RunWorld : MonoBehaviour
     // The flags of the course: the controls in order, then the finish. Where each stands is known once its piece is built.
     List<CoursePoint> flagPoints = new List<CoursePoint>();
     double[] flagE, flagN;
+    bool[] flagOnRoof;                  // on the road over a tunnel (OnRoof)
 
     class Piece
     {
@@ -197,10 +198,12 @@ public partial class RunWorld : MonoBehaviour
         world.courseLine.AddRange(flags);
         world.flagE = new double[flags.Count];
         world.flagN = new double[flags.Count];
+        world.flagOnRoof = new bool[flags.Count];
         for (int i = 0; i < flags.Count; i++)
         {
             world.flagE[i] = flags[i].e;
             world.flagN[i] = flags[i].n;
+            world.flagOnRoof[i] = world.OnRoof(flags[i].e, flags[i].n);
         }
         world.Make();
         world.BuildTape();
@@ -1481,7 +1484,7 @@ public partial class RunWorld : MonoBehaviour
         var tops = new float[n];
         Array.Copy(h, 4, ring, 0, 2 * n);
         Array.Copy(h, 4 + 2 * n, tops, 0, n);
-        return TvWorldBuilder.FanTop(ring, tops, h[1], h[2], h[3], x, z, 0);
+        return TvWorldBuilder.RingTop(ring, tops, h[3], x, z);
     }
 
     // Moves a point out of the trunks, stones, houses and poles of the pieces round it
@@ -1644,6 +1647,13 @@ public partial class RunWorld : MonoBehaviour
     }
 
     public int FlagCount => flagE.Length;
+
+    // The height of the ground the flag stands on: on the road over a tunnel, or down in it
+    public float FlagY(int index) => GroundY(flagE[index], flagN[index], flagOnRoof[index]);
+
+    // Where a tunnel goes under a road, the 2D race has a start or a control on the road, and only what lies where the
+    // road cannot be run on down in the tunnel. The 3D world put all of them in the tunnel (2026-12-30).
+    public bool OnRoof(double e, double n) => passable != null && passable.RoadOver(e, n) && !terrain.RoofClosed(e, n);
 
     // ---- Building round the runner ----
 
@@ -2351,6 +2361,7 @@ public partial class RunWorld : MonoBehaviour
         bool houses = Houses;
         // The flags that stand in this piece
         input.flags = new List<float>();
+        input.flagsOnRoof = new List<bool>();
         p.flags = new List<int>();
         for (int i = 0; i < flagPoints.Count; i++)
         {
@@ -2358,6 +2369,7 @@ public partial class RunWorld : MonoBehaviour
             if (x < -Half || x >= Half || z < -Half || z >= Half) continue;
             input.flags.Add((float)x);
             input.flags.Add((float)z);
+            input.flagsOnRoof.Add(flagOnRoof[i]);
             p.flags.Add(i);
         }
         jobs++;
@@ -2438,12 +2450,14 @@ public partial class RunWorld : MonoBehaviour
         p.treesBuilding = true;
         TvWorldInput input = Input(p);
         input.flags = new List<float>();
+        input.flagsOnRoof = new List<bool>();
         for (int i = 0; i < flagPoints.Count; i++)
         {
             double x = flagPoints[i].e - p.ce, z = flagPoints[i].n - p.cn;
             if (x < -Half || x >= Half || z < -Half || z >= Half) continue;
             input.flags.Add((float)x);
             input.flags.Add((float)z);
+            input.flagsOnRoof.Add(flagOnRoof[i]);
         }
         jobs++;
         Task.Run(() =>

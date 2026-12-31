@@ -106,6 +106,7 @@ public class TvWorldInput
     public float baseHeight;            // the map height that is y = 0
     public double anchorE, anchorN;     // where the noise patterns start
     public List<float> flags;           // the course's controls in this piece: x, z (metres from its centre) for each
+    public List<bool> flagsOnRoof;      // for each of them: on the road over a tunnel, not down in it
     public List<TvSolid> baseSolids;    // chunkDetail: the stones and trunks the piece itself has (nothing grows in them)
     public float undergrowthShare = 1f; // chunkDetail: how much undergrowth (the player's 3D quality)
     public List<TvBridges.Span> courseBridges;     // the bridges the course setter drew (TvCourseBridges), or null
@@ -1153,8 +1154,11 @@ public partial class TvWorldBuilder
             world.flagSpots.Add(px);
             world.flagSpots.Add(pz);
             Reseed(fx, fz, 91);
-            thingMesh.Add(FlagShape(random), px, H(px, pz), pz, 1f, 1f, 1f, Rr(0f, 6.283f));
-            world.solids.Add(new TvSolid { x = px, z = pz, r = 0.12f });
+            // On the road over a tunnel it stood down in the tunnel, though the 2D race has the control on the road
+            bool onRoof = input.flagsOnRoof != null && f / 2 < input.flagsOnRoof.Count && input.flagsOnRoof[f / 2] && InTunnel(px, pz, 0f) != null;
+            thingMesh.Add(FlagShape(random), px, onRoof ? DeckAt(px, pz) : H(px, pz), pz, 1f, 1f, 1f, Rr(0f, 6.283f));
+            // (a solid stands on the ground, in the tunnel: nothing in the way there)
+            if (!onRoof) world.solids.Add(new TvSolid { x = px, z = pz, r = 0.12f });
         }
     }
 

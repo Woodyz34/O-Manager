@@ -1041,7 +1041,13 @@ public partial class TvWorldBuilder
                 float nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx, nl = Math.Max(1e-4f, (float)Math.Sqrt(nx * nx + ny * ny + nz * nz));
                 if (ny < 0f) nl = -nl;
                 nx /= nl; ny /= nl; nz /= nl;
-                int Put(float[] v) => m.Vertex(v[0], v[1], v[2], nx, ny, nz, GroundColour(v[0], v[2]));
+                // (its colour: the land's beside the tunnel on that side, as the ground under it is the tunnel's own floor)
+                bool left = k < across / 2;
+                int Put(float[] v)
+                {
+                    float o = (left ? -1f : 1f) * (edge + 1.5f), w = -(v[0] - p.ax) * p.uz + (v[2] - p.az) * p.ux;
+                    return m.Vertex(v[0], v[1], v[2], nx, ny, nz, GroundColour(v[0] - p.uz * (o - w), v[2] + p.ux * (o - w)));
+                }
                 int ia = Put(a), ib = Put(b), ic = Put(c), id = Put(d);
                 m.triangles.AddRange(new[] { ia, ib, ic, ia, ic, id, ia, ic, ib, ia, id, ic });
             }

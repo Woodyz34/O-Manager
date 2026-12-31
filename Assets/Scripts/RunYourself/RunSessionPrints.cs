@@ -28,7 +28,7 @@ public partial class RunSession
         {
             if (r.player == null || !r.placed) continue;
             if (!trails.TryGetValue(r.player, out PrintTrail t)) trails[r.player] = t = new PrintTrail();
-            Walk(t, r.shown, false, (r.player.run3dFlags & FlagAir) != 0, LongStep);
+            Walk(t, r.shown, r.over, (r.player.run3dFlags & FlagAir) != 0, LongStep);
         }
     }
 

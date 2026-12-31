@@ -1765,7 +1765,7 @@ public static class Tunnels
                         }
                     }
         }
-        levels.Add(from, to, own, shared, t.tagged, roofOpen, roofShut, underOnly, roofEdges);
+        levels.Add(from, to, own, shared, t.tagged, roofOpen, roofShut, underOnly, roofEdges, t.walls);
         return opened;
     }
 }

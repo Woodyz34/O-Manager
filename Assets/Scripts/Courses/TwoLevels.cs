@@ -22,6 +22,7 @@ public class TwoLevels
         public float lo = float.MaxValue, hi = float.MinValue;   // where along it (0..1) its own cells are
         public float margin;
         public bool strict;         // closed at its ends by multi-level tags
+        public bool under;          // a tunnel: the ground it shares its cells with lies over it (a bridge: under it)
         public float endZone;       // a strict way's ends: this far along (0..1) from its first and last own cell
         public Vector2 side;        // across it, one cell long
         public float half;          // how far its cells reach out to its sides from the middle line (cells)
@@ -219,9 +220,9 @@ public class TwoLevels
     // half a cell clear of them, never from beside the mouth (a corner cut from the road above into the tunnel)
     public void Add(Vector2 from, Vector2 to, List<Vector2Int> ownCells, List<Vector2Int> sharedCells, bool strict = false,
         List<Vector2Int> roofOpenCells = null, List<Vector2Int> roofShutCells = null, List<(Vector2Int, Vector2Int)> underOnlySteps = null,
-        List<(Vector2Int cell, Vector2 at, Vector2 inward)> roofEdgeLines = null)
+        List<(Vector2Int cell, Vector2 at, Vector2 inward)> roofEdgeLines = null, bool under = false)
     {
-        Way way = new Way { from = from, dir = to - from };
+        Way way = new Way { from = from, dir = to - from, under = under };
         way.lengthSq = Mathf.Max(0.01f, way.dir.sqrMagnitude);
         way.side = new Vector2(-way.dir.y, way.dir.x) / Mathf.Sqrt(way.lengthSq);
         foreach (Vector2Int c in ownCells) way.half = Mathf.Max(way.half, Mathf.Abs(Vector2.Dot(new Vector2(c.x + 0.5f, c.y + 0.5f) - from, way.side)));
@@ -276,6 +277,9 @@ public class TwoLevels
     // control may stand on the floor as well as on the street)
     public bool TopOpen(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && wayOf.ContainsKey(y * cols + x)
         && !hallOf.ContainsKey(y * cols + x) && Top(y * cols + x);
+
+    // On the road over a tunnel (not a hall): who stands here, and nothing else is known, stands on top (StartLevel 0)
+    public bool RoadOver(int x, int y) => TopOpen(x, y) && ways[wayOf[y * cols + x]].under;
 
     // A cell of a tunnel or a bridge (its own cells or the ones it shares with the ground above or below)
     public bool IsWay(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && (wayOf.ContainsKey(y * cols + x) || hallOf.ContainsKey(y * cols + x));
