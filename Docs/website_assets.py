@@ -86,6 +86,15 @@ PICS = {
     "runnerswomen": (N + "mina-lopare-dam.png", (0.0, 0.0, 1.0, 0.975)),
     "bear":      (N + "bjorn.png", None),
     "imposter":  (N + "imposter.png", None),
+    # "Where did you start?", the 3D relay and running as your card (2.9.0). Drawn sketches until there are real
+    # screenshots: put the screenshot in ny/ under the same name and run with ONLY=<name>.
+    "gpview":    (N + "gissa-se.png", None),
+    "gpguess":   (N + "gissa-karta.png", None),
+    "gpresult":  (N + "gissa-resultat.png", None),
+    "gpknock":   (N + "gissa-utslagning.png", None),
+    "bg-guess":  (N + "gissa-se.png", (0.14, 0.14, 0.80, 0.80)),
+    "relay3d":   (N + "3d-stafett-vanta.png", None),
+    "runcard":   (N + "3d-kort.png", None),
     # Winter and night
     "wice":      (N + "vinter-is.png", C3),
     "wsnowball": (N + "vinter-snoboll.png", C3),
