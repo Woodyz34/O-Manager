@@ -137,7 +137,7 @@ public class TvWorldInput
     public int quality = 2;
     // Winter (run-yourself Snow, 2026-12-17, Anders): every X (man-made object) is a Christmas sleigh with reindeer
     public bool snow;
-    public TvFlagTape.Kind flagTape;    // reflectors on the controls (Night-O; none by day)
+    public bool reflectors;             // the white of the controls' flags is reflector cloth (Night-O; never by day)
 }
 
 // Something a runner cannot run through: a stone, a tree trunk, a pole
@@ -1169,14 +1169,16 @@ public partial class TvWorldBuilder
             Reseed(fx, fz, 91);
             // On the road over a tunnel it stood down in the tunnel, though the 2D race has the control on the road
             bool onRoof = input.flagsOnRoof != null && f / 2 < input.flagsOnRoof.Count && input.flagsOnRoof[f / 2] && InTunnel(px, pz, 0f) != null;
-            thingMesh.Add(FlagShape(random, input.flagTape), px, onRoof ? DeckAt(px, pz) : H(px, pz), pz, 1f, 1f, 1f, Rr(0f, 6.283f));
+            thingMesh.Add(FlagShape(random, input.reflectors), px, onRoof ? DeckAt(px, pz) : H(px, pz), pz, 1f, 1f, 1f, Rr(0f, 6.283f));
             // (a solid stands on the ground, in the tunnel: nothing in the way there)
             if (!onRoof) world.solids.Add(new TvSolid { x = px, z = pz, r = 0.12f });
         }
     }
 
     // The stand with the punching unit on top and the orange and white flag under it; it stands at 0, 0
-    public static TvShape FlagShape(TvRandom random, TvFlagTape.Kind tape = TvFlagTape.Kind.None)
+    // reflectors: at Night-O the whole white triangle of each side is reflector cloth (2026-12-31, Anders chose it before a few
+    // strips). Its colour only tells the shader what it is (TvIsTape in TvNight.cginc), so never by day
+    public static TvShape FlagShape(TvRandom random, bool reflectors = false)
     {
         TvColor white = TvColor.Hex("#f4f2ea"), orange = TvColor.Hex("#f26a1b");
         var b = new TvShapeBuilder(random);
@@ -1186,14 +1188,13 @@ public partial class TvWorldBuilder
             float t0 = i * 2.094395f, t1 = t0 + 2.094395f;
             float x0 = (float)Math.Cos(t0) * r, z0 = (float)Math.Sin(t0) * r, x1 = (float)Math.Cos(t1) * r, z1 = (float)Math.Sin(t1) * r;
             // Each face: white above the diagonal, orange under it; both sides of the cloth
-            b.Triangle(x0, 0.85f, z0, x1, 0.85f, z1, x0, 0.55f, z0, 0f, 0.7f, 0f, white);
+            b.Triangle(x0, 0.85f, z0, x1, 0.85f, z1, x0, 0.55f, z0, 0f, 0.7f, 0f, reflectors ? TvColor.Hex("#b08fd6") : white);
             b.Triangle(x1, 0.85f, z1, x1, 0.55f, z1, x0, 0.55f, z0, 0f, 0.7f, 0f, orange);
             b.Triangle(x0 * 0.98f, 0.85f, z0 * 0.98f, x1 * 0.98f, 0.85f, z1 * 0.98f, x0 * 0.98f, 0.55f, z0 * 0.98f, x0 + x1, 0.7f, z0 + z1, white);
             b.Triangle(x1 * 0.98f, 0.85f, z1 * 0.98f, x1 * 0.98f, 0.55f, z1 * 0.98f, x0 * 0.98f, 0.55f, z0 * 0.98f, x0 + x1, 0.7f, z0 + z1, orange);
         }
         b.Tube(0.018f, 0.018f, 1.0f, 0f, 6, TvColor.Hex("#d8d8d2"));
         b.Box(-0.05f, 0.985f, -0.075f, 0.05f, 1.055f, 0.075f, TvColor.Hex("#c8281e"));
-        TvFlagTape.Add(b, tape, r);
         return b.Done();
     }
 

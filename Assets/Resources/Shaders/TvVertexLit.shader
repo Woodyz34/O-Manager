@@ -379,7 +379,7 @@ Shader "O-Manager/TvVertexLit"
             c = GammaToLinearSpace(c);
             #endif
             bool tape = night > 0.001 && TvIsTape(IN.color.rgb);
-            if (tape) c = TV_TAPE_GREY;
+            if (tape) c = TV_TAPE_CLOTH;
             c *= _Color.rgb;
             // Two layers turned against each other, so the ground's grain does not repeat either
             float2 g = IN.worldPos.xz;
