@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // The courses of the relay in 3D, one for each leg (RunRelay, 2026-12-30). The host chooses them on the lobby's course page; the others can look.
-// There is a row for every leg the largest team needs, also for those that have no course yet.
+// There is a row for every leg the host wants (the game mode's options), also for those that have no course yet.
 public class RunRelayWindow : MonoBehaviour
 {
     static RunRelayWindow open;
@@ -17,7 +17,6 @@ public class RunRelayWindow : MonoBehaviour
     Action changed;
     RectTransform list, cardRect;
     TextMeshProUGUI note;
-    Button more;
     string shown;
     float next;
 
@@ -61,9 +60,13 @@ public class RunRelayWindow : MonoBehaviour
         CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
         if (first != null)
         {
-            more = CourseUI.Button("Add a leg", buttons, "Add a leg", CourseUI.ButtonKind.Light, () => Choose(int.MaxValue), 24);
-            CourseUI.Size(more, 62, 0, 1);
-            HoverTip.Add(more, "More legs than runners in a team: everybody runs again, in the same order.");
+            Button many = CourseUI.Button("Game mode", buttons, "Legs and teams", CourseUI.ButtonKind.Light, () =>
+            {
+                Close();
+                FindFirstObjectByType<LobbySettingsUI>()?.OpenGameModes();
+            }, 24);
+            CourseUI.Size(many, 62, 0, 1);
+            HoverTip.Add(many, "More or fewer legs and teams: the options of the game mode.");
         }
         CourseUI.Size(CourseUI.Button("Done", buttons, "Done", CourseUI.ButtonKind.Primary, Close, 24), 62, 0, 1);
         Fill();
@@ -81,8 +84,8 @@ public class RunRelayWindow : MonoBehaviour
 
     void Fill()
     {
-        List<CourseData> legs = first != null ? RunRelay.Legs(first.course) : RunRelay.Race ?? new List<CourseData>();
-        int needed = RunRelay.LegsNeeded(modes), rows = Mathf.Max(needed, legs.Count);
+        List<CourseData> legs = first != null ? RunRelay.Legs(first.course, modes) : RunRelay.Race ?? new List<CourseData>();
+        int needed = RunRelay.LegsIn(modes), rows = Mathf.Max(needed, legs.Count);
         string text = About(ExtraModes.PlayersInLobby(), RunRelay.TeamsIn(modes), needed, legs.Count);
         string now = rows + "|" + text + "|" + string.Join("|", legs.ConvertAll(c => c.id + c.name + c.mapId));
         if (now == shown) return;
@@ -91,17 +94,15 @@ public class RunRelayWindow : MonoBehaviour
         for (int i = 0; i < rows; i++) AddRow(i, i < legs.Count ? legs[i] : null);
         note.text = text;
         note.color = legs.Count < needed ? CourseUI.Danger : CourseUI.Forest;
-        if (more != null) more.interactable = legs.Count >= needed && legs.Count < RunRelay.MostLegs;
         cardRect.sizeDelta = new Vector2(Wide, 60 + 50 + 30 + 58 + 62 + 4 * 12 + Mathf.Min(6, rows) * (RowHeight + Gap));
     }
 
-    // "5 players in 2 teams: 3 legs. In the smaller team someone runs twice."
+    // "5 players in 2 teams. Some run more than once."
     public static string About(int players, int teams, int needed, int legs)
     {
-        string who = players + (players == 1 ? " player" : " players") + " in " + teams + " teams. ";
-        if (legs < needed) return who + "The largest team has " + needed + " runners: choose " + (needed - legs) + " more " + (needed - legs == 1 ? "course." : "courses.");
-        if (legs > needed) return who + legs + " legs: some run more than once, in the same order as before.";
-        return who + (players % teams == 0 ? "Everybody runs one leg." : "In a smaller team someone runs twice.");
+        string who = players + (players == 1 ? " player" : " players") + " in " + teams + " teams, " + needed + " legs. ";
+        if (legs < needed) return who + "Choose " + (needed - legs) + " more " + (needed - legs == 1 ? "course." : "courses.");
+        return who + (players == teams * needed ? "Everybody runs one leg." : "Some run more than once.");
     }
 
     void AddRow(int leg, CourseData course)

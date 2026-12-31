@@ -283,7 +283,7 @@ public class ModesPopup : MonoBehaviour
         if (text != null) CourseUI.Stretch((RectTransform)text, 86, 200, 8, 8);
     }
 
-    public static string GuessKey => LocalPrefs.Key("Guess.Choices");
+    public static string GuessKey => LocalPrefs.Key("Guess.Picks");
 
     void OpenGuessOptions()
     {
@@ -478,42 +478,85 @@ public class ModesPopup : MonoBehaviour
         return buttons;
     }
 
+    // - 3 teams +
+    void AddSteps(Transform buttons, string what, int now, bool less, bool more, Action<int> by)
+    {
+        void Step(CourseUI.Icon icon, int d, bool can)
+        {
+            Button b = CourseUI.IconButton(d < 0 ? "Fewer" : "More", buttons, icon, CourseUI.ButtonKind.Light, () =>
+            {
+                if (!readOnly) by(d);
+            }, 20f);
+            b.interactable = can;
+            CourseUI.Size(b, ChoiceButton, 60);
+        }
+        Step(CourseUI.Icon.Minus, -1, less);
+        CourseUI.Size(CourseUI.Text("Many", buttons, now + " " + what, 25, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center), ChoiceButton, 110);
+        Step(CourseUI.Icon.Plus, 1, more);
+    }
+
+    // Who makes the teams (2026-12-31, Anders): the lot, the host or everyone themselves
+    void AddWhoPicks(Transform buttons, GuessPlaceGame.Setup s, Action<GuessPlaceGame.Setup> set)
+    {
+        string[] names = { "Random", "Host picks", "Players pick" };
+        int now = !s.pickTeams ? 0 : s.hostTeams ? 1 : 2;
+        for (int i = 0; i < 3; i++)
+        {
+            int at = i;
+            Button b = CourseUI.Button(names[i], buttons, names[i], i == now ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
+            {
+                if (readOnly || at == now) return;
+                s.pickTeams = at > 0;
+                s.hostTeams = at == 1;
+                set(s);
+            }, 22);
+            CourseUI.Size(b, ChoiceButton, 0, 1);
+        }
+    }
+
+    static string WhoPicksNote(GuessPlaceGame.Setup s, bool relay) => !s.pickTeams ? relay ? "The game draws even teams, and who runs which leg." : "The game draws even teams when it starts."
+        : s.hostTeams ? "The host puts everybody in a team after Done." + (relay ? " Everybody can pick their own leg." : "")
+        : relay ? "Everybody gets a menu to pick a team and a leg in when you press Done." : "Everybody gets a menu to pick a team in when you press Done.";
+
     // How many teams, from two to as many as there are players, and who picks them (2026-12-30, Anders)
     void AddTeams(Transform parent, GuessPlaceGame.Setup s, Action<GuessPlaceGame.Setup> set)
     {
         int players = ExtraModes.PlayersInLobby(), now = GuessPlaceGame.TeamsFor(s.teams, players);
         RectTransform block = CourseUI.Rect("Teams", parent);
         RectTransform buttons = ChoiceRow(block, "Teams");
-        HorizontalLayoutGroup row = CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0));
-        void Step(CourseUI.Icon icon, int by)
+        CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0));
+        AddSteps(buttons, "teams", now, now > 2, GuessPlaceGame.TeamsFor(now + 1, players) > now, by =>
         {
-            Button b = CourseUI.IconButton(by < 0 ? "Fewer" : "More", buttons, icon, CourseUI.ButtonKind.Light, () =>
-            {
-                if (readOnly) return;
-                s.teams = GuessPlaceGame.TeamsFor(now + by, players);
-                set(s);
-            }, 20f);
-            b.interactable = GuessPlaceGame.TeamsFor(now + by, players) != now;
-            CourseUI.Size(b, ChoiceButton, 70);
-        }
-        Step(CourseUI.Icon.Minus, -1);
-        TextMeshProUGUI many = CourseUI.Text("Many", buttons, now + " teams", 25, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
-        CourseUI.Size(many, ChoiceButton, 120);
-        Step(CourseUI.Icon.Plus, 1);
-        for (int i = 0; i < 2; i++)
+            s.teams = GuessPlaceGame.TeamsFor(now + by, players);
+            set(s);
+        });
+        AddWhoPicks(buttons, s, set);
+        CourseUI.Size(CourseUI.Text("Note", block, WhoPicksNote(s, false) + "  Now at most " + Mathf.Max(2, players) + " teams.", 19, CourseUI.InkMuted), 24);
+    }
+
+    // The relay in 3D (2026-12-31, Anders): the host picks the number of legs, and that gives the teams. Another number of teams can be picked too
+    void AddRelayTeams(Transform parent)
+    {
+        int players = ExtraModes.PlayersInLobby(), legs = RunRelay.LegsIn(modes), teams = RunRelay.TeamsIn(modes);
+        void To(ExtraMode now)
         {
-            bool pick = i == 1;
-            Button b = CourseUI.Button(pick ? "Pick" : "Random", buttons, pick ? "Everyone picks" : "Random teams", pick == s.pickTeams ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
-            {
-                if (readOnly || pick == s.pickTeams) return;
-                s.pickTeams = pick;
-                set(s);
-            }, 23);
-            CourseUI.Size(b, ChoiceButton, 0, 1);
+            modes = now;
+            OpenRunOptions();
         }
-        TextMeshProUGUI small = CourseUI.Text("Note", block, (s.pickTeams ? "Everybody gets a menu to pick a team in when you press Done." : "The game draws even teams when it starts.")
-            + "  Now at most " + Mathf.Max(2, players) + " teams.", 19, CourseUI.InkMuted);
-        CourseUI.Size(small, 24);
+        RectTransform block = CourseUI.Rect("Legs", parent);
+        RectTransform buttons = ChoiceRow(block, "Legs and teams");
+        CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0));
+        AddSteps(buttons, "legs", legs, legs > 2, legs < RunRelay.MostLegs, by => To(RunRelay.WithLegs(modes, legs + by)));
+        CourseUI.Size(CourseUI.Rect("Air", buttons), ChoiceButton, 60);
+        AddSteps(buttons, "teams", teams, RunRelay.TeamsFor(teams - 1, players, RunRelay.MostLegs) < teams, RunRelay.TeamsFor(teams + 1, players, legs) > teams, by => To(RunRelay.WithTeams(modes, teams + by)));
+        CourseUI.Size(CourseUI.Text("Note", block, players + (players == 1 ? " player. " : " players. ") + (players < 2 ? "A relay needs at least 2." : players == teams * legs ? "Everybody runs one leg." : "Some run more than once."), 19, CourseUI.InkMuted), 24);
+
+        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+        RectTransform who = CourseUI.Rect("Who picks", parent);
+        RectTransform three = ChoiceRow(who, "Who makes the teams");
+        CourseUI.Row(three.gameObject, 12, new RectOffset(0, 0, 0, 0));
+        AddWhoPicks(three, s, to => To(to.Into(modes)));
+        CourseUI.Size(CourseUI.Text("Note", who, WhoPicksNote(s, true), 19, CourseUI.InkMuted), 24);
     }
 
     // The settings of "Run it yourself" that sit beside the mode (cleared with it)
@@ -526,7 +569,7 @@ public class ModesPopup : MonoBehaviour
         LampKind lamp = ExtraModes.LampForAll(modes);
         if (lamp != LampKind.None) text += " (" + NightLamps.Name(lamp).ToLowerInvariant() + ")";
         if ((offered & ExtraMode.Snow) != 0) text += "  ·  " + ((modes & ExtraMode.Snow) != 0 ? "Winter" : "Summer");
-        if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + (RunRelay.In(modes) ? "Relay, " + RunRelay.TeamsIn(modes) + " teams" : (modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
+        if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + (RunRelay.In(modes) ? "Relay, " + RunRelay.LegsIn(modes) + " legs, " + RunRelay.TeamsIn(modes) + " teams" : (modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
         if (ExtraModes.RunsAsCard(modes)) text += "  ·  " + ExtraModes.CardTitle;
         return text + (readOnly ? "" : "  (click Options to change)");
     }
@@ -576,11 +619,7 @@ public class ModesPopup : MonoBehaviour
                 modes = i == 2 ? RunRelay.TurnOn(modes) : (RunRelay.TurnOff(modes) & ~ExtraModes.RunModes) | (i == 1 ? ExtraMode.RunMass : ExtraMode.RunYourself);
                 OpenRunOptions();
             });
-            if (now == 2) AddTeams(card.transform, GuessPlaceGame.Setup.From(modes), s =>
-            {
-                modes = s.Into(modes);
-                OpenRunOptions();
-            });
+            if (now == 2) AddRelayTeams(card.transform);
         }
 
         Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
@@ -612,7 +651,7 @@ public class ModesPopup : MonoBehaviour
     {
         int rows = MoreRunRows();
         if ((offered & ExtraMode.Night) != 0) rows++;
-        if ((offered & ExtraMode.RunMass) != 0) rows += RunRelay.In(modes) ? 2 : 1;
+        if ((offered & ExtraMode.RunMass) != 0) rows += RunRelay.In(modes) ? 3 : 1;
         return rows;
     }
 

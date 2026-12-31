@@ -6,7 +6,7 @@ using UnityEngine;
 // The relay in 3D while it is run (RunRelay, 2026-12-30). It lives through the whole race on every computer, and gives the 3D
 // world (RunSession) a new leg each time: one's own team's leg, run by oneself or seen through the teammate's eyes. When one's own
 // team is done one sees a team that is still out.
-//   - The host deals the teams and the order in them (NetworkPlayer.guessTeams: a team's players in the order they run).
+//   - The host deals the teams and the legs in them, by what has been picked in the lobby (NetworkPlayer.guessTeams: PlayerId, legs and team).
 //   - Every player tells the leg it runs (runRelayLeg) and the legs it has run (runRelayDone, relayLegTimes, relaySplits). Everybody keeps
 //     what they have seen, so a leg stays in the results when its runner has left the game.
 //   - A runner who leaves: somebody else in the team takes the leg, from its start.
@@ -32,7 +32,8 @@ public class RunRelayRace : MonoBehaviour
     public class Team
     {
         public int number;
-        public readonly List<int> order = new List<int>();      // PlayerIds, in the order they run
+        public readonly List<int> order = new List<int>();      // PlayerIds, in the order of their first legs
+        public int[] runs;          // the PlayerId of each leg's runner
         public Leg[] legs;
         public float changedAt;     // when the last leg was over, on this computer's clock
         public string Name => GuessPlaceGame.TeamName(number);
@@ -137,26 +138,68 @@ public class RunRelayRace : MonoBehaviour
 
     // ---- The teams ----
 
-    // The players in an order drawn by lot, each with its team: what the host writes. picks: the team each has picked, 0 none
-    public static List<KeyValuePair<int, int>> Deal(List<int> players, List<int> picks, int wanted, System.Random random)
+    // Every player with its team and legs, as they go into guessTeams. teams: the team each has picked, 0 none; legs: the legs each has picked
+    public static List<int> Deal(List<int> players, List<int> teams, List<int> picks, int wanted, int legs, System.Random random)
     {
-        int[] made = GuessPlaceGame.Deal(picks.ToArray(), GuessPlaceGame.TeamsFor(wanted, players.Count), random);
-        var dealt = new List<KeyValuePair<int, int>>();
-        for (int i = 0; i < players.Count; i++) dealt.Insert(random.Next(dealt.Count + 1), new KeyValuePair<int, int>(players[i], made[i]));
+        int many = RunRelay.TeamsFor(wanted, players.Count, legs);
+        int[] made = GuessPlaceGame.Deal(teams.ToArray(), many, random);
+        var dealt = new List<int>();
+        for (int t = 1; t <= many; t++)
+        {
+            var ids = new List<int>();
+            var own = new List<int>();
+            for (int i = 0; i < players.Count; i++)
+            {
+                if (made[i] != t) continue;
+                ids.Add(players[i]);
+                own.Add(teams[i] == t ? picks[i] : 0);
+            }
+            int[] runs = RunRelay.DealLegs(ids, own, legs, random);
+            foreach (int id in ids)
+            {
+                int mask = 0;
+                for (int l = 0; l < legs; l++) if (runs[l] == id) mask |= 1 << l;
+                dealt.Add(id << 17 | mask << 7 | t);
+            }
+        }
         return dealt;
     }
 
-    // Who runs a leg (0 ...): the one whose turn it is, and when that one has left, somebody else in the team. 0: nobody is left
-    public static int RunnerOf(List<int> order, Predicate<int> here, int leg)
+    // The teams from there, the same on every computer
+    public static List<Team> TeamsOf(List<int> dealt, int legs)
     {
-        if (order.Count == 0) return 0;
-        int turn = order[leg % order.Count];
-        if (here(turn)) return turn;
-        List<int> others = order.FindAll(here);
+        var teams = new List<Team>();
+        foreach (int one in dealt)
+        {
+            int number = one & 127;
+            Team team = teams.Find(t => t.number == number);
+            if (team == null) teams.Add(team = new Team { number = number, legs = new Leg[legs], runs = new int[legs] });
+            team.order.Add(one >> 17);
+            for (int l = 0; l < legs; l++) if ((one >> 7 + l & 1) != 0) team.runs[l] = one >> 17;
+        }
+        foreach (Team team in teams)
+        {
+            int Turn(int id)
+            {
+                int l = Array.IndexOf(team.runs, id);
+                return l < 0 ? legs : l;
+            }
+            team.order.Sort((a, b) => Turn(a) != Turn(b) ? Turn(a).CompareTo(Turn(b)) : a.CompareTo(b));
+        }
+        teams.Sort((a, b) => a.number.CompareTo(b.number));
+        return teams;
+    }
+
+    // Who runs a leg (0 ...): the one whose leg it is, and when that one has left, somebody else in the team. 0: nobody is left
+    public static int RunnerOf(Team team, Predicate<int> here, int leg)
+    {
+        int turn = leg < team.runs.Length ? team.runs[leg] : 0;
+        if (turn != 0 && here(turn)) return turn;
+        List<int> others = team.order.FindAll(here);
         return others.Count == 0 ? 0 : others[leg % others.Count];
     }
 
-    public int RunnerOf(Team team, int leg) => RunnerOf(team.order, Here, leg);
+    public int RunnerOf(Team team, int leg) => RunnerOf(team, Here, leg);
 
     bool Here(int id) => id == me || !left.Contains(id);
 
@@ -188,8 +231,8 @@ public class RunRelayRace : MonoBehaviour
             var players = new List<NetworkPlayer>();
             foreach (NetworkPlayer p in NetworkPlayer.All()) if (NetworkPlayer.Races(p)) players.Add(p);
             players.Sort((a, b) => Id(a).CompareTo(Id(b)));
-            var dealt = Deal(players.ConvertAll(Id), players.ConvertAll(p => s.pickTeams ? p.guessTeamPick : 0), s.teams, new System.Random());
-            for (int i = 0; i < dealt.Count && i < local.guessTeams.Length; i++) local.guessTeams.Set(i, dealt[i].Key * 128 + dealt[i].Value);
+            List<int> dealt = Deal(players.ConvertAll(Id), players.ConvertAll(p => s.pickTeams ? p.guessTeamPick : 0), players.ConvertAll(p => s.pickTeams ? p.runRelayPick : 0), s.teams, courses.Count, new System.Random());
+            for (int i = 0; i < dealt.Count && i < local.guessTeams.Length; i++) local.guessTeams.Set(i, dealt[i]);
         }
         if (!Dealt(out NetworkPlayer by)) return false;
         // All of the list has to be here, with everybody who races (a moment's wait at most: somebody may have left)
@@ -198,16 +241,15 @@ public class RunRelayRace : MonoBehaviour
         foreach (NetworkPlayer p in NetworkPlayer.All()) if (NetworkPlayer.Races(p)) racing++;
         if (dealtSince < 0f) dealtSince = Time.unscaledTime;
         if (listed < racing && Time.unscaledTime - dealtSince < 5f) return false;
-        for (int i = 0; i < by.guessTeams.Length && by.guessTeams[i] != 0; i++)
+        var all = new List<int>();
+        for (int i = 0; i < listed; i++)
         {
-            int id = by.guessTeams[i] >> 7, number = by.guessTeams[i] & 127;
-            Team team = teams.Find(t => t.number == number);
-            if (team == null) teams.Add(team = new Team { number = number, legs = new Leg[courses.Count] });
-            team.order.Add(id);
+            int id = by.guessTeams[i] >> 17;
+            all.Add(by.guessTeams[i]);
             NetworkPlayer p = PlayerOf(id);
             names[id] = p != null ? BearMode.Name(p) : "Player " + id;
         }
-        teams.Sort((a, b) => a.number.CompareTo(b.number));
+        teams.AddRange(TeamsOf(all, courses.Count));
         foreach (Team t in teams) Debug.Log("RunRelayRace: " + t.Name + ": " + string.Join(", ", t.order.ConvertAll(NameOf)));
         return true;
     }

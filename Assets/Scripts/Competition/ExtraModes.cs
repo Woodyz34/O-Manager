@@ -202,7 +202,7 @@ public static class ExtraModes
         if ((modes & ~AddOns & ~Settings) == ExtraMode.None) lines.Add("Normal: everyone races to finish first.");
         foreach (ExtraMode mode in All)
         {
-            if (mode == ExtraMode.RunMass && RunRelay.In(modes)) lines.Add(RunRelay.Title + ": " + RunRelayDescription + " " + RunRelay.TeamsIn(modes) + " teams.");
+            if (mode == ExtraMode.RunMass && RunRelay.In(modes)) lines.Add(RunRelay.Title + ": " + RunRelayDescription + " " + RunRelay.LegsIn(modes) + " legs, " + RunRelay.TeamsIn(modes) + " teams.");
             else if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
         }
         if ((modes & ExtraMode.Guess) != 0)
