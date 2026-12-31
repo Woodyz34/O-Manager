@@ -571,6 +571,12 @@ public class MapImportPanel : MonoBehaviour
         return package;
     }
 
+    static async Task<string> LimitProblem(string file, string png)
+    {
+        long bytes = await Task.Run(() => CloudPack.Zip(File.ReadAllBytes(file)).LongLength + (png != null ? new FileInfo(png).Length : 0));
+        return await SharedMaps.LimitProblemAsync("", bytes);
+    }
+
     IEnumerator Import()
     {
         string name = nameField.text.Trim();
@@ -608,6 +614,25 @@ public class MapImportPanel : MonoBehaviour
         }
         working = true;
         Refresh();
+
+        // As many maps shared as one player can: said before the map is built, which takes a while (2026-12-31)
+        if (!keepPrivate)
+        {
+            SetStatus("Checking how many maps you share ...", false);
+            string file = mapPath, png = picturePath;
+            Task<string> check = LimitProblem(file, png);
+            while (!check.IsCompleted) yield return null;
+            if (check.IsFaulted) Debug.LogWarning("MapImportPanel: could not check the limit: " + check.Exception);   // it is tried again when the map is sent in
+            else if (check.Result != null)
+            {
+                working = false;
+                Refresh();
+                SetStatus("Not imported. Choose Private, or wait until your maps have been built into the game.", true);
+                MapLimitPopup.Show(check.Result);
+                yield break;
+            }
+            SetStatus("", false);
+        }
 
         // Things that need Unity are worked out here, on the main thread
         string id = MapPackages.MakeId(name);
@@ -684,7 +709,12 @@ public class MapImportPanel : MonoBehaviour
             while (!read.IsCompleted) yield return null;
             Task submit = read.IsFaulted ? Task.FromException(read.Exception) : CloudMaps.SubmitAsync(package.info, read.Result, sourceName, ownPng);
             while (!submit.IsCompleted) yield return null;
-            if (submit.IsFaulted)
+            if (submit.IsFaulted && submit.Exception.InnerException is CloudLimitException limit)
+            {
+                MapLimitPopup.Show(limit.Message);
+                sentNote = " It was not shared, so it is only on this computer.";
+            }
+            else if (submit.IsFaulted)
             {
                 Debug.LogWarning("MapImportPanel: could not send the map in: " + submit.Exception);
                 sentNote = " It could not be sent in (" + CloudCourses.Describe(submit.Exception) + "), so for now it is only on this computer.";

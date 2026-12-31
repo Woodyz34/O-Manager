@@ -29,8 +29,7 @@ public static class CloudCourses
     public const int MaxPublicBytes = 5 * 1024 * 1024;
     const int SafetyMargin = 16 * 1024;
 
-    // No limit on how many courses one player publishes (user's wish 2026-11-12: every course made is welcome); only
-    // Unity's own 5 MiB per player. The lobby reads the players page by page (Unity gives at most 100 per query).
+    // One player publishes at most CloudLimits.MaxCourses, far more than anybody makes (2026-12-31). The lobby reads the players page by page (Unity gives at most 100 per query).
     const int PlayersPerPage = 100;
     const int MaxPages = 20;                // the newest 2000 players who published something
     const int MaxCommunityCourses = 2000;   // a guard so the lobby list stays quick
@@ -201,6 +200,11 @@ public static class CloudCourses
                         {
                             Debug.LogWarning("CloudCourses: skipped a course from " + entity.Id + ": " + e.Message);
                         }
+                    }
+                    if (usable.Count > CloudLimits.MaxCourses)
+                    {
+                        usable.Sort((a, b) => b.createdAt.CompareTo(a.createdAt));
+                        usable.RemoveRange(CloudLimits.MaxCourses, usable.Count - CloudLimits.MaxCourses);
                     }
                     courses.AddRange(usable);
                 }

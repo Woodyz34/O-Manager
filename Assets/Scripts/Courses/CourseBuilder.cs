@@ -3622,11 +3622,16 @@ public class CourseBuilder : MonoBehaviour
             return;
         }
 
-        // The only limit on how many courses a player can have is Unity Cloud's 5 MB per player
         List<CourseData> afterSave = CourseLibrary.Mine();
         CourseData draft = BuildCourse();
-        afterSave.RemoveAll(c => c.id == draft.id);
+        bool isNew = afterSave.RemoveAll(c => c.id == draft.id) == 0;
         afterSave.Add(draft);
+        string full = isNew ? CloudLimits.CourseProblem(afterSave.Count, CloudCourses.PublishedBytes(afterSave)) : null;
+        if (full != null)
+        {
+            SetStatus(full, true);
+            return;
+        }
         if (!CloudCourses.FitsInCloud(afterSave))
         {
             SetStatus("Your courses would be over Unity Cloud's 5 MB limit. Delete a course before saving a new one.", true);
@@ -4491,9 +4496,9 @@ public class CourseBuilder : MonoBehaviour
         for (int i = coursesList.childCount - 1; i >= 0; i--) Destroy(coursesList.GetChild(i).gameObject);
 
         List<CourseData> mine = CourseLibrary.Mine();
-        // How much of Unity Cloud's 5 MB the published courses use
+        // How much of the room in the cloud the published courses use
         float usedKb = CloudCourses.PublishedBytes(mine) / 1024f;
-        coursesInfo.text = mine.Count + " saved  ·  " + (usedKb < 1024f ? Mathf.CeilToInt(usedKb) + " kB" : (usedKb / 1024f).ToString("0.0") + " MB") + " of 5 MB used";
+        coursesInfo.text = mine.Count + " of " + CloudLimits.MaxCourses + " courses  ·  " + (usedKb < 1024f ? Mathf.CeilToInt(usedKb) + " kB" : (usedKb / 1024f).ToString("0.0") + " MB") + " of 1 MB used";
 
         mine.Sort((a, b) => b.createdAt.CompareTo(a.createdAt));   // newest first
         string search = coursesSearch != null ? coursesSearch.text.Trim().ToLowerInvariant() : "";
