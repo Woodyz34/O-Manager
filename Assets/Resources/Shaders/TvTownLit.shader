@@ -661,13 +661,17 @@ Shader "O-Manager/TvTownLit"
                             float hA = TvHash(float3(sid, r1h * 57.0, seed)), hB = TvHash(float3(sid, r2h * 91.0, seed + 2.0));
                             float2 lq = float2((sx - sid - 0.5) * slot, q3.y - shelfY);
                             float4 ware = float4(0, 0, 0, 0);
+                            // What stands in this slot, -1 nothing. One call of TvWare for them all: it is long, and written into the shader
+                            // once for every call
+                            float goods = hA > 0.10 ? sells : -1.0, hG = frac(hA * 7.0);
                             if (sells < 0.5)
                             {
                                 // (no sign over this one: now this, now that)
-                                ware = TvWare(r2h < 0.25 ? 15.0 : r2h < 0.45 ? 6.0 : r2h < 0.65 ? 4.0 : r2h < 0.8 ? 11.0 : 3.0, lq, slot, hA, hB, aa3);
+                                goods = r2h < 0.25 ? 15.0 : r2h < 0.45 ? 6.0 : r2h < 0.65 ? 4.0 : r2h < 0.8 ? 11.0 : 3.0;
+                                hG = hA;
                             }
-                            else if (sells > 9.5 && sells < 10.5) ware = TvBike(float2(q3.x * (r2h < 0.5 ? 1.0 : -1.0), lq.y), r1h, aa3);
-                            else if (sells > 6.5 && sells < 7.5) ware = hA < 0.4 ? TvWare(14.0, lq, slot, 0.7, hB, aa3) : ware;
+                            if (sells > 6.5 && sells < 7.5) { goods = hA < 0.4 ? 14.0 : -1.0; hG = 0.7; }
+                            if (sells > 9.5 && sells < 10.5) ware = TvBike(float2(q3.x * (r2h < 0.5 ? 1.0 : -1.0), lq.y), r1h, aa3);
                             else if (sells > 1.5 && sells < 2.5)
                             {
                                 // a half curtain on a brass rod, so one sees over it into the café
@@ -676,7 +680,7 @@ Shader "O-Manager/TvTownLit"
                                 TvLay(ware.rgb, ware.a, (r3h < 0.5 ? float3(0.36, 0.055, 0.045) : float3(0.68, 0.65, 0.58)) * fold, TvInk(up3 + 0.02 * abs(sin(q3.x * 27.0)), aa3));
                                 TvLay(ware.rgb, ware.a, float3(0.52, 0.36, 0.12), TvInk(abs(up3) - 0.012, aa3));
                             }
-                            else if (hA > 0.10) ware = TvWare(sells, lq, slot, frac(hA * 7.0), hB, aa3);
+                            else if (goods > -0.5) ware = TvWare(goods, lq, slot, hG, hB, aa3);
                             float shelf = q3.y < shelfY ? 1.0 : 0.0;
                             front = max(ware.a, shelf);
                             if (hit < at0) front = 0.0;
