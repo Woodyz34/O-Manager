@@ -237,9 +237,21 @@ public static class GuessPlaceGame
 
     // A random map with a 3D world. Only maps that came with the game, so that everyone has them, and rather one that has
     // not been played lately
-    public static MapDefinition RandomMap(Terrain terrain)
+    // played: the maps of the rounds so far. None of them comes again until all have been played (2026-12-31, Anders), and with
+    // both kinds five rounds always have two or three of each
+    public static MapDefinition RandomMap(Terrain terrain, List<MapDefinition> played = null)
     {
-        return OneOf(Offered(false).FindAll(m => !(terrain == Terrain.Forest && m.IsSprint || terrain == Terrain.Sprint && !m.IsSprint)));
+        if (terrain == Terrain.Both && played != null && played.Count < Rounds)
+        {
+            int sprint = played.FindAll(m => m.IsSprint).Count, most = (Rounds + 1) / 2;
+            if (sprint >= most) terrain = Terrain.Forest;
+            else if (played.Count - sprint >= most) terrain = Terrain.Sprint;
+        }
+        List<MapDefinition> fits = Offered(false).FindAll(m => !(terrain == Terrain.Forest && m.IsSprint || terrain == Terrain.Sprint && !m.IsSprint));
+        if (played == null || played.Count == 0) return OneOf(fits);
+        List<MapDefinition> left = fits.FindAll(m => !played.Exists(p => p.id == m.id));
+        if (left.Count == 0) left = fits.FindAll(m => fits.Count == 1 || m.id != played[played.Count - 1].id);
+        return OneOf(left);
     }
 
     // The maps this can be played on. alone: also this player's own maps
@@ -303,7 +315,7 @@ public static class GuessPlaceGame
     // so far, in order
     public static MapDefinition NextMap(Setup setup, bool alone, List<MapDefinition> played)
     {
-        if (setup.terrain != Terrain.Chosen) return setup.newMaps ? RandomMap(setup.terrain) : null;
+        if (setup.terrain != Terrain.Chosen) return setup.newMaps ? RandomMap(setup.terrain, played) : null;
         // (a host who took over after another has not picked the maps of this game: on with those played so far)
         List<MapDefinition> pool = RaceCourse != null ? PickedMaps(alone) : new List<MapDefinition>();
         if (pool.Count == 0) foreach (MapDefinition m in played) if (!pool.Contains(m)) pool.Add(m);

@@ -307,7 +307,7 @@ public class ModesPopup : MonoBehaviour
         int rows = 3 + (NoLives ? 0 : 2) + (oneMap ? 0 : 1) + (teams ? 1 : 0);
         choiceHeight = rows > 6 ? 100f : 114f;
         Image card = CourseUI.CardPanel("Card", root);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 60 + 50 + rows * (choiceHeight + 12) + 58 + 12 + (GuessAlone ? 34 + 12 : 0)));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(900, 60 + 50 + rows * (choiceHeight + 12) + 58 + 12 + (GuessAlone ? 44 + 12 : 0)));
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, GuessPlaceGame.Title, 38, CourseUI.Ink, FontStyles.Bold);
@@ -382,14 +382,21 @@ public class ModesPopup : MonoBehaviour
         {
             // Said before one plays (2026-12-29, Anders: which games count was not clear)
             bool counts = GuessBest.Counts(s);
-            TextMeshProUGUI rule = CourseUI.Text("Counts", card.transform, counts ? "Counts on the leaderboard for " + s.level : "Does not count on the leaderboard: " + GuessBest.WhyNot(s),
-                22, counts ? CourseUI.Forest : CourseUI.Danger, FontStyles.Bold, TextAlignmentOptions.Center);
-            CourseUI.Size(rule, 34);
+            if (counts)
+                CourseUI.Size(CourseUI.Text("Counts", card.transform, "Counts on the leaderboard for " + GuessBest.ListName(s.level, s.terrain), 22, CourseUI.Forest, FontStyles.Bold, TextAlignmentOptions.Center), 44);
+            else
+            {
+                // (2026-12-31: a new map every round is needed too, so one click sets it all)
+                Button make = CourseUI.Button("Make it count", card.transform, "Does not count on the leaderboard.  Click to make it count", CourseUI.ButtonKind.Light, () => Set(GuessBest.Counting(s)), 22);
+                make.GetComponentInChildren<TextMeshProUGUI>().color = CourseUI.Danger;
+                CourseUI.Size(make, 44);
+                HoverTip.Add(make, "On the leaderboard " + GuessBest.WhyNot(s));
+            }
         }
         RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
         CourseUI.Size(buttons, 58);
         CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
-        Button best = CourseUI.Button("Leaderboard", buttons, "Leaderboard", CourseUI.ButtonKind.Secondary, () => GuessLeaderboard.Open(s.level), 24);
+        Button best = CourseUI.Button("Leaderboard", buttons, "Leaderboard", CourseUI.ButtonKind.Secondary, () => GuessLeaderboard.Open(s.level, s.terrain), 24);
         CourseUI.Size(best, 58, 0, 1);
         HoverTip.Add(best, "Who has done best on each level, and every guess they made");
         Button done = CourseUI.Button("Done", buttons, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
