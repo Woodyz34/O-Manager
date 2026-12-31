@@ -87,6 +87,9 @@ Shader "O-Manager/TvAtlasLit"
         // _TvLodCenter.xy: the runner, from whom the distances are counted
         float4 _TvLod;
         float4 _TvLodCenter;
+        // How much sooner than the rest some copies change level, as a share of the distance (0: all at the same one). Each has
+        // its own share of it by where it stands (RunTufts.Own), so a stand changes plant by plant and not all at once
+        float _TvLodEach;
         // The undergrowth thinned out with distance (RunWorld, 2026-11-26, Anders: Ultra lagged): all of it up to x
         // metres from the runner, only the share z of it from y metres on; w > 0.5: on. Each tuft has its own number
         // 0..1 (TvMesh.ranks; 0: never thinned) and shows while it is below the share there.
@@ -152,12 +155,17 @@ Shader "O-Manager/TvAtlasLit"
             {
                 float2 root = mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xz;
                 float d = distance(root, _TvLodCenter.xy);
-                float going = _TvLod.z > 0.001 ? saturate((d - (_TvLod.z - _TvLod.w)) / max(_TvLod.w, 0.01)) : 0.0;
-                float coming = _TvLod.x > 0.001 ? saturate((d - (_TvLod.x - _TvLod.y)) / max(_TvLod.y, 0.01)) : 1.0;
+                float e = d * (1.0 + _TvLodEach * abs(frac(dot(root, float2(3.17, 5.23))) * 2.0 - 1.0));
+                if (rank < -0.5 && rank > -0.9) e *= 0.6;       // (the tall plants, TvWorldBuilder.TuftTall)
+                // (_TvLod.w under 0: no other level takes over there, so it leaves over all of those metres, by the plain distance)
+                bool last = _TvLod.w < 0.0;
+                float going = _TvLod.z > 0.001 ? saturate(((last ? d : e) - (_TvLod.z - abs(_TvLod.w))) / max(abs(_TvLod.w), 0.01)) : 0.0;
+                float coming = _TvLod.x > 0.001 ? saturate((e - (_TvLod.x - _TvLod.y)) / max(_TvLod.y, 0.01)) : 1.0;
                 // The coming level is whole before the going one starts to leave: the dots of the change then only show where
                 // the two outlines differ, not all over the tree (2026-12-23)
                 coming = saturate(coming * 2.0);
-                going = saturate(going * 2.0 - 1.0);
+                if (last) { coming *= 1.0 - going; going = 0.0; }
+                else going = saturate(going * 2.0 - 1.0);
                 o.atlas.w = going > 0.0 ? -1.0 - going : coming;
                 if (_TvFarThin.w > 0.5 && d > _TvFarThin.x && going <= 0.0)
                 {
@@ -182,7 +190,7 @@ Shader "O-Manager/TvAtlasLit"
                 }
                 else
                 {
-                    float keep = saturate(room / 0.05);
+                    float keep = saturate(room / 0.12);
                     o.atlas.w = o.atlas.w >= 0.0 ? o.atlas.w * keep : o.atlas.w;
                     if (keep <= 0.0) o.atlas.w = 0.0;
                 }

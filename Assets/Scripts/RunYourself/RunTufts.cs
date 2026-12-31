@@ -14,14 +14,14 @@ using UnityEngine.Rendering;
 // it stands (the uv.w of these meshes is -1, "work it out in the shader"), and the plants fade out on their share of
 // the pixels towards the end of the undergrowth's reach (_TvLod), so a square coming or going never pops.
 //
-// Three levels of every plant (2026-12-23, Anders: real 3D bushes instead of flat pictures): close to the runner one of leaves, sprigs and
-// blades (TvUndergrowth), then a plainer one of the same, then the flat cards, each turning into the next over a few
-// metres (TvWorldBuilder.TuftFull, TuftLight). A copy's shade is in its matrix (the z axis a little longer than the x axis,
+// Four levels of every plant (2026-12-23, Anders: real 3D bushes instead of flat pictures): close to the runner one of leaves, sprigs and
+// blades (TvUndergrowth), then two plainer ones of the same, then the flat cards, each turning into the next over a few
+// metres (TvWorldBuilder.TuftFull, TuftLight, TuftLeast). A copy's shade is in its matrix (the z axis a little longer than the x axis,
 // TvAtlasLit's _TvTint), so all the shades of a plant are one mesh and one draw.
 public class RunTufts
 {
     public const float TintStretch = 0.004f;        // as in RunTrees
-    const int Levels = 3;                           // full, plainer, cards
+    const int Levels = 4;                           // full, plainer, plainest, cards
 
     readonly Mesh[][] meshes = new Mesh[Levels][];  // [level][shape]; a plant without a 3D version has the same mesh in all
     readonly List<Matrix4x4>[][] lists = new List<Matrix4x4>[Levels][];
@@ -31,7 +31,9 @@ public class RunTufts
     public float Further = 1f;                      // zoomed in: each level goes so much further out (RunWorld.EaseZoom)
     float full => fullPlain * Further;
     float light => lightPlain * Further;
-    readonly float fullPlain, lightPlain;                     // how far from the runner the first two levels go
+    float least => leastPlain * Further;
+    readonly float fullPlain, lightPlain, leastPlain;         // how far from the runner the first three levels go
+    readonly bool[] tall;                           // the plants that change further out (TuftTall)
 
     // What one square's plants are. They lie in cells of a few metres, and in a cell by their own numbers, so that a look
     // through them leaves out a cell beside the picture as a whole and ends where the thinned-out ones begin (2026-12-23:
@@ -47,7 +49,15 @@ public class RunTufts
         public RunTufts from;             // made for these copies (a set from before a change of graphics level is skipped)
     }
 
-    public struct Spot { public float x, y, z, high; }
+    // late: how many times as far off as it is the plant counts itself, for its changes of level (Late)
+    public struct Spot { public float x, y, z, high, late; }
+
+    // The same sums as in TvAtlasLit (_TvLodEach)
+    internal static float Late(float x, float z)
+    {
+        float f = x * 3.17f + z * 5.23f;
+        return 1f + TvWorldBuilder.TuftEach * Mathf.Abs((f - Mathf.Floor(f)) * 2f - 1f);
+    }
 
     // The plants from first up to end, and the box they stand in (high: the biggest one's scale)
     public struct Cell { public int first, end; public float x0, x1, y0, y1, z0, z1, high; }
@@ -62,21 +72,24 @@ public class RunTufts
         shapeCount = cards.Length;
         fullPlain = TvWorldBuilder.TuftFull[q];
         lightPlain = TvWorldBuilder.TuftLight[q];
+        leastPlain = TvWorldBuilder.TuftLeast[q];
+        tall = new bool[shapeCount];
+        for (int s = 0; s < shapeCount; s++) tall[s] = TvWorldBuilder.TuftIsTall(quality, cards[s]);
         var made = new Dictionary<TvShape, Mesh>();
         for (int level = 0; level < Levels; level++)
         {
             meshes[level] = new Mesh[shapeCount];
             lists[level] = new List<Matrix4x4>[shapeCount];
             if (level == 0 && full <= 0f) continue;
-            TvShape[] shapes = level == 2 ? cards : TvWorldBuilder.TuftClose(quality, level == 0);
+            TvShape[] shapes = level == Levels - 1 ? cards : TvWorldBuilder.TuftClose(quality, level);
             for (int s = 0; s < shapeCount; s++)
             {
                 lists[level][s] = new List<Matrix4x4>();
                 if (made.TryGetValue(shapes[s], out meshes[level][s])) continue;
                 var m = new TvMesh { name = "Plant " + s + "." + level, ranks = new List<float>() };
                 m.Add(shapes[s], 0f, 0f, 0f, 1f, 1f, 1f, 0f, 1f);
-                // -1: the shader works out each copy's own number; 0: a thicket's young tree, never thinned out
-                float rank = TvWorldBuilder.TuftStays(quality, cards[s]) ? 0f : -1f;
+                // -1: the shader works out each copy's own number (-0.75: and it is a tall one); 0: a thicket's young tree, never thinned out
+                float rank = TvWorldBuilder.TuftStays(quality, cards[s]) ? 0f : tall[s] ? -0.75f : -1f;
                 for (int i = 0; i < m.ranks.Count; i++) m.ranks[i] = rank;
                 Mesh mesh = TvWorldView.ToMesh(m);
                 mesh.name = m.name;
@@ -150,7 +163,7 @@ public class RunTufts
             m.m10 = s * (c * gx - sn * gz); m.m12 = s * (sn * gx + c * gz);
             m.m03 = offset.x + x; m.m13 = offset.y + y; m.m23 = offset.z + z;
             m.m33 = 1f;
-            var spot = new Spot { x = m.m03, y = m.m13, z = m.m23, high = high };
+            var spot = new Spot { x = m.m03, y = m.m13, z = m.m23, high = high, late = Late(m.m03, m.m23) };
             set.where[k] = m;
             set.shape[k] = (ushort)records[o];
             set.rank[k] = RunTrees.Rank(m.m03, m.m23);
@@ -193,10 +206,10 @@ public class RunTufts
         if (set == null || set.from != this) return;
         float reach2 = (reach + 1f) * (reach + 1f), all2 = thin.x * thin.x, perMetre = (1f - thin.z) / Mathf.Max(0.01f, thin.y - thin.x);
         // (half a metre past each end: the lists are kept until the camera has moved about that far)
-        const float Spare = 0.6f, Band = TvWorldBuilder.TuftBand;
-        float full2 = full > 0f ? (full + Spare) * (full + Spare) : -1f, light2 = (light + Spare) * (light + Spare);
-        float lightFrom = full - Band - Spare, cardsFrom = light - Band - Spare;
-        float lightFrom2 = full > 0f && lightFrom > 0f ? lightFrom * lightFrom : 0f, cardsFrom2 = cardsFrom > 0f ? cardsFrom * cardsFrom : 0f;
+        const float Spare = 0.8f;
+        float full2 = full > 0f ? (full + Spare) * (full + Spare) : -1f, light2 = (light + Spare) * (light + Spare), least2 = (least + Spare) * (least + Spare);
+        float lightFrom = full * (1f - TvWorldBuilder.FullBand) - Spare, leastFrom = light * (1f - TvWorldBuilder.LightBand) - Spare, cardsFrom = least * (1f - TvWorldBuilder.LeastBand) - Spare;
+        float lightFrom2 = full > 0f && lightFrom > 0f ? lightFrom * lightFrom : 0f, leastFrom2 = leastFrom > 0f ? leastFrom * leastFrom : 0f, cardsFrom2 = cardsFrom > 0f ? cardsFrom * cardsFrom : 0f;
         foreach (Cell cell in set.cells)
         {
             // The cell's nearest point to the runner: past the reach, or beside the picture, none of it is looked at
@@ -218,15 +231,19 @@ public class RunTufts
                 if (!view.Sees(at.x, at.y - 0.3f, at.y + 1.9f * at.high, at.z, 1.3f * Mathf.Max(at.high, 1f))) continue;
                 Matrix4x4 m = moved ? toWorld * set.where[t] : set.where[t];
                 int i = set.shape[t];
+                float late = moved ? Late(m.m03, m.m23) : at.late;
+                if (tall[i]) late *= TvWorldBuilder.TuftTall;
+                d2 *= late * late;
                 if (d2 < full2) lists[0][i].Add(m);
                 if (d2 < light2 && d2 >= lightFrom2) lists[1][i].Add(m);
-                if (d2 >= cardsFrom2) lists[2][i].Add(m);
+                if (d2 < least2 && d2 >= leastFrom2) lists[2][i].Add(m);
+                if (d2 >= cardsFrom2) lists[3][i].Add(m);
             }
         }
     }
 
     static readonly int TintId = Shader.PropertyToID("_TvTint"), WindId = Shader.PropertyToID("_Wind");
-    static readonly int LodId = Shader.PropertyToID("_TvLod");
+    static readonly int LodId = Shader.PropertyToID("_TvLod"), EachId = Shader.PropertyToID("_TvLodEach");
 
     // reach: where the undergrowth ends (it fades out over band metres before that)
     public void Draw(Bounds around, float reach, float band)
@@ -238,7 +255,10 @@ public class RunTufts
         drawn = 0;
         for (int level = 0; level < Levels; level++)
         {
-            float from = level == 0 ? 0f : level == 1 ? full : light, to = level == 0 ? full : level == 1 ? light : reach;
+            float from = level == 0 ? 0f : level == 1 ? full : level == 2 ? light : least, to = level == 0 ? full : level == 1 ? light : level == 2 ? least : reach;
+            float inOver = level == 1 ? full * TvWorldBuilder.FullBand : level == 2 ? light * TvWorldBuilder.LightBand : least * TvWorldBuilder.LeastBand;
+            float outOver = level == 0 ? full * TvWorldBuilder.FullBand : level == 1 ? light * TvWorldBuilder.LightBand : least * TvWorldBuilder.LeastBand;
+            bool cards = level == Levels - 1;
             if (to <= 0f) continue;
             Material material = materials[level];
             if (material == null) material = materials[level] = new Material(source) { name = "Undergrowth copies " + level };
@@ -246,9 +266,10 @@ public class RunTufts
             material.renderQueue = TvWorldView.NearPlants;
             material.enableInstancing = true;
             material.SetFloat(TintId, 1f);
-            if (level == 2) material.SetFloat(WindId, 0f);      // (a centimetre or two that far off is less than a dot)
-            // where this level comes in and over how many metres, where it ends and over how many
-            material.SetVector(LodId, new Vector4(from, from > 0f ? TvWorldBuilder.TuftBand : 1f, to, level == 2 ? band : TvWorldBuilder.TuftBand));
+            if (cards) material.SetFloat(WindId, 0f);      // (a centimetre or two that far off is less than a dot)
+            // where this level comes in and over how many metres, where it ends and over how many (under 0: nothing comes after it)
+            material.SetVector(LodId, new Vector4(from, from > 0f ? inOver : 1f, to, cards ? -band : outOver));
+            material.SetFloat(EachId, TvWorldBuilder.TuftEach);
             var rp = new RenderParams(material)
             {
                 worldBounds = around,
