@@ -12,7 +12,7 @@ using UnityEngine.UI;
 //   - The round ends when the time is up, or as soon as none of those who would go out can do anything about it.
 //   - Buy guesses (the host's choice): before a round, without seeing the place, guesses can be bought for a part of one's own time in it.
 //   - Bluff (the host's choice): once in the game a player can hide the distance from the others for the rest of a round.
-//   - Those who are out see everybody's pins and the start, and tip who goes out next. They can also leave, and are paid as they go.
+//   - Those who are out see everybody's pins and the start, and tip before every round who goes out in it. They can also leave, and are paid as they go.
 // The rounds themselves are the same as in the other games (RunSessionGuess): here is what is different.
 public partial class RunSession
 {
@@ -20,7 +20,6 @@ public partial class RunSession
     int myShots;                            // guesses left
     int myBought;                           // of them bought for this round
     float knockRest;                        // what is left of the round's time (guessLeft: of one's own, less when guesses were bought)
-    float knockTime;                        // how long the round has gone on
     float knockSettledFor;                  // the host: so long none of those who go out could change it
     bool knockFinal;                        // this round is the final
     bool knockWatching;                     // the page for those who are out is up
@@ -42,7 +41,7 @@ public partial class RunSession
     bool GuessGoesOut => guessLives || guessKnock;
     bool KnockBuys => guessKnock && guessSetup.buy;
     float KnockLimit => GuessPlaceGame.Setup.Seconds[guessSetup.time];
-    // The time between two rounds when guesses are bought
+    // The time between two rounds when guesses are bought, and those who are out tip who goes next
     bool KnockBuying => guessKnock && lead.Stage == GuessPlaceGame.Stage.None && lead.Round > 1;
 
     // How a player stands in the round right now
@@ -119,9 +118,10 @@ public partial class RunSession
         myShots += myBought;
         knockTries.Clear();
         knockBest = null;
-        knockSettledFor = knockTime = 0f;
+        knockSettledFor = 0f;
         knockDanger = 0;
-        knockTip = 0;
+        // (a tip was made before the round)
+        if (knockTipFor != round) knockTip = 0;
         knockWatching = false;
         // (for the loading page; the host says it as the round begins)
         knockFinal = GuessPlaceGame.Knock.Final(guessRounds.Count > 0 ? KnockLeft(guessRounds[guessRounds.Count - 1]) : Players().Count, round);
@@ -185,7 +185,6 @@ public partial class RunSession
     // What a player's own frame has besides the usual: the round's clock, how one stands, the page for those who are out
     void KnockTick(float dt)
     {
-        knockTime += dt;
         knockRest = Mathf.Max(0f, knockRest - dt);
         if (Time.unscaledTime < knockLookAt) return;
         knockLookAt = Time.unscaledTime + 0.25f;
@@ -324,7 +323,7 @@ public partial class RunSession
         return by != 0 ? by : a.pin && b.pin && a.metres != b.metres ? a.metres.CompareTo(b.metres) : a.id.CompareTo(b.id);
     }
 
-    // ---- Buying guesses ----
+    // ---- Before a round: buying guesses, and tips from those who are out ----
 
     GameObject knockShop;
     float knockShopSince;
@@ -339,16 +338,27 @@ public partial class RunSession
             knockShopFor = lead.Round;
             knockShopSince = Time.unscaledTime;
             knockWants = 0;
-            knockShopDone = !GuessIn;
+            knockShopDone = !GuessIn || !KnockBuys;
+            knockTipsShut = false;
+            if (knockTipFor != lead.Round) knockTip = 0;
+            knockTipWins = GuessPlaceGame.Knock.Final(KnockNext().Count, lead.Round);
             CloseGuessPages();
             BuildKnockShop();
         }
-        float left = GuessPlaceGame.Knock.BuySeconds - (Time.unscaledTime - knockShopSince);
+        float left = (KnockBuys && !KnockTipping ? GuessPlaceGame.Knock.BuySeconds : GuessPlaceGame.Knock.TipSeconds) - (Time.unscaledTime - knockShopSince);
+        if (KnockTipping && !knockTipsShut && left <= 0f)
+        {
+            // Not in time: that is fine, there is a new one before the next round
+            knockTipsShut = true;
+            KnockTipTold();
+            BuildKnockShop();
+        }
         if (!knockShopDone && left <= 0f) KnockBuy();
         if (knockShopClock != null)
         {
             CountBuyers(out int done, out int all);
-            string text = !knockShopDone ? Mathf.Max(0, Mathf.CeilToInt(left)) + " s left" : "Waiting for the others (" + done + " of " + all + " have decided)";
+            bool open = KnockTipping ? !knockTipsShut : !knockShopDone || !KnockBuys;
+            string text = open ? Mathf.Max(0, Mathf.CeilToInt(left)) + " s left" : done < all ? "Waiting for the others (" + done + " of " + all + " have decided)" : "The round is about to begin";
             if (knockShopClock.text != text) knockShopClock.text = text;
         }
     }
@@ -356,6 +366,7 @@ public partial class RunSession
     void CountBuyers(out int done, out int all)
     {
         done = all = 0;
+        if (!KnockBuys) return;
         foreach (NetworkPlayer p in Players())
         {
             if (!KnockIn(p) || LinkWatch.Lost(p)) continue;
@@ -364,11 +375,17 @@ public partial class RunSession
         }
     }
 
+    // Somebody who is out is still here. waiting: and has not tipped before this round
+    bool KnockTippers(bool waiting = false) => Players().Exists(p => !KnockIn(p) && !LinkWatch.Lost(p) && (!waiting || p.guessBuy >> 4 != lead.Round));
+
     // The host: everyone has decided, or the time to do it is up
     bool KnockBought()
     {
+        if (knockShopFor != lead.Round) return false;
         CountBuyers(out int done, out int all);
-        return knockShopFor == lead.Round && (done >= all && Time.unscaledTime - knockShopSince > 0.5f || Time.unscaledTime - knockShopSince > GuessPlaceGame.Knock.BuySeconds + 2f);
+        float since = Time.unscaledTime - knockShopSince;
+        bool bought = done >= all || since > GuessPlaceGame.Knock.BuySeconds + 2f, tipped = !KnockTippers(true) || since > GuessPlaceGame.Knock.TipSeconds + 1f;
+        return since > 0.5f && bought && tipped;
     }
 
     void KnockBuy()
@@ -386,12 +403,12 @@ public partial class RunSession
     {
         if (knockShop != null) Destroy(knockShop);
         guessPlayPage.SetActive(false);
-        knockShop = Page("Buy guesses");
+        knockShop = Page("Before the round");
         Image back = knockShop.AddComponent<Image>();
         back.color = new Color(0.11f, 0.16f, 0.13f);
         ResultsPage.Backdrop(knockShop.transform, "Round " + lead.Round + " is next", "You see neither the map nor the place until everybody has decided", out _, out _);
         Image card = CourseUI.CardPanel("Card", knockShop.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -20f), new Vector2(860f, 560f));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, KnockTipping ? -45f : -20f), new Vector2(860f, KnockTipping ? 760f : 560f));
         TextMeshProUGUI Line(string text, float size, Color color, float down, float height, FontStyles style = FontStyles.Bold)
         {
             TextMeshProUGUI t = CourseUI.Text("Text", card.transform, text, size, color, style, TextAlignmentOptions.Center);
@@ -399,7 +416,24 @@ public partial class RunSession
             return t;
         }
         int has = myShots + GuessPlaceGame.Knock.GuessesEachRound;
-        if (!GuessIn) Line("The others are buying guesses", 40, CourseUI.Ink, 200f, 56f);
+        if (KnockTipping)
+        {
+            List<GuessRow> next = KnockNext();
+            int outs = next.Count - GuessPlaceGame.Knock.Keep(Mathf.Max(lead.started, next.Count), next.Count, lead.Round);
+            string right = MoneyLabel.Format(GuessPlaceGame.Knock.TipMoney);
+            Line(knockTipWins ? "Who wins the final?" : "Who goes out in round " + lead.Round + "?", 44, CourseUI.Ink, 34f, 60f);
+            Line((knockTipWins ? "" : outs == 1 ? "1 goes out. " : outs + " go out. ") + "A right tip gives " + right + (knockRight > 0 ? ". Right so far: " + knockRight : ""), 25, CourseUI.InkMuted, 98f, 36f, FontStyles.Normal);
+            RectTransform rows = CourseUI.ScrollList("Rows", card.transform, out ScrollRect scroll);
+            CourseUI.Stretch((RectTransform)scroll.transform, 34, 26, 150, 84);
+            CourseUI.Column(rows.gameObject, 10, new RectOffset(0, 8, 0, 4));
+            FastScroll.Add(scroll)?.OnLightCard();
+            FillKnockTips(rows, next);
+        }
+        else if (!GuessIn || !KnockBuys)
+        {
+            Line(KnockBuys ? "The others are buying guesses" : "The tips are coming in", 40, CourseUI.Ink, 190f, 56f);
+            if (!KnockBuys) Line("Those who are out tip who " + (knockTipWins ? "wins the final" : "goes out in round " + lead.Round), 25, CourseUI.InkMuted, 254f, 36f, FontStyles.Normal);
+        }
         else
         {
             float cost = GuessPlaceGame.Knock.CostSeconds(KnockLimit);
@@ -435,6 +469,52 @@ public partial class RunSession
         }
         knockShopClock = CourseUI.Text("Clock", card.transform, "", 24, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Place(knockShopClock.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(800f, 36f));
+    }
+
+    // ---- The tips ----
+
+    int knockTip, knockTipFor;              // the player they think goes out, and in which round
+    bool knockTipWins;                      // the final: they tip the winner instead (all but one go out)
+    bool knockTipsShut;                     // the time to tip is up
+    int knockRight;                         // so many times right
+    bool knockTipHit;
+
+    bool KnockTipping => !watchOnly && myOut > 0;
+
+    // Those who play the coming round, as they stood after the last one
+    List<GuessRow> KnockNext() => guessRounds.Count == 0 ? new List<GuessRow>() : guessRounds[guessRounds.Count - 1].sides.FindAll(r => r.life > 0 && !Gone(r));
+
+    void FillKnockTips(RectTransform list, List<GuessRow> next)
+    {
+        foreach (Transform child in list) Destroy(child.gameObject);
+        foreach (GuessRow r in next)
+        {
+            int id = r.id;
+            Image row = ResultRow(list, 78f, id == knockTip);
+            Dot(row, r.color, 22f, 30f);
+            Put(row, r.name, 27, CourseUI.Ink, 56f, 9f, 480f, 36f, TextAlignmentOptions.MidlineLeft).overflowMode = TextOverflowModes.Ellipsis;
+            Put(row, "Last round: " + (r.pin ? Metres(r.metres) : "no guess"), 20, CourseUI.InkMuted, 56f, 43f, 480f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            if (id == knockTip) Put(row, "Your tip", 25, CourseUI.Accent, -22f, 20f, 200f, 38f, TextAlignmentOptions.MidlineRight);
+            else if (!knockTipsShut)
+            {
+                Button b = CourseUI.Button("Tip", row.transform, knockTipWins ? "Wins" : "Goes out", CourseUI.ButtonKind.Light, () =>
+                {
+                    if (knockTipsShut || !KnockTipping || !KnockBuying) return;
+                    knockTip = id;
+                    knockTipFor = lead.Round;
+                    KnockTipTold();
+                    FillKnockTips(list, next);
+                }, 22);
+                CourseUI.Place((RectTransform)b.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-14f, 0f), new Vector2(170f, 52f));
+            }
+        }
+    }
+
+    // The host need not wait for this one any more. (What is bought is told in the same place; one who is out buys nothing)
+    void KnockTipTold()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        if (Told(local) && local.Object.HasStateAuthority) local.guessBuy = lead.Round * 16;
     }
 
     void CloseKnockShop()
@@ -587,19 +667,13 @@ public partial class RunSession
 
     // ---- What those who are out see ----
 
-    int knockTip;                           // the player they think goes out this round
-    int knockRight;                         // so many times right
-    bool knockTipHit;
     RectTransform knockWatchList;
     TextMeshProUGUI knockTipSays;
     string knockWatchShown;
     Vector3 knockWatchView;
     readonly Dictionary<int, GuessMapView.Mark> knockPins = new Dictionary<int, GuessMapView.Mark>();
 
-    float KnockTipSeconds => KnockLimit * GuessPlaceGame.Knock.TipShare;
-    bool KnockTipsOpen => !watchOnly && myOut > 0 && knockTime < KnockTipSeconds;
-
-    // The start and everybody's best guess on the map, as they come, and the list to tip from
+    // The start and everybody's best guess on the map, as they come, and the list with the red line
     void ShowKnockWatch()
     {
         GuessResultPage(RoundName, "");
@@ -624,7 +698,6 @@ public partial class RunSession
     void FillKnockWatch(List<KnockSeat> seats)
     {
         int outs = KnockOuts(seats.Count), keep = seats.Count - outs;
-        bool open = KnockTipsOpen;
         string rest = (watchOnly ? "You are watching" : "You are out") + "  ·  " + Clock(knockRest) + " left" + "  ·  " + (knockFinal ? "1 wins" : outs == 1 ? "1 goes out" : outs + " go out");
         if (guessUnder.text != rest) guessUnder.text = rest;
 
@@ -653,7 +726,7 @@ public partial class RunSession
             knockWatchView = guessResultMap.View;
         }
 
-        var sign = new System.Text.StringBuilder(open + "|" + knockTip + "|");
+        var sign = new System.Text.StringBuilder(knockTip + "|");
         foreach (KnockSeat s in seats) sign.Append(s.id).Append(s.has ? Metres(s.metres) : "-").Append(s.shots).Append(s.done).Append(s.p.guessBluff == guessRound).Append(',');
         if (sign.ToString() == knockWatchShown) return;
         knockWatchShown = sign.ToString();
@@ -666,30 +739,16 @@ public partial class RunSession
             Image row = ResultRow(knockWatchList, 78f, s.id == knockTip);
             Put(row, (i + 1).ToString(), 26, CourseUI.Ink, 18f, 10f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
             Dot(row, ColourOf(s.p, s.index), 60f, 18f);
-            Put(row, BearMode.Name(s.p), 26, CourseUI.Ink, 90f, 10f, 170f, 34f, TextAlignmentOptions.MidlineLeft).overflowMode = TextOverflowModes.Ellipsis;
-            Put(row, (s.done ? "Time up, " : "") + Guesses(s.shots) + " left" + (s.p.guessBluff == guessRound ? "  ·  <color=#C48A00>bluffs</color>" : ""), 20, CourseUI.InkMuted, 60f, 42f, 270f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
-            bool side = open || s.id == knockTip;
-            Put(row, s.has ? Metres(s.metres) : "No guess", 25, below ? CourseUI.Danger : CourseUI.Ink, side ? -166f : -18f, 10f, 120f, 34f, TextAlignmentOptions.MidlineRight);
-            if (open && s.id != knockTip)
-            {
-                int id = s.id;
-                Button b = CourseUI.Button("Tip", row.transform, "Goes out", CourseUI.ButtonKind.Light, () =>
-                {
-                    if (!KnockTipsOpen) return;
-                    knockTip = id;
-                    knockLookAt = 0f;
-                }, 20);
-                CourseUI.Place((RectTransform)b.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-14f, 0f), new Vector2(138f, 50f));
-            }
-            else if (s.id == knockTip) Put(row, "Your tip", 22, CourseUI.Accent, -18f, 22f, 136f, 34f, TextAlignmentOptions.MidlineRight);
+            Put(row, BearMode.Name(s.p), 26, CourseUI.Ink, 90f, 10f, 290f, 34f, TextAlignmentOptions.MidlineLeft).overflowMode = TextOverflowModes.Ellipsis;
+            Put(row, (s.done ? "Time up, " : "") + Guesses(s.shots) + " left" + (s.p.guessBluff == guessRound ? "  ·  <color=#C48A00>bluffs</color>" : "") + (s.id == knockTip ? "  ·  <color=#" + ColorUtility.ToHtmlStringRGB(CourseUI.Accent) + "><b>" + (knockTipWins ? "Your tip: wins" : "Your tip: goes out") + "</b></color>" : ""), 20, CourseUI.InkMuted, 60f, 42f, 460f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            Put(row, s.has ? Metres(s.metres) : "No guess", 25, below ? CourseUI.Danger : CourseUI.Ink, -18f, 10f, 120f, 34f, TextAlignmentOptions.MidlineRight);
         }
         if (watchOnly) knockTipSays.text = "You play from the next game";
         else
         {
             GuessRow tipped = guessRounds.Count > 0 ? guessRounds[guessRounds.Count - 1].rows.Find(r => r.id == knockTip) : null;
             string right = "\n<size=88%><color=#5B7563>" + (knockRight == 0 ? "A right tip gives " : "Right so far: " + knockRight + ". Each gives ") + MoneyLabel.Format(GuessPlaceGame.Knock.TipMoney) + "</color></size>";
-            knockTipSays.text = (open ? tipped != null ? "Your tip: " + tipped.name + ". You can change it for a while" : "Who goes out this round?"
-                : tipped != null ? "Your tip: " + tipped.name : "Too late to tip this round") + right;
+            knockTipSays.text = (tipped != null ? "Your tip: " + tipped.name + (knockTipWins ? " wins" : " goes out") : "No tip from you this round") + right;
         }
     }
 
@@ -728,7 +787,7 @@ public partial class RunSession
         knockTipHit = false;
         if (knockTip == 0 || watchOnly) return;
         GuessRow tipped = rows.Find(r => r.id == knockTip);
-        knockTipHit = tipped != null && !tipped.wasOut && tipped.life <= 0;
+        knockTipHit = tipped != null && !tipped.wasOut && (knockTipWins ? tipped.life > 0 && rows.FindAll(r => r.life > 0).Count == 1 : tipped.life <= 0);
         if (!knockTipHit) return;
         knockRight++;
         NetworkPlayer local = NetworkPlayer.Local;

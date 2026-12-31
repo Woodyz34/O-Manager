@@ -10,9 +10,10 @@ public class TextEdge : MonoBehaviour
     const int Copies = 8;
 
     TextMeshProUGUI front;
+    float width;
     readonly TextMeshProUGUI[] back = new TextMeshProUGUI[Copies];
 
-    // Call once the text has its place and size; width in the canvas' own pixels
+    // width in the canvas' own pixels
     public static void Add(TextMeshProUGUI text, float width)
     {
         TextEdge edge = text.gameObject.AddComponent<TextEdge>();
@@ -21,22 +22,37 @@ public class TextEdge : MonoBehaviour
         {
             TextMeshProUGUI copy = CourseUI.Text(text.name + " edge", text.transform.parent, "", text.fontSize, Color.black, text.fontStyle, text.alignment);
             copy.richText = text.richText;
-            RectTransform from = text.rectTransform, to = copy.rectTransform;
-            to.anchorMin = from.anchorMin;
-            to.anchorMax = from.anchorMax;
-            to.pivot = from.pivot;
-            to.sizeDelta = from.sizeDelta;
-            float angle = i * Mathf.PI * 2f / Copies;
-            to.anchoredPosition = from.anchoredPosition + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * width;
             // Behind the white text
-            to.SetSiblingIndex(from.GetSiblingIndex());
+            copy.rectTransform.SetSiblingIndex(text.rectTransform.GetSiblingIndex());
             edge.back[i] = copy;
+        }
+        edge.width = width;
+        edge.Follow();
+    }
+
+    // The black lies where the white is, also when that is moved afterwards (2026-12-31, Anders' picture: they came apart as the map
+    // was opened)
+    void Follow()
+    {
+        RectTransform from = front.rectTransform;
+        for (int i = 0; i < Copies; i++)
+        {
+            if (back[i] == null) continue;
+            RectTransform to = back[i].rectTransform;
+            float angle = i * Mathf.PI * 2f / Copies;
+            Vector2 at = from.anchoredPosition + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * width;
+            if (to.anchorMin != from.anchorMin) to.anchorMin = from.anchorMin;
+            if (to.anchorMax != from.anchorMax) to.anchorMax = from.anchorMax;
+            if (to.pivot != from.pivot) to.pivot = from.pivot;
+            if (to.sizeDelta != from.sizeDelta) to.sizeDelta = from.sizeDelta;
+            if (to.anchoredPosition != at) to.anchoredPosition = at;
         }
     }
 
     void LateUpdate()
     {
         if (front == null) return;
+        Follow();
         foreach (TextMeshProUGUI copy in back)
             if (copy != null && copy.text != front.text) copy.text = front.text;
     }
