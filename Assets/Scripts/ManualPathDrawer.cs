@@ -565,6 +565,7 @@ public class ManualPathDrawer : MonoBehaviour
                     bool direct = exact == from || (NodeOpen(exact, steps) && NodeStep(from, exact, steps));
                     if (direct) nodeId = exact;
                     else if (NearNode(from, g, exact, drawnAt, steps, out int near, out way)) nodeId = near;
+                    else if (OtherSpots(index, g, exact, drawnAt, steps, out near, out way)) nodeId = near;
                     else if (Passable(g) || steps.Blocked(gridPath[index - 1], g)) side = 1;
                 }
             }
@@ -620,17 +621,56 @@ public class ManualPathDrawer : MonoBehaviour
         return steps.Linked(a, b);
     }
 
+    // The spots of the last cells may have been picked on the wrong side of a wall, where two walls run close together and
+    // the line goes aslant between them: each cell got the nearest spot, and a few cells on that side was a dead end. The
+    // line was stopped there, even along the runner's own best way (2026-12-31, test races on Bergen). So, before the line
+    // counts as over the wall, the way is looked for again from the spot two to eight cells back, through the drawn cells
+    // and those beside them.
+    const int SpotsBack = 8;
+    bool OtherSpots(int index, Vector2Int g, int exact, Vector3 drawnAt, GridSteps steps, out int near, out List<Vector2Int> way)
+    {
+        near = exact;
+        way = null;
+        if (blockedFrom >= 0) return false;
+        for (int back = 2; back <= SpotsBack && index - back >= Mathf.Max(0, firstOpen); back++)
+        {
+            int at = index - back;
+            for (int d = 0; d < detours.Count; d++) if (detourFrom[d] >= at || DetourEnds(d) > at) return false;
+            if (cellSide[at] != 0) return false;
+            if (!NearNode(cellNodeId[at], g, exact, drawnAt, steps, out near, out way, NodeSteps + back, at)) continue;
+            for (int i = at + 1; i < index; i++)
+            {
+                cellNodeId[i] = cellNodeId[at];
+                cellNode[i] = cellNode[at];
+                cellWay[i] = null;
+            }
+            return true;
+        }
+        near = exact;
+        way = null;
+        return false;
+    }
+
+    // Is a cell one of the drawn ones from a few before index from on, or beside one?
+    bool BesideDrawn(Vector2Int c, int from)
+    {
+        for (int i = Mathf.Max(0, from - NodeSteps); i < gridPath.Count; i++)
+            if (Mathf.Abs(gridPath[i].x - c.x) <= 1 && Mathf.Abs(gridPath[i].y - c.y) <= 1) return true;
+        return false;
+    }
+
     // The node for g: the drawn point's own (exact) when a few steps from 'from' reach it without crossing a wall,
     // else the spot nearest drawnAt, in g or a cell beside it, within NodeReach of the drawn line and a few steps from
     // 'from' (a small search over the nodes that crosses no wall). way: the cells of those steps.
-    bool NearNode(int from, Vector2Int g, int exact, Vector3 drawnAt, GridSteps steps, out int best, out List<Vector2Int> way)
+    bool NearNode(int from, Vector2Int g, int exact, Vector3 drawnAt, GridSteps steps, out int best, out List<Vector2Int> way,
+                  int most = NodeSteps, int along = -1)
     {
         best = exact;
         way = null;
         TwoLevels levels = Levels;
         Vector2Int fromCell = steps.CellPos(from);
         if (levels != null && (levels.IsWay(fromCell.x, fromCell.y) || levels.IsWay(g.x, g.y))) return false;
-        if (Mathf.Abs(fromCell.x - g.x) > NodeSteps + 1 || Mathf.Abs(fromCell.y - g.y) > NodeSteps + 1) return false;
+        if (Mathf.Abs(fromCell.x - g.x) > most + 1 || Mathf.Abs(fromCell.y - g.y) > most + 1) return false;
         int rows = manager.speedGrid2D.GetLength(0), cols = manager.speedGrid2D.GetLength(1);
         var parent = new Dictionary<int, int>();
         var depth = new Dictionary<int, int>();
@@ -651,7 +691,7 @@ public class ManualPathDrawer : MonoBehaviour
                 float d = Vector2.Distance(manager.NodeToWorldPosition(steps, c), drawnAt);
                 if (d < bestD || (found && cc == g && d <= bestD + 1e-5f)) { bestD = d; best = c; found = true; }
             }
-            if (depth[c] >= NodeSteps) continue;
+            if (depth[c] >= most) continue;
             next.Clear();
             if (steps.IsExtra(c))
             {
@@ -675,6 +715,7 @@ public class ManualPathDrawer : MonoBehaviour
                 if (parent.ContainsKey(n) || !NodeOpen(n, steps)) continue;
                 Vector2Int nc = steps.CellPos(n);
                 if (levels != null && levels.IsWay(nc.x, nc.y)) continue;
+                if (along >= 0 && !BesideDrawn(nc, along)) continue;
                 parent[n] = c;
                 depth[n] = depth[c] + 1;
                 queue.Enqueue(n);
@@ -1191,8 +1232,8 @@ public class ManualPathDrawer : MonoBehaviour
     // but one or two cells beside it the runner can get there on the levels as they are. Then the line goes that way.
     // Before, it was stopped there however carefully it was drawn, even along the runner's own fastest way (2026-12-30,
     // test races on Bergen, ML test and Stavanger).
-    const int CornerSteps = 4;       // cells round at most
-    const int CornerBack = 3;        // from this many drawn cells back
+    const int CornerSteps = 6;       // cells round at most
+    const int CornerBack = 6;        // from this many drawn cells back
     bool roundingCorner;
     static readonly Vector2Int[] cornerDirs =
     {

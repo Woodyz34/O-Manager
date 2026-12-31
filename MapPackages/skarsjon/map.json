@@ -19,7 +19,7 @@
   "pivotY": 1064,
   "ownPicture": false,
   "hasHeights": true,
-  "contourInterval": 50,
+  "contourInterval": 5,
   "georeferenced": true,
   "refEast": 501600,
   "refNorth": 6415605,
