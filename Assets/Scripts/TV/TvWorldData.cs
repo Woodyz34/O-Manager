@@ -23,6 +23,20 @@ public static class TvWorldData
 
     static Data cached;
 
+    // The map's drawn edge (map.json "boundary", paper mm) in the game's map metres, as the import placed the paper
+    static float[] EdgeOf(MapPackageInfo info)
+    {
+        if (info == null || info.boundary == null || info.boundary.Length < 6 || info.scale <= 0f) return null;
+        double mpm = info.scale / 1000.0;
+        var xy = new float[info.boundary.Length / 2 * 2];
+        for (int i = 0; i + 1 < info.boundary.Length; i += 2)
+        {
+            xy[i] = (float)(info.boundary[i] * mpm + info.offsetEast);
+            xy[i + 1] = (float)(info.boundary[i + 1] * mpm + info.offsetNorth);
+        }
+        return xy;
+    }
+
     // After a map was built again (Edit map)
     public static void Forget()
     {
@@ -180,6 +194,7 @@ public static class TvWorldData
                 try { File.WriteAllBytes(Path.Combine(folder, "world.bytes"), layer.ToBytes()); }
                 catch (Exception) { }
             }
+            layer.edge = EdgeOf(info);
             if (!sprint) layer.JoinStreams();
             layer.tunnelPoints = TvUnderpasses.ReadPoints(pointsJson);
             TerrainLook safe = (look ?? new TerrainLook()).Safe();
