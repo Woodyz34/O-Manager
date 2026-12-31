@@ -27,6 +27,8 @@ Shader "O-Manager/TvVertexLit"
         _Lawn ("Green ground is mown lawn (towns)", Range(0,1)) = 0
         _PaveTex ("Town atlas (slabs, setts)", 2D) = "white" {}
         _Snow ("Snow cover (run-yourself Snow)", Range(0,1)) = 0
+        _HazeFoot ("Haze up to a height: from y, over so many metres (a mast beyond the drawn world)", Vector) = (-1000000,1,0,0)
+        _LampTint ("Colour of a glowing lamp (the masts' are red)", Color) = (1,1,1,1)
     }
     SubShader
     {
@@ -60,6 +62,8 @@ Shader "O-Manager/TvVertexLit"
         float _FogEnd;
         float _Fade;
         half _DayAlways;
+        half4 _LampTint;
+        float4 _HazeFoot;
         half _Snow;
         half _Lawn;
         half _Paving;
@@ -532,7 +536,7 @@ Shader "O-Manager/TvVertexLit"
                 o.Emission = TvHaze(night, reflect(IN.worldPos - _WorldSpaceCameraPos, wn)) * (wet * (0.03 + 0.42 * f * f * f * f));
             }
             else o.Emission = half3(0.0, 0.0, 0.0);
-            o.Emission += c * (TvAmbientNow(up, night) * (0.4 + 0.6 * open) + lamps) + TV_GLOW_LAMP * glow + TV_GLOW_WINDOW * window;
+            o.Emission += c * (TvAmbientNow(up, night) * (0.4 + 0.6 * open) + lamps) + TV_GLOW_LAMP * _LampTint.rgb * glow + TV_GLOW_WINDOW * window;
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }
@@ -570,6 +574,7 @@ Shader "O-Manager/TvVertexLit"
             float3 c = TvTone(max(color.rgb, 0.0));
             // A glowing lamp is seen far through the night (Night-O)
             float fog = TvFogOver(_FogStart, _FogEnd, IN.tvDepth, IN.worldPos - _WorldSpaceCameraPos, TvNightNow(_DayAlways)) * (1.0 - 0.75 * saturate(o.Specular));
+            fog = max(fog, 1.0 - smoothstep(_HazeFoot.x, _HazeFoot.x + _HazeFoot.y, IN.worldPos.y));
             color.rgb = lerp(c, TvHaze(TvNightNow(_DayAlways), IN.worldPos - _WorldSpaceCameraPos), fog);
             color.a = TvAlphaOut(IN.tvDepth);
             #endif

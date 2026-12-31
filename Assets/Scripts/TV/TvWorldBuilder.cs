@@ -3518,12 +3518,24 @@ public partial class TvWorldBuilder
             switch (p.kind)
             {
                 case WorldPointKind.Tower:
+                {
+                    // A radio mast, or one of the lights round a sports ground (TvMast). It was a hunting tower of 5 m until 2026-12-31
+                    if (TvMast.Floodlight(layer, input.centerE + x, input.centerN + z, out float me, out float mn))
+                    {
+                        float dx = (float)(me - input.centerE) - x, dz = (float)(mn - input.centerN) - z;
+                        thingMesh.Add(TvMast.LightShape(), x, y, z, 1f, 1f, 1f, (float)Math.Atan2(dx, dz));
+                        world.solids.Add(new TvSolid { x = x, z = z, r = 0.45f });
+                        break;
+                    }
+                    // (the run-yourself world draws its masts itself, as they are seen from far beyond the pieces: RunWorldMasts)
+                    if (!chunk) thingMesh.Add(TvMast.Shape(0), x, y, z, 1f, 1f, 1f, TvMast.Yaw(input.centerE + x, input.centerN + z));
+                    world.solids.Add(new TvSolid { x = x, z = z, r = TvMast.Solid });
+                    break;
+                }
                 case WorldPointKind.SmallTower:
                 {
-                    // A hunting tower: four slanting legs, a ladder, and a plank cabin with a window band and a roof.
-                    // The small one is an open stand with a rail round the seat.
-                    bool tall = p.kind == WorldPointKind.Tower;
-                    float top = tall ? 4.6f : 2.4f, w = tall ? 0.8f : 0.6f, yaw = Rr(0f, 6.283f);
+                    // A hunting stand: four slanting legs, a ladder, and an open seat with a rail round it
+                    float top = 2.4f, w = 0.6f, yaw = Rr(0f, 6.283f);
                     float ca = (float)Math.Cos(yaw), sa = (float)Math.Sin(yaw);
                     (float, float) At(float lx, float lz) => (x + lx * ca + lz * sa, z - lx * sa + lz * ca);
                     foreach (float sx in new[] { -1f, 1f })
@@ -3555,28 +3567,13 @@ public partial class TvWorldBuilder
                         Bar(thingMesh, ax, y + r, az, bx, y + r, bz, 0.025f, 0.025f, 3, wood);
                     }
                     var t = new TvShapeBuilder(random);
-                    TvColor plank = wood.Shade(1.12f), dark = TvColor.Hex("#1f2326");
+                    TvColor plank = wood.Shade(1.12f);
                     t.Box(-w - 0.1f, -0.08f, -w - 0.1f, w + 0.1f, 0.04f, w + 0.1f, plank.Shade(0.85f));   // the floor
-                    if (tall)
-                    {
-                        t.Box(-w, 0f, -w, w, 0.85f, w, plank);
-                        t.Box(-w + 0.04f, 0.85f, -w + 0.04f, w - 0.04f, 1.35f, w - 0.04f, dark);   // the open window band
-                        foreach (float sx in new[] { -1f, 1f })
-                            foreach (float sz in new[] { -1f, 1f })
-                                t.Box(sx * w - 0.06f, 0.85f, sz * w - 0.06f, sx * w + 0.06f, 1.35f, sz * w + 0.06f, plank);
-                        t.Box(-w, 1.35f, -w, w, 1.6f, w, plank);
-                        t.Triangle(-w, 1.6f, -w, -w, 1.6f, w, -w, 2.1f, 0f, 0f, 1.6f, 0f, plank);
-                        t.Triangle(w, 1.6f, -w, w, 1.6f, w, w, 2.1f, 0f, 0f, 1.6f, 0f, plank);
-                        Roof(t, w, w, 1.6f, 2.1f, 0.25f, roof);
-                    }
-                    else
-                    {
-                        t.Box(-w, 0.5f, -w, w, 0.58f, w, plank);    // the seat rail
-                        t.Box(-0.35f, 0.35f, -w + 0.05f, 0.35f, 0.42f, -w + 0.4f, plank);   // the seat
-                        foreach (float sx in new[] { -1f, 1f })
-                            foreach (float sz in new[] { -1f, 1f })
-                                t.Box(sx * w - 0.04f, 0f, sz * w - 0.04f, sx * w + 0.04f, 0.58f, sz * w + 0.04f, plank);
-                    }
+                    t.Box(-w, 0.5f, -w, w, 0.58f, w, plank);    // the seat rail
+                    t.Box(-0.35f, 0.35f, -w + 0.05f, 0.35f, 0.42f, -w + 0.4f, plank);   // the seat
+                    foreach (float sx in new[] { -1f, 1f })
+                        foreach (float sz in new[] { -1f, 1f })
+                            t.Box(sx * w - 0.04f, 0f, sz * w - 0.04f, sx * w + 0.04f, 0.58f, sz * w + 0.04f, plank);
                     thingMesh.Add(t.Done(), x, y + top, z, 1f, 1f, 1f, yaw);
                     world.solids.Add(new TvSolid { x = x, z = z, r = 1.3f });
                     break;
