@@ -25,7 +25,7 @@ public class LeaderboardFrame : MonoBehaviour
 
     float full, least;      // the height with every row, and the shortest it can be dragged to
     float length;           // how long the player has dragged it, on the screen; 0: as far down as it goes by itself
-    float laidRoom = -1f, laidSplits;
+    float laidRoom = -1f, laidSplits, laidChat;
     GameObject grip;
 
     public static LeaderboardFrame Attach(RectTransform panel)
@@ -48,13 +48,18 @@ public class LeaderboardFrame : MonoBehaviour
     // From its upper edge down to the lower edge of the screen
     float Room => panel.parent is RectTransform page ? page.rect.height + panel.anchoredPosition.y : 1080f + panel.anchoredPosition.y;
 
+    // The chat open under it, or its button: the leaderboard stops above (2026-12-31, Anders)
+    float ChatTop => hidden || panel == null ? 0f : LobbyChat.TopLeftOf(width * scale);
+    float Lowest => Mathf.Max(LeastBelow, laidChat + 10f);
+
     void LayLength()
     {
         if (panel == null || full <= 0f) return;
         laidRoom = Room;
         laidSplits = TvViewer.SplitsTop;
+        laidChat = ChatTop;
         bool ending = endButton != null && endButton.gameObject.activeSelf;    // (it hangs under the card)
-        float most = length > 0f ? Mathf.Min(length, laidRoom - LeastBelow) : laidRoom - Mathf.Max(FreeBelow, laidSplits + 14f) - (ending ? 60f : 0f);
+        float most = length > 0f ? Mathf.Min(length, laidRoom - Lowest - (ending ? 60f : 0f)) : laidRoom - Mathf.Max(FreeBelow, laidSplits + 14f, laidChat + 14f) - (ending ? 60f : 0f);
         panel.sizeDelta = new Vector2(panel.sizeDelta.x, Mathf.Clamp(most / scale, least, full));
         if (grip != null) grip.SetActive(!hidden && full > least + 1f);
     }
@@ -62,9 +67,9 @@ public class LeaderboardFrame : MonoBehaviour
     // The lower edge dragged down (or up, below 0)
     void Drag(float down)
     {
-        float now = Mathf.Clamp(panel.sizeDelta.y * scale + down, least * scale, laidRoom - LeastBelow);
+        float now = Mathf.Clamp(panel.sizeDelta.y * scale + down, least * scale, Mathf.Max(least * scale, laidRoom - Lowest));
         // Every row is seen: as long as there is room for from now on too, when more players come
-        length = now >= full * scale - 1f ? laidRoom - LeastBelow : now;
+        length = now >= full * scale - 1f || now >= laidRoom - Lowest - 1f ? laidRoom - LeastBelow : now;
         LayLength();
     }
 
@@ -151,6 +156,7 @@ public class LeaderboardFrame : MonoBehaviour
         HoverTip.Add(endButton, "Ends the race for everyone and shows the results. Those still out get DNF and half the money for the time.");
         endButton.gameObject.SetActive(false);
         MakeGrip();
+        panel.gameObject.AddComponent<MakesRoomForChat>();
         Apply();
     }
 
@@ -160,6 +166,7 @@ public class LeaderboardFrame : MonoBehaviour
 
     void Update()
     {
+        if (Mathf.Abs(ChatTop - laidChat) > 0.5f) LayLength();
         if (endButton == null || Time.unscaledTime < nextEndCheck) return;
         nextEndCheck = Time.unscaledTime + 0.3f;
         bool show = ShowEnd();

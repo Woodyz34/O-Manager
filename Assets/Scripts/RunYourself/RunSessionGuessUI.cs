@@ -86,7 +86,7 @@ public partial class RunSession
         Button back = CourseUI.Button("Back to start", play, "Back to start  <color=#5B7563>" + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.GuessBack, 0)) + "</color>",
             CourseUI.ButtonKind.Light, GuessBack, 26);
         back.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.94f);
-        CourseUI.Place((RectTransform)back.transform, Vector2.zero, Vector2.zero, new Vector2(28f, 28f), new Vector2(300f, 64f));
+        CornerButton(back);
         guessBackButton = back.gameObject;
 
         guessMap = GuessMapView.Create(play);
@@ -138,6 +138,13 @@ public partial class RunSession
         RectTransform page = CourseUI.Rect(name, guessCanvas.transform);
         CourseUI.Stretch(page);
         return page.gameObject;
+    }
+
+    // The lowest button to the left: beside the chat's button online, and as far out as the list and the button above
+    static void CornerButton(Button b)
+    {
+        bool chat = LobbyChat.InCorner;
+        CourseUI.Place((RectTransform)b.transform, Vector2.zero, Vector2.zero, chat ? new Vector2(LobbyChat.CornerWidth, 20f) : new Vector2(28f, 28f), new Vector2(chat ? 468f - LobbyChat.CornerWidth : 300f, 64f));
     }
 
     static Image Chip(string name, Transform parent, Vector2 corner, Vector2 at, Vector2 size)

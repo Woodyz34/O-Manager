@@ -52,6 +52,7 @@ public partial class RunSession
         watchCard.sizeDelta = new Vector2(WatchWidths[watchWidthStep], -200f);
         watchCard.anchoredPosition = new Vector2(watchOpen ? 0f : -WatchWidths[watchWidthStep], 0f);
         watchSlide = watchOpen ? 1f : 0f;
+        card.gameObject.AddComponent<MakesRoomForChat>();
 
         watchTitle = CourseUI.Text("Title", card.transform, "Watch a runner", 28, CourseUI.Ink, FontStyles.Bold);
         RectTransform titleRect = watchTitle.rectTransform;
@@ -97,7 +98,10 @@ public partial class RunSession
         if (watchCard == null) return;
         watchSlide = Mathf.MoveTowards(watchSlide, watchOpen ? 1f : 0f, Time.unscaledDeltaTime * 5f);
         float eased = watchSlide * watchSlide * (3f - 2f * watchSlide);
-        watchCard.anchoredPosition = new Vector2(-WatchWidths[watchWidthStep] * (1f - eased), 0f);
+        // Shorter while the chat is open under it
+        float under = Mathf.Max(100f, watchOpen ? LobbyChat.TopLeftOf(WatchWidths[watchWidthStep]) + 14f : 0f);
+        watchCard.sizeDelta = new Vector2(watchCard.sizeDelta.x, -100f - under);
+        watchCard.anchoredPosition = new Vector2(-WatchWidths[watchWidthStep] * (1f - eased), (under - 100f) * 0.5f);
         CourseUI.PointIcon(watchTab, !watchOpen);
     }
 
