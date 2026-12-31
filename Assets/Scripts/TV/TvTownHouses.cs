@@ -360,6 +360,9 @@ public partial class TvWorldBuilder
                     case TvCityShapes.Kind.Villa: o.floors = 1 + (int)(h2 * 1.99f); break;
                     default: o.floors = Old ? 1 + (int)(h2 * (area > 110f ? 3.99f : 2.5f)) : 2 + (int)(h2 * 3f); break;
                 }
+                // A small house on its own is a shed, a kiosk or a hut, not a tower of four storeys (Öjersjö 1780,1915,
+                // 5 m square, 2026-12-31)
+                if (area < 90f && o.rings[0].TrueForAll(sg => sg.other == 0)) o.floors = Math.Min(o.floors, area < 45f ? 1 : 2);
             }
             // Neighbours never the same colour: step on until it differs from the houses already given one (the
             // wings of one house and the homes of one row keep theirs)
