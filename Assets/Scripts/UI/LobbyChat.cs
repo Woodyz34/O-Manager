@@ -18,7 +18,8 @@ using UnityEngine.UI;
 // 2026-12-27 (Anders: in 3D there is no mouse to close it with): a key (KeyBinds, T) opens and closes it, Escape while
 // writing closes it, and one opened with Enter closes again when the message is sent. While it is closed the newest
 // messages, who wrote and what, are shown beside it for a while, in 3D too.
-public class LobbyChat : MonoBehaviour
+// Where it stands, clear of every button on the page: LobbyChatPlace.cs.
+public partial class LobbyChat : MonoBehaviour
 {
     // A message is sent in parts of at most PartLength characters (one network message each), so a long one still fits
     public const int MaxLength = 600;
@@ -251,6 +252,7 @@ public class LobbyChat : MonoBehaviour
         // After the key: the tab and the window are never out together (2026-12-28: the tab lay on the text box)
         if (tab.activeSelf != (race && !window.activeSelf)) tab.SetActive(race && !window.activeSelf);
         UpdatePreview(race);
+        KeepClear(race);
 
         FitInput();
         if (window.activeSelf)
@@ -294,12 +296,9 @@ public class LobbyChat : MonoBehaviour
 
     void Place(bool race)
     {
-        RectTransform rt = window.GetComponent<RectTransform>();
-        if (race) CourseUI.Place(rt, Vector2.zero, Vector2.zero, new Vector2(0, 24), new Vector2(460, 340));
-        else CourseUI.Place(rt, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(480, 420));
+        window.GetComponent<RectTransform>().sizeDelta = race ? RaceSize : LobbySize;
         if (tuckButton != null) tuckButton.gameObject.SetActive(race);
-        // The newest messages right of the closed chat's tab, or in the lobby where the window opens
-        CourseUI.Place(previewRect, Vector2.zero, Vector2.zero, race ? new Vector2(160, 24) : new Vector2(484, 48), previewRect.sizeDelta);
+        placed = false;     // (KeepClear puts it in its place; the newest messages right of the closed chat's tab, or in the lobby where the window opens)
     }
 
     void Build()
@@ -322,7 +321,7 @@ public class LobbyChat : MonoBehaviour
         // in a race in the bottom left corner
         Image card = CourseUI.CardPanel("Chat window", root.transform);
         window = card.gameObject;
-        CourseUI.Place(card.rectTransform, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(480, 420));
+        CourseUI.Place(card.rectTransform, Vector2.zero, Vector2.zero, LobbyHome, LobbySize);
 
         TextMeshProUGUI heading = CourseUI.Text("Heading", card.transform, "Chat", 28, CourseUI.Ink, FontStyles.Bold);
         CourseUI.Place(heading.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(20, -12), new Vector2(240, 40));
@@ -379,7 +378,7 @@ public class LobbyChat : MonoBehaviour
         // The race's tab in the left edge, while tucked in: an arrow out, with the red dot for new messages
         Image tabCard = CourseUI.CardPanel("Chat tab", root.transform);
         tab = tabCard.gameObject;
-        CourseUI.Place(tabCard.rectTransform, Vector2.zero, Vector2.zero, new Vector2(0, 24), new Vector2(150, 56));
+        CourseUI.Place(tabCard.rectTransform, Vector2.zero, Vector2.zero, RaceHome, TabSize);
         tabLabel = CourseUI.Text("Label", tab.transform, "Chat", 22, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
         tabLabel.raycastTarget = false;
         tabLabel.richText = true;
@@ -401,7 +400,7 @@ public class LobbyChat : MonoBehaviour
         previewCard.raycastTarget = false;
         preview = previewCard.gameObject;
         previewRect = previewCard.rectTransform;
-        CourseUI.Place(previewRect, Vector2.zero, Vector2.zero, new Vector2(484, 48), new Vector2(PreviewWidth, 56));
+        CourseUI.Place(previewRect, Vector2.zero, Vector2.zero, LobbyHome, new Vector2(PreviewWidth, 56));
         previewText = CourseUI.Text("Text", preview.transform, "", 20, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
         previewText.richText = true;
         previewText.raycastTarget = false;
@@ -415,6 +414,7 @@ public class LobbyChat : MonoBehaviour
 
         window.SetActive(false);
         placedForRace = false;
+        placed = false;
         dirty = true;
     }
 
