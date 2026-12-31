@@ -55,15 +55,14 @@ namespace MapImport
         public const float NormalMarsh = 0.8f;
         public const float NormalOpen = 1.15f;
         public const float NormalRoughOpen = 0.8f;    // felled areas (hygge): branches and stumps
-        // Asphalt: never slower than a road (2026-12-28, Anders). It stayed at 1.5 when the roads and paths became 20 %
-        // quicker on 2026-12-20, below the gravel road's 1.68. Sprint maps: see SprintPaved
-        public const float NormalPaved = 1.5f * SymbolRules.WayBoost;
+        // Asphalt, the same on forest and sprint maps: 2:40 min/km for a runner with 100 (2026-12-31, Anders: 2:13 on forest
+        // maps was too fast). Never slower than a road (2026-12-28, Anders): SymbolRules.WaySpeed keeps the roads below it
+        public const float NormalPaved = 1.5f;
         // On sprint maps nearly everything run on is asphalt and the race's pace is set from it, so there it stays at
         // 1.5, and the paths that were drawn as lines are no quicker than it instead (SymbolRules.For)
         public const float SprintPaved = 1.5f;
-        public const float NormalRoad = 1.4f * SymbolRules.WayBoost;   // a road (gravel); wide roads 1.5, vehicle tracks 1.35, all x WayBoost (1.2) since 2026-12-20
         public const float NormalPath = 1.2f * SymbolRules.WayBoost;   // a small path; footpaths 1.25 (x WayBoost)
-        public const float NormalTrack = 1.35f * SymbolRules.WayBoost; // a vehicle track: the quick end of the small path slider
+        public const float NormalTrack = 1.47f;   // a vehicle track, WaySpeed(1.35): the quick end of the small path slider
         public const float NormalStony = 0.8f;     // stony ground: 20 % slower than the ground under it
 
         public static TerrainSpeeds Default => new TerrainSpeeds();
