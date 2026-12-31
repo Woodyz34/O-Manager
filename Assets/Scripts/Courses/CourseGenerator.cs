@@ -542,7 +542,8 @@ public static class CourseGenerator
         var count = new Dictionary<string, int>();
         foreach (CoursePoint p in course.controls)
         {
-            if (!objects.TryGet(map.ToCell(p), out MapObjects.Spot spot)) continue;
+            CoursePoint from = PunchSides.TryGet(course, p, out CoursePoint side) ? side : p;
+            if (!objects.TryGet(map.ToCell(from), out MapObjects.Spot spot)) continue;
             count.TryGetValue(spot.what, out int n);
             count[spot.what] = n + 1;
         }
@@ -634,9 +635,30 @@ public static class CourseGenerator
             List<SprintBarriers.Barrier> barriers = planner.Finish();
             foreach (string line in planner.Log) Debug.Log("AI course barriers: " + line);
             // (a course that no longer checks out keeps its old controls, and no barriers: they were made for the new ones)
-            if (!TakePoints(result, planner.Points)) return result;
+            bool taken = TakePoints(result, planner.Points);
+            PutOnObjects(result.course);
+            if (!taken) return result;
             result.routeChoiceLegs = planner.FunAfter;
             return Apply(map, grid, result, barriers, planner.FunAfter);
+        }
+
+        // The course was laid from where the runners stand. On the map each control is exactly on its object, a house's corner
+        // or the end of a wall; where nobody can stand there, it is punched from the side the legs were laid from
+        void PutOnObjects(CourseData course)
+        {
+            if (objects == null) return;
+            course.punchSides = new List<PunchSide>();
+            CoursePoint On(CoursePoint p, bool aside)
+            {
+                if (!objects.TryGet(map.ToCell(p), out MapObjects.Spot spot)) return p;
+                if (map.ToCell(spot.mark) == spot.cell) return spot.mark;
+                if (!aside || course.punchSides.Count >= PunchSides.MaxSides) return p;
+                course.punchSides.Add(new PunchSide { control = spot.mark, at = spot.at });
+                return spot.mark;
+            }
+            course.start = On(course.start, false);
+            for (int i = 0; i < course.controls.Count; i++) course.controls[i] = On(course.controls[i], true);
+            course.finish = On(course.finish, true);
         }
 
         // The controls that were moved (SprintBarriers.MoveControls) into the course; false when it is not a good course then
