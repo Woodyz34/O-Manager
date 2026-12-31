@@ -231,6 +231,9 @@ public class RunHides
             float high = Math.Max(a.y, Math.Max(b.y, c.y));
             int ia = (int)Math.Floor((Math.Min(a.x, Math.Min(b.x, c.x)) - Edge) / Cell) - i0, ib = (int)Math.Floor((Math.Max(a.x, Math.Max(b.x, c.x)) + Edge) / Cell) - i0;
             int ja = (int)Math.Floor((Math.Min(a.z, Math.Min(b.z, c.z)) - Edge) / Cell) - j0, jb = (int)Math.Floor((Math.Max(a.z, Math.Max(b.z, c.z)) + Edge) / Cell) - j0;
+            // The bounds are kept as middle and half size, so an outermost corner can fall a hair outside them: without this the
+            // whole piece of the world failed to be built (2026-12-31, seen in test races on four maps)
+            ia = Math.Max(ia, 0); ib = Math.Min(ib, wide - 1); ja = Math.Max(ja, 0); jb = Math.Min(jb, deep - 1);
             for (int j = ja; j <= jb; j++)
                 for (int i = ia; i <= ib; i++)
                 {
