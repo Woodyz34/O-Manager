@@ -217,6 +217,17 @@ public class TvPassable
         return false;
     }
 
+    // Shallow water in a town (302): the 2D race wades it, slowly (SymbolRules 0.4; a street or bridge over water is far
+    // quicker). Asked only where the map has water; a cell within reach metres counts
+    public bool Wades(double e, double n, double reach)
+    {
+        if (!sprint) return false;
+        for (int di = -1; di <= 1; di++)
+            for (int dj = -1; dj <= 1; dj++)
+                if (Cell(e + dj * reach, n + di * reach, out int i, out int j) && speed[i, j] > 0.01f && speed[i, j] < 0.6f && !purple.Contains(i * cols + j)) return true;
+        return false;
+    }
+
     // The grid lets a runner through here, so no house stands here (a cell the course's purple shapes closed keeps
     // whatever the map has: closed by them, it is no way through either way)
     public bool NoHouse(double e, double n)

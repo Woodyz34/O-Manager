@@ -1337,7 +1337,19 @@ public partial class TvWorldBuilder
                 if (OnTunnelWay(x, z) || !float.IsNaN(BridgeDeckAt(x, z)) || InTunnel(x, z, 0f) != null) continue;
                 F[k] = lakeLevel[k] - 0.15f - 0.3f * Math.Min(2f, wLvl[k]);
             }
+        // Shallow water that the 2D race wades is no deeper here either: a control in it could not be reached (2026-12-31,
+        // seen in a test race in Oslo; RunWorld.InLake stops a runner where it is deeper than 0.3 m)
+        if (input.town != null && input.passable != null)
+            for (int k = 0; k < F.Length; k++)
+            {
+                if (!(wLvl[k] > 0f) || float.IsNaN(lakeLevel[k]) || F[k] >= lakeLevel[k] - WadeDepth) continue;
+                float x = k % N - R, z = k / N - R;
+                if (!input.passable.Wades(input.centerE + x, input.centerN + z, 1.5) || OnTunnelWay(x, z) || !float.IsNaN(BridgeDeckAt(x, z)) || InTunnel(x, z, 0f) != null) continue;
+                F[k] = lakeLevel[k] - WadeDepth;
+            }
     }
+
+    const float WadeDepth = 0.22f;
 
     // One flat surface for a lake (2026-11-25, Anders: the water rose in an L-shaped bulge a metre or two out from a
     // quay and a bridge, where the ground was dug deeper by the wall). The surface at a corner is the lowest of the
