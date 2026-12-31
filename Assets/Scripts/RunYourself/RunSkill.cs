@@ -4,7 +4,7 @@ using System;
 // technique it must be terribly hard to find the way). 100: everything as when one runs as oneself. The lower:
 //   - the map swings in the hand while running, so one nearly has to stand still to read it, and even then it moves a little
 //   - the compass needle is dragged along when the runner turns, swings past north and takes its time to settle
-//   - the map is blurred for the first seconds after it is raised (BlurMost = 0 takes that away)
+//   - the map is a little blurred for the first seconds after it is raised (BlurMost = 0 takes that away)
 //   - the runner turns off the line more (RunDrift.scale)
 // Only what is in the hand moves, never the whole picture: nobody is to get seasick (Anders).
 // No Unity in here, so it can be run and measured without the game.
@@ -33,7 +33,7 @@ public class RunSkill
     public float Tilt { get; private set; }
     // Degrees the needle points beside north (more than 0: to the right, as on a compass)
     public float Needle { get; private set; }
-    // 1: the map just raised and all blurred .. 0: clear
+    // 1: the map just raised, as blurred as it gets .. 0: clear
     public float Blur { get; private set; }
 
     readonly float slow;                   // the needle: felt already a little below 100 (a card of 74 is an ordinary one)
@@ -90,7 +90,7 @@ public class RunSkill
 
         if (mapUp && !raised) blurLeft = Math.Max(0f, blurLeft - dt);
         if (!mapUp) blurLeft = 0f;
-        // All blurred at first, then clearing evenly over the last two thirds
+        // As blurred as it gets at first, then clearing evenly over the last two thirds
         Blur = BlurSeconds <= 0f ? 0f : Math.Min(1f, blurLeft / BlurSeconds * 1.5f);
     }
 

@@ -145,63 +145,45 @@ public class RunMap : MonoBehaviour
         picture.raycastTarget = false;
         print = picture;
         CourseUI.Stretch(picture.rectTransform, 6, 6, 6, 6);
-        // The same picture blurred, a little and a lot, laid over it for the first moment (RunSkill.Blur)
+        // The same picture a little blurred, laid over it for the first moment (RunSkill.Blur)
         if (player.skill == null || player.skill.BlurSeconds <= 0f) return;
-        for (int i = 0; i < haze.Length; i++)
-        {
-            haze[i] = new GameObject("Blurred map").AddComponent<RawImage>();
-            haze[i].transform.SetParent(rect, false);
-            haze[i].raycastTarget = false;
-            haze[i].enabled = false;
-            CourseUI.Stretch(haze[i].rectTransform, 6, 6, 6, 6);
-        }
+        haze = new GameObject("Blurred map").AddComponent<RawImage>();
+        haze.transform.SetParent(rect, false);
+        haze.raycastTarget = false;
+        haze.enabled = false;
+        CourseUI.Stretch(haze.rectTransform, 6, 6, 6, 6);
     }
 
     // ---- The blur of the map just raised, for a runner with low technique (RunSkill) ----
 
-    readonly RawImage[] haze = new RawImage[2];
-    // Halved again and again and then brought up again: soft without a shader of its own. hazeOut: the little and the lot
-    readonly List<RenderTexture> halves = new List<RenderTexture>(), hazeOut = new List<RenderTexture>();
-    static readonly int[] HazeSteps = { 3, 5 };
+    // Only mild (2026-12-31, Anders: a little blurred with bad technique, but the map can still be read a little)
+    RawImage haze;
+    // The picture made this many times smaller, then drawn large again: soft without a shader of its own. 8 hides the
+    // contours and the control numbers, 4 hardly shows, 6 leaves the big things readable
+    const int HazeSize = 6;
+    RenderTexture hazeHalf, hazeSmall;
 
     void Haze()
     {
-        if (haze[0] == null) return;
+        if (haze == null) return;
         float blur = Up && player.skill != null && !player.puppet ? player.skill.Blur : 0f;
-        haze[0].enabled = haze[1].enabled = blur > 0f;
+        haze.enabled = blur > 0f;
         if (blur <= 0f) return;
-        if (hazeOut.Count == 0) MakeHaze();
+        if (hazeSmall == null)
+        {
+            hazeHalf = HazePicture(HazeSize / 2);
+            hazeSmall = HazePicture(HazeSize);
+            haze.texture = hazeSmall;
+        }
         RenderTexture was = RenderTexture.active;
-        for (int k = 0; k < HazeSteps.Length; k++)
-        {
-            RenderTexture from = texture;
-            for (int i = 0; i < HazeSteps[k]; i++) { Graphics.Blit(from, halves[i]); from = halves[i]; }
-            for (int i = HazeSteps[k] - 2; i >= 1; i--) { Graphics.Blit(from, halves[i]); from = halves[i]; }
-            Graphics.Blit(from, hazeOut[k]);
-        }
+        Graphics.Blit(texture, hazeHalf);
+        Graphics.Blit(hazeHalf, hazeSmall);
         RenderTexture.active = was;
-        // First the lot, then the little, then the clear map
-        haze[1].color = Shade(Mathf.Clamp01(blur * 2f - 1f));
-        haze[0].color = Shade(Mathf.Clamp01(blur * 2f));
+        haze.color = new Color(light, light, light, blur);
     }
 
-    Color Shade(float alpha) => new Color(light, light, light, alpha);
-
-    void MakeHaze()
-    {
-        int w = texture.width, h = texture.height;
-        for (int i = 0; i < HazeSteps[HazeSteps.Length - 1]; i++)
-        {
-            w = Mathf.Max(1, w / 2);
-            h = Mathf.Max(1, h / 2);
-            halves.Add(new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32) { name = "Run map blur", filterMode = FilterMode.Bilinear });
-        }
-        for (int k = 0; k < haze.Length; k++)
-        {
-            hazeOut.Add(new RenderTexture(texture.width / 2, texture.height / 2, 0, RenderTextureFormat.ARGB32) { name = "Run map blurred", filterMode = FilterMode.Bilinear });
-            haze[k].texture = hazeOut[k];
-        }
-    }
+    RenderTexture HazePicture(int smaller) =>
+        new RenderTexture(texture.width / smaller, texture.height / smaller, 0, RenderTextureFormat.ARGB32) { name = "Run map blurred", filterMode = FilterMode.Bilinear };
 
     // A hand holding the map as on Anders' photo (2026-12-29): the thumb and the palm's side on top of the map, the fingers
     // gripping round behind it, and the map in between. The runner's own 3D hand (RunHand), drawn once behind the sheet and once
@@ -505,7 +487,11 @@ public class RunMap : MonoBehaviour
             texture.Release();
             Destroy(texture);
         }
-        foreach (RenderTexture t in halves) { t.Release(); Destroy(t); }
-        foreach (RenderTexture t in hazeOut) { t.Release(); Destroy(t); }
+        foreach (RenderTexture t in new[] { hazeHalf, hazeSmall })
+        {
+            if (t == null) continue;
+            t.Release();
+            Destroy(t);
+        }
     }
 }
