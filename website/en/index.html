@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>O-Manager – Free Orienteering Game for PC, Mac and Linux</title>
-<meta name="description" content="Free orienteering game for Windows, Mac and Linux. Draw route choices on real orienteering maps, orienteer in 3D, run night-O and race your friends.">
+<title>O-Manager – Free Orienteering Game and 3D Simulator</title>
+<meta name="description" content="Free orienteering game for Windows, Mac and Linux. Orienteer in 3D, train route choice on real orienteering maps, guess the spot and race your friends.">
 <meta name="theme-color" content="#11291d">
 <link rel="icon" href="/assets/icon-32.png" sizes="32x32">
 <link rel="icon" href="/assets/icon-192.png" sizes="192x192">
 <link rel="apple-touch-icon" href="/assets/icon-180.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="O-Manager – Free Orienteering Game for PC, Mac and Linux">
-<meta property="og:description" content="Free orienteering game for Windows, Mac and Linux. Draw route choices on real orienteering maps, orienteer in 3D, run night-O and race your friends.">
+<meta property="og:title" content="O-Manager – Free Orienteering Game and 3D Simulator">
+<meta property="og:description" content="Free orienteering game for Windows, Mac and Linux. Orienteer in 3D, train route choice on real orienteering maps, guess the spot and race your friends.">
 <meta property="og:image" content="https://o-manager.se/assets/share.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -35,7 +35,7 @@
 <script>document.documentElement.classList.add("js");</script>
 <script src="/config.js?v=3" defer></script>
 <script src="/main.js?v=8" defer></script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "SoftwareApplication"], "name": "O-Manager", "url": "https://o-manager.se/en/", "description": "Free orienteering game for Windows, Mac and Linux. Draw route choices on real orienteering maps, orienteer in 3D, run night-O and race your friends.", "image": "https://o-manager.se/assets/share.jpg", "genre": ["Orienteering", "Sports", "Strategy"], "applicationCategory": "GameApplication", "gamePlatform": "PC", "operatingSystem": "Windows, macOS, Linux", "inLanguage": "en", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "SEK"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "SoftwareApplication"], "name": "O-Manager", "url": "https://o-manager.se/en/", "description": "Free orienteering game for Windows, Mac and Linux. Orienteer in 3D, train route choice on real orienteering maps, guess the spot and race your friends.", "image": "https://o-manager.se/assets/share.jpg", "genre": ["Orienteering", "Sports", "Strategy"], "applicationCategory": "GameApplication", "gamePlatform": "PC", "operatingSystem": "Windows, macOS, Linux", "inLanguage": "en", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "SEK"}}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "O-Manager", "url": "https://o-manager.se/en/", "inLanguage": "en"}</script>
 </head>
 <body>
@@ -50,6 +50,7 @@
     <nav class="links" id="links" aria-label="Menu">
       <a href="#how"><span data-l="en">How it works</span></a>
       <a href="/en/route-choice-game"><span data-l="en">Route choice</span></a>
+      <a href="/gissa-platsen"><span data-l="en">Guess the place</span></a>
       <a href="/en/game-modes"><span data-l="en">Game modes</span></a>
       <a href="/en/winter-night"><span data-l="en">Winter &amp; night</span></a>
       <a href="#run3d"><span data-l="en">Orienteer in 3D</span></a>
@@ -80,7 +81,7 @@
   <div class="hero-shade" aria-hidden="true"></div>
   <div class="wrap hero-in">
     <div class="hero-copy">
-      <h1 class="hero-h1"><span class="eyebrow"><span class="dot"></span><span data-l="en">Free orienteering game</span></span><span class="hero-title">O-MANAGER</span></h1>
+      <h1 class="hero-h1"><span class="eyebrow"><span class="dot"></span><span data-l="en">Free orienteering game and simulator</span></span><span class="hero-title">O-MANAGER</span></h1>
       <p class="hero-lead">
         
         <span data-l="en">Collect real elite runners. Draw the route choices on real orienteering maps. Beat your friends.</span>
@@ -126,7 +127,7 @@
   <div class="wrap stats-in">
     <div class="stat reveal"><b data-count="950" data-suffix="+">950+</b><span data-l="en">real elite runners</span></div>
     <div class="stat reveal"><b>3D</b><span data-l="en">forest and town built from the map</span></div>
-    <div class="stat reveal"><b data-count="8">8</b><span data-l="en">game modes to mix</span></div>
+    <div class="stat reveal"><b data-count="10">10</b><span data-l="en">game modes to mix</span></div>
     <div class="stat reveal"><b>€0</b><span data-l="en">free to play</span></div>
   </div>
 </section>
@@ -136,7 +137,7 @@
   <div class="wrap">
     <header class="sec-head reveal">
       <p class="kicker"><span data-l="en">How it works</span></p>
-      <h2><span data-l="en">Orienteering from start to finish</span></h2>
+      <h2><span data-l="en">How the orienteering game works</span></h2>
       <p class="sec-lead"><span data-l="en">You are the manager. The runners run, but you choose who runs and which route choice they make.</span></p>
     </header>
 
@@ -191,10 +192,14 @@
   <div class="wrap">
     <header class="sec-head reveal">
       <p class="kicker"><span data-l="en">Explore</span></p>
-      <h2><span data-l="en">What do you want to see?</span></h2>
+      <h2><span data-l="en">Explore the orienteering game</span></h2>
       <p class="sec-lead"><span data-l="en">Draw route choices, orienteer in 3D, throw snowballs or fool your friends. Pick where to start.</span></p>
     </header>
     <div class="tiles">
+      <a class="tile reveal" href="/gissa-platsen">
+        <img src="/assets/img/gpresult-s.webp?v=4" alt="" loading="lazy" decoding="async">
+        <div><h3><span data-l="en">Where did you start?</span></h3><p><span data-l="en">Look around and guess the spot on the map.</span></p><span class="tile-go"><span data-l="en">Read more</span> &rarr;</span></div>
+      </a>
       <a class="tile reveal" href="/en/route-choice-game">
         <img src="/assets/img/rcforest-s.webp?v=4" alt="" loading="lazy" decoding="async">
         <div><h3><span data-l="en">Route choice game</span></h3><p><span data-l="en">Which way is fastest? Try it and see how the computer works it out.</span></p><span class="tile-go"><span data-l="en">Read more</span> &rarr;</span></div>
@@ -220,7 +225,7 @@
   <div class="wrap">
     <header class="sec-head reveal">
       <p class="kicker"><span data-l="en">Game modes</span></p>
-      <h2><span data-l="en">Same forest. Brand new rules.</span></h2>
+      <h2><span data-l="en">Orienteering game modes to play with friends</span></h2>
       <p class="sec-lead"><span data-l="en">Many modes can be combined, so no two evenings in the lobby are alike.</span></p>
     </header>
     <div class="mode-grid">
@@ -264,6 +269,16 @@
         <h3><span data-l="en">Relay</span></h3>
         <p><span data-l="en">Up to ten legs with forkings, chasing starts and drafting. Just like the big Nordic relays.</span></p>
       </article>
+      <article class="mode reveal">
+        <div class="mode-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 42s13-12 13-23a13 13 0 0 0-26 0c0 11 13 23 13 23Z"/><circle cx="24" cy="19" r="4" class="f"/></svg></div>
+        <h3><span data-l="en">Where did you start?</span></h3>
+        <p><span data-l="en">Look around in 3D and drop the pin where you think you started. Alone, in teams or in elimination.</span> <a href="/gissa-platsen"><span data-l="en">Read more</span></a></p>
+      </article>
+      <article class="mode reveal">
+        <div class="mode-ico"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 14l12-4 12 4 12-4v24l-12 4-12-4-12 4ZM18 10v24M30 14v24"/></svg></div>
+        <h3><span data-l="en">Run it yourself in 3D</span></h3>
+        <p><span data-l="en">You are the runner, map in hand. Alone, against others or in relay teams.</span></p>
+      </article>
     </div>
     <p class="more reveal"><a class="btn btn-line" href="/en/game-modes"><span data-l="en">How every game mode works</span></a></p>
   </div>
@@ -274,7 +289,7 @@
   <div class="wrap">
     <header class="sec-head reveal">
       <p class="kicker light"><span data-l="en">Orienteer in 3D</span></p>
-      <h2><span data-l="en">Map in hand. Run it yourself.</span></h2>
+      <h2><span data-l="en">3D orienteering with the map in your hand</span></h2>
       <p class="sec-lead"><span data-l="en">This time you are the runner. You run the course in first person through a 3D world built straight from the map, and no dot shows where you are. Just you, the map and the thumb compass.</span></p>
     </header>
   </div>
@@ -291,6 +306,8 @@
       <li><span data-l="en">You punch automatically when you reach the control. Miss one and you are disqualified at the finish.</span></li>
       <li><span data-l="en">Hear birds, owls and streams, and footsteps that change between path, asphalt, moss and water</span></li>
       <li><span data-l="en">Run alone, or online with individual or mass start where you can bump into each other</span></li>
+      <li><span data-l="en">Team relay: one leg each, and you follow your teammate in 3D while you wait for the changeover</span></li>
+      <li><span data-l="en">Run as your runner card: physics decides how fast you tire and technique how much the map shakes</span></li>
       <li><span data-l="en">Afterwards you see everyone's routes in the GPS replay</span></li>
       <li><span data-l="en">Pick day or night, summer or winter. <a href="/en/winter-night">More about winter</a></span></li>
     </ul>
@@ -326,7 +343,7 @@
     <div class="ct-copy reveal">
       <p class="kicker"><span data-l="en">Contests</span></p>
       <h2><span data-l="en">Weekly and daily orienteering contests</span></h2>
-      <p><span data-l="en">Every day and every week there are new orienteering contests where every player runs the same course: the route choice game, a normal race or orienteering in 3D, in forest or sprint. You get one try. Then the leaderboard opens and you can see how the best ran.</span></p>
+      <p><span data-l="en">Every day and every week there are new orienteering contests where every player runs the same course: the route choice game, a normal race, orienteering in 3D or guess where you started, in forest or sprint. You get one try. Then the leaderboard opens and you can see how the best ran.</span></p>
       <div class="clocks">
         <div class="clock-card">
           <small><span data-l="en">Today's contest ends in</span></small>
@@ -358,7 +375,7 @@
     <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="/assets/img/ranking-s.avif?v=4 800w, /assets/img/ranking-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="/assets/img/ranking-s.webp?v=4" srcset="/assets/img/ranking-s.webp?v=4 800w, /assets/img/ranking-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="902" loading="lazy" decoding="async" alt="World ranking table"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="en">World ranking</span></p>
-      <h2><span data-l="en">Who is best right now?</span></h2>
+      <h2><span data-l="en">Orienteering world ranking</span></h2>
       <p><span data-l="en">The world ranking adds up the weekly and daily contests of the last 30 days. It updates every day when the daily contest is over, with a separate list for each kind of contest.</span></p>
     </div>
   </div>
@@ -366,7 +383,7 @@
     <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="/assets/img/menu-s.avif?v=4 800w, /assets/img/menu-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="/assets/img/menu-s.webp?v=4" srcset="/assets/img/menu-s.webp?v=4 800w, /assets/img/menu-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="901" loading="lazy" decoding="async" alt="The main menu with the Monday relay card"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="en">Monday relay</span></p>
-      <h2><span data-l="en">Mondays at 9 pm</span></h2>
+      <h2><span data-l="en">Online relay every Monday at 9 pm</span></h2>
       <p><span data-l="en">Every Monday at 21:00 Swedish time there is a big relay in a lobby the game opens by itself five minutes before. Vote for one of three relays built by players, pick your runners and go.</span></p>
       <p><span data-l="en">Every leg gets a class, and if you have no runner of that class you borrow one. The money for time played is tripled.</span></p>
     </div>
@@ -379,7 +396,7 @@
   <div class="wrap tv-in">
     <div class="tv-copy reveal">
       <p class="kicker light"><span data-l="en">TV controls</span></p>
-      <h2><span data-l="en">The relay as a TV broadcast</span></h2>
+      <h2><span data-l="en">An orienteering relay as a TV broadcast</span></h2>
       <p><span data-l="en">During a relay the TV production cuts to the camera at the control, just like a real orienteering broadcast. The forest is built in 3D straight from the map, and you see the runners come in, punch and set off again.</span></p>
       <ul class="ticks">
         <li><span data-l="en">The race slows to real pace at the TV control</span></li>
@@ -408,7 +425,7 @@
     <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="/assets/img/live-s.avif?v=4 800w, /assets/img/live-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="/assets/img/live-s.webp?v=4" srcset="/assets/img/live-s.webp?v=4 800w, /assets/img/live-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="860" loading="lazy" decoding="async" alt="Watching live: GPS on the map next to the runner view in 3D"></picture></figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="en">Watch it live</span></p>
-      <h2><span data-l="en">GPS on the map, camera in the forest</span></h2>
+      <h2><span data-l="en">Follow the orienteering live with GPS</span></h2>
       <p><span data-l="en">Join a lobby where the race is already on and you can watch while you wait. Pick a runner and see the GPS track on the map, what the runner sees in 3D, or both side by side.</span></p>
     </div>
   </div>
@@ -418,7 +435,7 @@
     </figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="en">Play together</span></p>
-      <h2><span data-l="en">Start a lobby, invite the club</span></h2>
+      <h2><span data-l="en">Play orienteering online with your club</span></h2>
       <p><span data-l="en">Race in the same event as your friends. The host picks map, course and game mode, everyone picks a runner and a colour. While you wait you can buy packs or browse your collection, and you can chat during the race.</span></p>
       <p><span data-l="en">Rather play alone? Singleplayer works the same, but you only race against yourself.</span></p>
     </div>
@@ -429,7 +446,7 @@
     </figure>
     <div class="duo-copy reveal">
       <p class="kicker"><span data-l="en">Course builder</span></p>
-      <h2><span data-l="en">Set courses. Share them with everyone.</span></h2>
+      <h2><span data-l="en">Orienteering course planner</span></h2>
       <p><span data-l="en">Click out start, controls and finish, draw out-of-bounds areas and save. Published courses go to the cloud so other players can run them. If your club has an OCAD map, import it and set how runnable each terrain is. Only share it if your club has given you permission.</span></p>
     </div>
   </div>
@@ -440,7 +457,7 @@
   <div class="wrap">
     <header class="sec-head reveal">
       <p class="kicker"><span data-l="en">Screenshots</span></p>
-      <h2><span data-l="en">Take a look inside</span></h2>
+      <h2><span data-l="en">Screenshots from the orienteering game</span></h2>
     </header>
   </div>
   <div class="rail" id="rail" tabindex="0" aria-label="Screenshots">
@@ -487,7 +504,7 @@
   <div class="wrap">
     <div class="dl-card reveal">
       <img class="dl-logo" src="/assets/img/logo.webp?v=4" width="96" height="96" alt="" loading="lazy">
-      <h2><span data-l="en">Download O-Manager</span></h2>
+      <h2><span data-l="en">Download the orienteering game for free</span></h2>
       <p class="dl-sub"><span data-l="en">Free. No account needed.</span></p>
       <a class="btn btn-orange btn-xl" id="dlBtn" href="#">
         <svg class="ico" id="dlIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5 10 4.5v7H3Zm8-1.1L21 3v8.5H11ZM3 12.5h7v7L3 18.5Zm8 0h10V21l-10-1.4Z" class="f"/></svg>
@@ -520,7 +537,7 @@
   <div class="wrap faq-in">
     <header class="sec-head reveal">
       <p class="kicker">FAQ</p>
-      <h2><span data-l="en">Questions</span></h2>
+      <h2><span data-l="en">Questions about the orienteering game</span></h2>
     </header>
     <div class="faq-list">
       <details class="reveal"><summary><span data-l="en">Does the game cost anything?</span></summary>
@@ -541,6 +558,10 @@
         <p><span data-l="en">It is probably started from Downloads, where macOS does not let the game replace itself. Drag <b>O-Manager</b> into the <b>Applications</b> folder and start it from there. You can throw away old copies in Downloads. Does the zip file not unpack? Check that you have at least 5 GB free and download it again.</span></p></details>
       <details class="reveal"><summary><span data-l="en">Do you collect information about me?</span></summary>
         <p><span data-l="en">A little, and completely anonymous. The website counts visits with GoatCounter, which uses no cookies and stores nothing that identifies you. The game sends anonymous statistics (for example that a race was started, never names or emails) through Unity Analytics, so we can see how many people play. You can switch it off in the game menu (Esc &gt; Usage statistics).</span></p></details>
+      <details class="reveal"><summary><span data-l="en">Is there a GeoGuessr for orienteering?</span></summary>
+        <p><span data-l="en">The mode Where did you start? in O-Manager works much like that, but on orienteering maps: you look around in 3D and point out the spot on the map.</span></p></details>
+      <details class="reveal"><summary><span data-l="en">Are my runners kept if I change computer?</span></summary>
+        <p><span data-l="en">Yes, if you create an account with a username and password on the game's start screen. Your runners and money are then saved in the cloud. Keep the password safe, it cannot be reset.</span></p></details>
       <details class="reveal"><summary><span data-l="en">How do I get in touch?</span></summary>
         <p><span data-l="en">Send an email to <a href="mailto:anders.skoglund.tranas@gmail.com">anders.skoglund.tranas@gmail.com</a>. Questions, bugs and ideas are always welcome.</span></p></details>
     </div>

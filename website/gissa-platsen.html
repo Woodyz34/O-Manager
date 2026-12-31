@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Var startade du? Kartgissningsspel för orientering | O-Manager</title>
+<meta name="description" content="Gissa var du startade på orienteringskartan. Se dig omkring i 3D, sätt din nål och tävla ensam, i lag eller i utslagning. Gratis orienteringsspel.">
+<meta name="theme-color" content="#11291d">
+<link rel="icon" href="assets/icon-32.png" sizes="32x32">
+<link rel="icon" href="assets/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="assets/icon-180.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Var startade du? Kartgissningsspel för orientering | O-Manager">
+<meta property="og:description" content="Gissa var du startade på orienteringskartan. Se dig omkring i 3D, sätt din nål och tävla ensam, i lag eller i utslagning. Gratis orienteringsspel.">
+<meta property="og:image" content="https://o-manager.se/assets/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Orienteringsspelet O-Manager: tät skog med en bäck i 3D">
+<meta property="og:url" content="https://o-manager.se/gissa-platsen">
+<meta property="og:site_name" content="O-Manager">
+<meta property="og:locale" content="sv_SE">
+<meta property="og:locale:alternate" content="en_GB">
+<link rel="canonical" href="https://o-manager.se/gissa-platsen">
+<link rel="alternate" hreflang="sv" href="https://o-manager.se/gissa-platsen">
+<link rel="alternate" hreflang="en" href="https://o-manager.se/en/winter-night">
+<link rel="alternate" hreflang="x-default" href="https://o-manager.se/en/winter-night">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://o-manager.se/assets/share.jpg">
+<meta name="twitter:image:alt" content="Orienteringsspelet O-Manager: tät skog med en bäck i 3D">
+<link rel="preload" href="assets/fonts/bigshoulders.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=8">
+<script>
+  // Language: this address is the Swedish page. Who chose English, or has a browser in another language than the
+  // Nordic ones, goes on to the English page (its own address, so that search engines find both).
+  (function () {
+    document.documentElement.classList.add("js");
+    var l; try { l = localStorage.getItem("om-lang"); } catch (e) {}
+    if (!l && !/bot|crawl|spider|lighthouse/i.test(navigator.userAgent) && !/^(sv|nb|nn|no|da)/i.test(navigator.language || "sv")) l = "en";
+    if (l === "en") location.replace("/en/winter-night" + location.search + location.hash);
+  })();
+</script>
+<script src="config.js?v=3" defer></script>
+<script src="main.js?v=8" defer></script>
+</head>
+<body>
+<a class="skip" href="#main"><span data-l="sv">Hoppa till innehållet</span><span data-l="en">Skip to content</span></a>
+
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="brand" href="/" aria-label="O-Manager">
+      <img src="assets/img/logo.webp?v=4" width="36" height="36" alt="">
+      <span>O-MANAGER</span>
+    </a>
+    <nav class="links" id="links" aria-label="Meny">
+      <a href="/#how"><span data-l="sv">Så funkar det</span><span data-l="en">How it works</span></a>
+      <a href="/vagvalsspelet"><span data-l="sv">Vägvalsspelet</span><span data-l="en">Route choice</span></a>
+      <a href="/gissa-platsen" aria-current="page"><span data-l="sv">Gissa platsen</span><span data-l="en">Guess the place</span></a>
+      <a href="/spellagen"><span data-l="sv">Spellägen</span><span data-l="en">Game modes</span></a>
+      <a href="/vinter"><span data-l="sv">Vinter &amp; natt</span><span data-l="en">Winter &amp; night</span></a>
+      <a href="/#run3d"><span data-l="sv">Orientera i 3D</span><span data-l="en">Orienteer in 3D</span></a>
+      <a href="/#contests"><span data-l="sv">Tävlingar</span><span data-l="en">Contests</span></a>
+      <a href="/#news"><span data-l="sv">Nyheter</span><span data-l="en">News</span></a>
+      <a href="/#faq"><span data-l="sv">FAQ</span><span data-l="en">FAQ</span></a>
+    </nav>
+    <div class="nav-end">
+      <a class="lang" id="lang" href="/en/where-did-you-start" hreflang="en" aria-label="Byt språk / Change language">
+        <span class="lang-opt" data-v="sv">SV</span><span class="lang-opt" data-v="en">EN</span>
+      </a>
+      <a class="btn btn-sm btn-orange" href="/#download"><span data-l="sv">Ladda ner</span><span data-l="en">Download</span></a>
+      <button class="burger" id="burger" type="button" aria-label="Meny" aria-expanded="false" aria-controls="links"><i></i><i></i></button>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="page-head" style="--bg: url(assets/img/bg-guess-l.webp?v=4)">
+  <div class="wrap">
+    <p class="eyebrow"><span class="dot"></span><span data-l="sv">Spelläget Where did you start?</span><span data-l="en">The mode Where did you start?</span></p>
+    <h1><span data-l="sv">Var startade du? Gissa platsen på orienteringskartan</span><span data-l="en">Where did you start? The orienteering map guessing game</span></h1>
+    <p><span data-l="sv">Du står någonstans i skogen eller i stan. Läs terrängen, hitta platsen på kartan och sätt din nål.</span><span data-l="en">You stand somewhere in the forest or in town. Read the terrain, find the spot on the map and drop your pin.</span></p>
+  </div>
+</section>
+
+<section class="block topo">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker"><span data-l="sv">Så spelar du</span><span data-l="en">How to play</span></p>
+      <h2><span data-l="sv">Träna kartläsning i 3D</span><span data-l="en">Practise map reading in 3D</span></h2>
+      <p class="sec-lead"><span data-l="sv">Lite som GeoGuessr, fast på orienteringskartor: du hamnar på en slumpad plats och ska säga var du är.</span><span data-l="en">A bit like GeoGuessr, but on orienteering maps: you land in a random spot and have to say where you are.</span></p>
+    </header>
+    <div class="steps">
+      <article class="mode reveal"><b class="step-no">1</b><h3><span data-l="sv">Välj karta</span><span data-l="en">Pick a map</span></h3><p><span data-l="sv">Skog, sprint, båda eller kartor du väljer själv.</span><span data-l="en">Forest, sprint, both or maps you choose yourself.</span></p></article>
+      <article class="mode reveal"><b class="step-no">2</b><h3><span data-l="sv">Se dig omkring</span><span data-l="en">Look around</span></h3><p><span data-l="sv">Kompassen visar väderstrecken. Leta efter stigar, hus, vatten och höjder.</span><span data-l="en">The compass shows the directions. Look for paths, houses, water and hills.</span></p></article>
+      <article class="mode reveal"><b class="step-no">3</b><h3><span data-l="sv">Sätt din nål</span><span data-l="en">Drop your pin</span></h3><p><span data-l="sv">Klicka på kartan där du tror att du startade och tryck Guess. När någon har gissat har de andra 15 sekunder på sig.</span><span data-l="en">Click the map where you think you started and press Guess. Once someone has guessed, the others have 15 seconds.</span></p></article>
+      <article class="mode reveal"><b class="step-no">4</b><h3><span data-l="sv">Få poäng</span><span data-l="en">Score points</span></h3><p><span data-l="sv">Ju närmare, desto bättre. Upp till 5 000 poäng i varje runda.</span><span data-l="en">The closer, the better. Up to 5,000 points every round.</span></p></article>
+    </div>
+  </div>
+</section>
+
+<section class="block tint">
+  <div class="wrap duo-in">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/gpview-s.avif?v=4 800w, assets/img/gpview-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/gpview-s.webp?v=4" srcset="assets/img/gpview-s.webp?v=4 800w, assets/img/gpview-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="Vyn i spelläget: en gata i 3D med kompass och en liten karta" data-alt-en="The view in the mode: a 3D street with a compass and a small map"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Fyra svårighetsgrader</span><span data-l="en">Four levels</span></p>
+      <h2><span data-l="sv">Från lätt till extrem</span><span data-l="en">From easy to extreme</span></h2>
+      <p><span data-l="sv">Välj hur mycket hjälp du får.</span><span data-l="en">Choose how much help you get.</span></p>
+      <ul class="ticks">
+        <li><span data-l="sv">Easy: en ring på kartan och du får springa runt</span><span data-l="en">Easy: a circle on the map and you may run around</span></li>
+        <li><span data-l="sv">Normal: ingen ring, men du får springa runt</span><span data-l="en">Normal: no circle, but you may run around</span></li>
+        <li><span data-l="sv">Hard: du står still och får bara se dig om</span><span data-l="en">Hard: you stand still and may only look around</span></li>
+        <li><span data-l="sv">Extreme: en enda stillbild</span><span data-l="en">Extreme: one still view</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="wrap duo-in flip">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/gpresult-s.avif?v=4 800w, assets/img/gpresult-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/gpresult-s.webp?v=4" srcset="assets/img/gpresult-s.webp?v=4 800w, assets/img/gpresult-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="Kartan efter en runda med allas gissningar och poäng" data-alt-en="The map after a round with everyone's guesses and points"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Med vänner</span><span data-l="en">With friends</span></p>
+      <h2><span data-l="sv">Spela mot varandra eller i lag</span><span data-l="en">Play against each other or in teams</span></h2>
+      <p><span data-l="sv">Spela fem rundor där flest poäng vinner, eller med liv där alla utom den närmaste förlorar mer och mer. I lag ser ni varandras nålar och den närmaste räknas.</span><span data-l="en">Play five rounds where the most points win, or with lives where everyone but the closest loses more and more. In teams you see each other's pins and the closest one counts.</span></p>
+    </div>
+  </div>
+  <div class="wrap duo-in">
+    <figure class="duo-pic shot reveal"><picture><source type="image/avif" srcset="assets/img/gpknock-s.avif?v=4 800w, assets/img/gpknock-l.avif?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw"><img src="assets/img/gpknock-s.webp?v=4" srcset="assets/img/gpknock-s.webp?v=4 800w, assets/img/gpknock-l.webp?v=4 1600w" sizes="(min-width: 900px) 52vw, 92vw" width="1600" height="900" loading="lazy" decoding="async" alt="Utslagning: kartan och listan över vem som ligger närmast" data-alt-en="Elimination: the map and the list of who is closest"></picture></figure>
+    <div class="duo-copy reveal">
+      <p class="kicker"><span data-l="sv">Utslagning</span><span data-l="en">Elimination</span></p>
+      <h2><span data-l="sv">De som är längst bort åker ut</span><span data-l="en">The furthest off go out</span></h2>
+      <p><span data-l="sv">Alla har några gissningar att spendera och ser hur långt bort varje gissning hamnade. Efter varje runda åker de sämsta ut, tills en vinner.</span><span data-l="en">Everyone has a few guesses to spend and sees how far off each one was. After every round the worst go out, until one wins.</span></p>
+      <ul class="ticks">
+        <li><span data-l="sv">Köp fler gissningar och betala med tid, om värden slår på det</span><span data-l="en">Buy more guesses and pay with time, if the host turns it on</span></li>
+        <li><span data-l="sv">Bluffa och dölj ditt avstånd en gång</span><span data-l="en">Bluff and hide your distance once</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="block">
+  <div class="wrap">
+    <header class="sec-head reveal">
+      <p class="kicker"><span data-l="sv">Topplista</span><span data-l="en">Leaderboard</span></p>
+      <h2><span data-l="sv">Hur bra är du på att läsa terrängen?</span><span data-l="en">How well do you read the terrain?</span></h2>
+      <p class="sec-lead"><span data-l="sv">Varje svårighetsgrad har sin topplista, och gissningsspelet finns bland dagens och veckans orienteringstävlingar.</span><span data-l="en">Every level has its own leaderboard, and the guessing game is among the daily and weekly orienteering contests.</span></p>
+    </header>
+    <p class="more reveal"><a class="btn btn-line" href="/vagvalsspelet"><span data-l="sv">Vägvalsspelet</span><span data-l="en">The route choice game</span></a> <a class="btn btn-line" href="/spellagen"><span data-l="sv">Alla spellägen</span><span data-l="en">All game modes</span></a></p>
+  </div>
+</section>
+
+<section class="cta">
+  <div class="wrap">
+    <h2><span data-l="sv">Gissa din första plats</span><span data-l="en">Guess your first spot</span></h2>
+    <p><a class="btn btn-orange btn-lg" href="/#download"><span data-l="sv">Ladda ner gratis</span><span data-l="en">Download for free</span></a></p>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="brand" href="/"><img src="assets/img/logo.webp?v=4" width="32" height="32" alt="" loading="lazy"><span>O-MANAGER</span></a>
+    <p><span data-l="sv">Ett orienteringsspel gjort med kärlek till sporten.</span><span data-l="en">An orienteering game made with love for the sport.</span></p>
+    <p class="small"><span data-l="sv">Kontakt:</span><span data-l="en">Contact:</span> <a href="mailto:anders.skoglund.tranas@gmail.com">anders.skoglund.tranas@gmail.com</a></p>
+    <p class="small">© <span id="year">2026</span> O-Manager</p>
+  </div>
+</footer>
+
+<dialog class="viewer" id="viewer" aria-label="Bild / Picture" tabindex="-1">
+  <div class="vw-stage" id="vwStage"><img id="vwImg" alt="" draggable="false"></div>
+  <div class="vw-top">
+    <span class="vw-count" id="vwCount"></span>
+    <div class="vw-tools">
+      <button class="vw-btn" type="button" id="vwOut" aria-label="Zooma ut / Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <span class="vw-zoom" id="vwZoom">100%</span>
+      <button class="vw-btn" type="button" id="vwIn" aria-label="Zooma in / Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+      <button class="vw-btn" type="button" id="vwClose" aria-label="Stäng / Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+  </div>
+  <button class="vw-btn vw-nav vw-prev" type="button" id="vwPrev" aria-label="Föregående / Previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="vw-btn vw-nav vw-next" type="button" id="vwNext" aria-label="Nästa / Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  <div class="vw-bottom">
+    <p class="vw-cap" id="vwCap"></p>
+    <p class="vw-hint"><span data-l="sv">Scrolla, nyp eller dubbelklicka för att zooma. Dra för att flytta.</span><span data-l="en">Scroll, pinch or double-click to zoom. Drag to move.</span></p>
+  </div>
+</dialog>
+</body>
+</html>
