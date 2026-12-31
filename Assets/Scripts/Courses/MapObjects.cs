@@ -23,6 +23,7 @@ public class MapObjects
     readonly MapDefinition map;
     readonly MapPlayArea area;
     readonly bool sprint;
+    readonly byte[] kinds;           // the package's ground kinds (null when it has none)
 
     public int Count => all.Count;
     public IReadOnlyList<Spot> All => all;
@@ -49,10 +50,14 @@ public class MapObjects
         this.map = map;
         this.area = area;
         this.sprint = sprint;
+        try { kinds = LoadKinds(); }
+        catch (Exception e) { Debug.LogWarning("MapObjects: the map's ground could not be read: " + e.Message); }
         try
         {
+            MapFeatures lines = MapFeatures.Load(map.linesPath);
+            ReadWalls(lines);
             AddPoints(MapFeatures.Load(map.pointsPath));
-            AddLines(MapFeatures.Load(map.linesPath));
+            AddLines(lines);
         }
         catch (Exception e) { Debug.LogWarning("MapObjects: the map's objects could not be read: " + e.Message); }
         try { AddGround(); }
@@ -148,6 +153,7 @@ public class MapObjects
         {
             if (points.KindOf(f) != MapFeatures.Kind.Point || points.PartEnd(f) == points.FirstPart(f)) continue;
             string what = PointName(Symbol(points.Layer(f)));
+            if (what == "building") { BesideHouse(points.At(points.PartStart(points.FirstPart(f)))); continue; }
             if (what != null) Add(points.At(points.PartStart(points.FirstPart(f))), what);
         }
     }
@@ -216,7 +222,8 @@ public class MapObjects
                         Add(line.p[0], BarrierName(line.symbol) + " end");
                         Add(line.p[line.p.Length - 1], BarrierName(line.symbol) + " end");
                     }
-                    Bends(line, 6f, 50f, BarrierName(line.symbol) + " corner");
+                    if (BarrierName(line.symbol) == "fence") Bends(line, 6f, 50f, null, FenceCorner);
+                    else Bends(line, 6f, 50f, BarrierName(line.symbol) + " corner");
                     break;
                 case Family.Edge:
                     Bends(line, 10f, 60f, "vegetation corner");
@@ -314,7 +321,7 @@ public class MapObjects
 
     // Every place where the line turns at least 'degrees' from 'reach' metres before to 'reach' metres after: the sharpest
     // point of each such bend
-    void Bends(Line line, float reach, float degrees, string what)
+    void Bends(Line line, float reach, float degrees, string what, Action<Vector2, Vector2> put = null)
     {
         if (line.length < 2f * reach) return;
         float step = reach / 4f;
@@ -342,50 +349,173 @@ public class MapObjects
             if (turn >= degrees && turn > bestTurn) { best = k; bestTurn = turn; }
             if (best >= 0 && (k - best >= 4 || k == n - 4))
             {
-                Add(p[best], what);
+                // (the two ways the line leaves the corner, together, point to the inside of it)
+                if (put != null) put(p[best], ((p[best - 4] - p[best]).normalized + (p[best + 4] - p[best]).normalized).normalized);
+                else Add(p[best], what);
                 best = -1;
                 bestTurn = 0f;
             }
         }
     }
 
-    // ---- From the ground kinds: house corners (sprint), small marshes and clearings (forest) ----
-
-    void AddGround()
+    // The corner of a fence has two places for a control, never on the fence itself: inside the corner and outside it
+    // (2026-12-31, Anders). Each a few metres from the fence, so there is no doubt which side it is on
+    void FenceCorner(Vector2 corner, Vector2 inside)
     {
-        if (string.IsNullOrEmpty(map.gridName) || !map.gridName.EndsWith("grid", StringComparison.Ordinal)) return;
-        byte[] kinds = MapPackages.LoadBytes(map.gridName.Substring(0, map.gridName.Length - 4) + "kinds", ".bytes");
-        int rows = area.Rows, cols = area.Cols;
-        if (kinds == null || kinds.Length != rows * cols) return;
-        if (area.CellMeters < 4f) HouseCorners(kinds, rows, cols);
-        else
+        if (inside.sqrMagnitude < 0.5f) return;
+        Beside(corner, inside, "inside of a fence corner");
+        Beside(corner, -inside, "outside of a fence corner");
+    }
+
+    // A house drawn with the smallest symbol: at one of its corners, never on the house
+    void BesideHouse(Vector2 house)
+    {
+        foreach (Vector2 way in new[] { new Vector2(1f, 1f), new Vector2(-1f, 1f), new Vector2(-1f, -1f), new Vector2(1f, -1f) })
+            if (Beside(house, way.normalized, "house corner")) return;
+    }
+
+    // As near a place as there is room, straight out from it, in another cell than its own, with nothing in between: the
+    // corner of a house in a garden is no place for a control in the street outside the garden
+    bool Beside(Vector2 from, Vector2 way, string what)
+    {
+        bool fine = area.CellMeters < 4f;
+        float first = fine ? 3f : 7f, last = fine ? 7f : 15f;
+        CoursePoint own = new CoursePoint(from.x, from.y);
+        if (!map.Contains(own)) return false;
+        // (the garden may begin right at the wall)
+        for (float d = 1f; what == "house corner" && fine && d < first; d += 1f)
+            if (Shut(map.ToCell(new CoursePoint(from.x + way.x * d, from.y + way.y * d)))) return false;
+        for (float d = first; d <= last; d += 1f)
         {
-            Patches(kinds, rows, cols, k => k == MapImport.GroundKind.Marsh || k == MapImport.GroundKind.IndistinctMarsh, "marsh");
-            Patches(kinds, rows, cols, k => k == MapImport.GroundKind.Open || k == MapImport.GroundKind.RoughOpen, "clearing");
+            CoursePoint at = new CoursePoint(Math.Round(from.x + way.x * d), Math.Round(from.y + way.y * d));
+            if (!map.Contains(at)) return false;
+            Vector2Int cell = map.ToCell(at);
+            if (cell == map.ToCell(own)) continue;
+            Vector2 to = new Vector2((float)at.e, (float)at.n);
+            if (!Room(cell) || Closest(walls, to, fine ? 1.5f : 3f) < (fine ? 1.5f : 3f))
+            {
+                if (fine && d >= 4f && Shut(cell)) return false;
+                continue;
+            }
+            // (from a metre out: the corner itself is on the wall)
+            if (Crosses(from + way, to)) return false;
+            Keep(at, cell, what);
+            return true;
+        }
+        return false;
+    }
+
+    // Ground nobody may enter that is not a house: a garden, water, out of bounds
+    bool Shut(Vector2Int cell) => !area.IsPlayable(cell) && (kinds == null || cell.x < 0 || cell.y < 0 || cell.x >= area.Cols || cell.y >= area.Rows
+                                                             || kinds[cell.y * area.Cols + cell.x] != MapImport.GroundKind.Building);
+
+    // The pieces of the walls, fences, hedges and big cliffs, and of the roads, by where they are
+    readonly Dictionary<Vector2Int, List<(Vector2 a, Vector2 b)>> walls = new Dictionary<Vector2Int, List<(Vector2, Vector2)>>(), roads = new Dictionary<Vector2Int, List<(Vector2, Vector2)>>();
+
+    void ReadWalls(MapFeatures features)
+    {
+        if (features == null) return;
+        for (int f = 0; f < features.Count; f++)
+        {
+            if (features.KindOf(f) != MapFeatures.Kind.Line && features.KindOf(f) != MapFeatures.Kind.MultiLine) continue;
+            int symbol = Symbol(features.Layer(f));
+            bool road = symbol >= 501 && symbol <= 504;
+            if (!road && symbol != 201 && FamilyOf(symbol) != Family.Barrier) continue;
+            for (int part = features.FirstPart(f); part < features.PartEnd(f); part++)
+            {
+                Vector2[] p = features.Line(part);
+                for (int i = 1; p != null && i < p.Length; i++)
+                {
+                    int x0 = Mathf.FloorToInt(Mathf.Min(p[i - 1].x, p[i].x) / HashMeters), x1 = Mathf.FloorToInt(Mathf.Max(p[i - 1].x, p[i].x) / HashMeters);
+                    int y0 = Mathf.FloorToInt(Mathf.Min(p[i - 1].y, p[i].y) / HashMeters), y1 = Mathf.FloorToInt(Mathf.Max(p[i - 1].y, p[i].y) / HashMeters);
+                    if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > 4000) continue;
+                    var into = road ? roads : walls;
+                    for (int y = y0; y <= y1; y++)
+                        for (int x = x0; x <= x1; x++)
+                        {
+                            var key = new Vector2Int(x, y);
+                            if (!into.TryGetValue(key, out var here)) into[key] = here = new List<(Vector2, Vector2)>();
+                            here.Add((p[i - 1], p[i]));
+                        }
+                }
+            }
         }
     }
 
+    // How far it is to the nearest of the lines, when that is nearer than 'within' (at most HashMeters)
+    static float Closest(Dictionary<Vector2Int, List<(Vector2 a, Vector2 b)>> lines, Vector2 p, float within)
+    {
+        float best = float.MaxValue;
+        for (int y = Mathf.FloorToInt((p.y - within) / HashMeters); y <= Mathf.FloorToInt((p.y + within) / HashMeters); y++)
+            for (int x = Mathf.FloorToInt((p.x - within) / HashMeters); x <= Mathf.FloorToInt((p.x + within) / HashMeters); x++)
+                if (lines.TryGetValue(new Vector2Int(x, y), out var here))
+                    foreach ((Vector2 a, Vector2 b) in here)
+                    {
+                        Vector2 ab = b - a;
+                        float t = Mathf.Clamp01(Vector2.Dot(p - a, ab) / Mathf.Max(1e-6f, ab.sqrMagnitude));
+                        best = Mathf.Min(best, Vector2.Distance(p, a + ab * t));
+                    }
+        return best;
+    }
+
+    // Is there a wall or a fence between two places near each other?
+    bool Crosses(Vector2 from, Vector2 to)
+    {
+        for (int y = Mathf.FloorToInt(Mathf.Min(from.y, to.y) / HashMeters); y <= Mathf.FloorToInt(Mathf.Max(from.y, to.y) / HashMeters); y++)
+            for (int x = Mathf.FloorToInt(Mathf.Min(from.x, to.x) / HashMeters); x <= Mathf.FloorToInt(Mathf.Max(from.x, to.x) / HashMeters); x++)
+                if (walls.TryGetValue(new Vector2Int(x, y), out var here))
+                    foreach ((Vector2 a, Vector2 b) in here)
+                        if (Meet(from, to, a, b, out _)) return true;
+        return false;
+    }
+
+    // ---- From the ground kinds: house corners (sprint), small marshes and clearings (forest) ----
+
+    byte[] LoadKinds()
+    {
+        if (string.IsNullOrEmpty(map.gridName) || !map.gridName.EndsWith("grid", StringComparison.Ordinal)) return null;
+        byte[] read = MapPackages.LoadBytes(map.gridName.Substring(0, map.gridName.Length - 4) + "kinds", ".bytes");
+        return read != null && read.Length == area.Rows * area.Cols ? read : null;
+    }
+
+    void AddGround()
+    {
+        if (kinds == null) return;
+        int rows = area.Rows, cols = area.Cols;
+        if (area.CellMeters < 4f) HouseCorners(rows, cols);
+        else
+        {
+            Patches(rows, cols, k => k == MapImport.GroundKind.Marsh || k == MapImport.GroundKind.IndistinctMarsh, null, "marsh");
+            // A small yellow place in the forest, and a small white one in the green. Never a strip along a road or a stream,
+            // or a corner of a field (2026-12-31, Anders)
+            Patches(rows, cols, k => k == MapImport.GroundKind.Open || k == MapImport.GroundKind.RoughOpen, k => k == MapImport.GroundKind.Forest || Green(k), "clearing");
+            Patches(rows, cols, k => k == MapImport.GroundKind.Forest, Green, "white clearing");
+        }
+    }
+
+    static bool Green(byte k) => k == MapImport.GroundKind.LightGreen || k == MapImport.GroundKind.Green || k == MapImport.GroundKind.DarkGreen;
+
     // A house cell with much less house round it than along a straight wall stands at a corner that sticks out
-    void HouseCorners(byte[] kinds, int rows, int cols)
+    void HouseCorners(int rows, int cols)
     {
         const int R = 4;
         bool House(int x, int y) => x >= 0 && y >= 0 && x < cols && y < rows && kinds[y * cols + x] == MapImport.GroundKind.Building;
-        var corners = new List<(int count, int x, int y)>();
+        var corners = new List<(int count, int x, int y, Vector2 away)>();
         for (int y = 1; y < rows - 1; y++)
             for (int x = 1; x < cols - 1; x++)
             {
                 if (!House(x, y) || (House(x - 1, y) && House(x + 1, y)) || (House(x, y - 1) && House(x, y + 1))) continue;
-                int count = 0;
+                int count = 0, sx = 0, sy = 0;
                 for (int dy = -R; dy <= R; dy++)
                     for (int dx = -R; dx <= R; dx++)
-                        if (House(x + dx, y + dy)) count++;
+                        if (House(x + dx, y + dy)) { count++; sx += dx; sy += dy; }
                 // (81 cells: a right-angled corner has about 25, a straight wall about 45; fewer than 12 is a small shed)
-                if (count >= 12 && count <= 31) corners.Add((count, x, y));
+                if (count >= 12 && count <= 31) corners.Add((count, x, y, new Vector2(-sx, -sy)));
             }
         // The sharpest cell of each corner
         corners.Sort((a, b) => a.count.CompareTo(b.count));
         var taken = new HashSet<Vector2Int>();
-        foreach ((int _, int x, int y) in corners)
+        foreach ((int _, int x, int y, Vector2 away) in corners)
         {
             bool near = false;
             for (int dy = -R; dy <= R && !near; dy++)
@@ -393,40 +523,76 @@ public class MapObjects
                     near = taken.Contains(new Vector2Int(x + dx, y + dy));
             if (near) continue;
             taken.Add(new Vector2Int(x, y));
-            Add(MiddleOf(new Vector2(x + 0.5f, y + 0.5f)), "house corner");
+            // Straight out from the corner, away from the house (the map's north is up in the grid too)
+            if (away.sqrMagnitude > 0.5f) Beside(MiddleOf(new Vector2(x + 0.5f, y + 0.5f)), away.normalized, "house corner");
         }
     }
 
-    // Patches of at most 30 cells (about 50 x 50 m): small enough to be one thing on the map
-    void Patches(byte[] kinds, int rows, int cols, Func<byte, bool> member, string what)
+    // Patches of at most 30 cells (about 50 x 50 m): small enough to be one thing on the map. around: what most of the
+    // ground round it must be, for a patch that has to stand out by itself and not be a strip (null: anything)
+    void Patches(int rows, int cols, Func<byte, bool> member, Func<byte, bool> around, string what)
     {
         const int Most = 30;
+        const float AroundShare = 0.75f, LongestShape = 3f;
+        var cells = new List<int>();
         var seen = new bool[rows * cols];
         var stack = new Stack<int>();
         for (int s = 0; s < seen.Length; s++)
         {
             if (seen[s] || !member(kinds[s])) continue;
-            int n = 0;
+            int n = 0, edge = 0, fits = 0;
             float sx = 0f, sy = 0f;
+            cells.Clear();
             seen[s] = true;
             stack.Push(s);
             while (stack.Count > 0)
             {
                 int c = stack.Pop(), x = c % cols, y = c / cols;
-                n++; sx += x + 0.5f; sy += y + 0.5f;
+                n++; sx += x; sy += y;
+                if (n <= Most) cells.Add(c);
                 for (int dy = -1; dy <= 1; dy++)
                     for (int dx = -1; dx <= 1; dx++)
                     {
                         int nx = x + dx, ny = y + dy;
                         if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
                         int k = ny * cols + nx;
-                        if (seen[k] || !member(kinds[k])) continue;
+                        if (!member(kinds[k])) { edge++; if (around != null && around(kinds[k])) fits++; continue; }
+                        if (seen[k]) continue;
                         seen[k] = true;
                         stack.Push(k);
                     }
             }
-            if (n >= 2 && n <= Most) Add(MiddleOf(new Vector2(sx / n, sy / n)), what);
+            if (n < (what == "white clearing" ? 3 : 2) || n > Most) continue;
+            sx /= n; sy /= n;
+            if (around != null && (fits < AroundShare * edge || Longness(cells, cols, sx, sy) > LongestShape)) continue;
+            // The cell of the patch nearest its middle (the middle of a bent one is outside it)
+            int best = cells[0];
+            float nearest = float.MaxValue;
+            foreach (int c in cells)
+            {
+                float dx = c % cols - sx, dy = c / cols - sy, d = dx * dx + dy * dy;
+                if (d < nearest) { nearest = d; best = c; }
+            }
+            if (around == null) { Add(MiddleOf(new Vector2(sx + 0.5f, sy + 0.5f)), what); continue; }
+            var middle = new Vector2Int(best % cols, best / cols);
+            if (!Room(middle)) continue;
+            Vector2 at = MiddleOf(new Vector2(middle.x + 0.5f, middle.y + 0.5f));
+            if (Closest(roads, at, 12f) < 12f) continue;      // the verge of a road
+            Add(at, what);
         }
+    }
+
+    // How many times longer than wide a patch is (from its spread along and across; a square is 1)
+    static float Longness(List<int> cells, int cols, float mx, float my)
+    {
+        float xx = 1f / 12f, yy = 1f / 12f, xy = 0f;     // (a single cell has a spread of its own)
+        foreach (int c in cells)
+        {
+            float dx = c % cols - mx, dy = c / cols - my;
+            xx += dx * dx / cells.Count; yy += dy * dy / cells.Count; xy += dx * dy / cells.Count;
+        }
+        float half = (xx + yy) / 2f, root = Mathf.Sqrt(Mathf.Max(0f, (xx - yy) * (xx - yy) / 4f + xy * xy));
+        return Mathf.Sqrt((half + root) / Mathf.Max(1e-3f, half - root));
     }
 
     // Grid coordinates (cell j spans j to j + 1) to map coordinates
@@ -479,9 +645,10 @@ public class MapObjects
         if (best <= ReachMeters) Keep(bestAt, bestCell, what);
     }
 
-    // Open ground to stand on, and all round it
+    // Open ground to stand on, and all round it. Never on a house
     bool Room(Vector2Int cell)
     {
+        if (kinds != null && area.IsPlayable(cell) && kinds[cell.y * area.Cols + cell.x] == MapImport.GroundKind.Building) return false;
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)
                 if (!area.IsPlayable(new Vector2Int(cell.x + dx, cell.y + dy))) return false;
