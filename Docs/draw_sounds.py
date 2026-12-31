@@ -1,9 +1,12 @@
-# The two sounds of drawing a route: Resources/Sounds/draw_pen.wav (goes round without a seam while the line is drawn) and
-# draw_done.wav (the pling when the line has reached the control and the green tick comes).
-#   python3 Docs/draw_sounds.py
-# Both are made here. The pen has the tone of Anders' own recording of a pen (the mean of its softest strokes, the sharp
-# notes taken down) as one long, even stroke: played from pieces of the recording it was heard as many small strokes
-# (2026-12-31). Nothing may scratch: he got shivers from the recorded pencil that was here first.
+# The sounds of drawing a route, in Resources/Sounds: draw_start (the pen is pressed down and gets going), draw_pen (goes round
+# without a seam while the line is drawn), draw_end (the pen is lifted) and draw_done (the pling when the line has reached
+# the control and the green tick comes). UI/DrawSounds.cs lets the pen follow the hand.
+#   python3 Docs/draw_sounds.py <highlighter.mp3>
+# The pen is cut from the highlighter sound Anders sent (run-sounds-credits.md). It is a third of a second long, so the part
+# that goes on is laid together from pieces of its strong middle. He turned down (2026-12-31): a recorded pencil
+# (scratching), pens made in code, and even strokes of this one (no energy).
+import subprocess
+import sys
 import wave
 import numpy as np
 
@@ -20,55 +23,38 @@ def save(name, x, peak):
         w.writeframes((x * 32767).astype("<i2").tobytes())
 
 
-def soft_noise(rng, n, body, width, top, steep):
-    """Even noise that goes round: a hump round `body` Hz and nothing sharp over `top` Hz."""
-    f = np.maximum(np.fft.rfftfreq(n, 1 / RATE), 1)
-    shape = np.exp(-0.5 * (np.log2(f / body) / width) ** 2) / np.sqrt(1 + (f / top) ** steep) / (1 + (170 / f) ** 4)
-    x = np.fft.irfft(shape * np.exp(2j * np.pi * rng.uniform(0, 1, len(f))), n)
-    return x / np.sqrt(np.mean(x ** 2))
+def at(seconds):
+    return int(seconds * RATE)
 
 
-def slow(rng, n, points):
-    """A slow, smooth swing between about -1 and 1 that goes round."""
-    f = np.zeros(n // 2 + 1, complex)
-    f[1:points] = np.exp(2j * np.pi * rng.uniform(0, 1, points - 1))
-    x = np.fft.irfft(f, n)
-    return x / np.max(np.abs(x))
+def highlighter(source):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", source, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, "<f4").astype(float)
+    # The rumble away
+    f = np.maximum(np.fft.rfftfreq(len(x), 1 / RATE), 1)
+    x = np.fft.irfft(np.fft.rfft(x) / (1 + (300 / f) ** 8), len(x))
 
+    start = x[at(0.055):at(0.335)].copy()
+    start[:at(0.008)] *= np.linspace(0, 1, at(0.008))
+    save("draw_start", start, 0.9)
 
-# Pens made up in code, that he could listen to before he sent his own
-PENS = {
-    "whiteboard": dict(body=750, width=1.05, top=2400, steep=6),
-    "warm": dict(body=430, width=0.95, top=1500, steep=6),
-    "airy": dict(body=1250, width=1.1, top=3600, steep=5),
-}
+    end = x[at(0.215):at(0.335)].copy()
+    end[:at(0.012)] *= np.sin(np.linspace(0, np.pi / 2, at(0.012))) ** 2
+    save("draw_end", end, 0.9)
 
-
-def pen(body, width, top, steep):
-    rng = np.random.default_rng(4)
-    n = 4 * RATE
-    felt = soft_noise(rng, n, body, width, top, steep) * (1 + 0.14 * slow(rng, n, 28))
-    # The board under the pen: a low, soft rub that swings on its own
-    board = soft_noise(rng, n, body * 0.45, 0.6, body * 1.2, 6) * (0.45 + 0.15 * slow(rng, n, 16))
-    x = felt + board
-    return x / np.sqrt(np.mean(x ** 2))
-
-
-# Anders' pen: dB in every quarter of an octave from 125 Hz up
-OWN = [-31, -23, -16, -11, -8, -7, -3, -3, -3, -1, 0, 0, 0, -1, -1, -2, -3, -4, -7, -8, -11, -16, -20, -25, -32, -37, -44, -50, -61]
-
-
-def own_pen():
-    rng = np.random.default_rng(4)
-    n = 6 * RATE
-    f = np.maximum(np.fft.rfftfreq(n, 1 / RATE), 1)
-    at = np.log2(125) + 0.25 * np.arange(len(OWN))
-    level = np.interp(np.log2(f), at, OWN, left=-90, right=-90)
-    # (white noise has as much in every Hz, so the levels are used as they were measured: per Hz)
-    x = np.fft.irfft(10 ** (level / 20) * np.exp(2j * np.pi * rng.uniform(0, 1, len(f))), n)
-    x = x / np.sqrt(np.mean(x ** 2)) * (1 + 0.05 * slow(rng, n, 8))
-    # The few highest peaks rounded off, for an even stroke
-    return np.tanh(x / 3.2)
+    # Its strong part, made as loud all through, in overlapping pieces from anywhere in it
+    strong = x[at(0.10):at(0.255)]
+    strong = strong / np.sqrt(np.convolve(strong ** 2, np.ones(2600) / 2600, "same"))
+    piece = at(0.075)
+    hop = piece // 5
+    n = 6 * RATE // hop * hop
+    rng = np.random.default_rng(11)
+    loop = np.zeros(n)
+    for t in range(0, n, hop):
+        s = rng.integers(0, len(strong) - piece)
+        np.add.at(loop, (t + np.arange(piece)) % n, strong[s:s + piece] * np.hanning(piece))
+    save("draw_pen", loop, 0.9)
 
 
 def pling():
@@ -85,5 +71,5 @@ def pling():
 
 
 if __name__ == "__main__":
-    save("draw_pen", own_pen(), 0.6)
+    highlighter(sys.argv[1])
     pling()
