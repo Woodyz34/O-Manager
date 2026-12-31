@@ -370,7 +370,7 @@ public partial class RunSession
         }
         if (guessKnock && guessDone && GuessIn && Time.unscaledTime > guessSaysUntil)
         {
-            string text = "Your time is up. The round goes on" + (knockRest < float.MaxValue ? " for " + Clock(knockRest) : "") + "\n<size=75%>or until none of those who go out has a guess left</size>";
+            string text = "Your time is up. The round goes on for " + Clock(knockRest) + "\n<size=75%>or until none of those who go out has a guess left</size>";
             if (guessSays.text != text) guessSays.text = text;
         }
         else if (guessDone && GuessIn && Time.unscaledTime > guessSaysUntil)

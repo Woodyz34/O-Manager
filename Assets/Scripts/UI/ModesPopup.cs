@@ -355,13 +355,17 @@ public class ModesPopup : MonoBehaviour
                 {
                     s.fiveRounds = i == 0;
                     s.knock = i == 2;
-                    if (s.knock) s.teams = 0;
+                    if (s.knock)
+                    {
+                        s.teams = 0;
+                        s.time = s.KnockTime;
+                    }
                     Set(s);
                 });
         if (knock) AddKnockExtras(card.transform, s, Set);
-        int[] order = GuessPlaceGame.Setup.TimesInOrder;
-        AddChoices(card.transform, "Time for each round", System.Array.ConvertAll(order, GuessPlaceGame.Setup.TimeName), System.Array.IndexOf(order, s.time),
-            NoLives ? "How long you have to guess." : knock ? (GuessPlaceGame.Setup.Seconds[s.time] <= 0f ? "The round ends when nobody has guessed for 2 minutes." : "It ends sooner when none of those who would go out has a guess left.") : "When someone has guessed, the others have 15 seconds.", i =>
+        int[] order = knock ? GuessPlaceGame.Setup.KnockTimes : GuessPlaceGame.Setup.TimesInOrder;
+        AddChoices(card.transform, "Time for each round", System.Array.ConvertAll(order, GuessPlaceGame.Setup.TimeName), System.Array.IndexOf(order, knock ? s.KnockTime : s.time),
+            NoLives ? "How long you have to guess." : knock ? "It ends sooner when none of those who would go out has a guess left." : "When someone has guessed, the others have 15 seconds.", i =>
             {
                 s.time = order[i];
                 Set(s);
@@ -398,22 +402,20 @@ public class ModesPopup : MonoBehaviour
         RectTransform block = CourseUI.Rect("Extras", parent);
         RectTransform buttons = ChoiceRow(block, "Extras");
         CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
-        void Switch(string name, bool on, bool can, string tip, Action flip)
+        void Switch(string name, bool on, string tip, Action flip)
         {
-            Button b = CourseUI.Button(name, buttons, name + (on && can ? ": on" : ": off"), on && can ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
+            Button b = CourseUI.Button(name, buttons, name + (on ? ": on" : ": off"), on ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () =>
             {
                 if (readOnly) return;
                 flip();
                 set(s);
             }, 23);
-            b.interactable = can;
             CourseUI.Size(b, ChoiceButton, 0, 1);
             HoverTip.Add(b, tip);
         }
-        Switch("Buy guesses", s.buy, s.CanBuy, s.CanBuy ? "Before each round, without seeing the place, you can buy more guesses. Each one costs a part of your time in that round."
-            : "Guesses are paid for with time, so the rounds need a time limit.", () => s.buy = !s.buy);
-        Switch("Bluff", s.bluff, true, "Once in the game each player can hide their distance from the others for the rest of a round.", () => s.bluff = !s.bluff);
-        TextMeshProUGUI small = CourseUI.Text("Note", block, s.CanBuy ? "Buy: more guesses for less time. Bluff: hide your distance, once a game." : "Buying guesses needs a time limit. Bluff: hide your distance, once a game.", 19, CourseUI.InkMuted);
+        Switch("Buy guesses", s.buy, "Before each round, without seeing the place, you can buy more guesses. Each one costs a part of your time in that round.", () => s.buy = !s.buy);
+        Switch("Bluff", s.bluff, "Once in the game each player can hide their distance from the others for the rest of a round.", () => s.bluff = !s.bluff);
+        TextMeshProUGUI small = CourseUI.Text("Note", block, "Buy: more guesses for less time. Bluff: hide your distance, once a game.", 19, CourseUI.InkMuted);
         CourseUI.Size(small, 24);
     }
 
