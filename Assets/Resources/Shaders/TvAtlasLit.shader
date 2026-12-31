@@ -70,6 +70,7 @@ Shader "O-Manager/TvAtlasLit"
         sampler2D _MainTex;
         sampler2D _FloorTex;    // the forest floor's picture (TvForestFloor): its alpha is a carpet of moss shoots
         sampler2D _BarkHD;
+        #include "TvPath.cginc"
         float _BarkHDOn;
         float _Tiles;
         float _Pad;
@@ -371,7 +372,20 @@ Shader "O-Manager/TvAtlasLit"
             // (2026-12-23)
             UNITY_BRANCH
             if (TvDepth(IN) < 30.0 && tile < 61.5 && TvIsPlant(tile) && abs(duvx.x * duvy.y - duvx.y * duvy.x) * 12.0 < max(dot(duvx, duvx), dot(duvy, duvy))) { tvGone = 1.0; o.Alpha = 0.0; return; }
-            half4 tex = TvTile(tile, IN.atlas.xy, duvx, duvy);
+            // (a path's ground is laid out by the place in the world, not along the path: TvPath.cginc)
+            float2 tuv = IN.atlas.xy;
+            bool path = TvIsPath(tile);
+            if (path) { tuv = IN.worldPos.xz * TV_PATH_UV; duvx = dpx.xz * TV_PATH_UV; duvy = dpy.xz * TV_PATH_UV; }
+            half4 tex = TvTile(tile, tuv, duvx, duvy);
+            float stony = 0.0;
+            UNITY_BRANCH
+            if (path)
+            {
+                float3 trod;
+                if (!TvPath(floor((IN.atlas.z - tile) * 10.0 + 0.5), (IN.atlas.x - 0.5) / 0.48, IN.worldPos, dpx, dpy, fw, tex, trod, stony)) {
+                    tvGone = 1.0; o.Alpha = 0.0; return; }
+                tex.rgb = trod;
+            }
             UNITY_BRANCH
             if (!TvIsOpaque(tile) && tex.a < 0.5) {             // (as _Cutoff, whose own test comes after all of this)
                 tvGone = 1.0; o.Alpha = 0.0; return; }
@@ -562,6 +576,14 @@ Shader "O-Manager/TvAtlasLit"
                 float3 snowC = float3(0.80, 0.84, 0.93) * (0.9 + 0.1 * TvNoise(IN.worldPos * 3.1));
                 // the needles under it make it uneven, and it is greyer low in the lump
                 if (needles) snowC *= saturate(0.72 + light * 1.1) * (0.82 + 0.18 * saturate(sn.y * 1.5));
+                // A path in winter: snow trodden hard and grey, with needles, bark and here and there the earth showing through
+                // (2026-12-31: under a whole cover of snow it could not be told from the forest floor)
+                if (path)
+                {
+                    float worn = TvNoise(IN.worldPos * 1.9 + 3.0) * 0.5 + TvNoise(IN.worldPos * 6.1) * 0.3 + TvNoiseAA(IN.worldPos * 21.0, fw * 21.0) * 0.2;
+                    cover = 0.72 - 0.50 * smoothstep(0.46, 0.66, worn);
+                    snowC *= 0.56 + 0.30 * TvNoise(IN.worldPos * 7.3 + 4.0);
+                }
                 c = lerp(c, snowC, saturate(cover * _Snow * 1.2));
             }
             o.Albedo = c;
@@ -585,12 +607,12 @@ Shader "O-Manager/TvAtlasLit"
                 // (2026-11-25, Anders: still specks on the trunks) the relief from the picture a little blurred (a mip
                 // level or two up), so only real cracks and plates stand out, not each texel's grain
                 float2 bx = duvx * 3.0, by = duvy * 3.0;
-                float hgt = dot(TvTile(tile, IN.atlas.xy, bx, by).rgb, float3(0.3, 0.5, 0.2));
+                float hgt = dot(TvTile(tile, tuv, bx, by).rgb, float3(0.3, 0.5, 0.2));
                 bool rock = tile > 19.5 && tile < 21.5;
                 // the picture's slope from two more looks one pixel over, not ddx/ddy of the height (those are the
                 // same for 2 x 2 pixels, which showed as square specks up close)
-                float hx = dot(TvTile(tile, IN.atlas.xy + duvx * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
-                float hy = dot(TvTile(tile, IN.atlas.xy + duvy * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
+                float hx = dot(TvTile(tile, tuv + duvx * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
+                float hy = dot(TvTile(tile, tuv + duvy * 2.0, bx, by).rgb, float3(0.3, 0.5, 0.2));
                 float dhx = (hx - hgt) * 0.5, dhy = (hy - hgt) * 0.5;
                 // Rock and the moss on it are uneven by themselves too, lumps of a few centimetres and grains between
                 // them, so the light breaks over a stone and its faces do not read as flat paper
@@ -601,6 +623,13 @@ Shader "O-Manager/TvAtlasLit"
                     float h0 = TvLumps(q, fw), kx = max(1.0, 0.003 / max(length(dpx), 1e-7)), ky = max(1.0, 0.003 / max(length(dpy), 1e-7));
                     dhx = dhx * 0.6 + (TvLumps(q + dpx * kx, fw) - h0) * 6.0 / kx;
                     dhy = dhy * 0.6 + (TvLumps(q + dpy * ky, fw) - h0) * 6.0 / ky;
+                }
+                if (path)
+                {
+                    float3 q = IN.worldPos;
+                    float h0 = TvPathLumps(q, fw), kx = max(1.0, 0.003 / max(length(dpx), 1e-7)), ky = max(1.0, 0.003 / max(length(dpy), 1e-7));
+                    dhx = dhx * (0.5 + 0.9 * stony) + (TvPathLumps(q + dpx * kx, fw) - h0) * 5.0 / kx;
+                    dhy = dhy * (0.5 + 0.9 * stony) + (TvPathLumps(q + dpy * ky, fw) - h0) * 5.0 / ky;
                 }
                 float3 r1 = cross(dpy, n), r2 = cross(n, dpx);
                 float det = dot(dpx, r1);

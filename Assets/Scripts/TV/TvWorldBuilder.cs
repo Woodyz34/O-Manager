@@ -883,6 +883,7 @@ public partial class TvWorldBuilder
         PathStrips();
         Undergrowth();
         Litter();
+        PathLitter();
 
         world.ground = F;
         // Everything in small tiles, so only what the TV camera looks at is drawn (see TvMesh.SplitIntoTiles)
@@ -1003,6 +1004,7 @@ public partial class TvWorldBuilder
             OpenPassages(thicketSolids, world.solids.Count);
             Undergrowth();
             Litter();
+            PathLitter();
             Keep(tuftMeshes[0]);
             Keep(thicketMesh);
             Keep(litterMesh);
@@ -1900,10 +1902,14 @@ public partial class TvWorldBuilder
     // ---- Paths and roads: a colour on the ground, and no trees on them ----
 
     static readonly TvColor Earth = TvColor.Hex("#8c7250"), Asphalt = TvColor.Hex("#6f6e6c"),
-        RideGrass = TvColor.Hex("#7d8a4a"), Ballast = TvColor.Hex("#7f7a73");
+        PathEarth = TvColor.Hex("#6b573f"), Ballast = TvColor.Hex("#7f7a73");
+
+    // Half the width of each line Tracks laid out, with its points (ClearAt)
+    readonly List<(float half, float[] xz)> laid = new List<(float, float[])>();
 
     void Tracks()
     {
+        laid.Clear();
         sunkAny = tunnelPlans != null && tunnelPlans.Exists(p => p.sunk);
         foreach (var line in lines)
         {
@@ -1916,11 +1922,11 @@ public partial class TvWorldBuilder
                 case WorldLineKind.Road: half = 1.9f; strength = 1f; color = Asphalt; break;
                 // Paths a little wider and clearer than in real life (2026-11-19, Anders: hard to find; the ground
                 // has one corner per metre, so a narrow path barely showed)
-                case WorldLineKind.Track: half = 1.5f; strength = 1f; color = Earth; break;
-                case WorldLineKind.Footpath: half = 1.05f; strength = 1f; color = Earth; break;
-                case WorldLineKind.SmallPath: half = 0.85f; strength = 0.95f; color = Earth; break;
-                case WorldLineKind.FaintPath: half = 0.65f; strength = 0.75f; color = Earth; break;
-                case WorldLineKind.Ride: half = 1.6f; strength = 0.35f; color = RideGrass; break;
+                case WorldLineKind.Track: half = 1.7f; strength = 1f; color = PathEarth; break;
+                case WorldLineKind.Footpath: half = 1.2f; strength = 1f; color = PathEarth; break;
+                case WorldLineKind.SmallPath: half = 0.85f; strength = 0.95f; color = PathEarth; break;
+                case WorldLineKind.FaintPath: half = 0.6f; strength = 0.75f; color = PathEarth; break;
+                case WorldLineKind.Ride: half = 1.35f; strength = 0.6f; color = PathEarth; break;
                 case WorldLineKind.Railway: half = 2.2f; strength = 1f; color = Ballast; break;
                 // Tram rails in the street: tarmac, the rails flush in it (TvWorldBuilderSunk.Railways)
                 case WorldLineKind.Tram: half = 1.5f; strength = 1f; color = Asphalt; break;
@@ -1932,6 +1938,7 @@ public partial class TvWorldBuilder
                 default: continue;
             }
             float[] c = line.xz;
+            laid.Add((half, c));
             bool tarmac = line.kind == WorldLineKind.WideRoad || line.kind == WorldLineKind.Road || line.kind == WorldLineKind.Tram;
             bool rail = line.kind == WorldLineKind.Railway;
             for (int q = 0; q + 3 < c.Length; q += 2)
@@ -2008,8 +2015,14 @@ public partial class TvWorldBuilder
     float ClearAt(float x, float z)
     {
         int i = (int)Math.Round(x) + R, j = (int)Math.Round(z) + R;
-        if (i < 0 || j < 0 || i >= N || j >= N) return 99f;
-        return clear[j * N + i];
+        if (i >= 0 && j >= 0 && i < N && j < N) return clear[j * N + i];
+        // A tree planted just past the piece's border (2026-12-31: one stood in the middle of a path here and there, always at
+        // a border: nothing was known out there): straight from the lines
+        float room = 99f;
+        foreach (var (half, c) in laid)
+            for (int q = 0; q + 3 < c.Length; q += 2)
+                room = Math.Min(room, DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) - half);
+        return room;
     }
 
     // ---- The ground mesh, coloured by what the map says is there ----

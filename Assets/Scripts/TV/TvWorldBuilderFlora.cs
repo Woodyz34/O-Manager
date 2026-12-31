@@ -314,75 +314,140 @@ public partial class TvWorldBuilder
         woodMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
     }
 
-    // ---- Paths: trodden earth with ragged edges, now and then a pine root across (2026-11-25, Anders: more
-    // realistic paths). Lies on the ground's own path colour (Tracks), a little narrower, so the colour is its soft
-    // edge. Every step along a line belongs to the piece its middle is in, so a path runs on across the pieces.
+    // ---- Paths (2026-12-31, Anders with photos of real ones: they all looked the same, and flat): a strip on the ground that
+    // wears the atlas's trodden earth, whose edges, needles, stones, ruts and moss the shader works out from the place
+    // (TvPath.cginc). Lies on the ground's own path colour (Tracks), a little narrower, so the colour is its soft edge. ----
+
+    // The kinds: their number in the shader, half their width (the shader has the same numbers) and how high they lie, so
+    // two that cross never lie in the same plane. False: not a path
+    static bool PathLook(WorldLineKind kind, out int look, out float half, out float lift)
+    {
+        switch (kind)
+        {
+            case WorldLineKind.SmallPath: look = 0; half = 0.72f; lift = 0.036f; return true;
+            case WorldLineKind.Footpath: look = 1; half = 1.2f; lift = 0.042f; return true;
+            case WorldLineKind.Track: look = 2; half = 1.7f; lift = 0.048f; return true;
+            case WorldLineKind.FaintPath: look = 3; half = 0.52f; lift = 0.031f; return true;
+            case WorldLineKind.Ride: look = 4; half = 1.3f; lift = 0.026f; return true;
+            default: look = 0; half = lift = 0f; return false;
+        }
+    }
+
+    // The knobs and hollows of a path: at most 3 cm over it, the same whatever piece they are built in
+    float PathRough(float x, float z) => 0.06f * Math.Max(0f, TvRandom.Patches((x + ox) * 0.9f + 3f, (z + oz) * 0.9f + 71f) - 0.42f);
+
+    // Every step of about 0.8 m along the paths, each in the piece its middle is in, so a path runs on across the pieces:
+    // its ends and the ground there; broken: where the line stops for a while
+    void PathSteps(float[] c, Action<float, float, float, float, int> step, Action broken)
+    {
+        const float Step = 0.8f;
+        for (int q = 0; q + 3 < c.Length; q += 2)
+        {
+            float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
+            float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+            int steps = Math.Max(1, (int)Math.Ceiling(len / Step));
+            for (int k = 0; k < steps; k++)
+            {
+                float t0 = k / (float)steps, t1 = (k + 1) / (float)steps;
+                float x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+                float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f;
+                int kind = Base(CellAt(mx, mz));
+                if (Inside(mx, mz, 1f) && kind != WorldCell.Water && kind != WorldCell.Paved && kind != WorldCell.Building) step(x0, z0, x1, z1, kind);
+                else broken();
+            }
+        }
+        broken();
+    }
+
+    static bool InWood(int kind) => kind == WorldCell.Forest || kind == WorldCell.LightGreen || kind == WorldCell.Green || kind == WorldCell.DarkGreen;
+
     void PathStrips()
     {
         if (input.town != null) return;
-        const float Step = 0.8f;
         foreach (var line in lines)
         {
-            float half;
-            switch (line.kind)
-            {
-                case WorldLineKind.Track: half = 1.25f; break;
-                case WorldLineKind.Footpath: half = 0.8f; break;
-                case WorldLineKind.SmallPath: half = 0.6f; break;
-                case WorldLineKind.FaintPath: half = 0.42f; break;
-                default: continue;
-            }
-            float[] c = line.xz;
+            if (!PathLook(line.kind, out int look, out float half, out float lift)) continue;
             var xs = new List<float>();
             var zs = new List<float>();
-            var vs = new List<float>();
-            float along = 0f;
             var b = new TvShapeBuilder(random);
-            void Flush()
+            PathSteps(line.xz, (x0, z0, x1, z1, kind) =>
             {
-                if (xs.Count >= 2) b.Strip(xs.ToArray(), zs.ToArray(), vs.ToArray(), half, H, TvAtlas.PathSoil, Grey(0.95f), 0.035f);
-                xs.Clear(); zs.Clear(); vs.Clear();
-            }
-            for (int q = 0; q + 3 < c.Length; q += 2)
+                if (xs.Count == 0) { xs.Add(x0); zs.Add(z0); }
+                xs.Add(x1); zs.Add(z1);
+                // Roots across a path in the forest (Medium and up): one now and then, and close together where the big trees'
+                // roots lie bare
+                if (Q < 2 || line.kind == WorldLineKind.Track || !InWood(kind)) return;
+                float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f, len = Math.Max(0.01f, (float)Math.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0)));
+                if (chunk) Reseed(mx * 3f, mz * 3f, 31);
+                float bare = TvRandom.Patches((mx + ox) * 0.07f + 51f, (mz + oz) * 0.07f + 9f);
+                float share = (bare > 0.52f ? 0.62f : 0.12f) * (line.kind == WorldLineKind.Ride ? 0.4f : 1f);
+                if (random.Value() < share) Root(mx, mz, (x1 - x0) / len, (z1 - z0) / len, half);
+                if (Q >= 3 && bare > 0.52f && random.Value() < share) Root(mx + (x1 - x0) * 0.4f, mz + (z1 - z0) * 0.4f, (x1 - x0) / len, (z1 - z0) / len, half * 0.8f);
+            }, () =>
             {
-                float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
-                float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
-                int steps = Math.Max(1, (int)Math.Ceiling(len / Step));
-                for (int k = 0; k < steps; k++)
-                {
-                    float t0 = k / (float)steps, t1 = (k + 1) / (float)steps;
-                    float x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
-                    float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f;
-                    int kind = Base(CellAt(mx, mz));
-                    bool on = Inside(mx, mz, 1f) && kind != WorldCell.Water && kind != WorldCell.Paved && kind != WorldCell.Building;
-                    float v0 = along / 2.2f;
-                    along += len / steps;
-                    if (!on) { Flush(); continue; }
-                    if (xs.Count == 0) { xs.Add(x0); zs.Add(z0); vs.Add(v0); }
-                    xs.Add(x1); zs.Add(z1); vs.Add(along / 2.2f);
-                    // A root across a path in the forest, every few metres (Medium and up)
-                    if (Q >= 2 && line.kind != WorldLineKind.Track && (kind == WorldCell.Forest || kind == WorldCell.LightGreen))
-                    {
-                        if (chunk) Reseed(mx * 3f, mz * 3f, 31);
-                        if (random.Value() < 0.07f) Root(mx, mz, (x1 - x0) / (len / steps), (z1 - z0) / (len / steps), half);
-                    }
-                }
-            }
-            Flush();
+                if (xs.Count >= 2)
+                    b.Strip(xs.ToArray(), zs.ToArray(), new float[xs.Count], half, H, TvAtlas.PathGround + look * 0.1f, Grey(1f), lift, Q >= 1 ? PathRough : null);
+                xs.Clear(); zs.Clear();
+            });
             TvShape shape = b.Done();
             if (shape.positions.Length > 0) pathMesh.Add(shape, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
         }
     }
 
+    // What lies loose on the paths and grows in the middle of them, in the near detail only (as Litter; none on Low, where the
+    // shader's own stones and needles are left): sticks, stones that stand up out of the ground, tufts of grass
+    void PathLitter()
+    {
+        if (Q == 0 || input.town != null) return;
+        var b = new TvShapeBuilder(random);
+        foreach (var line in lines)
+        {
+            if (!PathLook(line.kind, out int look, out float half, out float lift)) continue;
+            float stones = look == 2 ? 0.75f : look == 1 ? 0.62f : look == 0 ? 0.34f : look == 4 ? 0.34f : 0.14f;
+            float sticks = look == 4 ? 0.65f : look == 2 ? 0.25f : look == 3 ? 0.25f : 0.45f;
+            PathSteps(line.xz, (x0, z0, x1, z1, kind) =>
+            {
+                float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f, len = Math.Max(0.01f, (float)Math.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0)));
+                float dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+                if (chunk) Reseed(mx * 3f, mz * 3f, 37);
+                float worn = TvRandom.Patches((mx + ox) * 0.09f + 17f, (mz + oz) * 0.09f + 33f);
+                for (int k = 0; k < (Q >= 3 ? 3 : Q); k++)
+                {
+                    if (random.Value() > stones * (0.3f + 1.6f * worn)) continue;
+                    float off = Rr(-0.9f, 0.9f) * half, on = Rr(-0.4f, 0.4f), x = mx - dz * off + dx * on, z = mz + dx * off + dz * on;
+                    float r = random.Value(), s = 0.035f + 0.15f * r * r * r + (random.Value() < 0.06f ? 0.08f : 0f);
+                    if (look != 2) s = Math.Min(s, half * 0.2f);
+                    LayRock(Q >= 2 && s > 0.06f ? One(rocks) : One(rocksLow), x, z, s, s * Rr(0.7f, 1f), s * 0.42f - lift, Rr(0f, 6.283f), Rr(0.72f, 1f), litterMesh);
+                }
+                if (InWood(kind) && random.Value() < sticks)
+                {
+                    float off = Rr(-1f, 1f) * half;
+                    Stick(b, mx - dz * off, mz + dx * off, Rr(0.18f, look == 4 ? 1.1f : 0.65f), Rr(0f, 6.283f), Grey(Rr(0.6f, 0.95f)), lift + 0.012f);
+                }
+                // The grass between the wheel ruts
+                if ((look == 2 || look == 4) && world.tuftRecords != null && worn < 0.62f)
+                    for (int k = 0; k < 4; k++)
+                    {
+                        if (random.Value() > (look == 2 ? 0.7f : 0.55f)) continue;
+                        float off = Rr(-0.2f, 0.2f), on = Rr(-0.4f, 0.4f), x = mx - dz * off + dx * on, z = mz + dx * off + dz * on;
+                        TvShape shape = One(look == 2 || random.Value() < 0.5f ? flora.turfSet : flora.mossSet);
+                        float sx = (H(x + 0.4f, z) - H(x - 0.4f, z)) / 0.8f, sz = (H(x, z + 0.4f) - H(x, z - 0.4f)) / 0.8f;
+                        AddTuft(TuftIndex(shape), x, H(x, z) + lift * 0.6f, z, Rr(0.45f, 0.8f), Rr(0f, 6.283f), Rr(0.8f, 1.05f), Math.Max(-1f, Math.Min(1f, sx)), Math.Max(-1f, Math.Min(1f, sz)), Rr(0.6f, 1.1f));
+                    }
+            }, () => { });
+        }
+        if (!b.Empty) litterMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+    }
+
     // A pine root lying across a path: comes out of the ground on one side, arches a little and goes under on the other
     void Root(float x, float z, float dx, float dz, float half)
     {
-        float sx = -dz, sz = dx, turn = Rr(-0.5f, 0.5f);
-        float ex = sx + dx * turn, ez = sz + dz * turn, l = half + Rr(0.3f, 0.9f), r = Rr(0.022f, 0.05f);
+        float sx = -dz, sz = dx, turn = Rr(-0.9f, 0.9f);
+        float ex = sx + dx * turn, ez = sz + dz * turn, l = half + Rr(0.3f, 0.9f), r = 0.02f + 0.045f * random.Value() * random.Value();
         // Wavy, only its back out of the ground, worn thin at both ends where it goes under (2026-12-24: it lay on top like a
         // sawn pole)
         const int Points = 8;
-        float wave = Rr(0f, 6.283f), bend = Rr(0.06f, 0.14f) * (random.Value() < 0.5f ? 1f : -1f);
+        float wave = Rr(0f, 6.283f), bend = Rr(0.08f, 0.24f) * (random.Value() < 0.5f ? 1f : -1f);
         var tints = new[] { Tint(0.36f, 0.40f, 0.42f), Tint(0.50f, 0.56f, 0.60f) };
         var b = new TvShapeBuilder(random);
         void Strand(float from, float to, float side, float thick)
@@ -402,6 +467,7 @@ public partial class TvWorldBuilder
         }
         Strand(0f, 1f, 0f, r);
         if (random.Value() < 0.7f) Strand(0.45f, random.Value() < 0.5f ? 1.05f : -0.05f, Rr(0.3f, 0.6f) * (random.Value() < 0.5f ? 1f : -1f), r * 0.65f);
+        if (random.Value() < 0.4f) Strand(Rr(0.25f, 0.7f), random.Value() < 0.5f ? 0.95f : 0.05f, Rr(0.4f, 0.8f) * (random.Value() < 0.5f ? 1f : -1f), r * 0.45f);
         woodMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
     }
 
@@ -762,19 +828,19 @@ public partial class TvWorldBuilder
     // ---- The forest floor's litter: needles, twigs, cones and leaves lying on the ground, and dead sticks ----
     // Only in the near detail (round the TV control, or the pieces right round the runner); none on Low.
     // A dead stick on the ground, round and crooked, a twig or two left on it (2026-12-23; it was a flat picture)
-    void Stick(TvShapeBuilder b, float x, float z, float len, float yaw, TvColor c)
+    void Stick(TvShapeBuilder b, float x, float z, float len, float yaw, TvColor c, float lift = 0f)
     {
         float ca = (float)Math.Cos(yaw), sa = (float)Math.Sin(yaw), r = len * Rr(0.010f, 0.017f), off = Rr(-0.09f, 0.09f) * len;
         float ax = x - ca * len * 0.5f, az = z - sa * len * 0.5f, bx = x - sa * off, bz = z + ca * off, ex = x + ca * len * 0.5f, ez = z + sa * len * 0.5f;
-        float my = H(bx, bz) + 0.02f + r;
+        float my = H(bx, bz) + 0.02f + r + lift;
         b.LimbShift = Rr(0f, 1f);
-        b.Limb(new[] { ax, H(ax, az) + 0.012f, az, bx, my, bz, ex, H(ex, ez) + Rr(0.01f, 0.06f), ez }, new[] { r, r * 0.85f, r * 0.35f }, 3, TvAtlas.DeadWood, 1f, 0.6f, new[] { c.Shade(0.85f), c, c });
+        b.Limb(new[] { ax, H(ax, az) + 0.012f + lift, az, bx, my, bz, ex, H(ex, ez) + Rr(0.01f, 0.06f) + lift, ez }, new[] { r, r * 0.85f, r * 0.35f }, 3, TvAtlas.DeadWood, 1f, 0.6f, new[] { c.Shade(0.85f), c, c });
         int twigs = Q >= 2 ? (int)(random.Value() * 2.6f) : 0;
         for (int k = 0; k < twigs; k++)
         {
             float f = Rr(0.1f, 0.8f), a = yaw + (random.Value() < 0.5f ? -1f : 1f) * Rr(0.5f, 1.1f), l = len * Rr(0.12f, 0.3f), px = bx + (ex - bx) * f, pz = bz + (ez - bz) * f;
             float tx = px + (float)Math.Cos(a) * l, tz = pz + (float)Math.Sin(a) * l;
-            b.Limb(new[] { px, my, pz, tx, H(tx, tz) + Rr(0.01f, 0.09f), tz }, new[] { r * 0.5f, r * 0.2f }, 3, TvAtlas.DeadWood, 1f, 0.6f, new[] { c });
+            b.Limb(new[] { px, my, pz, tx, H(tx, tz) + Rr(0.01f, 0.09f) + lift, tz }, new[] { r * 0.5f, r * 0.2f }, 3, TvAtlas.DeadWood, 1f, 0.6f, new[] { c });
         }
         b.LimbShift = 0f;
     }

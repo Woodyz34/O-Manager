@@ -16,6 +16,8 @@ public static class TvAtlas
         Granite = 20, CliffRock = 21, DeadWood = 22, PathSoil = 23,
         // 2026-12-23: four small pictures of moss shoots (Docs/plant_tiles.py, moss_sprigs), which the 3D moss is built of
         MossSprigs = 24,
+        // 2026-12-31: the ground of the forest's paths (Docs/path_tile.py); which kind of path is in the fraction (TvPath.cginc)
+        PathGround = 43,
         Plaster = 25, Brick = 26, WoodPanel = 27, RoofTiles = 28, MetalSheet = 29, Concrete = 30, Glass = 31,
         BilberryTop = 33, LichenTop = 34, PineBarkLow2 = 35,
         // 2026-11-25 (Anders' photos of clear-cuts and heather): logging slash, a heather bush from above, churned soil
@@ -349,7 +351,8 @@ public partial class TvShapeBuilder
     // A strip lying on the ground along a line (a path's trodden earth): points xs, zs with their distance along vs,
     // five corners across, each at the ground's own height (lifted a little) with the ground's slope as its normal.
     // u runs across (0.02 .. 0.98, so the picture's ragged edges show), v along.
-    public void Strip(float[] xs, float[] zs, float[] vs, float half, Func<float, float, float> height, int tile, TvColor color, float lift)
+    // rough: how high above the ground it lies besides, a function of the place (a path's knobs and hollows); nothing at its edges
+    public void Strip(float[] xs, float[] zs, float[] vs, float half, Func<float, float, float> height, float tile, TvColor color, float lift, Func<float, float, float> rough = null)
     {
         const int Across = 5;
         int rows = xs.Length;
@@ -368,6 +371,13 @@ public partial class TvShapeBuilder
                 float x = xs[i] + sx * off, z = zs[i] + sz * off;
                 float y = height(x, z);
                 float gx = height(x - 0.5f, z) - height(x + 0.5f, z), gz = height(x, z - 0.5f) - height(x, z + 0.5f);
+                if (rough != null)
+                {
+                    float w = 1f - (f * 2f - 1f) * (f * 2f - 1f);
+                    y += rough(x, z) * w;
+                    gx += (rough(x - 0.15f, z) - rough(x + 0.15f, z)) * w * 3.3f;
+                    gz += (rough(x, z - 0.15f) - rough(x, z + 0.15f)) * w * 3.3f;
+                }
                 float nl = (float)Math.Sqrt(gx * gx + 1f + gz * gz);
                 VT(x, y + lift, z, gx / nl, 1f / nl, gz / nl, color, 0.02f + f * 0.96f, vs[i], tile);
             }
