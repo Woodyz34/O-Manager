@@ -171,6 +171,7 @@ public class TvMesh
         if (su != null)
         {
             PadUvs(first);
+            float stoneTop = 0f;        // (how high the stone is, in its own metres)
             for (int i = 0; i < su.Length; i += 3)
             {
                 float tile = su[i + 2];
@@ -181,7 +182,12 @@ public class TvMesh
                 }
                 else if (TreeLife.IsStone(tile))
                 {
-                    uvs.Add(su[i] + life.du); uvs.Add(su[i + 1] + life.dv); uvs.Add(life.StoneCode(tile));
+                    if (stoneTop == 0f)
+                    {
+                        stoneTop = 0.01f;
+                        for (int k = 1; k < p.Length; k += 3) stoneTop = Math.Max(stoneTop, p[k]);
+                    }
+                    uvs.Add(su[i] + life.du); uvs.Add(su[i + 1] + life.dv); uvs.Add(life.StoneCode(tile, sx, p[i + 1] / stoneTop));
                 }
                 else { uvs.Add(su[i]); uvs.Add(su[i + 1]); uvs.Add(tile); }
             }
@@ -375,9 +381,18 @@ public partial class TvShapeBuilder
         p.Add(x); p.Add(y); p.Add(z);
         n.Add(nx); n.Add(ny); n.Add(nz);
         c.Add(col.r); c.Add(col.g); c.Add(col.b);
-        if (uv.Count > 0) { uv.Add(0f); uv.Add(0f); uv.Add(-1f); }
+        if (uv.Count > 0 || Finish > 0f)
+        {
+            while (uv.Count < p.Count - 3) { uv.Add(0f); uv.Add(0f); uv.Add(-1f); }
+            uv.Add(0f); uv.Add(0f); uv.Add(-1f + Finish);
+        }
         return p.Count / 3 - 1;
     }
+
+    // What the corners made from now on are of (2026-12-30): a fraction on the tile "no picture", which TvAtlasLit mirrors
+    // the sky in. 0: dull, as everything was.
+    public const float Paint = 0.14f, Pane = 0.28f, Metal = 0.42f;
+    public float Finish;
 
     // A flat triangle that faces away from (cx, cy, cz)
     void FlatTri(float ax, float ay, float az, float bx, float by, float bz, float qx, float qy, float qz,
@@ -886,15 +901,25 @@ public class TreeLife
         else if (k < 0.85f) { sr = sl * 1.14f; sg = sl * 1.12f; sb = sl * 1.06f; }     // pale
         else { sr = sl * 1.04f; sg = sl * 0.96f; sb = sl * 0.84f; }                    // brownish
         float m2 = Next();
-        stoneMoss = m2 < 0.2f ? 0f : 0.3f + 1.4f * m2;
+        stoneMoss = m2 < 0.12f ? 0f : 0.3f + 1.4f * m2;
     }
 
-    // A stone's tile with its moss share in the fraction (the shape's share times the stone's own)
-    public float StoneCode(float tile)
+    // A stone's tile with its moss share in the fraction (the shape's share times the stone's own).
+    // size: how big it is (half its width, m); high: how high up on it this corner sits, 0..1
+    // (2026-12-31, Anders: stones green all over could not be seen: no moss at all on small ones, a layer on the very top of
+    // the really big ones)
+    public float StoneCode(float tile, float size, float high)
     {
+        if (size < 1.7f) return (float)Math.Round(tile);
         float t = (float)Math.Round(tile), shapeMoss = Math.Max(0f, (tile - t - 0.02f) / 0.47f);
-        float moss = Math.Max(0f, Math.Min(0.999f, shapeMoss * stoneMoss));
+        float moss = Math.Max(0f, Math.Min(0.999f, shapeMoss * stoneMoss * Step01((size - 1.7f) / 0.6f) * Step01((high - 0.55f) / 0.3f)));
         return moss < 0.01f ? t : t + 0.02f + 0.47f * moss;
+    }
+
+    static float Step01(float t)
+    {
+        t = Math.Max(0f, Math.Min(1f, t));
+        return t * t * (3f - 2f * t);
     }
 
     // The tile number with this corner's moss and the tree's lichen in its fraction (shape coordinates, y up from the foot)

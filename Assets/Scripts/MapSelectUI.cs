@@ -13,7 +13,7 @@ public class MapSelectUI : MonoBehaviour
     public MapHandler mapHandler;
     public GameObject mapSelectPanel;
 
-    enum Filter { All, BuiltIn, Mine, Community }
+    enum Filter { All, Mine, Community }
 
     Filter filter = Filter.All;
     readonly Dictionary<Filter, Button> tabs = new Dictionary<Filter, Button>();
@@ -24,7 +24,10 @@ public class MapSelectUI : MonoBehaviour
     int terrain, race;                  // 0 = all, 1 = forest / individual, 2 = sprint / relay
     readonly Dictionary<Filter, TextMeshProUGUI> tabCounts = new Dictionary<Filter, TextMeshProUGUI>();
     readonly List<Action> paintFilters = new List<Action>();
-    TextMeshProUGUI mapName, countText, clearText;
+    TextMeshProUGUI mapName, countText, clearText, heading, legNote;
+    Button shareMap;
+    GameObject raceChoices;
+    string headingText;
     RawImage mapPicture;
     Image mapFrame;
     bool fetching;
@@ -36,11 +39,13 @@ public class MapSelectUI : MonoBehaviour
         BuildChrome();
         mapSelectPanel.SetActive(false);
         SharedMaps.Changed += OnSharedMapsChanged;
+        MapGifts.Changed += OnSharedMapsChanged;
     }
 
     void OnDestroy()
     {
         SharedMaps.Changed -= OnSharedMapsChanged;
+        MapGifts.Changed -= OnSharedMapsChanged;
     }
 
     // A map another player shared has been downloaded: its courses can be shown now
@@ -135,8 +140,10 @@ public class MapSelectUI : MonoBehaviour
                 CourseUI.SetButtonColor(close, CourseUI.ButtonKind.Light);
                 continue;
             }
-            TextMeshProUGUI heading = child.GetComponent<TextMeshProUGUI>();
-            if (heading == null) continue;
+            TextMeshProUGUI found = child.GetComponent<TextMeshProUGUI>();
+            if (found == null) continue;
+            heading = found;
+            headingText = found.text;
             heading.fontSize = 48;
             heading.alignment = TextAlignmentOptions.MidlineLeft;
             CourseUI.Place(heading.rectTransform, Top, new Vector2(0f, 1f), new Vector2(FromLeft(48f), -26f), new Vector2(760f, 66f));
@@ -163,9 +170,13 @@ public class MapSelectUI : MonoBehaviour
         y -= 18f;
 
         SideHeading(rect, "TERRAIN", ref y);
-        Segments(rect, ref y, new[] { "All", "Forest", "Sprint" }, () => terrain, i => terrain = i);
+        Segments(rect, "TERRAIN", ref y, new[] { "All", "Forest", "Sprint" }, () => terrain, i => terrain = i);
         SideHeading(rect, "RACE", ref y);
-        Segments(rect, ref y, new[] { "All", "Individual", "Relay" }, () => race, i => race = i);
+        Segments(rect, "RACE", ref y, new[] { "All", "Individual", "Relay" }, () => race, i => race = i);
+        // For a leg of the relay in 3D there is nothing to choose here (2026-12-31, Anders: no relay courses there)
+        raceChoices = rect.Find("RACE choices").gameObject;
+        legNote = CourseUI.Text("Leg note", rect, "Individual only: a leg has no forks", 18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        SidePlace(legNote, y + 50f + 24f, 50f);
 
         SideHeading(rect, "MAP", ref y);
         Button map = Shaped("Map", rect, "All maps", 23, 14f, OpenMaps);
@@ -197,6 +208,12 @@ public class MapSelectUI : MonoBehaviour
         SidePlace(clear, y, 48f);
         clearText = clear.GetComponentInChildren<TextMeshProUGUI>();
         HoverTip.Add(clear, "List all courses again.");
+        y -= 48f + 30f;
+
+        // Give a private map to players in the lobby to keep (MapGifts, 2026-12-31): only in a lobby, with one to give
+        shareMap = Shaped("Share map", rect, "Share a private map", 22, 14f, () => MapSharePopup.Open(mapId));
+        SidePlace(shareMap, y, 56f);
+        HoverTip.Add(shareMap, "Give one of your private maps to players in this lobby, so they can make courses on it and race it. Locked or Open: you choose.");
         mapSelectPanel.transform.Find("Filters").SetSiblingIndex(1);    // (behind the rest, over the click catcher)
     }
 
@@ -245,9 +262,9 @@ public class MapSelectUI : MonoBehaviour
     }
 
     // Three choices side by side where one is always chosen
-    void Segments(Transform parent, ref float y, string[] names, Func<int> chosen, Action<int> choose)
+    void Segments(Transform parent, string what, ref float y, string[] names, Func<int> chosen, Action<int> choose)
     {
-        Image strip = CourseUI.Panel("Choices", parent, Color.white);
+        Image strip = CourseUI.Panel(what + " choices", parent, Color.white);
         strip.pixelsPerUnitMultiplier = 32f / 14f;
         SidePlace(strip, y, 50f);
         y -= 50f + 24f;
@@ -270,7 +287,7 @@ public class MapSelectUI : MonoBehaviour
         }
     }
 
-    bool AnyFilter => filter != Filter.All || mapId != null || terrain != 0 || race != 0 || (searchField != null && searchField.text.Length > 0);
+    bool AnyFilter => filter != Filter.All || mapId != null || terrain != 0 || race != 0 && forLeg == null || (searchField != null && searchField.text.Length > 0);
 
     void ClearFilters()
     {
@@ -298,6 +315,7 @@ public class MapSelectUI : MonoBehaviour
         CourseUI.Stretch(mapName.rectTransform, mapPicture.enabled ? 64f : 18f, 44f);
         mapFrame.color = map != null ? CourseUI.Accent : CourseUI.FieldBorder;
         clearText.color = AnyFilter ? CourseUI.Danger : CourseUI.Hex("5B7563", 0.45f);
+        if (shareMap != null) shareMap.gameObject.SetActive(forLeg == null && MapGifts.CanGiveNow());
     }
 
     // The maps that have courses (with the other filters as they are), most courses first
@@ -445,8 +463,9 @@ public class MapSelectUI : MonoBehaviour
         string search = searchField != null ? searchField.text : "";
         var types = new HashSet<string>();
         if (terrain != 0) types.Add(terrain == 1 ? "Forest" : "Sprint");
-        if (race != 0) types.Add(race == 1 ? "Individual" : "Relay");
+        if (race != 0 && forLeg == null) types.Add(race == 1 ? "Individual" : "Relay");
         list.RemoveAll(entry => onMap && mapId != null && entry.course.mapId != mapId);
+        if (forLeg != null) list.RemoveAll(entry => entry.course.IsRelay());
         // Courses on a map this computer does not have (a map someone imported on their own computer)
         list.RemoveAll(entry => !MapDefinition.Exists(entry.course.mapId));
         list.RemoveAll(entry => !CourseFilter.Matches(entry.course, search, types));
@@ -545,12 +564,9 @@ public class MapSelectUI : MonoBehaviour
         details.fontSizeMin = 13f;
         details.fontSizeMax = 18f;
 
-        // In "Your runners" a relay needs a runner of your own for every leg
-        GameModeHandler modeHandler = FindObjectOfType<GameModeHandler>();
-        string tooFew = GameModes.RelayNeedsMoreRunners(course, modeHandler != null ? modeHandler.gameMode : GameModes.YourRunners);
-        Button choose = CourseUI.Button("Choose", card.transform, tooFew != null ? "Needs " + course.legs + " runners" : selected ? "Chosen" : "Choose",
-            tooFew != null ? CourseUI.ButtonKind.Light : selected ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Primary,
-            () => { if (tooFew != null) UIToast.Show(tooFew); else SelectCourse(course); }, 24);
+        Button choose = CourseUI.Button("Choose", card.transform, selected ? "Chosen" : "Choose",
+            selected ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Primary,
+            () => SelectCourse(course), 24);
         CourseUI.Place((RectTransform)choose.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 16), new Vector2(PictureWidth, 54));
     }
 
@@ -564,24 +580,37 @@ public class MapSelectUI : MonoBehaviour
         AICoursePanel.Open(mapSelectPanel.transform, SelectCourse);
     }
 
+    // A course for something else than the lobby's own: a leg of the relay in 3D (RunRelayWindow). then: with the course, or null
+    // when the page was closed without one
+    System.Action<CourseData> forLeg;
+    int legNumber;
+
+    public void OpenForLeg(int leg, System.Action<CourseData> then)
+    {
+        forLeg = then;
+        legNumber = leg + 1;
+        ShowPanel();
+    }
+
     public void SelectCourse(CourseData course)
     {
+        if (forLeg != null)
+        {
+            string problem = course.IsRelay() ? "A relay course cannot be a leg. Choose an individual course." : null;
+            if (problem != null)
+            {
+                UIToast.Show(problem);
+                return;
+            }
+            System.Action<CourseData> then = forLeg;
+            forLeg = null;
+            mapSelectPanel.SetActive(false);
+            then(course);
+            return;
+        }
         mapHandler.Select(course);
         Debug.Log($"Course selected: {course.name} by {course.author}");
         mapSelectPanel.SetActive(false);
-    }
-
-    // Kept for old button wiring: picks a course by name
-    public void SelectMap(string mapName)
-    {
-        foreach (CourseData course in CourseLibrary.BuiltIn)
-        {
-            if (course.name == mapName)
-            {
-                SelectCourse(course);
-                return;
-            }
-        }
     }
 
     async void FetchCommunity(bool force)
@@ -618,7 +647,16 @@ public class MapSelectUI : MonoBehaviour
     public void OpenPanel()
     {
         if (instead != null && instead()) return;
+        forLeg = null;
+        ShowPanel();
+    }
+
+    void ShowPanel()
+    {
         mapSelectPanel.SetActive(true);
+        if (heading != null) heading.text = forLeg != null ? "Choose course for leg " + legNumber : headingText;
+        if (raceChoices != null) raceChoices.SetActive(forLeg == null);
+        if (legNote != null) legNote.gameObject.SetActive(forLeg != null);
         // (a map that is no longer on this computer is no filter)
         if (mapId != null && !MapDefinition.Exists(mapId)) mapId = null;
         mine = CourseLibrary.Mine();
@@ -630,5 +668,8 @@ public class MapSelectUI : MonoBehaviour
     {
         MapFilterDropdown.CloseOpen();
         mapSelectPanel.SetActive(false);
+        System.Action<CourseData> then = forLeg;
+        forLeg = null;
+        then?.Invoke(null);
     }
 }

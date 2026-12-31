@@ -35,8 +35,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         return all;
     }
 
-    [Networked]  public int token {  get; set; }
-
     public TextMeshProUGUI playerNickName;
 
     [Networked]
@@ -45,26 +43,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     public PathfindingManager manager;
     public AgentMovement agentMovement;
     public Clock clock;
-    public Betting bet;
-
-    [Networked] public Vector3 RestoredPosition { get; set; }
-    [Networked] public bool HasRestoredPosition { get; set; }
-
-    [Networked] public int currenKontroll { get; set; }
-
-    [Networked] public bool hasFinished { get; set; }
-    [Networked] public bool canRunNextSegment { get; set; }
-    [Networked] public int currentTargetIndex { get; set; }
-    [Networked] public int currentKontroll { get; set; }
 
     [Networked] public bool hasReachedControl { get; set; }
 
     [Networked] public bool hasDrawn { get; set; }
     [Networked] public bool HasChoosenRunner { get; set; }
-    [Networked] public bool HasMadeABet { get; set; }
-    [Networked] public bool IsInBetMode { get; set; }
-    [Networked] public bool BetMode { get; set; }
-    [Networked] public string BetPlayer { get; set; }
     [Networked] public int secoundCount { get; set; }
     [Networked] public int minuterCount { get; set; }
     [Networked] public int hourCount { get; set; }
@@ -72,28 +55,12 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked, Capacity(40)] public NetworkArray<int> gameModePacked => default;
     readonly PackedText gameModeRead = new PackedText();
     public string gameMode { get => gameModeRead.Read(gameModePacked); set => PackedText.Write(gameModePacked, value); }
-    
-
-
-
-    public List<Vector2Int> path { get; set; }
-
-    public bool shouldMiss;
-
-    public Transform ThisControll;
-    public Transform targetControl;
-    public bool isDrawing;
-    public bool timeToDraw;
-
 
     [Networked]
     public int appearanceIndex { get; set; }
 
     // The player's own colour (0xRRGGBB + 1, 0 = none chosen), saved between games (PlayerColor)
     [Networked] public int playerColor { get; set; }
-
-    // How many different runners this player owns, so the lobby can stop relays with more legs than that
-    [Networked] public int ownedRunners { get; set; }
 
     // True when this player has reached the last control, so everyone can see who has finished
     [Networked] public bool raceFinished { get; set; }
@@ -164,6 +131,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         switchedToWatching = true;
         Debug.Log("NetworkPlayer: not one of the race's runners (came in as it started), watching it instead");
         spectator = true;
+        if (RunRelayRace.Active != null) Destroy(RunRelayRace.Active.gameObject);
         if (RunSession.Active != null) Destroy(RunSession.Active.gameObject);
         BeginSpectating(GetComponent<CameraController>());
         ApplySpectatorLook();
@@ -207,6 +175,17 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     readonly PackedText privateMapReadyRead = new PackedText();
     public string privateMapReady { get => privateMapReadyRead.Read(privateMapReadyPacked); set => PackedText.Write(privateMapReadyPacked, value); }
     [Networked] public int privateMapProgress { get; set; }
+    // On the host: the size and fingerprint of its private map as it is sent. On the others: the fingerprint of the one
+    // they have and can pass on to more players (PrivateMaps, 2026-12-30)
+    [Networked, Capacity(5)] public NetworkArray<int> mapPackage => default;
+    [Networked] public int mapHeld { get; set; }
+
+    // The host asks a player who has the map to send it to another one, so the host does not send it to everybody
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_PassMapOn(PlayerRef from, PlayerRef to, int fingerprint)
+    {
+        if (Runner != null && from == Runner.LocalPlayer) PrivateMaps.PassOn(Runner, to, fingerprint);
+    }
     // Set by the other players in the lobby: a number made from the host's course once that course has arrived here
     // and its map is on this computer (LobbySettingsUI.CourseKey). The host can only start when everyone has it
     // (2026-11-26, the user). 0 = not yet.
@@ -319,9 +298,26 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public NetworkBool choiceDone { get; set; }
     // Run it yourself (3D, RunSession): where the runner is in the 3D world (map metres east, north), the way it
     // faces (degrees from north), its real-life speed, and RunSession.Flag bits (map up, fallen, in the air, loaded)
-    [Networked] public Vector2 run3dAt { get; set; }
-    [Networked] public float run3dYaw { get; set; }
-    [Networked] public float run3dSpeed { get; set; }
+    // (sent as whole centimetres, and 1/1024 of a degree, which takes less than a float: 2026-12-30. Not as Fusion's
+    // Vector2Compressed: some maps have real northings, 6 400 000 m, and that is more than it can hold)
+    [Networked] int run3dE { get; set; }
+    [Networked] int run3dN { get; set; }
+    public Vector2 run3dAt => new Vector2((float)(run3dE / 100.0), (float)(run3dN / 100.0));
+    // From this place (exact also where the northings are millions)
+    public Vector2 Run3dFrom(double e, double n) => new Vector2((float)(run3dE / 100.0 - e), (float)(run3dN / 100.0 - n));
+    public void SetRun3dAt(double e, double n)
+    {
+        int ce = (int)Math.Round(e * 100.0), cn = (int)Math.Round(n * 100.0);
+        if (run3dE != ce) run3dE = ce;
+        if (run3dN != cn) run3dN = cn;
+    }
+    [Networked] FloatCompressed run3dYawSent { get; set; }
+    public float run3dYaw { get => run3dYawSent; set => run3dYawSent = value; }
+    [Networked] FloatCompressed run3dSpeedSent { get; set; }
+    public float run3dSpeed { get => run3dSpeedSent; set => run3dSpeedSent = value; }
+    // The runner this player watches (PlayerId + 1, 0 = nobody): only a runner someone watches tells how it holds its
+    // map and head (RunSession.NetTick)
+    [Networked] public int run3dWatch { get; set; }
     [Networked] public int run3dFlags { get; set; }
     // For watching a runner after the finish: the head's tilt (degrees, down positive), the leg the map shows and
     // how far it is turned, and how many controls are punched in order (for "Leg 3 of 7")
@@ -367,12 +363,60 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public int guessLife { get; set; }
     [Networked] public int guessDamage { get; set; }
     [Networked] public int guessTotal { get; set; }
+    // Teams (2026-12-30, Anders): the team this player has picked in the lobby (0: none; kept from game to game), the team it plays
+    // in now, and the round its pin on the map is from: the team sees it as soon as it is placed. The host's player also has
+    // every player's team as it was dealt (PlayerId x 128 + team); each takes its own from there (RunSessionGuess.TakeTeam)
+    [Networked] public int guessTeamPick { get; set; }
+    [Networked] public int guessTeam { get; set; }
+    // The legs this player has picked in its team, for the relay in 3D: a bit for each
+    [Networked] public int runRelayPick { get; set; }
+
+    // The host puts a player in a team (GuessTeamPicker, 2026-12-31, Anders)
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_PlaceInTeam(int team, int legs, RpcInfo info = default)
+    {
+        bool host = false;
+        foreach (NetworkPlayer p in All())
+            if (p != null && p.Object != null && p.Object.IsValid && p.lobbyGameMode.Length > 0 && p.Object.StateAuthority == info.Source) host = true;
+        if (!host || !GuessTeamPicker.HostPlaces || team < 1 || team > GuessTeamPicker.Pickable) return;
+        guessTeamPick = team;
+        runRelayPick = legs;
+    }
+    [Networked] public int guessPinRound { get; set; }
+    [Networked, Capacity(100)] public NetworkArray<int> guessTeams => default;
+    // The relay in 3D (RunRelay, 2026-12-30). In the lobby: the number of the legs' courses, on the host those it has picked, on the
+    // others those they have got. In the race: the leg this player runs or is about to (1 ...; 0: watching), and the legs it
+    // has run (a bit each; ten bits up: with a control missed). Its time and split times: relayLegTimes and relaySplits
+    [Networked] public int runRelayCourses { get; set; }
+    [Networked] public int runRelayLeg { get; set; }
+    [Networked] public int runRelayDone { get; set; }
+
+    // Elimination (GuessPlaceGame.Knock, RunSessionKnock, 2026-12-30): the guesses this player has left, the round it hides its distance in
+    // (0: not yet), what it bought for the coming round (round x 16 + how many) and how many times it has tipped right after it went out.
+    // The pin and the metres above are those of its best guess, from the moment it is made. The host: how many there were when the
+    // game began, and how many of those who are in stay after this round
+    [Networked] public int guessShots { get; set; }
+    // What this player sees, told only while somebody watches it (RunSessionGuessEyes, 2026-12-31; the rest is in run3d*): the middle of
+    // its map (a part of the picture) and how close it is, the mouse and the pin on it (parts of the picture), and the zoom in the world
+    [Networked] public Vector3 guessEyeMap { get; set; }
+    [Networked] public Vector2 guessEyeMouse { get; set; }
+    [Networked] public Vector2 guessEyePin { get; set; }
+    [Networked] public float guessEyeZoom { get; set; }
+    [Networked] public int guessBluff { get; set; }
+    [Networked] public int guessBuy { get; set; }
+    [Networked] public int guessTips { get; set; }
+    [Networked] public int guessStarted { get; set; }
+    [Networked] public int guessKeep { get; set; }
 
     void ClearModeChoices()
     {
+        guessShots = guessBluff = guessBuy = guessTips = guessStarted = guessKeep = 0;
         guessStage = guessMap = guessSpotRound = guessSpotE = guessSpotN = 0;
         guessState = guessPinE = guessPinN = guessPoints = guessLife = guessDamage = guessTotal = 0;
         guessMetres = guessSpotYaw = 0f;
+        guessTeam = guessPinRound = 0;
+        // (never in the copy of another player: the host may have dealt the teams before this computer was in the race)
+        if (Object != null && Object.HasStateAuthority) for (int i = 0; i < guessTeams.Length; i++) if (guessTeams[i] != 0) guessTeams.Set(i, 0);
         analysisDone = false;
         analysisLegCount = 0;
         choiceScore = 0;
@@ -399,6 +443,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // Relays: where this team's runner is, so the other runners can run behind it or hang on to it (PackRunning)
     [Networked] public int relayLeg { get; set; }
     [Networked] public int relayControl { get; set; }
+    [Networked] public int hangsOn { get; set; }          // the runner this one hangs on to (PackRunning.LeaderKey)
     // The place on the leaderboard (LeaderboardManager.Standings, 2026-12-27; set by WriteStanding). standPlace: how far
     // the runner has come, the relay leg * 1000 + the controls taken that every team runs. The controls on a fork do not
     // count: nobody passes anybody there, the board is put right at the next control they all have. standSince: the
@@ -450,6 +495,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         relaySplitCount = 0;
         relaySplitLeg = -1;
         relayRunnerName = "";
+        runRelayLeg = runRelayDone = 0;
     }
 
     // Sent by the host from the relay statistics screen: everyone starts drawing the next leg
@@ -464,8 +510,10 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         }
     }
 
-    public bool IsValidRunner => this != null && Object != null && Object.IsValid;
-    public bool IsLocalRunner => Object != null && Object.IsValid && Object.HasStateAuthority;
+    // StateBufferIsValid: a player Fusion could not make (another build, "Behaviour count mismatch") has a valid
+    // object but no state, and every [Networked] value of it throws
+    public bool IsValidRunner => this != null && Object != null && Object.IsValid && StateBufferIsValid;
+    public bool IsLocalRunner => Object != null && Object.IsValid && StateBufferIsValid && Object.HasStateAuthority;
     public Vector3 RunnerPosition => transform.position;
     public int RelayLeg => IsValidRunner ? relayLeg : -1;
     public int RelayControl => IsValidRunner ? relayControl : 0;
@@ -529,6 +577,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         if ((relay == null && IndividualRace.Active == null) || ActiveScene.Name == "Lobby")
         {
             relayLeg = -1;
+            hangsOn = 0;
             relayRunning = false;
             relayMistake = false;
             relayLost = false;
@@ -537,6 +586,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         }
         relayLeg = relay != null ? relay.Leg : 0; // an individual competition is "leg 0" for the replay
         relayControl = agentMovement.currentKontroll;
+        hangsOn = TryGetComponent(out PackRunning pack) ? pack.LeaderKey : 0;
         ManualPathDrawer drawer = agentMovement.manualPathDrawer;
         relayRunning = agentMovement.canRunNextSegment && !agentMovement.hasFinished && !agentMovement.relayHold
             && !agentMovement.WaitingForAllPlayersToReachKontroll && !agentMovement.WaitingForAllPlayersToDraw
@@ -601,6 +651,29 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // The race clock that counts among those who have come equally far: when the runner left the last control, or the
     // clock now
     public float StandClock => standSince >= 0f ? standSince : hourCount * 3600 + minuterCount * 60 + secoundCount;
+
+    // The clock to show for this player (leaderboards), in seconds. The player's game tells its running clock twice a
+    // second (Clock.SendTime); in between it is counted on here, at the pace it has had.
+    int toldSeconds = -1;
+    float toldAt, toldPace;
+    public int ShownSeconds
+    {
+        get
+        {
+            int told = hourCount * 3600 + minuterCount * 60 + secoundCount;
+            if (IsLocalRunner) return told;
+            float now = Time.unscaledTime, since = now - toldAt;
+            if (told != toldSeconds)
+            {
+                bool runs = toldSeconds >= 0 && told > toldSeconds && since > 0.2f && since < 0.9f;
+                toldPace = runs ? Mathf.Min((told - toldSeconds) / since, PackRunning.GameSecondsPerSecond) : 0f;
+                toldSeconds = told;
+                toldAt = now;
+                return told;
+            }
+            return since < 0.6f && relayRunning ? told + (int)(toldPace * since) : told;
+        }
+    }
 
     // How many of the controls that every team runs the runner has passed. index: the last point passed in the team's
     // own route (0 = start)
@@ -708,7 +781,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             if (lobbyGameMode != mode) lobbyGameMode = mode;
             // A private map (2026-12-18 review): watchers are told so, instead of waiting for it as a shared map for ever
             MapDefinition map = MapDefinition.FindExact(course.mapId);
-            string owner = PrivateMaps.IsMine(map) ? CloudCourses.PlayerId : map != null && map.isBorrowed ? "private" : "";
+            string owner = PrivateMaps.CanLend(map) ? CloudCourses.PlayerId : map != null && map.isBorrowed ? "private" : "";
             if (lobbyMapOwner.ToString() != owner) lobbyMapOwner = owner;
         }
         if (!modesThere && (competitionModes & ExtraModes.KnownBit) == 0 && ExtraModes.Known)
@@ -732,6 +805,10 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
                     break;
                 case nameof(spectator):
                     ApplySpectatorLook();
+                    break;
+                case nameof(standPlace):
+                    // Punched, or in: the leaderboard at once (every game sees it here; it was a message to everyone)
+                    if (LeaderboardManager.Instance != null) LeaderboardManager.Instance.Refresh();
                     break;
             }
         }
@@ -780,28 +857,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         return true;
     }
 
-    // The runner's three map sensors (RunnerMap, WhatRunnerAreStandingOn, WhatRunnerSees) count the stones, paths and
-    // cliffs round the runner for the mistakes. Only the player's own runner uses them (the scripts on them do nothing
-    // for the others), so on the other players' runners they are switched off: the physics engine then does not have
-    // to follow what every other runner touches on the map, which is a lot of work on a big map with many players.
-    // Since the old mistakes are off (MistakeLogic.UseOldMistakes) there are no map objects to feel at all
-    // (GeoJsonSpawner makes none), so the sensors are off on every runner (2026-11-30).
-    void SenseTheMapOnlyIfOwn()
-    {
-        bool own = Object != null && Object.HasStateAuthority && MistakeLogic.UseOldMistakes;
-        foreach (Collider2D sensor in GetComponentsInChildren<Collider2D>(true))
-        {
-            if (sensor.GetComponent<RunnerMapCollision>() == null && sensor.GetComponent<RunnerCollision>() == null) continue;
-            if (sensor.enabled != own) sensor.enabled = own;
-        }
-    }
-
     public override async void Spawned()
     {
         RunnerVisibility.Remember(this);
         DontDestroyOnLoad(gameObject);
         PackRegistry.Add(this);
-        SenseTheMapOnlyIfOwn();
 
         changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
 
@@ -841,7 +901,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             Local = this;
             RPC_SetNickName(GameManager.Instance.playerNickName);
             playerColor = PlayerColor.SavedPacked();
-            ownedRunners = GameModes.RaceRunnerCount();
 
             if (isReadyScene)
             {
@@ -875,33 +934,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
                 hasReachedControl = false;
                 manager = FindObjectOfType<PathfindingManager>(true);
 
-                if (HasRestoredPosition)
-                {
-                    Vector3 desiredPos = RestoredPosition;
-                    transform.position = desiredPos;
-                    if (agentMovement != null)
-                    {
-                        agentMovement.SetInitialPosition(desiredPos);
-
-                        agentMovement.hasFinished = hasFinished;
-                        agentMovement.canRunNextSegment = canRunNextSegment;
-                        agentMovement.currentTargetIndex = currentTargetIndex;
-                        agentMovement.currentKontroll = currentKontroll;
-                        agentMovement.path = path;
-                        agentMovement.RunnerCollision.shouldMiss = shouldMiss;
-                        agentMovement.manualPathDrawer.ThisControll = ThisControll;
-                        agentMovement.manualPathDrawer.targetControl = targetControl;
-                        agentMovement.manualPathDrawer.isDrawing = isDrawing;
-                        agentMovement.manualPathDrawer.timeToDraw = timeToDraw;
-                        agentMovement.CamController.FocusOnSegment(
-                                 agentMovement.WorldToGridPositionCentered(agentMovement.pathfindingManager.controlPoints[currentKontroll-1].position),
-                                 agentMovement.WorldToGridPositionCentered(agentMovement.pathfindingManager.controlPoints[currentKontroll].position)
-                        );
-                        Debug.Log("currenttagrgetindex "+agentMovement.currentTargetIndex);
-                    }
-                    Debug.Log($"Spawned local player using RestoredPosition: {desiredPos}");
-                }
-                else if (manager == null || manager.controlPoints == null || manager.controlPoints.Count == 0)
+                if (manager == null || manager.controlPoints == null || manager.controlPoints.Count == 0)
                 {
                     // No course could be loaded (none chosen, or its map is missing): stop here instead of throwing
                     AbortRaceWithoutCourse();
@@ -909,7 +942,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
                 }
                 else
                 {
-                    // Fallback till normalt beteende (startpunkt)
                     transform.position = manager.controlPoints[0].transform.position;
                     if (agentMovement != null)
                     {
@@ -1194,8 +1226,8 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             return;
         }
 
-        // Run it yourself (3D): nobody picks a runner; the player is the runner
-        if (Object.HasStateAuthority && RunSession.On)
+        // Run it yourself (3D): nobody picks a runner; the player is the runner. As one's card it is picked as usual
+        if (Object.HasStateAuthority && RunSession.On && !ExtraModes.RunsAsCard(ExtraModes.Active))
         {
             RunSession.Begin(this);
             return;
@@ -1234,17 +1266,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             return;
         }
 
-        if (Object.HasStateAuthority && effectiveGameMode.Contains("Choose a runner"))
-        {
-            Debug.Log("Choose runner startades");
-            manager.ChooseRunnerOf3Mode = true;
-            manager.ChooseRunnerPanel.SetActive(true);
-        }
-        else
-        {
-            Debug.Log("Choose runner startades inte " + Object.HasStateAuthority + " " + effectiveGameMode);
-        }
-
         if (Object.HasStateAuthority && GameModes.PicksFromCollection(effectiveGameMode))
         {
             manager.YourRunnersMode = true;
@@ -1263,10 +1284,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         }
 
         CardManager cardManager = FindObjectOfType<CardManager>();
-        if (manager.ChooseRunnerOf3Mode)
-        {
-            cardManager.ShowRandomCards(3);
-        }
         if (manager.ChooseWhomeverYouWantMode)
         {
             cardManager.ShowAllCards();
@@ -1350,6 +1367,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             raceFinished = false;
             raceDisqualified = false;
             run3dFlags = 0;
+            run3dWatch = 0;
             run3dPunched = 0;
             run3dHoleCount = 0;
             ClearRelayResults();
@@ -1400,13 +1418,11 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         
         CameraController cameraController = GetComponent<CameraController>();
         ManualPathDrawer manualPathDrawer = GetComponent<ManualPathDrawer>();
-        MistakeLogic mistakeLogic = GetComponent<MistakeLogic>();
         Clock clock = GetComponent<Clock>();
 
         agentMovement.Awake();
         cameraController.Awake();
         manualPathDrawer.Awake();
-        mistakeLogic.Start();
         agentMovement.Start();
 
         Debug.Log("Local player fully initialized after scene load");
@@ -1479,12 +1495,14 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
     public void RPC_SetHasReachedControl()
     {
+        if (clock != null) clock.SendTimeNow(this);
         hasReachedControl = true;
     }
 
     [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
     public void RPC_SetHasDrawn()
     {
+        if (clock != null) clock.SendTimeNow(this);
         hasDrawn = true;
     }
 
@@ -1597,86 +1615,9 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
 
         if (allReady)
         {
-            BetMode = false;
-            Debug.Log($"är betMOde on {BetMode}");
-            if (BetMode)
-            {
-                foreach (var p in players)
-                {
-                    Debug.Log(p.name + " TJOHO");
-                    p.HasChoosenRunner = false;
-                    p.IsInBetMode = true;
-                    p.manager.BetOnRunnerPanel.SetActive(true);
-                    p.bet = FindObjectOfType<Betting>();
-                    p.bet.ShowAllBettingCards();
-                }
-            }
-            else
-            {
-                Debug.Log("Alla spelare har valt löpare. Spelet kan starta!");
-                StartGameLocally();
-            }
+            Debug.Log("Alla spelare har valt löpare. Spelet kan starta!");
+            StartGameLocally();
         }
-    }
-
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_SetHasMadeBet(string playerName)
-    {
-        HasMadeABet = true;
-        IsInBetMode = false;
-        BetPlayer = playerName;
-
-        Debug.Log($"{name} har bettat på {BetPlayer}");
-
-        // Efter varje spelare kan vi checka om alla är redo
-        CheckAllPlayersHasBet();
-    }
-
-    private void CheckAllPlayersHasBet()
-    {
-        var players = NetworkPlayer.All();
-        bool allReady = true;
-        Debug.Log("players  antal " + players.Length);
-        foreach (var p in players)
-        {
-            Debug.Log("player " + p.name + " has made bet " + p.HasMadeABet);
-            if (!p.HasMadeABet)
-            {
-                allReady = false;
-                break;
-            }
-        }
-
-        if (allReady)
-        {
-            Debug.Log("Alla spelare har bettat. Spelet kan starta!");
-            StartGameForAllPlayers();
-           
-        }
-    }
-
-    private void StartGameForAllPlayers()
-    {
-        var players = NetworkPlayer.All();
-        Debug.Log("players  antal " + players.Length);
-        foreach (var p in players)
-        {
-            p.HasChoosenRunner = false;
-            p.HasMadeABet = false;
-            p.RPC_StartGame();
-        }
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_StartGame()
-    {
-        // Denna kod körs på alla peers när alla är redo
-        // t.ex. slå på input, starta klocka, låta spelare rita
-        if (!Object.HasStateAuthority)
-        {
-            return;
-        }
-        StartGameLocally();
     }
 
     // Every 2D race starts with "Get ready", 3, 2, 1, GO! as in Run it yourself (2026-12-20, Anders). Until GO nothing
@@ -1742,59 +1683,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         else body.ApplyAppearance(appearanceIndex);
     }
 
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_SetAppearance(int index)
-    {
-        appearanceIndex = index;
-    }
-
-
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_SetTimerSekunder(int sekunder)
-    {
-        secoundCount = sekunder;
-    }
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_SetTimerMinuter(int minuter)
-    {
-        minuterCount = minuter;
-    }
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_SetTimerHour(int hour)
-    {
-        hourCount = hour;
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_UpdateLeaderboardStep2()
-    {
-        // RPC:n kan komma fram efter att banan har laddats ur (t.ex. när tävlingen avslutas i förtid)
-        if (LeaderboardManager.Instance != null)
-        {
-            LeaderboardManager.Instance.Refresh();
-        }
-    }
-
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_UpdateLeaderboardStep1()
-    {
-        RPC_UpdateLeaderboardStep2();
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_UpdateLeaderboardTimeStep2()
-    {
-        if (LeaderboardManager.Instance != null)
-        {
-            LeaderboardManager.Instance.UpdateLeaderboardTimesOnly();
-        }
-    }
-
-    [Rpc(RpcSources.InputAuthority, RpcTargets.StateAuthority)]
-    public void RPC_UpdateLeaderboardTimeStep1()
-    {
-        RPC_UpdateLeaderboardTimeStep2();
-    }
 
     [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
     public void RPC_ResetTimer()
@@ -1825,26 +1713,6 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     {
         localGameModeOverride = mode;
         Debug.Log($"[RPC] BroadcastGameMode received: {mode} on {name}");
-    }
-
-    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
-    public void RPC_SeeResult()
-    {
-        Clock clock = GetComponent<Clock>();
-        clock.finishTime.gameObject.SetActive(false);
-        clock.EndScreen.SetActive(false);
-        clock.HideMultiPlayerEndScreen();
-
-        ReturnToLobby returnToLobby = FindObjectOfType<ReturnToLobby>();
-
-        if (BetMode == true)
-        {
-            returnToLobby.SeeBetResult();
-        }
-        else
-        {
-            returnToLobby.SeeResultWithoutBet();
-        }
     }
 
     // Sent by the host from its own player: the competition is over, everyone opens the results screen

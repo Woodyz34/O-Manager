@@ -388,6 +388,10 @@ public static class MapPackages
                     map.isLocal = true;
                     map.isPrivate = info.isPrivate;
                     map.isSharedCopy = !string.IsNullOrEmpty(info.sharedBy);
+                    map.isGiven = !string.IsNullOrEmpty(info.givenBy);
+                    map.givenOpen = map.isGiven && info.givenOpen;
+                    map.givenBy = info.givenBy;
+                    map.givenByName = info.givenByName;
                     map.folder = folder;
                     list.Add(map);
                 }

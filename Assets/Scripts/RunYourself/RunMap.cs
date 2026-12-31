@@ -145,7 +145,45 @@ public class RunMap : MonoBehaviour
         picture.raycastTarget = false;
         print = picture;
         CourseUI.Stretch(picture.rectTransform, 6, 6, 6, 6);
+        // The same picture a little blurred, laid over it for the first moment (RunSkill.Blur)
+        if (player.skill == null || player.skill.BlurSeconds <= 0f) return;
+        haze = new GameObject("Blurred map").AddComponent<RawImage>();
+        haze.transform.SetParent(rect, false);
+        haze.raycastTarget = false;
+        haze.enabled = false;
+        CourseUI.Stretch(haze.rectTransform, 6, 6, 6, 6);
     }
+
+    // ---- The blur of the map just raised, for a runner with low technique (RunSkill) ----
+
+    // Only mild (2026-12-31, Anders: a little blurred with bad technique, but the map can still be read a little)
+    RawImage haze;
+    // The picture made this many times smaller, then drawn large again: soft without a shader of its own. 8 hides the
+    // contours and the control numbers, 4 hardly shows, 6 leaves the big things readable
+    const int HazeSize = 6;
+    RenderTexture hazeHalf, hazeSmall;
+
+    void Haze()
+    {
+        if (haze == null) return;
+        float blur = Up && player.skill != null && !player.puppet ? player.skill.Blur : 0f;
+        haze.enabled = blur > 0f;
+        if (blur <= 0f) return;
+        if (hazeSmall == null)
+        {
+            hazeHalf = HazePicture(HazeSize / 2);
+            hazeSmall = HazePicture(HazeSize);
+            haze.texture = hazeSmall;
+        }
+        RenderTexture was = RenderTexture.active;
+        Graphics.Blit(texture, hazeHalf);
+        Graphics.Blit(hazeHalf, hazeSmall);
+        RenderTexture.active = was;
+        haze.color = new Color(light, light, light, blur);
+    }
+
+    RenderTexture HazePicture(int smaller) =>
+        new RenderTexture(texture.width / smaller, texture.height / smaller, 0, RenderTextureFormat.ARGB32) { name = "Run map blurred", filterMode = FilterMode.Bilinear };
 
     // A hand holding the map as on Anders' photo (2026-12-29): the thumb and the palm's side on top of the map, the fingers
     // gripping round behind it, and the map in between. The runner's own 3D hand (RunHand), drawn once behind the sheet and once
@@ -357,6 +395,7 @@ public class RunMap : MonoBehaviour
         handCam.fieldOfView = player.cam.fieldOfView;
         Place(dt);
 
+        Haze();
         mapCam.enabled = lift > 0.001f;
         if (!mapCam.enabled) return;
         mapCam.orthographicSize = size;
@@ -386,6 +425,13 @@ public class RunMap : MonoBehaviour
         float nr = Mathf.PerlinNoise(time * 5.2f, 2.9f) - 0.5f;
         position += new Vector3(Mathf.Sin(phase) * 0.006f + nx * 0.016f, Mathf.Abs(Mathf.Cos(phase)) * 0.008f + ny * 0.014f, 0f) * shake;
         rotation *= Quaternion.Euler(ny * 6f * shake, nx * 4f * shake, (Mathf.Sin(phase) * 2f + nr * 8f) * shake);
+        // A runner with low technique cannot hold the map still (RunSkill)
+        RunSkill skill = player.puppet ? null : player.skill;
+        if (skill != null)
+        {
+            position += new Vector3(skill.X, skill.Y, 0f) * t;
+            rotation *= Quaternion.Euler(skill.Tilt * t, 0f, skill.Roll * t);
+        }
         rig.localPosition = position;
         rig.localRotation = rotation;
         rig.gameObject.SetActive(lift > 0.001f);
@@ -407,6 +453,7 @@ public class RunMap : MonoBehaviour
         {
             Vector3 f = player.cam.transform.forward;
             float heading = Mathf.Atan2(f.x, f.z);
+            if (skill != null) heading -= skill.Needle * Mathf.Deg2Rad;   // (not settled yet, for a runner with low technique)
             Vector3 onScreen = handCam.transform.TransformDirection(new Vector3(-Mathf.Sin(heading), Mathf.Cos(heading), 0f));
             Vector3 north = needle.parent.InverseTransformVector(onScreen);
             if (north.x * north.x + north.y * north.y > 1e-12f) needle.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(-north.x, north.y) * Mathf.Rad2Deg);
@@ -439,6 +486,12 @@ public class RunMap : MonoBehaviour
         {
             texture.Release();
             Destroy(texture);
+        }
+        foreach (RenderTexture t in new[] { hazeHalf, hazeSmall })
+        {
+            if (t == null) continue;
+            t.Release();
+            Destroy(t);
         }
     }
 }

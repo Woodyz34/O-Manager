@@ -205,10 +205,10 @@ public partial class RunSession
 
         // The ways out: both by key (the mouse turns the head), and by a click with the map open
         Button back = CourseUI.Button("Back", page, "Go back  <color=#FFFFFFC0>Esc</color>", CourseUI.ButtonKind.Primary, LookEnd, 26);
-        CourseUI.Place((RectTransform)back.transform, Vector2.zero, Vector2.zero, new Vector2(28f, 28f), new Vector2(300f, 64f));
+        CornerButton(back);
         Button home = CourseUI.Button("Back to start", page, "Back to start  <color=#5B7563>" + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.GuessBack, 0)) + "</color>", CourseUI.ButtonKind.Light, LookHome, 26);
         home.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.94f);
-        CourseUI.Place((RectTransform)home.transform, Vector2.zero, Vector2.zero, new Vector2(28f, 104f), new Vector2(300f, 64f));
+        CourseUI.Place((RectTransform)home.transform, Vector2.zero, Vector2.zero, new Vector2(28f, 104f), new Vector2(LobbyChat.InCorner ? 440f : 300f, 64f));
 
         // Where it was, and where the guess was
         lookMap = GuessMapView.Create(page);

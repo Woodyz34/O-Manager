@@ -3,7 +3,7 @@ using UnityEngine;
 
 // Night-O (2026-12-06, Anders: "run at night with a headlamp, in the forest and on sprint, with light in the houses
 // and street lamps; everyone chooses day or night, the weekly and daily contests are by day").
-// The 3D world's light is worked out in its shaders (TvVertexLit, TvAtlasLit, TvImpostor, all through TvNight.cginc),
+// The 3D world's light is worked out in its shaders (TvVertexLit, TvAtlasLit, all through TvNight.cginc),
 // so the night is a handful of global shader values set here: night on or off, the nearest lights without shadows
 // (the further runners' headlamps) and a map of the town's street lamps. In run-yourself the player's own headlamp and the nearest runners'
 // are real Unity spot lights with shadows instead (RunWorld), added in the shaders' lamp pass. The run-yourself world (RunWorld) sets them every
@@ -59,6 +59,7 @@ public static class NightLight
         Shader.SetGlobalVector(LampPosId, Vector4.zero);
         Shader.SetGlobalFloat(CountId, 0f);
         Shader.SetGlobalVector(StreetAtId, Vector4.zero);
+        WindowLights.Off();
         streetOf = null;
         candidates.Clear();
     }
@@ -222,11 +223,6 @@ public static class NightLight
         Shader.SetGlobalFloat(CountId, n);
         Shader.SetGlobalFloat(NightId, 1f);
     }
-
-    // The value the shaders see now (so a picture can be taken by day in the middle of the night, RunTrees)
-    public static float Saved() => Shader.GetGlobalFloat(NightId);
-    public static void Restore(float night) => Shader.SetGlobalFloat(NightId, night);
-    public static void Pause() => Shader.SetGlobalFloat(NightId, 0f);
 
     // ---- A glowing dot: the lamp as others see it ----
 

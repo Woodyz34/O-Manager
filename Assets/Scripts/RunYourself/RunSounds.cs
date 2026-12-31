@@ -61,6 +61,8 @@ public partial class RunSounds : MonoBehaviour
     // The sound sliders count at once, also while the settings are open in a race
     void Update()
     {
+        // The water round one in a hole goes round and round: not in the Esc menu
+        if (water != null && water.isPlaying) water.mute = EscMenu.IsOpen;
         if (Time.unscaledTime < nextVolume && air == airNow && near == nearNow) return;
         airNow = air;
         nearNow = near;
@@ -252,20 +254,6 @@ public partial class RunSounds : MonoBehaviour
         steps.PlayOneShot(clip, 0.9f);
         if (surface == RunTerrain.Surface.Water) { nextPlunge = Time.time + 0.25f; Wet(splash, 1f); }
         else if (surface == RunTerrain.Surface.Marsh) Wet(squelch, 1f);
-    }
-
-    // effort 0..1: resting to flat out. Standing still the breath goes on by itself; running it follows the steps.
-    float nextStillBreath;
-
-    public void Breathe(float effort, bool running)
-    {
-        effortNow = Mathf.Clamp01(effort);
-        if (running) return;
-        if (Time.time < nextStillBreath) return;
-        Breath(breathIn);
-        breathIn = !breathIn;
-        float cycle = Mathf.Lerp(3.2f, 1.1f, effortNow);
-        nextStillBreath = Time.time + cycle * (breathIn ? 0.55f : 0.45f) * Vary(1f, 0.08f);
     }
 
     void Breath(bool inward)
@@ -496,9 +484,14 @@ public partial class RunSounds : MonoBehaviour
             water.clip = iceWater;
             water.loop = true;
         }
-        water.mute = level <= 0.01f;
         if (level > 0.01f && !water.isPlaying) water.Play();
         if (level <= 0.01f && water.isPlaying) water.Stop();
+    }
+
+    // The 3D world is left (the results), maybe while still in the water
+    public void OutOfWater()
+    {
+        if (water != null) water.Stop();
     }
 
     // Hit by a ball yourself: close and loud

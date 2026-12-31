@@ -86,7 +86,7 @@ public partial class RunSession
         Button back = CourseUI.Button("Back to start", play, "Back to start  <color=#5B7563>" + KeyBinds.Name(KeyBinds.Get(KeyBinds.Act.GuessBack, 0)) + "</color>",
             CourseUI.ButtonKind.Light, GuessBack, 26);
         back.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.94f);
-        CourseUI.Place((RectTransform)back.transform, Vector2.zero, Vector2.zero, new Vector2(28f, 28f), new Vector2(300f, 64f));
+        CornerButton(back);
         guessBackButton = back.gameObject;
 
         guessMap = GuessMapView.Create(play);
@@ -105,8 +105,14 @@ public partial class RunSession
         CourseUI.Stretch(guessMapTip.rectTransform, 10, 10, 0, 0);
         guessMapTip.enableWordWrapping = false;
         // One long button under the whole map, as wide as it is (Anders)
-        guessButton = CourseUI.Button("Guess", play, "Guess", CourseUI.ButtonKind.Primary, () => { if (guessHasPin) SendGuess(); }, 32);
+        guessButton = CourseUI.Button("Guess", play, "Guess", CourseUI.ButtonKind.Primary, () =>
+        {
+            if (guessKnock) KnockGuess();
+            else if (guessHasPin) SendGuess();
+        }, 32);
         CourseUI.Place((RectTransform)guessButton.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-28f, 24f), new Vector2(1216f, 74f));
+
+        KnockBuildUI(play);
 
         // (over the big map: "... has guessed! 15 seconds left" must be seen while one places the pin)
         guessSays = CourseUI.Text("Says", play, "", 40, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
@@ -134,6 +140,13 @@ public partial class RunSession
         return page.gameObject;
     }
 
+    // The lowest button to the left: beside the chat's button online, and as far out as the list and the button above
+    static void CornerButton(Button b)
+    {
+        bool chat = LobbyChat.InCorner;
+        CourseUI.Place((RectTransform)b.transform, Vector2.zero, Vector2.zero, chat ? new Vector2(LobbyChat.CornerWidth, 20f) : new Vector2(28f, 28f), new Vector2(chat ? 468f - LobbyChat.CornerWidth : 300f, 64f));
+    }
+
     static Image Chip(string name, Transform parent, Vector2 corner, Vector2 at, Vector2 size)
     {
         Image chip = CourseUI.Panel(name, parent, GuessDark);
@@ -142,7 +155,7 @@ public partial class RunSession
         return chip;
     }
 
-    string RoundName => "Round " + Mathf.Max(1, guessRound) + (guessLives ? "" : " of " + GuessPlaceGame.Rounds);
+    string RoundName => guessKnock && knockFinal ? "The final" : "Round " + Mathf.Max(1, guessRound) + (GuessGoesOut ? "" : " of " + GuessPlaceGame.Rounds);
 
     // ---- Loading ----
 
@@ -167,6 +180,9 @@ public partial class RunSession
         guessResultPage = null;
         guessResultMap = null;
         guessShow = null;
+        knockWatching = false;
+        CloseKnockEnding();
+        CloseEyes();
     }
 
     // ---- Playing ----
@@ -176,12 +192,18 @@ public partial class RunSession
         guessLoad.Hide();
         guessPlayPage.SetActive(true);
         guessBig.text = "";
+        List<string> with = Mates().ConvertAll(BearMode.Name);
+        bool team = guessTeams && MyTeam > 0;
         guessTitle.text = RoundName + "  <color=#FFFFFFB0><size=88%>" + mapDef.displayName + "</size></color>"
-            + (Online ? "" : "\n<size=80%><color=#FFFFFFB0>" + Many(myTotal) + " points</color></size>");
-        ((RectTransform)guessTitle.transform.parent).sizeDelta = new Vector2(420f, Online ? 58f : 86f);
+            + (team ? "\n<size=80%><color=#" + ColorUtility.ToHtmlStringRGB(Color.Lerp(GuessPlaceGame.TeamColour(MyTeam), Color.white, 0.35f)) + ">" + GuessPlaceGame.TeamName(MyTeam) + "</color><color=#FFFFFFB0>"
+                + (with.Count == 0 ? "" : with.Count <= 3 ? "  with " + And(with) : "  with " + with.Count + " others") + "</color></size>"
+                : Online ? "" : "\n<size=80%><color=#FFFFFFB0>" + Many(myTotal) + " points</color></size>");
+        guessTitle.overflowMode = TextOverflowModes.Ellipsis;
+        ((RectTransform)guessTitle.transform.parent).sizeDelta = new Vector2(team ? 520f : 420f, Online && !team ? 58f : 86f);
         guessBackButton.SetActive(GuessMoves);
         guessClockBack.SetActive(false);
         guessMap.ClearMarks();
+        matePins.Clear();
         guessMapOpen = false;
         guessMapView = Vector3.zero;
         myPinMark = null;
@@ -193,13 +215,20 @@ public partial class RunSession
         OpenGuessMap(false);
         guessListShown = null;
         GuessSay("", 0f);
+        if (guessKnock) ShowKnockPlay();
     }
 
     // What to do, as the round starts
     void GuessSayStart()
     {
-        if (watchOnly) GuessSay("You joined while the game was on: you play from the next game", 6f);
-        else if (!GuessIn) GuessSay("You are out. You can watch the others' guesses after every round", 6f);
+        if (watchOnly) GuessSay("You joined while the game was on: you play from the next game\n<size=75%>" + EyesHint + "</size>", 6f);
+        else if (!GuessIn) GuessSay("You are out\n<size=75%>" + EyesHint + "</size>", 6f);
+        else if (guessKnock) GuessSay((knockFinal ? "The final!" : "Where did you start?") + "\n<size=75%>You have " + Guesses(myShots) + ". " + (knockFinal ? "The closest one wins" : KnockGoing(KnockOuts(KnockSeats().Count))) + "</size>", 5f);
+        else if (guessTeams && MyTeam > 0 && guessRound == 1)
+        {
+            List<string> with = Mates().ConvertAll(BearMode.Name);
+            GuessSay("You are in the " + GuessPlaceGame.TeamName(MyTeam) + (with.Count == 0 ? "" : with.Count <= 4 ? " with " + And(with) : " with " + with.Count + " others") + "\n<size=75%>You see each other's pins on the map. The closest one counts</size>", 7f);
+        }
         else GuessSay(GuessMoves ? "Where did you start?" : GuessLooks ? "Where are you? You can only look around" : "Where is this? You look the way the compass says", 4f);
     }
 
@@ -243,6 +272,7 @@ public partial class RunSession
         }
         if (open && guessMapView.z > 0f) guessMap.View = guessMapView;
         else guessMap.FitWhole();
+        KnockButtons();
         LayGuessList();
     }
 
@@ -261,11 +291,70 @@ public partial class RunSession
         else guessMap.Move(myPinMark, guessPin);
         guessButton.interactable = true;
         Tip(null, 0f);
+        KnockButtons();
     }
+
+    static string And(List<string> names) => names.Count <= 1 ? string.Concat(names) : string.Join(", ", names.GetRange(0, names.Count - 1)) + " and " + names[names.Count - 1];
+
+    // ---- The team's pins ----
+
+    class MatePin
+    {
+        public GuessMapView.Mark mark;
+        public GameObject label;
+        public CoursePoint at;
+        public bool guessed;
+    }
+
+    readonly Dictionary<int, MatePin> matePins = new Dictionary<int, MatePin>();
+
+    // The others in the team: their pins as they lie right now, from the first click and after the guess too (2026-12-30, Anders)
+    void ShowMatePins()
+    {
+        if (!guessTeams) return;
+        List<NetworkPlayer> all = Players(), mates = Mates();
+        List<int> gone = null;
+        foreach (int id in matePins.Keys)
+            if (!mates.Exists(p => p.Object.StateAuthority.PlayerId == id && HasPinNow(p))) (gone = gone ?? new List<int>()).Add(id);
+        if (gone != null) foreach (int id in gone)
+        {
+            guessMap.Remove(matePins[id].mark);
+            matePins.Remove(id);
+        }
+        foreach (NetworkPlayer p in mates)
+        {
+            if (!HasPinNow(p)) continue;
+            int id = p.Object.StateAuthority.PlayerId;
+            var at = new CoursePoint(p.guessPinE / 100.0, p.guessPinN / 100.0);
+            bool guessed = MarkOf(p, guessRound) == GuessPlaceGame.Mark.Guessed;
+            matePins.TryGetValue(id, out MatePin pin);
+            if (pin == null || pin.guessed != guessed)
+            {
+                if (pin != null) guessMap.Remove(pin.mark);
+                pin = new MatePin { at = at, guessed = guessed };
+                pin.mark = guessMap.AddPin(at, ColourOf(p, all.IndexOf(p)), false, mates.Count > 4 ? (guessed ? "<color=#8FD6A3>" + BearMode.Name(p) + "</color>" : BearMode.Name(p)) : BearMode.Name(p) + (guessed ? "  <color=#8FD6A3>guessed</color>" : ""), 44f);
+                Transform label = pin.mark.pin.transform.Find("Back");
+                pin.label = label != null ? label.gameObject : null;
+                matePins[id] = pin;
+                // One's own pin lies on top
+                if (myPinMark != null) myPinMark.pin.transform.SetAsLastSibling();
+            }
+            else if (pin.at.e != at.e || pin.at.n != at.n)
+            {
+                pin.at = at;
+                guessMap.Move(pin.mark, at);
+            }
+            // (no room for names on the small map)
+            if (pin.label != null && pin.label.activeSelf != guessMapOpen) pin.label.SetActive(guessMapOpen);
+        }
+    }
+
+    bool HasPinNow(NetworkPlayer p) => p.guessPinRound == guessRound && p.guessState >> 2 == guessRound;
 
     // Every frame while playing
     void GuessPlayUI()
     {
+        ShowMatePins();
         guessCompass.Set(player.yaw);
         if (guessBig.text.Length > 0 && Time.unscaledTime > guessBigUntil) guessBig.text = "";
         bool timed = guessLeft < float.MaxValue;
@@ -280,7 +369,12 @@ public partial class RunSession
                 guessClock.color = s <= 15 ? new Color(1f, 0.62f, 0.4f) : Color.white;
             }
         }
-        if (guessDone && GuessIn && Time.unscaledTime > guessSaysUntil)
+        if (guessKnock && guessDone && GuessIn && Time.unscaledTime > guessSaysUntil)
+        {
+            string text = "Your time is up. The round goes on for " + Clock(knockRest) + "\n<size=75%>or until none of those who go out has a guess left</size>";
+            if (guessSays.text != text) guessSays.text = text;
+        }
+        else if (guessDone && GuessIn && Time.unscaledTime > guessSaysUntil)
         {
             CountMarks(GuessPlaceGame.Mark.NoGuess, out int done, out int all);
             string text = done < all ? "Waiting for the others (" + done + " of " + all + " have guessed)" : "";
@@ -290,7 +384,8 @@ public partial class RunSession
         if (Time.unscaledTime >= guessListAt)
         {
             guessListAt = Time.unscaledTime + 0.25f;
-            FillGuessList();
+            if (guessKnock) FillKnockList();
+            else FillGuessList();
         }
     }
 
@@ -299,52 +394,87 @@ public partial class RunSession
     // At the top right; beside the big map (which would cover it) down the left side, with room for more
     void LayGuessList()
     {
-        int rows = guessListRows.Count;
+        int rows = guessKnock ? 2 : guessListRows.Count;
         guessListBox.gameObject.SetActive(rows > 1);
         if (rows <= 1) return;
-        float want = rows * (GuessRowHeight + 4f) + 22f;
-        if (guessMapOpen) CourseUI.Place(guessListBox, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -96f), new Vector2(440f, Mathf.Min(want, 860f)));
+        float want = guessKnock ? knockListHigh : rows * (GuessRowHeight + 4f) + 22f;
+        if (guessMapOpen) CourseUI.Place(guessListBox, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, guessKnock ? -150f : guessTeams ? -116f : -96f), new Vector2(440f, Mathf.Min(want, guessKnock ? 730f : 850f)));
         else CourseUI.Place(guessListBox, Vector2.one, Vector2.one, new Vector2(-28f, -20f), new Vector2(440f, Mathf.Min(want, 540f)));
+    }
+
+    // A line in the list: a player, or a team. first: the one whose numbers count (all in a team have the same)
+    class GuessListSide
+    {
+        public NetworkPlayer first;
+        public List<NetworkPlayer> players = new List<NetworkPlayer>();
+        public int id, team, index;
+        public bool me;
+    }
+
+    List<GuessListSide> GuessListSides()
+    {
+        var sides = new List<GuessListSide>();
+        int index = 0;
+        foreach (NetworkPlayer p in Players())
+        {
+            int team = guessTeams ? p.guessTeam : 0, id = team > 0 ? -team : p.Object.StateAuthority.PlayerId;
+            GuessListSide side = sides.Find(s => s.id == id);
+            if (side == null) sides.Add(side = new GuessListSide { id = id, team = team, first = p, index = index });
+            // (one who is still on the way into the round has the life from the one before)
+            else if (p.guessState > side.first.guessState) side.first = p;
+            side.players.Add(p);
+            side.me |= p.Object.HasStateAuthority;
+            index++;
+        }
+        // (the teams in the order of their numbers while they are equal)
+        sides.Sort((a, b) =>
+        {
+            int by = guessLives ? b.first.guessLife.CompareTo(a.first.guessLife) : b.first.guessTotal.CompareTo(a.first.guessTotal);
+            return by != 0 ? by : a.team != b.team ? a.team.CompareTo(b.team) : a.index.CompareTo(b.index);
+        });
+        return sides;
     }
 
     void FillGuessList()
     {
-        List<NetworkPlayer> players = Players();
-        players.Sort((a, b) => guessLives ? b.guessLife.CompareTo(a.guessLife) : b.guessTotal.CompareTo(a.guessTotal));
+        List<GuessListSide> sides = GuessListSides();
         var order = new System.Text.StringBuilder();
-        foreach (NetworkPlayer p in players) order.Append(p.Object.StateAuthority.PlayerId).Append(',');
+        foreach (GuessListSide side in sides) order.Append(side.id).Append(side.me ? "me," : ",");
         if (order.ToString() != guessListShown)
         {
             guessListShown = order.ToString();
             foreach (Transform child in guessList) Destroy(child.gameObject);
             guessListRows.Clear();
-            for (int i = 0; i < players.Count; i++) AddGuessListRow(players[i], i);
+            foreach (GuessListSide side in sides) AddGuessListRow(side);
             LayGuessList();
         }
-        for (int i = 0; i < players.Count && i < guessListRows.Count; i++)
+        for (int i = 0; i < sides.Count && i < guessListRows.Count; i++)
         {
-            NetworkPlayer p = players[i];
+            NetworkPlayer p = sides[i].first;
             GuessListRow row = guessListRows[i];
             if (row.bar != null) row.bar.anchorMax = new Vector2(Mathf.Clamp01(p.guessLife / (float)GuessPlaceGame.Lives), 1f);
             string value = guessLives ? (p.guessLife > 0 ? Many(p.guessLife) : "OUT") : Many(p.guessTotal) + " p";
             if (row.value.text != value) row.value.text = value;
             string times = guessLives && p.guessLife > 0 ? "×" + Mathf.Max(1, p.guessDamage) : "";
             if (row.times != null && row.times.text != times) row.times.text = times;
-            bool guessed = MarkOf(p, guessRound) >= GuessPlaceGame.Mark.NoGuess;
+            // (a team: when all of it has)
+            bool guessed = sides[i].players.TrueForAll(q => MarkOf(q, guessRound) >= GuessPlaceGame.Mark.NoGuess);
             if (row.tick.activeSelf != guessed) row.tick.SetActive(guessed);
         }
     }
 
-    void AddGuessListRow(NetworkPlayer p, int index)
+    void AddGuessListRow(GuessListSide side)
     {
-        bool me = p.Object.HasStateAuthority;
+        NetworkPlayer p = side.first;
+        bool me = side.me;
+        Color colour = side.team > 0 ? GuessPlaceGame.TeamColour(side.team) : me ? TrackColour() : ColourOf(p, side.index);
         RectTransform line = CourseUI.Rect("Player", guessList);
         CourseUI.Size(line, GuessRowHeight);
         // A dot when the player has guessed
         Image tick = CourseUI.Panel("Guessed", line, CourseUI.Hex("8FD6A3"));
         tick.raycastTarget = false;
         CourseUI.Place(tick.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(12f, 12f));
-        TextMeshProUGUI name = CourseUI.Text("Name", line, me ? "You" : BearMode.Name(p), 22, Color.white, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        TextMeshProUGUI name = CourseUI.Text("Name", line, side.team > 0 ? GuessPlaceGame.TeamShort(side.team) + (me ? " (you)" : "") : me ? "You" : BearMode.Name(p), 22, side.team > 0 ? Color.Lerp(colour, Color.white, me ? 0.65f : 0.5f) : Color.white, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
         CourseUI.Place(name.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(20f, 0f), new Vector2(guessLives ? 130f : 240f, GuessRowHeight));
         name.enableWordWrapping = false;
         // Points are only a number; a bar means life (2026-12-29, Anders)
@@ -352,20 +482,20 @@ public partial class RunSession
         {
             TextMeshProUGUI points = CourseUI.Text("Value", line, "", 24, Color.white, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
             CourseUI.Place(points.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(262f, 0f), new Vector2(130f, GuessRowHeight));
-            guessListRows.Add(new GuessListRow { id = p.Object.StateAuthority.PlayerId, value = points, tick = tick.gameObject });
+            guessListRows.Add(new GuessListRow { id = side.id, value = points, tick = tick.gameObject });
             return;
         }
         Image track = CourseUI.Panel("Track", line, new Color(1f, 1f, 1f, 0.22f));
         track.raycastTarget = false;
         CourseUI.Place(track.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(156f, 0f), new Vector2(112f, 11f));
-        Image bar = CourseUI.Panel("Bar", track.transform, me ? TrackColour() : ColourOf(p, index));
+        Image bar = CourseUI.Panel("Bar", track.transform, colour);
         bar.raycastTarget = false;
         CourseUI.Stretch(bar.rectTransform);
         TextMeshProUGUI times = CourseUI.Text("Times", line, "", 21, CourseUI.Hex("FFB184"), FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
         CourseUI.Place(times.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(276f, 0f), new Vector2(46f, GuessRowHeight));
         TextMeshProUGUI value = CourseUI.Text("Value", line, "", 22, Color.white, FontStyles.Normal, TextAlignmentOptions.MidlineRight);
         CourseUI.Place(value.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(318f, 0f), new Vector2(74f, GuessRowHeight));
-        guessListRows.Add(new GuessListRow { id = p.Object.StateAuthority.PlayerId, bar = bar.rectTransform, value = value, times = times, tick = tick.gameObject });
+        guessListRows.Add(new GuessListRow { id = side.id, bar = bar.rectTransform, value = value, times = times, tick = tick.gameObject });
     }
 
     // ---- After a round ----
@@ -424,8 +554,9 @@ public partial class RunSession
 
     static string WhoWasClosest(GuessRound round)
     {
-        List<GuessRow> near = round.rows.FindAll(r => r.closest);
-        return near.Count == 0 ? "Nobody placed a pin" : near.Count > 1 ? near.Count + " players were equally close"
+        List<GuessRow> near = round.sides.FindAll(r => r.closest);
+        if (near.Count == 1 && near[0].members != null) return near[0].name + " was closest" + (near[0].best != null ? ": " + Metres(near[0].metres) + (near[0].Heads > 1 ? " (" + near[0].best.Called + ")" : "") : "");
+        return near.Count == 0 ? "Nobody placed a pin" : near.Count > 1 ? near.Count + (near[0].members != null ? " teams" : " players") + " were equally close"
             : (near[0].me ? "You were" : near[0].name + " was") + (round.rows.Count > 1 ? " closest: " : " ") + Metres(near[0].metres) + (round.rows.Count > 1 ? "" : " from the start");
     }
 
@@ -436,7 +567,7 @@ public partial class RunSession
         RectTransform rows = GuessCardList(130f, 116f);
         int place = 0;
         var lines = new List<GuessLine>();
-        foreach (GuessRow r in round.rows) lines.Add(AddResultRow(rows, r, ++place));
+        foreach (GuessRow r in round.sides) lines.Add(AddResultRow(rows, r, ++place));
 
         guessNext = CourseUI.Button("Next", guessCard, "", CourseUI.ButtonKind.Primary, HostNext, 30);
         PlaceCardButton(guessNext);
@@ -489,13 +620,19 @@ public partial class RunSession
         else guessResultMap.ClearMarks();
         if (others) DrawRounds(guessRounds.FindAll(r => r != round && r.map == round.map), null, 0.45f);
         var places = new List<CoursePoint> { round.start };
+        // (many pins: in teams still a name on the one that counts, and on one's own)
         bool names = round.rows.FindAll(r => r.pin).Count <= 12;
+        bool Named(GuessRow r) => round.rows.Count > 1 && (names || r.team > 0 && (r.me || round.sides.Exists(s => s.best == r)));
         foreach (GuessRow r in round.rows)
         {
             if (!r.pin) continue;
             places.Add(r.at);
-            GuessLines.Line drawn = guessResultMap.AddLine(round.start, r.at, new Color(0.05f, 0.07f, 0.06f, 0.95f));
-            GuessLine told = lines?.Find(l => l.r == r);
+            GuessLine told = lines?.Find(l => l.r == r || l.r.best == r);
+            // (one whose teammate was closer has no row of its own, but a line and a pin that come in their turn)
+            if (told == null && lines != null) lines.Add(told = new GuessLine { r = r });
+            // In a team the closest pin is the one that counts: the others' lines are weaker
+            bool counts = r.team == 0 || round.sides.Exists(s => s.best == r);
+            GuessLines.Line drawn = guessResultMap.AddLine(round.start, r.at, new Color(0.05f, 0.07f, 0.06f, counts ? 0.95f : 0.4f), counts ? 4f : 3f);
             if (told != null)
             {
                 told.line = drawn;
@@ -508,8 +645,8 @@ public partial class RunSession
         {
             GuessRow r = round.rows[i];
             if (!r.pin) continue;
-            GuessMapView.Mark pin = guessResultMap.AddPin(r.at, r.color, false, names && round.rows.Count > 1 ? (r.me ? "You" : r.name) : null, 50f);
-            GuessLine told = lines?.Find(l => l.r == r);
+            GuessMapView.Mark pin = guessResultMap.AddPin(r.at, r.color, false, Named(r) ? (r.me ? "You" : r.name) : null, r.team == 0 || round.sides.Exists(s => s.best == r) ? 50f : 40f);
+            GuessLine told = lines?.Find(l => l.r == r || l.r.best == r);
             if (told != null) told.pin = pin;
         }
         guessResultMap.Fit(places);
@@ -580,18 +717,22 @@ public partial class RunSession
         var heads = new List<ResultsPage.Column>();
         foreach (GuessRound round in rounds)
             heads.Add(new ResultsPage.Column { head = rounds.Count > 7 ? round.number.ToString() : "Round " + round.number, under = round.map.displayName, width = 150f, centred = true });
-        heads.Add(new ResultsPage.Column { head = guessLives ? "Life left" : "Total", width = 165f, keeps = true });
+        heads.Add(new ResultsPage.Column { head = guessKnock ? "Result" : guessLives ? "Life left" : "Total", width = 165f, keeps = true });
         if (money) heads.Add(new ResultsPage.Column { head = "Prize", width = 125f, keeps = true });
         var rows = new List<ResultsPage.Row>();
         foreach (GuessRow r in players)
         {
             int place = 1;
             foreach (GuessRow other in players) if (GuessBehind(r, other)) place++;
-            var row = new ResultsPage.Row { place = place.ToString(), name = r.name, me = r.me, under = r.me ? "You" : null, color = r.color };
+            var row = new ResultsPage.Row { place = place.ToString(), name = r.name, me = r.me, under = r.members != null ? Members(r, 25) : r.me ? "You" : null, color = r.color, tip = Everybody(r) };
             foreach (GuessRound round in rounds)
             {
-                GuessRow then = round.rows.Find(x => x.id == r.id);
+                GuessRow then = round.sides.Find(x => x.id == r.id);
                 if (then == null || then.wasOut) row.cells.Add(new ResultsPage.Cell { text = "-", color = CourseUI.InkMuted });
+                else if (guessKnock) row.cells.Add(new ResultsPage.Cell
+                {
+                    text = then.pin ? Metres(then.metres) : then.ahead ? "in" : "No guess", color = then.life <= 0 ? CourseUI.Danger : CourseUI.Ink, under = then.used > 0 ? Guesses(then.used) : "", good = then.closest && then.life > 0
+                });
                 else if (guessLives) row.cells.Add(new ResultsPage.Cell
                 {
                     text = then.damage > 0 ? "-" + Many(then.damage) : "0", color = then.damage > 0 ? CourseUI.Danger : CourseUI.Forest, under = Many(then.points) + " p", underColor = then.points >= GuessPlaceGame.MaxPoints ? PointsInk(then.points) : CourseUI.InkMuted, good = then.closest
@@ -601,7 +742,15 @@ public partial class RunSession
                     text = Many(then.points) + (rounds.Count > 7 ? "" : " p"), color = PointsInk(then.points), under = then.pin ? Metres(then.metres) : then.ahead ? "" : "No guess", good = then.closest && !alone
                 });
             }
-            if (guessLives) row.cells.Add(new ResultsPage.Cell
+            if (guessKnock)
+            {
+                int tips = KnockTipsOf(r.id);
+                row.medal = place;
+                if (KnockBestTipster(r.id)) row.tag = "Best tipster: " + tips + " right";
+                else if (tips > 0) row.under = tips + (tips == 1 ? " right tip" : " right tips");
+                row.cells.Add(new ResultsPage.Cell { big = r.life > 0, text = r.life > 0 && !Gone(r) ? "Winner" : r.life > 0 ? "Left" : place <= 3 ? CompetitionFlow.Ordinal(place) : "Round " + r.outRound, under = r.outRound > 0 ? place <= 3 ? "round " + r.outRound : "out" : "", good = r.life > 0 && !Gone(r) });
+            }
+            else if (guessLives) row.cells.Add(new ResultsPage.Cell
             {
                 big = true, text = r.life <= 0 ? "OUT" : Many(r.life), color = r.life <= 0 ? CourseUI.Danger : CourseUI.Ink, bar = r.life / (float)GuessPlaceGame.Lives, barColor = r.color,
                 under = (r.outRound > 0 ? "round " + r.outRound + "  ·  " : "") + Many(r.total) + " p"
@@ -610,17 +759,41 @@ public partial class RunSession
             if (money) row.cells.Add(new ResultsPage.Cell { text = "+" + MoneyLabel.Format(GuessMoneyOf(r, players)), color = CourseUI.Forest });
             rows.Add(row);
         }
-        guessResults.Table(heads, rows, true);
+        guessResults.Table(heads, rows, true, guessTeams ? "Team" : "Runner");
     }
 
     // One player in a round, as it ended; RunSessionGuessShow counts its way there
     GuessLine AddResultRow(RectTransform list, GuessRow r, int place)
     {
-        Image row = ResultRow(list, guessLives && !r.wasOut ? 158f : 84f, r.me);
+        if (guessKnock) return KnockResultRow(list, r, place);
+        // A team: one line more, with how far off each of them was
+        float more = r.members != null ? 28f : 0f;
+        Image row = ResultRow(list, (guessLives && !r.wasOut ? 158f : 84f) + more, r.me);
         var line = new GuessLine { r = r, back = row, fade = row.gameObject.AddComponent<CanvasGroup>() };
         Put(row, place.ToString(), 26, CourseUI.Ink, 18f, 12f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
         Dot(row, r.color, 60f, 20f);
-        TextMeshProUGUI name = Put(row, r.me ? "You" : r.name, 26, CourseUI.Ink, 90f, 12f, 230f, 34f, TextAlignmentOptions.MidlineLeft);
+        if (r.members != null)
+        {
+            // The closest first, as many as there is room for; everybody when the mouse is on the row
+            List<string> each = new List<string>(), plain = new List<string>();
+            var members = new List<GuessRow>(r.members);
+            members.Sort((a, b) => a.pin != b.pin ? b.pin.CompareTo(a.pin) : a.metres.CompareTo(b.metres));
+            foreach (GuessRow m in members)
+            {
+                plain.Add(m.Called + " " + (m.pin ? Metres(m.metres) : "no guess"));
+                each.Add(m == r.best ? "<color=#1F3D2B><b>" + plain[plain.Count - 1] + "</b></color>" : plain[plain.Count - 1]);
+            }
+            string some = r.wasOut ? Members(r, 46) : GuessPlaceGame.Some(each, 46, plain);
+            if (some.EndsWith(" more"))
+            {
+                row.raycastTarget = true;
+                string everybody = "<b>" + r.name + "</b>\n" + string.Join("\n", r.wasOut ? members.ConvertAll(m => m.Called) : plain);
+                HoverTip.Add(row, everybody);
+            }
+            TextMeshProUGUI who = Put(row, some, 19, CourseUI.InkMuted, 60f, 75f, 450f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            who.overflowMode = TextOverflowModes.Ellipsis;
+        }
+        TextMeshProUGUI name = Put(row, r.Called, 26, CourseUI.Ink, 90f, 12f, 230f, 34f, TextAlignmentOptions.MidlineLeft);
         name.overflowMode = TextOverflowModes.Ellipsis;
         Put(row, r.wasOut ? "Out since round " + r.outRound : r.pin ? Metres(r.metres) + (r.closest ? "  ·  closest" : "") : "No guess", 20, CourseUI.InkMuted, 60f, 47f, 240f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
         if (!guessLives)
@@ -640,24 +813,48 @@ public partial class RunSession
         }
         line.lost = Put(row, "", 26, r.damage > 0 ? CourseUI.Danger : CourseUI.Forest, -18f, 12f, 210f, 34f, TextAlignmentOptions.MidlineRight);
         // Why: so many points behind the best, times one's own multiplier; and the multiplier from now on
-        line.sum = Put(row, SumText(r), 19, CourseUI.InkMuted, 60f, 78f, 330f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
-        line.times = Put(row, "", 23, CourseUI.Ink, -18f, 77f, 150f, 30f, TextAlignmentOptions.MidlineRight);
+        line.sum = Put(row, SumText(r), 19, CourseUI.InkMuted, 60f, 78f + more, 330f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+        line.times = Put(row, "", 23, CourseUI.Ink, -18f, 77f + more, 150f, 30f, TextAlignmentOptions.MidlineRight);
         line.times.rectTransform.pivot = new Vector2(1f, 0.5f);
-        line.times.rectTransform.anchoredPosition = new Vector2(-18f, -92f);
+        line.times.rectTransform.anchoredPosition = new Vector2(-18f, -92f - more);
         // Life left in the player's colour, what went this round in red
         Image track = CourseUI.Panel("Track", row.transform, new Color(0f, 0f, 0f, 0.13f));
         track.raycastTarget = false;
-        CourseUI.Place(track.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(60f, -124f), new Vector2(334f, 14f));
+        CourseUI.Place(track.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(60f, -124f - more), new Vector2(334f, 14f));
         Bar(track, new Color(0.75f, 0.22f, 0.17f, 0.45f), r.lifeBefore / (float)GuessPlaceGame.Lives);
         line.barColour = CourseUI.Panel("Life", track.transform, r.color);
         line.barColour.raycastTarget = false;
         line.bar = line.barColour.rectTransform;
         CourseUI.Stretch(line.bar);
-        line.left = Put(row, "", 22, CourseUI.Ink, -18f, 115f, 134f, 32f, TextAlignmentOptions.MidlineRight);
+        line.left = Put(row, "", 22, CourseUI.Ink, -18f, 115f + more, 134f, 32f, TextAlignmentOptions.MidlineRight);
         line.left.rectTransform.pivot = new Vector2(1f, 0.5f);
-        line.left.rectTransform.anchoredPosition = new Vector2(-18f, -131f);
+        line.left.rectTransform.anchoredPosition = new Vector2(-18f, -131f - more);
         LineAt(line, 1f, true, 1f, 100f);
         return line;
+    }
+
+    // The whole team, a name on each line, for when the mouse is on it. Null without teams
+    static string Everybody(GuessRow team)
+    {
+        if (team.members == null) return null;
+        List<string> names = team.members.FindAll(m => !m.me).ConvertAll(m => m.name);
+        if (team.me) names.Insert(0, "You");
+        return "<b>" + team.name + "</b>\n" + string.Join("\n", names);
+    }
+
+    // "Anna, Bo and you"; without room for all of them (in letters): "You, Anna and 8 more"
+    static string Members(GuessRow team, int room)
+    {
+        List<string> names = team.members.FindAll(m => !m.me).ConvertAll(m => m.name);
+        if (team.me) names.Add("you");
+        string all = And(names);
+        if (all.Length <= room) return all;
+        if (team.me)
+        {
+            names.RemoveAt(names.Count - 1);
+            names.Insert(0, "You");
+        }
+        return GuessPlaceGame.Some(names, room);
     }
 
     static void Bar(Image track, Color color, float share)
@@ -708,8 +905,9 @@ public partial class RunSession
         if (guessPlacing == null) return;
         GuessPlacing placing = await guessPlacing;
         if (this == null || board == null || placing == null || placing.place <= 0) return;
-        CourseUI.SetButtonText(board, placing.record ? "New best: " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + guessSetup.level
-            : "Your best is " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + guessSetup.level);
+        string list = GuessBest.ListName(guessSetup.level, guessSetup.terrain);
+        CourseUI.SetButtonText(board, placing.record ? "New best: " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + list
+            : "Your best is " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + list);
     }
 
     // ---- The end ----
@@ -719,11 +917,29 @@ public partial class RunSession
     {
         int place = 1, wins = 0;
         foreach (GuessRow other in rows) if (GuessBehind(r, other)) place++;
-        foreach (GuessRound round in guessRounds) if (round.rows.Exists(x => x.id == r.id && x.closest)) wins++;
-        Image row = ResultRow(list, guessLives ? 108f : 84f, r.me);
+        foreach (GuessRound round in guessRounds) if (round.sides.Exists(x => x.id == r.id && x.closest)) wins++;
+        if (guessKnock)
+        {
+            Image one = ResultRow(list, 78f, r.me);
+            Put(one, place.ToString(), 26, CourseUI.Ink, 18f, 10f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
+            Dot(one, r.color, 60f, 18f);
+            Put(one, r.Called, 26, CourseUI.Ink, 90f, 10f, 230f, 34f, TextAlignmentOptions.MidlineLeft).overflowMode = TextOverflowModes.Ellipsis;
+            Put(one, KnockEnd(r), 24, r.life > 0 ? CourseUI.Forest : CourseUI.InkMuted, -18f, 10f, 200f, 34f, TextAlignmentOptions.MidlineRight);
+            Put(one, "Closest " + (wins == 1 ? "once" : wins + " times"), 20, CourseUI.InkMuted, 60f, 42f, 300f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            return;
+        }
+        float more = r.members != null ? 28f : 0f;
+        Image row = ResultRow(list, (guessLives ? 108f : 84f) + more, r.me);
+        string everybody = Everybody(r);
+        if (everybody != null)
+        {
+            row.raycastTarget = true;
+            HoverTip.Add(row, everybody);
+        }
+        if (more > 0f) Put(row, Members(r, 43), 20, CourseUI.InkMuted, 60f, guessLives ? 100f : 75f, 440f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal).overflowMode = TextOverflowModes.Ellipsis;
         Put(row, place.ToString(), 26, CourseUI.Ink, 18f, 12f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
         Dot(row, r.color, 60f, 20f);
-        Put(row, r.me ? "You" : r.name, 26, CourseUI.Ink, 90f, 12f, 230f, 34f, TextAlignmentOptions.MidlineLeft);
+        Put(row, r.Called, 26, CourseUI.Ink, 90f, 12f, 230f, 34f, TextAlignmentOptions.MidlineLeft);
         Put(row, guessLives ? Many(r.life) + " life" : Many(r.total) + " p", 26, CourseUI.Ink, -18f, 12f, 180f, 34f, TextAlignmentOptions.MidlineRight);
         float under = 47f;
         if (guessLives)
@@ -760,9 +976,9 @@ public partial class RunSession
         List<GuessRow> rows = GuessStandings();
         GuessRow mine = rows.Find(r => r.me);
         bool alone = rows.Count <= 1, contest = ContestRun.Active != null;
-        string heading = rows.Count == 0 ? "The game is over" : alone ? Many(myTotal) + " points" : rows[0].me ? "You won!" : rows[0].name + " won";
+        string heading = rows.Count == 0 ? "The game is over" : alone ? Many(myTotal) + " points" : rows[0].me ? (guessTeams ? "Your team won!" : "You won!") : rows[0].name + " won";
         string under = rows.Count == 0 ? "" : contest ? "of " + Many(GuessPlaceGame.MaxPoints * guessRounds.Count) + "  ·  " + ContestRun.SpanName(ContestRun.Active) : alone ? (guessRecord ? "Your best so far on " : "of " + Many(GuessPlaceGame.MaxPoints * guessRounds.Count) + "  ·  ") + guessSetup.level
-            : mine != null && !watchOnly && !rows[0].me ? "You came " + CompetitionFlow.Ordinal(guessPlace) + " of " + guessPlaceOf : "After " + guessRounds.Count + (guessRounds.Count == 1 ? " round" : " rounds");
+            : mine != null && !watchOnly && !rows[0].me ? Came : "After " + guessRounds.Count + (guessRounds.Count == 1 ? " round" : " rounds");
         GuessResultPage(heading, under);
 
         // Which round or which map is shown: the rounds by number, and under them the maps, each with all its rounds on it
@@ -784,7 +1000,7 @@ public partial class RunSession
             about.richText = true;
             CourseUI.Size(about, 62);
             int place = 0;
-            foreach (GuessRow r in round.rows) AddResultRow(list, r, ++place);
+            foreach (GuessRow r in round.sides) AddResultRow(list, r, ++place);
         }
         if (guessRounds.Count > 0)
         {
@@ -853,17 +1069,23 @@ public partial class RunSession
         PlaceCardButton(toResults);
 
         // ---- The results ----
-        string kind = GuessPlaceGame.Title + "  ·  " + guessSetup.level + "  ·  " + (guessRounds.Count == 1 ? "1 round" : guessRounds.Count + " rounds") + (guessLives ? "  ·  with lives" : "");
+        string kind = GuessPlaceGame.Title + "  ·  " + guessSetup.level + "  ·  " + (guessRounds.Count == 1 ? "1 round" : guessRounds.Count + " rounds") + (guessKnock ? "  ·  elimination" : guessLives ? "  ·  with lives" : "") + (guessTeams ? "  ·  " + rows.Count + " teams" : "");
         guessResults = ResultsPage.Create(guessCanvas.transform, "Results", contest ? kind + "  ·  " + ContestRun.SpanName(ContestRun.Active) : kind);
         void OnMap(GuessRound round) => ofRound[round].onClick.Invoke();
         FillGuessResults(rows);
         int most = GuessPlaceGame.MaxPoints * Mathf.Max(1, guessRounds.Count);
         string mineSays = rows.Count == 0 ? "The game is over" : alone ? Many(myTotal) + " of " + Many(most) + " points" + (guessRecord && !contest ? "\n<size=70%><color=#E8742A>Your best so far</color></size>" : "")
-            : mine == null || watchOnly ? "You watched this game" : guessPlace == 1 && rows[0].me ? "You won!" : "You came " + CompetitionFlow.Ordinal(guessPlace) + " of " + guessPlaceOf;
+            : mine == null || watchOnly ? "You watched this game" : guessPlace == 1 && rows[0].me ? (guessTeams ? "Your team won!" : "You won!") : Came;
         bool money = guessPaid && !watchOnly && !contest && mine != null;
         var lines = new List<KeyValuePair<string, int>> { new KeyValuePair<string, int>("Time played", guessPaidTime) };
         if (guessPlaceOf > 1) lines.Add(new KeyValuePair<string, int>(CompetitionFlow.Ordinal(guessPlace) + " place of " + guessPlaceOf, guessPaidPlace));
-        guessResults.Mine(mineSays, money ? guessPaidTime + guessPaidPlace : -1, lines, true);
+        if (guessKnock && guessPaidTips > 0)
+        {
+            int bonus = mine != null && KnockBestTipster(mine.id) ? GuessPlaceGame.Knock.BestTipsterMoney : 0;
+            lines.Add(new KeyValuePair<string, int>("Right tips: " + knockRight, guessPaidTips - bonus));
+            if (bonus > 0) lines.Add(new KeyValuePair<string, int>("Best tipster", bonus));
+        }
+        guessResults.Mine(mineSays, money ? guessPaidTime + guessPaidPlace + guessPaidTips : -1, lines, true);
         if (guessRounds.Count > 0)
         {
             guessResults.Choice("The rounds on the map", () => OnMap(guessRounds[0]), "Where each round began, and everybody's guesses");
@@ -879,11 +1101,13 @@ public partial class RunSession
             }, "Stand where a round began and look round");
         }
         // Alone: how one stands on the leaderboard
-        if (alone && !Online && !contest) ShowPlacing(guessResults.Choice("Leaderboard on " + guessSetup.level, () => GuessLeaderboard.Open(guessSetup.level)));
+        if (alone && !Online && !contest) ShowPlacing(guessResults.Choice("Leaderboard on " + GuessBest.ListName(guessSetup.level, guessSetup.terrain), () => GuessLeaderboard.Open(guessSetup.level, guessSetup.terrain)));
         guessFooter = null;
         guessNext = null;
         ResultTick();
     }
+
+    string Came => (guessTeams ? "Your team came " : "You came ") + CompetitionFlow.Ordinal(guessPlace) + " of " + guessPlaceOf;
 
     ResultsPage guessResults;
     string guessFooter;

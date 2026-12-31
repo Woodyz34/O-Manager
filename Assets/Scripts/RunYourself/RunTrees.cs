@@ -9,9 +9,7 @@ using UnityEngine.Rendering;
 // handed them to the graphics card, which cost time on the main thread and a lot of memory. Now:
 //  - every tree shape is made once (the near ones in four shades, each with its own moss and lichen on the bark), and a piece only
 //    says where each tree stands (TvWorld.treeRecords); the graphics card draws the copies (instancing), the full
-//    trees close by and the plainer far shapes further out;
-//  - beyond that every tree is one upright card with a picture of its kind (an impostor), taken of the real trees
-//    from four sides when the race loads (TvImpostor shader).
+//    trees close by and the plainer far shapes further out, all the way to the fog.
 // Plain arrays are made on the background threads (Prepare); the main thread only draws (Draw).
 //
 // Levels of detail per tree (2026-11-26, Anders: "the closest must look very fine, then a little worse step by step,
@@ -24,11 +22,8 @@ using UnityEngine.Rendering;
 // the shadow maps again although no shadow is drawn that far out.
 public class RunTrees
 {
-    public const int Shades = 4, Views = 4;
-    const int TileW = 128, TileH = 256;
-    const int BakeLayer = 29;
+    public const int Shades = 4;
     static readonly float[] ShadeTint = { 0.86f, 0.95f, 1.03f, 1.1f };
-    static readonly Color32 Key = new Color32(255, 0, 255, 255);
 
     readonly Mesh[] nearMeshes, farMeshes;
     readonly Mesh[] midMeshes;                  // the Medium quality's trees, same order; = nearMeshes on Low and Medium
@@ -46,16 +41,8 @@ public class RunTrees
     // of each (a shadow has no colour). A third of the triangles and an eighth of the calls (2026-12-23).
     readonly List<Matrix4x4>[] shadowNear, shadowFar;
     readonly Material material;
-    public Material impostorMaterial;           // null when the pictures could not be made: far shapes all the way out
-    Texture2D impostorTexture;
-    // For each far shape (its row of pictures): the picture's width and height and how far below the foot it starts,
-    // in the shape's own metres
-    float[] cardW, cardH, cardBelow;
     readonly int nearCount, farCount;
     readonly bool shadows;
-
-    public bool HasImpostors => impostorMaterial != null;
-    const bool UsePictures = false;
 
     // What one piece's trees are: which shape copy each is, and where it stands (a matrix from the run world's space)
     public class Set
@@ -64,11 +51,6 @@ public class RunTrees
         public Matrix4x4[] where;
         // For the test against the picture: each tree's foot, how high it reaches and how far out from its foot
         public float[] low, high, wide;
-        public Vector3[] cardFeet;            // the picture cards (Views): four corners each
-        public Vector2[] cardCorner, cardBelow;
-        public Vector4[] card;
-        public Color32[] cardTint;
-        public int[] cardTriangles;
         public int Count => where != null ? where.Length : 0;
     }
 
@@ -122,23 +104,13 @@ public class RunTrees
     }
 
     // Null when this computer can't draw copies (the race then builds the tree meshes as before)
-    public static RunTrees Create(int quality, Material atlas, bool shadows, Light sun)
+    public static RunTrees Create(int quality, Material atlas, bool shadows)
     {
         if (!SystemInfo.supportsInstancing || atlas == null) return null;
         try
         {
             atlas.enableInstancing = true;
-            var trees = new RunTrees(quality, atlas, shadows);
-            // The pictures are off for now (2026-11-26, Anders on Fossum: with them nothing showed far away and the
-            // trees popped up close by): the far shapes, with their crowns, go all the way out to the fog
-            if (!UsePictures) return trees;
-            try { trees.Bake(quality, sun); }
-            catch (Exception e)
-            {
-                Debug.LogWarning("RunTrees: no pictures for the far trees (" + e.Message + "); far shapes all the way out");
-                trees.impostorMaterial = null;
-            }
-            return trees;
+            return new RunTrees(quality, atlas, shadows);
         }
         catch (Exception e)
         {
@@ -174,184 +146,7 @@ public class RunTrees
         foreach (Mesh m in farMeshes) if (m != null) UnityEngine.Object.Destroy(m);
         foreach (Mesh m in distantMeshes) if (m != null) UnityEngine.Object.Destroy(m);
         if (midMeshes != nearMeshes) foreach (Mesh m in midMeshes) if (m != null) UnityEngine.Object.Destroy(m);
-        if (impostorMaterial != null) UnityEngine.Object.Destroy(impostorMaterial);
         foreach (Material m in new[] { nearMat, midMat, farMat, distantMat }) if (m != null) UnityEngine.Object.Destroy(m);
-        if (impostorTexture != null) UnityEngine.Object.Destroy(impostorTexture);
-    }
-
-    public void SetFog(float start, float end)
-    {
-        SyncMaterials();
-        if (impostorMaterial == null) return;
-        impostorMaterial.SetFloat("_FogStart", start);
-        impostorMaterial.SetFloat("_FogEnd", end);
-    }
-
-    // ---- The pictures of the far trees, taken when the race loads ----
-
-    void Bake(int quality, Light sun)
-    {
-        Shader shader = Resources.Load<Shader>("Shaders/TvImpostor");
-        if (shader == null) shader = Shader.Find("O-Manager/TvImpostor");
-        if (shader == null || !shader.isSupported) throw new Exception("no impostor shader");
-        TvShape[] near = TvWorldBuilder.TreeShapes(quality, true);
-        int rows = farCount;
-        cardW = new float[rows];
-        cardH = new float[rows];
-        cardBelow = new float[rows];
-        int width = Views * TileW, height = rows * TileH;
-        var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { name = "Tree pictures", antiAliasing = 1 };
-        rt.Create();
-        var camGo = new GameObject("Tree picture camera");
-        var treeGo = new GameObject("Tree for its picture") { layer = BakeLayer };
-        Camera cam = camGo.AddComponent<Camera>();
-        cam.enabled = false;
-        cam.orthographic = true;
-        cam.cullingMask = 1 << BakeLayer;
-        cam.clearFlags = CameraClearFlags.SolidColor;
-        cam.backgroundColor = Key;
-        cam.allowHDR = false;
-        cam.allowMSAA = false;
-        cam.useOcclusionCulling = false;
-        cam.nearClipPlane = 1f;
-        cam.farClipPlane = 300f;
-        cam.targetTexture = rt;
-        var filter = treeGo.AddComponent<MeshFilter>();
-        var renderer = treeGo.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial = material;
-        renderer.shadowCastingMode = ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.lightProbeUsage = LightProbeUsage.Off;
-        renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
-        Vector3 spot = new Vector3(0f, 20000f, 0f);
-        treeGo.transform.position = spot;
-
-        // No fog, no wind and no relief in the picture (the fog is added where the card stands)
-        float fogStart = material.GetFloat("_FogStart"), fogEnd = material.GetFloat("_FogEnd"), wind = material.GetFloat("_Wind");
-        float bumpFar = material.HasProperty("_BumpFar") ? material.GetFloat("_BumpFar") : 0f;
-        material.SetFloat("_FogStart", 1e6f);
-        material.SetFloat("_FogEnd", 2e6f);
-        material.SetFloat("_Wind", 0f);
-        if (material.HasProperty("_BumpFar")) material.SetFloat("_BumpFar", 0f);
-        // The pictures are taken by day, also in a night race (Night-O): TvImpostor darkens them where they stand
-        float night = NightLight.Saved();
-        NightLight.Pause();
-        Vector4 mist = Shader.GetGlobalVector(RunWorld.MistId);
-        Shader.SetGlobalVector(RunWorld.MistId, Vector4.zero);
-        var made = new List<Mesh>();
-        try
-        {
-            for (int r = 0; r < rows; r++)
-            {
-                TvShape shape = near[Mathf.Clamp(TvWorldBuilder.NearOf(quality, r), 0, near.Length - 1)];
-                var m = new TvMesh { name = "Picture tree" };
-                m.Add(shape, 0f, 0f, 0f, 1f, 1f, 1f, 0f, 1f, 0f, 0f, 21.7f + r, 8.3f + r);
-                Mesh mesh = TvWorldView.ToMesh(m);
-                made.Add(mesh);
-                filter.sharedMesh = mesh;
-                // The picture holds the whole tree: as high as the tree, half as wide (the tile is 1 x 2)
-                float minY = float.MaxValue, maxY = float.MinValue, reach = 0f;
-                float[] p = shape.positions;
-                for (int i = 0; i + 2 < p.Length; i += 3)
-                {
-                    minY = Math.Min(minY, p[i + 1]);
-                    maxY = Math.Max(maxY, p[i + 1]);
-                    reach = Math.Max(reach, Math.Max(Math.Abs(p[i]), Math.Abs(p[i + 2])));
-                }
-                if (minY > maxY) { minY = 0f; maxY = 1f; }
-                float half = Math.Max((maxY - minY) * 0.5f, reach * 2f) * 1.04f;
-                cardH[r] = half * 2f;
-                cardW[r] = half * 2f * TileW / TileH;
-                cardBelow[r] = -minY;
-                Vector3 middle = spot + new Vector3(0f, minY + half, 0f);
-                cam.orthographicSize = half;
-                for (int k = 0; k < Views; k++)
-                {
-                    float a = k * 2f * Mathf.PI / Views;
-                    cam.transform.position = middle + new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)) * 120f;
-                    cam.transform.LookAt(middle, Vector3.up);
-                    cam.rect = new Rect(k / (float)Views, r / (float)rows, 1f / Views, 1f / rows);
-                    cam.Render();
-                }
-            }
-
-            RenderTexture before = RenderTexture.active;
-            RenderTexture.active = rt;
-            impostorTexture = new Texture2D(width, height, TextureFormat.RGBA32, true, false) { name = "Tree pictures", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear };
-            impostorTexture.ReadPixels(new Rect(0, 0, width, height), 0, 0, false);
-            RenderTexture.active = before;
-            Color32[] px = impostorTexture.GetPixels32();
-            CutOut(px, width, height);
-            impostorTexture.SetPixels32(px);
-            impostorTexture.Apply(true, true);
-        }
-        finally
-        {
-            NightLight.Restore(night);
-            Shader.SetGlobalVector(RunWorld.MistId, mist);
-            material.SetFloat("_FogStart", fogStart);
-            material.SetFloat("_FogEnd", fogEnd);
-            material.SetFloat("_Wind", wind);
-            if (material.HasProperty("_BumpFar")) material.SetFloat("_BumpFar", bumpFar);
-            UnityEngine.Object.Destroy(camGo);
-            UnityEngine.Object.Destroy(treeGo);
-            foreach (Mesh m in made) UnityEngine.Object.Destroy(m);
-            rt.Release();
-            UnityEngine.Object.Destroy(rt);
-        }
-        impostorMaterial = new Material(shader) { name = "Tree pictures" };
-        impostorMaterial.mainTexture = impostorTexture;
-        impostorMaterial.SetFloat("_Views", Views);
-        impostorMaterial.SetFloat("_Rows", rows);
-        impostorMaterial.SetFloat("_Cutoff", 0.45f);
-        impostorMaterial.SetFloat("_FogStart", fogStart);
-        impostorMaterial.SetFloat("_FogEnd", fogEnd);
-    }
-
-    // The background colour becomes see-through; the colours next to the tree are spread into it, so the smaller
-    // pictures far away (mipmaps) don't get a pink edge
-    static void CutOut(Color32[] px, int w, int h)
-    {
-        var solid = new bool[px.Length];
-        for (int i = 0; i < px.Length; i++)
-        {
-            Color32 c = px[i];
-            solid[i] = !(c.r == Key.r && c.g == Key.g && c.b == Key.b);
-            px[i].a = solid[i] ? (byte)255 : (byte)0;
-        }
-        var filled = (bool[])solid.Clone();
-        for (int pass = 0; pass < 6; pass++)
-        {
-            var next = (bool[])filled.Clone();
-            for (int y = 0; y < h; y++)
-            {
-                for (int x = 0; x < w; x++)
-                {
-                    int i = y * w + x;
-                    if (filled[i]) continue;
-                    int r = 0, g = 0, b = 0, n = 0;
-                    for (int dy = -1; dy <= 1; dy++)
-                    {
-                        int yy = y + dy;
-                        if (yy < 0 || yy >= h) continue;
-                        for (int dx = -1; dx <= 1; dx++)
-                        {
-                            int xx = x + dx;
-                            if (xx < 0 || xx >= w) continue;
-                            int j = yy * w + xx;
-                            if (!filled[j]) continue;
-                            r += px[j].r; g += px[j].g; b += px[j].b; n++;
-                        }
-                    }
-                    if (n == 0) continue;
-                    px[i].r = (byte)(r / n); px[i].g = (byte)(g / n); px[i].b = (byte)(b / n);
-                    next[i] = true;
-                }
-            }
-            filled = next;
-        }
-        for (int i = 0; i < px.Length; i++)
-            if (!filled[i]) { px[i].r = 58; px[i].g = 72; px[i].b = 46; }
     }
 
     // ---- A piece's trees (background thread) ----
@@ -362,16 +157,6 @@ public class RunTrees
         int size = TvWorld.RecordSize;
         int count = records.Count / size;
         var set = new Set { near = new int[count], far = new int[count], where = new Matrix4x4[count], low = new float[count], high = new float[count], wide = new float[count] };
-        bool cards = cardH != null;
-        if (cards)
-        {
-            set.cardFeet = new Vector3[count * 4];
-            set.cardCorner = new Vector2[count * 4];
-            set.cardBelow = new Vector2[count * 4];
-            set.card = new Vector4[count * 4];
-            set.cardTint = new Color32[count * 4];
-            set.cardTriangles = new int[count * 6];
-        }
         for (int t = 0; t < count; t++)
         {
             int o = t * size;
@@ -400,44 +185,8 @@ public class RunTrees
             set.low[t] = m.m13 + Mathf.Min(a.x, f.x) * sy;
             set.high[t] = m.m13 + top;
             set.wide[t] = Mathf.Max(a.z, f.z) * s + (Mathf.Abs(tx) + Mathf.Abs(tz)) * top + 0.3f;
-            if (!cards) continue;
-            int row = farShape >= 0 && farShape < farCount ? farShape : 0;
-            float w = cardW[row] * s, h = cardH[row] * sy, below = cardBelow[row] * sy;
-            byte tb = (byte)Mathf.Clamp(Mathf.RoundToInt(tint / 1.25f * 255f), 0, 255);
-            for (int k = 0; k < 4; k++)
-            {
-                int v = t * 4 + k;
-                set.cardFeet[v] = new Vector3(x, y, z);
-                set.cardCorner[v] = new Vector2(k == 1 || k == 2 ? 1f : 0f, k >= 2 ? 1f : 0f);
-                set.card[v] = new Vector4(w, h, row, yaw);
-                set.cardBelow[v] = new Vector2(below, 0f);
-                set.cardTint[v] = new Color32(tb, tb, tb, 255);
-            }
-            int q = t * 6, b = t * 4;
-            set.cardTriangles[q] = b; set.cardTriangles[q + 1] = b + 2; set.cardTriangles[q + 2] = b + 1;
-            set.cardTriangles[q + 3] = b; set.cardTriangles[q + 4] = b + 3; set.cardTriangles[q + 5] = b + 2;
         }
         return set;
-    }
-
-    // The picture cards of a piece as one mesh (main thread); null when there are none
-    public Mesh CardMesh(Set set, float size)
-    {
-        if (set == null || set.cardFeet == null || set.cardFeet.Length == 0 || impostorMaterial == null) return null;
-        var mesh = new Mesh { name = "Tree pictures" };
-        if (set.cardFeet.Length > 65000) mesh.indexFormat = IndexFormat.UInt32;
-        mesh.SetVertices(set.cardFeet);
-        mesh.SetUVs(0, set.cardCorner);
-        mesh.SetUVs(1, set.card);
-        mesh.SetUVs(2, set.cardBelow);
-        mesh.SetColors(set.cardTint);
-        mesh.SetTriangles(set.cardTriangles, 0, false);
-        // The corners all stand at the trees' feet; the cards reach out and up from there
-        float lo = float.MaxValue, hi = float.MinValue;
-        foreach (Vector3 v in set.cardFeet) { lo = Mathf.Min(lo, v.y); hi = Mathf.Max(hi, v.y); }
-        mesh.bounds = new Bounds(new Vector3(0f, (lo + hi) * 0.5f + 12f, 0f), new Vector3(size + 24f, hi - lo + 60f, size + 24f));
-        mesh.UploadMeshData(true);
-        return mesh;
     }
 
     // ---- Every frame ----

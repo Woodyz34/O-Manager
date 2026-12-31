@@ -99,7 +99,7 @@ public class GameModeSelect : MonoBehaviour
     {
         // Imposter and Secret task are always raced with Same stats: only its values can be changed
         LobbySettingsUI settings = FindObjectOfType<LobbySettingsUI>();
-        if (settings != null && (settings.modes & ExtraModes.NoRunners) != 0)
+        if (settings != null && ExtraModes.NobodyPicks(settings.modes))
         {
             UIToast.Show(UIHints.NoRunnerToChoose);
             return;
@@ -125,7 +125,7 @@ public class GameModeSelect : MonoBehaviour
             extra = "Max average overall: " + (cap > 0 ? cap.ToString() : "off");
             openCap = () => CapPopup.Open(gameModeHandler.gameMode, mode => gameModeHandler.gameMode = mode);
         }
-        ChoicePopup.Open("Runner pool", PoolOptions(current), GameModes.PoolId(current), SelectGameMode, null, extra, openCap);
+        ChoicePopup.Open("Runner pool", PoolOptions(GameModes.OnCourse(current, lobbyCourse)), GameModes.PoolId(current), SelectGameMode, null, extra, openCap);
     }
 
     // The runner pools to pick from (the lobby and single player offer the same ones)

@@ -33,7 +33,7 @@ public partial class RunSession
 
     enum IceStep { None, Cracking, Dropping, InWater, Climbing }
     IceStep iceStep;
-    float iceTimer, iceBar, iceGrace, coldFor, struggleClock, nextCrackSound, iceSlowBefore = 1f;
+    float iceTimer, iceBar, iceGrace, coldFor, struggleClock, nextCrackSound;
     Vector2 iceAt, climbFrom, climbTo;
 
     class Hole { public Vector2 at; public float radius, born; public GameObject go; public Transform[] bits; public float[] bob; }
@@ -108,7 +108,7 @@ public partial class RunSession
         float w = 0f;
         foreach (Remote r in remotes.Values)
         {
-            if (r.player == null || !r.placed || r.player.raceFinished) continue;
+            if (r.player == null || !r.placed || In(r.player)) continue;
             float d = Vector2.Distance(r.shown, at);
             if (d > CrowdReach || !OnIce(r.shown.x, r.shown.y)) continue;
             float k = 1f - d / CrowdReach;
@@ -675,7 +675,7 @@ public partial class RunSession
         NetworkPlayer local = NetworkPlayer.Local;
         int seed = local != null && local.Object != null ? local.Object.StateAuthority.PlayerId * 7919 + 13 : 13;
         Color32 c = ColourOf(local, 0);
-        return TvHuman.RunnerLook(new System.Random(seed), new TvColor(c.r, c.g, c.b), RunSettings.Woman);
+        return TvHuman.RunnerLook(new System.Random(seed), new TvColor(c.r, c.g, c.b), RunsAsWoman);
     }
 
     static Color Col(TvColor c) => new Color32(c.r, c.g, c.b, 255);

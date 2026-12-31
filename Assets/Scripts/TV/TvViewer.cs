@@ -242,8 +242,6 @@ public class TvViewer : MonoBehaviour
         RestMap(false);
     }
 
-    TvWorldView CurrentView => preview ? previewView : director != null ? director.View : null;
-
     // The map's camera: the local player's
     Camera MapCamera()
     {

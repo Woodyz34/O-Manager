@@ -44,5 +44,8 @@ carry the same recordings.
 
 ## Drawing a route (2026-12-28)
 
-Sounds/draw_pen is made by `Docs/draw_sounds.py` from "Pencil Sounds" by AntumDeluge
-(https://opengameart.org/content/pencil-sounds, CC0). Sounds/draw_done (the pling) is made in the same script.
+Sounds/draw_start, draw_pen and draw_end are cut by `Docs/draw_sounds.py` from "Highlighter on Paper SFX 2" by OxidVideos,
+sent by Anders 2026-12-31. The file name (oxidvideos-highlighter-on-paper-sfx-2-483868.mp3) is Pixabay's way of naming; its
+page was not found, so the source is not confirmed. Pixabay Content License (https://pixabay.com/service/license-summary/):
+free to use and adapt without naming the author, not to be passed on as a sound by itself.
+Sounds/draw_done (the pling) is made in code by the same script.

@@ -3,7 +3,7 @@ using UnityEngine;
 
 // Snow (2026-12-17, Anders): run it yourself in a snowy winter (ExtraMode.Snow, chosen on the 3D tile of the game mode
 // popup). Light snowfall round the runner, the ground white (TvVertexLit _Snow, with glints in the sun and the headlamps),
-// footprints where the runners have run, and snowballs:
+// footprints where the runners have run (RunSessionPrints), and snowballs:
 //  - press the Snowball key (F): the runner slows to a walk by itself, bends down, packs a ball and stands up with it in
 //    the hand (under a second); then F or the left mouse button throws it where the cross in the middle points (the ball
 //    keeps the runner's own speed too). The map stays down while a ball is in the hand;
@@ -16,33 +16,9 @@ public partial class RunSession
     bool snowReady;
     GameObject snowRoot;
     ParticleSystem snowfall;
-    Material flakeMaterial, snowThingMaterial, printMaterial;
-    float printView;
+    Material flakeMaterial, snowThingMaterial;
     Texture2D flakeTexture;
-    Mesh ballMesh, printMesh;
-
-    // ---- Footprints: one mesh, the newest MaxPrints prints, the oldest overwritten ----
-    const int MaxPrints = 2400;
-    // A shoe sole (2026-12-17, Anders: real footprints, not boxes): heel, the narrow waist on the inner side, the wide
-    // ball and the round toe. (along, across) for a right foot, along -1 heel .. 1 toe, across + the outer side; the
-    // left foot is the mirror image. Drawn as a fan from the middle (vertex 0).
-    static readonly Vector2[] Sole =
-    {
-        new Vector2(-1f, 0f), new Vector2(-0.93f, 0.5f), new Vector2(-0.72f, 0.72f), new Vector2(-0.36f, 0.62f),
-        new Vector2(0.08f, 0.78f), new Vector2(0.52f, 0.84f), new Vector2(0.84f, 0.6f), new Vector2(1f, 0.12f),
-        new Vector2(0.93f, -0.38f), new Vector2(0.62f, -0.86f), new Vector2(0.16f, -0.78f), new Vector2(-0.3f, -0.42f),
-        new Vector2(-0.7f, -0.66f), new Vector2(-0.93f, -0.48f),
-    };
-    const int PrintVerts = 15;   // the middle + the 14 edge points of Sole
-    const float SoleHalfLength = 0.15f, SoleHalfWidth = 0.055f;
-    const float PrintStride = 0.75f;
-    Vector3[] printV;
-    int printNext;
-    bool printDirty;
-    float printFlush;
-    class PrintTrail { public Vector2 last; public bool placed, left; }
-    readonly PrintTrail ownTrail = new PrintTrail();
-    readonly Dictionary<NetworkPlayer, PrintTrail> trails = new Dictionary<NetworkPlayer, PrintTrail>();
+    Mesh ballMesh;
 
     // ---- Snowballs ----
     enum BallStep { None, Slowing, Bending, Packing, Rising, Holding, Throwing }
@@ -69,7 +45,6 @@ public partial class RunSession
         if (player == null || world == null) return;
         if (!snowReady) SnowStart();
         Snowfall();
-        Footprints(dt);
         Snowballs(dt, running);
         Balls(dt);
         IceTick(dt, running);
@@ -128,11 +103,9 @@ public partial class RunSession
         renderer.receiveShadows = false;
         snowfall.Play();
 
-        // The arm, the snowball and the prints: the world's own lit material (vertex colours, fog, night)
+        // The arm and the snowball: the world's own lit material (vertex colours, fog, night)
         snowThingMaterial = TvWorldView.NewObjectMaterial(0.3f);
         snowThingMaterial.SetFloat("_DayAlways", 1f);   // the own arm is seen, as the hand holding the map
-        printMaterial = TvWorldView.NewMaterial(Color.white);
-        printView = 0f;
 
         ballMesh = Sphere("Snowball", new Vector3(0.065f, 0.065f, 0.065f), Vector3.zero, new Color32(238, 242, 248, 255), null);
         // The runner's own hand under the ball, which is its middle (RunHand: the same hand as holds the map)
@@ -146,42 +119,6 @@ public partial class RunSession
         arm.SetActive(false);
         MakeAim();
 
-        // Footprints
-        printV = new Vector3[MaxPrints * PrintVerts];
-        var colors = new Color32[MaxPrints * PrintVerts];
-        var normals = new Vector3[MaxPrints * PrintVerts];
-        int edge = PrintVerts - 1;
-        var tris = new int[MaxPrints * edge * 3];
-        Vector3 away = new Vector3(0f, -100000f, 0f);
-        for (int i = 0; i < MaxPrints; i++)
-        {
-            for (int k = 0; k < PrintVerts; k++)
-            {
-                printV[i * PrintVerts + k] = away;
-                normals[i * PrintVerts + k] = Vector3.up;
-                // The middle of the sole pressed a little deeper: darker
-                colors[i * PrintVerts + k] = k == 0 ? new Color32(132, 144, 172, 255) : new Color32(156, 166, 190, 255);
-            }
-            // A fan from the middle round the sole's edge
-            for (int k = 0; k < edge; k++)
-            {
-                int t = (i * edge + k) * 3, b = i * PrintVerts;
-                tris[t] = b; tris[t + 1] = b + 1 + (k + 1) % edge; tris[t + 2] = b + 1 + k;
-            }
-        }
-        printMesh = new Mesh { name = "Footprints" };
-        printMesh.vertices = printV;
-        printMesh.normals = normals;
-        printMesh.colors32 = colors;
-        printMesh.triangles = tris;
-        printMesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
-        printMesh.MarkDynamic();
-        var prints = new GameObject("Footprints", typeof(MeshFilter), typeof(MeshRenderer));
-        prints.transform.SetParent(snowRoot.transform, false);
-        prints.GetComponent<MeshFilter>().sharedMesh = printMesh;
-        MeshRenderer pr = prints.GetComponent<MeshRenderer>();
-        pr.sharedMaterial = printMaterial;
-        pr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 
     // A small round body (radii r, at c) with its own colour, added to the corners of 'with' if given
@@ -236,7 +173,7 @@ public partial class RunSession
         if (arm != null) Destroy(arm);
         IceStop();
         if (snowRoot != null) Destroy(snowRoot);
-        foreach (Object o in new Object[] { flakeMaterial, snowThingMaterial, printMaterial, flakeTexture, ballMesh, printMesh })
+        foreach (Object o in new Object[] { flakeMaterial, snowThingMaterial, flakeTexture, ballMesh })
             if (o != null) Destroy(o);
         snowReady = false;
     }
@@ -244,63 +181,9 @@ public partial class RunSession
     // ---- The snowfall follows the camera ----
     void Snowfall()
     {
-        // (the view distance can be changed during the race)
-        if (printMaterial != null && world != null && printView != world.ViewDistance)
-        {
-            printView = world.ViewDistance;
-            printMaterial.SetFloat("_FogStart", printView * 0.3f);
-            printMaterial.SetFloat("_FogEnd", printView * 0.96f);
-        }
         if (snowfall == null) return;
         Transform eye = player.cam.transform;
         snowfall.transform.position = eye.position + Vector3.up * 7.5f + new Vector3(eye.forward.x, 0f, eye.forward.z) * 6f;
-    }
-
-    // ---- Footprints: the own runner's, and in a mass start the others' ----
-    void Footprints(float dt)
-    {
-        if (!player.Airborne && !player.Fallen) Step(ownTrail, new Vector2((float)player.e, (float)player.n));
-        if (Mass)
-            foreach (Remote r in remotes.Values)
-            {
-                if (r.player == null || !r.placed || (r.player.run3dFlags & FlagAir) != 0) continue;
-                if (!trails.TryGetValue(r.player, out PrintTrail t)) trails[r.player] = t = new PrintTrail();
-                Step(t, r.shown);
-            }
-        printFlush -= dt;
-        if (printDirty && printFlush <= 0f)
-        {
-            printFlush = 0.25f;
-            printDirty = false;
-            printMesh.vertices = printV;
-        }
-    }
-
-    void Step(PrintTrail t, Vector2 at)
-    {
-        if (!t.placed) { t.last = at; t.placed = true; return; }
-        Vector2 d = at - t.last;
-        float len = d.magnitude;
-        if (len > 30f) { t.last = at; return; }   // a jump (a new start, a teleport): no prints between
-        if (len < PrintStride) return;
-        Vector2 dir = d / len, side = new Vector2(dir.y, -dir.x);
-        t.left = !t.left;
-        Vector2 foot = at + side * (t.left ? -0.12f : 0.12f);
-        float y = world.GroundY(foot.x, foot.y) + 0.03f;
-        Vector3 c = world.ToScene(foot.x, foot.y, y);
-        Vector3 f = new Vector3(dir.x, 0f, dir.y) * SoleHalfLength, s = new Vector3(side.x, 0f, side.y) * SoleHalfWidth;
-        int i = printNext * PrintVerts, n = Sole.Length;
-        printV[i] = c;
-        for (int k = 0; k < n; k++)
-        {
-            // The left foot: mirrored, and the edge walked the other way round so the sole still faces up
-            Vector2 p = t.left ? Sole[(n - k) % n] : Sole[k];
-            float across = t.left ? -p.y : p.y;
-            printV[i + 1 + k] = c + f * p.x + s * across;
-        }
-        printNext = (printNext + 1) % MaxPrints;
-        printDirty = true;
-        t.last = at;
     }
 
     // ---- Making and throwing a snowball ----
@@ -554,6 +437,13 @@ public partial class RunSession
             Vector3 m = MapOf(f.p);
             float ground = world.GroundY(m.x, m.y);
             if (m.z <= ground) gone = true;
+            // The road over a tunnel or a bridge's deck: neither down through it nor up
+            RunWorld.TunnelSpot way = world.Tunnel(m.x, m.y);
+            if (way.inside)
+            {
+                float roof = world.GroundY(m.x, m.y, true), from = MapOf(a).z, under = way.under - 0.69f;
+                if (from >= roof && m.z <= roof || from <= under && m.z >= under) gone = true;
+            }
             if (!gone && f.mine && Mass) gone = HitSomeone(a, f.p);
             if (!gone && f.mine && world.People != null && world.People.HitBy(a, f.p, out Vector3 at, out bool child, out bool man, out int voice))
             {
@@ -579,8 +469,8 @@ public partial class RunSession
         foreach (Remote r in remotes.Values)
         {
             NetworkPlayer p = r.player;
-            if (p == null || p.Object == null || !p.Object.IsValid || !r.placed || p.raceFinished) continue;
-            float ground = world.GroundY(r.shown.x, r.shown.y);
+            if (p == null || p.Object == null || !p.Object.IsValid || !r.placed || In(p)) continue;
+            float ground = world.GroundY(r.shown.x, r.shown.y, r.over);
             Vector3 body = world.ToScene(r.shown.x, r.shown.y, ground + 1.15f);
             Vector3 ab = b - a;
             float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(body - a, ab) / ab.sqrMagnitude) : 0f;

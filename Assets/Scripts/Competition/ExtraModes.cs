@@ -35,6 +35,15 @@ public enum ExtraMode
     // Where did you start? (2026-12-28, Anders: "ett nytt game mode som fungerar lite som geoguesser"): GuessPlaceGame.
     // Its choices are packed in the bits after it (ExtraModes.GuessBits)
     Guess = 8192,
+    // Run it yourself as the runner on one's card (2026-12-30, Anders), RunCardBody. There are no free bits left: it is the
+    // first of the bits of Guess, which is never on together with the run modes. Always asked with ExtraModes.RunsAsCard
+    RunCard = 1 << 14,
+    // Run it yourself as a relay in teams (2026-12-30, RunRelay): on together with RunMass, and only read with a run mode, for
+    // the bit is one of GuessBits. How many teams, and who picks them: the same bits as in "Where did you start?"
+    RunRelay = 1 << 15,
+    // Night-O: rings of reflector tape on the controls' stands (2026-12-31, Anders: on or off, the host's choice for everybody).
+    // The last bit there is (the one before it is KnownBit), so the number is negative when it is on
+    Reflectors = 1 << 31,
 }
 
 public static class ExtraModes
@@ -54,12 +63,30 @@ public static class ExtraModes
 
     // Choices that are not game modes but go with any of them: the time of day (Night). Kept when a game mode is
     // picked, never listed with the game modes.
-    public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Snow | LampBits;
+    public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Reflectors | ExtraMode.Snow | LampBits;
+    // Those that go when it is day
+    public const ExtraMode NightBits = ExtraMode.Night | ExtraMode.Reflectors | LampBits;
     public const ExtraMode LampBits = ExtraMode.LampA | ExtraMode.LampB | ExtraMode.LampC;
     const int LampShift = 10;
-    // "Where did you start?": its choices, read and written by GuessPlaceGame.Setup
+    // "Where did you start?": its choices (sixteen bits, up to KnownBit), read and written by GuessPlaceGame.Setup
     public const int GuessShift = 14;
-    public const ExtraMode GuessBits = (ExtraMode)(0xFF << GuessShift);
+    public const ExtraMode GuessBits = (ExtraMode)(0xFFFF << GuessShift);
+
+    // Those of the same bits that mean something else in the run modes (Guess and they are never on together)
+    public const ExtraMode RunBits = ExtraMode.RunCard | ExtraMode.RunRelay | RunRelay.TeamBits | PaceBits;
+
+    // Run it yourself: how quick the game runs (2026-12-31, Anders: Normal as before, and a slower one for beginners;
+    // RunSettings.GameSpeed). In the two bits that are the level in "Where did you start?" (GuessPlaceGame.Setup keeps
+    // them as they are in a 3D relay), so it follows the host's modes to everyone. 0 = Normal, 1 = Beginner (2 and 3 free)
+    public const int PaceShift = GuessShift + 2;
+    public const ExtraMode PaceBits = (ExtraMode)(3 << PaceShift);
+    public static bool Beginner(ExtraMode modes) => (modes & RunModes) != 0 && (modes & PaceBits) == (ExtraMode)(1 << PaceShift);
+    public static ExtraMode WithBeginner(ExtraMode modes, bool on) => (modes & ~PaceBits) | (on ? (ExtraMode)(1 << PaceShift) : ExtraMode.None);
+    public const string BeginnerTitle = "Beginner speed";
+    public static string BeginnerDescription => "Slower: " + RunSettings.BeginnerSpeed.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " x real life instead of " + RunSettings.NormalSpeed.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " x. More time to read the map.";
+
+    // Run it yourself (3D) as the runner on one's card
+    public static bool RunsAsCard(ExtraMode modes) => (modes & RunModes) != 0 && (modes & ExtraMode.RunCard) != 0;
 
     // The lamp everybody must run with, None when everyone chooses for themselves (or it is not a night race)
     public static LampKind LampForAll(ExtraMode modes)
@@ -72,6 +99,8 @@ public static class ExtraModes
 
     // The race is a night race (headlamps in the 3D views)
     public static bool Night => Is(ExtraMode.Night);
+    public static bool HasReflectors(ExtraMode modes) => (modes & ExtraMode.Night) != 0 && (modes & ExtraMode.Reflectors) != 0;
+    public static bool Reflectors => HasReflectors(Active);
     public static bool Snow => Is(ExtraMode.Snow);
 
     // The modes a multiplayer lobby offers: all of them (2026-11-19: Run it yourself online)
@@ -83,7 +112,7 @@ public static class ExtraModes
 
     // Modes that can be played alone in single player (2026-11-13). The imposter modes need someone to fool, a bear
     // you hid yourself is no surprise, and a control you moved yourself is no trick.
-    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Snow | LampBits | ExtraMode.Guess | GuessBits;
+    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Reflectors | ExtraMode.Snow | LampBits | ExtraMode.Guess | GuessBits;
 
     // Modes that cannot be combined with any other mode
     public const ExtraMode Alone = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass | ExtraMode.Guess;
@@ -117,7 +146,9 @@ public static class ExtraModes
     }
 
     // Modes where nobody picks a runner (everyone gets the same one), so the runner pool does not matter
-    public const ExtraMode NoRunners = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass | ExtraMode.Guess;
+    const ExtraMode NoRunners = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass | ExtraMode.Guess;
+
+    public static bool NobodyPicks(ExtraMode modes) => (modes & NoRunners) != 0 && !RunsAsCard(modes);
 
     // Modes that only work on individual courses, not relays
     public const ExtraMode IndividualOnly = ExtraMode.SecretTask | ExtraMode.MoveControl | ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass;
@@ -188,14 +219,17 @@ public static class ExtraModes
         if ((modes & ~AddOns & ~Settings) == ExtraMode.None) lines.Add("Normal: everyone races to finish first.");
         foreach (ExtraMode mode in All)
         {
-            if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
+            if (mode == ExtraMode.RunMass && RunRelay.In(modes)) lines.Add(RunRelay.Title + ": " + RunRelayDescription + " " + RunRelay.LegsIn(modes) + " legs, " + RunRelay.TeamsIn(modes) + " teams.");
+            else if (Shown(modes, mode)) lines.Add(Title(mode) + ": " + Description(mode));
         }
         if ((modes & ExtraMode.Guess) != 0)
         {
             lines.Add(GuessPlaceGame.Setup.From(modes).Text(!GuessPlaceGame.Several));
             return string.Join("\n", lines);
         }
-        lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) : "Run by day.");
+        if (RunsAsCard(modes)) lines.Add(CardTitle + ": " + CardDescription);
+        if (Beginner(modes)) lines.Add(BeginnerTitle + ": " + BeginnerDescription);
+        lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) + " " + (HasReflectors(modes) ? ReflectorsOn : ReflectorsOff) : "Run by day.");
         if ((modes & ExtraMode.Snow) != 0) lines.Add(SnowTitle + ": " + SnowDescription);
         return string.Join("\n", lines);
     }
@@ -214,15 +248,22 @@ public static class ExtraModes
         foreach (ExtraMode mode in All)
         {
             // (short: the lobby's bar at the top has little room)
-            if (Shown(modes, mode)) names.Add(mode == ExtraMode.RunMass ? "3D mass start" : Title(mode));
+            if (Shown(modes, mode)) names.Add(mode == ExtraMode.RunMass ? RunRelay.In(modes) ? RunRelay.Title : "3D mass start" : Title(mode));
         }
+        if (RunsAsCard(modes)) names.Add(CardTitle);
+        if (Beginner(modes)) names.Add("Beginner");
         if ((modes & ExtraMode.Night) != 0) names.Add("Night");     // "Run it yourself (3D) + Night"
         if ((modes & ExtraMode.Snow) != 0) names.Add(SnowTitle);
         return string.Join(" + ", names);
     }
 
+    public const string RunRelayDescription = "Run it yourself in teams, one leg each and a course for each leg. Those who wait see their teammate run, without GPS.";
+    public const string CardTitle = "Your card";
+    public const string CardDescription = "Pick a runner and run as them. Low technique makes the map and compass hard to read.";
     public const string NightTitle = "Night-O";
     public const string NightDescription = "Run in the dark with a lamp.";
+    public const string ReflectorsOn = "Rings on the controls' stands shine back in your lamp.";
+    public const string ReflectorsOff = "No reflectors: harder to see the controls.";
     static string LampText(ExtraMode modes) => LampForAll(modes) == LampKind.None ? "Everyone chooses their own lamp." : "Lamp for all: " + NightLamps.Name(LampForAll(modes)) + ".";
     public const string SnowTitle = "Snow";
     public const string SnowDescription = "Winter: snow on everything, footprints, and snowballs to throw.";

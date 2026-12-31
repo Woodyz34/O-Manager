@@ -34,6 +34,19 @@ public class TvPlots
         public Style front;                     // towards streets, paths and parks
         public Style? hedge, fence, wall;       // the one kind of each it has
         public Path path;                       // from the street to the house, or null
+        public Path drive;                      // from the street in beside the house, a car's width, or null
+        public Patio patio;                     // against the house, or null
+        public int planting;                    // what grows in the beds along its edges: 0 none, 1 perennials, 2 roses, 3 shrubs
+        public bool frontBeds, sideBeds;        // ... inside the edge towards the street, along the neighbours'
+    }
+
+    // A terrace of boards or slabs against the house (2026-12-30, Anders: finer gardens), with its table, grill and pots
+    public class Patio
+    {
+        public double e, n;                     // the middle of its side by the wall
+        public float ue, un;                    // away from the wall
+        public float wide, deep;
+        public int look;
     }
 
     public class Path
@@ -143,7 +156,11 @@ public class TvPlots
         Measure();
         Lines();
         Kinds(old);
-        Paths();
+        var walls = Walls();
+        Paths(walls);
+        if (!old) Drives(walls);
+        Patios(walls);
+        Plantings(old);
         Things(old);
     }
 
@@ -468,13 +485,15 @@ public class TvPlots
 
     // ---- Kinds ----
 
+    // (2026-12-30, Anders: "alltid något typ av staket, mur eller häck mot vägen": no open lawn, flower bed or row of stones
+    // as an edge any more, not by terraces and flats either)
     static readonly (Edge kind, int weight)[] VillaFronts =
     {
-        (Edge.Hedge, 24), (Edge.LowHedge, 9), (Edge.Picket, 13), (Edge.PicketColour, 6), (Edge.PicketBrick, 4), (Edge.Plank, 5), (Edge.Slats, 6), (Edge.Iron, 5),
-        (Edge.Stone, 9), (Edge.BlocksBed, 7), (Edge.BlocksGravel, 4), (Edge.Boulders, 3), (Edge.Bed, 3), (Edge.Open, 4)
+        (Edge.Hedge, 25), (Edge.LowHedge, 9), (Edge.Picket, 15), (Edge.PicketColour, 7), (Edge.PicketBrick, 6), (Edge.Plank, 4), (Edge.Slats, 7), (Edge.Iron, 6),
+        (Edge.Stone, 10), (Edge.BlocksBed, 8), (Edge.BlocksGravel, 3)
     };
-    static readonly (Edge kind, int weight)[] RowFronts = { (Edge.Open, 36), (Edge.LowHedge, 26), (Edge.Bed, 18), (Edge.Hedge, 14), (Edge.Iron, 6) };
-    static readonly (Edge kind, int weight)[] OldFronts = { (Edge.Stone, 48), (Edge.Iron, 16), (Edge.Hedge, 20), (Edge.Open, 8), (Edge.Bed, 8) };
+    static readonly (Edge kind, int weight)[] RowFronts = { (Edge.LowHedge, 32), (Edge.Hedge, 26), (Edge.Iron, 14), (Edge.Picket, 8), (Edge.Slats, 6), (Edge.Stone, 7), (Edge.BlocksBed, 7) };
+    static readonly (Edge kind, int weight)[] OldFronts = { (Edge.Stone, 56), (Edge.Iron, 20), (Edge.Hedge, 24) };
     // Between two gardens there is always something, and nothing that needs a front
     static readonly (Edge kind, int weight)[] Between = { (Edge.Hedge, 34), (Edge.LowHedge, 8), (Edge.Picket, 14), (Edge.PicketColour, 6), (Edge.Plank, 14), (Edge.Slats, 12), (Edge.Stone, 12) };
     static readonly (Edge kind, int weight)[] OldBetween = { (Edge.Stone, 60), (Edge.Hedge, 30), (Edge.Iron, 10) };
@@ -579,9 +598,8 @@ public class TvPlots
         return walls;
     }
 
-    void Paths()
+    void Paths(Dictionary<long, List<(float ae, float an, float be, float bn)>> walls)
     {
-        var walls = Walls();
         // The cells at each garden's edge towards a street, the nearest to the house first
         var gates = new List<(float score, int c, int r, int dc, int dr)>[plots.Count];
         for (int r = 1; r + 1 < rows; r++)
@@ -636,6 +654,173 @@ public class TvPlots
         return Side(ae, an, be, bn, ce, cn) > 0 != Side(ae, an, be, bn, de, dn) > 0 && Side(ce, cn, de, dn, ae, an) > 0 != Side(ce, cn, de, dn, be, bn) > 0;
     }
 
+    // ---- The drive and the terrace ----
+
+    public const float DriveWidth = 2.7f;
+    const float ShortDrive = 5.6f, LongDrive = 13f;
+
+    // A drive in from the street beside the house, for a garden that has room for one
+    void Drives(Dictionary<long, List<(float ae, float an, float be, float bn)>> walls)
+    {
+        const float Half = DriveWidth / 2f;
+        var gates = new List<(float order, int c, int r, int dc, int dr)>[plots.Count];
+        for (int r = 1; r + 1 < rows; r++)
+            for (int c = 1; c + 1 < cols; c++)
+            {
+                int own = Owner(c, r);
+                if (own < 0 || plots[own].rows || plots[own].area < 150f || Dice(own, 8) > 0.6f) continue;
+                for (int k = 0; k < 4; k++)
+                {
+                    int dc = k == 0 ? 1 : k == 1 ? -1 : 0, dr = k == 2 ? 1 : k == 3 ? -1 : 0;
+                    if (Ground(c + dc, r + dr) != WorldCell.Paved) continue;
+                    (gates[own] ?? (gates[own] = new List<(float, int, int, int, int)>())).Add((TvRandom.Hash(c * 7 + 3, r * 5 - 11), c, r, dc, dr));
+                    break;
+                }
+            }
+        // (every garden for itself: on all the computer's cores)
+        System.Threading.Tasks.Parallel.For(0, plots.Count, i =>
+        {
+            if (gates[i] == null) return;
+            Plot p = plots[i];
+            gates[i].Sort((x, y) => x.order != y.order ? x.order.CompareTo(y.order) : x.r != y.r ? x.r.CompareTo(y.r) : x.c.CompareTo(y.c));
+            float best = 0f;
+            int found = 0;
+            for (int g = 0; g < Math.Min(16, gates[i].Count) && found < 4; g++)
+            {
+                var (_, c, r, dc, dr) = gates[i][g];
+                for (int a = -2; a <= 2; a++)
+                {
+                    double turn = Math.Atan2(-dr, -dc) + a * 0.27, ue = Math.Cos(turn), un = Math.Sin(turn);
+                    // (told by the cells first: most ways in run into the house or a neighbour)
+                    if (Owner((int)Math.Floor((MidE(c) + ue * 3.5 - minE) / cell), (int)Math.Floor((MidN(r) + un * 3.5 - minN) / cell)) != i
+                        || Owner((int)Math.Floor((MidE(c) + ue * 5.5 - minE) / cell), (int)Math.Floor((MidN(r) + un * 5.5 - minN) / cell)) != i) continue;
+                    // Where it comes out: both its sides at nearly the same place, on paving
+                    double Edge(double off)
+                    {
+                        double e = MidE(c) - un * off, n = MidN(r) + ue * off;
+                        double s = 0;
+                        if (gardens.Inside(e, n, WorldAreaKind.Garden)) { while (s > -4 && gardens.Inside(e + ue * (s - 0.2), n + un * (s - 0.2), WorldAreaKind.Garden)) s -= 0.2; return s <= -4 ? double.NaN : s; }
+                        while (s < 4 && !gardens.Inside(e + ue * s, n + un * s, WorldAreaKind.Garden)) s += 0.2;
+                        return s >= 4 ? double.NaN : s;
+                    }
+                    double left = Edge(Half), right = Edge(-Half);
+                    if (!(Math.Abs(left - right) < 0.9)) continue;
+                    double mid = Edge(0);
+                    if (!(Math.Abs(left - mid) < 0.5 && Math.Abs(right - mid) < 0.5)) continue;
+                    double e0 = MidE(c) + ue * mid, n0 = MidN(r) + un * mid;
+                    if ((layer.At(e0 - ue * 1.5, n0 - un * 1.5) & WorldCell.BaseMask) != WorldCell.Paved) continue;
+                    // How far in there is room
+                    float len = 0f, by = 9f;
+                    for (float s = 0.6f; s <= LongDrive; s += 0.6f)
+                    {
+                        bool room = true;
+                        for (int side = -1; side <= 1 && room; side++)
+                        {
+                            double pe = e0 + ue * s - un * side * (Half + 0.35), pn = n0 + un * s + ue * side * (Half + 0.35);
+                            room = In(pe, pn) && IndexAt(pe, pn) == i && (p.path == null || ToPath(p.path, pe, pn) > p.path.width / 2f + 0.3f);
+                        }
+                        if (!room) break;
+                        len = s;
+                        by = Math.Min(by, houses.EdgeDist(p.house, e0 + ue * s, n0 + un * s, 9f));
+                    }
+                    if (len < ShortDrive) continue;
+                    double e1 = e0 + ue * len, n1 = n0 + un * len;
+                    float score = 1f + Math.Min(len, 10f) * 0.1f - by * 0.2f + 0.3f * gates[i][g].order;
+                    if (score <= best || AcrossWalls(walls, e0 - un * Half, n0 + ue * Half, e1 - un * Half, n1 + ue * Half) || AcrossWalls(walls, e0 + un * Half, n0 - ue * Half, e1 + un * Half, n1 - ue * Half)
+                        || AcrossWalls(walls, e0, n0, e1, n1)) continue;
+                    best = score;
+                    found++;
+                    p.drive = new Path { e0 = e0, n0 = n0, e1 = e1, n1 = n1, width = DriveWidth, look = (int)(Dice(i, 9) * 997f) };
+                }
+            }
+        });
+    }
+
+    static bool AcrossWalls(Dictionary<long, List<(float ae, float an, float be, float bn)>> walls, double e0, double n0, double e1, double n1)
+    {
+        foreach (long key in Squares(Math.Min(e0, e1), Math.Min(n0, n1), Math.Max(e0, e1), Math.Max(n0, n1)))
+            if (walls.TryGetValue(key, out var parts))
+                foreach (var w in parts)
+                    if (Meet(e0, n0, e1, n1, w.ae, w.an, w.be, w.bn)) return true;
+        return false;
+    }
+
+    // The terrace: along a wall of the house with room in front of it, away from the street and in the sun when it can be
+    void Patios(Dictionary<long, List<(float ae, float an, float be, float bn)>> walls)
+    {
+        System.Threading.Tasks.Parallel.For(0, plots.Count, i =>
+        {
+            Plot p = plots[i];
+            if (p.area < 70f || p.rows && houses.LongHalfOf(p.house) > 22f || Dice(i, 11) > 0.85f) return;
+            float[] xy = houses.Outline(p.house);
+            int count = xy.Length / 2;
+            float wish = 3.6f + 1.4f * Dice(i, 12), deep = 2.9f + 0.7f * Dice(i, 13);
+            var spots = new List<(float score, double e, double n, float ue, float un, float wide, float deep)>();
+            for (int k = 0; k < count; k++)
+            {
+                int q = (k + 1) % count;
+                float ae = xy[2 * k], an = xy[2 * k + 1], de = xy[2 * q] - ae, dn = xy[2 * q + 1] - an, len = (float)Math.Sqrt(de * de + dn * dn);
+                if (len < 3.4f) continue;
+                de /= len; dn /= len;
+                float wide = Math.Min(len - 0.5f, wish), ue = dn, un = -de;
+                if (houses.At(ae + de * len / 2f + ue * 0.4f, an + dn * len / 2f + un * 0.4f) >= 0) { ue = -ue; un = -un; }
+                for (int at = 0; at < 3; at++)
+                {
+                    if (at > 0 && len - wide < 1.5f) break;
+                    float mid = len / 2f + (at == 0 ? 0f : at == 1 ? -1f : 1f) * (len - wide - 0.5f) / 2f;
+                    double e = ae + de * mid, n = an + dn * mid;
+                    float score = wide * 0.35f - un * 0.7f + 0.5f * TvRandom.Hash(i * 3 + at, k * 7 + 5);
+                    if (p.path != null) score += Math.Min(12f, Far(((float)e, (float)n), ((float)p.path.e0, (float)p.path.n0))) * 0.12f;
+                    spots.Add((score, e, n, ue, un, wide, deep));
+                }
+            }
+            spots.Sort((x, y) => x.score != y.score ? y.score.CompareTo(x.score) : x.e != y.e ? x.e.CompareTo(y.e) : x.n.CompareTo(y.n));
+            foreach (var t in spots)
+            {
+                if (!Room(i, t.e, t.n, t.ue, t.un, t.wide, t.deep)) continue;
+                double de = -t.un, dn = t.ue, h = t.wide / 2f, e0 = t.e + t.ue * 0.3, n0 = t.n + t.un * 0.3, e1 = t.e + t.ue * t.deep, n1 = t.n + t.un * t.deep;
+                if (AcrossWalls(walls, e0 - de * h, n0 - dn * h, e1 + de * h, n1 + dn * h) || AcrossWalls(walls, e0 + de * h, n0 + dn * h, e1 - de * h, n1 - dn * h)) continue;
+                p.patio = new Patio { e = t.e, n = t.n, ue = t.ue, un = t.un, wide = t.wide, deep = t.deep, look = (int)(Dice(i, 14) * 997f) };
+                break;
+            }
+        });
+    }
+
+    // All of a terrace and a little round it in garden i, clear of its path and drive (its outer corners first)
+    bool Room(int i, double e, double n, float ue, float un, float wide, float deep)
+    {
+        Plot p = plots[i];
+        for (int o = 4; o >= 0; o--)
+            for (int s = 0; s < 5; s++)
+            {
+                double off = 0.35 + (deep + 0.3) * o / 4, side = wide * ((s * 4 % 5) / 4.0 - 0.5), pe = e - un * side + ue * off, pn = n + ue * side + un * off;
+                if (IndexAt(pe, pn) != i || !In(pe, pn) || p.path != null && ToPath(p.path, pe, pn) < p.path.width / 2f + 0.25f || p.drive != null && ToPath(p.drive, pe, pn) < DriveWidth / 2f + 0.25f) return false;
+            }
+        return true;
+    }
+
+    // Beds along the hedges and fences
+    void Plantings(bool old)
+    {
+        for (int i = 0; i < plots.Count; i++)
+        {
+            Plot p = plots[i];
+            float h = Dice(i, 15);
+            if (p.area < 45f || h > (p.rows ? 0.55f : 0.8f)) continue;
+            p.planting = old ? 1 : 1 + (int)(Dice(i, 16) * 2.99f);
+            float w = Dice(i, 17);
+            p.frontBeds = w < 0.65f;
+            p.sideBeds = w > 0.4f;
+        }
+    }
+
+    // On the terrace, or within gap of it
+    public static bool OnPatio(Patio t, double e, double n, float gap)
+    {
+        double de = e - t.e, dn = n - t.n, o = de * t.ue + dn * t.un, s = Math.Abs(dn * t.ue - de * t.un);
+        return o > -gap && o < t.deep + gap && s < t.wide / 2f + gap;
+    }
+
     // ---- What each garden has of its own ----
 
     static readonly (TvCityShapes.Garden kind, int weight)[] VillaThings =
@@ -643,17 +828,27 @@ public class TvPlots
         (TvCityShapes.Garden.Apple, 26), (TvCityShapes.Garden.RoundBed, 18), (TvCityShapes.Garden.Bench, 14), (TvCityShapes.Garden.Fountain, 2), (TvCityShapes.Garden.Slide, 9),
         (TvCityShapes.Garden.Table, 20), (TvCityShapes.Garden.Trampoline, 9), (TvCityShapes.Garden.Flag, 7), (TvCityShapes.Garden.Washing, 7), (TvCityShapes.Garden.Greenhouse, 8),
         (TvCityShapes.Garden.Beds, 10), (TvCityShapes.Garden.Grill, 8), (TvCityShapes.Garden.Wood, 6), (TvCityShapes.Garden.Swing, 8), (TvCityShapes.Garden.Barrow, 6),
-        (TvCityShapes.Garden.Sandpit, 7), (TvCityShapes.Garden.Goal, 6), (TvCityShapes.Garden.Arbour, 5)
+        (TvCityShapes.Garden.Sandpit, 7), (TvCityShapes.Garden.Goal, 6), (TvCityShapes.Garden.Arbour, 5),
+        (TvCityShapes.Garden.Lilac, 20), (TvCityShapes.Garden.Maple, 9), (TvCityShapes.Garden.Boxwood, 9), (TvCityShapes.Garden.Thujas, 9), (TvCityShapes.Garden.Berries, 13),
+        (TvCityShapes.Garden.Rockery, 11), (TvCityShapes.Garden.Pond, 7), (TvCityShapes.Garden.Loungers, 9), (TvCityShapes.Garden.BirdBath, 8), (TvCityShapes.Garden.Compost, 6),
+        (TvCityShapes.Garden.FirePit, 7), (TvCityShapes.Garden.Mower, 6)
     };
     static readonly (TvCityShapes.Garden kind, int weight)[] RowThings =
     {
         (TvCityShapes.Garden.Apple, 18), (TvCityShapes.Garden.RoundBed, 22), (TvCityShapes.Garden.Bench, 26), (TvCityShapes.Garden.Fountain, 2), (TvCityShapes.Garden.Slide, 10),
-        (TvCityShapes.Garden.Table, 14), (TvCityShapes.Garden.Swing, 10), (TvCityShapes.Garden.Sandpit, 12), (TvCityShapes.Garden.Washing, 6)
+        (TvCityShapes.Garden.Table, 14), (TvCityShapes.Garden.Swing, 10), (TvCityShapes.Garden.Sandpit, 12), (TvCityShapes.Garden.Washing, 6),
+        (TvCityShapes.Garden.Lilac, 22), (TvCityShapes.Garden.Maple, 12), (TvCityShapes.Garden.Boxwood, 10), (TvCityShapes.Garden.Rockery, 8), (TvCityShapes.Garden.Arbour, 5)
     };
     static readonly (TvCityShapes.Garden kind, int weight)[] OldThings =
     {
-        (TvCityShapes.Garden.Orange, 30), (TvCityShapes.Garden.RoundBed, 18), (TvCityShapes.Garden.Bench, 22), (TvCityShapes.Garden.Fountain, 18), (TvCityShapes.Garden.Table, 16), (TvCityShapes.Garden.Arbour, 12)
+        (TvCityShapes.Garden.Orange, 30), (TvCityShapes.Garden.RoundBed, 18), (TvCityShapes.Garden.Bench, 22), (TvCityShapes.Garden.Fountain, 18), (TvCityShapes.Garden.Table, 16), (TvCityShapes.Garden.Arbour, 12),
+        (TvCityShapes.Garden.Boxwood, 16), (TvCityShapes.Garden.BirdBath, 8)
     };
+
+    // What stands along the edges and in the corners of a garden, not out on its lawn
+    static bool ByEdge(TvCityShapes.Garden k) => k == TvCityShapes.Garden.Lilac || k == TvCityShapes.Garden.Thujas || k == TvCityShapes.Garden.Berries || k == TvCityShapes.Garden.Compost
+        || k == TvCityShapes.Garden.Wood || k == TvCityShapes.Garden.Greenhouse || k == TvCityShapes.Garden.Beds || k == TvCityShapes.Garden.Rockery || k == TvCityShapes.Garden.Arbour
+        || k == TvCityShapes.Garden.Maple || k == TvCityShapes.Garden.Barrow;
 
     void Things(bool old)
     {
@@ -684,10 +879,13 @@ public class TvPlots
             if (cells[i] == null) continue;
             Plot p = plots[i];
             var table = old ? OldThings : p.rows ? RowThings : VillaThings;
-            int most = Math.Min(p.rows ? 9 : 7, 1 + (int)(p.area / (p.rows ? 90f : 55f) + Dice(i, 6)));
+            int most = Math.Min(p.rows ? 11 : 12, 1 + (int)(p.area / (p.rows ? 75f : 36f) + Dice(i, 6)));
             placed.Clear();
             var had = new HashSet<TvCityShapes.Garden>();
-            int apples = 0;
+            int apples = 0, bushes = 0;
+            // (the terrace has its own table and grill)
+            if (p.patio != null) { had.Add(TvCityShapes.Garden.Table); had.Add(TvCityShapes.Garden.Grill); }
+            float beds = p.planting > 0 ? 0.9f : 0f;
             for (int t = 0; t < most * 3 && placed.Count < most; t++)
             {
                 TvCityShapes.Garden kind = table[0].kind;
@@ -697,29 +895,32 @@ public class TvPlots
                 foreach (var w in table) { kind = w.kind; if (h < w.weight) break; h -= w.weight; }
                 // (one of each, but apple trees and benches come two or three together)
                 bool tree = kind == TvCityShapes.Garden.Apple || kind == TvCityShapes.Garden.Orange;
-                if (!had.Add(kind) && !(tree && apples < 3) && !(p.rows && kind == TvCityShapes.Garden.Bench)) continue;
+                if (!had.Add(kind) && !(tree && apples < 3) && !(kind == TvCityShapes.Garden.Lilac && bushes < 3) && !(p.rows && kind == TvCityShapes.Garden.Bench)) continue;
                 if (tree) apples++;
+                if (kind == TvCityShapes.Garden.Lilac) bushes++;
                 float need = TvCityShapes.GardenRoom(kind);
                 int best = -1;
                 float bestScore = float.MinValue;
                 foreach (int k in cells[i])
                 {
-                    if (room[k] < need + 0.8f) continue;
+                    if (room[k] < need + 0.8f + beds) continue;
                     float e = (float)MidE(k % cols), n = (float)MidN(k / cols);
                     bool free = p.path == null || ToPath(p.path, e, n) > need + 0.7f + p.path.width / 2f;
+                    free = free && (p.drive == null || ToPath(p.drive, e, n) > need + 0.4f + DriveWidth / 2f) && (p.patio == null || !OnPatio(p.patio, e, n, need + 0.4f));
                     for (int q = 0; q < placed.Count && free; q++)
                         free = Far((e, n), (placed[q].e, placed[q].n)) > need + placed[q].r + 0.8f;
                     if (!free) continue;
                     float score = TvRandom.Hash(k * 7 + t * 31, k / 3 - t * 17);
                     // A bench and a table near the house, a trampoline and a goal a bit away
                     if (kind == TvCityShapes.Garden.Bench || kind == TvCityShapes.Garden.Table || kind == TvCityShapes.Garden.Grill) score -= DistTo(i, e, n, 20f) * 0.08f;
+                    if (ByEdge(kind)) score -= (room[k] - need) * 0.35f;
                     if (score > bestScore) { bestScore = score; best = k; }
                 }
                 if (best < 0) continue;
                 var at = (e: (float)MidE(best % cols), n: (float)MidN(best / cols));
                 float yaw = TvRandom.Hash(best, 77) * 6.283f;
                 // Benches, tables and slides turn their backs to the house or stand along it
-                if (kind == TvCityShapes.Garden.Bench || kind == TvCityShapes.Garden.Arbour || kind == TvCityShapes.Garden.Slide)
+                if (kind == TvCityShapes.Garden.Bench || kind == TvCityShapes.Garden.Arbour || kind == TvCityShapes.Garden.Slide || kind == TvCityShapes.Garden.Loungers)
                 {
                     var (he, hn) = houses.Nearest(p.house, at.e, at.n);
                     yaw = (float)Math.Atan2(at.e - he, at.n - hn);

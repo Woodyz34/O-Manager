@@ -525,6 +525,7 @@ public class CourseBuilder : MonoBehaviour
             if (mapFilter == "sprint" && !m.IsSprint) continue;
             string type = m.mapType == "both" ? "Forest and sprint" : m.mapType == "sprint" ? "Sprint" : "Forest";
             if (m.isPrivate) type += "  ·  Private";
+            if (m.isGiven) type += "  ·  " + MapGifts.Label(m);
             if (search.Length > 0 && !(m.displayName + " " + type).ToLowerInvariant().Contains(search)) continue;
             MapDefinition chosen = m;
             // Maps this player imported can be edited (name, public or private, club, map edge)
@@ -539,6 +540,34 @@ public class CourseBuilder : MonoBehaviour
             {
                 Button edit = CourseUI.Button("Edit", row, "Edit", CourseUI.ButtonKind.Secondary, () => EditMap(chosen), 20);
                 CourseUI.Size(edit, 52, 110);
+            }
+            // A private map another player gave this one in a lobby (MapGifts): it can't be edited here, only removed
+            if (m.isGiven)
+            {
+                Button remove = null;
+                bool sure = false;
+                remove = CourseUI.Button("Remove", row, "Remove", CourseUI.ButtonKind.Light, async () =>
+                {
+                    if (!sure)
+                    {
+                        sure = true;
+                        CourseUI.SetButtonText(remove, "Sure?");
+                        CourseUI.SetButtonColor(remove, CourseUI.ButtonKind.Danger);
+                        return;
+                    }
+                    remove.interactable = false;
+                    try { await MapGifts.Remove(chosen); }
+                    catch (System.Exception e) { UIToast.Show("Could not remove the map: " + e.Message); }
+                    if (this == null) return;
+                    if (map != null && map.id == chosen.id)
+                    {
+                        MapDefinition other = MapDefinition.All.Find(x => x.id != chosen.id);
+                        if (other != null) SelectMap(other);
+                    }
+                    FillMapPicker();
+                }, 20);
+                CourseUI.Size(remove, 52, 120);
+                HoverTip.Add(remove, "Delete this map from your computer. " + chosen.givenByName + " can give it to you again in a lobby.");
             }
             shown++;
         }
@@ -1393,8 +1422,6 @@ public class CourseBuilder : MonoBehaviour
         else if (i < areas.Count + boundaries.Count) boundaries.RemoveAt(i - areas.Count);
         else bridges.RemoveAt(i - areas.Count - boundaries.Count);
     }
-
-    string OpenName => openIsBridge ? "bridge" : openIsLine ? "uncrossable boundary" : "out-of-bounds area";
 
     void UpdateForbidden(Vector3 mouseWorld, bool overUI, bool typing)
     {
@@ -3308,8 +3335,8 @@ public class CourseBuilder : MonoBehaviour
             mapId = map.id,
             background = "",
             terrain = terrain,
-            builtIn = false,
-            createdAt = editing != null ? editing.createdAt : DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            createdAt = editing != null ? editing.createdAt : DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            editedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
         };
         foreach (List<Vector3> area in areas)
         {
@@ -3624,11 +3651,16 @@ public class CourseBuilder : MonoBehaviour
             return;
         }
 
-        // The only limit on how many courses a player can have is Unity Cloud's 5 MB per player
         List<CourseData> afterSave = CourseLibrary.Mine();
         CourseData draft = BuildCourse();
-        afterSave.RemoveAll(c => c.id == draft.id);
+        bool isNew = afterSave.RemoveAll(c => c.id == draft.id) == 0;
         afterSave.Add(draft);
+        string full = isNew ? CloudLimits.CourseProblem(afterSave.Count, CloudCourses.PublishedBytes(afterSave)) : null;
+        if (full != null)
+        {
+            SetStatus(full, true);
+            return;
+        }
         if (!CloudCourses.FitsInCloud(afterSave))
         {
             SetStatus("Your courses would be over Unity Cloud's 5 MB limit. Delete a course before saving a new one.", true);
@@ -3671,7 +3703,7 @@ public class CourseBuilder : MonoBehaviour
         }
         try
         {
-            await CloudCourses.PublishAsync(CourseLibrary.Mine());
+            await CloudCourses.PublishMineAsync();
             SetStatus("Saved and published. \"" + course.name + "\" is now in the course list in the lobby.", false);
         }
         catch (Exception e)
@@ -3767,7 +3799,7 @@ public class CourseBuilder : MonoBehaviour
         RefreshMyCourses();
         try
         {
-            await CloudCourses.PublishAsync(CourseLibrary.Mine());
+            await CloudCourses.PublishMineAsync();
             SetStatus("\"" + course.name + "\" was deleted.", false);
         }
         catch (Exception e)
@@ -4493,9 +4525,9 @@ public class CourseBuilder : MonoBehaviour
         for (int i = coursesList.childCount - 1; i >= 0; i--) Destroy(coursesList.GetChild(i).gameObject);
 
         List<CourseData> mine = CourseLibrary.Mine();
-        // How much of Unity Cloud's 5 MB the published courses use
+        // How much of the room in the cloud the published courses use
         float usedKb = CloudCourses.PublishedBytes(mine) / 1024f;
-        coursesInfo.text = mine.Count + " saved  ·  " + (usedKb < 1024f ? Mathf.CeilToInt(usedKb) + " kB" : (usedKb / 1024f).ToString("0.0") + " MB") + " of 5 MB used";
+        coursesInfo.text = mine.Count + " of " + CloudLimits.MaxCourses + " courses  ·  " + (usedKb < 1024f ? Mathf.CeilToInt(usedKb) + " kB" : (usedKb / 1024f).ToString("0.0") + " MB") + " of 1 MB used";
 
         mine.Sort((a, b) => b.createdAt.CompareTo(a.createdAt));   // newest first
         string search = coursesSearch != null ? coursesSearch.text.Trim().ToLowerInvariant() : "";

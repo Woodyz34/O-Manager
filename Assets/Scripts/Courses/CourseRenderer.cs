@@ -176,56 +176,6 @@ public class CourseRenderer : MonoBehaviour
         }
     }
 
-    // Draws a relay course with its forks. slots[0] is the start, slots[1..n] the controls with all their variants
-    // (variant 0 first) and the last slot the finish. A forked control's variants are labelled 3a, 3b, ... and get
-    // lines from every variant before them and to every variant after them.
-    // errorVariant -1 marks every variant of errorSlot red.
-    public void DrawSlots(List<List<Vector3>> slots, bool hasStart, bool hasFinish, int errorSlot = -1, int errorVariant = -1)
-    {
-        Clear();
-        if (slots.Count == 0)
-        {
-            return;
-        }
-        int finishSlot = hasFinish ? slots.Count - 1 : -1;
-        for (int s = 0; s < slots.Count; s++)
-        {
-            List<Vector3> variants = slots[s];
-            for (int v = 0; v < variants.Count; v++)
-            {
-                bool bad = s == errorSlot && (errorVariant < 0 || errorVariant == v);
-                Color color = bad ? ErrorRed : CoursePurple;
-                if (s == 0 && hasStart)
-                {
-                    Vector3 toward = slots.Count > 1 ? Average(slots[1]) - variants[v] : Vector3.up;
-                    AddStart(variants[v], toward, color);
-                }
-                else if (s == finishSlot)
-                {
-                    AddCircle(variants[v], finishInnerRadiusMeters * Scale, color, "Finish inner");
-                    AddCircle(variants[v], finishOuterRadiusMeters * Scale, color, "Finish outer");
-                }
-                else
-                {
-                    int number = hasStart ? s : s + 1;
-                    string label = variants.Count > 1 ? number.ToString() + (char)('a' + v) : number.ToString();
-                    AddCircle(variants[v], controlRadiusMeters * Scale, color, "Control " + label);
-                    AddNumber(variants[v], label, color);
-                }
-
-                if (s > 0)
-                {
-                    foreach (Vector3 from in slots[s - 1])
-                    {
-                        float fromGap = (s - 1 == 0 && hasStart ? startSideMeters * 0.6f : controlRadiusMeters) * Scale;
-                        float toGap = (s == finishSlot ? finishOuterRadiusMeters : controlRadiusMeters) * Scale;
-                        AddLeg(from, variants[v], fromGap, toGap, bad ? ErrorRed : CoursePurple);
-                    }
-                }
-            }
-        }
-    }
-
     // ---- Any arrangement of marks and lines (relay courses with forks, and the faded forks of other legs) ----
 
     public enum MarkKind { Start, Control, Finish }

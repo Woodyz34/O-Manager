@@ -174,9 +174,4 @@ public class VirtualGrid
         card.anchoredPosition = new Vector2(x, -y);
     }
 
-    // The card showing item i, if it is made now
-    public RectTransform CardAt(int index)
-    {
-        return shown.TryGetValue(index, out RectTransform card) ? card : null;
-    }
 }

@@ -34,7 +34,9 @@ public class MapImportPanel : MonoBehaviour
     bool edgeByHand;                        // the player chose the edge: changing the type no longer changes it
     string version;
     string mapType = "forest";
-    bool contourTyped;   // the player wrote the contour interval: changing the type no longer changes it
+    double contours = 5;       // metres between contours, 0 = must be picked (the map says one that is not allowed)
+    double writtenContours;    // the one written on the map ("Ekvidistans 5 m"), 0 when none is
+    bool contoursPicked;       // the player picked it: changing the type no longer changes it
     bool permission;
     bool isPrivate;      // Public is the default
     TerrainLook look = new TerrainLook();          // ground, trees and undergrowth for the 3D view of a TV control
@@ -46,7 +48,8 @@ public class MapImportPanel : MonoBehaviour
     volatile float progressShare;
 
     TextMeshProUGUI fileText, statusText;
-    TMP_InputField pathField, pictureField, nameField, contourField;
+    TMP_InputField pathField, pictureField, nameField;
+    Button contourButton;
     TMP_InputField senderField, clubField, contactField;   // who sends the map in, so the game's owner can reach them
     Button typeButton, pictureButton, permissionButton, importButton, cancelButton, edgeButton;
     Button publicButton, privateButton, terrainButton, lookButton;
@@ -114,13 +117,11 @@ public class MapImportPanel : MonoBehaviour
         CourseUI.Size(nameField, -1, 330);
         typeButton = CourseUI.Button("Type", optionRow, "", CourseUI.ButtonKind.Light, PickType, 20);
         CourseUI.Size(typeButton, -1, 300);
-        TextMeshProUGUI contourLabel = CourseUI.Text("Contour label", optionRow, "Contour interval (m):", 20, CourseUI.Ink, FontStyles.Bold);
+        TextMeshProUGUI contourLabel = CourseUI.Text("Contour label", optionRow, "Contour interval:", 20, CourseUI.Ink, FontStyles.Bold);
         contourLabel.alignment = TextAlignmentOptions.MidlineRight;
-        CourseUI.Size(contourLabel, -1, 230);
-        contourField = CourseUI.Input("Contour interval", optionRow, "5", 5, null);
-        contourField.contentType = TMP_InputField.ContentType.DecimalNumber;
-        contourField.onValueChanged.AddListener(_ => contourTyped = true);
-        CourseUI.Size(contourField, -1, 110);
+        CourseUI.Size(contourLabel, -1, 210);
+        contourButton = CourseUI.Button("Contour interval", optionRow, "", CourseUI.ButtonKind.Light, PickContours, 20);
+        CourseUI.Size(contourButton, -1, 130);
 
         // An own picture instead of the one the game draws (optional)
         RectTransform pictureRow = CourseUI.Rect("Picture row", card.transform);
@@ -230,7 +231,7 @@ public class MapImportPanel : MonoBehaviour
         HoverTip.Add(pathField, "Where the map file is on your computer. You can also drag the file onto the game window.");
         HoverTip.Add(nameField, "The name the map gets in the game's map list.");
         HoverTip.Add(typeButton, "Click to change. Forest map: for orienteering in the forest. Sprint map: for town and park maps, with streets, buildings and fences. Forest and sprint: a map that has both. This sets how the game reads the map and which game modes it can be used for.");
-        HoverTip.Add(contourField, "The distance in metres between two contour lines on the map. Forest maps are usually 5, sprint maps 2.5. The game uses it to work out hills and slopes.");
+        HoverTip.Add(contourButton, "The height in metres between two contour lines on the map, from 1 to 5. Forest maps are usually 5, sprint maps 2 or 2.5. The game uses it to work out hills and slopes.");
         HoverTip.Add(pictureField, "Optional. A picture of the finished map that the game shows instead of drawing the map itself. Leave empty if you are not sure.");
         HoverTip.Add(pictureButton, "Optional: use your own picture of the map instead of the one the game draws.");
         HoverTip.Add(edgeButton, "Draw where the finished map ends. Parts outside the edge, like unfinished mapping, are left out. On sprint maps the game guesses the edge for you; check it and move it if it is wrong. Forest maps use the whole map unless you draw an edge.");
@@ -364,11 +365,14 @@ public class MapImportPanel : MonoBehaviour
                 mapType = SymbolRules.LooksLikeSprint(mapFile) ? "sprint" : "forest";
                 edgeByHand = false;
                 edge = GuessFor(mapType);
-                contourTyped = false;
-                ShowTypicalContours();
+                contoursPicked = false;
+                writtenContours = ContourIntervals.Written(mapFile);
+                SuggestContours();
                 string warnings = mapFile.warnings.Count > 0 ? "  (" + mapFile.warnings.Count + " things in the file were skipped)" : "";
                 SetStatus($"{version}, 1:{mapFile.scale:0}, {mapFile.objects.Count} objects. Looks like a {mapType} map." + warnings
                     + (edge != null ? " Parts look unfinished: check the map edge." : ""), false);
+                // Asked, not used as it is (2026-12-31)
+                if (contours <= 0) SetStatus("The map says " + ContourIntervals.Label(writtenContours) + " between contours, but the game takes 1 to 5 m. Pick the right contour interval.", true);
             }
             Refresh();
         }
@@ -445,21 +449,39 @@ public class MapImportPanel : MonoBehaviour
     void SetType(string type)
     {
         mapType = type;
-        if (!contourTyped) ShowTypicalContours();
+        if (!contoursPicked) SuggestContours();
         if (!edgeByHand) edge = GuessFor(mapType);
         Refresh();
     }
 
-    // Map files don't say what contour interval they use, so the field starts with the most usual one for the type
-    void ShowTypicalContours()
+    // The one written on the map, otherwise the most usual one for the type (map files have no setting for it)
+    void SuggestContours()
     {
-        contourField.SetTextWithoutNotify(SymbolRules.TypicalInterval(mapType).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        contours = writtenContours <= 0 ? SymbolRules.TypicalInterval(mapType) : ContourIntervals.Allowed(writtenContours) ? writtenContours : 0;
+    }
+
+    void PickContours()
+    {
+        List<double> choices = ContourIntervals.Choices(contours);
+        ChoiceDropdown.Open((RectTransform)contourButton.transform, choices.ConvertAll(ContourIntervals.Label).ToArray(),
+            choices.FindIndex(v => ContourIntervals.Same(v, contours)), index =>
+            {
+                if (working) return;
+                bool asked = contours <= 0;
+                contours = choices[index];
+                contoursPicked = true;
+                if (asked) SetStatus("Contour interval: " + ContourIntervals.Label(contours) + ".", false);
+                Refresh();
+            });
     }
 
     void Refresh()
     {
         fileText.text = mapPath == null ? "No map file chosen yet." : "Map file: " + Path.GetFileName(mapPath) + (version != null ? "  (" + version + ")" : "");
         CourseUI.SetButtonText(typeButton, mapType == "sprint" ? "Type: Sprint map" : mapType == "both" ? "Type: Forest and sprint" : "Type: Forest map");
+        CourseUI.SetButtonText(contourButton, contours > 0 ? ContourIntervals.Label(contours) : "Pick...");
+        CourseUI.SetButtonColor(contourButton, contours > 0 ? CourseUI.ButtonKind.Light : CourseUI.ButtonKind.Primary);
+        contourButton.interactable = !working;
         CourseUI.SetButtonText(pictureButton, string.IsNullOrEmpty(picturePath)
             ? (NativeFiles.CanBrowse ? "Choose picture..." : "Drawn by the game") : "Remove picture");
         edgeText.text = mapFile == null ? "Map edge: choose a map file first."
@@ -549,6 +571,12 @@ public class MapImportPanel : MonoBehaviour
         return package;
     }
 
+    static async Task<string> LimitProblem(string file, string png)
+    {
+        long bytes = await Task.Run(() => CloudPack.Zip(File.ReadAllBytes(file)).LongLength + (png != null ? new FileInfo(png).Length : 0));
+        return await SharedMaps.LimitProblemAsync("", bytes);
+    }
+
     IEnumerator Import()
     {
         string name = nameField.text.Trim();
@@ -568,10 +596,9 @@ public class MapImportPanel : MonoBehaviour
             SetStatus("Write your name, the club that owns the map and your e-mail or phone, so the club can be asked about the map.", true);
             yield break;
         }
-        if (!double.TryParse(contourField.text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double contours)
-            || contours < 0.5 || contours > 50)
+        if (!ContourIntervals.Allowed(contours))
         {
-            SetStatus("Write the contour interval in metres, for instance 5 or 2.5.", true);
+            SetStatus("Pick the contour interval first: how many metres there are between two contours on the map.", true);
             yield break;
         }
         bool keepPrivate = isPrivate;
@@ -587,6 +614,25 @@ public class MapImportPanel : MonoBehaviour
         }
         working = true;
         Refresh();
+
+        // As many maps shared as one player can: said before the map is built, which takes a while (2026-12-31)
+        if (!keepPrivate)
+        {
+            SetStatus("Checking how many maps you share ...", false);
+            string file = mapPath, png = picturePath;
+            Task<string> check = LimitProblem(file, png);
+            while (!check.IsCompleted) yield return null;
+            if (check.IsFaulted) Debug.LogWarning("MapImportPanel: could not check the limit: " + check.Exception);   // it is tried again when the map is sent in
+            else if (check.Result != null)
+            {
+                working = false;
+                Refresh();
+                SetStatus("Not imported. Choose Private, or wait until your maps have been built into the game.", true);
+                MapLimitPopup.Show(check.Result);
+                yield break;
+            }
+            SetStatus("", false);
+        }
 
         // Things that need Unity are worked out here, on the main thread
         string id = MapPackages.MakeId(name);
@@ -663,7 +709,12 @@ public class MapImportPanel : MonoBehaviour
             while (!read.IsCompleted) yield return null;
             Task submit = read.IsFaulted ? Task.FromException(read.Exception) : CloudMaps.SubmitAsync(package.info, read.Result, sourceName, ownPng);
             while (!submit.IsCompleted) yield return null;
-            if (submit.IsFaulted)
+            if (submit.IsFaulted && submit.Exception.InnerException is CloudLimitException limit)
+            {
+                MapLimitPopup.Show(limit.Message);
+                sentNote = " It was not shared, so it is only on this computer.";
+            }
+            else if (submit.IsFaulted)
             {
                 Debug.LogWarning("MapImportPanel: could not send the map in: " + submit.Exception);
                 sentNote = " It could not be sent in (" + CloudCourses.Describe(submit.Exception) + "), so for now it is only on this computer.";

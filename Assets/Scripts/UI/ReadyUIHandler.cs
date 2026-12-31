@@ -153,7 +153,8 @@ public class ReadyUIHandler : NetworkBehaviour
             UIToast.Show(courseProblem);
             return false;
         }
-        if (!standIn && AICoursePanel.ShouldRemake(raceCourse))
+        // (a relay in 3D keeps its courses: they were picked together)
+        if (!standIn && !RunRelay.In(extraModes) && AICoursePanel.ShouldRemake(raceCourse))
         {
             RemakeAICourseThenStart();
             return false;
@@ -168,13 +169,6 @@ public class ReadyUIHandler : NetworkBehaviour
         {
             chosenMode = SameStatsPopup.LastValuesMode();
             if (gameModeHandler != null) gameModeHandler.gameMode = chosenMode;
-        }
-        // Route analysis and the route choice game give everyone the same runner, so nobody needs runners of their own
-        string tooFew = (extraModes & ExtraModes.NoRunners) != 0 ? null : GameModes.RelayNeedsMoreRunners(CourseLibrary.Current, chosenMode);
-        if (tooFew != null)
-        {
-            UIToast.Show(tooFew);
-            return false;
         }
         string modeProblem = ExtraModes.CourseProblem(extraModes, raceCourse);
         if (modeProblem != null)
@@ -191,6 +185,18 @@ public class ReadyUIHandler : NetworkBehaviour
                 UIToast.Show("Imposter and Secret task need at least " + ExtraModes.MinImposterPlayers + " players. Wait for more players or choose another game mode.");
                 return false;
             }
+        }
+        string teamProblem = GuessTeamPicker.StartProblem(extraModes);
+        if (teamProblem != null)
+        {
+            UIToast.Show(teamProblem);
+            return false;
+        }
+        string relayProblem = RunRelay.StartProblem(extraModes, raceCourse);
+        if (relayProblem != null)
+        {
+            UIToast.Show(relayProblem, 6f);
+            return false;
         }
         if ((extraModes & ExtraMode.SecretTask) != 0)
         {

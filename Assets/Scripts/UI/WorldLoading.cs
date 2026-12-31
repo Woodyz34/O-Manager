@@ -80,6 +80,7 @@ public class WorldLoading
     public void Say(string big, string message)
     {
         if (root == null) return;
+        last = this;    // (another page may have come and gone since)
         root.SetActive(true);
         if (heading != null) heading.text = big;
         Set(message, 0f);

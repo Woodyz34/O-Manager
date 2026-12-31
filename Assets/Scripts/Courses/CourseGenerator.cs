@@ -315,6 +315,7 @@ public static class CourseGenerator
         public int seed;
         public bool barriers;   // sprint: barrier lines that close the obvious straight way on some legs
         public int barrierLevel = 1;   // how many barriers: 1 a few (as before), 2 medium, 3 many, 4 extreme (SprintBarriers)
+        public bool onObjects;  // every control at something on the map (a boulder, a path junction, a house corner: MapObjects)
         public Progress progress;   // read by the AI course panel while the course is laid (another thread)
         // The part of the map the player drew round (map coordinates); null or fewer than 3 corners: the whole map
         public List<CoursePoint> region;
@@ -326,9 +327,12 @@ public static class CourseGenerator
         public CourseData course;
         public string error;
         public float shortestLeg, longestLeg;
+        public bool barriersLeftOut;       // some of the planned barriers did not get onto the course: routeChoiceLegs is only the plan
         public int routeChoiceLegs = -1;   // sprint: legs with two or more close route choices (-1: not checked)
         public int legCount;
         public int barriers;               // sprint: out-of-bounds barriers placed
+        public int crossings;              // pairs of legs that cross each other
+        public string objects;             // onObjects: what the controls stand at ("4 boulders, 3 path junctions")
     }
 
     // Sprint: a leg is fun when it has at least two route choices and the second fastest is at most this much
@@ -373,7 +377,7 @@ public static class CourseGenerator
 
     public static int MinControlsFor(Kind kind, float lengthKm)
     {
-        // Sprint legs average at most 250 m, middle distance legs at most 500 m and long distance legs at most 800 m,
+        // Sprint legs average at most 500 m, middle distance legs at most 1000 m and long distance legs at most 1600 m,
         // so a longer course needs more controls
         float maxAverage = kind == Kind.Sprint ? SprintMaxAverageLeg : kind == Kind.Middle ? MiddleMaxAverageLeg : LongMaxAverageLeg;
         int needed = Mathf.CeilToInt(lengthKm * 1000f / maxAverage) - 1;
@@ -427,6 +431,18 @@ public static class CourseGenerator
             }
         }
 
+        // Only places at something on the map
+        MapObjects objects = null;
+        if (settings.onObjects)
+        {
+            objects = new MapObjects(map, area, settings.kind == Kind.Sprint);
+            if (objects.Count < 2 * (controls + 2))
+            {
+                return new Result { error = "There are too few map objects " + (settings.HasRegion ? "in the area you drew" : "on this map") + " for " + controls
+                                            + " controls. " + (settings.HasRegion ? "Draw a bigger area, choose" : "Choose") + " fewer controls, or untick \"Controls on map objects\"." };
+            }
+        }
+
         System.Random random = new System.Random(settings.seed);
         DateTime started = DateTime.UtcNow;
         // Sprint and forest alike: the same route choices as the route choice game, with its speed and clock (two
@@ -441,6 +457,7 @@ public static class CourseGenerator
         int level = LevelOf(settings);
         double budget = BarrierBudgets[level] * Mathf.Clamp(controls / 17f, 0.7f, 1.3f);   // (as long for each leg)
         // The most it takes: the course that is kept starts within startShare of the budget and is given all of it
+        int crossingsOk = CrossingsOk(controls + 1);
         double startShare = level == 0 ? StartShareOpen : StartShare;
         settings.progress?.Start(budget * (1.0 + startShare) + 4.0);
         for (int attempt = 0; attempt < Attempts && (DateTime.UtcNow - started).TotalSeconds < budget * startShare; attempt++)
@@ -449,12 +466,14 @@ public static class CourseGenerator
             List<float> legs = PlanLegs(settings.kind, length, controls + 1, random);
             // The course is laid one leg at a time (2026-12-21, Anders): each control where its leg has even route choices.
             // Then the controls are moved until every leg has a choice, and the legs are given their barriers
-            LegByLeg legByLeg = new LegByLeg(map, grid, settings, budget, area);
-            List<CoursePoint> points = PlacePoints(map, area, legs, sprintKind, choices, random, withBarriers, legByLeg);
+            LegByLeg legByLeg = new LegByLeg(map, grid, settings, budget, area, objects);
+            List<CoursePoint> points = PlacePoints(map, area, legs, sprintKind, choices, random, withBarriers, legByLeg, objects);
             if (points == null)
             {
                 continue;
             }
+            // Tangled already: laid again, while that is still quick compared with giving it barriers
+            if (withBarriers && AllCrossings(points) > crossingsOk && (DateTime.UtcNow - started).TotalSeconds < budget * TangledShare) continue;
 
             CourseData course = new CourseData
             {
@@ -464,7 +483,6 @@ public static class CourseGenerator
                 authorId = "",
                 mapId = map.id,
                 background = "",
-                builtIn = false,
                 createdAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 terrain = settings.kind == Kind.Sprint ? CourseData.Sprint : CourseData.Forest,
                 start = points[0],
@@ -488,11 +506,13 @@ public static class CourseGenerator
             }
             // Controls moved until every leg has a choice (all kinds of courses), and the barriers
             result = legByLeg.Finish(result);
+            result.crossings = AllCrossings(result.course.AllPoints());
+            if (objects != null) result.objects = Describe(map, objects, result.course);
             if (Cancelled(settings)) return new Result { error = CancelledText };
             if (best == null || Better(result, best)) best = result;
             // Laid again only while too few legs have a choice and there is time. Without barriers there is nothing else to
             // spend the time on, so then every leg should have one
-            if (best.routeChoiceLegs >= (level == 0 ? result.legCount : Mathf.CeilToInt(GoodShare * result.legCount))) return best;
+            if (best.crossings <= crossingsOk && best.routeChoiceLegs >= (level == 0 ? result.legCount : Mathf.CeilToInt(GoodShare * result.legCount))) return best;
         }
         if (Cancelled(settings)) return new Result { error = CancelledText };
         if (best != null) return best;
@@ -503,8 +523,41 @@ public static class CourseGenerator
     }
 
     // Even legs first on every level (Anders 2026-12-20), then the most barriers
-    static bool Better(Result a, Result b) =>
-        a.routeChoiceLegs > b.routeChoiceLegs || (a.routeChoiceLegs == b.routeChoiceLegs && a.barriers > b.barriers);
+    // (2026-12-30, Anders: not a ball of yarn. Legs that cross count against it, those past what is all right as much as two
+    // even legs each)
+    static bool Better(Result a, Result b)
+    {
+        float worthA = Worth(a), worthB = Worth(b);
+        return worthA > worthB || (worthA == worthB && a.barriers > b.barriers);
+    }
+    static float Worth(Result r) => r.routeChoiceLegs - 0.25f * r.crossings - 1.75f * Mathf.Max(0, r.crossings - CrossingsOk(r.legCount));
+    // A real course may cross itself once or so, a long one twice
+    static int CrossingsOk(int legs) => legs / LegsPerCrossing;
+    const int LegsPerCrossing = 10;
+    const double TangledShare = 0.25;            // with barriers: a tangled course is laid again only this early in the time
+
+    // "4 boulders, 3 path junctions, 2 cliffs and 5 others"
+    static string Describe(MapDefinition map, MapObjects objects, CourseData course)
+    {
+        var count = new Dictionary<string, int>();
+        foreach (CoursePoint p in course.controls)
+        {
+            CoursePoint from = PunchSides.TryGet(course, p, out CoursePoint side) ? side : p;
+            if (!objects.TryGet(map.ToCell(from), out MapObjects.Spot spot)) continue;
+            count.TryGetValue(spot.what, out int n);
+            count[spot.what] = n + 1;
+        }
+        var kinds = new List<KeyValuePair<string, int>>(count);
+        kinds.Sort((a, b) => a.Value != b.Value ? b.Value.CompareTo(a.Value) : string.CompareOrdinal(a.Key, b.Key));
+        var parts = new List<string>();
+        int others = 0;
+        for (int i = 0; i < kinds.Count; i++)
+        {
+            if (i < 4 || kinds.Count == 5) parts.Add(kinds[i].Value + " x " + kinds[i].Key);
+            else others += kinds[i].Value;
+        }
+        return string.Join(", ", parts) + (others > 0 ? " and " + others + " more" : "");
+    }
     // The most time for a course with 17 controls, by level (no barriers, a few, medium, many, extreme). It is done sooner as soon as
     // there is nothing more to try. 2026-12-23, Anders wants it quicker: a leg search takes a quarter less time, so about
     // two thirds of the time gives as many barriers as before
@@ -526,17 +579,35 @@ public static class CourseGenerator
         readonly MapGrid grid;
         readonly Settings settings;
         readonly SprintBarriers planner;
+        readonly MapObjects objects;       // null: a control may stand anywhere
         public int EvenLegs { get; private set; }
 
-        public LegByLeg(MapDefinition map, MapGrid grid, Settings settings, double budget, MapPlayArea area)
+        public LegByLeg(MapDefinition map, MapGrid grid, Settings settings, double budget, MapPlayArea area, MapObjects objects)
         {
+            this.objects = objects;
             this.map = map;
             this.grid = grid;
             this.settings = settings;
             planner = Planner(map, grid, settings, budget);
             // Where a control may be moved to: as when it was laid, and saved as whole metres in the same cell
             planner.PlaceOk = (number, cell) => area.IsPlayable(cell) && OpenAround(area, cell) && map.ToCell(CellCenter(map, cell)) == cell;
+            if (objects == null) return;
+            // Moved only to other objects: the ones near the place the planner had in mind
+            planner.PlaceOk = (number, cell) => objects.TryGet(cell, out _);
+            int near = SnapCells(area);
+            planner.PlacesNear = cell =>
+            {
+                var places = new List<Vector2Int>();
+                foreach (MapObjects.Spot spot in objects.Near(cell, near))
+                {
+                    if (places.Count >= 3) break;
+                    places.Add(spot.cell);
+                }
+                return places;
+            };
         }
+
+        CoursePoint PointOf(Vector2Int cell) => objects != null && objects.TryGet(cell, out MapObjects.Spot spot) ? spot.at : CellCenter(map, cell);
 
         public void Begin(CoursePoint start, float askedMeters)
         {
@@ -564,9 +635,30 @@ public static class CourseGenerator
             List<SprintBarriers.Barrier> barriers = planner.Finish();
             foreach (string line in planner.Log) Debug.Log("AI course barriers: " + line);
             // (a course that no longer checks out keeps its old controls, and no barriers: they were made for the new ones)
-            if (!TakePoints(result, planner.Points)) return result;
+            bool taken = TakePoints(result, planner.Points);
+            PutOnObjects(result.course);
+            if (!taken) return result;
             result.routeChoiceLegs = planner.FunAfter;
             return Apply(map, grid, result, barriers, planner.FunAfter);
+        }
+
+        // The course was laid from where the runners stand. On the map each control is exactly on its object, a house's corner
+        // or the end of a wall; where nobody can stand there, it is punched from the side the legs were laid from
+        void PutOnObjects(CourseData course)
+        {
+            if (objects == null) return;
+            course.punchSides = new List<PunchSide>();
+            CoursePoint On(CoursePoint p, bool aside)
+            {
+                if (!objects.TryGet(map.ToCell(p), out MapObjects.Spot spot)) return p;
+                if (map.ToCell(spot.mark) == spot.cell) return spot.mark;
+                if (!aside || course.punchSides.Count >= PunchSides.MaxSides) return p;
+                course.punchSides.Add(new PunchSide { control = spot.mark, at = spot.at });
+                return spot.mark;
+            }
+            course.start = On(course.start, false);
+            for (int i = 0; i < course.controls.Count; i++) course.controls[i] = On(course.controls[i], true);
+            course.finish = On(course.finish, true);
         }
 
         // The controls that were moved (SprintBarriers.MoveControls) into the course; false when it is not a good course then
@@ -579,7 +671,7 @@ public static class CourseGenerator
             for (int i = 0; i < points.Count; i++)
             {
                 if (map.ToCell(points[i]) == cells[i]) continue;
-                points[i] = CellCenter(map, cells[i]);
+                points[i] = PointOf(cells[i]);
                 moved = true;
             }
             if (!moved) return true;
@@ -659,9 +751,11 @@ public static class CourseGenerator
                 course.forbidden.RemoveAt(course.forbidden.Count - 1);
                 count--;
             }
+            result.barriersLeftOut = count < barriers.Count;
             CourseValidator.Result check = CourseValidator.Check(map, grid, course);
             if (!check.ok)
             {
+                result.barriersLeftOut = true;
                 Debug.LogWarning("AI course barriers: the course with barriers did not check out: " + check.message);
                 course.forbidden = new List<ForbiddenArea>();
                 return result;
@@ -672,6 +766,7 @@ public static class CourseGenerator
         catch (Exception e)
         {
             Debug.LogWarning("AI course barriers failed: " + e.Message);
+            result.barriersLeftOut = true;
             if (result.course != null) result.course.forbidden = new List<ForbiddenArea>();
         }
         return result;
@@ -757,7 +852,7 @@ public static class CourseGenerator
     // Each leg is also checked for route choices (sprint and forest): of the best few places for the control, the first that
     // gives a close route choice is taken (else the best place), so most legs are fun and a few may be plain.
     static List<CoursePoint> PlacePoints(MapDefinition map, MapPlayArea area, List<float> legs, bool sprint,
-                                         RouteChoiceGenerator choices, System.Random random, bool barriers, LegByLeg legByLeg)
+                                         RouteChoiceGenerator choices, System.Random random, bool barriers, LegByLeg legByLeg, MapObjects objects)
     {
         float startRoom = sprint ? 40f : 150f;        // the start this far inside the map edge
         float roomWanted = sprint ? 60f : 250f;       // controls further inside than this score no better
@@ -800,8 +895,15 @@ public static class CourseGenerator
             Vector2Int cell = area.cells[random.Next(area.cells.Count)];
             float room = tries < 200 ? startRoom : tries < 300 ? startRoom / 3f : 0f;
             if (area.MetersToOutside(cell) < room || !OpenAround(area, cell)) continue;
-            if (tries < 250 && Distance(CellCenter(map, cell), endA) > Mathf.Max(axis * 0.2f, 2f * spacing)) continue;
-            start = CellCenter(map, cell);
+            CoursePoint at = CellCenter(map, cell);
+            if (objects != null)
+            {
+                List<MapObjects.Spot> near = objects.Near(cell, 2 * SnapCells(area));
+                if (near.Count == 0) continue;
+                at = near[0].at;
+            }
+            if (tries < 250 && Distance(at, endA) > Mathf.Max(axis * 0.2f, 2f * spacing)) continue;
+            start = at;
             found = true;
         }
         if (!found) return null;
@@ -823,7 +925,40 @@ public static class CourseGenerator
             for (int i = 0; i <= legIndex; i++) done += legs[i];
             CoursePoint aim = Lerp(start, endB, journey * done / Mathf.Max(1f, total) / Mathf.Max(1f, Distance(start, endB)));
 
-            List<(double score, CoursePoint point)> options = new List<(double, CoursePoint)>();
+            // The places that cross no earlier leg, and those that do: the second list is only for when the first has nothing
+            // (2026-12-30, Anders: a course could look like a ball of yarn)
+            List<(double score, CoursePoint point)> options = new List<(double, CoursePoint)>(), crossing = new List<(double, CoursePoint)>();
+            float nextLeg = legIndex + 1 < legs.Count ? legs[legIndex + 1] : 0f;
+            float clear = Mathf.Min(sprint ? 25f : 50f, 0.35f * leg);
+            // At objects: every place becomes the objects round it
+            var taken = new HashSet<Vector2Int>();
+            void AddPlace(Vector2Int cell, List<(double score, CoursePoint point)> clean, double bonus, bool snap)
+            {
+                if (objects == null)
+                {
+                    if (area.IsPlayable(cell) && OpenAround(area, cell)) AddPoint(CellCenter(map, cell), cell, clean, bonus);
+                    return;
+                }
+                int added = 0;
+                foreach (MapObjects.Spot spot in objects.Near(cell, snap ? SnapCells(area) : 0))
+                {
+                    if (added >= 2) break;
+                    if (!taken.Add(spot.cell)) continue;
+                    AddPoint(spot.at, spot.cell, clean, bonus);
+                    added++;
+                }
+            }
+            void AddPoint(CoursePoint p, Vector2Int cell, List<(double score, CoursePoint point)> clean, double bonus)
+            {
+                double turn = Math.Atan2(p.n - from.n, p.e - from.e) - heading;
+                while (turn > Math.PI) turn -= 2 * Math.PI;
+                while (turn < -Math.PI) turn += 2 * Math.PI;
+                double score = Score(p, cell, turn);
+                if (double.IsNaN(score)) return;
+                int crossed = Crossings(points, from, p);
+                if (crossed == 0) clean.Add((score + bonus, p));
+                else crossing.Add((score + bonus - CrossingCost * crossed, p));
+            }
             double Score(CoursePoint p, Vector2Int cell, double turn)
             {
                 float nearest = float.MaxValue;
@@ -835,7 +970,9 @@ public static class CourseGenerator
                 score -= Distance(p, aim) / (1.5f * leg + 1f);                            // on the way to the far end
                 double turnSize = Math.Abs(turn);
                 if (turnSize < 0.2 || turnSize > 2.4) score -= 0.4;                       // no straight runs or dog-legs
-                score -= 0.5 * Crossings(points, from, p);                                // legs crossing earlier legs
+                if (points.Count > 1 && turnSize > 2.55) score -= 1.8;                    // least of all back beside the leg it came on
+                score -= 0.8 * CloseCalls(points, p, clear);                              // past an earlier control, or a control by an earlier leg
+                if (nextLeg > 0f) score -= 1.2 * (1f - WaysOn(map, area, points, p, nextLeg));   // not into a corner of its own making
                 score -= blockedWeight * BlockedShare(area, cell, blockedRadius);         // built-up areas full of plots and houses
                 return score;
             }
@@ -843,22 +980,30 @@ public static class CourseGenerator
             // (2026-12-20, Anders: find them, do not hope to hit them)
             {
                 List<Vector2Int> spots = choices.EvenSpots(map.ToCell(from), leg * 0.7f, leg * 1.3f, sprint ? SprintSpotApart : ForestSpotApart, 30);
-                foreach (Vector2Int spot in spots)
+                foreach (Vector2Int spot in spots) AddPlace(spot, options, SpotBonus, true);
+            }
+            // Any object about a leg away; there are often hundreds, so some of them by chance
+            if (objects != null)
+            {
+                float cell = area.CellMeters;
+                foreach (float slack in new[] { 0.15f, 0.35f })
                 {
-                    if (!area.IsPlayable(spot) || !OpenAround(area, spot)) continue;
-                    CoursePoint p = CellCenter(map, spot);
-                    double turn = Math.Atan2(p.n - from.n, p.e - from.e) - heading;
-                    while (turn > Math.PI) turn -= 2 * Math.PI;
-                    while (turn < -Math.PI) turn += 2 * Math.PI;
-                    double score = Score(p, spot, turn);
-                    if (double.IsNaN(score)) continue;
-                    options.Add((score + SpotBonus, p));
+                    if (options.Count >= 40) break;
+                    List<MapObjects.Spot> away = objects.Near(map.ToCell(from), Mathf.CeilToInt(leg * (1f + slack) / cell));
+                    away.RemoveAll(o => Distance(o.at, from) < leg * (1f - slack));
+                    for (int k = 0; k < 80 && away.Count > 0; k++)
+                    {
+                        int pick1 = random.Next(away.Count);
+                        AddPlace(away[pick1].cell, options, 0.0, false);
+                        away[pick1] = away[away.Count - 1];
+                        away.RemoveAt(away.Count - 1);
+                    }
                 }
             }
             // 40 directions at the planned length; when none of them fits (a small drawn area, or a map with little
             // open ground) up to 160 more, with the leg up to a quarter shorter or longer
             int spotOptions = options.Count;
-            for (int k = 0; k < 200 && (k < 40 || options.Count == spotOptions); k++)
+            for (int k = 0; objects == null && k < 200 && (k < 40 || options.Count == spotOptions); k++)
             {
                 double turn = (random.NextDouble() * 2 - 1) * Math.PI * 0.85; // not straight back
                 double angle = heading + turn;
@@ -867,13 +1012,11 @@ public static class CourseGenerator
                 Vector2Int cell = map.ToCell(p);
                 // Never right at the edge of a building, plot or fence: the runner must be able to stand there and
                 // the line drawn from it must start on open ground
-                if (!area.IsPlayable(cell) || !OpenAround(area, cell)) continue;
-                double score = Score(p, cell, turn);
-                if (double.IsNaN(score)) continue;
-                options.Add((score, p));
+                if (area.IsPlayable(cell) && OpenAround(area, cell)) AddPoint(p, cell, options, 0.0);
             }
-            if (options.Count == 0) return null;
+            if (options.Count + crossing.Count == 0) return null;
             options.Sort((a, b) => b.score.CompareTo(a.score));
+            crossing.Sort((a, b) => b.score.CompareTo(a.score));
 
             // The best options. The search for their route choices also tells which have no way there, or only a big detour
             // (round a lake): before, one more search over the whole map did that, and took half of the laying (2026-12-22)
@@ -882,45 +1025,36 @@ public static class CourseGenerator
             float mostMeters = leg * maxDetour + 2f * map.gridSize;
             List<CoursePoint> usable = new List<CoursePoint>();
             int pick = -1;
-            for (int first = 0; first < Math.Min(LegByLeg.LookedMost, options.Count) && pick < 0; first += LegByLeg.Looked)
+            int Look(List<(double score, CoursePoint point)> places, int most, float reach, bool onlyEven)
             {
-                usable.Clear();
-                for (int k = first; k < Math.Min(first + LegByLeg.Looked, options.Count); k++)
-                    usable.Add(new CoursePoint(Math.Round(options[k].point.e), Math.Round(options[k].point.n))); // whole metres, like saved courses
-                pick = legByLeg.Pick(from, usable, mostMeters, true);
+                for (int first = 0; first < Math.Min(most, places.Count); first += LegByLeg.Looked)
+                {
+                    usable.Clear();
+                    for (int k = first; k < Math.Min(first + LegByLeg.Looked, places.Count); k++)
+                        usable.Add(new CoursePoint(Math.Round(places[k].point.e), Math.Round(places[k].point.n))); // whole metres, like saved courses
+                    int found1 = legByLeg.Pick(from, usable, reach, onlyEven);
+                    if (found1 >= 0) return found1;
+                }
+                return -1;
             }
+            pick = Look(options, LegByLeg.LookedMost, mostMeters, true);
             // Still none: a longer leg. Two ways round something need room, and on a short course the legs often have none; the
             // course may get LongerCourse times as long for it
             float room = (barriers ? LongerWithBarriers : LongerCourse) * total - laid - remaining;
             if (pick < 0 && room > 0.15f * leg)
             {
                 List<(double score, CoursePoint point)> longer = new List<(double, CoursePoint)>();
+                taken.Clear();
                 foreach (Vector2Int spot in choices.EvenSpots(map.ToCell(from), leg * 1.1f, Mathf.Min(leg * LongerLeg, room), sprint ? SprintSpotApart : ForestSpotApart, 60))
-                {
-                    if (!area.IsPlayable(spot) || !OpenAround(area, spot)) continue;
-                    CoursePoint p = CellCenter(map, spot);
-                    double turn = Math.Atan2(p.n - from.n, p.e - from.e) - heading;
-                    while (turn > Math.PI) turn -= 2 * Math.PI;
-                    while (turn < -Math.PI) turn += 2 * Math.PI;
-                    double score = Score(p, spot, turn);
-                    if (!double.IsNaN(score)) longer.Add((score - Distance(from, p) / leg, p));
-                }
+                    AddPlace(spot, longer, 0.0, true);
+                for (int k = 0; k < longer.Count; k++) longer[k] = (longer[k].score - Distance(from, longer[k].point) / leg, longer[k].point);
                 longer.Sort((a, b) => b.score.CompareTo(a.score));
-                for (int first = 0; first < Math.Min(LegByLeg.LookedMost, longer.Count) && pick < 0; first += LegByLeg.Looked)
-                {
-                    usable.Clear();
-                    for (int k = first; k < Math.Min(first + LegByLeg.Looked, longer.Count); k++)
-                        usable.Add(new CoursePoint(Math.Round(longer[k].point.e), Math.Round(longer[k].point.n)));
-                    pick = legByLeg.Pick(from, usable, mostMeters * LongerLeg, true);
-                }
+                pick = Look(longer, LegByLeg.LookedMost, mostMeters * LongerLeg, true);
             }
-            for (int first = 0; first < Math.Min(3 * LegByLeg.Looked, options.Count) && pick < 0; first += LegByLeg.Looked)
-            {
-                usable.Clear();
-                for (int k = first; k < Math.Min(first + LegByLeg.Looked, options.Count); k++)
-                    usable.Add(new CoursePoint(Math.Round(options[k].point.e), Math.Round(options[k].point.n)));
-                pick = legByLeg.Pick(from, usable, mostMeters, false);
-            }
+            // Then across an earlier leg if the course can still take that, for the sake of a choice; then a leg without a choice
+            if (pick < 0 && AllCrossings(points) < CrossingsOk(legs.Count)) pick = Look(crossing, 2 * LegByLeg.Looked, mostMeters, true);
+            if (pick < 0) pick = Look(options, 3 * LegByLeg.Looked, mostMeters, false);
+            if (pick < 0) pick = Look(crossing, 3 * LegByLeg.Looked, mostMeters, false);
             if (pick < 0) return null;
             CoursePoint chosen = usable[pick];
             heading = Math.Atan2(chosen.n - from.n, chosen.e - from.e);
@@ -939,6 +1073,62 @@ public static class CourseGenerator
             for (int dx = -r; dx <= r; dx++)
                 if (!area.IsPlayable(new Vector2Int(cell.x + dx, cell.y + dy))) return false;
         return true;
+    }
+
+    const double CrossingCost = 3.0;            // each earlier leg crossed, among the places that cross one
+
+    // How far from a place the objects that may stand in for it are looked for
+    static int SnapCells(MapPlayArea area) => Mathf.RoundToInt((area.CellMeters < 4f ? 24f : 60f) / area.CellMeters);
+
+    // All pairs of legs that cross
+    static int AllCrossings(List<CoursePoint> points)
+    {
+        int count = 0;
+        for (int i = 3; i < points.Count; i++)
+            for (int k = 1; k < i - 1; k++)
+                if (SegmentsCross(points[k - 1], points[k], points[i - 1], points[i])) count++;
+        return count;
+    }
+
+    // How many earlier controls the leg to 'to' passes within 'clear' metres, and earlier legs that pass that near to it: the
+    // map is hard to read there, as when legs cross
+    static int CloseCalls(List<CoursePoint> points, CoursePoint to, float clear)
+    {
+        int count = 0;
+        CoursePoint from = points[points.Count - 1];
+        for (int i = 0; i < points.Count - 1; i++)
+        {
+            if (DistanceTo(points[i], from, to) < clear) count++;
+            if (i > 0 && DistanceTo(to, points[i - 1], points[i]) < clear) count++;
+        }
+        if (points.Count > 1 && DistanceTo(to, points[points.Count - 2], from) < clear) count++;
+        return count;
+    }
+
+    static float DistanceTo(CoursePoint p, CoursePoint a, CoursePoint b)
+    {
+        double e = b.e - a.e, n = b.n - a.n;
+        double t = Math.Max(0.0, Math.Min(1.0, ((p.e - a.e) * e + (p.n - a.n) * n) / Math.Max(1e-9, e * e + n * n)));
+        return Distance(p, new CoursePoint(a.e + e * t, a.n + n * t));
+    }
+
+    // Can the course go on from a place without crossing itself? 1: a third of the directions or more are free for a leg of
+    // this length, 0: none (the course has shut itself in)
+    static float WaysOn(MapDefinition map, MapPlayArea area, List<CoursePoint> points, CoursePoint p, float leg)
+    {
+        const int Directions = 16, Enough = 5;
+        CoursePoint from = points[points.Count - 1];
+        int free = 0;
+        for (int k = 0; k < Directions && free < Enough; k++)
+        {
+            double angle = Math.PI * 2 * k / Directions;
+            CoursePoint q = new CoursePoint(p.e + Math.Cos(angle) * leg, p.n + Math.Sin(angle) * leg);
+            if (!area.IsPlayable(map.ToCell(q))) continue;
+            // (straight back to where it came from is no way on)
+            if (DistanceTo(from, p, q) < 0.35f * leg) continue;
+            if (Crossings(points, p, q) == 0 && !SegmentsCross(points[Math.Max(0, points.Count - 2)], from, p, q)) free++;
+        }
+        return free / (float)Enough;
     }
 
     // How many earlier legs the new leg from 'from' to 'to' crosses

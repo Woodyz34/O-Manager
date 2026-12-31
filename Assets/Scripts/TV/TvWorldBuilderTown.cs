@@ -20,7 +20,8 @@ public partial class TvWorldBuilder
     TvMesh townMesh, townFarMesh, townThingMesh, townBuiltMesh, pavedMesh;
     List<(int kind, float[] xz, float w, int flags)> townLines;    // 1 bridge, 2 tunnel, 3 stairs, 4 canopy outline; the piece's metres; flags: TvBridges
     List<(float[] xz, float w, bool paved)> townPaths;
-    List<(float[] xz, float w, int look)> gardenPaths;               // the gardens' own paths near the piece (TvPlots)
+    List<(float[] xz, float w, int look)> gardenPaths;               // the gardens' own paths and drives near the piece (TvPlots)
+    List<TvPlots.Patio> gardenPatios;                                // ... and their terraces
     List<float[]> townEdges;                                         // the map's edge lines of paved areas near the piece              // the town's paths and paved ways near the piece
     readonly List<(float x, float z, float r, int kind)> townPlaced = new List<(float, float, float, int)>();
 
@@ -114,12 +115,18 @@ public partial class TvWorldBuilder
         if (plots != null)
         {
             gardenPaths = new List<(float[], float, int)>();
+            gardenPatios = new List<TvPlots.Patio>();
             foreach (TvPlots.Plot plot in plots.plots)
             {
-                TvPlots.Path p = plot.path;
-                if (p == null) continue;
+                if (plot.patio != null && Math.Abs(plot.patio.e - input.centerE) < R + 8f && Math.Abs(plot.patio.n - input.centerN) < R + 8f) gardenPatios.Add(plot.patio);
+                Lead(plot.path);
+                Lead(plot.drive);
+            }
+            void Lead(TvPlots.Path p)
+            {
+                if (p == null) return;
                 float ax = (float)(p.e0 - input.centerE), az = (float)(p.n0 - input.centerN), bx = (float)(p.e1 - input.centerE), bz = (float)(p.n1 - input.centerN);
-                if (Math.Min(ax, bx) >= R + 8f || Math.Max(ax, bx) <= -R - 8f || Math.Min(az, bz) >= R + 8f || Math.Max(az, bz) <= -R - 8f) continue;
+                if (Math.Min(ax, bx) >= R + 8f || Math.Max(ax, bx) <= -R - 8f || Math.Min(az, bz) >= R + 8f || Math.Max(az, bz) <= -R - 8f) return;
                 // (from the edge of the asphalt as it is drawn: a street's line may reach in over the garden's outline)
                 float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)), from = 0f;
                 for (float s = 0f; s < len; s += 0.2f)
@@ -129,7 +136,7 @@ public partial class TvWorldBuilder
                         for (int q = 0; q + 3 < c.Length; q += 2)
                             if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < Math.Max(0.6f, Math.Min(paved ? 8f : 3f, w / 2f)) + 0.05f) from = s + 0.2f;
                 }
-                if (len - from < 1f) continue;
+                if (len - from < (p.width > 2.2f ? 5f : 1f)) return;
                 gardenPaths.Add((new[] { ax + (bx - ax) * from / len, az + (bz - az) * from / len, bx, bz }, p.width, p.look));
             }
         }
@@ -360,6 +367,12 @@ public partial class TvWorldBuilder
                 float a = k * 0.785398f;
                 if (Base(CellAt(x + (float)Math.Cos(a) * gap, z + (float)Math.Sin(a) * gap)) == WorldCell.Building) return true;
             }
+        return BuiltKeepOut(x, z, gap);
+    }
+
+    // The same but for the houses
+    bool BuiltKeepOut(float x, float z, float gap)
+    {
         TownLines();
         if (InsideCanopy(x, z) || TownLineDist(x, z, 4) < gap) return true;
         if (CanopyCell(x, z)) return true;
@@ -1028,7 +1041,13 @@ public partial class TvWorldBuilder
                 float nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx, nl = Math.Max(1e-4f, (float)Math.Sqrt(nx * nx + ny * ny + nz * nz));
                 if (ny < 0f) nl = -nl;
                 nx /= nl; ny /= nl; nz /= nl;
-                int Put(float[] v) => m.Vertex(v[0], v[1], v[2], nx, ny, nz, GroundColour(v[0], v[2]));
+                // (its colour: the land's beside the tunnel on that side, as the ground under it is the tunnel's own floor)
+                bool left = k < across / 2;
+                int Put(float[] v)
+                {
+                    float o = (left ? -1f : 1f) * (edge + 1.5f), w = -(v[0] - p.ax) * p.uz + (v[2] - p.az) * p.ux;
+                    return m.Vertex(v[0], v[1], v[2], nx, ny, nz, GroundColour(v[0] - p.uz * (o - w), v[2] + p.ux * (o - w)));
+                }
                 int ia = Put(a), ib = Put(b), ic = Put(c), id = Put(d);
                 m.triangles.AddRange(new[] { ia, ib, ic, ia, ic, id, ia, ic, ib, ia, id, ic });
             }
@@ -4046,11 +4065,15 @@ public partial class TvWorldBuilder
         List<float> rec = world.thingRecords;
         if (rec == null)
         {
-            townThingMesh.Add(shape, x, y, z, sx, sy, sz, yaw);
+            // (no copies: every one is in the mesh at any distance, so the plainer shape of it; 2026-12-30)
+            TvShape plain = shape.triangles.Length < 900 ? shape : meshShapes.GetOrAdd(shape, k => TvPlainer.Make(k, PlainError) ?? k);
+            townThingMesh.Add(plain, x, y, z, sx, sy, sz, yaw);
             return;
         }
         rec.Add(CopyIndex(shape)); rec.Add(x); rec.Add(y); rec.Add(z); rec.Add(sx); rec.Add(sy); rec.Add(sz); rec.Add(yaw);
     }
+
+    static readonly ConcurrentDictionary<TvShape, TvShape> meshShapes = new ConcurrentDictionary<TvShape, TvShape>();
 
     // The ready-made shapes drawn as copies, each with its number (the same shape object always has the same one)
     static readonly List<TvShape> copyShapes = new List<TvShape>();
@@ -4152,7 +4175,7 @@ public partial class TvWorldBuilder
             {
                 case Thing.Lamp: return TvCityShapes.StreetLamp(r, style == TvCityShapes.Style.OldStone || look > 5 ? -1 : look);
                 case Thing.Bench: return TvCityShapes.Bench(r, look);
-                case Thing.Bin: return TvCityShapes.Bin(r);
+                case Thing.Bin: return TvCityShapes.Bin(r, look);
                 case Thing.Tree: return style == TvCityShapes.Style.OldStone ? TvCityShapes.OrangeTree(r, look) : TvCityShapes.StreetTree(r, look);
                 case Thing.Car: return TvCityShapes.Car(r, look);
                 case Thing.Bike: return TvCityShapes.Bicycle(r, look);
@@ -4216,6 +4239,8 @@ public partial class TvWorldBuilder
                 if (InsideCanopy(x, z) || CanopyCell(x, z)) continue;
                 if (OnSunkWay(x, z, 1.5f)) continue;
                 if (NearWallLine(x, z, 0.9f)) continue;
+                // Nor in a garden's fence, wall or hedge, which follows the drawn outline and not the cells
+                if (ByGardenEdge(x, z, 0.6f)) continue;
                 // How far the paving reaches in 8 directions
                 float min = 99f;
                 int minDir = 0;
@@ -4313,7 +4338,7 @@ public partial class TvWorldBuilder
                     }
                     if (h > 0.75f && h < 0.82f && FarFrom(x, z, 15f, 2) && Free(x, z, 0.8f) && LevelAt(x, z, y, 0.4f))
                     {
-                        TownThing(Shape(Thing.Bin, 0, style), x, y, z, 1f, 1f, 1f, faceOut);
+                        TownThing(Shape(Thing.Bin, look % 3, style), x, y, z, 1f, 1f, 1f, faceOut);
                         world.solids.Add(new TvSolid { x = x, z = z, r = 0.25f });
                         Mark(x, z, 0.5f, 2);
                         continue;
@@ -4355,6 +4380,16 @@ public partial class TvWorldBuilder
                         Mark(x, z, 0.6f, 6);
                         continue;
                     }
+                }
+                // Now and then something else at the street's edge (2026-12-30): a menu board outside a shop, a post box, a
+                // cabinet, a scooter somebody has left, a clock or a pillar with posters where there is room
+                if (min >= 0.6f && min < 1.6f && roomy && StreetDetail(x, z, y, h, h2, look, wall, across, faceOut, alongEdge)) continue;
+                // Pigeons out on a square
+                if (min >= 3f && across >= 10f && h > 0.42f && h < 0.445f && !input.snow && FarFrom(x, z, 40f, 15) && Free(x, z, 1.4f) && LevelAt(x, z, y, 1f))
+                {
+                    TownThing(DetailShape(TvCityShapes.Detail.Pigeons, look % 3), x, y, z, 1f, 1f, 1f, h2 * 6.28f);
+                    Mark(x, z, 1f, 15);
+                    continue;
                 }
                 // Trees on wide streets and squares
                 if (min >= 3f && across >= 12f && h > 0.3f && h < 0.42f && FarFrom(x, z, 9f, 7) && Free(x, z, 2.5f) && !TownKeepOut(x, z, 3.2f))
@@ -4400,6 +4435,42 @@ public partial class TvWorldBuilder
         }
         Crossings();
         GardenThings();
+    }
+
+    // The outline of a garden runs within gap of (x, z), or the spot is inside one
+    bool ByGardenEdge(float x, float z, float gap)
+    {
+        TvGardens gardens = input.town?.gardens;
+        if (gardens == null) return false;
+        double e = input.centerE + x, n = input.centerN + z;
+        if (gardens.Inside(e, n, WorldAreaKind.Garden)) return true;
+        for (int k = 0; k < 8; k++)
+            if (gardens.Inside(e + Math.Cos(k * 0.785398) * gap, n + Math.Sin(k * 0.785398) * gap, WorldAreaKind.Garden)) return true;
+        return false;
+    }
+
+    bool StreetDetail(float x, float z, float y, float h, float h2, int look, bool wall, float across, float faceOut, float alongEdge)
+    {
+        TvCityShapes.Detail what;
+        int kind, shape = 0;
+        float apart, r, yaw = faceOut;
+        bool nordic = !Old;
+        if (wall && h > 0.70f && h < 0.80f && !input.snow) { what = TvCityShapes.Detail.MenuBoard; kind = 10; shape = look % 6; apart = 16f; r = 0.35f; yaw = alongEdge + (h2 - 0.5f) * 0.6f + 1.5708f; }
+        else if (nordic && h > 0.80f && h < 0.86f) { what = TvCityShapes.Detail.Cabinet; kind = 11; shape = look % 9; apart = 45f; r = 0.5f; }
+        else if (nordic && h > 0.86f && h < 0.90f && !input.snow) { what = TvCityShapes.Detail.Scooter; kind = 12; shape = look % 3; apart = 25f; r = 0f; yaw = alongEdge + (h2 - 0.5f) * 0.7f; }
+        else if (nordic && h > 0.90f && h < 0.95f) { what = TvCityShapes.Detail.PostBox; kind = 13; apart = 70f; r = 0.3f; }
+        else if (!wall && across >= 9f && h > 0.42f && h < 0.55f && h2 < 0.6f)
+        {
+            bool clock = h2 < 0.25f;
+            what = clock ? TvCityShapes.Detail.Clock : TvCityShapes.Detail.AdColumn;
+            kind = 14; shape = clock ? 0 : look % 4; apart = 60f; r = clock ? 0.2f : 0.65f;
+        }
+        else return false;
+        if (!FarFrom(x, z, apart, kind) || !Free(x, z, Math.Max(0.9f, r + 0.5f)) || !LevelAt(x, z, y, 0.5f)) return false;
+        TownThing(DetailShape(what, shape), x, y, z, 1f, 1f, 1f, yaw);
+        if (r > 0f) world.solids.Add(new TvSolid { x = x, z = z, r = r });
+        Mark(x, z, Math.Max(0.6f, r), kind);
+        return true;
     }
 
     bool NearFlag(float x, float z, float gap)

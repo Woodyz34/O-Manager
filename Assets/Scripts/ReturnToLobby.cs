@@ -1,24 +1,9 @@
 ﻿using Fusion;
-using System;
-using TMPro;
-using Unity.MLAgents;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using static Unity.Collections.Unicode;
 
 public class ReturnToLobby : MonoBehaviour
 {
-    public GameObject SeeBetResultPanel;
-    public GameObject SeeResultWithoutBetPanel;
-    public Transform CardPanel;
-    public TextMeshProUGUI BetWhoYouBetOnText;
-    public TextMeshProUGUI BetWhatPositionBetcameText;
-    public TextMeshProUGUI BetMoneyGainedText;
-    public TextMeshProUGUI BetYourPositionText;
-    public TextMeshProUGUI BetTrophyText;
-    public TextMeshProUGUI TrophyText;
-    public TextMeshProUGUI YourPositionText;
-
     public void GoToLobby()
     {
         NetworkRunner runner = FindObjectOfType<NetworkRunner>();
@@ -77,60 +62,5 @@ public class ReturnToLobby : MonoBehaviour
 
         // Ladda lobby-scenen via Fusion
         runner.LoadScene("Lobby");
-    }
-
-    public void SeeResult()
-    {
-        NetworkPlayer.Local.RPC_SeeResult();
-    }
-
-    public void SeeResultWithoutBet()
-    {
-        SeeResultWithoutBetPanel.SetActive(true);
-        LeaderboardManager.Instance.BuildLeaderboardUI();
-
-        int rank = LeaderboardManager.Instance.RankOf(NetworkPlayer.Local);
-        YourPositionText.text = $"You came {rank}th";
-
-        // No trophies any more
-        if (TrophyText != null) TrophyText.text = "";
-    }
-
-    public void SeeBetResult()
-    {
-        
-        SeeBetResultPanel.SetActive(true);
-        BetWhoYouBetOnText.text = $"You betted on {NetworkPlayer.Local.BetPlayer}";
-
-        LeaderboardManager.Instance.BuildLeaderboardUI();
-
-        int rank = LeaderboardManager.Instance.GetPlayerRankByNickname(NetworkPlayer.Local.BetPlayer);
-
-        BetWhatPositionBetcameText.text = $"{NetworkPlayer.Local.BetPlayer} came {rank}th";
-
-        int money = 0;
-
-        if(rank == 1)
-        {
-            money = 500;
-        }
-
-        BetMoneyGainedText.text = "+" + MoneyLabel.Format(money);
-
-        Money.Instance.AddMoney(money);
-
-        int yourRank = LeaderboardManager.Instance.RankOf(NetworkPlayer.Local);
-        BetYourPositionText.text = $"You came {yourRank}th";
-
-        // No trophies any more
-        if (BetTrophyText != null) BetTrophyText.text = "";
-        
-        string playerName = NetworkPlayer.Local.nickName.ToString();
-        CardData cardData = Betting.Instance.GetSelectedCard(playerName);
-
-        GameObject uiInstance = Instantiate(Betting.Instance.BettingCardUIPrefab, CardPanel);
-        BettingCardUI bettingUI = uiInstance.GetComponent<BettingCardUI>();
-
-        bettingUI.Setup(playerName, cardData);
     }
 }

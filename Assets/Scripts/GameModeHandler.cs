@@ -19,10 +19,6 @@ public class GameModeHandler : MonoBehaviour
         if (last != null) gameMode = last;
         savedMode = gameMode;
     }
-    public void SetGameMode(string GameMode)
-    {
-        gameMode = GameMode;
-    }
 
     string savedMode;
 
@@ -181,6 +177,10 @@ public static class GameModes
         return Mathf.Clamp(cap, MinCap, MaxCap);
     }
 
+    // The pool as it counts on this course: the max average overall is for relays only (2026-11-16)
+    public static string OnCourse(string mode, CourseData course) =>
+        course != null && course.IsRelay() ? mode : WithCap(mode, 0);
+
     // The pool with this cap (0 = none). Pools that cannot have one are given back as they are.
     public static string WithCap(string mode, int cap)
     {
@@ -261,17 +261,6 @@ public static class GameModes
         return new Vector2Int(Mathf.Clamp(v.x, MinSpeed, MaxSpeed), Mathf.Clamp(v.y, MinTechnique, MaxTechnique));
     }
 
-    // Leg 1's values (the only ones, outside relays)
-    public static bool TryGetSameStats(string mode, out int speed, out int technique)
-    {
-        speed = 0;
-        technique = 0;
-        if (!TryGetSameStatsLegs(mode, out List<Vector2Int> legs)) return false;
-        speed = legs[0].x;
-        technique = legs[0].y;
-        return true;
-    }
-
     // Every leg's values, leg 1 first. Legs after the last one in the list use the last one's values.
     public static bool TryGetSameStatsLegs(string mode, out List<Vector2Int> legs)
     {
@@ -338,8 +327,6 @@ public static class GameModes
     }
     static readonly Dictionary<(CardData, Vector3Int), CardData> sameStatsCopies = new Dictionary<(CardData, Vector3Int), CardData>();
 
-    public static bool SameStatsActive => sameStatsLegs != null;
-
     // The values of one leg in the competition being played (leg 0 outside relays)
     public static Vector2Int? SameStatsForLeg(int leg)
     {
@@ -387,12 +374,4 @@ public static class GameModes
 
     // How many different runners the player owns
     public static int OwnedRunnerCount() => RunnerCollection.OwnedCards().Count;
-
-    // How many runners the player can race with in "Your runners": at least 10, with runners on loan
-    public static int RaceRunnerCount() => Mathf.Max(OwnedRunnerCount(), RunnerCollection.RaceMinimum);
-
-    // In "Your runners" a relay can only be run when every player owns at least as many runners as it has legs.
-    // Returns why not, or null when it is fine.
-    // Since 2026-11-16 the missing runners are lent (RunnerRules.YourRunnersPool), so a relay can always be run.
-    public static string RelayNeedsMoreRunners(CourseData course, string mode) => null;
 }

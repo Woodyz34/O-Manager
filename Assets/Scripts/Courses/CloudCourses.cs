@@ -1,7 +1,10 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 using Unity.Services.Authentication;
 using Unity.Services.CloudSave;
 using Unity.Services.CloudSave.Models;
@@ -19,14 +22,14 @@ using PlayerData = Unity.Services.CloudSave.Models.Data.Player;
 // index on that key in the Unity Cloud dashboard (Cloud Save > Indexes).
 public static class CloudCourses
 {
-    const string CoursesKey = "courses";
+    public const string CoursesKey = "courses";
+    const string DeletedKey = "coursesDeleted";   // private: ids of deleted courses (CourseLibrary.Deleted)
     const string UpdatedKey = "coursesUpdated";
     // Unity Cloud Save allows 5 MiB of Public data per player. A course is about 1 kB, so this is thousands of courses.
     public const int MaxPublicBytes = 5 * 1024 * 1024;
     const int SafetyMargin = 16 * 1024;
 
-    // No limit on how many courses one player publishes (user's wish 2026-11-12: every course made is welcome); only
-    // Unity's own 5 MiB per player. The lobby reads the players page by page (Unity gives at most 100 per query).
+    // One player publishes at most CloudLimits.MaxCourses, far more than anybody makes (2026-12-31). The lobby reads the players page by page (Unity gives at most 100 per query).
     const int PlayersPerPage = 100;
     const int MaxPages = 20;                // the newest 2000 players who published something
     const int MaxCommunityCourses = 2000;   // a guard so the lobby list stays quick
@@ -60,21 +63,78 @@ public static class CloudCourses
         Debug.Log("CloudCourses: signed in as " + AuthenticationService.Instance.PlayerId);
     }
 
-    // Replaces this player's published courses with the given list
-    public static async Task PublishAsync(List<CourseData> myCourses)
+    // Signs in as another player (CloudProgress). Everybody who asks for the sign-in meanwhile waits for the new one.
+    // change: signs out and in; failed: gets what went wrong
+    public static Task SwitchPlayerAsync(Func<Task> change, Action<Exception> failed)
     {
-        string json = JsonConvert.SerializeObject(myCourses);
+        async Task Switch()
+        {
+            try { await change(); }
+            catch (Exception e) { failed(e); }
+        }
+        signInTask = Switch();
+        return signInTask;
+    }
+
+    // Publishes the courses this player has made. Courses made with the same account on another computer are fetched
+    // first (and the ones deleted there deleted here), so that one computer never wipes out the other's.
+    public static async Task PublishMineAsync()
+    {
+        await SignInAsync();
+        bool news = await FetchMineAsync();
+        List<CourseData> myCourses = CourseLibrary.Mine();
+        if (!news) return;
+        string json = Text(myCourses);
         if (!FitsInCloud(json))
         {
             throw new InvalidOperationException("Your courses are over Unity Cloud's 5 MB limit. Delete some courses first.");
         }
-        await SignInAsync();
         Dictionary<string, object> data = new Dictionary<string, object>
         {
             { CoursesKey, json },
             { UpdatedKey, DateTimeOffset.UtcNow.ToUnixTimeSeconds() }
         };
         await CloudSaveService.Instance.Data.Player.SaveAsync(data, new PlayerData.SaveOptions(new PlayerData.PublicWriteAccessClassOptions()));
+    }
+
+    // Makes the courses on this computer and in this player's cloud the same. True when the cloud must be told.
+    static async Task<bool> FetchMineAsync()
+    {
+        var published = await CloudSaveService.Instance.Data.Player.LoadAsync(new HashSet<string> { CoursesKey },
+            new PlayerData.LoadOptions(new PlayerData.PublicReadAccessClassOptions()));
+        var kept = await CloudSaveService.Instance.Data.Player.LoadAsync(new HashSet<string> { DeletedKey });
+
+        HashSet<string> deleted = CourseLibrary.Deleted(), deletedThere = new HashSet<string>();
+        if (kept.TryGetValue(DeletedKey, out Item gone))
+            deletedThere = JsonConvert.DeserializeObject<HashSet<string>>(gone.Value.GetAs<string>()) ?? deletedThere;
+        bool newsHere = !deleted.IsSubsetOf(deletedThere), newsThere = !deletedThere.IsSubsetOf(deleted);
+        deleted.UnionWith(deletedThere);
+        if (newsThere) CourseLibrary.SetDeleted(deleted);
+
+        Dictionary<string, CourseData> mine = new Dictionary<string, CourseData>();
+        foreach (CourseData course in CourseLibrary.Mine())
+        {
+            if (string.IsNullOrEmpty(course.id)) continue;
+            if (deletedThere.Contains(course.id)) CourseLibrary.DeleteMine(course.id);
+            else mine[course.id] = course;
+        }
+        List<CourseData> there = published.TryGetValue(CoursesKey, out Item item)
+            ? JsonConvert.DeserializeObject<List<CourseData>>(item.Value.GetAs<string>()) : null;
+        int same = 0;
+        foreach (CourseData course in there ?? new List<CourseData>())
+        {
+            if (course == null || course.controls == null || !course.MakeSafe() || deleted.Contains(course.id)) continue;
+            course.Normalize();
+            if (!mine.TryGetValue(course.id, out CourseData here) || here.editedAt < course.editedAt)
+            {
+                CourseLibrary.SaveMine(course);
+                same++;
+            }
+            else if (here.editedAt == course.editedAt) same++;
+        }
+        if (newsHere)
+            await CloudSaveService.Instance.Data.Player.SaveAsync(new Dictionary<string, object> { { DeletedKey, JsonConvert.SerializeObject(deleted) } });
+        return there == null ? mine.Count > 0 : same != there.Count || same != CourseLibrary.Mine().Count;
     }
 
     // Every course other players have published, newest first. includeMine: this player's published courses too (the
@@ -101,21 +161,21 @@ public static class CloudCourses
         SharedMaps.BeginListing();
         foreach (EntityData entity in results)
         {
-            if ((entity.Id == me && !includeMine) || entity.Data == null)
-            {
-                continue;
-            }
+            if (entity.Data == null) continue;
             foreach (Item item in entity.Data)
             {
                 if (item.Key == SharedMaps.SharedKey)
                 {
-                    if (entity.Id == me) continue;   // my own maps are on this computer already
                     // One player's unreadable list must not take everybody's courses with it
-                    try { SharedMaps.AddListed(entity.Id, item.Value.GetAs<string>()); }
+                    try
+                    {
+                        if (entity.Id == me) SharedMaps.MineListed(item.Value.GetAs<string>());   // on this computer already
+                        else SharedMaps.AddListed(entity.Id, item.Value.GetAs<string>());
+                    }
                     catch (Exception e) { Debug.LogWarning("CloudCourses: could not read a player's shared maps: " + e.Message); }
                     continue;
                 }
-                if (item.Key != CoursesKey)
+                if (item.Key != CoursesKey || (entity.Id == me && !includeMine))
                 {
                     continue;
                 }
@@ -131,7 +191,6 @@ public static class CloudCourses
                         // and nothing another player wrote is trusted as it is (CourseData.MakeSafe)
                         try
                         {
-                            course.builtIn = false;
                             course.authorId = entity.Id;
                             if (!course.MakeSafe()) continue;
                             course.Normalize();
@@ -141,6 +200,11 @@ public static class CloudCourses
                         {
                             Debug.LogWarning("CloudCourses: skipped a course from " + entity.Id + ": " + e.Message);
                         }
+                    }
+                    if (usable.Count > CloudLimits.MaxCourses)
+                    {
+                        usable.Sort((a, b) => b.createdAt.CompareTo(a.createdAt));
+                        usable.RemoveRange(CloudLimits.MaxCourses, usable.Count - CloudLimits.MaxCourses);
                     }
                     courses.AddRange(usable);
                 }
@@ -156,10 +220,26 @@ public static class CloudCourses
         return courses;
     }
 
+    // Without what is not there (no fork, no out-of-bounds area ...): a course starts with those empty, so it is read back
+    // the same, by older games too. (Zeros and false are kept: some fields start as something else.)
+    static string Text(List<CourseData> courses) => JsonConvert.SerializeObject(courses, new JsonSerializerSettings
+        { NullValueHandling = NullValueHandling.Ignore, ContractResolver = new NoEmptyLists() });
+
+    class NoEmptyLists : DefaultContractResolver
+    {
+        protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization how)
+        {
+            JsonProperty property = base.CreateProperty(member, how);
+            if (member is FieldInfo field && typeof(ICollection).IsAssignableFrom(field.FieldType))
+                property.ShouldSerialize = holder => field.GetValue(holder) is ICollection list && list.Count > 0;
+            return property;
+        }
+    }
+
     // How much of the 5 MiB a list of courses takes when published
     public static int PublishedBytes(List<CourseData> courses)
     {
-        return System.Text.Encoding.UTF8.GetByteCount(JsonConvert.SerializeObject(courses));
+        return System.Text.Encoding.UTF8.GetByteCount(Text(courses));
     }
 
     static bool FitsInCloud(string json)

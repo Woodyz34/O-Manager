@@ -11,7 +11,8 @@ public static class RunSettings
 
     const string QualityKey = "RunYourself.Quality", WomanKey = "RunYourself.Woman",
         ViewKey = "RunYourself.View", SmoothKey = "RunYourself.Smooth",
-        MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand";
+        MouseKey = "RunYourself.Mouse", HandKey = "RunYourself.RightHand",
+        DriftKey = "RunYourself.Drift";
 
 
     public static Quality Level
@@ -45,7 +46,12 @@ public static class RunSettings
     // How many times quicker than real life the runner moves and the race clock runs. The race time shown is still
     // the real-life time. 2026-11-19, after the first test: 3 times was too slow; 3, 4 and 5 to choose from, with 4 to
     // start with. 2026-11-29, Anders: always 4 x, no choice any more (4 x was good).
-    public const float GameSpeed = 4f;
+    // 2026-12-31, Anders: a slower speed for beginners ("1 gånger eller 1,5"), chosen before the start: alone by oneself,
+    // online by the host for everybody (ExtraModes.Beginner, in the run modes' bits). "Where did you start?" and the
+    // contests always run at Normal. The race time shown is the same real-life time at both speeds: a beginner only
+    // gets more time to read the map and look round.
+    public const float NormalSpeed = 4f, BeginnerSpeed = 1.5f;
+    public static float GameSpeed => ExtraModes.Beginner(ExtraModes.Active) ? BeginnerSpeed : NormalSpeed;
 
     public static bool Woman
     {
@@ -58,6 +64,13 @@ public static class RunSettings
     {
         get => PlayerPrefs.GetInt(LocalPrefs.Key(HandKey), 0) == 1;
         set => PlayerPrefs.SetInt(LocalPrefs.Key(HandKey), value ? 1 : 0);
+    }
+
+    // The runner turns a little by itself off the paths (RunDrift). Only asked when one runs alone
+    public static bool Drift
+    {
+        get => PlayerPrefs.GetInt(LocalPrefs.Key(DriftKey), 1) != 0;
+        set => PlayerPrefs.SetInt(LocalPrefs.Key(DriftKey), value ? 1 : 0);
     }
 
     // Degrees the head turns per unit of mouse movement

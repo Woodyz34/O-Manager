@@ -28,11 +28,11 @@ public class RunPerf : IDisposable
 
     // Parts of the run-yourself session's own frame (RunSession), measured by hand
     static readonly string[] partNames = { "runner", "hand map", "online", "window search", "menu check", "punch", "world",
-                                           "2D runner", "2D collisions", "clock", "leaderboard", "player", "mistakes", "game mode" };
+                                           "2D runner", "clock", "leaderboard", "player", "game mode" };
     static readonly long[] partTicks = new long[partNames.Length];
     static readonly long[] lastPartTicks = new long[partNames.Length];
     public enum Part { Runner, HandMap, Online, WindowSearch, MenuCheck, Punch, World,
-                       Agent2D, Collision2D, Clock, Leaderboard, PlayerUpdate, Mistakes, GameMode }
+                       Agent2D, Clock, Leaderboard, PlayerUpdate, GameMode }
     // Each frame's parts are kept apart: the frame time Unity gives is the frame before's, so the parts shown with
     // it are that frame's too (2026-11-26: they were mixed with the current frame's)
     static int partFrame = -1;

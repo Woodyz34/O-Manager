@@ -34,15 +34,19 @@ public partial class TvWorldBuilder
     static readonly (Yard kind, int weight)[] RowYards = { (Yard.Open, 40), (Yard.LowHedge, 25), (Yard.Bed, 20), (Yard.Hedge, 10), (Yard.Plank, 5) };
     static readonly (Yard kind, int weight)[] OldYards = { (Yard.Stone, 40), (Yard.Open, 30), (Yard.Hedge, 15), (Yard.Bed, 15) };
 
+    // The same in a sprint town, where a garden always has something towards the street (2026-12-30, Anders)
+    static readonly (Yard kind, int weight)[] TownYardKinds =
+        { (Yard.Hedge, 26), (Yard.LowHedge, 12), (Yard.Picket, 12), (Yard.PicketColour, 6), (Yard.PicketBrick, 5), (Yard.Stone, 12), (Yard.BlocksBed, 9), (Yard.Slats, 8), (Yard.Iron, 6) };
+    static readonly (Yard kind, int weight)[] TownRowKinds = { (Yard.LowHedge, 38), (Yard.Hedge, 30), (Yard.Iron, 16), (Yard.Stone, 8), (Yard.Slats, 8) };
+    static readonly (Yard kind, int weight)[] TownOldKinds = { (Yard.Stone, 60), (Yard.Hedge, 24), (Yard.Iron, 16) };
+
     static readonly TvColor HedgeA = TvColor.Hex("#4a6636"), HedgeB = TvColor.Hex("#5c7540"), HedgeTop = TvColor.Hex("#6d8649"),
         PicketWhite = TvColor.Hex("#f1efe8"), BrickPost = TvColor.Hex("#a5583f"), PillarCap = TvColor.Hex("#a7a39a"), StoneA = TvColor.Hex("#9b958c"), StoneB = TvColor.Hex("#7e7a72"),
-        BlockA = TvColor.Hex("#a39a8c"), BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#4a382c"), YardGravel = TvColor.Hex("#8c8781"),
+        BlockB = TvColor.Hex("#8f877a"), Bark = TvColor.Hex("#4a382c"), YardGravel = TvColor.Hex("#857c6f"),
         PlankA = TvColor.Hex("#8a7a66"), PlankB = TvColor.Hex("#6e6152"), Edging = TvColor.Hex("#a8a59f");
     static readonly TvColor[] PicketColours = { TvColor.Hex("#7a352d"), TvColor.Hex("#3a4d42"), TvColor.Hex("#7d776c"), TvColor.Hex("#b5a47c") };
     static readonly TvColor[] HedgeGreens = { TvColor.Hex("#4a6636"), TvColor.Hex("#5c7540"), TvColor.Hex("#3f5b37"), TvColor.Hex("#6b7d3f"), TvColor.Hex("#556d4a"), TvColor.Hex("#6b4a3c") };
     static readonly TvColor[] SlatColours = { TvColor.Hex("#8b7658"), TvColor.Hex("#4a4b49"), TvColor.Hex("#a49a88"), TvColor.Hex("#6b5543") };
-    static readonly TvColor[] YardFlowers =
-        { TvColor.Hex("#a93040"), TvColor.Hex("#c8a63a"), TvColor.Hex("#dcd6d2"), TvColor.Hex("#7d4b8c"), TvColor.Hex("#c77a93"), TvColor.Hex("#c07a35") };
 
     const float YardUnit = 2f, YardLattice = 20f;
 
@@ -140,8 +144,10 @@ public partial class TvWorldBuilder
         }
         var context = new Dictionary<long, bool>();
         foreach (float[] line in lines) YardLine(line, gardens, context);
+        StreetSides(gardens, context);
         PlotBorders();
         PlotPaths();
+        Patios();
     }
 
     // Whose garden is whose (null: a forest map, or one without outlines)
@@ -172,48 +178,252 @@ public partial class TvWorldBuilder
                     if (ByWater(ax + ux * s0, az + uz * s0) || ByWater(ax + ux * s1, az + uz * s1) || OnPathLine(mx, mz, 0.6f) || NearWallLine(mx, mz, 0.8f)) continue;
                     if (InsideCanopy(mx, mz) || CanopyCell(mx, mz) || OnSunkWay(mx, mz, 0.6f) || TownLineDist(mx, mz, 1) < 2.5f || TownLineDist(mx, mz, 2) < 2.5f || StairDist(mx, mz) < 1f) continue;
                     YardStretch(border.style.kind, border.style.look, ax + ux * s0, az + uz * s0, ax + ux * s1, az + uz * s1, ux, uz, -uz, ux, step, true);
+                    foreach (float s in new[] { 1f, -1f })
+                    {
+                        TvPlots.Plot plot = plots.At(input.centerE + mx - uz * s * 1.2f, input.centerN + mz + ux * s * 1.2f);
+                        if (plot != null && plot.planting > 0 && plot.sideBeds)
+                            PlantBed(plot, ax + ux * s0, az + uz * s0, ax + ux * s1, az + uz * s1, ux, uz, -uz * s, ux * s, step, YardThick(border.style.kind, true));
+                    }
                 }
             }
         }
     }
 
     // Each garden's own path from the street to the house: gravel, slabs, bricks or paving stones, lying as the lawn lies
-    // (in winter under the snow)
+    // (in winter under the snow). A drive is as wide as a car: gravel, paving stones, or two tracks of slabs in the grass
     void PlotPaths()
     {
-        if (gardenPaths == null || input.snow) return;
+        if (gardenPaths == null) return;
         foreach (var (c, w, look) in gardenPaths)
         {
             float dx = c[2] - c[0], dz = c[3] - c[1], len = (float)Math.Sqrt(dx * dx + dz * dz);
             if (len < 0.5f) continue;
-            float ux = dx / len, uz = dz / len, nx = -uz * w / 2f, nz = ux * w / 2f;
-            int kind = Old ? 3 : look % 4;
-            // Stepping slabs lie one by one; the others are one band, a corner every half metre
-            float each = kind == 1 ? 0.62f : 0.5f, gap = kind == 1 ? 0.07f : 0f;
-            int n = Math.Max(1, (int)Math.Round(len / each));
-            each = len / n;
-            TvColor col = kind == 0 ? YardGravel : kind == 1 ? TvColor.Hex("#b9b5ac") : kind == 2 ? BrickPost.Shade(1.1f) : WallStone;
-            if (kind != 0) PaintOn(kind == 1 ? TvTownAtlas.Granite : kind == 2 ? TvTownAtlas.Brick : TvTownAtlas.Setts);
-            const float Up = 0.045f;
-            for (int i = 0; i < n; i++)
+            float ux = dx / len, uz = dz / len;
+            bool drive = w > 2.2f;
+            if (drive) DriveCar(c[2] - ux * 2.75f, c[3] - uz * 2.75f, ux, uz, look);
+            if (input.snow) continue;
+            int kind = Old ? 3 : drive ? (look % 5 < 2 ? 0 : look % 5 < 4 ? 3 : 1) : look % 4;
+            if (drive && kind == 1)
             {
-                float s0 = i * each + gap, s1 = (i + 1) * each, mx = c[0] + ux * (s0 + s1) / 2f, mz = c[1] + uz * (s0 + s1) / 2f;
-                if (!Inside(mx, mz, 0f)) continue;
-                float ax = c[0] + ux * s0, az = c[1] + uz * s0, bx = c[0] + ux * s1, bz = c[1] + uz * s1;
-                // (two faces across, as the lawn bends)
-                foreach (float s in new[] { 1f, -1f })
+                PathBand(c, ux, uz, len, 0.72f, 0.55f, kind, look);
+                PathBand(c, ux, uz, len, -0.72f, 0.55f, kind, look + 3);
+                continue;
+            }
+            PathBand(c, ux, uz, len, 0f, w, kind, look);
+            // Gravel lies between edging stones
+            if (kind != 0 && !(drive && kind == 3)) continue;
+            yardTo = yardNear;
+            for (float s = 0f; s < len - 0.3f; s += 1f)
+                foreach (float side in new[] { 1f, -1f })
                 {
-                    float e = s > 0f ? 1f : 0f, f = s > 0f ? 0f : -1f;
-                    Face(yardMesh, ax + nx * f, H(ax + nx * f, az + nz * f) + Up, az + nz * f, bx + nx * f, H(bx + nx * f, bz + nz * f) + Up, bz + nz * f,
-                         bx + nx * e, H(bx + nx * e, bz + nz * e) + Up, bz + nz * e, ax + nx * e, H(ax + nx * e, az + nz * e) + Up, az + nz * e, 0f, 1f, 0f,
-                         kind == 1 ? col.Shade(0.92f + 0.14f * TvRandom.Hash(look + i, i * 7)) : col);
+                    float e = Math.Min(len, s + 1f), off = side * (w / 2f + 0.03f), ax = c[0] + ux * s - uz * off, az = c[1] + uz * s + ux * off, bx = c[0] + ux * e - uz * off, bz = c[1] + uz * e + ux * off;
+                    if (Inside((ax + bx) / 2f, (az + bz) / 2f, 0f)) YardBox(ax, az, bx, bz, 0.08f, -0.1f, 0.17f, Edging, Edging.Shade(1.06f));
+                }
+            yardTo = yardMesh;
+        }
+    }
+
+    // One band of a path, off metres to the left of its middle
+    void PathBand(float[] c, float ux, float uz, float len, float off, float w, int kind, int look)
+    {
+        // Stepping slabs lie one by one; the others are one band, a corner every half metre
+        float each = kind == 1 ? 0.62f : 0.5f, gap = kind == 1 ? 0.07f : 0f;
+        int n = Math.Max(1, (int)Math.Round(len / each)), across = Math.Max(2, (int)Math.Ceiling(w / 0.7f));
+        each = len / n;
+        TvColor col = kind == 0 ? YardGravel : kind == 1 ? TvColor.Hex("#b9b5ac") : kind == 2 ? BrickPost.Shade(1.1f) : WallStone;
+        if (kind != 0) PaintOn(kind == 1 ? TvTownAtlas.Granite : kind == 2 ? TvTownAtlas.Brick : TvTownAtlas.Setts);
+        const float Up = 0.045f;
+        for (int i = 0; i < n; i++)
+        {
+            float s0 = i * each + gap, s1 = (i + 1) * each, m = (s0 + s1) / 2f;
+            if (!Inside(c[0] + ux * m - uz * off, c[1] + uz * m + ux * off, 0f)) continue;
+            TvColor shade = kind == 1 ? col.Shade(0.92f + 0.14f * TvRandom.Hash(look + i, i * 7)) : col;
+            // (several faces across, as the lawn bends)
+            for (int q = 0; q < across; q++)
+            {
+                float f = off + w * ((float)q / across - 0.5f), e = off + w * ((q + 1f) / across - 0.5f);
+                float ax = c[0] + ux * s0, az = c[1] + uz * s0, bx = c[0] + ux * s1, bz = c[1] + uz * s1;
+                float x0 = ax - uz * f, z0 = az + ux * f, x1 = bx - uz * f, z1 = bz + ux * f, x2 = bx - uz * e, z2 = bz + ux * e, x3 = ax - uz * e, z3 = az + ux * e;
+                Face(yardMesh, x0, H(x0, z0) + Up, z0, x1, H(x1, z1) + Up, z1, x2, H(x2, z2) + Up, z2, x3, H(x3, z3) + Up, z3, 0f, 1f, 0f, shade);
+            }
+        }
+        PaintOff();
+    }
+
+    // The family's car at the inner end of the drive, when it is at home and the drive is level enough
+    void DriveCar(float x, float z, float ux, float uz, int look)
+    {
+        if (look % 10 >= 6 || !Inside(x, z, 0f)) return;
+        float low = float.MaxValue, high = float.MinValue;
+        for (int k = 0; k < 4; k++)
+        {
+            float a = k < 2 ? 1.5f : -1.5f, b = k % 2 == 0 ? 0.75f : -0.75f, y = H(x + ux * a - uz * b, z + uz * a + ux * b);
+            low = Math.Min(low, y); high = Math.Max(high, y);
+        }
+        if (high - low > 0.2f) return;
+        // (driven in, or backed in)
+        float way = look % 3 == 0 ? -1f : 1f;
+        TownThing(Shape(Thing.Car, look / 7 % 24, input.town.style), x, (low + high) / 2f + 0.045f, z, 1f, 1f, 1f, (float)Math.Atan2(-uz * way, ux * way));
+        Mark(x, z, 2.4f, 9);
+    }
+
+    // On a garden's terrace, or within gap of it
+    bool OnPatio(float x, float z, float gap)
+    {
+        TownLines();
+        if (gardenPatios == null) return false;
+        foreach (TvPlots.Patio t in gardenPatios)
+            if (TvPlots.OnPatio(t, input.centerE + x, input.centerN + z, gap)) return true;
+        return false;
+    }
+
+    // The terraces: a deck of boards, level, with a skirt down to the lawn, or slabs lying as the lawn lies; on it a table or
+    // sun beds, a grill and pots of flowers
+    void Patios()
+    {
+        if (gardenPatios == null) return;
+        foreach (TvPlots.Patio t in gardenPatios)
+        {
+            float x = (float)(t.e - input.centerE), z = (float)(t.n - input.centerN), ux = t.ue, uz = t.un, ax = -uz, az = ux;    // out from the wall; along it
+            float half = t.wide / 2f, mx = x + ux * t.deep / 2f, mz = z + uz * t.deep / 2f;
+            if (!Inside(mx, mz, 0f)) continue;
+            (float x, float z) At(float s, float o) => (x + ax * s + ux * o, z + az * s + uz * o);
+            float low = float.MaxValue, high = float.MinValue;
+            for (int i = 0; i <= 4; i++)
+                for (int j = 0; j <= 4; j++)
+                {
+                    var (px, pz) = At(-half + t.wide * i / 4f, 0.05f + (t.deep - 0.05f) * j / 4f);
+                    float y = H(px, pz);
+                    low = Math.Min(low, y); high = Math.Max(high, y);
+                }
+            if (high - low > 1.1f || BuiltKeepOut(mx, mz, half) || NearWallLine(mx, mz, 1f) || OnStreetLine(mx, mz, half)) continue;
+            // (boards where the ground falls away: slabs would lean)
+            bool deck = !Old && (t.look % 2 == 0 || high - low > 0.3f);
+            float floor = high + 0.12f;
+            float Ground(float s, float o) { var (px, pz) = At(s, o); return deck ? floor : H(px, pz) + 0.05f; }
+            if (deck)
+            {
+                TvColor wood = t.look % 3 == 0 ? TvColor.Hex("#a08a6c") : t.look % 3 == 1 ? TvColor.Hex("#8f8b82") : TvColor.Hex("#7a6350");
+                var (c0x, c0z) = At(-half, 0.02f); var (c1x, c1z) = At(half, 0.02f); var (c2x, c2z) = At(half, t.deep); var (c3x, c3z) = At(-half, t.deep);
+                float foot = low - 0.15f;
+                PaintOn(TvTownAtlas.Planks);
+                Face(yardMesh, c0x, floor, c0z, c1x, floor, c1z, c2x, floor, c2z, c3x, floor, c3z, 0f, 1f, 0f, wood);
+                Face(yardMesh, c3x, foot, c3z, c2x, foot, c2z, c2x, floor, c2z, c3x, floor, c3z, ux, 0f, uz, wood.Shade(0.82f));
+                Face(yardMesh, c1x, foot, c1z, c2x, foot, c2z, c2x, floor, c2z, c1x, floor, c1z, ax, 0f, az, wood.Shade(0.82f));
+                Face(yardMesh, c0x, foot, c0z, c3x, foot, c3z, c3x, floor, c3z, c0x, floor, c0z, -ax, 0f, -az, wood.Shade(0.82f));
+                PaintOff();
+                // A step down where the lawn lies lower, a railing where it lies much lower
+                var (sx, sz) = At(0f, t.deep + 0.18f);
+                float down = floor - H(sx, sz);
+                if (down > 0.28f)
+                    YardBoxLevel(sx - ax * 0.6f, sz - az * 0.6f, sx + ax * 0.6f, sz + az * 0.6f, 0.34f, H(sx, sz) - 0.2f, floor - down * 0.5f, wood.Shade(0.8f), wood);
+                if (high - low > 0.55f)
+                {
+                    yardTo = yardNear;
+                    foreach (float s in new[] { -half + 0.05f, half - 0.05f })
+                    {
+                        var (p0x, p0z) = At(s, 0.1f); var (p1x, p1z) = At(s, t.deep - 0.05f);
+                        foreach (float y in new[] { 0.45f, 0.85f }) YardBoxLevel(p0x, p0z, p1x, p1z, 0.05f, floor + y, floor + y + 0.07f, PicketWhite, PicketWhite);
+                        for (int q = 0; q <= 3; q++) { var (qx, qz) = At(s, 0.1f + (t.deep - 0.15f) * q / 3f); YardBoxLevel(qx - ux * 0.035f, qz - uz * 0.035f, qx + ux * 0.035f, qz + uz * 0.035f, 0.07f, floor, floor + 0.95f, PicketWhite, PicketWhite); }
+                    }
+                    yardTo = yardMesh;
                 }
             }
-            PaintOff();
-            // The mailbox beside the gate
-            float gx = c[0] + ux * 0.35f + nx * 1.5f + (nx > 0f ? 0.2f : -0.2f) * Math.Abs(uz), gz = c[1] + uz * 0.35f + nz * 1.5f + (nz > 0f ? 0.2f : -0.2f) * Math.Abs(ux);
-            if (!Old && look % 5 < 3 && Inside(gx, gz, 0f)) yardMesh.Add(YardShape(4, look), gx, H(gx, gz), gz, 1f, 1f, 1f, (float)Math.Atan2(-ux, -uz));
+            else if (!input.snow)
+            {
+                int tile = Old ? TvTownAtlas.Setts : t.look % 3 == 0 ? TvTownAtlas.Brick : t.look % 3 == 1 ? TvTownAtlas.Slabs : TvTownAtlas.Granite;
+                TvColor col = tile == TvTownAtlas.Brick ? BrickPost.Shade(1.1f) : WallStone;
+                int ni = Math.Max(2, (int)Math.Ceiling(t.wide / 0.8f)), nj = Math.Max(2, (int)Math.Ceiling(t.deep / 0.8f));
+                PaintOn(tile);
+                for (int i = 0; i < ni; i++)
+                    for (int j = 0; j < nj; j++)
+                    {
+                        float s0 = -half + t.wide * i / ni, s1 = -half + t.wide * (i + 1) / ni, o0 = 0.02f + (t.deep - 0.02f) * j / nj, o1 = 0.02f + (t.deep - 0.02f) * (j + 1) / nj;
+                        var (p0x, p0z) = At(s0, o0); var (p1x, p1z) = At(s1, o0); var (p2x, p2z) = At(s1, o1); var (p3x, p3z) = At(s0, o1);
+                        Face(yardMesh, p0x, Ground(s0, o0), p0z, p1x, Ground(s1, o0), p1z, p2x, Ground(s1, o1), p2z, p3x, Ground(s0, o1), p3z, 0f, 1f, 0f, col);
+                    }
+                PaintOff();
+            }
+            Mark(mx, mz, Math.Max(half, t.deep / 2f), 9);
+
+            // What stands on it. (turned: a shape's own z away from the wall)
+            float yaw = (float)Math.Atan2(ux, uz);
+            void Put(TvShape shape, float s, float o, float turn) { var (px, pz) = At(s, o); TownThing(shape, px, Ground(s, o), pz, 1f, 1f, 1f, yaw + turn); }
+            var style = input.town.style;
+            bool beds = !Old && !input.snow && t.look % 5 == 0 && t.wide > 3.7f;
+            float side = t.look % 4 < 2 ? 1f : -1f;
+            if (high - low < 0.35f || deck)
+            {
+                if (beds) Put(GardenShape(TvCityShapes.Garden.Loungers, t.look % 8), 0f, t.deep * 0.5f, 0f);
+                else Put(GardenShape(TvCityShapes.Garden.Table, t.look / 3 % 8), t.wide > 4f ? -side * 0.35f : 0f, t.deep * 0.5f, 0f);
+                if (!Old && t.wide > 4f) Put(GardenShape(TvCityShapes.Garden.Grill, t.look / 5 % 8), side * (half - 0.45f), t.deep - 0.5f, side > 0f ? (float)Math.PI : 0f);
+            }
+            if (!input.snow)
+            {
+                Put(Shape(Thing.Pots, t.look % 6, style), -side * (half - 0.35f), 0.4f, 0.4f);
+                if (t.look % 3 != 1) Put(Shape(Thing.Pots, (t.look + 3) % 6, style), side * (half - 0.4f), 0.4f, 2.6f);
+                if (t.look % 4 == 1) Put(Shape(Thing.Pots, (t.look + 1) % 6, style), -side * (half - 0.35f), t.deep - 0.4f, 1.4f);
+            }
         }
+    }
+
+    // As YardBox, but level, from y0 to y1
+    void YardBoxLevel(float ax, float az, float bx, float bz, float w, float y0, float y1, TvColor col, TvColor top)
+    {
+        float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
+        if (len < 1e-3f) return;
+        float ux = dx / len, uz = dz / len, nx = -uz * w / 2f, nz = ux * w / 2f;
+        Face(yardTo, ax + nx, y0, az + nz, bx + nx, y0, bz + nz, bx + nx, y1, bz + nz, ax + nx, y1, az + nz, -uz, 0f, ux, col);
+        Face(yardTo, ax - nx, y0, az - nz, bx - nx, y0, bz - nz, bx - nx, y1, bz - nz, ax - nx, y1, az - nz, uz, 0f, -ux, col.Shade(0.9f));
+        Face(yardTo, ax + nx, y1, az + nz, bx + nx, y1, bz + nz, bx - nx, y1, bz - nz, ax - nx, y1, az - nz, 0f, 1f, 0f, top);
+        Face(yardTo, ax + nx, y0, az + nz, ax - nx, y0, az - nz, ax - nx, y1, az - nz, ax + nx, y1, az + nz, -ux, 0f, -uz, col);
+        Face(yardTo, bx + nx, y0, bz + nz, bx - nx, y0, bz - nz, bx - nx, y1, bz - nz, bx + nx, y1, bz + nz, ux, 0f, uz, col);
+    }
+
+    // A stretch of flower bed inside a hedge, fence or wall whose line runs from a to b, the garden towards (lx, lz): earth,
+    // and the garden's own sort of plants. thick: how far in the hedge or fence reaches
+    void PlantBed(TvPlots.Plot plot, float ax, float az, float bx, float bz, float ux, float uz, float lx, float lz, float len, float thick)
+    {
+        if (len < 0.9f) return;
+        float mx = (ax + bx) / 2f, mz = (az + bz) / 2f;
+        // (some metres of bed, then some of lawn)
+        if (TvRandom.Noise((mx + ox) * 0.11f + plot.front.look, (mz + oz) * 0.11f) < 0.42f) return;
+        const float Wide = 0.95f;
+        float off = thick + Wide / 2f, cx = mx + lx * off, cz = mz + lz * off;
+        TvGardens gardens = input.town.gardens;
+        for (int k = -1; k <= 1; k++)
+        {
+            float px = cx + ux * len * 0.5f * k, pz = cz + uz * len * 0.5f * k, qx = px + lx * 0.7f, qz = pz + lz * 0.7f;
+            if (!gardens.Inside(input.centerE + qx, input.centerN + qz, WorldAreaKind.Garden) || YardHouse(qx, qz, 0.4f) || OnPathLine(px, pz, 0.6f) || OnPatio(px, pz, 0.6f) || ByWater(qx, qz)) return;
+        }
+        if (NearWallLine(cx, cz, 0.6f) || BuiltKeepOut(cx, cz, 0.8f)) return;
+        float ex = ux * len / 2f, ez = uz * len / 2f, ya = H(cx - ex, cz - ez), yb = H(cx + ex, cz + ez), slope = Math.Abs(yb - ya) / len;
+        if (slope > 0.3f || Math.Abs(H(cx + lx * 0.5f, cz + lz * 0.5f) - H(cx - lx * 0.5f, cz - lz * 0.5f)) > 0.35f) return;
+        BedPatch(cx - ex, cz - ez, cx + ex, cz + ez, Wide, 0.03f, Bark);
+        ForNear(cx - ex, cz - ez, cx + ex, cz + ez, 1.5f, (k, d, qx, qz) => { clear[k] = Math.Min(clear[k], d - 0.5f); trod[k] = Math.Min(trod[k], d - 0.5f); });
+        if (input.snow)
+        {
+            // Shrubs and roses stand bare, the perennials are under the snow
+            if (plot.planting > 1) YardThing(1, plot.front.look + (int)Math.Floor(mx + ox), cx, H(cx, cz), cz, 0.95f, mx);
+            return;
+        }
+        // (on a slope two short ones, each on its own ground)
+        int parts = slope * len > 0.14f ? 2 : 1, look = plot.front.look % 6 * 3 + (int)(TvRandom.Hash((int)Math.Floor((mx + ox) * 2f), (int)Math.Floor((mz + oz) * 2f)) * 2.99f);
+        TvShape shape = gardenShapes.GetOrAdd(12288 + plot.planting * 32 + look, k => TvCityShapes.BorderPlants(k * 17 + 3, (k - 12288) / 32, k % 32 / 3));
+        // On Low the plainer plants everywhere
+        if (input.quality < 1 && shape.far != null) shape = shape.far;
+        for (int k = 0; k < parts; k++)
+        {
+            float t = (k + 0.5f) / parts - 0.5f, px = cx + ux * len * t, pz = cz + uz * len * t;
+            TownThing(shape, px, H(px, pz) + 0.05f, pz, len / 2f / parts, 1f, 1f, (float)Math.Atan2(lx, lz));
+        }
+    }
+
+    // How far into the garden an edge of this kind reaches, from the outline
+    static float YardThick(Yard kind, bool between)
+    {
+        float w = kind == Yard.Hedge ? 0.95f : kind == Yard.LowHedge ? 0.65f : kind == Yard.Stone ? 0.58f : 0.26f;
+        return between ? w / 2f + 0.03f : w;
     }
 
     // Ground a runner may be on (a street, a path, a lawn of a park), not a garden, a house or water
@@ -237,18 +447,8 @@ public partial class TvWorldBuilder
         return wLvl[j * N + i] > -0.8f;
     }
 
-    // On a street or path drawn as a line, or within gap of it
-    bool OnPathLine(float x, float z, float gap)
-    {
-        TownLines();
-        foreach (var (c, w, _) in townPaths)
-        {
-            float reach = w / 2f + gap;
-            for (int q = 0; q + 3 < c.Length; q += 2)
-                if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < reach) return true;
-        }
-        return OnGardenPath(x, z, gap);
-    }
+    // On a street or path drawn as a line, or on a garden's own, or within gap of it
+    bool OnPathLine(float x, float z, float gap) => OnStreetLine(x, z, gap) || OnGardenPath(x, z, gap);
 
     // On a garden's own path, or within gap of it
     bool OnGardenPath(float x, float z, float gap)
@@ -259,41 +459,173 @@ public partial class TvWorldBuilder
         return false;
     }
 
-    // One outline: 2 m at a time from its start, each stretch built by the piece its middle is in
+    // Inside a house, or within gap of its wall: by the map's own outlines, else by the 2 m cells (those of a house reach over
+    // the lawn beside it, and a fence stopped a metre or two short of it)
+    TvMapHouses yardHouses;
+    bool YardHouse(float x, float z, float gap)
+    {
+        if (suburbPass || input.town == null) return Base(CellAt(x, z)) == WorldCell.Building;
+        if (yardHouses == null && (yardHouses = TvMapHouses.For(layer)) == null) return Base(CellAt(x, z)) == WorldCell.Building;
+        double e = input.centerE + x, n = input.centerN + z;
+        if (yardHouses.At(e, n) >= 0) return true;
+        if (gap <= 0f || Base(CellAt(x, z)) != WorldCell.Building && Base(CellAt(x + 1f, z)) != WorldCell.Building && Base(CellAt(x - 1f, z)) != WorldCell.Building
+            && Base(CellAt(x, z + 1f)) != WorldCell.Building && Base(CellAt(x, z - 1f)) != WorldCell.Building) return false;
+        int near = yardHouses.Label(e, n, 2.5f);
+        return near >= 0 && yardHouses.EdgeDist(near, e, n, gap) < gap;
+    }
+
+    // On a street or path drawn as a line (not a garden's own path)
+    bool OnStreetLine(float x, float z, float gap)
+    {
+        TownLines();
+        foreach (var (c, w, _) in townPaths)
+        {
+            float reach = w / 2f + gap;
+            for (int q = 0; q + 3 < c.Length; q += 2)
+                if (DistSeg(x, z, c[q], c[q + 1], c[q + 2], c[q + 3], out _, out _) < reach) return true;
+        }
+        return false;
+    }
+
+    // One outline, straight by straight
     void YardLine(float[] p, TvGardens gardens, Dictionary<long, bool> context)
     {
-        TvPlots plots = Plots;
         int n = p.Length / 2;
-        for (int k = 0; k + 1 < n; k++)
+        // (a curve drawn with a point every hand's breadth had no fence at all: its straights are at least half a metre)
+        float ax = p[0], az = p[1];
+        for (int k = 1; k < n; k++)
         {
-            float ax = p[2 * k], az = p[2 * k + 1], bx = p[2 * k + 2], bz = p[2 * k + 3];
-            float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
-            if (len < 0.3f) continue;
-            float ux = dx / len, uz = dz / len, lx = -uz, lz = ux;   // along; to the left (into the garden)
-            int units = Math.Max(1, (int)Math.Round(len / YardUnit));
-            float step = len / units;
-            for (int u = 0; u < units; u++)
+            float bx = p[2 * k], bz = p[2 * k + 1], dx = bx - ax, dz = bz - az;
+            if (dx * dx + dz * dz < 0.36f && k < n - 1) continue;
+            YardRun(ax, az, bx, bz, gardens, context, false);
+            ax = bx; az = bz;
+        }
+    }
+
+    // Where the map has a street or a yard drawn on top of the olive green, the garden's own outline lies hidden under it:
+    // the edge of the paving is the garden's edge there (2026-12-30: a street through gardens had no fence at all)
+    void StreetSides(TvGardens gardens, Dictionary<long, bool> context)
+    {
+        if (gardens == null || suburbPass || Plots == null) return;
+        TownLines();
+        void Both(float ax, float az, float bx, float bz)
+        {
+            YardRun(ax, az, bx, bz, gardens, context, true);
+            YardRun(bx, bz, ax, az, gardens, context, true);
+        }
+        foreach (float[] c in townEdges)
+        {
+            float ax = c[0], az = c[1];
+            for (int q = 2; q + 1 < c.Length; q += 2)
             {
-                float s0 = u * step, s1 = s0 + step;
-                float mx = ax + ux * (s0 + s1) / 2f, mz = az + uz * (s0 + s1) / 2f;
-                if (!Inside(mx, mz, 0f)) continue;
-                // Only where the garden meets open ground, and not along a house's wall
-                if (!YardFacing(mx - lx * 1.2f, mz - lz * 1.2f, gardens)) continue;
-                // (nor where the garden is hidden under a street or a yard: its outline there is no edge)
-                if (gardens != null && !gardens.Inside(input.centerE + mx + lx * 0.6f, input.centerN + mz + lz * 0.6f, WorldAreaKind.Garden)) continue;
-                if (Base(CellAt(mx + lx * 0.8f, mz + lz * 0.8f)) == WorldCell.Building) continue;
-                if (TownKeepOut(mx, mz, 0.6f)) continue;
-                // Nor out in the water, where a lake lies over the garden's corner (2026-12-24, Tranås 1654,2624: two metres of
-                // white fence alone in the pond)
-                if (ByWater(ax + ux * s0, az + uz * s0) || ByWater(ax + ux * s1, az + uz * s1) || ByWater(mx + lx * 0.5f, mz + lz * 0.5f)) continue;
-                // Nor across a street or path that goes on over the garden (2026-12-23, Ängaryd: a flower bed across one)
-                if (OnPathLine(mx, mz, 0.3f)) continue;
-                // Where the map has a wall, a fence or a hedge of its own along the garden, that is its edge
-                if (plots != null && NearWallLine(mx, mz, 0.5f)) continue;
-                if (suburbPass && (ClearAt(mx, mz) < 0.4f || !input.suburbs.Has(input.centerE + mx, input.centerN + mz))) continue;
-                YardUnitAt(ax + ux * s0, az + uz * s0, ax + ux * s1, az + uz * s1, ux, uz, lx, lz, step, context);
+                float dx = c[q] - ax, dz = c[q + 1] - az;
+                if (dx * dx + dz * dz < 0.36f && q + 3 < c.Length) continue;
+                Both(ax, az, c[q], c[q + 1]);
+                ax = c[q]; az = c[q + 1];
             }
         }
+        foreach (var (c, w, paved) in townPaths)
+        {
+            float half = Math.Max(0.6f, w / 2f) + 0.06f;
+            for (int q = 0; q + 3 < c.Length; q += 2)
+            {
+                float dx = c[q + 2] - c[q], dz = c[q + 3] - c[q + 1], len = (float)Math.Sqrt(dx * dx + dz * dz);
+                if (len < 0.3f) continue;
+                float nx = -dz / len * half, nz = dx / len * half;
+                YardRun(c[q] + nx, c[q + 1] + nz, c[q + 2] + nx, c[q + 3] + nz, gardens, context, true);
+                YardRun(c[q + 2] - nx, c[q + 3] - nz, c[q] - nx, c[q + 1] - nz, gardens, context, true);
+            }
+        }
+    }
+
+    // One straight of a garden's edge, the garden on its left: 2 m at a time from its start, each stretch built by the piece
+    // its middle is in, with a gate where a garden's own path or drive comes out.
+    // side: not the outline itself but the side of a street that lies over the garden
+    void YardRun(float ax, float az, float bx, float bz, TvGardens gardens, Dictionary<long, bool> context, bool side)
+    {
+        float dx = bx - ax, dz = bz - az, len = (float)Math.Sqrt(dx * dx + dz * dz);
+        if (len < 0.15f || Math.Max(ax, bx) < -R - 3f || Math.Min(ax, bx) > R + 3f || Math.Max(az, bz) < -R - 3f || Math.Min(az, bz) > R + 3f) return;
+        TvPlots plots = Plots;
+        float ux = dx / len, uz = dz / len, lx = -uz, lz = ux;   // along; to the left (into the garden)
+
+        // Whether the edge is one here: open ground on its right, the garden on its left, nothing in the way
+        bool Edge(float s)
+        {
+            float x = ax + ux * s, z = az + uz * s;
+            // Only where the garden meets open ground, and not along a house's wall
+            if (YardHouse(x - lx * 0.7f, z - lz * 0.7f, 0f) || !side && !YardFacing(x - lx * 1.2f, z - lz * 1.2f, gardens)) return false;
+            if (side)
+            {
+                double oe = input.centerE + x - lx * 0.6f, on = input.centerN + z - lz * 0.6f;
+                if (!gardens.Drawn(oe, on) || gardens.Inside(oe, on) && !OnStreetLine(x - lx * 0.6f, z - lz * 0.6f, 0f)) return false;
+            }
+            // (nor where the garden is hidden under a street or a yard: its outline there is no edge)
+            if (gardens != null && !gardens.Inside(input.centerE + x + lx * 0.6f, input.centerN + z + lz * 0.6f, WorldAreaKind.Garden)) return false;
+            if (YardHouse(x + lx * 0.3f, z + lz * 0.3f, 0.3f)) return false;
+            if (suburbPass ? TownKeepOut(x, z, 0.6f) : BuiltKeepOut(x, z, 0.4f)) return false;
+            // Nor out in the water, where a lake lies over the garden's corner (2026-12-24, Tranås 1654,2624: two metres of
+            // white fence alone in the pond)
+            if (ByWater(x, z) || ByWater(x + lx * 0.5f, z + lz * 0.5f)) return false;
+            // Nor across a street or path that goes on over the garden (2026-12-23, Ängaryd: a flower bed across one)
+            if (OnStreetLine(x, z, side ? -0.05f : 0.05f)) return false;
+            // Where the map has a wall, a fence or a hedge of its own along the garden, that is its edge
+            if (plots != null && NearWallLine(x, z, 0.5f)) return false;
+            return !suburbPass || ClearAt(x, z) >= 0.4f && input.suburbs.Has(input.centerE + x, input.centerN + z);
+        }
+
+        // A stretch, or as much of it as there is room for
+        void Lay(float s0, float s1)
+        {
+            float l = s1 - s0, m = (s0 + s1) / 2f, end = Math.Min(0.2f, l * 0.25f);
+            bool a = Edge(s0 + end), b = Edge(m), c = Edge(s1 - end);
+            if (a && b && c)
+            {
+                YardUnitAt(ax + ux * s0, az + uz * s0, ax + ux * s1, az + uz * s1, ux, uz, lx, lz, l, context);
+                return;
+            }
+            if (!a && !b && !c || l < 0.7f) return;
+            Lay(s0, m);
+            Lay(m, s1);
+        }
+
+        void Part(float s0, float s1)
+        {
+            if (s1 - s0 < 0.12f) return;
+            int units = Math.Max(1, (int)Math.Round((s1 - s0) / YardUnit));
+            float step = (s1 - s0) / units;
+            for (int u = 0; u < units; u++)
+            {
+                float m = s0 + (u + 0.5f) * step;
+                if (Inside(ax + ux * m, az + uz * m, 0f)) Lay(s0 + u * step, s0 + (u + 1) * step);
+            }
+        }
+
+        // The openings for the gardens' paths and drives, each with its gate
+        List<(float s0, float s1)> cuts = null;
+        if (gardenPaths != null)
+            foreach (var (c, w, look) in gardenPaths)
+            {
+                float ex = c[2] - c[0], ez = c[3] - c[1], el = (float)Math.Sqrt(ex * ex + ez * ez);
+                ex /= el; ez /= el;
+                float cross = ux * ez - uz * ex;                // how squarely the path comes out (1: straight across)
+                if (cross < 0.35f) continue;
+                float ox2 = c[0] - ax, oz2 = c[1] - az, s = (ox2 * ez - oz2 * ex) / cross, t = (ox2 * uz - oz2 * ux) / cross;
+                if (t < -1.6f || t > 1.6f) continue;
+                float half = (w / 2f + 0.1f) / cross;
+                if (s + half < 0f || s - half > len) continue;
+                (cuts ?? (cuts = new List<(float, float)>())).Add((s - half, s + half));
+                float gx = ax + ux * s, gz = az + uz * s;
+                if (s >= 0f && s <= len && Inside(gx, gz, 0f) && Edge(s)) GardenGate(gx, gz, ux, uz, lx, lz, 2f * half, look);
+            }
+        if (cuts == null) { Part(0f, len); return; }
+        cuts.Sort((x, y) => x.s0.CompareTo(y.s0));
+        float from = 0f;
+        foreach (var (s0, s1) in cuts)
+        {
+            Part(from, Math.Min(len, s0));
+            from = Math.Max(from, s1);
+        }
+        Part(from, len);
     }
 
     // The kind of edge of the garden round a place: from the 20 m lattice square it is in
@@ -305,14 +637,14 @@ public partial class TvWorldBuilder
         // A drive into the garden: near the lattice line, now and then, where a street is in front
         float fx = (x + ox) / YardLattice - gi, fz = (z + oz) / YardLattice - gj;
         bool nearLine = Math.Min(Math.Min(fx, 1f - fx), Math.Min(fz, 1f - fz)) * YardLattice < 1.6f;
-        gapHere = nearLine && h2 < 0.45f;
+        gapHere = suburbPass && nearLine && h2 < 0.45f;
         (Yard kind, int weight)[] table;
-        if (Old) table = OldYards;
+        if (Old) table = suburbPass ? OldYards : TownOldKinds;
         else
         {
             long key = ((long)gi << 32) ^ (uint)gj;
             if (!context.TryGetValue(key, out bool rows)) context[key] = rows = BigHouseInGarden(x, z, lx, lz);
-            table = rows ? RowYards : VillaYards;
+            table = suburbPass ? (rows ? RowYards : VillaYards) : rows ? TownRowKinds : TownYardKinds;
         }
         int total = 0;
         foreach (var t in table) total += t.weight;
@@ -354,6 +686,8 @@ public partial class TvWorldBuilder
         if (plot != null)
         {
             YardStretch(plot.front.kind, plot.front.look, ax, az, bx, bz, ux, uz, lx, lz, len, false);
+            if (plot.planting > 0 && plot.frontBeds && plot.front.kind != Yard.BlocksBed && plot.front.kind != Yard.BlocksGravel)
+                PlantBed(plot, ax, az, bx, bz, ux, uz, lx, lz, len, YardThick(plot.front.kind, false));
             return;
         }
         Yard kind = YardKindAt(mx, mz, lx, lz, context, out int look, out bool gap);
@@ -574,6 +908,92 @@ public partial class TvWorldBuilder
             }
         }
     }
+
+    // The gate where a garden's path or drive meets the street: of the same sort as the garden's edge, shut, between two
+    // posts; a wide one has two leaves (2026-12-30, Anders: always something towards the street, so the paths no longer
+    // leave a hole)
+    void GardenGate(float x, float z, float ux, float uz, float lx, float lz, float wide, int look)
+    {
+        TvPlots.Plot plot = Plots?.At(input.centerE + x + lx * 0.7f, input.centerN + z + lz * 0.7f);
+        Yard kind = plot != null ? plot.front.kind : Yard.Hedge;
+        int style = plot != null ? plot.front.look : look;
+        bool wall = kind == Yard.Stone || kind == Yard.BlocksBed || kind == Yard.BlocksGravel, hedge = kind == Yard.Hedge || kind == Yard.LowHedge;
+        const float In = 0.12f;
+        x += lx * In; z += lz * In;
+        float half = wide / 2f, high = kind == Yard.Plank ? 1.5f : kind == Yard.Slats ? 1.05f + 0.15f * (style % 3) : 1.0f;
+        bool iron = kind == Yard.Iron || (wall || hedge) && look % 3 == 0 || Old;
+        TvColor col = iron ? (style % 3 == 0 ? TvColor.Hex("#2f3d34") : TvColor.Hex("#25282a")) : kind == Yard.PicketColour ? PicketColours[style % PicketColours.Length]
+            : kind == Yard.Plank ? (style % 2 == 0 ? PlankA : PlankB) : kind == Yard.Slats ? SlatColours[style % SlatColours.Length] : hedge && look % 3 == 1 ? PicketColours[1] : PicketWhite;
+
+        // The posts
+        foreach (float s in new[] { -1f, 1f })
+        {
+            float px = x + ux * half * s, pz = z + uz * half * s;
+            if (wall || kind == Yard.PicketBrick || Old)
+            {
+                float h = Math.Max(high, 0.9f) + 0.22f;
+                PaintOn(kind == Yard.PicketBrick ? TvTownAtlas.Brick : TvTownAtlas.Granite);
+                YardBox(px - ux * 0.19f, pz - uz * 0.19f, px + ux * 0.19f, pz + uz * 0.19f, 0.38f, -0.2f, h + 0.2f, kind == Yard.PicketBrick ? BrickPost : WallStone, WallStone);
+                PaintOff();
+                YardBox(px - ux * 0.23f, pz - uz * 0.23f, px + ux * 0.23f, pz + uz * 0.23f, 0.46f, h, 0.07f, PillarCap, PillarCap);
+            }
+            else
+            {
+                YardBox(px - ux * 0.055f, pz - uz * 0.055f, px + ux * 0.055f, pz + uz * 0.055f, 0.11f, -0.2f, high + 0.38f, iron ? col : col.Shade(0.95f), col);
+                if (!iron && look % 2 == 0) YardBox(px - ux * 0.08f, pz - uz * 0.08f, px + ux * 0.08f, pz + uz * 0.08f, 0.16f, high + 0.18f, 0.05f, col, col.Shade(1.05f));
+            }
+        }
+
+        // One leaf for a path, two for a drive
+        int leaves = wide > 2.2f ? 2 : 1;
+        float inner = half - (wall || kind == Yard.PicketBrick || Old ? 0.21f : 0.08f);
+        for (int q = 0; q < leaves; q++)
+        {
+            float s0 = leaves == 1 ? -inner : q == 0 ? -inner : 0.02f, s1 = leaves == 1 ? inner : q == 0 ? -0.02f : inner;
+            float x0 = x + ux * s0, z0 = z + uz * s0, x1 = x + ux * s1, z1 = z + uz * s1, l = s1 - s0;
+            const float Foot = 0.09f;
+            if (chunk)
+            {
+                yardTo = yardFar;
+                YardBox(x0, z0, x1, z1, 0.03f, Foot, high - Foot, kind == Yard.Plank ? col : col.Lerp(input.snow ? PicketWhite : HedgeB, iron ? 0.6f : 0.34f), col, true);
+            }
+            yardTo = yardNear;
+            // the frame
+            foreach (float ry in iron ? new[] { Foot, high - 0.05f } : new[] { 0.24f * high, 0.76f * high })
+                YardBox(x0, z0, x1, z1, 0.035f, ry, iron ? 0.035f : 0.085f, col.Shade(0.92f), col, true);
+            foreach (float s in new[] { s0, s1 - 0.05f })
+                YardBox(x + ux * s, z + uz * s, x + ux * (s + 0.05f), z + uz * (s + 0.05f), 0.045f, Foot, high - Foot + (iron ? 0.04f : 0f), col.Shade(0.94f), col);
+            if (kind == Yard.Plank)
+            {
+                PaintOn(TvTownAtlas.Planks);
+                YardBox(x0, z0, x1, z1, 0.05f, Foot, high - Foot, col.Shade(1.08f), col.Shade(1.05f), true);
+                PaintOff();
+            }
+            else if (kind == Yard.Slats)
+                for (float y = 0.1f; y + 0.13f <= high + 0.01f; y += 0.175f) YardBox(x0 - lx * 0.03f, z0 - lz * 0.03f, x1 - lx * 0.03f, z1 - lz * 0.03f, 0.022f, y, 0.13f, col, col, true);
+            else
+            {
+                // pickets or bars, their tops in a bow
+                float each = iron ? 0.12f : 0.145f, w = iron ? 0.009f : 0.042f;
+                int bars = Math.Max(2, (int)((l - 0.1f) / each));
+                for (int b = 0; b < bars; b++)
+                {
+                    float t = (b + 0.5f) / bars, s = s0 + 0.05f + (l - 0.1f) * t, arc = leaves == 1 ? 4f * t * (1f - t) : q == 0 ? t * t : (1f - t) * (1f - t);
+                    float top = high - 0.02f + (iron ? 0.16f : 0.13f) * arc, px = x + ux * s - lx * (iron ? 0f : 0.03f), pz = z + uz * s - lz * (iron ? 0f : 0.03f);
+                    YardBox(px - ux * w, pz - uz * w, px + ux * w, pz + uz * w, iron ? 0.018f : 0.022f, Foot, top - Foot, col, col);
+                }
+            }
+            // the handle
+            float hs = leaves == 1 ? s1 - 0.12f : q == 0 ? s1 - 0.1f : s0 + 0.1f;
+            YardBox(x + ux * (hs - 0.05f) - lx * 0.055f, z + uz * (hs - 0.05f) - lz * 0.055f, x + ux * (hs + 0.05f) - lx * 0.055f, z + uz * (hs + 0.05f) - lz * 0.055f, 0.03f, high * 0.72f, 0.03f, GateIron, GateIron);
+            yardTo = yardMesh;
+        }
+        // The mailbox beside the gate, on the street's side of it (a path's; the drive has none)
+        if (leaves == 1 && !Old && look % 5 < 4)
+            yardMesh.Add(YardShape(4, look), x + ux * (half + 0.45f) - lx * (In + 0.25f), H(x + ux * (half + 0.45f), z + uz * (half + 0.45f)), z + uz * (half + 0.45f) - lz * (In + 0.25f), 1f, 1f, 1f, (float)Math.Atan2(-lx, -lz));
+    }
+
+    static readonly TvColor GateIron = TvColor.Hex("#1f2123");
 
     static readonly TvColor WallStone = TvColor.Hex("#c9c6bf");
 

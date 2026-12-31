@@ -339,9 +339,9 @@ def spruce_twig(m, pts, tip_len=0.05, per_m=1700, nl=0.018, light=1.0, flat=0.45
     dr = around(d, U(0.6, 1.15, n))
     dr[:, 2] = np.abs(dr[:, 2]) * 0.9 - 0.25 * flat        # most needles show on the upper side
     fresh = np.clip((t * ln - (ln - tip_len)) / tip_len, 0, 1)[:, None] * (0.8 if n % 7 == 0 else 0.15 + 0.05 * (n % 5))     # (all of them light looked like small leaves, 2026-12-23)
-    c0 = shades('#22391f', '#34502a', n) * light
-    c1 = shades('#3a5a30', '#52733c', n) * light
-    f0, f1 = shades('#55782f', '#6a8f3a', n) * light, shades('#7ea04a', '#98b85c', n) * light
+    c0 = shades('#283626', '#3a4a2e', n) * light
+    c1 = shades('#43573a', '#5d7047', n) * light
+    f0, f1 = shades('#566f38', '#6c8543', n) * light, shades('#7d9552', '#96ab64', n) * light
     m.needles(p, dr, nl * U(0.8, 1.15, n) * (1 - 0.35 * np.clip((t - 0.93) / 0.07, 0, 1)), 0.0024, c0 * (1 - fresh) + f0 * fresh, c1 * (1 - fresh) + f1 * fresh)
     m.tube(pts, 0.0022, 0.001, rgb('#6b4c34'), 4)
 
@@ -422,8 +422,8 @@ def pine_needles():
         lean = U(0.35, 1.25, n) * (1.1 - 0.45 * t)
         dr = around(dq, lean)
         dr[:, 2] = np.where(dr[:, 2] < -0.3, -dr[:, 2] * 0.5, dr[:, 2])
-        c0 = shades('#33502c', '#466536', n) * old
-        c1 = shades('#5f8246', '#8aa862', n) * old
+        c0 = shades('#34472f', '#485b3a', n) * old
+        c1 = shades('#637a4c', '#8b9d66', n) * old
         nl = U(0.024, 0.041, n)
         m.needles(q, dr, nl, 0.0019, c0, c1, 0.06)
         m.needles(q, around(dr, U(0.05, 0.2, n)), nl * U(0.9, 1.05, n), 0.0019, c0, c1, -0.05)
@@ -432,15 +432,22 @@ def pine_needles():
 
     # A rounded cloud of many small brushes, each standing for itself with sky between, on thin side branches (2026-12-23:
     # brushes in rows along the branches ran together to fingers far off, and the pine got an oak's lobed leaves)
+    # (2026-12-30, Anders' photo up into the pines: the brushes stood evenly in rings and from below a branch was a firework.
+    # Now they stand close in some places and far apart in others, with holes of sky, and point up more than out)
+    lump = [np.array([U(-0.36, 0.36), U(0.3, 0.86), U(0.12, 0.2)]) for _ in range(15)]
     pts = []
-    for _ in range(9000):
-        q = np.array([U(-0.42, 0.42), U(0.2, 0.92)])
-        r = math.hypot(q[0] / 0.42, (q[1] - 0.56) / 0.36)
-        ragged = 0.86 + 0.1 * math.sin(5 * math.atan2(q[1] - 0.56, q[0]) + 1.3) + 0.06 * math.sin(11 * math.atan2(q[1] - 0.56, q[0]))
-        if r > ragged or all(math.hypot(*(q - o)) > 0.047 for o in pts) is False:
+    for _ in range(20000):
+        q = np.array([U(-0.43, 0.43), U(0.18, 0.93)])
+        r = math.hypot(q[0] / 0.42, (q[1] - 0.56) / 0.37)
+        ragged = 0.86 + 0.1 * math.sin(5 * math.atan2(q[1] - 0.56, q[0]) + 1.3) + 0.08 * math.sin(11 * math.atan2(q[1] - 0.56, q[0]))
+        near = min(math.hypot(q[0] - o[0], (q[1] - o[1]) * 1.25) / o[2] for o in lump)
+        if r > ragged or near > 1.25:
+            continue
+        gap = 0.027 + 0.02 * near
+        if any(math.hypot(*(q - o)) < gap for o in pts):
             continue
         pts.append(q)
-        if len(pts) >= 210:
+        if len(pts) >= 330:
             break
     for q in pts:
         if rng.random() < 0.14:
@@ -450,10 +457,10 @@ def pine_needles():
         end = np.array([q[0], q[1], U(-0.12, 0.14)])
         out = end - p
         ln = np.linalg.norm(out)
-        if ln > 0.05 and rng.random() < 0.28:
+        if ln > 0.05 and rng.random() < 0.34:
             m.tube(curve(p, out + np.array([0, -0.1 * ln, 0]) - np.array([0, 0, 0.1]), ln * 0.95, 6, 0.05, (0, 0.25, 0)), 0.003, 0.0012, rgb('#5d4a34'))
-        d = unit(out) + np.array([U(-0.5, 0.5), U(0.1, 0.8), U(-0.2, 0.7)])
-        shoot(end - unit(d) * 0.02, d, U(0.04, 0.07), U(0.55, 1.2) * (0.8 + 0.2 * (end[2] > 0)))
+        d = unit(out) * 0.6 + np.array([U(-0.7, 0.7), U(0.1, 0.9), U(-0.3, 0.8)])
+        shoot(end - unit(d) * 0.02, d, U(0.038, 0.065), U(0.5, 1.2) * (0.8 + 0.2 * (end[2] > 0)))
     c, a = picture(m, -0.46, 0.46, 0.03, 0.95)
     return finish(c, a, 1.8)
 
@@ -499,7 +506,7 @@ def birch_leaves():
         for j in range(5):
             p, d = along(main, U(0.08, 0.75))
             tw.append(curve(p, d + np.array([U(-0.8, 0.8), 0, U(-0.5, 0.5)]), U(0.07, 0.2), 6, 0.08, (0, -0.8, 0)))
-    leafy_twigs(m, tw, ('heart', 0.76), 0.0165, 0.0265, ('#34561f', '#668433', '#9c8f3c'), out=(0.35, 1.0), teeth=0.1, steps=7, fold=0.2, curl=0.2, r=0.0012, stalk=0.008)
+    leafy_twigs(m, tw, ('heart', 0.76), 0.0165, 0.0265, ('#3b5524', '#6c833b', '#9c8f3c'), out=(0.35, 1.0), teeth=0.1, steps=7, fold=0.2, curl=0.2, r=0.0012, stalk=0.008)
     c, a = picture(m, -0.4, 0.4, -0.05, 0.75)
     return finish(c, a, 1.3)
 
@@ -520,7 +527,7 @@ def broad_leaves():
         for j in range(5):
             q, dq = along(main, U(0.15, 0.85))
             tw.append(curve(q, dq + np.array([U(-1, 1), U(-1, 1), U(-0.2, 0.3)]), U(0.06, 0.13), 6, 0.08))
-    leafy_twigs(m, tw, ('oval', 0.62), 0.022, 0.05, ('#32551e', '#5c7e32'), nz=1.4, steps=7, fold=0.14, curl=0.2, r=0.0022)
+    leafy_twigs(m, tw, ('oval', 0.62), 0.022, 0.05, ('#3c5426', '#667d3c'), nz=1.4, steps=7, fold=0.14, curl=0.2, r=0.0022)
     c, a = picture(m, -0.4, 0.4, -0.4, 0.4)
     return finish(c, a, 1.3)
 
@@ -545,7 +552,7 @@ def rowan_leaves():
                 B.append(q); D.append(pe + dq * 0.35); N.append((U(-0.3, 0.3), U(-0.1, 0.4), 1)); L.append(0.034 * U(0.8, 1.1))
         B.append(st[-1]); D.append(dq); N.append((0, 0.2, 1)); L.append(0.032)
     n = len(B); L = np.array(L)
-    m.leaves(np.array(B), np.array(D), np.array(N), L, L * 0.36, shades('#33561f', '#64853a', n, 0.12), profile='oval', teeth=0.12, steps=8, fold=0.2, curl=0.12)
+    m.leaves(np.array(B), np.array(D), np.array(N), L, L * 0.36, shades('#3c5526', '#6b8442', n, 0.14), profile='oval', teeth=0.12, steps=8, fold=0.2, curl=0.12)
     for (x, y) in ((-0.13, 0.12), (0.17, -0.06), (-0.04, -0.2)):
         q = np.array([x, y, 0.17]) + rng.normal(size=(26, 3)) * (0.016, 0.013, 0.01)
         m.balls(q, 0.0042, shades('#c2491a', '#d9601f', 26, 0.08), 6)
@@ -851,8 +858,9 @@ def fern():
     main = curve((0, 0, 0), (0.0, 1, 0), L * 0.97, 24, 0.02, (0.12, 0, 0))
     m.tube(main, 0.004, 0.0012, rgb('#7d8a3c'))
     B, D, N, S = [], [], [], []
-    for i in range(19):
-        t = 0.13 + 0.85 * (i / 18) ** 0.86
+    # (sky between the side feathers: seen low over the ground they ran together to a scaly green dome, 2026-12-30)
+    for i in range(17):
+        t = 0.13 + 0.85 * (i / 16) ** 0.86
         k0 = max(0.0, (t - 0.13) / 0.85)
         w = 0.27 * min(1.0, 0.55 + 2.2 * k0) * (1 - k0) ** 0.75 + 0.012      # widest a quarter up, then a long point
         p, d = along(main, t)
@@ -866,9 +874,9 @@ def fern():
                 q, dq = along(pin, (j + 0.6) / k)
                 for s2 in (-1, 1):
                     pe = np.array([-dq[1], dq[0], 0]) * s2
-                    B.append(q); D.append(pe + dq * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0205 * (1.0 - 0.62 * (j / k) ** 1.5) * min(1, 0.4 + w / 0.18))
+                    B.append(q); D.append(pe + dq * 0.6); N.append((U(-0.2, 0.2), U(-0.1, 0.3), 1)); S.append(0.0150 * (1.0 - 0.62 * (j / k) ** 1.5) * min(1, 0.4 + w / 0.18))
     n = len(B); S = np.array(S)
-    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.6, shades('#365f1b', '#6f9836', n, 0.12), profile='oval', teeth=0.16, steps=5, fold=0.1, curl=0.1)
+    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.62, shades('#446426', '#82a04a', n, 0.16), profile='oval', teeth=0.16, steps=5, fold=0.1, curl=0.1)
     c, a = picture(m, -0.26, 0.26, 0.0, 0.8)
     return finish(c, a, 1.2)
 
@@ -1062,18 +1070,18 @@ def lichen_sprigs():
     return four(out)
 
 
-def dry_branch(m, p, d, ln, r, needles, forks=6, wander=0.09):
+def dry_branch(m, p, d, ln, r, needles, forks=6, wander=0.09, grey=None):
     """A dead branch with its twigs, part of the needles left on it, brown"""
     st = curve(p, d, ln, 9, wander)
-    m.tube(st, r, r * 0.35, rgb('#6a594a') * U(0.8, 1.2), 5)
+    m.tube(st, r, r * 0.35, rgb(grey or '#6a594a') * U(0.8, 1.2), 5)
     for k in range(forks):
         q, e = along(st, U(0.15, 0.97))
         tw = curve(q, around(e, U(0.5, 1.1)) * np.array([1, 1, 0.35]), ln * U(0.12, 0.4), 6, wander * 1.3)
-        m.tube(tw, r * 0.4, r * 0.18, rgb('#6f5c4a') * U(0.8, 1.2), 4)
+        m.tube(tw, r * 0.4, r * 0.18, rgb(grey or '#6f5c4a') * U(0.8, 1.2), 4)
         for j in range(3):
             q2, e2 = along(tw, U(0.25, 1.0))
             t2 = curve(q2, around(e2, U(0.4, 0.9)) * np.array([1, 1, 0.4]), ln * U(0.05, 0.14), 4, wander)
-            m.tube(t2, r * 0.2, r * 0.12, rgb('#5d4d3f'), 3)
+            m.tube(t2, r * 0.2, r * 0.12, rgb(grey or '#5d4d3f') * 0.9, 3)
             if needles:
                 for line in (tw, t2):
                     n = int(np.linalg.norm(np.diff(line, axis=0), axis=1).sum() * 700 * U(0.2, 1.3))
@@ -1103,7 +1111,7 @@ def dead_twigs():
     seed(72)
     m = Model()
     for k, (y, d) in enumerate(((0.52, (1, 0.12, 0)), (0.47, (1, -0.16, 0.2)), (0.5, (1, 0.35, -0.2)))):
-        dry_branch(m, (0, y, 0.02 * k), d, (0.92, 0.75, 0.6)[k], 0.0075, False, 11, 0.07)
+        dry_branch(m, (0, y, 0.02 * k), d, (0.92, 0.75, 0.6)[k], 0.0095, False, 13, 0.07, '#8d867b')
     c, a = picture(m, 0.0, 1.0, 0.0, 1.0)
     return finish(c, a, 1.3, cut=1.9)
 
@@ -1114,24 +1122,24 @@ def fallen_leaves():
     for half in (0, 1):
         seed(73 + half)
         m = Model()
-        n = 170 if half == 0 else 120
-        a, r = U(0, 6.283, n), np.sqrt(U(0, 1, n)) ** 0.8
+        n = 95 if half == 0 else 70          # (more of them ran together to one orange patch, 2026-12-30)
+        a, r = U(0, 6.283, n), np.sqrt(U(0, 1, n))
         at = np.stack([np.cos(a) * r * 0.45, 0.25 + np.sin(a) * r * 0.21, U(0, 0.03, n)], 1)
         b = U(0, 6.283, n)
         d = np.stack([np.cos(b), np.sin(b), U(-0.3, 0.3, n)], 1)
         up = np.stack([U(-0.45, 0.45, n), U(-0.45, 0.45, n), np.ones(n)], 1)
         if half == 0:
-            ln, c = U(0.032, 0.046, n), shades('#6b4a22', '#d0a035', n, 0.22)
+            ln, c = U(0.032, 0.046, n), shades('#4d3a26', '#9c7a40', n, 0.22)
             m.leaves(at, d, up, ln, ln * 0.8, c, profile='egg', teeth=0.07, steps=8, fold=0.2, curl=0.35)
         else:
-            ln, c = U(0.055, 0.085, n), shades('#4f3220', '#a8703a', n, 0.22)
+            ln, c = U(0.055, 0.085, n), shades('#452f20', '#86603c', n, 0.22)
             m.leaves(at, d, up, ln, ln * 0.6, c, profile='oval', teeth=0.05, steps=9, fold=0.3, curl=0.5)
         nn = 200
         at = np.stack([U(-0.45, 0.45, nn), U(0.05, 0.45, nn), U(0, 0.01, nn)], 1)
         w = U(0, 6.283, nn)
         m.needles(at, np.stack([np.cos(w), np.sin(w), np.zeros(nn)], 1), 0.03, 0.0022, rgb('#5a4028'), rgb('#8a6238'))
         c, al = picture(m, -0.5, 0.5, -0.25, 0.75, top_light=0.1)
-        img = finish(c, al, 1.0, cut=1.35).crop((0, SIZE // 4, SIZE, SIZE // 4 * 3))
+        img = finish(c, al, 1.0, cut=1.1).crop((0, SIZE // 4, SIZE, SIZE // 4 * 3))
         out.paste(img, (0, SIZE // 2 if half == 0 else 0))
     return out
 
@@ -1356,9 +1364,9 @@ def bracken():
                 q, dq = along(side, 0.05 + 0.95 * kk)
                 for s2 in (-1, 1):
                     B.append(q); D.append(np.array([-dq[1], dq[0], U(-0.1, 0.1)]) * s2 + dq * 0.5)
-                    N.append((U(-0.25, 0.25), U(-0.1, 0.3), 1)); S.append((0.049 * (1 - kk) ** 0.55 + 0.008) * min(1, 0.35 + w / 0.3) * U(0.9, 1.08))
+                    N.append((U(-0.25, 0.25), U(-0.1, 0.3), 1)); S.append((0.043 * (1 - kk) ** 0.55 + 0.008) * min(1, 0.35 + w / 0.3) * U(0.9, 1.08))
     n = len(B); S = np.array(S)
-    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.36, shades('#486b22', '#7f9c3c', n, 0.12), profile='oval', teeth=0.25, steps=9, fold=0.15, curl=0.12)
+    m.leaves(np.array(B), np.array(D), np.array(N), S, S * 0.36, shades('#4b6829', '#869f4a', n, 0.16), profile='oval', teeth=0.25, steps=9, fold=0.15, curl=0.12)
     c, a = picture(m, -0.5, 0.5, 0.0, 1.0)
     return finish(c, a, 1.2)
 

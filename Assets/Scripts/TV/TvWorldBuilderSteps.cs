@@ -553,7 +553,8 @@ public partial class TvWorldBuilder
                     if (l == null) continue;
                     foreach (int s in l)
                     {
-                        if (water && stepSegs[s].water == 0) continue;
+                        // (a soft shore does not cut the water: its surface goes on in over the beach, TvWorldBuilderShore)
+                        if (water && (stepSegs[s].water == 0 || (lakeSize != null && !stepSegs[s].step))) continue;
                         StepSeg g = stepSegs[s];
                         if (Math.Max(g.ax, g.bx) < minX - 0.1f || Math.Min(g.ax, g.bx) > maxX + 0.1f || Math.Max(g.az, g.bz) < minZ - 0.1f || Math.Min(g.az, g.bz) > maxZ + 0.1f)
                         {

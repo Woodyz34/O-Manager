@@ -13,11 +13,6 @@ public class CameraController : MonoBehaviour
     [SerializeField]
     private float zoomStep, minCamSize, maxCamSize;
 
-    [Header("Draw view")]
-    [Tooltip("How much of the screen height the leg between two controls fills when it is time to draw. Lower means more zoomed out.")]
-    [SerializeField, Range(0.3f, 0.9f)] private float legShareOfScreen = 0.6f;
-    [Tooltip("The draw view is never more zoomed in than this, however short the leg is.")]
-    [SerializeField] private float minLegCamSize = 4.5f;
     // The zoom the current leg needs. Scrolling out is always allowed at least this far.
     private float legCamSize;
 
@@ -34,8 +29,6 @@ public class CameraController : MonoBehaviour
     public float smoothTime;
 
     public Vector3 positionOffset;
-
-    private bool canWrite = true;
 
     [Header("Följ löparen")]
     [Tooltip("Kamerans zoom när den följer löparen. Ändras om spelaren zoomar medan kameran följer.")]
@@ -562,17 +555,5 @@ public class CameraController : MonoBehaviour
         float newY = minY <= maxY ? Mathf.Clamp(targetPosition.y, minY, maxY) : (mapMinY + mapMaxY) / 2f;
 
         return new Vector3(newX, newY, targetPosition.z);
-    }
-    public void CanWrite()
-    {
-        
-        canWrite = true;
-        
-    }
-    public void CantWrite()
-    {
-        
-        canWrite = false;
-        
     }
 }

@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 public class RunFine
 {
     const int Glows = 6;                    // the glow is made in this many sizes, each half the one before
-    const float Beams = 0.75f, Hollows = 0.65f, Glow = 0.5f, BeamsReach = 70f, MirrorReach = 160f;
+    const float Beams = 0.75f, Hollows = 0.65f, Glow = 0.5f, Mood = 1f, BeamsReach = 70f, MirrorReach = 160f;
 
     readonly Material material;
     readonly CommandBuffer copy = new CommandBuffer { name = "Everything solid" };
@@ -21,7 +21,7 @@ public class RunFine
 
     static readonly int FineId = Shader.PropertyToID("_TvFine"), SceneId = Shader.PropertyToID("_TvSceneMap"), SceneOnId = Shader.PropertyToID("_TvSceneOn"),
         AirId = Shader.PropertyToID("_TvAirMap"), GlowId = Shader.PropertyToID("_TvGlowMap"), LookId = Shader.PropertyToID("_TvFineLook"),
-        StepId = Shader.PropertyToID("_TvStep"), EyeId = Shader.PropertyToID("_TvEye"), AheadId = Shader.PropertyToID("_TvAhead"),
+        StepId = Shader.PropertyToID("_TvStep"), GradeId = Shader.PropertyToID("_TvGrade"), EyeId = Shader.PropertyToID("_TvEye"), AheadId = Shader.PropertyToID("_TvAhead"),
         AsideId = Shader.PropertyToID("_TvAside"), AboveId = Shader.PropertyToID("_TvAbove");
 
     public static RunFine Create()
@@ -104,6 +104,7 @@ public class RunFine
         // (no sunbeams by night, when the shadow maps are not made either)
         material.SetVector(LookId, new Vector4(night ? 0f : Beams, Hollows, Glow, BeamsReach));
         material.SetTexture(SceneId, scene);
+        material.SetFloat(GradeId, Mood);
 
         int w = Mathf.Max(1, picture.width / 2), h = Mathf.Max(1, picture.height / 2);
         RenderTexture air = Half(w, h), air2 = Half(w, h);

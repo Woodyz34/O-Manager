@@ -272,7 +272,9 @@ public class SentMapsDownloader : EditorWindow
         foreach (string key in map.keys)
         {
             if (onlyInfo && !key.EndsWith("-info.json", StringComparison.Ordinal)) continue;
-            File.WriteAllBytes(Path.Combine(folder, key), await DownloadFile(http, root, map.player, key));
+            byte[] bytes = await DownloadFile(http, root, map.player, key);
+            // (map files lie gzipped in the cloud; here as OCAD and OOM can open them)
+            File.WriteAllBytes(Path.Combine(folder, key), key.IndexOf("-source.", StringComparison.Ordinal) > 0 ? CloudPack.Unzip(bytes) : bytes);
         }
     }
 

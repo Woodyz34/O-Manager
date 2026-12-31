@@ -52,6 +52,7 @@ public partial class RunSession
         watchCard.sizeDelta = new Vector2(WatchWidths[watchWidthStep], -200f);
         watchCard.anchoredPosition = new Vector2(watchOpen ? 0f : -WatchWidths[watchWidthStep], 0f);
         watchSlide = watchOpen ? 1f : 0f;
+        card.gameObject.AddComponent<MakesRoomForChat>();
 
         watchTitle = CourseUI.Text("Title", card.transform, "Watch a runner", 28, CourseUI.Ink, FontStyles.Bold);
         RectTransform titleRect = watchTitle.rectTransform;
@@ -97,7 +98,10 @@ public partial class RunSession
         if (watchCard == null) return;
         watchSlide = Mathf.MoveTowards(watchSlide, watchOpen ? 1f : 0f, Time.unscaledDeltaTime * 5f);
         float eased = watchSlide * watchSlide * (3f - 2f * watchSlide);
-        watchCard.anchoredPosition = new Vector2(-WatchWidths[watchWidthStep] * (1f - eased), 0f);
+        // Shorter while the chat is open under it
+        float under = Mathf.Max(100f, watchOpen ? LobbyChat.TopLeftOf(WatchWidths[watchWidthStep]) + 14f : 0f);
+        watchCard.sizeDelta = new Vector2(watchCard.sizeDelta.x, -100f - under);
+        watchCard.anchoredPosition = new Vector2(-WatchWidths[watchWidthStep] * (1f - eased), (under - 100f) * 0.5f);
         CourseUI.PointIcon(watchTab, !watchOpen);
     }
 
@@ -116,7 +120,7 @@ public partial class RunSession
 
     double ownE, ownN;
     float ownYaw;
-    bool ownSaved;
+    bool ownSaved, ownOver;
 
     void Watch(NetworkPlayer p)
     {
@@ -127,13 +131,14 @@ public partial class RunSession
             ownE = player.e;
             ownN = player.n;
             ownYaw = player.yaw;
+            ownOver = player.OverTunnel;
             ownSaved = true;
         }
         watching = p;
         watchedDoneSince = -1f;
         // Their punches from now on: no beep for those already made
         watchedPunched = p.run3dPunched;
-        watchedIn = p.raceFinished;
+        watchedIn = In(p);
         shownPitch = p.run3dPitch;
         nextWatchRefresh = 0f;
     }
@@ -149,6 +154,7 @@ public partial class RunSession
                 player.e = ownE;
                 player.n = ownN;
                 player.yaw = ownYaw;
+                player.SetOver(ownOver);
                 player.speed = 0f;
             }
         }
@@ -161,7 +167,10 @@ public partial class RunSession
     {
         if (watchCanvas == null) return;
         SlideWatch();
-        GpsTick(dt);   // live GPS: 3D / split / GPS (RunGps)
+        // Live GPS: 3D / split / GPS (RunGps). In a relay not while one's own team is out: one
+        // could tell the runner where to go (2026-12-30, Anders)
+        if (relay == null) GpsTick(dt);
+        else RelayGps(dt);
         if (Time.unscaledTime >= nextWatchRefresh)
         {
             nextWatchRefresh = Time.unscaledTime + 0.5f;
@@ -183,7 +192,7 @@ public partial class RunSession
         BeepForWatched();
 
         // A runner who is in: stay a moment, then on to someone still running
-        if (watching.raceFinished)
+        if (In(watching))
         {
             if (watchedDoneSince < 0f) watchedDoneSince = Time.unscaledTime;
             if (Time.unscaledTime - watchedDoneSince > 4f)
@@ -204,12 +213,13 @@ public partial class RunSession
         player.e = r.shown.x;
         player.n = r.shown.y;
         player.yaw = r.yaw;
+        player.SetOver(r.over);
         shownPitch = Mathf.LerpAngle(shownPitch, watching.run3dPitch, 1f - Mathf.Exp(-dt * 12f));
         player.pitch = shownPitch;
-        player.puppetSpeed = watching.raceFinished ? 0f : watching.run3dSpeed;
+        player.puppetSpeed = In(watching) ? 0f : watching.run3dSpeed;
         player.puppetFallen = (watching.run3dFlags & FlagFallen) != 0;
         // Their map, when they hold it up: the leg they look at, turned as they have it
-        bool up = (watching.run3dFlags & FlagMapUp) != 0 && !watching.raceFinished;
+        bool up = (watching.run3dFlags & FlagMapUp) != 0 && !In(watching);
         if (handMap.Up != up) handMap.SetUp(up);
         handMap.Follow(watching.run3dMapLeg, watching.run3dMapTurn, watching.run3dMapAt, watching.run3dMapSize);
     }
@@ -218,7 +228,7 @@ public partial class RunSession
     void BeepForWatched()
     {
         if (sounds == null || watching == null) return;
-        if (watching.raceFinished)
+        if (In(watching))
         {
             if (!watchedIn) sounds.Finish();
             watchedIn = true;
@@ -244,7 +254,7 @@ public partial class RunSession
         for (int k = 1; k <= all.Count; k++)
         {
             NetworkPlayer p = all[(start + k) % all.Count];
-            if (CanFollow(p) && !p.raceFinished) return p;
+            if (CanFollow(p) && !In(p)) return p;
         }
         return null;
     }
@@ -258,11 +268,16 @@ public partial class RunSession
 
     // Still in the race and out in the forest (one still loading it has no place yet)
     bool CanFollow(NetworkPlayer p) => p != null && p != NetworkPlayer.Local && p.Object != null && p.Object.IsValid
-        && (p.run3dFlags & FlagReady) != 0 && remotes.TryGetValue(p, out Remote r) && r.placed;
+        && (p.run3dFlags & FlagReady) != 0 && (relay == null || relay.MayWatch(p)) && remotes.TryGetValue(p, out Remote r) && r.placed;
 
     void FillWatchList()
     {
         foreach (Transform child in watchList) Destroy(child.gameObject);
+        if (relay != null)
+        {
+            FillRelayList();
+            return;
+        }
         int legs = world != null ? world.FlagCount : 1;
         List<NetworkPlayer> all = Players();
         // Those in first, quickest first, the disqualified after them; then those still out, the furthest first

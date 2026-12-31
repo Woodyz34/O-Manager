@@ -1,9 +1,13 @@
-# The two sounds of drawing a route: Resources/Sounds/draw_pen.wav (goes round without a seam while the line is drawn) and
-# draw_done.wav (the pling when the line has reached the control and the green tick comes).
-#   python3 Docs/draw_sounds.py <pencil_write.ogg>
-# The pen is cut from "Pencil Sounds" by AntumDeluge (opengameart.org/content/pencil-sounds, CC0): short pieces of its
-# strokes laid over each other into an even sound, the highest notes taken down so it sounds like a soft pen on a board.
-import subprocess, sys, wave
+# The sounds of drawing a route, in Resources/Sounds: draw_start (the pen is pressed down and gets going), draw_pen (goes round
+# without a seam while the line is drawn), draw_end (the pen is lifted) and draw_done (the pling when the line has reached
+# the control and the green tick comes). UI/DrawSounds.cs lets the pen follow the hand.
+#   python3 Docs/draw_sounds.py <highlighter.mp3>
+# The pen is cut from the highlighter sound Anders sent (run-sounds-credits.md). It is a third of a second long, so the part
+# that goes on is laid together from pieces of its strong middle. He turned down (2026-12-31): a recorded pencil
+# (scratching), pens made in code, and even strokes of this one (no energy).
+import subprocess
+import sys
+import wave
 import numpy as np
 
 RATE = 44100
@@ -19,30 +23,38 @@ def save(name, x, peak):
         w.writeframes((x * 32767).astype("<i2").tobytes())
 
 
-def pen(source):
+def at(seconds):
+    return int(seconds * RATE)
+
+
+def highlighter(source):
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", source, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
                          capture_output=True, check=True).stdout
     x = np.frombuffer(raw, "<f4").astype(float)
-    grain = int(0.11 * RATE)
-    hop = grain // 4
-    window = np.hanning(grain)
-    # The places where the pen is on the paper
-    starts = np.arange(0, len(x) - grain, 64)
-    level = np.array([np.sqrt(np.mean(x[s:s + grain] ** 2)) for s in starts])
-    good = starts[(level > np.percentile(level, 45)) & (starts < 1.1 * RATE)]
-    rng = np.random.default_rng(4)
-    n = 3 * RATE // hop * hop
-    out = np.zeros(n)
-    breath = 1 + 0.18 * np.interp(np.arange(n), np.linspace(0, n, 25), np.append(r := rng.uniform(-1, 1, 24), r[0]))
-    for at in range(0, n, hop):
-        s = rng.choice(good)
-        g = x[s:s + grain] * window
-        np.add.at(out, (at + np.arange(grain)) % n, g / np.sqrt(np.mean(g ** 2)))
-    # Round the clip, so its end meets its start
-    f = np.fft.rfftfreq(n, 1 / RATE)
-    shape = 1 / (1 + (250 / np.maximum(f, 1)) ** 4) / np.sqrt(1 + (f / 5200) ** 4)
-    out = np.fft.irfft(np.fft.rfft(out) * shape, n)
-    save("draw_pen", out * breath, 0.7)
+    # The rumble away
+    f = np.maximum(np.fft.rfftfreq(len(x), 1 / RATE), 1)
+    x = np.fft.irfft(np.fft.rfft(x) / (1 + (300 / f) ** 8), len(x))
+
+    start = x[at(0.055):at(0.335)].copy()
+    start[:at(0.008)] *= np.linspace(0, 1, at(0.008))
+    save("draw_start", start, 0.9)
+
+    end = x[at(0.215):at(0.335)].copy()
+    end[:at(0.012)] *= np.sin(np.linspace(0, np.pi / 2, at(0.012))) ** 2
+    save("draw_end", end, 0.9)
+
+    # Its strong part, made as loud all through, in overlapping pieces from anywhere in it
+    strong = x[at(0.10):at(0.255)]
+    strong = strong / np.sqrt(np.convolve(strong ** 2, np.ones(2600) / 2600, "same"))
+    piece = at(0.075)
+    hop = piece // 5
+    n = 6 * RATE // hop * hop
+    rng = np.random.default_rng(11)
+    loop = np.zeros(n)
+    for t in range(0, n, hop):
+        s = rng.integers(0, len(strong) - piece)
+        np.add.at(loop, (t + np.arange(piece)) % n, strong[s:s + piece] * np.hanning(piece))
+    save("draw_pen", loop, 0.9)
 
 
 def pling():
@@ -58,5 +70,6 @@ def pling():
     save("draw_done", x, 0.8)
 
 
-pen(sys.argv[1])
-pling()
+if __name__ == "__main__":
+    highlighter(sys.argv[1])
+    pling()

@@ -416,34 +416,20 @@ public class ManualPathDrawer : MonoBehaviour
             // The drawn lines are taken off the map again.
             ClearKeptLines();
             agent.Initialize(new List<Vector2Int>(agent.relaySegments[0]));
-            if (manager.multiplayer)
-            {
-                if (!agent.Object.HasInputAuthority)
-                {
-                    return;
-                }
-                agent.WaitingForAllPlayersToDraw = true;
-                GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
-            }
-            else
-            {
-                RelayRace.Active?.OnAllDrawn(agent);
-            }
-            return;
-        }
-        if (manager.multiplayer)
-        {
             if (!agent.Object.HasInputAuthority)
             {
                 return;
             }
             agent.WaitingForAllPlayersToDraw = true;
             GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
+            return;
         }
-        else
+        if (!agent.Object.HasInputAuthority)
         {
-            agent.canRunNextSegment = true;
+            return;
         }
+        agent.WaitingForAllPlayersToDraw = true;
+        GetComponent<NetworkPlayer>().RPC_SetHasDrawn();
 
         // Om vi hittade en bättre path i korridoren -> använd den
         if (corridorPath != null && corridorPath.Count > 0)
@@ -579,6 +565,7 @@ public class ManualPathDrawer : MonoBehaviour
                     bool direct = exact == from || (NodeOpen(exact, steps) && NodeStep(from, exact, steps));
                     if (direct) nodeId = exact;
                     else if (NearNode(from, g, exact, drawnAt, steps, out int near, out way)) nodeId = near;
+                    else if (OtherSpots(index, g, exact, drawnAt, steps, out near, out way)) nodeId = near;
                     else if (Passable(g) || steps.Blocked(gridPath[index - 1], g)) side = 1;
                 }
             }
@@ -634,17 +621,56 @@ public class ManualPathDrawer : MonoBehaviour
         return steps.Linked(a, b);
     }
 
+    // The spots of the last cells may have been picked on the wrong side of a wall, where two walls run close together and
+    // the line goes aslant between them: each cell got the nearest spot, and a few cells on that side was a dead end. The
+    // line was stopped there, even along the runner's own best way (2026-12-31, test races on Bergen). So, before the line
+    // counts as over the wall, the way is looked for again from the spot two to eight cells back, through the drawn cells
+    // and those beside them.
+    const int SpotsBack = 8;
+    bool OtherSpots(int index, Vector2Int g, int exact, Vector3 drawnAt, GridSteps steps, out int near, out List<Vector2Int> way)
+    {
+        near = exact;
+        way = null;
+        if (blockedFrom >= 0) return false;
+        for (int back = 2; back <= SpotsBack && index - back >= Mathf.Max(0, firstOpen); back++)
+        {
+            int at = index - back;
+            for (int d = 0; d < detours.Count; d++) if (detourFrom[d] >= at || DetourEnds(d) > at) return false;
+            if (cellSide[at] != 0) return false;
+            if (!NearNode(cellNodeId[at], g, exact, drawnAt, steps, out near, out way, NodeSteps + back, at)) continue;
+            for (int i = at + 1; i < index; i++)
+            {
+                cellNodeId[i] = cellNodeId[at];
+                cellNode[i] = cellNode[at];
+                cellWay[i] = null;
+            }
+            return true;
+        }
+        near = exact;
+        way = null;
+        return false;
+    }
+
+    // Is a cell one of the drawn ones from a few before index from on, or beside one?
+    bool BesideDrawn(Vector2Int c, int from)
+    {
+        for (int i = Mathf.Max(0, from - NodeSteps); i < gridPath.Count; i++)
+            if (Mathf.Abs(gridPath[i].x - c.x) <= 1 && Mathf.Abs(gridPath[i].y - c.y) <= 1) return true;
+        return false;
+    }
+
     // The node for g: the drawn point's own (exact) when a few steps from 'from' reach it without crossing a wall,
     // else the spot nearest drawnAt, in g or a cell beside it, within NodeReach of the drawn line and a few steps from
     // 'from' (a small search over the nodes that crosses no wall). way: the cells of those steps.
-    bool NearNode(int from, Vector2Int g, int exact, Vector3 drawnAt, GridSteps steps, out int best, out List<Vector2Int> way)
+    bool NearNode(int from, Vector2Int g, int exact, Vector3 drawnAt, GridSteps steps, out int best, out List<Vector2Int> way,
+                  int most = NodeSteps, int along = -1)
     {
         best = exact;
         way = null;
         TwoLevels levels = Levels;
         Vector2Int fromCell = steps.CellPos(from);
         if (levels != null && (levels.IsWay(fromCell.x, fromCell.y) || levels.IsWay(g.x, g.y))) return false;
-        if (Mathf.Abs(fromCell.x - g.x) > NodeSteps + 1 || Mathf.Abs(fromCell.y - g.y) > NodeSteps + 1) return false;
+        if (Mathf.Abs(fromCell.x - g.x) > most + 1 || Mathf.Abs(fromCell.y - g.y) > most + 1) return false;
         int rows = manager.speedGrid2D.GetLength(0), cols = manager.speedGrid2D.GetLength(1);
         var parent = new Dictionary<int, int>();
         var depth = new Dictionary<int, int>();
@@ -665,7 +691,7 @@ public class ManualPathDrawer : MonoBehaviour
                 float d = Vector2.Distance(manager.NodeToWorldPosition(steps, c), drawnAt);
                 if (d < bestD || (found && cc == g && d <= bestD + 1e-5f)) { bestD = d; best = c; found = true; }
             }
-            if (depth[c] >= NodeSteps) continue;
+            if (depth[c] >= most) continue;
             next.Clear();
             if (steps.IsExtra(c))
             {
@@ -689,6 +715,7 @@ public class ManualPathDrawer : MonoBehaviour
                 if (parent.ContainsKey(n) || !NodeOpen(n, steps)) continue;
                 Vector2Int nc = steps.CellPos(n);
                 if (levels != null && levels.IsWay(nc.x, nc.y)) continue;
+                if (along >= 0 && !BesideDrawn(nc, along)) continue;
                 parent[n] = c;
                 depth[n] = depth[c] + 1;
                 queue.Enqueue(n);
@@ -967,6 +994,7 @@ public class ManualPathDrawer : MonoBehaviour
             cellPoint.Add(pointIndex);
             if (!LevelStep())
             {
+                if (RoundLevelCorner(g, pointIndex, drawnAt, out bool drawnOn)) return drawnOn;
                 blockedFrom = gridPath.Count - 2;
                 StopLine("You can't turn between the tunnel and the road above it (or a bridge and what is under it). Go straight through, or round.");
                 return false;
@@ -1200,6 +1228,81 @@ public class ManualPathDrawer : MonoBehaviour
         return ok;
     }
 
+    // The pen cut a corner at a tunnel's mouth, a bridge's end or a tag line: the cell it slipped into does not lead on,
+    // but one or two cells beside it the runner can get there on the levels as they are. Then the line goes that way.
+    // Before, it was stopped there however carefully it was drawn, even along the runner's own fastest way (2026-12-30,
+    // test races on Bergen, ML test and Stavanger).
+    const int CornerSteps = 6;       // cells round at most
+    const int CornerBack = 6;        // from this many drawn cells back
+    bool roundingCorner;
+    static readonly Vector2Int[] cornerDirs =
+    {
+        new Vector2Int(1, 0), new Vector2Int(-1, 0), new Vector2Int(0, 1), new Vector2Int(0, -1),
+        new Vector2Int(1, 1), new Vector2Int(1, -1), new Vector2Int(-1, 1), new Vector2Int(-1, -1)
+    };
+
+    // True when there is such a way (or one was tried): the cells are drawn, drawnOn says whether the line goes on
+    bool RoundLevelCorner(Vector2Int g, int pointIndex, Vector3 drawnAt, out bool drawnOn)
+    {
+        drawnOn = false;
+        TwoLevels levels = Levels;
+        if (roundingCorner || levels == null || !Passable(g) || blockedFrom >= 0) return false;
+        int last = gridPath.Count - 2;                    // the last good cell (g is added already)
+        for (int j = last; j >= 0 && j > last - CornerBack; j--)
+        {
+            // (not back into a way round that is worked out already)
+            for (int d = 0; d < detours.Count; d++) if (detourFrom[d] >= j || DetourEnds(d) > j) return false;
+            List<Vector2Int> way = LevelWay(levels, gridPath[j], LevelAt(j), g);
+            if (way == null) continue;
+            int keep = j + 1;
+            gridPath.RemoveRange(keep, gridPath.Count - keep);
+            cellPoint.RemoveRange(keep, cellPoint.Count - keep);
+            if (cellLevel.Count > keep) cellLevel.RemoveRange(keep, cellLevel.Count - keep);
+            roundingCorner = true;
+            drawnOn = true;
+            for (int i = 0; i < way.Count && drawnOn; i++)
+                drawnOn = AddCell(way[i], pointIndex, i == way.Count - 1 ? drawnAt : manager.GridToWorldPosition(way[i].y, way[i].x));
+            roundingCorner = false;
+            return true;
+        }
+        return false;
+    }
+
+    // The shortest way from a cell on a level to another cell a few cells away, by steps the levels and the walls allow
+    List<Vector2Int> LevelWay(TwoLevels levels, Vector2Int from, int level, Vector2Int to)
+    {
+        if (level < 0 || from == to || Mathf.Abs(from.x - to.x) > CornerBack || Mathf.Abs(from.y - to.y) > CornerBack) return null;
+        GridSteps steps = Steps;
+        var cells = new List<Vector2Int> { from };
+        var at = new List<int> { level };
+        var before = new List<int> { -1 };
+        var depth = new List<int> { 0 };
+        for (int k = 0; k < cells.Count; k++)
+        {
+            if (depth[k] >= CornerSteps) break;
+            foreach (Vector2Int dir in cornerDirs)
+            {
+                Vector2Int n = cells[k] + dir;
+                if (Mathf.Abs(n.x - to.x) > CornerBack || Mathf.Abs(n.y - to.y) > CornerBack || !Passable(n)) continue;
+                if (steps != null && !StepOk(cells[k], n, steps)) continue;
+                if (!levels.Step(cells[k].x, cells[k].y, at[k], n.x, n.y, out int nextLevel)) continue;
+                bool seen = false;
+                for (int i = 0; i < cells.Count && !seen; i++) seen = cells[i] == n && at[i] == nextLevel;
+                if (seen) continue;
+                cells.Add(n);
+                at.Add(nextLevel);
+                before.Add(k);
+                depth.Add(depth[k] + 1);
+                if (n != to) continue;
+                var way = new List<Vector2Int>();
+                for (int i = cells.Count - 1; i > 0; i = before[i]) way.Add(cells[i]);
+                way.Reverse();
+                return way;
+            }
+        }
+        return null;
+    }
+
     int LevelAt(int index) => index >= 0 && index < cellLevel.Count ? cellLevel[index] : -1;
 
     // Levels kept from one stretch to the next (2026-12-10, Anders: "nu ritar jag in i en undergång ... tar en kontroll
@@ -1344,7 +1447,7 @@ public class ManualPathDrawer : MonoBehaviour
         search.goalLevel = goalLevel;   // (-1: AStarPathfinder's own rule, never "only")
         search.goalLevelOnly = !boxGoalLoose;
         boxGoalLoose = false;
-        List<Vector2Int> path = search.FindPath(a - offset, b - offset, 1);
+        List<Vector2Int> path = search.FindPath(a - offset, b - offset);
         if (path == null) return null;
         for (int i = 0; i < path.Count; i++) path[i] += offset;
         return path;
@@ -1374,12 +1477,9 @@ public class ManualPathDrawer : MonoBehaviour
     List<Vector2Int> WayRound(Vector2Int from, Vector2Int to)
     {
         AStarPathfinder pathfinder = new AStarPathfinder(manager.speedGrid2D, manager.slopeFactors, true);
-        List<List<Vector2Int>> paths = pathfinder.GetAllPaths(from, to, 1);
-        if (paths.Count == 0 || paths[0] == null || paths[0].Count == 0)
-        {
-            paths = pathfinder.GetAllPaths(WorldToGrid(ThisControll.position), WorldToGrid(targetControl.position), 1);
-        }
-        return paths.Count > 0 && paths[0] != null && paths[0].Count > 0 ? paths[0] : new List<Vector2Int>(gridPath);
+        List<Vector2Int> way = pathfinder.FindPath(from, to);
+        if (way == null || way.Count == 0) way = pathfinder.FindPath(WorldToGrid(ThisControll.position), WorldToGrid(targetControl.position));
+        return way != null && way.Count > 0 ? way : new List<Vector2Int>(gridPath);
     }
 
     Vector2Int WorldToGrid(Vector3 worldPos)
@@ -1478,15 +1578,6 @@ public class ManualPathDrawer : MonoBehaviour
             float a = i * Mathf.PI * 2f / RingSegments;
             eraserRing.SetPosition(i, centre + new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, 0f));
         }
-    }
-
-    public void usingMoveTool()
-    {
-        canDraw = false;
-    }
-    public void usingDrawTool()
-    {
-        canDraw = true;
     }
 
     // Throws away the line being drawn (e.g. when the control it was heading for is moved)

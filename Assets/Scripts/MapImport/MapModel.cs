@@ -78,7 +78,8 @@ namespace MapImport
         public string code = "";    // as printed, e.g. "506" or "506.1"
         public int major;           // 506
         public int minor;           // 1 (from 506.1 or 506001)
-        public string name = "";
+        public string name = "";        // in English when it was in a language the rules do not read (SymbolNames)
+        public string ownName;          // the name as the map maker wrote it, when it was translated
         public SymbolKind kind = SymbolKind.Other;
         public bool hidden;
         public LineStyle line;
@@ -92,6 +93,9 @@ namespace MapImport
 
         // "506000 Small path", the same style of name as the layers in the old GeoJSON files
         public string LayerName => (major * 1000 + minor).ToString("000000") + " " + name;
+
+        // The same symbol, to be changed for some of its objects (OpenWater)
+        public MapSymbol Copy() => (MapSymbol)MemberwiseClone();
     }
 
     public class MapObject
@@ -107,6 +111,8 @@ namespace MapImport
 
     public class MapFile
     {
+        public string language = "";        // what the symbols' names are written in ("sv", "no" ...), see SymbolNames
+        public bool eightBitNames;          // OCAD 6-10: names are bytes of an alphabet the file does not tell
         public string format = "";          // "OCAD 12", "OpenOrienteering Mapper"
         public string version = "";
         public double scale = 10000;        // 1:scale
@@ -131,22 +137,6 @@ namespace MapImport
 
         public double MetersPerMm => scale / 1000.0;
 
-        // Paper mm to metres on the ground, measured from the paper origin with map north up.
-        // The game uses these as the map's coordinates, so the map is shown the right way up.
-        public void PaperToGround(double x, double y, out double e, out double n)
-        {
-            e = x * MetersPerMm;
-            n = y * MetersPerMm;
-        }
-
-        // Paper mm to the national grid (e.g. SWEREF 99 TM), when the file says where it lies
-        public void PaperToWorld(double x, double y, out double e, out double n)
-        {
-            double a = gridAngle * Math.PI / 180.0;
-            double gx = x * MetersPerMm, gy = y * MetersPerMm;
-            e = refEast + gx * Math.Cos(a) + gy * Math.Sin(a);
-            n = refNorth - gx * Math.Sin(a) + gy * Math.Cos(a);
-        }
     }
 
     // Small geometry helpers shared by the readers

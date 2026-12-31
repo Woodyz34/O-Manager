@@ -63,6 +63,10 @@ public class RunTerrain
     // The course setter's out-of-bounds areas, in metres from the layer's lower left corner
     readonly List<float[]> outOfBounds = new List<float[]>();
 
+    // The 2D race's speeds for the kinds of ground (WorldCell), for maps whose layer does not keep them cell by cell
+    readonly float[] areaSpeed = new float[16];
+    readonly float marshSpeed, undergrowthSpeed, stonyFactor, boulderFactor;
+
     // A forest map: its tunnels open the way under, not the ground on top of them (RoofClosed)
     readonly bool forestTunnels;
 
@@ -88,6 +92,22 @@ public class RunTerrain
         this.speeds = speeds ?? new TerrainSpeeds();
         sprintTown = passable != null && passable.sprint;
         asphalt = this.speeds.Asphalt(sprintTown);
+        // One list of speeds for 2D and 3D (2026-12-30: grass in a town was 1.15 here and 1.3 in the 2D race)
+        float Area(int major) => SymbolRules.AreaSpeed(major, sprintTown, this.speeds);
+        areaSpeed[WorldCell.Open] = Area(401);
+        areaSpeed[WorldCell.OpenTrees] = Area(402);
+        areaSpeed[WorldCell.RoughOpen] = Area(403);
+        areaSpeed[WorldCell.RoughOpenTrees] = Area(404);
+        areaSpeed[WorldCell.LightGreen] = Area(406);
+        areaSpeed[WorldCell.Green] = Area(408);
+        areaSpeed[WorldCell.DarkGreen] = SymbolRules.AreaSpeed(410, false, this.speeds);
+        areaSpeed[WorldCell.Cultivated] = Area(412);
+        areaSpeed[WorldCell.Sand] = Area(213);
+        areaSpeed[WorldCell.BareRock] = Area(214);
+        marshSpeed = Area(308);
+        undergrowthSpeed = Area(407);
+        stonyFactor = Area(210);
+        boulderFactor = Area(208);
         // A sprint map's world layer from before 2026-11-20 has no Impassable cells: its dark green is ISSprOM 410
         oldSprintGreen = town != null && layer.version < 2;
         maxE = layer.minE + layer.cols * layer.cell;
@@ -412,17 +432,17 @@ public class RunTerrain
         float forest = speeds.Ground(TerrainKind.Forest, 1f);
         switch (cell & WorldCell.BaseMask)
         {
-            case WorldCell.Open: g.speed = speeds.Ground(TerrainKind.Open, 1.15f); g.rough = 0.7f; g.surface = Surface.Open; break;
-            case WorldCell.OpenTrees: g.speed = speeds.Ground(TerrainKind.Open, 1.1f); g.rough = 0.75f; g.surface = Surface.Open; break;
-            case WorldCell.RoughOpen: g.speed = speeds.Ground(TerrainKind.RoughOpen, 0.8f); g.rough = 1.3f; g.surface = Surface.Rough; break;
-            case WorldCell.RoughOpenTrees: g.speed = speeds.Ground(TerrainKind.RoughOpen, 0.8f); g.rough = 1.25f; g.surface = Surface.Rough; break;
-            case WorldCell.LightGreen: g.speed = speeds.Ground(TerrainKind.LightGreen, 0.7f); g.rough = 1.35f; g.surface = Surface.Thicket; break;
-            case WorldCell.Green: g.speed = speeds.Ground(TerrainKind.MidGreen, TerrainSpeeds.NormalMid); g.rough = 1.55f; g.surface = Surface.Thicket; break;
+            case WorldCell.Open: g.speed = areaSpeed[WorldCell.Open]; g.rough = 0.7f; g.surface = Surface.Open; break;
+            case WorldCell.OpenTrees: g.speed = areaSpeed[WorldCell.OpenTrees]; g.rough = 0.75f; g.surface = Surface.Open; break;
+            case WorldCell.RoughOpen: g.speed = areaSpeed[WorldCell.RoughOpen]; g.rough = 1.3f; g.surface = Surface.Rough; break;
+            case WorldCell.RoughOpenTrees: g.speed = areaSpeed[WorldCell.RoughOpenTrees]; g.rough = 1.25f; g.surface = Surface.Rough; break;
+            case WorldCell.LightGreen: g.speed = areaSpeed[WorldCell.LightGreen]; g.rough = 1.35f; g.surface = Surface.Thicket; break;
+            case WorldCell.Green: g.speed = areaSpeed[WorldCell.Green]; g.rough = 1.55f; g.surface = Surface.Thicket; break;
             case WorldCell.DarkGreen:
-                g.speed = speeds.Ground(TerrainKind.DarkGreen, 0.35f); g.rough = 1.7f; g.surface = Surface.Thicket;
+                g.speed = areaSpeed[WorldCell.DarkGreen]; g.rough = 1.7f; g.surface = Surface.Thicket;
                 if (oldSprintGreen) g.blocked = true;   // ISSprOM 410: impassable vegetation (maps imported before the Impassable cell)
                 break;
-            case WorldCell.Cultivated: g.speed = speeds.Ground(TerrainKind.Open, 1f); g.rough = 0.8f; g.surface = Surface.Open; break;
+            case WorldCell.Cultivated: g.speed = areaSpeed[WorldCell.Cultivated]; g.rough = 0.8f; g.surface = Surface.Open; break;
             // In Snow a lake is frozen and can be run on (2026-12-17, Anders chose it): ice with snow, about as quick as
             // open land
             case WorldCell.Water:
@@ -431,13 +451,24 @@ public class RunTerrain
                 else if ((passable == null || !passable.sprint) && layer.Ford(e, n)) { g.speed = 0.6f * forest; g.rough = 1.3f; g.surface = Surface.Water; }
                 else { g.blocked = true; g.surface = Surface.Water; }
                 break;
-            case WorldCell.BareRock: g.speed = speeds.Ground(TerrainKind.Open, 1.15f); g.rough = 0.8f; g.surface = Surface.Rock; break;
-            case WorldCell.Sand: g.speed = 0.8f * forest; g.rough = 0.8f; g.surface = Surface.Sand; break;
+            case WorldCell.BareRock: g.speed = areaSpeed[WorldCell.BareRock]; g.rough = 0.8f; g.surface = Surface.Rock; break;
+            case WorldCell.Sand: g.speed = areaSpeed[WorldCell.Sand]; g.rough = 0.8f; g.surface = Surface.Sand; break;
             case WorldCell.Paved: g.speed = asphalt; g.rough = 0.3f; g.surface = Surface.Paved; break;
             case WorldCell.Building: g.blocked = true; g.surface = Surface.Paved; break;
             case WorldCell.Plot: g.blocked = true; g.surface = Surface.Open; break;   // a private garden: out of bounds
             case WorldCell.Impassable: g.blocked = true; g.rough = 1.7f; g.surface = Surface.Thicket; break;
             default: g.speed = forest; g.rough = 1f; g.surface = Surface.Forest; break;
+        }
+        // The map says how quick the 2D race is right here (maps built with RulesVersion 31 on): the same speed, whatever the
+        // kind of ground. Shallow water is waded, as in 2D.
+        float same = layer.GroundSpeed(e, n);
+        bool exact = false;
+        bool water = (cell & WorldCell.BaseMask) == WorldCell.Water;
+        if (same > 0f && (water ? g.blocked : !g.blocked))   // (ice and a stream's pool are open already, with speeds of their own)
+        {
+            exact = true;
+            g.speed = same;
+            if (g.blocked) { g.blocked = false; g.rough = 1.3f; }
         }
         if (g.speed <= 0.02f) g.blocked = true;
         if (passable != null && passable.sprint)
@@ -467,7 +498,10 @@ public class RunTerrain
                 // A hall's floor under a house or garden drawn over it: open too (the 2D grid opens the hall's cells; the
                 // house stands on the street over the roof, 2026-12-11, ML test north hall at 2911,1996)
                 bool underHall = passable.StreetClosed(e, n) || passable.InHall(e, n);
-                if (!onWay && !underHall && gardens.Inside(e, n))
+                // A way the 2D grid has through a house, though no tunnel stands there in 3D: open at the house's edge as
+                // well as further in (2026-12-31, the way in under the houses at 4113,1376 in Bergen had an invisible wall)
+                if (!onWay && !underHall && gardens.Inside(e, n)
+                    && !(gardens.Inside(e, n, WorldAreaKind.House) && passable.WayThrough(e, n, (we, wn) => gardens.Inside(we, wn, WorldAreaKind.House))))
                     closed = true;
                 else if ((cell & WorldCell.BaseMask) == WorldCell.Plot) closed = false;
                 // A house cell of the 2 m grid that reaches out over the house's wall on the map, into a street or a
@@ -481,7 +515,8 @@ public class RunTerrain
             }
             if (g.blocked && !closed)
             {
-                g.speed = asphalt;
+                exact = same > 0f;
+                g.speed = exact ? same : asphalt;
                 g.rough = 0.3f;
                 g.surface = Surface.Paved;
             }
@@ -501,24 +536,25 @@ public class RunTerrain
         }
         if ((cell & WorldCell.Marsh) != 0)
         {
-            g.speed *= speeds.Ground(TerrainKind.Marsh, 0.8f) / Math.Max(0.05f, forest);
+            // (never quicker than the marsh alone, as in GridBuilder)
+            if (!exact) g.speed = Math.Min(marshSpeed, g.speed * marshSpeed / Math.Max(0.05f, forest));
             g.rough = Math.Max(g.rough, 1.35f);
             g.surface = Surface.Marsh;
         }
         if ((cell & WorldCell.Undergrowth) != 0)
         {
-            g.speed *= 0.8f;
+            if (!exact) g.speed = Math.Min(g.speed, undergrowthSpeed);
             g.rough = Math.Max(g.rough, 1.3f);
             if (g.surface == Surface.Forest) g.surface = Surface.Rough;
         }
         if ((cell & WorldCell.Stony) != 0)
         {
-            g.speed *= speeds.StonyFactor(0.8f);
+            if (!exact) g.speed *= stonyFactor;
             g.rough = Math.Max(g.rough, 1.45f);
         }
         if ((cell & WorldCell.Boulders) != 0)
         {
-            g.speed *= speeds.StonyFactor(0.6f);
+            if (!exact) g.speed *= boulderFactor;
             g.rough = Math.Max(g.rough, 1.6f);
         }
 
@@ -545,14 +581,14 @@ public class RunTerrain
             float d = Dist(x, z, p);
             switch (p.kind)
             {
-                case WorldLineKind.WideRoad: OnTrack(ref g, d, 3f, Way(TerrainKind.Road, 1.5f * SymbolRules.WayBoost), 0.3f, Surface.Road); break;
-                case WorldLineKind.Road: OnTrack(ref g, d, 2.2f, Way(TerrainKind.Road, 1.4f * SymbolRules.WayBoost), 0.32f, Surface.Road); break;
-                case WorldLineKind.Track: OnTrack(ref g, d, 1.7f, Way(TerrainKind.Road, 1.35f * SymbolRules.WayBoost), 0.4f, Surface.Path); break;
-                case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, Way(TerrainKind.Path, 1.25f * SymbolRules.WayBoost), 0.5f, Surface.Path); break;
-                case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, Way(TerrainKind.Path, 1.2f * SymbolRules.WayBoost), 0.55f, Surface.Path); break;
-                case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, Way(TerrainKind.Path, 1.1f * SymbolRules.WayBoost), 0.65f, Surface.Path); break;
-                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, Way(TerrainKind.Path, 1.05f * SymbolRules.WayBoost), 0.7f, Surface.Open); break;
-                case WorldLineKind.Railway: OnTrack(ref g, d, 2.4f, 1.1f, 0.9f, Surface.Rock); break;
+                case WorldLineKind.WideRoad: OnTrack(ref g, d, 3f, Way(TerrainKind.Road, 1.5f), 0.3f, Surface.Road); break;
+                case WorldLineKind.Road: OnTrack(ref g, d, 2.2f, Way(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
+                case WorldLineKind.Track: OnTrack(ref g, d, 1.7f, Way(TerrainKind.Road, 1.35f), 0.4f, Surface.Path); break;
+                case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, Way(TerrainKind.Path, 1.25f), 0.5f, Surface.Path); break;
+                case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, Way(TerrainKind.Path, 1.2f), 0.55f, Surface.Path); break;
+                case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, Way(TerrainKind.Path, 1.1f), 0.65f, Surface.Path); break;
+                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, Way(TerrainKind.Path, 1.15f), 0.7f, Surface.Open); break;
+                case WorldLineKind.Railway: OnTrack(ref g, d, 2.4f, 1.3f, 0.9f, Surface.Rock); break;
                 // Tram rails lie flush in the street: as fast as the road
                 case WorldLineKind.Tram: OnTrack(ref g, d, 1.6f, Way(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
                 // A crossable stream is only a little slower than a small one (2026-11-26, Anders)
@@ -651,13 +687,14 @@ public class RunTerrain
             case WorldLineKind.Footpath: return 1.1f;
             case WorldLineKind.SmallPath: return 0.9f;
             case WorldLineKind.FaintPath: return 0.8f;
+            case WorldLineKind.Ride: return 1.8f;       // (not a railway: SymbolRules, keepsClosed)
             default: return 0f;
         }
     }
 
     float Way(TerrainKind kind, float normal)
     {
-        float speed = speeds.Line(kind, normal);
+        float speed = speeds.Line(kind, SymbolRules.WaySpeed(normal, sprintTown));
         return sprintTown ? Math.Min(speed, asphalt) : speed;
     }
 
@@ -700,7 +737,12 @@ public class RunTerrain
             Piece p = pieces[index];
             if (IsStairs(p.kind) ? Dist(x, z, p) <= 1.2f : (p.kind == BridgeKind || p.kind == CourseBridgeKind) && Dist(x, z, p) <= p.way) return false;
             // (the map's own dashed side lines, plain Bridge lines, each have a way of 1.4 m round them too)
-            if (p.kind == TunnelKind && Dist(x, z, p) <= p.way + 2f) tunnel = true;
+            if (p.kind != TunnelKind) continue;
+            // In the middle of the way itself it is not beside it (2026-12-31: at 2769,3069 on Bergen the tunnel's roof stops
+            // before the map's own line does, and an invisible wall stood right across the way in)
+            float d = Dist(x, z, p);
+            if (d <= p.way * 0.55f) return false;
+            if (d <= p.way + 2f) tunnel = true;
         }
         return tunnel;
     }
@@ -750,6 +792,12 @@ public class RunTerrain
         float x = (float)(e - layer.minE), z = (float)(n - layer.minN);
         List<int> near = BucketAt(x, z);
         if (near == null) return false;
+        // The course's own barriers first: they stop a runner on stairs, on a bridge and in a tunnel too
+        foreach (int index in near)
+        {
+            Piece p = pieces[index];
+            if (p.kind == CourseLineKind && Hits(x, z, p, reach) && !OnCourseBridge(near, x, z)) return true;
+        }
         foreach (int index in near)
         {
             Piece p = pieces[index];
@@ -761,6 +809,16 @@ public class RunTerrain
             if (Impassable(p.kind) && !p.ice && Hits(x, z, p, reach) && (reaches == null || reaches(LineHeight(p.kind))))
                 return true;
         }
+        return false;
+    }
+
+    // The course setter's barriers close stairs, bridges and tunnels as they do in 2D. Before 2026-12-29 everything beside
+    // the middle of such a way was open, the barriers drawn right across it too: one ran straight through the tape (Anders:
+    // "kolla om man på riktigt kan det"). Only the course's own bridges lead over them, as in 2D (ForbiddenAreas.OpenBridges).
+    bool OnCourseBridge(List<int> near, float x, float z)
+    {
+        foreach (int index in near)
+            if (pieces[index].kind == CourseBridgeKind && Dist(x, z, pieces[index]) < pieces[index].way) return true;
         return false;
     }
 
@@ -831,11 +889,13 @@ public class RunTerrain
         List<int> near = BucketAt((ax + bx) / 2f, (az + bz) / 2f);
         if (near == null) return false;
         bool any = false;
-        // A deck's walls first: the deck's own tunnel lines run along them, and on a way nothing else is in the way
+        // A deck's walls and the course's barriers first: the deck's own tunnel lines run along its walls, and on a way
+        // nothing else is in the way
         foreach (int index in near)
         {
             Piece p = pieces[index];
-            if (p.kind != DeckWallKind || !Intersect(ax, az, bx, bz, p.ax, p.az, p.bx, p.bz)) continue;
+            if (p.kind == CourseLineKind && OnCourseBridge(near, (ax + bx) / 2f, (az + bz) / 2f)) continue;
+            if ((p.kind != DeckWallKind && p.kind != CourseLineKind) || !Intersect(ax, az, bx, bz, p.ax, p.az, p.bx, p.bz)) continue;
             blocked = true;
             return true;
         }
@@ -869,6 +929,17 @@ public class RunTerrain
             any = true;
         }
         return any;
+    }
+
+    // Within a metre and a bit of a passable cliff's line
+    public bool BySmallCliff(double e, double n)
+    {
+        float x = (float)(e - layer.minE), z = (float)(n - layer.minN);
+        List<int> near = BucketAt(x, z);
+        if (near == null) return false;
+        foreach (int index in near)
+            if (pieces[index].kind == WorldLineKind.SmallCliff && Dist(x, z, pieces[index]) < 1.3f) return true;
+        return false;
     }
 
     // How far the nearest line of this kind group is, for the sounds and for the hurdles ahead (null = far)

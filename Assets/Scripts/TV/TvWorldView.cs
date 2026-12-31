@@ -142,7 +142,7 @@ public class TvWorldView : MonoBehaviour
     // The meshes that wear it
     public static bool IsTown(MeshArrays source) => source.HasUvs && IsTownName(source.name);
 
-    public static bool IsTownName(string name) => name.StartsWith("Town houses", StringComparison.Ordinal) || name.StartsWith("Town gardens", StringComparison.Ordinal) || name == "Town bridges" || name == "Town cabins";
+    public static bool IsTownName(string name) => name.StartsWith("Town houses", StringComparison.Ordinal) || name.StartsWith("Town gardens", StringComparison.Ordinal) || name.StartsWith("Town bridges", StringComparison.Ordinal) || name.StartsWith("Town cabins", StringComparison.Ordinal);
 
     static Texture2D sharpBark;
 
@@ -276,6 +276,7 @@ public class TvWorldView : MonoBehaviour
         public ushort[] small;      // the triangles, when the mesh has at most 65 535 corners
         public int[] big;           // else
         public Bounds bounds;       // worked out here, on the background thread, so the main thread need not
+        public RunHides.Tops tops;  // how high it reaches, square by square (Measure)
         public Mesh mesh;           // the run-yourself world makes the mesh ahead, one a frame (RunWorld.HandOver)
 
         public bool HasUvs { get; private set; }
@@ -371,6 +372,15 @@ public class TvWorldView : MonoBehaviour
                 hi = Vector3.Max(hi, v);
             }
             bounds.SetMinMax(lo, hi);
+        }
+
+        // For what the houses hide from the runner (RunHides); before the arrays go back to the pool
+        public void Measure()
+        {
+            if (count == 0) return;
+            Vector3 lo = bounds.min, hi = bounds.max;
+            tops = RunHides.Measure(indexCount / 3, k => small != null ? small[k] : big[k],
+                v => { Vector3 c = textured != null ? textured[v].p : plain[v].p; return (c.x, c.y, c.z); }, lo.x, lo.z, hi.x, hi.z);
         }
 
         // The working arrays of Split: as long as the whole mesh (a million corners and more for a piece's undergrowth),
@@ -728,6 +738,7 @@ public class TvWorldView : MonoBehaviour
     // over the control (2026-12-06, Anders: it would show the runners where the control is). Only for this camera's
     // drawing (NightLight.Off after).
     bool nightDrawing;
+    WindowLights windowLights;          // what falls out through the lit windows
 
     void NightBefore()
     {
@@ -744,6 +755,12 @@ public class TvWorldView : MonoBehaviour
             for (int i = 0; i + 2 < lamps.Count; i += 3) at.Add(transform.TransformPoint(new Vector3(lamps[i], lamps[i + 1], lamps[i + 2])));
             NightLight.StreetLamps(this, 0, cam.transform.position, 220f, at);
         }
+        windowLights ??= new WindowLights();
+        windowLights.Show(0, transform.InverseTransformPoint(cam.transform.position), transform.position, (windows, walls) =>
+        {
+            windows.AddRange(world.windows);
+            walls.AddRange(world.windowWalls);
+        });
         foreach (TvStickFigure f in figures.Values)
         {
             if (f.Lamp == LampKind.None || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;
@@ -772,6 +789,7 @@ public class TvWorldView : MonoBehaviour
         Camera.onPreCull -= BeforeDraw;
         Camera.onPostRender -= AfterDraw;
         if (drawing) AfterDraw(cam);
+        windowLights?.Destroy();
         foreach (TvStickFigure f in figures.Values) f.Destroy();
         figures.Clear();
         figureRunner.Clear();

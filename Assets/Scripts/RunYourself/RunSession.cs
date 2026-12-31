@@ -37,8 +37,25 @@ public partial class RunSession : MonoBehaviour
         local.relayRunnerName = RunnerName;
         if (local.manager != null && local.manager.ChooseRunnerPanel != null) local.manager.ChooseRunnerPanel.SetActive(false);
         local.SetHasChoosenRunner();
+        HideBoard();
+    }
+
+    static void HideBoard()
+    {
         GameObject board = GameObject.Find("LeaderboardPanel");
         if (board != null) board.SetActive(false);
+    }
+
+    // Run as the runner on one's card (RunCardBody); null: as oneself, with 100 in everything
+    RunCardBody body;
+    bool RunsAsWoman => body != null ? !body.card.man : RunSettings.Woman;
+
+    void PickBody()
+    {
+        if (watchOnly || (relay != null && !relayRuns) || !ExtraModes.RunsAsCard(ExtraModes.Active)) return;
+        NetworkPlayer local = NetworkPlayer.Local;
+        CardData card = local != null && local.agentMovement != null ? local.agentMovement.Card : null;
+        if (card != null) body = new RunCardBody(card);
     }
 
     // Everyone is ready: nobody draws, the 2D runner stands still and its clock is stopped; the 3D race takes over
@@ -47,7 +64,9 @@ public partial class RunSession : MonoBehaviour
         agent.manualPathDrawer.timeToDraw = false;
         agent.canRunNextSegment = false;
         agent.WaitingForAllPlayersToDraw = true;
-        if (Active == null) new GameObject("Run it yourself").AddComponent<RunSession>();
+        HideBoard();   // (as a card it was still there while picking)
+        if (RunRelay.On) RunRelayRace.Begin();
+        else if (Active == null) new GameObject("Run it yourself").AddComponent<RunSession>();
     }
 
     // A player who joined while the race was on (Spectator, 2026-11-24): the forest is built, but there is no runner
@@ -100,13 +119,9 @@ public partial class RunSession : MonoBehaviour
     CameraController cameraController;
     readonly List<Canvas> hiddenCanvases = new List<Canvas>();
     readonly List<Renderer> hiddenRenderers = new List<Renderer>();
-    // The 2D map's own objects (GeoJsonSpawner, 68 000 on Fossum) are not simulated while the 3D race is on
-    // (2026-11-26, Anders chose it for Ultra's lag): the 2D runner stands still, nothing there needs them
+    // Unity's 2D physics stands still while the 3D race is on (2026-11-26, Anders chose it for Ultra's lag)
     SimulationMode2D savedSim2D = SimulationMode2D.FixedUpdate;
     bool sim2DPaused;
-    // The 2D map is out of sight under the 3D race: its objects wait to be made until it shows again (GeoJsonSpawner)
-    public static bool TwoDAway => Active != null && Active.sim2DPaused;
-
     void PauseTwoDPhysics(bool pause)
     {
         if (pause == sim2DPaused) return;
@@ -182,7 +197,7 @@ public partial class RunSession : MonoBehaviour
 
         HideTwoD();
         BuildHud();
-        loadingCard = WorldLoading.Show(transform, "Run it yourself", LoadingText("Reading the map"));
+        loadingCard = WorldLoading.Show(transform, relay != null ? RelayHeading : "Run it yourself", LoadingText("Reading the map"));
         if (loadingCard.Canvas != null) own.Add(loadingCard.Canvas);
 
         TvWorldData.Data data = await ReadGround(course.forbidden);
@@ -190,13 +205,15 @@ public partial class RunSession : MonoBehaviour
 
         List<CoursePoint> flags = new List<CoursePoint>(points);
         flags.RemoveAt(0);
-        // A control by a fence or a wall stands on the side the course setter chose (PunchSides), so it is punched from there
-        for (int i = 0; i < flags.Count; i++) flags[i] = PunchSides.FlagPoint(course, flags[i]);
+        // A control by a fence or a wall stands on the side the course setter chose (PunchSides), or else on the side the 2D
+        // runners punch it from, and always where a runner gets to it (RunFlags)
+        for (int i = 0; i < flags.Count; i++) flags[i] = RunFlags.Spot(terrain, passable, course, flags[i]);
         world = RunWorld.Create(data, terrain, points[0], flags, passable, course);
         world.transform.SetParent(transform, true);
         world.Loading = true;
 
-        double se = points[0].e, sn = points[0].n;
+        CoursePoint startAt = RunFlags.Spot(terrain, passable, course, points[0]);
+        double se = startAt.e, sn = startAt.n;
         StartSpot(ref se, ref sn);
         FreeSpot(ref se, ref sn);
         world.SetPlayer(se, sn);
@@ -221,8 +238,16 @@ public partial class RunSession : MonoBehaviour
         world.Loading = false;
 
         float yaw = Bearing(points[0], points[1]);
-        sounds = RunSounds.Create(transform, RunSettings.Woman, UnityEngine.Random.Range(0, int.MaxValue));
+        PickBody();
+        sounds = RunSounds.Create(transform, RunsAsWoman, UnityEngine.Random.Range(0, int.MaxValue));
         player = RunPlayer.Create(world, terrain, sounds, se, sn, yaw, UnityEngine.Random.Range(0, int.MaxValue));
+        player.drift = new RunDrift(UnityEngine.Random.Range(0, int.MaxValue));
+        if (body != null)
+        {
+            player.body = body;
+            player.skill = new RunSkill(body.card.technique, UnityEngine.Random.Range(0, int.MaxValue));
+            player.drift.scale = player.skill.DriftScale;
+        }
         world.viewCamera = player.cam;
         RunSmooth.Create(player.cam, world);
         player.transform.SetParent(transform, true);
@@ -254,6 +279,11 @@ public partial class RunSession : MonoBehaviour
             bigText.text = "";
             hintText.text = "You joined while the race was on: click a runner on the left to follow someone else. You race from the next race.";
             OpenWatchList();
+            return;
+        }
+        if (relay != null && !relayRuns)
+        {
+            WatchTeammate();
             return;
         }
         phase = Online ? Phase.Waiting : Phase.Countdown;
@@ -407,7 +437,8 @@ public partial class RunSession : MonoBehaviour
         Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !locked;
 
-        if (phase == Phase.Waiting)
+        if (phase == Phase.Waiting && relay != null && relayLeg > 0) WaitForTeammate();
+        else if (phase == Phase.Waiting)
         {
             // Online: the countdown starts when everyone has built the forest
             int ready = ReadyCount(out int all);
@@ -428,7 +459,7 @@ public partial class RunSession : MonoBehaviour
                 if (second >= 1) sounds.StartBeep(false);
                 else sounds.StartBeep(true);
             }
-            bigText.text = second >= 1 && second <= 4 ? second.ToString() : countdown > 4f ? "Get ready" : "";
+            bigText.text = second >= 1 && second <= 4 ? second.ToString() : countdown > 4f ? "Get ready" + (body != null ? "\n<size=32%>" + body.Text + "</size>" : "") : "";
             if (countdown <= 0f)
             {
                 phase = Phase.Running;
@@ -463,13 +494,18 @@ public partial class RunSession : MonoBehaviour
                 SampleOthers(gameSeconds * player.gameSpeed);
             }
             WatchOnlyTick();
+            RelayWatchText();
             WatchTick(dt);
         }
 
         long p0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (ExtraModes.Snow) SnowTick(dt, phase == Phase.Running && !menuOpen);
         LampTick(dt, phase == Phase.Running && !menuOpen);
+        // Alone it can be turned off (Settings); against others and in the contests it is the same for everyone
+        // (a card's technique cannot be turned off either)
+        player.driftOn = Online || ContestRun.Active != null || body != null || RunSettings.Drift;
         player.Tick(dt);
+        PrintTick();
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
         // only when its piece of forest is built, and a runner already standing there, or not moving, then still punches
         if (phase == Phase.Running) CheckPunch(player.e, player.n, player.e, player.n);
@@ -478,6 +514,7 @@ public partial class RunSession : MonoBehaviour
         RunPerf.Add(RunPerf.Part.Runner, p1 - p0);
         RunPerf.Add(RunPerf.Part.HandMap, System.Diagnostics.Stopwatch.GetTimestamp() - p1);
         clockText.text = phase == Phase.Countdown || phase == Phase.Waiting ? "0:00"
+            : relay != null && !relayRuns ? RaceTime(relay.ClockOf(relay.Shown))
             : watchOnly && !(Watching && watching.raceFinished) ? "LIVE"
             : Watching ? (watching.raceFinished ? RaceTime(watching.relayTotals[0]) : RaceTime(gameSeconds * player.gameSpeed))
             : RaceTime(player.raceSeconds);
@@ -558,7 +595,7 @@ public partial class RunSession : MonoBehaviour
             if (SegmentDistance(fe, fn, ae, an, be, bn) > PunchReach) continue;
             // On the same level as the flag (2026-12-17, Anders: the finish under a tunnel was punched from the bridge
             // 20 m above): a ball round the flag, not a column up through the bridge
-            if (Mathf.Abs(player.FeetY - world.GroundY(fe, fn)) > PunchHeight) continue;
+            if (Mathf.Abs(player.FeetY - world.FlagY(i)) > PunchHeight) continue;
             if (i == lastPunched) continue;
             bool finish = i == world.FlagCount - 1;
             // Only the control the runner is on the way to counts: running past another control of the course (control
@@ -617,23 +654,30 @@ public partial class RunSession : MonoBehaviour
         phase = Phase.Finished;
         player.controlsOn = false;
         sounds.Finish();
+        // Where it came in, before the others are told that it is in (the place is not told every time: NetPace)
+        NetworkPlayer me = NetworkPlayer.Local;
+        if (me != null && me.Object != null && me.Object.IsValid && me.Object.HasStateAuthority) SendPlace(me);
         Sample();
         resultSeconds = player.raceSeconds;
         float[] splits = Splits();
         ok = splits != null;
-        float best = Best(course.id);
+        // (a record of its own as a card: another race than with 100 in everything)
+        // (and one of its own at the beginners' speed, where there is more time to read the map)
+        string recordId = course.id + (body != null ? ".card" : "") + (ExtraModes.Beginner(ExtraModes.Active) ? ".beginner" : "");
+        float best = Best(recordId);
         bool record = ok && (best <= 0f || resultSeconds < best);
-        if (record) SetBest(course.id, resultSeconds);
+        if (record) SetBest(recordId, resultSeconds);
         PlayerPrefs.Save();
         finalSplits = splits;
-        Report(splits);   // at once, so the others know this runner is in
+        if (relay != null) RelayReport(splits);
+        else Report(splits);   // at once, so the others know this runner is in
 
         float km = player.distance / 1000f;
         string pace = km > 0.05f ? Pace(resultSeconds / km) + " min/km" : "";
         string missed = ok ? "" : "\n<size=45%><color=#FF8A6A>Disqualified: " + MissedText() + "</color></size>";
         bigText.text = (ok ? "Finish!" : "Finish") + "  " + RaceTime(resultSeconds)
                        + "\n<size=45%>You ran " + km.ToString("0.00") + " km   " + pace
-                       + (record && best > 0f ? "   New record!" : best > 0f && ok ? "   Record " + RaceTime(best) : "") + "</size>" + missed;
+                       + (record && best > 0f ? "   New record!" : best > 0f && ok ? "   Record " + RaceTime(best) : "") + "</size>" + missed + (relay != null ? "\n<size=45%>" + relay.NextText() + "</size>" : "");
         Invoke(nameof(AfterFinish), ok ? 4.5f : 6.5f);
     }
 
@@ -765,6 +809,7 @@ public partial class RunSession : MonoBehaviour
     void ShowTwoDMap(bool show)
     {
         if (player != null) player.cam.enabled = !show;
+        if (show && sounds != null) sounds.OutOfWater();
         if (handMap != null) handMap.SetVisible(!show);
         if (world != null) world.gameObject.SetActive(!show);
         if (mainCam != null) mainCam.cullingMask = show ? mainMask : 0;
@@ -794,7 +839,7 @@ public partial class RunSession : MonoBehaviour
         cam.useOcclusionCulling = false;
         cam.cullingMask = ~(1 << 5);   // not the UI
         world.viewCamera = cam;
-        Vector3 eye = world.transform.TransformPoint(world.ToScene(se, sn, world.GroundY(se, sn) + 1.7f));
+        Vector3 eye = world.transform.TransformPoint(world.ToScene(se, sn, world.GroundY(se, sn, world.OnRoof(se, sn)) + 1.7f));
         try
         {
             for (int i = 0; i < 8; i++)
@@ -844,15 +889,6 @@ public partial class RunSession : MonoBehaviour
             mainMask = ~0;
         }
         PauseTwoDPhysics(true);
-        // The map's own objects, when they are drawn (GeoJsonSpawner.objectsVisible): out of the 3D camera's culling
-        GameObject features = GameObject.Find("Objects");
-        if (features != null)
-            foreach (Renderer r in features.GetComponentsInChildren<Renderer>())
-            {
-                if (!r.enabled) continue;
-                r.enabled = false;
-                hiddenRenderers.Add(r);
-            }
         // The 2D runners and their route lines would show on the map in the hand
         foreach (NetworkPlayer p in NetworkPlayer.All())
         {

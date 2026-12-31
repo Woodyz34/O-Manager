@@ -91,12 +91,50 @@ public static class LobbyVisit
         CourseUI.Size(chat, 60);
         LobbyChat.AttachButton(chat);
         HoverTip.Add(chat, "Chat with the others in the lobby.");
+        // Give a private map to players in the lobby to keep (MapGifts, 2026-12-31): only there when there is one to give
+        Button share = CourseUI.Button("Share map", card.transform, "Share a private map", CourseUI.ButtonKind.Light, () => MapSharePopup.Open(), 24);
+        CourseUI.Size(share, 60);
+        HoverTip.Add(share, "Give one of your private maps to players in this lobby, so they can make courses on it and race it. Locked or Open: you choose.");
+        share.gameObject.AddComponent<ShareMapButton>().card = card.rectTransform;
 
         // Night-O: everyone's own lamp (2026-12-28)
         LampStrip.Add(go.transform, () => LobbySettingsUI.Modes);
+        // "Where did you start?" in teams: one's team, in the same place (2026-12-30)
+        GuessTeamStrip.Add(go.transform);
 
         // The lobby settings are in the Esc menu, under Settings (2026-11-19, the user: the button covered the long
         // lobby summary at the top)
+    }
+
+    // The "Share a private map" button shows only when this player has a private map to give and someone to give it to;
+    // the card grows with it
+    class ShareMapButton : MonoBehaviour
+    {
+        public RectTransform card;
+        float nextLook;
+        bool? shown;
+
+        void Start() => Look();
+
+        void Update()
+        {
+            if (Time.unscaledTime >= nextLook) Look();
+        }
+
+        void Look()
+        {
+            nextLook = Time.unscaledTime + 1f;
+            bool show = MapGifts.CanGiveNow();
+            if (shown == show) return;
+            shown = show;
+            // (the button keeps its component, so Update still runs on an inactive child: it is the graphics that go)
+            GetComponent<Image>().enabled = show;
+            GetComponent<Button>().enabled = show;
+            foreach (Graphic g in GetComponentsInChildren<Graphic>(true)) g.enabled = show;
+            LayoutElement size = GetComponent<LayoutElement>();
+            if (size != null) size.ignoreLayout = !show;
+            if (card != null) card.sizeDelta = new Vector2(card.sizeDelta.x, show ? 432f : 362f);
+        }
     }
 
     // Keeps the Lobby settings button just left of the money pill, as high and as round as it (the pill grows with

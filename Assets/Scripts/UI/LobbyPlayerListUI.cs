@@ -73,6 +73,36 @@ public class LobbyPlayerListUI : MonoBehaviour
         viewportSize.preferredHeight = Mathf.Min(LayoutUtility.GetPreferredHeight(content), MaxListHeight);
     }
 
+    // The name has the whole row's width, with what there is to say about the player on a line of its own under it: side by side they
+    // ran into each other (2026-12-31, Anders). A name that is too long for the row gets smaller letters, and then ends with dots
+    static void Arrange(GameObject row, TextMeshProUGUI name, TextMeshProUGUI under, bool two)
+    {
+        const float Left = 52f, Right = 16f;
+        LayoutElement size = row.GetComponent<LayoutElement>();
+        if (size != null)
+        {
+            size.preferredHeight = two ? 66f : 60f;
+            size.flexibleWidth = 1f;        // (the texts no longer count when the list gives the row its width)
+        }
+        void Line(TextMeshProUGUI text, float largest, float smallest, float top, float bottom)
+        {
+            LayoutElement own = text.GetComponent<LayoutElement>();
+            if (own == null) own = text.gameObject.AddComponent<LayoutElement>();
+            own.ignoreLayout = true;
+            text.alignment = TextAlignmentOptions.MidlineLeft;
+            text.enableWordWrapping = false;
+            text.overflowMode = TextOverflowModes.Ellipsis;
+            text.enableAutoSizing = true;
+            text.fontSizeMax = largest;
+            text.fontSizeMin = smallest;
+            CourseUI.Stretch(text.rectTransform, Left, Right, top, bottom);
+        }
+        name.richText = false;
+        Line(name, two ? 26f : 28f, 20f, two ? 5f : 0f, two ? 27f : 0f);
+        Line(under, 18f, 14f, 37f, 6f);
+        under.gameObject.SetActive(two);
+    }
+
     void Update()
     {
         if (Time.unscaledTime < nextRefresh)
@@ -104,7 +134,7 @@ public class LobbyPlayerListUI : MonoBehaviour
         foreach (NetworkPlayer player in players)
         {
             signature.Append('|').Append(player.Object.Id).Append(':').Append(player.nickName.ToString()).Append(':').Append(player.Object.HasStateAuthority)
-                .Append(':').Append(LobbySettingsUI.HasCourse(player));
+                .Append(':').Append(LobbySettingsUI.HasCourse(player)).Append(':').Append(GuessTeamPicker.PickOf(player)).Append(':').Append(GuessTeamPicker.LegsOf(player));
         }
         if (signature.ToString() == lastSignature)
         {
@@ -135,8 +165,16 @@ public class LobbyPlayerListUI : MonoBehaviour
             // Who is still getting the course: the host can't start until everyone has it (2026-11-26)
             bool hasCourse = LobbySettingsUI.HasCourse(player);
             // The Monday Relay has no host anyone should know about (2026-11-30, Anders)
-            tagText.text = isLocal ? (localIsHost && !MondayRelay.Active ? "You (host)" : "You") : "";
-            if (!hasCourse) tagText.text = (isLocal ? tagText.text + ", " : "") + "getting the course...";
+            var about = new List<string>();
+            if (isLocal) about.Add(localIsHost && !MondayRelay.Active ? "You (host)" : "You");
+            // The team the player is in, and in the relay in 3D its leg
+            int team = GuessTeamPicker.PickOf(player);
+            if (team > 0) about.Add("<color=#" + ColorUtility.ToHtmlStringRGB(GuessPlaceGame.TeamColour(team)) + ">" + GuessPlaceGame.TeamName(team) + "</color>");
+            string leg = team > 0 ? GuessTeamPicker.LegText(GuessTeamPicker.LegsOf(player)) : "";
+            if (leg.Length > 0) about.Add(leg.ToLowerInvariant());
+            if (!hasCourse) about.Add("getting the course...");
+            tagText.text = string.Join(", ", about);
+            Arrange(row, nameText, tagText, about.Count > 0);
             dot.color = isLocal ? localDotColor : otherDotColor;
             // The host clicks another player's name to kick them (2026-12-08, Anders)
             LobbyKickRow kickRow = row.GetComponent<LobbyKickRow>();

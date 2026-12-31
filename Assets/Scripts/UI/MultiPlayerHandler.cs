@@ -23,7 +23,6 @@ public class MultiPlayerHandler : MonoBehaviour
     [Header("New game session")]
     public TMP_InputField sessionNameinputField;
 
-    SessionListUIHandler SessionListUIHandler;
     // Start is called before the first frame update
     void Start()
     {
@@ -61,7 +60,9 @@ public class MultiPlayerHandler : MonoBehaviour
         NetworkRunnerHandler handler = FindObjectOfType<NetworkRunnerHandler>();
         if (handler == null)
         {
-            UIToast.Show("Could not join the Lobby Relay. Try again from the main menu.");
+            UIToast.Show("Could not join the Monday Relay. Try again from the main menu.");
+            // Not left on the loading page, which covers the Back button
+            SceneLoader.LeaveSession(null, "MainMenu");
             yield break;
         }
         handler.JoinMondayRelay(e.SessionName);

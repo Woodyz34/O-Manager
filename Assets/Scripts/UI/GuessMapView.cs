@@ -104,6 +104,38 @@ public class GuessMapView : MonoBehaviour, IPointerClickHandler, IDragHandler, I
         }
     }
 
+    // The same, with the middle as a part of the picture (0-1), for another computer (RunSessionGuessEyes)
+    public Vector3 Eye
+    {
+        get => new Vector3(centre.x / Mathf.Max(1f, size.x), centre.y / Mathf.Max(1f, size.y), scale);
+        set => View = new Vector3(value.x * size.x, value.y * size.y, value.z);
+    }
+
+    // A place as a part of the picture, and back
+    public Vector2 PartOf(CoursePoint p) => map == null || background == null ? Vector2.zero : background.WorldToUV(map.ToWorld(p));
+    public CoursePoint PlaceOf(Vector2 part) => map == null || background == null ? new CoursePoint() : map.FromWorld(background.UVToWorld(part));
+
+    // Where on the picture the mouse is. False when it is beside the map
+    public bool MouseAt(out Vector2 part)
+    {
+        part = Vector2.zero;
+        if (map == null || size.x <= 0f || size.y <= 0f || !RectTransformUtility.ScreenPointToLocalPointInRectangle(view, Input.mousePosition, null, out Vector2 at) || !view.rect.Contains(at)) return false;
+        Vector2 pixel = centre + at / scale;
+        part = new Vector2(pixel.x / size.x, pixel.y / size.y);
+        return true;
+    }
+
+    // Another player's mouse, over the pins
+    public RectTransform AddHand()
+    {
+        GuessHand hand = Middle("Mouse", view).gameObject.AddComponent<GuessHand>();
+        hand.raycastTarget = false;
+        hand.gameObject.SetActive(false);
+        return hand.rectTransform;
+    }
+
+    public void PutHand(RectTransform hand, Vector2 part) => hand.anchoredPosition = (Vector2.Scale(part, size) - centre) * scale;
+
     public void FitWhole()
     {
         centre = size / 2f;
@@ -181,6 +213,12 @@ public class GuessMapView : MonoBehaviour, IPointerClickHandler, IDragHandler, I
         marks.Add(mark);
         Place(mark);
         return mark;
+    }
+
+    public void Remove(Mark mark)
+    {
+        if (mark.pin != null) Destroy(mark.pin.gameObject);
+        marks.Remove(mark);
     }
 
     public void Move(Mark mark, CoursePoint at)
@@ -298,6 +336,34 @@ public class GuessMapView : MonoBehaviour, IPointerClickHandler, IDragHandler, I
         scale = Mathf.Clamp(scale, WholeScale, Mathf.Max(WholeScale, 40f / Mathf.Max(0.01f, PixelsPerMetre)));
         centre = pixel - at / scale;
         Lay();
+    }
+}
+
+// Another player's mouse on the map: an arrow, white with a dark edge, its point on the place
+[RequireComponent(typeof(CanvasRenderer))]
+public class GuessHand : MaskableGraphic
+{
+    static readonly Vector2[] Shape = { new Vector2(0f, 0f), new Vector2(0f, -34f), new Vector2(8f, -26.5f), new Vector2(13.5f, -39f), new Vector2(19.5f, -36.5f), new Vector2(14f, -24.5f), new Vector2(24.5f, -24.5f) };
+    // The arrow's head, and its shaft
+    static readonly int[] Faces = { 0, 2, 1, 0, 5, 2, 0, 6, 5, 2, 5, 4, 2, 4, 3 };
+
+    protected override void OnPopulateMesh(VertexHelper vh)
+    {
+        vh.Clear();
+        // The edge: the same arrow in dark, moved a little each way
+        for (int i = 0; i < 8; i++)
+        {
+            float a = i * Mathf.PI / 4f;
+            Arrow(vh, new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 2.6f, new Color32(16, 26, 20, 255));
+        }
+        Arrow(vh, Vector2.zero, Color.white);
+    }
+
+    static void Arrow(VertexHelper vh, Vector2 by, Color32 color)
+    {
+        int at = vh.currentVertCount;
+        foreach (Vector2 p in Shape) vh.AddVert(p + by, color, Vector2.zero);
+        for (int i = 0; i < Faces.Length; i += 3) vh.AddTriangle(at + Faces[i], at + Faces[i + 1], at + Faces[i + 2]);
     }
 }
 

@@ -281,7 +281,7 @@ namespace MapImport
             {
                 int c = a.hatchColor;
                 double w = Math.Max(a.hatchWidth, 0.05);
-                double d = a.hatchDistance + a.hatchWidth;
+                double d = a.hatchDistance;   // from the middle of one line to the middle of the next (both readers)
                 double a1 = a.hatchAngle1 + obj.angle, a2 = a.hatchAngle2 + obj.angle;
                 bool two = a.hatchCount == 2;
                 Add(c, () =>

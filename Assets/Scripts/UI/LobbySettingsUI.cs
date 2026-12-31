@@ -41,9 +41,6 @@ public class LobbySettingsUI : MonoBehaviour
         ForgetSeen(null);
     }
 
-    // Imposter: one random player becomes the imposter when the game starts
-    public bool imposterEnabled => (modes & ExtraMode.Imposter) != 0;
-
     // What the host has picked, as last seen by a guest. Kept while racing (the lobby page is made again after every
     // race), so a guest who takes over from a host who left during the race still keeps the old host's choices.
     static string seenMode;
@@ -149,7 +146,7 @@ public class LobbySettingsUI : MonoBehaviour
     // The bar at the top: the runner pool. Only the host can change it, and not in a game without runners
     void ClickPool()
     {
-        if ((Modes & ExtraModes.NoRunners) != 0) UIToast.Show(UIHints.NoRunnerToChoose);
+        if (ExtraModes.NobodyPicks(Modes)) UIToast.Show(UIHints.NoRunnerToChoose);
         else if (MondayRelay.Active) UIToast.Show("The runner pool is set in the Monday Relay.");
         else if (!CompetitionFlow.LocalIsHost()) UIToast.Show("Only the host can change the runner pool.");
         else FindFirstObjectByType<GameModeSelect>(FindObjectsInactive.Include)?.OpenPanel();
@@ -159,14 +156,22 @@ public class LobbySettingsUI : MonoBehaviour
     void ClickCourse()
     {
         bool guess = (Modes & ExtraMode.Guess) != 0;
-        if (MondayRelay.Active) UIToast.Show("The course is set in the Monday Relay.");
+        // The others can look at the relay's courses
+        if (RunRelay.In(Modes) && !MondayRelay.Active && !CompetitionFlow.LocalIsHost() && RunRelay.Race != null) RunRelayWindow.Open(Modes, null, null);
+        else if (MondayRelay.Active) UIToast.Show("The course is set in the Monday Relay.");
         else if (!CompetitionFlow.LocalIsHost()) UIToast.Show(guess ? "Only the host can choose the maps." : "Only the host can choose the course.");
         else FindFirstObjectByType<MapSelectUI>(FindObjectsInactive.Include)?.OpenPanel();
     }
 
     // "Change course" and the click above come here first: "Where did you start?" has maps to choose, no course
+    // and the relay in 3D has a course for each leg
     bool ChooseMaps()
     {
+        if (RunRelay.In(Modes) && !MondayRelay.Active)
+        {
+            OpenRelayCourses();
+            return true;
+        }
         if ((Modes & ExtraMode.Guess) == 0 || MondayRelay.Active) return false;
         GuessMapPicker.OpenAlone(false, modes, now =>
         {
@@ -175,6 +180,8 @@ public class LobbySettingsUI : MonoBehaviour
         });
         return true;
     }
+
+    void OpenRelayCourses() => RunRelayWindow.Open(modes, mapHandler, () => nextRefresh = 0f);
 
     // The host picks the game modes. Several can be on at once; none means a normal race.
     public void OpenGameModes()
@@ -193,17 +200,13 @@ public class LobbySettingsUI : MonoBehaviour
         {
             modes = chosen;
             nextRefresh = 0f;
+            // A relay needs a course for each leg: on to them at once
+            if (RunRelay.In(modes) && RunRelay.Legs(mapHandler.course).Count < RunRelay.LegsIn(modes)) OpenRelayCourses();
         }, null, null, false, SecretTasks.HostOff, off =>
         {
             SecretTasks.HostOff = off;
             nextRefresh = 0f;
         });
-    }
-
-    public void ToggleImposter()
-    {
-        modes = ExtraModes.Toggle(modes, ExtraMode.Imposter);
-        nextRefresh = 0f;
     }
 
     void Update()
@@ -243,27 +246,36 @@ public class LobbySettingsUI : MonoBehaviour
                 // CourseLibrary.Current already holds the course the old host had picked
                 if (CourseLibrary.Current != null && !GuessPlaceGame.IsStandIn(CourseLibrary.Current)) mapHandler.Select(CourseLibrary.Current);
                 modes = seenModes;
+                if (RunRelay.In(modes)) RunRelay.TakeOver();
                 SecretTasks.HostOff = seenTasksOff;
                 hasSeenHostSettings = false;   // taken over once; from now on this host's own choices count
+                // A course on the old host's private map cannot be raced once that host has left: a new one must be picked
+                CourseData left = CourseLibrary.Current;
+                if (!MondayRelay.Active && left != null && !GuessPlaceGame.IsStandIn(left) && !MapDefinition.Exists(left.mapId))
+                {
+                    mapHandler.Select(null);
+                    UIToast.Show("You are the host now. The old host's map is not on this computer, so pick another course.", 6f);
+                }
             }
 
             // (a guest of a "Where did you start?" lobby who is now the host has its stand-in as the course: no course to race)
             if (GuessPlaceGame.IsStandIn(CourseLibrary.Current)) CourseLibrary.Current = null;
 
-            // A course on the old host's private map cannot be raced once that host has left
-            if (mapHandler.course != null && !MapDefinition.Exists(mapHandler.course.mapId) && CourseLibrary.BuiltIn.Count > 0)
-            {
-                UIToast.Show("The course was on the old host's private map, so a built-in course is picked instead.", 5f);
-                mapHandler.Select(CourseLibrary.BuiltIn[0]);
-            }
             // A course on this player's own private map: the others in the lobby get a copy for the race (PrivateMaps)
             CourseData raceOn = RaceOn;
             MapDefinition courseMap = raceOn != null ? MapDefinition.FindExact(raceOn.mapId) : null;
             string mapOwner = "";
-            if (PrivateMaps.IsMine(courseMap))
+            // (or one another player gave this one Open, MapGifts)
+            if (PrivateMaps.CanLend(courseMap))
             {
                 mapOwner = CloudCourses.PlayerId;
                 PrivateMaps.HostTick(courseMap);
+            }
+            else if (PrivateMaps.IsLocked(courseMap) && lockedSaid != raceOn.id && MapGifts.Others().Count > 0)
+            {
+                // A map given Locked (MapGifts): said at once, not only when Start is pressed
+                lockedSaid = raceOn.id;
+                UIToast.Show(PrivateMaps.StartProblem(raceOn), 8f);
             }
             if (local.lobbyMapOwner.ToString() != mapOwner) local.lobbyMapOwner = mapOwner;
             if (local.privateMapReady.Length > 0) local.privateMapReady = "";
@@ -289,8 +301,9 @@ public class LobbySettingsUI : MonoBehaviour
             if (local.lobbyModes != (int)modes) local.lobbyModes = (int)modes;
             if (local.lobbyTasksOff != SecretTasks.HostOff) local.lobbyTasksOff = SecretTasks.HostOff;
 
+            RunRelay.HostTick(local, MondayRelay.Active ? ExtraMode.None : modes, raceOn);
             MapWarmUp.Soon(raceOn);
-            Show(gameModeHandler.gameMode, modes, CourseTitle(raceOn));
+            Show(gameModeHandler.gameMode, modes, RunRelay.In(modes) && !MondayRelay.Active ? RunRelay.CourseTitle(RunRelay.Legs(raceOn, modes)) : CourseTitle(raceOn));
         }
         else
         {
@@ -299,6 +312,7 @@ public class LobbySettingsUI : MonoBehaviour
                 local.lobbyGameMode = "";
             }
             int courseReady = 0;
+            string relayNote = null;
             foreach (NetworkPlayer player in NetworkPlayer.All())
             {
                 if (player == local || player.Object == null || !player.Object.IsValid || player.lobbyGameMode.Length == 0)
@@ -313,12 +327,15 @@ public class LobbySettingsUI : MonoBehaviour
                 hasSeenHostSettings = true;
                 FollowPrivateMap(local, player.lobbyMapOwner.ToString());
                 courseReady = HaveCourse(local, player.LobbyCourseText());
+                relayNote = RunRelay.GuestTick(local, player, seenModes);
                 break;
             }
             if (local.lobbyCourseReady != courseReady) local.lobbyCourseReady = courseReady;
             if (hasSeenHostSettings)
             {
                 string title = CourseLibrary.Current != null ? CourseTitle(CourseLibrary.Current) : seenMap;
+                if (RunRelay.In(seenModes) && RunRelay.Race != null) title = RunRelay.CourseTitle(RunRelay.Race);
+                if (guestNote == null) guestNote = relayNote;
                 if (guestNote != null) title += "  <size=70%><color=#E8742A>" + guestNote + "</color></size>";
                 Show(seenMode, seenModes, title);
             }
@@ -374,7 +391,7 @@ public class LobbySettingsUI : MonoBehaviour
         }
         // No host settings seen yet: nothing to wait for
         if (string.IsNullOrEmpty(hostText)) return true;
-        return player.lobbyCourseReady == CourseKey(hostText);
+        return player.lobbyCourseReady == CourseKey(hostText) && RunRelay.HasCourses(player);
     }
 
     // The host, at Start game: why it has to wait, or null when every player in the lobby has the course and its map.
@@ -420,6 +437,7 @@ public class LobbySettingsUI : MonoBehaviour
 
     string guestNote;
     float nextSignIn;
+    string lockedSaid;   // the course on a Locked map the host was told about
 
     // Every player shows its Unity player id, so a host can let it download a private map
     void PublishCloudId(NetworkPlayer local)
@@ -481,6 +499,7 @@ public class LobbySettingsUI : MonoBehaviour
         }
         if (local.privateMapReady.ToString() != readyId) local.privateMapReady = readyId;
         if (local.privateMapProgress != progress) local.privateMapProgress = progress;
+        if (local.mapHeld != PrivateMaps.HeldKey) local.mapHeld = PrivateMaps.HeldKey;
     }
 
     public static string CourseTitle(CourseData course)
@@ -501,14 +520,15 @@ public class LobbySettingsUI : MonoBehaviour
 
     void Show(string mode, ExtraMode extra, string map)
     {
-        bool noRunners = (extra & ExtraModes.NoRunners) != 0;
+        bool noRunners = ExtraModes.NobodyPicks(extra);
+        mode = GameModes.OnCourse(mode, CourseLibrary.Current);
         poolTip = GameModes.ExplainPool(mode, noRunners);
         Modes = MondayRelay.Active ? extra & ~ExtraModes.Settings : extra;
         modeTip = mode == "..." ? "" : ExtraModes.Explain(extra);
         // Route analysis and the route choice game give everyone the same runner, so the pool does not matter then
-        modeText.text = mode == "..." ? mode : (extra & ExtraModes.NoRunners) != 0 ? "No runners" : GameModes.PoolName(mode);
+        modeText.text = mode == "..." ? mode : ExtraModes.NobodyPicks(extra) ? "No runners" : GameModes.PoolName(mode);
         imposterText.text = mode == "..." ? "..." : ExtraModes.Describe(extra);
         mapText.text = map;
-        if (courseLabel != null) courseLabel.text = (extra & ExtraMode.Guess) != 0 ? "Choose maps" : "Change course";
+        if (courseLabel != null) courseLabel.text = (extra & ExtraMode.Guess) != 0 ? "Choose maps" : RunRelay.In(extra) ? "Relay courses" : "Change course";
     }
 }

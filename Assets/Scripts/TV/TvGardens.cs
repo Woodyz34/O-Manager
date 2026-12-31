@@ -105,6 +105,21 @@ public class TvGardens
         return count > 0 || (garden > 0 && !PaintedOver(e, n));
     }
 
+    // Olive green in the map, whatever is drawn on top of it
+    public bool Drawn(double e, double n)
+    {
+        List<int> list = buckets[Row(n) * cols + Col(e)];
+        if (list == null) return false;
+        int garden = 0;
+        foreach (int k in list)
+        {
+            WorldArea a = rings[k];
+            if (a.kind != WorldAreaKind.Garden || e < a.minE || e > a.maxE || n < a.minN || n > a.maxN) continue;
+            if (In(a.xy, (float)e, (float)n)) garden += a.hole ? -1 : 1;
+        }
+        return garden > 0;
+    }
+
     // Other ground lies on top of the garden here: the map maker drew a street or a yard over the olive green, whose
     // outline goes on under it (2026-12-23, Ängaryd sprint at 1076,3189: half a street was lawn and shut in 3D). Told by
     // the 2 m cells, which have the ground on top at their middles: open ground although the middle is in a garden. A cell

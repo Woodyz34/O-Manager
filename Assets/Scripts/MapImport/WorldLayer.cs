@@ -123,6 +123,9 @@ namespace MapImport
         public int cols, rows;
         public double minE, minN;       // the lower left corner of cell (0, 0), in the game's map coordinates
         public byte[] cells;            // rows * cols, row 0 at the south
+        // The 2D race's speed of the ground in each cell, in hundredths (GridBuilder.GroundSpeeds; 0 = closed), or null in
+        // layers made before RulesVersion 31. Last in the file, where older versions of the game do not look.
+        public byte[] ground;
         public List<WorldPoint> points = new List<WorldPoint>();
         public List<WorldLine> lines = new List<WorldLine>();
         public List<WorldArea> areas = new List<WorldArea>();   // empty in layers made before version 3
@@ -144,6 +147,14 @@ namespace MapImport
             int c = (int)Math.Floor((e - minE) / cell), r = (int)Math.Floor((n - minN) / cell);
             if (c < 0 || r < 0 || c >= cols || r >= rows) return WorldCell.Forest;
             return cells[r * cols + c];
+        }
+
+        // The 2D race's speed of the ground at a place; 0 where it is closed there or the layer does not say
+        public float GroundSpeed(double e, double n)
+        {
+            if (ground == null) return 0f;
+            int c = (int)Math.Floor((e - minE) / cell), r = (int)Math.Floor((n - minN) / cell);
+            return c < 0 || r < 0 || c >= cols || r >= rows ? 0f : ground[r * cols + c] / 100f;
         }
 
         // The same by the cell's own numbers
@@ -376,6 +387,8 @@ namespace MapImport
                 });
             }
 
+            w.ground = GridBuilder.GroundSpeeds(map, sprint, w.cols, w.rows, extent.minX, extent.minY, scale);
+
             double[] edge = map.boundary != null && map.boundary.Length >= 6 ? map.boundary : null;
             foreach (MapObject o in map.objects)
             {
@@ -575,6 +588,8 @@ namespace MapImport
             if (role == TerrainRole.BlockingLine && (major == 410 || major == 411 || major == 421)) return WorldLineKind.Hedge;
             // The 3D runner jumps an ordinary wall or fence, but one the 2D rules say is impassable stays impassable
             if (role == TerrainRole.BlockingLine && (major == 513 || major == 516)) return major == 513 ? WorldLineKind.HighWall : WorldLineKind.HighFence;
+            // A watercourse nobody may cross ("Opasserbart vattendrag") stops the 3D runner like the bank of a lake
+            if (role == TerrainRole.BlockingLine && (major == 304 || major == 305)) return WorldLineKind.Barrier;
             switch (major)
             {
                 case 104: return WorldLineKind.EarthBank;
@@ -654,6 +669,8 @@ namespace MapImport
                         Buffer.BlockCopy(area.xy, 0, raw, 0, raw.Length);
                         w.Write(raw);
                     }
+                    w.Write((byte)(ground != null && ground.Length == cells.Length ? 1 : 0));
+                    if (ground != null && ground.Length == cells.Length) w.Write(ground);
                 }
                 return ms.ToArray();
             }
@@ -726,6 +743,9 @@ namespace MapImport
                             area.Bounds();
                             w.areas.Add(area);
                         }
+                        // Layers made before RulesVersion 31 end here
+                        var more = new byte[1];
+                        if (r.Read(more, 0, 1) == 1 && more[0] == 1) w.ground = ReadAll(r, w.cols * w.rows);
                     }
                     return w;
                 }

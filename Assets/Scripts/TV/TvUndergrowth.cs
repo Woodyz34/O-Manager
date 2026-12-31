@@ -13,24 +13,44 @@ using System;
 public class TvUndergrowth
 {
     readonly TvRandom r;
+    readonly int seed;
     readonly TvShapeBuilder b;
-    readonly bool full;         // the closest level; else the plainer one: fewer and bigger parts
+    // How plain: 0 the closest level, 1 the plainer one with fewer and bigger parts, 2 the plainest, with fewer and bigger ones
+    // still (2026-12-31, Anders: more versions between, so that none pops up)
+    const float LeastParts = 0.42f, LeastSize = 1.25f;
+    static float Few(int plain) => plain == 2 ? LeastParts : 1f;
+    static float Big(int plain) => plain == 2 ? LeastSize : 1f;
+    // How much wider the pictures are drawn than they are high: what fewer of them need to cover as much as the closest level's
+    readonly float wide;
+    static int Some(float n) => Math.Max(1, (int)(n + 0.5f));
     readonly float radius, height;
 
     const float Root = 0.07f;
 
-    TvUndergrowth(int seed, bool full, float radius, float height)
+    TvUndergrowth(int seed, int plain, float radius, float height)
     {
+        this.seed = seed;
         r = new TvRandom(seed * 7919 + 11);
         b = new TvShapeBuilder(new TvRandom(seed));
-        this.full = full;
         this.radius = radius;
+        wide = plain == 0 ? 1f : plain == 1 ? 1.2f : 1.7f;
         this.height = height;
     }
 
     static float Cos(float a) => (float)Math.Cos(a);
     static float Sin(float a) => (float)Math.Sin(a);
     static TvColor Hex(string h) => TvColor.Hex(h);
+
+    // The i-th part of a group (salt) gets random numbers of its own, so that it stands in the same place with the same shape at every
+    // level; false where this level, with only `keep` parts of n, does without it (2026-12-31: each level threw its
+    // parts out anew, so all the leaves of a bush were exchanged when it changed)
+    bool Own(int i, int n, int keep, int salt)
+    {
+        r.Reseed(i, seed, salt);
+        // (evenly spread over the patch, and what the plainest level has the others have too. Not the golden ratio: Spot turns by it,
+        // and the parts kept were all on one side)
+        return keep >= n || i * 0.7548777 % 1.0 < (double)keep / n;
+    }
 
     // ---- The parts ----
 
@@ -120,7 +140,7 @@ public class TvUndergrowth
         float sx = px * c + qx * s, sy = py * c + qy * s, sz = pz * c + qz * s;
         int k = (int)kind;
         float[] cut = Crop[k];
-        float left = (cut[0] - 0.5f) * size, right = (cut[1] - 0.5f) * size, top = cut[2] * size;
+        float left = (cut[0] - 0.5f) * size * wide, right = (cut[1] - 0.5f) * size * wide, top = cut[2] * size;
         float u = (k % 4 % 2) * 0.5f, v = (k % 4 / 2) * 0.5f, tile = k < 4 ? TvAtlas.SprigsLow : k < 8 ? TvAtlas.SprigsHigh : k < 12 ? TvAtlas.MossSprigs : TvAtlas.ReindeerLichen;
         Normal(x, y, z, 0f, 0.6f, 0f, out float nx, out float ny, out float nz);
         Normal(x + dx * size, y, z + dz * size, dx, 0.6f, dz, out float mx, out float my, out float mz);
@@ -135,16 +155,19 @@ public class TvUndergrowth
 
     // A low bush (bilberry, lingonberry, heather, crowberry, moss, raspberry ...): count sprigs on all levels between
     // the ground and the uneven top, dark inside; stem: bare stems below it; leaves: solid leaves among them; berry: berries
-    public static TvShape Bush(int seed, bool full, float radius, float height, Sprig kind, int count, float size, float lean, float low, TvColor tint,
+    public static TvShape Bush(int seed, int plain, float radius, float height, Sprig kind, int count, float size, float lean, float low, TvColor tint,
                                string stem = null, int leaves = 0, float leaf = 0.02f, string leafLow = null, string leafHigh = null, string berry = null, float berrySize = 0.006f)
     {
-        var p = new TvUndergrowth(seed, full, radius, height);
+        var p = new TvUndergrowth(seed, plain, radius, height);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
-        int n = full ? count : count / 2;
-        if (!full) size *= 1.5f;
-        for (int i = 0; i < n; i++)
+        int n = full ? count : Some(count / 2 * few);
+        if (!full) size *= 1.5f * big;
+        for (int i = 0; i < count; i++)
         {
-            p.Spot(i, n, out float x, out float z, out float away);
+            if (!p.Own(i, count, n, 1)) continue;
+            p.Spot(i, count, out float x, out float z, out float away);
             float top = p.Top(x, z, away, seed), sz = Math.Min(size * r.Range(0.75f, 1.2f), top * 1.25f + 0.02f);
             // (more of them up in the crown than down at the ground)
             float foot = Math.Max(-0.02f, (top - sz * 0.8f) * (float)Math.Sqrt(r.Range(low, 1f)));
@@ -182,26 +205,30 @@ public class TvUndergrowth
 
     // Grass, sedge, reed: blades. spread: how much of the patch the roots cover (0.2 a tussock, 1 a lawn); heads: seed heads
     // or flowers on some of the stems
-    public static TvShape Grass(int seed, bool full, float radius, float height, int blades, float wide, float spread, float lean, float bend, string low, string high,
+    public static TvShape Grass(int seed, int plain, float radius, float height, int blades, float wide, float spread, float lean, float bend, string low, string high,
                                 string[] heads = null, float share = 0f, float headSize = 0.02f, int tufts = 0, TvColor tint = default, float foot = 0.5f)
     {
-        var p = new TvUndergrowth(seed, full, radius, height);
+        var p = new TvUndergrowth(seed, plain, radius, height);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
         TvColor c0 = Hex(low), c1 = Hex(high);
         // whole tufts as sprigs, and single blades and stems standing out of them (a reed's are low down only: drawn out
         // to a man's height the picture's leaves were as broad as hands)
-        int many = full ? tufts : tufts * 2 / 5;
-        for (int i = 0; i < many; i++)
+        int many = full ? tufts : (int)(tufts * 2 / 5 * few + 0.5f);
+        for (int i = 0; i < tufts; i++)
         {
-            p.Spot(i, many, out float x, out float z, out float away);
+            if (!p.Own(i, tufts, many, 1)) continue;
+            p.Spot(i, tufts, out float x, out float z, out float away);
             float a = (float)Math.Atan2(z, x) + r.Range(-0.9f, 0.9f), out_ = lean * (spread < 0.6f ? 1.6f : 0.8f) * away * r.Range(0.5f, 1.2f);
-            float size = (spread > 0.6f ? p.Top(x, z, away * 0.6f, seed) * 1.15f : height * 1.1f) * (height > 1f ? 0.55f : 1f) * r.Range(0.8f, 1.2f) * (full ? 1f : 1.15f), shade = r.Range(0.82f, 1.1f);
+            float size = (spread > 0.6f ? p.Top(x, z, away * 0.6f, seed) * 1.15f : height * 1.1f) * (height > 1f ? 0.55f : 1f) * r.Range(0.8f, 1.2f) * (full ? 1f : 1.25f) * (plain == 2 && height < 1f ? 1.1f : 1f), shade = r.Range(0.82f, 1.1f);
             p.Twig(Sprig.Grass, x * spread, -0.015f, z * spread, Cos(a) * out_, 1f, Sin(a) * out_, size, r.Range(0f, 3.1416f), tint.Shade(foot * shade), tint.Shade(shade));
         }
-        int n = full ? blades : blades * 2 / 5;
-        for (int i = 0; i < n; i++)
+        int n = full ? blades : Some(blades * 2 / 5 * few);
+        for (int i = 0; i < blades; i++)
         {
-            p.Spot(i, n, out float x, out float z, out float away);
+            if (!p.Own(i, blades, n, 2)) continue;
+            p.Spot(i, blades, out float x, out float z, out float away);
             float az = (float)Math.Atan2(z, x) + r.Range(-1.2f, 1.2f);
             x *= spread; z *= spread;
             float tall = height * (spread > 0.6f ? 0.5f + 0.55f * TvRandom.Noise(x * 3.7f + seed * 2.3f, z * 3.7f + 5f) : 0.72f) + height * r.Range(-0.12f, 0.3f);
@@ -210,7 +237,7 @@ public class TvUndergrowth
             bool head = heads != null && r.Value() < share;
             float l = lean * (0.25f + away) * r.Range(0.6f, 1.2f), be = head ? bend * 0.25f : bend * r.Range(0.5f, 1.3f);
             if (head) { tall *= 1.25f; l *= 0.5f; }
-            p.Blade(x, -Root * 0.6f, z, az, l, tall + Root * 0.6f, wide * (full ? 1f : 2.1f) * r.Range(0.8f, 1.2f) * (head ? 0.6f : 1f), be, full ? 3 : 2, lo, hi, az + 1.57f + r.Range(-0.7f, 0.7f));
+            p.Blade(x, -Root * 0.6f, z, az, l, tall + Root * 0.6f, wide * (full ? 1f : plain == 1 ? 2.4f : 4.8f) * r.Range(0.8f, 1.2f) * (head ? 0.6f : 1f), be, full ? 3 : 2, lo, hi, az + 1.57f + r.Range(-0.7f, 0.7f));
             if (!head) continue;
             // the end of the stem, near enough
             float a = l + be * 0.5f, ex = x + Cos(az) * Sin(a) * tall, ey = Cos(a) * tall, ez = z + Sin(az) * Sin(a) * tall;
@@ -252,17 +279,20 @@ public class TvUndergrowth
     // over each other on low cushions, with single shoots standing out of it, most of them along the edge. kind 0: feather
     // moss (red stem moss, stair-step moss); 1: fork moss, a round tuft of long thin leaves; 2: haircap moss, stars on stems.
     // clumps: how many small pictures lie in it; shoots: how many stand
-    public static TvShape Moss(int seed, bool full, float radius, float height, int kind, int clumps, int shoots)
+    public static TvShape Moss(int seed, int plain, float radius, float height, int kind, int clumps, int shoots)
     {
-        var p = new TvUndergrowth(seed, full, radius, height);
+        var p = new TvUndergrowth(seed, plain, radius, height);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
-        int n = full ? clumps : (clumps + 1) / 2, m = full ? shoots : shoots / 3;
-        float big = full ? 1f : 1.35f, size = (kind == 2 ? 0.1f : 0.13f) * big;
+        int n = full ? clumps : Some((clumps + 1) / 2 * few), m = full ? shoots : Some(shoots / 3 * few);
+        float size = (kind == 2 ? 0.1f : 0.13f) * (full ? 1f : 1.35f * big);
         // The cushions' height at a place, falling to the ground at the mat's edge
         float Swell(float x, float z, float away) => height * (0.25f + 0.95f * TvRandom.Noise(x * 7f + seed * 1.7f, z * 7f + 3f)) * (1f - away * away * away);
-        for (int i = 0; i < n; i++)
+        for (int i = 0; i < clumps; i++)
         {
-            p.Spot(i, n, out float x, out float z, out float away);
+            if (!p.Own(i, clumps, n, 1)) continue;
+            p.Spot(i, clumps, out float x, out float z, out float away);
             float a = r.Range(0f, 6.283f), sz = size * r.Range(0.8f, 1.2f), y = Swell(x, z, away) + r.Range(-0.004f, 0.012f);
             // Tilted as the cushion is there, and a little its own way, so the pictures cut into each other
             float ca = Cos(a), sa = Sin(a), e = 0.05f, reach = radius + 0.001f;
@@ -273,15 +303,16 @@ public class TvUndergrowth
             TvColor c = (g < 0.25f ? new TvColor(255, 248, 222) : g < 0.6f ? new TvColor(206, 236, 206) : new TvColor(232, 248, 220)).Shade((0.55f + 0.5f * Math.Min(1f, y / Math.Max(0.01f, height))) * r.Range(0.9f, 1.08f));
             p.Twig(kind == 2 ? Sprig.MossStars : Sprig.MossClump, x - ca * sz * 0.48f, y - rise * sz * 0.48f, z - sa * sz * 0.48f, ca, rise, sa, sz, r.Range(-0.25f, 0.25f), c, c);
         }
-        for (int i = 0; i < m; i++)
+        for (int i = 0; i < shoots; i++)
         {
-            p.Spot(i, m, out float x, out float z, out float away);
+            if (!p.Own(i, shoots, m, 2)) continue;
+            p.Spot(i, shoots, out float x, out float z, out float away);
             float a = (float)Math.Atan2(z, x) + r.Range(-1.3f, 1.3f), y = Swell(x, z, away) - 0.012f, sz, lean;
             if (kind == 0) { sz = r.Range(0.045f, 0.065f); lean = r.Range(0.5f, 2.2f); }
             else if (kind == 1) { sz = r.Range(0.07f, 0.1f); lean = 0.15f + 1.1f * away; }
             else { sz = r.Range(0.05f, 0.08f); lean = r.Range(0.1f, 0.8f); }
             float sh = r.Range(0.85f, 1.12f);
-            p.Twig(kind == 0 ? Sprig.MossShoot : kind == 1 ? Sprig.ForkMoss : Sprig.Moss, x, y, z, Cos(a) * lean, 1f, Sin(a) * lean, sz * (full ? 1f : 1.3f),
+            p.Twig(kind == 0 ? Sprig.MossShoot : kind == 1 ? Sprig.ForkMoss : Sprig.Moss, x, y, z, Cos(a) * lean, 1f, Sin(a) * lean, sz * (full ? 1f : 1.3f * big),
                    kind == 0 ? r.Range(-0.5f, 0.5f) : r.Range(0f, 3.1416f), White.Shade(0.55f * sh), White.Shade(sh));
         }
         return p.b.Done();
@@ -289,18 +320,21 @@ public class TvUndergrowth
 
     // Reindeer lichen (2026-12-23; it used to be a lump with a white picture on it): a low springy cushion of branches that
     // fork again and again. The cushion's outline is uneven, longer than wide
-    public static TvShape Lichen(int seed, bool full, float rx, float rz, float height, int clumps, int bushes)
+    public static TvShape Lichen(int seed, int plain, float rx, float rz, float height, int clumps, int bushes)
     {
-        var p = new TvUndergrowth(seed, full, rx, height);
+        var p = new TvUndergrowth(seed, plain, rx, height);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
-        int n = full ? clumps : (clumps + 1) / 2, m = full ? bushes : bushes / 2;
-        float big = full ? 1f : 1.35f;
+        int n = full ? clumps : Some((clumps + 1) / 2 * few), m = full ? bushes : (int)(bushes / 2 * few + 0.5f);
+        if (!full) big *= 1.35f;
         // How much of the way out the cushion goes in a direction
         float Out(float a) => 0.62f + 0.55f * TvRandom.Noise(Cos(a) * 1.7f + seed * 3.1f, Sin(a) * 1.7f + 5f);
-        for (int i = 0; i < n + m; i++)
+        for (int i = 0; i < clumps + bushes; i++)
         {
-            bool top = i < n;
-            p.Spot(top ? i : i - n, top ? n : m, out float x, out float z, out float away);
+            bool top = i < clumps;
+            if (top ? !p.Own(i, clumps, n, 1) : !p.Own(i - clumps, bushes, m, 2)) continue;
+            p.Spot(top ? i : i - clumps, top ? clumps : bushes, out float x, out float z, out float away);
             float a = (float)Math.Atan2(z, x), o = Out(a);
             x *= o; z *= o * rz / rx;
             float swell = height * (0.55f + 0.6f * TvRandom.Noise(x * 9f + seed, z * 9f)) * (1f - 0.75f * away * away * away), shade = r.Range(0.86f, 1.06f);
@@ -324,16 +358,19 @@ public class TvUndergrowth
 
     // Wood sorrel and its like: small pictures of leaves seen from above, held out nearly level at uneven heights, and
     // solid leaves on thin stalks between them
-    public static TvShape Herbs(int seed, bool full, float radius, float height, int mats, int stalks, float leaf, string low, string high)
+    public static TvShape Herbs(int seed, int plain, float radius, float height, int mats, int stalks, float leaf, string low, string high)
     {
-        var p = new TvUndergrowth(seed, full, radius, height);
+        var p = new TvUndergrowth(seed, plain, radius, height);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
         TvColor c0 = Hex(low), c1 = Hex(high), white = new TvColor(255, 255, 255);
-        int n = full ? mats : mats * 2 / 5;
-        float size = full ? 0.17f : 0.27f;
-        for (int i = 0; i < n; i++)
+        int n = full ? mats : Some(mats * 2 / 5 * few);
+        float size = full ? 0.17f : 0.27f * big;
+        for (int i = 0; i < mats; i++)
         {
-            p.Spot(i, n, out float x, out float z, out float away);
+            if (!p.Own(i, mats, n, 1)) continue;
+            p.Spot(i, mats, out float x, out float z, out float away);
             float y = height * r.Range(0.35f, 0.9f) * (1f - 0.4f * away * away), a = r.Range(0f, 6.283f), sz = size * r.Range(0.8f, 1.2f);
             TvColor c = white.Shade(p.Depth(y, height) * r.Range(0.85f, 1.08f));
             // lying, a little tilted: turned a quarter so that its across stays level
@@ -356,14 +393,17 @@ public class TvUndergrowth
     }
 
     // Ferns: fronds arching out from the middle (rise 0.9) or, for bracken, held out nearly level on a stalk (stalk > 0)
-    public static TvShape Fern(int seed, bool full, int fronds, float length, float wide, float rise, float stalk, string stem)
+    public static TvShape Fern(int seed, int plain, int fronds, float length, float wide, float rise, float stalk, string stem)
     {
-        var p = new TvUndergrowth(seed, full, length, length * 0.7f + stalk);
+        var p = new TvUndergrowth(seed, plain, length, length * 0.7f + stalk);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
         TvColor c0 = Hex(stem);
         float az0 = r.Range(0f, 6.283f);
         for (int i = 0; i < fronds; i++)
         {
+            p.Own(i, 1, 1, 1);
             float az = az0 + i * 6.283f / fronds + r.Range(-0.3f, 0.3f), ca = Cos(az), sa = Sin(az), len = length * r.Range(0.75f, 1.1f);
             float x = ca * 0.03f, z = sa * 0.03f, y = -0.02f;
             if (stalk > 0f)
@@ -373,32 +413,35 @@ public class TvUndergrowth
                 x += ca * 0.3f * st; z += sa * 0.3f * st; y = st * 0.95f;
             }
             float lit = r.Range(0.68f, 0.88f), warm = r.Range(0.96f, 1.08f);
-            p.b.Frond(x, y, z, az, len, wide * len / length, rise * r.Range(0.85f, 1.1f), full ? 5 : 3, stalk > 0f ? TvAtlas.Bracken : TvAtlas.Fern,
+            p.b.Frond(x, y, z, az, len, wide * len / length, rise * r.Range(0.85f, 1.1f), full ? 5 : plain == 1 ? 3 : 2, stalk > 0f ? TvAtlas.Bracken : TvAtlas.Fern,
                       new TvColor((byte)(140f * lit * warm), (byte)(140f * lit), (byte)(140f * lit)), new TvColor((byte)(255f * lit * warm), (byte)(255f * lit), (byte)(215f * lit)));
         }
         return p.b.Done();
     }
 
     // Wood horsetail: thin stems with whorls of fine drooping branches and air between them
-    public static TvShape Horsetail(int seed, bool full, float radius, float height, int stems, string low, string high)
+    public static TvShape Horsetail(int seed, int plain, float radius, float height, int stems, string low, string high)
     {
-        var p = new TvUndergrowth(seed, full, radius, height);
+        var p = new TvUndergrowth(seed, plain, radius, height);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
         TvColor c0 = Hex(low), c1 = Hex(high);
-        int n = full ? stems : stems * 3 / 5, whorls = full ? 7 : 4, rays = full ? 7 : 4;
-        for (int i = 0; i < n; i++)
+        int n = full ? stems : Some(stems * 3 / 5 * few), whorls = full ? 7 : 4, rays = full ? 7 : 4;
+        for (int i = 0; i < stems; i++)
         {
-            p.Spot(i, n, out float x, out float z, out float _);
+            if (!p.Own(i, stems, n, 1)) continue;
+            p.Spot(i, stems, out float x, out float z, out float _);
             float tall = height * r.Range(0.6f, 1.1f), turn = r.Range(0f, 6f);
             TvColor c = c0.Lerp(c1, r.Range(0.2f, 1f));
-            p.Blade(x, -Root, z, turn, r.Range(0f, 0.14f), tall + Root, full ? 0.005f : 0.008f, 0f, 1, c0.Shade(0.6f), c0, turn);
+            p.Blade(x, -Root, z, turn, r.Range(0f, 0.14f), tall + Root, full ? 0.005f : 0.008f * big, 0f, 1, c0.Shade(0.6f), c0, turn);
             for (int k = 0; k < whorls; k++)
             {
                 float f = 0.3f + 0.68f * k / (whorls - 1), len = tall * 0.24f * (1.15f - 0.85f * f);
                 for (int e = 0; e < rays; e++)
                 {
                     float a = turn + k * 0.7f + e * 6.283f / rays;
-                    p.b.Needle(x, tall * f, z, Cos(a), -0.1f, Sin(a), len, full ? 0.006f : 0.016f, c.Shade(0.75f), c.Shade(p.Depth(tall * f, height)));
+                    p.b.Needle(x, tall * f, z, Cos(a), -0.1f, Sin(a), len, full ? 0.006f : plain == 1 ? 0.018f : 0.036f, c.Shade(0.75f), c.Shade(p.Depth(tall * f, height)));
                 }
             }
         }
@@ -408,20 +451,23 @@ public class TvUndergrowth
     // Fireweed: tall stems with narrow leaves all the way up and a long spike of flowers
     // Stinging nettles (2026-12-26, Anders: a clear-cut should look hard to get through): stems close together, the broad
     // leaves in pairs, each pair across the one below, pale tassels under the upper ones
-    public static TvShape Nettle(int seed, bool full, float radius, float height, int stems)
+    public static TvShape Nettle(int seed, int plain, float radius, float height, int stems)
     {
-        var p = new TvUndergrowth(seed, full, radius, height);
+        var p = new TvUndergrowth(seed, plain, radius, height);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
         TvColor c0 = Hex("#2c4d1c"), c1 = Hex("#547a33"), tassel = Hex("#a3ae70");
-        int pairs = full ? 9 : 5;
+        int pairs = full ? 9 : plain == 1 ? 5 : 3;
         for (int i = 0; i < stems; i++)
         {
+            p.Own(i, 1, 1, 1);
             p.Spot(i, stems, out float x, out float z, out float _);
             float tall = height * r.Range(0.65f, 1.1f), az = r.Range(0f, 6.283f), lean = r.Range(0f, 0.1f), ca = Cos(az) * Sin(lean), sa = Sin(az) * Sin(lean);
             p.Blade(x, -Root, z, az, lean, tall + Root, full ? 0.008f : 0.014f, 0f, 2, Hex("#4c5a2c"), Hex("#6d7f3c"), r.Range(0f, 3f));
             for (int k = 0; k < pairs; k++)
             {
-                float f = 0.16f + 0.82f * k / (pairs - 1), len = 0.115f * (1.05f - 0.6f * f * f) * (full ? 1.1f : 1.5f), sh = p.Depth(f * tall, height * 0.6f) * r.Range(0.85f, 1.1f);
+                float f = 0.16f + 0.82f * k / (pairs - 1), len = 0.115f * (1.05f - 0.6f * f * f) * (full ? 1.1f : 1.5f * (plain == 2 ? 1.3f : 1f)), sh = p.Depth(f * tall, height * 0.6f) * r.Range(0.85f, 1.1f);
                 for (int e = 0; e < 2; e++)
                 {
                     float a = az + k * 1.5708f + e * 3.1416f;
@@ -434,27 +480,30 @@ public class TvUndergrowth
         return p.b.Done();
     }
 
-    public static TvShape Fireweed(int seed, bool full, float radius, float height, int stems)
+    public static TvShape Fireweed(int seed, int plain, float radius, float height, int stems)
     {
-        var p = new TvUndergrowth(seed, full, radius, height);
+        var p = new TvUndergrowth(seed, plain, radius, height);
+        bool full = plain == 0;
+        float few = Few(plain), big = Big(plain);
         TvRandom r = p.r;
         TvColor c0 = Hex("#466b2a"), c1 = Hex("#6f9a40"), cf = Hex("#b0468f");
-        int leaves = full ? 18 : 7, flowers = full ? 16 : 6;
+        int leaves = full ? 18 : plain == 1 ? 7 : 3, flowers = full ? 16 : plain == 1 ? 6 : 3;
         for (int i = 0; i < stems; i++)
         {
+            p.Own(i, 1, 1, 1);
             p.Spot(i, stems, out float x, out float z, out float _);
             float tall = height * r.Range(0.65f, 1.1f), az = r.Range(0f, 6.283f), lean = r.Range(0f, 0.12f), ca = Cos(az) * Sin(lean), sa = Sin(az) * Sin(lean);
             p.Blade(x, -Root, z, az, lean, tall + Root, full ? 0.009f : 0.014f, 0f, 2, Hex("#6b4a34"), c0, r.Range(0f, 3f));
             for (int k = 0; k < leaves; k++)
             {
                 float f = 0.12f + 0.56f * k / leaves, a = az + k * 2.4f, sh = p.Depth(f * tall, height * 0.6f) * r.Range(0.85f, 1.1f);
-                p.Leaf(x + ca * f * tall, f * tall, z + sa * f * tall, Cos(a), 0.35f, Sin(a), 0.12f * r.Range(0.8f, 1.15f), full ? 0.021f : 0.045f, 0.3f, c0.Shade(sh), c1.Shade(sh));
+                p.Leaf(x + ca * f * tall, f * tall, z + sa * f * tall, Cos(a), 0.35f, Sin(a), 0.12f * r.Range(0.8f, 1.15f), full ? 0.021f : 0.045f * (plain == 2 ? 2f : 1f), 0.3f, c0.Shade(sh), c1.Shade(sh));
             }
             for (int k = 0; k < flowers; k++)
             {
                 float f = 0.7f + 0.3f * k / flowers, a = az + k * 2.4f, len = 0.045f * (1.5f - f) * 2f;
                 TvColor c = cf.Shade(r.Range(0.8f, 1.15f));
-                p.Leaf(x + ca * f * tall, f * tall, z + sa * f * tall, Cos(a), 0.3f, Sin(a), len, len * (full ? 0.7f : 1.1f), 0.2f, c.Shade(0.75f), c);
+                p.Leaf(x + ca * f * tall, f * tall, z + sa * f * tall, Cos(a), 0.3f, Sin(a), len, len * (full ? 0.7f : 1.1f * big), 0.2f, c.Shade(0.75f), c);
             }
         }
         return p.b.Done();

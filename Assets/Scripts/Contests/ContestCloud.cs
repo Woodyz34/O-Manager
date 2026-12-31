@@ -33,7 +33,6 @@ public class ContestInfo
     public bool Sprint => sprint || (kind != null && kind.EndsWith("sprint"));
     public bool Started => mine != null;
     public bool Done => mine != null && mine.state == "done";
-    public DateTime EndsLocal => DateTimeOffset.FromUnixTimeMilliseconds(endsAt).LocalDateTime;
 }
 
 public class ContestEntry
@@ -237,7 +236,13 @@ public static class ContestCloud
 
     // As MAX_REPLAY_CHARS in Contests.js: a longer route is left out, so the result itself is never refused for it
     const int MaxReplayChars = 400000;
-    static string Fitting(string replay) => replay != null && replay.Length > MaxReplayChars ? "" : replay;
+    static string Fitting(string replay)
+    {
+        // Packed: takes a fifth of the room or less in the cloud (2026-12-31)
+        try { replay = CloudPack.PackReplay(replay); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("ContestCloud: sent a replay unpacked: " + e.Message); }
+        return replay != null && replay.Length > MaxReplayChars ? "" : replay;
+    }
 
     public static async Task<List<ContestRow>> SubmitAsync(string id, int score, int seconds, string replay)
     {
@@ -317,7 +322,12 @@ public static class ContestCloud
         Dictionary<string, string> result = new Dictionary<string, string>();
         if (output["replays"] is JObject replays)
         {
-            foreach (var pair in replays) result[pair.Key] = (string)pair.Value;
+            foreach (var pair in replays)
+            {
+                // One unreadable replay must not take the others with it
+                try { result[pair.Key] = CloudPack.UnpackReplay((string)pair.Value); }
+                catch (Exception e) { UnityEngine.Debug.LogWarning("ContestCloud: unreadable replay of " + pair.Key + ": " + e.Message); }
+            }
         }
         return result;
     }

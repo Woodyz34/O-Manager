@@ -2,7 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Run it yourself online (2026-11-19). Every runner tells the others where it is in the 3D world through its
-// NetworkPlayer (run3dAt, run3dYaw, run3dSpeed, run3dFlags), about 60 times a second from its own computer.
+// NetworkPlayer (run3dAt, run3dYaw, run3dFlags): as often as Fusion sends to those close by, a few times a second when nobody is near
+// (NetPace). How it holds its map and head goes only to someone who watches it (run3dWatch).
 //   - Individual (ExtraMode.RunYourself): everyone runs in their own forest and sees nobody; the GPS tracks of all
 //     are recorded, so the statistics screen and replay afterwards show everyone.
 //   - Mass start (ExtraMode.RunMass): everyone starts together, side by side in rows at the start, sees the others as
@@ -19,14 +20,22 @@ public partial class RunSession
     const int LampFlagShift = 11, FlagLampLit = 16384, FlagLampDown = 32768;
     // and what the runner is doing with it (three bits, TvLampWork.Kind)
     const int LampWorkShift = 16;
+    // On a bridge or on the road over a tunnel, not down under it
+    const int FlagOver = 1 << 19;
+    // A relay in 3D: out on the leg, its clock goes (RunRelayRace)
+    public const int FlagOut = 1 << 20;
 
     class Remote
     {
         public NetworkPlayer player;
         public TvStickFigure figure;
         public Vector2 shown;
+        public readonly NetGlide glide = new NetGlide();
+        public bool trackDone;            // the finish is on its GPS track
         public float yaw;
         public bool placed;
+        public bool over;                 // up on a bridge or a tunnel's roof (Level)
+        public float feet = float.NaN, levelOff;
         public bool woman;               // the body the figure has
         public bool lampDown;            // the lantern lies on the ground
         // What the runner does with the lamp and for how long, and for how long its match has burnt
@@ -36,13 +45,13 @@ public partial class RunSession
         public float finishedFor = -1f;   // seconds since this runner came in (mass start)
         public Vector2 leave;             // the way it walks off after the finish
         // What the figure shows of falls, the ice and snowballs (eased here, from the runner's flags)
+        public float hop;                // into and out of a jump, eased (it came and went in one frame)
         public float fall, sink, climb = -1f, pack, aim, throwT = -1f, struggle;
     }
 
     readonly Dictionary<NetworkPlayer, Remote> remotes = new Dictionary<NetworkPlayer, Remote>();
     float waitingSince;
     float nextPlayerScan;
-    bool waitingForOthers;
 
     // More than one player in the competition, decided when the race is loaded (someone leaving during the race must
     // not change the clock or the game speed for those still running)
@@ -51,7 +60,7 @@ public partial class RunSession
     {
         get
         {
-            if (!onlineKnown) { online = Players().Count > 1; onlineKnown = true; }
+            if (!onlineKnown) { online = relay != null || Players().Count > 1; onlineKnown = true; }
             return online;
         }
     }
@@ -72,11 +81,13 @@ public partial class RunSession
     void StartSpot(ref double e, ref double n)
     {
         if (!Mass) return;
+        // (a relay: one from each team on the first leg, and nobody to line up with on the others)
+        if (relay != null && (relayLeg > 0 || !relayRuns)) return;
         List<NetworkPlayer> all = Players();
-        int index = all.IndexOf(NetworkPlayer.Local);
-        if (index <= 0 && all.Count <= 1) return;
+        int index = relay != null ? relay.teams.IndexOf(relay.Mine) : all.IndexOf(NetworkPlayer.Local), many = relay != null ? relay.teams.Count : all.Count;
+        if (index <= 0 && many <= 1) return;
         index = Mathf.Max(0, index);
-        int inRow = Mathf.Min(6, all.Count), row = index / 6, col = index % 6;
+        int inRow = Mathf.Min(6, many), row = index / 6, col = index % 6;
         float across = (col - (inRow - 1) * 0.5f) * 1.3f, back = row * 1.6f;
         float bearing = Bearing(points[0], points[1]) * Mathf.Deg2Rad;
         double fx = Mathf.Sin(bearing), fz = Mathf.Cos(bearing);   // ahead
@@ -99,6 +110,58 @@ public partial class RunSession
         return ready;
     }
 
+    // How often this runner is told (NetPace), and from the last look round: how near the others are
+    float placeSentAt = -1f, detailSentAt = -1f;
+    float nearestOther = float.MaxValue;
+    int closeOthers;
+    bool watchedByOthers;
+    float nextWatchedLook;
+
+    // Someone looks through this runner's eyes (after their finish, or having joined in the middle of the race)
+    bool WatchedByOthers(NetworkPlayer local)
+    {
+        if (Time.unscaledTime < nextWatchedLook) return watchedByOthers;
+        nextWatchedLook = Time.unscaledTime + 0.2f;
+        int me = local.Object.StateAuthority.PlayerId + 1;
+        watchedByOthers = false;
+        foreach (NetworkPlayer p in NetworkPlayer.All())
+            if (p != local && p.Object != null && p.Object.IsValid && p.run3dWatch == me) { watchedByOthers = true; break; }
+        return watchedByOthers;
+    }
+
+    void SendPlace(NetworkPlayer local)
+    {
+        float now = Time.unscaledTime;
+        bool watched = WatchedByOthers(local);
+        float every = watched ? NetPace.EveryTime : NetPace.For3D(Mass, nearestOther, closeOthers, world.ViewDistance);
+        bool last = phase == Phase.Finished;   // where it came in, whatever was told last
+        if (last || placeSentAt < 0f || now - placeSentAt >= every)
+        {
+            placeSentAt = now;
+            local.SetRun3dAt(player.e, player.n);
+            local.run3dYaw = Mathf.Round(Mathf.Repeat(player.yaw, 360f) * 4f) / 4f;
+        }
+        if (watched)
+        {
+            local.run3dYaw = player.yaw;
+            local.run3dPitch = player.pitch;
+            local.run3dSpeed = player.speed;
+            if (handMap != null)
+            {
+                local.run3dMapLeg = handMap.Leg;
+                local.run3dMapTurn = handMap.Turn;
+                local.run3dMapAt = handMap.LookAt;
+                local.run3dMapSize = handMap.Size;
+            }
+        }
+        else if (ExtraModes.Night && Mass && now - detailSentAt > 0.25f)
+        {
+            // Where the lamp on the head points, up and down
+            detailSentAt = now;
+            local.run3dPitch = Mathf.Round(player.pitch * 0.25f) * 4f;
+        }
+    }
+
     // Every frame: tell the others where this runner is, and move the others' runners
     void NetTick(float dt)
     {
@@ -106,31 +169,24 @@ public partial class RunSession
         if (local != null && local.Object != null && local.Object.HasStateAuthority)
         {
             // After the finish the camera may be watching someone else: this runner stays where it came in
-            if (phase != Phase.Finished)
-            {
-                local.run3dAt = new Vector2((float)player.e, (float)player.n);
-                local.run3dYaw = player.yaw;
-                local.run3dPitch = player.pitch;
-                local.run3dSpeed = player.speed;
-                if (handMap != null)
-                {
-                    local.run3dMapLeg = handMap.Leg;
-                    local.run3dMapTurn = handMap.Turn;
-                    local.run3dMapAt = handMap.LookAt;
-                    local.run3dMapSize = handMap.Size;
-                }
-            }
-            local.run3dPunched = inOrder;
-            local.run3dFlags = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
-            if (RunSettings.Woman) local.run3dFlags |= FlagWoman;
-            local.run3dFlags |= LampFlags();
+            // (Finish tells the last place itself)
+            if (phase != Phase.Finished) SendPlace(local);
+            int watch = watching != null && watching.Object != null && watching.Object.IsValid ? watching.Object.StateAuthority.PlayerId + 1 : 0;
+            if (local.run3dWatch != watch) local.run3dWatch = watch;
+            if (local.run3dPunched != inOrder) local.run3dPunched = inOrder;
+            int told = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
+            if (RunsAsWoman) told |= FlagWoman;
+            told |= LampFlags();
+            if (ownSaved ? ownOver : player.OverTunnel) told |= FlagOver;   // (its own place, not the one it watches)
+            if (relay != null && phase == Phase.Running) told |= FlagOut;
+            if (local.run3dFlags != told) local.run3dFlags = told;
         }
 
         if (Time.unscaledTime >= nextPlayerScan)
         {
             nextPlayerScan = Time.unscaledTime + 1f;
             var seen = new HashSet<NetworkPlayer>();
-            foreach (NetworkPlayer p in Players())
+            foreach (NetworkPlayer p in Runners())
             {
                 if (p == local) continue;
                 seen.Add(p);
@@ -145,46 +201,112 @@ public partial class RunSession
         }
 
         player.others.Clear();
+        Crowd();
+        int made = 0;
+        nearestOther = float.MaxValue;
+        closeOthers = 0;
         foreach (Remote r in remotes.Values)
         {
             if (r.player == null || r.player.Object == null || !r.player.Object.IsValid) continue;
             if ((r.player.run3dFlags & FlagReady) == 0) continue;
-            if (Mass && r.figure != null && r.placed && r.player.raceFinished)
+            if (Mass && r.figure != null && r.placed && In(r.player))
             {
                 PoseFinished(r, dt);
                 continue;
             }
             // Told (or changed in Esc) after the figure was made: a new body
-            if (r.figure != null && r.woman != IsWoman(r.player)) MakeFigure(r);
+            // (a few a frame: a hundred at once stopped the picture)
+            if (Mass && world != null && (r.figure == null || r.woman != IsWoman(r.player)) && made++ < 4) MakeFigure(r);
             Vector2 at = r.player.run3dAt;
             if (!r.placed) { r.shown = at; r.yaw = r.player.run3dYaw; r.placed = true; }
             Vector2 before = r.shown;
             float follow = 1f - Mathf.Exp(-dt * 12f);
-            r.shown = (r.shown - at).sqrMagnitude > 400f ? at : Vector2.Lerp(r.shown, at, follow);
-            r.yaw = Mathf.LerpAngle(r.yaw, r.player.run3dYaw, follow);
+            if ((r.shown - at).sqrMagnitude > 400f)
+            {
+                r.shown = at;
+                r.feet = float.NaN;
+                r.glide.Reset();
+            }
+            else r.shown = r.glide.Step(r.shown, at, Time.unscaledTime, dt, 12f);
+            // (told seldom: turned over the same time as it moves)
+            r.yaw = Mathf.LerpAngle(r.yaw, r.player.run3dYaw, Mathf.Min(follow, 1f - Mathf.Exp(-dt * 2f / r.glide.Span)));
+            if (Mass && !In(r.player))
+            {
+                float apart = Vector2.Distance(at, new Vector2((float)player.e, (float)player.n));
+                nearestOther = Mathf.Min(nearestOther, apart);
+                if (apart < NetPace.Near3D) closeOthers++;
+            }
             LampWorkOf(r, dt);
+            float ground = Level(r, dt);
             if (!Mass) continue;
-            if (!r.player.raceFinished) player.others.Add(r.shown);
+            // (one on the bridge does not push one who runs under it)
+            if (!In(r.player) && Mathf.Abs(ground - player.FeetY) < 1.8f) player.others.Add(r.shown);
             if (r.figure == null) continue;
 
             float moved = Vector2.Distance(before, r.shown);
-            float ground = world.GroundY(r.shown.x, r.shown.y);
             Vector3 at3 = world.ToScene(r.shown.x, r.shown.y, ground);
             float rad = r.yaw * Mathf.Deg2Rad;
             r.figure.forward = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
-            float ahead = world.GroundY(r.shown.x + Mathf.Sin(rad) * 2f, r.shown.y + Mathf.Cos(rad) * 2f);
             int flags = r.player.run3dFlags;
             r.figure.readMode = (flags & FlagMapUp) != 0 ? 1 : 0;
             r.figure.mapHand = (flags & FlagRightHand) != 0 ? 1 : -1;
             r.figure.tired = 0f;
             SpecialPose(r, flags, dt);
             ShowLamp(r, flags, dt);
-            r.figure.Pose(at3.x, at3.y, at3.z, moved, at3 + Vector3.up * 1000f, 0f, dt, (ahead - ground) / 2f, (flags & FlagAir) != 0 ? 0.6f : 0f);
+            r.hop = Mathf.MoveTowards(r.hop, (flags & FlagAir) != 0 ? 0.6f : 0f, dt * 5f);
+            // Far off or out of the picture: posed only now and then, but always where it is
+            r.figure.waited += dt;
+            r.figure.slid += moved;
+            if (r.figure.waited < TvCrowd.Every(r.figure.member) && !r.figure.Busy) r.figure.Slide(at3);
+            else
+            {
+                float ahead = world.GroundY(r.shown.x + Mathf.Sin(rad) * 2f, r.shown.y + Mathf.Cos(rad) * 2f, r.over);
+                r.figure.Pose(at3.x, at3.y, at3.z, r.figure.slid, at3 + Vector3.up * 1000f, 0f, r.figure.waited, (ahead - ground) / 2f, r.hop);
+            }
             // Far away runners are not drawn (the forest hides them anyway)
             float far = Vector2.Distance(r.shown, new Vector2((float)player.e, (float)player.n));
             // The runner watched is not drawn: the camera is in its head
             r.figure.SetVisible(far < world.ViewDistance && r.player != watching);
         }
+    }
+
+    // The height of the ground another runner stands on: on a bridge or a tunnel's roof, or under it. They were all drawn
+    // on the ground under the bridge (2026-12-30). As the runner itself (RunPlayer.LevelAt) it stays on the level nearest
+    // its feet; where it first stands, and if the two do not agree for a while, what it tells itself.
+    float Level(Remote r, float dt)
+    {
+        bool told = (r.player.run3dFlags & FlagOver) != 0;
+        if (float.IsNaN(r.feet)) r.over = told;
+        else player.LevelAt(r.shown.x, r.shown.y, r.feet, out r.over);
+        r.levelOff = r.over != told ? r.levelOff + dt : 0f;
+        if (r.levelOff > 1f && world.Tunnel(r.shown.x, r.shown.y).inside) r.over = told;
+        r.feet = world.GroundY(r.shown.x, r.shown.y, r.over);
+        return r.feet;
+    }
+
+    readonly List<TvCrowd.Member> crowd = new List<TvCrowd.Member>();
+
+    // Mass start: how finely each of the others is drawn now, seen from the camera (TvCrowd)
+    void Crowd()
+    {
+        if (!Mass || world == null) return;
+        Camera eye = world.viewCamera != null ? world.viewCamera : player.cam;
+        if (eye == null) return;
+        Vector3 from = eye.transform.position, look = eye.transform.forward;
+        // The widest angle in the picture, corner to corner, and a runner's width more
+        float half = Mathf.Tan(eye.fieldOfView * 0.5f * Mathf.Deg2Rad), wide = Mathf.Cos(Mathf.Min(1.5f, Mathf.Atan(half * Mathf.Sqrt(1f + eye.aspect * eye.aspect)) + 0.12f));
+        crowd.Clear();
+        foreach (Remote r in remotes.Values)
+        {
+            if (r.figure == null || !r.placed || r.figure.Root == null || r.player == watching) continue;
+            Vector3 to = r.figure.Root.position + Vector3.up - from;
+            float far = to.magnitude;
+            r.figure.member.distance = far;
+            r.figure.member.seen = far < 2.5f || Vector3.Dot(to, look) > wide * far;
+            crowd.Add(r.figure.member);
+        }
+        TvCrowd.Choose(crowd, (int)RunSettings.Level, Mathf.Sqrt(Mathf.Max(0.05f, QualitySettings.lodBias)));
+        foreach (Remote r in remotes.Values) if (r.figure != null && r.placed) r.figure.Show(r.figure.member.level);
     }
 
     // Night-O: another runner's lamp as it is now, their torch where they look
@@ -205,7 +327,7 @@ public partial class RunSession
         }
         r.lampDown = down;
         Vector2 at = r.player.run3dLampAt;
-        r.figure.LampWork(r.work, r.workT, down || r.work != TvLampWork.Kind.None ? world.ToScene(at.x, at.y, world.GroundY(at.x, at.y)) : r.figure.position);
+        r.figure.LampWork(r.work, r.workT, down || r.work != TvLampWork.Kind.None ? world.ToScene(at.x, at.y, world.GroundY(at.x, at.y, r.over)) : r.figure.position);
         r.matchFor = lit && r.work != TvLampWork.Kind.Strike ? r.matchFor + dt : 0f;
         if (lamp == LampKind.Match && lit) r.figure.Burn(r.matchFor / MatchLife);
         r.figure.lookDown = r.player.run3dPitch;
@@ -216,7 +338,7 @@ public partial class RunSession
     void LampWorkOf(Remote r, float dt)
     {
         if (!ExtraModes.Night) return;
-        var now = r.player.raceFinished ? TvLampWork.Kind.None : (TvLampWork.Kind)((r.player.run3dFlags >> LampWorkShift) & 7);
+        var now = In(r.player) ? TvLampWork.Kind.None : (TvLampWork.Kind)((r.player.run3dFlags >> LampWorkShift) & 7);
         r.workBefore = r.workT;
         r.workT += dt;
         if (now == r.work) return;
@@ -303,25 +425,24 @@ public partial class RunSession
         r.yaw = Mathf.MoveTowardsAngle(r.yaw, wantYaw, 120f * dt);
         float rad = r.yaw * Mathf.Deg2Rad;
         r.figure.forward = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
-        float ground = world.GroundY(r.shown.x, r.shown.y);
+        float ground = Level(r, dt);
         Vector3 at3 = world.ToScene(r.shown.x, r.shown.y, ground);
         world.Flag(world.FlagCount - 1, out double fe, out double fn);
-        Vector3 unit = world.ToScene(fe, fn, world.GroundY(fe, fn) + 0.9f);
+        Vector3 unit = world.ToScene(fe, fn, world.FlagY(world.FlagCount - 1) + 0.9f);
         r.figure.readMode = 0;
         r.figure.tired = Mathf.MoveTowards(r.figure.tired, t > 0.8f && !walking ? 1f : 0f, dt * 2.5f);
         r.figure.walk = Mathf.MoveTowards(r.figure.walk, walking ? 1f : 0f, dt * 2f);
-        r.figure.Pose(at3.x, at3.y, at3.z, Vector2.Distance(before, r.shown), unit, t < 0.8f ? 1f : 0f, dt);
+        r.figure.Pose(at3.x, at3.y, at3.z, Vector2.Distance(before, r.shown), unit, Mathf.SmoothStep(0f, 1f, t / 0.3f) * Mathf.SmoothStep(1f, 0f, (t - 0.65f) / 0.35f), dt);
         float far = Vector2.Distance(r.shown, new Vector2((float)player.e, (float)player.n));
         r.figure.SetVisible(far < world.ViewDistance);
     }
 
     Remote MakeRemote(NetworkPlayer p)
     {
-        Color color = ColourOf(p, remotes.Count + 1);
+        Color color = relay != null ? relay.ColourOf(p) : ColourOf(p, remotes.Count + 1);
         string name = p.nickName.ToString();
         if (string.IsNullOrWhiteSpace(name)) name = "Player " + p.Object.StateAuthority.PlayerId;
         var r = new Remote { player = p, track = new RelayTrack { label = name, isLocal = false, color = color, runnerClock = true } };
-        if (Mass && world != null) MakeFigure(r);
         return r;
     }
 
@@ -332,7 +453,7 @@ public partial class RunSession
     {
         r.figure?.Destroy();
         r.woman = IsWoman(r.player);
-        r.figure = new TvStickFigure(world.transform, r.track.label, r.track.color, r.player.Object.StateAuthority.PlayerId * 7919 + 13, r.woman);
+        r.figure = new TvStickFigure(world.transform, r.track.label, r.track.color, r.player.Object.StateAuthority.PlayerId * 7919 + 13, r.woman, true);
         // Night-O: the lamp the player has chosen (its light and glow: RunWorld.NightBeforeDraw)
         if (ExtraModes.Night) r.figure.SetLamp(LampOf(r.player.run3dFlags));
     }
@@ -366,16 +487,19 @@ public partial class RunSession
         foreach (Remote r in remotes.Values)
         {
             if (r.player == null || r.player.Object == null || !r.player.Object.IsValid || !r.placed) continue;
-            if (r.player.raceFinished && r.track.positions.Count > 0) continue;
+            if (r.trackDone) continue;
+            r.trackDone = In(r.player);
+            // Where it is shown, which moves evenly however seldom it is told; at the finish where it came in
+            Vector2 at = r.trackDone ? r.player.run3dAt : r.shown;
             r.track.times.Add(t);
-            r.track.positions.Add(mapDef.ToWorld(new CoursePoint(r.player.run3dAt.x, r.player.run3dAt.y)));
+            r.track.positions.Add(mapDef.ToWorld(new CoursePoint(at.x, at.y)));
         }
     }
 
     // The finish was shown: the results when everyone is in, else wait for them
     void AfterFinish()
     {
-        if (this == null || atResults) return;
+        if (this == null || atResults || relay != null) return;      // (a relay: RunRelayRace goes on to the next leg)
         int inCount = 0, all = 0;
         foreach (NetworkPlayer p in Players())
         {
@@ -388,7 +512,6 @@ public partial class RunSession
             ToResults();
             return;
         }
-        waitingForOthers = true;
         OpenWatchList();
         bigText.text = Watching ? "" : "<size=40%>Waiting for the others: " + inCount + " of " + all + " in</size>";
         Invoke(nameof(AfterFinish), 0.5f);

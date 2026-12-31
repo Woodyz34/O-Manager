@@ -426,7 +426,7 @@ public static partial class TvCityShapes
         if (skirt) { lk.skirt = Clothes[(l * 3 + 4) % Clothes.Length].Shade(0.9f); lk.bottom = TvColor.Hex("#2a2a30"); }
         lk.sock = own.Next(2) == 0 ? TvColor.Hex("#e8e6e0") : TvColor.Hex("#2b2e36");
         lk.beard = female || child ? 0f : l % 5 == 1 ? 0.7f : own.Next(3) == 0 ? 0.3f : 0f;
-        string[] women = { "long", "pony", "bun", "bob", "bangs", "braid" }, men = { "short", "messy", "swept", "side" };
+        string[] women = { "long", "pony", "bun", "bob", "bangs", "braid", "high", "french", "curly", "braids" }, men = { "short", "messy", "swept", "side", "fade", "crop", "curly" };
         string[] girls = { "long", "pony", "bob", "bangs", "braid" }, boys = { "short", "messy", "swept" };
         string[] hair = child ? (female ? girls : boys) : female ? women : men;
         lk.hairPiece = hair[(l / 2 + own.Next(2)) % hair.Length];

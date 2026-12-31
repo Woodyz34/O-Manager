@@ -18,56 +18,11 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     private GameObject loadingScreenInstance;
     private Slider loadingSlider;
 
-    Dictionary<int, NetworkPlayer> mapTokenIDWithNetworkPlayer;
-
-
-
-    public static Vector3 LastLocalPlayerPosition;
-
-    public static int currenKontroll { get; set; }
-
-    public static bool hasFinished { get; set; }
-    public static bool canRunNextSegment { get; set; }
-    public static int currentTargetIndex { get; set; }
-    public static int currentKontroll { get; set; }
-    public static List<Vector2Int> path { get; set; }
-
-    public static bool shouldMiss;
-    public static Transform ThisControll;
-    public static Transform targetControl;
-    public static bool isDrawing;
-    public static bool timeToDraw;
-
     private void Awake()
     {
-        mapTokenIDWithNetworkPlayer = new Dictionary<int, NetworkPlayer>();
         sessionListUIHandler = FindObjectOfType<SessionListUIHandler>(true);
     }
 
-
-    private int GetPlayerToken(NetworkRunner runner, PlayerRef player)
-    {
-        if(runner.LocalPlayer == player)
-        {
-            return ConnectionTokenUtils.HashToken(GameManager.Instance.GetConnectionsToken());
-        }
-        else
-        {
-            var token = runner.GetPlayerConnectionToken(player);
-
-            if(token != null)
-            {
-                return ConnectionTokenUtils.HashToken(token);
-            }
-            Debug.LogError("GetPlayerToken returned invalid token");
-            return 0;
-        }
-    }
-
-    public void SetConnectionTokenMapping(int token, NetworkPlayer networkPlayer)
-    {
-        mapTokenIDWithNetworkPlayer.Add(token, networkPlayer);
-    }
 
     public void OnPlayerJoined(NetworkRunner runner, PlayerRef player)
     {
@@ -78,31 +33,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
         }
         if (runner.IsServer || player == runner.LocalPlayer)
         {
-            int playerToken = GetPlayerToken(runner, player);
-
-            Debug.Log($"OnPlayerJoined we are server or local, Connection token {playerToken}");
-
-            if (mapTokenIDWithNetworkPlayer.TryGetValue(playerToken, out NetworkPlayer networkPlayer))
-            {
-                if (networkPlayer != null && networkPlayer.gameObject != null)
-                {
-                    Debug.Log($"Found old connection token for token {playerToken}. Assigning controls to that player");
-
-                    networkPlayer.GetComponent<NetworkObject>().AssignInputAuthority(player);
-                    networkPlayer.Spawned();
-                }
-                else
-                {
-                    // Objektet är redan destruerat, spawn nytt istället
-                    Debug.Log($"Old NetworkPlayer for token {playerToken} was destroyed. Spawning a new one.");
-                    SpawnNewPlayer(runner, player, playerToken);
-                }
-            }
-            else
-            {
-                SpawnNewPlayer(runner, player, playerToken);
-            }
-
+            SpawnNewPlayer(runner, player);
         }
         else
         {
@@ -110,7 +41,7 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
         }
     }
 
-    private void SpawnNewPlayer(NetworkRunner runner, PlayerRef player, int playerToken)
+    private void SpawnNewPlayer(NetworkRunner runner, PlayerRef player)
     {
         bool isLobbyScene = ActiveScene.Name == "Lobby";
         Vector3 spawnPosition;
@@ -129,26 +60,11 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
         NetworkPlayer spawnedNetworkPlayer = runner.Spawn(playerPrefab, spawnPosition, Quaternion.identity, player);
         spawnedNetworkPlayer.GetComponent<AgentMovement>().SetInitialPosition(spawnPosition);
 
-        spawnedNetworkPlayer.token = playerToken;
-        mapTokenIDWithNetworkPlayer[playerToken] = spawnedNetworkPlayer;
     }
 
 
     public void OnPlayerLeft(NetworkRunner runner, PlayerRef player)
     {
-        var tokenData = runner.GetPlayerConnectionToken(player);
-        if (tokenData == null)
-        {
-            Debug.LogWarning($"Player {player.PlayerId} left but no connection token exists.");
-            return; // Hoppa över
-        }
-
-        int playerToken = ConnectionTokenUtils.HashToken(tokenData);
-
-        if (mapTokenIDWithNetworkPlayer.ContainsKey(playerToken))
-        {
-            mapTokenIDWithNetworkPlayer.Remove(playerToken);
-        }
     }
 
 
@@ -182,33 +98,9 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
         Debug.Log($"OnDisconnectedFromServer reason={reason}");
     }
 
-    public async void OnHostMigration(NetworkRunner runner, HostMigrationToken hostMigrationToken)
+    // Not used: the players keep running their own runner when the host leaves (Shared Mode)
+    public void OnHostMigration(NetworkRunner runner, HostMigrationToken hostMigrationToken)
     {
-        Debug.Log("OnHostMigration");
-
-        if (NetworkPlayer.Local != null)
-        {
-            LastLocalPlayerPosition = NetworkPlayer.Local.transform.position;
-            Debug.Log($"Saved local position before migration: {LastLocalPlayerPosition}");
-            var agent = NetworkPlayer.Local.GetComponent<AgentMovement>();
-            currentKontroll = agent.currentKontroll;
-            hasFinished = agent.hasFinished;
-            canRunNextSegment = agent.canRunNextSegment;
-            currentTargetIndex = agent.currentTargetIndex;
-            path = agent.path;
-            shouldMiss = agent.RunnerCollision.shouldMiss;
-            ThisControll = agent.manualPathDrawer.ThisControll;
-            targetControl = agent.manualPathDrawer.targetControl;
-            isDrawing = agent.manualPathDrawer.isDrawing;
-            timeToDraw = agent.manualPathDrawer.timeToDraw;
-            Debug.Log("currenKontroll " + agent.currentKontroll);
-            Debug.Log("currenTargetIndex " + agent.currentTargetIndex);
-
-        }
-
-        await runner.Shutdown(shutdownReason: ShutdownReason.HostMigration);
-
-        FindObjectOfType<NetworkRunnerHandler>().StartHostMigration(hostMigrationToken);
     }
 
     public void OnInputMissing(NetworkRunner runner, PlayerRef player, NetworkInput input)
@@ -229,11 +121,14 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     public void OnReliableDataProgress(NetworkRunner runner, PlayerRef player, ReliableKey key, float progress)
     {
         PrivateMaps.OnDataProgress(player, key, progress);
+        MapGifts.OnDataProgress(player, key, progress);
     }
 
     public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ArraySegment<byte> data)
     {
         PrivateMaps.OnDataReceived(player, key, data);
+        MapGifts.OnDataReceived(player, key, data);
+        RunRelay.OnDataReceived(key, data);
     }
 
     // True from the start of a network scene change until it is done: the chat and other pages that live on between
@@ -336,20 +231,6 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
                 Debug.Log($"Found session {sessionInfo.Name} playerCount {sessionInfo.PlayerCount}");
             }
         }
-    }
-
-    public void OnHostMigrationCleanUp()
-    {
-        foreach(KeyValuePair<int, NetworkPlayer> entry in mapTokenIDWithNetworkPlayer)
-        {
-            NetworkObject networkObjectInDictionary = entry.Value.GetComponent<NetworkObject>();
-
-            if (networkObjectInDictionary.InputAuthority.IsNone)
-            {
-                networkObjectInDictionary.Runner.Despawn(networkObjectInDictionary);
-            }
-        }
-        LastLocalPlayerPosition = Vector3.zero;
     }
 
     public void OnShutdown(NetworkRunner runner, ShutdownReason shutdownReason)

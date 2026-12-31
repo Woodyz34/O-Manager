@@ -114,9 +114,9 @@ public partial class TvWorldBuilder
         // Mostly forest-grown spruces (bare grey trunks, the crown high up), one keeps its branches low (an edge tree)
         TvShape[] Spruces(int d) => new[]
         {
-            TvPlants.Spruce(201, d, 19f, 0.42f, 2.6f, 27, 0.42f), TvPlants.Spruce(202, d, 21f, 0.34f, 2.7f, 31, 0.4f),
-            TvPlants.Spruce(203, d, 17f, 0.07f, 3.1f, 34, 0.4f), TvPlants.Spruce(204, d, 20f, 0.5f, 2.4f, 25, 0.45f),
-            TvPlants.Spruce(205, d, 18f, 0.26f, 2.8f, 30, 0.42f)
+            TvPlants.Spruce(201, d, 19f, 0.5f, 2.6f, 25, 0.42f), TvPlants.Spruce(202, d, 21f, 0.46f, 2.6f, 27, 0.4f),
+            TvPlants.Spruce(203, d, 17f, 0.07f, 3.1f, 34, 0.4f), TvPlants.Spruce(204, d, 20f, 0.56f, 2.4f, 23, 0.45f),
+            TvPlants.Spruce(205, d, 18f, 0.36f, 2.7f, 27, 0.42f)
         };
         // Young spruces, green to the ground (they stand at a fifth to half their size)
         TvShape[] SmallSpruces(int d) => new[]
@@ -194,26 +194,26 @@ public partial class TvWorldBuilder
             for (int k = 0; k < n; k++) set[k] = TvPlants.Tussock(seed + k, w * (0.85f + 0.3f * k / n), h * (0.85f + 0.3f * ((k * 2) % n) / n), few + 1, lean, tile, low, high);
             return set;
         }
-        f.grassSet = Tussocks(551, 3, 0.6f, 0.52f, 0.45f, TvAtlas.Grass, Grey(0.62f), White);
+        f.grassSet = Tussocks(551, 3, 0.75f, 0.52f, 0.45f, TvAtlas.Grass, Grey(0.62f), White);
         f.meadowSet = Patches(555, 4, 0.72f, 0.4f, TvAtlas.Meadow, 0.56f, -1, 1f, 0.65f, 1);
         f.turfSet = Patches(565, 3, 0.7f, 0.2f, TvAtlas.Meadow, 0.62f, -1, 1f, 0.72f, 1);
         // A town's mown lawns (2026-12-23): far off only a few short sprigs a patch, the ground's own colour does the rest. The
         // standing pictures of the tall grass, cut low, lay on a lawn like dropped sticks
         f.lawnSet = new TvShape[4];
-        for (int k = 0; k < 4; k++) f.lawnSet[k] = LawnPatch(k, false, 0.72f, 14, 3);
+        for (int k = 0; k < 4; k++) f.lawnSet[k] = LawnPatch(k, 1, 0.72f, 14, 3);
         f.grass = f.grassSet[0];
-        f.dry = TvPlants.Tussock(561, 0.55f, 0.5f, few, 0.45f, TvAtlas.Grass, Tint(0.76f, 0.60f, 0.50f), Tint(1f, 0.82f, 0.76f));
+        f.dry = TvPlants.Tussock(561, 0.65f, 0.5f, few + 1, 0.45f, TvAtlas.Grass, Tint(0.76f, 0.60f, 0.50f), Tint(1f, 0.82f, 0.76f));
         f.shortGrass = f.turfSet[0];
-        f.sedge = TvPlants.Tussock(563, 0.6f, 0.6f, few + 1, 0.3f, TvAtlas.Sedge, Grey(0.6f), Tint(0.95f, 0.95f, 0.88f));
-        f.flowers = TvPlants.Tussock(564, 0.6f, 0.48f, few + 3, 0.35f, TvAtlas.Flowers, Grey(0.62f), White);
+        f.sedge = TvPlants.Tussock(563, 0.75f, 0.6f, few + 2, 0.3f, TvAtlas.Sedge, Grey(0.6f), Tint(0.95f, 0.95f, 0.88f));
+        f.flowers = TvPlants.Tussock(564, 0.85f, 0.48f, few + 5, 0.35f, TvAtlas.Flowers, Grey(0.62f), White);
         f.juniper = TvPlants.Juniper(571, q, 1.7f, 0.55f);
         f.fernSet = new[] { TvPlants.Fern(581, q >= 2 ? 7 : 5, 0.8f, q >= 1), TvPlants.Fern(582, q >= 2 ? 8 : 6, 0.65f, q >= 1) };
         f.fern = f.fernSet[0];
         // Taller plants (2026-12-23): fireweed and raspberry on the clear-cuts, reed and sedge in the marsh, bracken and
         // wood horsetail in the forest
-        f.sedgeSet = Patches(601, 3, 0.7f, 0.5f, TvAtlas.Sedge, 0.6f, -1, 1f, 0.6f, 1);
-        f.fireweedSet = Patches(611, 3, 0.62f, 1.15f, TvAtlas.Fireweed, 0.8f, -1, 1f, 0.6f, -2);
-        f.nettleSet = Patches(616, 3, 0.62f, 1f, TvAtlas.Nettle, 0.8f, -1, 1f, 0.6f, -1);
+        f.sedgeSet = Patches(601, 3, 0.7f, 0.56f, TvAtlas.Sedge, 0.6f, -1, 1f, 0.6f, 2);
+        f.fireweedSet = Patches(611, 3, 0.46f, 1.15f, TvAtlas.Fireweed, 0.8f, -1, 1f, 0.6f, -2);
+        f.nettleSet = Patches(616, 3, 0.52f, 1f, TvAtlas.Nettle, 0.8f, -1, 1f, 0.6f, -1);
         f.raspberrySet = Patches(621, 3, 0.75f, 0.9f, TvAtlas.Raspberry, 1f, -1, 1f, 0.5f);
         f.reedSet = Patches(631, 3, 0.75f, 1.7f, TvAtlas.Reed, 1.36f, -1, 1f, 0.65f);
         f.horsetailSet = Patches(641, 3, 0.55f, 0.38f, TvAtlas.Horsetail, 0.42f, -1, 1f, 0.7f, 1);
@@ -244,12 +244,21 @@ public partial class TvWorldBuilder
         Match(0.51f, 0.5f, 0.33f, f.brackenSet);
         Match(0.74f, 0.66f, 1f, f.dry);
         Match(0.64f, 0.64f, 0.17f, f.sedge);
-        Match(0.84f, 0.7f, 0.35f, f.flowers);
+        Match(0.84f, 0.7f, 0.25f, f.flowers);
+        // (2026-12-31: one heath patch is crowberry close by and was pink heather far off, one bog patch the same, and the sedges'
+        // three colours were one: a bush that changed its kind as one came near)
+        f.heathSet[1] = TvPlants.Patch(512, 0.46f * 0.93f, 0.32f * 1f, sides, TvAtlas.Crowberry, 0.4f, tops, TvAtlas.CrowTop, 0.42f, 0.75f);
+        Match(0.4f, 0.41f, 0.26f, f.heathSet[1]);
+        f.bogSet[1] = TvPlants.Patch(542, 0.45f, 0.5f * 0.96f, sides + 1, TvAtlas.Crowberry, 0.4f, tops, -1, 1f, 0.75f);
+        Match(0.67f, 0.61f, 0.3f, f.bogSet[1]);
+        Match(1.1f, 1.1f, 1.2f, f.sedgeSet[0]);
+        Match(0.92f, 1.16f, 1.35f, f.sedgeSet[1]);
+        Match(1.1f, 0.91f, 0.74f, f.sedgeSet[2]);
         // The young trees of the thickets as copies too (never thinned out with distance)
         f.thicket = new List<TvShape>(f.youngSpruce); f.thicket.AddRange(f.youngLeafy);
         // Reindeer lichen: low springy cushions, never round (2026-11-25, Anders: the flat white rings looked sick)
         f.lichens = new TvShape[LichenSizes.Length];
-        for (int k = 0; k < f.lichens.Length; k++) f.lichens[k] = TvUndergrowth.Lichen(691 + k, false, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3] / 2, 0);
+        for (int k = 0; k < f.lichens.Length; k++) f.lichens[k] = TvUndergrowth.Lichen(691 + k, 1, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3] / 2, 0);
         return f;
     }
 
@@ -305,75 +314,140 @@ public partial class TvWorldBuilder
         woodMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
     }
 
-    // ---- Paths: trodden earth with ragged edges, now and then a pine root across (2026-11-25, Anders: more
-    // realistic paths). Lies on the ground's own path colour (Tracks), a little narrower, so the colour is its soft
-    // edge. Every step along a line belongs to the piece its middle is in, so a path runs on across the pieces.
+    // ---- Paths (2026-12-31, Anders with photos of real ones: they all looked the same, and flat): a strip on the ground that
+    // wears the atlas's trodden earth, whose edges, needles, stones, ruts and moss the shader works out from the place
+    // (TvPath.cginc). Lies on the ground's own path colour (Tracks), a little narrower, so the colour is its soft edge. ----
+
+    // The kinds: their number in the shader, half their width (the shader has the same numbers) and how high they lie, so
+    // two that cross never lie in the same plane. False: not a path
+    static bool PathLook(WorldLineKind kind, out int look, out float half, out float lift)
+    {
+        switch (kind)
+        {
+            case WorldLineKind.SmallPath: look = 0; half = 0.72f; lift = 0.036f; return true;
+            case WorldLineKind.Footpath: look = 1; half = 1.2f; lift = 0.042f; return true;
+            case WorldLineKind.Track: look = 2; half = 1.7f; lift = 0.048f; return true;
+            case WorldLineKind.FaintPath: look = 3; half = 0.52f; lift = 0.031f; return true;
+            case WorldLineKind.Ride: look = 4; half = 1.3f; lift = 0.026f; return true;
+            default: look = 0; half = lift = 0f; return false;
+        }
+    }
+
+    // The knobs and hollows of a path: at most 3 cm over it, the same whatever piece they are built in
+    float PathRough(float x, float z) => 0.06f * Math.Max(0f, TvRandom.Patches((x + ox) * 0.9f + 3f, (z + oz) * 0.9f + 71f) - 0.42f);
+
+    // Every step of about 0.8 m along the paths, each in the piece its middle is in, so a path runs on across the pieces:
+    // its ends and the ground there; broken: where the line stops for a while
+    void PathSteps(float[] c, Action<float, float, float, float, int> step, Action broken)
+    {
+        const float Step = 0.8f;
+        for (int q = 0; q + 3 < c.Length; q += 2)
+        {
+            float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
+            float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+            int steps = Math.Max(1, (int)Math.Ceiling(len / Step));
+            for (int k = 0; k < steps; k++)
+            {
+                float t0 = k / (float)steps, t1 = (k + 1) / (float)steps;
+                float x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+                float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f;
+                int kind = Base(CellAt(mx, mz));
+                if (Inside(mx, mz, 1f) && kind != WorldCell.Water && kind != WorldCell.Paved && kind != WorldCell.Building) step(x0, z0, x1, z1, kind);
+                else broken();
+            }
+        }
+        broken();
+    }
+
+    static bool InWood(int kind) => kind == WorldCell.Forest || kind == WorldCell.LightGreen || kind == WorldCell.Green || kind == WorldCell.DarkGreen;
+
     void PathStrips()
     {
         if (input.town != null) return;
-        const float Step = 0.8f;
         foreach (var line in lines)
         {
-            float half;
-            switch (line.kind)
-            {
-                case WorldLineKind.Track: half = 1.25f; break;
-                case WorldLineKind.Footpath: half = 0.8f; break;
-                case WorldLineKind.SmallPath: half = 0.6f; break;
-                case WorldLineKind.FaintPath: half = 0.42f; break;
-                default: continue;
-            }
-            float[] c = line.xz;
+            if (!PathLook(line.kind, out int look, out float half, out float lift)) continue;
             var xs = new List<float>();
             var zs = new List<float>();
-            var vs = new List<float>();
-            float along = 0f;
             var b = new TvShapeBuilder(random);
-            void Flush()
+            PathSteps(line.xz, (x0, z0, x1, z1, kind) =>
             {
-                if (xs.Count >= 2) b.Strip(xs.ToArray(), zs.ToArray(), vs.ToArray(), half, H, TvAtlas.PathSoil, Grey(0.95f), 0.035f);
-                xs.Clear(); zs.Clear(); vs.Clear();
-            }
-            for (int q = 0; q + 3 < c.Length; q += 2)
+                if (xs.Count == 0) { xs.Add(x0); zs.Add(z0); }
+                xs.Add(x1); zs.Add(z1);
+                // Roots across a path in the forest (Medium and up): one now and then, and close together where the big trees'
+                // roots lie bare
+                if (Q < 2 || line.kind == WorldLineKind.Track || !InWood(kind)) return;
+                float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f, len = Math.Max(0.01f, (float)Math.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0)));
+                if (chunk) Reseed(mx * 3f, mz * 3f, 31);
+                float bare = TvRandom.Patches((mx + ox) * 0.07f + 51f, (mz + oz) * 0.07f + 9f);
+                float share = (bare > 0.52f ? 0.62f : 0.12f) * (line.kind == WorldLineKind.Ride ? 0.4f : 1f);
+                if (random.Value() < share) Root(mx, mz, (x1 - x0) / len, (z1 - z0) / len, half);
+                if (Q >= 3 && bare > 0.52f && random.Value() < share) Root(mx + (x1 - x0) * 0.4f, mz + (z1 - z0) * 0.4f, (x1 - x0) / len, (z1 - z0) / len, half * 0.8f);
+            }, () =>
             {
-                float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
-                float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
-                int steps = Math.Max(1, (int)Math.Ceiling(len / Step));
-                for (int k = 0; k < steps; k++)
-                {
-                    float t0 = k / (float)steps, t1 = (k + 1) / (float)steps;
-                    float x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
-                    float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f;
-                    int kind = Base(CellAt(mx, mz));
-                    bool on = Inside(mx, mz, 1f) && kind != WorldCell.Water && kind != WorldCell.Paved && kind != WorldCell.Building;
-                    float v0 = along / 2.2f;
-                    along += len / steps;
-                    if (!on) { Flush(); continue; }
-                    if (xs.Count == 0) { xs.Add(x0); zs.Add(z0); vs.Add(v0); }
-                    xs.Add(x1); zs.Add(z1); vs.Add(along / 2.2f);
-                    // A root across a path in the forest, every few metres (Medium and up)
-                    if (Q >= 2 && line.kind != WorldLineKind.Track && (kind == WorldCell.Forest || kind == WorldCell.LightGreen))
-                    {
-                        if (chunk) Reseed(mx * 3f, mz * 3f, 31);
-                        if (random.Value() < 0.07f) Root(mx, mz, (x1 - x0) / (len / steps), (z1 - z0) / (len / steps), half);
-                    }
-                }
-            }
-            Flush();
+                if (xs.Count >= 2)
+                    b.Strip(xs.ToArray(), zs.ToArray(), new float[xs.Count], half, H, TvAtlas.PathGround + look * 0.1f, Grey(1f), lift, Q >= 1 ? PathRough : null);
+                xs.Clear(); zs.Clear();
+            });
             TvShape shape = b.Done();
             if (shape.positions.Length > 0) pathMesh.Add(shape, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
         }
     }
 
+    // What lies loose on the paths and grows in the middle of them, in the near detail only (as Litter; none on Low, where the
+    // shader's own stones and needles are left): sticks, stones that stand up out of the ground, tufts of grass
+    void PathLitter()
+    {
+        if (Q == 0 || input.town != null) return;
+        var b = new TvShapeBuilder(random);
+        foreach (var line in lines)
+        {
+            if (!PathLook(line.kind, out int look, out float half, out float lift)) continue;
+            float stones = look == 2 ? 0.75f : look == 1 ? 0.62f : look == 0 ? 0.34f : look == 4 ? 0.34f : 0.14f;
+            float sticks = look == 4 ? 0.65f : look == 2 ? 0.25f : look == 3 ? 0.25f : 0.45f;
+            PathSteps(line.xz, (x0, z0, x1, z1, kind) =>
+            {
+                float mx = (x0 + x1) / 2f, mz = (z0 + z1) / 2f, len = Math.Max(0.01f, (float)Math.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0)));
+                float dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+                if (chunk) Reseed(mx * 3f, mz * 3f, 37);
+                float worn = TvRandom.Patches((mx + ox) * 0.09f + 17f, (mz + oz) * 0.09f + 33f);
+                for (int k = 0; k < (Q >= 3 ? 3 : Q); k++)
+                {
+                    if (random.Value() > stones * (0.3f + 1.6f * worn)) continue;
+                    float off = Rr(-0.9f, 0.9f) * half, on = Rr(-0.4f, 0.4f), x = mx - dz * off + dx * on, z = mz + dx * off + dz * on;
+                    float r = random.Value(), s = 0.035f + 0.15f * r * r * r + (random.Value() < 0.06f ? 0.08f : 0f);
+                    if (look != 2) s = Math.Min(s, half * 0.2f);
+                    LayRock(Q >= 2 && s > 0.06f ? One(rocks) : One(rocksLow), x, z, s, s * Rr(0.7f, 1f), s * 0.42f - lift, Rr(0f, 6.283f), Rr(0.72f, 1f), litterMesh);
+                }
+                if (InWood(kind) && random.Value() < sticks)
+                {
+                    float off = Rr(-1f, 1f) * half;
+                    Stick(b, mx - dz * off, mz + dx * off, Rr(0.18f, look == 4 ? 1.1f : 0.65f), Rr(0f, 6.283f), Grey(Rr(0.6f, 0.95f)), lift + 0.012f);
+                }
+                // The grass between the wheel ruts
+                if ((look == 2 || look == 4) && world.tuftRecords != null && worn < 0.62f)
+                    for (int k = 0; k < 4; k++)
+                    {
+                        if (random.Value() > (look == 2 ? 0.7f : 0.55f)) continue;
+                        float off = Rr(-0.2f, 0.2f), on = Rr(-0.4f, 0.4f), x = mx - dz * off + dx * on, z = mz + dx * off + dz * on;
+                        TvShape shape = One(look == 2 || random.Value() < 0.5f ? flora.turfSet : flora.mossSet);
+                        float sx = (H(x + 0.4f, z) - H(x - 0.4f, z)) / 0.8f, sz = (H(x, z + 0.4f) - H(x, z - 0.4f)) / 0.8f;
+                        AddTuft(TuftIndex(shape), x, H(x, z) + lift * 0.6f, z, Rr(0.45f, 0.8f), Rr(0f, 6.283f), Rr(0.8f, 1.05f), Math.Max(-1f, Math.Min(1f, sx)), Math.Max(-1f, Math.Min(1f, sz)), Rr(0.6f, 1.1f));
+                    }
+            }, () => { });
+        }
+        if (!b.Empty) litterMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+    }
+
     // A pine root lying across a path: comes out of the ground on one side, arches a little and goes under on the other
     void Root(float x, float z, float dx, float dz, float half)
     {
-        float sx = -dz, sz = dx, turn = Rr(-0.5f, 0.5f);
-        float ex = sx + dx * turn, ez = sz + dz * turn, l = half + Rr(0.3f, 0.9f), r = Rr(0.022f, 0.05f);
+        float sx = -dz, sz = dx, turn = Rr(-0.9f, 0.9f);
+        float ex = sx + dx * turn, ez = sz + dz * turn, l = half + Rr(0.3f, 0.9f), r = 0.02f + 0.045f * random.Value() * random.Value();
         // Wavy, only its back out of the ground, worn thin at both ends where it goes under (2026-12-24: it lay on top like a
         // sawn pole)
         const int Points = 8;
-        float wave = Rr(0f, 6.283f), bend = Rr(0.06f, 0.14f) * (random.Value() < 0.5f ? 1f : -1f);
+        float wave = Rr(0f, 6.283f), bend = Rr(0.08f, 0.24f) * (random.Value() < 0.5f ? 1f : -1f);
         var tints = new[] { Tint(0.36f, 0.40f, 0.42f), Tint(0.50f, 0.56f, 0.60f) };
         var b = new TvShapeBuilder(random);
         void Strand(float from, float to, float side, float thick)
@@ -393,6 +467,7 @@ public partial class TvWorldBuilder
         }
         Strand(0f, 1f, 0f, r);
         if (random.Value() < 0.7f) Strand(0.45f, random.Value() < 0.5f ? 1.05f : -0.05f, Rr(0.3f, 0.6f) * (random.Value() < 0.5f ? 1f : -1f), r * 0.65f);
+        if (random.Value() < 0.4f) Strand(Rr(0.25f, 0.7f), random.Value() < 0.5f ? 0.95f : 0.05f, Rr(0.4f, 0.8f) * (random.Value() < 0.5f ? 1f : -1f), r * 0.45f);
         woodMesh.Add(b.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
     }
 
@@ -501,12 +576,8 @@ public partial class TvWorldBuilder
 
     // ---- A clear-cut (hygge), 2026-11-25 after Anders' photos: the ground worked by the big machines ----
     // Stumps (some fresh and pale on top, some old and grey), logging slash lying everywhere and in low heaps, thin
-    // branches, stones turned up, a tall dead snag now and then, young birches and spruces coming up, rows of
-    // scarified soil (markberedning) and the wheel ruts of the forwarder. The rows and ruts follow one direction per
-    // stretch of map, from the map's own position, so they run on from piece to piece.
+    // branches, stones turned up, a tall dead snag now and then, young birches and spruces coming up.
     static bool CutKind(int kind) => kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees;
-
-    const bool ScarifiedRows = false;
 
     // A stick on the ground of a clear-cut, one end a little up
     void LooseStick(TvShapeBuilder b, float x, float z)
@@ -749,60 +820,27 @@ public partial class TvWorldBuilder
             }
         if (found == 0) return;
 
-        // Rows of scarified soil and the forwarder's wheel ruts, in global rows over the whole clear-cut
-        double bx0 = Math.Floor((ox) / 300f), bz0 = Math.Floor((oz) / 300f);
-        float dirA = TvRandom.Patches((float)bx0 * 0.73f + 11f, (float)bz0 * 0.71f + 5f) * 6.283f;
-        float dx = (float)Math.Cos(dirA), dz = (float)Math.Sin(dirA);   // along the rows
-        float nx = -dz, nz = dx;                                        // across
-        float corner = R * 1.42f;
-        float uC = ox * nx + oz * nz, vC = ox * dx + oz * dz;           // the piece's centre in row coordinates
-        void Strip(float u, float vFrom, float vTo, float step, float chance, float halfW, float len, int salt, TvColor col, float wobble)
-        {
-            for (float v = (float)Math.Floor((vC + vFrom) / step) * step; v < vC + vTo; v += step)
-            {
-                float uu = u + wobble * (float)Math.Sin(v * 0.045f + u * 0.37f);
-                float gxw = uu * nx + v * dx, gzw = uu * nz + v * dz;    // global (from the anchor)
-                float lx = gxw - ox, lz = gzw - oz;
-                if (!Inside(lx, lz, 1f)) continue;
-                random.Reseed((int)Math.Floor(gxw * 3f), (int)Math.Floor(gzw * 3f), salt);
-                if (random.Value() > chance) continue;
-                byte cell = CellAt(lx, lz);
-                if (!CutKind(Base(cell)) || ClearAt(lx, lz) < 0.6f || Blocked(lx, lz, 0.3f)) continue;
-                float yaw = (float)Math.Atan2(dz, dx) + Rr(-0.12f, 0.12f);
-                g.GroundCard(lx, lz, len * Rr(0.8f, 1.1f), halfW * Rr(0.8f, 1.2f), yaw, Height, TvAtlas.Soil, col, 0f, 1f, 0.025f);
-            }
-        }
-        // The scarified rows and the wheel ruts are left out since 2026-11-26 (Anders: the brown and light rectangles in
-        // rows looked odd, and ruts look like a path that is not on the map)
-        if (ScarifiedRows)
-        {
-            // Scarified rows every 2.4 m, broken
-            for (float u = (float)Math.Floor((uC - corner) / 2.4f) * 2.4f; u < uC + corner; u += 2.4f)
-                Strip(u, -corner, corner, 1.5f, 0.72f, 0.36f, 0.8f, 41, Grey(0.92f), 0.25f);
-            // Wheel ruts: a pair every 24 m, darker and wetter, unbroken
-            for (float u = (float)Math.Floor((uC - corner) / 24f) * 24f + 7f; u < uC + corner; u += 24f)
-                for (int side = -1; side <= 1; side += 2)
-                    Strip(u + side * 0.95f, -corner, corner, 1.2f, 0.95f, 0.26f, 0.7f, 43 + side, Tint(0.62f, 0.58f, 0.55f), 1.4f);
-        }
+        // (No rows of scarified soil and no wheel ruts, 2026-11-26, Anders: the brown and light rectangles in rows looked
+        // odd, and ruts look like a path that is not on the map)
         if (!g.Empty) woodMesh.Add(g.Done(), 0f, 0f, 0f, 1f, 1f, 1f, 0f);
     }
 
     // ---- The forest floor's litter: needles, twigs, cones and leaves lying on the ground, and dead sticks ----
     // Only in the near detail (round the TV control, or the pieces right round the runner); none on Low.
     // A dead stick on the ground, round and crooked, a twig or two left on it (2026-12-23; it was a flat picture)
-    void Stick(TvShapeBuilder b, float x, float z, float len, float yaw, TvColor c)
+    void Stick(TvShapeBuilder b, float x, float z, float len, float yaw, TvColor c, float lift = 0f)
     {
         float ca = (float)Math.Cos(yaw), sa = (float)Math.Sin(yaw), r = len * Rr(0.010f, 0.017f), off = Rr(-0.09f, 0.09f) * len;
         float ax = x - ca * len * 0.5f, az = z - sa * len * 0.5f, bx = x - sa * off, bz = z + ca * off, ex = x + ca * len * 0.5f, ez = z + sa * len * 0.5f;
-        float my = H(bx, bz) + 0.02f + r;
+        float my = H(bx, bz) + 0.02f + r + lift;
         b.LimbShift = Rr(0f, 1f);
-        b.Limb(new[] { ax, H(ax, az) + 0.012f, az, bx, my, bz, ex, H(ex, ez) + Rr(0.01f, 0.06f), ez }, new[] { r, r * 0.85f, r * 0.35f }, 3, TvAtlas.DeadWood, 1f, 0.6f, new[] { c.Shade(0.85f), c, c });
+        b.Limb(new[] { ax, H(ax, az) + 0.012f + lift, az, bx, my, bz, ex, H(ex, ez) + Rr(0.01f, 0.06f) + lift, ez }, new[] { r, r * 0.85f, r * 0.35f }, 3, TvAtlas.DeadWood, 1f, 0.6f, new[] { c.Shade(0.85f), c, c });
         int twigs = Q >= 2 ? (int)(random.Value() * 2.6f) : 0;
         for (int k = 0; k < twigs; k++)
         {
             float f = Rr(0.1f, 0.8f), a = yaw + (random.Value() < 0.5f ? -1f : 1f) * Rr(0.5f, 1.1f), l = len * Rr(0.12f, 0.3f), px = bx + (ex - bx) * f, pz = bz + (ez - bz) * f;
             float tx = px + (float)Math.Cos(a) * l, tz = pz + (float)Math.Sin(a) * l;
-            b.Limb(new[] { px, my, pz, tx, H(tx, tz) + Rr(0.01f, 0.09f), tz }, new[] { r * 0.5f, r * 0.2f }, 3, TvAtlas.DeadWood, 1f, 0.6f, new[] { c });
+            b.Limb(new[] { px, my, pz, tx, H(tx, tz) + Rr(0.01f, 0.09f) + lift, tz }, new[] { r * 0.5f, r * 0.2f }, 3, TvAtlas.DeadWood, 1f, 0.6f, new[] { c });
         }
         b.LimbShift = 0f;
     }
@@ -921,15 +959,15 @@ public partial class TvWorldBuilder
     }
 
     // The same plants as TuftShapes, one for one, as they are close to the runner: real leaves and blades (TvUndergrowth;
-    // 2026-12-23, Anders: the undergrowth looked like flat pictures). full: the closest metres; else the plainer ones after them. A plant without a 3D
+    // 2026-12-23, Anders: the undergrowth looked like flat pictures). plain: 0 the closest metres, 1 and 2 the plainer ones after them. A plant without a 3D
     // version (juniper, the young trees) is itself.
-    public static TvShape[] TuftClose(int quality, bool full)
+    public static TvShape[] TuftClose(int quality, int plain)
     {
         TvShape[] far = TuftShapes(quality);
         int q = Math.Max(0, Math.Min(3, quality));
         lock (floraLock)
         {
-            if (closeCache.TryGetValue(full ? q + 4 : q, out TvShape[] done)) return done;
+            if (closeCache.TryGetValue(plain * 4 + q, out TvShape[] done)) return done;
             Flora f = floraCache[q];
             var close = new Dictionary<TvShape, TvShape>();
             // Radius and height as BuildFlora gives the set's k-th card patch
@@ -940,40 +978,40 @@ public partial class TvWorldBuilder
             }
             const TvUndergrowth.Sprig Bil = TvUndergrowth.Sprig.Bilberry, Lin = TvUndergrowth.Sprig.Lingon, Hea = TvUndergrowth.Sprig.Heather, Cro = TvUndergrowth.Sprig.Crowberry,
                 Ras = TvUndergrowth.Sprig.Raspberry;
-            Set(f.berrySet, 0.52f, 0.36f, (k, r, h) => TvUndergrowth.Bush(501 + k, full, r, h, Bil, 120, 0.17f, 0.6f, 0.1f, White, "#5f7a35", 70, 0.026f, "#4c7226", "#86a848", "#2f3a5c", 0.007f));
-            Set(f.heathSet, 0.46f, 0.31f, (k, r, h) => TvUndergrowth.Bush(511 + k, full, r, h, k == 1 ? Cro : Hea, 110, 0.17f, 0.45f, 0.15f, k == 1 ? Tint(0.95f, 0.9f, 0.75f) : White, "#5a4632"));
-            Set(f.lingonSet, 0.45f, 0.17f, (k, r, h) => TvUndergrowth.Bush(521 + k, full, r, h, Lin, 120, 0.12f, 0.6f, 0.1f, White, null, 60, 0.02f, "#2c4c20", "#58823a", "#a82a22", 0.0075f));
-            Set(f.crowSet, 0.55f, 0.16f, (k, r, h) => TvUndergrowth.Bush(531 + k, full, r, h, Cro, 130, 0.12f, 0.8f, 0.1f, White));
-            Set(f.bogSet, 0.45f, 0.5f, (k, r, h) => TvUndergrowth.Bush(541 + k, full, r, h, k == 1 ? Cro : Bil, 90, 0.23f, 0.5f, 0.15f, k == 1 ? Tint(1f, 0.92f, 0.7f) : Tint(0.86f, 0.9f, 0.86f), "#6a4a32"));
-            Set(f.grassSet, 0.36f, 0.5f, (k, r, h) => TvUndergrowth.Grass(551 + k, full, r, h, 40, 0.006f, 0.35f, 0.55f, 1.1f, "#5a6e2c", "#9aa850", new[] { TvUndergrowth.Straw }, 0.2f, 0.016f, 26, White));
-            Set(f.meadowSet, 0.72f, 0.42f, (k, r, h) => TvUndergrowth.Grass(555 + k, full, r, h, 45, 0.005f, 1f, 0.3f, 0.8f, "#56702a", "#93ab4c", new[] { TvUndergrowth.Straw, "#cfae32", "#8a5a94" }, 0.25f, 0.014f, 80, White));
-            Set(f.turfSet, 0.7f, 0.22f, (k, r, h) => TvUndergrowth.Grass(565 + k, full, r, h, 30, 0.005f, 1f, 0.4f, 1f, "#546b2a", "#8ba046", null, 0f, 0f, 105, Tint(0.92f, 0.96f, 0.9f)));
-            for (int k = 0; k < f.lawnSet.Length; k++) close[f.lawnSet[k]] = LawnPatch(k, full, 0.72f, full ? 230 : 190, full ? 110 : 60);
-            Set(f.fernSet, 0.72f, 0.5f, (k, r, h) => TvUndergrowth.Fern(581 + k, full, k == 0 ? 9 : 10, k == 0 ? 0.8f : 0.65f, k == 0 ? 0.24f : 0.2f, 0.95f, 0f, "#3f6a24"));
-            Set(f.herbSet, 0.56f, 0.1f, (k, r, h) => TvUndergrowth.Herbs(591 + k, full, r, h, 60, 36, 0.024f, "#4c7a26", "#83aa46"));
-            Set(f.mossSet, 0.56f, 0.05f, (k, r, h) => TvUndergrowth.Moss(595 + k, full, r, h, k % 3 == 2 ? 2 : 0, 130, 60));
-            Set(f.sedgeSet, 0.7f, 0.52f, (k, r, h) => TvUndergrowth.Grass(601 + k, full, r, h, 45, 0.005f, 1f, 0.2f, 0.55f, "#5c6a2e", "#a09a52", new[] { TvUndergrowth.Cotton, TvUndergrowth.Spike }, 0.25f, 0.02f, 75, k == 1 ? Tint(0.86f, 0.90f, 0.80f) : k == 2 ? Tint(1f, 0.84f, 0.66f) : Tint(0.94f, 0.88f, 0.74f)));
-            Set(f.fireweedSet, 0.62f, 1.1f, (k, r, h) => TvUndergrowth.Fireweed(611 + k, full, r, h, 17));
-            Set(f.nettleSet, 0.62f, 0.95f, (k, r, h) => TvUndergrowth.Nettle(616 + k, full, r, h, 26));
-            Set(f.raspberrySet, 0.75f, 0.9f, (k, r, h) => TvUndergrowth.Bush(621 + k, full, r, h, Ras, 120, 0.29f, 0.75f, 0.05f, Tint(0.84f, 0.77f, 0.76f), "#7a6040", 18, 0.045f, "#42562c", "#687c44", "#b03038", 0.011f));
-            Set(f.reedSet, 0.75f, 1.7f, (k, r, h) => TvUndergrowth.Grass(631 + k, full, r, h, 125, 0.013f, 1f, 0.16f, 0.45f, "#5e6b3a", "#858c58", new[] { TvUndergrowth.Spike }, 0.15f, 0.05f, 30, Tint(0.82f, 0.82f, 0.70f)));
-            Set(f.horsetailSet, 0.55f, 0.38f, (k, r, h) => TvUndergrowth.Horsetail(641 + k, full, r, h, 38, "#54782c", "#93b254"));
-            Set(f.brackenSet, 0.8f, 0.8f, (k, r, h) => TvUndergrowth.Fern(651 + k, full, 8, k == 0 ? 0.75f : 0.65f, k == 0 ? 0.36f : 0.31f, 0.4f, 0.55f, "#4a7226"));
+            Set(f.berrySet, 0.52f, 0.36f, (k, r, h) => TvUndergrowth.Bush(501 + k, plain, r, h, Bil, 120, 0.17f, 0.6f, 0.1f, White, "#5f7a35", 70, 0.026f, "#4c7226", "#86a848", "#2f3a5c", 0.007f));
+            Set(f.heathSet, 0.46f, 0.31f, (k, r, h) => TvUndergrowth.Bush(511 + k, plain, r, h, k == 1 ? Cro : Hea, 110, 0.17f, 0.45f, 0.15f, k == 1 ? Tint(0.95f, 0.9f, 0.75f) : White, "#5a4632"));
+            Set(f.lingonSet, 0.45f, 0.17f, (k, r, h) => TvUndergrowth.Bush(521 + k, plain, r, h, Lin, 120, 0.12f, 0.6f, 0.1f, White, null, 60, 0.02f, "#2c4c20", "#58823a", "#a82a22", 0.0075f));
+            Set(f.crowSet, 0.55f, 0.16f, (k, r, h) => TvUndergrowth.Bush(531 + k, plain, r, h, Cro, 130, 0.12f, 0.8f, 0.1f, White));
+            Set(f.bogSet, 0.45f, 0.5f, (k, r, h) => TvUndergrowth.Bush(541 + k, plain, r, h, k == 1 ? Cro : Bil, 90, 0.23f, 0.5f, 0.15f, k == 1 ? Tint(1f, 0.92f, 0.7f) : Tint(0.86f, 0.9f, 0.86f), "#6a4a32"));
+            Set(f.grassSet, 0.36f, 0.5f, (k, r, h) => TvUndergrowth.Grass(551 + k, plain, r, h, 40, 0.006f, 0.35f, 0.55f, 1.1f, "#5a6e2c", "#9aa850", new[] { TvUndergrowth.Straw }, 0.2f, 0.016f, 26, White));
+            Set(f.meadowSet, 0.72f, 0.42f, (k, r, h) => TvUndergrowth.Grass(555 + k, plain, r, h, 45, 0.005f, 1f, 0.3f, 0.8f, "#56702a", "#93ab4c", new[] { TvUndergrowth.Straw, "#cfae32", "#8a5a94" }, 0.25f, 0.014f, 80, White));
+            Set(f.turfSet, 0.7f, 0.22f, (k, r, h) => TvUndergrowth.Grass(565 + k, plain, r, h, 30, 0.005f, 1f, 0.4f, 1f, "#546b2a", "#8ba046", null, 0f, 0f, 105, Tint(0.92f, 0.96f, 0.9f)));
+            for (int k = 0; k < f.lawnSet.Length; k++) close[f.lawnSet[k]] = LawnPatch(k, plain, 0.72f, plain == 0 ? 230 : 190, plain == 0 ? 110 : 60);
+            Set(f.fernSet, 0.72f, 0.5f, (k, r, h) => TvUndergrowth.Fern(581 + k, plain, k == 0 ? 9 : 10, k == 0 ? 0.8f : 0.65f, k == 0 ? 0.24f : 0.2f, 0.95f, 0f, "#3f6a24"));
+            Set(f.herbSet, 0.56f, 0.1f, (k, r, h) => TvUndergrowth.Herbs(591 + k, plain, r, h, 60, 36, 0.024f, "#4c7a26", "#83aa46"));
+            Set(f.mossSet, 0.56f, 0.05f, (k, r, h) => TvUndergrowth.Moss(595 + k, plain, r, h, k % 3 == 2 ? 2 : 0, 130, 60));
+            Set(f.sedgeSet, 0.7f, 0.52f, (k, r, h) => TvUndergrowth.Grass(601 + k, plain, r, h, 45, 0.005f, 1f, 0.2f, 0.55f, "#5c6a2e", "#a09a52", new[] { TvUndergrowth.Cotton, TvUndergrowth.Spike }, 0.25f, 0.02f, 75, k == 1 ? Tint(0.86f, 0.90f, 0.80f) : k == 2 ? Tint(1f, 0.84f, 0.66f) : Tint(0.94f, 0.88f, 0.74f)));
+            Set(f.fireweedSet, 0.62f, 1.1f, (k, r, h) => TvUndergrowth.Fireweed(611 + k, plain, r, h, 17));
+            Set(f.nettleSet, 0.62f, 0.95f, (k, r, h) => TvUndergrowth.Nettle(616 + k, plain, r, h, 26));
+            Set(f.raspberrySet, 0.75f, 0.9f, (k, r, h) => TvUndergrowth.Bush(621 + k, plain, r, h, Ras, 120, 0.29f, 0.75f, 0.05f, Tint(0.84f, 0.77f, 0.76f), "#7a6040", 18, 0.045f, "#42562c", "#687c44", "#b03038", 0.011f));
+            Set(f.reedSet, 0.75f, 1.7f, (k, r, h) => TvUndergrowth.Grass(631 + k, plain, r, h, 125, 0.013f, 1f, 0.16f, 0.45f, "#5e6b3a", "#858c58", new[] { TvUndergrowth.Spike }, 0.15f, 0.05f, 30, Tint(0.82f, 0.82f, 0.70f)));
+            Set(f.horsetailSet, 0.55f, 0.38f, (k, r, h) => TvUndergrowth.Horsetail(641 + k, plain, r, h, 38, "#54782c", "#93b254"));
+            Set(f.brackenSet, 0.8f, 0.8f, (k, r, h) => TvUndergrowth.Fern(651 + k, plain, 8, k == 0 ? 0.75f : 0.65f, k == 0 ? 0.36f : 0.31f, 0.4f, 0.55f, "#4a7226"));
             for (int k = 0; k < f.lichens.Length; k++)
-                close[f.lichens[k]] = TvUndergrowth.Lichen(691 + k, full, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3], (int)LichenSizes[k][3]);
-            close[f.dry] = TvUndergrowth.Grass(561, full, 0.34f, 0.46f, 40, 0.006f, 0.35f, 0.6f, 1.2f, "#8a7444", "#c0a86c", new[] { TvUndergrowth.Straw }, 0.2f, 0.016f, 26, Tint(1f, 0.78f, 0.75f));
-            close[f.sedge] = TvUndergrowth.Grass(563, full, 0.38f, 0.56f, 45, 0.006f, 0.35f, 0.5f, 0.9f, "#5a662c", "#a39c56", new[] { TvUndergrowth.Spike }, 0.2f, 0.02f, 30, Tint(1f, 0.9f, 0.7f));
-            close[f.flowers] = TvUndergrowth.Grass(564, full, 0.45f, 0.46f, 60, 0.005f, 0.9f, 0.3f, 0.7f, "#4f7028", "#8ca848", new[] { "#ece9dc", "#ece9dc", "#ece9dc", "#dcb62c", "#dcb62c", "#7d68b0", "#a8648e" }, 0.65f, 0.025f, 45, White);
+                close[f.lichens[k]] = TvUndergrowth.Lichen(691 + k, plain, LichenSizes[k][0], LichenSizes[k][1], LichenSizes[k][2], (int)LichenSizes[k][3], (int)LichenSizes[k][3]);
+            close[f.dry] = TvUndergrowth.Grass(561, plain, 0.34f, 0.46f, 40, 0.006f, 0.35f, 0.6f, 1.2f, "#8a7444", "#c0a86c", new[] { TvUndergrowth.Straw }, 0.2f, 0.016f, 26, Tint(1f, 0.78f, 0.75f));
+            close[f.sedge] = TvUndergrowth.Grass(563, plain, 0.38f, 0.56f, 45, 0.006f, 0.35f, 0.5f, 0.9f, "#5a662c", "#a39c56", new[] { TvUndergrowth.Spike }, 0.2f, 0.02f, 30, Tint(1f, 0.9f, 0.7f));
+            close[f.flowers] = TvUndergrowth.Grass(564, plain, 0.45f, 0.46f, 60, 0.005f, 0.9f, 0.3f, 0.7f, "#4f7028", "#8ca848", new[] { "#ece9dc", "#ece9dc", "#ece9dc", "#dcb62c", "#dcb62c", "#7d68b0", "#a8648e" }, 0.65f, 0.025f, 45, White);
             done = new TvShape[far.Length];
             for (int i = 0; i < far.Length; i++) done[i] = close.TryGetValue(far[i], out TvShape s) ? s : far[i];
-            closeCache[full ? q + 4 : q] = done;
+            closeCache[plain * 4 + q] = done;
             return done;
         }
     }
 
     // A patch of mown lawn: short, even, thick, light down to the foot; in some a few daisies or clover heads
-    static TvShape LawnPatch(int k, bool full, float radius, int tufts, int blades) =>
-        TvUndergrowth.Grass(661 + k, full, radius, 0.095f, blades, 0.004f, 1f, 0.45f, 1f, "#5c7434", "#8ea34e", k == 3 && blades > 10 ? new[] { "#ece9dc", "#ece9dc", "#b87a9a" } : null, 0.12f, 0.011f,
+    static TvShape LawnPatch(int k, int plain, float radius, int tufts, int blades) =>
+        TvUndergrowth.Grass(661 + k, plain, radius, 0.095f, blades, 0.004f, 1f, 0.45f, 1f, "#5c7434", "#8ea34e", k == 3 && blades > 10 ? new[] { "#ece9dc", "#ece9dc", "#b87a9a" } : null, 0.12f, 0.011f,
                             tufts, new TvColor(208, 218, 196), 0.8f);
 
     // The cushions of reindeer lichen: half their length and width, their height, how many small pictures lie on them
@@ -982,8 +1020,25 @@ public partial class TvWorldBuilder
     static readonly Dictionary<int, TvShape[]> closeCache = new Dictionary<int, TvShape[]>();
 
     // How far from the runner the 3D plants reach on each quality: the full ones, and the plainer ones after them; from there on the cards
-    public static readonly float[] TuftFull = { 0f, 4f, 7f, 14f }, TuftLight = { 7f, 10f, 21f, 40f };
-    public const float TuftBand = 2.5f;     // ... and over how many metres one turns into the next
+    // (plainest since 2026-12-31: with it the 3D plants go half as far again for as many triangles)
+    public static readonly float[] TuftFull = { 0f, 6f, 10f, 17f }, TuftLight = { 9f, 11f, 16f, 28f }, TuftLeast = { 15f, 20f, 27f, 46f };
+    // Each turns into the next over this share of its distance, and each plant does it up to this much sooner than the last
+    // ones (2026-12-31, Anders: bushes and reed popped up in his face. All of them changed at the same distance, over 2.5 m,
+    // a third of a second at a run)
+    public const float FullBand = 0.6f, LightBand = 0.6f, LeastBand = 0.5f, TuftEach = 0.35f;
+    // The tall plants (reed, raspberry ...) fill more of the picture: they count themselves as this much nearer
+    public const float TuftTall = 0.6f;
+
+    public static bool TuftIsTall(int quality, TvShape shape)
+    {
+        lock (floraLock)
+        {
+            if (!floraCache.TryGetValue(Math.Max(0, Math.Min(3, quality)), out Flora f)) return false;
+            foreach (TvShape[] set in new[] { f.raspberrySet, f.fireweedSet, f.brackenSet, f.nettleSet, f.reedSet }) if (Array.IndexOf(set, shape) >= 0) return true;
+            return false;
+        }
+    }
+
 
     // A plant's number in TuftShapes, or -1 (then it is made into the mesh as before)
     static int TuftIndex(TvShape shape) => shape.tuft;
@@ -1011,9 +1066,6 @@ public partial class TvWorldBuilder
         for (int i = 0; i < shapes.Length; i++) shapes[i].tree = i;
         return shapes;
     }
-
-    // The full shape of far shape i (for the pictures of far trees: they are taken of the full trees): the same tree
-    public static int NearOf(int quality, int far) => far;
 
     float TreeIndex(TvShape shape, bool near)
     {

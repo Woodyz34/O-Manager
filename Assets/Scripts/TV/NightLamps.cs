@@ -36,8 +36,6 @@ public static class NightLamps
 
     public static readonly LampKind[] All = { LampKind.Race, LampKind.Small, LampKind.Torch, LampKind.Lantern, LampKind.Match };
 
-    public static bool OnHead(LampKind kind) => kind == LampKind.Race || kind == LampKind.Small;
-
     public static bool InHand(LampKind kind) => kind >= LampKind.Torch;
 
     public static string Name(LampKind kind)

@@ -81,7 +81,8 @@ public class PackRunning : MonoBehaviour
 
     public bool HangAllowed { get; set; }            // straight relay leg and the player has hanging switched on
     public bool IsHanging => leader != null;
-    public string LeaderName => leader != null ? leader.RunnerLabel : "";
+    // The player hung on to (PlayerId + 1), 0 = nobody: that one tells where it is as often as it can (AgentMovement.PaceNow)
+    public int LeaderKey => leader is NetworkPlayer p && p.IsValidRunner ? p.Object.StateAuthority.PlayerId + 1 : 0;
     public float CurrentDraft { get; private set; }  // the boost from the runner ahead right now (0 - 0.04)
     public string Status { get; private set; } = "";
 

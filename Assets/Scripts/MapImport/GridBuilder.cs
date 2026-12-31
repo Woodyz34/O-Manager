@@ -100,8 +100,6 @@ namespace MapImport
             g.speed = new float[n];
             g.kind = new byte[n];
             g.outside = new bool[n];
-            var hard = new bool[n];           // buildings, out of bounds, impassable lines: paths don't open them
-            var path = new bool[n];
             var building = new bool[n];
             var purple = new bool[n];         // the course setter's out-of-bounds area: no street under it opens it
             for (int i = 0; i < n; i++) g.speed[i] = 1f;
@@ -110,77 +108,19 @@ namespace MapImport
             double scale = mpm / cellSize;
             double ox = extent.minX, oy = extent.minY;
 
-            // 1. Areas, bottom colour first
-            var areas = new List<(int prio, int order, MapObject obj, TerrainRule rule)>();
-            int order = 0;
-            foreach (MapObject o in map.objects)
-            {
-                if (o.kind != SymbolKind.Area) continue;
-                TerrainRule rule = SymbolRules.For(o.symbol, sprint, map.terrain);
-                // Areas that only tell what the ground looks like (broken ground, a boulder field) are kept for the
-                // runners' map reading even when they do not change the speed
-                if (rule.role != TerrainRole.Ground && rule.role != TerrainRole.Blocked && GroundKind.Of(o.symbol) == GroundKind.Forest) continue;
-                // The purple out-of-bounds area on top of every other area, whatever the map's colour order says
-                areas.Add((SymbolRules.IsPurpleOutOfBounds(o.symbol) ? -1 : TopColor(o.symbol), order++, o, rule));
-            }
-            areas.Sort((a, b) => a.prio != b.prio ? b.prio.CompareTo(a.prio) : a.order.CompareTo(b.order));
-            // Marsh adds to the vegetation it lies in or under (2026-12-20, Anders: a green marsh is tougher than
-            // either one alone; before, the marsh drawn on top took the green's place and made it quicker)
-            var marsh = new float[n];
-            foreach (var a in areas)
-            {
-                if (a.rule.role == TerrainRole.Ground && SymbolRules.KindOf(a.obj.symbol) == TerrainKind.Marsh)
-                {
-                    byte marshKind = GroundKind.Of(a.obj.symbol);
-                    FillArea(g, a.obj.parts, ox, oy, scale, (idx) =>
-                    {
-                        g.kind[idx] = marshKind;
-                        marsh[idx] = marsh[idx] > 0f ? Math.Min(marsh[idx], a.rule.speed) : a.rule.speed;
-                    });
-                    continue;
-                }
-                bool isBuilding = a.rule.role == TerrainRole.Blocked && SymbolRules.IsBuilding(a.obj.symbol);
-                bool isHard = a.rule.role == TerrainRole.Blocked && (isBuilding || SymbolRules.IsOutOfBounds(a.obj.symbol));
-                bool setsSpeed = a.rule.role == TerrainRole.Ground || a.rule.role == TerrainRole.Blocked;
-                bool isPurple = a.rule.role == TerrainRole.Blocked && SymbolRules.IsPurpleOutOfBounds(a.obj.symbol);
-                byte kind = GroundKind.Of(a.obj.symbol);
-                FillArea(g, a.obj.parts, ox, oy, scale, (idx) =>
-                {
-                    // Plain forest (white) drawn over something else takes its place; a pattern without a meaning does not
-                    if (setsSpeed || kind != GroundKind.Forest) g.kind[idx] = kind;
-                    if (!setsSpeed) return;
-                    g.speed[idx] = a.rule.speed;
-                    hard[idx] = isHard;
-                    building[idx] = isBuilding;
-                    purple[idx] = isPurple;
-                });
-            }
-
-            // The marsh as a share of white forest's speed, times the ground: never quicker than the marsh alone
-            float forestSpeed = Math.Max(0.05f, (map.terrain ?? TerrainSpeeds.Default).ForestSpeed());
-            for (int i = 0; i < n; i++)
-            {
-                if (marsh[i] <= 0f || g.speed[i] <= 0f) continue;
-                g.speed[i] = Math.Max(0.05f, Math.Min(marsh[i], g.speed[i] * marsh[i] / forestSpeed));
-            }
-
-            // 1b. Stony ground: slower than the ground it lies on
-            foreach (MapObject o in map.objects)
-            {
-                if (o.kind != SymbolKind.Area) continue;
-                TerrainRule rule = SymbolRules.For(o.symbol, sprint, map.terrain);
-                if (rule.role != TerrainRole.SlowArea) continue;
-                FillArea(g, o.parts, ox, oy, scale, (idx) =>
-                {
-                    if (g.speed[idx] > 0f) g.speed[idx] = Math.Max(0.05f, g.speed[idx] * rule.speed);
-                });
-            }
+            // 1. Areas, bottom colour first, and the stony ground on them
+            Areas(map, sprint, g, ox, oy, scale, building, purple);
 
             // 2. Walls and fences
+            // A cell is slowed once, by the slowest line in it (2026-12-30): it used to be slowed again for every bend of the
+            // line, so a winding fence came out at 0.3 where a straight one is 0.8
+            var slow = new Dictionary<int, float>();
             ForLines(map, sprint, TerrainRole.SlowLine, g, ox, oy, scale, (idx, rule) =>
             {
-                if (g.speed[idx] > 0f) g.speed[idx] = Math.Min(g.speed[idx], Math.Max(0.3f, g.speed[idx] * rule.speed));
+                if (!slow.TryGetValue(idx, out float share) || rule.speed < share) slow[idx] = rule.speed;
             });
+            foreach (KeyValuePair<int, float> s in slow)
+                if (g.speed[s.Key] > 0f) g.speed[s.Key] = Math.Min(g.speed[s.Key], Math.Max(0.3f, g.speed[s.Key] * s.Value));
 
             // 3. Paths
             // A path drawn over an out-of-bounds area is a way through it (sprint maps draw streets as wide lines
@@ -189,20 +129,18 @@ namespace MapImport
             ForLines(map, sprint, TerrainRole.Path, g, ox, oy, scale, (idx, rule) =>
             {
                 if (building[idx] || purple[idx]) return;
+                // (a railway in an olive green strip: the strip is there to keep runners off the railway. 2026-12-31: on
+                // Bondberget and Kjesberget one ran along and across it in 2D, but not in 3D)
+                if (rule.keepsClosed && g.kind[idx] == GroundKind.Plot && g.speed[idx] <= 0.01f) return;
                 g.speed[idx] = Math.Max(g.speed[idx], rule.speed);
-                hard[idx] = false;
-                path[idx] = true;
             });
             // 3b. Stairs (ISOM / ISSprOM 532): a way up or down with its own speed (quick up, slow down: the kind
             //     tells StairsSlopes which cells are stairs), so the speed of the stairs is set, not the quicker of the two
-            var stairs = new bool[n];
             ForLines(map, sprint, TerrainRole.Stairs, g, ox, oy, scale, (idx, rule) =>
             {
                 if (building[idx] || purple[idx]) return;
                 g.speed[idx] = rule.speed;
                 g.kind[idx] = GroundKind.Stairs;
-                hard[idx] = false;
-                stairs[idx] = true;
             });
 
             // 4. Impassable lines: kept as lines (StepWalls), they close no cells
@@ -212,7 +150,6 @@ namespace MapImport
             {
                 if (purple[idx]) return;
                 g.speed[idx] = Math.Max(g.speed[idx], rule.speed);
-                hard[idx] = false;
             });
             foreach (MapObject o in map.objects)
             {
@@ -256,6 +193,97 @@ namespace MapImport
             }
             log?.Invoke($"Outside the map: {closed} of {n} cells closed");
             return g;
+        }
+
+        // Step 1: the speed (and kind) of the ground itself, from the areas of the map; g.speed starts as white forest.
+        // building and purple may be null when nobody asks for them.
+        static void Areas(MapFile map, bool sprint, MapGrid2 g, double ox, double oy, double scale, bool[] building, bool[] purple)
+        {
+            int n = g.rows * g.cols;
+            // 1. Areas, bottom colour first
+            var areas = new List<(int prio, int order, MapObject obj, TerrainRule rule)>();
+            int order = 0;
+            foreach (MapObject o in map.objects)
+            {
+                if (o.kind != SymbolKind.Area) continue;
+                TerrainRule rule = SymbolRules.For(o.symbol, sprint, map.terrain);
+                // Areas that only tell what the ground looks like (broken ground, a boulder field) are kept for the
+                // runners' map reading even when they do not change the speed
+                if (rule.role != TerrainRole.Ground && rule.role != TerrainRole.Blocked && GroundKind.Of(o.symbol) == GroundKind.Forest) continue;
+                // The purple out-of-bounds area on top of every other area, whatever the map's colour order says
+                areas.Add((SymbolRules.IsPurpleOutOfBounds(o.symbol) ? -1 : TopColor(o.symbol), order++, o, rule));
+            }
+            areas.Sort((a, b) => a.prio != b.prio ? b.prio.CompareTo(a.prio) : a.order.CompareTo(b.order));
+            // Marsh adds to the vegetation it lies in or under (2026-12-20, Anders: a green marsh is tougher than
+            // either one alone; before, the marsh drawn on top took the green's place and made it quicker)
+            var marsh = new float[n];
+            foreach (var a in areas)
+            {
+                if (a.rule.role == TerrainRole.Ground && SymbolRules.KindOf(a.obj.symbol) == TerrainKind.Marsh)
+                {
+                    byte marshKind = GroundKind.Of(a.obj.symbol);
+                    FillArea(g, a.obj.parts, ox, oy, scale, (idx) =>
+                    {
+                        g.kind[idx] = marshKind;
+                        marsh[idx] = marsh[idx] > 0f ? Math.Min(marsh[idx], a.rule.speed) : a.rule.speed;
+                    });
+                    continue;
+                }
+                bool isBuilding = a.rule.role == TerrainRole.Blocked && SymbolRules.IsBuilding(a.obj.symbol);
+                bool setsSpeed = a.rule.role == TerrainRole.Ground || a.rule.role == TerrainRole.Blocked;
+                bool isPurple = a.rule.role == TerrainRole.Blocked && SymbolRules.IsPurpleOutOfBounds(a.obj.symbol);
+                byte kind = GroundKind.Of(a.obj.symbol);
+                FillArea(g, a.obj.parts, ox, oy, scale, (idx) =>
+                {
+                    // Plain forest (white) drawn over something else takes its place; a pattern without a meaning does not
+                    if (setsSpeed || kind != GroundKind.Forest) g.kind[idx] = kind;
+                    if (!setsSpeed) return;
+                    g.speed[idx] = a.rule.speed;
+                    if (building != null) building[idx] = isBuilding;
+                    if (purple != null) purple[idx] = isPurple;
+                });
+            }
+
+            // The marsh as a share of white forest's speed, times the ground: never quicker than the marsh alone
+            float forestSpeed = Math.Max(0.05f, (map.terrain ?? TerrainSpeeds.Default).ForestSpeed());
+            for (int i = 0; i < n; i++)
+            {
+                if (marsh[i] <= 0f || g.speed[i] <= 0f) continue;
+                g.speed[i] = Math.Max(0.05f, Math.Min(marsh[i], g.speed[i] * marsh[i] / forestSpeed));
+            }
+
+            // 1b. Stony ground: slower than the ground it lies on
+            foreach (MapObject o in map.objects)
+            {
+                if (o.kind != SymbolKind.Area) continue;
+                TerrainRule rule = SymbolRules.For(o.symbol, sprint, map.terrain);
+                if (rule.role != TerrainRole.SlowArea) continue;
+                FillArea(g, o.parts, ox, oy, scale, (idx) =>
+                {
+                    if (g.speed[idx] > 0f) g.speed[idx] = Math.Max(0.05f, g.speed[idx] * rule.speed);
+                });
+            }
+        }
+
+        // The speed of the ground itself (no walls, no paths) in cells of any size, a hundredth a step, 0 = closed: the world
+        // layer keeps it, so the 3D run is exactly as quick on every kind of ground as the 2D race (2026-12-30, Anders'
+        // rule: always the same speed). A big map is taken a strip at a time, to save memory.
+        public static byte[] GroundSpeeds(MapFile map, bool sprint, int cols, int rows, double ox, double oy, double scale)
+        {
+            var all = new byte[rows * cols];
+            int strip = Math.Max(64, 4000000 / Math.Max(1, cols));
+            for (int r0 = 0; r0 < rows; r0 += strip)
+            {
+                var g = new MapGrid2 { cols = cols, rows = Math.Min(strip, rows - r0) };
+                int n = g.rows * cols;
+                g.speed = new float[n];
+                g.kind = new byte[n];
+                for (int i = 0; i < n; i++) g.speed[i] = 1f;
+                Areas(map, sprint, g, ox, oy + r0 / scale, scale, null, null);
+                for (int i = 0; i < n; i++)
+                    all[r0 * cols + i] = g.speed[i] <= 0.01f ? (byte)0 : (byte)Math.Max(1, Math.Min(255, (int)Math.Round(g.speed[i] * 100f)));
+            }
+            return all;
         }
 
         // The colour of a symbol that is highest up in the drawing order (smallest index)
@@ -319,21 +347,6 @@ namespace MapImport
                     }
                 }
             }
-        }
-
-        // Where two segments cross, if they do
-        static bool Cross(double[] a, double[] b, out double x, out double y)
-        {
-            x = y = 0;
-            double rx = a[2] - a[0], ry = a[3] - a[1], sx = b[2] - b[0], sy = b[3] - b[1];
-            double den = rx * sy - ry * sx;
-            if (Math.Abs(den) < 1e-12) return false;
-            double qx = b[0] - a[0], qy = b[1] - a[1];
-            double t = (qx * sy - qy * sx) / den, u = (qx * ry - qy * rx) / den;
-            if (t < 0 || t > 1 || u < 0 || u > 1) return false;
-            x = a[0] + t * rx;
-            y = a[1] + t * ry;
-            return true;
         }
 
         // How wide a line symbol is drawn on paper, mm
@@ -634,23 +647,6 @@ namespace MapImport
                     }
             }
             return dist;
-        }
-
-        // The cells of a line drawn one cell per step along its longer direction (like Bresenham): neighbouring cells of
-        // the chain can touch only at a corner
-        public static void ThinLine(double x0, double y0, double x1, double y1, int cols, int rows, Action<int, int> visit)
-        {
-            double dx = x1 - x0, dy = y1 - y0;
-            int steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(dx), Math.Abs(dy)) * 2));
-            int lastX = int.MinValue, lastY = int.MinValue;
-            for (int k = 0; k <= steps; k++)
-            {
-                double t = k / (double)steps;
-                int cx = (int)Math.Floor(x0 + dx * t), cy = (int)Math.Floor(y0 + dy * t);
-                if (cx == lastX && cy == lastY) continue;
-                lastX = cx; lastY = cy;
-                if (cx >= 0 && cy >= 0 && cx < cols && cy < rows) visit(cx, cy);
-            }
         }
 
         // Every cell a straight line passes through, in order (Amanatides & Woo)

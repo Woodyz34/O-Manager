@@ -423,19 +423,6 @@ public partial class TvWorldBuilder
         return float.IsNaN(bd) ? y : Math.Max(y, bd);
     }
 
-    // Inside a sunk tunnel, under its deck (no railway or road above is drawn on its floor)
-    bool UnderSunkDeck(float x, float z)
-    {
-        if (tunnelPlans == null) return false;
-        foreach (TunnelPlan p in tunnelPlans)
-        {
-            if (!p.sunk) continue;
-            float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, t = p.Along(dx * p.ux + dz * p.uz, o), a = Math.Abs(o);
-            if (t >= -0.4f && t <= p.len + 0.4f && a <= p.half + 1.6f) return true;
-        }
-        return false;
-    }
-
     bool sunkAny;
 
     // A ground corner a line's colour does not reach: under a sunk tunnel's deck, the railway (rail) and every way

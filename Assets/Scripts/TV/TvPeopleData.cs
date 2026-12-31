@@ -4,7 +4,7 @@ using System.Text;
 
 // The shapes of the people in the 3D views (2026-12-23, Anders: how the people look in 3D, "topp-notch" but no heavier
 // to draw): real bodies, faces, hair, clothes and shoes (MakeHuman's, CC0), made ready by Docs/people/build_people.py
-// and kept in Resources/People/People.bytes. Three bodies (man, woman, child), each piece in three levels of detail and
+// and kept in Resources/People/People.bytes. Three bodies (man, woman, child), each piece in four levels of detail and
 // fitted to each body; Dress puts a person's pieces together into one mesh, with the person's own colours, face and
 // build (the morphs: how far each corner moves for a broader jaw, a longer nose, a heavier body ...).
 // The picture they share (PeopleAtlas.png) holds only light and dark; the colours are in the corners (TvPeople.shader).
@@ -25,13 +25,14 @@ public static class TvPeopleData
         public byte[] weight;        // of the first
         public ushort[] tri;
         public int[] morph; public float[] morphSize; public sbyte[][] morphMove; public short[][] holdMove;   // (the hands' own: finer)
+        public V3 tail;              // hair with a tail: where it begins (one high), or nought
         public int Corners => weight.Length;
     }
 
     public class Figure
     {
         public V3[] joints;          // hip, waist, chest, neck top; then hip, knee, ankle, toe, shoulder, elbow, wrist, hand: left, right
-        public readonly Dictionary<string, Piece>[] levels = { new Dictionary<string, Piece>(), new Dictionary<string, Piece>(), new Dictionary<string, Piece>() };
+        public readonly Dictionary<string, Piece>[] levels = { new Dictionary<string, Piece>(), new Dictionary<string, Piece>(), new Dictionary<string, Piece>(), new Dictionary<string, Piece>() };
     }
 
     // One piece as somebody wears it
@@ -72,7 +73,7 @@ public static class TvPeopleData
         int U2() { int v = d[at] | d[at + 1] << 8; at += 2; return v; }
         float F() { float v = BitConverter.ToSingle(d, at); at += 4; return v; }
         string S() { int n = d[at++]; string s = Encoding.ASCII.GetString(d, at, n); at += n; return s; }
-        if (Encoding.ASCII.GetString(d, 0, 4) != "OMP1") throw new Exception("People.bytes: not made by build_people.py");
+        if (Encoding.ASCII.GetString(d, 0, 4) != "OMP2") throw new Exception("People.bytes: not made by build_people.py");
         at = 4;
         int figures = B();
         Morphs = new string[B()];
@@ -109,6 +110,7 @@ public static class TvPeopleData
                 p.weight = new byte[n];
                 Buffer.BlockCopy(d, at, p.weight, 0, n); at += n;
                 Shoulders(p, fig.joints);
+                TailOf(p);
                 p.tri = new ushort[t * 3];
                 for (int i = 0; i < t * 3; i++) p.tri[i] = (ushort)U2();
                 int m = B();
@@ -130,7 +132,7 @@ public static class TvPeopleData
             for (int k = B(); k > 0; k--)
             {
                 string hair = S();
-                for (int level = 0; level < 3; level++)
+                for (int level = 0; level < 4; level++)
                 {
                     var near = new byte[fig.levels[level]["head"].Corners];
                     Buffer.BlockCopy(d, at, near, 0, near.Length); at += near.Length;
@@ -160,6 +162,21 @@ public static class TvPeopleData
             int k = (v0 + i) * 3;
             s.nrm[k] = n.x; s.nrm[k + 1] = n.y; s.nrm[k + 2] = n.z;
         }
+    }
+
+    // Where a ponytail or a braid begins: the middle of the corners that are hardly loose yet
+    static void TailOf(Piece p)
+    {
+        V3 sum = default;
+        int n = 0;
+        for (int v = 0; v < p.Corners; v++)
+        {
+            float loose = p.bones[v * 2] == TvHuman.Tail ? p.weight[v] / 255f : p.bones[v * 2 + 1] == TvHuman.Tail ? 1f - p.weight[v] / 255f : 0f;
+            if (loose < 0.02f || loose > 0.35f) continue;
+            sum += new V3(p.pos[v * 3], p.pos[v * 3 + 1], p.pos[v * 3 + 2]);
+            n++;
+        }
+        if (n > 0) p.tail = sum / n;
     }
 
     // The corners over the shoulders go by way of the half turned bone, and those down the upper arm over to its lower
@@ -207,7 +224,7 @@ public static class TvPeopleData
         int n = 0;
         foreach (Worn w in worn)
         {
-            if (levelOf(w.piece) == 2 && w.piece == "eyes") continue;
+            if (levelOf(w.piece) >= 2 && w.piece == "eyes") continue;
             if (!fig.levels[levelOf(w.piece)].TryGetValue(w.piece, out Piece p)) continue;
             if (w.piece == piece) return n;
             n += p.Corners;
@@ -222,7 +239,7 @@ public static class TvPeopleData
         var how = new List<Worn>();
         foreach (Worn w in worn)
         {
-            if (levelOf(w.piece) == 2 && w.piece == "eyes") continue;   // painted on the far heads
+            if (levelOf(w.piece) >= 2 && w.piece == "eyes") continue;   // painted on the far heads
             if (!fig.levels[levelOf(w.piece)].TryGetValue(w.piece, out Piece p)) continue;
             take.Add(p); how.Add(w);
             nv += p.Corners; nt += p.tri.Length;

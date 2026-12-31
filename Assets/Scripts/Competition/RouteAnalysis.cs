@@ -548,7 +548,7 @@ public class RouteCompareView : MonoBehaviour
         FastScroll.Add(scroll)?.OnLightCard();
         TextMeshProUGUI note = CourseUI.Text("Note", card.transform, (shared
             ? "Times are what the same standard runner would need on each drawn route, so only the route choice counts."
-            : "The runners have different speed and technique, so compare the lines more than the times.")
+            : "The runners have different physics, speed and technique, so compare the lines more than the times.")
             + " Point at a route to see whose it is, click a name to keep it. Hold " + RouteChoiceGame.KeyName(RouteChoiceGame.HideKey(0)) + " to hide the routes.", 17, CourseUI.InkMuted);
         CourseUI.Place(note.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(28, 160), new Vector2(504, 76));
 
@@ -720,12 +720,15 @@ public class RouteCompareView : MonoBehaviour
         for (int k = 0; k <= legs; k++) cells[k] = manager.WorldToGridPositionCentered(stops[k].position);
         // After a run in 3D: the time a 2D runner with 100 had taken, whatever runner one has (2026-12-29, Anders). The
         // player runs at that speed too (TerrainSpeedModel), so the times can be compared
-        RouteChoiceGenerator generator = RouteAnalysis.Generator(manager, RunSession.Active != null ? agent.UnscaledBaseSpeed : agent.originalBaseSpeed);
+        RouteChoiceGenerator generator = RouteAnalysis.Generator(manager, RunSession.Active != null || RunRelayRace.Active != null ? agent.UnscaledBaseSpeed : agent.originalBaseSpeed);
 
         // Everyone's lines in grid coordinates, leg by leg (not the ones over ground nobody can run on)
         Vector3 origin = manager.GridToWorldPosition(0, 0);
         float cell = manager.cellSize;
         List<List<Vector2>>[] lines = new List<List<Vector2>>[legs + 1];
+        // Route analysis: the quickest of the drawn routes, timed as the computer's are. It is the computer's too where the
+        // searches find nothing better, or no way at all (a long way round outside their window; 2026-12-31, test races)
+        RouteChoice[] drawnBest = new RouteChoice[legs + 1];
         for (int k = 1; k <= legs; k++)
         {
             lines[k] = new List<List<Vector2>>();
@@ -736,6 +739,11 @@ public class RouteCompareView : MonoBehaviour
                 List<Vector2> line = new List<Vector2>();
                 foreach (Vector3 p in entry.legs[k]) line.Add(new Vector2((p.x - origin.x) / cell, (p.y - origin.y) / cell));
                 lines[k].Add(line);
+                int time = entry.estimated && entry.times != null && k < entry.times.Length ? entry.times[k] : 0;
+                if (time <= 0 || (drawnBest[k] != null && drawnBest[k].seconds <= time)) continue;
+                float metres = 0f;
+                for (int i = 1; i < line.Count; i++) metres += Vector2.Distance(line[i - 1], line[i]) * cell / MapDefinition.WorldUnitsPerMeter;
+                drawnBest[k] = new RouteChoice { cells = new List<Vector2Int>(), points = line, seconds = time, meters = metres };
             }
         }
         float cellMeters = cell / MapDefinition.WorldUnitsPerMeter;
@@ -754,7 +762,7 @@ public class RouteCompareView : MonoBehaviour
                     if (!forked[k]) foreach (List<Vector2> line in lines[k])
                     {
                         if (stopWorking || run != computerRun) break;
-                        RouteChoice near = generator.FastestNear(cells[k - 1], cells[k], line, radius);
+                        RouteChoice near = generator.FastestNear(cells[k - 1], cells[k], line, radius, true);
                         if (near != null && !near.crossesBlocked && (best == null || near.seconds < best.seconds)) best = near;
                     }
                 }
@@ -762,6 +770,7 @@ public class RouteCompareView : MonoBehaviour
                 {
                     Debug.LogWarning("Route choices: no computer route on leg " + k + ": " + e.Message);
                 }
+                if (drawnBest[k] != null && (best == null || best.points.Count < 2 || drawnBest[k].seconds < best.seconds - 0.5f)) best = drawnBest[k];
                 target[k] = best ?? new RouteChoice { points = new List<Vector2>() };
             }
         });

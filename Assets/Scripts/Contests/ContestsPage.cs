@@ -346,6 +346,13 @@ public class ContestsPage : MonoBehaviour
         catch (Exception e) { Debug.Log("Contests: no prizes checked (" + e.Message + ")"); }
     }
 
+    // Another player has logged in (CloudProgress): their prizes
+    public static void ClaimAgain()
+    {
+        claimedThisSession = false;
+        ClaimInBackground();
+    }
+
     static async Task ClaimPrizes(bool fromPage)
     {
         List<ContestPaid> paid = await ContestCloud.ClaimAsync();
@@ -743,7 +750,8 @@ public class ContestsPage : MonoBehaviour
     static string PacksTip(ContestInfo c)
     {
         return "Golden pack: " + PrizePacks.Odds(PrizePacks.Weekly) + ".\nSilver pack: " + PrizePacks.Odds(PrizePacks.Daily)
-               + ".\nBronze pack: the shop's pack.\nPacks only hold runners you do not have yet."
+               + ".\nBronze pack, as in the shop: " + PrizePacks.Odds(PrizePacks.Normal)
+               + ".\nPacks only hold runners you do not have yet. If you have every runner of the kind that comes up, you get money."
                + "\nAt the finish you also get money for the time you were out.";
     }
 

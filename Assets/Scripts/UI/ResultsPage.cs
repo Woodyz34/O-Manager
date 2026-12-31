@@ -31,9 +31,11 @@ public class ResultsPage : MonoBehaviour
     public class Row
     {
         public string place, name, under, tag;
+        public string tip;              // shown when the mouse is on the row (everybody in a team)
         public Color color = CourseUI.InkMuted, tagColor = CourseUI.Accent;
         public Color? back;
         public bool me;
+        public int medal;               // 1 to 3: gold, silver or bronze behind the place
         public List<Cell> cells = new List<Cell>();
     }
 
@@ -176,7 +178,7 @@ public class ResultsPage : MonoBehaviour
 
     // ---- The table ----
 
-    public void Table(List<Column> heads, List<Row> rows, bool drop)
+    public void Table(List<Column> heads, List<Row> rows, bool drop, string who = "Runner")
     {
         float at = scroll.verticalNormalizedPosition;
         foreach (Transform old in columns) Destroy(old.gameObject);
@@ -202,7 +204,7 @@ public class ResultsPage : MonoBehaviour
         }
         name = room - NameLeft - all - 14f;     // what is left
 
-        Label(columns, "Name", "Runner", 21, CourseUI.InkMuted, NameLeft, 4f, name, 30f, TextAlignmentOptions.MidlineLeft);
+        Label(columns, "Name", who, 21, CourseUI.InkMuted, NameLeft, 4f, name, 30f, TextAlignmentOptions.MidlineLeft);
         float x = room - 14f - all;
         for (int k = 0; k < heads.Count; k++)
         {
@@ -222,8 +224,15 @@ public class ResultsPage : MonoBehaviour
             bool barred = r.cells.Exists(c => c.bar >= 0f);
             float high = barred ? 96f : tall ? 82f : 66f;
             Image row = CourseUI.Panel("Player", list, r.back ?? (r.me ? new Color(1f, 0.90f, 0.79f, 1f) : new Color(1f, 1f, 1f, 0.85f)));
-            row.raycastTarget = false;
+            row.raycastTarget = !string.IsNullOrEmpty(r.tip);
+            if (row.raycastTarget) HoverTip.Add(row, r.tip);
             CourseUI.Size(row, high);
+            if (r.medal >= 1 && r.medal <= 3)
+            {
+                Image medal = CourseUI.Panel("Medal", row.transform, CourseUI.Hex(r.medal == 1 ? "F2C230" : r.medal == 2 ? "C9D0D4" : "DB9A5E"));
+                medal.raycastTarget = false;
+                CourseUI.Place(medal.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -high * 0.5f + 22f), new Vector2(44f, 44f));
+            }
             Label(row.transform, "Place", r.place, 28, CourseUI.Ink, 10f, high * 0.5f - 20f, 60f, 40f, TextAlignmentOptions.Center);
             Image dot = CourseUI.Panel("Colour", row.transform, r.color);
             dot.raycastTarget = false;

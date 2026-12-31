@@ -38,7 +38,7 @@ public static class SharedMaps
     // Every player's game downloads and builds what other players share, so what one player can make everybody
     // else's computer do is limited: how many maps of one player are taken, how big a file may be, and how many
     // maps are fetched in one go (the rest come the next time the game looks).
-    const int MaxMapsPerOwner = 100;   // Unity keeps at most 200 files per player, two per map: no real limit
+    const int MaxMapsPerOwner = 100;   // (a player can share CloudLimits.MaxMaps; some had more before) Unity keeps at most 200 files per player, two per map: no real limit
     const int MaxDownloadsPerSync = 15;
     public const long MaxSourceBytes = 150L * 1024 * 1024;
     public const long MaxPictureBytes = 80L * 1024 * 1024;
@@ -52,7 +52,7 @@ public static class SharedMaps
         public string author;
         public string sourceKey;          // map-<id>-source.<ext>
         public string pictureKey;         // map-<id>-picture.png, or null when the game draws the picture
-        public long sourceBytes;
+        public long sourceBytes;          // of the map file as it is on the computer (it lies gzipped in the cloud)
         public double contourInterval;
         public double[] boundary;         // paper mm, or null for the whole map
         public TerrainLook look;          // ground, trees and undergrowth for the 3D view, or null for the normal look
@@ -100,6 +100,31 @@ public static class SharedMaps
         await SaveMineAsync(mine);
         PlayerPrefs.SetInt(HaveSharedPref, 1);
         Debug.Log("SharedMaps: sharing " + info.name + " (" + info.id + ") with everyone");
+    }
+
+    // Why this player can not share this map (new, or a new version of one that is shared) with files of this size, or
+    // null. What has been built into the game is taken away first. Throws when the cloud can not be reached.
+    public static async Task<string> LimitProblemAsync(string id, long bytes)
+    {
+        await CloudCourses.SignInAsync();
+        PlayerPrefs.SetInt(HaveSharedPref, 1);
+        await CleanUpMineAsync();
+        List<SharedMap> mine = await LoadMineAsync();
+        bool shared = mine.RemoveAll(m => m.id == id) > 0;
+        long others = 0, old = 0;
+        foreach (FileItem f in await CloudSaveService.Instance.Files.Player.ListAllAsync())
+        {
+            if (CloudMaps.IsFileOf(f.Key, "map-" + id + "-")) old += f.Size;
+            else others += f.Size;
+        }
+        return CloudLimits.MapProblem(mine.Count, others, shared, old, bytes);
+    }
+
+    // My own list came with everyone's: this account shares maps, perhaps from another computer, so this one can tidy
+    // them away too when they have been built into the game (2026-12-31)
+    public static void MineListed(string json)
+    {
+        if (json != null && json.Length > 2 && PlayerPrefs.GetInt(HaveSharedPref, 0) == 0) PlayerPrefs.SetInt(HaveSharedPref, 1);
     }
 
     // Takes a map out of this player's shared maps (it was made private)

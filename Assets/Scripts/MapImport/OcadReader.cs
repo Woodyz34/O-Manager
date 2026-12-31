@@ -45,6 +45,7 @@ namespace MapImport
             }
             var map = new MapFile { format = "OCAD", version = version + "." + subVersion };
             var v = new Layout(version);
+            map.eightBitNames = !v.utf8;
             int symbolBlock = BitConverter.ToInt32(b, 8);
             int objectBlock = BitConverter.ToInt32(b, 12);
 
@@ -326,11 +327,11 @@ namespace MapImport
                 case 1:
                     s.kind = SymbolKind.Point;
                     int dataSize = BitConverter.ToUInt16(b, d);
-                    s.point = ReadElements(b, d + 4, d + 4 + dataSize * 8, colors);
+                    s.point = ReadElements(b, d + 4, d + 4 + dataSize * 8, colors, v.old);
                     break;
                 case 2:
                     s.kind = SymbolKind.Line;
-                    s.line = ReadLine(b, d, end, colors);
+                    s.line = ReadLine(b, d, end, colors, v.old);
                     break;
                 case 3:
                     s.kind = SymbolKind.Area;
@@ -355,7 +356,7 @@ namespace MapImport
 
         static double Mm(int hundredths) => hundredths / 100.0;
 
-        static LineStyle ReadLine(byte[] b, int d, int end, Dictionary<int, int> colors)
+        static LineStyle ReadLine(byte[] b, int d, int end, Dictionary<int, int> colors, bool old)
         {
             short H(int i) => BitConverter.ToInt16(b, d + 2 * i);
             var line = new LineStyle
@@ -390,7 +391,7 @@ namespace MapImport
             int elements = d + 76;
             if (nPrim > 0 && primSize > 0 && elements + primSize * 8 <= end)
             {
-                line.midElements = ReadElements(b, elements, elements + primSize * 8, colors);
+                line.midElements = ReadElements(b, elements, elements + primSize * 8, colors, old);
             }
             return line;
         }
@@ -406,7 +407,9 @@ namespace MapImport
             {
                 area.hatchColor = Col(colors, H(8));
                 area.hatchWidth = Mm(H(10));
-                area.hatchDistance = Mm(H(12));
+                // OCAD 6-8 give the gap between two hatch lines, newer ones the distance from line to line (the same maps
+                // saved in OCAD 6, 8, 9 and 11, 2026-12-30): marsh was drawn much too dense
+                area.hatchDistance = Mm(H(12) + (v.old ? H(10) : 0));
                 area.hatchAngle1 = H(14) / 10.0;
                 area.hatchAngle2 = H(16) / 10.0;
                 area.hatchCount = hatchMode == 2 ? 2 : 1;
@@ -422,13 +425,13 @@ namespace MapImport
                 int dataSize = BitConverter.ToUInt16(b, start - 2);
                 if (start + dataSize * 8 <= end)
                 {
-                    area.pattern = ReadElements(b, start, start + dataSize * 8, colors);
+                    area.pattern = ReadElements(b, start, start + dataSize * 8, colors, v.old);
                 }
             }
             return area;
         }
 
-        static List<SymbolElement> ReadElements(byte[] b, int start, int end, Dictionary<int, int> colors)
+        static List<SymbolElement> ReadElements(byte[] b, int start, int end, Dictionary<int, int> colors, bool old)
         {
             var list = new List<SymbolElement>();
             int p = start;
@@ -439,6 +442,8 @@ namespace MapImport
                 int lineWidth = BitConverter.ToInt16(b, p + 6);
                 int diameter = BitConverter.ToInt16(b, p + 8);
                 int nPoly = BitConverter.ToInt16(b, p + 10);
+                // OCAD 6-8 measure a ring to its outer edge, newer ones to the middle of its line
+                if (old && type == 3) diameter = Math.Max(0, diameter - lineWidth);
                 if (type < 1 || type > 4 || nPoly < 0 || p + 16 + nPoly * 8 > b.Length) break;
                 var e = new SymbolElement
                 {

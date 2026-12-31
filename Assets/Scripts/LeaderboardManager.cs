@@ -12,7 +12,6 @@ public class LeaderboardManager : NetworkBehaviour
     [SerializeField] private Transform contentParent;
     [SerializeField] private GameObject leaderboardEntryPrefab;
 
-    private Dictionary<string, int> nicknameToRank = new();
 
     private Dictionary<PlayerRef, LeaderboardEntryUI> entries = new();
     private Dictionary<PlayerRef, int> shownSeconds = new();
@@ -52,7 +51,6 @@ public class LeaderboardManager : NetworkBehaviour
 
         entries.Clear();
         shownSeconds.Clear();
-        nicknameToRank.Clear();
 
         int rank = 1;
         foreach (var p in players)
@@ -65,11 +63,10 @@ public class LeaderboardManager : NetworkBehaviour
             if (row == null) row = entryObj.AddComponent<LeaderboardRow>();
             row.Set(p);
 
-            string timeString = $"{p.hourCount:00}:{p.minuterCount:00}:{p.secoundCount:00}";
+            string timeString = TimeText(p.ShownSeconds);
             entry.SetData(rank, p.nickName.ToString(), p.relayRunnerName.ToString(), p.RunnerStatsText, timeString);
 
             entries[p.Object.InputAuthority] = entry;
-            nicknameToRank[p.nickName.ToString()] = rank;
             rank++;
         }
 
@@ -146,17 +143,15 @@ public class LeaderboardManager : NetworkBehaviour
             return;
         }
         shownOrder.Clear();
-        nicknameToRank.Clear();
         for (int i = 0; i < players.Count; i++)
         {
             NetworkPlayer p = players[i];
             LeaderboardEntryUI entry = entries[p.Object.InputAuthority];
             if (entry.transform.GetSiblingIndex() != i) entry.transform.SetSiblingIndex(i);
-            string timeString = $"{p.hourCount:00}:{p.minuterCount:00}:{p.secoundCount:00}";
+            string timeString = TimeText(p.ShownSeconds);
             entry.SetData(i + 1, p.nickName.ToString(), p.relayRunnerName.ToString(), p.RunnerStatsText, timeString);
             ColorRow(entry, i + 1, p);
             shownOrder.Add(p.Object.InputAuthority);
-            nicknameToRank[p.nickName.ToString()] = i + 1;
         }
     }
 
@@ -206,6 +201,8 @@ public class LeaderboardManager : NetworkBehaviour
         UpdateLeaderboardTimesOnly();
     }
 
+    static string TimeText(int seconds) => $"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+
     public void UpdateLeaderboardTimesOnly()
     {
         if (entries.Count == 0)
@@ -229,28 +226,14 @@ public class LeaderboardManager : NetworkBehaviour
             int place = shownOrder.IndexOf(p.Object.InputAuthority);
             if (place >= 0) ColorRow(entry, place + 1, p);
 
-            int seconds = p.hourCount * 3600 + p.minuterCount * 60 + p.secoundCount;
+            int seconds = p.ShownSeconds;
             if (shownSeconds.TryGetValue(p.Object.InputAuthority, out int shown) && shown == seconds)
             {
                 continue;
             }
             shownSeconds[p.Object.InputAuthority] = seconds;
 
-            string timeString = $"{p.hourCount:00}:{p.minuterCount:00}:{p.secoundCount:00}";
-            entry.UpdateTime(timeString);
+            entry.UpdateTime(TimeText(seconds));
         }
     }
-
-    // (by the player, not the name: several can have the same name)
-    public int RankOf(NetworkPlayer player) => shownOrder.IndexOf(player.Object.InputAuthority) + 1;
-
-    public int GetPlayerRankByNickname(string nickName)
-    {
-        if (nicknameToRank.TryGetValue(nickName, out int rank))
-            return rank;
-
-        Debug.LogWarning($"Ingen spelare hittades med nickname: {nickName}");
-        return -1;
-    }
-
 }

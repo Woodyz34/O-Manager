@@ -201,11 +201,6 @@ public static class RunnerRules
         return result;
     }
 
-    public static bool Allowed(CardData candidate, List<CardData> pool, List<CardData> picks, IList<LegSex> legs, int cap)
-    {
-        return candidate != null && AllowedList(pool, picks, legs, cap).Exists(c => c.RunnerName == candidate.RunnerName);
-    }
-
     public static int Spent(List<CardData> picks)
     {
         int spent = 0;
@@ -311,7 +306,7 @@ public static class RunnerRules
 
     // ---- "Open packs" ----
 
-    // Draws one runner per leg, fitting the leg, with the shop's odds (PackShop.Weight); never the same one twice
+    // Draws one runner per leg, fitting the leg, with the odds of the shop's Bronze pack (PackShop.Percent); never the same one twice
     public static List<CardData> DrawPacks(IList<LegSex> legs)
     {
         List<CardData> drawn = new List<CardData>();
@@ -321,15 +316,8 @@ public static class RunnerRules
             List<CardData> fitting = all.FindAll(c => Fits(c, leg) && !drawn.Exists(d => d.RunnerName == c.RunnerName));
             if (fitting.Count == 0) fitting = all.FindAll(c => !drawn.Exists(d => d.RunnerName == c.RunnerName));
             if (fitting.Count == 0) fitting = all;
-            float total = 0f;
-            foreach (CardData card in fitting) total += PackShop.Weight(RunnerCards.Tier(card));
-            float roll = Random.value * total;
-            CardData pick = fitting[fitting.Count - 1];
-            foreach (CardData card in fitting)
-            {
-                roll -= PackShop.Weight(RunnerCards.Tier(card));
-                if (roll <= 0f) { pick = card; break; }
-            }
+            CardData pick = PackShop.DrawFrom(fitting, PackKinds.Bronze);
+            if (pick == null) break;
             drawn.Add(pick);
         }
         Opened.Clear();

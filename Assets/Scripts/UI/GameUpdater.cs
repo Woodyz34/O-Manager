@@ -69,6 +69,8 @@ public class GameUpdater : MonoBehaviour
     string patchWork;      // the folder the new version is put together in
     GamePatch.Result patchResult;
     UnityWebRequest download;
+    long fetched;          // of the file being downloaded: here already when this try began
+    string fetchProblem;   // why the last download did not work, or null
     string manualReason;   // why the game cannot update itself here (State.Manual)
     string failReason;     // shown on the card when State.Failed
 
@@ -392,29 +394,128 @@ public class GameUpdater : MonoBehaviour
             if (state != State.Downloading) yield break;   // ready, or the player chose Later
         }
 
-        download = new UnityWebRequest(downloadUrl, UnityWebRequest.kHttpVerbGET);
-        download.downloadHandler = new DownloadHandlerFile(setupPath) { removeFileOnAbort = true };
-        download.SetRequestHeader("User-Agent", "O-Manager-Updater");
-        yield return download.SendWebRequest();
-
-        if (state == State.Cancelled)
-        {
-            download.Dispose();
-            download = null;
-            yield break;
-        }
-        bool ok = download.result == UnityWebRequest.Result.Success
-                  && File.Exists(setupPath)
-                  && (downloadSize <= 0 || new FileInfo(setupPath).Length == downloadSize);
+        yield return Fetch(downloadUrl, setupPath, downloadSize);
+        if (state == State.Cancelled) yield break;
+        bool ok = fetchProblem == null;
         if (!ok)
         {
-            UnityEngine.Debug.LogWarning("Update download failed: " + download.error);
+            UnityEngine.Debug.LogWarning("Update download failed: " + fetchProblem);
             failReason = "The update could not be downloaded. Check your internet connection.";
         }
-        download.Dispose();
-        download = null;
         state = ok ? State.Ready : State.Failed;
         Refresh();
+    }
+
+    // Downloads a file. A connection that stops or crawls is given up and a new one goes on from where it was, also after
+    // "Later" or a restart of the game (2026-12-29, Anders: an update stood still at 162 of 321 MB, and would have waited for ever).
+    // fetchProblem says how it went; the file is only there when all of it is.
+    const float StillFor = 20f, SlowFor = 60f, SlowBytes = 150000f;   // seconds without anything; seconds, and bytes a second
+    const int MostFailures = 8, MostSlow = 3;
+
+    IEnumerator Fetch(string url, string file, long size)
+    {
+        // (the size in the name: another file under the same version is not added to this one)
+        string part = file + "." + size + ".part";
+        fetchProblem = null;
+        try
+        {
+            foreach (string old in Directory.GetFiles(Path.GetTempPath(), "O-Manager-Update-*.part"))
+                if (!Path.GetFileName(old).StartsWith("O-Manager-Update-" + newVersion + ".", StringComparison.Ordinal)) TryDelete(old);
+        }
+        catch (Exception) { }
+
+        for (int failures = 0, slow = 0; ;)
+        {
+            fetched = File.Exists(part) ? new FileInfo(part).Length : 0;
+            if (fetched > 0 && (size <= 0 || fetched > size))
+            {
+                TryDelete(part);
+                fetched = 0;
+            }
+            if (size <= 0 || fetched < size)
+            {
+                long before = fetched;
+                download = new UnityWebRequest(url, UnityWebRequest.kHttpVerbGET);
+                download.downloadHandler = new DownloadHandlerFile(part, before > 0);
+                download.SetRequestHeader("User-Agent", "O-Manager-Updater");
+                if (before > 0) download.SetRequestHeader("Range", "bytes=" + before + "-");
+                UnityWebRequestAsyncOperation going = download.SendWebRequest();
+
+                string stopped = null;
+                ulong seen = 0, atMark = 0;
+                float seenAt = Time.realtimeSinceStartup, markAt = seenAt;
+                while (!going.isDone)
+                {
+                    yield return null;
+                    if (state != State.Downloading || going.isDone) continue;
+                    float now = Time.realtimeSinceStartup;
+                    ulong bytes = download.downloadedBytes;
+                    // (a computer that slept, or a long loading of the game, is no stop of the connection)
+                    if (bytes != seen || Time.unscaledDeltaTime > 2f)
+                    {
+                        seen = bytes;
+                        seenAt = now;
+                    }
+                    if (now - seenAt > StillFor) stopped = "nothing came for " + StillFor + " s";
+                    else if (now - markAt > SlowFor)
+                    {
+                        if (slow < MostSlow && bytes - atMark < SlowBytes * (now - markAt))
+                        {
+                            slow++;
+                            stopped = "slow";
+                        }
+                        markAt = now;
+                        atMark = bytes;
+                    }
+                    if (stopped != null) download.Abort();
+                }
+                long code = download.responseCode;
+                bool good = download.result == UnityWebRequest.Result.Success;
+                string error = stopped ?? download.error;
+                download.Dispose();     // (closes the file)
+                download = null;
+
+                // An error page, or the whole file again where only the rest was asked for, must not end up in the file
+                if (code != 0 && code != (before > 0 ? 206 : 200)) CutTo(part, code == 200 || code == 416 ? 0 : before);
+                if (state != State.Downloading) yield break;
+
+                fetched = File.Exists(part) ? new FileInfo(part).Length : 0;
+                if (!(good && (size <= 0 || fetched == size)))
+                {
+                    if (fetched > before) failures = 0;
+                    else if (stopped != "slow") failures++;
+                    UnityEngine.Debug.Log("Update download: " + error + " (HTTP " + code + "), " + Mb(fetched) + " here, trying again");
+                    if (failures >= MostFailures)
+                    {
+                        fetchProblem = error ?? "HTTP " + code;
+                        yield break;
+                    }
+                    if (statusText != null) statusText.text = "The connection stopped at " + Mb(fetched) + ". Trying again…";
+                    float until = Time.realtimeSinceStartup + (stopped == "slow" ? 0.5f : Mathf.Min(20f, 1.5f * (1 << failures)));
+                    while (Time.realtimeSinceStartup < until) yield return null;
+                    if (state != State.Downloading) yield break;
+                    continue;
+                }
+            }
+            try
+            {
+                TryDelete(file);
+                File.Move(part, file);
+            }
+            catch (Exception e) { fetchProblem = e.Message; }
+            yield break;
+        }
+    }
+
+    static void CutTo(string file, long length)
+    {
+        try
+        {
+            if (length <= 0) TryDelete(file);
+            else if (File.Exists(file))
+                using (var s = new FileStream(file, FileMode.Open, FileAccess.Write)) if (s.Length > length) s.SetLength(length);
+        }
+        catch (Exception) { TryDelete(file); }
     }
 
     // ---------- A patch: only what is new ----------
@@ -430,14 +531,9 @@ public class GameUpdater : MonoBehaviour
         string file = Path.Combine(Path.GetTempPath(), "O-Manager-Update-" + newVersion + GamePatch.Extension);
         patching = true;
         patchShare = -1f;
-        download = new UnityWebRequest(patchUrl, UnityWebRequest.kHttpVerbGET);
-        download.downloadHandler = new DownloadHandlerFile(file) { removeFileOnAbort = true };
-        download.SetRequestHeader("User-Agent", "O-Manager-Updater");
-        yield return download.SendWebRequest();
-        bool ok = download.result == UnityWebRequest.Result.Success && File.Exists(file) && new FileInfo(file).Length == patchSize;
-        string problem = ok ? null : "download: " + download.error;
-        download.Dispose();
-        download = null;
+        yield return Fetch(patchUrl, file, patchSize);
+        bool ok = state == State.Downloading && fetchProblem == null && File.Exists(file);
+        string problem = ok ? null : "download: " + fetchProblem;
 
         if (ok && state == State.Downloading)
         {
@@ -594,12 +690,11 @@ public class GameUpdater : MonoBehaviour
         }
         else if (state == State.Downloading && download != null && barFill != null)
         {
-            float progress = download.downloadProgress;
-            barFill.anchorMax = new Vector2(Mathf.Clamp01(progress), 1);
-            ulong bytes = download.downloadedBytes;
+            long bytes = fetched + (long)download.downloadedBytes;
             long size = patching ? patchSize : downloadSize;
+            barFill.anchorMax = new Vector2(size > 0 ? Mathf.Clamp01(bytes / (float)size) : Mathf.Clamp01(download.downloadProgress), 1);
             string total = size > 0 ? " of " + Mb(size) : "";
-            statusText.text = "Downloading " + Mb((long)bytes) + total + "…";
+            statusText.text = "Downloading " + Mb(bytes) + total + "…";
         }
         // Install as soon as the player can see what is happening (on the main menu)
         if (state == State.Ready && OnMainMenu && card != null && card.activeInHierarchy)

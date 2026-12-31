@@ -20,9 +20,6 @@ public class TvDirector : MonoBehaviour
 {
     public static TvDirector Active { get; private set; }
 
-    // The race clock runs 20 game seconds per real second (Clock); on TV the runners run a little faster than in real
-    // life (1.4 times), which looks right on a screen
-    public const float TvPace = 1.4f / 20f;
     const int StartShot = 99, FinishShot = 98;
     const float SeenWithin = 60f, Out = 5f;         // metres: how far the camera sees a runner; always shown this far out after the punch
     const float StartOut = 45f;                     // metres from the start: the runners are followed well down the first leg
@@ -142,8 +139,19 @@ public class TvDirector : MonoBehaviour
 
     public bool OnAir => current != null;
     public TvWorldView View => current != null ? current.view : null;
+    // Within so many metres of a place with a camera (the runner's game then tells often where it is, AgentMovement)
+    public bool NearSpot(Vector3 world, float metres)
+    {
+        CoursePoint p = map.FromWorld(world);
+        foreach (Spot spot in spots)
+        {
+            if (spot.off || spot.failed) continue;
+            double de = p.e - spot.point.e, dn = p.n - spot.point.n;
+            if (de * de + dn * dn < (double)metres * metres) return true;
+        }
+        return false;
+    }
     public bool Failed => current != null && current.failed;
-    public bool AtStart => current != null && current.start;
     // A runner who only passes the TV control on the way to another control (2026-11-15: "TV 2" read as if the
     // runner was at TV 2). Then the title says where the runner is really going.
     public string Title
@@ -184,7 +192,6 @@ public class TvDirector : MonoBehaviour
 
     public Vector3? Subject { get; private set; }
     public bool RunnerInPicture { get; private set; }
-    public float ShotSeconds => current != null ? Time.unscaledTime - shotStart : 0f;
     // What the local player sends to the others: the producer's choice from the host, nothing from the others
     public int ShotToSend => IsProducer ? produced : 0;
 
@@ -1088,7 +1095,7 @@ public class TvDirector : MonoBehaviour
             if (punched && current.view != null && current.view.PunchToCome(runner))
             {
                 int split = player.relaySplits[current.ordinal];
-                into.Add(new Split { name = player.RunnerLabel, color = ColorOf(runner), seconds = Mathf.Min(RelayRace.TeamSeconds(player), split), running = true });
+                into.Add(new Split { name = player.RunnerLabel, color = ColorOf(runner), seconds = Mathf.Min(player.ShownSeconds, split), running = true });
                 continue;
             }
             if (punched)
@@ -1100,7 +1107,7 @@ public class TvDirector : MonoBehaviour
             // for the runner the camera shows now (2026-11-19: the others, far away, were listed with their clocks too)
             if (player.relayLeg != producedLeg || current.punched.Contains(runner) || PunchedHere(current, runner) != 0) continue;
             if (!current.passes.TryGetValue(runner, out Pass pass) || pass != Pass.In) continue;
-            into.Add(new Split { name = player.RunnerLabel, color = ColorOf(runner), seconds = RelayRace.TeamSeconds(player), running = true });
+            into.Add(new Split { name = player.RunnerLabel, color = ColorOf(runner), seconds = player.ShownSeconds, running = true });
         }
         // The ones who have punched in order of time, then the ones on the way (the one furthest on first)
         into.Sort((a, b) => a.running != b.running ? a.running.CompareTo(b.running) : a.running ? b.seconds.CompareTo(a.seconds) : a.seconds.CompareTo(b.seconds));

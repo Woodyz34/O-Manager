@@ -9,23 +9,37 @@ using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using static GridData;
-using Random = UnityEngine.Random;
 
 public class AgentMovement : NetworkBehaviour
 {
     public string runnerName;
     private Camera cam;
     public Camera cameraPrefab;
-    [Networked] public Vector3 NetPosition { get; set; }
+    // Where the runner is on the map, in whole centimetres (a world unit is 100 m): a small whole number changes less
+    // than a float from one place to the next, so it takes less to send (2026-12-30)
+    [Networked] int netX { get; set; }
+    [Networked] int netY { get; set; }
+    [Networked] int netZ { get; set; }
+    const float NetSteps = 10000f;
+    public Vector3 NetPosition
+    {
+        get => new Vector3(netX / NetSteps, netY / NetSteps, netZ / NetSteps);
+        set
+        {
+            int x = Mathf.RoundToInt(value.x * NetSteps), y = Mathf.RoundToInt(value.y * NetSteps), z = Mathf.RoundToInt(value.z * NetSteps);
+            if (netX != x) netX = x;
+            if (netY != y) netY = y;
+            if (netZ != z) netZ = z;
+        }
+    }
+    readonly NetGlide glide = new NetGlide();
+    // How far behind its clock another player's runner is shown, in real seconds (for the replay)
+    public float ShownBehind => glide.Behind;
 
     // Another player's runner further than this from where it should be is moved there at once
     const float RemoteSnapDistance = 1f;
     [Networked] private Quaternion NetRotation { get; set; }
     public int currentKontroll = 1;
-    private bool doingSlowMovingCoroutine = false;
-    public bool useManualPath = true; // välj i Unity Inspector
-    [HideInInspector]
-    public bool AI = false; // välj i Unity Inspector
     public float runnerStatTec = 20;  //Detta ska ändras när jag har lagt till löpare
     [HideInInspector]  
     public List<Vector2Int> path;
@@ -36,7 +50,6 @@ public class AgentMovement : NetworkBehaviour
     private float unscaledBaseSpeed = -1f;
     // Samma sak för teknik-värdet (0-100) från prefaben, som räknas om till en bom-risk i Awake
     private float unscaledStatTec = -1f;
-    public float SlowBaseSpeed;
     public bool hasFinished = false;
     [HideInInspector]
     public int currentTargetIndex = 0;
@@ -46,7 +59,6 @@ public class AgentMovement : NetworkBehaviour
     public TrailRenderer trailRenderer;
     private Clock clock;
     public ManualPathDrawer manualPathDrawer;
-    public RunnerCollision RunnerCollision;
     public CameraController CamController;
    
     [HideInInspector]
@@ -59,37 +71,11 @@ public class AgentMovement : NetworkBehaviour
     private Vector2Int lastGridCell;
     [HideInInspector]
     public float acceleration = 4f; // Enhet: units per second²
-    private float acceleration2; // Enhet: units per second²
     public float currentSpeed = 0f; // Agentens aktuella hastighet
 
-    private bool isMissingControl = false;
-    private Vector3 missTarget;
-    private float missDuration = 0f;
-    private int missCount = 0;
-    private bool shouldNotMiss = false;
-    private float missDistanse = 2f;
     [HideInInspector]
     public bool canRunNextSegment = false;
 
-
-    private bool DrawMiss = false;
-    private bool isDrawMissing = false;
-
-    public BoxCollider2D boxCollider;
-    private Vector2 baseColliderSize;
-    private float lastColliderCellSpeed = -1f;
-
-    private bool isAngleMissing = false;
-    private Vector3 angleMissDir;
-    private Coroutine angleMissRoutine;
-    public RunnerMapCollision angleMissCollider;
-
-    private bool hasDoneADrawCloseMiss = false;
-    private bool doDrawCloseMiss = false;
-    private int maxBom = 0;
-
-    private Vector2 lastPos;
-    private bool findSafeObject= false;
 
     public bool WaitingForAllPlayersToReachKontroll = false;
     public bool WaitingForAllPlayersToDraw = false;
@@ -102,18 +88,16 @@ public class AgentMovement : NetworkBehaviour
     [HideInInspector] public bool relayHold = false;
     // Game modes: the runner stands still for a moment (scared by a bear). The clock keeps running.
     [HideInInspector] public bool modeHold = false;
-    public bool IsMissing => isAngleMissing || isDrawMissing || isMissingControl || (forestMistakes != null && forestMistakes.Active);
+    public bool IsMissing => forestMistakes != null && forestMistakes.Active;
     // Off the plan for real (not just working out a new path after reading in): the runner does not know where it is
-    public bool IsLost => isAngleMissing || isDrawMissing || isMissingControl || (forestMistakes != null && forestMistakes.BlocksPunch);
+    public bool IsLost => forestMistakes != null && forestMistakes.BlocksPunch;
 
     // Forest mistakes (Mistakes/ForestMistakes.cs): direction errors, parallel errors and reading in on the map
     [HideInInspector] public ForestMistakes forestMistakes;
     public Vector3 CurrentControlPosition => pathfindingManager.controlPoints[currentKontroll].position;
     public float UnscaledBaseSpeed => unscaledBaseSpeed > 0f ? unscaledBaseSpeed : baseSpeed;
-    bool ForestMistakesApply => useManualPath && !AI && !(packRunning != null && packRunning.IsHanging);
+    bool ForestMistakesApply => !(packRunning != null && packRunning.IsHanging);
 
-
-    private static System.Random random = new System.Random();
 
     private void OnEnable()
     {
@@ -147,7 +131,6 @@ public class AgentMovement : NetworkBehaviour
             isWaiting = false;
             routeSearchRunning = false;
             findingControl = false;
-            doingSlowMovingCoroutine = false;
             readingSlowUntil = -1f;
             if (originalBaseSpeed > 0f)
             {
@@ -196,18 +179,10 @@ public class AgentMovement : NetworkBehaviour
         modeHold = false;
         hasFinished  = false;
         isWaiting = false;
-        isDrawMissing = false;
-        DrawMiss = false;
         canRunNextSegment = false;
-        doingSlowMovingCoroutine = false;
-        findSafeObject = false;
-        isAngleMissing = false;
-        isMissingControl = false;
         Debug.Log("agentmovemoen awake " + currentKontroll + " " + currentTargetIndex);
         currentTargetIndex = 0;
         currentKontroll = 1;
-        hasDoneADrawCloseMiss = false;
-        shouldNotMiss = false;
         isInitialized = false;
         Debug.Log("position" + transform.position);
         cam = Instantiate(cameraPrefab);
@@ -230,10 +205,6 @@ public class AgentMovement : NetworkBehaviour
         lastHeading = Vector3.zero;
         baseSpeed = unscaledBaseSpeed; // börja varje tävling från grundhastigheten
         originalBaseSpeed = baseSpeed;
-        SlowBaseSpeed = originalBaseSpeed / 20;
-        baseColliderSize = boxCollider.size;
-        lastColliderCellSpeed = -1f;
-        acceleration2 = acceleration;
         StartCoroutine(WaitForPathfindingManager());
         clock = GetComponent<Clock>();
         manualPathDrawer = GetComponent<ManualPathDrawer>();
@@ -268,28 +239,15 @@ public class AgentMovement : NetworkBehaviour
 
     private void InitializeAfterManagerFound()
     {
-        if (pathfindingManager.multiplayer)
+        if (currentKontroll == 1)
         {
-            if (!AI && currentKontroll == 1)
-            {
-                startView();
-            }
+            startView();
         }
-        else
-        {
-            GameObject WaitScreen = GameObject.FindGameObjectWithTag("WaitingForPlayersToConnect");
-            if (WaitScreen != null)
-                WaitScreen.SetActive(false);
-        }
-
-        
         if (manualPathDrawer == null)
         {
             Debug.LogError("AgentPrefab saknar manualPathDrawer komponent!");
             return;
         }
-
-        
     }
 
 
@@ -311,47 +269,6 @@ public class AgentMovement : NetworkBehaviour
         if (!Object.HasStateAuthority)
         {
             return;
-        }
-        lastPos = transform.position;
-        if (useManualPath)
-        {
-            if (pathfindingManager.multiplayer)
-            {
-
-            }
-            else
-            {
-                manualPathDrawer.timeToDraw = true;
-            }
-                
-        }
-        else
-        {
-            // Din vanliga A*-kod
-            List<Vector2Int> fullPath = new List<Vector2Int>();
-            var pathfinder = new AStarPathfinder(pathfindingManager.speedGrid2D, pathfindingManager.slopeFactors, true);
-
-            for (int idx = 0; idx < pathfindingManager.controlPoints.Count - 1; idx++)
-            {
-                pathfindingManager.start = pathfindingManager.controlPoints[idx];
-                pathfindingManager.end = pathfindingManager.controlPoints[idx + 1];
-
-                Vector2Int startPosition = WorldToGridPositionCentered(pathfindingManager.start.position);
-                Vector2Int endPosition = WorldToGridPositionCentered(pathfindingManager.end.position);
-                List<Vector2Int> segment = pathfinder.FindPath(startPosition, endPosition);
-                if (segment == null)
-                {
-                    Debug.LogError($"Ingen väg hittades från {pathfindingManager.start} till {pathfindingManager.end}");
-                    return;
-                }
-                pathfinder.ResetGrid();
-                if (idx > 0 && segment.Count > 0)
-                    segment.RemoveAt(0);
-
-                fullPath.AddRange(segment);
-            }
-            canRunNextSegment = true;
-            Initialize(fullPath);
         }
         trailRenderer.Clear();
     }
@@ -414,13 +331,15 @@ public class AgentMovement : NetworkBehaviour
         if (ActiveScene.Name == "Lobby")
         {
             // De andra spelarnas objekt ligger annars kvar där de stod när banan tog slut
-            if (Object != null && Object.IsValid && !Object.HasStateAuthority && NetPosition != default)
+            if (Object != null && Object.IsValid && StateBufferIsValid && !Object.HasStateAuthority && NetPosition != default)
             {
                 transform.position = NetPosition;
             }
             return;
         }
-        
+        // A runner Fusion could not make (another build in the lobby) has no state to read
+        if (Object == null || !Object.IsValid || !StateBufferIsValid) return;
+
         // I Shared Mode är det HasStateAuthority som bestämmer ägandeskap, inte HasInputAuthority.
         if (!Object.HasStateAuthority)
         {
@@ -432,29 +351,20 @@ public class AgentMovement : NetworkBehaviour
             if ((NetPosition - transform.position).sqrMagnitude > RemoteSnapDistance * RemoteSnapDistance)
             {
                 transform.position = NetPosition;
+                glide.Reset();
                 return;
             }
             // Real time, not game time (2026-11-30): at TV pace the game runs at a twentieth of its speed, and with
             // Time.deltaTime the other players' runners fell far behind where they really were, then jumped or raced
             // to catch up on TV ("the others run crazy fast at the TV controls")
-            transform.position = Vector3.Lerp(transform.position, NetPosition, Mathf.Clamp01(15f * Time.unscaledDeltaTime));
+            transform.position = glide.Step(transform.position, NetPosition, Time.unscaledTime, Time.unscaledDeltaTime, 15f);
             return;
         }
 
-        if (Object.HasStateAuthority || !pathfindingManager.multiplayer) // jag är ägare
         {
-            //if (!pathfindingManager.multiplayer)
-            //{
-                //clock.UpdateClock(Time.deltaTime);
-            //}
             if (WaitingForAllPlayersToReachKontroll == true)
             {
                 return;
-            }
-            if (AI && manualPathDrawer.timeToDraw && !doingSlowMovingCoroutine)
-            {
-                doingSlowMovingCoroutine = true;
-                StartCoroutine(handleSpeedWhenDrawing());
             }
             if (hasFinished)
             {
@@ -465,8 +375,8 @@ public class AgentMovement : NetworkBehaviour
             // Vägen är slut men kontrollen är inte tagen. Det händer t.ex. när den ritade linjen slutar några
             // celler från kontrollen (kontrollen tas först inom 0.3 enheter). Lägg då till kontrollens cell
             // sist i vägen så att löparen springer den sista biten i stället för att bli stående.
-            if (useManualPath && path != null && path.Count > 0 && currentTargetIndex >= path.Count
-                && !isWaiting && !isAngleMissing && !manualPathDrawer.isDrawing && canRunNextSegment
+            if (path != null && path.Count > 0 && currentTargetIndex >= path.Count
+                && !isWaiting && !manualPathDrawer.isDrawing && canRunNextSegment
                 && !(packRunning != null && packRunning.IsHanging)
                 && !(forestMistakes != null && forestMistakes.Blocking))
             {
@@ -476,7 +386,7 @@ public class AgentMovement : NetworkBehaviour
             if (relayHold || modeHold)
                 return;
             bool hanging = packRunning != null && packRunning.IsHanging;
-            if (isWaiting || (path == null && !useManualPath) || (currentTargetIndex >= path.Count && currentTargetIndex != 0) || manualPathDrawer.isDrawing || !canRunNextSegment)
+            if (isWaiting || (currentTargetIndex >= path.Count && currentTargetIndex != 0) || manualPathDrawer.isDrawing || !canRunNextSegment)
                 return;
             Vector3 pos = transform.position;
             Vector2Int nextGrid = path[currentTargetIndex];
@@ -490,131 +400,6 @@ public class AgentMovement : NetworkBehaviour
             Vector3 controlPos = pathfindingManager.controlPoints[currentKontroll].position;
             float controlDistance = (controlPos - pos).magnitude;
 
-            //AIMiss
-            if (!isMissingControl && controlDistance < missDistanse && shouldNotMiss == false)
-            {
-                if (!useManualPath)
-                {
-                    if (missCount == 0)
-                    {
-                        if (Random.value < 0.25f) // 25% chans
-                        {
-                            isMissingControl = true;
-                            missDuration = Random.Range(1f, 2f); // 1-2 sekunder
-                            missTarget = controlPos + new Vector3(
-                                Random.Range(-0.6f, 0.6f),
-                                Random.Range(-0.6f, 0.6f),
-                                0f
-                            );
-                        }
-                        else
-                        {
-                            shouldNotMiss = true;
-                        }
-                    }
-                    else
-                    {
-                        if (Random.value < 0.5f) // 50% chans
-                        {
-                            isMissingControl = true;
-                            missDuration = Random.Range(1f, 1.5f); // 1-2 sekunder
-                            missTarget = controlPos + new Vector3(
-                                Random.Range(-0.6f, 0.6f),
-                                Random.Range(-0.6f, 0.6f),
-                                0f
-                            );
-                        }
-                        else
-                        {
-                            shouldNotMiss = true;
-                            int addIndex = (int)(missDistanse / pathfindingManager.cellSize);
-                            currentTargetIndex = (currentTargetIndex + addIndex - (int)(addIndex / 4));
-                        }
-                    }
-                }
-
-            }
-
-            //AIMiss
-            if (isMissingControl && !useManualPath)
-            {
-                acceleration = 0.5f;
-                lastGridCell = nextGrid;
-                nextGrid = WorldToGridPosition(transform.position);
-                Vector3 missDir = (missTarget - pos).normalized;
-                if (missDir.magnitude < 0.1f)
-                {
-                    if (missDuration < 0.3)
-                    {
-
-                    }
-                    else
-                    {
-                        missDuration = 0.3f;
-                    }
-                }
-
-                float cellSpeed2 = pathfindingManager.speedGrid2D[lastGridCell.y, lastGridCell.x];
-
-                // Hämta lutningsfaktor från precomputade slopeFactors
-                string dirName2 = GetDirectionName(lastGridCell, nextGrid);
-                float slopeFactor2 = 1f;
-                if (pathfindingManager.slopeFactors != null && pathfindingManager.slopeFactors.ContainsKey(dirName2))
-                    slopeFactor2 = pathfindingManager.slopeFactors[dirName2][lastGridCell.y, lastGridCell.x]; // OBS: from-cellen
-
-
-                // Kombinera bas-hastighet och lutning
-                float targetSpeed2 = (baseSpeed * cellSpeed2) * slopeFactor2 * TerrainSpeedModel.RaceSpeedScale * ReadingFactor
-                                     * RunnerRules.SurfaceFactor(cardPhysics, cardSprintSpeed, cellSpeed2);
-
-                // Lerp mot mål-hastighet för mjuk acceleration/deceleration
-                float maxDelta2 = acceleration * Time.deltaTime;
-                currentSpeed = Mathf.MoveTowards(currentSpeed, targetSpeed2, maxDelta2);
-
-                // Flytta agent
-                float steps = currentSpeed * Time.deltaTime;
-                transform.position += missDir * steps;
-                missDuration -= Time.deltaTime;
-                if (missDuration <= 0f)
-                {
-                    missCount++;
-                    isMissingControl = false; // återgå till rätt kontroll
-                    acceleration = acceleration2;
-                }
-                else
-                {
-                    return; // hoppa över resten av Update tills bommen är klar
-                }
-            }
-            if ((RunnerCollision.cantBäckMiss || RunnerCollision.cantStigMiss || RunnerCollision.cantBeståndsgränsMiss) && (isDrawMissing || isAngleMissing))
-            {
-                RecoverFromMiss(controlPos);
-            }
-            //DrawMissClose
-            if (useManualPath && DrawMiss && !isDrawMissing && !hasDoneADrawCloseMiss)
-            {
-                isDrawMissing = true;
-                // Starta coroutine som hanterar bommen
-                StartCoroutine(HandleCloseFirstDrawMiss());
-                DrawMiss = false; // reset så att vi inte startar flera gånger direkt
-            }
-            else if (useManualPath && isDrawMissing && (findSafeObject || (angleMissCollider.numberOfBigStones >= 1 && RunnerCollision.RunnerMapCollision.numberOfBigStones <= 4) || RunnerCollision.cantBeståndsgränsMiss || RunnerCollision.cantBäckMiss || (angleMissCollider.numberOfStones >= 1 && RunnerCollision.RunnerMapCollision.numberOfStones <= 4) || RunnerCollision.cantStigMiss))
-            {
-                StartCoroutine(RecoverFromMiss(controlPos));
-            }
-            Vector2 currentPos = transform.position;
-            if (useManualPath && (isDrawMissing || isAngleMissing))
-            {
-                // Kolla om vi korsade en linje mellan förra och nuvarande pos
-                int lineLayer = LayerMask.GetMask("LineLayer");
-                RaycastHit2D[] hits = Physics2D.LinecastAll(lastPos, currentPos, lineLayer);
-                foreach (var hit in hits)
-                {
-                    HandleLineCollision(hit.collider.gameObject);
-                }
-
-            }
-            lastPos = currentPos;
             // Hanging on to someone in a relay: punch the control on the way through, once the leader has.
             // Right at the flag (15 m) the runner punches anyway, and a runner that came within 30 m punches as soon
             // as the leader's punch is known (it can come late over the network), up to 60 m on.
@@ -630,7 +415,6 @@ public class AgentMovement : NetworkBehaviour
                 if (controlDistance > 0.3f || !packRunning.LeaderPassed(currentKontroll))
                     Debug.Log("PackRunning: punched control " + currentKontroll + " while hanging on, " + Mathf.RoundToInt(controlDistance * 100f) + " m from it");
                 RelayRace.Active.OnControlReached(this);
-                ClearMissState();
                 if (hasFinished || WaitingForAllPlayersToReachKontroll) return;
                 controlPos = pathfindingManager.controlPoints[currentKontroll].position;
                 controlDistance = (controlPos - pos).magnitude;
@@ -642,11 +426,11 @@ public class AgentMovement : NetworkBehaviour
                 lastGridCell = nextGrid;
                 currentTargetIndex++;
                 ApplyTurn(currentTargetIndex);
-                if ((currentTargetIndex < path.Count) && useManualPath)
+                if (currentTargetIndex < path.Count)
                     nextGrid = path[currentTargetIndex];
 
                 // Off the plan (a forest mistake): no flag here, the mistake logic decides what comes next
-                else if (useManualPath && forestMistakes != null && forestMistakes.Blocking)
+                else if (forestMistakes != null && forestMistakes.Blocking)
                 {
                     forestMistakes.OnPathEnd();
                     return;
@@ -654,18 +438,7 @@ public class AgentMovement : NetworkBehaviour
                 // Kontrollpunkter
                 else if ((controlDistance <= 0.3f))
                 {
-                    if (AI)
-                    {
-                        if (currentKontroll == pathfindingManager.controlPoints.Count - 1)
-                        {
-
-                        }
-                        else
-                        {
-                            currentKontroll++;
-                        }
-                    }
-                    else if (RelayRace.Active != null)
+                    if (RelayRace.Active != null)
                     {
                         // Relays run the whole leg without stopping: next stretch, end of the leg or end of the race
                         RelayRace.Active.OnControlReached(this);
@@ -683,47 +456,13 @@ public class AgentMovement : NetworkBehaviour
                         }
                         else
                         {
-
-                            
                             currentKontroll++;
-                            if (useManualPath)
-                            {
-                                
-                                if (pathfindingManager.multiplayer)
-                                {
-                                    
-                                    NetworkPlayer np = GetComponent<NetworkPlayer>();
-                                    np.RPC_SetHasReachedControl();
-                                    np.RPC_UpdateLeaderboardStep1();
-                                    WaitingForAllPlayersToReachKontroll = true;
-                                    if (ActiveScene.Name == "Lobby")
-                                        return;
-                                    Debug.Log("Scenen är inte Lobby");
-                                }
-                                else
-                                {
-                                    canRunNextSegment = false;
-                                    manualPathDrawer.ThisControll = pathfindingManager.controlPoints[currentKontroll-1];
-                                    manualPathDrawer.targetControl = pathfindingManager.controlPoints[currentKontroll];
-                                    manualPathDrawer.timeToDraw = true;
-                                    CamController.FocusOnSegment(
-                                        WorldToGridPositionCentered(controlPos),
-                                        WorldToGridPositionCentered(pathfindingManager.controlPoints[currentKontroll].position)
-                                    );
-                                }
-                                    
-                            }
-                            
-
-                            
-
+                            GetComponent<NetworkPlayer>().RPC_SetHasReachedControl();
+                            WaitingForAllPlayersToReachKontroll = true;
+                            if (ActiveScene.Name == "Lobby")
+                                return;
                         }
                     }
-                    shouldNotMiss = false;
-                    missCount = 0;
-                    maxBom = 0;
-                    isAngleMissing = false;
-                    isDrawMissing = false;
                 }
                 // Uppdatera targetWorld och dirVector
                 targetWorld = GridToWorldPosition(nextGrid);
@@ -744,14 +483,6 @@ public class AgentMovement : NetworkBehaviour
             if (fineNow != null && currentTargetIndex >= 0 && currentTargetIndex < fineNow.speeds.Length) cellSpeed = fineNow.speeds[currentTargetIndex];
             // Never stand still for good on a closed cell (speed 0) that slipped into the route: walk off it slowly
             if (cellSpeed <= 0.01f) cellSpeed = 0.2f;
-            // Skala collidern efter cellSpeed2
-            if (boxCollider != null && !Mathf.Approximately(cellSpeed, lastColliderCellSpeed))
-            {
-                // Direkt proportionell skalning. Sätts bara när värdet ändras, eftersom fysiken
-                // bygger om collidern varje gång storleken skrivs.
-                lastColliderCellSpeed = cellSpeed;
-                boxCollider.size = baseColliderSize * cellSpeed;
-            }
             // Hämta lutningsfaktor från precomputade slopeFactors
             string dirName = GetDirectionName(lastGridCell, nextGrid);
             float slopeFactor = 1f;
@@ -785,8 +516,7 @@ public class AgentMovement : NetworkBehaviour
             // Small cells (2 m on sprint maps): run on through every cell this frame's step reaches instead of
             // stopping at each one, which would cap the speed at one cell a frame. The last cell of the path is left
             // to the check above, which also handles the controls.
-            while (step > distanceToTarget && useManualPath && path != null && currentTargetIndex + 1 < path.Count
-                   && !isDrawMissing && !isAngleMissing && !isMissingControl)
+            while (step > distanceToTarget && path != null && currentTargetIndex + 1 < path.Count)
             {
                 transform.position = new Vector3(targetWorld.x, targetWorld.y, transform.position.z);
                 step -= distanceToTarget;
@@ -817,10 +547,6 @@ public class AgentMovement : NetworkBehaviour
                 forestMistakes.Tick(pos, transform.position);
             }
         }
-        else
-        {
-            
-        }
     }
 
     public override void FixedUpdateNetwork()
@@ -837,13 +563,53 @@ public class AgentMovement : NetworkBehaviour
         {
             // I Shared Mode kan klienten skriva direkt till [Networked] properties på objekt de äger!
             // Vi behöver ingen RPC.
-            NetPosition = transform.position;
+            SendPosition();
             
             if (clock == null)
             {
                 clock = GetComponent<Clock>();
             }
         }
+    }
+
+    float sentAt, nextPaceLook, sendEvery;
+    Vector3 lastTickAt;
+
+    // Tells the others where the runner is: as often as somebody needs it (NetPace). A runner that has stopped, or was
+    // moved somewhere else at once, is told right away.
+    void SendPosition()
+    {
+        Vector3 here = transform.position;
+        bool stopped = here == lastTickAt, jumped = (here - lastTickAt).sqrMagnitude > RemoteSnapDistance * RemoteSnapDistance;
+        lastTickAt = here;
+        float now = Time.unscaledTime;
+        if (!stopped && !jumped)
+        {
+            if (now >= nextPaceLook)
+            {
+                nextPaceLook = now + 0.25f;
+                sendEvery = PaceNow(here);
+            }
+            // (half a tick early rather than a whole one late)
+            if (now - sentAt < sendEvery - 0.015f) return;
+        }
+        sentAt = now;
+        NetPosition = here;
+    }
+
+    float PaceNow(Vector3 here)
+    {
+        // Near a TV control the runner is seen in 3D, and the host tells from its place when to go over to it
+        if (TvDirector.Active != null && TvDirector.Active.NearSpot(here, 250f)) return NetPace.EveryTime;
+        float near = float.MaxValue;
+        int me = Object.StateAuthority.PlayerId + 1;
+        foreach (IPackRunner other in PackRegistry.All)
+        {
+            if (!(other is NetworkPlayer p) || !p.IsValidRunner || p.IsLocalRunner || !p.relayRunning) continue;
+            if (p.hangsOn == me) return NetPace.EveryTime;   // follows this runner a few metres behind
+            near = Mathf.Min(near, Vector2.Distance(here, p.RunnerPosition) * PackRunning.MetersPerUnit);
+        }
+        return NetPace.For2D(near);
     }
 
     public void SetInitialPosition(Vector3 pos)
@@ -1032,18 +798,6 @@ public class AgentMovement : NetworkBehaviour
     }
 
 
-    IEnumerator WaitAtControlToDraw()
-    {
-        isWaiting = true;
-        Debug.Log("IsWaiting");
-        yield return new WaitForSeconds(10f);
-        if (manualPathDrawer.timeToDraw == true)
-        {
-            Debug.Log("Du ritade inte klart");
-        }
-        isWaiting = false;
-    }
-
 
 
     public Vector3 GridToWorldPosition(Vector2Int gridPos)
@@ -1147,412 +901,6 @@ public class AgentMovement : NetworkBehaviour
         Debug.Log("startView has been done");
     }
 
-    public void DoDrawMistake()
-    {
-        if (RunnerCollision.cantBäckMiss || RunnerCollision.cantStigMiss || RunnerCollision.cantBeståndsgränsMiss || !useManualPath)
-        {
-            return;
-        }
-        // Someone hanging on follows the leader, mistakes and all, but makes none of their own
-        if (packRunning != null && packRunning.IsHanging)
-        {
-            return;
-        }
-        
-        // Hämta positioner
-        Vector3 pos = transform.position;
-        Vector3 controlPos = pathfindingManager.controlPoints[currentKontroll].position;
-        Vector3 lastControlPos = pathfindingManager.controlPoints[currentKontroll - 1].position;
-
-        // Hela sträckan mellan kontroller
-        float totalDistance = (controlPos - lastControlPos).magnitude;
-        // Hur långt kvar till kontrollen
-        float remainingDistance = (controlPos - pos).magnitude;
-
-        // Hur långt agenten hunnit
-        float traveled = (pos-lastControlPos).magnitude;
-
-        // Om mindre än 35% är avklarat return
-        if (traveled / totalDistance < 0.25f || isAngleMissing || isDrawMissing)
-        {
-            return;
-        }
-        // Annars: chans att missa
-        else if (remainingDistance < 1.5f)
-        {
-            DrawMiss = true;
-        }
-        else if (remainingDistance >= 1.5f)
-        {
-            if (random.NextDouble() < runnerStatTec)
-            {
-                if (!isAngleMissing)
-                {
-                    isAngleMissing = true;
-                    StartAngleMiss(controlPos);
-                }
-            }
-        }
-    }
-    private IEnumerator HandleMissCloseToControll(int missIndex)
-    {
-        // Vänta tills vi når missIndex
-        while (currentTargetIndex < missIndex)
-        {
-            yield return null;
-        }
-        findSafeObject = false;
-        // Vänta 0.7 sek
-        isWaiting = true;
-        yield return new WaitForSeconds(0.1f);
-        isWaiting = false;
-
-        if (hasDoneADrawCloseMiss && (isDrawMissing || isAngleMissing))
-        {
-            if (Random.value < runnerStatTec && maxBom<15)
-            {
-                maxBom++;
-                yield return StartCoroutine(DoExtraMiss());
-            }
-            else
-            {
-                hasDoneADrawCloseMiss = false;
-            }
-        }
-        // Sänk hastigheten till hälften under 0.7 sek
-        float slowFactor = 0.75f;
-        baseSpeed *= slowFactor;
-
-        yield return new WaitForSeconds(0.8f);
-
-        // Återställ hastigheten
-        baseSpeed = originalBaseSpeed;
-    }
-
-    private void StartAngleMiss(Vector3 controlPos)
-    {
-
-        // Slumpa vinkel 2–10 grader
-        //float angle = Random.Range(2f, 8f);
-        float angle = Random.Range(20f, 45f);
-        //Debug.Log(angle + " angle bom");
-        if (Random.value < 0.5f) angle = -angle; // höger eller vänster
-
-        // Rotera riktningen
-        angleMissDir = Quaternion.Euler(0, 0, angle) * transform.up;
-
-        // Starta coroutine
-        StartCoroutine(HandleAngleMiss(controlPos));
-    }
-    private IEnumerator HandleAngleMiss(Vector3 controlPos)
-    {
-        isAngleMissing = true;
-        findSafeObject = false;
-
-        // Beräkna missmål i världskordinater (t.ex. 1.2 * startDistance i angleMissDir)
-        float startDistance = Vector3.Distance(transform.position, controlPos);
-        float missDistance = startDistance * 1.3f;
-        Vector3 missDir = angleMissDir.normalized;
-        Vector3 missWorldTarget = transform.position + missDir * missDistance;
-
-        // Konvertera till grid
-        Vector2Int missCell = WorldToGridPositionCentered(missWorldTarget);
-
-        // Rak linje i den felaktiga riktningen. Ingen A*-sökning behövs, så agenten svänger direkt utan att stanna.
-        List<Vector2Int> missPath = BuildStraightPath(WorldToGridPositionCentered(transform.position), missCell);
-
-        if (missPath.Count < 2)
-        {
-            Debug.LogWarning("MissPath kunde inte genereras, fortsätter på den ritade vägen mot kontrollen.");
-            isAngleMissing = false;
-            yield break;
-        }
-
-        // Sätt fel-path som aktiv
-        path = missPath;
-        currentTargetIndex = 0;
-        currentTargetPosition = GridToWorldPosition(path[currentTargetIndex]);
-
-        // Följ fel-path tills den tar slut ELLER tills vi krockar
-        while (currentTargetIndex < path.Count)
-        {
-            float controlDist = Vector3.Distance(transform.position, controlPos);
-
-            
-            // Avsluta om vi krockar
-            if (findSafeObject
-                  || (angleMissCollider.numberOfBigStones >= 1 && RunnerCollision.RunnerMapCollision.numberOfBigStones <= 4)
-                  || RunnerCollision.cantBeståndsgränsMiss
-                  || RunnerCollision.cantBäckMiss
-                  || (angleMissCollider.numberOfStones >= 1 && RunnerCollision.RunnerMapCollision.numberOfStones <= 4)
-                  || RunnerCollision.cantStigMiss)
-            {
-                findSafeObject = false;
-                yield return StartCoroutine(RecoverFromMiss(controlPos));
-                yield break;
-            }
-
-            yield return null;
-        }
-
-        isWaiting = true;
-        yield return new WaitForSeconds(0.2f);
-        isWaiting = false;
-        baseSpeed = originalBaseSpeed;
-
-        // Ny path till kontrollen (async)
-        Vector2Int controlCell = WorldToGridPositionCentered(controlPos);
-        List<Vector2Int> newPath = null;
-        yield return StartCoroutine(CalculatePathAsync(WorldToGridPositionCentered(transform.position), controlCell, result => newPath = result, true));
-
-        if (newPath != null && newPath.Count > 0)
-        {
-            path = newPath;
-            currentTargetIndex = 0;
-            currentTargetPosition = GridToWorldPosition(path[currentTargetIndex]);
-        }
-        // Sätts sist: om ingen väg hittades tar Update över och låter löparen springa rakt mot kontrollen
-        isAngleMissing = false;
-    }
-
-    // Cellerna på en rak linje från start mot goal. Linjen bryts före första cell som inte går att springa i,
-    // eftersom agenten annars skulle fastna där.
-    private List<Vector2Int> BuildStraightPath(Vector2Int start, Vector2Int goal)
-    {
-        var cells = new List<Vector2Int> { start };
-        float[,] grid = pathfindingManager.speedGrid2D;
-
-        int steps = Mathf.Max(Mathf.Abs(goal.x - start.x), Mathf.Abs(goal.y - start.y));
-        for (int step = 1; step <= steps; step++)
-        {
-            float t = (float)step / steps;
-            Vector2Int cell = new Vector2Int(
-                Mathf.RoundToInt(Mathf.Lerp(start.x, goal.x, t)),
-                Mathf.RoundToInt(Mathf.Lerp(start.y, goal.y, t)));
-
-            if (grid[cell.y, cell.x] <= 0.01f)
-            {
-                break;
-            }
-            // Not over a wall or a fence (GridSteps, maps imported since 2026-12-02)
-            GridSteps walls = GridSteps.For(grid);
-            if (walls != null && cell != cells[cells.Count - 1] && walls.Blocked(cells[cells.Count - 1], cell))
-            {
-                break;
-            }
-            if (cell != cells[cells.Count - 1])
-            {
-                cells.Add(cell);
-            }
-        }
-        return cells;
-    }
-
-    private IEnumerator RecoverFromMiss(Vector3 controlPos)
-    {
-        findSafeObject = false;
-
-        // Vänta 0.5 sek innan vi räknar path
-        isWaiting = true;
-        yield return new WaitForSeconds(0.3f);
-        isWaiting = false;
-
-        // Försök hitta ny path till kontrollen (async)
-        Vector2Int controlCell = WorldToGridPositionCentered(controlPos);
-        List<Vector2Int> newPath = null;
-
-        yield return StartCoroutine(
-            CalculatePathAsync(WorldToGridPositionCentered(transform.position), controlCell,
-                result => newPath = result, true)
-        );
-
-        if (newPath != null && newPath.Count > 0)
-        {
-            path = newPath; // ersätter direkt istället för Clear + assign
-            currentTargetIndex = 0;
-            currentTargetPosition = GridToWorldPosition(path[currentTargetIndex]);
-        }
-        else
-        {
-            Debug.LogWarning("Kunde inte hitta ny path till kontrollen vid RecoverFromMiss!");
-        }
-
-        // Sänk hastigheten till hälften under 1.2 sek
-        float slowFactor = 0.5f;
-        baseSpeed *= slowFactor;
-        isAngleMissing = false;
-        isDrawMissing = false;
-        findSafeObject = false;
-        yield return new WaitForSeconds(1f);
-
-        // Återställ hastigheten
-        baseSpeed = originalBaseSpeed;
-
-    }
-
-    private IEnumerator DoExtraMiss()
-    {
-        isDrawMissing = true;
-        findSafeObject = false;
-        Vector3 controlPos = pathfindingManager.controlPoints[currentKontroll].position;
-        bool missTowardControl = Random.value < runnerStatTec * 3f; 
-
-
-        // Förbered start- och kontrollceller
-        Vector2Int startCell = WorldToGridPositionCentered(transform.position);
-        Vector2Int controlCell = WorldToGridPositionCentered(controlPos);
-
-        // --- Beräkna misspunkten ---
-        Vector3 missPoint;
-        if (missTowardControl)
-        {
-            Vector3 dirToControl = (controlPos - transform.position).normalized;
-
-            // ±90° sidosteg
-            Vector3 perpDir = UnityEngine.Random.value < 0.5f
-                ? new Vector3(-dirToControl.y, dirToControl.x, 0f)
-                : new Vector3(dirToControl.y, -dirToControl.x, 0f);
-
-            float missOffset = UnityEngine.Random.Range(0.5f, 0.9f);
-            missPoint = controlPos + perpDir * missOffset;
-
-            // Slump kort/lång
-            missPoint += dirToControl * UnityEngine.Random.Range(0.0f, 0.5f);
-        }
-        else
-        {
-            Vector3 dirToControl = (controlPos - transform.position).normalized;
-            Vector3 dirAway = -dirToControl;
-
-            // ±35°
-            float angle = UnityEngine.Random.value < 0.5f ? 30f : -30f;
-            dirAway = Quaternion.Euler(0, 0, angle) * dirAway;
-
-            float distToControl = Vector3.Distance(transform.position, controlPos);
-            float missDist = distToControl * 1.1f;
-            missPoint = transform.position + dirAway * missDist;
-        }
-
-        Vector2Int missCell = WorldToGridPositionCentered(missPoint);
-
-        // --- Hämta paths async ---
-        List<Vector2Int> pathToMiss = null;
-        List<Vector2Int> pathToControl = null;
-
-        yield return StartCoroutine(CalculatePathAsync(startCell, missCell, result => pathToMiss = result, true));
-        yield return StartCoroutine(CalculatePathAsync(missCell, controlCell, result => pathToControl = result, false));
-
-        int missIndex = -1;
-        if (pathToMiss != null && pathToControl != null)
-        {
-            path.Clear();
-            path.AddRange(pathToMiss);
-            missIndex = path.Count - 1; // sista punkten i missPath
-            path.AddRange(pathToControl.Skip(1)); // undvik duplicering
-            currentTargetIndex = 0;
-            currentTargetPosition = GridToWorldPosition(path[currentTargetIndex]);
-        }
-        else
-        {
-            Debug.LogWarning("MissPath kunde inte genereras!");
-            yield break;
-        }
-
-        // Starta nästa miss-hantering
-        StartCoroutine(HandleMissCloseToControll(missIndex));
-    }
-    private IEnumerator HandleCloseFirstDrawMiss()
-    {
-        isDrawMissing = true;
-        findSafeObject = false;
-        Vector3 controlPos2 = pathfindingManager.controlPoints[currentKontroll].position;
-
-        // Slumpa höger/vänster (±90 grader från riktningen mot kontrollen)
-        Vector3 dirToControl = (controlPos2 - transform.position).normalized;
-        Vector3 perpDir = UnityEngine.Random.value < 0.5f
-            ? new Vector3(-dirToControl.y, dirToControl.x, 0f)   // vänster
-            : new Vector3(dirToControl.y, -dirToControl.x, 0f);  // höger
-
-        // Slumpa avstånd 0.4f–1.7f
-        float missOffset = UnityEngine.Random.Range(0.4f, 1.7f);
-        Vector3 missPoint = controlPos2 + perpDir * missOffset;
-
-        // Slumpa kort/lång (0–1f)
-        missPoint += dirToControl * UnityEngine.Random.Range(0.0f, 1f);
-
-        // Konvertera till grid
-        Vector2Int startCell = WorldToGridPositionCentered(transform.position);
-        Vector2Int missCell = WorldToGridPositionCentered(missPoint);
-        Vector2Int controlCell = WorldToGridPositionCentered(controlPos2);
-        // The miss point can land in a lake beside the control: look round on the nearest dry ground instead
-        Vector2Int openMiss = NearestOpenCell(missCell, 12);
-        Vector2Int openStart = NearestOpenCell(startCell, 12);
-        if (openMiss.x < 0 || openStart.x < 0)
-        {
-            isDrawMissing = false;
-            hasDoneADrawCloseMiss = true;
-            yield break;
-        }
-        missCell = openMiss;
-        startCell = openStart;
-
-        // Kör båda A*-sökningarna i en bakgrundstråd så att spelet inte hackar till mitt i löpningen.
-        // Agenten står still (isWaiting) de få bildrutor sökningen tar.
-        List<Vector2Int> pathToMiss = null;
-        List<Vector2Int> pathToControl = null;
-        bool pathsDone = false;
-        float[,] speedGrid = pathfindingManager.speedGrid2D;
-        var slopeFactors = pathfindingManager.slopeFactors;
-
-        isWaiting = true;
-        System.Threading.Tasks.Task.Run(() =>
-        {
-            try
-            {
-                var astar = new AStarPathfinder(speedGrid, slopeFactors, true);
-
-                // Path till missPoint
-                pathToMiss = astar.FindPath(startCell, missCell);
-                // Path från missPoint till kontrollen
-                pathToControl = astar.FindPath(missCell, controlCell);
-            }
-            finally
-            {
-                pathsDone = true;
-            }
-        });
-
-        while (!pathsDone)
-            yield return null;
-        isWaiting = false;
-
-        int missIndex = -1;
-
-        if (pathToMiss != null && pathToControl != null)
-        {
-            path = new List<Vector2Int>();
-            path.AddRange(pathToMiss);
-            missIndex = path.Count - 1; // sista punkten i pathToMiss
-            path.AddRange(pathToControl.Skip(1)); // undvik duplicering
-        }
-        else
-        {
-            // No way to the miss point: no miss this time. (It used to run straight to the miss point and on to the
-            // control, over a lake if one was in the way.) The runner goes on along its route.
-            Debug.LogWarning("MissPath kunde inte genereras med A*");
-            isDrawMissing = false;
-            hasDoneADrawCloseMiss = true;
-            yield break;
-        }
-
-        currentTargetIndex = 0;
-        currentTargetPosition = GridToWorldPosition(path[currentTargetIndex]);
-        hasDoneADrawCloseMiss = true;
-
-        // Starta coroutine som hanterar när agenten når missIndex
-        yield return StartCoroutine(HandleMissCloseToControll(missIndex));
-    }
-
     private IEnumerator CalculatePathAsync(Vector2Int start, Vector2Int goal, Action<List<Vector2Int>> onPathReady, bool shouldStartBeTherePlayerIs)
     {
         if (shouldStartBeTherePlayerIs)
@@ -1595,112 +943,6 @@ public class AgentMovement : NetworkBehaviour
         onPathReady?.Invoke(result);
     }
 
-    private IEnumerator handleSpeedWhenDrawing()
-    {
-        while (manualPathDrawer.timeToDraw)
-        {
-            baseSpeed = SlowBaseSpeed;
-            yield return null;
-        }
-        baseSpeed = originalBaseSpeed;
-        doingSlowMovingCoroutine = false;
-    }
-    private void HandleLineCollision(GameObject lineObj)
-    {
-        // Här skriver du vad som ska hända när agenten korsar en linje
-        if (CheckFeatureName("höjdkurva", lineObj.name))
-        {
-            MapFeature mf = lineObj.GetComponent<MapFeature>();
-            if (mf.length < 30 && RunnerCollision.RunnerMapCollision.numberOfSmallHills < 2)
-            {
-                findSafeObject = true;
-            }
-        }
-        else if (CheckFeatureName("Opasserbar brant(valfri tagg)", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfCliffs <=4)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Passerbar brant/Skrent", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfCliffs <= 4)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Opasserbar brant", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfCliffs <= 4)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Stor stig", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Liten stig", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Större bäck", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfBäck <= 4)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Smal väg", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Mindre väg 0.30", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Liten otydlig stig", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Körväg", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Större väg 0.5", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Cykelväg", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Väg: sidlinje", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Motorväg", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Rågång/Drivningsväg", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Cykelväg, sidlinje", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-        else if (CheckFeatureName("Järnväg", lineObj.name) && RunnerCollision.RunnerMapCollision.numberOfStig <= 10)
-        {
-            findSafeObject = true;
-        }
-
-    }
-    public bool CheckFeatureName(string objectName, string name)
-    {
-        string processedName = name;
-
-        // Ta bort allt fram till första mellanslaget (inklusive det)
-        int spaceIndex = processedName.IndexOf(' ');
-        if (spaceIndex >= 0)
-            processedName = processedName.Substring(spaceIndex + 1);
-
-        // Ta bort mellanslag och jämför skiftlägesokänsligt
-        processedName = processedName.Replace(" ", "").Trim();
-        string cleanObjectName = objectName.Replace(" ", "").Trim();
-
-        return processedName.Equals(cleanObjectName, System.StringComparison.OrdinalIgnoreCase);
-    }
     public void RemoveLine()
     {
         if (!Object.HasInputAuthority)
@@ -1712,118 +954,10 @@ public class AgentMovement : NetworkBehaviour
         manualPathDrawer.RemoveLastPoints();
     }
 
-    [Serializable]
-    public class AgentSnapshot
-    {
-        // Grundläggande spelstatus
-        public Vector3 position;
-        public int currentTargetIndex;
-        public bool hasFinished;
-        public bool isWaiting;
-        public bool canRunNextSegment;
-
-        // Rörelse- och pathdata
-        public List<Vector2Int> path;
-        public float baseSpeed;
-        public float runnerStatTec;
-        public float acceleration;
-        public float currentSpeed;
-        public int currentKontroll;
-        public Vector2Int lastGridCell;
-
-        // Miss/Draw-status
-        public bool isMissingControl;
-        public bool shouldNotMiss;
-        public bool isDrawMissing;
-        public bool isAngleMissing;
-        public bool hasDoneADrawCloseMiss;
-        public bool doDrawCloseMiss;
-        public bool findSafeObject;
-        public bool DrawMiss;
-        public int maxBom;
-        public float missDistanse;
-        public Vector2 lastPos;
-
-        // Extra logikflaggor
-        public bool isInitialized;
-        public bool useManualPath;
-    }
-
-
-    public AgentSnapshot GetSnapshot()
-    {
-        return new AgentSnapshot
-        {
-            position = transform.position,
-            currentTargetIndex = currentTargetIndex,
-            hasFinished = hasFinished,
-            isWaiting = isWaiting,
-            canRunNextSegment = canRunNextSegment,
-            path = path != null ? new List<Vector2Int>(path) : new List<Vector2Int>(),
-
-            baseSpeed = baseSpeed,
-            runnerStatTec = runnerStatTec,
-            acceleration = acceleration,
-            currentSpeed = currentSpeed,
-            currentKontroll = currentKontroll,
-            lastGridCell = lastGridCell,
-
-            isMissingControl = isMissingControl,
-            shouldNotMiss = shouldNotMiss,
-            isDrawMissing = isDrawMissing,
-            isAngleMissing = isAngleMissing,
-            hasDoneADrawCloseMiss = hasDoneADrawCloseMiss,
-            doDrawCloseMiss = doDrawCloseMiss,
-            findSafeObject = findSafeObject,
-            DrawMiss = DrawMiss,
-            maxBom = maxBom,
-            missDistanse = missDistanse,
-            lastPos = lastPos,
-
-            isInitialized = isInitialized,
-            useManualPath = useManualPath
-        };
-    }
-
-
-    public void ApplySnapshot(AgentSnapshot snapshot)
-    {
-        // Återställ grundläggande status
-        transform.position = snapshot.position;
-        currentTargetIndex = snapshot.currentTargetIndex;
-        hasFinished = snapshot.hasFinished;
-        isWaiting = snapshot.isWaiting;
-        canRunNextSegment = snapshot.canRunNextSegment;
-
-        path = new List<Vector2Int>(snapshot.path);
-
-        baseSpeed = snapshot.baseSpeed;
-        runnerStatTec = snapshot.runnerStatTec;
-        acceleration = snapshot.acceleration;
-        currentSpeed = snapshot.currentSpeed;
-        currentKontroll = snapshot.currentKontroll;
-        lastGridCell = snapshot.lastGridCell;
-
-        isMissingControl = snapshot.isMissingControl;
-        shouldNotMiss = snapshot.shouldNotMiss;
-        isDrawMissing = snapshot.isDrawMissing;
-        isAngleMissing = snapshot.isAngleMissing;
-        hasDoneADrawCloseMiss = snapshot.hasDoneADrawCloseMiss;
-        doDrawCloseMiss = snapshot.doDrawCloseMiss;
-        findSafeObject = snapshot.findSafeObject;
-        DrawMiss = snapshot.DrawMiss;
-        maxBom = snapshot.maxBom;
-        missDistanse = snapshot.missDistanse;
-        lastPos = snapshot.lastPos;
-
-        isInitialized = snapshot.isInitialized;
-        useManualPath = snapshot.useManualPath;
-
-        SetInitialPosition(snapshot.position);
-    }
-
     // The card's physics (forest) and sprint speed (hard ground, below 0 = none), for RunnerRules.SurfaceFactor
     float cardPhysics;
+    // The card itself, for running as it in 3D (RunSession)
+    public CardData Card { get; private set; }
     float cardSprintSpeed = CardData.NoValue;
 
     // The runner's physics, sprint speed (-1 = none) and technique, for the leaderboard (0 before a runner is set)
@@ -1833,6 +967,7 @@ public class AgentMovement : NetworkBehaviour
 
     public void SetRunner(CardDisplay card)
     {
+        Card = card.CardData;
         Debug.Log("SetRunner starts");
         cardPhysics = card.CardData != null ? card.CardData.physics : card.speed;
         cardSprintSpeed = card.CardData != null ? card.CardData.sprintSpeed : card.sprintSpeed;
@@ -1851,46 +986,29 @@ public class AgentMovement : NetworkBehaviour
 
         runnerStatTec = (100 - runnerStatTec) / 100;
         originalBaseSpeed = baseSpeed;
-        SlowBaseSpeed = originalBaseSpeed / 20;
     }
     // The runner for a relay leg
     public void SetRunner(CardData card)
     {
+        Card = card;
         cardPhysics = card.physics;
         cardSprintSpeed = card.sprintSpeed;
         baseSpeed = unscaledBaseSpeed * RunnerRules.RaceSpeed(card) / 100;
         runnerName = card.RunnerName;
         runnerStatTec = (100 - card.technique) / 100;
         originalBaseSpeed = baseSpeed;
-        SlowBaseSpeed = originalBaseSpeed / 20;
     }
 
     // Reached the last control: stop the clock and show the finish
     public void FinishRace()
     {
-        if (pathfindingManager.multiplayer)
+        if (Object.HasStateAuthority)
         {
-            if (Object.HasStateAuthority)
-            {
-                clock.PlayMultiPlayerEndScreen();
-            }
-        }
-        else
-        {
-            clock.PlaySingelPlayerEndScreen();
+            clock.PlayMultiPlayerEndScreen();
         }
         hasFinished = true;
         clock.ChangeClockRunning();
         clock.setEndTimeText();
-    }
-
-    void ClearMissState()
-    {
-        shouldNotMiss = false;
-        missCount = 0;
-        maxBom = 0;
-        isAngleMissing = false;
-        isDrawMissing = false;
     }
 
     // Relays: runs the drawn line of stretch s (from point s to point s + 1)
@@ -1964,18 +1082,12 @@ public class AgentMovement : NetworkBehaviour
         StopAllCoroutines();
         findingControl = false;
         routeSearchRunning = false;
-        doingSlowMovingCoroutine = false;
         isWaiting = false;
         relayHold = false;
         hasFinished = false;
         canRunNextSegment = false;
         WaitingForAllPlayersToDraw = false;
         WaitingForAllPlayersToReachKontroll = false;
-        isMissingControl = false;
-        DrawMiss = false;
-        findSafeObject = false;
-        hasDoneADrawCloseMiss = false;
-        ClearMissState();
         currentKontroll = 1;
         currentTargetIndex = 0;
         currentSpeed = 0f;
@@ -1983,19 +1095,8 @@ public class AgentMovement : NetworkBehaviour
         relaySegments = new List<List<Vector2Int>>();
         path = new List<Vector2Int>();
         isInitialized = false;
-        if (acceleration2 > 0f) acceleration = acceleration2;
         baseSpeed = originalBaseSpeed;
         SetInitialPosition(startPosition);
-        lastPos = startPosition;
         lastGridCell = WorldToGridPositionCentered(startPosition);
-    }
-
-    public void SetBetOnRunnerPanel(bool Bool)
-    {
-        if (pathfindingManager == null)
-        {
-            pathfindingManager = FindObjectOfType<PathfindingManager>(true);
-        }
-        pathfindingManager.BetOnRunnerPanel.SetActive(Bool);
     }
 }

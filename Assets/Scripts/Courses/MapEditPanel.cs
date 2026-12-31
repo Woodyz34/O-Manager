@@ -21,8 +21,10 @@ using UnityEngine.UI;
 //  - "Uncertain contours" (2026-11-27) asks about the contours whose height the game is unsure of (HeightQuestionPanel):
 //    higher, lower or as high as the contour next to them. The answers are kept with the map (map.json and points.json)
 //    and the 3D ground is made again with them when it is saved, without building the whole map again.
+//  - The contour interval (1 to 5 m) can be corrected (2026-12-31); the map is built again with the new heights.
 //  - Delete removes the map from this computer and from the cloud, so no player gets it any more (other players'
 //    copies are deleted the next time they look for shared maps). It asks once more first.
+//    A map that is built into the game stays there, with every player.
 // Courses on the map stay where they are: the map's coordinates do not depend on the edge (MapPackageBuilder.Build).
 public class MapEditPanel : MonoBehaviour
 {
@@ -39,6 +41,8 @@ public class MapEditPanel : MonoBehaviour
     double[] heightAnswers;    // answers about uncertain contours (HeightQuestionPanel); only the 3D ground is made again
     bool terrainChanged;
     string mapType;
+    double interval;           // metres between contours (2026-12-31: it could not be changed after the import)
+    bool IntervalChanged => info.hasHeights && !ContourIntervals.Same(interval, info.contourInterval);
     float deleteConfirmUntil = -1f;
     bool working;
     volatile string progressStep;
@@ -49,7 +53,8 @@ public class MapEditPanel : MonoBehaviour
     Button forestButton, sprintButton, deleteButton;
     TextMeshProUGUI typeText;
     TextMeshProUGUI visibilityText, edgeText, terrainText, lookText, statusText, fileText, heightsText;
-    Button heightsButton;
+    TextMeshProUGUI intervalText;
+    Button heightsButton, intervalButton;
     Button fileButton;
     // A new version of the map file (2026-11-19): the map is built again from it, keeping its id, so the courses on it stay
     string newSourceName;
@@ -77,6 +82,7 @@ public class MapEditPanel : MonoBehaviour
         panel.look = info.look != null ? info.look.Safe() : new TerrainLook();
         panel.mapType = string.IsNullOrEmpty(info.mapType) ? "forest" : info.mapType;
         panel.heightAnswers = HeightAnswers.Clean(info.heightAnswers);
+        panel.interval = ContourIntervals.Allowed(info.contourInterval) ? info.contourInterval : SymbolRules.TypicalInterval(panel.mapType);
         panel.Build(dim.transform);
         OutsideClick.Add(dim.transform, (RectTransform)dim.transform.GetChild(0), panel.CloseOutside);
         IsOpen = true;
@@ -203,6 +209,17 @@ public class MapEditPanel : MonoBehaviour
         // The contours the game is unsure of: higher or lower than the one next to them (only maps with heights)
         if (info.hasHeights)
         {
+            RectTransform intervalRow = CourseUI.Rect("Interval row", card.transform);
+            CourseUI.Row(intervalRow.gameObject, 10, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = false;
+            CourseUI.Size(intervalRow, 52);
+            intervalText = CourseUI.Text("Interval", intervalRow, "", 20, CourseUI.Ink);
+            intervalText.alignment = TextAlignmentOptions.MidlineLeft;
+            intervalText.textWrappingMode = TextWrappingModes.Normal;
+            CourseUI.Size(intervalText, -1, -1, 1);
+            intervalButton = CourseUI.Button("Interval button", intervalRow, "Contour interval...", CourseUI.ButtonKind.Secondary, PickInterval, 20);
+            CourseUI.Size(intervalButton, -1, 300);
+            HoverTip.Add(intervalButton, "The height in metres between two contour lines on the map, from 1 to 5. Forest maps are usually 5, sprint maps 2 or 2.5.");
+
             RectTransform heightsRow = CourseUI.Rect("Heights row", card.transform);
             CourseUI.Row(heightsRow.gameObject, 10, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = false;
             CourseUI.Size(heightsRow, 52);
@@ -237,7 +254,8 @@ public class MapEditPanel : MonoBehaviour
         HoverTip.Add(edgeButton, "Draw where the finished map ends. Parts outside the edge are left out. Move the corners, draw a new edge, or use the whole map.");
         HoverTip.Add(terrainButton, "Set how quick each kind of ground is on this map: asphalt, roads, open land, forest, marsh and so on.");
         HoverTip.Add(lookButton, "Set what the terrain looks like in the 3D view at a TV control. Only changes how it looks, not the running.");
-        HoverTip.Add(deleteButton, "Removes the map from the game for good.");
+        HoverTip.Add(deleteButton, BuiltIn ? "Removes your own copy of the map. The one built into the game stays, for everyone."
+            : "Removes the map from the game for good.");
         HoverTip.Add(cancelButton, "Closes this window without saving.");
         HoverTip.Add(saveButton, "Saves your changes to the map.");
 
@@ -345,6 +363,13 @@ public class MapEditPanel : MonoBehaviour
         fileText.color = FileChanged ? CourseUI.Accent : CourseUI.Ink;
         lookText.text = TerrainLookPanel.Describe(look);
         lookText.color = look.SameAs(info.look) ? CourseUI.Ink : CourseUI.Accent;
+        if (intervalText != null)
+        {
+            intervalText.text = "Contour interval: " + ContourIntervals.Label(interval) + "."
+                + (MapUpdates.WrongInterval(info) ? " It was " + ContourIntervals.Label(info.contourInterval) + ", which can't be right. Check it, then save."
+                   : IntervalChanged ? " The map is built again when you save." : "");
+            intervalText.color = IntervalChanged ? CourseUI.Accent : CourseUI.Ink;
+        }
         if (heightsText != null)
         {
             int count = HeightAnswers.Count(heightAnswers);
@@ -358,7 +383,7 @@ public class MapEditPanel : MonoBehaviour
             if (HeightsChanged) heightsText.text += " The 3D ground is made again when you save.";
             heightsText.color = HeightsChanged || questionsLeft > 0 ? CourseUI.Accent : CourseUI.Ink;
         }
-        foreach (Selectable s in new Selectable[] { publicButton, privateButton, forestButton, sprintButton, deleteButton, edgeButton, terrainButton, lookButton, fileButton, heightsButton, cancelButton, nameField, clubField, senderField, contactField })
+        foreach (Selectable s in new Selectable[] { publicButton, privateButton, forestButton, sprintButton, deleteButton, edgeButton, terrainButton, lookButton, fileButton, intervalButton, heightsButton, cancelButton, nameField, clubField, senderField, contactField })
             if (s != null) s.interactable = !working;
         saveButton.interactable = !working && (isPrivate || ContactGiven());
     }
@@ -402,6 +427,9 @@ public class MapEditPanel : MonoBehaviour
 
     // ---- Deleting ----
 
+    // Every player has the map in their game, whatever is deleted here (2026-12-31, Anders thought it went away for everyone)
+    bool BuiltIn => MapDefinition.BuiltInVersion(info.id) >= 0;
+
     async void Delete()
     {
         if (working) return;
@@ -409,7 +437,9 @@ public class MapEditPanel : MonoBehaviour
         if (Time.unscaledTime >= deleteConfirmUntil)
         {
             deleteConfirmUntil = Time.unscaledTime + 5f;
-            SetStatus("Deleting removes the map from this computer and from the cloud, so no player can use it any more. Click again to delete.", true);
+            SetStatus(BuiltIn
+                ? "Deletes your own copy and the one in the cloud. The map built into the game stays, for everyone, but you can't edit it any more. Click again to delete."
+                : "Deleting removes the map from this computer and from the cloud, so no player can use it any more. Click again to delete.", true);
             Refresh();
             return;
         }
@@ -439,7 +469,7 @@ public class MapEditPanel : MonoBehaviour
             MapPackages.ForgetCached(folder);
             PrivateMaps.MapChanged();
             MapDefinition.Refresh();
-            UIToast.Show("Deleted " + info.name + "." + cloudNote, 7f);
+            UIToast.Show((BuiltIn ? "Deleted your copy of " + info.name + ". The one built into the game is still there." : "Deleted " + info.name + ".") + cloudNote, 7f);
             working = false;
             onSaved?.Invoke(null, true);
             Destroy(gameObject);
@@ -612,6 +642,19 @@ public class MapEditPanel : MonoBehaviour
             terrainChanged = !chosen.SameAs(info.terrain);
             Refresh();
         });
+    }
+
+    void PickInterval()
+    {
+        if (working) return;
+        List<double> choices = ContourIntervals.Choices(interval);
+        ChoiceDropdown.Open((RectTransform)intervalButton.transform, choices.ConvertAll(ContourIntervals.Label).ToArray(),
+            choices.FindIndex(v => ContourIntervals.Same(v, interval)), index =>
+            {
+                if (working) return;
+                interval = choices[index];
+                Refresh();
+            });
     }
 
     void OpenLook()
@@ -797,7 +840,7 @@ public class MapEditPanel : MonoBehaviour
         string sender = senderField.text.Trim(), contact = contactField.text.Trim();
         bool goPrivate = isPrivate && !info.isPrivate;
         bool goPublic = !isPrivate && info.isPrivate;
-        bool rebuild = edgeChanged || terrainChanged || TypeChanged || FileChanged || OldRules;
+        bool rebuild = edgeChanged || terrainChanged || TypeChanged || FileChanged || IntervalChanged || OldRules;
         bool lookChanged = !look.SameAs(info.look);
         bool heightsChanged = HeightsChanged;
         bool changed = name != info.name || club != (info.ownerClub ?? "") || rebuild || lookChanged || heightsChanged || heightsToShare
@@ -828,9 +871,10 @@ public class MapEditPanel : MonoBehaviour
                 double[] newAnswers = heightAnswers;
                 string newType = mapType;
                 string newName = newSourceName;
+                double newInterval = interval;
                 // Shared with the map update at game start (MapUpdates)
                 updated = await Task.Run(() => MapUpdates.BuildNextTo(folder, old, source, name, newType, newEdge, newTerrain, newLook,
-                    newAnswers, newName, ownPng, (step, share) => { progressShare = share; progressStep = step; }));
+                    newAnswers, newName, ownPng, (step, share) => { progressShare = share; progressStep = step; }, newInterval));
                 progressStep = null;
                 MapUpdates.SwapIn(map, folder, ownPng);
             }
@@ -889,6 +933,11 @@ public class MapEditPanel : MonoBehaviour
                 {
                     PrivateMaps.MapChanged();   // the players in a lobby get the new name and edge next time
                 }
+            }
+            catch (CloudLimitException e)
+            {
+                MapLimitPopup.Show(e.Message);
+                cloudNote = info.isPrivate ? " It is still private." : " The new version is only on this computer.";
             }
             catch (Exception e)
             {

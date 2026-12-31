@@ -67,7 +67,8 @@ public class SinglePlayerMenu : MonoBehaviour
         if (!poolLoaded)
         {
             poolLoaded = true;
-            pool = GameModeHandler.LastPool ?? GameModes.YourRunners;
+            // Without the max average overall of a lobby: this page has no button to see it or take it away
+            pool = GameModes.WithCap(GameModeHandler.LastPool ?? GameModes.YourRunners, 0);
         }
         if (GameManager.Instance == null)
         {
@@ -89,7 +90,7 @@ public class SinglePlayerMenu : MonoBehaviour
         if (ContestRun.StartPending) StartContest();
     }
 
-    CourseData Chosen => mapHandler != null ? mapHandler.course : CourseLibrary.CurrentOrDefault;
+    CourseData Chosen => mapHandler != null ? mapHandler.course : CourseLibrary.Current;
     // What is raced on: the chosen course, or a stand-in on a random map in "Where did you start?"
     CourseData RaceOn => GuessPlaceGame.CourseFor(modes, Chosen, true);
 
@@ -139,7 +140,7 @@ public class SinglePlayerMenu : MonoBehaviour
         HeaderButton.Add(poolValue.transform.parent, OpenPools);
         HeaderButton.Add(modeValue.transform.parent, OpenModes);
         HeaderButton.Add(courseValue.transform.parent, OpenCourses);
-        HoverTip.Add(poolValue.transform.parent, () => GameModes.ExplainPool(pool, (modes & ExtraModes.NoRunners) != 0));
+        HoverTip.Add(poolValue.transform.parent, () => GameModes.ExplainPool(pool, ExtraModes.NobodyPicks(modes)));
         HoverTip.Add(modeValue.transform.parent, () => ExtraModes.Explain(modes));
         HoverTip.Add(courseValue.transform.parent, UIHints.Course + UIHints.ClickToChange);
         HoverTip.Add(leave, "Back to the main menu.");
@@ -266,7 +267,7 @@ public class SinglePlayerMenu : MonoBehaviour
 
     void OpenPools()
     {
-        if ((modes & ExtraModes.NoRunners) != 0)
+        if (ExtraModes.NobodyPicks(modes))
         {
             UIToast.Show(UIHints.NoRunnerToChoose);
             return;
@@ -312,7 +313,7 @@ public class SinglePlayerMenu : MonoBehaviour
 
         moneyText.text = money;
         moneyText.transform.parent.gameObject.SetActive(money.Length > 0);
-        bool noRunners = (modes & ExtraModes.NoRunners) != 0;
+        bool noRunners = ExtraModes.NobodyPicks(modes);
         poolValue.text = noRunners ? "No runners" : GameModes.PoolName(pool);
         modeValue.text = ExtraModes.Describe(modes);
         courseValue.text = course != null ? LobbySettingsUI.CourseTitle(course) : "Pick a course";

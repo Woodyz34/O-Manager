@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: skarsjon
   m_EditorClassIdentifier: Assembly-CSharp::MapDefinition
   id: skarsjon
-  displayName: "Sk\xE4rsj\xF6n i Kongo"
+  displayName: "Sk\xE4rsj\xF6n"
   mapType: forest
   gridName: MapPackages/skarsjon/grid
   minx: 1005.05
@@ -25,7 +25,7 @@ MonoBehaviour:
   cols: 230
   pointsPath: MapPackages/skarsjon/points
   linesPath: MapPackages/skarsjon/lines
-  editedAt: 1798459372
+  editedAt: 1798714900
   defaultBackground: map
   backgrounds:
   - id: map

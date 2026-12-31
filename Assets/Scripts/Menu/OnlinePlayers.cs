@@ -8,17 +8,20 @@ using UnityEngine.UI;
 // How many players have the game running right now, shown small on the main menu's New Competition button
 // (2026-12-16, Anders: "5 people online", so you can see at a glance whether anyone else is playing, without going
 // into Multiplayer and typing your name). Every game sends a heartbeat to the Cloud Code script "Contests" (action
-// "online") once a minute while it runs, from any scene; the answer is how many players sent one in the last 3
-// minutes. Nothing is shown until the first answer, nor when the cloud can't be reached.
+// "online"); the answer is how many players sent one in the last 3 minutes. Nothing is shown until the first answer, nor when the cloud can't be reached.
 // Since 2026-12-17 (Anders: "players online syns väldigt dålig och jag vill bara se hur många som är inne i en lobby,
 // inte totalt online som kör singelplayer eller bara är i main menu"): only the players in a multiplayer lobby or race
 // are counted, and the label is white on a dark pill so it reads on the button's picture.
+// Since 2026-12-31 only those who matter call the cloud (Unity charges per call): players in a lobby or race say so, and
+// a game that shows the main menu asks for the number. Nobody else, so none while playing alone.
 public class OnlinePlayers : MonoBehaviour
 {
     public static int Count { get; private set; } = -1;
     public static event Action Changed;
 
-    const float Every = 60f;
+    const float InLobbyEvery = 80f;     // two in the cloud's 3 minutes, so one may go missing
+    const float OnMenuEvery = 120f;
+    static int shown;                   // labels on the screen
     static OnlinePlayers instance;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -34,14 +37,15 @@ public class OnlinePlayers : MonoBehaviour
     {
         // A moment after start: sign-in and the menu come first
         yield return new WaitForSecondsRealtime(3f);
-        // Once a minute, and at once when this game goes into a lobby or out of one, so the count follows within
+        // Also at once when this game goes into a lobby or out of one, so the count follows within
         // seconds, not a minute late (2026-12-18, Anders: "No one in a lobby" while three were in one)
-        float last = -Every;
+        float last = float.NegativeInfinity;
         bool was = false;
         while (true)
         {
             bool now = InLobby();
-            if (now != was || Time.realtimeSinceStartup - last >= Every)
+            float ago = Time.realtimeSinceStartup - last;
+            if (now != was || (now ? ago >= InLobbyEvery : shown > 0 && Application.isFocused && ago >= OnMenuEvery))
             {
                 was = now;
                 last = Time.realtimeSinceStartup;
@@ -122,8 +126,8 @@ public class OnlinePlayers : MonoBehaviour
         TextMeshProUGUI label;
         GameObject pill;
         public void Set(TextMeshProUGUI l, GameObject p) { label = l; pill = p; Show(); }
-        void OnEnable() { Changed += Show; Show(); }
-        void OnDisable() { Changed -= Show; }
+        void OnEnable() { shown++; Changed += Show; Show(); }
+        void OnDisable() { shown--; Changed -= Show; }
         void Show()
         {
             if (label == null || pill == null) return;

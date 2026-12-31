@@ -251,9 +251,11 @@ public class FineGround
         double minE = layer.minE + c0 * cell, minN = layer.minN + r0 * cell;
         double maxE = minE + w * cell, maxN = minN + h * cell;
         float ratio = coarseMeters / cell;
+        var slowed = new float[w * h];          // how many times longer a slow line makes the way over a cell
         // Slow lines, then the lines nobody crosses, then the paths
         for (int pass = 0; pass < 3; pass++)
         {
+            if (pass == 1) SlowDown(p, slowed, ratio);
             Mode want = pass == 0 ? Mode.Slow : pass == 1 ? Mode.Block : Mode.Path;
             foreach (WorldLine line in lines)
             {
@@ -279,7 +281,7 @@ public class FineGround
                             // over the about 1.5 cells a crossing goes through here
                             if (s <= Closed) return;
                             float extra = ratio / 1.5f * (1f / value[k] - 1f);
-                            p.speed[y, x] = Math.Min(s, s / (1f + Math.Max(0f, extra)));
+                            slowed[idx] = Math.Max(slowed[idx], extra);
                         }
                         else if (want == Mode.Block)
                         {
@@ -315,6 +317,44 @@ public class FineGround
         return p;
     }
 
+    // The slow lines' cost put into the cells. Where they lie thick (a quarry, ruins, a block of fences: more than half of
+    // a 10 m cell covered) each of them costs less, so that crossing the cell takes no longer than on the 10 m grid, which
+    // is slowed once however many lines there are. Before, every single line cost as much as a lone one, and the runner
+    // crept through such a place ten times too slowly, 900 m in 28 minutes (2026-12-31, test races on Kjesberget)
+    void SlowDown(Patch p, float[] slowed, float ratio)
+    {
+        int Block(double at, double from) => (int)Math.Floor((at - from) / coarseMeters);
+        double e0 = layer.minE + (p.c0 + 0.5) * cell, n0 = layer.minN + (p.r0 + 0.5) * cell;
+        int bx = Block(e0, gridE), by = Block(n0, gridN);
+        int across = Block(e0 + (p.cols - 1) * cell, gridE) - bx + 1, up = Block(n0 + (p.rows - 1) * cell, gridN) - by + 1;
+        var covered = new int[across * up];
+        var cells = new int[across * up];
+        var col = new int[p.cols];
+        for (int x = 0; x < p.cols; x++) col[x] = Block(e0 + x * cell, gridE) - bx;
+        for (int y = 0; y < p.rows; y++)
+        {
+            int row = (Block(n0 + y * cell, gridN) - by) * across;
+            for (int x = 0; x < p.cols; x++)
+            {
+                cells[row + col[x]]++;
+                if (slowed[y * p.cols + x] > 0f) covered[row + col[x]]++;
+            }
+        }
+        float least = Math.Min(1f, 1.5f / ratio);
+        for (int y = 0; y < p.rows; y++)
+        {
+            int row = (Block(n0 + y * cell, gridN) - by) * across;
+            for (int x = 0; x < p.cols; x++)
+            {
+                float extra = slowed[y * p.cols + x];
+                if (extra <= 0f || p.speed[y, x] <= Closed) continue;
+                float share = (float)covered[row + col[x]] / cells[row + col[x]];
+                float thick = Math.Max(0f, Math.Min(1f, (share - 0.5f) * 2f));
+                p.speed[y, x] /= 1f + extra * (1f + (least - 1f) * thick);
+            }
+        }
+    }
+
     // Every cell of the patch whose middle is within reach (cells) of a straight piece of line
     void ForCells(double ae, double an, double be, double bn, double reach, int c0, int r0, int w, int h, Action<int, int> visit)
     {
@@ -347,7 +387,7 @@ public class FineGround
     const double SnapStep = 1.0;          // metres between the points looked at along a route
     const double SnapKeep = 0.25;         // metres: a point the line can do without is left out (Douglas-Peucker)
 
-    Dictionary<long, List<int>> wayBuckets;     // path pieces by square: index into wayPieces (4 floats a piece)
+    volatile Dictionary<long, List<int>> wayBuckets;     // path pieces by square: index into wayPieces (4 floats a piece)
     List<double> wayPieces;
 
     static long BucketKey(long x, long y) => (x << 32) ^ (y & 0xFFFFFFFFL);
