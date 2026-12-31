@@ -171,6 +171,7 @@ public class TvMesh
         if (su != null)
         {
             PadUvs(first);
+            float stoneTop = 0f;        // (how high the stone is, in its own metres)
             for (int i = 0; i < su.Length; i += 3)
             {
                 float tile = su[i + 2];
@@ -181,7 +182,12 @@ public class TvMesh
                 }
                 else if (TreeLife.IsStone(tile))
                 {
-                    uvs.Add(su[i] + life.du); uvs.Add(su[i + 1] + life.dv); uvs.Add(life.StoneCode(tile));
+                    if (stoneTop == 0f)
+                    {
+                        stoneTop = 0.01f;
+                        for (int k = 1; k < p.Length; k += 3) stoneTop = Math.Max(stoneTop, p[k]);
+                    }
+                    uvs.Add(su[i] + life.du); uvs.Add(su[i + 1] + life.dv); uvs.Add(life.StoneCode(tile, sx, p[i + 1] / stoneTop));
                 }
                 else { uvs.Add(su[i]); uvs.Add(su[i + 1]); uvs.Add(tile); }
             }
@@ -898,12 +904,22 @@ public class TreeLife
         stoneMoss = m2 < 0.12f ? 0f : 0.3f + 1.4f * m2;
     }
 
-    // A stone's tile with its moss share in the fraction (the shape's share times the stone's own)
-    public float StoneCode(float tile)
+    // A stone's tile with its moss share in the fraction (the shape's share times the stone's own).
+    // size: how big it is (half its width, m); high: how high up on it this corner sits, 0..1
+    // (2026-12-31, Anders: stones green all over could not be seen: no moss at all on small ones, a layer on the very top of
+    // the really big ones)
+    public float StoneCode(float tile, float size, float high)
     {
+        if (size < 1.7f) return (float)Math.Round(tile);
         float t = (float)Math.Round(tile), shapeMoss = Math.Max(0f, (tile - t - 0.02f) / 0.47f);
-        float moss = Math.Max(0f, Math.Min(0.999f, shapeMoss * stoneMoss));
+        float moss = Math.Max(0f, Math.Min(0.999f, shapeMoss * stoneMoss * Step01((size - 1.7f) / 0.6f) * Step01((high - 0.55f) / 0.3f)));
         return moss < 0.01f ? t : t + 0.02f + 0.47f * moss;
+    }
+
+    static float Step01(float t)
+    {
+        t = Math.Max(0f, Math.Min(1f, t));
+        return t * t * (3f - 2f * t);
     }
 
     // The tile number with this corner's moss and the tree's lichen in its fraction (shape coordinates, y up from the foot)
