@@ -2,10 +2,11 @@ using UnityEngine;
 
 // The pen while a route is drawn, and the pling when it has reached the control (2026-12-28, Anders: like a pen on a
 // whiteboard). The pen is heard only while the line grows, louder and a little brighter the quicker it is drawn, and is
-// quiet as soon as the mouse stands still. Made by Docs/draw_sounds.py.
+// quiet as soon as the mouse stands still. Made by Docs/draw_sounds.py: a soft felt pen, no scratching (2026-12-31, Anders
+// got shivers from the pencil it was cut from before).
 public class DrawSounds : MonoBehaviour
 {
-    const float PenVolume = 0.4f, PlingVolume = 0.45f;
+    const float PenVolume = 0.32f, PlingVolume = 0.45f;
     const float Quick = 0.9f;           // screen heights a second: as loud as it gets
     const float StillAfter = 0.06f;     // seconds without a move
 
@@ -73,7 +74,7 @@ public class DrawSounds : MonoBehaviour
         float now = Time.unscaledTime;
         bool moving = lastMove > 0f && now - lastMove < StillAfter && now - lastCall < StillAfter;
         float want = moving ? Mathf.Lerp(0.35f, 1f, Mathf.Sqrt(Mathf.Clamp01(speed / Quick))) : 0f;
-        loud = Mathf.MoveTowards(loud, want, Time.unscaledDeltaTime / (want > loud ? 0.05f : 0.09f));
+        loud = Mathf.MoveTowards(loud, want, Time.unscaledDeltaTime / (want > loud ? 0.08f : 0.16f));
         if (loud <= 0f)
         {
             if (pen.isPlaying) pen.Pause();

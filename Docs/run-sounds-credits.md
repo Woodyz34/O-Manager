@@ -44,5 +44,5 @@ carry the same recordings.
 
 ## Drawing a route (2026-12-28)
 
-Sounds/draw_pen is made by `Docs/draw_sounds.py` from "Pencil Sounds" by AntumDeluge
-(https://opengameart.org/content/pencil-sounds, CC0). Sounds/draw_done (the pling) is made in the same script.
+Sounds/draw_pen (a soft whiteboard pen, since 2026-12-31) and Sounds/draw_done (the pling) are made in code by
+`Docs/draw_sounds.py`.
