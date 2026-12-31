@@ -934,6 +934,11 @@ public class MapEditPanel : MonoBehaviour
                     PrivateMaps.MapChanged();   // the players in a lobby get the new name and edge next time
                 }
             }
+            catch (CloudLimitException e)
+            {
+                MapLimitPopup.Show(e.Message);
+                cloudNote = info.isPrivate ? " It is still private." : " The new version is only on this computer.";
+            }
             catch (Exception e)
             {
                 Debug.LogWarning("MapEditPanel: " + e);
