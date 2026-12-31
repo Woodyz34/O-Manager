@@ -593,7 +593,7 @@ public partial class RunSession : MonoBehaviour
             if (SegmentDistance(fe, fn, ae, an, be, bn) > PunchReach) continue;
             // On the same level as the flag (2026-12-17, Anders: the finish under a tunnel was punched from the bridge
             // 20 m above): a ball round the flag, not a column up through the bridge
-            if (Mathf.Abs(player.FeetY - world.GroundY(fe, fn)) > PunchHeight) continue;
+            if (Mathf.Abs(player.FeetY - world.FlagY(i)) > PunchHeight) continue;
             if (i == lastPunched) continue;
             bool finish = i == world.FlagCount - 1;
             // Only the control the runner is on the way to counts: running past another control of the course (control
@@ -835,7 +835,7 @@ public partial class RunSession : MonoBehaviour
         cam.useOcclusionCulling = false;
         cam.cullingMask = ~(1 << 5);   // not the UI
         world.viewCamera = cam;
-        Vector3 eye = world.transform.TransformPoint(world.ToScene(se, sn, world.GroundY(se, sn) + 1.7f));
+        Vector3 eye = world.transform.TransformPoint(world.ToScene(se, sn, world.GroundY(se, sn, world.OnRoof(se, sn)) + 1.7f));
         try
         {
             for (int i = 0; i < 8; i++)

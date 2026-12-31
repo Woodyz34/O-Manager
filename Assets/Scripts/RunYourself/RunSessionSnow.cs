@@ -437,6 +437,13 @@ public partial class RunSession
             Vector3 m = MapOf(f.p);
             float ground = world.GroundY(m.x, m.y);
             if (m.z <= ground) gone = true;
+            // The road over a tunnel or a bridge's deck: neither down through it nor up
+            RunWorld.TunnelSpot way = world.Tunnel(m.x, m.y);
+            if (way.inside)
+            {
+                float roof = world.GroundY(m.x, m.y, true), from = MapOf(a).z, under = way.under - 0.69f;
+                if (from >= roof && m.z <= roof || from <= under && m.z >= under) gone = true;
+            }
             if (!gone && f.mine && Mass) gone = HitSomeone(a, f.p);
             if (!gone && f.mine && world.People != null && world.People.HitBy(a, f.p, out Vector3 at, out bool child, out bool man, out int voice))
             {
@@ -463,7 +470,7 @@ public partial class RunSession
         {
             NetworkPlayer p = r.player;
             if (p == null || p.Object == null || !p.Object.IsValid || !r.placed || In(p)) continue;
-            float ground = world.GroundY(r.shown.x, r.shown.y);
+            float ground = world.GroundY(r.shown.x, r.shown.y, r.over);
             Vector3 body = world.ToScene(r.shown.x, r.shown.y, ground + 1.15f);
             Vector3 ab = b - a;
             float t = ab.sqrMagnitude > 1e-6f ? Mathf.Clamp01(Vector3.Dot(body - a, ab) / ab.sqrMagnitude) : 0f;

@@ -116,7 +116,7 @@ public partial class RunSession
 
     double ownE, ownN;
     float ownYaw;
-    bool ownSaved;
+    bool ownSaved, ownOver;
 
     void Watch(NetworkPlayer p)
     {
@@ -127,6 +127,7 @@ public partial class RunSession
             ownE = player.e;
             ownN = player.n;
             ownYaw = player.yaw;
+            ownOver = player.OverTunnel;
             ownSaved = true;
         }
         watching = p;
@@ -149,6 +150,7 @@ public partial class RunSession
                 player.e = ownE;
                 player.n = ownN;
                 player.yaw = ownYaw;
+                player.SetOver(ownOver);
                 player.speed = 0f;
             }
         }
@@ -205,6 +207,7 @@ public partial class RunSession
         player.e = r.shown.x;
         player.n = r.shown.y;
         player.yaw = r.yaw;
+        player.SetOver(r.over);
         shownPitch = Mathf.LerpAngle(shownPitch, watching.run3dPitch, 1f - Mathf.Exp(-dt * 12f));
         player.pitch = shownPitch;
         player.puppetSpeed = In(watching) ? 0f : watching.run3dSpeed;
