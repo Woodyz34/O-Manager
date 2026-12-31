@@ -63,7 +63,7 @@ public static class RunContours
     // here and keeps it in the map package as runheights.bytes, so a race only reads it. The file says which version of
     // this code made it and how long the lines and points it was made from were, so a stale one is never used.
 
-    public const int Version = 17;         // raise when the ground comes out differently (the old files are then remade)
+    public const int Version = 18;         // raise when the ground comes out differently (the old files are then remade)
                                            // 5 (2026-11-27): only real slope ticks, which way is up solved for the whole map at once
                                            // 6 (2026-11-27): index contours on one level over the whole map, lakes flat, half-index
                                            // contours joined, contour pieces with no known slope left out
@@ -77,7 +77,8 @@ public static class RunContours
                                            // 16 (2026-12-29): no lake takes its level from loose contour pieces
                                            // 17 (2026-12-31): the next contour measured on the lines, not read off the grid (steep hillsides
                                            // were squeezed); hillsides read upside down turned; no walls where the map has none
-    const int BridgeVersion = 17;          // the same for a map that shows its bridges with triangles:
+                                           // 18 (2026-12-31): a contour cut at a stairway or a tunnel's edge goes on past it
+    const int BridgeVersion = 18;          // the same for a map that shows its bridges with triangles:
                                            // 13 (2026-12-12): contours that meet at a wall apart, and the ground by a bridge lies under its street
                                            // 14 (2026-12-18): no contour joined under a bridge across another contour
                                            // 15 (2026-12-28), 16 (2026-12-29), 17 (2026-12-31): as above
@@ -178,7 +179,7 @@ public static class RunContours
                                                  lakeAt, RunContourField.ReadAnswers(pointsJson), null, RunContourField.ReadTags(linesJson),
                                                  // (walls: not yet. Cutting the contours at every impassable wall moved
                                                  // whole quarters of ML test 20-30 m against each other, 2026-12-11)
-                                                 null); }
+                                                 null, RunContourField.ReadCuts(linesJson)); }
         catch (Exception e) { log?.Invoke("contour field failed: " + e.Message); }
         exact = fine != null;
         if (!exact) fine = Upsampled(grid);

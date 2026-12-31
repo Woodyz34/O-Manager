@@ -56,7 +56,7 @@ public static class RunContourField
     public static TvHeights Build(TvHeights grid, List<Line> lines, List<double[]> ticks, double eq, Action<string> log = null,
                                    List<double[]> water = null, Func<double, double, bool> lakeAt = null,
                                    List<double[]> answers = null, List<HeightQuestion> questions = null, List<double[]> tags = null,
-                                   List<double[]> walls = null)
+                                   List<double[]> walls = null, List<double[]> cuts = null)
     {
         if (grid == null || lines == null || eq <= 0) return null;
         List<double[]> allTicks = ticks ?? new List<double[]>();
@@ -93,7 +93,9 @@ public static class RunContourField
         }
         WallIndex wallIndex = walls != null && walls.Count > 0 ? new WallIndex(walls) : null;
         List<Line> use = wallIndex != null ? SplitAtWalls(lines, wallIndex, log) : lines;
-        if (tagCell != null) use = JoinUnderBridges(use, tagCell, ox, oy, res, C, R, log, wallIndex, OnBridges(use, tags));
+        // The stairs and tunnel edges the mapper cuts the contours at (JoinUnderBridges)
+        WallIndex cutIndex = cuts != null && cuts.Count > 0 ? new WallIndex(cuts) : null;
+        if (tagCell != null || cutIndex != null) use = JoinUnderBridges(use, tagCell, ox, oy, res, C, R, log, wallIndex, OnBridges(use, tags), cutIndex);
         // The contours up on a bridge are the bridge's own (its slope, RunTownLevels): not the ground's, which runs on
         // under it
         bool[] onBridge = OnBridges(use, tags);
@@ -687,8 +689,11 @@ public static class RunContourField
     // contour ends facing each other straight across a multi-level tag line, at most JoinReach apart, are one contour
     // (2026-12-11, Anders on ML test: "för mig är det hela samma höjdkurva. För de sitter ihop"; the piece east of the
     // Ponte di Carignano stood 12 m above its other half west of it). Each end is joined once, the nearest first.
+    // So are two ends on either side of a stairway or a tunnel's edge, at most CutReach apart (2026-12-31, ML test
+    // 3095,3278: the contours stop at the stairs over the tunnel and go on a few metres past them; with nothing that
+    // tied the two sides together the hill south of it came out the wrong way up, a bank of 17 m along the tunnel).
     static List<Line> JoinUnderBridges(List<Line> lines, bool[] tagCell, double ox, double oy, double res, int C, int R, Action<string> log,
-                                       WallIndex walls = null, bool[] upOnBridge = null)
+                                       WallIndex walls = null, bool[] upOnBridge = null, WallIndex cuts = null)
     {
         var ends = new List<(int line, int end, double x, double y, double dx, double dy)>();
         for (int li = 0; li < lines.Count; li++)
@@ -708,6 +713,7 @@ public static class RunContourField
         }
         bool CrossesTag(double x0, double y0, double x1, double y1)
         {
+            if (tagCell == null) return false;
             double len = MapGeometry.Dist(x0, y0, x1, y1);
             for (double s = 0; s <= len; s += res * 0.4)
             {
@@ -765,7 +771,7 @@ public static class RunContourField
                 if (d < 1.5 || d > JoinReach) continue;
                 dx /= d; dy /= d;
                 if (ea.dx * dx + ea.dy * dy < 0.8 || -(eb.dx * dx + eb.dy * dy) < 0.8) continue;
-                if (!CrossesTag(ea.x, ea.y, eb.x, eb.y)) continue;
+                if (!CrossesTag(ea.x, ea.y, eb.x, eb.y) && (cuts == null || d > CutReach || cuts.Cross(ea.x, ea.y, eb.x, eb.y, 0) < 0)) continue;
                 // Two contours that meet at a wall are two (SplitAtWalls): ends a step apart with a wall between. A way
                 // under a bridge crosses the walls at its mouths too, but its ends lie the bridge's width apart
                 if (walls != null && d < MeetAtWall && walls.Cross(ea.x, ea.y, eb.x, eb.y, 0) >= 0) continue;
@@ -1017,6 +1023,7 @@ public static class RunContourField
     const double BridgeArea = 4000;  // square metres: a bigger group of tags (a whole multi-level quarter) is no one bridge
     const double BridgePad = 3;      // metres: a contour this close outside the tags' outline is up on the bridge too
     const double AcrossWall = 0.15;  // a ray's weight between two contours with a wall or a bridge's edge between them
+    const double CutReach = 8;       // metres: contour ends this close with a stairway or a tunnel's edge between are one contour
     const double MeetAtWall = 6;     // metres: contour ends closer than this with a wall between meet at the wall
     const double JoinReach = 30;     // metres: the widest bridge a contour is joined across
     const double SmallRing = 400;    // metres round: a closed contour this short with no tick and no contour inside is a knoll
@@ -1334,7 +1341,7 @@ public static class RunContourField
         if (grid == null || grid.h == null || linesJson == null) return null;
         var questions = new List<HeightQuestion>();
         Build(grid, ReadLines(linesJson), ReadTicks(pointsJson), eq > 0.5 ? eq : 5, null, ReadWater(linesJson, pointsJson), lakeAt, answers, questions,
-              ReadTags(linesJson), ReadWalls(linesJson));
+              ReadTags(linesJson), ReadWalls(linesJson), ReadCuts(linesJson));
         // Not about the legend, a badge or anything else printed round the map (2026-11-27, Anders: Störyd asked
         // about the contour sample in the legend)
         if (closedAt != null) questions.RemoveAll(q => closedAt(q.ax, q.ay) || closedAt(q.bx, q.by));
@@ -2779,6 +2786,16 @@ public static class RunContourField
         var list = new List<double[]>();
         if (json == null) return list;
         foreach (var (_, xy, _, _) in Features(json, (code, name) => SymbolRules.MultiLevelTag(name.ToLowerInvariant())))
+            if (xy.Length >= 4) list.Add(xy);
+        return list;
+    }
+
+    // Stairways and the edges of bridges and tunnels (ISOM 532, 512), where a mapper cuts the contours
+    public static List<double[]> ReadCuts(byte[] json)
+    {
+        var list = new List<double[]>();
+        if (json == null) return list;
+        foreach (var (_, xy, _, _) in Features(json, (code, name) => Major(code, "532", "512")))
             if (xy.Length >= 4) list.Add(xy);
         return list;
     }
