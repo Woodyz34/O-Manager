@@ -361,7 +361,7 @@ public class ModesPopup : MonoBehaviour
         if (knock) AddKnockExtras(card.transform, s, Set);
         int[] order = GuessPlaceGame.Setup.TimesInOrder;
         AddChoices(card.transform, "Time for each round", System.Array.ConvertAll(order, GuessPlaceGame.Setup.TimeName), System.Array.IndexOf(order, s.time),
-            NoLives ? "How long you have to guess." : knock ? "It ends sooner when none of those who would go out has a guess left." : "When someone has guessed, the others have 15 seconds.", i =>
+            NoLives ? "How long you have to guess." : knock ? (GuessPlaceGame.Setup.Seconds[s.time] <= 0f ? "The round ends when nobody has guessed for 2 minutes." : "It ends sooner when none of those who would go out has a guess left.") : "When someone has guessed, the others have 15 seconds.", i =>
             {
                 s.time = order[i];
                 Set(s);

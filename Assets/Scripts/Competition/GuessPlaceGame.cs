@@ -130,6 +130,8 @@ public static class GuessPlaceGame
         public const float GuessCost = 1f / 6f;
         public const int MostBought = 4;
         public const float BuySeconds = 15f;
+        // Without a time limit: the round is over when so long has gone since anybody guessed
+        public const float WaitSeconds = 120f;
         // Those who are out tip who goes out next, before this share of the time has gone (without a limit: within a minute)
         public const float TipShare = 0.5f, TipSecondsNoLimit = 60f;
         public const int TipMoney = 25, BestTipsterMoney = 100;
