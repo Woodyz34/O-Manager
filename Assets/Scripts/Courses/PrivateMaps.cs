@@ -58,6 +58,10 @@ public static class PrivateMaps
         public double[] heightAnswers;    // answers about uncertain contours (Edit map), or null
         public long sharedAt;             // unix seconds, when it was sent
         public long editedAt;
+        // Only when the map is given to keep (MapGifts): who imported it, and whether it is given Open or Locked
+        public string ownerId;
+        public string ownerName;
+        public bool open;
     }
 
     static string BorrowedRoot => Path.Combine(Application.persistentDataPath, LocalPrefs.Key("Borrowed"));   // a ParrelSync clone has its own
@@ -65,9 +69,16 @@ public static class PrivateMaps
     static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
     // A private map imported on this computer (not a borrowed copy)
-    public static bool IsMine(MapDefinition map) => map != null && map.isPrivate && map.isLocal && !map.isBorrowed;
+    public static bool IsMine(MapDefinition map) => map != null && map.isPrivate && map.isLocal && !map.isBorrowed && !map.isGiven;
 
-    static int Hash(string text)
+    // A private map this player may race in a lobby it hosts (the others get a copy for that lobby) and give to others
+    // to keep (MapGifts): one it imported itself, or one another player gave it Open (2026-12-31, Anders)
+    public static bool CanLend(MapDefinition map) => IsMine(map) || map != null && map.isGiven && map.givenOpen && map.isLocal && !map.isBorrowed;
+
+    // A private map another player gave this one Locked: courses on it and races alone, but no lobby race it hosts
+    public static bool IsLocked(MapDefinition map) => map != null && map.isGiven && !map.givenOpen && !map.isBorrowed;
+
+    public static int Hash(string text)
     {
         unchecked
         {
@@ -203,6 +214,32 @@ public static class PrivateMaps
         int begun = changes;
         try
         {
+            int[] print = null;
+            byte[] bytes = await PackMap(map, null, packed => print = FingerprintOf(packed));
+            if (begun != changes) return;   // changed meanwhile: packed again with the new files
+            package = bytes;
+            packageId = map.id;
+            fingerprint = print;
+            handout.Clear();
+            HostProblem = null;
+        }
+        catch (Exception e)
+        {
+            packRetryAt = Time.unscaledTime + 10f;
+            HostProblem = "Could not hand your private map to the others: " + e.Message;
+            Debug.LogWarning("PrivateMaps: " + e);
+        }
+        finally
+        {
+            packing = false;
+        }
+    }
+
+    // The map's file, own picture and settings in one package (Pack, Zip). more: what else goes in its header.
+    // done: called with the package on the worker thread (for its fingerprint).
+    public static async Task<byte[]> PackMap(MapDefinition map, Action<Entry> more, Action<byte[]> done = null)
+    {
+        {
             string folder = FolderOf(map);
             MapPackageInfo info = ReadInfo(folder);
             if (info == null) throw new Exception("The map's files are missing on this computer.");
@@ -223,33 +260,23 @@ public static class PrivateMaps
                 sharedAt = Now,
                 editedAt = info.editedAt
             };
+            // A copy given Open keeps the owner's name with it, whoever gives it on
+            if (map.isGiven)
+            {
+                entry.ownerId = info.givenBy;
+                entry.ownerName = info.givenByName;
+            }
+            more?.Invoke(entry);
             string picturePath = info.ownPicture ? Path.Combine(folder, "picture.png") : null;
-            int[] print = null;
-            byte[] bytes = await Task.Run(() =>
+            return await Task.Run(() =>
             {
                 byte[] source = File.ReadAllBytes(sourcePath);
                 byte[] picture = picturePath != null && File.Exists(picturePath) ? File.ReadAllBytes(picturePath) : null;
                 entry.sourceBytes = source.Length;
                 byte[] packed = Zip(Pack(entry, source, picture));
-                print = FingerprintOf(packed);
+                done?.Invoke(packed);
                 return packed;
             });
-            if (begun != changes) return;   // changed meanwhile: packed again with the new files
-            package = bytes;
-            packageId = map.id;
-            fingerprint = print;
-            handout.Clear();
-            HostProblem = null;
-        }
-        catch (Exception e)
-        {
-            packRetryAt = Time.unscaledTime + 10f;
-            HostProblem = "Could not hand your private map to the others: " + e.Message;
-            Debug.LogWarning("PrivateMaps: " + e);
-        }
-        finally
-        {
-            packing = false;
         }
     }
 
@@ -298,7 +325,7 @@ public static class PrivateMaps
         }
     }
 
-    static bool Unpack(byte[] data, out Entry entry, out byte[] source, out byte[] picture)
+    public static bool Unpack(byte[] data, out Entry entry, out byte[] source, out byte[] picture)
     {
         entry = null; source = null; picture = null;
         try
@@ -476,7 +503,9 @@ public static class PrivateMaps
                 heldMap = mapId;
             }
             if (!opened) throw new Exception("the map file could not be read");
-            MapDefinition map = await Build(ownerId, entry, source, picture);
+            string target = Path.Combine(BorrowedRoot, Safe(ownerId) + "-" + Safe(entry.id));
+            MapDefinition map = await Build(target, entry, source, picture, info => info.sharedBy = ownerId,
+                share => GuestProgress = 60 + Mathf.RoundToInt(share * 39));
             // The player left the lobby while it was being built (2026-12-18 review): not kept
             if (started != generation) return;   // its folder goes with the next ForgetBorrowed or game start
             copies[key] = map;
@@ -498,9 +527,11 @@ public static class PrivateMaps
         }
     }
 
-    static async Task<MapDefinition> Build(string ownerId, Entry entry, byte[] source, byte[] ownPng)
+    // Builds the map that came into folder. more: what else to set in its map.json; progress: 0..1. keepSource: the
+    // map file is kept with it (a map given to keep, MapGifts, which may be built again or given on)
+    public static async Task<MapDefinition> Build(string folder, Entry entry, byte[] source, byte[] ownPng, Action<MapPackageInfo> more,
+                                                  Action<float> progress, bool keepSource = false)
     {
-        string folder = Path.Combine(BorrowedRoot, Safe(ownerId) + "-" + Safe(entry.id));
         string sourceName = string.IsNullOrEmpty(entry.sourceName) ? "source.ocd" : Path.GetFileName(entry.sourceName);
         MapPackageInfo info = null;
         await Task.Run(() =>
@@ -513,16 +544,17 @@ public static class PrivateMaps
             file.heightAnswers = HeightAnswers.Clean(entry.heightAnswers);
             string type = entry.mapType == "sprint" || entry.mapType == "both" ? entry.mapType : "forest";
             MapPackage package = MapImportPanel.BuildPackage(file, entry.name, type, ownPng,
-                (step, share) => GuestProgress = 60 + Mathf.RoundToInt(share * 39));
+                (step, share) => progress?.Invoke(share));
             package.info.id = entry.id;
             package.info.sourceFile = sourceName;
             package.info.author = entry.author;
             package.info.permissionConfirmed = true;
             package.info.isPrivate = true;
-            package.info.sharedBy = ownerId;
             package.info.sharedAt = entry.sharedAt;
+            more?.Invoke(package.info);
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
             MapPackageBuilder.WriteFolder(folder, package, ownPng);
+            if (keepSource) File.WriteAllBytes(SourceFile(folder, package.info), source);
             info = package.info;
         });
         if (ownPng != null)
@@ -533,7 +565,8 @@ public static class PrivateMaps
         MapDefinition map = MapPackages.Definition(info, MapPackages.FilePrefix + folder.Replace('\\', '/') + "/");
         map.isLocal = true;
         map.isPrivate = true;
-        map.isBorrowed = true;
+        map.isBorrowed = !keepSource;
+        if (keepSource) map.folder = folder;
         return map;
     }
 
@@ -569,7 +602,7 @@ public static class PrivateMaps
         }
     }
 
-    static string Safe(string s)
+    public static string Safe(string s)
     {
         var sb = new System.Text.StringBuilder();
         foreach (char c in s ?? "") sb.Append(char.IsLetterOrDigit(c) || c == '-' ? c : '_');
@@ -583,7 +616,14 @@ public static class PrivateMaps
     public static string StartProblem(CourseData course)
     {
         MapDefinition map = course != null ? MapDefinition.FindExact(course.mapId) : null;
-        if (!IsMine(map)) return OthersMissing(map);
+        if (!CanLend(map))
+        {
+            // Given Locked (MapGifts, 2026-12-31, Anders): its owner did not want it raced by others in this player's lobby
+            if (IsLocked(map) && OthersInLobby() > 0)
+                return map.displayName + " was given to you Locked" + (string.IsNullOrEmpty(map.givenByName) ? "" : " by " + map.givenByName)
+                       + ": you can make courses on it and race it alone, but not host a race on it for others. Pick another course.";
+            return OthersMissing(map);
+        }
         NetworkPlayer local = NetworkPlayer.Local;
         int waiting = 0, total = 0, progress = 0;
         foreach (NetworkPlayer player in NetworkPlayer.All())
@@ -599,6 +639,15 @@ public static class PrivateMaps
         return waiting == 1 && total == 1
             ? $"Waiting for the other player to get your private map ({progress} %) ..."
             : $"Waiting for {waiting} of {total} players to get your private map ({progress / waiting} %) ...";
+    }
+
+    static int OthersInLobby()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        int n = 0;
+        foreach (NetworkPlayer player in NetworkPlayer.All())
+            if (player != local && player.Object != null && player.Object.IsValid) n++;
+        return n;
     }
 
     // A map that is not private (2026-11-19: a map the host had just imported, and the race started before the others

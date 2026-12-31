@@ -62,6 +62,12 @@ namespace MapImport
         // once it has been uploaded (empty before).
         public bool isPrivate;
         public string privateSourceKey;
+        // A private map another player gave this player to keep, in a lobby (MapGifts, 2026-12-31): the Unity player id and
+        // name of the player who imported it, and whether it was given Open (may be raced in a lobby this player hosts and
+        // given on to others) or Locked (only courses and races alone). Empty for everything else.
+        public string givenBy;
+        public string givenByName;
+        public bool givenOpen;
         // The version of the passability rules the grid was built with (SymbolRules.RulesVersion); 0 = before 2026-11-20.
         // A map built with older rules is built again from its file when it is saved in Edit map.
         public int rulesVersion;
@@ -346,7 +352,7 @@ namespace MapImport
             }
             S("author", i.author); S("sender", i.sender); S("ownerClub", i.ownerClub); S("contact", i.contact); S("created", i.created); N("editedAt", i.editedAt);
             S("sharedBy", i.sharedBy); N("sharedAt", i.sharedAt);
-            B("isPrivate", i.isPrivate); S("privateSourceKey", i.privateSourceKey); N("rulesVersion", i.rulesVersion); N("groundVersion", i.groundVersion);
+            B("isPrivate", i.isPrivate); S("privateSourceKey", i.privateSourceKey); S("givenBy", i.givenBy); S("givenByName", i.givenByName); B("givenOpen", i.givenOpen); N("rulesVersion", i.rulesVersion); N("groundVersion", i.groundVersion);
             TerrainSpeeds t = i.terrain ?? new TerrainSpeeds();
             sb.Append("  \"terrain\": {");
             void T(string k, float v, bool last = false) { sb.Append('"').Append(k).Append("\": ").Append(v.ToString("0.###", CultureInfo.InvariantCulture)).Append(last ? "" : ", "); }

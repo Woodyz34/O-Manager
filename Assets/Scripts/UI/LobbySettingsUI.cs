@@ -265,10 +265,17 @@ public class LobbySettingsUI : MonoBehaviour
             CourseData raceOn = RaceOn;
             MapDefinition courseMap = raceOn != null ? MapDefinition.FindExact(raceOn.mapId) : null;
             string mapOwner = "";
-            if (PrivateMaps.IsMine(courseMap))
+            // (or one another player gave this one Open, MapGifts)
+            if (PrivateMaps.CanLend(courseMap))
             {
                 mapOwner = CloudCourses.PlayerId;
                 PrivateMaps.HostTick(courseMap);
+            }
+            else if (PrivateMaps.IsLocked(courseMap) && lockedSaid != raceOn.id && MapGifts.Others().Count > 0)
+            {
+                // A map given Locked (MapGifts): said at once, not only when Start is pressed
+                lockedSaid = raceOn.id;
+                UIToast.Show(PrivateMaps.StartProblem(raceOn), 8f);
             }
             if (local.lobbyMapOwner.ToString() != mapOwner) local.lobbyMapOwner = mapOwner;
             if (local.privateMapReady.Length > 0) local.privateMapReady = "";
@@ -430,6 +437,7 @@ public class LobbySettingsUI : MonoBehaviour
 
     string guestNote;
     float nextSignIn;
+    string lockedSaid;   // the course on a Locked map the host was told about
 
     // Every player shows its Unity player id, so a host can let it download a private map
     void PublishCloudId(NetworkPlayer local)

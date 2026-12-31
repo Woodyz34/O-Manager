@@ -25,6 +25,7 @@ public class MapSelectUI : MonoBehaviour
     readonly Dictionary<Filter, TextMeshProUGUI> tabCounts = new Dictionary<Filter, TextMeshProUGUI>();
     readonly List<Action> paintFilters = new List<Action>();
     TextMeshProUGUI mapName, countText, clearText, heading, legNote;
+    Button shareMap;
     GameObject raceChoices;
     string headingText;
     RawImage mapPicture;
@@ -38,11 +39,13 @@ public class MapSelectUI : MonoBehaviour
         BuildChrome();
         mapSelectPanel.SetActive(false);
         SharedMaps.Changed += OnSharedMapsChanged;
+        MapGifts.Changed += OnSharedMapsChanged;
     }
 
     void OnDestroy()
     {
         SharedMaps.Changed -= OnSharedMapsChanged;
+        MapGifts.Changed -= OnSharedMapsChanged;
     }
 
     // A map another player shared has been downloaded: its courses can be shown now
@@ -205,6 +208,12 @@ public class MapSelectUI : MonoBehaviour
         SidePlace(clear, y, 48f);
         clearText = clear.GetComponentInChildren<TextMeshProUGUI>();
         HoverTip.Add(clear, "List all courses again.");
+        y -= 48f + 30f;
+
+        // Give a private map to players in the lobby to keep (MapGifts, 2026-12-31): only in a lobby, with one to give
+        shareMap = Shaped("Share map", rect, "Share a private map", 22, 14f, () => MapSharePopup.Open(mapId));
+        SidePlace(shareMap, y, 56f);
+        HoverTip.Add(shareMap, "Give one of your private maps to players in this lobby, so they can make courses on it and race it. Locked or Open: you choose.");
         mapSelectPanel.transform.Find("Filters").SetSiblingIndex(1);    // (behind the rest, over the click catcher)
     }
 
@@ -306,6 +315,7 @@ public class MapSelectUI : MonoBehaviour
         CourseUI.Stretch(mapName.rectTransform, mapPicture.enabled ? 64f : 18f, 44f);
         mapFrame.color = map != null ? CourseUI.Accent : CourseUI.FieldBorder;
         clearText.color = AnyFilter ? CourseUI.Danger : CourseUI.Hex("5B7563", 0.45f);
+        if (shareMap != null) shareMap.gameObject.SetActive(forLeg == null && MapGifts.CanGiveNow());
     }
 
     // The maps that have courses (with the other filters as they are), most courses first

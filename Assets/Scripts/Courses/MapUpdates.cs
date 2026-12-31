@@ -47,6 +47,8 @@ public static class MapUpdates
                 // players had shared). Copies of shared maps are downloaded and built again in the background by
                 // SharedMaps.Sync instead.
                 if (!string.IsNullOrEmpty(info.sharedBy)) continue;
+                // A private map another player gave this one (MapGifts): the owner gives it again when it changes
+                if (!string.IsNullOrEmpty(info.givenBy)) continue;
                 list.Add(new Outdated { map = map, info = info });
             }
         }
@@ -119,6 +121,9 @@ public static class MapUpdates
         i.privateSourceKey = newSourceName != null ? "" : old.privateSourceKey;
         i.sharedBy = old.sharedBy;
         i.sharedAt = old.sharedAt;
+        i.givenBy = old.givenBy;
+        i.givenByName = old.givenByName;
+        i.givenOpen = old.givenOpen;
         i.sender = old.sender;
         i.ownerClub = old.ownerClub;
         i.contact = old.contact;

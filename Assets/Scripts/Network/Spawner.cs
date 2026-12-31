@@ -121,11 +121,13 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
     public void OnReliableDataProgress(NetworkRunner runner, PlayerRef player, ReliableKey key, float progress)
     {
         PrivateMaps.OnDataProgress(player, key, progress);
+        MapGifts.OnDataProgress(player, key, progress);
     }
 
     public void OnReliableDataReceived(NetworkRunner runner, PlayerRef player, ReliableKey key, ArraySegment<byte> data)
     {
         PrivateMaps.OnDataReceived(player, key, data);
+        MapGifts.OnDataReceived(player, key, data);
         RunRelay.OnDataReceived(key, data);
     }
 
