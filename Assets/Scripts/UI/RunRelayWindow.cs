@@ -146,7 +146,7 @@ public class RunRelayWindow : MonoBehaviour
         MapHandler to = first;
         Action tell = changed;
         Close();
-        page.OpenForLeg(course =>
+        page.OpenForLeg(leg, course =>
         {
             if (course != null)
             {

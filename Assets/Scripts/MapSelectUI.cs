@@ -24,7 +24,9 @@ public class MapSelectUI : MonoBehaviour
     int terrain, race;                  // 0 = all, 1 = forest / individual, 2 = sprint / relay
     readonly Dictionary<Filter, TextMeshProUGUI> tabCounts = new Dictionary<Filter, TextMeshProUGUI>();
     readonly List<Action> paintFilters = new List<Action>();
-    TextMeshProUGUI mapName, countText, clearText;
+    TextMeshProUGUI mapName, countText, clearText, heading, legNote;
+    GameObject raceChoices;
+    string headingText;
     RawImage mapPicture;
     Image mapFrame;
     bool fetching;
@@ -135,8 +137,10 @@ public class MapSelectUI : MonoBehaviour
                 CourseUI.SetButtonColor(close, CourseUI.ButtonKind.Light);
                 continue;
             }
-            TextMeshProUGUI heading = child.GetComponent<TextMeshProUGUI>();
-            if (heading == null) continue;
+            TextMeshProUGUI found = child.GetComponent<TextMeshProUGUI>();
+            if (found == null) continue;
+            heading = found;
+            headingText = found.text;
             heading.fontSize = 48;
             heading.alignment = TextAlignmentOptions.MidlineLeft;
             CourseUI.Place(heading.rectTransform, Top, new Vector2(0f, 1f), new Vector2(FromLeft(48f), -26f), new Vector2(760f, 66f));
@@ -163,9 +167,13 @@ public class MapSelectUI : MonoBehaviour
         y -= 18f;
 
         SideHeading(rect, "TERRAIN", ref y);
-        Segments(rect, ref y, new[] { "All", "Forest", "Sprint" }, () => terrain, i => terrain = i);
+        Segments(rect, "TERRAIN", ref y, new[] { "All", "Forest", "Sprint" }, () => terrain, i => terrain = i);
         SideHeading(rect, "RACE", ref y);
-        Segments(rect, ref y, new[] { "All", "Individual", "Relay" }, () => race, i => race = i);
+        Segments(rect, "RACE", ref y, new[] { "All", "Individual", "Relay" }, () => race, i => race = i);
+        // For a leg of the relay in 3D there is nothing to choose here (2026-12-31, Anders: no relay courses there)
+        raceChoices = rect.Find("RACE choices").gameObject;
+        legNote = CourseUI.Text("Leg note", rect, "Individual only: a leg has no forks", 18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        SidePlace(legNote, y + 50f + 24f, 50f);
 
         SideHeading(rect, "MAP", ref y);
         Button map = Shaped("Map", rect, "All maps", 23, 14f, OpenMaps);
@@ -245,9 +253,9 @@ public class MapSelectUI : MonoBehaviour
     }
 
     // Three choices side by side where one is always chosen
-    void Segments(Transform parent, ref float y, string[] names, Func<int> chosen, Action<int> choose)
+    void Segments(Transform parent, string what, ref float y, string[] names, Func<int> chosen, Action<int> choose)
     {
-        Image strip = CourseUI.Panel("Choices", parent, Color.white);
+        Image strip = CourseUI.Panel(what + " choices", parent, Color.white);
         strip.pixelsPerUnitMultiplier = 32f / 14f;
         SidePlace(strip, y, 50f);
         y -= 50f + 24f;
@@ -270,7 +278,7 @@ public class MapSelectUI : MonoBehaviour
         }
     }
 
-    bool AnyFilter => filter != Filter.All || mapId != null || terrain != 0 || race != 0 || (searchField != null && searchField.text.Length > 0);
+    bool AnyFilter => filter != Filter.All || mapId != null || terrain != 0 || race != 0 && forLeg == null || (searchField != null && searchField.text.Length > 0);
 
     void ClearFilters()
     {
@@ -445,8 +453,9 @@ public class MapSelectUI : MonoBehaviour
         string search = searchField != null ? searchField.text : "";
         var types = new HashSet<string>();
         if (terrain != 0) types.Add(terrain == 1 ? "Forest" : "Sprint");
-        if (race != 0) types.Add(race == 1 ? "Individual" : "Relay");
+        if (race != 0 && forLeg == null) types.Add(race == 1 ? "Individual" : "Relay");
         list.RemoveAll(entry => onMap && mapId != null && entry.course.mapId != mapId);
+        if (forLeg != null) list.RemoveAll(entry => entry.course.IsRelay());
         // Courses on a map this computer does not have (a map someone imported on their own computer)
         list.RemoveAll(entry => !MapDefinition.Exists(entry.course.mapId));
         list.RemoveAll(entry => !CourseFilter.Matches(entry.course, search, types));
@@ -564,11 +573,12 @@ public class MapSelectUI : MonoBehaviour
     // A course for something else than the lobby's own: a leg of the relay in 3D (RunRelayWindow). then: with the course, or null
     // when the page was closed without one
     System.Action<CourseData> forLeg;
+    int legNumber;
 
-    public void OpenForLeg(System.Action<CourseData> then)
+    public void OpenForLeg(int leg, System.Action<CourseData> then)
     {
         forLeg = then;
-        race = 1;       // relays cannot be a leg
+        legNumber = leg + 1;
         ShowPanel();
     }
 
@@ -634,6 +644,9 @@ public class MapSelectUI : MonoBehaviour
     void ShowPanel()
     {
         mapSelectPanel.SetActive(true);
+        if (heading != null) heading.text = forLeg != null ? "Choose course for leg " + legNumber : headingText;
+        if (raceChoices != null) raceChoices.SetActive(forLeg == null);
+        if (legNote != null) legNote.gameObject.SetActive(forLeg != null);
         // (a map that is no longer on this computer is no filter)
         if (mapId != null && !MapDefinition.Exists(mapId)) mapId = null;
         mine = CourseLibrary.Mine();
