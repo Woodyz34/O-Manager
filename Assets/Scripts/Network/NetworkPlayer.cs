@@ -303,6 +303,8 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] int run3dE { get; set; }
     [Networked] int run3dN { get; set; }
     public Vector2 run3dAt => new Vector2((float)(run3dE / 100.0), (float)(run3dN / 100.0));
+    // From this place (exact also where the northings are millions)
+    public Vector2 Run3dFrom(double e, double n) => new Vector2((float)(run3dE / 100.0 - e), (float)(run3dN / 100.0 - n));
     public void SetRun3dAt(double e, double n)
     {
         int ce = (int)Math.Round(e * 100.0), cn = (int)Math.Round(n * 100.0);
@@ -394,6 +396,12 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // The pin and the metres above are those of its best guess, from the moment it is made. The host: how many there were when the
     // game began, and how many of those who are in stay after this round
     [Networked] public int guessShots { get; set; }
+    // What this player sees, told only while somebody watches it (RunSessionGuessEyes, 2026-12-31; the rest is in run3d*): the middle of
+    // its map (a part of the picture) and how close it is, the mouse and the pin on it (parts of the picture), and the zoom in the world
+    [Networked] public Vector3 guessEyeMap { get; set; }
+    [Networked] public Vector2 guessEyeMouse { get; set; }
+    [Networked] public Vector2 guessEyePin { get; set; }
+    [Networked] public float guessEyeZoom { get; set; }
     [Networked] public int guessBluff { get; set; }
     [Networked] public int guessBuy { get; set; }
     [Networked] public int guessTips { get; set; }

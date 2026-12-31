@@ -12,7 +12,7 @@ using UnityEngine.UI;
 //   - The round ends when the time is up, or as soon as none of those who would go out can do anything about it.
 //   - Buy guesses (the host's choice): before a round, without seeing the place, guesses can be bought for a part of one's own time in it.
 //   - Bluff (the host's choice): once in the game a player can hide the distance from the others for the rest of a round.
-//   - Those who are out see everybody's pins and the start, and tip before every round who goes out in it. They can also leave, and are paid as they go.
+//   - Those who are out see everybody's pins and the start, and tip before every round who goes out in it. A click on a name shows what that player sees (RunSessionGuessEyes).
 // The rounds themselves are the same as in the other games (RunSessionGuess): here is what is different.
 public partial class RunSession
 {
@@ -683,15 +683,14 @@ public partial class RunSession
         guessResultMap.Show(mapDef);
         guessResultMap.AddPin(lead.Spot, CourseUI.Ink, true, null, 48f);
         knockWatchView = guessResultMap.View;
-        knockWatchList = GuessCardList(130f, 230f);
+        knockWatchList = GuessCardList(130f, 146f);
         knockTipSays = CourseUI.Text("Tip", guessCard, "", 22, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
         RectTransform r = knockTipSays.rectTransform;
         r.anchorMin = Vector2.zero;
         r.anchorMax = new Vector2(1f, 0f);
         r.pivot = new Vector2(0.5f, 0f);
-        r.offsetMin = new Vector2(34f, 112f);
-        r.offsetMax = new Vector2(-34f, 216f);
-        PlaceCardButton(KnockLeaveButton());
+        r.offsetMin = new Vector2(34f, 24f);
+        r.offsetMax = new Vector2(-34f, 134f);
         knockLookAt = 0f;
     }
 
@@ -737,18 +736,28 @@ public partial class RunSession
             bool below = i >= keep || !s.has;
             if (below && i > 0 && !(i - 1 >= keep || !seats[i - 1].has)) KnockRedLine(knockWatchList);
             Image row = ResultRow(knockWatchList, 78f, s.id == knockTip);
+            if (!s.me)
+            {
+                row.raycastTarget = true;
+                Button see = row.gameObject.AddComponent<Button>();
+                see.targetGraphic = row;
+                NetworkPlayer who = s.p;
+                see.onClick.AddListener(() => OpenEyes(who));
+                HoverTip.Add(see, "See what " + BearMode.Name(who) + " sees");
+            }
             Put(row, (i + 1).ToString(), 26, CourseUI.Ink, 18f, 10f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
             Dot(row, ColourOf(s.p, s.index), 60f, 18f);
             Put(row, BearMode.Name(s.p), 26, CourseUI.Ink, 90f, 10f, 290f, 34f, TextAlignmentOptions.MidlineLeft).overflowMode = TextOverflowModes.Ellipsis;
             Put(row, (s.done ? "Time up, " : "") + Guesses(s.shots) + " left" + (s.p.guessBluff == guessRound ? "  ·  <color=#C48A00>bluffs</color>" : "") + (s.id == knockTip ? "  ·  <color=#" + ColorUtility.ToHtmlStringRGB(CourseUI.Accent) + "><b>" + (knockTipWins ? "Your tip: wins" : "Your tip: goes out") + "</b></color>" : ""), 20, CourseUI.InkMuted, 60f, 42f, 460f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
             Put(row, s.has ? Metres(s.metres) : "No guess", 25, below ? CourseUI.Danger : CourseUI.Ink, -18f, 10f, 120f, 34f, TextAlignmentOptions.MidlineRight);
         }
-        if (watchOnly) knockTipSays.text = "You play from the next game";
+        const string Click = "<color=#E8742A>Click a name to see what that player sees</color>\n";
+        if (watchOnly) knockTipSays.text = Click + "You play from the next game";
         else
         {
             GuessRow tipped = guessRounds.Count > 0 ? guessRounds[guessRounds.Count - 1].rows.Find(r => r.id == knockTip) : null;
             string right = "\n<size=88%><color=#5B7563>" + (knockRight == 0 ? "A right tip gives " : "Right so far: " + knockRight + ". Each gives ") + MoneyLabel.Format(GuessPlaceGame.Knock.TipMoney) + "</color></size>";
-            knockTipSays.text = (tipped != null ? "Your tip: " + tipped.name + (knockTipWins ? " wins" : " goes out") : "No tip from you this round") + right;
+            knockTipSays.text = Click + (tipped != null ? "Your tip: " + tipped.name + (knockTipWins ? " wins" : " goes out") : "No tip from you this round") + right;
         }
     }
 
@@ -757,28 +766,6 @@ public partial class RunSession
         Image red = CourseUI.Panel("Line", list, CourseUI.Hex("E0503C"));
         red.raycastTarget = false;
         CourseUI.Size(red, 5f);
-    }
-
-    // For those who are out: away to another game, with what one has earned
-    Button KnockLeaveButton()
-    {
-        Button leave = null;
-        float sure = -1f;
-        leave = CourseUI.Button("Leave", guessCard, "Leave and play something else", CourseUI.ButtonKind.Light, () =>
-        {
-            if (Time.unscaledTime > sure)
-            {
-                sure = Time.unscaledTime + 5f;
-                CourseUI.SetButtonText(leave, "Sure? Click again to leave");
-                return;
-            }
-            NetworkPlayer local = NetworkPlayer.Local;
-            if (local == null || local.Runner == null) return;
-            if (myOut > 0) GuessPay();
-            SceneLoader.LeaveSession(local.Runner, "MainMenu");
-        }, 25);
-        HoverTip.Add(leave, "You get your prize money now. The others play on without you.");
-        return leave;
     }
 
     // Was the tip right? When the round has been worked out

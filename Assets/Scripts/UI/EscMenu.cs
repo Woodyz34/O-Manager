@@ -286,6 +286,7 @@ public class EscMenu : MonoBehaviour
         NetworkRunner runner = ActiveRunner();
         if (runner != null)
         {
+            RunSession.Leaving();
             // Leaves the session; in a shared session another player becomes host
             SceneLoader.LeaveSession(runner, "MainMenu");
             return;

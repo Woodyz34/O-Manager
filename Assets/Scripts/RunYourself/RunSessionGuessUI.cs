@@ -182,6 +182,7 @@ public partial class RunSession
         guessShow = null;
         knockWatching = false;
         CloseKnockEnding();
+        CloseEyes();
     }
 
     // ---- Playing ----
@@ -220,8 +221,8 @@ public partial class RunSession
     // What to do, as the round starts
     void GuessSayStart()
     {
-        if (watchOnly) GuessSay("You joined while the game was on: you play from the next game", 6f);
-        else if (!GuessIn) GuessSay("You are out. You can watch the others' guesses after every round", 6f);
+        if (watchOnly) GuessSay("You joined while the game was on: you play from the next game\n<size=75%>" + EyesHint + "</size>", 6f);
+        else if (!GuessIn) GuessSay("You are out\n<size=75%>" + EyesHint + "</size>", 6f);
         else if (guessKnock) GuessSay((knockFinal ? "The final!" : "Where did you start?") + "\n<size=75%>You have " + Guesses(myShots) + ". " + (knockFinal ? "The closest one wins" : KnockGoing(KnockOuts(KnockSeats().Count))) + "</size>", 5f);
         else if (guessTeams && MyTeam > 0 && guessRound == 1)
         {
@@ -563,22 +564,13 @@ public partial class RunSession
     {
         GuessRound round = guessRounds[guessRounds.Count - 1];
         GuessResultPage(RoundName, WhoWasClosest(round));
-        bool leaves = guessKnock && myOut > 0 && !watchOnly && !GuessIsLast;
-        RectTransform rows = GuessCardList(130f, leaves ? 196f : 116f);
+        RectTransform rows = GuessCardList(130f, 116f);
         int place = 0;
         var lines = new List<GuessLine>();
         foreach (GuessRow r in round.sides) lines.Add(AddResultRow(rows, r, ++place));
 
         guessNext = CourseUI.Button("Next", guessCard, "", CourseUI.ButtonKind.Primary, HostNext, 30);
         PlaceCardButton(guessNext);
-        if (leaves)
-        {
-            Button leave = KnockLeaveButton();
-            PlaceCardButton(leave);
-            RectTransform r = (RectTransform)leave.transform;
-            r.offsetMin += new Vector2(0f, 82f);
-            r.offsetMax += new Vector2(0f, 72f);
-        }
         GuessMapView.Mark flag = DrawGuessRound(round, false, lines);
         BeginGuessShow(round, lines, flag, guessUnder);
         ResultTick();
