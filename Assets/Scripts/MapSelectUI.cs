@@ -561,8 +561,33 @@ public class MapSelectUI : MonoBehaviour
         AICoursePanel.Open(mapSelectPanel.transform, SelectCourse);
     }
 
+    // A course for something else than the lobby's own: a leg of the relay in 3D (RunRelayWindow). then: with the course, or null
+    // when the page was closed without one
+    System.Action<CourseData> forLeg;
+
+    public void OpenForLeg(System.Action<CourseData> then)
+    {
+        forLeg = then;
+        race = 1;       // relays cannot be a leg
+        ShowPanel();
+    }
+
     public void SelectCourse(CourseData course)
     {
+        if (forLeg != null)
+        {
+            string problem = course.IsRelay() ? "A relay course cannot be a leg. Choose an individual course." : null;
+            if (problem != null)
+            {
+                UIToast.Show(problem);
+                return;
+            }
+            System.Action<CourseData> then = forLeg;
+            forLeg = null;
+            mapSelectPanel.SetActive(false);
+            then(course);
+            return;
+        }
         mapHandler.Select(course);
         Debug.Log($"Course selected: {course.name} by {course.author}");
         mapSelectPanel.SetActive(false);
@@ -602,6 +627,12 @@ public class MapSelectUI : MonoBehaviour
     public void OpenPanel()
     {
         if (instead != null && instead()) return;
+        forLeg = null;
+        ShowPanel();
+    }
+
+    void ShowPanel()
+    {
         mapSelectPanel.SetActive(true);
         // (a map that is no longer on this computer is no filter)
         if (mapId != null && !MapDefinition.Exists(mapId)) mapId = null;
@@ -614,5 +645,8 @@ public class MapSelectUI : MonoBehaviour
     {
         MapFilterDropdown.CloseOpen();
         mapSelectPanel.SetActive(false);
+        System.Action<CourseData> then = forLeg;
+        forLeg = null;
+        then?.Invoke(null);
     }
 }

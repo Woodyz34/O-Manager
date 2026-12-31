@@ -720,7 +720,7 @@ public class RouteCompareView : MonoBehaviour
         for (int k = 0; k <= legs; k++) cells[k] = manager.WorldToGridPositionCentered(stops[k].position);
         // After a run in 3D: the time a 2D runner with 100 had taken, whatever runner one has (2026-12-29, Anders). The
         // player runs at that speed too (TerrainSpeedModel), so the times can be compared
-        RouteChoiceGenerator generator = RouteAnalysis.Generator(manager, RunSession.Active != null ? agent.UnscaledBaseSpeed : agent.originalBaseSpeed);
+        RouteChoiceGenerator generator = RouteAnalysis.Generator(manager, RunSession.Active != null || RunRelayRace.Active != null ? agent.UnscaledBaseSpeed : agent.originalBaseSpeed);
 
         // Everyone's lines in grid coordinates, leg by leg (not the ones over ground nobody can run on)
         Vector3 origin = manager.GridToWorldPosition(0, 0);

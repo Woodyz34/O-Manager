@@ -131,6 +131,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         switchedToWatching = true;
         Debug.Log("NetworkPlayer: not one of the race's runners (came in as it started), watching it instead");
         spectator = true;
+        if (RunRelayRace.Active != null) Destroy(RunRelayRace.Active.gameObject);
         if (RunSession.Active != null) Destroy(RunSession.Active.gameObject);
         BeginSpectating(GetComponent<CameraController>());
         ApplySpectatorLook();
@@ -367,9 +368,27 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public int guessTeam { get; set; }
     [Networked] public int guessPinRound { get; set; }
     [Networked, Capacity(100)] public NetworkArray<int> guessTeams => default;
+    // The relay in 3D (RunRelay, 2026-12-30). In the lobby: the number of the legs' courses, on the host those it has picked, on the
+    // others those they have got. In the race: the leg this player runs or is about to (1 ...; 0: watching), and the legs it
+    // has run (a bit each; ten bits up: with a control missed). Its time and split times: relayLegTimes and relaySplits
+    [Networked] public int runRelayCourses { get; set; }
+    [Networked] public int runRelayLeg { get; set; }
+    [Networked] public int runRelayDone { get; set; }
+
+    // Elimination (GuessPlaceGame.Knock, RunSessionKnock, 2026-12-30): the guesses this player has left, the round it hides its distance in
+    // (0: not yet), what it bought for the coming round (round x 16 + how many) and how many times it has tipped right after it went out.
+    // The pin and the metres above are those of its best guess, from the moment it is made. The host: how many there were when the
+    // game began, and how many of those who are in stay after this round
+    [Networked] public int guessShots { get; set; }
+    [Networked] public int guessBluff { get; set; }
+    [Networked] public int guessBuy { get; set; }
+    [Networked] public int guessTips { get; set; }
+    [Networked] public int guessStarted { get; set; }
+    [Networked] public int guessKeep { get; set; }
 
     void ClearModeChoices()
     {
+        guessShots = guessBluff = guessBuy = guessTips = guessStarted = guessKeep = 0;
         guessStage = guessMap = guessSpotRound = guessSpotE = guessSpotN = 0;
         guessState = guessPinE = guessPinN = guessPoints = guessLife = guessDamage = guessTotal = 0;
         guessMetres = guessSpotYaw = 0f;
@@ -454,6 +473,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         relaySplitCount = 0;
         relaySplitLeg = -1;
         relayRunnerName = "";
+        runRelayLeg = runRelayDone = 0;
     }
 
     // Sent by the host from the relay statistics screen: everyone starts drawing the next leg
@@ -1182,8 +1202,8 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             return;
         }
 
-        // Run it yourself (3D): nobody picks a runner; the player is the runner
-        if (Object.HasStateAuthority && RunSession.On)
+        // Run it yourself (3D): nobody picks a runner; the player is the runner. As one's card it is picked as usual
+        if (Object.HasStateAuthority && RunSession.On && !ExtraModes.RunsAsCard(ExtraModes.Active))
         {
             RunSession.Begin(this);
             return;

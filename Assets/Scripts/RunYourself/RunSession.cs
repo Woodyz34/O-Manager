@@ -37,8 +37,25 @@ public partial class RunSession : MonoBehaviour
         local.relayRunnerName = RunnerName;
         if (local.manager != null && local.manager.ChooseRunnerPanel != null) local.manager.ChooseRunnerPanel.SetActive(false);
         local.SetHasChoosenRunner();
+        HideBoard();
+    }
+
+    static void HideBoard()
+    {
         GameObject board = GameObject.Find("LeaderboardPanel");
         if (board != null) board.SetActive(false);
+    }
+
+    // Run as the runner on one's card (RunCardBody); null: as oneself, with 100 in everything
+    RunCardBody body;
+    bool RunsAsWoman => body != null ? !body.card.man : RunSettings.Woman;
+
+    void PickBody()
+    {
+        if (watchOnly || (relay != null && !relayRuns) || !ExtraModes.RunsAsCard(ExtraModes.Active)) return;
+        NetworkPlayer local = NetworkPlayer.Local;
+        CardData card = local != null && local.agentMovement != null ? local.agentMovement.Card : null;
+        if (card != null) body = new RunCardBody(card);
     }
 
     // Everyone is ready: nobody draws, the 2D runner stands still and its clock is stopped; the 3D race takes over
@@ -47,7 +64,9 @@ public partial class RunSession : MonoBehaviour
         agent.manualPathDrawer.timeToDraw = false;
         agent.canRunNextSegment = false;
         agent.WaitingForAllPlayersToDraw = true;
-        if (Active == null) new GameObject("Run it yourself").AddComponent<RunSession>();
+        HideBoard();   // (as a card it was still there while picking)
+        if (RunRelay.On) RunRelayRace.Begin();
+        else if (Active == null) new GameObject("Run it yourself").AddComponent<RunSession>();
     }
 
     // A player who joined while the race was on (Spectator, 2026-11-24): the forest is built, but there is no runner
@@ -178,7 +197,7 @@ public partial class RunSession : MonoBehaviour
 
         HideTwoD();
         BuildHud();
-        loadingCard = WorldLoading.Show(transform, "Run it yourself", LoadingText("Reading the map"));
+        loadingCard = WorldLoading.Show(transform, relay != null ? RelayHeading : "Run it yourself", LoadingText("Reading the map"));
         if (loadingCard.Canvas != null) own.Add(loadingCard.Canvas);
 
         TvWorldData.Data data = await ReadGround(course.forbidden);
@@ -217,9 +236,16 @@ public partial class RunSession : MonoBehaviour
         world.Loading = false;
 
         float yaw = Bearing(points[0], points[1]);
-        sounds = RunSounds.Create(transform, RunSettings.Woman, UnityEngine.Random.Range(0, int.MaxValue));
+        PickBody();
+        sounds = RunSounds.Create(transform, RunsAsWoman, UnityEngine.Random.Range(0, int.MaxValue));
         player = RunPlayer.Create(world, terrain, sounds, se, sn, yaw, UnityEngine.Random.Range(0, int.MaxValue));
         player.drift = new RunDrift(UnityEngine.Random.Range(0, int.MaxValue));
+        if (body != null)
+        {
+            player.body = body;
+            player.skill = new RunSkill(body.card.technique, UnityEngine.Random.Range(0, int.MaxValue));
+            player.drift.scale = player.skill.DriftScale;
+        }
         world.viewCamera = player.cam;
         RunSmooth.Create(player.cam, world);
         player.transform.SetParent(transform, true);
@@ -251,6 +277,11 @@ public partial class RunSession : MonoBehaviour
             bigText.text = "";
             hintText.text = "You joined while the race was on: click a runner on the left to follow someone else. You race from the next race.";
             OpenWatchList();
+            return;
+        }
+        if (relay != null && !relayRuns)
+        {
+            WatchTeammate();
             return;
         }
         phase = Online ? Phase.Waiting : Phase.Countdown;
@@ -404,7 +435,8 @@ public partial class RunSession : MonoBehaviour
         Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !locked;
 
-        if (phase == Phase.Waiting)
+        if (phase == Phase.Waiting && relay != null && relayLeg > 0) WaitForTeammate();
+        else if (phase == Phase.Waiting)
         {
             // Online: the countdown starts when everyone has built the forest
             int ready = ReadyCount(out int all);
@@ -425,7 +457,7 @@ public partial class RunSession : MonoBehaviour
                 if (second >= 1) sounds.StartBeep(false);
                 else sounds.StartBeep(true);
             }
-            bigText.text = second >= 1 && second <= 4 ? second.ToString() : countdown > 4f ? "Get ready" : "";
+            bigText.text = second >= 1 && second <= 4 ? second.ToString() : countdown > 4f ? "Get ready" + (body != null ? "\n<size=32%>" + body.Text + "</size>" : "") : "";
             if (countdown <= 0f)
             {
                 phase = Phase.Running;
@@ -460,6 +492,7 @@ public partial class RunSession : MonoBehaviour
                 SampleOthers(gameSeconds * player.gameSpeed);
             }
             WatchOnlyTick();
+            RelayWatchText();
             WatchTick(dt);
         }
 
@@ -467,7 +500,8 @@ public partial class RunSession : MonoBehaviour
         if (ExtraModes.Snow) SnowTick(dt, phase == Phase.Running && !menuOpen);
         LampTick(dt, phase == Phase.Running && !menuOpen);
         // Alone it can be turned off (Settings); against others and in the contests it is the same for everyone
-        player.driftOn = Online || ContestRun.Active != null || RunSettings.Drift;
+        // (a card's technique cannot be turned off either)
+        player.driftOn = Online || ContestRun.Active != null || body != null || RunSettings.Drift;
         player.Tick(dt);
         PrintTick();
         // Also where the runner stands now, every frame: a flag is moved to where it really stands (beside its stone)
@@ -478,6 +512,7 @@ public partial class RunSession : MonoBehaviour
         RunPerf.Add(RunPerf.Part.Runner, p1 - p0);
         RunPerf.Add(RunPerf.Part.HandMap, System.Diagnostics.Stopwatch.GetTimestamp() - p1);
         clockText.text = phase == Phase.Countdown || phase == Phase.Waiting ? "0:00"
+            : relay != null && !relayRuns ? RaceTime(relay.ClockOf(relay.Shown))
             : watchOnly && !(Watching && watching.raceFinished) ? "LIVE"
             : Watching ? (watching.raceFinished ? RaceTime(watching.relayTotals[0]) : RaceTime(gameSeconds * player.gameSpeed))
             : RaceTime(player.raceSeconds);
@@ -624,19 +659,22 @@ public partial class RunSession : MonoBehaviour
         resultSeconds = player.raceSeconds;
         float[] splits = Splits();
         ok = splits != null;
-        float best = Best(course.id);
+        // (a record of its own as a card: another race than with 100 in everything)
+        string recordId = course.id + (body != null ? ".card" : "");
+        float best = Best(recordId);
         bool record = ok && (best <= 0f || resultSeconds < best);
-        if (record) SetBest(course.id, resultSeconds);
+        if (record) SetBest(recordId, resultSeconds);
         PlayerPrefs.Save();
         finalSplits = splits;
-        Report(splits);   // at once, so the others know this runner is in
+        if (relay != null) RelayReport(splits);
+        else Report(splits);   // at once, so the others know this runner is in
 
         float km = player.distance / 1000f;
         string pace = km > 0.05f ? Pace(resultSeconds / km) + " min/km" : "";
         string missed = ok ? "" : "\n<size=45%><color=#FF8A6A>Disqualified: " + MissedText() + "</color></size>";
         bigText.text = (ok ? "Finish!" : "Finish") + "  " + RaceTime(resultSeconds)
                        + "\n<size=45%>You ran " + km.ToString("0.00") + " km   " + pace
-                       + (record && best > 0f ? "   New record!" : best > 0f && ok ? "   Record " + RaceTime(best) : "") + "</size>" + missed;
+                       + (record && best > 0f ? "   New record!" : best > 0f && ok ? "   Record " + RaceTime(best) : "") + "</size>" + missed + (relay != null ? "\n<size=45%>" + relay.NextText() + "</size>" : "");
         Invoke(nameof(AfterFinish), ok ? 4.5f : 6.5f);
     }
 

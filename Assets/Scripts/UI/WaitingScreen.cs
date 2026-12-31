@@ -138,7 +138,7 @@ public class WaitingScreen : MonoBehaviour
         // Same stats (Imposter, Secret task...): nobody picks a runner, so the ones not ready are still loading in, and
         // there is no runner to change to (2026-11-19)
         // Run it yourself, Route analysis and the Route choice game have no runners to pick either
-        bool noPicking = GameModes.SameStatsLegs != null || (ExtraModes.Active & ExtraModes.NoRunners) != 0;
+        bool noPicking = GameModes.SameStatsLegs != null || ExtraModes.NobodyPicks(ExtraModes.Active);
         sub.text = noPicking ? "The race starts when everyone is in." : "The race starts when everyone has chosen a runner.";
         bool canChange = !noPicking && (RelayRace.Active == null || RelayRace.Active.CanChangePicks);
         if (changeButton.gameObject.activeSelf != canChange) changeButton.gameObject.SetActive(canChange);

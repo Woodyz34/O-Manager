@@ -61,6 +61,17 @@ public class PathfindingManager : MonoBehaviour
 
   
 
+    // Another map's ground, with its own course (the results of a relay in 3D: every leg can be on a map of its own)
+    public void MoveTo(MapDefinition map, List<Transform> points)
+    {
+        jsonFileName = map.gridName + ".json";
+        controlPoints = points;
+        LoadGridData();
+        ForbiddenAreas.ApplyToCompetition(this);
+        MoveControlsOntoRunnableGround();
+        FineRoute.Prepare(this);
+    }
+
     void LoadGridData()
     {
         var loadWatch = System.Diagnostics.Stopwatch.StartNew();

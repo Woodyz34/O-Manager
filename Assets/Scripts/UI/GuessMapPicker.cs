@@ -241,11 +241,14 @@ public class GuessTeamPicker : MonoBehaviour
         get
         {
             ExtraMode modes = LobbySettingsUI.Modes;
-            if ((modes & ExtraMode.Guess) == 0) return 0;
+            if (!InTeams(modes)) return 0;
             GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
             return s.pickTeams ? TeamsNow(s) : 0;
         }
     }
+
+    // "Where did you start?" and the relay in 3D are played in teams
+    public static bool InTeams(ExtraMode modes) => (modes & ExtraMode.Guess) != 0 || RunRelay.In(modes);
 
     public static int TeamsNow(GuessPlaceGame.Setup s)
     {
@@ -271,7 +274,7 @@ public class GuessTeamPicker : MonoBehaviour
     // The host, at Start game: everybody in one team is no game
     public static string StartProblem(ExtraMode modes)
     {
-        if ((modes & ExtraMode.Guess) == 0) return null;
+        if (!InTeams(modes)) return null;
         GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
         int teams = s.pickTeams ? TeamsNow(s) : 0, first = 0;
         if (teams == 0) return null;
@@ -317,7 +320,7 @@ public class GuessTeamPicker : MonoBehaviour
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
         CourseUI.Size(CourseUI.Text("Title", card.transform, "Pick your team", 38, CourseUI.Ink, FontStyles.Bold), 50);
-        CourseUI.Size(CourseUI.Text("Hint", card.transform, "You see your team's pins on the map. The one closest to the start counts for all of you.", 21, CourseUI.InkMuted), 30);
+        CourseUI.Size(CourseUI.Text("Hint", card.transform, RunRelay.In(LobbySettingsUI.Modes) ? "You run one leg each. The team with the best time together wins." : "You see your team's pins on the map. The one closest to the start counts for all of you.", 21, CourseUI.InkMuted), 30);
         list = CourseUI.ScrollList("Teams", card.transform, out ScrollRect scroll);
         VerticalLayoutGroup column = list.GetComponent<VerticalLayoutGroup>();
         if (column != null) DestroyImmediate(column);
@@ -433,7 +436,7 @@ public class GuessTeamStrip : MonoBehaviour
         next = Time.unscaledTime + 0.2f;
         ExtraMode modes = LobbySettingsUI.Modes;
         GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
-        int teams = (modes & ExtraMode.Guess) != 0 ? GuessTeamPicker.TeamsNow(s) : 0;
+        int teams = GuessTeamPicker.InTeams(modes) ? GuessTeamPicker.TeamsNow(s) : 0;
         int mine = GuessTeamPicker.PickOf(NetworkPlayer.Local);
         if (teams == 0 || !s.pickTeams)
         {
