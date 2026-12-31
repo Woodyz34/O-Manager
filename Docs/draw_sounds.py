@@ -35,7 +35,7 @@ def slow(rng, n, points):
     return x / np.max(np.abs(x))
 
 
-# The pens Anders could listen to (2026-12-31). The first is the one in the game
+# The pens Anders could listen to (2026-12-31). He chose "warm"
 PENS = {
     "whiteboard": dict(body=750, width=1.05, top=2400, steep=6),
     "warm": dict(body=430, width=0.95, top=1500, steep=6),
@@ -67,5 +67,5 @@ def pling():
 
 
 if __name__ == "__main__":
-    save("draw_pen", pen(**PENS["whiteboard"]), 0.6)
+    save("draw_pen", pen(**PENS["warm"]), 0.6)
     pling()
