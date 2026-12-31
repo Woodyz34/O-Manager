@@ -10,6 +10,7 @@ using UnityEngine.UI;
 //   - Those furthest off when the round ends go out, few in the beginning and half of them at the end of a big game.
 //     No guess at all: out. The last ones, five at most, play the final: the closest one wins.
 //   - The round ends when the time is up, or as soon as none of those who would go out can do anything about it.
+//     Without a time limit: when nobody has guessed for two minutes.
 //   - Buy guesses (the host's choice): before a round, without seeing the place, guesses can be bought for a part of one's own time in it.
 //   - Bluff (the host's choice): once in the game a player can hide the distance from the others for the rest of a round.
 //   - Those who are out see everybody's pins and the start, and tip who goes out next. They can also leave, and are paid as they go.
@@ -35,6 +36,7 @@ public partial class RunSession
         public GuessMapView.Mark mark;
     }
 
+    readonly Dictionary<int, int> knockSeen = new Dictionary<int, int>();     // guesses left of those who have guessed (KnockWait)
     readonly List<KnockTry> knockTries = new List<KnockTry>();
     KnockTry knockBest;
 
@@ -118,6 +120,7 @@ public partial class RunSession
             : myShots + (round - guessRound) * GuessPlaceGame.Knock.GuessesEachRound;
         myShots += myBought;
         knockTries.Clear();
+        knockSeen.Clear();
         knockBest = null;
         knockSettledFor = knockTime = 0f;
         knockDanger = 0;
@@ -171,7 +174,7 @@ public partial class RunSession
         guessListAt = 0f;
     }
 
-    // No more this round: the time is up, the round is over, or the player has pressed Done
+    // No more this round: the time is up or the round is over. The guesses left are always kept (2026-12-31, Anders: no Done button)
     void KnockDone()
     {
         if (guessDone || !GuessIn) return;
@@ -190,6 +193,7 @@ public partial class RunSession
         if (Time.unscaledTime < knockLookAt) return;
         knockLookAt = Time.unscaledTime + 0.25f;
         List<KnockSeat> seats = KnockSeats();
+        if (KnockLimit <= 0f) KnockWait(seats);
         bool settled = KnockSettled(seats);
         knockSettledFor = settled ? knockSettledFor + 0.25f : 0f;
         if (knockWatching)
@@ -208,6 +212,24 @@ public partial class RunSession
             GuessSay((knockFinal ? "Somebody is closer!" : "You go out as it stands!") + "\n<size=75%>You have " + Guesses(myShots) + " left</size>", 4f);
             if (sounds != null) sounds.StartBeep(false);
         }
+    }
+
+    // Without a time limit somebody who saves its guesses would hold up the round for ever: from the first guess on there
+    // are two minutes, and every new guess by anybody starts them again. Each computer sees the guesses itself
+    void KnockWait(List<KnockSeat> seats)
+    {
+        bool made = false, first = knockSeen.Count == 0;
+        foreach (KnockSeat s in seats)
+        {
+            if (!s.has) continue;
+            made |= !knockSeen.TryGetValue(s.id, out int shots) || s.shots < shots;
+            knockSeen[s.id] = s.shots;
+        }
+        if (!made) return;
+        guessLeft = knockRest = GuessPlaceGame.Knock.WaitSeconds;
+        guessBeep = 6f;
+        // (one's own guess has its distance told instead)
+        if (first && !knockWatching && GuessIn && knockBest == null) GuessSay("The first guess!\n<size=75%>The round ends when nobody has guessed for 2 minutes</size>", 4f);
     }
 
     // How this player stands, as far as it can see: 0 safe, 1 maybe (somebody bluffs), 2 out if the round ended now
@@ -405,17 +427,12 @@ public partial class RunSession
 
     // ---- What a player who is in sees ----
 
-    Button knockDoneButton, knockBluffButton;
+    Button knockBluffButton;
     TextMeshProUGUI knockGuessText;
 
     void KnockBuildUI(Transform play)
     {
         if (!guessKnock) return;
-        // The Guess button is a little shorter, with Done beside it
-        knockDoneButton = CourseUI.Button("Done", play, "Done, save the rest", CourseUI.ButtonKind.Light, () => { if (knockBest != null) KnockDone(); }, 25);
-        CourseUI.Place((RectTransform)knockDoneButton.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-28f - 1216f + 330f, 24f), new Vector2(330f, 74f));
-        HoverTip.Add(knockDoneButton, "You make no more guesses this round, and keep those you have left for the next one.");
-        CourseUI.Place((RectTransform)guessButton.transform, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-28f, 24f), new Vector2(1216f - 330f - 14f, 74f));
         knockGuessText = guessButton.GetComponentInChildren<TextMeshProUGUI>();
         if (!guessSetup.bluff) return;
         knockBluffButton = CourseUI.Button("Bluff", play, "Bluff: hide my distance", CourseUI.ButtonKind.Secondary, KnockBluff, 25);
@@ -440,7 +457,6 @@ public partial class RunSession
         bool on = guessMapOpen && !guessDone && GuessIn;
         // (in the middle of the big map, clear of its X)
         guessSays.rectTransform.anchoredPosition = guessMapOpen ? new Vector2(324f, -166f) : new Vector2(0f, -160f);
-        knockDoneButton.gameObject.SetActive(on && knockBest != null);
         guessButton.interactable = guessHasPin && myShots > 0 && !GuessCounting;
         knockGuessText.text = myShots > 0 ? "Guess  <size=78%>(" + myShots + " left)</size>" : "No guesses left";
         if (knockBluffButton != null)
@@ -472,7 +488,7 @@ public partial class RunSession
     {
         string colour = knockDanger == 2 ? "FF9E8A" : knockDanger == 1 ? "FFD27A" : "8FD6A3";
         string text = RoundName + "  <color=#FFFFFFB0><size=88%>" + mapDef.displayName + "</size></color>\n<size=84%><color=#" + colour + ">" + stands + "</color>\n<color=#FFFFFFB0>"
-            + (guessDone ? "You are done: " + Guesses(myShots) + " saved" : Guesses(myShots) + " left") + "</color></size>";
+            + (guessDone ? "Your time is up: " + Guesses(myShots) + " saved" : Guesses(myShots) + " left") + "</color></size>";
         if (guessTitle.text != text) guessTitle.text = text;
     }
 
@@ -540,7 +556,7 @@ public partial class RunSession
         dot.raycastTarget = false;
         CourseUI.Place(dot.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(36f, 0f), new Vector2(14f, 14f));
         Put(s.me ? "You" : BearMode.Name(s.p), 22, ink, 58f, 142f, TextAlignmentOptions.MidlineLeft, FontStyles.Bold);
-        Put(s.done ? "done" : s.shots + " left", 19, s.Stuck ? new Color(1f, 1f, 1f, 0.45f) : GuessInk, 204f, 70f, TextAlignmentOptions.MidlineRight, FontStyles.Normal);
+        Put(s.done ? "time up" : s.shots + " left", 19, s.Stuck ? new Color(1f, 1f, 1f, 0.45f) : GuessInk, 204f, 70f, TextAlignmentOptions.MidlineRight, FontStyles.Normal);
         Put(s.hidden ? "bluff" : s.has ? Metres(s.metres) : "no guess", s.has || s.hidden ? 22 : 19, s.hidden ? CourseUI.Hex("FFD27A") : ink, 280f, 112f, TextAlignmentOptions.MidlineRight, s.has ? FontStyles.Bold : FontStyles.Normal);
     }
 
@@ -626,7 +642,7 @@ public partial class RunSession
             Put(row, (i + 1).ToString(), 26, CourseUI.Ink, 18f, 10f, 44f, 34f, TextAlignmentOptions.MidlineLeft);
             Dot(row, ColourOf(s.p, s.index), 60f, 18f);
             Put(row, BearMode.Name(s.p), 26, CourseUI.Ink, 90f, 10f, 170f, 34f, TextAlignmentOptions.MidlineLeft).overflowMode = TextOverflowModes.Ellipsis;
-            Put(row, (s.done ? "Done, " : "") + Guesses(s.shots) + " left" + (s.p.guessBluff == guessRound ? "  ·  <color=#C48A00>bluffs</color>" : ""), 20, CourseUI.InkMuted, 60f, 42f, 270f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
+            Put(row, (s.done ? "Time up, " : "") + Guesses(s.shots) + " left" + (s.p.guessBluff == guessRound ? "  ·  <color=#C48A00>bluffs</color>" : ""), 20, CourseUI.InkMuted, 60f, 42f, 270f, 28f, TextAlignmentOptions.MidlineLeft, FontStyles.Normal);
             bool side = open || s.id == knockTip;
             Put(row, s.has ? Metres(s.metres) : "No guess", 25, below ? CourseUI.Danger : CourseUI.Ink, side ? -166f : -18f, 10f, 120f, 34f, TextAlignmentOptions.MidlineRight);
             if (open && s.id != knockTip)
