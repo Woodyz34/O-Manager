@@ -129,6 +129,9 @@ namespace MapImport
             ForLines(map, sprint, TerrainRole.Path, g, ox, oy, scale, (idx, rule) =>
             {
                 if (building[idx] || purple[idx]) return;
+                // (a railway in an olive green strip: the strip is there to keep runners off the railway. 2026-12-31: on
+                // Bondberget and Kjesberget one ran along and across it in 2D, but not in 3D)
+                if (rule.keepsClosed && g.kind[idx] == GroundKind.Plot && g.speed[idx] <= 0.01f) return;
                 g.speed[idx] = Math.Max(g.speed[idx], rule.speed);
             });
             // 3b. Stairs (ISOM / ISSprOM 532): a way up or down with its own speed (quick up, slow down: the kind

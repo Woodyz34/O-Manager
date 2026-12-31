@@ -119,6 +119,23 @@ public class TvPassable
         return levels != null && levels.IsFloorOnly(j, i);
     }
 
+    // Where the 2D runners punch a control that stands at (e, n): the middle of the nearest cell that can be run on
+    // (CourseValidator.RunCell). own: it is the control's own cell. False when there is none.
+    public bool RunSpot(double e, double n, out double re, out double rn, out bool own)
+    {
+        re = e;
+        rn = n;
+        own = false;
+        if (!Cell(e, n, out int i, out int j)) return false;
+        UnityEngine.Vector2Int run = CourseValidator.RunCell(speed, new UnityEngine.Vector2Int(j, i));
+        if (run.x < 0) return false;
+        own = run.x == j && run.y == i;
+        UnityEngine.Vector2 o = steps != null ? steps.Offset(run.x, run.y) : UnityEngine.Vector2.zero;
+        re = minx + (run.x + o.x) * spanX / Math.Max(1, cols - 1);
+        rn = miny + (run.y + o.y) * spanY / Math.Max(1, rows - 1);
+        return true;
+    }
+
     // On the road over a tunnel, where the 2D race has whoever starts or punches here on top of it (TwoLevels.RoadOver)
     public bool RoadOver(double e, double n)
     {
@@ -133,6 +150,23 @@ public class TvPassable
         if (!Cell(e, n, out int i, out int j)) return false;
         TwoLevels levels = TwoLevels.For(rows, cols);
         return levels != null && levels.InHall(j, i);
+    }
+
+    // In an open cell of a way through a house or a garden: the cell's middle, or an open cell's beside it, lies inside
+    // (inside(e, n)), and the runners stand right in it. An open cell that only reaches in over the edge has its middle, or
+    // the spot its runners stand on, outside. Only on maps where the grid tells the two apart (GridSteps).
+    public bool WayThrough(double e, double n, Func<double, double, bool> inside)
+    {
+        if (steps == null || !Cell(e, n, out int i, out int j) || speed[i, j] <= 0.01f) return false;
+        for (int k = 0; k < 5; k++)
+        {
+            int ii = i + (k == 1 ? 1 : k == 2 ? -1 : 0), jj = j + (k == 3 ? 1 : k == 4 ? -1 : 0);
+            if (ii < 0 || jj < 0 || ii >= rows || jj >= cols || speed[ii, jj] <= 0.01f || purple.Contains(ii * cols + jj)) continue;
+            UnityEngine.Vector2 o = steps.Offset(jj, ii);
+            if (o.x != 0f || o.y != 0f) continue;
+            if (inside(minx + jj * spanX / Math.Max(1, cols - 1), miny + ii * spanY / Math.Max(1, rows - 1))) return true;
+        }
+        return false;
     }
 
     public bool Closed(double e, double n)

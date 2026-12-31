@@ -616,7 +616,9 @@ public class RouteChoiceGenerator
             window.BuildGraph();
             List<Vector2Int> best = window.Path(from - offset, to - offset);
             if (best == null || best.Count < 2) return null;
-            RouteChoice way = window.Timed(best);
+            // (legal, as the player's own drawn route: 2026-12-31, test races. On one leg in ten the computer's route was
+            // given a time several minutes too long, because its smooth line touched a wall in a tight place)
+            RouteChoice way = window.Timed(best, true);
             Move(way);
             return way;
         }
@@ -921,10 +923,10 @@ public class RouteChoiceGenerator
     // made smooth and timed with the turns, a way close to a player's line (say through a narrow passage) can come out
     // faster. Searching again along each player's line lets the computer take that way too, so its route is never
     // slower than a route someone drew on open ground. Null when there is no way along the line.
-    public RouteChoice FastestNear(Vector2Int from, Vector2Int to, List<Vector2> line, int radius)
+    public RouteChoice FastestNear(Vector2Int from, Vector2Int to, List<Vector2> line, int radius, bool legal = false)
     {
         if (line == null || line.Count < 2) return null;
-        if (edge != null && guide != null && to == guideGoal) return NearOnGraph(from, to, line, radius);
+        if (edge != null && guide != null && to == guideGoal) return NearOnGraph(from, to, line, radius, legal);
         float minX = Mathf.Min(from.x, to.x), maxX = Mathf.Max(from.x, to.x);
         float minY = Mathf.Min(from.y, to.y), maxY = Mathf.Max(from.y, to.y);
         foreach (Vector2 p in line)
@@ -965,12 +967,12 @@ public class RouteChoiceGenerator
         List<Vector2Int> path = window.Path(from - offset, to - offset, near);
         if (path == null || path.Count < 2) return null;
         for (int i = 0; i < path.Count; i++) path[i] += offset;
-        return Timed(path);
+        return Timed(path, legal);
     }
 
     // The same within the leg's own window, whose steps and times to the goal are known already (2026-12-30): no copy of the
     // ground is made, and the search goes straight for the goal
-    RouteChoice NearOnGraph(Vector2Int from, Vector2Int to, List<Vector2> line, int radius)
+    RouteChoice NearOnGraph(Vector2Int from, Vector2Int to, List<Vector2> line, int radius, bool legal)
     {
         int cellCount = width * height;
         float[] factor = Rent(spareFloats, cellCount);
@@ -995,7 +997,7 @@ public class RouteChoiceGenerator
         List<Vector2Int> path = GraphPath(from, to, factor, float.PositiveInfinity);
         rentedFloats.Remove(factor);
         lock (spareFloats) spareFloats.Add(factor);
-        return path == null || path.Count < 2 ? null : Timed(path);
+        return path == null || path.Count < 2 ? null : Timed(path, legal);
     }
 
     RouteChoiceLeg MakeHere(int leg, Vector2Int from, Vector2Int to, int seed, float straightMeters)

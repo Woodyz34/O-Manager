@@ -498,7 +498,10 @@ public class RunTerrain
                 // A hall's floor under a house or garden drawn over it: open too (the 2D grid opens the hall's cells; the
                 // house stands on the street over the roof, 2026-12-11, ML test north hall at 2911,1996)
                 bool underHall = passable.StreetClosed(e, n) || passable.InHall(e, n);
-                if (!onWay && !underHall && gardens.Inside(e, n))
+                // A way the 2D grid has through a house, though no tunnel stands there in 3D: open at the house's edge as
+                // well as further in (2026-12-31, the way in under the houses at 4113,1376 in Bergen had an invisible wall)
+                if (!onWay && !underHall && gardens.Inside(e, n)
+                    && !(gardens.Inside(e, n, WorldAreaKind.House) && passable.WayThrough(e, n, (we, wn) => gardens.Inside(we, wn, WorldAreaKind.House))))
                     closed = true;
                 else if ((cell & WorldCell.BaseMask) == WorldCell.Plot) closed = false;
                 // A house cell of the 2 m grid that reaches out over the house's wall on the map, into a street or a
@@ -584,8 +587,8 @@ public class RunTerrain
                 case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, Way(TerrainKind.Path, 1.25f * SymbolRules.WayBoost), 0.5f, Surface.Path); break;
                 case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, Way(TerrainKind.Path, 1.2f * SymbolRules.WayBoost), 0.55f, Surface.Path); break;
                 case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, Way(TerrainKind.Path, 1.1f * SymbolRules.WayBoost), 0.65f, Surface.Path); break;
-                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, Way(TerrainKind.Path, 1.05f * SymbolRules.WayBoost), 0.7f, Surface.Open); break;
-                case WorldLineKind.Railway: OnTrack(ref g, d, 2.4f, 1.1f, 0.9f, Surface.Rock); break;
+                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, Way(TerrainKind.Path, 1.15f * SymbolRules.WayBoost), 0.7f, Surface.Open); break;
+                case WorldLineKind.Railway: OnTrack(ref g, d, 2.4f, 1.3f, 0.9f, Surface.Rock); break;
                 // Tram rails lie flush in the street: as fast as the road
                 case WorldLineKind.Tram: OnTrack(ref g, d, 1.6f, Way(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
                 // A crossable stream is only a little slower than a small one (2026-11-26, Anders)
@@ -684,6 +687,7 @@ public class RunTerrain
             case WorldLineKind.Footpath: return 1.1f;
             case WorldLineKind.SmallPath: return 0.9f;
             case WorldLineKind.FaintPath: return 0.8f;
+            case WorldLineKind.Ride: return 1.8f;       // (not a railway: SymbolRules, keepsClosed)
             default: return 0f;
         }
     }
@@ -733,7 +737,12 @@ public class RunTerrain
             Piece p = pieces[index];
             if (IsStairs(p.kind) ? Dist(x, z, p) <= 1.2f : (p.kind == BridgeKind || p.kind == CourseBridgeKind) && Dist(x, z, p) <= p.way) return false;
             // (the map's own dashed side lines, plain Bridge lines, each have a way of 1.4 m round them too)
-            if (p.kind == TunnelKind && Dist(x, z, p) <= p.way + 2f) tunnel = true;
+            if (p.kind != TunnelKind) continue;
+            // In the middle of the way itself it is not beside it (2026-12-31: at 2769,3069 on Bergen the tunnel's roof stops
+            // before the map's own line does, and an invisible wall stood right across the way in)
+            float d = Dist(x, z, p);
+            if (d <= p.way * 0.55f) return false;
+            if (d <= p.way + 2f) tunnel = true;
         }
         return tunnel;
     }

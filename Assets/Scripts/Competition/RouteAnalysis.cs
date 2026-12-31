@@ -726,6 +726,9 @@ public class RouteCompareView : MonoBehaviour
         Vector3 origin = manager.GridToWorldPosition(0, 0);
         float cell = manager.cellSize;
         List<List<Vector2>>[] lines = new List<List<Vector2>>[legs + 1];
+        // Route analysis: the quickest of the drawn routes, timed as the computer's are. It is the computer's too where the
+        // searches find nothing better, or no way at all (a long way round outside their window; 2026-12-31, test races)
+        RouteChoice[] drawnBest = new RouteChoice[legs + 1];
         for (int k = 1; k <= legs; k++)
         {
             lines[k] = new List<List<Vector2>>();
@@ -736,6 +739,11 @@ public class RouteCompareView : MonoBehaviour
                 List<Vector2> line = new List<Vector2>();
                 foreach (Vector3 p in entry.legs[k]) line.Add(new Vector2((p.x - origin.x) / cell, (p.y - origin.y) / cell));
                 lines[k].Add(line);
+                int time = entry.estimated && entry.times != null && k < entry.times.Length ? entry.times[k] : 0;
+                if (time <= 0 || (drawnBest[k] != null && drawnBest[k].seconds <= time)) continue;
+                float metres = 0f;
+                for (int i = 1; i < line.Count; i++) metres += Vector2.Distance(line[i - 1], line[i]) * cell / MapDefinition.WorldUnitsPerMeter;
+                drawnBest[k] = new RouteChoice { cells = new List<Vector2Int>(), points = line, seconds = time, meters = metres };
             }
         }
         float cellMeters = cell / MapDefinition.WorldUnitsPerMeter;
@@ -754,7 +762,7 @@ public class RouteCompareView : MonoBehaviour
                     if (!forked[k]) foreach (List<Vector2> line in lines[k])
                     {
                         if (stopWorking || run != computerRun) break;
-                        RouteChoice near = generator.FastestNear(cells[k - 1], cells[k], line, radius);
+                        RouteChoice near = generator.FastestNear(cells[k - 1], cells[k], line, radius, true);
                         if (near != null && !near.crossesBlocked && (best == null || near.seconds < best.seconds)) best = near;
                     }
                 }
@@ -762,6 +770,7 @@ public class RouteCompareView : MonoBehaviour
                 {
                     Debug.LogWarning("Route choices: no computer route on leg " + k + ": " + e.Message);
                 }
+                if (drawnBest[k] != null && (best == null || best.points.Count < 2 || drawnBest[k].seconds < best.seconds - 0.5f)) best = drawnBest[k];
                 target[k] = best ?? new RouteChoice { points = new List<Vector2>() };
             }
         });

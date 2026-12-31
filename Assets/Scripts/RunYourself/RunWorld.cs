@@ -1553,6 +1553,35 @@ public partial class RunWorld : MonoBehaviour
     // keeps besides its reach, foot at a and b, top at a and b (foot NaN: not known, it stands on the ground there)
     const int WallSize = 10;
 
+    // Whether the step from a to b goes right through a wall. PushOut keeps the runner off them, but where two walls meet
+    // or stand close, the one could push the runner through the other and into a house, from where there is no way out
+    // (2026-12-31, on Delsjön outside Unity). Out of a house one may always go: its wall (half 0) has the inside on its left.
+    public bool IntoWall(double ae, double an, double be, double bn, float feet)
+    {
+        float x0 = (float)(ae - anchorE), z0 = (float)(an - anchorN), x1 = (float)(be - anchorE), z1 = (float)(bn - anchorN);
+        int ix = (int)Math.Floor(x0 / PieceSize), iz = (int)Math.Floor(z0 / PieceSize);
+        for (int dz = -2; dz <= 2; dz++)
+        {
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                if (!pieces.TryGetValue(Key(ix + dx, iz + dz), out Piece p) || p.walls == null) continue;
+                if (x0 < p.wallMinX - 1f || x0 > p.wallMaxX + 1f || z0 < p.wallMinZ - 1f || z0 > p.wallMaxZ + 1f) continue;
+                float[] w = p.walls;
+                for (int i = 0; i + WallSize <= w.Length; i += WallSize)
+                {
+                    float ax = w[i], az = w[i + 1], sx = w[i + 2] - ax, sz = w[i + 3] - az;
+                    float from = sx * (z0 - az) - sz * (x0 - ax), to = sx * (z1 - az) - sz * (x1 - ax);
+                    if (from * to >= 0f || (w[i + 4] < 1e-3f && from > 0f)) continue;
+                    float a = (x1 - x0) * (az - z0) - (z1 - z0) * (ax - x0), b = (x1 - x0) * (az + sz - z0) - (z1 - z0) * (ax + sx - x0);
+                    if (a * b >= 0f) continue;
+                    // (only what stands at the runner's height)
+                    if (WallPush(w, i, x0, z0, 1f, feet, out _, out _, out _)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     // How high a runner steps up on a wall's top without being stopped by it, and how high the head is
     const float StepUp = 0.45f, HeadHeight = 1.8f;
 

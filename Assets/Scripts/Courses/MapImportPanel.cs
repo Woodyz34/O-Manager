@@ -569,7 +569,7 @@ public class MapImportPanel : MonoBehaviour
             yield break;
         }
         if (!double.TryParse(contourField.text.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double contours)
-            || contours < 0.5 || contours > 50)
+            || contours < 0.5 || contours > 25)   // (50 typed for 5 made every hill ten times too steep, Skärsjön 2026-12-31)
         {
             SetStatus("Write the contour interval in metres, for instance 5 or 2.5.", true);
             yield break;
