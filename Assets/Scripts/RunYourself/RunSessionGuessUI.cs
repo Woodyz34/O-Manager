@@ -913,8 +913,9 @@ public partial class RunSession
         if (guessPlacing == null) return;
         GuessPlacing placing = await guessPlacing;
         if (this == null || board == null || placing == null || placing.place <= 0) return;
-        CourseUI.SetButtonText(board, placing.record ? "New best: " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + guessSetup.level
-            : "Your best is " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + guessSetup.level);
+        string list = GuessBest.ListName(guessSetup.level, guessSetup.terrain);
+        CourseUI.SetButtonText(board, placing.record ? "New best: " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + list
+            : "Your best is " + CompetitionFlow.Ordinal(placing.place) + " of " + placing.of + " on " + list);
     }
 
     // ---- The end ----
@@ -1108,7 +1109,7 @@ public partial class RunSession
             }, "Stand where a round began and look round");
         }
         // Alone: how one stands on the leaderboard
-        if (alone && !Online && !contest) ShowPlacing(guessResults.Choice("Leaderboard on " + guessSetup.level, () => GuessLeaderboard.Open(guessSetup.level)));
+        if (alone && !Online && !contest) ShowPlacing(guessResults.Choice("Leaderboard on " + GuessBest.ListName(guessSetup.level, guessSetup.terrain), () => GuessLeaderboard.Open(guessSetup.level, guessSetup.terrain)));
         guessFooter = null;
         guessNext = null;
         ResultTick();

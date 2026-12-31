@@ -51,7 +51,8 @@
 //                                been there yet, else the one that is kept
 //   guessSubmit { level, name, score, terrain, limit, rounds }   my result in the game's own mode, alone: kept when it is my
 //                                best on that level; answers with my place
-//   guessBoard { level, from }   everyone's best on that level (easy, normal, hard, extreme), a page from row "from" (0 = the best);
+//   guessBoard { level, from }   everyone's best on that list ("easy-forest": a level and a kind of map; "easy" for games before
+//                                2026-12-31), a page from row "from" (0 = the best);
 //                                without "from" (games before 2026-12-29) the first 200 and my own
 //   guessResult { level, player }   all five guesses of that player's best
 //   start      { id, name, maps, course? }   use my one try: answers with the course to run. "course" lays it when
@@ -1159,7 +1160,12 @@ async function relayStatus(api, context, payload) {
 
 const GUESS_ROUNDS = 5;
 const GUESS_MAX = 5000;                 // points a round
-const GUESS_LEVELS = ["easy", "normal", "hard", "extreme"];
+// The lists: on each level one for forest maps, one for sprint maps and one for both in the same game, and there all five rounds
+// have to be on different maps (2026-12-31, the user). The lists without a kind are those of games from before that: they go on
+// as they were for them, and newer games never show them
+const GUESS_LEVELS = [];
+for (const level of ["easy", "normal", "hard", "extreme"]) GUESS_LEVELS.push(level, level + "-forest", level + "-sprint", level + "-mixed");
+const guessNewMaps = level => level.indexOf("-") > 0;
 const GUESS_KEEP = 3000;                // players kept on each level
 const GUESS_TOP = 200;                  // rows sent at a time
 const GUESS_LIMIT = 120;                // only games with 2 minutes a round are on the lists (2026-12-29, the user)
@@ -1221,6 +1227,8 @@ async function guessSubmit(api, context, me, payload, now) {
     if (!(pts >= 0 && pts <= GUESS_MAX)) throw new Error("Bad result");
     score += pts;
   }
+  if (guessNewMaps(level) && new Set(rounds.map(r => String(r.map || ""))).size < GUESS_ROUNDS)
+    return Object.assign(guessAnswer((await loadGuessBest(api, context, level)).best, me, false), { notCounted: true });
   const mine = { n: name, s: score, at: now, t: String(payload.terrain || "").substring(0, 20), l: Math.max(0, Math.min(3600, Math.round(Number(payload.limit) || 0))) };
   for (let attempt = 0; attempt < 6; attempt++) {
     const { best, writeLock } = await loadGuessBest(api, context, level);

@@ -93,7 +93,7 @@ public class MainMenuUI : MonoBehaviour
         HoverTip.Add(ranking, "Who is the best player in O-Manager? The top players of the weekly and daily contests, overall and in each game.");
         // The best at each level of "Where did you start?" (2026-12-29, Anders: one had to begin a game to find it). Not a part of
         // the world ranking, which is for the contests only
-        Button guess = CourseUI.Button("Leaderboard", homePanel.transform, "Leaderboard", CourseUI.ButtonKind.Secondary, () => GuessLeaderboard.Open(GuessPlaceGame.Level.Easy), 26);
+        Button guess = CourseUI.Button("Leaderboard", homePanel.transform, "Leaderboard", CourseUI.ButtonKind.Secondary, () => GuessLeaderboard.Open(GuessPlaceGame.Level.Easy, GuessPlaceGame.Terrain.Forest), 26);
         CourseUI.Place((RectTransform)guess.transform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(115, 44), new Vector2(220, 56));
         HoverTip.Add(guess, "Everybody's best game of \"Where did you start?\" on Easy, Normal, Hard and Extreme, and every guess in it.");
     }

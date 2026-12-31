@@ -72,16 +72,45 @@ public class GuessPlacing
 
 public static class GuessBest
 {
-    // Only random maps count (with chosen ones one could play the same small map over and over) and only 2 minutes a round, so
-    // that all have had as long (2026-12-29, Anders). The same rule in Docs/cloud-code/Contests.js (GUESS_LIMIT)
+    // Only random maps count (with chosen ones one could play the same small map over and over), a new one every round (2026-12-31,
+    // Anders: the best had five rounds on one easy sprint map), and only 2 minutes a round, so that all have had as long
+    // (2026-12-29, Anders). The same rules in Docs/cloud-code/Contests.js (GUESS_LIMIT, guessSubmit)
     public const float Seconds = 120f;
-    public static bool Counts(GuessPlaceGame.Setup setup) => RandomMaps(setup) && RightTime(setup);
+    public static bool Counts(GuessPlaceGame.Setup setup) => RandomMaps(setup) && setup.newMaps && RightTime(setup);
     static bool RandomMaps(GuessPlaceGame.Setup setup) => setup.terrain != GuessPlaceGame.Terrain.Chosen;
     static bool RightTime(GuessPlaceGame.Setup setup) => GuessPlaceGame.Setup.Seconds[setup.time] == Seconds;
 
-    // Why a game does not count: "only games on random maps count"
-    public static string WhyNot(GuessPlaceGame.Setup setup) => !RandomMaps(setup) && !RightTime(setup) ? "only games on random maps with 2 min a round count"
-        : !RandomMaps(setup) ? "only games on random maps count" : "only games with 2 min a round count";
+    // Why a game does not count: "only games with random maps and 2 min a round count"
+    public static string WhyNot(GuessPlaceGame.Setup setup)
+    {
+        var needs = new List<string>();
+        if (!RandomMaps(setup)) needs.Add("random maps");
+        if (!RandomMaps(setup) || !setup.newMaps) needs.Add("a new map every round");
+        if (!RightTime(setup)) needs.Add("2 min a round");
+        string last = needs.Count > 0 ? needs[needs.Count - 1] : "";
+        return "only games with " + (needs.Count > 1 ? string.Join(", ", needs.GetRange(0, needs.Count - 1)) + " and " : "") + last + " count";
+    }
+
+    // The same choices, changed so that the game counts
+    public static GuessPlaceGame.Setup Counting(GuessPlaceGame.Setup setup)
+    {
+        if (!RandomMaps(setup)) setup.terrain = GuessPlaceGame.Terrain.Both;
+        setup.newMaps = true;
+        setup.time = Array.IndexOf(GuessPlaceGame.Setup.Seconds, Seconds);
+        return setup;
+    }
+
+    // Three lists on each level (2026-12-31, Anders): forest maps, sprint maps, and both kinds in the same game
+    public static readonly GuessPlaceGame.Terrain[] Kinds = { GuessPlaceGame.Terrain.Forest, GuessPlaceGame.Terrain.Sprint, GuessPlaceGame.Terrain.Both };
+    public static GuessPlaceGame.Terrain Kind(GuessPlaceGame.Terrain t) => t == GuessPlaceGame.Terrain.Chosen ? GuessPlaceGame.Terrain.Both : t;
+    public static string KindName(GuessPlaceGame.Terrain t) => Kind(t) == GuessPlaceGame.Terrain.Both ? "Mixed" : t.ToString();
+
+    // The list's name in the cloud, "easy-forest". (The lists from before, "easy", are kept there but not shown: five rounds on
+    // the same map counted on them)
+    public static string List(GuessPlaceGame.Level level, GuessPlaceGame.Terrain t) => (level + "-" + KindName(t)).ToLowerInvariant();
+
+    // "Easy, forest"
+    public static string ListName(GuessPlaceGame.Level level, GuessPlaceGame.Terrain t) => level + ", " + KindName(t).ToLowerInvariant();
 
     static string UnsentKey(string level) => LocalPrefs.Key("Guess.Unsent." + level);
 
@@ -94,7 +123,7 @@ public static class GuessBest
     // A result of a game played alone. Null when the cloud could not be reached: it is sent the next time the list is opened
     public static async Task<GuessPlacing> SendAsync(GuessPlaceGame.Setup setup, int score, GuessRecord record)
     {
-        string level = Level(setup.level);
+        string level = List(setup.level, setup.terrain);
         string name = ContestsPage.PlayerName;
         var mine = new Waiting
         {
@@ -115,8 +144,6 @@ public static class GuessBest
             return null;
         }
     }
-
-    public static string Level(GuessPlaceGame.Level level) => level.ToString().ToLowerInvariant();
 
     static Waiting Unsent(string level)
     {
@@ -152,7 +179,10 @@ public class GuessLeaderboard : MonoBehaviour
     const float ModesWidth = 330f, RowWidth = 990f, RowHeight = 70f;
 
     GuessPlaceGame.Level level;
-    readonly List<Button> tabs = new List<Button>();
+    GuessPlaceGame.Terrain kind;
+    string List => GuessBest.List(level, kind);
+    string ListName => GuessBest.ListName(level, kind);
+    readonly List<Button> tabs = new List<Button>(), kindTabs = new List<Button>();
     ScrollRect scroll;
     VirtualGrid grid;
     TextMeshProUGUI message, footer;
@@ -164,7 +194,7 @@ public class GuessLeaderboard : MonoBehaviour
     float retryAt;
     bool failed;
 
-    public static void Open(GuessPlaceGame.Level level)
+    public static void Open(GuessPlaceGame.Level level, GuessPlaceGame.Terrain terrain)
     {
         if (open != null) Destroy(open.gameObject);
         GameObject go = new GameObject("Leaderboard", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -174,7 +204,7 @@ public class GuessLeaderboard : MonoBehaviour
         ScreenSettings.Fit(go.GetComponent<CanvasScaler>());
         open = go.AddComponent<GuessLeaderboard>();
         open.Build();
-        open.Show(level);
+        open.Show(level, GuessBest.Kind(terrain));
     }
 
     public static bool CloseOnEscape()
@@ -232,13 +262,26 @@ public class GuessLeaderboard : MonoBehaviour
         foreach (GuessPlaceGame.Level l in Enum.GetValues(typeof(GuessPlaceGame.Level)))
         {
             GuessPlaceGame.Level at = l;
-            Button tab = CourseUI.Button(l.ToString(), row, l.ToString(), CourseUI.ButtonKind.Light, () => Show(at), 24);
+            Button tab = CourseUI.Button(l.ToString(), row, l.ToString(), CourseUI.ButtonKind.Light, () => Show(at, kind), 24);
             CourseUI.Size(tab, 56, 0, 1);
             tabs.Add(tab);
         }
 
+        // ---- The kinds of map ----
+        RectTransform kinds = CourseUI.Rect("Kinds of map", card.transform);
+        CourseUI.Place(kinds, new Vector2(0, 1), new Vector2(0, 1), new Vector2(Left, -172), new Vector2(RowWidth, 46));
+        CourseUI.Row(kinds.gameObject, 12, new RectOffset(0, 0, 0, 0)).childForceExpandWidth = true;
+        foreach (GuessPlaceGame.Terrain t in GuessBest.Kinds)
+        {
+            GuessPlaceGame.Terrain at = t;
+            Button tab = CourseUI.Button(t.ToString(), kinds, GuessBest.KindName(t), CourseUI.ButtonKind.Light, () => Show(level, at), 21);
+            CourseUI.Size(tab, 46, 0, 1);
+            HoverTip.Add(tab, t == GuessPlaceGame.Terrain.Both ? "Games with \"Both\": forest and sprint maps in the same game" : "Games on " + t.ToString().ToLowerInvariant() + " maps only");
+            kindTabs.Add(tab);
+        }
+
         RectTransform list = CourseUI.ScrollList("Rows", card.transform, out scroll);
-        CourseUI.Stretch((RectTransform)scroll.transform, Left, 74f, 180, 118);
+        CourseUI.Stretch((RectTransform)scroll.transform, Left, 74f, 232, 118);
         GridLayoutGroup cells = list.gameObject.AddComponent<GridLayoutGroup>();
         cells.cellSize = new Vector2(RowWidth, RowHeight);
         cells.spacing = new Vector2(0f, 8f);
@@ -250,41 +293,46 @@ public class GuessLeaderboard : MonoBehaviour
 
         message = CourseUI.Text("Message", card.transform, "", 26, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.Center);
         message.raycastTarget = false;
-        CourseUI.Stretch(message.rectTransform, Left + 50f, 124f, 220, 160);
+        CourseUI.Stretch(message.rectTransform, Left + 50f, 124f, 272, 160);
         footer = CourseUI.Text("Footer", card.transform, "", 21, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.Center);
         footer.richText = true;
         CourseUI.Place(footer.rectTransform, Vector2.zero, Vector2.zero, new Vector2(Left, 24), new Vector2(RowWidth, 80));
         Canvas.ForceUpdateCanvases();
     }
 
-    const string Rule = "<size=88%><color=#5B7563>What counts: a game alone with 5 rounds, <b>random maps</b> and <b>2 min</b> a round. Only your best game is on the list.</color></size>";
+    const string Rule = "<size=88%><color=#5B7563>What counts: a game alone, a <b>new random map</b> every round and <b>2 min</b> a round. Only your best game is here.</color></size>";
 
-    async void Show(GuessPlaceGame.Level shown)
+    async void Show(GuessPlaceGame.Level shown, GuessPlaceGame.Terrain on)
     {
         level = shown;
+        kind = on;
+        string list = List;
         int ask = ++asked;
         for (int i = 0; i < tabs.Count; i++) CourseUI.SetButtonColor(tabs[i], i == (int)level ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
+        for (int i = 0; i < kindTabs.Count; i++) CourseUI.SetButtonColor(kindTabs[i], GuessBest.Kinds[i] == kind ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light);
         rows = new GuessBestRow[0];
         pagesAsked.Clear();
         failed = false;
         grid.SetCount(0, true);
-        message.text = "Loading the best on " + level + "...";
+        message.text = "Loading the best on " + ListName + "...";
         footer.text = Rule;
         ContestCloud.GuessPage page;
         try
         {
             // (a result that never got there)
-            try { await GuessBest.SendWaiting(GuessBest.Level(shown)); }
+            try { await GuessBest.SendWaiting(list); }
             catch (Exception e) { Debug.LogWarning("GuessLeaderboard: unsent result: " + e.Message); }
-            page = await ContestCloud.GuessBoardAsync(GuessBest.Level(shown), 0);
+            page = await ContestCloud.GuessBoardAsync(list, 0);
         }
         catch (Exception e)
         {
-            if (this != null && ask == asked) message.text = "Could not load the list.\n\n" + e.Message;
+            if (this != null && ask == asked) message.text = e.Message.Contains("Bad level")
+                // (a script from before 2026-12-31 does not know the lists for each kind of map. Results wait on this computer till then)
+                ? "This list is not open yet.\n\nYour results are kept and are sent when it opens." : "Could not load the list.\n\n" + e.Message;
             return;
         }
         if (this == null || ask != asked) return;
-        message.text = page.rows.Count == 0 ? "Nobody is on this list yet.\n\nPlay \"" + GuessPlaceGame.Title + "\" alone on " + level + "\nwith random maps and 2 min a round, and be the first." : "";
+        message.text = page.rows.Count == 0 ? "Nobody is on this list yet.\n\nPlay \"" + GuessPlaceGame.Title + "\" alone on " + level + " with\n" + (kind == GuessPlaceGame.Terrain.Both ? "both kinds of map" : kind.ToString().ToLowerInvariant() + " maps") + ", a new map every round and 2 min a round,\nand be the first." : "";
         pageSize = Mathf.Max(1, page.rows.Count);
         pagesAsked.Add(0);
         rows = new GuessBestRow[page.paged ? Mathf.Max(page.of, page.rows.Count) : page.rows.Count];
@@ -311,7 +359,7 @@ public class GuessLeaderboard : MonoBehaviour
         if (failed || !pagesAsked.Add(page)) return;
         try
         {
-            ContestCloud.GuessPage more = await ContestCloud.GuessBoardAsync(GuessBest.Level(level), page * pageSize);
+            ContestCloud.GuessPage more = await ContestCloud.GuessBoardAsync(List, page * pageSize);
             if (this == null || ask != asked) return;
             for (int i = 0; i < more.rows.Count && page * pageSize + i < rows.Length; i++) rows[page * pageSize + i] = more.rows[i];
         }
@@ -382,7 +430,7 @@ public class GuessLeaderboard : MonoBehaviour
         }
         line.who.text = r.name + (r.me ? "  (you)" : "");
         string when = DateTimeOffset.FromUnixTimeMilliseconds(r.at).LocalDateTime.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
-        line.about.text = (string.IsNullOrEmpty(r.terrain) ? "" : r.terrain + "  ·  ") + when;
+        line.about.text = when;
         line.points.text = RouteChoiceGame.Points(r.score) + " p";
     }
 
@@ -390,9 +438,9 @@ public class GuessLeaderboard : MonoBehaviour
     {
         if (fetching) return;
         fetching = true;
-        GuessPlaceGame.Level at = level;
+        string list = List, listName = ListName;
         GuessRecord record = null;
-        try { record = GuessRecord.Read(await ContestCloud.GuessResultAsync(GuessBest.Level(at), r.playerId)); }
+        try { record = GuessRecord.Read(await ContestCloud.GuessResultAsync(list, r.playerId)); }
         catch (Exception e)
         {
             UIToast.Show(e.Message);
@@ -405,7 +453,7 @@ public class GuessLeaderboard : MonoBehaviour
             UIToast.Show("The guesses of this result could not be read.");
             return;
         }
-        GuessResultsView.Open(r.name, CompetitionFlow.Ordinal(r.place) + " on " + at + "  ·  " + RouteChoiceGame.Points(r.score) + " points",
+        GuessResultsView.Open(r.name, CompetitionFlow.Ordinal(r.place) + " on " + listName + "  ·  " + RouteChoiceGame.Points(r.score) + " points",
             new List<GuessResultsView.Player> { new GuessResultsView.Player { name = r.name, place = r.place, me = r.me, record = record } });
     }
 }
