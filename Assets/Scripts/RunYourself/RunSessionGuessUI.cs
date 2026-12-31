@@ -174,6 +174,7 @@ public partial class RunSession
         guessResultMap = null;
         guessShow = null;
         knockWatching = false;
+        CloseKnockEnding();
     }
 
     // ---- Playing ----

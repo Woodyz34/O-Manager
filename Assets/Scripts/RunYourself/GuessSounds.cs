@@ -45,6 +45,8 @@ public class GuessSounds : MonoBehaviour
     public void Flag() => Play(start, 0.6f);
     // A pin lands; the first one highest
     public void Pin(int number) => Play(pin, 0.6f, Mathf.Pow(2f, -Mathf.Min(number, 7) / 12f * 2f));
+    // A player falls out of the list; lower for every one
+    public void Fall(int number) => Play(pin, 0.8f, 0.62f - 0.04f * Mathf.Min(number, 6));
     public void More() => Play(more, 0.55f);
     public void Gone() => Play(gone, 0.9f);
 
