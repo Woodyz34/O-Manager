@@ -93,6 +93,9 @@ namespace MapImport
 
         // "506000 Small path", the same style of name as the layers in the old GeoJSON files
         public string LayerName => (major * 1000 + minor).ToString("000000") + " " + name;
+
+        // The same symbol, to be changed for some of its objects (OpenWater)
+        public MapSymbol Copy() => (MapSymbol)MemberwiseClone();
     }
 
     public class MapObject
