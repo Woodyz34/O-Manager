@@ -2376,7 +2376,8 @@ public partial class RunWorld : MonoBehaviour
             // The houses in full detail only on the High and Ultra 3D qualities; the others draw the leaner ones close by too
             townRich = quality >= (int)RunSettings.Quality.High,
             quality = quality,
-            snow = ExtraModes.Snow
+            snow = ExtraModes.Snow,
+            flagTape = ExtraModes.Reflectors ? TvFlagTape.Chosen : TvFlagTape.Kind.None
         };
     }
 
