@@ -344,6 +344,7 @@ public class RunPlayer : MonoBehaviour
             // Pushed aside by a wall or another runner: never over a line nobody may cross
             bool crossed = terrain.Crosses(e, n, ne, nn, out _, out bool over, out bool smallCliff);
             if (crossed && over) break;
+            if (world.IntoWall(e, n, ne, nn, feet)) break;
             if (crossed && smallCliff && cliffTimer <= 0f)
             {
                 // A passable cliff: down it is a jump and a hard landing (fast, you may fall), up it is a slow
