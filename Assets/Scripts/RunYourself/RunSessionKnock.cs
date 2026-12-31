@@ -12,7 +12,7 @@ using UnityEngine.UI;
 //   - The round ends when the time is up, or as soon as none of those who would go out can do anything about it.
 //   - Buy guesses (the host's choice): before a round, without seeing the place, guesses can be bought for a part of one's own time in it.
 //   - Bluff (the host's choice): once in the game a player can hide the distance from the others for the rest of a round.
-//   - Those who are out see everybody's pins and the start, and tip before every round who goes out in it. A click on a name shows what that player sees (RunSessionGuessEyes).
+//   - Those who are out see everybody's pins (not the start: that is told when the round is over), and tip before every round who goes out in it. A click on a name shows what that player sees (RunSessionGuessEyes).
 // The rounds themselves are the same as in the other games (RunSessionGuess): here is what is different.
 public partial class RunSession
 {
@@ -673,7 +673,7 @@ public partial class RunSession
     Vector3 knockWatchView;
     readonly Dictionary<int, GuessMapView.Mark> knockPins = new Dictionary<int, GuessMapView.Mark>();
 
-    // The start and everybody's best guess on the map, as they come, and the list with the red line
+    // Everybody's best guess on the map, as they come (without the start: who watches is to wonder too, 2026-12-31, Anders), and the list with the red line
     void ShowKnockWatch()
     {
         GuessResultPage(RoundName, "");
@@ -681,7 +681,7 @@ public partial class RunSession
         knockWatchShown = null;
         knockPins.Clear();
         guessResultMap.Show(mapDef);
-        guessResultMap.AddPin(lead.Spot, CourseUI.Ink, true, null, 48f);
+        guessResultMap.FitWhole();
         knockWatchView = guessResultMap.View;
         knockWatchList = GuessCardList(130f, 146f);
         knockTipSays = CourseUI.Text("Tip", guessCard, "", 22, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
@@ -702,7 +702,7 @@ public partial class RunSession
 
         // The pins, with the view on all of them until one moves the map oneself
         bool moved = false;
-        var places = new List<CoursePoint> { lead.Spot };
+        var places = new List<CoursePoint>();
         foreach (KnockSeat s in seats)
         {
             if (!s.has) continue;
@@ -721,7 +721,7 @@ public partial class RunSession
         }
         if (moved && guessResultMap.View == knockWatchView)
         {
-            guessResultMap.Fit(places);
+            guessResultMap.Fit(places, 400f);
             knockWatchView = guessResultMap.View;
         }
 
