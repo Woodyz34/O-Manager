@@ -581,13 +581,13 @@ public class RunTerrain
             float d = Dist(x, z, p);
             switch (p.kind)
             {
-                case WorldLineKind.WideRoad: OnTrack(ref g, d, 3f, Way(TerrainKind.Road, 1.5f * SymbolRules.WayBoost), 0.3f, Surface.Road); break;
-                case WorldLineKind.Road: OnTrack(ref g, d, 2.2f, Way(TerrainKind.Road, 1.4f * SymbolRules.WayBoost), 0.32f, Surface.Road); break;
-                case WorldLineKind.Track: OnTrack(ref g, d, 1.7f, Way(TerrainKind.Road, 1.35f * SymbolRules.WayBoost), 0.4f, Surface.Path); break;
-                case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, Way(TerrainKind.Path, 1.25f * SymbolRules.WayBoost), 0.5f, Surface.Path); break;
-                case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, Way(TerrainKind.Path, 1.2f * SymbolRules.WayBoost), 0.55f, Surface.Path); break;
-                case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, Way(TerrainKind.Path, 1.1f * SymbolRules.WayBoost), 0.65f, Surface.Path); break;
-                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, Way(TerrainKind.Path, 1.15f * SymbolRules.WayBoost), 0.7f, Surface.Open); break;
+                case WorldLineKind.WideRoad: OnTrack(ref g, d, 3f, Way(TerrainKind.Road, 1.5f), 0.3f, Surface.Road); break;
+                case WorldLineKind.Road: OnTrack(ref g, d, 2.2f, Way(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
+                case WorldLineKind.Track: OnTrack(ref g, d, 1.7f, Way(TerrainKind.Road, 1.35f), 0.4f, Surface.Path); break;
+                case WorldLineKind.Footpath: OnTrack(ref g, d, 1.1f, Way(TerrainKind.Path, 1.25f), 0.5f, Surface.Path); break;
+                case WorldLineKind.SmallPath: OnTrack(ref g, d, 0.9f, Way(TerrainKind.Path, 1.2f), 0.55f, Surface.Path); break;
+                case WorldLineKind.FaintPath: OnTrack(ref g, d, 0.8f, Way(TerrainKind.Path, 1.1f), 0.65f, Surface.Path); break;
+                case WorldLineKind.Ride: OnTrack(ref g, d, 1.8f, Way(TerrainKind.Path, 1.15f), 0.7f, Surface.Open); break;
                 case WorldLineKind.Railway: OnTrack(ref g, d, 2.4f, 1.3f, 0.9f, Surface.Rock); break;
                 // Tram rails lie flush in the street: as fast as the road
                 case WorldLineKind.Tram: OnTrack(ref g, d, 1.6f, Way(TerrainKind.Road, 1.4f), 0.32f, Surface.Road); break;
@@ -694,7 +694,7 @@ public class RunTerrain
 
     float Way(TerrainKind kind, float normal)
     {
-        float speed = speeds.Line(kind, normal);
+        float speed = speeds.Line(kind, SymbolRules.WaySpeed(normal, sprintTown));
         return sprintTown ? Math.Min(speed, asphalt) : speed;
     }
 

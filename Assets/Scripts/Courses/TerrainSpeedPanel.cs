@@ -106,7 +106,7 @@ public class TerrainSpeedPanel : MonoBehaviour
         AddRow(card.transform, "Asphalt", "Like open land", "Quicker", true,
             s => s.paved, (s, v) => s.paved = v, s => Percent(s.Asphalt(sprint)));
         AddRow(card.transform, "Roads", "Like white forest", "Like asphalt", true,
-            s => s.roads, (s, v) => s.roads = v, s => Percent(Way(s, TerrainKind.Road, TerrainSpeeds.NormalRoad)));
+            s => s.roads, (s, v) => s.roads = v, s => Percent(Way(s, TerrainKind.Road, SymbolRules.WaySpeed(1.4f, sprint))));
         AddRow(card.transform, "Small paths", "Like white forest", "Like a vehicle track", true,
             s => s.paths, (s, v) => s.paths = v, s => Percent(Way(s, TerrainKind.Path, TerrainSpeeds.NormalPath)));
         AddRow(card.transform, "Open land", "Like white forest", "Like asphalt", true,
