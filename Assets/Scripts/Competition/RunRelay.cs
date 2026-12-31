@@ -8,7 +8,8 @@ using UnityEngine;
 // The relay in 3D (2026-12-30, Anders): "Run it yourself" in teams. One in each team runs the first leg, then the next one the second,
 // and so on. Every leg has a course of its own, straight (no forks), and it may be on another map. Those who wait see
 // their teammate run, through the teammate's own eyes, but never the GPS map: it would help the runner too much.
-//   - The host picks how many teams, and whether they are drawn by lot or everyone picks one (as in "Where did you start?").
+//   - The host picks how many legs, which gives the number of teams, and whether the teams are drawn by lot, made by the host or picked by
+//     everyone (as in "Where did you start?"). When they are not drawn, everyone picks a leg in their team (2026-12-31, Anders).
 //   - When the teams are not as large, someone in the smaller one runs twice (Anders), never two on the same leg.
 //   - A team's time is the sum of its legs, each on its own clock from the runner's start: how long a computer takes to
 //     build the next forest does not count.
@@ -29,9 +30,42 @@ public static class RunRelay
     {
         modes = (modes & ~ExtraModes.RunModes) | ExtraMode.RunMass | ExtraMode.RunRelay;
         GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
-        if (s.teams < 2) s.teams = 2;
+        if (s.teams > 0) return s.Into(modes);
+        return WithLegs(s.Into(modes), 2);
+    }
+
+    // How many legs the host wants: in the bits that are the time and the new maps in "Where did you start?"
+    public static int LegsIn(ExtraMode modes)
+    {
+        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+        return Mathf.Clamp(s.time * 2 + (s.newMaps ? 1 : 0) + 1, 2, MostLegs);
+    }
+
+    static ExtraMode With(ExtraMode modes, int legs, int teams)
+    {
+        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
+        legs = Mathf.Clamp(legs, 2, MostLegs);
+        s.time = (legs - 1) / 2;
+        s.newMaps = (legs - 1) % 2 != 0;
+        s.teams = Mathf.Max(2, teams);
         return s.Into(modes);
     }
+
+    // The number of legs gives the number of teams: as few as there can be with a leg for everybody
+    public static ExtraMode WithLegs(ExtraMode modes, int legs) => With(modes, legs, TeamsFor(2, ExtraModes.PlayersInLobby(), Mathf.Clamp(legs, 2, MostLegs)));
+
+    // Another number of teams: more legs when the teams get larger than there are legs
+    public static ExtraMode WithTeams(ExtraMode modes, int teams)
+    {
+        int players = ExtraModes.PlayersInLobby();
+        teams = TeamsFor(teams, players, MostLegs);
+        return With(modes, Mathf.Max(LegsIn(modes), Up(players, teams)), teams);
+    }
+
+    static int Up(int a, int b) => (a + b - 1) / b;
+
+    // So many teams there are: what the host wants, but never so few that somebody has no leg to run
+    public static int TeamsFor(int wanted, int players, int legs) => GuessPlaceGame.TeamsFor(Mathf.Max(wanted, Up(players, legs)), players);
 
     public static ExtraMode TurnOff(ExtraMode modes) => modes & ~TeamBits & ~ExtraMode.RunRelay;
     // (Setup packs its choices as one number: all of its bits but the first two, which are RunCard and RunRelay)
@@ -47,6 +81,15 @@ public static class RunRelay
         var legs = new List<CourseData>();
         if (first != null && !GuessPlaceGame.IsStandIn(first)) legs.Add(first);
         legs.AddRange(later);
+        return legs;
+    }
+
+    // Those that are run: the host may have fewer legs now than there are courses
+    public static List<CourseData> Legs(CourseData first, ExtraMode modes)
+    {
+        List<CourseData> legs = Legs(first);
+        int many = LegsIn(modes);
+        if (legs.Count > many) legs.RemoveRange(many, legs.Count - many);
         return legs;
     }
 
@@ -87,39 +130,52 @@ public static class RunRelay
         return null;
     }
 
-    // ---- How many legs ----
+    // ---- Teams and legs ----
 
-    // Runners in the largest team, with the teams people have picked now (those without one go where there are fewest)
-    public static int Largest(int[] picks, int teams)
+    public static int TeamsIn(ExtraMode modes) => TeamsFor(GuessPlaceGame.Setup.From(modes).teams, ExtraModes.PlayersInLobby(), LegsIn(modes));
+
+    // Who runs which leg in a team. ids: its players; picks: the legs each has picked, a bit for each; the leg goes to the lowest id when two have the
+    // same. Then those without a leg get one by lot, and last the legs left go to those with the fewest, if possible not two in a row
+    public static int[] DealLegs(List<int> ids, List<int> picks, int legs, System.Random random)
     {
-        var size = new int[teams + 1];
-        int without = 0, largest = 0;
-        foreach (int p in picks)
+        var runs = new int[legs];
+        var by = new List<int>(ids);
+        by.Sort();
+        foreach (int id in by)
+            for (int l = 0; l < legs; l++)
+                if (runs[l] == 0 && (picks[ids.IndexOf(id)] >> l & 1) != 0) runs[l] = id;
+        int Many(int id)
         {
-            if (p >= 1 && p <= teams) size[p]++;
-            else without++;
+            int n = 0;
+            foreach (int r in runs) if (r == id) n++;
+            return n;
         }
-        for (; without > 0; without--)
+        var lot = new List<int>();
+        foreach (int id in by) lot.Insert(random.Next(lot.Count + 1), id);
+        foreach (int id in lot)
         {
-            int fewest = 1;
-            for (int t = 2; t <= teams; t++) if (size[t] < size[fewest]) fewest = t;
-            size[fewest]++;
+            if (Many(id) > 0) continue;
+            var free = new List<int>();
+            for (int l = 0; l < legs; l++) if (runs[l] == 0) free.Add(l);
+            // None is free: from somebody who has picked more than one
+            if (free.Count == 0) for (int l = 0; l < legs; l++) if (Many(runs[l]) > 1) free.Add(l);
+            if (free.Count > 0) runs[free[random.Next(free.Count)]] = id;
         }
-        for (int t = 1; t <= teams; t++) largest = Mathf.Max(largest, size[t]);
-        return largest;
-    }
-
-    public static int TeamsIn(ExtraMode modes) => GuessPlaceGame.TeamsFor(GuessPlaceGame.Setup.From(modes).teams, ExtraModes.PlayersInLobby());
-
-    // So many legs that everybody runs at least once
-    public static int LegsNeeded(ExtraMode modes)
-    {
-        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
-        int teams = TeamsIn(modes);
-        var picks = new List<int>();
-        foreach (NetworkPlayer p in NetworkPlayer.All())
-            if (p != null && p.Object != null && p.Object.IsValid) picks.Add(s.pickTeams ? p.guessTeamPick : 0);
-        return Mathf.Clamp(Largest(picks.ToArray(), teams), 1, MostLegs);
+        for (int l = 0; l < legs && lot.Count > 0; l++)
+        {
+            if (runs[l] != 0) continue;
+            int best = 0, least = int.MaxValue;
+            foreach (int id in lot)
+            {
+                bool next = l > 0 && runs[l - 1] == id || l + 1 < legs && runs[l + 1] == id;
+                int cost = Many(id) * 2 + (next ? 1 : 0);
+                if (cost >= least) continue;
+                least = cost;
+                best = id;
+            }
+            runs[l] = best;
+        }
+        return runs;
     }
 
     // The host, at Start game: why the relay cannot start, or null
@@ -127,15 +183,14 @@ public static class RunRelay
     {
         if (!In(modes)) return null;
         if (ExtraModes.PlayersInLobby() < 2) return "A relay needs at least 2 players.";
-        List<CourseData> legs = Legs(first);
+        List<CourseData> legs = Legs(first, modes);
         foreach (CourseData leg in legs)
         {
             string problem = LegProblem(leg, first);
             if (problem != null) return problem;
         }
-        int missing = LegsNeeded(modes) - legs.Count;
-        if (missing > 0)
-            return "The largest team has " + LegsNeeded(modes) + " runners, so the relay needs " + LegsNeeded(modes) + " legs. Choose " + missing + " more " + (missing == 1 ? "course." : "courses.");
+        int missing = LegsIn(modes) - legs.Count;
+        if (missing > 0) return "The relay has " + LegsIn(modes) + " legs. Choose " + missing + " more " + (missing == 1 ? "course." : "courses.");
         // (a course changed a moment ago has not been given to the others yet)
         if (NetworkPlayer.Local != null) HostTick(NetworkPlayer.Local, modes, first);
         int waiting = 0;
@@ -215,7 +270,7 @@ public static class RunRelay
     // The host, a few times a second in the lobby
     public static void HostTick(NetworkPlayer local, ExtraMode modes, CourseData first)
     {
-        List<CourseData> legs = In(modes) ? Legs(first) : null;
+        List<CourseData> legs = In(modes) ? Legs(first, modes) : null;
         int key = legs != null && legs.Count > 0 && Hold(Pack(legs)) ? heldKey : 0;
         if (local.runRelayCourses != key) local.runRelayCourses = key;
         if (key == 0) return;

@@ -201,7 +201,7 @@ public class LobbySettingsUI : MonoBehaviour
             modes = chosen;
             nextRefresh = 0f;
             // A relay needs a course for each leg: on to them at once
-            if (RunRelay.In(modes) && RunRelay.Legs(mapHandler.course).Count < RunRelay.LegsNeeded(modes)) OpenRelayCourses();
+            if (RunRelay.In(modes) && RunRelay.Legs(mapHandler.course).Count < RunRelay.LegsIn(modes)) OpenRelayCourses();
         }, null, null, false, SecretTasks.HostOff, off =>
         {
             SecretTasks.HostOff = off;
@@ -296,7 +296,7 @@ public class LobbySettingsUI : MonoBehaviour
 
             RunRelay.HostTick(local, MondayRelay.Active ? ExtraMode.None : modes, raceOn);
             MapWarmUp.Soon(raceOn);
-            Show(gameModeHandler.gameMode, modes, RunRelay.In(modes) && !MondayRelay.Active ? RunRelay.CourseTitle(RunRelay.Legs(raceOn)) : CourseTitle(raceOn));
+            Show(gameModeHandler.gameMode, modes, RunRelay.In(modes) && !MondayRelay.Active ? RunRelay.CourseTitle(RunRelay.Legs(raceOn, modes)) : CourseTitle(raceOn));
         }
         else
         {

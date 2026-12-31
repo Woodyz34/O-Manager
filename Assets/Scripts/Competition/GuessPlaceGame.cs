@@ -43,7 +43,8 @@ public static class GuessPlaceGame
         public int time;            // index in Seconds
         public bool newMaps;        // another map every round
         public int teams;           // how many the host wants (TeamsFor); 0: everyone for themselves
-        public bool pickTeams;      // everyone picks a team, else they are drawn by lot
+        public bool pickTeams;      // the teams are picked in the lobby, else they are drawn by lot
+        public bool hostTeams;      // with pickTeams: the host puts everybody in a team (2026-12-31, Anders), else each picks their own
 
         public static readonly float[] Seconds = { 120f, 60f, 300f, 0f, 600f };   // 0: no limit
         public static readonly int[] TimesInOrder = { 1, 0, 2, 4, 3 };             // the shortest first
@@ -51,8 +52,10 @@ public static class GuessPlaceGame
         public bool CanBuy => knock && Seconds[time] > 0f;
 
         // The choices as one number, each with as many values as it needs: all of them have to fit in sixteen bits. The kind of game:
-        // 0 lives, 1 five rounds, 2-5 elimination (+1 buy, +2 bluff), then the teams, four for each number of them (+1 five rounds, +2 picked)
-        const int Terrains = 4, Levels = 4, Maps = 2, KnockKind = 2, TeamKind = 6, MostTeams = 100;
+        // 0 lives, 1 five rounds, 2-5 elimination (+1 buy, +2 bluff), then the teams, six for each number of them (+1 five
+        // rounds, +2 everyone picks or +4 the host does)
+        const int Terrains = 4, Levels = 4, Maps = 2, KnockKind = 2, TeamKind = 6, EachTeams = 6;
+        public const int MostTeams = 67;        // (as many as there is room for in the bits)
 
         public static Setup From(ExtraMode modes)
         {
@@ -73,9 +76,11 @@ public static class GuessPlaceGame
             }
             else
             {
-                s.teams = Mathf.Min(MostTeams, (b - TeamKind) / 4 + 1);
-                s.fiveRounds = (b - TeamKind & 1) != 0;
-                s.pickTeams = (b - TeamKind & 2) != 0;
+                int choice = (b - TeamKind) % EachTeams;
+                s.teams = Mathf.Min(MostTeams, (b - TeamKind) / EachTeams + 1);
+                s.fiveRounds = (choice & 1) != 0;
+                s.pickTeams = choice >= 2;
+                s.hostTeams = choice >= 4;
             }
             return s;
         }
@@ -83,7 +88,7 @@ public static class GuessPlaceGame
         public ExtraMode Into(ExtraMode modes)
         {
             int kind = knock ? KnockKind + (buy ? 1 : 0) + (bluff ? 2 : 0) : teams <= 0 ? (fiveRounds ? 1 : 0)
-                : TeamKind + (Mathf.Min(teams, MostTeams) - 1) * 4 + (fiveRounds ? 1 : 0) + (pickTeams ? 2 : 0);
+                : TeamKind + (Mathf.Min(teams, MostTeams) - 1) * EachTeams + (fiveRounds ? 1 : 0) + (!pickTeams ? 0 : hostTeams ? 4 : 2);
             int b = (((kind * Seconds.Length + time) * Maps + (newMaps ? 1 : 0)) * Levels + (int)level) * Terrains + (int)terrain;
             return (modes & ~ExtraModes.GuessBits) | (ExtraMode)(b << ExtraModes.GuessShift);
         }
@@ -146,7 +151,7 @@ public static class GuessPlaceGame
     // ---- Teams ----
 
     // So many teams there are with this many players: at least two, and never more than there are players
-    public static int TeamsFor(int wanted, int players) => Mathf.Clamp(wanted, 2, Mathf.Max(2, players));
+    public static int TeamsFor(int wanted, int players) => Mathf.Clamp(wanted, 2, Mathf.Clamp(players, 2, Setup.MostTeams));
 
     // The team (1 ...) of every player. known: what they have already, or have picked (0: none). Those without one are put,
     // in any order, in the team with the fewest, so that the teams are as even as they can be

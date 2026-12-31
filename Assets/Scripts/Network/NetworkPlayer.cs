@@ -366,6 +366,20 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     // every player's team as it was dealt (PlayerId x 128 + team); each takes its own from there (RunSessionGuess.TakeTeam)
     [Networked] public int guessTeamPick { get; set; }
     [Networked] public int guessTeam { get; set; }
+    // The legs this player has picked in its team, for the relay in 3D: a bit for each
+    [Networked] public int runRelayPick { get; set; }
+
+    // The host puts a player in a team (GuessTeamPicker, 2026-12-31, Anders)
+    [Rpc(RpcSources.All, RpcTargets.StateAuthority)]
+    public void RPC_PlaceInTeam(int team, int legs, RpcInfo info = default)
+    {
+        bool host = false;
+        foreach (NetworkPlayer p in All())
+            if (p != null && p.Object != null && p.Object.IsValid && p.lobbyGameMode.Length > 0 && p.Object.StateAuthority == info.Source) host = true;
+        if (!host || !GuessTeamPicker.HostPlaces || team < 1 || team > GuessTeamPicker.Pickable) return;
+        guessTeamPick = team;
+        runRelayPick = legs;
+    }
     [Networked] public int guessPinRound { get; set; }
     [Networked, Capacity(100)] public NetworkArray<int> guessTeams => default;
     // The relay in 3D (RunRelay, 2026-12-30). In the lobby: the number of the legs' courses, on the host those it has picked, on the

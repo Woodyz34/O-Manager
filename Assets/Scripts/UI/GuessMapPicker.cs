@@ -224,68 +224,108 @@ public class GuessMapPicker : MonoBehaviour
     }
 }
 
-// "Where did you start?" in teams, when everyone picks a team (2026-12-30, Anders: "alla ska få upp en meny för att välja vilket
-// lag man vill vara i"): a card with every team and who is in it. A click on a team is one's choice, and it can be changed
-// until the game starts. One who has not picked then is put in the smallest team (GuessPlaceGame.Deal). It comes up by
-// itself for everybody when the host has chosen it, and again from the card in the lobby (GuessTeamStrip).
+// The teams in "Where did you start?" and in the relay in 3D, when they are not drawn by lot (2026-12-30 and 31, Anders): a card with every
+// team and who is in it. Either everyone picks a team (a click on it), or the host puts everybody in one: a click on a player and then
+// on a team. In the relay a team's legs are there too, and one picks which to run. It can all be changed until the game starts; what
+// nobody has picked by then is drawn by lot (GuessPlaceGame.Deal, RunRelay.DealLegs). The menu comes up by itself (GuessTeamStrip).
 public class GuessTeamPicker : MonoBehaviour
 {
     static GuessTeamPicker open;
-    RectTransform list;
+    RectTransform list, chips;
     string shown;
     float next;
+    int chosen;         // the player the host places now (PlayerId)
+    readonly Dictionary<int, float> placedAt = new Dictionary<int, float>();      // those just placed: it takes a moment before it is seen here
 
-    // The teams there are to pick among in this lobby now; 0: none, or they are not picked
+    // The teams there are to pick among in this lobby now; 0: none, or they are drawn by lot
     public static int Pickable
     {
         get
         {
             ExtraMode modes = LobbySettingsUI.Modes;
-            if (!InTeams(modes)) return 0;
-            GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
-            return s.pickTeams ? TeamsNow(s) : 0;
+            return InTeams(modes) && GuessPlaceGame.Setup.From(modes).pickTeams ? TeamsNow(modes) : 0;
         }
     }
+
+    // The host puts everybody in a team
+    public static bool HostPlaces => Pickable > 0 && GuessPlaceGame.Setup.From(LobbySettingsUI.Modes).hostTeams;
+
+    // The relay's legs, one of which everybody picks; 0: no legs to pick
+    public static int Legs => Pickable > 0 && RunRelay.In(LobbySettingsUI.Modes) ? RunRelay.LegsIn(LobbySettingsUI.Modes) : 0;
 
     // "Where did you start?" and the relay in 3D are played in teams
     public static bool InTeams(ExtraMode modes) => (modes & ExtraMode.Guess) != 0 || RunRelay.In(modes);
 
-    public static int TeamsNow(GuessPlaceGame.Setup s)
+    public static int TeamsNow(ExtraMode modes)
     {
-        int players = s.teams > 0 ? ExtraModes.PlayersInLobby() : 0;
-        return players > 1 ? GuessPlaceGame.TeamsFor(s.teams, players) : 0;
+        int wanted = GuessPlaceGame.Setup.From(modes).teams, players = wanted > 0 ? ExtraModes.PlayersInLobby() : 0;
+        return players < 2 ? 0 : RunRelay.In(modes) ? RunRelay.TeamsIn(modes) : GuessPlaceGame.TeamsFor(wanted, players);
     }
 
     static bool Here(NetworkPlayer p) => p != null && p.Object != null && p.Object.IsValid;
+    static int Id(NetworkPlayer p) => p.Object.StateAuthority.PlayerId;
 
-    // The team a player has picked, 0 for none (also one that is no longer there)
+    // The team a player is in, 0 for none (also one that is no longer there)
     public static int PickOf(NetworkPlayer p)
     {
         int teams = Pickable;
         return Here(p) && p.guessTeamPick >= 1 && p.guessTeamPick <= teams ? p.guessTeamPick : 0;
     }
 
-    static void Pick(int team)
+    // The legs a player has picked, a bit for each. When two in a team have the same, it is the one's with the lowest id, as in RunRelay.DealLegs
+    public static int LegsOf(NetworkPlayer p)
     {
-        NetworkPlayer local = NetworkPlayer.Local;
-        if (Here(local) && local.Object.HasStateAuthority) local.guessTeamPick = team;
+        int legs = Legs, team = legs > 0 ? PickOf(p) : 0;
+        if (team == 0) return 0;
+        int mask = p.runRelayPick & (1 << legs) - 1;
+        foreach (NetworkPlayer other in NetworkPlayer.All())
+            if (mask != 0 && Here(other) && Id(other) < Id(p) && PickOf(other) == team) mask &= ~other.runRelayPick;
+        return mask;
     }
+
+    // "Leg 2", "Legs 1 and 3"
+    public static string LegText(int mask)
+    {
+        var numbers = new List<string>();
+        for (int l = 0; l < RunRelay.MostLegs; l++) if ((mask >> l & 1) != 0) numbers.Add((l + 1).ToString());
+        if (numbers.Count == 0) return "";
+        if (numbers.Count == 1) return "Leg " + numbers[0];
+        return "Legs " + string.Join(", ", numbers.GetRange(0, numbers.Count - 1)) + " and " + numbers[numbers.Count - 1];
+    }
+
+    // The legs one has after a click on a leg. Again: not that one. In a team with fewer runners than legs one can have more than one
+    public static int LegsAfter(int mine, int leg, int legs, int inTeam)
+    {
+        int bit = 1 << leg, many = 0;
+        if ((mine & bit) != 0) return mine & ~bit;
+        for (int l = 0; l < legs; l++) if ((mine >> l & 1) != 0) many++;
+        return many < legs - inTeam + 1 ? mine | bit : bit;
+    }
+
+    static bool Mine(NetworkPlayer p) => p.Object.HasStateAuthority;
+    static bool Placing => HostPlaces && CompetitionFlow.LocalIsHost();
 
     // The host, at Start game: everybody in one team is no game
     public static string StartProblem(ExtraMode modes)
     {
         if (!InTeams(modes)) return null;
-        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
-        int teams = s.pickTeams ? TeamsNow(s) : 0, first = 0;
+        int teams = GuessPlaceGame.Setup.From(modes).pickTeams ? TeamsNow(modes) : 0, legs = RunRelay.In(modes) ? RunRelay.LegsIn(modes) : int.MaxValue;
         if (teams == 0) return null;
+        var picks = new List<int>();
         foreach (NetworkPlayer p in NetworkPlayer.All())
+            if (Here(p)) picks.Add(p.guessTeamPick >= 1 && p.guessTeamPick <= teams ? p.guessTeamPick : 0);
+        return Problem(picks, teams, legs);
+    }
+
+    public static string Problem(List<int> picks, int teams, int legs)
+    {
+        for (int t = 1; t <= teams; t++)
         {
-            if (!Here(p)) continue;
-            int team = p.guessTeamPick >= 1 && p.guessTeamPick <= teams ? p.guessTeamPick : 0;
-            if (team == 0 || first != 0 && team != first) return null;     // (one without gets another team)
-            first = team;
+            int many = picks.FindAll(p => p == t).Count;
+            if (many > legs) return "The " + GuessPlaceGame.TeamName(t) + " has " + many + " runners but there are only " + legs + " legs. Someone has to change team.";
+            if (many == picks.Count) return "Everybody is in the " + GuessPlaceGame.TeamName(t) + ". Someone has to change team.";
         }
-        return first == 0 ? null : "Everybody is in the " + GuessPlaceGame.TeamName(first) + ". Someone has to pick another team.";
+        return null;
     }
 
     public static bool IsOpen => open != null;
@@ -302,10 +342,25 @@ public class GuessTeamPicker : MonoBehaviour
         open.Build();
     }
 
-    const float Gap = 12f, NameLine = 27f;
+    const float Gap = 12f, NameLine = 27f, LegRow = 42f, Tile = 436f, ChipRow = 48f;
     const int LineRoom = 34, MostLines = 6;      // letters in a line of names; lines on a team's card
+    const int ChipsWide = 4, MostChipRows = 3;
     RectTransform cardRect;
     GridLayoutGroup grid;
+    TextMeshProUGUI title, hint;
+    LayoutElement chipRoom;
+    Button rest;
+
+    static GridLayoutGroup GridOf(RectTransform list, int columns)
+    {
+        VerticalLayoutGroup column = list.GetComponent<VerticalLayoutGroup>();
+        if (column != null) DestroyImmediate(column);
+        GridLayoutGroup made = list.gameObject.AddComponent<GridLayoutGroup>();
+        made.spacing = new Vector2(Gap, Gap);
+        made.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+        made.constraintCount = columns;
+        return made;
+    }
 
     void Build()
     {
@@ -319,19 +374,25 @@ public class GuessTeamPicker : MonoBehaviour
         cardRect = card.rectTransform;
         card.gameObject.AddComponent<ClickCatcher>();
         CourseUI.Column(card.gameObject, 12, new RectOffset(40, 40, 30, 30));
-        CourseUI.Size(CourseUI.Text("Title", card.transform, "Pick your team", 38, CourseUI.Ink, FontStyles.Bold), 50);
-        CourseUI.Size(CourseUI.Text("Hint", card.transform, RunRelay.In(LobbySettingsUI.Modes) ? "You run one leg each. The team with the best time together wins." : "You see your team's pins on the map. The one closest to the start counts for all of you.", 21, CourseUI.InkMuted), 30);
+        title = CourseUI.Text("Title", card.transform, "", 38, CourseUI.Ink, FontStyles.Bold);
+        CourseUI.Size(title, 50);
+        hint = CourseUI.Text("Hint", card.transform, "", 21, CourseUI.InkMuted);
+        CourseUI.Size(hint, 30);
+        // The host's players to put in teams
+        chips = CourseUI.ScrollList("Players", card.transform, out ScrollRect people);
+        GridOf(chips, ChipsWide).cellSize = new Vector2((2 * Tile + Gap - (ChipsWide - 1) * Gap) / ChipsWide, ChipRow);
+        chipRoom = CourseUI.Size(people, 100);
+        FastScroll.Add(people)?.OnLightCard();
         list = CourseUI.ScrollList("Teams", card.transform, out ScrollRect scroll);
-        VerticalLayoutGroup column = list.GetComponent<VerticalLayoutGroup>();
-        if (column != null) DestroyImmediate(column);
-        grid = list.gameObject.AddComponent<GridLayoutGroup>();
-        grid.spacing = new Vector2(Gap, Gap);
-        grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-        grid.constraintCount = 2;
+        grid = GridOf(list, 2);
         CourseUI.Size(scroll, 100).flexibleHeight = 1;
         FastScroll.Add(scroll)?.OnLightCard();
-        Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, Close, 24);
-        CourseUI.Size(done, 62);
+        RectTransform buttons = CourseUI.Rect("Buttons", card.transform);
+        CourseUI.Size(buttons, 62);
+        CourseUI.Row(buttons.gameObject, 12, new RectOffset(0, 0, 0, 0));
+        rest = CourseUI.Button("Rest", buttons, "Place the rest by lot", CourseUI.ButtonKind.Light, PlaceRest, 24);
+        CourseUI.Size(rest, 62, 0, 1);
+        CourseUI.Size(CourseUI.Button("Done", buttons, "Done", CourseUI.ButtonKind.Primary, Close, 24), 62, 0, 1);
         Fill();
     }
 
@@ -343,43 +404,100 @@ public class GuessTeamPicker : MonoBehaviour
         else Fill();
     }
 
-    void Fill()
+    static List<NetworkPlayer> Players()
     {
-        int teams = Pickable;
         var players = new List<NetworkPlayer>();
         foreach (NetworkPlayer p in NetworkPlayer.All()) if (Here(p)) players.Add(p);
-        players.Sort((a, b) => a.Object.StateAuthority.PlayerId.CompareTo(b.Object.StateAuthority.PlayerId));
-        var now = new System.Text.StringBuilder().Append(teams);
-        foreach (NetworkPlayer p in players) now.Append('|').Append(PickOf(p)).Append(BearMode.Name(p)).Append(p.Object.HasStateAuthority);
+        players.Sort((a, b) => Id(a).CompareTo(Id(b)));
+        return players;
+    }
+
+    // A player is put in a team, by itself or by the host
+    void Put(NetworkPlayer p, int team, int legs)
+    {
+        if (!Here(p)) return;
+        bool had = PickOf(p) > 0;
+        if (Mine(p))
+        {
+            p.guessTeamPick = team;
+            p.runRelayPick = legs;
+        }
+        else if (Placing) p.RPC_PlaceInTeam(team, legs);
+        placedAt[Id(p)] = Time.unscaledTime;
+        // The host goes on with the next one without a team
+        if (Placing && !had)
+        {
+            NetworkPlayer left = Players().Find(Waits);
+            if (left != null) chosen = Id(left);
+        }
+        next = 0f;
+        shown = null;
+    }
+
+    bool Waits(NetworkPlayer p) => PickOf(p) == 0 && !(placedAt.TryGetValue(Id(p), out float at) && Time.unscaledTime - at < 2f);
+
+    void PlaceRest()
+    {
+        List<NetworkPlayer> players = Players();
+        int[] made = GuessPlaceGame.Deal(players.ConvertAll(PickOf).ToArray(), Pickable, new System.Random());
+        for (int i = 0; i < players.Count; i++) if (Waits(players[i])) Put(players[i], made[i], 0);
+    }
+
+    // The one a click on a team or a leg is about: oneself, or the one the host has chosen
+    NetworkPlayer Subject(List<NetworkPlayer> players)
+    {
+        if (!Placing) return players.Find(Mine);
+        NetworkPlayer now = players.Find(p => Id(p) == chosen) ?? players.Find(Waits) ?? players.Find(Mine);
+        chosen = now != null ? Id(now) : 0;
+        return now;
+    }
+
+    static string NameOf(NetworkPlayer p) => Mine(p) ? "You" : BearMode.Name(p);
+
+    void Fill()
+    {
+        int teams = Pickable, legs = Legs;
+        bool placing = Placing, locked = HostPlaces && !placing;
+        List<NetworkPlayer> players = Players();
+        NetworkPlayer subject = Subject(players);
+        var now = new System.Text.StringBuilder().Append(teams).Append('/').Append(legs).Append(placing).Append(locked).Append(chosen);
+        foreach (NetworkPlayer p in players) now.Append('|').Append(PickOf(p)).Append('.').Append(LegsOf(p)).Append(BearMode.Name(p)).Append(Mine(p));
         if (now.ToString() == shown) return;
         shown = now.ToString();
         foreach (Transform child in list) Destroy(child.gameObject);
-        // Two teams beside each other, all as high as the largest one needs for its names; when it is too much the list scrolls
-        List<string> NamesIn(int team) => players.FindAll(p => PickOf(p) == team).ConvertAll(p => p.Object.HasStateAuthority ? "You" : BearMode.Name(p));
-        int names = 2;
-        for (int t = 1; t <= teams; t++) names = Mathf.Max(names, Mathf.Min(MostLines, Mathf.CeilToInt(string.Join(", ", NamesIn(t)).Length / (float)LineRoom)));
-        float tile = 74f + names * NameLine;
-        grid.cellSize = new Vector2(436f, tile);
-        cardRect.sizeDelta = new Vector2(980f, 60 + 50 + 30 + 62 + 36 + Mathf.Min(700f, (teams + 1) / 2 * (tile + Gap)));
+        foreach (Transform child in chips) Destroy(child.gameObject);
+
+        title.text = placing ? "Make the teams" : legs == 0 ? HostPlaces ? "The teams" : "Pick your team" : locked ? "Pick your leg" : "Pick your team and leg";
+        hint.text = placing ? "Click a player, then " + (legs > 0 ? "a team, or a leg in it." : "the team to put them in.")
+            : legs > 0 ? locked ? "The host makes the teams. Click the leg you want to run in yours." : "Click a team, and the leg you want to run in it."
+            : locked ? "The host makes the teams." : "You see your team's pins on the map. The one closest to the start counts for all of you.";
+        int chipRows = placing ? Mathf.Min(MostChipRows, (players.Count + ChipsWide - 1) / ChipsWide) : 0;
+        chipRoom.gameObject.SetActive(placing);
+        chipRoom.preferredHeight = chipRoom.minHeight = chipRows * (ChipRow + Gap);
+        rest.gameObject.SetActive(placing);
+        rest.interactable = players.Exists(p => PickOf(p) == 0);
+        if (placing) foreach (NetworkPlayer p in players) AddChip(p, p == subject);
+
+        // Two teams beside each other, all as high as the largest one needs; when it is too much the list scrolls
+        List<string> NamesIn(int team) => players.FindAll(p => PickOf(p) == team && (legs == 0 || LegsOf(p) == 0)).ConvertAll(NameOf);
+        int names = legs > 0 ? 1 : 2, columns = legs > 4 ? 2 : 1, legRows = (legs + columns - 1) / columns;
+        for (int t = 1; t <= teams; t++) names = Mathf.Max(names, Mathf.Min(legs > 0 ? 2 : MostLines, Mathf.CeilToInt((string.Join(", ", NamesIn(t)).Length + (legs > 0 ? 12 : 0)) / (float)LineRoom)));
+        float tile = 74f + names * NameLine + legRows * LegRow;
+        grid.cellSize = new Vector2(Tile, tile);
+        cardRect.sizeDelta = new Vector2(980f, 60 + 50 + 30 + 62 + 36 + (placing ? chipRows * (ChipRow + Gap) + 12 : 0) + Mathf.Min(placing ? 560f : 700f, (teams + 1) / 2 * (tile + Gap)));
         for (int t = 1; t <= teams; t++)
         {
             int team = t;
             List<NetworkPlayer> inIt = players.FindAll(p => PickOf(p) == team);
-            bool mine = inIt.Exists(p => p.Object.HasStateAuthority);
+            bool mine = inIt.Exists(Mine), into = subject != null && inIt.Contains(subject), full = legs > 0 && inIt.Count >= legs && !into;
             Color colour = GuessPlaceGame.TeamColour(team);
             // One's own team: a border in its colour
             Image back = CourseUI.Panel(GuessPlaceGame.TeamName(team), list, mine ? colour : Color.white);
-            Button button = back.gameObject.AddComponent<Button>();
-            button.targetGraphic = back;
-            ColorBlock colors = button.colors;
-            colors.highlightedColor = new Color(0.94f, 0.94f, 0.94f);
-            colors.pressedColor = new Color(0.85f, 0.85f, 0.85f);
-            button.colors = colors;
-            button.onClick.AddListener(() =>
+            Button button = Clickable(back, () =>
             {
-                Pick(team);
-                next = 0f;
+                if (!into) Put(subject, team, 0);
             });
+            button.interactable = !locked && !full && subject != null;
             if (mine)
             {
                 Image inside = CourseUI.Panel("Inside", back.transform, Color.Lerp(colour, Color.white, 0.86f));
@@ -391,14 +509,71 @@ public class GuessTeamPicker : MonoBehaviour
             CourseUI.Place(dot.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f, -20f), new Vector2(26f, 26f));
             TextMeshProUGUI name = CourseUI.Text("Name", back.transform, GuessPlaceGame.TeamName(team), 27, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
             CourseUI.Place(name.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(62f, -14f), new Vector2(240f, 38f));
-            TextMeshProUGUI many = CourseUI.Text("Many", back.transform, mine ? "Your team" : inIt.Count == 0 ? "Join" : inIt.Count + (inIt.Count == 1 ? " player" : " players"), 20, mine ? CourseUI.Forest : CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
+            string state = mine ? "Your team" : full ? "Full" : inIt.Count == 0 ? locked ? "" : placing ? "Empty" : "Join" : inIt.Count + (inIt.Count == 1 ? " player" : " players");
+            TextMeshProUGUI many = CourseUI.Text("Many", back.transform, state, 20, mine ? CourseUI.Forest : CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineRight);
             CourseUI.Place(many.rectTransform, Vector2.one, Vector2.one, new Vector2(-22f, -14f), new Vector2(120f, 38f));
+            for (int l = 0; l < legs; l++)
+            {
+                int leg = l;
+                NetworkPlayer runs = inIt.Find(p => (LegsOf(p) >> leg & 1) != 0);
+                bool can = subject != null && (runs == null || runs == subject) && (into || !locked && !full);
+                float wide = (Tile - 44f - (columns - 1) * 8f) / columns;
+                Image row = CourseUI.Panel("Leg " + (l + 1), back.transform, runs != null && runs == subject ? Color.Lerp(colour, Color.white, 0.55f) : runs != null ? CourseUI.Hex("ECE7D6") : Color.white);
+                CourseUI.Place(row.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(22f + l / legRows * (wide + 8f), -58f - l % legRows * LegRow), new Vector2(wide, LegRow - 6f));
+                Outline edge = row.gameObject.AddComponent<Outline>();
+                edge.effectColor = CourseUI.FieldBorder;
+                Clickable(row, () => Put(subject, team, LegsAfter(into ? LegsOf(subject) : 0, leg, legs, inIt.Count + (into ? 0 : 1)))).interactable = can;
+                TextMeshProUGUI number = CourseUI.Text("Number", row.transform, columns == 1 ? "Leg " + (l + 1) : (l + 1).ToString(), 20, CourseUI.InkMuted, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+                CourseUI.Stretch(number.rectTransform, 12, 0, 0, 0);
+                TextMeshProUGUI whose = CourseUI.Text("Runner", row.transform, runs != null ? NameOf(runs) : can ? "Free" : "Nobody yet", 21, runs != null ? CourseUI.Ink : CourseUI.InkMuted, runs != null ? FontStyles.Bold : FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+                whose.richText = false;
+                whose.enableWordWrapping = false;
+                whose.overflowMode = TextOverflowModes.Ellipsis;
+                CourseUI.Stretch(whose.rectTransform, columns == 1 ? 84 : 44, 8, 0, 0);
+            }
             List<string> here = NamesIn(team);
-            TextMeshProUGUI who = CourseUI.Text("Who", back.transform, here.Count == 0 ? "Nobody yet" : GuessPlaceGame.Some(here, LineRoom * names), 21, here.Count == 0 ? CourseUI.InkMuted : CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+            string text = here.Count > 0 ? (legs > 0 ? "No leg yet: " : "") + GuessPlaceGame.Some(here, LineRoom * names - (legs > 0 ? 12 : 0)) : legs == 0 || inIt.Count == 0 ? "Nobody yet" : "";
+            TextMeshProUGUI who = CourseUI.Text("Who", back.transform, text, 21, here.Count == 0 ? CourseUI.InkMuted : CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
             who.richText = false;
             who.overflowMode = TextOverflowModes.Ellipsis;
-            CourseUI.Place(who.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -58f), new Vector2(390f, names * NameLine + 6f));
+            CourseUI.Place(who.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -58f - legRows * LegRow), new Vector2(390f, names * NameLine + 6f));
         }
+    }
+
+    static Button Clickable(Image back, UnityEngine.Events.UnityAction click)
+    {
+        Button button = back.gameObject.AddComponent<Button>();
+        button.targetGraphic = back;
+        ColorBlock colors = button.colors;
+        colors.highlightedColor = new Color(0.94f, 0.94f, 0.94f);
+        colors.pressedColor = new Color(0.85f, 0.85f, 0.85f);
+        colors.disabledColor = Color.white;
+        button.colors = colors;
+        button.onClick.AddListener(click);
+        return button;
+    }
+
+    // One player among those the host puts in teams, with the team's colour once in one
+    void AddChip(NetworkPlayer p, bool on)
+    {
+        int id = Id(p), team = PickOf(p);
+        Image back = CourseUI.Panel("Player", chips, on ? CourseUI.Accent : Color.white);
+        Clickable(back, () =>
+        {
+            chosen = id;
+            next = 0f;
+        });
+        if (team > 0)
+        {
+            Image dot = CourseUI.Panel("Colour", back.transform, GuessPlaceGame.TeamColour(team));
+            dot.raycastTarget = false;
+            CourseUI.Place(dot.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12f, 0f), new Vector2(22f, 22f));
+        }
+        TextMeshProUGUI name = CourseUI.Text("Name", back.transform, NameOf(p), 21, on ? Color.white : CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        name.richText = false;
+        name.enableWordWrapping = false;
+        name.overflowMode = TextOverflowModes.Ellipsis;
+        CourseUI.Stretch(name.rectTransform, team > 0 ? 44 : 16, 10, 0, 0);
     }
 
     void Close()
@@ -435,22 +610,26 @@ public class GuessTeamStrip : MonoBehaviour
         if (Time.unscaledTime < next) return;
         next = Time.unscaledTime + 0.2f;
         ExtraMode modes = LobbySettingsUI.Modes;
-        GuessPlaceGame.Setup s = GuessPlaceGame.Setup.From(modes);
-        int teams = GuessTeamPicker.InTeams(modes) ? GuessTeamPicker.TeamsNow(s) : 0;
-        int mine = GuessTeamPicker.PickOf(NetworkPlayer.Local);
-        if (teams == 0 || !s.pickTeams)
+        bool picked = GuessPlaceGame.Setup.From(modes).pickTeams, relay = GuessTeamPicker.Legs > 0, hostPlaces = GuessTeamPicker.HostPlaces, host = CompetitionFlow.LocalIsHost();
+        int teams = GuessTeamPicker.InTeams(modes) ? GuessTeamPicker.TeamsNow(modes) : 0;
+        int mine = GuessTeamPicker.PickOf(NetworkPlayer.Local), legs = GuessTeamPicker.LegsOf(NetworkPlayer.Local);
+        int without = 0;
+        if (hostPlaces) foreach (NetworkPlayer p in NetworkPlayer.All()) if (p != null && p.Object != null && p.Object.IsValid && GuessTeamPicker.PickOf(p) == 0) without++;
+        // With the host's teams the others have something to pick only in the relay, and first when they are in a team
+        bool menu = teams > 0 && picked && (!hostPlaces || host || relay && mine > 0);
+        if (teams == 0 || !picked)
         {
             asked = 0;
             wasOff = true;
         }
         // Once for every time the host turns it on, and again if one's team is gone. Not for one who comes back from a game with a team
-        else if (asked != teams && NetworkPlayer.Local != null)
+        else if (menu && asked != teams && NetworkPlayer.Local != null)
         {
             bool on = asked == 0 && wasOff;
             asked = teams;
             if (on || mine == 0) GuessTeamPicker.Open();
         }
-        string now = teams + "|" + s.pickTeams + "|" + mine;
+        string now = teams + "|" + picked + "|" + mine + "|" + legs + "|" + relay + hostPlaces + host + "|" + without;
         if (now == shown) return;
         shown = now;
         if (card != null) Destroy(card);
@@ -459,20 +638,27 @@ public class GuessTeamStrip : MonoBehaviour
         Image panel = CourseUI.CardPanel("Teams", transform);
         CourseUI.Stretch(panel.rectTransform);
         card = panel.gameObject;
-        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, s.pickTeams ? mine > 0 ? "You are in the " + GuessPlaceGame.TeamName(mine) : "You have not picked a team yet" : teams + " random teams", 26, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        string first = !picked ? teams + " random teams" : mine > 0 ? "You are in the " + GuessPlaceGame.TeamName(mine) : hostPlaces ? host ? "You make the teams" : "The host makes the teams" : "You have not picked a team yet";
+        string second = !picked ? "The game draws them when it starts"
+            : hostPlaces && host && without > 0 ? without + (without == 1 ? " player has" : " players have") + " no team yet"
+            : mine == 0 ? hostPlaces ? "You will soon be in one" : "Else the game puts you in one"
+            : !relay ? "One of " + teams + " teams" : legs == 0 ? "You have not picked a leg yet" : "You run " + GuessTeamPicker.LegText(legs).ToLowerInvariant() + " of " + GuessTeamPicker.Legs;
+        TextMeshProUGUI title = CourseUI.Text("Title", card.transform, first, 26, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
         title.enableWordWrapping = false;
         CourseUI.Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(mine > 0 ? 66f : 28f, -18f), new Vector2(mine > 0 ? 340f : 380f, 38f));
-        TextMeshProUGUI under = CourseUI.Text("Under", card.transform, s.pickTeams ? mine > 0 ? "One of " + teams + " teams" : "Else the game puts you in one" : "The game draws them when it starts", 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        TextMeshProUGUI under = CourseUI.Text("Under", card.transform, second, 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
         under.enableWordWrapping = false;
         CourseUI.Place(under.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -60f), new Vector2(380f, 30f));
-        if (!s.pickTeams) return;
         if (mine > 0)
         {
             Image dot = CourseUI.Panel("Colour", card.transform, GuessPlaceGame.TeamColour(mine));
             dot.raycastTarget = false;
             CourseUI.Place(dot.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -24f), new Vector2(26f, 26f));
         }
-        Button pick = CourseUI.Button("Pick", card.transform, mine > 0 ? "Change team" : "Pick team", mine > 0 ? CourseUI.ButtonKind.Light : CourseUI.ButtonKind.Primary, GuessTeamPicker.Open, 24);
+        if (!menu) return;
+        bool ready = hostPlaces && host ? without == 0 : mine > 0 && (!relay || legs != 0);
+        string what = hostPlaces && host ? "Make teams" : mine == 0 ? "Pick team" : !relay ? "Change team" : legs == 0 ? "Pick leg" : hostPlaces ? "Change leg" : "Change";
+        Button pick = CourseUI.Button("Pick", card.transform, what, ready ? CourseUI.ButtonKind.Light : CourseUI.ButtonKind.Primary, GuessTeamPicker.Open, 24);
         CourseUI.Place((RectTransform)pick.transform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-24f, 0f), new Vector2(190f, 62f));
     }
 }
