@@ -331,13 +331,15 @@ public class AgentMovement : NetworkBehaviour
         if (ActiveScene.Name == "Lobby")
         {
             // De andra spelarnas objekt ligger annars kvar där de stod när banan tog slut
-            if (Object != null && Object.IsValid && !Object.HasStateAuthority && NetPosition != default)
+            if (Object != null && Object.IsValid && StateBufferIsValid && !Object.HasStateAuthority && NetPosition != default)
             {
                 transform.position = NetPosition;
             }
             return;
         }
-        
+        // A runner Fusion could not make (another build in the lobby) has no state to read
+        if (Object == null || !Object.IsValid || !StateBufferIsValid) return;
+
         // I Shared Mode är det HasStateAuthority som bestämmer ägandeskap, inte HasInputAuthority.
         if (!Object.HasStateAuthority)
         {
