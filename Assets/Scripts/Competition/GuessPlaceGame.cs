@@ -48,8 +48,10 @@ public static class GuessPlaceGame
 
         public static readonly float[] Seconds = { 120f, 60f, 300f, 0f, 600f };   // 0: no limit
         public static readonly int[] TimesInOrder = { 1, 0, 2, 4, 3 };             // the shortest first
-        // Guesses are paid for with time: without a limit they would cost nothing
-        public bool CanBuy => knock && Seconds[time] > 0f;
+        // Elimination always has a time limit, ten minutes at most (2026-12-31, Anders): with none chosen it is the longest one
+        const int Longest = 4;
+        public int KnockTime => Seconds[time] > 0f ? time : Longest;
+        public static readonly int[] KnockTimes = System.Array.FindAll(TimesInOrder, t => Seconds[t] > 0f);
 
         // The choices as one number, each with as many values as it needs: all of them have to fit in sixteen bits. The kind of game:
         // 0 lives, 1 five rounds, 2-5 elimination (+1 buy, +2 bluff), then the teams, six for each number of them (+1 five
@@ -98,7 +100,7 @@ public static class GuessPlaceGame
 
         // For the tile in the Game mode window and the lobby's hover text
         public string Text(bool alone = false) => TerrainName(terrain) + "  ·  " + level + "  ·  "
-            + (alone || fiveRounds ? Rounds + " rounds" : knock ? "Elimination" + (buy && CanBuy ? ", buy guesses" : "") + (bluff ? ", bluff" : "") : "Lives") + "  ·  " + TimeName(time) + (alone || teams == 0 ? "" : "  ·  " + TeamsFor(teams, ExtraModes.PlayersInLobby()) + " teams");
+            + (alone || fiveRounds ? Rounds + " rounds" : knock ? "Elimination" + (buy ? ", buy guesses" : "") + (bluff ? ", bluff" : "") : "Lives") + "  ·  " + TimeName(knock && !alone ? KnockTime : time) + (alone || teams == 0 ? "" : "  ·  " + TeamsFor(teams, ExtraModes.PlayersInLobby()) + " teams");
     }
 
     // At least two players in the lobby. Alone nobody can be the last one standing: then it is always five rounds, and
@@ -130,10 +132,8 @@ public static class GuessPlaceGame
         public const float GuessCost = 1f / 6f;
         public const int MostBought = 4;
         public const float BuySeconds = 15f;
-        // Without a time limit: the round is over when so long has gone since anybody guessed
-        public const float WaitSeconds = 120f;
-        // Those who are out tip who goes out next, before this share of the time has gone (without a limit: within a minute)
-        public const float TipShare = 0.5f, TipSecondsNoLimit = 60f;
+        // Those who are out tip who goes out next, before this share of the time has gone
+        public const float TipShare = 0.5f;
         public const int TipMoney = 25, BestTipsterMoney = 100;
 
         // The last round: all but the closest go out
