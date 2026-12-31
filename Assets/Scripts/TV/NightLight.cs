@@ -59,6 +59,7 @@ public static class NightLight
         Shader.SetGlobalVector(LampPosId, Vector4.zero);
         Shader.SetGlobalFloat(CountId, 0f);
         Shader.SetGlobalVector(StreetAtId, Vector4.zero);
+        WindowLights.Off();
         streetOf = null;
         candidates.Clear();
     }
