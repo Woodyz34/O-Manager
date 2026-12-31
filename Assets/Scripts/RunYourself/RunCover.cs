@@ -12,8 +12,11 @@ using UnityEngine.Rendering;
 // in the snow too.
 public class RunCover
 {
-    const int Levels = 3;                   // young trees, plainer ones, the far shapes
-    const float NearBand = 2.5f, EdgeBand = 8f, Spare = 0.6f;
+    // Young trees, plainer ones, the far shapes; then the stands of tall plants (reed, raspberry ...), which are the same ones at
+    // every distance: full, plainer, plainest, cards, changing where the undergrowth's tall ones do (RunTufts)
+    const int Levels = 7, Stands = 3, StandCards = 6;
+    // (the bands: over how large a share of that distance one level turns into the next)
+    const float NearBand = 0.6f, EdgeBand = 0.4f, Spare = 0.8f;
     // How far from the runner the young trees are the full ones, and where the far shapes take over
     static readonly float[] FullReach = { 0f, 8f, 12f, 18f }, EdgeReach = { 26f, 34f, 42f, 50f };
 
@@ -21,10 +24,13 @@ public class RunCover
     readonly List<Matrix4x4>[][] lists = new List<Matrix4x4>[Levels][];
     readonly Material[] materials = new Material[Levels];
     readonly Material source;
-    readonly float fullPlain, edgePlain;
+    readonly float fullPlain, edgePlain, standFullPlain, standLightPlain, standLeastPlain;
     public float Further = 1f;              // zoomed in: each level goes so much further out (RunWorld.EaseZoom)
     float full => fullPlain * Further;
     float edge => edgePlain * Further;
+    float standFull => standFullPlain * Further;
+    float standLight => standLightPlain * Further;
+    float standLeast => standLeastPlain * Further;
 
     public class Set
     {
@@ -38,7 +44,15 @@ public class RunCover
         int q = Mathf.Clamp(quality, 0, 3);
         fullPlain = FullReach[q];
         edgePlain = EdgeReach[q];
-        TvShape[][] shapes = { full > 0f ? TvWorldBuilder.CoverNear(q, false) : new TvShape[0], TvWorldBuilder.CoverNear(q, true), TvWorldBuilder.CoverFar() };
+        standFullPlain = TvWorldBuilder.TuftFull[q] / TvWorldBuilder.TuftTall;
+        standLightPlain = TvWorldBuilder.TuftLight[q] / TvWorldBuilder.TuftTall;
+        standLeastPlain = TvWorldBuilder.TuftLeast[q] / TvWorldBuilder.TuftTall;
+        // (the stands' cards are the last of the far shapes)
+        TvShape[] far = TvWorldBuilder.CoverFar(), cards = new TvShape[TvWorldBuilder.StandKinds], none = new TvShape[0];
+        Array.Copy(far, TvWorldBuilder.FarStands, cards, 0, cards.Length);
+        Array.Resize(ref far, TvWorldBuilder.FarStands);
+        TvShape[][] shapes = { full > 0f ? TvWorldBuilder.CoverNear(q, false) : none, TvWorldBuilder.CoverNear(q, true), far,
+                               standFull > 0f ? TvWorldBuilder.StandsNear(q, 0) : none, TvWorldBuilder.StandsNear(q, 1), TvWorldBuilder.StandsNear(q, 2), cards };
         for (int level = 0; level < Levels; level++)
         {
             int n = shapes[level].Length;
@@ -99,13 +113,16 @@ public class RunCover
     public void Add(Set set, Matrix4x4 toWorld, bool moved, RunView view, float px, float pz, float reach)
     {
         if (set == null || set.from != this) return;
+        float farFrom = Mathf.Max(0f, edge * (1f - EdgeBand) - Spare);
+        float standFull2 = standFull > 0f ? (standFull + Spare) * (standFull + Spare) : -1f, standLight2 = (standLight + Spare) * (standLight + Spare), standLeast2 = (standLeast + Spare) * (standLeast + Spare);
+        float lightFrom = Mathf.Max(0f, standFull * (1f - TvWorldBuilder.FullBand) - Spare), leastFrom = Mathf.Max(0f, standLight * (1f - TvWorldBuilder.LightBand) - Spare), cardsFrom = Mathf.Max(0f, standLeast * (1f - TvWorldBuilder.LeastBand) - Spare);
         Look(set.near, 0f, edge + Spare, false);
-        Look(set.far, Mathf.Max(0f, edge - EdgeBand - Spare), reach, true);
+        Look(set.far, 0f, reach, true);
 
         void Look(RunTufts.Set part, float from, float to, bool far)
         {
             float from2 = from * from, to2 = to * to;
-            float full2 = full > 0f ? (full + Spare) * (full + Spare) : -1f, plain = full - NearBand - Spare, plain2 = full > 0f && plain > 0f ? plain * plain : 0f;
+            float full2 = full > 0f ? (full + Spare) * (full + Spare) : -1f, plain = full * (1f - NearBand) - Spare, plain2 = full > 0f && plain > 0f ? plain * plain : 0f;
             foreach (RunTufts.Cell cell in part.cells)
             {
                 float nx = Mathf.Max(0f, Mathf.Max(cell.x0 - px, px - cell.x1)), nz = Mathf.Max(0f, Mathf.Max(cell.z0 - pz, pz - cell.z1));
@@ -117,11 +134,27 @@ public class RunCover
                     RunTufts.Spot at = part.spots[t];
                     float dx = at.x - px, dz = at.z - pz, d2 = dx * dx + dz * dz;
                     if (d2 > to2 || d2 < from2) continue;
-                    // (a far cell is all in or all out of the picture, near enough)
-                    if (!far && !view.Sees(at.x, at.y - 0.3f, at.y + 2.8f * at.high, at.z, 1.6f)) continue;
+                    // (a far cell is all in or all out of the picture, near enough; not one with the runner in it)
+                    if ((!far || d2 < 2500f) && !view.Sees(at.x, at.y - 0.3f, at.y + 2.8f * at.high, at.z, 1.6f)) continue;
                     Matrix4x4 m = moved ? toWorld * part.where[t] : part.where[t];
                     int i = part.shape[t];
-                    if (far) { lists[2][i - TvWorldBuilder.YoungKinds].Add(m); continue; }
+                    if (far)
+                    {
+                        i -= TvWorldBuilder.YoungKinds;
+                        if (i < TvWorldBuilder.FarStands)
+                        {
+                            if (d2 >= farFrom * farFrom) lists[2][i].Add(m);
+                            continue;
+                        }
+                        i -= TvWorldBuilder.FarStands;
+                        float late = moved ? RunTufts.Late(m.m03, m.m23) : at.late;
+                        d2 *= late * late;
+                        if (d2 < standFull2) lists[Stands][i].Add(m);
+                        if (d2 < standLight2 && d2 >= lightFrom * lightFrom) lists[Stands + 1][i].Add(m);
+                        if (d2 < standLeast2 && d2 >= leastFrom * leastFrom) lists[Stands + 2][i].Add(m);
+                        if (d2 >= cardsFrom * cardsFrom) lists[StandCards][i].Add(m);
+                        continue;
+                    }
                     if (d2 < full2) lists[0][i].Add(m);
                     if (d2 >= plain2) lists[1][i].Add(m);
                 }
@@ -163,7 +196,7 @@ public class RunCover
         }
     }
 
-    static readonly int TintId = Shader.PropertyToID("_TvTint"), WindId = Shader.PropertyToID("_Wind"), LodId = Shader.PropertyToID("_TvLod");
+    static readonly int TintId = Shader.PropertyToID("_TvTint"), WindId = Shader.PropertyToID("_Wind"), LodId = Shader.PropertyToID("_TvLod"), EachId = Shader.PropertyToID("_TvLodEach");
 
     public void Draw(Bounds around)
     {
@@ -171,16 +204,25 @@ public class RunCover
         drawn = 0;
         for (int level = 0; level < Levels; level++)
         {
+            // Winter: the tall plants lie under the snow
+            if (level >= Stands && ExtraModes.Snow) break;
             Material material = materials[level];
             if (material == null) material = materials[level] = new Material(source) { name = "Cover " + level };
             material.CopyPropertiesFromMaterial(source);
-            material.renderQueue = level < 2 ? TvWorldView.NearPlants : TvWorldView.MidTrees;
+            material.renderQueue = level != 2 && level != StandCards ? TvWorldView.NearPlants : TvWorldView.MidTrees;
             material.enableInstancing = true;
             material.SetFloat(TintId, 1f);
-            if (level == 2) material.SetFloat(WindId, 0f);
+            if (level == 2 || level == StandCards) material.SetFloat(WindId, 0f);
             // where the level comes in and over how many metres, where it ends and over how many (0: goes on)
-            material.SetVector(LodId, level == 0 ? new Vector4(0f, 1f, full, NearBand)
-                : level == 1 ? new Vector4(full, full > 0f ? NearBand : 1f, edge, EdgeBand) : new Vector4(edge, EdgeBand, 0f, 1f));
+            float fullOver = standFull * TvWorldBuilder.FullBand, lightOver = standLight * TvWorldBuilder.LightBand, leastOver = standLeast * TvWorldBuilder.LeastBand;
+            material.SetVector(LodId, level == 0 ? new Vector4(0f, 1f, full, full * NearBand)
+                : level == 1 ? new Vector4(full, full > 0f ? full * NearBand : 1f, edge, edge * EdgeBand)
+                : level == 2 ? new Vector4(edge, edge * EdgeBand, 0f, 1f)
+                : level == Stands ? new Vector4(0f, 1f, standFull, fullOver)
+                : level == Stands + 1 ? new Vector4(standFull, standFull > 0f ? fullOver : 1f, standLight, lightOver)
+                : level == Stands + 2 ? new Vector4(standLight, lightOver, standLeast, leastOver)
+                : new Vector4(standLeast, leastOver, 0f, 1f));
+            material.SetFloat(EachId, level >= Stands ? TvWorldBuilder.TuftEach : 0f);
             var rp = new RenderParams(material)
             {
                 worldBounds = around,
@@ -194,7 +236,7 @@ public class RunCover
             {
                 List<Matrix4x4> l = lists[level][i];
                 if (l.Count == 0 || meshes[level][i] == null) continue;
-                // Winter: the leaves have fallen and the tall plants lie under the snow; a leafy clump's dark middle goes with them
+                // Winter: the leaves have fallen; a leafy clump's dark middle goes with them
                 if (level == 2 && ExtraModes.Snow && TvWorldBuilder.CoverIsLeafy(i)) continue;
                 drawn += l.Count;
                 for (int start = 0; start < l.Count; start += Batch)

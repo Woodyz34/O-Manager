@@ -21,7 +21,7 @@ public class RunThings
     // CopyPlain): whole, plainer from PlainFrom on, plainest from FarFrom on (2026-12-23). They cross-fade over Band
     // metres. The shadows are drawn apart, with the plainer ones.
     const int Levels = 3;
-    const float PlainFrom = 24f, FarFrom = 55f, Band = 5f;
+    const float PlainFrom = 24f, FarFrom = 55f, Band = 9f;
     // The lists hold a little while the runner moves on (RunView.Same): each level reaches this much further
     const float Ahead = 0.7f;
     readonly List<Mesh>[] meshes = NewLists<Mesh>(Levels);
@@ -297,9 +297,9 @@ public class RunThings
         {
             bool small = Small(i);
             float end = small ? reach * SmallShare : reach, wholeTo = Mathf.Min(ends[i].x * Further, end), plainTo = Mathf.Min(ends[i].y * Further, end);
-            DrawLevel(0, i, 0f, 1f, wholeTo, wholeTo < end ? Band : band);
-            DrawLevel(1, i, wholeTo, Band, plainTo, plainTo < end ? Band : band);
-            DrawLevel(2, i, plainTo, Band, end, band);
+            DrawLevel(0, i, 0f, 1f, wholeTo, wholeTo < end ? Band : -band);
+            DrawLevel(1, i, wholeTo, Band, plainTo, plainTo < end ? Band : -band);
+            DrawLevel(2, i, plainTo, Band, end, -band);
         }
         if (!shadows || standing) return;
         rp.material = shadowMaterial;
@@ -310,7 +310,7 @@ public class RunThings
             Render(mesh != null ? mesh : MeshOf(i, 0), lists[Levels][i]);
         }
 
-        // from, over (metres before that): where it comes in; to, last: where it ends
+        // from, over (metres before that): where it comes in; to, last: where it ends (under 0: nothing comes after it)
         void DrawLevel(int level, int i, float from, float over, float to, float last)
         {
             List<Matrix4x4> l = lists[level][i];

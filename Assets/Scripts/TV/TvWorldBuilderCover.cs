@@ -16,7 +16,9 @@ public partial class TvWorldBuilder
     // (CoverNear); then the far ones, the same on every graphics level: the plain young trees, the clumps, the stands
     public const int YoungKinds = 7;    // three spruces, three leafy ones, the juniper
     const int CoverSparse = YoungKinds, CoverClumps = CoverSparse + YoungKinds, CoverStands = CoverClumps + 6;
-    public const int CoverKinds = CoverStands + 5;
+    public const int CoverKinds = CoverStands + StandKinds;
+    public const int StandKinds = 5;    // raspberry, fireweed, bracken, nettles, reed
+    public const int FarStands = CoverStands - YoungKinds;      // the stands' first number in CoverFar
 
     // A far shape (its number in CoverFar) that is only leaves: a leafy clump, a stand
     public static bool CoverIsLeafy(int far) => far >= CoverClumps - YoungKinds + 3;
@@ -38,6 +40,19 @@ public partial class TvWorldBuilder
             list.Add(f.juniper);
         }
         return list.ToArray();
+    }
+
+    // The stands' plants as they are close to the runner (plain 0) and further out (1, 2): the very same plants in the very same
+    // places as the far ones (2026-12-31, Anders: reed and some bushes popped up in his face. Near and far they were two sets that
+    // stood in different places, so the whole stand was exchanged as one came near)
+    public static TvShape[] StandsNear(int quality, int plain)
+    {
+        TvShape[] close = TuftClose(quality, plain);
+        lock (floraLock)
+        {
+            Flora f = floraCache[Math.Max(0, Math.Min(3, quality))];
+            return new[] { close[f.raspberrySet[0].tuft], close[f.fireweedSet[0].tuft], close[f.brackenSet[0].tuft], close[f.nettleSet[0].tuft], close[f.reedSet[0].tuft] };
+        }
     }
 
     // The far shapes, CoverKinds - YoungKinds of them
@@ -168,7 +183,8 @@ public partial class TvWorldBuilder
             }
     }
 
-    // The tall undergrowth where a control's flag can hide in it, the same places as in Undergrowth
+    // The tall undergrowth where a control's flag can hide in it, the same places as in Undergrowth: these stand there at every
+    // distance, and near the runner Undergrowth's own fill in between them, more and more the closer
     void Stands()
     {
         if (input.town != null || flora == null) return;
@@ -184,7 +200,7 @@ public partial class TvWorldBuilder
                 if ((cell & WorldCell.Marsh) != 0)
                 {
                     if (pick > 0.85f || !ReedStand(x, z) || Blocked(x, z, 1f) || PoolLevel(x, z, true, 0f) > -0.012f || InStream(x, z)) continue;
-                    AddTuft(CoverStands + 4, x, H(x, z) - 0.02f, z, size, yaw, tint, 0f, 0f);
+                    Stand(4);
                     continue;
                 }
                 if (kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees)
@@ -203,7 +219,10 @@ public partial class TvWorldBuilder
                 }
                 else continue;
                 if (Blocked(x, z, 1f)) continue;
-                AddTuft(CoverStands + shape, x, H(x, z) - 0.02f, z, size, yaw, tint, 0f, 0f);
+                Stand(shape);
+
+                // (along the slope, as the undergrowth's)
+                void Stand(int which) => AddTuft(CoverStands + which, x, H(x, z) - 0.02f, z, size, yaw, tint, (H(x + 0.4f, z) - H(x - 0.4f, z)) / 0.8f, (H(x, z + 0.4f) - H(x, z - 0.4f)) / 0.8f);
             }
     }
 

@@ -2116,7 +2116,7 @@ public partial class RunWorld : MonoBehaviour
     void DrawTufts()
     {
         if (tufts == null) return;
-        // They fade out over the last 12 m of the undergrowth's reach, so a square coming or going never pops
+        // They fade out over the last 20 m of the undergrowth's reach, so a square coming or going never pops
         float reach = Mathf.Max(8f, tuftReach);
         tufts.Further = TuftsFurther;
         long mark = 17 + (long)(reach * 2f) + lookWalls * 1009L;
@@ -2151,7 +2151,7 @@ public partial class RunWorld : MonoBehaviour
             }
         }
         Vector3 at = transform.TransformPoint(ToScene(playerE, playerN, 0f));
-        tufts.Draw(new Bounds(at, new Vector3(reach * 2f + 100f, 4000f, reach * 2f + 100f)), reach, 12f);
+        tufts.Draw(new Bounds(at, new Vector3(reach * 2f + 100f, 4000f, reach * 2f + 100f)), reach, Mathf.Min(20f, reach * 0.6f));
 
         void Count(Piece q)
         {
