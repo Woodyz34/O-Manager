@@ -738,6 +738,7 @@ public class TvWorldView : MonoBehaviour
     // over the control (2026-12-06, Anders: it would show the runners where the control is). Only for this camera's
     // drawing (NightLight.Off after).
     bool nightDrawing;
+    WindowLights windowLights;          // what falls out through the lit windows
 
     void NightBefore()
     {
@@ -754,6 +755,12 @@ public class TvWorldView : MonoBehaviour
             for (int i = 0; i + 2 < lamps.Count; i += 3) at.Add(transform.TransformPoint(new Vector3(lamps[i], lamps[i + 1], lamps[i + 2])));
             NightLight.StreetLamps(this, 0, cam.transform.position, 220f, at);
         }
+        windowLights ??= new WindowLights();
+        windowLights.Show(0, transform.InverseTransformPoint(cam.transform.position), transform.position, (windows, walls) =>
+        {
+            windows.AddRange(world.windows);
+            walls.AddRange(world.windowWalls);
+        });
         foreach (TvStickFigure f in figures.Values)
         {
             if (f.Lamp == LampKind.None || f.Root == null || !f.Root.gameObject.activeInHierarchy) continue;
@@ -782,6 +789,7 @@ public class TvWorldView : MonoBehaviour
         Camera.onPreCull -= BeforeDraw;
         Camera.onPostRender -= AfterDraw;
         if (drawing) AfterDraw(cam);
+        windowLights?.Destroy();
         foreach (TvStickFigure f in figures.Values) f.Destroy();
         figures.Clear();
         figureRunner.Clear();

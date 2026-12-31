@@ -177,6 +177,9 @@ public class TvWorld
     // A town's street lamps: x, y, z of each one's glass, where its light comes from at night (Night-O, NightLight)
     public readonly List<float> lamps = new List<float>();
 
+    // The windows that are lit at night and the house walls that stop their light (TvWindowLight.Size and WallSize numbers each)
+    public readonly List<float> windows = new List<float>(), windowWalls = new List<float>();
+
     // TvWorldInput.treeRecords: the trees, RecordSize numbers each: the full shape (TreeShapes(quality, true)), the far
     // shape (TreeShapes(quality, false)), x, y, z, scale across, scale up, yaw, tint, tilt x, tilt z
     public const int RecordSize = 11;
@@ -894,6 +897,7 @@ public partial class TvWorldBuilder
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh>(treeMeshes), "Trees", true, R, DrawTiles));
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh>(tuftMeshes), "Undergrowth", false, R, DrawTiles));
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { litterMesh }, "Litter", false, R, DrawTiles));
+        LitWindows();
         if (cabinMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { cabinMesh }, "Town cabins", true, R, DrawTiles));
         if (townMesh != null)
         {
@@ -1039,6 +1043,7 @@ public partial class TvWorldBuilder
         if (pavedCorner != null) KeepTown();
         // The street on an underpass hall's roof (TvWorldBuilderHalls.RoofTop)
         Keep(hallRoofMesh);
+        LitWindows();
         CutGroundEdges();
         if (input.town == null && pavedCorner == null) KeepTown();
         BogOfCuts();
@@ -1077,6 +1082,13 @@ public partial class TvWorldBuilder
             world.solids[kept++] = s;
         }
         world.solids.RemoveRange(kept, to - kept);
+    }
+
+    // What shines out at night (TvWindowLight), before the houses' meshes are cut up
+    void LitWindows()
+    {
+        TvWindowLight.Find(townMesh, world.windows, world.windowWalls);
+        TvWindowLight.Find(cabinMesh, world.windows, world.windowWalls);
     }
 
     void Keep(TvMesh m)
