@@ -52,7 +52,7 @@ public static class SharedMaps
         public string author;
         public string sourceKey;          // map-<id>-source.<ext>
         public string pictureKey;         // map-<id>-picture.png, or null when the game draws the picture
-        public long sourceBytes;
+        public long sourceBytes;          // of the map file as it is on the computer (it lies gzipped in the cloud)
         public double contourInterval;
         public double[] boundary;         // paper mm, or null for the whole map
         public TerrainLook look;          // ground, trees and undergrowth for the 3D view, or null for the normal look
@@ -100,6 +100,13 @@ public static class SharedMaps
         await SaveMineAsync(mine);
         PlayerPrefs.SetInt(HaveSharedPref, 1);
         Debug.Log("SharedMaps: sharing " + info.name + " (" + info.id + ") with everyone");
+    }
+
+    // My own list came with everyone's: this account shares maps, perhaps from another computer, so this one can tidy
+    // them away too when they have been built into the game (2026-12-31)
+    public static void MineListed(string json)
+    {
+        if (json != null && json.Length > 2 && PlayerPrefs.GetInt(HaveSharedPref, 0) == 0) PlayerPrefs.SetInt(HaveSharedPref, 1);
     }
 
     // Takes a map out of this player's shared maps (it was made private)

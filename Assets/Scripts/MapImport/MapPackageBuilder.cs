@@ -97,6 +97,7 @@ namespace MapImport
         // Reads either file type
         public static MapFile ReadMapFile(byte[] bytes)
         {
+            bytes = CloudPack.Unzip(bytes);   // as it lies in the cloud
             MapFile map = OcadReader.IsOcad(bytes) ? OcadReader.Read(bytes) : OmapReader.IsOmap(bytes) ? OmapReader.Read(bytes) : null;
             if (map != null)
             {
