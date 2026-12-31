@@ -66,6 +66,11 @@ public class MapDefinition : ScriptableObject
     [NonSerialized] public bool isBorrowed;
     // A copy of a public map another player shared (SharedMaps)
     [NonSerialized] public bool isSharedCopy;
+    // A private map another player gave this player to keep, in a lobby (MapGifts). Locked: courses on it and races
+    // alone. Open (givenOpen): also races in a lobby this player hosts, and giving it on. Never edited here.
+    [NonSerialized] public bool isGiven;
+    [NonSerialized] public bool givenOpen;
+    [NonSerialized] public string givenBy, givenByName;
     // The folder of a map imported on this computer
     [NonSerialized] public string folder;
 
@@ -96,7 +101,7 @@ public class MapDefinition : ScriptableObject
     }
 
     // Imported on this computer by this player: they can change its name, who may use it, the club and the map edge
-    public bool CanEdit => isLocal && !isBorrowed && !isSharedCopy && !string.IsNullOrEmpty(folder);
+    public bool CanEdit => isLocal && !isBorrowed && !isSharedCopy && !isGiven && !string.IsNullOrEmpty(folder);
 
     public bool IsSprint => mapType == "sprint" || mapType == "both";   // 2 m cells, sprint courses by default
     public bool IsForest => mapType != "sprint";                        // forest courses fit it too

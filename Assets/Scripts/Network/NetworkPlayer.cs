@@ -771,7 +771,7 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
             if (lobbyGameMode != mode) lobbyGameMode = mode;
             // A private map (2026-12-18 review): watchers are told so, instead of waiting for it as a shared map for ever
             MapDefinition map = MapDefinition.FindExact(course.mapId);
-            string owner = PrivateMaps.IsMine(map) ? CloudCourses.PlayerId : map != null && map.isBorrowed ? "private" : "";
+            string owner = PrivateMaps.CanLend(map) ? CloudCourses.PlayerId : map != null && map.isBorrowed ? "private" : "";
             if (lobbyMapOwner.ToString() != owner) lobbyMapOwner = owner;
         }
         if (!modesThere && (competitionModes & ExtraModes.KnownBit) == 0 && ExtraModes.Known)

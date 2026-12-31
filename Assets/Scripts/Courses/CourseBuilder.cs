@@ -525,6 +525,7 @@ public class CourseBuilder : MonoBehaviour
             if (mapFilter == "sprint" && !m.IsSprint) continue;
             string type = m.mapType == "both" ? "Forest and sprint" : m.mapType == "sprint" ? "Sprint" : "Forest";
             if (m.isPrivate) type += "  ·  Private";
+            if (m.isGiven) type += "  ·  " + MapGifts.Label(m);
             if (search.Length > 0 && !(m.displayName + " " + type).ToLowerInvariant().Contains(search)) continue;
             MapDefinition chosen = m;
             // Maps this player imported can be edited (name, public or private, club, map edge)
@@ -539,6 +540,34 @@ public class CourseBuilder : MonoBehaviour
             {
                 Button edit = CourseUI.Button("Edit", row, "Edit", CourseUI.ButtonKind.Secondary, () => EditMap(chosen), 20);
                 CourseUI.Size(edit, 52, 110);
+            }
+            // A private map another player gave this one in a lobby (MapGifts): it can't be edited here, only removed
+            if (m.isGiven)
+            {
+                Button remove = null;
+                bool sure = false;
+                remove = CourseUI.Button("Remove", row, "Remove", CourseUI.ButtonKind.Light, async () =>
+                {
+                    if (!sure)
+                    {
+                        sure = true;
+                        CourseUI.SetButtonText(remove, "Sure?");
+                        CourseUI.SetButtonColor(remove, CourseUI.ButtonKind.Danger);
+                        return;
+                    }
+                    remove.interactable = false;
+                    try { await MapGifts.Remove(chosen); }
+                    catch (System.Exception e) { UIToast.Show("Could not remove the map: " + e.Message); }
+                    if (this == null) return;
+                    if (map != null && map.id == chosen.id)
+                    {
+                        MapDefinition other = MapDefinition.All.Find(x => x.id != chosen.id);
+                        if (other != null) SelectMap(other);
+                    }
+                    FillMapPicker();
+                }, 20);
+                CourseUI.Size(remove, 52, 120);
+                HoverTip.Add(remove, "Delete this map from your computer. " + chosen.givenByName + " can give it to you again in a lobby.");
             }
             shown++;
         }
