@@ -256,6 +256,53 @@ public partial class RunSession
 
     static string Guesses(int n) => n == 1 ? "1 guess" : n + " guesses";
 
+    // ---- A round that is over before its time ----
+
+    KnockEnding knockEnding;
+    int knockEndedFor;
+
+    // Every frame from the host's word that the round is over until its result is shown: true while the ending is up
+    bool KnockEnds()
+    {
+        if (!guessKnock || !guessPlaying || lead.Stage != GuessPlaceGame.Stage.Result || lead.Round != guessRound) return false;
+        if (knockEndedFor != guessRound)
+        {
+            knockEndedFor = guessRound;
+            // (the time ran out: everybody saw that coming)
+            if (knockRest <= 0.5f) return false;
+            // What I have is told now, so that nobody waits for it afterwards
+            if (!guessDone && GuessIn) SendGuess();
+            List<KnockSeat> seats = KnockSeats();
+            if (seats.Count < 2) return false;
+            int keep = seats.Count - KnockOuts(seats.Count);
+            GuessSay("", 0f);
+            var lines = new List<KnockEnding.Line>();
+            for (int i = 0; i < seats.Count; i++)
+            {
+                KnockSeat s = seats[i];
+                lines.Add(new KnockEnding.Line
+                {
+                    name = s.me ? "You" : BearMode.Name(s.p), place = (i + 1).ToString(), distance = s.has ? Metres(s.metres) : "no guess",
+                    colour = s.me ? TrackColour() : ColourOf(s.p, s.index), me = s.me, outs = i >= keep || !s.has, bluffs = s.hidden
+                });
+            }
+            bool spent = seats.TrueForAll(s => s.shots <= 0 || seats.IndexOf(s) < keep);
+            int outs = lines.FindAll(l => l.outs).Count;
+            knockEnding = KnockEnding.Play(guessCanvas.transform, spent ? "No guesses left" : "It is decided!",
+                knockFinal ? "The closest one wins" : outs == 1 ? "The one under the red line goes out" : "The " + outs + " under the red line go out", lines);
+        }
+        if (knockEnding == null) return false;
+        if (!knockEnding.Over) return true;
+        CloseKnockEnding();
+        return false;
+    }
+
+    void CloseKnockEnding()
+    {
+        if (knockEnding != null) Destroy(knockEnding.gameObject);
+        knockEnding = null;
+    }
+
     // ---- Who goes out ----
 
     // As Score, for elimination. Everybody works it out from what all have told
@@ -763,9 +810,15 @@ public partial class RunSession
         else if (knockTip != 0) UIToast.Show("Your tip was wrong this time", 3f, CourseUI.Ink);
         if (show.outs.Count == 0) return;
         List<GuessRow> left = show.round.sides.FindAll(r => r.life > 0);
+        // Won: gold, fireworks and the fanfare, as for full points (2026-12-31, Anders: "du ska fira på något sätt")
+        if (left.Count == 1 && left[0].me)
+        {
+            JackpotShow.Win(guessResultPage.transform, "THE BEST OF " + show.round.sides.Count, left[0].pin ? Metres(left[0].metres) + " from the start in the final" : "The last one left");
+            return;
+        }
         show.sounds.Gone();
         // The final: who won is what matters
-        if (left.Count == 1) GuessOutSign.Play(guessResultMap.transform, guessResultPage.transform, null, false, false, left[0].me ? "YOU WIN!" : left[0].name + " wins!");
+        if (left.Count == 1) GuessOutSign.Play(guessResultMap.transform, guessResultPage.transform, null, false, false, left[0].name + " wins!");
         else GuessOutSign.Play(guessResultMap.transform, guessResultPage.transform, show.outs.ConvertAll(r => r.me ? "You" : r.name), show.outs.Exists(r => r.me));
     }
 
