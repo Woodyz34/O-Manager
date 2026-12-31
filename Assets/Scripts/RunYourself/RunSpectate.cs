@@ -167,8 +167,10 @@ public partial class RunSession
     {
         if (watchCanvas == null) return;
         SlideWatch();
-        // Live GPS: 3D / split / GPS (RunGps). Never in a relay: one could tell the runner where to go (2026-12-30, Anders)
+        // Live GPS: 3D / split / GPS (RunGps). In a relay not while one's own team is out: one
+        // could tell the runner where to go (2026-12-30, Anders)
         if (relay == null) GpsTick(dt);
+        else RelayGps(dt);
         if (Time.unscaledTime >= nextWatchRefresh)
         {
             nextWatchRefresh = Time.unscaledTime + 0.5f;

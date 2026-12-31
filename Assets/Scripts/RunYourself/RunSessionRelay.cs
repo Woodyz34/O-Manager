@@ -4,7 +4,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // One leg of the relay in 3D (RunRelayRace, 2026-12-30): this player runs it, or sees it through the teammate's eyes. A new RunSession for every leg.
-// Those who watch have the list of the teams on the left, but never the GPS map: "då kan du hjälpa lite för mycket din kompis" (Anders).
+// Those who watch have the list of the teams on the left, but no GPS map while their own team is out: "då kan du hjälpa lite för mycket din
+// kompis" (Anders). When it is in they can look at any team, with the GPS map too (2026-12-31, Anders).
 public partial class RunSession
 {
     RunRelayRace relay;         // null: not a relay
@@ -41,10 +42,47 @@ public partial class RunSession
         phase = Phase.Finished;
         player.controlsOn = false;
         bigText.text = "";
-        bool own = relay.Shown == relay.Mine;
-        hintText.text = own ? "You see what your teammate sees. You may help with words, but the GPS map is off in a relay."
-            : "Your team is done. You see a runner of the " + relay.Shown.Name + ".";
+        WatchHint();
         OpenWatchList();
+    }
+
+    bool toldFree;
+
+    void WatchHint()
+    {
+        toldFree = relay.Free;
+        hintText.text = relay.Free ? !relay.teams.Exists(relay.Runs) ? "All teams are in." : "Your team is in. Click a team to watch it, or press " + KeyBinds.Text(KeyBinds.Act.GpsView) + " for the GPS map."
+            : "You see what your teammate sees. You may help with words, but the GPS map is off until your team is in.";
+    }
+
+    // Another team is shown, and its runner is on this leg too
+    public void TeamChanged()
+    {
+        relaySays = "";
+        nextWatchRefresh = 0f;
+    }
+
+    // Follows this runner: its team is shown. False: not in a relay
+    bool PickTeamOf(NetworkPlayer p)
+    {
+        if (relay == null) return false;
+        if (p != null && p.Object != null && p.Object.IsValid) relay.Pick(relay.TeamOf(p.Object.StateAuthority.PlayerId));
+        return true;
+    }
+
+    // The GPS map while watching a relay: only when one's own team is in
+    void RelayGps(float dt)
+    {
+        if (!relay.Free) return;
+        if (!toldFree)
+        {
+            WatchHint();
+            nextWatchRefresh = 0f;
+        }
+        if (gpsButtons == null && relay.watchView != 0) SetGpsView((GpsView)relay.watchView);
+        GpsTick(dt);
+        relay.watchView = (int)gpsView;
+        hintText.enabled = gpsView == GpsView.ThreeD;       // (white letters on a map cannot be read)
     }
 
     // This player's turn, and the world is built: the start comes when the changeover is over
@@ -82,7 +120,7 @@ public partial class RunSession
     // The list on the left: how the teams lie, and who runs
     void FillRelayList()
     {
-        watchTitle.text = relay.Shown.Name + "\n<size=70%><color=#5B7563>" + RelayHeading + "  ·  " + relay.RunnerName(relay.Shown) + "</color></size>";
+        watchTitle.text = relay.Shown.Name + "\n<size=70%><color=#5B7563>" + (relay.Free && relay.teams.FindAll(relay.Runs).Count > 1 ? "Click a team to watch it" : RelayHeading + "  ·  " + relay.RunnerName(relay.Shown)) + "</color></size>";
         List<RunRelayRace.Team> standing = relay.Standing();
         int place = 0;
         foreach (RunRelayRace.Team team in standing)
@@ -96,14 +134,21 @@ public partial class RunSession
                 state = "Leg " + (team.Now + 1) + ", " + relay.RunnerName(team) + "\n" + (punched == 0 ? relay.ClockOf(team) > 0f ? "On the way to control 1" : "Getting ready" : "Control " + punched + " of " + controls)
                     + "  ·  " + RaceTime(team.Total + relay.ClockOf(team)) + (team.Missed ? "  ·  DSQ" : "");
             }
-            AddTeamRow(place + ".  " + team.Name, state, team.Colour, team == relay.Shown, team.Done ? 62f : 88f);
+            AddTeamRow(place + ".  " + team.Name, state, team.Colour, team == relay.Shown, team.Done ? 62f : 88f, team != relay.Shown && relay.MayPick(team) ? team : null);
         }
     }
 
-    void AddTeamRow(string name, string state, Color colour, bool on, float height)
+    void AddTeamRow(string name, string state, Color colour, bool on, float height, RunRelayRace.Team pick)
     {
         Image row = CourseUI.Panel("Row", watchList, on ? CourseUI.Forest : CourseUI.Soft);
         CourseUI.Size(row, height);
+        if (pick != null)
+        {
+            Button button = row.gameObject.AddComponent<Button>();
+            button.targetGraphic = row;
+            button.onClick.AddListener(() => relay.Pick(pick));
+            HoverTip.Add(button, "Watch the " + pick.Name);
+        }
         Image dot = CourseUI.Panel("Colour", row.transform, colour, false);
         CourseUI.Place(dot.rectTransform, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(10f, 0f), new Vector2(10f, height - 24f));
         dot.raycastTarget = false;
