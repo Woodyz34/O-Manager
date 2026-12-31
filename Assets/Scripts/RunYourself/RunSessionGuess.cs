@@ -101,6 +101,7 @@ public partial class RunSession
         guessLives = !guessSetup.fiveRounds && Online && GuessPlaceGame.Several;
         guessTeams = guessSetup.teams > 0 && Online && GuessPlaceGame.Several;
         guessKnock = guessSetup.knock && Online && GuessPlaceGame.Several;
+        if (guessKnock) guessSetup.time = guessSetup.KnockTime;
         if (guessKnock) guessLives = guessTeams = false;
         myLife = guessKnock ? 1 : GuessPlaceGame.Lives;
         myTimes = 1;

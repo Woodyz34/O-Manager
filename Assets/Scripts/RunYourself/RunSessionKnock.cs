@@ -10,7 +10,6 @@ using UnityEngine.UI;
 //   - Those furthest off when the round ends go out, few in the beginning and half of them at the end of a big game.
 //     No guess at all: out. The last ones, five at most, play the final: the closest one wins.
 //   - The round ends when the time is up, or as soon as none of those who would go out can do anything about it.
-//     Without a time limit: when nobody has guessed for two minutes.
 //   - Buy guesses (the host's choice): before a round, without seeing the place, guesses can be bought for a part of one's own time in it.
 //   - Bluff (the host's choice): once in the game a player can hide the distance from the others for the rest of a round.
 //   - Those who are out see everybody's pins and the start, and tip who goes out next. They can also leave, and are paid as they go.
@@ -36,13 +35,12 @@ public partial class RunSession
         public GuessMapView.Mark mark;
     }
 
-    readonly Dictionary<int, int> knockSeen = new Dictionary<int, int>();     // guesses left of those who have guessed (KnockWait)
     readonly List<KnockTry> knockTries = new List<KnockTry>();
     KnockTry knockBest;
 
     // Out for good, or lives: players leave the game as it goes on
     bool GuessGoesOut => guessLives || guessKnock;
-    bool KnockBuys => guessKnock && guessSetup.buy && guessSetup.CanBuy;
+    bool KnockBuys => guessKnock && guessSetup.buy;
     float KnockLimit => GuessPlaceGame.Setup.Seconds[guessSetup.time];
     // The time between two rounds when guesses are bought
     bool KnockBuying => guessKnock && lead.Stage == GuessPlaceGame.Stage.None && lead.Round > 1;
@@ -120,7 +118,6 @@ public partial class RunSession
             : myShots + (round - guessRound) * GuessPlaceGame.Knock.GuessesEachRound;
         myShots += myBought;
         knockTries.Clear();
-        knockSeen.Clear();
         knockBest = null;
         knockSettledFor = knockTime = 0f;
         knockDanger = 0;
@@ -136,7 +133,7 @@ public partial class RunSession
     {
         knockFinal = lead.keep == 1;
         knockRest = guessLeft;
-        if (guessLeft < float.MaxValue) guessLeft = Mathf.Max(10f, guessLeft - myBought * GuessPlaceGame.Knock.CostSeconds(KnockLimit));
+        guessLeft = Mathf.Max(10f, guessLeft - myBought * GuessPlaceGame.Knock.CostSeconds(KnockLimit));
     }
 
     // The Guess button: how far off it was is told at once, and the next one can be placed
@@ -189,11 +186,10 @@ public partial class RunSession
     void KnockTick(float dt)
     {
         knockTime += dt;
-        if (knockRest < float.MaxValue) knockRest = Mathf.Max(0f, knockRest - dt);
+        knockRest = Mathf.Max(0f, knockRest - dt);
         if (Time.unscaledTime < knockLookAt) return;
         knockLookAt = Time.unscaledTime + 0.25f;
         List<KnockSeat> seats = KnockSeats();
-        if (KnockLimit <= 0f) KnockWait(seats);
         bool settled = KnockSettled(seats);
         knockSettledFor = settled ? knockSettledFor + 0.25f : 0f;
         if (knockWatching)
@@ -212,24 +208,6 @@ public partial class RunSession
             GuessSay((knockFinal ? "Somebody is closer!" : "You go out as it stands!") + "\n<size=75%>You have " + Guesses(myShots) + " left</size>", 4f);
             if (sounds != null) sounds.StartBeep(false);
         }
-    }
-
-    // Without a time limit somebody who saves its guesses would hold up the round for ever: from the first guess on there
-    // are two minutes, and every new guess by anybody starts them again. Each computer sees the guesses itself
-    void KnockWait(List<KnockSeat> seats)
-    {
-        bool made = false, first = knockSeen.Count == 0;
-        foreach (KnockSeat s in seats)
-        {
-            if (!s.has) continue;
-            made |= !knockSeen.TryGetValue(s.id, out int shots) || s.shots < shots;
-            knockSeen[s.id] = s.shots;
-        }
-        if (!made) return;
-        guessLeft = knockRest = GuessPlaceGame.Knock.WaitSeconds;
-        guessBeep = 6f;
-        // (one's own guess has its distance told instead)
-        if (first && !knockWatching && GuessIn && knockBest == null) GuessSay("The first guess!\n<size=75%>The round ends when nobody has guessed for 2 minutes</size>", 4f);
     }
 
     // How this player stands, as far as it can see: 0 safe, 1 maybe (somebody bluffs), 2 out if the round ended now
@@ -618,7 +596,7 @@ public partial class RunSession
     Vector3 knockWatchView;
     readonly Dictionary<int, GuessMapView.Mark> knockPins = new Dictionary<int, GuessMapView.Mark>();
 
-    float KnockTipSeconds => KnockLimit > 0f ? KnockLimit * GuessPlaceGame.Knock.TipShare : GuessPlaceGame.Knock.TipSecondsNoLimit;
+    float KnockTipSeconds => KnockLimit * GuessPlaceGame.Knock.TipShare;
     bool KnockTipsOpen => !watchOnly && myOut > 0 && knockTime < KnockTipSeconds;
 
     // The start and everybody's best guess on the map, as they come, and the list to tip from
@@ -647,7 +625,7 @@ public partial class RunSession
     {
         int outs = KnockOuts(seats.Count), keep = seats.Count - outs;
         bool open = KnockTipsOpen;
-        string rest = (watchOnly ? "You are watching" : "You are out") + "  ·  " + (guessLeft < float.MaxValue ? Clock(knockRest) + " left" : "No time limit") + "  ·  " + (knockFinal ? "1 wins" : outs == 1 ? "1 goes out" : outs + " go out");
+        string rest = (watchOnly ? "You are watching" : "You are out") + "  ·  " + Clock(knockRest) + " left" + "  ·  " + (knockFinal ? "1 wins" : outs == 1 ? "1 goes out" : outs + " go out");
         if (guessUnder.text != rest) guessUnder.text = rest;
 
         // The pins, with the view on all of them until one moves the map oneself
