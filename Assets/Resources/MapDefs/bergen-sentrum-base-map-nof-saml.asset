@@ -25,7 +25,7 @@ MonoBehaviour:
   cols: 1802
   pointsPath: MapPackages/bergen-sentrum-base-map-nof-saml/points
   linesPath: MapPackages/bergen-sentrum-base-map-nof-saml/lines
-  editedAt: 1795462331
+  editedAt: 1798752176
   defaultBackground: map
   backgrounds:
   - id: map
@@ -35,6 +35,6 @@ MonoBehaviour:
     rotation: 0
     scale: 1
     courseInPicture: 0
-    pixelSize: {x: 10816, y: 13956}
-    pivotPixels: {x: 5406.115, y: 6978.148}
-    pixelsPerUnit: 300.00638
+    pixelSize: {x: 10812, y: 13956}
+    pivotPixels: {x: 5406, y: 6978}
+    pixelsPerUnit: 300
