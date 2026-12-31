@@ -311,20 +311,44 @@ public class RunRelayRace : MonoBehaviour
         if (wantedSince < 0f) wantedSince = Time.unscaledTime;
         // A moment at the finish first, to see the teammate (or oneself) come in
         bool over = session != null && sessionLeg < teams[sessionTeam].Now;
-        if (over && Time.unscaledTime - wantedSince < (sessionRuns ? AtFinish : AsWatcher)) return;
+        if (over && !(picked != null && picked != Shown && want == teams.IndexOf(picked)) && Time.unscaledTime - wantedSince < (sessionRuns ? AtFinish : AsWatcher)) return;
+        // Another team on the same leg: its runner is in this forest already
+        if (session != null && !sessionRuns && !runs && leg == sessionLeg && !session.Broken)
+        {
+            sessionTeam = want;
+            wantedSince = -1f;
+            session.TeamChanged();
+            return;
+        }
         StartCoroutine(ChangeTo(want, leg, runs));
     }
 
-    // One's own team while it is out, then the one looked at now for as long as it is out, then the one furthest on
-    int WantedTeam()
+    // One's own team while it is out. Then the one picked in the list, the one looked at now, or the one furthest on, of those still out.
+    // -1: none is out
+    public static int Wanted(List<Team> teams, Team mine, Team picked, Team shown, Predicate<Team> runs)
     {
-        Team mine = Mine;
-        if (mine != null && !mine.Done && RunnerOf(mine, mine.Now) != 0) return teams.IndexOf(mine);
-        bool Runs(Team t) => t != null && !t.Done && RunnerOf(t, t.Now) != 0;
-        if (Runs(Shown)) return sessionTeam;
+        if (mine != null && runs(mine)) return teams.IndexOf(mine);
+        if (picked != null && runs(picked)) return teams.IndexOf(picked);
+        if (shown != null && runs(shown)) return teams.IndexOf(shown);
         Team best = null;
-        foreach (Team t in teams) if (Runs(t) && (best == null || t.Now > best.Now)) best = t;
+        foreach (Team t in teams) if (runs(t) && (best == null || t.Now > best.Now)) best = t;
         return best != null ? teams.IndexOf(best) : -1;
+    }
+
+    public bool Runs(Team t) => t != null && !t.Done && RunnerOf(t, t.Now) != 0;
+
+    int WantedTeam() => Wanted(teams, Mine, picked, Shown, Runs);
+
+    // When one's own team is in, one can look at any of the others, also on the GPS map: there is nobody left to help
+    // (2026-12-31, Anders)
+    Team picked;
+    public bool Free => Mine != null && Mine.Done;
+    public bool MayPick(Team team) => Free && Runs(team);
+    public int watchView;       // 3D, split or GPS (RunSession.GpsView): kept from leg to leg
+
+    public void Pick(Team team)
+    {
+        if (!changing && MayPick(team)) picked = team;
     }
 
     IEnumerator ChangeTo(int team, int leg, bool runs)

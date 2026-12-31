@@ -249,14 +249,14 @@ public partial class RunSession
     {
         var seen = new HashSet<NetworkPlayer>();
         NetworkPlayer local = NetworkPlayer.Local;
-        foreach (NetworkPlayer p in Players())
+        foreach (NetworkPlayer p in Runners())
         {
             Vector2 at;
             Color colour;
             RelayTrack t;
             if (p == local)
             {
-                if (watchOnly || player == null) continue;   // only watching: not in the race
+                if (watchOnly || relay != null || player == null) continue;   // only watching: not in the race
                 at = new Vector2((float)player.e, (float)player.n);
                 if (ownSaved) at = new Vector2((float)ownE, (float)ownN);
                 colour = ColourOf(p, 0);
@@ -282,7 +282,12 @@ public partial class RunSession
             m.dot.localScale = Vector3.one;
             string label = p.nickName.ToString();
             if (string.IsNullOrWhiteSpace(label)) label = "Player " + p.Object.StateAuthority.PlayerId;
-            if (p.raceFinished) label += "  " + RaceTime(p.relayTotals[0]);   // (a tick was an empty box: not in the font)
+            if (relay != null)
+            {
+                RunRelayRace.Team side = relay.TeamOf(p.Object.StateAuthority.PlayerId);
+                if (side != null) label += "  (" + GuessPlaceGame.TeamShort(side.number) + ")";
+            }
+            else if (p.raceFinished) label += "  " + RaceTime(p.relayTotals[0]);   // (a tick was an empty box: not in the font)
             if (m.name.text != label) m.name.text = label;
             Tail(m.tail, t, colour);
         }
@@ -345,7 +350,7 @@ public partial class RunSession
         {
             gpsFollow = true;
             PaintGpsFollow();
-            Watch(who);   // the own dot, already in: goes on with the one followed
+            if (!PickTeamOf(who)) Watch(who);   // the own dot, already in: goes on with the one followed
             nextWatchRefresh = 0f;
         });
         TextMeshProUGUI name = CourseUI.Text("Name", rect, "", 18, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Left);
