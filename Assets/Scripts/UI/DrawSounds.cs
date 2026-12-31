@@ -1,14 +1,15 @@
 using UnityEngine;
 
 // The pen while a route is drawn, and the pling when it has reached the control (2026-12-28, Anders: like a pen on a
-// whiteboard). The pen is heard only while the line grows, louder and a little brighter the quicker it is drawn, and is
-// quiet as soon as the mouse stands still. Made by Docs/draw_sounds.py: a soft felt pen, no scratching (2026-12-31, Anders
-// got shivers from the pencil it was cut from before).
+// whiteboard). The pen is heard while the line grows, as one long, soft stroke however the hand moves (2026-12-31, Anders:
+// not many small strokes): the speed changes it only slowly and a little, and a short halt is not heard. Made by
+// Docs/draw_sounds.py with the tone of his own pen, and no scratching.
 public class DrawSounds : MonoBehaviour
 {
-    const float PenVolume = 0.32f, PlingVolume = 0.45f;
+    const float PenVolume = 0.19f, PlingVolume = 0.45f;
     const float Quick = 0.9f;           // screen heights a second: as loud as it gets
-    const float StillAfter = 0.06f;     // seconds without a move
+    const float StillAfter = 0.2f;      // seconds without a move
+    const float LetGoAfter = 0.06f;     // seconds without the button
 
     static DrawSounds instance;
     AudioSource pen, bell;
@@ -37,7 +38,7 @@ public class DrawSounds : MonoBehaviour
         {
             float moved = (at - s.last).magnitude / Screen.height;
             if (moved > 0f) s.lastMove = now;
-            s.speed = Mathf.Lerp(s.speed, moved / Mathf.Max(Time.unscaledDeltaTime, 0.001f), 0.35f);
+            s.speed = Mathf.Lerp(s.speed, moved / Mathf.Max(Time.unscaledDeltaTime, 0.001f), 1f - Mathf.Exp(-3f * Time.unscaledDeltaTime));
         }
         else s.speed = 0f;
         s.last = at;
@@ -72,16 +73,16 @@ public class DrawSounds : MonoBehaviour
     {
         if (pen.clip == null) return;
         float now = Time.unscaledTime;
-        bool moving = lastMove > 0f && now - lastMove < StillAfter && now - lastCall < StillAfter;
-        float want = moving ? Mathf.Lerp(0.35f, 1f, Mathf.Sqrt(Mathf.Clamp01(speed / Quick))) : 0f;
-        loud = Mathf.MoveTowards(loud, want, Time.unscaledDeltaTime / (want > loud ? 0.08f : 0.16f));
+        bool moving = lastMove > 0f && now - lastMove < StillAfter && now - lastCall < LetGoAfter;
+        float want = moving ? Mathf.Lerp(0.75f, 1f, Mathf.Sqrt(Mathf.Clamp01(speed / Quick))) : 0f;
+        loud = Mathf.MoveTowards(loud, want, Time.unscaledDeltaTime / (want > loud ? 0.12f : 0.25f));
         if (loud <= 0f)
         {
             if (pen.isPlaying) pen.Pause();
             return;
         }
         pen.volume = Mathf.Clamp01(loud * PenVolume * RunSettings.Share(RunSettings.Sound.Menus));
-        pen.pitch = Mathf.Lerp(pen.pitch, Mathf.Lerp(0.88f, 1.15f, Mathf.Clamp01(speed / Quick)), 0.2f);
+        pen.pitch = Mathf.Lerp(pen.pitch, Mathf.Lerp(0.96f, 1.05f, Mathf.Clamp01(speed / Quick)), 0.1f);
         if (pen.isPlaying) return;
         pen.UnPause();
         if (!pen.isPlaying) pen.Play();

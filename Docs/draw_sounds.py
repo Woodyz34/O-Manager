@@ -1,8 +1,9 @@
 # The two sounds of drawing a route: Resources/Sounds/draw_pen.wav (goes round without a seam while the line is drawn) and
 # draw_done.wav (the pling when the line has reached the control and the green tick comes).
 #   python3 Docs/draw_sounds.py
-# Both are made here. The pen is a soft felt pen on a whiteboard: smooth noise without a single scratch in it. (Until
-# 2026-12-31 it was cut from a recorded pencil; Anders got shivers from the scratching.)
+# Both are made here. The pen has the tone of Anders' own recording of a pen (the mean of its softest strokes, the sharp
+# notes taken down) as one long, even stroke: played from pieces of the recording it was heard as many small strokes
+# (2026-12-31). Nothing may scratch: he got shivers from the recorded pencil that was here first.
 import wave
 import numpy as np
 
@@ -35,7 +36,7 @@ def slow(rng, n, points):
     return x / np.max(np.abs(x))
 
 
-# The pens Anders could listen to (2026-12-31). He chose "warm"
+# Pens made up in code, that he could listen to before he sent his own
 PENS = {
     "whiteboard": dict(body=750, width=1.05, top=2400, steep=6),
     "warm": dict(body=430, width=0.95, top=1500, steep=6),
@@ -53,6 +54,23 @@ def pen(body, width, top, steep):
     return x / np.sqrt(np.mean(x ** 2))
 
 
+# Anders' pen: dB in every quarter of an octave from 125 Hz up
+OWN = [-31, -23, -16, -11, -8, -7, -3, -3, -3, -1, 0, 0, 0, -1, -1, -2, -3, -4, -7, -8, -11, -16, -20, -25, -32, -37, -44, -50, -61]
+
+
+def own_pen():
+    rng = np.random.default_rng(4)
+    n = 6 * RATE
+    f = np.maximum(np.fft.rfftfreq(n, 1 / RATE), 1)
+    at = np.log2(125) + 0.25 * np.arange(len(OWN))
+    level = np.interp(np.log2(f), at, OWN, left=-90, right=-90)
+    # (white noise has as much in every Hz, so the levels are used as they were measured: per Hz)
+    x = np.fft.irfft(10 ** (level / 20) * np.exp(2j * np.pi * rng.uniform(0, 1, len(f))), n)
+    x = x / np.sqrt(np.mean(x ** 2)) * (1 + 0.05 * slow(rng, n, 8))
+    # The few highest peaks rounded off, for an even stroke
+    return np.tanh(x / 3.2)
+
+
 def pling():
     t = np.arange(int(0.9 * RATE)) / RATE
     x = np.zeros(len(t))
@@ -67,5 +85,5 @@ def pling():
 
 
 if __name__ == "__main__":
-    save("draw_pen", pen(**PENS["warm"]), 0.6)
+    save("draw_pen", own_pen(), 0.6)
     pling()
