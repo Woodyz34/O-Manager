@@ -343,7 +343,9 @@ public static class CourseValidator
         }
         for (int i = 0; i < points.Count; i++)
         {
-            string problem = CheckPoint(map, grid, points[i]);
+            // A control with a chosen side is punched from there: it may itself be on the corner of a house (AI courses on
+            // map objects, 2026-12-31)
+            string problem = CheckPoint(map, grid, PunchSides.TryGet(course, points[i], out CoursePoint side) ? side : points[i]);
             if (problem != null)
             {
                 return Fail(result, i, PointName(i, controls) + " can not be reached. " + problem);
