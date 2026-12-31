@@ -71,6 +71,16 @@ public class IndividualRace : MonoBehaviour, IRaceStats
         ToResults();
     }
 
+    // The relay in 3D (RunRelayRace): every team is in
+    public void AllowResults()
+    {
+        if (statsShown) return;
+        statsShown = true;
+        started = true;
+        recorder.Stop();
+        ToResults();
+    }
+
     // The common results page opens by itself, with the replay, the route choices and the split times on it (2026-12-29, Anders), in
     // a contest too
     void ToResults()

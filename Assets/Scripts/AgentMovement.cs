@@ -954,6 +954,8 @@ public class AgentMovement : NetworkBehaviour
 
     // The card's physics (forest) and sprint speed (hard ground, below 0 = none), for RunnerRules.SurfaceFactor
     float cardPhysics;
+    // The card itself, for running as it in 3D (RunSession)
+    public CardData Card { get; private set; }
     float cardSprintSpeed = CardData.NoValue;
 
     // The runner's physics, sprint speed (-1 = none) and technique, for the leaderboard (0 before a runner is set)
@@ -963,6 +965,7 @@ public class AgentMovement : NetworkBehaviour
 
     public void SetRunner(CardDisplay card)
     {
+        Card = card.CardData;
         Debug.Log("SetRunner starts");
         cardPhysics = card.CardData != null ? card.CardData.physics : card.speed;
         cardSprintSpeed = card.CardData != null ? card.CardData.sprintSpeed : card.sprintSpeed;
@@ -985,6 +988,7 @@ public class AgentMovement : NetworkBehaviour
     // The runner for a relay leg
     public void SetRunner(CardData card)
     {
+        Card = card;
         cardPhysics = card.physics;
         cardSprintSpeed = card.sprintSpeed;
         baseSpeed = unscaledBaseSpeed * RunnerRules.RaceSpeed(card) / 100;

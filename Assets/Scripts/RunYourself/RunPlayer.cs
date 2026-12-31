@@ -14,6 +14,7 @@ public class RunPlayer : MonoBehaviour
 {
     // Real-life running speed (m/s) in white forest: the same as a 2D runner with 100 (TerrainSpeedModel), always
     public const float ForestSpeed = TerrainSpeedModel.Speed100;
+    const float MapUpSpeed = 0.6f;       // of the speed, with the map held up
     // Half the runner's width: shoulder to shoulder about half a metre (2026-11-27: was 0.3, and with what the walls
     // and fences kept round them a gap between two walls that shows on the map was shut)
     const float Reach = 0.25f;
@@ -77,6 +78,12 @@ public class RunPlayer : MonoBehaviour
 
     // Called for every bit of the way the runner moves, so the punching units can be checked along it
     public Action<double, double, double, double> Moved;
+
+    // Running as a card (null: as oneself): its speed, how long it lasts, and what its technique does to the map and compass
+    public RunCardBody body;
+    public RunSkill skill;
+    // How fast the runner goes at best in white forest, real-life m/s
+    float Top => body != null ? ForestSpeed * body.SpeedOn(1f) : ForestSpeed;
 
     float moveDirX, moveDirZ = 1f;
     // Up on a tunnel's roof (the road over it), not in the tunnel below (2026-11-23, Anders: two levels, the tunnel
@@ -153,7 +160,7 @@ public class RunPlayer : MonoBehaviour
         dt = Mathf.Min(dt, 0.05f);
         ground = terrain.At(e, n);
         if (world != null && world.PavedAt(e, n)) terrain.OnDrawnPaving(ref ground);
-        fatigue = Mathf.Clamp01((raceSeconds / 60f - 6f) / 45f);
+        fatigue = Mathf.Clamp01((raceSeconds / 60f / (body != null ? body.Lasts : 1f) - 6f) / 45f);
         if (puppet)
         {
             speed = puppetSpeed;
@@ -162,7 +169,7 @@ public class RunPlayer : MonoBehaviour
             ShakeAndBreath(dt);
             PlaceCamera(dt);
             world.SetPlayer(e, n);
-            return;
+            return;   // (their own technique is not shown to who watches: the skill stands still)
         }
 
         Look();
@@ -173,6 +180,7 @@ public class RunPlayer : MonoBehaviour
         Stumbling(dt);
         ShakeAndBreath(dt);
         PlaceCamera(dt);
+        if (skill != null) skill.Step(dt, yaw, speed / (Top * MapUpSpeed), mapUp);
         world.SetPlayer(e, n);
     }
 
@@ -234,7 +242,8 @@ public class RunPlayer : MonoBehaviour
         {
             float dirFactor = fwd > 0 ? (side != 0 ? 0.95f : 1f) : fwd < 0 ? 0.45f : 0.6f;
             target = ForestSpeed * GroundSpeed(ground, gradient) * dirFactor
-                     * (mapUp ? 0.6f : 1f);   // reading the map: you can't run fast and read (Anders, 2026-11-19)
+                     * (mapUp ? MapUpSpeed : 1f);   // reading the map: you can't run fast and read (Anders, 2026-11-19)
+            if (body != null) target *= body.SpeedOn(ground.speed);
             if (stumbleTimer > 0f) target *= 0.4f;
             target *= slowFactor;
             target = Mathf.Min(target, speedCap);
@@ -273,7 +282,7 @@ public class RunPlayer : MonoBehaviour
                 }
                 if (jumpY < hurdle * 0.55f)
                 {
-                    if (speed > ForestSpeed * 0.35f)
+                    if (speed > Top * 0.35f)
                     {
                         // Without Space the runner jumps by itself, but may catch a foot and fall; Space is always
                         // clean (2026-11-19, Anders: at 4 x speed it was too hard to time)
@@ -291,7 +300,7 @@ public class RunPlayer : MonoBehaviour
                     {
                         // Slowly: climbs over
                         Jolt = Mathf.Max(Jolt, 0.3f);
-                        speed = Mathf.Min(speed, ForestSpeed * 0.25f);
+                        speed = Mathf.Min(speed, Top * 0.25f);
                     }
                 }
             }
@@ -346,13 +355,13 @@ public class RunPlayer : MonoBehaviour
                 {
                     Jolt += 1.4f;
                     sounds.Land(Heard);
-                    if (speed > ForestSpeed * 0.7f && random.NextDouble() < 0.2 + 0.3 * fatigue) Fall(0.9f);
+                    if (speed > Top * 0.7f && random.NextDouble() < 0.2 + 0.3 * fatigue) Fall(0.9f);
                     else speed *= 0.6f;
                 }
                 else if (drop < -0.6f)
                 {
                     Jolt += 0.5f;
-                    speed = Mathf.Min(speed, ForestSpeed * 0.2f);
+                    speed = Mathf.Min(speed, Top * 0.2f);
                 }
             }
             // On whichever level there is nearest the runner's feet: on a bridge its deck, under it the ground
@@ -628,7 +637,7 @@ public class RunPlayer : MonoBehaviour
         float tired = 0.03f + fatigue;
         float down = 1f + Mathf.Clamp(-gradient, 0f, 0.5f) * 10f;
         float rough = ground.rough * ground.rough;
-        float fast = Mathf.Pow(Mathf.Clamp01(speed / (ForestSpeed * 1.1f)), 3f);
+        float fast = Mathf.Pow(Mathf.Clamp01(speed / (Top * 1.1f)), 3f);
         float perSecond = 0.02f * tired * down * rough * fast;
         if (random.NextDouble() >= perSecond * dt) return;
         Stumble();

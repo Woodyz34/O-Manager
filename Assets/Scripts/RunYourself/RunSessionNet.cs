@@ -22,6 +22,8 @@ public partial class RunSession
     const int LampWorkShift = 16;
     // On a bridge or on the road over a tunnel, not down under it
     const int FlagOver = 1 << 19;
+    // A relay in 3D: out on the leg, its clock goes (RunRelayRace)
+    public const int FlagOut = 1 << 20;
 
     class Remote
     {
@@ -58,7 +60,7 @@ public partial class RunSession
     {
         get
         {
-            if (!onlineKnown) { online = Players().Count > 1; onlineKnown = true; }
+            if (!onlineKnown) { online = relay != null || Players().Count > 1; onlineKnown = true; }
             return online;
         }
     }
@@ -79,11 +81,13 @@ public partial class RunSession
     void StartSpot(ref double e, ref double n)
     {
         if (!Mass) return;
+        // (a relay: one from each team on the first leg, and nobody to line up with on the others)
+        if (relay != null && (relayLeg > 0 || !relayRuns)) return;
         List<NetworkPlayer> all = Players();
-        int index = all.IndexOf(NetworkPlayer.Local);
-        if (index <= 0 && all.Count <= 1) return;
+        int index = relay != null ? relay.teams.IndexOf(relay.Mine) : all.IndexOf(NetworkPlayer.Local), many = relay != null ? relay.teams.Count : all.Count;
+        if (index <= 0 && many <= 1) return;
         index = Mathf.Max(0, index);
-        int inRow = Mathf.Min(6, all.Count), row = index / 6, col = index % 6;
+        int inRow = Mathf.Min(6, many), row = index / 6, col = index % 6;
         float across = (col - (inRow - 1) * 0.5f) * 1.3f, back = row * 1.6f;
         float bearing = Bearing(points[0], points[1]) * Mathf.Deg2Rad;
         double fx = Mathf.Sin(bearing), fz = Mathf.Cos(bearing);   // ahead
@@ -171,9 +175,10 @@ public partial class RunSession
             if (local.run3dWatch != watch) local.run3dWatch = watch;
             if (local.run3dPunched != inOrder) local.run3dPunched = inOrder;
             int told = phase == Phase.Finished ? FlagReady | (RunSettings.RightHand ? FlagRightHand : 0) : FlagReady | (player.mapUp ? FlagMapUp : 0) | (player.Fallen ? FlagFallen : 0) | (player.Airborne ? FlagAir : 0) | (RunSettings.RightHand ? FlagRightHand : 0) | SnowFlags();
-            if (RunSettings.Woman) told |= FlagWoman;
+            if (RunsAsWoman) told |= FlagWoman;
             told |= LampFlags();
             if (ownSaved ? ownOver : player.OverTunnel) told |= FlagOver;   // (its own place, not the one it watches)
+            if (relay != null && phase == Phase.Running) told |= FlagOut;
             if (local.run3dFlags != told) local.run3dFlags = told;
         }
 
@@ -181,7 +186,7 @@ public partial class RunSession
         {
             nextPlayerScan = Time.unscaledTime + 1f;
             var seen = new HashSet<NetworkPlayer>();
-            foreach (NetworkPlayer p in Players())
+            foreach (NetworkPlayer p in Runners())
             {
                 if (p == local) continue;
                 seen.Add(p);
@@ -204,7 +209,7 @@ public partial class RunSession
         {
             if (r.player == null || r.player.Object == null || !r.player.Object.IsValid) continue;
             if ((r.player.run3dFlags & FlagReady) == 0) continue;
-            if (Mass && r.figure != null && r.placed && r.player.raceFinished)
+            if (Mass && r.figure != null && r.placed && In(r.player))
             {
                 PoseFinished(r, dt);
                 continue;
@@ -225,7 +230,7 @@ public partial class RunSession
             else r.shown = r.glide.Step(r.shown, at, Time.unscaledTime, dt, 12f);
             // (told seldom: turned over the same time as it moves)
             r.yaw = Mathf.LerpAngle(r.yaw, r.player.run3dYaw, Mathf.Min(follow, 1f - Mathf.Exp(-dt * 2f / r.glide.Span)));
-            if (Mass && !r.player.raceFinished)
+            if (Mass && !In(r.player))
             {
                 float apart = Vector2.Distance(at, new Vector2((float)player.e, (float)player.n));
                 nearestOther = Mathf.Min(nearestOther, apart);
@@ -235,7 +240,7 @@ public partial class RunSession
             float ground = Level(r, dt);
             if (!Mass) continue;
             // (one on the bridge does not push one who runs under it)
-            if (!r.player.raceFinished && Mathf.Abs(ground - player.FeetY) < 1.8f) player.others.Add(r.shown);
+            if (!In(r.player) && Mathf.Abs(ground - player.FeetY) < 1.8f) player.others.Add(r.shown);
             if (r.figure == null) continue;
 
             float moved = Vector2.Distance(before, r.shown);
@@ -333,7 +338,7 @@ public partial class RunSession
     void LampWorkOf(Remote r, float dt)
     {
         if (!ExtraModes.Night) return;
-        var now = r.player.raceFinished ? TvLampWork.Kind.None : (TvLampWork.Kind)((r.player.run3dFlags >> LampWorkShift) & 7);
+        var now = In(r.player) ? TvLampWork.Kind.None : (TvLampWork.Kind)((r.player.run3dFlags >> LampWorkShift) & 7);
         r.workBefore = r.workT;
         r.workT += dt;
         if (now == r.work) return;
@@ -434,7 +439,7 @@ public partial class RunSession
 
     Remote MakeRemote(NetworkPlayer p)
     {
-        Color color = ColourOf(p, remotes.Count + 1);
+        Color color = relay != null ? relay.ColourOf(p) : ColourOf(p, remotes.Count + 1);
         string name = p.nickName.ToString();
         if (string.IsNullOrWhiteSpace(name)) name = "Player " + p.Object.StateAuthority.PlayerId;
         var r = new Remote { player = p, track = new RelayTrack { label = name, isLocal = false, color = color, runnerClock = true } };
@@ -483,7 +488,7 @@ public partial class RunSession
         {
             if (r.player == null || r.player.Object == null || !r.player.Object.IsValid || !r.placed) continue;
             if (r.trackDone) continue;
-            r.trackDone = r.player.raceFinished;
+            r.trackDone = In(r.player);
             // Where it is shown, which moves evenly however seldom it is told; at the finish where it came in
             Vector2 at = r.trackDone ? r.player.run3dAt : r.shown;
             r.track.times.Add(t);
@@ -494,7 +499,7 @@ public partial class RunSession
     // The finish was shown: the results when everyone is in, else wait for them
     void AfterFinish()
     {
-        if (this == null || atResults) return;
+        if (this == null || atResults || relay != null) return;      // (a relay: RunRelayRace goes on to the next leg)
         int inCount = 0, all = 0;
         foreach (NetworkPlayer p in Players())
         {

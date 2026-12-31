@@ -153,7 +153,8 @@ public class ReadyUIHandler : NetworkBehaviour
             UIToast.Show(courseProblem);
             return false;
         }
-        if (!standIn && AICoursePanel.ShouldRemake(raceCourse))
+        // (a relay in 3D keeps its courses: they were picked together)
+        if (!standIn && !RunRelay.In(extraModes) && AICoursePanel.ShouldRemake(raceCourse))
         {
             RemakeAICourseThenStart();
             return false;
@@ -189,6 +190,12 @@ public class ReadyUIHandler : NetworkBehaviour
         if (teamProblem != null)
         {
             UIToast.Show(teamProblem);
+            return false;
+        }
+        string relayProblem = RunRelay.StartProblem(extraModes, raceCourse);
+        if (relayProblem != null)
+        {
+            UIToast.Show(relayProblem, 6f);
             return false;
         }
         if ((extraModes & ExtraMode.SecretTask) != 0)

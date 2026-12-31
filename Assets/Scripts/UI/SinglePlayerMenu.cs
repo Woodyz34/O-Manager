@@ -140,7 +140,7 @@ public class SinglePlayerMenu : MonoBehaviour
         HeaderButton.Add(poolValue.transform.parent, OpenPools);
         HeaderButton.Add(modeValue.transform.parent, OpenModes);
         HeaderButton.Add(courseValue.transform.parent, OpenCourses);
-        HoverTip.Add(poolValue.transform.parent, () => GameModes.ExplainPool(pool, (modes & ExtraModes.NoRunners) != 0));
+        HoverTip.Add(poolValue.transform.parent, () => GameModes.ExplainPool(pool, ExtraModes.NobodyPicks(modes)));
         HoverTip.Add(modeValue.transform.parent, () => ExtraModes.Explain(modes));
         HoverTip.Add(courseValue.transform.parent, UIHints.Course + UIHints.ClickToChange);
         HoverTip.Add(leave, "Back to the main menu.");
@@ -267,7 +267,7 @@ public class SinglePlayerMenu : MonoBehaviour
 
     void OpenPools()
     {
-        if ((modes & ExtraModes.NoRunners) != 0)
+        if (ExtraModes.NobodyPicks(modes))
         {
             UIToast.Show(UIHints.NoRunnerToChoose);
             return;
@@ -313,7 +313,7 @@ public class SinglePlayerMenu : MonoBehaviour
 
         moneyText.text = money;
         moneyText.transform.parent.gameObject.SetActive(money.Length > 0);
-        bool noRunners = (modes & ExtraModes.NoRunners) != 0;
+        bool noRunners = ExtraModes.NobodyPicks(modes);
         poolValue.text = noRunners ? "No runners" : GameModes.PoolName(pool);
         modeValue.text = ExtraModes.Describe(modes);
         courseValue.text = course != null ? LobbySettingsUI.CourseTitle(course) : "Pick a course";
