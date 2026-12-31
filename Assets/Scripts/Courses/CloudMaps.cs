@@ -45,10 +45,13 @@ public static class CloudMaps
     {
         if (!info.permissionConfirmed) throw new InvalidOperationException("The club's permission has to be confirmed first.");
         await CloudCourses.SignInAsync();
+        byte[] packed = await Task.Run(() => CloudPack.Zip(source));
+        string full = await SharedMaps.LimitProblemAsync(info.id, packed.Length + (ownPng != null ? ownPng.Length : 0));
+        if (full != null) throw new CloudLimitException(full);
         string prefix = "map-" + info.id + "-";
         string extension = System.IO.Path.GetExtension(sourceName).ToLowerInvariant();
         string sourceKey = prefix + "source" + extension;
-        await CloudSaveService.Instance.Files.Player.SaveAsync(sourceKey, await Task.Run(() => CloudPack.Zip(source)));
+        await CloudSaveService.Instance.Files.Player.SaveAsync(sourceKey, packed);
         if (ownPng != null)
         {
             await CloudSaveService.Instance.Files.Player.SaveAsync(prefix + "picture.png", ownPng);
@@ -85,7 +88,7 @@ public static class CloudMaps
         list.RemoveAll(s => s.id == submission.id);
         list.Add(submission);
         await CloudSaveService.Instance.Data.Player.SaveAsync(new Dictionary<string, object> { { SubmissionsKey, JsonConvert.SerializeObject(list) } });
-        Debug.Log($"CloudMaps: sent {info.name} ({source.Length / 1024} kB) as {prefix}*");
+        Debug.Log($"CloudMaps: sent {info.name} ({packed.Length / 1024} kB) as {prefix}*");
 
         // Everyone can use the map straight away, until it is built into the game (see SharedMaps)
         await SharedMaps.ShareAsync(info, sourceKey, ownPng != null ? prefix + "picture.png" : null, source.Length);
