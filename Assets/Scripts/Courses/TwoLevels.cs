@@ -301,13 +301,19 @@ public class TwoLevels
                 next = 0;
                 return false;
             }
-            if (StepOne(fx, fy, level, tx, fy, out int mid1) && StepOne(tx, fy, mid1, tx, ty, out next) && HeightsMeet(fx, fy, level, tx, ty, next)) return true;
-            if (StepOne(fx, fy, level, fx, ty, out int mid2) && StepOne(fx, ty, mid2, tx, ty, out next) && HeightsMeet(fx, fy, level, tx, ty, next)) return true;
+            if (StepOne(fx, fy, level, tx, fy, out int mid1) && StepOne(tx, fy, mid1, tx, ty, out next) && HeightsMeet(fx, fy, level, tx, ty, next) && !SlipsInHall(fx, fy, level, tx, ty, next)) return true;
+            if (StepOne(fx, fy, level, fx, ty, out int mid2) && StepOne(fx, ty, mid2, tx, ty, out next) && HeightsMeet(fx, fy, level, tx, ty, next) && !SlipsInHall(fx, fy, level, tx, ty, next)) return true;
             next = 0;
             return false;
         }
         return StepOne(fx, fy, level, tx, ty, out next);
     }
+
+    // From the roof of an underpass down onto its floor (or up) in one diagonal step past the corner of its mouth: out
+    // of the hall and in again without ever standing outside it. The runners' own best way took it, the pen could not
+    // follow (2026-12-31, test races on ML test).
+    bool SlipsInHall(int fx, int fy, int level, int tx, int ty, int next) =>
+        next != level && hallOf.TryGetValue(fy * cols + fx, out int a) && hallOf.TryGetValue(ty * cols + tx, out int b) && a == b;
 
     bool StepOne(int fx, int fy, int level, int tx, int ty, out int next) =>
         StepByWay(fx, fy, level, tx, ty, out next) && HeightsMeet(fx, fy, level, tx, ty, next);

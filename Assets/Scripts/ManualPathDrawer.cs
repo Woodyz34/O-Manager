@@ -953,6 +953,7 @@ public class ManualPathDrawer : MonoBehaviour
             cellPoint.Add(pointIndex);
             if (!LevelStep())
             {
+                if (RoundLevelCorner(g, pointIndex, drawnAt, out bool drawnOn)) return drawnOn;
                 blockedFrom = gridPath.Count - 2;
                 StopLine("You can't turn between the tunnel and the road above it (or a bridge and what is under it). Go straight through, or round.");
                 return false;
@@ -1184,6 +1185,81 @@ public class ManualPathDrawer : MonoBehaviour
         bool ok = levels.Step(p.x, p.y, cellLevel[index - 1], g.x, g.y, out int level);
         cellLevel.Add(ok ? level : cellLevel[index - 1]);
         return ok;
+    }
+
+    // The pen cut a corner at a tunnel's mouth, a bridge's end or a tag line: the cell it slipped into does not lead on,
+    // but one or two cells beside it the runner can get there on the levels as they are. Then the line goes that way.
+    // Before, it was stopped there however carefully it was drawn, even along the runner's own fastest way (2026-12-30,
+    // test races on Bergen, ML test and Stavanger).
+    const int CornerSteps = 4;       // cells round at most
+    const int CornerBack = 3;        // from this many drawn cells back
+    bool roundingCorner;
+    static readonly Vector2Int[] cornerDirs =
+    {
+        new Vector2Int(1, 0), new Vector2Int(-1, 0), new Vector2Int(0, 1), new Vector2Int(0, -1),
+        new Vector2Int(1, 1), new Vector2Int(1, -1), new Vector2Int(-1, 1), new Vector2Int(-1, -1)
+    };
+
+    // True when there is such a way (or one was tried): the cells are drawn, drawnOn says whether the line goes on
+    bool RoundLevelCorner(Vector2Int g, int pointIndex, Vector3 drawnAt, out bool drawnOn)
+    {
+        drawnOn = false;
+        TwoLevels levels = Levels;
+        if (roundingCorner || levels == null || !Passable(g) || blockedFrom >= 0) return false;
+        int last = gridPath.Count - 2;                    // the last good cell (g is added already)
+        for (int j = last; j >= 0 && j > last - CornerBack; j--)
+        {
+            // (not back into a way round that is worked out already)
+            for (int d = 0; d < detours.Count; d++) if (detourFrom[d] >= j || DetourEnds(d) > j) return false;
+            List<Vector2Int> way = LevelWay(levels, gridPath[j], LevelAt(j), g);
+            if (way == null) continue;
+            int keep = j + 1;
+            gridPath.RemoveRange(keep, gridPath.Count - keep);
+            cellPoint.RemoveRange(keep, cellPoint.Count - keep);
+            if (cellLevel.Count > keep) cellLevel.RemoveRange(keep, cellLevel.Count - keep);
+            roundingCorner = true;
+            drawnOn = true;
+            for (int i = 0; i < way.Count && drawnOn; i++)
+                drawnOn = AddCell(way[i], pointIndex, i == way.Count - 1 ? drawnAt : manager.GridToWorldPosition(way[i].y, way[i].x));
+            roundingCorner = false;
+            return true;
+        }
+        return false;
+    }
+
+    // The shortest way from a cell on a level to another cell a few cells away, by steps the levels and the walls allow
+    List<Vector2Int> LevelWay(TwoLevels levels, Vector2Int from, int level, Vector2Int to)
+    {
+        if (level < 0 || from == to || Mathf.Abs(from.x - to.x) > CornerBack || Mathf.Abs(from.y - to.y) > CornerBack) return null;
+        GridSteps steps = Steps;
+        var cells = new List<Vector2Int> { from };
+        var at = new List<int> { level };
+        var before = new List<int> { -1 };
+        var depth = new List<int> { 0 };
+        for (int k = 0; k < cells.Count; k++)
+        {
+            if (depth[k] >= CornerSteps) break;
+            foreach (Vector2Int dir in cornerDirs)
+            {
+                Vector2Int n = cells[k] + dir;
+                if (Mathf.Abs(n.x - to.x) > CornerBack || Mathf.Abs(n.y - to.y) > CornerBack || !Passable(n)) continue;
+                if (steps != null && !StepOk(cells[k], n, steps)) continue;
+                if (!levels.Step(cells[k].x, cells[k].y, at[k], n.x, n.y, out int nextLevel)) continue;
+                bool seen = false;
+                for (int i = 0; i < cells.Count && !seen; i++) seen = cells[i] == n && at[i] == nextLevel;
+                if (seen) continue;
+                cells.Add(n);
+                at.Add(nextLevel);
+                before.Add(k);
+                depth.Add(depth[k] + 1);
+                if (n != to) continue;
+                var way = new List<Vector2Int>();
+                for (int i = cells.Count - 1; i > 0; i = before[i]) way.Add(cells[i]);
+                way.Reverse();
+                return way;
+            }
+        }
+        return null;
     }
 
     int LevelAt(int index) => index >= 0 && index < cellLevel.Count ? cellLevel[index] : -1;
