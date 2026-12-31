@@ -481,10 +481,9 @@ public static class RunContourField
         SolveAll();
         if (anyIndex)
         {
-            // Some mappers draw another contour than every fifth as an index contour (Bergen's hillside), and holding
-            // the map to every fifth then left the longest contours on the hill lying at the same level side by side
-            // (2026-12-30: a slope of 4 km flattened by 11 contours). So the map is read without that rule too, and that
-            // is kept when clearly more of the pairs then agree
+            // Some mappers draw another contour than every fifth as an index contour, and holding the map to every fifth
+            // then lays contours side by side at the same level. So the map is read without that rule too, and that is
+            // kept when clearly more of the pairs then agree
             double with = Misfit();
             var was = (accepted, dropped, pieceOf, level: (double[])level.Clone(), diff: (double[])diff.Clone(), baseWeight: (double[])baseWeight.Clone(), way: contours.ConvertAll(c => c.orientation));
             byIndex = false;
@@ -1767,8 +1766,8 @@ public static class RunContourField
     // the levels solved above left the whole error in one place: a wall of 40 to 80 m on the mega map and 20 m on ML
     // test between two contours side by side, where the map shows nothing at all (2026-12-30). Anders' rule (2026-12-08):
     // "man kan ju bara ha en 5 meter ekvidistans jämfört med den närmaste höjdkurvan". So the levels are moved, whole
-    // intervals at a time, to where the pairs break least: a pair more than one interval apart costs StepCost times as
-    // much for each one too many as a pair whose slope goes another way than the marks said. The error then ends up as
+    // intervals at a time, to where the pairs break least: a pair two intervals apart costs a little more
+    // than one whose slope goes another way than the marks said, and each interval beyond that StepCost times more. The error then ends up as
     // some flat or gently turned slopes where few contours face each other. Where nothing is more than one interval
     // off, nothing is moved. (Costs that only bend upwards, so moving the best group of contours one step up or down
     // (a minimum cut) until no group is better ends at the least cost there is.)

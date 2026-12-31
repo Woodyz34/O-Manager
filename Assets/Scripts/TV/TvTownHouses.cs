@@ -67,16 +67,18 @@ public partial class TvWorldBuilder
                 int i = (int)Math.Round((p.x - refX) / c), j = (int)Math.Round((p.z - refZ) / c);
                 minI = Math.Min(minI, i); maxI = Math.Max(maxI, i); minJ = Math.Min(minJ, j); maxJ = Math.Max(maxJ, j);
             }
-        int W = maxI - minI + 3, Hh = maxJ - minJ + 3;
+        // (two empty cells round them: the map's outline can reach out through the first, FineCells, and a border that
+        // ran off the grid was no closed ring, so the whole block kept its steps: Ängaryd 1833,2873, 2026-12-31)
+        int W = maxI - minI + 5, Hh = maxJ - minJ + 5;
         var lab = new int[W * Hh];
         for (int k = 0; k < houses.Count; k++)
             foreach (var p in houses[k].pts)
             {
-                int i = (int)Math.Round((p.x - refX) / c) - minI + 1, j = (int)Math.Round((p.z - refZ) / c) - minJ + 1;
+                int i = (int)Math.Round((p.x - refX) / c) - minI + 2, j = (int)Math.Round((p.z - refZ) / c) - minJ + 2;
                 lab[j * W + i] = k + 1;
             }
         // A corner (I, J) of the grid is the lower left corner of cell (I, J); in the piece's metres:
-        float x0 = refX + (minI - 1) * c - c / 2f, z0 = refZ + (minJ - 1) * c - c / 2f;
+        float x0 = refX + (minI - 2) * c - c / 2f, z0 = refZ + (minJ - 2) * c - c / 2f;
         // Where the map has the houses' outlines, the cells are cut in four each way along them
         float f = c;
         if (snapHouses != null) lab = FineCells(lab, ref W, ref Hh, x0, z0, out f);
@@ -125,7 +127,6 @@ public partial class TvWorldBuilder
         // ---- 3a. The block's outside, straightened as one: the corners where homes meet on a front sit on that
         // straight line (2026-11-23, Anders: a long slanted row had a step in its front at every home, it is one
         // smooth wall on the map) ----
-        float tol = input.passable != null ? c * 0.5f : c * 0.76f;
         // The outside always straightened with three quarters of a cell (2026-11-26, Anders: "ibland raka väggar,
         // ibland sicksack"). The steps of a 2 m grid along a slanting wall have their outer and inner corners up to
         // 1.4 m apart at 45 degrees and 1.8 m at 1 in 2; with the run-yourself world's tighter half cell, a slant of roughly 25 to 65
@@ -240,7 +241,9 @@ public partial class TvWorldBuilder
             // In the run-yourself world a little tighter to the map's cells, so a wall never stands far out in a street
             // or a passage the race lets the runner through. A front is already on the straightened outside: only
             // its own corners are kept.
-            float t = left == 0 || right == 0 ? 0.05f : tol;
+            // The wall between two houses, or two parts of one at different heights, has no street beside it: straightened as
+            // the outside is, or a slanting one kept every step of the cells (Ängaryd 1833,2873, 2026-12-31).
+            float t = left == 0 || right == 0 ? 0.05f : outerTol;
             pts = loop ? StraightenLoop(pts, t) : Straighten(pts, t);
             chainOf.Add((pts, left, right, keys[0], keys[keys.Count - 1]));
         }

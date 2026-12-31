@@ -164,7 +164,7 @@ public partial class TvWorldBuilder
                     {
                         F[k] = Math.Min(F[k], FloorAt(h, x, z));
                         clear[k] = -1f;
-                        AsphaltAt(k, 1f);
+                        if (Base(CellAt(x, z)) != WorldCell.Paved) AsphaltAt(k, 1f);
                         continue;
                     }
                     if (NearWall(h, x, z) > 1.4f) continue;
