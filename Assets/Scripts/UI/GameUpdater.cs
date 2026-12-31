@@ -80,6 +80,10 @@ public class GameUpdater : MonoBehaviour
     TextMeshProUGUI titleText;
     TextMeshProUGUI statusText;
     TextMeshProUGUI notesText;
+    RectTransform notesContent;
+    ScrollRect notesScroll;
+    GameObject notesScrollObject;
+    LayoutElement notesLayout;
     RectTransform barFill;
     Button laterButton;
     Button retryButton;
@@ -962,7 +966,7 @@ public class GameUpdater : MonoBehaviour
         return (bytes / 1048576f).ToString("0") + " MB";
     }
 
-    // The first few lines of the release text, without Markdown signs
+    // The release text (the card scrolls when it is long), without Markdown signs
     static string ShortNotes(string body)
     {
         if (string.IsNullOrWhiteSpace(body)) return "";
@@ -973,7 +977,7 @@ public class GameUpdater : MonoBehaviour
         {
             string line = raw.Trim().TrimStart('#', '*', '-', ' ').Replace("**", "");
             if (line.Length == 0) continue;
-            if (count == 5) { text.Append("\n…"); break; }
+            if (count == 60) { text.Append("\n…"); break; }
             if (count > 0) text.Append('\n');
             text.Append("• ").Append(line);
             count++;
@@ -1015,8 +1019,13 @@ public class GameUpdater : MonoBehaviour
         titleText.fontSizeMin = 24;
         titleText.fontSizeMax = 42;
 
-        notesText = CourseUI.Text("Notes", panel.transform, "", 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
-        notesText.overflowMode = TextOverflowModes.Overflow; // the card's column layout sizes it to the text
+        // The notes scroll when they are taller than the card allows, so the whole update text can be read
+        notesContent = CourseUI.ScrollList("NotesScroll", panel.transform, out notesScroll);
+        notesScrollObject = notesScroll.gameObject;
+        notesLayout = notesScrollObject.AddComponent<LayoutElement>();
+        CourseUI.Column(notesContent.gameObject, 0, new RectOffset(0, 12, 0, 0));
+        notesText = CourseUI.Text("Notes", notesContent, "", 22, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+        notesText.overflowMode = TextOverflowModes.Overflow;
 
         Image track = CourseUI.Panel("Bar", panel.transform, CourseUI.FieldBorder);
         CourseUI.Size(track, 16);
@@ -1059,7 +1068,13 @@ public class GameUpdater : MonoBehaviour
 
         titleText.text = state == State.Manual ? "Version " + newVersion + " is out" : "Updating to version " + newVersion;
         notesText.text = string.IsNullOrEmpty(notes) ? "" : notes;
-        notesText.gameObject.SetActive(!string.IsNullOrEmpty(notes));
+        notesScrollObject.SetActive(!string.IsNullOrEmpty(notes));
+        if (!string.IsNullOrEmpty(notes))
+        {
+            float wanted = notesText.GetPreferredValues(notes, 544f, 0f).y;
+            notesLayout.preferredHeight = Mathf.Min(wanted + 4f, 320f);
+            notesScroll.verticalNormalizedPosition = 1f;
+        }
         barFill.transform.parent.gameObject.SetActive(state != State.Manual);
         retryButton.gameObject.SetActive(state == State.Failed || state == State.Manual);
         CourseUI.SetButtonText(retryButton, state == State.Manual ? "Open o-manager.se" : "Try again");
