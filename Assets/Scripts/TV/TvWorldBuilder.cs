@@ -2674,11 +2674,17 @@ public partial class TvWorldBuilder
 
     // ---- Stones, boulder clusters, stony ground, cairns: exactly where the map has them ----
 
+    const float StoneGrowth = 0.22f;    // how much further out from its middle a loose stone reaches than it did before 2026-12-31 (m)
+
     void AddRock(float x, float z, float s, float sink, bool solid, float tint = -1f)
     {
         if (!Inside(x, z, 1.5f)) return;
-        // No very small stones (2026-11-28, Anders): the smallest are lifted to 0.3-0.38, the big ones keep their size
+        // No very small stones (2026-11-28, Anders): the smallest are lifted to 0.3-0.38
         if (s < 0.38f) s = Math.Max(s, Rr(0.3f, 0.38f));
+        // All of them larger (2026-12-31, Anders), the small ones most: the smallest 1.05 m wide and not 0.6, the largest a
+        // little. Not out over a path that they lay beside before
+        // (nor a loose one, which nothing steps round, over a control's flag)
+        if (solid || !NearFlag(x, z, 2.2f)) s = Math.Max(s, Math.Min(s + (solid ? 0.35f : StoneGrowth), ClearAt(x, z) - 0.1f));
         if (InTunnel(x, z, 0.6f + s * 0.5f) != null || OnCourseDeck(x, z, s * 0.9f, null)) return;
         // No loose stones on a town's streets or in its water (2026-11-24, Anders: stones on the street by a quay)
         if (!solid && input.town != null)
@@ -2686,7 +2692,7 @@ public partial class TvWorldBuilder
             int b = Base(CellAt(x, z));
             if (b == WorldCell.Paved || b == WorldCell.Water || b == WorldCell.Building) return;
         }
-        LayRock(RockFor(x, z, s), x, z, s, s * Rr(0.85f, 1.15f), sink * s, Rr(0f, 6.283f), tint < 0f ? Rr(0.9f, 1.08f) : tint, !solid && s < 0.6f ? pebbleMesh : rockMesh);
+        LayRock(RockFor(x, z, s), x, z, s, s * Rr(0.85f, 1.15f), sink * s, Rr(0f, 6.283f), tint < 0f ? Rr(0.9f, 1.08f) : tint, !solid && s < 0.6f + StoneGrowth ? pebbleMesh : rockMesh);
         world.rocks++;
         if (solid) world.solids.Add(new TvSolid { x = x, z = z, r = s * 0.95f });
     }
@@ -2715,8 +2721,8 @@ public partial class TvWorldBuilder
     // Small or far stones get the plain shape: nobody sees the extra facets
     TvShape RockFor(float x, float z, float size)
     {
-        bool near = chunk ? size > 0.5f : size > 0.3f && x * x + z * z < 60f * 60f;
-        if (near && size > 0.9f) return boulders[(int)(random.Value() * boulders.Length) % boulders.Length];
+        bool near = chunk ? size > 0.5f + StoneGrowth : size > 0.3f && x * x + z * z < 60f * 60f;
+        if (near && size > 0.9f + StoneGrowth) return boulders[(int)(random.Value() * boulders.Length) % boulders.Length];
         return near ? rocks[(int)(random.Value() * rocks.Length) % rocks.Length] : rocksLow[(int)(random.Value() * rocksLow.Length) % rocksLow.Length];
     }
 
@@ -2734,7 +2740,7 @@ public partial class TvWorldBuilder
                     int count = 4 + (int)(random.Value() * 3f);
                     for (int i = 0; i < count; i++)
                     {
-                        float a = Rr(0f, 6.283f), d = Rr(0.3f, 2.6f);
+                        float a = Rr(0f, 6.283f), d = Rr(0.3f, 2.4f);
                         AddRock(x + (float)Math.Cos(a) * d, z + (float)Math.Sin(a) * d, Rr(0.45f, 1.05f), 0.08f, false);
                     }
                     world.solids.Add(new TvSolid { x = x, z = z, r = 2.2f });
