@@ -150,14 +150,14 @@ float3 TvHomeWall (float2 p, float kind, float3 paint, float3 h, float aa, inout
         c = lerp(c, float3(0.80, 0.68, 0.45), shade);
         shine += float3(1.0, 0.72, 0.36) * shade;
     }
-    else if (kind < 1.5)
+    if (kind > 0.5 && kind < 1.5)
     {
         // a wall of books
         float ink = TvBlock(p, float2(0.0, 1.10), float2(1.25, 1.10), aa);
         c = lerp(c, TvBooks(p, 0.33, h.x * 60.0, aa), ink);
         c = lerp(c, float3(0.24, 0.145, 0.08), max(TvInk(abs(abs(p.x) - 1.25) - 0.025, aa), TvInk(abs(p.x) - 0.02, aa)) * TvIn(p.y, 0.0, 2.2, aa));
     }
-    else if (kind < 2.5)
+    if (kind > 1.5 && kind < 2.5)
     {
         // a kitchen: cupboards low and high, tiles between them, a hood, pots and jars on the worktop
         float3 door = h.x < 0.4 ? float3(0.62, 0.61, 0.57) : h.x < 0.7 ? float3(0.20, 0.31, 0.26) : float3(0.17, 0.25, 0.36);
@@ -175,7 +175,7 @@ float3 TvHomeWall (float2 p, float kind, float3 paint, float3 h, float aa, inout
         float jar = floor(p.x / 0.15), hj = TvHash(float3(jar, h.x * 31.0, 3.0));
         if (p.x < 0.1 && hj > 0.35) c = lerp(c, TvGayColour(frac(hj * 9.0)), TvBlock(p, float2((jar + 0.5) * 0.15, 0.93 + 0.05 + 0.05 * hj), float2(0.045, 0.05 + 0.05 * hj), aa));
     }
-    else if (kind < 3.5)
+    if (kind > 2.5 && kind < 3.5)
     {
         // a bed's head with pillows, a picture, a wardrobe
         c = TvPicture(c, p, float2(-0.35, 1.70), float2(0.30, 0.24), h.y, aa);
@@ -185,7 +185,7 @@ float3 TvHomeWall (float2 p, float kind, float3 paint, float3 h, float aa, inout
         float3 wood = h.z < 0.5 ? float3(0.60, 0.58, 0.53) : float3(0.27, 0.17, 0.095);
         c = lerp(c, wood * (1.0 - 0.6 * TvInk(abs(p.x - 1.15) - 0.008, aa)), TvBlock(p, float2(1.15, 1.02), float2(0.48, 1.02), aa));
     }
-    else if (kind < 4.5)
+    if (kind > 3.5 && kind < 4.5)
     {
         // a child's room: a string of flags, a shelf of toys, a bear on the floor and a map of the world... of the forest
         float sag = 2.02 + 0.10 * p.x * p.x, fx = frac(p.x / 0.22) - 0.5, fy = sag - p.y;
@@ -201,7 +201,7 @@ float3 TvHomeWall (float2 p, float kind, float3 paint, float3 h, float aa, inout
         c = lerp(c, fur * 1.8, max(TvOval(bq, float2(0.0, 0.27), float2(0.12, 0.17), aa), TvOval(bq, float2(0.0, 0.61), float2(0.07, 0.05), aa)));
         c = lerp(c, float3(0.02, 0.02, 0.02), max(TvDot(bq, float2(0.0, 0.63), 0.02, aa), max(TvDot(bq, float2(-0.06, 0.71), 0.015, aa), TvDot(bq, float2(0.06, 0.71), 0.015, aa))));
     }
-    else
+    if (kind > 4.5)
     {
         // a dining room: a sideboard with candlesticks, a wall clock, pictures
         c = TvPicture(c, p, float2(-0.55, 1.60), float2(0.26, 0.34), h.y, aa);
@@ -256,8 +256,10 @@ float4 TvSill (float2 p, float wide, float high, float3 h, float winter, float a
     float a = TvHash(float3(k, h.x * 71.0, h.y * 13.0)), b = TvHash(float3(h.y * 37.0, k, h.z * 11.0));
     float2 q = float2(p.x - (k + 0.5 - n * 0.5) * step_, p.y);
     float3 clay = b < 0.5 ? float3(0.42, 0.17, 0.08) : b < 0.75 ? float3(0.62, 0.60, 0.55) : TvHomeColour(frac(b * 9.0));
-    bool pot = a < 0.36;
-    if (pot)
+    // (which thing it is, as a number: see TvWare)
+    float what = a < 0.36 ? 0.0 : a < 0.45 ? 1.0 : a < 0.61 ? 3.0 : a < 0.67 ? 4.0 : a < 0.74 ? 5.0 : 6.0;
+    if (what > 2.5 && what < 3.5 && a < 0.53 && k < 0.5 + floor(n * 0.5) && k > floor(n * 0.5) - 1.5) what = 2.0;
+    if (what < 0.5)
     {
         float rough = 0.05 * (TvNoise(float3(q * 28.0, k + h.x * 20.0)) - 0.5);
         if (a < 0.20)
@@ -294,7 +296,7 @@ float4 TvSill (float2 p, float wide, float high, float3 h, float winter, float a
         TvLay(c, cover, clay * (1.15 - 6.0 * abs(q.x + 0.02)), body);
         TvLay(c, cover, clay * 1.2, lip);
     }
-    else if (a < 0.45)
+    if (what > 0.5 && what < 1.5)
     {
         // a small lamp, lit in the evenings
         TvLay(c, cover, clay, max(TvOval(q, float2(0.0, 0.09), float2(0.055, 0.075), aa), TvBlock(q, float2(0.0, 0.17), float2(0.010, 0.05), aa)));
@@ -302,7 +304,7 @@ float4 TvSill (float2 p, float wide, float high, float3 h, float winter, float a
         TvLay(c, cover, float3(0.78, 0.70, 0.55), shade);
         shine += float3(1.7, 1.15, 0.55) * shade * (1.0 - 1.6 * abs(q.x) / 0.2);
     }
-    else if (a < 0.53 && k < 0.5 + floor(n * 0.5) && k > floor(n * 0.5) - 1.5)
+    if (what > 1.5 && what < 2.5)
     {
         // a cat that looks out: its tail lies along the sill and flicks now and then
         float3 fur = b < 0.3 ? float3(0.030, 0.028, 0.030) : b < 0.6 ? float3(0.45, 0.20, 0.06) : b < 0.8 ? float3(0.20, 0.19, 0.18) : float3(0.66, 0.63, 0.58);
@@ -319,7 +321,7 @@ float4 TvSill (float2 p, float wide, float high, float3 h, float winter, float a
         c = lerp(c, float3(0.01, 0.01, 0.01), fine * max(TvOval(q - head, float2(-0.024, 0.006), float2(0.004, 0.012), aa), TvOval(q - head, float2(0.024, 0.006), float2(0.004, 0.012), aa)));
         c = lerp(c, float3(0.45, 0.16, 0.15), fine * TvDot(q - head, float2(0.0, -0.014), 0.007, aa));
     }
-    else if (a < 0.61)
+    if (what > 2.5 && what < 3.5)
     {
         // a vase of tulips
         for (float l = -1.0; l < 1.5; l += 1.0)
@@ -330,7 +332,7 @@ float4 TvSill (float2 p, float wide, float high, float3 h, float winter, float a
         }
         TvLay(c, cover, TvHomeColour(frac(b * 3.0)) * (1.4 - 9.0 * abs(q.x + 0.012)), TvInk(max(abs(q.x) - 0.030 - 0.028 * sin(saturate(q.y / 0.17) * 3.1), max(-q.y, q.y - 0.17)), aa));
     }
-    else if (a < 0.67)
+    if (what > 3.5 && what < 4.5)
     {
         // a model ship with all sails set
         float3 hull = b < 0.5 ? float3(0.22, 0.10, 0.04) : float3(0.05, 0.10, 0.20);
@@ -340,7 +342,7 @@ float4 TvSill (float2 p, float wide, float high, float3 h, float winter, float a
         TvLay(c, cover, hull, TvInk(max(abs(q.y - 0.055) - 0.028, s.x - 0.085 - 0.9 * (q.y - 0.027)), aa));
         TvLay(c, cover, float3(0.65, 0.06, 0.05), TvBlock(q, float2(0.018, 0.335), float2(0.018, 0.010), aa));
     }
-    else if (a < 0.74)
+    if (what > 4.5 && what < 5.5)
     {
         // a pile of books with a cup on it, or a pair of candlesticks
         if (b < 0.5)
@@ -367,6 +369,9 @@ float4 TvSill (float2 p, float wide, float high, float3 h, float winter, float a
 // hairdresser, 8 ice cream, 9 clocks, 10 bicycles, 11 toys, 12 music, 13 sport and maps, 14 spectacles and medicine, 15 old things
 // What stands in a shop window, one thing in each place along it. q: from the middle of the place, up
 // from the low shelf it stands on; slot: how wide the place is; hA, hB: the thing's own numbers
+// (One "if" after the other and never a long chain of "else if": Unity reads a surface shader with a small parser first, which
+// keeps every "else" it is inside of and gives up at about ten: "Parser stack overflow", and every house in the game was
+// drawn flat and unlit, 2026-12-31. Docs/shader_parse checks it without Unity)
 float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
 {
     float3 c = TvGayColour(hB);
@@ -400,7 +405,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
             TvLay(c, cover, float3(0.70, 0.05, 0.07), TvDot(q, float2(0.0, 0.335), 0.022, aa));
         }
     }
-    else if (kind < 3.5)
+    if (kind > 1.5 && kind < 3.5)
     {
         // Books standing up, their covers to the street, some leaning in a pile
         float3 jacket = TvGayColour(hB) * (0.7 + 0.5 * hA);
@@ -410,7 +415,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
         TvLay(c, cover, TvGayColour(frac(hB * 7.0)), TvDot(q, float2(0.0, tall * 0.36), half_ * 0.55, aa) * cover);
         TvLay(c, cover, jacket * 0.35, TvInk(abs(q.x + half_ * 0.9) - 0.006, aa) * cover);
     }
-    else if (kind < 4.5)
+    if (kind > 3.5 && kind < 4.5)
     {
         // Flowers in zinc buckets
         float2 fq = q * 15.0;
@@ -421,7 +426,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
         TvLay(c, cover, lerp(hB < 0.25 ? float3(0.75, 0.05, 0.08) : hB < 0.5 ? float3(0.85, 0.60, 0.08) : hB < 0.75 ? float3(0.75, 0.30, 0.48) : float3(0.80, 0.77, 0.74), float3(0.85, 0.7, 0.4), hf * 0.35) * (0.7 + 0.5 * hf), bloom);
         TvLay(c, cover, float3(0.33, 0.35, 0.37) * (1.25 - 5.0 * abs(q.x + 0.03)), TvInk(max(abs(q.x) - 0.075 - 0.15 * q.y, max(-q.y, q.y - 0.24)), aa));
     }
-    else if (kind < 5.5)
+    if (kind > 4.5 && kind < 5.5)
     {
         // Shoes on small stands
         float stand = 0.05 + 0.26 * hA;
@@ -432,7 +437,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
         TvLay(c, cover, leather * (1.0 + 1.2 * saturate(s.y * 6.0)), TvInk(max(max(-0.12 - s.x, s.x - 0.13), max(0.012 - s.y, s.y - up)), aa));
         TvLay(c, cover, float3(0.70, 0.68, 0.62) * (hB < 0.6 ? 0.15 : 1.0), TvBlock(s, float2(0.005, 0.008), float2(0.13, 0.009), aa));
     }
-    else if (kind < 6.5)
+    if (kind > 5.5 && kind < 6.5)
     {
         // Clothes on a tailor's dummy: a dress, or a jacket
         float up = q.y / 1.25;
@@ -445,7 +450,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
         if (dress) TvLay(c, cover, cloth * 0.35, TvIn(up, 0.545, 0.575, max(aa, 0.005)) * TvInk(abs(q.x) - wide, aa));
         else TvLay(c, cover, float3(0.74, 0.72, 0.68), TvInk(abs(q.x) - 0.045 * saturate((up - 0.62) / 0.26), aa) * TvIn(up, 0.62, 0.90, max(aa, 0.005)));
     }
-    else if (kind < 8.5)
+    if (kind > 6.5 && kind < 8.5)
     {
         // Ice cream: big cones with two scoops
         TvLay(c, cover, float3(0.52, 0.29, 0.10) * (0.8 + 0.4 * TvIn(frac((q.x + q.y) / 0.035), 0.0, 0.5, max(aa / 0.035, 0.1))), TvInk(max(abs(q.x) - 0.30 * (q.y - 0.02), max(0.02 - q.y, q.y - 0.36)), aa));
@@ -453,7 +458,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
         TvLay(c, cover, hA < 0.35 ? float3(0.36, 0.58, 0.32) : hA < 0.7 ? float3(0.80, 0.77, 0.70) : float3(0.70, 0.18, 0.22), TvDot(q, float2(0.0, 0.56), 0.095, aa));
         TvLay(c, cover, float3(0.70, 0.04, 0.05), TvDot(q, float2(0.02, 0.665), 0.022, aa));
     }
-    else if (kind < 9.5)
+    if (kind > 8.5 && kind < 9.5)
     {
         // Clocks: all of them right, each its own size
         float r = 0.09 + 0.06 * hA, y = 0.05 + r + 0.20 * hB;
@@ -464,7 +469,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
         float t = _Time.y / 60.0 * 6.2831853;
         TvLay(c, cover, float3(0.02, 0.02, 0.02), max(TvInk(TvLine(s, float2(0.0, 0.0), float2(sin(0.8 + t / 60.0), cos(0.8 + t / 60.0)) * r * 0.45) - 0.007, aa), TvInk(TvLine(s, float2(0.0, 0.0), float2(sin(5.2 + t), cos(5.2 + t)) * r * 0.70) - 0.004, aa)));
     }
-    else if (kind < 11.5)
+    if (kind > 9.5 && kind < 11.5)
     {
         // Toys: a tower of blocks, a ball, a wooden train, a teddy bear
         if (hA < 0.28)
@@ -492,7 +497,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
             TvLay(c, cover, float3(0.62, 0.05, 0.05), TvInk(max(abs(abs(q.x) - 0.022) - 0.02, abs(q.y - 0.243) - 0.014), aa));
         }
     }
-    else if (kind < 12.5)
+    if (kind > 11.5 && kind < 12.5)
     {
         // Guitars and violins standing
         float s = 0.75 + 0.35 * hA;
@@ -503,7 +508,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
         TvLay(c, cover, float3(0.03, 0.02, 0.01), max(TvDot(g, float2(0.0, 0.29), 0.045, aa), TvBlock(g, float2(0.0, 0.12), float2(0.06, 0.009), aa)));
         TvLay(c, cover, float3(0.62, 0.58, 0.45), TvInk(abs(abs(g.x) - 0.007) - 0.0015, aa) * TvIn(g.y, 0.12, 0.92, aa) * saturate(1.5 - aa * 80.0));
     }
-    else if (kind < 13.5)
+    if (kind > 12.5 && kind < 13.5)
     {
         // Orienteering and other sport: a control flag on its stand, a compass, a ball, a cup
         if (hA < 0.42)
@@ -533,7 +538,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
             TvLay(c, cover, float3(0.10, 0.06, 0.03), TvBlock(q, float2(0.0, 0.035), float2(0.065, 0.035), aa));
         }
     }
-    else if (kind < 14.5)
+    if (kind > 13.5 && kind < 14.5)
     {
         // Spectacles on small white heads' stands, bottles between them
         if (hA < 0.6)
@@ -550,7 +555,7 @@ float4 TvWare (float kind, float2 q, float slot, float hA, float hB, float aa)
             TvLay(c, cover, float3(0.75, 0.72, 0.64), TvBlock(q, float2(0.0, 0.11), float2(0.044, 0.045), aa));
         }
     }
-    else
+    if (kind > 14.5)
     {
         // Old things and tools: a lamp, a copper kettle, a watering can, a chest
         if (hA < 0.3)

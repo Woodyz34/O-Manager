@@ -49,9 +49,9 @@ public partial class TvWorldBuilder
             var w = new Wall { sg = sg, ux = dx, uz = dz, nx = dz, nz = -dx, len = len };
             bool gable = (i & 1) == 1, front = i == 0;
 
-            // the plinth of stone
+            // the plinth of stone, 5 cm out, so 5 cm longer at both ends to meet round the corners
             PaintOn(TvTownAtlas.Granite);
-            WallQuad(m, sg.ax, sg.az, sg.bx, sg.bz, w.nx, w.nz, low, y + 0.04f, TvColor.Hex("#a9a7a1"), 0.05f);
+            WallQuad(m, sg.ax - dx * 0.05f, sg.az - dz * 0.05f, sg.bx + dx * 0.05f, sg.bz + dz * 0.05f, w.nx, w.nz, low, y + 0.04f, TvColor.Hex("#a9a7a1"), 0.05f);
             PaintOff();
 
             float spacing = barn ? 5.5f : 2.5f;
