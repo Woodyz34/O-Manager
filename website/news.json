@@ -1,5 +1,17 @@
 [
   {
+    "date": "2026-12-31",
+    "tag": "new",
+    "title": {
+      "sv": "Var startade du?",
+      "en": "Where did you start?"
+    },
+    "text": {
+      "sv": "Se dig omkring i 3D och gissa var på orienteringskartan du startade, ensam, i lag eller i utslagning. Dessutom stafett i 3D med lag och konto som sparar dina löpare.",
+      "en": "Look around in 3D and guess where on the orienteering map you started, alone, in teams or in elimination. Also a 3D team relay and accounts that save your runners."
+    }
+  },
+  {
     "date": "2026-12-23",
     "tag": "new",
     "title": {
