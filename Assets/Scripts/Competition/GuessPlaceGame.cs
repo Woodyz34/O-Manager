@@ -12,6 +12,8 @@ using UnityEngine;
 //     all the time, and the team's pin closest to the start counts for all of it. The host picks how many teams, and
 //     whether they are drawn by lot (Deal) or everyone picks one (GuessTeams.cs).
 //   - When one has guessed, the others have 15 seconds. Without a pin on the map: 0 points.
+//   - Elimination (2026-12-30, Anders), RunSessionKnock: everyone has a few guesses to spend, sees at once how far off each was and how
+//     close the others are, and those furthest off go out until one is left. All its numbers: Knock, below.
 // This file: the choices, the maps, the points. The rounds: RunSessionGuess; what is on screen: RunSessionGuessUI; the
 // place: GuessSpots; the map one clicks on: GuessMapView.
 public static class GuessPlaceGame
@@ -23,7 +25,7 @@ public static class GuessPlaceGame
     public enum Terrain { Both, Forest, Sprint, Chosen }
     // Easy: a ring on the map with the start inside. Normal: none. Hard: one stands still and looks round. Extreme: one still view
     public enum Level { Easy, Normal, Hard, Extreme }
-    // How far a round has come (NetworkPlayer.guessStage: round x 8 + this)
+    // How far a round has come (NetworkPlayer.guessStage: round x 8 + this). None of round 2 and later: the players buy guesses for it (Knock)
     public enum Stage { None, Load, Play, Result, End }
     // How far a player has come in a round (NetworkPlayer.guessState: round x 4 + this)
     public enum Mark { Loading, Ready, NoGuess, Guessed }
@@ -36,23 +38,53 @@ public static class GuessPlaceGame
         public Terrain terrain;
         public Level level;
         public bool fiveRounds;     // online; else lives. Alone it is always five rounds
+        public bool knock;          // online: elimination, neither lives nor five rounds, and never in teams
+        public bool buy, bluff;     // elimination: guesses can be bought for time; one's distance can be hidden once
         public int time;            // index in Seconds
         public bool newMaps;        // another map every round
         public int teams;           // how many the host wants (TeamsFor); 0: everyone for themselves
         public bool pickTeams;      // everyone picks a team, else they are drawn by lot
 
-        public static readonly float[] Seconds = { 120f, 60f, 300f, 0f };   // 0: no limit
+        public static readonly float[] Seconds = { 120f, 60f, 300f, 0f, 600f };   // 0: no limit
+        public static readonly int[] TimesInOrder = { 1, 0, 2, 4, 3 };             // the shortest first
+        // Guesses are paid for with time: without a limit they would cost nothing
+        public bool CanBuy => knock && Seconds[time] > 0f;
+
+        // The choices as one number, each with as many values as it needs: all of them have to fit in sixteen bits. The kind of game:
+        // 0 lives, 1 five rounds, 2-5 elimination (+1 buy, +2 bluff), then the teams, four for each number of them (+1 five rounds, +2 picked)
+        const int Terrains = 4, Levels = 4, Maps = 2, KnockKind = 2, TeamKind = 6, MostTeams = 100;
 
         public static Setup From(ExtraMode modes)
         {
             int b = (int)(modes & ExtraModes.GuessBits) >> ExtraModes.GuessShift;
-            return new Setup { terrain = (Terrain)(b & 3), level = (Level)(b >> 2 & 3), fiveRounds = (b >> 4 & 1) != 0, time = b >> 5 & 3, newMaps = (b >> 7 & 1) != 0,
-                teams = b >> 8 & 127, pickTeams = (b >> 15 & 1) != 0 };
+            int Next(int values)
+            {
+                int v = b % values;
+                b /= values;
+                return v;
+            }
+            var s = new Setup { terrain = (Terrain)Next(Terrains), level = (Level)Next(Levels), newMaps = Next(Maps) != 0, time = Next(Seconds.Length) };
+            if (b < KnockKind) s.fiveRounds = b == 1;
+            else if (b < TeamKind)
+            {
+                s.knock = true;
+                s.buy = (b - KnockKind & 1) != 0;
+                s.bluff = (b - KnockKind & 2) != 0;
+            }
+            else
+            {
+                s.teams = Mathf.Min(MostTeams, (b - TeamKind) / 4 + 1);
+                s.fiveRounds = (b - TeamKind & 1) != 0;
+                s.pickTeams = (b - TeamKind & 2) != 0;
+            }
+            return s;
         }
 
         public ExtraMode Into(ExtraMode modes)
         {
-            int b = (int)terrain | (int)level << 2 | (fiveRounds ? 16 : 0) | time << 5 | (newMaps ? 128 : 0) | Mathf.Clamp(teams, 0, 127) << 8 | (pickTeams ? 1 << 15 : 0);
+            int kind = knock ? KnockKind + (buy ? 1 : 0) + (bluff ? 2 : 0) : teams <= 0 ? (fiveRounds ? 1 : 0)
+                : TeamKind + (Mathf.Min(teams, MostTeams) - 1) * 4 + (fiveRounds ? 1 : 0) + (pickTeams ? 2 : 0);
+            int b = (((kind * Seconds.Length + time) * Maps + (newMaps ? 1 : 0)) * Levels + (int)level) * Terrains + (int)terrain;
             return (modes & ~ExtraModes.GuessBits) | (ExtraMode)(b << ExtraModes.GuessShift);
         }
 
@@ -61,7 +93,7 @@ public static class GuessPlaceGame
 
         // For the tile in the Game mode window and the lobby's hover text
         public string Text(bool alone = false) => TerrainName(terrain) + "  ·  " + level + "  ·  "
-            + (alone || fiveRounds ? Rounds + " rounds" : "Lives") + "  ·  " + TimeName(time) + (alone || teams == 0 ? "" : "  ·  " + TeamsFor(teams, ExtraModes.PlayersInLobby()) + " teams");
+            + (alone || fiveRounds ? Rounds + " rounds" : knock ? "Elimination" + (buy && CanBuy ? ", buy guesses" : "") + (bluff ? ", bluff" : "") : "Lives") + "  ·  " + TimeName(time) + (alone || teams == 0 ? "" : "  ·  " + TeamsFor(teams, ExtraModes.PlayersInLobby()) + " teams");
     }
 
     // At least two players in the lobby. Alone nobody can be the last one standing: then it is always five rounds, and
@@ -77,6 +109,39 @@ public static class GuessPlaceGame
     }
 
     public static Setup Now => Setup.From(ExtraModes.Active);
+
+    // ---- Elimination ----
+
+    // Every number of it in one place (2026-12-30, Anders: "du kan ändra siffrorna när du ser bilderna")
+    public static class Knock
+    {
+        public const int FirstGuesses = 5, GuessesEachRound = 1;    // to begin with, and one more for every round; those saved are kept
+        // So much of those who began is left after round 1, 2 ... Then half go out every round until the final can be played, by at
+        // most so many (few go out early, and a big lobby has a bigger final): 5 players play 4 rounds, 10 play 6 and 100 play 8
+        static readonly float[] Left = { 0.9f, 0.75f, 0.6f, 0.4f, 0.2f };
+        const float ThenLeft = 0.5f;
+        const int MostInFinal = 5, FewestInFinal = 2;
+        // A bought guess costs this share of the round's time (20 s of 2 min), and so many can be bought for a round
+        public const float GuessCost = 1f / 6f;
+        public const int MostBought = 4;
+        public const float BuySeconds = 15f;
+        // Those who are out tip who goes out next, before this share of the time has gone (without a limit: within a minute)
+        public const float TipShare = 0.5f, TipSecondsNoLimit = 60f;
+        public const int TipMoney = 25, BestTipsterMoney = 100;
+
+        // The last round: all but the closest go out
+        public static bool Final(int left, int round) => left <= FewestInFinal || round > Left.Length && left <= MostInFinal;
+
+        // How many of those who are in stay after this round, always fewer than there are. started: how many there were when the game began
+        public static int Keep(int started, int left, int round)
+        {
+            if (Final(left, round)) return 1;
+            float keep = round <= Left.Length ? started * Left[round - 1] : left * ThenLeft;
+            return Mathf.Clamp(Mathf.FloorToInt(keep + 0.501f), FewestInFinal, left - 1);
+        }
+
+        public static float CostSeconds(float limit) => limit * GuessCost;
+    }
 
     // ---- Teams ----
 

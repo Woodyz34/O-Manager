@@ -34,7 +34,8 @@ public static class RunRelay
     }
 
     public static ExtraMode TurnOff(ExtraMode modes) => modes & ~TeamBits & ~ExtraMode.RunRelay;
-    public const ExtraMode TeamBits = (ExtraMode)(0xFF << (ExtraModes.GuessShift + 8));
+    // (Setup packs its choices as one number: all of its bits but the first two, which are RunCard and RunRelay)
+    public const ExtraMode TeamBits = ExtraModes.GuessBits & ~(ExtraMode)(3 << ExtraModes.GuessShift);
 
     // ---- The host's courses ----
 

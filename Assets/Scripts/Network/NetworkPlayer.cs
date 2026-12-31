@@ -375,8 +375,20 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
     [Networked] public int runRelayLeg { get; set; }
     [Networked] public int runRelayDone { get; set; }
 
+    // Elimination (GuessPlaceGame.Knock, RunSessionKnock, 2026-12-30): the guesses this player has left, the round it hides its distance in
+    // (0: not yet), what it bought for the coming round (round x 16 + how many) and how many times it has tipped right after it went out.
+    // The pin and the metres above are those of its best guess, from the moment it is made. The host: how many there were when the
+    // game began, and how many of those who are in stay after this round
+    [Networked] public int guessShots { get; set; }
+    [Networked] public int guessBluff { get; set; }
+    [Networked] public int guessBuy { get; set; }
+    [Networked] public int guessTips { get; set; }
+    [Networked] public int guessStarted { get; set; }
+    [Networked] public int guessKeep { get; set; }
+
     void ClearModeChoices()
     {
+        guessShots = guessBluff = guessBuy = guessTips = guessStarted = guessKeep = 0;
         guessStage = guessMap = guessSpotRound = guessSpotE = guessSpotN = 0;
         guessState = guessPinE = guessPinN = guessPoints = guessLife = guessDamage = guessTotal = 0;
         guessMetres = guessSpotYaw = 0f;
