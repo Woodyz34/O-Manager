@@ -2406,7 +2406,7 @@ public partial class RunWorld : MonoBehaviour
             townRich = quality >= (int)RunSettings.Quality.High,
             quality = quality,
             snow = ExtraModes.Snow,
-            flagTape = ExtraModes.Reflectors ? TvFlagTape.Chosen : TvFlagTape.Kind.None
+            reflectors = ExtraModes.Reflectors
         };
     }
 
