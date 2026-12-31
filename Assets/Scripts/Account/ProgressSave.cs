@@ -14,10 +14,11 @@ public class ProgressSave
     public string contestName;    // the name in contests
     public long savedAt;          // unix seconds
     // The last saves that are part of this one. A computer that never got the answer to its save looks for it here, so
-    // the same money is not added twice.
+    // the same money is not added twice. (Short, as they do not pack: 10 letters and numbers each)
     public List<string> stamps = new List<string>();
 
     const int KeptStamps = 30;
+    public static string NewStamp() => Guid.NewGuid().ToString("N").Substring(0, 10);
 
     public bool IsEmpty => money == 0 && packsOpened == 0 && runners.Count == 0 && packs.Count == 0;
 

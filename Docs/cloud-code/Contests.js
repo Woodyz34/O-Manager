@@ -77,7 +77,7 @@
 //   relayStatus { id }           how many teams of that Monday Relay have finished, and when the last one did (the
 //                                main menu shows "Completed" when it is over)
 //
-// The world ranking is kept in:
+// The world ranking is kept in (packed since 2026-12-31, see "Smaller in the cloud"):
 //   Private custom data "contests_rank"         key "window": the contests of the last RANK_DAYS days with every
 //                                                player's points; key "lists": the ranking lists as last worked out;
 //                                                key "wins": every player's weekly/daily wins of all time
@@ -888,7 +888,7 @@ function histShard(pid) { return seedOf(pid) % RANK_HIST_SHARDS; }
 async function updateRanking(api, context, now, logger) {
   const day = lastRankDay(now);
   const w = await loadRankItem(api, context, "contests_rank", "window");
-  let win = w.value;
+  let win = unpackWindow(w.value);
   if (!win || !Array.isArray(win.contests)) win = { day: "", done: [], contests: [], names: {} };
   if (!Array.isArray(win.done)) win.done = [];
   if (!win.names) win.names = {};
@@ -954,7 +954,7 @@ async function updateRanking(api, context, now, logger) {
     for (const pid of Object.keys(win.names)) if (!playing[pid]) delete win.names[pid];
     win.day = day.id;
   }
-  const windowBody = { key: "window", value: win };
+  const windowBody = { key: "window", value: packWindow(win) };
   if (w.writeLock) windowBody.writeLock = w.writeLock;
   try {
     await api.setPrivateCustomItem(context.projectId, "contests_rank", windowBody);
@@ -990,19 +990,75 @@ async function updateRanking(api, context, now, logger) {
     await Promise.all(numbers.slice(i, i + 8).map(async n => {
       try {
         const item = await loadRankItem(api, context, "contests_rank_hist_" + n, "h");
-        const hist = item.value && item.value.players ? item.value : { players: {} };
-        for (const pid of shards[n]) {
-          let list = hist.players[pid] || [];
-          list = list.filter(x => x.d !== day.id);
-          list.push({ d: day.id, n: win.names[pid] ? win.names[pid].n : undefined, r: entries[pid] });
-          if (list.length > RANK_HIST_KEEP) list = list.slice(list.length - RANK_HIST_KEEP);
-          hist.players[pid] = list;
-        }
+        const hist = packedHistory(item.value);
+        for (const pid of shards[n]) addDay(hist, pid, { d: day.id, n: win.names[pid] ? win.names[pid].n : undefined, r: entries[pid] });
         await api.setPrivateCustomItem(context.projectId, "contests_rank_hist_" + n, { key: "h", value: hist });
       } catch (err) { logger.warning("ranking history " + n + ": " + err); }
     }));
   }
   return true;
+}
+
+// ---- Smaller in the cloud (2026-12-31, the user: "så lite data som möjligt") ----
+//
+// The same information in less than half the room. What was saved before is read, and packed the next time it is
+// saved. (A script from before this can not read it, so do not publish an older one again.)
+
+// The window: each player's id once, in "ids"; a row begins with its number there
+function packWindow(win) {
+  const ids = [], at = {};
+  const contests = win.contests.map(c => Object.assign({}, c, { rows: c.rows.map(r => {
+    if (at[r[0]] === undefined) at[r[0]] = ids.push(r[0]) - 1;
+    return [at[r[0]]].concat(r.slice(1));
+  }) }));
+  return Object.assign({}, win, { ids, contests });
+}
+
+function unpackWindow(stored) {
+  if (!stored || !Array.isArray(stored.ids) || !Array.isArray(stored.contests)) return stored;
+  const win = Object.assign({}, stored, { contests: stored.contests.map(c => Object.assign({}, c, { rows: c.rows.map(r => [stored.ids[r[0]]].concat(r.slice(1))) })) });
+  delete win.ids;
+  return win;
+}
+
+// The history: { v: 2, lists: [the names of the lists], of: { <day>: [players in each list] },
+//   players: { <id>: { n: [[day, name] when the name was new], d: [[day, list, points, place, list, points, place ...]] } } }
+function packedHistory(stored) {
+  if (stored && stored.v === 2) return stored;
+  const hist = { v: 2, lists: [], of: {}, players: {} };
+  if (stored && stored.players) for (const pid of Object.keys(stored.players)) for (const x of stored.players[pid]) addDay(hist, pid, x);
+  return hist;
+}
+
+// x: { d: day, n: name, r: { <list>: [points, place, players in the list] } }
+function addDay(hist, pid, x) {
+  const p = hist.players[pid] || (hist.players[pid] = { n: [], d: [] });
+  const of = hist.of[x.d] || (hist.of[x.d] = []);
+  const row = [x.d];
+  for (const key of Object.keys(x.r)) {
+    let i = hist.lists.indexOf(key);
+    if (i < 0) i = hist.lists.push(key) - 1;
+    while (of.length <= i) of.push(0);
+    of[i] = x.r[key][2];
+    row.push(i, x.r[key][0], x.r[key][1]);
+  }
+  p.d = p.d.filter(d => d[0] !== x.d);
+  p.d.push(row);
+  if (p.d.length > RANK_HIST_KEEP) p.d = p.d.slice(p.d.length - RANK_HIST_KEEP);
+  if (x.n !== undefined && (p.n.length === 0 || p.n[p.n.length - 1][1] !== x.n)) p.n.push([x.d, x.n]);
+}
+
+// A player's days as the game reads them
+function daysOf(hist, pid) {
+  const p = hist.players[pid];
+  if (!p) return [];
+  let named = 0;
+  return p.d.map(row => {
+    while (named < p.n.length && p.n[named][0] <= row[0]) named++;
+    const r = {};
+    for (let i = 1; i < row.length; i += 3) r[hist.lists[row[i]]] = [row[i + 1], row[i + 2], hist.of[row[0]][row[i]]];
+    return { d: row[0], n: named > 0 ? p.n[named - 1][1] : undefined, r };
+  });
 }
 
 async function ranking(api, context, me, now, logger) {
@@ -1036,7 +1092,7 @@ async function rankHistory(api, context, payload) {
   const pid = String(payload.player || "");
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(pid)) throw new Error("Bad player");
   const item = await loadRankItem(api, context, "contests_rank_hist_" + histShard(pid), "h");
-  const list = item.value && item.value.players && item.value.players[pid] ? item.value.players[pid] : [];
+  const list = daysOf(packedHistory(item.value), pid);
   const winsItem = await loadRankItem(api, context, "contests_rank", "wins");
   const x = winsItem.value && winsItem.value.players && winsItem.value.players[pid] ? winsItem.value.players[pid] : {};
   return { player: pid, days: list, wins: { ww: x.w || 0, wd: x.d || 0, rc: x.rc || 0, race: x.race || 0, run: x.run || 0, guess: x.guess || 0, wk: winsOf(x) } };
@@ -1216,7 +1272,8 @@ async function guessResult(api, context, payload) {
 }
 
 // ---- Players online (2026-12-16, the user: "5 people online" on the New competition card) ----
-// Each game sends a heartbeat every minute while it runs; a player counts as online for ONLINE_MS after the last one.
+// A game in a lobby sends a heartbeat; its player counts as online for ONLINE_MS after the last one. Since 2026-12-31 only
+// they are written down (each write costs): a game on the main menu just asks for the number.
 const ONLINE_MS = 3 * 60 * 1000;
 
 // payload.lobby: the player is in a multiplayer lobby or race right now (2026-12-17, Anders: "jag vill bara se hur
@@ -1237,10 +1294,12 @@ async function online(api, context, me, payload, now) {
       const t = typeof p === "number" ? p : p && typeof p.t === "number" ? p.t : 0;
       if (now - t < ONLINE_MS) fresh[key] = typeof p === "number" ? { t: p, l: 0 } : { t: t, l: p.l ? 1 : 0 };
     }
-    fresh[me] = { t: now, l: inLobby ? 1 : 0 };
+    if (inLobby) fresh[me] = { t: now, l: 1 };
+    else delete fresh[me];
     const count = Object.keys(fresh).length;
     let lobby = 0;
     for (const key of Object.keys(fresh)) if (fresh[key].l) lobby++;
+    if (!inLobby && players[me] === undefined) return { online: count, lobby: lobby };
     try {
       const body = { key: "players", value: fresh };
       if (item && item.writeLock) body.writeLock = item.writeLock;

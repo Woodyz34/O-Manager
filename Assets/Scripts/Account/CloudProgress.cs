@@ -13,7 +13,7 @@ using UnityEngine.SceneManagement;
 // The player's runners and money in Unity Cloud, so they follow the player to another computer (2026-12-30, Anders).
 //
 // They are still saved on the computer first (Money, RunnerCollection, PrizePacks), so the game works without internet.
-// A few seconds after something has changed the changes are added to the save in the cloud: private player data, key
+// Ten seconds after something has changed the changes are added to the save in the cloud: private player data, key
 // "progress" (ProgressSave). What has changed is counted from "Base", the last save both agreed on, so two computers
 // with the same account add up.
 //
@@ -35,7 +35,8 @@ public class CloudProgress : MonoBehaviour
 
     const string SaveKey = "progress";
     const string Bring = "bring", Leave = "leave";
-    const float WaitAfterChange = 4f, LongestWait = 300f;
+    const float WaitAfterChange = 10f, LongestWait = 300f;
+    const float LookAgain = 300f;            // how often the main menu looks in the cloud when nothing has changed here
 
     public static State Now { get; private set; }
     public static event Action Changed;      // the state or the account
@@ -46,6 +47,7 @@ public class CloudProgress : MonoBehaviour
     static bool dirty;
     static float syncAt;                     // when to save next (realtime), while dirty
     static float wait;                       // longer after every try that failed
+    static float lookedAt;                   // when it was last fetched (realtime)
 
     class Sent
     {
@@ -98,7 +100,8 @@ public class CloudProgress : MonoBehaviour
     // The main menu: also fetches what has happened on another computer
     static void OnScene(Scene scene, LoadSceneMode mode)
     {
-        if (scene.name == "MainMenu") SaveSoon(1f);
+        if (scene.name != "MainMenu") return;
+        if (dirty || Now != State.Saved || Time.realtimeSinceStartup - lookedAt > LookAgain) SaveSoon(1f);
     }
 
     static void SaveSoon(float seconds)
@@ -125,6 +128,7 @@ public class CloudProgress : MonoBehaviour
         {
             await SyncAsync();
             wait = WaitAfterChange;
+            lookedAt = Time.realtimeSinceStartup;
             Tell();
         }
         catch (Exception e)
@@ -275,7 +279,7 @@ public class CloudProgress : MonoBehaviour
         if (loaded.TryGetValue(SaveKey, out Item item))
         {
             // (a save that can not be read throws, and is left as it is)
-            cloud = JsonConvert.DeserializeObject<ProgressSave>(item.Value.GetAs<string>())?.Mend();
+            cloud = JsonConvert.DeserializeObject<ProgressSave>(CloudPack.Unpack(item.Value.GetAs<string>()))?.Mend();
             writeLock = item.WriteLock;
         }
         if (CloudCourses.PlayerId != me) throw new InvalidOperationException("Another player logged in.");
@@ -296,7 +300,7 @@ public class CloudProgress : MonoBehaviour
 
         if (cloud == null ? !sum.IsEmpty : !sum.SameAs(cloud))
         {
-            string stamp = Guid.NewGuid().ToString("N");
+            string stamp = ProgressSave.NewStamp();
             sum = sum.Copy();
             sum.Stamp(stamp);
             sum.savedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -305,7 +309,7 @@ public class CloudProgress : MonoBehaviour
                 Set("Pending", Text(new Sent { owner = me, stamp = stamp, here = here }));
                 PlayerPrefs.Save();
             }
-            await CloudSaveService.Instance.Data.Player.SaveAsync(new Dictionary<string, SaveItem> { { SaveKey, new SaveItem(Text(sum), writeLock) } });
+            await CloudSaveService.Instance.Data.Player.SaveAsync(new Dictionary<string, SaveItem> { { SaveKey, new SaveItem(CloudPack.Pack(Text(sum)), writeLock) } });
         }
 
         // From here to the end without waiting for anything, so it is either all done or not at all.

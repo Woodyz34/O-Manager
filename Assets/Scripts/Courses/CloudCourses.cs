@@ -1,7 +1,10 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Serialization;
 using Unity.Services.Authentication;
 using Unity.Services.CloudSave;
 using Unity.Services.CloudSave.Models;
@@ -82,7 +85,7 @@ public static class CloudCourses
         bool news = await FetchMineAsync();
         List<CourseData> myCourses = CourseLibrary.Mine();
         if (!news) return;
-        string json = JsonConvert.SerializeObject(myCourses);
+        string json = Text(myCourses);
         if (!FitsInCloud(json))
         {
             throw new InvalidOperationException("Your courses are over Unity Cloud's 5 MB limit. Delete some courses first.");
@@ -159,21 +162,21 @@ public static class CloudCourses
         SharedMaps.BeginListing();
         foreach (EntityData entity in results)
         {
-            if ((entity.Id == me && !includeMine) || entity.Data == null)
-            {
-                continue;
-            }
+            if (entity.Data == null) continue;
             foreach (Item item in entity.Data)
             {
                 if (item.Key == SharedMaps.SharedKey)
                 {
-                    if (entity.Id == me) continue;   // my own maps are on this computer already
                     // One player's unreadable list must not take everybody's courses with it
-                    try { SharedMaps.AddListed(entity.Id, item.Value.GetAs<string>()); }
+                    try
+                    {
+                        if (entity.Id == me) SharedMaps.MineListed(item.Value.GetAs<string>());   // on this computer already
+                        else SharedMaps.AddListed(entity.Id, item.Value.GetAs<string>());
+                    }
                     catch (Exception e) { Debug.LogWarning("CloudCourses: could not read a player's shared maps: " + e.Message); }
                     continue;
                 }
-                if (item.Key != CoursesKey)
+                if (item.Key != CoursesKey || (entity.Id == me && !includeMine))
                 {
                     continue;
                 }
@@ -213,10 +216,26 @@ public static class CloudCourses
         return courses;
     }
 
+    // Without what is not there (no fork, no out-of-bounds area ...): a course starts with those empty, so it is read back
+    // the same, by older games too. (Zeros and false are kept: some fields start as something else.)
+    static string Text(List<CourseData> courses) => JsonConvert.SerializeObject(courses, new JsonSerializerSettings
+        { NullValueHandling = NullValueHandling.Ignore, ContractResolver = new NoEmptyLists() });
+
+    class NoEmptyLists : DefaultContractResolver
+    {
+        protected override JsonProperty CreateProperty(MemberInfo member, MemberSerialization how)
+        {
+            JsonProperty property = base.CreateProperty(member, how);
+            if (member is FieldInfo field && typeof(ICollection).IsAssignableFrom(field.FieldType))
+                property.ShouldSerialize = holder => field.GetValue(holder) is ICollection list && list.Count > 0;
+            return property;
+        }
+    }
+
     // How much of the 5 MiB a list of courses takes when published
     public static int PublishedBytes(List<CourseData> courses)
     {
-        return System.Text.Encoding.UTF8.GetByteCount(JsonConvert.SerializeObject(courses));
+        return System.Text.Encoding.UTF8.GetByteCount(Text(courses));
     }
 
     static bool FitsInCloud(string json)

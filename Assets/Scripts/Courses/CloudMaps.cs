@@ -12,7 +12,7 @@ using UnityEngine;
 // itself goes into the player's Cloud Save Files (1 GB per player). Only the player and the game's owner can read
 // those: the owner downloads them in the Unity Cloud dashboard (Cloud Save > Player Files) and builds them in with
 // Tools > O-Manager > Import map file. Every file is named map-<id>-...:
-//   map-<id>-source.ocd / .omap / .xmap   the map file
+//   map-<id>-source.ocd / .omap / .xmap   the map file, gzipped since 2026-12-31 (less than half the size)
 //   map-<id>-picture.png                  the player's own picture, when they gave one
 //   map-<id>-info.json                    MapPackageInfo, with the permission the player confirmed
 // The player's (private) data key "mapSubmissions" lists what they have sent, newest last.
@@ -48,7 +48,7 @@ public static class CloudMaps
         string prefix = "map-" + info.id + "-";
         string extension = System.IO.Path.GetExtension(sourceName).ToLowerInvariant();
         string sourceKey = prefix + "source" + extension;
-        await CloudSaveService.Instance.Files.Player.SaveAsync(sourceKey, source);
+        await CloudSaveService.Instance.Files.Player.SaveAsync(sourceKey, await Task.Run(() => CloudPack.Zip(source)));
         if (ownPng != null)
         {
             await CloudSaveService.Instance.Files.Player.SaveAsync(prefix + "picture.png", ownPng);
@@ -135,6 +135,7 @@ public static class CloudMaps
     public static async Task<byte[]> LoadOwnSourceAsync(string id, string extension)
     {
         await CloudCourses.SignInAsync();
-        return await CloudSaveService.Instance.Files.Player.LoadBytesAsync("map-" + id + "-source" + extension);
+        byte[] bytes = await CloudSaveService.Instance.Files.Player.LoadBytesAsync("map-" + id + "-source" + extension);
+        return await Task.Run(() => CloudPack.Unzip(bytes));
     }
 }
