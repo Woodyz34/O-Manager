@@ -460,7 +460,7 @@ Shader "O-Manager/TvAtlasLit"
             {
                 float3 wp = IN.worldPos;
                 float3 wn = normalize(IN.worldNormal);
-                c *= (tile < 20.5 ? 0.56 : 0.84) + 0.3 * TvNoise(wp * 0.35 + 5.0);     // (boulders in the sun were white as chalk, 2026-12-24)
+                c *= (tile < 20.5 ? 0.50 : 0.84) + 0.3 * TvNoise(wp * 0.35 + 5.0);     // (boulders in the sun were white as chalk, 2026-12-24)
                 c = lerp(c, c * float3(1.14, 0.98, 0.88), smoothstep(0.55, 0.75, TvNoise(wp * 0.6 + 17.0)));
                 c = lerp(c, c * float3(0.88, 0.9, 0.93), smoothstep(0.6, 0.8, TvNoise(wp * 0.45 + 40.0)));
                 // A cliff in layers and blocks, and the moss sits along the cracks and hangs from them instead of lying in
@@ -477,7 +477,9 @@ Shader "O-Manager/TvAtlasLit"
                 float n3 = TvNoise(wp * 2.1) * 0.55 + TvNoise(wp * 6.3 + 2.0) * 0.3 + TvNoiseAA(wp * 19.0 + 7.0, fw * 19.0) * 0.15;
                 if (wall) n3 = n3 * 0.62 + 0.38 * TvNoise(float3(wp.x * 1.7, wp.y * 0.45, wp.z * 1.7) + 11.0) + saturate(seam) * 0.16 - 0.10;
                 float upf = saturate((wn.y - 0.1) * 1.4);
-                float m = upf * (0.2 + mossAmt * 0.5) + (n3 - 0.5) * 1.5 + mossAmt * 0.35 - (wall ? 0.30 : 0.24);     // (boulders: a cap of moss, as on Anders' photos, 2026-12-30)
+                // (boulders: a layer of moss on the top of the big ones, none where the stone's own amount runs out down its
+                // sides: TreeLife.StoneCode, 2026-12-31)
+                float m = (n3 - 0.5) * 1.5 + (wall ? upf * (0.2 + mossAmt * 0.5) + mossAmt * 0.35 - 0.30 : mossAmt * (0.73 + 0.93 * upf) - 0.42);
                 // (more its own patches than whole faces of the stone, 2026-12-23)
                 float mm = mossAmt > 0.01 ? smoothstep(0.0, 0.08, m) : 0.0;
                 // The moss as dark and as green as the ground's round the stone (2026-12-22: it shone like paint), browner
