@@ -1100,6 +1100,9 @@ public partial class RunWorld : MonoBehaviour
                 NightLight.StreetLamps(this, lampVersion, around, look.view, streetLamps);
                 LampDots(around);
             }
+            // What falls out through the lit windows (WindowLights: made again now and then)
+            windowLights ??= new WindowLights();
+            windowLights.Show(windowVersion, transform.InverseTransformPoint(around), transform.position, gatherWindows ??= GatherWindows);
             // The other runners: the nearest get real lamps with shadows, the rest are summed in the shaders.
             // Figures left over from an earlier race (their objects went with that scene) are dropped first.
             TvStickFigure.PruneLit();
@@ -1187,6 +1190,31 @@ public partial class RunWorld : MonoBehaviour
         lampDotMesh.SetTriangles(dotTriangles, 0);
     }
     bool nightErrorLogged;
+    // The light out of the lit windows round the runner; the version goes up when a piece with houses comes or goes
+    WindowLights windowLights;
+    int windowVersion;
+    Action<List<float>, List<float>> gatherWindows;
+
+    void GatherWindows(List<float> windows, List<float> walls)
+    {
+        foreach (Piece p in pieces.Values)
+        {
+            if (p.world == null || p.world.windowWalls.Count == 0) continue;
+            Vector3 at = ToScene(p.ce, p.cn, 0f);
+            List<float> w = p.world.windows, b = p.world.windowWalls;
+            for (int i = 0; i + TvWindowLight.Size <= w.Count; i += TvWindowLight.Size)
+            {
+                windows.Add(w[i] + at.x); windows.Add(w[i + 1] + at.y); windows.Add(w[i + 2] + at.z);
+                for (int k = 3; k < TvWindowLight.Size; k++) windows.Add(w[i + k]);
+            }
+            for (int i = 0; i + TvWindowLight.WallSize <= b.Count; i += TvWindowLight.WallSize)
+            {
+                walls.Add(b[i] + at.x); walls.Add(b[i + 1] + at.z); walls.Add(b[i + 2] + at.x); walls.Add(b[i + 3] + at.z);
+                walls.Add(b[i + 4] + at.y); walls.Add(b[i + 5] + at.y);
+            }
+        }
+    }
+
     int lampVersion;                                            // goes up when a piece's street lamps come or go
     readonly List<Vector3> streetLamps = new List<Vector3>();
     public float ViewDistance => look.view;
@@ -1198,6 +1226,7 @@ public partial class RunWorld : MonoBehaviour
         {
             Camera.onPreCull -= NightBeforeDraw;
             NightLight.Off();
+            windowLights?.Destroy();
             if (lampDotMesh != null) Destroy(lampDotMesh);
             if (savedPixelLights >= 0) QualitySettings.pixelLightCount = savedPixelLights;
         }
@@ -2376,7 +2405,8 @@ public partial class RunWorld : MonoBehaviour
             // The houses in full detail only on the High and Ultra 3D qualities; the others draw the leaner ones close by too
             townRich = quality >= (int)RunSettings.Quality.High,
             quality = quality,
-            snow = ExtraModes.Snow
+            snow = ExtraModes.Snow,
+            flagTape = ExtraModes.Reflectors ? TvFlagTape.Chosen : TvFlagTape.Kind.None
         };
     }
 
@@ -2712,6 +2742,7 @@ public partial class RunWorld : MonoBehaviour
         ShowTier(p);
         p.thingSet = things != null ? done.thingSet : null;
         p.coverSet = cover != null ? done.coverSet : null;
+        if (p.world.windowWalls.Count > 0) windowVersion++;
         // The street lamps, for the night's light
         List<float> lampList = p.world.lamps;
         if (lampList.Count >= 3)
@@ -2837,6 +2868,7 @@ public partial class RunWorld : MonoBehaviour
         p.farTrees.Clear();
         p.treeSet = null;
         p.thingSet = null;
+        if (p.world != null && p.world.windowWalls.Count > 0) windowVersion++;
         if (p.lamps != null) lampVersion++;
         p.lamps = null;
         p.lean.Clear();

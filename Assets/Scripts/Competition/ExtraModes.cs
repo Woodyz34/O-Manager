@@ -41,6 +41,9 @@ public enum ExtraMode
     // Run it yourself as a relay in teams (2026-12-30, RunRelay): on together with RunMass, and only read with a run mode, for
     // the bit is one of GuessBits. How many teams, and who picks them: the same bits as in "Where did you start?"
     RunRelay = 1 << 15,
+    // Night-O: strips of reflector tape on the controls (2026-12-31, Anders: on or off, the host's choice for everybody), TvFlagTape.
+    // The last bit there is (the one before it is KnownBit), so the number is negative when it is on
+    Reflectors = 1 << 31,
 }
 
 public static class ExtraModes
@@ -60,7 +63,9 @@ public static class ExtraModes
 
     // Choices that are not game modes but go with any of them: the time of day (Night). Kept when a game mode is
     // picked, never listed with the game modes.
-    public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Snow | LampBits;
+    public const ExtraMode Settings = ExtraMode.Night | ExtraMode.Reflectors | ExtraMode.Snow | LampBits;
+    // Those that go when it is day
+    public const ExtraMode NightBits = ExtraMode.Night | ExtraMode.Reflectors | LampBits;
     public const ExtraMode LampBits = ExtraMode.LampA | ExtraMode.LampB | ExtraMode.LampC;
     const int LampShift = 10;
     // "Where did you start?": its choices (sixteen bits, up to KnownBit), read and written by GuessPlaceGame.Setup
@@ -84,6 +89,8 @@ public static class ExtraModes
 
     // The race is a night race (headlamps in the 3D views)
     public static bool Night => Is(ExtraMode.Night);
+    public static bool HasReflectors(ExtraMode modes) => (modes & ExtraMode.Night) != 0 && (modes & ExtraMode.Reflectors) != 0;
+    public static bool Reflectors => HasReflectors(Active);
     public static bool Snow => Is(ExtraMode.Snow);
 
     // The modes a multiplayer lobby offers: all of them (2026-11-19: Run it yourself online)
@@ -95,7 +102,7 @@ public static class ExtraModes
 
     // Modes that can be played alone in single player (2026-11-13). The imposter modes need someone to fool, a bear
     // you hid yourself is no surprise, and a control you moved yourself is no trick.
-    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Snow | LampBits | ExtraMode.Guess | GuessBits;
+    public const ExtraMode Solo = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.Night | ExtraMode.Reflectors | ExtraMode.Snow | LampBits | ExtraMode.Guess | GuessBits;
 
     // Modes that cannot be combined with any other mode
     public const ExtraMode Alone = ExtraMode.RouteAnalysis | ExtraMode.RouteChoice | ExtraMode.RunYourself | ExtraMode.RunMass | ExtraMode.Guess;
@@ -211,7 +218,7 @@ public static class ExtraModes
             return string.Join("\n", lines);
         }
         if (RunsAsCard(modes)) lines.Add(CardTitle + ": " + CardDescription);
-        lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) : "Run by day.");
+        lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) + " " + (HasReflectors(modes) ? ReflectorsOn : ReflectorsOff) : "Run by day.");
         if ((modes & ExtraMode.Snow) != 0) lines.Add(SnowTitle + ": " + SnowDescription);
         return string.Join("\n", lines);
     }
@@ -243,6 +250,8 @@ public static class ExtraModes
     public const string CardDescription = "Pick a runner and run as them. Low technique makes the map and compass hard to read.";
     public const string NightTitle = "Night-O";
     public const string NightDescription = "Run in the dark with a lamp.";
+    public const string ReflectorsOn = "Strips on the controls shine back in your lamp.";
+    public const string ReflectorsOff = "No reflectors: harder to see the controls.";
     static string LampText(ExtraMode modes) => LampForAll(modes) == LampKind.None ? "Everyone chooses their own lamp." : "Lamp for all: " + NightLamps.Name(LampForAll(modes)) + ".";
     public const string SnowTitle = "Snow";
     public const string SnowDescription = "Winter: snow on everything, footprints, and snowballs to throw.";

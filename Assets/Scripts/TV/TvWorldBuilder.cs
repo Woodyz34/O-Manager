@@ -137,6 +137,7 @@ public class TvWorldInput
     public int quality = 2;
     // Winter (run-yourself Snow, 2026-12-17, Anders): every X (man-made object) is a Christmas sleigh with reindeer
     public bool snow;
+    public TvFlagTape.Kind flagTape;    // reflectors on the controls (Night-O; none by day)
 }
 
 // Something a runner cannot run through: a stone, a tree trunk, a pole
@@ -175,6 +176,9 @@ public class TvWorld
 
     // A town's street lamps: x, y, z of each one's glass, where its light comes from at night (Night-O, NightLight)
     public readonly List<float> lamps = new List<float>();
+
+    // The windows that are lit at night and the house walls that stop their light (TvWindowLight.Size and WallSize numbers each)
+    public readonly List<float> windows = new List<float>(), windowWalls = new List<float>();
 
     // TvWorldInput.treeRecords: the trees, RecordSize numbers each: the full shape (TreeShapes(quality, true)), the far
     // shape (TreeShapes(quality, false)), x, y, z, scale across, scale up, yaw, tint, tilt x, tilt z
@@ -893,6 +897,7 @@ public partial class TvWorldBuilder
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh>(treeMeshes), "Trees", true, R, DrawTiles));
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh>(tuftMeshes), "Undergrowth", false, R, DrawTiles));
         world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { litterMesh }, "Litter", false, R, DrawTiles));
+        LitWindows();
         if (cabinMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { cabinMesh }, "Town cabins", true, R, DrawTiles));
         if (townMesh != null)
         {
@@ -1038,6 +1043,7 @@ public partial class TvWorldBuilder
         if (pavedCorner != null) KeepTown();
         // The street on an underpass hall's roof (TvWorldBuilderHalls.RoofTop)
         Keep(hallRoofMesh);
+        LitWindows();
         CutGroundEdges();
         if (input.town == null && pavedCorner == null) KeepTown();
         BogOfCuts();
@@ -1076,6 +1082,13 @@ public partial class TvWorldBuilder
             world.solids[kept++] = s;
         }
         world.solids.RemoveRange(kept, to - kept);
+    }
+
+    // What shines out at night (TvWindowLight), before the houses' meshes are cut up
+    void LitWindows()
+    {
+        TvWindowLight.Find(townMesh, world.windows, world.windowWalls);
+        TvWindowLight.Find(cabinMesh, world.windows, world.windowWalls);
     }
 
     void Keep(TvMesh m)
@@ -1156,14 +1169,14 @@ public partial class TvWorldBuilder
             Reseed(fx, fz, 91);
             // On the road over a tunnel it stood down in the tunnel, though the 2D race has the control on the road
             bool onRoof = input.flagsOnRoof != null && f / 2 < input.flagsOnRoof.Count && input.flagsOnRoof[f / 2] && InTunnel(px, pz, 0f) != null;
-            thingMesh.Add(FlagShape(random), px, onRoof ? DeckAt(px, pz) : H(px, pz), pz, 1f, 1f, 1f, Rr(0f, 6.283f));
+            thingMesh.Add(FlagShape(random, input.flagTape), px, onRoof ? DeckAt(px, pz) : H(px, pz), pz, 1f, 1f, 1f, Rr(0f, 6.283f));
             // (a solid stands on the ground, in the tunnel: nothing in the way there)
             if (!onRoof) world.solids.Add(new TvSolid { x = px, z = pz, r = 0.12f });
         }
     }
 
     // The stand with the punching unit on top and the orange and white flag under it; it stands at 0, 0
-    public static TvShape FlagShape(TvRandom random)
+    public static TvShape FlagShape(TvRandom random, TvFlagTape.Kind tape = TvFlagTape.Kind.None)
     {
         TvColor white = TvColor.Hex("#f4f2ea"), orange = TvColor.Hex("#f26a1b");
         var b = new TvShapeBuilder(random);
@@ -1180,6 +1193,7 @@ public partial class TvWorldBuilder
         }
         b.Tube(0.018f, 0.018f, 1.0f, 0f, 6, TvColor.Hex("#d8d8d2"));
         b.Box(-0.05f, 0.985f, -0.075f, 0.05f, 1.055f, 0.075f, TvColor.Hex("#c8281e"));
+        TvFlagTape.Add(b, tape, r);
         return b.Done();
     }
 

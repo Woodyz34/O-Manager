@@ -181,6 +181,75 @@ half3 TvLampLight(float3 wp, half3 n, half foliage, float3 pos, float reach, hal
     return col * (shape * end * nl / (1.0 + 25.0 * r2));
 }
 
+// Reflector tape on a control's flag (TvFlagTape.cs #b08fd6, a colour nothing else has; 2026-12-31): read from the corner's
+// own colour as written (sRGB)
+bool TvIsTape(half3 raw)
+{
+    half3 d = abs(raw - half3(0.690, 0.561, 0.839));
+    return max(d.r, max(d.g, d.b)) < 0.006;
+}
+
+// Its cloth is silver grey (linear)
+#define TV_TAPE_GREY half3(0.17, 0.19, 0.21)
+// How much brighter than white paper it is, how much further off than the ground it shows, and how near the lamp the eye must
+// be (about the angle at the tape, in radians): it sends the light back to where it came from, so one sees it in the
+// light of one's own lamp, and in another runner's only when standing right by them. Close by it is a grey strip (else it was as
+// white as the cloth round it), from about ten metres it shines
+#define TV_TAPE_GAIN 9.0
+#define TV_TAPE_REACH 1.5
+#define TV_TAPE_ANGLE 0.09
+
+half3 TvTapeLight(float3 wp, half3 n, float3 eye, float3 pos, float reach, half3 col, half beam, float3 dir, float cosEdge)
+{
+    float3 l = normalize(pos - wp), off = l - eye;
+    half back = (0.015 + 0.985 * smoothstep(2.0, 11.0, length(pos - wp))) * exp(-dot(off, off) / (TV_TAPE_ANGLE * TV_TAPE_ANGLE)) * smoothstep(0.05, 0.55, dot(n, (half3)l));
+    return TvLampLight(wp, (half3)l, 0.0, pos, reach * TV_TAPE_REACH, col, beam, dir, cosEdge) * (back * TV_TAPE_GAIN);
+}
+
+half3 TvTape(float3 wp, half3 n, half night)
+{
+    float3 eye = normalize(_WorldSpaceCameraPos.xyz - wp);
+    half3 sum = half3(0, 0, 0);
+    if (_TvLampPos.w > 0.0)
+        sum += TvTapeLight(wp, n, eye, _TvLampPos.xyz, _TvLampCol.w, _TvLampCol.rgb * _TvLampPos.w, _TvLampDir.w > -1.5 ? 1.0 : 0.0, _TvLampDir.xyz, _TvLampDir.w);
+    int count = (int)_TvLightCount;
+    UNITY_LOOP
+    for (int i = 0; i < TV_NIGHT_LIGHTS; i++)
+    {
+        if (i >= count) break;
+        sum += TvTapeLight(wp, n, eye, _TvLightPos[i].xyz, _TvLightPos[i].w, _TvLightCol[i].rgb, min(_TvLightCol[i].w, 1.0), _TvLightDir[i].xyz, _TvLightDir[i].w);
+    }
+    return sum * night;
+}
+
+// What falls out through the lit windows (2026-12-31, Anders: they should light up the ground outside), worked out ahead for
+// each place, houses in the way and all (TvWindowLight.cs), seen from above. xyz: the way to where the light comes from (y over
+// _TvWindowLevel) times w, w: how much of it. Smoothly mixed, so one look is enough however many windows there are
+sampler2D _TvWindowMap;
+float4 _TvWindowAt;     // the map's corner (x, z), one over its side (z; 0: no windows), how strong (w)
+float _TvWindowLevel;
+#define TV_WINDOW_LIFT 1.4
+
+half3 TvWindowLight(float3 wp, half3 n, half foliage)
+{
+    // (a wall asks a little way out from itself: right on it half the map's square lies indoors, where there is no light)
+    float2 uv = (wp.xz + n.xz * 0.4 - _TvWindowAt.xy) * _TvWindowAt.z;
+    float2 edge = saturate((0.5 - abs(uv - 0.5)) * 12.0);
+    float4 m = tex2Dlod(_TvWindowMap, float4(uv, 0.0, 0.0));
+    float much = m.w * edge.x * edge.y;
+    if (much < 1e-5) return half3(0, 0, 0);
+    float3 l = m.xyz / m.w;
+    l.y += _TvWindowLevel - wp.y;
+    float flat2 = dot(l.xz, l.xz), d2 = flat2 + l.y * l.y + 0.2;
+    float lift = (flat2 + TV_WINDOW_LIFT) / d2;
+    // (less from the side: boards and stones stand in the way of what comes along a wall)
+    float d = dot(n, l) * rsqrt(d2) * 1.2 - 0.2 * (1.0 - abs(n.y));
+    float nl = foliage > 0.5 ? saturate((d + 0.45) / 1.45) : saturate(d);
+    // (and a little from every way: what the lit ground and walls throw back)
+    lift *= sqrt(lift);
+    return TV_GLOW_WINDOW * (_TvWindowAt.w * much * min(lift, 1.4) * (nl + 0.03));
+}
+
 // All the lamps' light on a point (linear, to be multiplied by the albedo)
 // withReal: also the lamps that are real spot lights (for the instanced copies, which their pass does not light)
 half3 TvNightLights(float3 wp, half3 n, half foliage, half night, bool withReal)
@@ -219,6 +288,8 @@ half3 TvNightLights(float3 wp, half3 n, half foliage, half night, bool withReal)
             if (b.w > 0.5) sum += TvLampLight(wp, n, foliage, mid + b.xyz, _TvStreetCol.w, _TvStreetCol.rgb, 0.0, float3(0.0, 1.0, 0.0), 1.0);
         }
     }
+    UNITY_BRANCH
+    if (_TvWindowAt.z > 0.0) sum += TvWindowLight(wp, n, foliage);
     return sum * night;
 }
 

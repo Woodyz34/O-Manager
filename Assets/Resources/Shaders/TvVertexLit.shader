@@ -378,6 +378,8 @@ Shader "O-Manager/TvVertexLit"
             #ifndef UNITY_COLORSPACE_GAMMA
             c = GammaToLinearSpace(c);
             #endif
+            bool tape = night > 0.001 && TvIsTape(IN.color.rgb);
+            if (tape) c = TV_TAPE_GREY;
             c *= _Color.rgb;
             // Two layers turned against each other, so the ground's grain does not repeat either
             float2 g = IN.worldPos.xz;
@@ -537,6 +539,8 @@ Shader "O-Manager/TvVertexLit"
             }
             else o.Emission = half3(0.0, 0.0, 0.0);
             o.Emission += c * (TvAmbientNow(up, night) * (0.4 + 0.6 * open) + lamps) + TV_GLOW_LAMP * _LampTint.rgb * glow + TV_GLOW_WINDOW * window;
+            UNITY_BRANCH
+            if (tape) o.Emission += TvTape(IN.worldPos, wn, night);
             o.Specular = max(glow, window);   // (not used for light: carries the glow to the fog, tvFinal)
             o.Alpha = 1;
         }

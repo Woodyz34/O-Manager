@@ -570,6 +570,7 @@ public class ModesPopup : MonoBehaviour
         string text = (modes & ExtraMode.Night) != 0 ? ExtraModes.NightTitle : "Day";
         LampKind lamp = ExtraModes.LampForAll(modes);
         if (lamp != LampKind.None) text += " (" + NightLamps.Name(lamp).ToLowerInvariant() + ")";
+        if ((modes & ExtraMode.Night) != 0 && !ExtraModes.HasReflectors(modes)) text += ", no reflectors";
         if ((offered & ExtraMode.Snow) != 0) text += "  ·  " + ((modes & ExtraMode.Snow) != 0 ? "Winter" : "Summer");
         if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + (RunRelay.In(modes) ? "Relay, " + RunRelay.LegsIn(modes) + " legs, " + RunRelay.TeamsIn(modes) + " teams" : (modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
         if (ExtraModes.RunsAsCard(modes)) text += "  ·  " + ExtraModes.CardTitle;
@@ -607,8 +608,15 @@ public class ModesPopup : MonoBehaviour
 
         if ((offered & ExtraMode.Night) != 0)
             AddChoiceRow(card.transform, "Time of day", "Day", ExtraModes.NightTitle, (modes & ExtraMode.Night) != 0,
-                ExtraModes.NightDescription, night => modes = night ? modes | ExtraMode.Night : modes & ~(ExtraMode.Night | ExtraModes.LampBits));
-        if (LampRow) AddLampRow(card.transform);
+                ExtraModes.NightDescription, night => modes = night ? modes | ExtraMode.Night | ExtraMode.Reflectors : modes & ~ExtraModes.NightBits);
+        if (LampRow)
+        {
+            AddLampRow(card.transform);
+            // (2026-12-31, Anders; on when Night-O is picked, as at a real night race)
+            bool tape = ExtraModes.HasReflectors(modes);
+            AddChoiceRow(card.transform, "Reflectors on the controls", "Off", "On", tape, tape ? ExtraModes.ReflectorsOn : ExtraModes.ReflectorsOff,
+                on => modes = on ? modes | ExtraMode.Reflectors : modes & ~ExtraMode.Reflectors);
+        }
         AddMoreRunRows(card.transform);
         if ((offered & ExtraMode.RunMass) != 0)
         {
@@ -653,6 +661,7 @@ public class ModesPopup : MonoBehaviour
     {
         int rows = MoreRunRows();
         if ((offered & ExtraMode.Night) != 0) rows++;
+        if (LampRow) rows++;     // the reflectors
         if ((offered & ExtraMode.RunMass) != 0) rows += RunRelay.In(modes) ? 3 : 1;
         return rows;
     }
