@@ -975,11 +975,15 @@ public class GameUpdater : MonoBehaviour
         int count = 0;
         foreach (string raw in lines)
         {
-            string line = raw.Trim().TrimStart('#', '*', '-', ' ').Replace("**", "");
+            string trimmed = raw.Trim();
+            bool heading = trimmed.StartsWith("#");
+            string line = trimmed.TrimStart('#', '*', '-', ' ').Replace("**", "");
             if (line.Length == 0) continue;
             if (count == 60) { text.Append("\n…"); break; }
-            if (count > 0) text.Append('\n');
-            text.Append("• ").Append(line);
+            if (count > 0) text.Append(heading ? "\n\n" : "\n");
+            // A heading is bold text; the lines under it are bullets
+            if (heading) text.Append("<b>").Append(line).Append("</b>");
+            else text.Append("• ").Append(line);
             count++;
         }
         return text.ToString();
