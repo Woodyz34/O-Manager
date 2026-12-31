@@ -1484,7 +1484,7 @@ public partial class RunWorld : MonoBehaviour
         var tops = new float[n];
         Array.Copy(h, 4, ring, 0, 2 * n);
         Array.Copy(h, 4 + 2 * n, tops, 0, n);
-        return TvWorldBuilder.FanTop(ring, tops, h[1], h[2], h[3], x, z, 0);
+        return TvWorldBuilder.RingTop(ring, tops, h[3], x, z);
     }
 
     // Moves a point out of the trunks, stones, houses and poles of the pieces round it

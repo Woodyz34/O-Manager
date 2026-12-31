@@ -102,25 +102,48 @@ public partial class TvWorldBuilder
     const float MaxHallDepth = TunnelRoof + 1.5f;
     float FloorAt(HallPlan h, float x, float z) => Math.Max(h.floor, HallTop(h, x, z) - MaxHallDepth);
 
-    // The roof's top at a point of the hall: on the triangle from the middle to the edge of the outline it lies in
-    static float HallTop(HallPlan h, float x, float z) => FanTop(h.ring, h.tops, h.cx, h.cz, h.midTop, x, z, 0);
+    // The roof's top at a point of the hall: smooth between the street's heights along its whole outline
+    static float HallTop(HallPlan h, float x, float z) => RingTop(h.ring, h.tops, h.midTop, x, z);
 
-    // ring: x, z, ... from index 'at' (stride 2), closed; tops: one per ring point
-    internal static float FanTop(float[] ring, float[] tops, float cx, float cz, float midTop, float x, float z, int at)
+    // The height at a point inside a closed ring (x, z, ...), given at each ring point: the mean value of the outline seen
+    // from the point, even and exact at the edge whatever the outline's shape. (2026-12-31: it was a fan of triangles from the hall's
+    // middle, which only covers an outline whose every corner can be seen from the middle. The halls on the maps bend
+    // round corners: ML test's at 2940,1998 had 550 m2 of roof out in the street and 550 m2 of open pit.)
+    // Outside the ring: the nearest edge's height
+    internal static float RingTop(float[] ring, float[] tops, float midTop, float x, float z)
     {
-        int n = (ring.Length - at) / 2;
-        for (int i = 0; i + 1 < n; i++)
+        int n = ring.Length / 2;
+        if (n > 1 && Math.Abs(ring[0] - ring[2 * n - 2]) < 1e-4f && Math.Abs(ring[1] - ring[2 * n - 1]) < 1e-4f) n--;
+        if (n < 3) return midTop;
+        double sum = 0, all = 0;
+        float bestD = float.MaxValue, edge = midTop;
+        bool inside = false;
+        for (int i = 0; i < n; i++)
         {
-            float ax = ring[at + 2 * i], az = ring[at + 2 * i + 1], bx = ring[at + 2 * i + 2], bz = ring[at + 2 * i + 3];
-            float d = (az - bz) * (cx - bx) + (bx - ax) * (cz - bz);
-            if (Math.Abs(d) < 1e-6f) continue;
-            float wa = ((az - bz) * (x - bx) + (bx - ax) * (z - bz)) / d;     // weight of the middle
-            float wb = ((bz - cz) * (x - bx) + (cx - bx) * (z - bz)) / d;     // of a
-            float wc = 1f - wa - wb;                                          // of b
-            if (wa < -1e-3f || wb < -1e-3f || wc < -1e-3f) continue;
-            return wa * midTop + wb * tops[i] + wc * tops[i + 1];
+            int j = i + 1 == n ? 0 : i + 1;
+            float ax = ring[2 * i], az = ring[2 * i + 1], bx = ring[2 * j], bz = ring[2 * j + 1];
+            float d = DistSeg(x, z, ax, az, bx, bz, out float qx, out float qz);
+            if (d < bestD)
+            {
+                bestD = d;
+                double l = Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)), s = Math.Sqrt((qx - ax) * (qx - ax) + (qz - az) * (qz - az));
+                edge = tops[i] + (tops[j] - tops[i]) * (float)(l > 1e-6 ? s / l : 0);
+            }
+            if ((bz > z) != (az > z) && x < (ax - bx) * (z - bz) / (az - bz) + bx) inside = !inside;
         }
-        return midTop;
+        if (!inside || bestD < 0.02f) return edge;
+        // Each edge gives its two ends their share (Hormann and Floater's way, without angles)
+        for (int i = 0; i < n; i++)
+        {
+            int j = i + 1 == n ? 0 : i + 1;
+            double ax = ring[2 * i] - x, az = ring[2 * i + 1] - z, bx = ring[2 * j] - x, bz = ring[2 * j + 1] - z;
+            double ra = Math.Sqrt(ax * ax + az * az), rb = Math.Sqrt(bx * bx + bz * bz), area = ax * bz - az * bx, dot = ax * bx + az * bz;
+            if (Math.Abs(area) < 1e-9) continue;
+            double wa = (rb - dot / ra) / area, wb = (ra - dot / rb) / area;
+            sum += wa * tops[i] + wb * tops[j];
+            all += wa + wb;
+        }
+        return Math.Abs(all) < 1e-9 ? edge : (float)(sum / all);
     }
 
     // The ground: dug down to the floor inside, up at the roof's top in a band round it behind its walls (the street
@@ -206,25 +229,29 @@ public partial class TvWorldBuilder
                 }
                 WallRun(townBuiltMesh, mine, WallHalf, concrete);
             }
-            // The roof: a fan of triangles from the middle to each edge of the outline, its top the street (RoofTop),
-            // its underside and its edge concrete
+            // The roof over the outline whatever its shape: its top the street (RoofTop), its underside and its edge concrete
+            // (A few centimetres out over the street's edge, so no thin dark crack shows between them; 2026-12-10)
             float[] r = h.ring;
+            var pts = new List<(float x, float z)>();
+            for (int q = 0; q + 1 < r.Length; q += 2)
+                if (pts.Count == 0 || Math.Abs(pts[pts.Count - 1].x - r[q]) + Math.Abs(pts[pts.Count - 1].z - r[q + 1]) > 0.02f) pts.Add((r[q], r[q + 1]));
+            while (pts.Count > 1 && Math.Abs(pts[0].x - pts[pts.Count - 1].x) + Math.Abs(pts[0].z - pts[pts.Count - 1].z) <= 0.02f) pts.RemoveAt(pts.Count - 1);
+            foreach (var (a, b, c) in EarClip(pts)) RoofTop(h, a.x, a.z, b.x, b.z, c.x, c.z, concrete.Shade(1.05f));
             for (int q = 0; q + 3 < r.Length; q += 2)
             {
                 float ax = r[q], az = r[q + 1], bx = r[q + 2], bz = r[q + 3];
-                if (!Inside((h.cx + ax + bx) / 3f, (h.cz + az + bz) / 3f, 0f)) continue;
-                float ta = h.tops[q / 2], tb = h.tops[q / 2 + 1], tm = h.midTop;
-                // (A few centimetres out over the street's edge, so no thin dark crack shows between them; 2026-12-10)
-                float la = (float)Math.Sqrt((ax - h.cx) * (ax - h.cx) + (az - h.cz) * (az - h.cz)), lb = (float)Math.Sqrt((bx - h.cx) * (bx - h.cx) + (bz - h.cz) * (bz - h.cz));
-                float ka = la > 0.1f ? 1f + 0.08f / la : 1f, kb = lb > 0.1f ? 1f + 0.08f / lb : 1f;
-                RoofTop(h.cx, tm, h.cz, h.cx + (ax - h.cx) * ka, ta, h.cz + (az - h.cz) * ka, h.cx + (bx - h.cx) * kb, tb, h.cz + (bz - h.cz) * kb);
-                // The ceiling seen from the floor: lit concrete (it was nearly black, facing away from the light)
-                Tri(h.cx, tm - 0.6f, h.cz, ax, ta - 0.6f, az, bx, tb - 0.6f, bz, false, concrete.Shade(1.05f), 1f);
+                if (!Inside((ax + bx) / 2f, (az + bz) / 2f, 0f)) continue;
+                float ta = h.tops[q / 2], tb = h.tops[q / 2 + 1];
                 // The edge: a face from the underside up to the top, outward
                 float ex = bx - ax, ez = bz - az, el = (float)Math.Sqrt(ex * ex + ez * ez);
                 if (el < 1e-3f) continue;
                 float nx = ez / el, nz = -ex / el;
-                if (nx * ((ax + bx) / 2f - h.cx) + nz * ((az + bz) / 2f - h.cz) < 0f) { nx = -nx; nz = -nz; }
+                if (TvTown.InPolygon(r, (ax + bx) / 2f + nx * 0.05f, (az + bz) / 2f + nz * 0.05f)) { nx = -nx; nz = -nz; }
+                // (a lip over the crack)
+                {
+                    int l0 = RoofLip(ax, ta, az), l1 = RoofLip(bx, tb, bz), l2 = RoofLip(bx + nx * 0.08f, tb, bz + nz * 0.08f), l3 = RoofLip(ax + nx * 0.08f, ta, az + nz * 0.08f);
+                    hallRoofMesh.triangles.AddRange(new[] { l0, l1, l2, l0, l2, l3, l0, l2, l1, l0, l3, l2 });
+                }
                 int v0 = townBuiltMesh.Vertex(ax, ta - 0.6f, az, nx, 0f, nz, concrete), v1 = townBuiltMesh.Vertex(bx, tb - 0.6f, bz, nx, 0f, nz, concrete);
                 int v2 = townBuiltMesh.Vertex(bx, tb, bz, nx, 0f, nz, concrete), v3 = townBuiltMesh.Vertex(ax, ta, az, nx, 0f, nz, concrete);
                 townBuiltMesh.triangles.AddRange(new[] { v0, v1, v2, v0, v2, v3, v0, v2, v1, v0, v3, v2 });
@@ -234,13 +261,17 @@ public partial class TvWorldBuilder
     }
 
     // The street on the roof (2026-12-08, Bergen: a smooth light grey slab, unlike the street round it): one of the
-    // roof's fan triangles cut into the ground's own 1 m squares, each corner coloured as the ground's corners there
+    // roof's triangles cut into the ground's own 1 m squares, each corner coloured as the ground's corners there
     // (the town's paving, its shading), drawn with the paved ground's grain (the mesh "Ground paved")
     TvMesh hallRoofMesh;
 
-    void RoofTop(float cx, float cy, float cz, float ax, float ay, float az, float bx, float by, float bz)
+    TvMesh HallRoofMesh() => hallRoofMesh ??= new TvMesh { name = "Ground paved", castShadows = false, group = TvMesh.Near };
+
+    int RoofLip(float x, float y, float z) => HallRoofMesh().Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z));
+
+    void RoofTop(HallPlan h, float cx, float cz, float ax, float az, float bx, float bz, TvColor under)
     {
-        if (hallRoofMesh == null) hallRoofMesh = new TvMesh { name = "Ground paved", castShadows = false, group = TvMesh.Near };
+        HallRoofMesh();
         float d = (az - bz) * (cx - bx) + (bx - ax) * (cz - bz);
         if (Math.Abs(d) < 1e-6f) return;
         int i0 = (int)Math.Floor(Math.Min(cx, Math.Min(ax, bx))), i1 = (int)Math.Floor(Math.Max(cx, Math.Max(ax, bx)));
@@ -275,19 +306,22 @@ public partial class TvWorldBuilder
                 int m = poly.Count / 2;
                 if (m < 3) continue;
                 var ids = new int[m];
+                var low = new int[m];
                 for (int v = 0; v < m; v++)
                 {
                     float x = poly[2 * v], z = poly[2 * v + 1];
-                    float wa = ((az - bz) * (x - bx) + (bx - ax) * (z - bz)) / d, wb = ((bz - cz) * (x - bx) + (cx - bx) * (z - bz)) / d;
-                    float y = wa * cy + wb * ay + (1f - wa - wb) * by;
+                    float y = HallTop(h, x, z);
                     ids[v] = hallRoofMesh.Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z));
+                    // The ceiling seen from the floor: lit concrete (it was nearly black, facing away from the light)
+                    low[v] = townBuiltMesh.Vertex(x, y - 0.6f, z, 0f, 1f, 0f, under);
                 }
                 float cross = (poly[2] - poly[0]) * (poly[5] - poly[1]) - (poly[3] - poly[1]) * (poly[4] - poly[0]);
                 for (int v = 1; v + 1 < m; v++)
                 {
                     // Facing up: the same turn as Tri
-                    if (cross < 0f) hallRoofMesh.triangles.AddRange(new[] { ids[0], ids[v], ids[v + 1] });
-                    else hallRoofMesh.triangles.AddRange(new[] { ids[0], ids[v + 1], ids[v] });
+                    int s = cross < 0f ? v : v + 1, t = cross < 0f ? v + 1 : v;
+                    hallRoofMesh.triangles.AddRange(new[] { ids[0], ids[s], ids[t] });
+                    townBuiltMesh.triangles.AddRange(new[] { low[0], low[t], low[s] });
                 }
             }
     }

@@ -303,6 +303,22 @@ public static class RunContourField
         var closest = questions != null ? new Dictionary<long, double[]>() : null;
         var wetVote = new double[contours.Count + 1];
         int maxSteps = (int)(200 / res);
+        // The contours' segments by the cells they go through (a chain for each cell)
+        var segAt = new int[R * C];
+        for (int i = 0; i < segAt.Length; i++) segAt[i] = -1;
+        var segs = new List<(int id, int i, int next)>();
+        foreach (Contour c in contours)
+            for (int i = 0; i + 3 < c.p.Length; i += 2)
+            {
+                if (c.line.under != null && c.line.under.Contains(i)) continue;
+                int id = c.id, g = i;
+                GridBuilder.Supercover(c.p[i], c.p[i + 1], c.p[i + 2], c.p[i + 3], C, R, (x, y) =>
+                {
+                    int at = y * C + x;
+                    segs.Add((id, g, segAt[at]));
+                    segAt[at] = segs.Count - 1;
+                });
+            }
         foreach (Contour c in contours)
         {
             double next = 0, spacing = 10 / res;
@@ -319,26 +335,50 @@ public static class RunContourField
                     for (int side = 1; side >= -1; side -= 2)
                     {
                         bool wetOnWay = false, crossed = false;
-                        for (double t = 1.5; t < maxSteps; t += 0.5)
+                        // The first contour the ray meets, measured on the lines themselves (2026-12-30: read off the grid's
+                        // cells from one and a half cell out, the ray went past the next contour where they lie closer
+                        // than that: on Bergen's steep hillside, contours 2 to 3 m apart, a contour took the second or third
+                        // one up for its neighbour, and the whole hillside was squeezed together)
+                        double rx = nx * side, ry = ny * side, hit = maxSteps;
+                        int v = 0, was = -1;
+                        for (double t = 0; t < hit; t += 0.5)
                         {
-                            int cx = (int)Math.Floor(px + nx * side * t), cy = (int)Math.Floor(py + ny * side * t);
+                            int cx = (int)Math.Floor(px + rx * t), cy = (int)Math.Floor(py + ry * t);
                             if (cx < 0 || cy < 0 || cx >= C || cy >= R) break;
+                            int at = cy * C + cx;
+                            if (at == was) continue;
+                            // (the cells beside it too: a ray half a cell a step can slip over a corner of one)
+                            for (int y = Math.Max(0, cy - 1); y <= Math.Min(R - 1, cy + 1); y++)
+                                for (int x = Math.Max(0, cx - 1); x <= Math.Min(C - 1, cx + 1); x++)
+                                    for (int sg = segAt[y * C + x]; sg >= 0; sg = segs[sg].next)
+                                    {
+                                        double[] q = contours[segs[sg].id - 1].p;
+                                        int g = segs[sg].i;
+                                        double ex = q[g + 2] - q[g], ey = q[g + 3] - q[g + 1], den = rx * ey - ry * ex;
+                                        if (Math.Abs(den) < 1e-9) continue;
+                                        double wx = q[g] - px, wy = q[g + 1] - py;
+                                        double far = (wx * ey - wy * ex) / den, u = (wx * ry - wy * rx) / den;
+                                        if (u < -1e-6 || u > 1 + 1e-6 || far >= hit) continue;
+                                        if (far < (segs[sg].id == c.id ? 0.1 : 0.004)) continue;
+                                        hit = far; v = segs[sg].id;
+                                    }
+                            was = at;
+                            if (t < 1.5) continue;
                             // Across a wall or the edge of a bridge the next contour is only a weak neighbour: the wall
                             // may take the height between them (the contours up on a bridge and those on the ground beside
                             // it are not one slope), but a quarter of the town is not cut loose from the rest
-                            if (apart != null && t > 1.5 && apart[cy * C + cx]) crossed = true;
-                            if (wet != null && wet[cy * C + cx]) wetOnWay = true;
-                            int v = ids[cy * C + cx];
-                            if (v == 0) continue;
-                            // The ray met this contour again (across a small ring, round a bend): what lies beyond is
-                            // not its neighbour on this side (as ContourHeights since 2026-11-20)
-                            if (v == c.id) { if (t > 3.0) break; continue; }
+                            if (apart != null && t > 1.5 && t < hit && apart[at]) crossed = true;
+                            if (wet != null && t < hit && wet[at]) wetOnWay = true;
+                        }
+                        // The ray met this contour again (across a small ring, round a bend): what lies beyond is not its
+                        // neighbour on this side (as ContourHeights since 2026-11-20)
+                        if (v != 0 && v != c.id)
+                        {
                             long key = (long)c.id << 32 | (uint)v;
                             if (!seen.TryGetValue(key, out double[] cnt)) seen[key] = cnt = new double[2];
                             cnt[side > 0 ? 0 : 1] += crossed ? AcrossWall : 1;
-                            if (closest != null && (!closest.TryGetValue(key, out double[] near) || t < near[4]))
-                                closest[key] = new[] { px, py, px + nx * side * t, py + ny * side * t, t };
-                            break;
+                            if (closest != null && (!closest.TryGetValue(key, out double[] near) || hit < near[4]))
+                                closest[key] = new[] { px, py, px + rx * hit, py + ry * hit, hit };
                         }
                         if (wetOnWay) wetVote[c.id] -= side * 0.5;
                     }
@@ -382,11 +422,84 @@ public static class RunContourField
         // to climb to the top is the higher one)
         int[] topSide = TopSides(contours, edges, adj);
         foreach (Contour c in contours) ev[c.id] += TopVote * topSide[c.id];
-        bool[] accepted = Orient(contours, edges, forced, ev, strong, anyIndex, out int dropped, out int[] pieceOf);
-        // A bare small ring stays a knoll even when the piece of the map round it was turned the other way
-        foreach (Contour c in contours)
-            if (bareKnoll[c.id]) c.orientation = MapGeometry.SignedArea(c.p) > 0 ? 1 : -1;
-        if (tags != null) TurnUnderBridges(contours, edges, accepted, forced, strong, FindCrossings(tags, contours, ids, ox, oy, res, C, R), ox, oy, log);
+        bool[] accepted = null;
+        int dropped = 0;
+        int[] pieceOf = null;
+        List<Crossing> crossings = tags != null ? FindCrossings(tags, contours, ids, ox, oy, res, C, R) : null;
+        void OrientAll(bool useIndex)
+        {
+            accepted = Orient(contours, edges, forced, ev, strong, useIndex, out dropped, out pieceOf);
+            // A bare small ring stays a knoll even when the piece of the map round it was turned the other way
+            foreach (Contour c in contours)
+                if (bareKnoll[c.id]) c.orientation = MapGeometry.SignedArea(c.p) > 0 ? 1 : -1;
+            if (crossings != null) TurnUnderBridges(contours, edges, accepted, forced, strong, crossings, ox, oy, log);
+        }
+        bool byIndex = anyIndex;
+        var diff = new double[edges.Count];
+        var baseWeight = new double[edges.Count];
+        var level = new double[contours.Count + 1];
+        void SolveAll()
+        {
+            var weight = new double[edges.Count];
+            for (int e = 0; e < edges.Count; e++)
+            {
+                var ed = edges[e];
+                int oa = contours[ed.a - 1].orientation, ob = contours[ed.b - 1].orientation;
+                diff[e] = 0;
+                if (oa == 0 || ob == 0) continue;
+                diff[e] = (oa * ed.sa - ob * ed.sb) / 2.0;
+                // A pair left out of the pieces above still ties the levels, but lightly
+                weight[e] = ed.w * (accepted[e] ? 1 : 0.25);
+                // An answer says which way, not by how much: at a cliff the higher contour can be two or three intervals
+                // up. Held as hard as the rays say, so it does not pull the levels round it out of place (2026-11-27:
+                // 26 answers on Nya Slogebo held at exactly one interval made 16 questions into 64)
+                if (forced[e] != 0) weight[e] = rayWeight[e];
+            }
+            Array.Clear(level, 0, level.Length);
+            Array.Copy(weight, baseWeight, weight.Length);
+            for (int outer = 0; outer < (answered.Count > 0 ? 9 : 5); outer++)
+            {
+                ContourHeights.SolveLevels(level, edges, diff, weight);
+                for (int e = 0; e < edges.Count; e++)
+                {
+                    double r = level[edges[e].b] - level[edges[e].a] - diff[e];
+                    weight[e] = HoldAnswer(forced[e], level[edges[e].b] - level[edges[e].a], diff[e], baseWeight[e] / (1 + (r / 0.5) * (r / 0.5)));
+                }
+            }
+            if (byIndex) AlignIndex(contours, edges, diff, baseWeight, level, pieceOf, forced);
+        }
+        // How many pairs (rays) do not lie as their sides say, each counted by how far off it is, at most 4
+        double Misfit()
+        {
+            double off = 0;
+            for (int e = 0; e < edges.Count; e++)
+                if (contours[edges[e].a - 1].orientation != 0 && contours[edges[e].b - 1].orientation != 0)
+                    off += (forced[e] != 0 ? rayWeight[e] : edges[e].w) * Math.Min(4, Math.Abs(Math.Round(level[edges[e].b]) - Math.Round(level[edges[e].a]) - diff[e]));
+            return off;
+        }
+        OrientAll(byIndex);
+        SolveAll();
+        if (anyIndex)
+        {
+            // Some mappers draw another contour than every fifth as an index contour (Bergen's hillside), and holding
+            // the map to every fifth then left the longest contours on the hill lying at the same level side by side
+            // (2026-12-30: a slope of 4 km flattened by 11 contours). So the map is read without that rule too, and that
+            // is kept when clearly more of the pairs then agree
+            double with = Misfit();
+            var was = (accepted, dropped, pieceOf, level: (double[])level.Clone(), diff: (double[])diff.Clone(), baseWeight: (double[])baseWeight.Clone(), way: contours.ConvertAll(c => c.orientation));
+            byIndex = false;
+            OrientAll(false);
+            SolveAll();
+            double without = Misfit();
+            byIndex = without > 0.6 * with;
+            log?.Invoke($"index contours: {with:F0} pairs off with every fifth an index contour, {without:F0} without");
+            if (byIndex)
+            {
+                (accepted, dropped, pieceOf) = (was.accepted, was.dropped, was.pieceOf);
+                Array.Copy(was.level, level, level.Length); Array.Copy(was.diff, diff, diff.Length); Array.Copy(was.baseWeight, baseWeight, baseWeight.Length);
+                for (int i = 0; i < contours.Count; i++) contours[i].orientation = was.way[i];
+            }
+        }
         if (questions != null) AskPieces(contours, edges, forced, strong, topSide, pieceOf, closest, ox, oy, res, questions);
         int knownSlope = 0;
         foreach (Contour c in contours)
@@ -398,38 +511,31 @@ public static class RunContourField
         }
         if (knownSlope < contours.Count / 4) return null;
 
-        var diff = new double[edges.Count];
-        var weight = new double[edges.Count];
-        for (int e = 0; e < edges.Count; e++)
+        for (int round = 0; round < 6 && questions == null; round++)
         {
-            var ed = edges[e];
-            int oa = contours[ed.a - 1].orientation, ob = contours[ed.b - 1].orientation;
-            if (oa == 0 || ob == 0) continue;
-            diff[e] = (oa * ed.sa - ob * ed.sb) / 2.0;
-            // A pair left out of the pieces above still ties the levels, but lightly
-            weight[e] = ed.w * (accepted[e] ? 1 : 0.25);
-            // An answer says which way, not by how much: at a cliff the higher contour can be two or three intervals
-            // up. Held as hard as the rays say, so it does not pull the levels round it out of place (2026-11-27:
-            // 26 answers on Nya Slogebo held at exactly one interval made 16 questions into 64)
-            if (forced[e] != 0) weight[e] = rayWeight[e];
-        }
-        var level = new double[contours.Count + 1];
-        var baseWeight = (double[])weight.Clone();
-        for (int outer = 0; outer < (answered.Count > 0 ? 9 : 5); outer++)
-        {
-            ContourHeights.SolveLevels(level, edges, diff, weight);
-            for (int e = 0; e < edges.Count; e++)
+            double off = Misfit();
+            List<int> way = contours.ConvertAll(c => c.orientation);
+            var held = (bool[])accepted.Clone();
+            if (!TurnHillsides(contours, edges, accepted, forced, strong, ev, byIndex, level, log)) break;
+            SolveAll();
+            if (Misfit() < off) continue;
+            // (no better once the levels are solved again: as it was)
+            for (int i = 0; i < contours.Count; i++)
             {
-                double r = level[edges[e].b] - level[edges[e].a] - diff[e];
-                weight[e] = HoldAnswer(forced[e], level[edges[e].b] - level[edges[e].a], diff[e], baseWeight[e] / (1 + (r / 0.5) * (r / 0.5)));
+                Contour c = contours[i];
+                c.orientation = way[i];
+                if (c.line.closed && c.orientation != 0) c.line.hollow = (MapGeometry.SignedArea(c.p) > 0) != (c.orientation > 0);
             }
+            accepted = held;
+            SolveAll();
+            break;
         }
-        if (anyIndex) AlignIndex(contours, edges, diff, baseWeight, level, pieceOf, forced);
         var known = new bool[contours.Count + 1];
         // Only a contour tied to a neighbour by its slope has a level (2026-11-27: a 12 m piece of an index contour on
         // Delsjön whose slope nothing said kept the level 0 and stood as a spike 40 m above the hillside)
         for (int e = 0; e < edges.Count; e++)
             if (baseWeight[e] > 0) known[edges[e].a] = known[edges[e].b] = true;
+        if (questions == null) HoldSteps(contours, edges, diff, baseWeight, forced, strong, known, level, log);
         int nested = NestLevels(contours, level, known, out bool[] certain, out bool[] hasInside);
         if (questions != null)
         {
@@ -1454,6 +1560,373 @@ public static class RunContourField
         }
         double zero = level[0];
         for (int i = 0; i < level.Length; i++) level[i] -= zero;
+    }
+
+    // ---- A hillside read the wrong way up ----
+    // Two contours next to each other always lie as their sides say: one interval apart where the slope goes on from one
+    // to the other, level where a ridge or a valley lies between. Orient joins the pairs one by one and only sees which
+    // way they turn, not whether the levels come out the same whichever way one goes; one ridge read as a slope then
+    // turned a whole hillside, and where it met the rest of the map the levels were 10 to 20 intervals apart
+    // (2026-12-30: walls of 40 to 77 m on the mega map, 20 m on ML test). Here the map is cut at one pair after another
+    // (the pairs that agree best hold it together in a tree), the part on one side turned upside down at the level that
+    // fits best, and the turn that makes most pairs agree is kept, until none makes them agree better. Ticks, rings and
+    // answers weigh against a turn, and so do index contours that would leave their levels.
+    const double TurnGain = 8;       // so many pairs (rays 10 m apart) must come right for a turn
+    static bool TurnHillsides(List<Contour> contours, List<(int a, int b, int sa, int sb, double w)> edges, bool[] accepted, int[] forced, double[] strong,
+                              double[] ev, bool useIndex, double[] level, Action<string> log)
+    {
+        int n = contours.Count + 1;
+        var x = new int[n];
+        var o = new int[n];
+        for (int i = 1; i < n; i++) { x[i] = (int)Math.Round(level[i]); o[i] = contours[i - 1].orientation; }
+        double Off(double t) => Math.Min(4, Math.Abs(t));
+        double Weight(int e) => forced[e] != 0 ? 50 : edges[e].w;
+        // The index contours' level (mod 5) on this map
+        int Mod5(int v) => (v % 5 + 5) % 5;
+        int home = -1;
+        if (useIndex)
+        {
+            var all = new double[5];
+            double total = 0;
+            foreach (Contour c in contours) if (c.line.index && o[c.id] != 0) { double l = Length(c.p) / 10; all[Mod5(x[c.id])] += l; total += l; }
+            for (int r = 0; r < 5; r++) if (home < 0 || all[r] > all[home]) home = r;
+            if (total <= 0 || all[home] < 0.4 * total) home = -1;
+        }
+        double Said(int i) => Math.Max(-1, Math.Min(1, ev[i] / 4)) * 2 + strong[i] * 4;   // what the map says of a contour's side
+        int turns = 0, turned = 0;
+        double gained = 0;
+        for (; turns < 60; turns++)
+        {
+            // The tree: the pairs that agree first, those facing each other longest before the others
+            var order = new List<int>();
+            var cost = new double[edges.Count];
+            for (int e = 0; e < edges.Count; e++)
+            {
+                var ed = edges[e];
+                if (o[ed.a] == 0 || o[ed.b] == 0) continue;
+                cost[e] = Weight(e) * Off(x[ed.b] - x[ed.a] - (o[ed.a] * ed.sa - o[ed.b] * ed.sb) / 2.0);
+                order.Add(e);
+            }
+            order.Sort((p, q) =>
+            {
+                int c = (cost[p] > 0).CompareTo(cost[q] > 0);
+                if (c == 0) c = Weight(q).CompareTo(Weight(p));
+                return c != 0 ? c : p.CompareTo(q);
+            });
+            var find = new int[n];
+            for (int i = 0; i < n; i++) find[i] = i;
+            int Root(int i) { while (find[i] != i) i = find[i] = find[find[i]]; return i; }
+            var tree = new List<int>[n];
+            for (int i = 0; i < n; i++) tree[i] = new List<int>();
+            foreach (int e in order)
+            {
+                int ra = Root(edges[e].a), rb = Root(edges[e].b);
+                if (ra == rb) continue;
+                find[ra] = rb;
+                tree[edges[e].a].Add(edges[e].b); tree[edges[e].b].Add(edges[e].a);
+            }
+            // From a root down: each contour's parent, depth, and the marks and index contours of all below it
+            var parent = new int[n];
+            var depth = new int[n];
+            var down = new List<int>();
+            var seen = new bool[n];
+            var top = new int[n];
+            for (int i = 1; i < n; i++)
+            {
+                if (seen[i] || o[i] == 0) continue;
+                seen[i] = true; top[i] = i;
+                int from = down.Count;
+                down.Add(i);
+                for (int k = from; k < down.Count; k++)
+                    foreach (int j in tree[down[k]])
+                        if (!seen[j]) { seen[j] = true; parent[j] = down[k]; depth[j] = depth[down[k]] + 1; top[j] = i; down.Add(j); }
+            }
+            var said = new double[n];
+            var idx = new double[n * 5];
+            foreach (int i in down)
+            {
+                said[i] = Said(i) * o[i];
+                Contour c = contours[i - 1];
+                if (home >= 0 && c.line.index) idx[i * 5 + Mod5(x[i])] = Length(c.p) / 10;
+            }
+            for (int k = down.Count - 1; k >= 0; k--)
+            {
+                int i = down[k], u = parent[i];
+                if (u == 0) continue;
+                said[u] += said[i];
+                for (int r = 0; r < 5; r++) idx[u * 5 + r] += idx[i * 5 + r];
+            }
+            // Every pair crosses the cuts on the way between its two contours in the tree
+            var crossing = new List<int>[n];
+            foreach (int e in order)
+            {
+                int a = edges[e].a, b = edges[e].b;
+                while (a != b)
+                {
+                    ref int lower = ref a;
+                    if (depth[b] > depth[a]) lower = ref b;
+                    (crossing[lower] ??= new List<int>()).Add(e);
+                    lower = parent[lower];
+                }
+            }
+            // Which contours lie below a cut: numbered in the order of a walk
+            var enter = new int[n]; var leave = new int[n];
+            {
+                var kids = new List<int>[n];
+                foreach (int i in down) if (parent[i] != 0) (kids[parent[i]] ??= new List<int>()).Add(i);
+                int clock = 0;
+                var stack = new Stack<(int i, int k)>();
+                foreach (int i in down)
+                {
+                    if (parent[i] != 0) continue;
+                    stack.Push((i, 0));
+                    while (stack.Count > 0)
+                    {
+                        var (v, k) = stack.Pop();
+                        if (k == 0) enter[v] = ++clock;
+                        if (kids[v] != null && k < kids[v].Count) { stack.Push((v, k + 1)); stack.Push((kids[v][k], 0)); }
+                        else leave[v] = clock;
+                    }
+                }
+            }
+            double best = TurnGain;
+            int bestCut = 0, bestAt = 0;
+            bool bestRest = false;
+            var votes = new Dictionary<int, double>();
+            foreach (int v in down)
+            {
+                if (crossing[v] == null) continue;
+                double now = 0;
+                foreach (int e in crossing[v]) now += cost[e];
+                if (now < TurnGain) continue;
+                votes.Clear();
+                // Turned about the level at / 2 (x becomes at - x): each pair says where it would agree
+                foreach (int e in crossing[v])
+                {
+                    var ed = edges[e];
+                    int at = x[ed.a] + x[ed.b] + (o[ed.a] * ed.sa + o[ed.b] * ed.sb) / 2;
+                    votes.TryGetValue(at, out double w);
+                    votes[at] = w + Weight(e);
+                }
+                foreach (var kv in votes)
+                {
+                    int at = kv.Key;
+                    if (kv.Value < 0.5 * now / 4) continue;
+                    double then = 0;
+                    foreach (int e in crossing[v])
+                    {
+                        var ed = edges[e];
+                        int at0 = x[ed.a] + x[ed.b] + (o[ed.a] * ed.sa + o[ed.b] * ed.sb) / 2;
+                        then += Weight(e) * Off(at - at0);
+                        if (then > now) break;
+                    }
+                    if (now - then <= best) continue;
+                    // What the marks and the index contours of the turned part say: turned below the cut, or all the rest
+                    for (int rest = 0; rest < 2; rest++)
+                    {
+                        int root = top[v];
+                        double marks = rest == 0 ? said[v] : said[root] - said[v], index = 0;
+                        if (home >= 0)
+                            for (int r = 0; r < 5; r++)
+                            {
+                                double l = rest == 0 ? idx[v * 5 + r] : idx[root * 5 + r] - idx[v * 5 + r];
+                                index += l * ((Mod5(at - r) == home ? 0 : 1) - (r == home ? 0 : 1));
+                            }
+                        double gain = now - then - 2 * marks - index;
+                        if (gain > best) { best = gain; bestCut = v; bestAt = at; bestRest = rest == 1; }
+                    }
+                }
+            }
+            if (bestCut == 0) break;
+            foreach (int i in down)
+            {
+                bool below = enter[i] >= enter[bestCut] && enter[i] <= leave[bestCut];
+                if (top[i] != top[bestCut] || below == bestRest) continue;
+                x[i] = bestAt - x[i];
+                o[i] = -o[i];
+                turned++;
+            }
+            gained += best;
+        }
+        if (turns == 0) return false;
+        for (int i = 1; i < n; i++) contours[i - 1].orientation = o[i];
+        // Which pairs now agree hold the levels; the others only lightly
+        for (int e = 0; e < edges.Count; e++)
+        {
+            var ed = edges[e];
+            if (o[ed.a] == 0 || o[ed.b] == 0) continue;
+            accepted[e] = Math.Abs(x[ed.b] - x[ed.a] - (o[ed.a] * ed.sa - o[ed.b] * ed.sb) / 2.0) < 0.5;
+        }
+        foreach (Contour c in contours) if (c.line.closed && c.orientation != 0) c.line.hollow = (MapGeometry.SignedArea(c.p) > 0) != (c.orientation > 0);
+        log?.Invoke($"hillsides turned: {turns}, {turned} contours, {gained:F0} pairs came right");
+        return true;
+    }
+
+    // ---- Never more than one interval between two contours next to each other ----
+    // Where the map's marks can't all be right (a hillside read the wrong way up, contours cut at a tunnel or a wall),
+    // the levels solved above left the whole error in one place: a wall of 40 to 80 m on the mega map and 20 m on ML
+    // test between two contours side by side, where the map shows nothing at all (2026-12-30). Anders' rule (2026-12-08):
+    // "man kan ju bara ha en 5 meter ekvidistans jämfört med den närmaste höjdkurvan". So the levels are moved, whole
+    // intervals at a time, to where the pairs break least: a pair more than one interval apart costs StepCost times as
+    // much for each one too many as a pair whose slope goes another way than the marks said. The error then ends up as
+    // some flat or gently turned slopes where few contours face each other. Where nothing is more than one interval
+    // off, nothing is moved. (Costs that only bend upwards, so moving the best group of contours one step up or down
+    // (a minimum cut) until no group is better ends at the least cost there is.)
+    const double StepCost = 4;
+    static void HoldSteps(List<Contour> contours, List<(int a, int b, int sa, int sb, double w)> edges, double[] diff, double[] weight, int[] forced,
+                          double[] strong, bool[] known, double[] level, Action<string> log)
+    {
+        int n = contours.Count + 1;
+        var x = new int[n];
+        for (int i = 1; i < n; i++) if (known[i]) x[i] = (int)Math.Round(level[i]);
+        var use = new List<int>();
+        int off = 0;
+        for (int e = 0; e < edges.Count; e++)
+        {
+            if (weight[e] <= 0 || !known[edges[e].a] || !known[edges[e].b]) continue;
+            use.Add(e);
+            if (forced[e] == 0 && Math.Abs(x[edges[e].b] - x[edges[e].a]) > 1) off++;
+        }
+        if (off == 0) return;
+        long Cost(int e, int d)
+        {
+            var ed = edges[e];
+            double c;
+            // An answered pair: the way the player said, however far (at a cliff more than one interval)
+            if (forced[e] == 1) c = 20 * weight[e] * Math.Max(0, 1 - d * Math.Sign(diff[e]));
+            else if (forced[e] == 2) c = 20 * weight[e] * Math.Abs(d);
+            else
+            {
+                double sure = Math.Max(Math.Abs(strong[ed.a]), Math.Abs(strong[ed.b])) >= 3 ? 3 : 1;   // a tick or a ring says so
+                c = sure * ed.w * Math.Abs(d - diff[e]) + ed.w * (Math.Max(0, Math.Abs(d) - 1) + StepCost * Math.Max(0, Math.Abs(d) - 2));
+            }
+            return (long)Math.Round(c * 1000);
+        }
+        int moves = 0;
+        var cut = new MinCut(n + 1);
+        for (; moves < 400; moves++)
+        {
+            long bestGain = 0;
+            bool[] bestSet = null;
+            int bestWay = 0;
+            for (int way = 1; way >= -1; way -= 2)
+            {
+                cut.Clear();
+                foreach (int e in use)
+                {
+                    int a = edges[e].a, b = edges[e].b, d = x[b] - x[a];
+                    long stay = Cost(e, d), onlyB = Cost(e, d + way), onlyA = Cost(e, d - way);
+                    cut.Own(a, onlyA - stay);
+                    cut.Own(b, stay - onlyA);
+                    cut.Pair(b, a, onlyB + onlyA - 2 * stay);
+                }
+                long gain = cut.Solve(out bool[] set);
+                if (gain > bestGain) { bestGain = gain; bestSet = set; bestWay = way; }
+            }
+            if (bestSet == null) break;
+            for (int i = 1; i < n; i++) if (bestSet[i]) x[i] += bestWay;
+        }
+        int left = 0, moved = 0;
+        foreach (int e in use) if (forced[e] == 0 && Math.Abs(x[edges[e].b] - x[edges[e].a]) > 1) left++;
+        for (int i = 1; i < n; i++)
+            if (known[i] && x[i] != (int)Math.Round(level[i])) { level[i] = x[i]; moved++; }
+        log?.Invoke($"steps: {off} pairs more than one interval apart, now {left}; {moved} contours moved in {moves} moves");
+    }
+
+    // The group of nodes that gains most by being chosen: Own is what choosing a node costs, Pair what choosing a but
+    // not b costs besides (never negative). Dinic's maximum flow
+    class MinCut
+    {
+        readonly int nodes, s, t;
+        readonly long[] own;
+        readonly List<int> to = new List<int>();
+        readonly List<long> cap = new List<long>();
+        readonly List<int>[] at;
+        readonly int[] depth, next;
+        public MinCut(int count)
+        {
+            s = count; t = count + 1; nodes = count + 2;
+            own = new long[count];
+            at = new List<int>[nodes];
+            for (int i = 0; i < nodes; i++) at[i] = new List<int>();
+            depth = new int[nodes]; next = new int[nodes];
+        }
+        public void Clear()
+        {
+            Array.Clear(own, 0, own.Length);
+            to.Clear(); cap.Clear();
+            foreach (var l in at) l.Clear();
+        }
+        void Arc(int a, int b, long c)
+        {
+            at[a].Add(to.Count); to.Add(b); cap.Add(c);
+            at[b].Add(to.Count); to.Add(a); cap.Add(0);
+        }
+        public void Own(int i, long cost) => own[i] += cost;
+        public void Pair(int a, int b, long cost) { if (cost > 0) Arc(a, b, cost); }
+        // The gain of the best group (0: none), the smallest such group
+        public long Solve(out bool[] chosen)
+        {
+            long all = 0, flow = 0;
+            for (int i = 0; i < own.Length; i++)
+            {
+                if (own[i] < 0) { Arc(s, i, -own[i]); all -= own[i]; }
+                else if (own[i] > 0) Arc(i, t, own[i]);
+            }
+            var queue = new Queue<int>();
+            var path = new List<int>();
+            while (true)
+            {
+                for (int i = 0; i < nodes; i++) { depth[i] = -1; next[i] = 0; }
+                depth[s] = 0;
+                queue.Clear(); queue.Enqueue(s);
+                while (queue.Count > 0)
+                {
+                    int v = queue.Dequeue();
+                    foreach (int k in at[v])
+                        if (cap[k] > 0 && depth[to[k]] < 0) { depth[to[k]] = depth[v] + 1; queue.Enqueue(to[k]); }
+                }
+                if (depth[t] < 0) break;
+                // One way after another through the layers (a stack, not recursion: the ways can be thousands long)
+                path.Clear();
+                int at0 = s;
+                while (true)
+                {
+                    if (at0 == t)
+                    {
+                        long most = long.MaxValue;
+                        foreach (int k in path) most = Math.Min(most, cap[k]);
+                        flow += most;
+                        int back = path.Count;
+                        for (int i = path.Count - 1; i >= 0; i--)
+                        {
+                            cap[path[i]] -= most; cap[path[i] ^ 1] += most;
+                            if (cap[path[i]] == 0) back = i;
+                        }
+                        at0 = to[path[back] ^ 1];
+                        path.RemoveRange(back, path.Count - back);
+                        continue;
+                    }
+                    bool on = false;
+                    for (; next[at0] < at[at0].Count; next[at0]++)
+                    {
+                        int k = at[at0][next[at0]];
+                        if (cap[k] <= 0 || depth[to[k]] != depth[at0] + 1) continue;
+                        path.Add(k); at0 = to[k]; on = true;
+                        break;
+                    }
+                    if (on) continue;
+                    if (path.Count == 0) break;
+                    int last = path[path.Count - 1];
+                    path.RemoveAt(path.Count - 1);
+                    at0 = to[last ^ 1];
+                    next[at0]++;
+                }
+            }
+            chosen = new bool[own.Length];
+            for (int i = 0; i < own.Length; i++) chosen[i] = depth[i] >= 0;
+            return all - flow;
+        }
     }
 
     static double Length(double[] p)

@@ -991,7 +991,7 @@ public partial class TvWorldBuilder
     }
 
     // Triangles for a simple polygon turning left (ear clipping); gives up on what is left after many tries
-    static List<((float x, float z) a, (float x, float z) b, (float x, float z) c)> EarClip(List<(float x, float z)> poly)
+    internal static List<((float x, float z) a, (float x, float z) b, (float x, float z) c)> EarClip(List<(float x, float z)> poly)
     {
         var result = new List<((float x, float z), (float x, float z), (float x, float z))>();
         var idx = new List<int>();
