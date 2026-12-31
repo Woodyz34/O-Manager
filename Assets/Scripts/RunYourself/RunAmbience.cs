@@ -55,6 +55,7 @@ public class RunAmbience : MonoBehaviour
     ResourceRequest streamRequest;
     float streamTarget, streamNow, sideTarget, sideNow;
     float menuFade = 1f;                // 0 = the Esc menu is open
+    float seenFade;                     // 0 = the 3D world is not on the screen
 
     readonly List<Kind> kinds = new List<Kind>();
     Singer[] singers;
@@ -170,7 +171,16 @@ public class RunAmbience : MonoBehaviour
     void Update()
     {
         Camera eyes = listener();
-        if (eyes == null) return;
+        // Only heard while the 3D world is on the screen (2026-12-31, Anders: birds were heard on the result after each round
+        // of "Where did you start?"). A page that covers the world has its camera switched off; a TV control's camera
+        // is switched on and off by its own picture, and TvSounds fades that one
+        bool seen = eyes != null && (tv ? EndScreenUI.Current == null : eyes.isActiveAndEnabled && !WorldLoading.Showing);
+        seenFade = Mathf.MoveTowards(seenFade, seen ? 1f : 0f, Time.unscaledDeltaTime / 0.25f);
+        if (eyes == null || (!seen && seenFade <= 0f))
+        {
+            Quiet();
+            return;
+        }
         Transform ears = eyes.transform;
         if (Time.unscaledTime >= nextLook)
         {
@@ -179,8 +189,9 @@ public class RunAmbience : MonoBehaviour
         }
         // Quiet while the Esc menu or the settings are open (2026-12-23, Anders: no birds chirping in the menu)
         menuFade = Mathf.MoveTowards(menuFade, EscMenu.IsOpen ? 0f : 1f, Time.unscaledDeltaTime / 0.25f);
-        float gain = RunSettings.Gain(RunSettings.Sound.Nature) * menuFade * level;
-        PlayStream(RunSettings.Gain(RunSettings.Sound.Water) * menuFade * level);
+        float air = menuFade * seenFade * level;
+        float gain = RunSettings.Gain(RunSettings.Sound.Nature) * air;
+        PlayStream(RunSettings.Gain(RunSettings.Sound.Water) * air);
 
         if (Now >= nextSinger)
         {
@@ -188,6 +199,14 @@ public class RunAmbience : MonoBehaviour
             NewSinger(ears);
         }
         foreach (Singer s in singers) if (s.kind != null) Sing(s, ears, gain);
+    }
+
+    // The world is not seen: nothing goes on unheard, and it begins afresh when the world is back
+    void Quiet()
+    {
+        seenFade = 0f;
+        Moved();
+        if (stream != null && stream.isPlaying) stream.Pause();
     }
 
     // ---- Birds ----

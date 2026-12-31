@@ -61,6 +61,8 @@ public partial class RunSounds : MonoBehaviour
     // The sound sliders count at once, also while the settings are open in a race
     void Update()
     {
+        // The water round one in a hole goes round and round: not in the Esc menu
+        if (water != null && water.isPlaying) water.mute = EscMenu.IsOpen;
         if (Time.unscaledTime < nextVolume && air == airNow && near == nearNow) return;
         airNow = air;
         nearNow = near;
@@ -482,9 +484,14 @@ public partial class RunSounds : MonoBehaviour
             water.clip = iceWater;
             water.loop = true;
         }
-        water.mute = level <= 0.01f;
         if (level > 0.01f && !water.isPlaying) water.Play();
         if (level <= 0.01f && water.isPlaying) water.Stop();
+    }
+
+    // The 3D world is left (the results), maybe while still in the water
+    public void OutOfWater()
+    {
+        if (water != null) water.Stop();
     }
 
     // Hit by a ball yourself: close and loud

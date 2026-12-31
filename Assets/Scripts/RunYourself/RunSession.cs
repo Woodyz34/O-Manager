@@ -808,6 +808,7 @@ public partial class RunSession : MonoBehaviour
     void ShowTwoDMap(bool show)
     {
         if (player != null) player.cam.enabled = !show;
+        if (show && sounds != null) sounds.OutOfWater();
         if (handMap != null) handMap.SetVisible(!show);
         if (world != null) world.gameObject.SetActive(!show);
         if (mainCam != null) mainCam.cullingMask = show ? mainMask : 0;
