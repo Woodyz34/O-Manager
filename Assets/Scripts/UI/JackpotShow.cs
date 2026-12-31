@@ -28,6 +28,7 @@ public class JackpotShow : MonoBehaviour
     TextMeshProUGUI number;
     JackpotPicture behind, front;
     int points, burst;
+    string says, second = "JACKPOT!";       // says: this instead of the points
     float time, rainDue;
     bool sounded;
     AudioSource voice;
@@ -40,6 +41,18 @@ public class JackpotShow : MonoBehaviour
         root.gameObject.AddComponent<JackpotShow>().Build(root, points, under);
     }
 
+    // The winner of a game: the same, with words instead of points (2026-12-31, Anders: elimination)
+    public static void Win(Transform page, string second, string under)
+    {
+        Prepare();
+        RectTransform root = CourseUI.Rect("Jackpot", page);
+        CourseUI.Stretch(root);
+        JackpotShow show = root.gameObject.AddComponent<JackpotShow>();
+        show.says = "YOU WIN!";
+        show.second = second;
+        show.Build(root, 0, under);
+    }
+
     void Build(RectTransform at, int full, string under)
     {
         root = at;
@@ -49,8 +62,8 @@ public class JackpotShow : MonoBehaviour
         CourseUI.Place(words, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 60f), new Vector2(1500f, 520f));
         wordsFade = words.gameObject.AddComponent<CanvasGroup>();
         wordsFade.blocksRaycasts = wordsFade.interactable = false;
-        number = Golden("Points", "0", 250, 70f, 300f);
-        Golden("Jackpot", "JACKPOT!", 92, -110f, 120f);
+        number = Golden("Points", says ?? "0", 250, 70f, 300f);
+        Golden("Jackpot", second, 92, -110f, 120f);
         TextMeshProUGUI small = CourseUI.Text("Under", words, under, 32, Color.white, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Place(small.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -190f), new Vector2(1400f, 50f));
         TextEdge.Add(small, 3f);
@@ -108,7 +121,7 @@ public class JackpotShow : MonoBehaviour
 
         // The number: up from 0, a jump when it is there, then it breathes
         float k = Mathf.Clamp01(time / Counted), eased = 1f - (1f - k) * (1f - k);
-        string text = Mathf.RoundToInt(points * eased).ToString("N0", System.Globalization.CultureInfo.InvariantCulture).Replace(",", " ");
+        string text = says ?? Mathf.RoundToInt(points * eased).ToString("N0", System.Globalization.CultureInfo.InvariantCulture).Replace(",", " ");
         if (number.text != text) number.text = text;
         float after = time - Counted, scale = 0.55f + 0.45f * eased;
         if (after > 0f) scale = 1f + 0.38f * Mathf.Exp(-after * 5f) * Mathf.Cos(after * 13f) + 0.018f * Mathf.Sin(after * 3.2f);

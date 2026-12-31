@@ -314,7 +314,7 @@ public partial class RunSession
         if (stage == GuessPlaceGame.Stage.Load && guessBuilt) GuessWaiting();
         if (stage == GuessPlaceGame.Stage.Play && guessBuilt && !guessPlaying) BeginPlay();
         if (guessPlaying && stage == GuessPlaceGame.Stage.Play) PlayTick(dt);
-        if ((stage >= GuessPlaceGame.Stage.Result && lead.Round == guessRound || KnockBuying && lead.Round == guessRound + 1) && !guessShown) TryShowResult(dt);
+        if ((stage >= GuessPlaceGame.Stage.Result && lead.Round == guessRound || KnockBuying && lead.Round == guessRound + 1) && !guessShown && !KnockEnds()) TryShowResult(dt);
         if (KnockBuying && guessShown) KnockShopTick();
         if (stage == GuessPlaceGame.Stage.End && !guessEnded && (guessShown || lead.Round != guessRound)) ShowGuessEnd();
         GuessShowTick(dt);
@@ -794,7 +794,8 @@ public partial class RunSession
                 row.used = Mathf.Max(0, p.guessDamage - p.guessShots);
                 row.bluffed = p.guessBluff == guessRound;
             }
-            row.pin = mark == GuessPlaceGame.Mark.Guessed && !row.wasOut;
+            // (elimination: every guess is told as it is made, so it counts also from a computer that has lost its link since)
+            row.pin = (mark == GuessPlaceGame.Mark.Guessed || guessKnock && !ahead && !row.late && p.guessPinRound == guessRound) && !row.wasOut;
             if (row.pin)
             {
                 row.at = new CoursePoint(p.guessPinE / 100.0, p.guessPinN / 100.0);

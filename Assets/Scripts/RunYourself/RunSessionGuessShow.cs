@@ -64,6 +64,8 @@ public partial class RunSession
         show.drained = show.counted + (guessLives ? DrainTime + 0.25f : 0f);
         show.over = GuessGoesOut ? show.drained + 0.8f : show.counted;
         guessNextFrom = Time.unscaledTime + (Online ? show.over + (show.outs.Count > 0 ? 1.4f : 0.2f) : 0.6f);
+        // (the winner's fireworks are not cut short by the host)
+        if (guessKnock && Online && round.sides.FindAll(r => r.life > 0).Count == 1) guessNextFrom += 3f;
         show.sounds = GuessSounds.Add(guessResultPage);
         map.interactive = false;
         Image tip = Chip("Skip", map.transform, new Vector2(0.5f, 0f), new Vector2(0f, 20f), new Vector2(230f, 40f));
