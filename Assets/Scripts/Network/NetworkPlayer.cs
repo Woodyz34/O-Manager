@@ -510,8 +510,10 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         }
     }
 
-    public bool IsValidRunner => this != null && Object != null && Object.IsValid;
-    public bool IsLocalRunner => Object != null && Object.IsValid && Object.HasStateAuthority;
+    // StateBufferIsValid: a player Fusion could not make (another build, "Behaviour count mismatch") has a valid
+    // object but no state, and every [Networked] value of it throws
+    public bool IsValidRunner => this != null && Object != null && Object.IsValid && StateBufferIsValid;
+    public bool IsLocalRunner => Object != null && Object.IsValid && StateBufferIsValid && Object.HasStateAuthority;
     public Vector3 RunnerPosition => transform.position;
     public int RelayLeg => IsValidRunner ? relayLeg : -1;
     public int RelayControl => IsValidRunner ? relayControl : 0;
