@@ -975,12 +975,24 @@ public partial class RunWorld : MonoBehaviour
         if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
         // (a town's streets have clearer air than the forest)
         Shader.SetGlobalVector(MistId, new Vector4(data != null && data.town != null ? 0.16f : 0.42f, 75f, 14f, 0f));
+        // The end of the map lies in fog: it thickens over the last EdgeFog metres inside the map's edge, so the ground is
+        // never seen to stop against the sky (2026-12-31, Anders)
+        MapImport.WorldLayer edgeOf = data?.layer;
+        if (edgeOf != null)
+        {
+            Vector3 lo = ToScene(edgeOf.minE, edgeOf.minN, 0f), hi = ToScene(edgeOf.minE + edgeOf.cols * edgeOf.cell, edgeOf.minN + edgeOf.rows * edgeOf.cell, 0f);
+            Shader.SetGlobalVector(EdgeId, new Vector4(lo.x, lo.z, hi.x, hi.z));
+            Shader.SetGlobalVector(EdgeFogId, new Vector4(Mathf.Min(EdgeFog, look.view * 0.6f), 15f, 70f, 1f));
+        }
+        else Shader.SetGlobalVector(EdgeFogId, Vector4.zero);
         // (and a town's streets are light enough already; the forest's shade is lifted to what it is in photos, less over snow, which
         // would lose its shadows)
         Shader.SetGlobalFloat(WoodLightId, data != null && data.town != null ? 0f : ExtraModes.Snow ? WoodLight * 0.3f : WoodLight);
     }
 
     public static readonly int MistId = Shader.PropertyToID("_TvMist");
+    static readonly int EdgeId = Shader.PropertyToID("_TvEdge"), EdgeFogId = Shader.PropertyToID("_TvEdgeFog");
+    const float EdgeFog = 150f;         // m inside the map's edge where the fog starts to thicken
     const float WoodLight = 0.85f;      // how much more light in the forest's shade by day than the sky alone (TvNight.cginc)
     static readonly int WoodLightId = Shader.PropertyToID("_TvWoodLight");
 
@@ -1233,6 +1245,7 @@ public partial class RunWorld : MonoBehaviour
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
         Shader.SetGlobalVector(ThinId, Vector4.zero);
         Shader.SetGlobalVector(MistId, Vector4.zero);
+        Shader.SetGlobalVector(EdgeFogId, Vector4.zero);
         Shader.SetGlobalFloat(WoodLightId, 0f);
         zoomShade?.Destroy();
         farShade?.Destroy();
