@@ -893,8 +893,14 @@ namespace MapImport
             return map.scale <= 5000;
         }
 
-        // Contour interval in metres: the one the player gave, otherwise the usual one for the scale
-        public static double Equidistance(MapFile map) => map.contourInterval > 0 ? map.contourInterval : TypicalInterval(LooksLikeSprint(map) ? "sprint" : "forest");
+        // Contour interval in metres: the one the player gave, otherwise the one written on the map, otherwise the usual
+        // one for the scale. One that is not allowed is never used, wherever it comes from (an old map, the cloud).
+        public static double Equidistance(MapFile map)
+        {
+            if (ContourIntervals.Allowed(map.contourInterval)) return map.contourInterval;
+            double written = ContourIntervals.Written(map);
+            return ContourIntervals.Allowed(written) ? written : TypicalInterval(LooksLikeSprint(map) ? "sprint" : "forest");
+        }
 
         // The most usual contour interval for a map type: sprint maps (ISSprOM) 2 m, forest maps (ISOM) 5 m.
         // Maps that are both are mostly park and town maps at 1:5000-1:10000 with 2.5 m.

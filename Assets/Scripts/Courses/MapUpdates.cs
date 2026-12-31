@@ -58,14 +58,17 @@ public static class MapUpdates
         return list;
     }
 
-    // Built with older map rules than this game's, or its 3D ground is
+    // Built with older map rules than this game's, or its 3D ground is, or with contours too far apart (50 m, 2026-12-31)
     public static bool IsOld(MapPackageInfo info, string folder) =>
-        info != null && (info.rulesVersion < SymbolRules.RulesVersion || RunTownGround.IsOld(info, folder));
+        info != null && (info.rulesVersion < SymbolRules.RulesVersion || WrongInterval(info) || RunTownGround.IsOld(info, folder));
+
+    // A contour interval that can't be picked any more: the heights are wrong, so the whole map is built again
+    public static bool WrongInterval(MapPackageInfo info) => info.contourInterval > 0 && !ContourIntervals.Allowed(info.contourInterval);
 
     // Everything but the ready 3D ground is from this game's rules: then only that is made again (GroundAgain), quicker than
     // the whole map and without its map file
     public static bool OnlyGroundIsOld(MapPackageInfo info, string folder) =>
-        info != null && info.rulesVersion >= SymbolRules.RulesVersion && RunTownGround.IsOld(info, folder)
+        info != null && info.rulesVersion >= SymbolRules.RulesVersion && !WrongInterval(info) && RunTownGround.IsOld(info, folder)
         && File.Exists(Path.Combine(folder, "grid.bytes")) && File.Exists(Path.Combine(folder, "lines.json")) && File.Exists(Path.Combine(folder, "points.json"));
 
     // Background thread. map.json is written last: cut off before that, the map is still old and done again next time
@@ -95,10 +98,10 @@ public static class MapUpdates
     // call on a background thread. Returns the new map.json (already written into <folder>.rebuild).
     public static MapPackageInfo BuildNextTo(string folder, MapPackageInfo old, byte[] source, string name, string mapType,
         double[] edge, TerrainSpeeds terrain, TerrainLook look, double[] answers, string newSourceName, byte[] ownPng,
-        Action<string, float> progress)
+        Action<string, float> progress, double contourInterval = 0)
     {
         MapFile file = MapPackageBuilder.ReadMapFile(source);
-        if (old.contourInterval > 0) file.contourInterval = old.contourInterval;
+        file.contourInterval = contourInterval > 0 ? contourInterval : old.contourInterval;   // (one not allowed: SymbolRules.Equidistance)
         file.boundary = edge;
         file.terrain = terrain;
         file.look = look;
