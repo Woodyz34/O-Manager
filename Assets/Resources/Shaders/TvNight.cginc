@@ -118,11 +118,28 @@ half3 TvHaze(half night, float3 way)
 // builds up, z: how high up it thins out (m). The same on every graphics level, so nobody sees further than another
 float4 _TvMist;
 
-// How much of what is seen the fog takes: the mist, and the thicker fog where the world ends (from start to end metres).
-// way: from the eyes to it, in metres
+// The edge of the map (2026-12-31, Anders: "det som jag har ritat in är kanten av världen", and beyond it lies fog): _TvEdge is
+// the rectangle _TvEdgeTex covers in the scene (x, z of its corners: min x, min z, max x, max z); the picture holds how far
+// inside the map's edge a place lies, 1 at _TvEdgeFog.x metres or more, 0 at the edge and outside. _TvEdgeFog: y..z the
+// metres from the eyes over which the edge fog comes in, w 1 when on (0: none, as at the TV controls). RunWorld.SetFogs.
+float4 _TvEdge;
+float4 _TvEdgeFog;
+sampler2D _TvEdgeTex;
+
+// How much of what is seen the fog takes: the mist, and the thicker fog where the world ends (from start to end metres),
+// and by the map's edge. way: from the eyes to it, in metres
 float TvFogOver(float start, float end, float depth, float3 way, half night)
 {
     float far = smoothstep(start, end, depth);
+    UNITY_BRANCH
+    if (_TvEdgeFog.w > 0.5)
+    {
+        float2 uv = (_WorldSpaceCameraPos.xz + way.xz - _TvEdge.xy) / max(_TvEdge.zw - _TvEdge.xy, float2(1.0, 1.0));
+        float inside = tex2Dlod(_TvEdgeTex, float4(saturate(uv), 0.0, 0.0)).r;
+        // (what is close to the eyes stays clear, so a runner by the edge still sees the ground at his feet)
+        float edge = (1.0 - smoothstep(0.0, 1.0, inside)) * smoothstep(_TvEdgeFog.y, _TvEdgeFog.z, depth);
+        far = max(far, edge);
+    }
     UNITY_BRANCH
     if (_TvMist.x > 0.001)
     {

@@ -132,6 +132,10 @@ namespace MapImport
         // Not in world.bytes: a forest map's tunnel point symbols (e0, n0, e1, n1 ...), from the package's points.json
         // when the map is read (TvUnderpasses.ReadPoints)
         public float[] tunnelPoints;
+        // Not in world.bytes: the map's edge as the player drew it at the import (e0, n0, e1, n1 ... in the game's map
+        // metres, closed), or null when the whole file is the map (TvWorldData, from map.json). The 3D world's fog
+        // thickens towards it (RunWorld.EdgeFog).
+        public float[] edge;
 
         // Whether a place is open water (a lake, a pond, a wide river), for the run-yourself ground (RunContours); null
         // without a layer

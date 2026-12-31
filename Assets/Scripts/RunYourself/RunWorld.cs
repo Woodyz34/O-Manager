@@ -975,12 +975,73 @@ public partial class RunWorld : MonoBehaviour
         if (people != null) people.SetFog(look.view * 0.3f, look.view * 0.96f);
         // (a town's streets have clearer air than the forest)
         Shader.SetGlobalVector(MistId, new Vector4(data != null && data.town != null ? 0.16f : 0.42f, 75f, 14f, 0f));
+        // The end of the map lies in fog: it thickens over the last EdgeFog metres inside the edge the player drew at the
+        // import (or the map's rectangle), so the ground is never seen to stop against the sky (2026-12-31, Anders)
+        if (data?.layer != null && MakeEdgeFog(data.layer))
+            Shader.SetGlobalVector(EdgeFogId, new Vector4(EdgeFog, 15f, 70f, 1f));
+        else Shader.SetGlobalVector(EdgeFogId, Vector4.zero);
         // (and a town's streets are light enough already; the forest's shade is lifted to what it is in photos, less over snow, which
         // would lose its shadows)
         Shader.SetGlobalFloat(WoodLightId, data != null && data.town != null ? 0f : ExtraModes.Snow ? WoodLight * 0.3f : WoodLight);
     }
 
     public static readonly int MistId = Shader.PropertyToID("_TvMist");
+    static readonly int EdgeId = Shader.PropertyToID("_TvEdge"), EdgeFogId = Shader.PropertyToID("_TvEdgeFog"), EdgeTexId = Shader.PropertyToID("_TvEdgeTex");
+    const float EdgeFog = 150f;         // m inside the map's edge where the fog starts to thicken
+    Texture2D edgeTex;
+
+    // How far inside the map's edge each place lies, as a small picture over the map (8 m or more a pixel), made once
+    bool MakeEdgeFog(MapImport.WorldLayer layer)
+    {
+        double minE = layer.minE, minN = layer.minN, maxE = layer.minE + layer.cols * layer.cell, maxN = layer.minN + layer.rows * layer.cell;
+        if (edgeTex == null)
+        {
+            float px = (float)Math.Max(8.0, Math.Max(maxE - minE, maxN - minN) / 512.0);
+            int w = Math.Max(2, (int)Math.Ceiling((maxE - minE) / px)), h = Math.Max(2, (int)Math.Ceiling((maxN - minN) / px));
+            byte[] inside = EdgeFogPicture(layer.edge, minE, minN, maxE, maxN, w, h, px, EdgeFog);
+            edgeTex = new Texture2D(w, h, TextureFormat.R8, false, true) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, name = "Map edge fog" };
+            edgeTex.LoadRawTextureData(inside);
+            edgeTex.Apply(false, true);
+        }
+        Vector3 lo = ToScene(minE, minN, 0f), hi = ToScene(maxE, maxN, 0f);
+        Shader.SetGlobalVector(EdgeId, new Vector4(lo.x, lo.z, hi.x, hi.z));
+        Shader.SetGlobalTexture(EdgeTexId, edgeTex);
+        return true;
+    }
+
+    // For each pixel (rows from the south): 255 when it lies reach metres or more inside both the map's rectangle and the
+    // drawn edge (edge: e, n pairs, closed; null = the rectangle only), down to 0 at the edge and outside
+    public static byte[] EdgeFogPicture(float[] edge, double minE, double minN, double maxE, double maxN, int w, int h, float px, float reach)
+    {
+        var result = new byte[w * h];
+        int corners = edge != null && edge.Length >= 6 ? edge.Length / 2 : 0;
+        for (int j = 0; j < h; j++)
+        {
+            double n = minN + (j + 0.5) * px;
+            for (int i = 0; i < w; i++)
+            {
+                double e = minE + (i + 0.5) * px;
+                double d = Math.Min(Math.Min(e - minE, maxE - e), Math.Min(n - minN, maxN - n));
+                if (corners > 0 && d > 0)
+                {
+                    bool inside = false;
+                    double best = double.MaxValue;
+                    for (int a = 0, b = corners - 1; a < corners; b = a++)
+                    {
+                        double ax = edge[a * 2], ay = edge[a * 2 + 1], bx = edge[b * 2], by = edge[b * 2 + 1];
+                        if ((ay > n) != (by > n) && e < (bx - ax) * (n - ay) / (by - ay) + ax) inside = !inside;
+                        double dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+                        double t = len > 0 ? Math.Max(0, Math.Min(1, ((e - ax) * dx + (n - ay) * dy) / len)) : 0;
+                        double qx = ax + t * dx - e, qy = ay + t * dy - n;
+                        best = Math.Min(best, qx * qx + qy * qy);
+                    }
+                    d = inside ? Math.Min(d, Math.Sqrt(best)) : 0;
+                }
+                result[j * w + i] = (byte)Math.Round(255 * Math.Max(0.0, Math.Min(1.0, d / reach)));
+            }
+        }
+        return result;
+    }
     const float WoodLight = 0.85f;      // how much more light in the forest's shade by day than the sky alone (TvNight.cginc)
     static readonly int WoodLightId = Shader.PropertyToID("_TvWoodLight");
 
@@ -1233,6 +1294,8 @@ public partial class RunWorld : MonoBehaviour
         if (gcSliceSaved) UnityEngine.Scripting.GarbageCollector.incrementalTimeSliceNanoseconds = savedGcSlice;
         Shader.SetGlobalVector(ThinId, Vector4.zero);
         Shader.SetGlobalVector(MistId, Vector4.zero);
+        Shader.SetGlobalVector(EdgeFogId, Vector4.zero);
+        if (edgeTex != null) Destroy(edgeTex);
         Shader.SetGlobalFloat(WoodLightId, 0f);
         zoomShade?.Destroy();
         farShade?.Destroy();
