@@ -10,7 +10,8 @@
 // list and refuses a banned player's contest runs, so it does not help to change the game.
 //
 // Set up once: Unity Cloud dashboard > Cloud Code > Scripts > Create script, name "Moderation", type API, paste this
-// file and publish. The parameters below are read from the script itself.
+// file and publish. The web page does not read the parameters below from the script: add them by hand
+// under Script parameters, with the same names and types.
 //
 // Parameters: action (String, required) and payload (String, JSON, optional).
 // Actions:

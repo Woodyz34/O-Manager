@@ -40,7 +40,8 @@
 // contest is over: before that "status" tells only how long it is and how many controls it has. Prizes are worked out when a player asks for them after the contest is over ("claim").
 //
 // Set up once: Unity Cloud dashboard > Cloud Code > Scripts > Create script, name "Contests", type API, paste this
-// file and publish. The parameters below are read from the script itself.
+// file and publish. The web page does not read the parameters below from the script: add them by hand
+// under Script parameters, with the same names and types.
 //
 // Parameters: action (String, required) and payload (String, JSON, optional).
 // Actions:
