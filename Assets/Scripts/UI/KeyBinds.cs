@@ -16,6 +16,7 @@ public static class KeyBinds
         Fullscreen,
         FpsCounter,
         Chat,
+        Talk,
         // Leg views (route choice game, route analysis, replays)
         PreviousLeg,
         NextLeg,
@@ -69,6 +70,7 @@ public static class KeyBinds
         new Bind { act = Act.Fullscreen, group = General, label = "Fullscreen / window", first = KeyCode.F11, tip = "Alt + Enter works too." },
         new Bind { act = Act.FpsCounter, group = General, label = "Frame rate (FPS)", first = KeyCode.F3, tip = "Shows how many pictures a second the game draws." },
         new Bind { act = Act.Chat, group = General, label = "Chat: open / close", first = KeyCode.T, tip = "In the lobby and during a multiplayer race, in 3D too. Enter starts writing; new messages are shown beside the closed chat." },
+        new Bind { act = Act.Talk, group = General, label = "Voice chat: talk (hold)", first = KeyCode.V, tip = "In a multiplayer game: the others hear you while you hold it, also when your microphone is off. The Mic button in Voice chat turns it on for good." },
 
         new Bind { act = Act.PreviousLeg, group = Legs, label = "Previous leg", first = KeyCode.LeftArrow, tip = "In the Route choice game, Route analysis and the replays after a race." },
         new Bind { act = Act.NextLeg, group = Legs, label = "Next leg", first = KeyCode.RightArrow, tip = "In the Route choice game, Route analysis and the replays after a race." },
