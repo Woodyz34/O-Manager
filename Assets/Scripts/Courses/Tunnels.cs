@@ -53,6 +53,8 @@ public static class Tunnels
     static readonly Dictionary<string, List<Vector2[]>> stairsCache = new Dictionary<string, List<Vector2[]>>();
     // Underpass halls (FindHalls): each one's arcs in order round it, each the way round (map metres)
     static readonly Dictionary<string, List<List<Vector2[]>>> hallCache = new Dictionary<string, List<List<Vector2[]>>>();
+    // The floors under raised parts of a town (RunTownFloors), on the few maps that have them
+    static readonly Dictionary<string, List<RunTownFloors.Under>> underCache = new Dictionary<string, List<RunTownFloors.Under>>();
 
     // After a map has been built again (its objects may have changed)
     public static void Forget(string linesPath)
@@ -61,6 +63,7 @@ public static class Tunnels
         tagCache.Remove(linesPath);
         stairsCache.Remove(linesPath);
         hallCache.Remove(linesPath);
+        underCache.Remove(linesPath);
     }
 
     // gridName is "<package root>grid"; the map objects are in "<package root>lines"
@@ -91,7 +94,7 @@ public static class Tunnels
         List<Tunnel> tunnels = Load(map);
         List<Tag> tags = tagCache.TryGetValue(map.linesPath, out List<Tag> t) ? t : new List<Tag>();
         List<List<Vector2[]>> halls = hallCache.TryGetValue(map.linesPath, out List<List<Vector2[]>> h) ? h : new List<List<Vector2[]>>();
-        if (tunnels.Count == 0 && tags.Count == 0 && halls.Count == 0) return;
+        if (tunnels.Count == 0 && tags.Count == 0 && halls.Count == 0 && !underCache.ContainsKey(map.linesPath)) return;
         // The level edges first, so the tunnels through them are opened again as their own way below
         var tagShut = new HashSet<Vector2Int>();
         var tagLine = new Dictionary<Vector2Int, (Vector2, Vector2)>();
@@ -121,17 +124,27 @@ public static class Tunnels
             }
             levels.AddHall(arcs);
         }
+        List<RunTownFloors.Under> unders = underCache.TryGetValue(map.linesPath, out List<RunTownFloors.Under> u) ? u : new List<RunTownFloors.Under>();
+        foreach (RunTownFloors.Under under in unders)
+        {
+            var arcs = new List<Vector2[]>();
+            foreach (float[] side in under.Walls) arcs.Add(CellLine(map, colsN, rowsN, side));
+            var free = new List<Vector2[]>();
+            foreach (float[] side in under.Free) free.Add(CellLine(map, colsN, rowsN, side));
+            levels.AddHall(arcs, true, free);
+        }
         // The walls drawn as lines (GridSteps; a tunnel's dashed sides are among them) do not stop a step into, out of
         // or inside a hall: its own rules do, by level (TwoLevels.StepOne: from the floor out only through an
         // entrance, from the street over a wall). As a tunnel's way opens them (Open, 2026-12-10, Oslo 3753,2264: the
         // mouth of a tunnel made a hall could not be reached past its dashed side's end)
-        if (halls.Count > 0)
+        if (halls.Count > 0 || unders.Count > 0)
         {
             GridSteps hallSteps = GridSteps.For(rowsN, colsN);
             if (hallSteps != null)
                 foreach (int k in levels.HallCells)
                 {
                     int cx = k % colsN, cy = k / colsN;
+                    if (levels.InRaised(k)) { OpenUnder(map, hallSteps, levels, unders, cx, cy, colsN, rowsN); continue; }
                     for (int dy = -1; dy <= 1; dy++)
                         for (int dx = -1; dx <= 1; dx++)
                             if (dx != 0 || dy != 0) hallSteps.Open(cx, cy, dx, dy);
@@ -214,6 +227,43 @@ public static class Tunnels
         }
     }
     const float MouthMeters = 1.5f;
+
+    static Vector2[] CellLine(MapDefinition map, int cols, int rows, float[] xy)
+    {
+        var c = new Vector2[xy.Length / 2];
+        for (int i = 0; i < c.Length; i++) c[i] = CellF(map, cols, rows, new Vector2(xy[2 * i], xy[2 * i + 1]));
+        return c;
+    }
+
+    // The steps in a floor under a raised part of a town (RunTownFloors.Under): free inside it, out through its openings and
+    // over the sides that are only the edge of the floor below; the walls round the raised part stand on both levels
+    static void OpenUnder(MapDefinition map, GridSteps steps, TwoLevels levels, List<RunTownFloors.Under> unders, int x, int y, int cols, int rows)
+    {
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                if (dx == 0 && dy == 0) continue;
+                bool open = levels.InRaised((y + dy) * cols + x + dx);
+                Vector2 a = new Vector2(x + 0.5f, y + 0.5f), b = new Vector2(x + dx + 0.5f, y + dy + 0.5f);
+                for (int u = 0; u < unders.Count && !open; u++)
+                {
+                    RunTownFloors.Under under = unders[u];
+                    for (int w = 0; w < under.Walls.Length && !open; w++)
+                    {
+                        float[] s = under.Walls[w], e = under.Walls[(w + 1) % under.Walls.Length];
+                        Vector2[] gap = CellLine(map, cols, rows, new[] { s[s.Length - 2], s[s.Length - 1], e[0], e[1] });
+                        open = WallLines.Cross(a, b, gap[0], gap[1], out _);
+                    }
+                    foreach (float[] free in under.Free)
+                    {
+                        Vector2[] f = CellLine(map, cols, rows, free);
+                        if (!open) open = WallLines.Cross(a, b, f[0], f[1], out _);
+                    }
+                }
+                if (open) steps.Open(x, y, dx, dy);
+            }
+    }
+
 
     // The map's house outlines (the world layer's areas), for the tunnels that go under a house (CloseUnderHouses)
     static List<MapImport.WorldArea> houseAreas;
@@ -361,6 +411,7 @@ public static class Tunnels
         if (map.IsSprint && bridgeSides.Count >= 2) BridgesWithTags(map, bridgeSides, sides, tags);
         // A ring of dashed arcs round an underpass hall: no tunnels of their own (TwoLevels.AddHall)
         if (map.IsSprint && sides.Count >= 2) FindHalls(map, sides, sideLines, halls, tags);
+        if (map.IsSprint) FloorsUnder(map, sides, bridgeSides, tags);
         if (map.IsSprint) JoinPieces(sides);
         if (map.IsSprint && sides.Count >= 2) TaggedMouths(map, sides, tags, tunnels);
 
@@ -369,7 +420,25 @@ public static class Tunnels
         Pair(bridgeSides, false, tunnels, false, false);
         if (tags.Count > 0) TagTunnels(tunnels, tags);
         if (halls.Count > 0) UnderHall(tunnels, halls);
+        // (openings of one such floor are not the two mouths of a tunnel of their own through it)
+        if (underCache.TryGetValue(map.linesPath ?? "", out List<RunTownFloors.Under> floors))
+            tunnels.RemoveAll(t => t.mouths && floors.Exists(u => RunTownFloors.Reaches(u, (t.a1 + t.b1) / 2f) && RunTownFloors.Reaches(u, (t.a2 + t.b2) / 2f)
+                || RunTownFloors.Reaches(u, (t.a1 + t.a2 + t.b1 + t.b2) / 4f)));
         return tunnels;
+    }
+
+    // The floors under raised parts of a town, known by hand (RunTownFloors): the map's lines along them are their edges
+    static void FloorsUnder(MapDefinition map, List<(Vector2 from, Vector2 to)> sides, List<(Vector2 from, Vector2 to)> bridgeSides, List<Tag> tags)
+    {
+        if (string.IsNullOrEmpty(map.linesPath) || !map.linesPath.EndsWith("lines")) return;
+        RunTownFloors.Town town = RunTownFloors.Of(WallLines.LayerOf(map.linesPath.Substring(0, map.linesPath.Length - 5)));
+        if (town?.Unders == null) return;
+        var unders = new List<RunTownFloors.Under>(town.Unders);
+        underCache[map.linesPath] = unders;
+        bool Edge(Vector2 a, Vector2 b) => unders.Exists(u => RunTownFloors.Along(u, new[] { a.x, a.y, b.x, b.y }));
+        sides.RemoveAll(l => Edge(l.from, l.to));
+        bridgeSides.RemoveAll(l => Edge(l.from, l.to));
+        tags.RemoveAll(t => Edge(t.from, t.to));
     }
 
     // Bridges drawn with triangles along both sides (ISSprOM 512.1, 2027-01-01, Anders on Gooners University at 1178,1992:

@@ -22,6 +22,7 @@ public static class TvBridges
     public const int Course = 8;
     public const int Plank = 16;        // a few planks on the ground, without railings
     public const int Solid = 32;        // broad, on concrete piers
+    public const int Spiral = 64;       // stairs: a small spiral one, its steps turning with its line (TvTown.stairFlags)
 
     public class Span
     {

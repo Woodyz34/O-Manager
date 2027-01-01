@@ -84,7 +84,7 @@ public partial class TvWorldBuilder
         Take(t.tunnels, 2, t.tunnelWidths, t.tunnelFlags);
         // (No extra ways between a bridge's tunnels: 2026-12-11, Anders: "Jag vill ju bara ha 2 tunnlar, för det är bara 2
         // tunnlar på kartan. Men nu så har vi fått typ 6 igen")
-        Take(t.stairs, 3, t.stairWidths);
+        Take(t.stairs, 3, t.stairWidths, t.stairFlags);
         // A short stair line drawn along the top step rather than up the flight (2026-11-25, Anders: a stair in
         // Bergen stood turned 90 degrees from the map): when the land falls across the line far more than along it,
         // the flight runs across the line, as wide as the line is long. From the map's heights alone, so every piece
@@ -399,7 +399,7 @@ public partial class TvWorldBuilder
         {
             if (l.kind != 3) continue;
             StairPlan plan = PlanStairs(l.xz, l.w);
-            if (plan != null) plans.Add(plan);
+            if (plan != null) { plan.spiral = (l.flags & TvBridges.Spiral) != 0; plans.Add(plan); }
         }
         PlanTunnels();
         FitTunnelFloors();
@@ -2256,6 +2256,10 @@ public partial class TvWorldBuilder
         return rr.target[j * rr.w + i];
     }
 
+    // An opening of a floor under a raised part (RunTownFloors.Under): no road runs over it, the ground outside stays at the
+    // street's level (HallHeights)
+    bool InRaisedHall(TunnelPlan p) => p.hallGap && p.hall >= 0 && hallPlans != null && p.hall < hallPlans.Count && hallPlans[p.hall].rise > 0f;
+
     void TunnelHeights()
     {
         foreach (TunnelPlan p in tunnelPlans)
@@ -2265,7 +2269,7 @@ public partial class TvWorldBuilder
             // (nor a lone one under a bridge, its roof fitted to the street: the town's heights already hold the street
             // round it, and a raise spread along the paving stood up as a bank by the next opening under the bridge,
             // 2026-12-11, Anders at 2875,1514: "sticker upp som en mur ... hälften av höjden")
-            if (p.underHouse || p.sunk || p.deck != null || p.viaductBridge || p.viaductFitted) continue;
+            if (p.underHouse || p.sunk || p.deck != null || p.viaductBridge || p.viaductFitted || InRaisedHall(p)) continue;
             if (p.part > 0) { p.raise = p.bent.First.raise; continue; }
             p.raise = MakeRoadRaise(p);
             RoadRaise rr = p.raise;
@@ -2281,6 +2285,7 @@ public partial class TvWorldBuilder
         foreach (TunnelPlan p in tunnelPlans)
         {
             if (p.deck != null) { DeckHeights(p); continue; }
+            if (InRaisedHall(p)) continue;
             float ex = p.ax + p.ux * p.len, ez = p.az + p.uz * p.len;
             float far = Math.Max(p.wayA != null ? p.wayA.ext : 0f, p.wayB != null ? p.wayB.ext : 0f);
             ForNear(p.ax, p.az, ex, ez, p.half + 45f + far, (k, d, qx, qz) =>
@@ -2514,7 +2519,7 @@ public partial class TvWorldBuilder
                 for (int dj = -2; dj <= 2 && !mine; dj++)
                     for (int di = -2; di <= 2 && !mine; di++)
                         if (di * di + dj * dj <= 5 && l.At(e + di * 0.45f, n + dj * 0.45f) && !AcrossWall(x, z, x + di * 0.45f, z + dj * 0.45f)) mine = true;
-                if (mine) F[k] = l.level - baseHeight;
+                if (mine) F[k] = l.LevelAt(e, n) - baseHeight;
             });
         }
     }
@@ -2831,6 +2836,7 @@ public partial class TvWorldBuilder
         public float lx, lz, lux, luz, tx, tz, tux, tuz; // the low and the high end, each with its way out
         public float hLow, hHigh;                       // the heights of the low and the high end
         public float dig;                               // a flat way in dug out this far in front of the low end (0: none)
+        public bool spiral;                             // its steps are ground of their own (SpiralStairs), the land stays
         public bool door;                               // steps up to a door: nothing dug or raised
         public float reach;                             // how far beyond the top the land reaches the top's height
         public bool[] atLanding = new bool[2];          // its low and its high end on a landing with its own height (RunLandings)
@@ -2849,7 +2855,7 @@ public partial class TvWorldBuilder
         List<TvLanding> all = input.heights?.landings;
         if (all != null)
             foreach (TvLanding l in all)
-                if (l.At(input.centerE + x, input.centerN + z)) return l.level - baseHeight;
+                if (l.At(input.centerE + x, input.centerN + z)) return l.LevelAt(input.centerE + x, input.centerN + z) - baseHeight;
         return float.NaN;
     }
 
@@ -2948,7 +2954,7 @@ public partial class TvWorldBuilder
 
     void ShapeStairEnds(StairPlan p)
     {
-        if (p.door) return;
+        if (p.door || p.spiral) return;
         // The low end: a short flat way in at the street's own height (only small corrections)
         float atLow = AtStairs(p.lx, p.lz);
         Shape(p.lx, p.lz, p.lux, p.luz, p.half, Math.Max(1.5f, Math.Min(3f, Math.Abs(atLow - p.hLow) * 1.5f)), p.hLow);
@@ -2990,6 +2996,7 @@ public partial class TvWorldBuilder
 
     void ApplyStairs(StairPlan p)
     {
+        if (p.spiral) return;
         float[] c = p.c;
         float rise = p.hHigh - p.hLow;
         for (int q = 0; q + 3 < c.Length; q += 2)
@@ -3006,6 +3013,8 @@ public partial class TvWorldBuilder
                 if (p.sign < 0) f = 1f - f;
                 float y = p.hLow + rise * f;
                 F[k] = Lerp(y, F[k], Sm(p.half + 0.15f, p.half + 2f, d));
+                // (steep stairs between two floors: where the ground shows between the steps it is paved, not the bed's grass)
+                if (rise > 0.7f * p.total && input.town != null && input.town.taggedBridges.Count > 0 && d <= p.half + 0.6f && Base(CellAt(x, z)) != WorldCell.Paved) AsphaltAt(k, 1f);
             });
         }
     }
@@ -3021,7 +3030,7 @@ public partial class TvWorldBuilder
         float best = float.MinValue;
         if (stairPlans == null) return best;
         foreach (StairPlan p in stairPlans)
-            for (int q = 0; q + 3 < p.c.Length && !p.door; q += 2)
+            for (int q = 0; q + 3 < p.c.Length && !p.door && !p.spiral; q += 2)
             {
                 float d = DistSeg(x, z, p.c[q], p.c[q + 1], p.c[q + 2], p.c[q + 3], out float qx, out float qz) - p.half - 0.15f;
                 if (d > 4f || AcrossWall(qx, qz, x, z)) continue;
@@ -3034,7 +3043,7 @@ public partial class TvWorldBuilder
 
     void StairBanks(StairPlan p)
     {
-        if (p.door) return;
+        if (p.door || p.spiral) return;
         const float Wide = 6f;
         float[] c = p.c;
         for (int q = 0; q + 3 < c.Length; q += 2)
@@ -4622,6 +4631,7 @@ public partial class TvWorldBuilder
                 continue;
             }
             if (l.kind == 1 && (l.flags & TvBridges.Course) != 0) { CourseBridge(c, l.w, l.flags); continue; }
+            if (l.kind == 3 && (l.flags & TvBridges.Spiral) != 0 && stairPlans != null && stairPlans.Find(sp => sp.c == c) is StairPlan spiral) { SpiralStairs(spiral, concrete, stepC); continue; }
             for (int q = 0; q + 3 < c.Length; q += 2)
             {
                 float ax = c[q], az = c[q + 1], bx = c[q + 2], bz = c[q + 3];
@@ -4764,6 +4774,88 @@ public partial class TvWorldBuilder
                 }
             }
         }
+    }
+
+    // A small spiral stairs: steps cut as wedges that turn with its line, on a solid foot, with a railing on both sides
+    // (2027-01-01, Anders on Gooners University: "typ en liten spiraltrappa")
+    void SpiralStairs(StairPlan p, TvColor concrete, TvColor stepC)
+    {
+        float[] c = p.c;
+        int n = c.Length / 2;
+        bool own = Inside(c[n / 2 * 2], c[n / 2 * 2 + 1], 0f);
+        // The line rounded (Catmull-Rom), then cut in steps
+        var line = new List<float>();
+        for (int i = 0; i + 1 < n; i++)
+            for (int k = 0; k < 8; k++)
+            {
+                float t = k / 8f;
+                int a = Math.Max(0, i - 1), d = Math.Min(n - 1, i + 2);
+                float Round(int o) => 0.5f * (2f * c[i * 2 + o] + (c[i * 2 + 2 + o] - c[a * 2 + o]) * t
+                    + (2f * c[a * 2 + o] - 5f * c[i * 2 + o] + 4f * c[i * 2 + 2 + o] - c[d * 2 + o]) * t * t
+                    + (3f * c[i * 2 + o] - c[a * 2 + o] - 3f * c[i * 2 + 2 + o] + c[d * 2 + o]) * t * t * t);
+                line.Add(Round(0)); line.Add(Round(1));
+            }
+        line.Add(c[n * 2 - 2]); line.Add(c[n * 2 - 1]);
+        if (p.sign < 0) { var back = new List<float>(); for (int i = line.Count - 2; i >= 0; i -= 2) { back.Add(line[i]); back.Add(line[i + 1]); } line = back; }
+        var along = new List<float> { 0f };
+        for (int i = 2; i < line.Count; i += 2) along.Add(along[along.Count - 1] + (float)Math.Sqrt((line[i] - line[i - 2]) * (line[i] - line[i - 2]) + (line[i + 1] - line[i - 1]) * (line[i + 1] - line[i - 1])));
+        float total = along[along.Count - 1], rise = p.hHigh - p.hLow;
+        int steps = Math.Max(3, (int)Math.Round(rise / 0.19f));
+        // (the left and right corner at the front of each step)
+        var edge = new float[(steps + 1) * 4];
+        for (int s = 0, i = 0; s <= steps; s++)
+        {
+            float want = total * s / steps;
+            while (i + 2 < along.Count && along[i + 1] < want) i++;
+            float t = Math.Max(0f, Math.Min(1f, (want - along[i]) / Math.Max(1e-4f, along[i + 1] - along[i])));
+            float x = line[i * 2] + (line[i * 2 + 2] - line[i * 2]) * t, z = line[i * 2 + 1] + (line[i * 2 + 3] - line[i * 2 + 1]) * t;
+            int a = Math.Max(0, i - 2), b = Math.Min(along.Count - 1, i + 3);
+            float dx = line[b * 2] - line[a * 2], dz = line[b * 2 + 1] - line[a * 2 + 1], len = Math.Max(1e-4f, (float)Math.Sqrt(dx * dx + dz * dz));
+            edge[s * 4] = x - dz / len * p.half; edge[s * 4 + 1] = z + dx / len * p.half;
+            edge[s * 4 + 2] = x + dz / len * p.half; edge[s * 4 + 3] = z - dx / len * p.half;
+        }
+        // What a runner stands on: a slope along the steps, in every piece of the world they reach (RunWorld.GroundY)
+        for (int s = 0; s < steps; s++)
+        {
+            float y0 = p.hLow + rise * s / steps + 0.03f, y1 = p.hLow + rise * (s + 1) / steps + 0.03f;
+            int e = s * 4;
+            world.caps.AddRange(new[] { edge[e], y0, edge[e + 1], edge[e + 2], y0, edge[e + 3], edge[e + 6], y1, edge[e + 7] });
+            world.caps.AddRange(new[] { edge[e], y0, edge[e + 1], edge[e + 6], y1, edge[e + 7], edge[e + 4], y1, edge[e + 5] });
+        }
+        if (!own) return;
+        float ox = edge[0], oz = edge[1], foot = p.hLow - 1f;
+        var m = new TvShapeBuilder(random);
+        var rail = new TvColor(58, 60, 64);
+        void Face(float ax, float ay, float az, float bx, float by, float bz, float qx, float qy, float qz, float dx, float dy, float dz, float cx, float cy, float cz, TvColor col)
+        {
+            m.Triangle(ax, ay, az, bx, by, bz, qx, qy, qz, cx, cy, cz, col);
+            m.Triangle(ax, ay, az, qx, qy, qz, dx, dy, dz, cx, cy, cz, col);
+        }
+        for (int s = 0; s < steps; s++)
+        {
+            float y = p.hLow + rise * (s + 1) / steps + 0.03f, under = s == 0 ? foot : p.hLow + rise * s / steps;
+            float ax = edge[s * 4] - ox, az = edge[s * 4 + 1] - oz, bx = edge[s * 4 + 2] - ox, bz = edge[s * 4 + 3] - oz,
+                qx = edge[s * 4 + 6] - ox, qz = edge[s * 4 + 7] - oz, dx = edge[s * 4 + 4] - ox, dz = edge[s * 4 + 5] - oz;
+            float cx = (ax + bx + qx + dx) / 4f, cz = (az + bz + qz + dz) / 4f, cy = y - 0.3f;
+            TvColor top = stepC.Shade(s % 2 == 0 ? 1f : 0.93f);
+            Face(ax, y, az, bx, y, bz, qx, y, qz, dx, y, dz, cx, cy, cz, top);
+            Face(ax, under, az, bx, under, bz, bx, y, bz, ax, y, az, cx, cy, cz, concrete.Shade(0.86f));
+            Face(ax, foot, az, ax, y, az, dx, y, dz, dx, foot, dz, cx, cy, cz, concrete);
+            Face(bx, foot, bz, bx, y, bz, qx, y, qz, qx, foot, qz, cx, cy, cz, concrete);
+            if (s == steps - 1) Face(dx, foot, dz, dx, y, dz, qx, y, qz, qx, foot, qz, cx, cy, cz, concrete);
+            // The railings: a post by every other step and two bars that climb with them
+            foreach (int o in new[] { 0, 2 })
+            {
+                float fx = edge[s * 4 + o] - ox, fz = edge[s * 4 + 1 + o] - oz, tx = edge[s * 4 + 4 + o] - ox, tz = edge[s * 4 + 5 + o] - oz, next = y + rise / steps;
+                // (none over the first steps, so one comes onto them from the side as well)
+                if (s < 2) continue;
+                if (s % 2 == 0) m.Limb(fx, y - 0.05f, fz, fx, y + 1f, fz, 0.022f, 0.022f, 5, rail);
+                m.Limb(fx, y + 1f, fz, tx, next + 1f, tz, 0.03f, 0.03f, 5, rail);
+                m.Limb(fx, y + 0.55f, fz, tx, next + 0.55f, tz, 0.018f, 0.018f, 4, rail);
+                world.AddBlock(fx + ox, fz + oz, tx + ox, tz + oz, 0.05f, p.hLow - 0.5f, p.hLow - 0.5f, y + 1f, next + 1f);
+            }
+        }
+        townBuiltMesh.Add(m.Done(), ox, 0f, oz, 1f, 1f, 1f, 0f);
     }
 
     // The part of a tunnel's slab in this piece when its line's middle lies in another (TownStructures): the same tests

@@ -220,6 +220,14 @@ public partial class TvWorldBuilder
                         float q = d;
                         ys.Add(heights.At(ex + wx * q + dx / dl * o, ez + wz * q + dz / dl * o));
                     }
+                // (a footbridge a floor up, RunTownFloors: at its edges the heights' cells lie half down in the street; the
+                // deck is where it is well over the land)
+                if (m.Count == 1 && heights.land != null && town.taggedBridges.Count > 0)
+                {
+                    float land = heights.land.At(ex, ez);
+                    List<float> up = ys.FindAll(v => v - land >= TunnelRoof);
+                    if (up.Count >= 4) return Median(up);
+                }
                 return Median(ys);
             }
             float yA = End(fx, fz, half[first], -1f), yB = End(lx, lz, half[last], 1f);
@@ -251,6 +259,9 @@ public partial class TvWorldBuilder
             {
                 double s1_ = 0, st_ = 0, sa_ = 0, stt_ = 0, sta_ = 0, saa_ = 0, sy_ = 0, sty_ = 0, say_ = 0;
                 var smp = new List<float[]>();
+                bool lone = m.Count == 1 && heights.land != null && town.taggedBridges.Count > 0;
+                float lowLand = lone ? heights.land.At((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0) : 0f;
+                int ups = 0;
                 for (float at = 0.5f; at < run[i] - 0.4f; at += 0.5f)
                     for (float off = -half[i]; off <= half[i] + 0.01f; off += 0.5f)
                     {
@@ -262,9 +273,13 @@ public partial class TvWorldBuilder
                             pe = lx - vz * off; pn = lz + vx * off;
                             t = (float)((pe - ax[i]) * ux[i] + (pn - az[i]) * uz[i]); a = (float)(-(pe - ax[i]) * uz[i] + (pn - az[i]) * ux[i]);
                         }
-                        if (layer != null && (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
+                        // (a footbridge a floor up, RunTownFloors: where it is well over the land, paved or under a roof)
+                        bool upHere = lone && heights.At(pe, pn) - lowLand >= TunnelRoof;
+                        if (upHere) ups++;
+                        if (!upHere && layer != null && (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
                         smp.Add(new[] { t, a, heights.At(pe, pn) });
                     }
+                if (ups >= 4) smp.RemoveAll(q => q[2] - lowLand < TunnelRoof);
                 if (smp.Count < 4) return null;
                 // (the street over it, not the way under it showing past its end: nothing far under the middle's height)
                 var mids = new List<float>();

@@ -22,6 +22,8 @@ public partial class TvWorldBuilder
         // middle (the map's own heights, so every piece builds the same roof)
         public float[] tops;
         public float midTop;
+        public List<float[]> street;            // (of such a floor: its sides with the same level outside)
+        public float rise;                      // over 0: a floor under a raised part (TvTown.Hall.rise), nothing dug down
     }
     List<HallPlan> hallPlans;
 
@@ -42,9 +44,10 @@ public partial class TvWorldBuilder
         if (input.town == null) return;
         foreach (TvTown.Hall h in input.town.halls)
         {
-            var hp = new HallPlan { ring = LocalXZ(h.ring), walls = new List<float[]>(), gaps = new List<float[]>(), cx = (float)(h.cx - input.centerE), cz = (float)(h.cz - input.centerN) };
+            var hp = new HallPlan { ring = LocalXZ(h.ring), walls = new List<float[]>(), gaps = new List<float[]>(), cx = (float)(h.cx - input.centerE), cz = (float)(h.cz - input.centerN), rise = h.rise, street = new List<float[]>() };
+            if (h.street != null) foreach (float[] s in h.street) hp.street.Add(LocalXZ(s));
             foreach (float[] w in h.walls) hp.walls.Add(LocalXZ(w));
-            foreach (float[] g in h.gaps) hp.gaps.Add(new[] { (float)(g[0] - input.centerE), (float)(g[1] - input.centerN), g[2] });
+            foreach (float[] g in h.gaps) hp.gaps.Add(new[] { (float)(g[0] - input.centerE), (float)(g[1] - input.centerN), g[2], g[3], g[4] });
             hp.minx = hp.minz = float.MaxValue; hp.maxx = hp.maxz = float.MinValue;
             for (int i = 0; i + 1 < hp.ring.Length; i += 2)
             {
@@ -77,6 +80,26 @@ public partial class TvWorldBuilder
         {
             int n = h.ring.Length / 2;
             h.tops = new float[n];
+            if (h.rise > 0f)
+            {
+                // Its top at each corner as it lies a little in from the edge, where the ground drops
+                h.midTop = AtStairs(h.cx, h.cz);
+                float lowest = h.midTop;
+                for (int i = 0; i < n; i++)
+                {
+                    float sum = 0f;
+                    int all = 0;
+                    for (int q = 0; q < 16; q++)
+                    {
+                        float x = h.ring[2 * i] + 1.1f * (float)Math.Cos(q * Math.PI / 8), z = h.ring[2 * i + 1] + 1.1f * (float)Math.Sin(q * Math.PI / 8);
+                        if (TvTown.InPolygon(h.ring, x, z) && TvTown.DistToRing(h.ring, x, z) > 0.45f) { sum += AtStairs(x, z); all++; }
+                    }
+                    h.tops[i] = all > 0 ? sum / all : h.midTop;
+                    lowest = Math.Min(lowest, h.tops[i]);
+                }
+                h.floor = lowest - h.rise;
+                continue;
+            }
             h.midTop = Plain(h.cx, h.cz);
             float low = h.midTop;
             for (int i = 0; i < n; i++)
@@ -100,7 +123,7 @@ public partial class TvWorldBuilder
     // MaxHallDepth under the street (2026-12-11, Anders: "tunnlarna får luta om det behövs, men hyfsat platt"; the ML
     // test's south hall lay 12 m under its uphill entrance, whose stairs could not reach down to it)
     const float MaxHallDepth = TunnelRoof + 1.5f;
-    float FloorAt(HallPlan h, float x, float z) => Math.Max(h.floor, HallTop(h, x, z) - MaxHallDepth);
+    float FloorAt(HallPlan h, float x, float z) => h.rise > 0f ? HallTop(h, x, z) - h.rise : Math.Max(h.floor, HallTop(h, x, z) - MaxHallDepth);
 
     // The roof's top at a point of the hall: smooth between the street's heights along its whole outline
     static float HallTop(HallPlan h, float x, float z) => RingTop(h.ring, h.tops, h.midTop, x, z);
@@ -165,6 +188,21 @@ public partial class TvWorldBuilder
                         F[k] = Math.Min(F[k], FloorAt(h, x, z));
                         clear[k] = -1f;
                         if (Base(CellAt(x, z)) != WorldCell.Paved) AsphaltAt(k, 1f);
+                        continue;
+                    }
+                    if (h.rise > 0f)
+                    {
+                        // Out through an opening the ground runs on level; the rest keeps its own height
+                        foreach (float[] g in h.gaps)
+                        {
+                            float dx = x - g[0], dz = z - g[1], o = dx * g[3] + dz * g[4], a = Math.Abs(dx * g[4] - dz * g[3]);
+                            if (o >= -0.6f && o <= 2f && a <= g[2] / 2f + 0.4f) { F[k] = Math.Min(F[k], FloorAt(h, g[0], g[1]) + 0.1f * Math.Max(0f, o)); clear[k] = -1f; if (Base(CellAt(x, z)) != WorldCell.Paved) AsphaltAt(k, 1f); }
+                        }
+                        // ... and no cone of earth up to the raised part's corner outside its walls
+                        foreach (float[] s in h.street)
+                            for (int q = 0; q + 3 < s.Length; q += 2)
+                                if (DistSeg(x, z, s[q], s[q + 1], s[q + 2], s[q + 3], out float qx, out float qz) <= 2f && StairDist(x, z) > 1f)
+                                    F[k] = Math.Min(F[k], FloorAt(h, qx, qz) + 0.45f);
                         continue;
                     }
                     if (NearWall(h, x, z) > 1.4f) continue;
@@ -249,7 +287,7 @@ public partial class TvWorldBuilder
                 if (TvTown.InPolygon(r, (ax + bx) / 2f + nx * 0.05f, (az + bz) / 2f + nz * 0.05f)) { nx = -nx; nz = -nz; }
                 // (a lip over the crack)
                 {
-                    int l0 = RoofLip(ax, ta, az), l1 = RoofLip(bx, tb, bz), l2 = RoofLip(bx + nx * 0.08f, tb, bz + nz * 0.08f), l3 = RoofLip(ax + nx * 0.08f, ta, az + nz * 0.08f);
+                    int l0 = RoofLip(ax, ta, az, h), l1 = RoofLip(bx, tb, bz, h), l2 = RoofLip(bx + nx * 0.08f, tb, bz + nz * 0.08f, h), l3 = RoofLip(ax + nx * 0.08f, ta, az + nz * 0.08f, h);
                     hallRoofMesh.triangles.AddRange(new[] { l0, l1, l2, l0, l2, l3, l0, l2, l1, l0, l3, l2 });
                 }
                 int v0 = townBuiltMesh.Vertex(ax, ta - 0.6f, az, nx, 0f, nz, concrete), v1 = townBuiltMesh.Vertex(bx, tb - 0.6f, bz, nx, 0f, nz, concrete);
@@ -257,6 +295,27 @@ public partial class TvWorldBuilder
                 townBuiltMesh.triangles.AddRange(new[] { v0, v1, v2, v0, v2, v3, v0, v2, v1, v0, v3, v2 });
                 world.AddBlock(ax, az, bx, bz, 0.05f, ta - 0.6f, tb - 0.6f, ta, tb);
             }
+            if (h.rise > 0f) OpeningRails(h, concrete);
+        }
+    }
+
+    // A railing on top along each opening with a drop under it (not where the top runs on level outside: the deck by stairs)
+    void OpeningRails(HallPlan h, TvColor concrete)
+    {
+        var rail = new TvColor(58, 60, 64);
+        foreach (float[] g in h.gaps)
+        {
+            float top = HallTop(h, g[0], g[1]), x = g[0] - g[3] * 0.15f, z = g[1] - g[4] * 0.15f, half = g[2] / 2f + 0.1f;
+            if (!Inside(x, z, 0f)) continue;
+            var b = new TvShapeBuilder(random);
+            b.Box(-half, 0f, -0.12f, half, 0.18f, 0.12f, concrete);
+            for (float o = -half + 0.06f; o <= half; o += Math.Max(0.5f, (2f * half - 0.12f) / Math.Max(1f, (float)Math.Round(2f * half / 1.5f)))) b.Box(o - 0.03f, 0.18f, -0.03f, o + 0.03f, 1.1f, 0.03f, rail);
+            b.Box(-half, 1.05f, -0.04f, half, 1.12f, 0.04f, rail);
+            b.Box(-half, 0.62f, -0.025f, half, 0.67f, 0.025f, rail);
+            // (along the opening: x across its way out)
+            float ax = g[4], az = -g[3];
+            townBuiltMesh.Add(b.Done(), x, top, z, 1f, 1f, 1f, (float)Math.Atan2(-az, ax));
+            world.AddBlock(x - ax * half, z - az * half, x + ax * half, z + az * half, 0.12f, top, top, top + 1.12f, top + 1.12f);
         }
     }
 
@@ -267,7 +326,7 @@ public partial class TvWorldBuilder
 
     TvMesh HallRoofMesh() => hallRoofMesh ??= new TvMesh { name = "Ground paved", castShadows = false, group = TvMesh.Near };
 
-    int RoofLip(float x, float y, float z) => HallRoofMesh().Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z));
+    int RoofLip(float x, float y, float z, HallPlan h = null) => HallRoofMesh().Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z, h));
 
     void RoofTop(HallPlan h, float cx, float cz, float ax, float az, float bx, float bz, TvColor under)
     {
@@ -311,7 +370,7 @@ public partial class TvWorldBuilder
                 {
                     float x = poly[2 * v], z = poly[2 * v + 1];
                     float y = HallTop(h, x, z);
-                    ids[v] = hallRoofMesh.Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z));
+                    ids[v] = hallRoofMesh.Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z, h));
                     // The ceiling seen from the floor: lit concrete (it was nearly black, facing away from the light)
                     low[v] = townBuiltMesh.Vertex(x, y - 0.6f, z, 0f, 1f, 0f, under);
                 }
@@ -330,7 +389,8 @@ public partial class TvWorldBuilder
     static float Edge(int side, float x, float z, int i, int j) => side == 0 ? x - i : side == 1 ? i + 1 - x : side == 2 ? z - j : j + 1 - z;
 
     // The ground's colour at a point (its corners' colours mixed), as the street is drawn there
-    TvColor GroundColour(float x, float z)
+    // (on a raised part of a town, RunTownFloors: of its own paving only, not of the green bed below its edge)
+    TvColor GroundColour(float x, float z, HallPlan h = null)
     {
         float fx = Math.Max(0f, Math.Min(N - 1.001f, x + R)), fz = Math.Max(0f, Math.Min(N - 1.001f, z + R));
         int i = (int)fx, j = (int)fz;
@@ -340,10 +400,19 @@ public partial class TvWorldBuilder
         float r = 0f, g = 0f, b = 0f;
         int[] ks = { j * N + i, j * N + i + 1, (j + 1) * N + i, (j + 1) * N + i + 1 };
         float[] ws = { (1f - u) * (1f - v), u * (1f - v), (1f - u) * v, u * v };
+        if (h != null && h.rise > 0f)
+        {
+            float sum = 0f;
+            for (int q = 0; q < 4; q++) { if (!TvTown.InPolygon(h.ring, ks[q] % N - R, ks[q] / N - R)) ws[q] = 0f; sum += ws[q]; }
+            if (sum < 0.01f) return Asphalt;
+            for (int q = 0; q < 4; q++) ws[q] /= sum;
+        }
         for (int q = 0; q < 4; q++)
         {
             r += c[ks[q] * 3] * ws[q]; g += c[ks[q] * 3 + 1] * ws[q]; b += c[ks[q] * 3 + 2] * ws[q];
         }
+        // (the floor over a raised one is paved: no green from the beds beside it)
+        if (h != null && h.rise > 0f && g > r + 6f && g > b + 6f) return Asphalt;
         return new TvColor((byte)Math.Round(r), (byte)Math.Round(g), (byte)Math.Round(b));
     }
 
