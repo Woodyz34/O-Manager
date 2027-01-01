@@ -28,9 +28,16 @@ public static class ChatFilter
         "neger", "negern", "negrer", "negrerna", "blatte", "blatten", "blattar", "mongo", "mongot", "mongon",
         "kuk", "kuken", "kukar", "fita", "fitan", "fitor", "pedo", "pedofil", "bogjavel",
         // English
-        "cunt", "cunts", "whore", "whores", "slut", "sluts", "bitch", "bitches", "fag", "fags", "faggot", "faggots",
+        "cunt", "cunts", "whore", "whores", "bitch", "bitches", "fag", "fags", "faggot", "faggots",
         "retard", "retards", "retarded", "cock", "cocks", "pussy", "pussies", "dick", "dicks", "rape", "raped", "rapist",
         "nigga", "niggas", "wanker", "wankers", "twat", "twats",
+    };
+
+    // Ordinary words that become a rude one when they are made plain ("Kan du höra mig?"), found with a Swedish and an English
+    // word list. "slut" is not in the list above for the same reason: it is Swedish for "the end" (2027-01-01).
+    static readonly HashSet<string> Innocent = new HashSet<string> 
+    {
+        "höra", "horror", "rapped", "snigger", "sniggers", "sniggered", "sniggering",
     };
 
     static readonly string[] Starts =
@@ -59,7 +66,41 @@ public static class ChatFilter
         return sb != null ? sb.ToString() : text;
     }
 
-    public static bool Rude(string word) => Matches(Plain(word, false)) || Matches(Plain(word, true));
+    public static bool Rude(string word) =>
+        !Innocent.Contains(word.ToLowerInvariant()) && (Matches(Plain(word, false)) || Matches(Plain(word, true)));
+
+    // ---- Names of maps, courses and lobbies (2027-01-01, Anders) ----
+    // Everybody sees them, so the same words are not allowed there at all, whatever the setting for the chat is.
+
+    public const string NameProblem = "That name has a word in it that is not allowed. Choose another name.";
+
+    // Harder than the chat: "k u k", "k.u.k" and "kuk_1" are caught too
+    public static bool RudeName(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        var letters = new StringBuilder();   // letters that stand one by one, put together
+        int i = 0;
+        while (i < name.Length)
+        {
+            if (!InName(name[i])) { i++; continue; }
+            int start = i;
+            while (i < name.Length && InName(name[i])) i++;
+            string word = name.Substring(start, i - start);
+            if (Rude(word)) return true;
+            if (word.Length == 1) letters.Append(word);
+            else
+            {
+                if (letters.Length > 2 && Rude(letters.ToString())) return true;
+                letters.Clear();
+            }
+        }
+        return letters.Length > 2 && Rude(letters.ToString());
+    }
+
+    static bool InName(char c) => char.IsLetterOrDigit(c) || c == '@' || c == '$';
+
+    // A name another player wrote, or instead when it is not allowed
+    public static string SafeName(string name, string instead) => RudeName(name) ? instead : name;
 
     static bool Matches(string plain)
     {

@@ -631,7 +631,9 @@ public class CourseData
         {
             return null;
         }
-        return FromCompact(text);
+        CourseData course = FromCompact(text);
+        if (course != null) course.name = ChatFilter.SafeName(course.name, "Course");   // (an older game can send any name)
+        return course;
     }
 
     public static CourseData FromCompact(string text)

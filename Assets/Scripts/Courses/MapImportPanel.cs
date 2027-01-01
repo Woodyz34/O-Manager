@@ -591,6 +591,11 @@ public class MapImportPanel : MonoBehaviour
             SetStatus("Give the map a name.", true);
             yield break;
         }
+        if (ChatFilter.RudeName(name))
+        {
+            SetStatus(ChatFilter.NameProblem, true);
+            yield break;
+        }
         if (!isPrivate && !ContactGiven())
         {
             SetStatus("Write your name, the club that owns the map and your e-mail or phone, so the club can be asked about the map.", true);
