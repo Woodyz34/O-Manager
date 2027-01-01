@@ -101,8 +101,11 @@ public static class LobbyVisit
         HoverTip.Add(chat, "Chat with the others in the lobby.");
         Button voice = CourseUI.Button("Voice", talkRow, "Voice", CourseUI.ButtonKind.Light, VoicePanel.Toggle, 24);
         CourseUI.Size(voice, 60, -1, 1);
-        VoiceButton.Attach(voice);
-        HoverTip.Add(voice, () => "Talk with the others. Your microphone starts off; hold " + KeyBinds.Text(KeyBinds.Act.Talk) + " to talk, or turn it on here. Mute players you do not want to hear.");
+        HoverTip.Add(voice, "Voice chat: who is in it, mute and volume for each, and which microphone.");
+        // The microphone on and off with one click (2027-01-01, Anders)
+        Button mic = CourseUI.Button("Mic", talkRow, "Mic off", CourseUI.ButtonKind.Light, VoiceChat.ToggleMic, 22);
+        CourseUI.Size(mic, 60, -1, 1);
+        VoiceButton.AttachMic(mic);
         // Give a private map to players in the lobby to keep (MapGifts, 2026-12-31): only there when there is one to give
         Button share = CourseUI.Button("Share map", card.transform, "Share a private map", CourseUI.ButtonKind.Light, () => MapSharePopup.Open(), 24);
         CourseUI.Size(share, 60);

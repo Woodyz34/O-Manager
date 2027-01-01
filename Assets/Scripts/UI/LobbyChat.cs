@@ -203,6 +203,8 @@ public partial class LobbyChat : MonoBehaviour
         NetworkPlayer local = NetworkPlayer.Local;
         if (local == null || local.Object == null || !local.Object.IsValid) return false;
         if (!InLobby && !InRace()) return false;
+        // Not under the voice chat window (2027-01-01, Anders: the two over each other looked odd); back as it was after
+        if (VoicePanel.IsOpen) return false;
         if (LobbyVisit.Active || EscMenu.IsOpen) return false;
         // Nothing over the loading pages between the screens (2026-12-08, Anders)
         if (SceneLoader.Showing) return false;
@@ -297,6 +299,7 @@ public partial class LobbyChat : MonoBehaviour
     void Place(bool race)
     {
         window.GetComponent<RectTransform>().sizeDelta = race ? RaceSize : LobbySize;
+        if (keyHint != null) keyHint.gameObject.SetActive(!race);
         if (tuckButton != null) tuckButton.gameObject.SetActive(race);
         placed = false;     // (KeepClear puts it in its place; the newest messages right of the closed chat's tab, or in the lobby where the window opens)
     }
@@ -333,16 +336,19 @@ public partial class LobbyChat : MonoBehaviour
         CourseUI.Place((RectTransform)tuckButton.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-62, -10), new Vector2(44, 44));
         HoverTip.Add(tuckButton, "Tuck the chat into the edge of the screen. A red dot shows when someone writes.");
         tuckButton.gameObject.SetActive(false);
+        // The keys, in the lobby (in a race the tab says it)
         keyHint = CourseUI.Text("Keys", card.transform, "", 16, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Place(keyHint.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(92, -13), new Vector2(176, 40));
+        CourseUI.Place(keyHint.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(274, -13), new Vector2(144, 40));
         keyHint.enableAutoSizing = true;
         keyHint.fontSizeMin = 11;
         keyHint.fontSizeMax = 16;
-        // The voice chat window from here too, so it can be reached in a race (2027-01-01); red while the mic sends
+        // The voice chat from here too (2027-01-01): the microphone on and off with one click, and the Voice window
+        Button mic = CourseUI.Button("Mic", card.transform, "Mic off", CourseUI.ButtonKind.Light, VoiceChat.ToggleMic, 18);
+        CourseUI.Place((RectTransform)mic.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(98, -10), new Vector2(86, 44));
+        VoiceButton.AttachMic(mic);
         Button voice = CourseUI.Button("Voice", card.transform, "Voice", CourseUI.ButtonKind.Light, VoicePanel.Toggle, 18);
-        CourseUI.Place((RectTransform)voice.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-112, -10), new Vector2(76, 44));
-        VoiceButton.Attach(voice);
-        HoverTip.Add(voice, "Voice chat: your microphone, and who you hear.");
+        CourseUI.Place((RectTransform)voice.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(190, -10), new Vector2(78, 44));
+        HoverTip.Add(voice, "Voice chat: who is in it, mute and volume, and which microphone.");
 
         RectTransform content = CourseUI.ScrollList("Messages", card.transform, out scroll);
         viewport = (RectTransform)scroll.transform;
@@ -396,6 +402,10 @@ public partial class LobbyChat : MonoBehaviour
         CourseUI.PointIcon(open, true);
         CourseUI.Place((RectTransform)open.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(40, 40));
         HoverTip.Add(open, "Show the chat.");
+        // The microphone on and off with one click, always there in a race (2027-01-01, Anders)
+        Button tabMic = CourseUI.Button("Mic", tab.transform, "Mic off", CourseUI.ButtonKind.Light, VoiceChat.ToggleMic, 18);
+        CourseUI.Place((RectTransform)tabMic.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-56, 0), new Vector2(86, 40));
+        VoiceButton.AttachMic(tabMic);
         tabCard.gameObject.AddComponent<Button>().onClick.AddListener(() => SetTucked(false));
         tabDot = CourseUI.Panel("Unread", tab.transform, CourseUI.Danger);
         CourseUI.Place(tabDot.rectTransform, new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-6, -6), new Vector2(20, 20));

@@ -23,6 +23,7 @@ public class LobbyCrowd : MonoBehaviour
         public Vector2 at;
         public float born;
         public bool placed;
+        public bool? talking;   // (drawn so: the ring is changed only when it changes)
     }
 
     readonly List<Spot> spots = new List<Spot>();
@@ -71,6 +72,7 @@ public class LobbyCrowd : MonoBehaviour
             float wave = Mathf.Repeat(time, 8f) - (i % columns + i / columns) * 0.09f;
             float hop = wave > 0f && wave < 0.5f ? Mathf.Sin(wave / 0.5f * Mathf.PI) : 0f;
             s.dot.anchoredPosition = new Vector2(0f, -dotSize * 0.5f - 6f + hop * dotSize * 0.22f);
+            Talk(s, time);
         }
     }
 
@@ -154,14 +156,11 @@ public class LobbyCrowd : MonoBehaviour
     void Dress(Spot s)
     {
         NetworkPlayer p = s.player;
-        bool mine = p.Object.HasStateAuthority;
         s.root.sizeDelta = new Vector2(cellWide - 6f, cellHigh - 4f);
         s.dot.sizeDelta = new Vector2(dotSize, dotSize);
         s.colour.color = ColourOf(p);
-        // Yours has a broader ring in orange
-        s.ring.color = mine ? CourseUI.Accent : CourseUI.Hex("F6F0DC");
-        float edge = Mathf.Max(2f, dotSize * (mine ? 0.13f : 0.07f));
-        CourseUI.Stretch(s.colour.rectTransform, edge, edge, edge, edge);
+        // Everyone the same thin light ring (2027-01-01, Anders: no orange ring on your own); it goes green while one talks
+        s.talking = null;
 
         float letters = Letters(cellWide);
         s.name.text = NameOf(p);
@@ -171,6 +170,27 @@ public class LobbyCrowd : MonoBehaviour
         float wide = Mathf.Min(s.name.GetPreferredValues(s.name.text).x + 24f, cellWide - 8f);
         s.tag.sizeDelta = new Vector2(Mathf.Max(wide, letters * 2.6f), letters * 1.5f);
         s.tag.anchoredPosition = new Vector2(0f, 3f);
+    }
+
+    // Voice chat (2027-01-01, Anders: like Discord): a broad green ring while the player talks, gently beating
+    void Talk(Spot s, float time)
+    {
+        NetworkPlayer p = s.player;
+        bool talking = p != null && p.Object != null && p.Object.IsValid && VoiceChat.Talking(p.Object.StateAuthority.PlayerId);
+        if (talking)
+        {
+            float beat = 0.5f + 0.5f * Mathf.Sin(time * 9f);
+            float edge = Mathf.Max(3f, dotSize * (0.13f + 0.03f * beat));
+            CourseUI.Stretch(s.colour.rectTransform, edge, edge, edge, edge);
+            if (s.talking != true) s.ring.color = VoiceLook.Talk;
+        }
+        else if (s.talking != false)
+        {
+            float edge = Mathf.Max(2f, dotSize * 0.07f);
+            CourseUI.Stretch(s.colour.rectTransform, edge, edge, edge, edge);
+            s.ring.color = CourseUI.Hex("F6F0DC");
+        }
+        s.talking = talking;
     }
 
     static string NameOf(NetworkPlayer p)
@@ -186,7 +206,7 @@ public class LobbyCrowd : MonoBehaviour
         return LobbySettingsUI.HasCourse(p) ? text : text + ": getting the course...";
     }
 
-    static Color ColourOf(NetworkPlayer p)
+    public static Color ColourOf(NetworkPlayer p)
     {
         if (p.playerColor > 0) return PlayerColor.Unpack(p.playerColor);
         // Not chosen: what its dot on the map has
@@ -199,7 +219,7 @@ public class LobbyCrowd : MonoBehaviour
 
     static Sprite circle;
 
-    static Sprite Circle()
+    public static Sprite Circle()
     {
         if (circle != null) return circle;
         const int size = 128;

@@ -4,10 +4,10 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The voice chat window (VoiceChat.cs, 2027-01-01): the Mic button, everyone in the voice chat with a dot while they talk
-// and a Mute button each, and a way to the voice settings. Opened with the Voice button in the lobby's "While you wait"
-// card and in the chat window's head (so it can be reached in a race too). Also the small "talking now" list
-// (VoiceTalkers) that shows who speaks while this window is closed.
+// The voice chat window (VoiceChat.cs, 2027-01-01): the Mic button, the microphone to use, everyone in the voice chat in
+// their own colour with a green ring while they talk (like Discord), a volume slider and a Mute button each, and a way to
+// the voice settings. Opened with the Voice button in the lobby's "While you wait" card and in the chat window's head (so
+// it can be reached in a race too). Also the small "Talking" card (VoiceTalkers) and the Voice buttons (VoiceButton).
 public class VoicePanel : MonoBehaviour
 {
     static VoicePanel open;
@@ -35,8 +35,9 @@ public class VoicePanel : MonoBehaviour
         else Open();
     }
 
-    Button micButton;
-    TextMeshProUGUI micText, status, keyText;
+    const float Wide = 660f;
+    Button micButton, deviceButton;
+    TextMeshProUGUI micText, status, keyText, deviceText, head;
     RectTransform list;
     readonly List<Row> rows = new List<Row>();
     string shown = "";
@@ -45,8 +46,8 @@ public class VoicePanel : MonoBehaviour
     class Row
     {
         public string playerId;
-        public Image dot;
-        public Button mute;
+        public Image ring, circle;
+        public TextMeshProUGUI under;
     }
 
     void Build()
@@ -62,42 +63,56 @@ public class VoicePanel : MonoBehaviour
         dim.raycastTarget = true;
 
         Image card = CourseUI.CardPanel("Card", transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(620, 700));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(Wide, 800));
         card.gameObject.AddComponent<ClickCatcher>();
         OutsideClick.Add(dim.transform, card.rectTransform, Close);
+        float inner = Wide - 64f;
 
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "Voice chat", 38, CourseUI.Ink, FontStyles.Bold);
         CourseUI.Place(title.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -22), new Vector2(400, 50));
         Button close = CourseUI.Button("Close", card.transform, "X", CourseUI.ButtonKind.Light, Close, 22);
         CourseUI.Place((RectTransform)close.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-18, -18), new Vector2(48, 48));
 
-        status = CourseUI.Text("Status", card.transform, "", 20, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+        status = CourseUI.Text("Status", card.transform, "", 19, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.TopLeft);
         status.textWrappingMode = TextWrappingModes.Normal;
-        CourseUI.Place(status.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -74), new Vector2(556, 56));
+        CourseUI.Place(status.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -74), new Vector2(inner, 52));
 
         // The big Mic button: off from the start in every lobby
         micButton = CourseUI.Button("Mic", card.transform, "Microphone: off", CourseUI.ButtonKind.Light, VoiceChat.ToggleMic, 26);
-        CourseUI.Place((RectTransform)micButton.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -136), new Vector2(556, 70));
+        CourseUI.Place((RectTransform)micButton.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -132), new Vector2(inner, 68));
         micText = micButton.GetComponentInChildren<TextMeshProUGUI>();
         HoverTip.Add(micButton, "On: everyone in the game hears you. Off: nobody does, unless you hold the talk key.");
-        keyText = CourseUI.Text("Key", card.transform, "", 19, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.TopLeft);
-        CourseUI.Place(keyText.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -214), new Vector2(556, 30));
+        keyText = CourseUI.Text("Key", card.transform, "", 18, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        keyText.richText = true;
+        CourseUI.Place(keyText.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(34, -204), new Vector2(inner, 28));
 
-        TextMeshProUGUI head = CourseUI.Text("People", card.transform, "In the voice chat", 24, CourseUI.Ink, FontStyles.Bold);
-        CourseUI.Place(head.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -256), new Vector2(556, 34));
+        // Which microphone: the computer's own choice, or one picked here
+        TextMeshProUGUI micLabel = CourseUI.Text("Microphone", card.transform, "Microphone", 20, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+        CourseUI.Place(micLabel.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(34, -244), new Vector2(150, 48));
+        deviceButton = CourseUI.Button("Device", card.transform, "", CourseUI.ButtonKind.Light, PickMicrophone, 19);
+        CourseUI.Place((RectTransform)deviceButton.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(180, -244), new Vector2(inner - 148, 48));
+        deviceText = deviceButton.GetComponentInChildren<TextMeshProUGUI>();
+        deviceText.textWrappingMode = TextWrappingModes.NoWrap;
+        deviceText.richText = true;
+        deviceText.overflowMode = TextOverflowModes.Ellipsis;
+        CourseUI.Stretch(deviceText.rectTransform, 18, 18, 0, 0);
+        HoverTip.Add(deviceButton, "The microphone the others hear you through. \"As the computer is set\" follows the computer's sound settings.");
+
+        head = CourseUI.Text("People", card.transform, "In the voice chat", 24, CourseUI.Ink, FontStyles.Bold);
+        CourseUI.Place(head.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -312), new Vector2(inner, 34));
 
         list = CourseUI.ScrollList("List", card.transform, out ScrollRect scroll);
-        CourseUI.Stretch((RectTransform)scroll.transform, 24, 24, 296, 100);
+        CourseUI.Stretch((RectTransform)scroll.transform, 24, 24, 352, 100);
         FastScroll.Add(scroll)?.OnLightCard();
         CourseUI.Column(list.gameObject, 8, new RectOffset(8, 8, 4, 4));
 
         Button settings = CourseUI.Button("Settings", card.transform, "Voice settings", CourseUI.ButtonKind.Secondary, OpenSettings, 22);
-        CourseUI.Place((RectTransform)settings.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(32, 26), new Vector2(260, 56));
+        CourseUI.Place((RectTransform)settings.transform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(32, 26), new Vector2(240, 56));
         HoverTip.Add(settings, "Turn voice chat off, and how loud the others and your microphone are. Under Settings > Sound.");
-        TextMeshProUGUI note = CourseUI.Text("Note", card.transform, "Mute is only for you: the others still hear them.", 17, CourseUI.InkMuted,
-            FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+        TextMeshProUGUI note = CourseUI.Text("Note", card.transform, "Mute and the sliders are only for you: the others still hear them as before.", 17,
+            CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
         note.textWrappingMode = TextWrappingModes.Normal;
-        CourseUI.Place(note.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(310, 26), new Vector2(280, 56));
+        CourseUI.Place(note.rectTransform, new Vector2(0, 0), new Vector2(0, 0), new Vector2(292, 26), new Vector2(Wide - 292 - 32, 56));
 
         VoiceChat.Changed += Refresh;
         KeyBinds.Changed += Refresh;
@@ -123,42 +138,73 @@ public class VoicePanel : MonoBehaviour
         SettingsWindow.Open(SettingsWindow.Page.Sound);
     }
 
+    public static void PickMicrophone()
+    {
+        List<string> mics = VoiceChat.Microphones();
+        var options = new ChoicePopup.Option[mics.Count];
+        for (int i = 0; i < mics.Count; i++)
+            options[i] = new ChoicePopup.Option
+            {
+                id = mics[i],
+                title = VoiceChat.MicrophoneName(mics[i]),
+                description = i == 0 ? "Follows the computer's sound settings." : "",
+            };
+        ChoicePopup.Open("Microphone", options, VoiceChat.Microphone, VoiceChat.SetMicrophone,
+            VoiceChat.Now == VoiceChat.State.Connected ? "The one the others hear you through." : "All microphones show when you are in a lobby's voice chat.");
+        // Over this window (both are pop-ups)
+        GameObject popup = GameObject.Find("Choice: Microphone");
+        if (popup != null && popup.TryGetComponent(out Canvas c)) c.sortingOrder = 300;   // (over the Settings window too)
+    }
+
     void Update()
     {
         // Closed with the game: out of the multiplayer game (back on the main menu)
         if (NetworkPlayer.Local == null) { Close(); return; }
         if (Time.unscaledTime < nextLook) return;
-        nextLook = Time.unscaledTime + 0.15f;
+        nextLook = Time.unscaledTime + 0.1f;
         Refresh();
     }
 
     void Refresh()
     {
         if (micButton == null) return;
-        bool ready = VivoxReady();
+        bool ready = VoiceChat.Now == VoiceChat.State.Connected;
         micButton.interactable = ready;
         CourseUI.SetButtonColor(micButton, VoiceChat.MicOn ? CourseUI.ButtonKind.Danger : CourseUI.ButtonKind.Light);
-        micText.text = VoiceChat.MicOn ? "Microphone: ON  (click to turn off)" : "Microphone: off  (click to turn on)";
-        keyText.text = "Or hold " + KeyBinds.Text(KeyBinds.Act.Talk) + " to talk while it is off." + (VoiceChat.Sending ? "   <color=#C0392B><b>You are heard now</b></color>" : "");
-        keyText.richText = true;
+        micText.text = VoiceChat.MicOn ? "Microphone ON   (click to turn off)" : "Microphone off   (click to turn on)";
+        string key = KeyBinds.Text(KeyBinds.Act.Talk);
+        keyText.text = VoiceChat.Sending
+            ? "<color=#C0392B><b>The others hear you now</b></color>" + (VoiceChat.MicOn ? "" : "  (holding " + key + ")")
+            : "Or hold " + key + " to talk while it is off.";
+        deviceText.text = VoiceChat.MicrophoneName(VoiceChat.Microphone) + "   <color=#5B7563><size=85%>(change)</size></color>";
         status.text = StatusText();
 
         List<VoiceChat.Person> people = VoiceChat.People();
-        var key = new StringBuilder();
-        foreach (VoiceChat.Person p in people) key.Append(p.playerId).Append(p.muted ? '1' : '0').Append(';');
-        if (key.ToString() != shown)
+        head.text = people.Count > 0 ? "In the voice chat  <color=#5B7563><size=80%>" + people.Count + "</size></color>" : "In the voice chat";
+        head.richText = true;
+        var sig = new StringBuilder();
+        foreach (VoiceChat.Person p in people) sig.Append(p.playerId).Append(p.muted ? '1' : '0').Append(p.player).Append(';');
+        if (sig.ToString() != shown)
         {
-            shown = key.ToString();
+            shown = sig.ToString();
             Rebuild(people);
         }
         for (int i = 0; i < rows.Count && i < people.Count; i++)
         {
-            Color on = people[i].muted ? CourseUI.InkMuted : CourseUI.Forest;
-            rows[i].dot.color = people[i].speaking ? on : new Color(0f, 0f, 0f, 0.12f);
+            VoiceChat.Person p = people[i];
+            Row r = rows[i];
+            r.ring.enabled = p.speaking;
+            if (r.under != null) r.under.text = Under(p);
         }
     }
 
-    static bool VivoxReady() => VoiceChat.Now == VoiceChat.State.Connected;
+    static string Under(VoiceChat.Person p)
+    {
+        if (p.muted) return "<color=#C0392B>Muted</color>";
+        if (p.speaking) return "<color=#23A55A>Talking</color>";
+        if (p.me) return VoiceChat.MicOn ? "You, mic on" : "You, mic off";
+        return "";
+    }
 
     static string StatusText()
     {
@@ -178,54 +224,143 @@ public class VoicePanel : MonoBehaviour
         rows.Clear();
         if (people.Count == 0)
         {
-            TextMeshProUGUI none = CourseUI.Text("None", list, VivoxReady() ? "Nobody yet." : "", 20, CourseUI.InkMuted, FontStyles.Italic);
+            TextMeshProUGUI none = CourseUI.Text("None", list, VoiceChat.Now == VoiceChat.State.Connected ? "Nobody yet." : "", 20, CourseUI.InkMuted, FontStyles.Italic);
             CourseUI.Size(none, 40);
             return;
         }
         foreach (VoiceChat.Person p in people)
         {
             Image tile = CourseUI.Panel("Person", list, CourseUI.Soft);
-            CourseUI.Size(tile, 58);
-            HorizontalLayoutGroup row = CourseUI.Row(tile.gameObject, 14, new RectOffset(16, 10, 6, 6));
-            row.childAlignment = TextAnchor.MiddleLeft;
-            row.childForceExpandWidth = false;
-            row.childControlWidth = true;
+            CourseUI.Size(tile, 66);
+            RectTransform t = tile.rectTransform;
+            var r = new Row { playerId = p.playerId };
 
-            Image dot = CourseUI.Panel("Talking", tile.transform, new Color(0f, 0f, 0f, 0.12f));
-            CourseUI.Size(dot, 22, 22);
-            dot.raycastTarget = false;
-            string name = p.me ? p.name + " (you)" : p.name;
-            TextMeshProUGUI label = CourseUI.Text("Name", tile.transform, name, 22, p.muted ? CourseUI.InkMuted : CourseUI.Ink,
-                p.me ? FontStyles.Bold : FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
+            // Their colour in a circle, with the green ring round it while they talk
+            RectTransform face = CourseUI.Rect("Face", t);
+            CourseUI.Place(face, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(14, 0), new Vector2(44, 44));
+            r.ring = VoiceLook.Disc("Talking", face, VoiceLook.Talk, -2f);
+            VoiceLook.Disc("Edge", face, CourseUI.Hex("F6F0DC"), 4f);
+            r.circle = VoiceLook.Disc("Colour", face, VoiceLook.ColourOf(p.player), 6f);
+            if (p.muted) r.circle.color = Color.Lerp(r.circle.color, new Color(0.75f, 0.75f, 0.75f), 0.65f);
+            r.ring.enabled = false;
+
+            float right = p.me ? 14f : 14f + 128f + 12f + 150f + 12f;
+            TextMeshProUGUI label = CourseUI.Text("Name", t, p.name, 22, p.muted ? CourseUI.InkMuted : CourseUI.Ink,
+                FontStyles.Bold, TextAlignmentOptions.BottomLeft);
             label.textWrappingMode = TextWrappingModes.NoWrap;
             label.overflowMode = TextOverflowModes.Ellipsis;
-            CourseUI.Size(label, 46, 300, 1);
+            label.richText = false;
+            CourseUI.Stretch(label.rectTransform, 74, right, 6, 30);
+            r.under = CourseUI.Text("About", t, Under(p), 16, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.TopLeft);
+            r.under.richText = true;
+            CourseUI.Stretch(r.under.rectTransform, 74, right, 38, 4);
 
-            var r = new Row { playerId = p.playerId, dot = dot };
             if (!p.me)
             {
                 string id = p.playerId;
                 bool muted = p.muted;
-                r.mute = CourseUI.Button("Mute", tile.transform, muted ? "Unmute" : "Mute",
-                    muted ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Light, () => VoiceChat.SetMuted(id, !muted), 20);
-                CourseUI.Size(r.mute, 46, 130);
-                HoverTip.Add(r.mute, muted ? "Hear this player again." : "You stop hearing this player. Only for you, and it is kept for the next game.");
+                // How loud you hear this one (only for you)
+                Slider volume = CourseUI.SliderControl("Volume", t, 0f, 2f, VoiceChat.PlayerVolume(id), false, v => VoiceChat.SetPlayerVolume(id, v));
+                CourseUI.Place((RectTransform)volume.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-(14 + 128 + 12), 0), new Vector2(150, 40));
+                volume.interactable = !muted;
+                HoverTip.Add(volume, "How loud you hear this player. Only for you, kept for the next game.");
+                Button mute = CourseUI.Button("Mute", t, muted ? "Unmute" : "Mute",
+                    muted ? CourseUI.ButtonKind.Danger : CourseUI.ButtonKind.Light, () => VoiceChat.SetMuted(id, !muted), 20);
+                CourseUI.Place((RectTransform)mute.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-14, 0), new Vector2(128, 46));
+                HoverTip.Add(mute, muted ? "Hear this player again." : "You stop hearing this player. Only for you, and it is kept for the next game.");
             }
             rows.Add(r);
         }
     }
 }
 
-// Who talks right now, in a small card at the left edge, while the voice chat window is closed.
-// No buttons, so it never takes a click.
+// The look shared by the voice chat's circles (the window, the lobby's player list and runners, the Talking card)
+public static class VoiceLook
+{
+    // The green of a talking ring, as Discord's
+    public static readonly Color Talk = CourseUI.Hex("23A55A");
+
+    // A round disc that fills its parent, inset by the given edge (negative: out past it)
+    public static Image Disc(string name, Transform parent, Color colour, float inset)
+    {
+        Image image = CourseUI.Panel(name, parent, colour, false);
+        image.sprite = LobbyCrowd.Circle();
+        image.type = Image.Type.Simple;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+        CourseUI.Stretch(image.rectTransform, inset, inset, inset, inset);
+        return image;
+    }
+
+    // The colour of a player in the lobby by its Fusion player number
+    public static Color ColourOf(int player)
+    {
+        foreach (NetworkPlayer p in NetworkPlayer.All())
+            if (p != null && p.Object != null && p.Object.IsValid && p.Object.StateAuthority.PlayerId == player) return LobbyCrowd.ColourOf(p);
+        return CourseUI.Forest;
+    }
+
+    // A dot made round and a little larger (the lobby's player list had an oval)
+    public static void Round(Image dot)
+    {
+        dot.sprite = LobbyCrowd.Circle();
+        dot.type = Image.Type.Simple;
+        dot.preserveAspect = true;
+        LayoutElement size = dot.GetComponent<LayoutElement>();
+        if (size == null) size = dot.gameObject.AddComponent<LayoutElement>();
+        size.minWidth = size.preferredWidth = 22f;
+        size.minHeight = size.preferredHeight = 22f;
+    }
+
+    // A green ring round a dot while the player talks
+    public static void AddTalkRing(Image dot, NetworkPlayer player)
+    {
+        TalkRing ring = dot.GetComponent<TalkRing>();
+        if (ring == null) ring = dot.gameObject.AddComponent<TalkRing>();
+        ring.player = player;
+    }
+
+    public class TalkRing : MonoBehaviour
+    {
+        public NetworkPlayer player;
+        Image ring;
+
+        void Update()
+        {
+            bool talking = player != null && player.Object != null && player.Object.IsValid && VoiceChat.Talking(player.Object.StateAuthority.PlayerId);
+            if (ring == null)
+            {
+                if (!talking) return;
+                // Behind the dot, a bit larger: a sibling just under it, following its place
+                ring = Disc("Talking", transform.parent, Talk, 0f);
+                ring.GetComponent<RectTransform>().gameObject.AddComponent<LayoutElement>().ignoreLayout = true;
+                ring.transform.SetSiblingIndex(transform.GetSiblingIndex());
+            }
+            RectTransform own = (RectTransform)transform, r = ring.rectTransform;
+            r.anchorMin = own.anchorMin;
+            r.anchorMax = own.anchorMax;
+            r.pivot = own.pivot;
+            r.anchoredPosition = own.anchoredPosition;
+            float beat = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 9f);
+            r.sizeDelta = own.rect.size + Vector2.one * (9f + 2f * beat);
+            if (ring.enabled != talking) ring.enabled = talking;
+        }
+
+        void OnDestroy()
+        {
+            if (ring != null) Destroy(ring.gameObject);
+        }
+    }
+}
+
 public class VoiceTalkers : MonoBehaviour
 {
     static VoiceTalkers instance;
     GameObject root, card;
-    TextMeshProUGUI text;
     RectTransform cardRect;
     float nextLook;
     string shown = "";
+    readonly List<VoiceChat.Person> talking = new List<VoiceChat.Person>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
@@ -251,70 +386,105 @@ public class VoiceTalkers : MonoBehaviour
         c.raycastTarget = false;
         card = c.gameObject;
         cardRect = c.rectTransform;
-        // Left edge, a bit above the middle: clear of the chat (bottom left) and the race's leaderboard and clock
-        CourseUI.Place(cardRect, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(12f, 120f), new Vector2(240f, 50f));
-        text = CourseUI.Text("Names", card.transform, "", 20, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.TopLeft);
-        text.richText = true;
-        text.raycastTarget = false;
-        text.textWrappingMode = TextWrappingModes.NoWrap;
-        text.overflowMode = TextOverflowModes.Ellipsis;
-        CourseUI.Stretch(text.rectTransform, 14, 10, 10, 8);
+        CourseUI.Place(cardRect, Vector2.zero, Vector2.zero, new Vector2(12f, 100f), new Vector2(250f, 50f));
         card.SetActive(false);
+    }
+
+    // Just over the chat in the lower left (its tab or window, wherever it has moved to keep clear of the buttons)
+    void PlaceOverChat()
+    {
+        if (cardRect == null) return;
+        float top = LobbyChat.TopLeftOf(cardRect.sizeDelta.x + 20f);
+        cardRect.anchorMin = cardRect.anchorMax = cardRect.pivot = Vector2.zero;
+        cardRect.anchoredPosition = new Vector2(12f, Mathf.Max(top, 24f) + 12f);
     }
 
     void Update()
     {
+        if (card != null && card.activeSelf) PlaceOverChat();
         if (Time.unscaledTime < nextLook) return;
         nextLook = Time.unscaledTime + 0.12f;
-        var sb = new StringBuilder();
-        int count = 0;
-        if (VoiceChat.Now == VoiceChat.State.Connected && !VoicePanel.IsOpen && !SceneLoader.Showing && !EscMenu.IsOpen)
-        {
+        talking.Clear();
+        // (not in the lobby: there the runners and the player list get the green ring)
+        bool lobby = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Lobby";
+        if (VoiceChat.Now == VoiceChat.State.Connected && !lobby && !VoicePanel.IsOpen && !SceneLoader.Showing && !EscMenu.IsOpen)
             foreach (VoiceChat.Person p in VoiceChat.People())
-            {
-                if (!p.speaking || count >= 5) continue;
-                sb.Append('\n').Append(p.me ? "You" : p.name);
-                count++;
-            }
-        }
-        string now = count > 0 ? "<color=#3F7D54><b>Talking</b></color>" + sb : "";
-        if (now == shown) return;
-        shown = now;
+                if (p.speaking && talking.Count < 5) talking.Add(p);
+        var sig = new StringBuilder();
+        foreach (VoiceChat.Person p in talking) sig.Append(p.playerId).Append(';');
+        if (sig.ToString() == shown) return;
+        shown = sig.ToString();
         if (root == null)
         {
-            if (count == 0) return;
+            if (talking.Count == 0) return;
             Build();
         }
-        card.SetActive(count > 0);
-        if (count == 0) return;
-        text.text = now;
-        cardRect.sizeDelta = new Vector2(240f, 46f + 26f * count);
+        card.SetActive(talking.Count > 0);
+        foreach (Transform child in card.transform) Destroy(child.gameObject);
+        if (talking.Count == 0) return;
+        // One line each: their colour in a circle with the green ring, and the name
+        for (int i = 0; i < talking.Count; i++)
+        {
+            VoiceChat.Person p = talking[i];
+            RectTransform line = CourseUI.Rect("Talker", card.transform);
+            CourseUI.Place(line, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(12f, -10f - 38f * i), new Vector2(226f, 36f));
+            RectTransform face = CourseUI.Rect("Face", line);
+            CourseUI.Place(face, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(2f, 0f), new Vector2(30f, 30f));
+            VoiceLook.Disc("Talking", face, VoiceLook.Talk, 0f);
+            VoiceLook.Disc("Edge", face, CourseUI.Hex("F6F0DC"), 3f);
+            VoiceLook.Disc("Colour", face, VoiceLook.ColourOf(p.player), 5f);
+            TextMeshProUGUI name = CourseUI.Text("Name", line, p.me ? "You" : p.name, 21, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+            name.richText = false;
+            name.raycastTarget = false;
+            name.textWrappingMode = TextWrappingModes.NoWrap;
+            name.overflowMode = TextOverflowModes.Ellipsis;
+            CourseUI.Stretch(name.rectTransform, 42f, 4f, 0f, 0f);
+        }
+        cardRect.sizeDelta = new Vector2(250f, 20f + 38f * talking.Count);
+        PlaceOverChat();
     }
 }
 
-// A Voice button (the lobby's card, the chat's head): red with "Mic on" while the mic is on, "Talking" while the talk key is held
+// The Mic buttons (the lobby's card, the chat's head and its tab in a race): one click turns the microphone on or off.
+// Red with "Mic on" while it is on, "Talking" while the talk key is held; greyed while there is no voice chat.
 public class VoiceButton : MonoBehaviour
 {
     Button button;
     TextMeshProUGUI label;
-    string text;
     int state = -1;
 
-    public static void Attach(Button button)
+    public static void AttachMic(Button button)
     {
         if (button == null) return;
         VoiceButton v = button.gameObject.AddComponent<VoiceButton>();
         v.button = button;
         v.label = button.GetComponentInChildren<TextMeshProUGUI>();
-        v.text = v.label != null ? v.label.text : "Voice";
+        HoverTip.Add(button, () => "Your microphone on or off. Off from the start in every lobby; hold " + KeyBinds.Text(KeyBinds.Act.Talk) + " to talk while it is off.");
     }
 
     void Update()
     {
-        int now = VoiceChat.MicOn ? 1 : VoiceChat.Sending ? 2 : 0;
+        bool ready = VoiceChat.Now == VoiceChat.State.Connected;
+        int now = !ready ? 3 : VoiceChat.MicOn ? 1 : VoiceChat.Sending ? 2 : 0;
         if (now == state) return;
         state = now;
-        CourseUI.SetButtonColor(button, now > 0 ? CourseUI.ButtonKind.Danger : CourseUI.ButtonKind.Light);
-        if (label != null) label.text = now == 1 ? "Mic on" : now == 2 ? "Talking" : text;
+        button.interactable = ready;
+        CourseUI.SetButtonColor(button, now == 1 || now == 2 ? CourseUI.ButtonKind.Danger : CourseUI.ButtonKind.Light);
+        if (label != null) label.text = now == 1 ? "Mic on" : now == 2 ? "Talking" : "Mic off";
+    }
+}
+
+// A button that shows the microphone in use and picks another (Settings > Sound)
+public class MicrophoneLabel : MonoBehaviour
+{
+    public TextMeshProUGUI label;
+    string shown;
+
+    void Update()
+    {
+        string now = VoiceChat.MicrophoneName(VoiceChat.Microphone);
+        if (now == shown || label == null) return;
+        shown = now;
+        label.text = now;
     }
 }
