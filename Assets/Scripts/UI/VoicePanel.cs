@@ -135,7 +135,7 @@ public class VoicePanel : MonoBehaviour
     void OpenSettings()
     {
         Close();
-        SettingsWindow.Open(SettingsWindow.Page.Sound);
+        SettingsWindow.OpenVoice();
     }
 
     // A small list under the button (2027-01-01, Anders: the big pop-up was too large for this)
