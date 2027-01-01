@@ -63,8 +63,11 @@ public partial class SettingsWindow
         Heading("Voice chat");
         ChoiceRow("Voice chat", "Talk with the others in a multiplayer game.", OnOff,
             () => VoiceChat.Enabled ? 0 : 1, i => VoiceChat.Enabled = i == 0,
-            "Off: you are not in the voice chat at all, and hear nobody. Your microphone always starts off in a new lobby; hold "
-            + KeyBinds.Text(KeyBinds.Act.Talk) + " to talk, or turn it on with the Voice button.");
+            "Off: you are not in the voice chat at all, and hear nobody. Your microphone always starts off in a new lobby; use the Talk key "
+            + "(" + KeyBinds.Text(KeyBinds.Act.Talk) + ") or the Mic button.");
+        ChoiceRow("Talk key", KeyBinds.Text(KeyBinds.Act.Talk) + ": change it under Key bindings.", new[] { "Hold", "On / off" },
+            () => VoiceChat.KeyToggles ? 1 : 0, i => VoiceChat.KeyToggles = i == 1,
+            "Hold: the others hear you while you hold the key. On / off: press it once and the microphone stays on, press it again and it is off (like the Mic button).");
         SliderRow("Voices", "How loud you hear the others.", 0f, 2f, false, () => VoiceChat.Volume, v => VoiceChat.Volume = v, Percent,
             "100 % is as loud as they speak. Players can also be muted one by one with the Voice button.");
         SliderRow("Your microphone", "How loud the others hear you.", 0f, 2f, false, () => VoiceChat.MicVolume, v => VoiceChat.MicVolume = v, Percent);

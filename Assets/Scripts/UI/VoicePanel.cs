@@ -170,7 +170,7 @@ public class VoicePanel : MonoBehaviour
         string key = KeyBinds.Text(KeyBinds.Act.Talk);
         keyText.text = VoiceChat.Sending
             ? "<color=#C0392B><b>The others hear you now</b></color>" + (VoiceChat.MicOn ? "" : "  (holding " + key + ")")
-            : "Or hold " + key + " to talk while it is off.";
+            : VoiceChat.KeyHint();
         deviceText.text = VoiceChat.MicrophoneName(VoiceChat.Microphone) + "   <color=#5B7563><size=85%>(change)</size></color>";
         status.text = StatusText();
 
@@ -505,7 +505,7 @@ public class VoiceButton : MonoBehaviour
         VoiceButton v = button.gameObject.AddComponent<VoiceButton>();
         v.button = button;
         v.label = button.GetComponentInChildren<TextMeshProUGUI>();
-        HoverTip.Add(button, () => "Your microphone on or off. Off from the start in every lobby; hold " + KeyBinds.Text(KeyBinds.Act.Talk) + " to talk while it is off.");
+        HoverTip.Add(button, () => "Your microphone on or off. Off from the start in every lobby. " + VoiceChat.KeyHint());
     }
 
     void Update()
