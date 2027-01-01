@@ -83,6 +83,15 @@ public class TvHeights
         float r3 = Cubic(Cell(j + 2, i - 1), Cell(j + 2, i), Cell(j + 2, i + 1), Cell(j + 2, i + 2), fx, cell);
         return Cubic(r0, r1, r2, r3, fy, cell);
     }
+
+    // The ramp or deck drawn as a plane (RunTownFloors) that a point is on, or null; and the height there by it
+    public TvLanding Sloping(double e, double n)
+    {
+        if (landings == null) return null;
+        foreach (TvLanding l in landings) if (l.climb != null && l.At(e, n)) return l;
+        return null;
+    }
+    public float StreetAt(double e, double n) => Sloping(e, n) is TvLanding l ? l.LevelAt(e, n) : At(e, n);
 }
 
 public class TvWorldInput
@@ -210,11 +219,17 @@ public class TvWorld
     public readonly List<float> caps = new List<float>();
 
     // The height of a cliff's rock top here, if there is one
-    public bool CapAt(float x, float z, out float y)
+    public bool CapAt(float x, float z, out float y) => TopAt(caps, x, z, out y);
+
+    // Even places and straight stairs built exactly (RunTownFloors.Plates, Steps), as triangles too: their height is the
+    // ground's there, whatever the ground's squares across their edges have
+    public readonly List<float> plates = new List<float>();
+    public bool PlateAt(float x, float z, out float y) => TopAt(plates, x, z, out y);
+
+    static bool TopAt(List<float> t, float x, float z, out float y)
     {
         y = float.MinValue;
         bool found = false;
-        List<float> t = caps;
         for (int i = 0; i + 8 < t.Count; i += 9)
         {
             float ax = t[i], az = t[i + 2], bx = t[i + 3], bz = t[i + 5], cx = t[i + 6], cz = t[i + 8];

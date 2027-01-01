@@ -218,7 +218,7 @@ public partial class TvWorldBuilder
                     for (float o = -2f; o <= 2f; o += 1f)
                     {
                         float q = d;
-                        ys.Add(heights.At(ex + wx * q + dx / dl * o, ez + wz * q + dz / dl * o));
+                        ys.Add(heights.StreetAt(ex + wx * q + dx / dl * o, ez + wz * q + dz / dl * o));
                     }
                 // (a footbridge a floor up, RunTownFloors: at its edges the heights' cells lie half down in the street; the
                 // deck is where it is well over the land)
@@ -259,6 +259,7 @@ public partial class TvWorldBuilder
             {
                 double s1_ = 0, st_ = 0, sa_ = 0, stt_ = 0, sta_ = 0, saa_ = 0, sy_ = 0, sty_ = 0, say_ = 0;
                 var smp = new List<float[]>();
+                var exact = new List<float[]>();       // on a deck with a plane of its own (RunTownFloors.Decks): only that
                 bool lone = m.Count == 1 && heights.land != null && town.taggedBridges.Count > 0;
                 float lowLand = lone ? heights.land.At((ax[i] + bx[i]) / 2.0, (az[i] + bz[i]) / 2.0) : 0f;
                 int ups = 0;
@@ -278,8 +279,10 @@ public partial class TvWorldBuilder
                         if (upHere) ups++;
                         if (!upHere && layer != null && (layer.At(pe, pn) & MapImport.WorldCell.BaseMask) != MapImport.WorldCell.Paved) continue;
                         smp.Add(new[] { t, a, heights.At(pe, pn) });
+                        if (heights.Sloping(pe, pn) is TvLanding own) exact.Add(new[] { t, a, own.LevelAt(pe, pn) });
                     }
                 if (ups >= 4) smp.RemoveAll(q => q[2] - lowLand < TunnelRoof);
+                if (lone && exact.Count >= 12) smp = exact;
                 if (smp.Count < 4) return null;
                 // (the street over it, not the way under it showing past its end: nothing far under the middle's height)
                 var mids = new List<float>();

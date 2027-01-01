@@ -1294,6 +1294,7 @@ public partial class RunWorld : MonoBehaviour
         if (pieces.TryGetValue(Key(ix, iz), out Piece p) && p.world != null)
         {
             float x = (float)(e - p.ce), z = (float)(n - p.cn);
+            if (p.world.plates.Count > 0 && p.world.PlateAt(x, z, out float plate)) return plate;
             float g = p.world.HeightAt(x, z);
             // On a cliff's rock top: its top is the ground, not the step hidden under it (2026-11-26, Anders on Fossum)
             if (p.world.caps.Count > 0 && p.world.CapAt(x, z, out float cap) && cap > g) g = cap;
@@ -1382,7 +1383,7 @@ public partial class RunWorld : MonoBehaviour
     // just over the roof laid straight under it (TvWorldBuilder.StreetTop)
     float OverRoof(float roof, bool street, double e, double n)
     {
-        float land = terrain.MapHeight(e, n) - baseHeight;
+        float land = (street ? terrain.StreetHeight(e, n) : terrain.MapHeight(e, n)) - baseHeight;
         return Mathf.Max(roof, street ? Mathf.Min(roof + TvWorldBuilder.StreetOver, land) : land);
     }
 

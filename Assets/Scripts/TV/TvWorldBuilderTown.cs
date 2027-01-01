@@ -399,7 +399,7 @@ public partial class TvWorldBuilder
         {
             if (l.kind != 3) continue;
             StairPlan plan = PlanStairs(l.xz, l.w);
-            if (plan != null) { plan.spiral = (l.flags & TvBridges.Spiral) != 0; plans.Add(plan); }
+            if (plan != null) { plan.spiral = (l.flags & TvBridges.Spiral) != 0; SolidLevels(plan, l.flags); plans.Add(plan); }
         }
         PlanTunnels();
         FitTunnelFloors();
@@ -2519,7 +2519,7 @@ public partial class TvWorldBuilder
                 for (int dj = -2; dj <= 2 && !mine; dj++)
                     for (int di = -2; di <= 2 && !mine; di++)
                         if (di * di + dj * dj <= 5 && l.At(e + di * 0.45f, n + dj * 0.45f) && !AcrossWall(x, z, x + di * 0.45f, z + dj * 0.45f)) mine = true;
-                if (mine) F[k] = l.LevelAt(e, n) - baseHeight;
+                if (mine && (!PlateLanding(l) || l.At(e, n))) F[k] = l.LevelAt(e, n) - baseHeight;
             });
         }
     }
@@ -2836,6 +2836,7 @@ public partial class TvWorldBuilder
         public float lx, lz, lux, luz, tx, tz, tux, tuz; // the low and the high end, each with its way out
         public float hLow, hHigh;                       // the heights of the low and the high end
         public float dig;                               // a flat way in dug out this far in front of the low end (0: none)
+        public bool solid;                              // ... and straight, built exactly (PlateHeights)
         public bool spiral;                             // its steps are ground of their own (SpiralStairs), the land stays
         public bool door;                               // steps up to a door: nothing dug or raised
         public float reach;                             // how far beyond the top the land reaches the top's height
@@ -4288,7 +4289,7 @@ public partial class TvWorldBuilder
                 if (TownLineDist(x, z, 1) < 3f || TownLineDist(x, z, 2) < 3f || TownLineDist(x, z, 3) < 2.5f || TownLineDist(x, z, 4) < 2f) continue;
                 if (InsideCanopy(x, z) || CanopyCell(x, z)) continue;
                 if (OnSunkWay(x, z, 1.5f)) continue;
-                if (NearWallLine(x, z, 0.9f)) continue;
+                if (NearWallLine(x, z, 0.9f) || OnPlate(x, z)) continue;
                 // Nor in a garden's fence, wall or hedge, which follows the drawn outline and not the cells
                 if (ByGardenEdge(x, z, 0.6f)) continue;
                 // How far the paving reaches in 8 directions
@@ -4819,8 +4820,9 @@ public partial class TvWorldBuilder
         {
             float y0 = p.hLow + rise * s / steps + 0.03f, y1 = p.hLow + rise * (s + 1) / steps + 0.03f;
             int e = s * 4;
-            world.caps.AddRange(new[] { edge[e], y0, edge[e + 1], edge[e + 2], y0, edge[e + 3], edge[e + 6], y1, edge[e + 7] });
-            world.caps.AddRange(new[] { edge[e], y0, edge[e + 1], edge[e + 6], y1, edge[e + 7], edge[e + 4], y1, edge[e + 5] });
+            List<float> stand = p.solid ? world.plates : world.caps;
+            stand.AddRange(new[] { edge[e], y0, edge[e + 1], edge[e + 2], y0, edge[e + 3], edge[e + 6], y1, edge[e + 7] });
+            stand.AddRange(new[] { edge[e], y0, edge[e + 1], edge[e + 6], y1, edge[e + 7], edge[e + 4], y1, edge[e + 5] });
         }
         if (!own) return;
         float ox = edge[0], oz = edge[1], foot = p.hLow - 1f;
@@ -4848,7 +4850,7 @@ public partial class TvWorldBuilder
             {
                 float fx = edge[s * 4 + o] - ox, fz = edge[s * 4 + 1 + o] - oz, tx = edge[s * 4 + 4 + o] - ox, tz = edge[s * 4 + 5 + o] - oz, next = y + rise / steps;
                 // (none over the first steps, so one comes onto them from the side as well)
-                if (s < 2) continue;
+                if (s < 2 || p.solid) continue;
                 if (s % 2 == 0) m.Limb(fx, y - 0.05f, fz, fx, y + 1f, fz, 0.022f, 0.022f, 5, rail);
                 m.Limb(fx, y + 1f, fz, tx, next + 1f, tz, 0.03f, 0.03f, 5, rail);
                 m.Limb(fx, y + 0.55f, fz, tx, next + 0.55f, tz, 0.018f, 0.018f, 4, rail);
@@ -4939,7 +4941,10 @@ public partial class TvWorldBuilder
     float StreetTop(TunnelPlan p, float x, float z)
     {
         float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux, roof = p.RoofAt(p.Along(dx * p.ux + dz * p.uz, o), o);
-        return p.onStreet ? Math.Max(roof, Math.Min(roof + StreetOver, Plain(x, z))) : roof;
+        if (!p.onStreet) return roof;
+        // (a deck with a plane of its own: even, without the heights' cells half down in the street at its edges)
+        TvLanding own = input.heights?.Sloping(input.centerE + x, input.centerN + z);
+        return Math.Max(roof, Math.Min(roof + StreetOver, own != null ? own.LevelAt(input.centerE + x, input.centerN + z) - baseHeight : Plain(x, z)));
     }
     // The street may stand this much over a roof laid straight under it (RunWorld.Tunnel: the runner's height there)
     public const float StreetOver = 0.5f;
@@ -5371,6 +5376,7 @@ public partial class TvWorldBuilder
                 if (!Inside(px, pz, 0f) && !Inside((a.x + b.x) / 2f, (a.z + b.z) / 2f, 0f)) continue;
                 if (Base(CellAt(px, pz)) == WorldCell.Building) continue;
                 float gy = H(px, pz);
+                if (OnSolidStairs(px, pz, 0.15f)) continue;
                 // Over a tunnel the post stands on its roof, where the canopy is, not down in the way through it
                 bool onRoof = false;
                 TunnelPlan below = InTunnel(px, pz, 0.6f);

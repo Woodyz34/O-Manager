@@ -27,6 +27,15 @@ public static class RunTownFloors
         // other (the same twice: level)
         public (float[] ring, float[] climb)[] Ramps;
         public (float[] ring, float[] climb)[] Local;      // the same, counted from the ground at each end itself
+        // Built exactly as written, not in the ground's 1 m squares (2027-01-01, Anders: "Varför är det inte helt platt och fint
+        // där?"): even places with sharp edges, and straight stairs: the middle line's two ends (e, n, up), width, and 1 where
+        // a height is counted from the ground there itself
+        public (float[] ring, float[] climb)[] Plates;
+        public float[][] Steps;
+        // A deck's edges where the map's walls slope down beside it: a railing and an even wall there instead (TvTown.deckEdges)
+        public float[][] Edges;
+        // The decks' planes: the same heights in the ground's own 2 m cells too, so nothing bumps between them
+        public (string name, float[] ring, float[] climb)[] Decks;
         public Under[] Unders;
         public float[][] Stairs;        // stairs the map draws step by step and not straight: their middle line from the foot up
         public float StairWide;
@@ -49,7 +58,7 @@ public static class RunTownFloors
             // Gooners University. Ground floor: the streets and the garage. One up (4.2 m): the two footbridges, the deck
             // the southern one comes to, and the garden between the two long houses. Two up (7.6 m): the roofed landing at
             // the top of the deck's stairs, and the yard west of the row houses.
-            Key = 3,
+            Key = 4,
             Mark = new[] { 1219.0f, 2289.0f, 1201.7f, 2277.9f },
             Floors = new (string, float, float[])[]
             {
@@ -68,8 +77,8 @@ public static class RunTownFloors
                 // From the street up to the garden beside the southern bridge; from the deck to the roofed landing; from the
                 // deck's south end to the street; from the garden's north-east corner to the yard
                 new[] { 1218.9f,2290.7f,0f, 1228.4f,2296.8f,4.2f, 2.8f },
-                new[] { 1196.8f,2272.4f,4.2f, 1190.4f,2268.4f,6.9f, 3.4f },
-                new[] { 1205.8f,2262.4f,4.2f, 1208.8f,2258.6f,0f, 3.6f },
+                new[] { 1196.9f,2271.7f,4.2f, 1190.2f,2267.7f,7.6f, 3.4f },
+                new[] { 1206f,2262.1f,4.2f, 1208.7f,2258.6f,0f, 3.4f },
                 // (two flights with a landing half way down, where the zigzag ramp comes by too)
                 new[] { 1253.4f,2324.3f,4.2f, 1258.2f,2327.4f,2.1f, 3f },
                 new[] { 1258.2f,2327.4f,2.1f, 1260.6f,2328.9f,2.1f, 3f },
@@ -78,17 +87,44 @@ public static class RunTownFloors
             Base = new[] { 1196f, 2267f },
             Ramps = new[]
             {
-                // The roofed landing at the top of the stairs; the ramp between walls from it, down, round and back to the deck
+                // The roofed landing at the top of the stairs; the green bed in the corner of the deck, level with it
                 (new[] { 1182.4f,2268.2f, 1185.4f,2262.6f, 1189.3f,2265.3f, 1191f,2266.6f, 1189.3f,2268.7f, 1187.6f,2271.3f }, new[] { 1184f,2266f,7.6f, 1188f,2268f,7.6f }),
+                (new[] { 1192f,2264.1f, 1193.7f,2264.8f, 1196.3f,2260.6f, 1198.1f,2261.8f, 1200.7f,2262.6f, 1201.2f,2261.3f, 1195.9f,2257.8f }, new[] { 1194f,2262f,4.25f, 1197f,2260f,4.25f }),
+            },
+            Decks = new[]
+            {
+                // The deck, level; the strip north of it, down a little with the street; the southern bridge
+                ("deck", new[] { 1192.5f,2275f, 1194.1f,2272.2f, 1195.8f,2273f, 1197.3f,2270.8f, 1193.8f,2268.4f, 1198.1f,2261.8f, 1200.5f,2262.6f, 1202.9f,2264.3f, 1204.9f,2261.2f, 1207f,2263.1f, 1200.3f,2272.1f, 1198.2f,2275.7f, 1197.5f,2275.8f, 1196.5f,2277.5f }, new[] { 1197f,2272f,4.2f, 1202f,2266f,4.2f }),
+                ("strip", new[] { 1173.5f,2303.6f, 1177.6f,2306.3f, 1196.5f,2277.5f, 1192.5f,2275f, 1184f,2288f }, new[] { 1194.5f,2276.3f,4.2f, 1175.8f,2304.6f,3.1f }),
+                ("southern bridge", new[] { 1198.2f,2275.7f, 1220.5f,2289.1f, 1222.3f,2286.8f, 1200.3f,2272.1f }, new[] { 1200.5f,2275f,4.2f, 1221f,2288f,3.85f }),
+            },
+            Plates = new[]
+            {
+                // The roofed landing beyond the passage under it; the ramp between walls from it, down, round and back to the deck
+                (new[] { 1182.4f,2268.2f, 1185.4f,2262.6f, 1188.1f,2264.7f, 1184.8f,2269.7f }, new[] { 1185.1f,2266.3f,7.6f, 1185.3f,2266.5f,7.6f }),
                 (new[] { 1185.7f,2263f, 1188f,2264.6f, 1192.2f,2258.3f, 1189.8f,2256.8f }, new[] { 1187f,2263.9f,7.6f, 1191.1f,2257.7f,5.7f }),
-                (new[] { 1189.8f,2256.8f, 1191f,2254.8f, 1195.9f,2257.8f, 1194.6f,2259.9f, 1192.4f,2258.5f }, new[] { 1191f,2257f,5.7f, 1194f,2258f,5.7f }),
-                (new[] { 1192.4f,2258.5f, 1194.6f,2259.9f, 1192f,2264.1f, 1191f,2263.4f, 1189.3f,2265.3f, 1188.3f,2264.9f }, new[] { 1193.5f,2259.2f,5.7f, 1190.3f,2264.2f,4.2f }),
+                (new[] { 1189.8f,2256.8f, 1191f,2254.8f, 1191.5f,2254.7f, 1196.2f,2257.7f, 1194.6f,2259.9f, 1192.4f,2258.5f }, new[] { 1191f,2257f,5.7f, 1194f,2258f,5.7f }),
+                (new[] { 1192.4f,2258.5f, 1194.6f,2259.9f, 1192f,2264.1f, 1191f,2263.4f, 1189.75f,2262.6f }, new[] { 1193.5f,2259.2f,5.7f, 1190.85f,2263.3f,4.2f }),
+                // (each an even plane: a bend in the height is the line between two of them)
                 // The deck between the ramp's foot and the stairs, and the pocket on the stairs' other side
-                (new[] { 1189.3f,2265.3f, 1191f,2263.4f, 1193.7f,2264.8f, 1196.3f,2260.6f, 1198.1f,2262f, 1193.8f,2268.4f, 1191.6f,2267f }, new[] { 1191f,2265f,4.2f, 1195f,2265f,4.2f }),
+                (new[] { 1189.3f,2265.3f, 1188.3f,2264.9f, 1189.75f,2262.6f, 1191f,2263.4f, 1192f,2264.1f, 1193.7f,2264.8f, 1196.3f,2260.6f, 1198.1f,2262f, 1193.8f,2268.4f, 1191.6f,2267f }, new[] { 1191f,2265f,4.2f, 1195f,2265f,4.2f }),
                 (new[] { 1187.6f,2271.3f, 1189.3f,2268.8f, 1194.1f,2272.2f, 1192.4f,2274.8f }, new[] { 1189f,2271f,4.2f, 1192f,2273f,4.2f }),
+                // Between the deck's slanted edge and the bridge's end
+                (new[] { 1198.2f,2275.7f, 1200.3f,2272.1f, 1201.2f,2274.6f, 1201f,2277.6f }, new[] { 1199.8f,2275f,4.2f, 1200.2f,2275f,4.2f }),
+            },
+            // The corner between the strip and the southern bridge, where the map's two walls run down beside the deck
+            Edges = new[] { new[] { 1197.5f,2275.8f, 1201f,2277.9f } },
+            Steps = new[]
+            {
+                new[] { 1218.8f,2290.9f,0f, 1228.3f,2297f,4.2f, 3.1f, 1f },
+                new[] { 1196.9f,2271.7f,4.2f, 1190.2f,2267.7f,7.6f, 2.9f, 0f },
+                new[] { 1208.7f,2258.6f,0.5f, 1206f,2262.1f,4.2f, 2.9f, 0f },
             },
             Local = new (float[], float[])[]
             {
+                // The green bed between the garden's wall and the long house (2027-01-01, Anders: "ett stort hål"): it comes up to
+                // the paving at its one end and lies lower towards the other
+                (new[] { 1223.7f,2285.2f, 1229f,2288.3f, 1232f,2289f, 1234f,2289.7f, 1240f,2286.8f, 1248.3f,2286.3f, 1245.3f,2280.1f, 1242.5f,2281f, 1239.5f,2280f, 1224.5f,2281.8f }, new[] { 1244.5f,2282f,3.95f, 1226f,2285f,2.4f }),
                 // The ways out of the garage and the green beds between them, and under the deck's stairs: the street's level
                 (new[] { 1188.2f,2289.8f, 1189.9f,2287.5f, 1193.2f,2289.9f, 1191.8f,2292.3f }, new[] { 1189.5f, 2289f, 0f, 1192f, 2291f, 0f }),
                 (new[] { 1184.5f,2295.5f, 1182.6f,2298.4f, 1181.8f,2300f, 1184.6f,2300.6f, 1186.6f,2298f, 1185.6f,2296.1f }, new[] { 1184f, 2297.5f, 0f, 1185.5f, 2298.5f, 0f }),
@@ -177,6 +213,39 @@ public static class RunTownFloors
     public static void AddUnders(WorldLayer layer, TvTown town)
     {
         if (!(Of(layer) is Town t) || t.Unders == null) return;
+        if (t.Plates != null) foreach (var (ring, climb) in t.Plates) town.plates.Add((ring, (climb[0] + climb[3]) / 2f, (climb[1] + climb[4]) / 2f));
+        if (t.Edges != null)
+            foreach (float[] g in t.Edges)
+            {
+                town.deckEdges.Add((float[])g.Clone());
+                // (in place of the walls the map draws along it, which followed the ground's slope down into the street)
+                foreach (WorldLine l in layer.lines)
+                {
+                    if (l.xy == null || l.xy.Length < 4 || l.kind != WorldLineKind.HighWall && l.kind != WorldLineKind.Wall) continue;
+                    var keep = new List<float>(l.xy);
+                    while (keep.Count >= 4 && OnEdge(keep[0], keep[1], g) && OnEdge(keep[2], keep[3], g)) keep.RemoveRange(0, 2);
+                    while (keep.Count >= 4 && OnEdge(keep[keep.Count - 2], keep[keep.Count - 1], g) && OnEdge(keep[keep.Count - 4], keep[keep.Count - 3], g)) keep.RemoveRange(keep.Count - 2, 2);
+                    if (keep.Count == l.xy.Length) continue;
+                    if (keep.Count < 4) l.kind = WorldLineKind.None; else l.xy = keep.ToArray();
+                }
+            }
+        if (t.Steps != null)
+        {
+            while (town.stairWidths.Count < town.stairs.Count) town.stairWidths.Add(0f);
+            while (town.stairFlags.Count < town.stairs.Count) town.stairFlags.Add(0);
+            foreach (float[] f in t.Steps)
+            {
+                // (in place of the map's own)
+                float[] ring = RingOf(f, 1f);
+                for (int i = town.stairs.Count - 1; i >= 0; i--)
+                {
+                    float[] c = town.stairs[i];
+                    if (!TvTown.InPolygon(ring, (c[0] + c[c.Length - 2]) / 2f, (c[1] + c[c.Length - 1]) / 2f)) continue;
+                    town.stairs.RemoveAt(i); town.stairWidths.RemoveAt(i); town.stairFlags.RemoveAt(i);
+                }
+                town.stairs.Add(new[] { f[0], f[1], f[3], f[4] }); town.stairWidths.Add(f[6]); town.stairFlags.Add(TvBridges.Spiral | TvBridges.ExactStairs);
+            }
+        }
         if (t.Stairs != null)
         {
             while (town.stairWidths.Count < town.stairs.Count) town.stairWidths.Add(0f);
@@ -185,13 +254,30 @@ public static class RunTownFloors
         }
         foreach (Under u in t.Unders)
         {
-            town.AddFloorUnder(u.Walls, u.Rise, u.Street);
+            town.AddFloorUnder(u.Walls, u.Rise, u.Street, u.Free);
             town.tunnels.RemoveAll(c => Along(u, c));
             town.bridges.RemoveAll(c => Along(u, c));
             town.tags.RemoveAll(c => Along(u, c));
             foreach (WorldLine l in layer.lines)
                 if (l.kind == WorldLineKind.Bridge && l.xy != null && Along(u, l.xy)) l.kind = WorldLineKind.None;
         }
+    }
+
+    // Whether a point is within a metre of a deck's edge
+    static bool OnEdge(float e, float n, float[] g)
+    {
+        float dx = g[2] - g[0], dz = g[3] - g[1], t = Math.Max(0f, Math.Min(1f, ((e - g[0]) * dx + (n - g[1]) * dz) / (dx * dx + dz * dz)));
+        float x = e - g[0] - dx * t, z = n - g[1] - dz * t;
+        return x * x + z * z < 1f;
+    }
+
+    // The outline of straight stairs (Town.Steps), wider by more on every side
+    static float[] RingOf(float[] f, float more)
+    {
+        float dx = f[3] - f[0], dz = f[4] - f[1], l = (float)Math.Sqrt(dx * dx + dz * dz), w = f[6] / 2f + more;
+        dx /= l; dz /= l;
+        float ax = f[0] - dx * more, az = f[1] - dz * more, bx = f[3] + dx * more, bz = f[4] + dz * more, ox = -dz * w, oz = dx * w;
+        return new[] { ax + ox, az + oz, bx + ox, bz + oz, bx - ox, bz - oz, ax - ox, az - oz };
     }
 
     // Is the point on one of its stairs between two floors (Flights)?
@@ -249,6 +335,12 @@ public static class RunTownFloors
         if (made == null || ground?.h == null || !(Of(layer) is Town t) || t.Ramps == null) return;
         float zero = ground.At(t.Base[0], t.Base[1]);
         var all = new List<(float[] ring, float[] climb, float a, float b)>();
+        if (t.Steps != null)
+            foreach (float[] f in t.Steps) all.Add((RingOf(f, 0f), new[] { f[0], f[1], f[2], f[3], f[4], f[5] }, f[7] > 0f ? ground.At(f[0], f[1]) : zero, f[7] > 0f ? ground.At(f[3], f[4]) : zero));
+        if (t.Plates != null) foreach (var (ring, climb) in t.Plates) all.Add((ring, climb, zero, zero));
+        int decks = all.Count;
+        if (t.Decks != null) foreach (var (_, ring, climb) in t.Decks) all.Add((ring, climb, zero, zero));
+        int others = all.Count;
         foreach (var (ring, climb) in t.Ramps) all.Add((ring, climb, zero, zero));
         if (t.Local != null) foreach (var (ring, climb) in t.Local) all.Add((ring, climb, ground.At(climb[0], climb[1]), ground.At(climb[3], climb[4])));
         const float C = TvLanding.Cell;
@@ -263,6 +355,15 @@ public static class RunTownFloors
                 for (int c = 0; c < l.cols; c++) l.inside[r * l.cols + c] = TvTown.InPolygon(ring, x0 + c * C, z0 + r * C);
             if (Math.Abs(a + climb[2] - b - climb[5]) > 0.02f) l.climb = new[] { climb[0], climb[1], a + climb[2], climb[3], climb[4], b + climb[5] };
             mine.Add(l);
+        }
+        if (others > decks && made.h != null)
+        {
+            made.h = (float[])made.h.Clone();
+            for (int q = decks; q < others; q++)
+            {
+                TvLanding l = mine[q];
+                Fill(made, all[q].ring, k => made.h[k] = l.LevelAt(made.minx + k % made.cols * (double)made.cell, made.miny + k / made.cols * (double)made.cell));
+            }
         }
         // (first, so they win over the landings worked out there)
         made.landings = made.landings == null ? new List<TvLanding>() : new List<TvLanding>(made.landings);

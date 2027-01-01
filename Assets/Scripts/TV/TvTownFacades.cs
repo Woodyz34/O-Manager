@@ -115,6 +115,7 @@ public partial class TvWorldBuilder
         // (a short bit of front only now and then: a bay with a door in every side looked like a row of booths)
         if (doorHere && p.count == 1 && !o.row && o.rings[0].Count > 4 && TvRandom.Hash((int)(sg.bx + ox) + 31, (int)(sg.bz + oz) + 7) > 0.25f) doorHere = false;
         if (doorHere) p.door = (int)(TvRandom.Hash((int)(sg.ax + ox), (int)(sg.az + oz)) * p.count);
+        if (p.door >= 0 && DoorShut(sg.ax + w.ux * p.step * (p.door + 0.5f), sg.az + w.uz * p.step * (p.door + 0.5f), w.nx, w.nz, o.baseY + o.plinth)) p.door = -1;
         return p;
     }
 
