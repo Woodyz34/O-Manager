@@ -3227,7 +3227,7 @@ public partial class TvWorldBuilder
             snapHouses = new HashSet<int>();
             foreach (var p in pts)
             {
-                int l = mapHouses.Label(input.centerE + p.x, input.centerN + p.z, layer.cell * 0.75f);
+                int l = HouseAt(mapHouses, input.centerE + p.x, input.centerN + p.z);
                 if (l >= 0) snapHouses.Add(l);
             }
             if (snapHouses.Count == 0) snapHouses = null;
@@ -3236,13 +3236,16 @@ public partial class TvWorldBuilder
         blockHouses = new List<(List<(float x, float z)> pts, TvCityShapes.Kind kind)>();
         blockGroup = new List<int>();
         blockFloors = new List<int>();
+        blockCuts = new List<HouseCut[]>();
+        blockWalls = new List<List<List<(float x, float z)>>>();
         groups = new List<HouseGroup>();
         try
         {
-            foreach (var part in Parts(pts)) SplitHouses(part, 0);
+            if (snapHouses != null && !Old) MapBuildings(pts, arch, mapHouses);
+            else foreach (var part in Parts(pts)) SplitHouses(part, 0);
             BuildBlockHouses(blockHouses);
         }
-        finally { blockHouses = null; blockGroup = null; blockFloors = null; groups = null; snapHouses = null; }
+        finally { blockHouses = null; blockGroup = null; blockFloors = null; blockCuts = null; blockWalls = null; groups = null; snapHouses = null; }
         Arches(arch, houseVerts);
     }
 
@@ -3754,8 +3757,13 @@ public partial class TvWorldBuilder
             PlaceHouse(pts, TvCityShapes.Kind.TownHouse, f);
             return;
         }
-        foreach (var part in Parts(a)) SplitHouses(part, depth + 1, f.angle);
-        foreach (var part in Parts(b)) SplitHouses(part, depth + 1, f.angle);
+        double nx = deep ? -f.uz : f.ux, nz = deep ? f.ux : f.uz, at = f.cx * nx + f.cz * nz + cut - 0.001;
+        Cut(nx, nz, at, false);
+        foreach (var part in HouseParts(a)) SplitHouses(part, depth + 1, f.angle);
+        Uncut();
+        Cut(nx, nz, at, true);
+        foreach (var part in HouseParts(b)) SplitHouses(part, depth + 1, f.angle);
+        Uncut();
     }
 
     // ---- One big house in wings, a row of terraced houses ----
@@ -3828,7 +3836,9 @@ public partial class TvWorldBuilder
         groups.Add(g);
         int id = groups.Count - 1;
         var wings = new List<List<(float x, float z)>>();
-        SplitWings(pts, 0, wings);
+        var wingCuts = new List<HouseCut[]>();
+        SplitWings(pts, 0, wings, wingCuts);
+        var before = cutting;
         // The biggest wing has the house's floors, the others one less now and then (a lower wing, an entrance hall)
         int biggest = 0;
         for (int w = 1; w < wings.Count; w++) if (wings[w].Count > wings[biggest].Count) biggest = w;
@@ -3845,19 +3855,21 @@ public partial class TvWorldBuilder
             }
             placingGroup = id;
             placingFloors = fl;
+            if (before != null) cutting = new List<HouseCut>(wingCuts[w]);
             try { PlaceHouse(wings[w], kind, wf); }
-            finally { placingGroup = -1; }
+            finally { placingGroup = -1; cutting = before; }
         }
     }
 
     // Cuts a big outline where it turns (an L, a T, a U) into wings that each fill their rectangle well
-    void SplitWings(List<(float x, float z)> pts, int depth, List<List<(float x, float z)>> into)
+    void SplitWings(List<(float x, float z)> pts, int depth, List<List<(float x, float z)>> into, List<HouseCut[]> cuts)
     {
         Fit f = FitCells(pts);
         float c = layer.cell, area = pts.Count * c * c;
-        if (f.fill >= 0.82f || depth >= 3 || area < 140f) { into.Add(pts); return; }
+        if (f.fill >= 0.82f || depth >= 3 || area < 140f) { into.Add(pts); cuts.Add(cutting?.ToArray()); return; }
         float bestScore = f.fill + 0.06f;
         List<(float x, float z)> bestA = null, bestB = null;
+        double nx = 0, nz = 0, at = 0;
         for (int axis = 0; axis < 2; axis++)
         {
             float half = (axis == 0 ? f.len : f.wid) / 2f;
@@ -3874,12 +3886,16 @@ public partial class TvWorldBuilder
                 if (a.Count * c * c < 60f || b.Count * c * c < 60f) continue;
                 float fa = FitCells(a).fill, fb = FitCells(b).fill;
                 float score = (fa * a.Count + fb * b.Count) / pts.Count;
-                if (score > bestScore) { bestScore = score; bestA = a; bestB = b; }
+                if (score > bestScore) { bestScore = score; bestA = a; bestB = b; nx = axis == 0 ? f.ux : -f.uz; nz = axis == 0 ? f.uz : f.ux; at = f.cx * nx + f.cz * nz + cut - 0.001; }
             }
         }
-        if (bestA == null) { into.Add(pts); return; }
-        foreach (var part in Parts(bestA)) SplitWings(part, depth + 1, into);
-        foreach (var part in Parts(bestB)) SplitWings(part, depth + 1, into);
+        if (bestA == null) { into.Add(pts); cuts.Add(cutting?.ToArray()); return; }
+        Cut(nx, nz, at, false);
+        foreach (var part in HouseParts(bestA)) SplitWings(part, depth + 1, into, cuts);
+        Uncut();
+        Cut(nx, nz, at, true);
+        foreach (var part in HouseParts(bestB)) SplitWings(part, depth + 1, into, cuts);
+        Uncut();
     }
 
     // A row of terraced houses: homes of 6 to 7.5 m along the row, one look for the row, one or two floors
@@ -3899,13 +3915,22 @@ public partial class TvWorldBuilder
             int k = Math.Max(0, Math.Min(homes - 1, (int)(u / f.len * homes)));
             parts[k].Add(p);
         }
-        foreach (var part in parts)
+        for (int k = 0; k < homes; k++)
         {
-            if (part.Count == 0) continue;
+            var part = parts[k];
+            double at = f.cx * (double)f.ux + f.cz * (double)f.uz - f.len / 2.0, step = f.len / (double)homes;
+            if (part.Count == 0)
+            {
+                if (cutting == null) continue;
+                part.Add(pts[0]);          // (its walls are on the outline all the same)
+            }
+            int cuts = 0;
+            if (k > 0) { Cut(f.ux, f.uz, at + step * k, true); cuts++; }
+            if (k < homes - 1) { Cut(f.ux, f.uz, at + step * (k + 1), false); cuts++; }
             placingGroup = id;
             placingFloors = g.floors;
             try { PlaceHouse(part, TvCityShapes.Kind.TownHouse, FitCells(part, f.angle)); }
-            finally { placingGroup = -1; }
+            finally { placingGroup = -1; Uncut(cuts); }
         }
     }
 
@@ -3918,6 +3943,8 @@ public partial class TvWorldBuilder
             blockHouses.Add((pts, kind));
             blockGroup.Add(placingGroup);
             blockFloors.Add(placingGroup >= 0 ? placingFloors : 0);
+            blockCuts.Add(cutting?.ToArray());
+            blockWalls.Add(null);
             return;
         }
         if (!Inside(f.cx, f.cz, 0f)) return;
@@ -4019,7 +4046,8 @@ public partial class TvWorldBuilder
     // water and the trees stay the forest map's; only what stands on them is the town's.
     void InSuburb(Action build)
     {
-        if (!chunk || input.town != null || input.suburbs == null || !input.suburbs.Near(input.centerE, input.centerN, R + 2f)) return;
+        if (!chunk || input.town != null || input.suburbs == null) return;
+        if (!input.suburbs.Near(input.centerE, input.centerN, R + 2f) && !(MapHouses()?.OwnShapeNear(input.centerE, input.centerN, R + 2f) ?? false)) return;
         TownLines();                    // (the forest map's bridges, before there is a town to ask)
         input.town = input.suburbs.town;
         suburbPass = true;

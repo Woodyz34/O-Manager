@@ -35,7 +35,7 @@ public partial class TvWorldBuilder
         public readonly List<RoofStrip> strips = new List<RoofStrip>();
         public readonly List<List<(float x, float z)>> decks = new List<List<(float x, float z)>>();
         public readonly List<(float ax, float az, float bx, float bz, float nx, float nz, bool gable)> edges = new List<(float, float, float, float, float, float, bool)>();
-        public float slope, deckAt, over;
+        public float slope, deckAt, over, face = -0.999f;      // (face: how nearly face to face two walls are to meet in a ridge)
     }
 
     struct RoofCorner
@@ -46,10 +46,38 @@ public partial class TvWorldBuilder
 
     RoofShape RoofOf(HouseOutline o)
     {
-        List<(float x, float z)> q = Corners(o.rings[0]);
+        // Where two things happen at the very same moment on the way in (the legs of an L just as wide as each other) the
+        // lines can come out wrong: then once more with the corners a few centimetres off, and last without the
+        // smallest notches, which the eaves hide. Flat only when nothing of that gives a roof.
+        List<(float x, float z)> corners = Corners(o.rings[0]);
+        for (int go = 0; go < 10; go++)
+        {
+            var q = corners;
+            if (go > 0 && Math.Abs(o.area) > 600f) break;      // (a big one is as well flat)
+            if (go >= 7)
+            {
+                if (corners.Count < 5) break;
+                q = new List<(float x, float z)>(corners) { corners[0] };
+                q = StraightenLoop(q, go == 7 ? 0.15f : go == 8 ? 0.3f : 0.5f);
+                q.RemoveAt(q.Count - 1);
+                if (q.Count == corners.Count) continue;
+            }
+            else if (go > 0)
+            {
+                q = new List<(float x, float z)>(corners);
+                for (int i = 0; i < q.Count; i++) q[i] = (q[i].x + (TvRandom.Hash(i, go) - 0.5f) * 0.05f, q[i].z + (TvRandom.Hash(i + 50, go) - 0.5f) * 0.05f);
+            }
+            RoofShape shape = RoofOver(o, q, go % 3 == 0 ? -0.999f : go % 3 == 1 ? -0.99f : -0.99999f);
+            if (shape != null) return shape;
+        }
+        return null;
+    }
+
+    RoofShape RoofOver(HouseOutline o, List<(float x, float z)> q, float face)
+    {
         int n = q.Count;
         if (n < 3 || n > 40) return null;
-        var shape = new RoofShape();
+        var shape = new RoofShape { face = face };
         int k0 = (o.look % 60 + 60) % 60;
         float area = Math.Abs(o.area);
         shape.slope = Old ? 0.42f : o.kind == TvCityShapes.Kind.Villa ? 0.62f + 0.05f * (k0 % 5) : o.kind == TvCityShapes.Kind.Apartments ? 0.40f : 0.70f + 0.06f * (k0 % 4);
@@ -89,7 +117,8 @@ public partial class TvWorldBuilder
         if (!Shrink(shape, most)) return null;
         // The strips and the flat top together cover the house (and its eaves) exactly, or something went wrong
         double want = 0, got = 0;
-        want = area + OverhangArea(shape);
+        for (int i = 0; i < n; i++) want += ((double)q[i].x * q[(i + 1) % n].z - (double)q[(i + 1) % n].x * q[i].z) / 2.0;
+        want += OverhangArea(shape);
         foreach (var s in shape.strips) got += Math.Abs((s.cx - s.ax) * (s.dz - s.bz) - (s.cz - s.az) * (s.dx - s.bx)) / 2.0;
         foreach (var d in shape.decks) { double a = 0; for (int i = 0; i < d.Count; i++) { var p = d[i]; var r = d[(i + 1) % d.Count]; a += p.x * r.z - r.x * p.z; } got += Math.Abs(a) / 2.0; }
         if (Math.Abs(got - want) > 0.02 * want + 0.3) return null;
@@ -241,6 +270,20 @@ public partial class TvWorldBuilder
                 loop.RemoveAt(i);
                 again = true;
                 break;
+            }
+            // Two walls face to face have met in a ridge with the end wall between them gone (the narrower leg of an L):
+            // the loop runs out along that ridge and back. Back to where the shorter of the two ends; the roof stopped
+            // here and was made flat (2027-01-01: every third villa, once they had the map's own corners)
+            for (int i = 0; i < loop.Count && !again && loop.Count >= 3; i++)
+            {
+                int ip = (i + loop.Count - 1) % loop.Count, iq = (i + 1) % loop.Count;
+                var p = loop[ip]; var v = loop[i]; var q = loop[iq];
+                var e0 = s.edges[p.edge]; var e1 = s.edges[v.edge];
+                if (e0.nx * e1.nx + e0.nz * e1.nz > s.face) continue;
+                double lp = (p.x - v.x) * (p.x - v.x) + (p.z - v.z) * (p.z - v.z), lq = (q.x - v.x) * (q.x - v.x) + (q.z - v.z) * (q.z - v.z);
+                if (lp <= lq) { p.edge = v.edge; loop[ip] = p; }
+                loop.RemoveAt(i);
+                again = true;
             }
         }
         if (loop.Count < 3 || LoopArea(loop) < 0.02) return true;
