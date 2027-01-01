@@ -20,6 +20,8 @@ public class TvMapHouses
         public float[] xy;
         public List<float[]> holes;
         public float minE, minN, maxE, maxN;
+        public float area;       // without its courtyards
+        public float fill;       // how much of that smallest rectangle it fills: 1 a plain rectangle
         public float longHalf;   // half the long side of the smallest rectangle round it (TvWorldBuilder.ForestHouses)
     }
 
@@ -68,14 +70,16 @@ public class TvMapHouses
             if (a.hole)
             {
                 // A courtyard inside the house before it
-                if (last != null && lastKind == WorldAreaKind.House) (last.holes ?? (last.holes = new List<float[]>())).Add(a.xy);
+                if (last != null && lastKind == WorldAreaKind.House) { (last.holes ?? (last.holes = new List<float[]>())).Add(a.xy); last.area -= Math.Abs(Shoelace(a.xy)); }
                 continue;
             }
             lastKind = a.kind;
             last = null;
             if (a.kind != WorldAreaKind.House) continue;
             var p = new Poly { xy = a.xy, minE = a.minE, minN = a.minN, maxE = a.maxE, maxN = a.maxN };
-            p.longHalf = LongHalf(a.xy);
+            p.longHalf = LongHalf(a.xy, out float box);
+            p.area = Math.Abs(Shoelace(a.xy));
+            p.fill = box > 0f ? p.area / box : 1f;
             polys.Add(p);
             last = p;
         }
@@ -178,6 +182,10 @@ public class TvMapHouses
 
     // House r's outline (courtyards not counted), and half its long side
     public float[] Outline(int r) => polys[r].xy;
+    public List<float[]> Holes(int r) => polys[r].holes;
+    public bool Holds(int r, double e, double n) => Holds(polys[r], (float)e, (float)n);
+    public float AreaOf(int r) => polys[r].area;
+    public (float minE, float minN, float maxE, float maxN) Box(int r) => (polys[r].minE, polys[r].minN, polys[r].maxE, polys[r].maxN);
     public float LongHalfOf(int r) => polys[r].longHalf;
 
     // The place on house r's outline nearest to (e, n)
@@ -199,6 +207,27 @@ public class TvMapHouses
 
     // The forest builds a house of its own to the shape of a building no longer than this (TvWorldBuilder.ForestHouses)
     public bool ForestBuilt(int r, float maxHalf) => r >= 0 && r < polys.Count && polys[r].longHalf <= maxHalf;
+
+    // A building a forest map's plain cottage (a rectangle, ForestHouses) is not the shape of: an L, a notch, a slanted
+    // end, a big one. It gets a town's house on its own outline wherever it stands (2027-01-01, Anders: every building
+    // exactly as on the map)
+    public bool OwnShape(int r) => r >= 0 && r < polys.Count && polys[r].area >= 4f && (polys[r].fill < 0.94f || polys[r].longHalf > 25f);
+
+    // One of those within reach of a place
+    public bool OwnShapeNear(double e, double n, float reach)
+    {
+        foreach (Poly p in polys)
+            if (p.minE < e + reach && p.maxE > e - reach && p.minN < n + reach && p.maxN > n - reach && p.area >= 4f && (p.fill < 0.94f || p.longHalf > 25f)) return true;
+        return false;
+    }
+
+    static float Shoelace(float[] xy)
+    {
+        double a = 0;
+        int n = xy.Length / 2;
+        for (int i = 0, j = n - 1; i < n; j = i++) a += ((double)xy[2 * j] - xy[0]) * ((double)xy[2 * i + 1] - xy[1]) - ((double)xy[2 * i] - xy[0]) * ((double)xy[2 * j + 1] - xy[1]);
+        return (float)(a / 2);
+    }
 
     static bool Holds(Poly p, float x, float z)
     {
@@ -246,8 +275,9 @@ public class TvMapHouses
     }
 
     // Half the long side of the smallest rectangle round an outline (as ForestHouses fits it)
-    static float LongHalf(float[] xy)
+    static float LongHalf(float[] xy, out float box)
     {
+        box = 0f;
         int n = xy.Length / 2;
         float best = float.MaxValue, half = 0f;
         for (int i = 0; i < n; i++)
@@ -267,6 +297,7 @@ public class TvMapHouses
             float area = (hu - lu) * (hv - lv);
             if (area < best) { best = area; half = Math.Max(hu - lu, hv - lv) * 0.5f; }
         }
+        box = best == float.MaxValue ? 0f : best;
         return best == float.MaxValue ? 0f : half;
     }
 }

@@ -317,6 +317,9 @@ public partial class TvWorldBuilder
             outlines[h - 1] = o;
         }
 
+        // ---- 4b. The map's own outlines (TvTownMapWalls) ----
+        MapWalls(houses, outlines);
+
         // ---- 5. Heights and looks, from the place, so every piece agrees ----
         // The homes of one row and the wings of one house stand on one plinth when the ground lets them (3 m), so the
         // row's bands and eaves run straight along it

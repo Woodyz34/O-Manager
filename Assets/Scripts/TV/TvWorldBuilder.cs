@@ -3756,7 +3756,11 @@ public partial class TvWorldBuilder
                 int k = j * cells + i;
                 bool building = Base(layer.At(input.centerE + CellX(i), input.centerN + CellZ(j))) == WorldCell.Building;
                 // A forest map's built-up areas get the towns' houses, in a round of their own (InSuburb)
-                if (building && input.suburbs != null && input.suburbs.Has(input.centerE + CellX(i), input.centerN + CellZ(j)) != suburbPass) building = false;
+                if (building && input.suburbs != null)
+                {
+                    int whose = mapHouses != null ? mapHouses.Label(input.centerE + CellX(i), input.centerN + CellZ(j), layer.cell * 0.75f) : -1;
+                    if ((whose >= 0 ? TownBuilt(mapHouses, whose) : input.suburbs.Has(input.centerE + CellX(i), input.centerN + CellZ(j))) != suburbPass) building = false;
+                }
                 // A tunnel through a house that the map draws over the house as its own area (2026-12-17, Anders on the
                 // ML test map: grey and white stripes over a tunnel, inside the house's outline, are still the house,
                 // with the tunnel under it; the street was on top, and runners ran over it): the house over the passage
@@ -3782,6 +3786,8 @@ public partial class TvWorldBuilder
                 // cells build no second house inside it (two houses inside each other)
                 if (input.town == null && mapHouses.ForestBuilt(label[k], 25f)) isHouse[k] = false;
             }
+        loneCells.Clear();
+        if (input.town != null && mapHouses != null) LoneHouses(mapHouses, isHouse, label, cells, e0, n0);
         // Two cells of different houses join only where the houses meet (a terraced row), not across a lane
         bool Joins(int a, int b)
         {
@@ -3926,6 +3932,15 @@ public partial class TvWorldBuilder
     // The buildings a forest map draws as areas (2026-11-26, Anders on Fossum: of two buildings beside each other
     // only the one drawn as a point stood in 3D): a house to the shape of each, the smallest rectangle round its
     // outline. Built by the piece its middle is in.
+    // (TvMapHouses.OwnShape for the area itself)
+    bool OwnShape(WorldArea a)
+    {
+        TvMapHouses mh = MapHouses();
+        if (mh == null) return false;
+        for (int r = 0; r < mh.Count; r++) if (ReferenceEquals(mh.Outline(r), a.xy)) return mh.OwnShape(r);
+        return false;
+    }
+
     void ForestHouses()
     {
         if (input.town != null || layer.areas == null) return;
@@ -3934,7 +3949,7 @@ public partial class TvWorldBuilder
             if (a.kind != WorldAreaKind.House || a.hole || a.xy == null || a.xy.Length < 6) continue;
             float cxE = (a.minE + a.maxE) * 0.5f, cxN = (a.minN + a.maxN) * 0.5f;
             if (Math.Abs(cxE - input.centerE) > R + 60f || Math.Abs(cxN - input.centerN) > R + 60f) continue;
-            if (input.suburbs != null && input.suburbs.Has(cxE, cxN)) continue;     // a town's house there (InSuburb)
+            if (input.suburbs != null && (input.suburbs.Has(cxE, cxN) || OwnShape(a))) continue;     // a town's house there (InSuburb)
             float[] xy = a.xy;
             int n = xy.Length / 2;
             // The smallest rectangle round the outline: one of its sides lies along a side of the outline
@@ -3960,7 +3975,7 @@ public partial class TvWorldBuilder
             float mu = (u0 + u1) * 0.5f, mv = (v0 + v1) * 0.5f;
             float x = (float)(cxE + mu * ux - mv * uz - input.centerE), z = (float)(cxN + mu * uz + mv * ux - input.centerN);
             if (!Inside(x, z, 0f)) continue;
-            float hl = Math.Max(1f, (u1 - u0) * 0.5f), hw = Math.Max(1f, (v1 - v0) * 0.5f);
+            float hl = Math.Max(0.7f, (u1 - u0) * 0.5f), hw = Math.Max(0.7f, (v1 - v0) * 0.5f);
             // The length along the longer side
             if (hw > hl) { float s = hl; hl = hw; hw = s; float ox2 = ux; ux = -uz; uz = ox2; }
             // Very big buildings stay as the map has them (blocked paving): a forest map's barns and halls are rare
