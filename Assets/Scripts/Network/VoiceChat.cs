@@ -95,6 +95,23 @@ public class VoiceChat : MonoBehaviour
 
     // ---- The microphone ----
 
+    // How the Talk key (V) works (2027-01-01, Anders): held to talk, or pressed once to turn the microphone on and once more to
+    // turn it off (the same as the Mic button)
+    const string KeyModeKey = "Voice.KeyToggles";
+
+    public static bool KeyToggles
+    {
+        get => PlayerPrefs.GetInt(KeyModeKey, 0) == 1;
+        set { PlayerPrefs.SetInt(KeyModeKey, value ? 1 : 0); PlayerPrefs.Save(); instance?.ApplyMic(true); Changed?.Invoke(); }
+    }
+
+    // A line on how to talk with the key, for the Voice window and the tips
+    public static string KeyHint()
+    {
+        string key = KeyBinds.Text(KeyBinds.Act.Talk);
+        return KeyToggles ? "Or press " + key + " to turn it on and off." : "Or hold " + key + " to talk while it is off.";
+    }
+
     public static void SetMic(bool on)
     {
         MicOn = on;
@@ -106,7 +123,7 @@ public class VoiceChat : MonoBehaviour
 
     void ApplyMic(bool force)
     {
-        bool talkKey = KeyBinds.Held(KeyBinds.Act.Talk) && !LobbyChat.Typing;
+        bool talkKey = !KeyToggles && KeyBinds.Held(KeyBinds.Act.Talk) && !LobbyChat.Typing;
         bool send = Ready && (MicOn || talkKey);
         if (send == Sending && !force) return;
         Sending = send;
@@ -382,6 +399,8 @@ public class VoiceChat : MonoBehaviour
     {
         if (Ready)
         {
+            // Press once on, once off: as a click on the Mic button
+            if (KeyToggles && !LobbyChat.Typing && KeyBinds.Down(KeyBinds.Act.Talk)) ToggleMic();
             ApplyMic(false);
             // Someone new in the channel gets their mute and volume from here
             if (Time.unscaledTime >= nextMutes)
