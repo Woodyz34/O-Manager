@@ -482,7 +482,7 @@ public partial class TvWorldBuilder
                 if (di == 0 && dj == 0 || i + di < 0 || j + dj < 0 || i + di >= w0 || j + dj >= h0) continue;
                 float cx = mx + di * c, cz = mz + dj * c;
                 int l = lab[(j + dj) * w0 + i + di];
-                if (l == 0 && (Base(CellAt(cx, cz)) != WorldCell.Building || input.passable != null && input.passable.NoHouse(input.centerE + cx, input.centerN + cz))) continue;
+                if (l == 0 && (Base(CellAt(cx, cz)) != WorldCell.Building || input.passable != null && input.passable.sprint && input.passable.NoHouse(input.centerE + cx, input.centerN + cz))) continue;
                 float d = (cx - x) * (cx - x) + (cz - z) * (cz - z);
                 if (d < best) { best = d; found = l; }
             }
@@ -1030,7 +1030,26 @@ public partial class TvWorldBuilder
                 cut = true;
                 break;
             }
-            if (!cut) break;
+            if (!cut)
+            {
+                // No clean ear: the outline crosses itself somewhere, most often a notch of a few centimetres at a
+                // corner where the map's outline and the cells meet. This stopped here and the rest of the roof was left
+                // out (2027-01-01: a block of flats on Delsjön had walls and no roof, 2 of its 700 m2). The corner with
+                // the smallest triangle goes instead, with its triangle where it turns the right way.
+                int worst = -1;
+                float least = float.MaxValue;
+                for (int k = 0; k < idx.Count; k++)
+                {
+                    var a = poly[idx[(k + idx.Count - 1) % idx.Count]]; var b = poly[idx[k]]; var c = poly[idx[(k + 1) % idx.Count]];
+                    float cross = Math.Abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+                    if (cross < least) { least = cross; worst = k; }
+                }
+                {
+                    var a = poly[idx[(worst + idx.Count - 1) % idx.Count]]; var b = poly[idx[worst]]; var c = poly[idx[(worst + 1) % idx.Count]];
+                    if ((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x) > 1e-5f) result.Add((a, b, c));
+                }
+                idx.RemoveAt(worst);
+            }
         }
         if (idx.Count == 3) result.Add((poly[idx[0]], poly[idx[1]], poly[idx[2]]));
         return result;

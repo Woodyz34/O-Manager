@@ -167,6 +167,7 @@ public partial class TvTown
         if (layer.cells == null || layer.areas == null) return;
         int C = layer.cols, R = layer.rows;
         double cell = layer.cell;
+        HousesUnderOutOfBounds(layer);
         var under = new HashSet<int>();
         foreach (WorldArea a in layer.areas)
         {
@@ -242,6 +243,48 @@ public partial class TvTown
             if (set.Count == 0) break;
             front.Clear();
             front.AddRange(next);
+        }
+    }
+
+    // The houses under an out-of-bounds area (2027-01-01, Anders had heard that houses were sometimes not drawn at all in 3D):
+    // since RulesVersion 26 the purple area lies over all other ground, so the import made the cells of a house in it a
+    // garden too, and no house was built there; the 3D town showed flat ground where the map has a building (Bergen: 14
+    // houses, the biggest 13 000 m2; on forest maps too, TvSuburbs.Find). The house's outline is kept (WorldAreaKind.House), so its cells are a house again.
+    // The runner is kept out of the area as before (the 2D grid and the area's outline, RunTerrain).
+    internal static void HousesUnderOutOfBounds(WorldLayer layer)
+    {
+        if (layer.cells == null || layer.areas == null) return;
+        int C = layer.cols, R = layer.rows;
+        double cell = layer.cell;
+        var bounds = new List<WorldArea>();
+        foreach (WorldArea a in layer.areas)
+            if (a != null && a.kind == WorldAreaKind.OutOfBounds && !a.hole && a.xy != null && a.xy.Length >= 6) bounds.Add(a);
+        if (bounds.Count == 0) return;
+        for (int h = 0; h < layer.areas.Count; h++)
+        {
+            WorldArea house = layer.areas[h];
+            if (house == null || house.kind != WorldAreaKind.House || house.hole || house.xy == null || house.xy.Length < 6) continue;
+            // (its courtyards follow it in the list)
+            int holesEnd = h + 1;
+            while (holesEnd < layer.areas.Count && layer.areas[holesEnd] != null && layer.areas[holesEnd].kind == WorldAreaKind.House && layer.areas[holesEnd].hole) holesEnd++;
+            foreach (WorldArea a in bounds)
+            {
+                if (a.maxE < house.minE || a.minE > house.maxE || a.maxN < house.minN || a.minN > house.maxN) continue;
+                int c0 = Math.Max(0, (int)Math.Floor((house.minE - layer.minE) / cell)), c1 = Math.Min(C - 1, (int)Math.Floor((house.maxE - layer.minE) / cell));
+                int r0 = Math.Max(0, (int)Math.Floor((house.minN - layer.minN) / cell)), r1 = Math.Min(R - 1, (int)Math.Floor((house.maxN - layer.minN) / cell));
+                for (int r = r0; r <= r1; r++)
+                    for (int c = c0; c <= c1; c++)
+                    {
+                        int k = r * C + c;
+                        if ((layer.cells[k] & WorldCell.BaseMask) != WorldCell.Plot) continue;
+                        double e = layer.minE + (c + 0.5) * cell, n = layer.minN + (r + 0.5) * cell;
+                        if (!InsideRing(house.xy, e, n) || !InsideRing(a.xy, e, n)) continue;
+                        bool yard = false;
+                        for (int y = h + 1; y < holesEnd && !yard; y++) yard = layer.areas[y].xy != null && InsideRing(layer.areas[y].xy, e, n);
+                        if (!yard) layer.cells[k] = (byte)((layer.cells[k] & ~WorldCell.BaseMask) | WorldCell.Building);
+                    }
+            }
+            h = holesEnd - 1;
         }
     }
 
