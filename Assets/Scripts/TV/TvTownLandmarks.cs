@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MapImport;
 
 // A town's church and town hall (2026-12-23, Anders: finer houses that are cheaper to draw), in the town houses' own shader
 // (TvTownLit): plastered or brick walls, tall arched windows, clock faces, belfry openings and doors are drawn by the shader
@@ -201,8 +202,21 @@ public partial class TvWorldBuilder
             PaintOff();
         }
 
-        // The tower: plaster with light corners, a ledge at each stage
-        float ttop = eaves + rise + 5f, mid = eaves + rise * 0.55f;
+        float ttop = eaves + rise + 5f;
+        ChurchTower(p, -hl + th, 0f, th, y, eaves + rise * 0.55f, ttop, wall, band, look, detail);
+        // The door at its foot, a window over it
+        Wall front = foot[3];
+        Panel(m, front, front.len / 2f - 1.05f, front.len / 2f + 1.05f, y, y + 3.1f, 0.05f, TvColor.Hex("#5b3a26"), TvTownAtlas.Panel(TvTownAtlas.Plaster, TvTownAtlas.PanelDoor, TvTownAtlas.White, look & 15), TvTownAtlas.Measure(2.1f, 3.1f), 0f, 1f, 0f, 1f);
+        ArchedWindow(m, front, front.len / 2f, y + 4.0f, 1.0f, 2.2f, band);
+        if (detail > 0) Stair(m, front, front.len / 2f, 1.3f, y);
+    }
+
+    // A church's tower round (tu, tv) from y up: plaster with light corners, a ledge at each stage, clocks and louvres, and
+    // the spire: a square foot of copper, eight sides up to a gilded ball and cross
+    void ChurchTower(in Site p, float tu, float tv, float th, float y, float mid, float ttop, TvColor wall, TvColor band, int look, int detail)
+    {
+        TvMesh m = p.m;
+        Wall[] foot = p.Around(tu - th, tv - th, tu + th, tv + th);
         Shell(m, foot, y, ttop, TvTownAtlas.Plaster, wall);
         int hour = look % 12;
         for (int k = 0; k < 4; k++)
@@ -213,22 +227,16 @@ public partial class TvWorldBuilder
             if (detail > 0)
             {
                 Ledge(m, w, -0.18f, w.len + 0.18f, ttop - 0.35f, ttop + 0.05f, 0.22f, band);
-                Ledge(m, w, -0.08f, w.len + 0.08f, mid, mid + 0.25f, 0.1f, band);
+                if (mid > y) Ledge(m, w, -0.08f, w.len + 0.08f, mid, mid + 0.25f, 0.1f, band);
                 foreach (float u in new[] { 0f, w.len - 0.55f })
                     WallQuad(m, w.sg.ax + w.ux * u, w.sg.az + w.uz * u, w.sg.ax + w.ux * (u + 0.55f), w.sg.az + w.uz * (u + 0.55f), w.nx, w.nz, y, ttop - 0.35f, band, 0.04f);
             }
         }
-        // The door at its foot, a window over it
-        Wall front = foot[3];
-        Panel(m, front, front.len / 2f - 1.05f, front.len / 2f + 1.05f, y, y + 3.1f, 0.05f, TvColor.Hex("#5b3a26"), TvTownAtlas.Panel(TvTownAtlas.Plaster, TvTownAtlas.PanelDoor, TvTownAtlas.White, look & 15), TvTownAtlas.Measure(2.1f, 3.1f), 0f, 1f, 0f, 1f);
-        ArchedWindow(m, front, front.len / 2f, y + 4.0f, 1.0f, 2.2f, band);
-        if (detail > 0) Stair(m, front, front.len / 2f, 1.3f, y);
-        // The spire: a square foot of copper, eight sides up to a gilded ball and cross
-        float tu = -hl + th, spire = Math.Max(9f, tower * 1.9f);
-        Hipped(p, tu, 0f, th, th, ttop + 0.05f, th * 1.1f, 0.25f, TvTownAtlas.SeamMetal, Verdigris);
-        Eight(p, tu, 0f, th * 0.72f, ttop + 0.1f, 0f, ttop + spire, TvTownAtlas.SeamMetal, Verdigris);
-        Eight(p, tu, 0f, 0.24f, ttop + spire - 0.25f, 0.24f, ttop + spire + 0.2f, TvTownAtlas.Plaster, Gilded);
-        Cross(p, tu, 0f, ttop + spire + 0.1f, 1.8f, Gilded);
+        float spire = Math.Max(9f, th * 3.8f);
+        Hipped(p, tu, tv, th, th, ttop + 0.05f, th * 1.1f, 0.25f, TvTownAtlas.SeamMetal, Verdigris);
+        Eight(p, tu, tv, th * 0.72f, ttop + 0.1f, 0f, ttop + spire, TvTownAtlas.SeamMetal, Verdigris);
+        Eight(p, tu, tv, 0.24f, ttop + spire - 0.25f, 0.24f, ttop + spire + 0.2f, TvTownAtlas.Plaster, Gilded);
+        Cross(p, tu, tv, ttop + spire + 0.1f, 1.8f, Gilded);
     }
 
     // The old town's church: a whitewashed nave with corners of granite, its front carried up to a bell gable with two arches
@@ -338,20 +346,7 @@ public partial class TvWorldBuilder
         }
         float rise = Math.Min(hw * 0.7f, 5f);
         Hipped(p, 0f, 0f, hl, hw, top + 0.05f, rise, 0.35f, Old ? TvTownAtlas.BarrelTiles : TvTownAtlas.SeamMetal, Old ? TvColor.Hex("#b4633f") : Verdigris);
-        // The tower, with a clock on every side and a pointed roof
-        float t = Math.Min(4.4f, wid * 0.4f) / 2f, ttop = top + rise + 5.2f;
-        Wall[] tower = p.Around(-t, -t, t, t);
-        Shell(m, tower, top, ttop, skin, wall);
-        foreach (Wall w in tower)
-        {
-            ClockFace(m, w, t, ttop - 1.5f, Math.Min(1.0f, t * 0.62f), look % 12);
-            ArchedWindow(m, w, t, ttop - 4.6f, Math.Min(0.8f, t * 0.6f), 1.7f, stone, true);
-            if (detail > 0) Ledge(m, w, -0.2f, w.len + 0.2f, ttop - 0.2f, ttop + 0.05f, 0.2f, stone);
-        }
-        Hipped(p, 0f, 0f, t, t, ttop + 0.05f, 1.1f, 0.3f, TvTownAtlas.SeamMetal, Verdigris);
-        Eight(p, 0f, 0f, t * 0.62f, ttop + 0.4f, t * 0.55f, ttop + 1.9f, TvTownAtlas.SeamMetal, Verdigris.Shade(0.92f));
-        Eight(p, 0f, 0f, t * 0.8f, ttop + 1.9f, 0f, ttop + 5.6f, TvTownAtlas.SeamMetal, Verdigris);
-        Bar(p, -0.05f, -0.05f, 0.05f, 0.05f, ttop + 5.4f, ttop + 7f, Gilded);
+        HallTower(p, 0f, 0f, Math.Min(4.4f, wid * 0.4f) / 2f, top, top + rise + 5.2f, skin, wall, stone, look, detail);
         if (detail < 2 || Old) return;
         // Two flags out from the front
         foreach (float s in new[] { -0.55f, 0.55f })
@@ -360,5 +355,180 @@ public partial class TvWorldBuilder
             TvCityShapes.FlagOnWall(b);
             m.Add(b.Done(), p.X(s * hl, -hw), y + 5.2f, p.Z(s * hl, -hw), 1f, 1f, 1f, (float)Math.Atan2(-p.Dz(1f, 0f), p.Dx(1f, 0f)));
         }
+    }
+
+    // The town hall's tower, with a clock on every side and a pointed roof
+    void HallTower(in Site p, float tu, float tv, float t, float top, float ttop, int skin, TvColor wall, TvColor stone, int look, int detail)
+    {
+        TvMesh m = p.m;
+        Wall[] tower = p.Around(tu - t, tv - t, tu + t, tv + t);
+        Shell(m, tower, top, ttop, skin, wall);
+        foreach (Wall w in tower)
+        {
+            ClockFace(m, w, t, ttop - 1.5f, Math.Min(1.0f, t * 0.62f), look % 12);
+            ArchedWindow(m, w, t, ttop - 4.6f, Math.Min(0.8f, t * 0.6f), 1.7f, stone, true);
+            if (detail > 0) Ledge(m, w, -0.2f, w.len + 0.2f, ttop - 0.2f, ttop + 0.05f, 0.2f, stone);
+        }
+        Hipped(p, tu, tv, t, t, ttop + 0.05f, 1.1f, 0.3f, TvTownAtlas.SeamMetal, Verdigris);
+        Eight(p, tu, tv, t * 0.62f, ttop + 0.4f, t * 0.55f, ttop + 1.9f, TvTownAtlas.SeamMetal, Verdigris.Shade(0.92f));
+        Eight(p, tu, tv, t * 0.8f, ttop + 1.9f, 0f, ttop + 5.6f, TvTownAtlas.SeamMetal, Verdigris);
+        Bar(p, tu - 0.05f, tv - 0.05f, tu + 0.05f, tv + 0.05f, ttop + 5.4f, ttop + 7f, Gilded);
+    }
+
+    // ---- On the map's own outline (2027-01-01, Anders: "alla byggnader ska vara exakt") ----
+    // The walls stand on the outline and the roof is over it, as on every other house (BuildHouse); the landmark has its own
+    // windows, its door and a tower that stands inside the walls and rises through the roof.
+
+    static bool IsLandmark(HouseOutline o) => o.kind == TvCityShapes.Kind.Church || o.kind == TvCityShapes.Kind.TownHall;
+
+    // The smallest rectangle round the outline, along one of its walls
+    static (float cx, float cz, float ux, float uz, float hl, float hw) LandmarkFit(HouseOutline o)
+    {
+        var best = (0f, 0f, 1f, 0f, 1f, 1f);
+        float least = float.MaxValue;
+        foreach (HouseSeg a in o.rings[0])
+        {
+            float dx = a.bx - a.ax, dz = a.bz - a.az, l = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (l < 1f) continue;
+            dx /= l; dz /= l;
+            float u0 = float.MaxValue, u1 = float.MinValue, v0 = float.MaxValue, v1 = float.MinValue;
+            foreach (HouseSeg b in o.rings[0])
+            {
+                float u = b.ax * dx + b.az * dz, v = -b.ax * dz + b.az * dx;
+                u0 = Math.Min(u0, u); u1 = Math.Max(u1, u); v0 = Math.Min(v0, v); v1 = Math.Max(v1, v);
+            }
+            float size = (u1 - u0) * (v1 - v0);
+            if (size >= least - 0.01f) continue;
+            least = size;
+            float mu = (u0 + u1) / 2f, mv = (v0 + v1) / 2f, hl = (u1 - u0) / 2f, hw = (v1 - v0) / 2f;
+            best = (mu * dx - mv * dz, mu * dz + mv * dx, hl >= hw ? dx : -dz, hl >= hw ? dz : dx, Math.Max(hl, hw), Math.Min(hl, hw));
+        }
+        return best;
+    }
+
+    (int tile, TvColor color) LandmarkSkin(HouseOutline o)
+    {
+        TvColor[] paints = { TvColor.Hex("#e9e5da"), TvColor.Hex("#e6dcc0"), TvColor.Hex("#e2dfd8") }, bricks = { TvColor.Hex("#9a5a45"), TvColor.Hex("#8d5140"), TvColor.Hex("#b08a5c") };
+        int k = (o.look % 3 + 3) % 3;
+        if (Old) return (TvTownAtlas.Plaster, TvColor.Hex("#e9e4d6"));
+        return o.kind == TvCityShapes.Kind.Church ? (TvTownAtlas.Plaster, paints[k]) : (TvTownAtlas.Brick, bricks[k]);
+    }
+
+    TvColor LandmarkBand(HouseOutline o) => Old ? TvColor.Hex("#a39c8e") : o.kind == TvCityShapes.Kind.Church ? LandmarkSkin(o).color.Lerp(new TvColor(255, 255, 255), 0.45f) : TvColor.Hex("#d9d1bf");
+
+    // The wall with the main door: a long one towards a street or square, a church's rather at its end
+    HouseSeg LandmarkFront(HouseOutline o)
+    {
+        var f = LandmarkFit(o);
+        HouseSeg best = o.rings[0][0];
+        float most = float.MinValue;
+        foreach (HouseSeg sg in o.rings[0])
+        {
+            float dx = sg.bx - sg.ax, dz = sg.bz - sg.az, l = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (sg.other > 0 || l < 2.6f) continue;
+            bool street = Base(CellAt((sg.ax + sg.bx) / 2f + dz / l * 2.5f, (sg.az + sg.bz) / 2f - dx / l * 2.5f)) == WorldCell.Paved;
+            bool end = Math.Abs(dx * f.ux + dz * f.uz) / l < 0.5f;
+            float score = (street ? 1f : 0f) + l / (2f * f.hl) + (o.kind == TvCityShapes.Kind.Church && end ? 2f : 0f);
+            if (score > most) { most = score; best = sg; }
+        }
+        return best;
+    }
+
+    void LandmarkWall(TvMesh m, HouseOutline o, in Wall w, int detail)
+    {
+        var skin = LandmarkSkin(o);
+        TvColor band = LandmarkBand(o);
+        float y = o.baseY + o.plinth, top = o.top, len = w.len;
+        HouseSeg f = LandmarkFront(o);
+        bool front = f.ax == w.sg.ax && f.az == w.sg.az && f.bx == w.sg.bx && f.bz == w.sg.bz, church = o.kind == TvCityShapes.Kind.Church;
+        int hour = o.look & 15;
+        PaintOn(TvTownAtlas.Granite);
+        WallQuad(m, w.sg.ax, w.sg.az, w.sg.bx, w.sg.bz, w.nx, w.nz, o.baseY - 0.8f, y + (church ? 0f : 0.3f), ChurchStone, 0.06f);
+        PaintOff();
+        if (church)
+        {
+            PaintOn(skin.tile);
+            WallQuad(m, w.sg.ax, w.sg.az, w.sg.bx, w.sg.bz, w.nx, w.nz, y, top, skin.color);
+            PaintOff();
+            float high = Math.Min(top - y - 2.3f, 5.2f);
+            int count = len < 2.2f ? 0 : Math.Max(1, (int)(len / 4.2f));
+            if (front && count % 2 == 0) count++;
+            if (front && len / count < 2.4f) count = 1;
+            for (int i = 0; i < count; i++)
+                if (!front || i != count / 2) ArchedWindow(m, w, len * (i + 0.5f) / count, y + 1.5f, 1.35f, high, band);
+        }
+        else
+        {
+            int count = Math.Max(1, (int)(len / 2.9f));
+            if (front && count % 2 == 0 && count > 1) count--;
+            float step = len / count, floor = (top - y) / 2f;
+            if (len < 1.6f)
+            {
+                PaintOn(skin.tile);
+                WallQuad(m, w.sg.ax, w.sg.az, w.sg.bx, w.sg.bz, w.nx, w.nz, y, top, skin.color);
+                PaintOff();
+            }
+            else
+            {
+                int frame = Old ? TvTownAtlas.Brown : TvTownAtlas.White;
+                Panel(m, w, 0f, len, y, y + floor, 0f, skin.color, TvTownAtlas.Panel(skin.tile, Old ? TvTownAtlas.OldWindow : TvTownAtlas.TownWindow, frame, hour), TvTownAtlas.Measure(step, floor), 0f, count, 0f, 1f);
+                Panel(m, w, 0f, len, y + floor, top, 0f, skin.color, TvTownAtlas.Panel(skin.tile, TvTownAtlas.TallWindow, frame, hour), TvTownAtlas.Measure(step, floor), 0f, count, 1f, 2f);
+            }
+            if (detail > 0) Ledge(m, w, 0f, len, y + floor - 0.12f, y + floor + 0.16f, 0.1f, band);
+        }
+        if (detail > 0) Ledge(m, w, 0f, len, top - 0.4f, top - 0.05f, 0.14f, band);
+        if (!front) return;
+        // The door in its frame, and the steps up to it
+        float u = len / 2f, half = Math.Min(1.05f, len / 2f - 0.25f);
+        PaintOn(TvTownAtlas.Granite);
+        WallQuad(m, w.sg.ax + w.ux * (u - half - 0.25f), w.sg.az + w.uz * (u - half - 0.25f), w.sg.ax + w.ux * (u + half + 0.25f), w.sg.az + w.uz * (u + half + 0.25f), w.nx, w.nz, y, y + 3.5f, band, 0.06f);
+        PaintOff();
+        Panel(m, w, u - half, u + half, y, y + 3.1f, 0.1f, TvColor.Hex("#5b3a26"), TvTownAtlas.Panel(skin.tile, TvTownAtlas.PanelDoor, church ? TvTownAtlas.White : TvTownAtlas.Cream, hour), TvTownAtlas.Measure(2f * half, 3.1f), 0f, 1f, 0f, 1f);
+        if (church && top - y > 7.2f) ArchedWindow(m, w, u, y + 4.3f, 1.0f, 1.9f, band);
+        if (detail > 0) Stair(m, w, u, half + 0.25f, y);
+    }
+
+    void LandmarkTower(TvMesh m, HouseOutline o, int detail)
+    {
+        m.PadUvs(m.VertexCount);
+        var f = LandmarkFit(o);
+        var p = new Site(m, f.cx, f.cz, (float)Math.Atan2(-f.uz, f.ux));
+        bool church = o.kind == TvCityShapes.Kind.Church;
+        // Metres from a place inside the walls to the nearest of them; under 0 outside
+        float Room(float u, float v)
+        {
+            float x = p.X(u, v), z = p.Z(u, v), d = 99f;
+            bool inside = false;
+            foreach (var ring in o.rings)
+                foreach (HouseSeg sg in ring)
+                {
+                    d = Math.Min(d, DistSeg(x, z, sg.ax, sg.az, sg.bx, sg.bz, out _, out _));
+                    if (sg.az > z != sg.bz > z && x < sg.ax + (z - sg.az) / (sg.bz - sg.az) * (sg.bx - sg.ax)) inside = !inside;
+                }
+            return inside ? d : -d;
+        }
+        float half = church ? Math.Min(f.hw * 1.1f, 7f) / 2f : Math.Min(4.4f, f.hw * 0.8f) / 2f;
+        // A church's tower right inside the wall with the door, the town hall's over the middle; where the walls leave
+        // no room there, the nearest place with the most
+        HouseSeg g = LandmarkFront(o);
+        float gx = (g.ax + g.bx) / 2f - f.cx, gz = (g.az + g.bz) / 2f - f.cz, gu = gx * f.ux + gz * f.uz, gv = -gx * f.uz + gz * f.ux;
+        float tu = 0f, tv = 0f, room = -1f, best = float.MinValue;
+        for (float u = -f.hl + 0.25f; u < f.hl; u += 0.5f)
+            for (float v = -f.hw + 0.25f; v < f.hw; v += 0.5f)
+            {
+                float r = Room(u, v);
+                if (r <= 0.3f) continue;
+                float du = church ? u - gu : u, dv = church ? v - gv : v;
+                float score = Math.Min(r, half + 0.1f) * 6f - (float)Math.Sqrt(du * du + dv * dv);
+                if (score > best) { best = score; tu = u; tv = v; room = r; }
+            }
+        if (room < 0.9f) return;
+        half = Math.Min(half, room - 0.05f);
+        float rise = o.flat || o.roof == null ? 0f : Math.Min(f.hw * o.roof.slope, church ? 9f : 5f);
+        var skin = LandmarkSkin(o);
+        int look = (o.look % 60 + 60) % 60;
+        if (church && !Old) ChurchTower(p, tu, tv, half, o.top, 0f, o.top + rise + 5f, skin.color, LandmarkBand(o), look, detail);
+        else HallTower(p, tu, tv, half, o.top, o.top + rise + 5.2f, skin.tile, skin.color, LandmarkBand(o), look, detail);
+        if (m.ranks != null) while (m.ranks.Count < m.VertexCount) m.ranks.Add(0f);
     }
 }
