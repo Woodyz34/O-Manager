@@ -14,9 +14,9 @@ using UnityEngine.UI;
 // A NEW SETTING goes on one of the pages there.
 public partial class SettingsWindow : MonoBehaviour
 {
-    public enum Page { General, Sound, Graphics, Keys, Lobby, Account }
+    public enum Page { General, Sound, Graphics, Keys, Lobby, Account, Players }
 
-    static readonly string[] PageNames = { "General", "Sound", "3D graphics", "Key bindings", "Lobby", "Account" };
+    static readonly string[] PageNames = { "General", "Sound", "3D graphics", "Key bindings", "Lobby", "Account", "Players" };
 
     static SettingsWindow open;
     static Page lastPage;           // the page it was left on, until the game is closed
@@ -62,6 +62,9 @@ public partial class SettingsWindow : MonoBehaviour
     {
         open = null;
         lastPage = Page.General;
+        bans = null;
+        found = null;
+        lookedFor = "";
     }
 
     // closed: what happens when one is done (not when one clicks beside the window, which goes straight to the game)
@@ -196,8 +199,10 @@ public partial class SettingsWindow : MonoBehaviour
         CourseUI.Stretch(content, SideWidth, 0, 0, 0);
     }
 
-    void Show(Page which)
+    // ask: the page of players asks the cloud for the newest list
+    void Show(Page which, bool ask = true)
     {
+        if (which == Page.Players && !PlayerBan.Admin) which = Page.General;
         rebinding = null;
         fields.Clear();
         page = lastPage = which;
@@ -217,8 +222,10 @@ public partial class SettingsWindow : MonoBehaviour
             case Page.Keys: BuildKeys(); break;
             case Page.Lobby: BuildLobby(); break;
             case Page.Account: BuildAccount(); break;
+            case Page.Players: BuildPlayers(); break;
         }
         BuildCategories();
+        if (which == Page.Players && ask) AskForBans();
     }
 
     static void Clear(Transform parent)
@@ -246,6 +253,7 @@ public partial class SettingsWindow : MonoBehaviour
         for (int i = 0; i < PageNames.Length; i++)
         {
             Page p = (Page)i;
+            if (p == Page.Players && !PlayerBan.Admin) continue;
             bool on = p == page;
             Button b = SideButton(PageNames[i], parts.Count > 6 ? 54 : 62, 24, 25, () => { if (page != p) Show(p); else GoTo(0); });
             Paint(b, on ? CourseUI.Accent : Side, on ? Color.white : CourseUI.Ink);

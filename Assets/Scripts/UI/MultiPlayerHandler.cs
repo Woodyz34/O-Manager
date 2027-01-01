@@ -155,7 +155,14 @@ public class MultiPlayerHandler : MonoBehaviour
         if (sessionName.Length == 0)
         {
             string host = GameManager.Instance != null ? GameManager.Instance.playerNickName : "";
-            sessionName = (string.IsNullOrWhiteSpace(host) ? "Player" : host.Trim()) + "'s lobby";
+            if (string.IsNullOrWhiteSpace(host) || ChatFilter.RudeName(host)) host = "Player";
+            sessionName = host.Trim() + "'s lobby";
+        }
+        // Every player sees the lobby's name in the list (2027-01-01, Anders)
+        if (ChatFilter.RudeName(sessionName))
+        {
+            UIToast.Show(ChatFilter.NameProblem, 6f);
+            return;
         }
         if (lobbyNameTyped && sessionNameinputField.text.Trim().Length > 0)
         {

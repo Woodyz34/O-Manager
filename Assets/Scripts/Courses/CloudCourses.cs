@@ -193,6 +193,7 @@ public static class CloudCourses
                         {
                             course.authorId = entity.Id;
                             if (!course.MakeSafe()) continue;
+                            if (ChatFilter.RudeName(course.name)) continue;   // not shown to anyone until its maker has changed the name (RudeNames)
                             course.Normalize();
                             usable.Add(course);
                         }

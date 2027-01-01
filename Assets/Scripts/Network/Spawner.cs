@@ -213,6 +213,8 @@ public class Spawner : MonoBehaviour, INetworkRunnerCallbacks
         // so nobody could create a lobby while someone else had one open.)
         sessionListUIHandler.dontCreateGame = false;
         sessionListUIHandler.SetOpenLobbies(sessionList);
+        // A lobby made with an older game can still have a name that is not allowed: it is not listed
+        sessionList = sessionList.FindAll(s => s != null && !ChatFilter.RudeName(s.Name));
 
         if(sessionList.Count == 0)
         {

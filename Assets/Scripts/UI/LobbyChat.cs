@@ -40,7 +40,8 @@ public partial class LobbyChat : MonoBehaviour
     static bool unread;
 
     // True while the player writes in the chat: the game's keys (KeyBinds) and the 3D runner leave the keyboard alone
-    public static bool Typing => instance != null && instance.input != null && instance.root != null && instance.root.activeSelf
+    // (or the reason for a ban)
+    public static bool Typing => BanWindow.Typing || instance != null && instance.input != null && instance.root != null && instance.root.activeSelf
         && instance.window != null && instance.window.activeInHierarchy && instance.input.isFocused;
 
     // Also the frame a message is sent in: the Enter that sent it is not a key press for the game

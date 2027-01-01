@@ -161,7 +161,7 @@ module.exports = async ({ params, context, logger }) => {
 
   switch (action) {
     case "status": return await status(api, context, me, payload, now, logger);
-    case "start": return await start(api, context, me, payload, now, logger);
+    case "start": await refuseBanned(api, context, me, now, logger); return await start(api, context, me, payload, now, logger);
     case "submit": return await submit(api, context, me, payload, now, logger);
     case "dnf": return await dnf(api, context, me, payload, now);
     case "board": return await board(api, context, me, payload, now);
@@ -169,12 +169,12 @@ module.exports = async ({ params, context, logger }) => {
     case "claim": return await claim(api, context, me, now, logger);
     case "recent": return await recent(api, context, me, payload, now, logger);
     case "guessSpot": return await guessSpot(api, context, me, payload, now);
-    case "guessSubmit": return await guessSubmit(api, context, me, payload, now);
+    case "guessSubmit": await refuseBanned(api, context, me, now, logger); return await guessSubmit(api, context, me, payload, now);
     case "guessBoard": return await guessBoard(api, context, me, payload);
     case "guessResult": return await guessResult(api, context, payload);
     case "ranking": return await ranking(api, context, me, now, logger);
     case "rankHistory": return await rankHistory(api, context, payload);
-    case "relaySubmit": return await relaySubmit(api, context, me, payload, now);
+    case "relaySubmit": await refuseBanned(api, context, me, now, logger); return await relaySubmit(api, context, me, payload, now);
     case "relayStatus": return await relayStatus(api, context, payload);
     case "online": return await online(api, context, me, payload, now);
     default: throw new Error("Unknown action " + action);
@@ -244,6 +244,19 @@ async function latestVersion(api, context, now, logger) {
 function updateMessage(latest) {
   return "The map of this contest is missing in this version of the game. Update the game to version " + latest +
          " to play the contests: close the game and start it again, or download it from o-manager.se";
+}
+
+// ---- Banned players (2027-01-01, the user) ----
+// Anders bans from the whole game with the script "Moderation" (Moderation.js), which keeps the list. The game shows a
+// banned player a page instead of the game; here a changed game is stopped too. Something wrong with the list stops nobody.
+async function refuseBanned(api, context, me, now, logger) {
+  let ban = null;
+  try {
+    const item = await getItem(api, context.projectId, "moderation", "bans");
+    const value = item ? (typeof item.value === "string" ? JSON.parse(item.value) : item.value) : null;
+    ban = value && value.players ? value.players[me] : null;
+  } catch (err) { logger.warning("refuseBanned: " + err); }
+  if (ban && ban.until > now) throw new Error("You are banned from O-Manager");
 }
 
 // ---- Time: Swedish time (CET/CEST), worked out by hand so it never depends on the server's time zone data ----
