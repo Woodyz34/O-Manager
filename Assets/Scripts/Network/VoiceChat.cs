@@ -234,15 +234,29 @@ public class VoiceChat : MonoBehaviour
             }
             catch (Exception e) { Debug.LogWarning("VoiceChat: devices " + e.Message); }
         }
+        // (Vivox also lists "No Device": no microphone at all, which is what Mic off is for)
+        names.Remove("No Device");
         names.Remove(SystemMic);
         names.Insert(0, SystemMic);
+        // (and "Default Communication Device": Windows' microphone for calls, nearly always the same one; it only confused)
+        names.Remove(CallsMic);
         return names;
     }
 
     public static string Microphone => PlayerPrefs.GetString(MicKey, SystemMic);
 
-    public static string MicrophoneName(string device) =>
-        string.IsNullOrEmpty(device) || device == SystemMic ? "As the computer is set" : device == CallsMic ? "The computer's one for calls" : device;
+    // "Automatic" is the one the computer's sound settings choose; with the microphone that is now, when Vivox says
+    public static string MicrophoneName(string device)
+    {
+        if (!string.IsNullOrEmpty(device) && device != SystemMic && device != CallsMic) return device;
+        string now = null;
+        try
+        {
+            if (Ready && VivoxService.Instance.EffectiveInputDevice != null) now = VivoxService.Instance.EffectiveInputDevice.DeviceName;
+        }
+        catch { }
+        return string.IsNullOrEmpty(now) || now == SystemMic || now == CallsMic ? "Automatic (as the computer is set)" : "Automatic: " + now;
+    }
 
     public static void SetMicrophone(string device)
     {

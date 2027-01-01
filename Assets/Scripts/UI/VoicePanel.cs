@@ -89,14 +89,14 @@ public class VoicePanel : MonoBehaviour
         // Which microphone: the computer's own choice, or one picked here
         TextMeshProUGUI micLabel = CourseUI.Text("Microphone", card.transform, "Microphone", 20, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
         CourseUI.Place(micLabel.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(34, -244), new Vector2(150, 48));
-        deviceButton = CourseUI.Button("Device", card.transform, "", CourseUI.ButtonKind.Light, PickMicrophone, 19);
+        deviceButton = CourseUI.Button("Device", card.transform, "", CourseUI.ButtonKind.Light, () => PickMicrophone((RectTransform)deviceButton.transform), 19);
         CourseUI.Place((RectTransform)deviceButton.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(180, -244), new Vector2(inner - 148, 48));
         deviceText = deviceButton.GetComponentInChildren<TextMeshProUGUI>();
         deviceText.textWrappingMode = TextWrappingModes.NoWrap;
         deviceText.richText = true;
         deviceText.overflowMode = TextOverflowModes.Ellipsis;
         CourseUI.Stretch(deviceText.rectTransform, 18, 18, 0, 0);
-        HoverTip.Add(deviceButton, "The microphone the others hear you through. \"As the computer is set\" follows the computer's sound settings.");
+        HoverTip.Add(deviceButton, "The microphone the others hear you through. Automatic: the one the computer's sound settings use (Windows: Settings > Sound > Input).");
 
         head = CourseUI.Text("People", card.transform, "In the voice chat", 24, CourseUI.Ink, FontStyles.Bold);
         CourseUI.Place(head.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(32, -312), new Vector2(inner, 34));
@@ -138,22 +138,17 @@ public class VoicePanel : MonoBehaviour
         SettingsWindow.Open(SettingsWindow.Page.Sound);
     }
 
-    public static void PickMicrophone()
+    // A small list under the button (2027-01-01, Anders: the big pop-up was too large for this)
+    public static void PickMicrophone(RectTransform below)
     {
         List<string> mics = VoiceChat.Microphones();
-        var options = new ChoicePopup.Option[mics.Count];
-        for (int i = 0; i < mics.Count; i++)
-            options[i] = new ChoicePopup.Option
-            {
-                id = mics[i],
-                title = VoiceChat.MicrophoneName(mics[i]),
-                description = i == 0 ? "Follows the computer's sound settings." : "",
-            };
-        ChoicePopup.Open("Microphone", options, VoiceChat.Microphone, VoiceChat.SetMicrophone,
-            VoiceChat.Now == VoiceChat.State.Connected ? "The one the others hear you through." : "All microphones show when you are in a lobby's voice chat.");
-        // Over this window (both are pop-ups)
-        GameObject popup = GameObject.Find("Choice: Microphone");
-        if (popup != null && popup.TryGetComponent(out Canvas c)) c.sortingOrder = 300;   // (over the Settings window too)
+        var labels = new string[mics.Count];
+        for (int i = 0; i < mics.Count; i++) labels[i] = VoiceChat.MicrophoneName(mics[i]);
+        int chosen = Mathf.Max(0, mics.IndexOf(VoiceChat.Microphone));
+        ChoiceDropdown.Open(below, labels, chosen, i => VoiceChat.SetMicrophone(mics[i]));
+        // Over this window and the Settings window (they are pop-ups too)
+        GameObject list = GameObject.Find("Dropdown");
+        if (list != null && list.TryGetComponent(out Canvas c)) c.sortingOrder = 300;
     }
 
     void Update()
@@ -353,14 +348,23 @@ public static class VoiceLook
     }
 }
 
+// Who talks right now, while the voice chat window is closed (2027-01-01, Anders: small, in the lower left, growing
+// upwards; with many talking at once it must never cover the leaderboard). In a race just over the chat; in the lobby
+// beside the "While you wait" card (over the chat window while that is open). The ones who have talked longest first,
+// at most MostShown lines, the last one "+N more".
 public class VoiceTalkers : MonoBehaviour
 {
+    const int MostShown = 4;
+    const float Line = 28f, Pad = 7f;
+
     static VoiceTalkers instance;
     GameObject root, card;
     RectTransform cardRect;
     float nextLook;
     string shown = "";
     readonly List<VoiceChat.Person> talking = new List<VoiceChat.Person>();
+    readonly Dictionary<string, float> since = new Dictionary<string, float>();
+    readonly List<string> gone = new List<string>();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Create()
@@ -386,32 +390,56 @@ public class VoiceTalkers : MonoBehaviour
         c.raycastTarget = false;
         card = c.gameObject;
         cardRect = c.rectTransform;
-        CourseUI.Place(cardRect, Vector2.zero, Vector2.zero, new Vector2(12f, 100f), new Vector2(250f, 50f));
+        CourseUI.Place(cardRect, Vector2.zero, Vector2.zero, new Vector2(12f, 100f), new Vector2(160f, 40f));
         card.SetActive(false);
     }
 
-    // Just over the chat in the lower left (its tab or window, wherever it has moved to keep clear of the buttons)
-    void PlaceOverChat()
+    static bool InLobby => UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Lobby";
+
+    void Place()
     {
         if (cardRect == null) return;
-        float top = LobbyChat.TopLeftOf(cardRect.sizeDelta.x + 20f);
         cardRect.anchorMin = cardRect.anchorMax = cardRect.pivot = Vector2.zero;
-        cardRect.anchoredPosition = new Vector2(12f, Mathf.Max(top, 24f) + 12f);
+        if (InLobby)
+        {
+            // Right of the "While you wait" card at the bottom; over the chat window when it is open there
+            float chatTop = LobbyChat.LobbyWindowTop();
+            cardRect.anchoredPosition = new Vector2(484f, chatTop > 0f ? chatTop + 10f : 48f);
+        }
+        else
+        {
+            float top = LobbyChat.TopLeftOf(cardRect.sizeDelta.x + 20f);
+            cardRect.anchoredPosition = new Vector2(12f, Mathf.Max(top, 24f) + 10f);
+        }
     }
 
     void Update()
     {
-        if (card != null && card.activeSelf) PlaceOverChat();
+        if (card != null && card.activeSelf) Place();
         if (Time.unscaledTime < nextLook) return;
         nextLook = Time.unscaledTime + 0.12f;
         talking.Clear();
-        // (not in the lobby: there the runners and the player list get the green ring)
-        bool lobby = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Lobby";
-        if (VoiceChat.Now == VoiceChat.State.Connected && !lobby && !VoicePanel.IsOpen && !SceneLoader.Showing && !EscMenu.IsOpen)
+        if (VoiceChat.Now == VoiceChat.State.Connected && !VoicePanel.IsOpen && !SceneLoader.Showing && !EscMenu.IsOpen)
             foreach (VoiceChat.Person p in VoiceChat.People())
-                if (p.speaking && talking.Count < 5) talking.Add(p);
+                if (p.speaking) talking.Add(p);
+        // Since when each one talks
+        float now = Time.unscaledTime;
+        foreach (VoiceChat.Person p in talking) if (!since.ContainsKey(p.playerId)) since[p.playerId] = now;
+        gone.Clear();
+        foreach (var kv in since)
+        {
+            bool still = false;
+            foreach (VoiceChat.Person p in talking) still |= p.playerId == kv.Key;
+            if (!still) gone.Add(kv.Key);
+        }
+        foreach (string id in gone) since.Remove(id);
+        talking.Sort((a, b) => since[a.playerId].CompareTo(since[b.playerId]));
+
+        int names = talking.Count > MostShown ? MostShown - 1 : talking.Count;
+        int more = talking.Count - names;
         var sig = new StringBuilder();
-        foreach (VoiceChat.Person p in talking) sig.Append(p.playerId).Append(';');
+        for (int i = 0; i < names; i++) sig.Append(talking[i].playerId).Append(';');
+        sig.Append(more);
         if (sig.ToString() == shown) return;
         shown = sig.ToString();
         if (root == null)
@@ -422,26 +450,44 @@ public class VoiceTalkers : MonoBehaviour
         card.SetActive(talking.Count > 0);
         foreach (Transform child in card.transform) Destroy(child.gameObject);
         if (talking.Count == 0) return;
-        // One line each: their colour in a circle with the green ring, and the name
-        for (int i = 0; i < talking.Count; i++)
+
+        // One small line each: their colour with the green ring, and the name
+        float widest = 0f;
+        int lines = names + (more > 0 ? 1 : 0);
+        var made = new List<RectTransform>();
+        for (int i = 0; i < lines; i++)
         {
-            VoiceChat.Person p = talking[i];
+            bool extra = i == names;
             RectTransform line = CourseUI.Rect("Talker", card.transform);
-            CourseUI.Place(line, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(12f, -10f - 38f * i), new Vector2(226f, 36f));
-            RectTransform face = CourseUI.Rect("Face", line);
-            CourseUI.Place(face, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(2f, 0f), new Vector2(30f, 30f));
-            VoiceLook.Disc("Talking", face, VoiceLook.Talk, 0f);
-            VoiceLook.Disc("Edge", face, CourseUI.Hex("F6F0DC"), 3f);
-            VoiceLook.Disc("Colour", face, VoiceLook.ColourOf(p.player), 5f);
-            TextMeshProUGUI name = CourseUI.Text("Name", line, p.me ? "You" : p.name, 21, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
+            line.anchorMin = line.anchorMax = line.pivot = new Vector2(0f, 1f);
+            line.anchoredPosition = new Vector2(8f, -Pad - Line * i);
+            made.Add(line);
+            string text;
+            if (extra) text = "+" + more + " more";
+            else
+            {
+                VoiceChat.Person p = talking[i];
+                RectTransform face = CourseUI.Rect("Face", line);
+                CourseUI.Place(face, new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(2f, 0f), new Vector2(20f, 20f));
+                VoiceLook.Disc("Talking", face, VoiceLook.Talk, 0f);
+                VoiceLook.Disc("Edge", face, CourseUI.Hex("F6F0DC"), 2f);
+                VoiceLook.Disc("Colour", face, VoiceLook.ColourOf(p.player), 3.5f);
+                text = p.me ? "You" : p.name;
+            }
+            float left = extra ? 4f : 28f;
+            TextMeshProUGUI name = CourseUI.Text("Name", line, text, 17, extra ? CourseUI.InkMuted : CourseUI.Ink,
+                extra ? FontStyles.Normal : FontStyles.Bold, TextAlignmentOptions.MidlineLeft);
             name.richText = false;
             name.raycastTarget = false;
             name.textWrappingMode = TextWrappingModes.NoWrap;
             name.overflowMode = TextOverflowModes.Ellipsis;
-            CourseUI.Stretch(name.rectTransform, 42f, 4f, 0f, 0f);
+            CourseUI.Stretch(name.rectTransform, left, 4f, 0f, 0f);
+            widest = Mathf.Max(widest, left + name.GetPreferredValues(text).x + 8f);
         }
-        cardRect.sizeDelta = new Vector2(250f, 20f + 38f * talking.Count);
-        PlaceOverChat();
+        float wide = Mathf.Clamp(widest + 16f, 110f, 230f);
+        foreach (RectTransform line in made) line.sizeDelta = new Vector2(wide - 16f, Line);
+        cardRect.sizeDelta = new Vector2(wide, Pad * 2f + Line * lines);
+        Place();
     }
 }
 
