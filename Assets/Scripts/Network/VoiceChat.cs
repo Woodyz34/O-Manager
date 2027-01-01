@@ -37,6 +37,24 @@ public class VoiceChat : MonoBehaviour
     float nextLook;
     float retryAt;
 
+    // ---- Where the voice chat is (2027-01-01) ----
+
+    // The project's Vivox server, domain and token issuer, as Project Settings > Services > Vivox shows them. Vivox
+    // reads them from the Editor's settings, but on Anders' computer Unity's fetch of them failed (503) and the game
+    // started with an empty server ("'server' is null or empty"). So the game gives them itself. None of them is secret:
+    // the secret Vivox key is never in the game (Test Mode off); players get their voice tokens through Unity's sign-in.
+    // They are set as the same options the Editor writes, so Vivox still adds the environment to the server address.
+    const string VivoxServer = "https://unity.vivox.com/appconfig/57734-o-man-49688";
+    const string VivoxDomain = "mtu1xp.vivox.com";
+    const string VivoxIssuer = "57734-o-man-49688";
+
+    public static void AddCredentials(Unity.Services.Core.InitializationOptions options)
+    {
+        options.SetOption("com.unity.services.vivox.server", VivoxServer);
+        options.SetOption("com.unity.services.vivox.domain", VivoxDomain);
+        options.SetOption("com.unity.services.vivox.issuer", VivoxIssuer);
+    }
+
     // ---- Settings (Settings > Sound) ----
 
     public static bool Enabled
