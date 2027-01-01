@@ -17,7 +17,7 @@ public class EscMenu : MonoBehaviour
     static readonly string[] MenuScenes = { "MainMenu", "MultiPlayer", "SingelPlayer", "NewCompetition", "Lobby", CourseScenes.Builder };
 
     // The menu, or the settings that are opened from it
-    public static bool IsOpen => SettingsWindow.IsOpen || MenuShown;
+    public static bool IsOpen => SettingsWindow.IsOpen || BanWindow.IsOpen || MenuShown;
 
     static bool MenuShown => instance != null && instance.root != null && instance.root.activeSelf;
 
@@ -87,6 +87,11 @@ public class EscMenu : MonoBehaviour
         }
         // Escape skips the intro film; the menu is not opened on top of it
         if (ActiveScene.Name == "Intro")
+        {
+            return;
+        }
+        // The window for banning a player lies over the settings
+        if (BanWindow.CloseOnEscape())
         {
             return;
         }

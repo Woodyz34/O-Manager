@@ -449,7 +449,8 @@ public static class ContestCloud
     {
         "You have already run this contest", "Run the contest first", "This contest is over", "Too late to hand in",
         "Start the contest first", "Already handed in", "The course is not laid yet", "The contest is busy, try again",
-        "Replay too big", "Bad course", "The map of this contest is missing"
+        "Replay too big", "Bad course", "The map of this contest is missing",
+        "You are banned from O-Manager"
     };
 
     static string ScriptError(string body)

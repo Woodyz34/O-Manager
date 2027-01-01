@@ -273,6 +273,6 @@ public class LeaderboardRow : MonoBehaviour, IPointerClickHandler
         }
         if (eventData.button != PointerEventData.InputButton.Right) return;
         // (the Monday relay's host is just whoever came first: no kicking there, PlayerKick)
-        if (PlayerKick.CanKick(player)) PlayerKick.Ask(player);
+        if (PlayerKick.CanAct(player)) PlayerKick.Ask(player);
     }
 }
