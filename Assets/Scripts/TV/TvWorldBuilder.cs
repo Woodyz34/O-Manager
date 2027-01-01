@@ -3794,6 +3794,7 @@ public partial class TvWorldBuilder
                 if (input.town == null && mapHouses.ForestBuilt(label[k], 25f)) isHouse[k] = false;
             }
         loneCells.Clear();
+        mapBuilt.Clear();
         if (input.town != null && mapHouses != null) LoneHouses(mapHouses, isHouse, label, cells, e0, n0);
         // Two cells of different houses join only where the houses meet (a terraced row), not across a lane
         bool Joins(int a, int b)

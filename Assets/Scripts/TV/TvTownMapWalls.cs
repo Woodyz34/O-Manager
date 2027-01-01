@@ -80,9 +80,7 @@ public partial class TvWorldBuilder
     {
         float c = layer.cell;
         long Key(double e, double n) => (long)Math.Floor((n - layer.minN) / c) * 1000003L + (long)Math.Floor((e - layer.minE) / c);
-        var cells = new HashSet<long>();
         var open = new HashSet<long>();
-        foreach (var p in pts) cells.Add(Key(input.centerE + p.x, input.centerN + p.z));
         foreach (var p in arch) open.Add(Key(input.centerE + p.x, input.centerN + p.z));
         var of = new SortedDictionary<int, List<(float x, float z)>>();
         var rest = new List<(float x, float z)>();
@@ -94,36 +92,37 @@ public partial class TvWorldBuilder
             mine.Add(p);
         }
         var exact = new Dictionary<int, List<List<(float x, float z)>>>();
-        foreach (int r in of.Keys)
+        foreach (int r in new List<int>(of.Keys))
         {
+            // Its cells can lie in two blocks (a road or a canopy drawn over its middle): built whole by the first
+            if (mapBuilt.Contains(r)) { of.Remove(r); continue; }
             var rings = MapRings(mh, r);
             if (rings == null) continue;
-            // Every cell with its middle in the building must be a house cell of this block, and none a passage
+            // All the cells with their middle in the building, also those that are something else on the grid; but where the
+            // 2D race lets a runner in, or a passage is drawn by its cells alone, the cells' walls leave the way open
             double e0 = double.MaxValue, n0 = double.MaxValue, e1 = double.MinValue, n1 = double.MinValue;
-            bool tunnel = false;
             foreach (var p in rings[0])
             {
                 e0 = Math.Min(e0, input.centerE + p.x); e1 = Math.Max(e1, input.centerE + p.x);
                 n0 = Math.Min(n0, input.centerN + p.z); n1 = Math.Max(n1, input.centerN + p.z);
-                var q = OutOfTunnels(p.x, p.z);
-                var u = UpToTunnel(p.x, p.z);
-                tunnel |= Math.Abs(q.x - p.x) + Math.Abs(q.z - p.z) + Math.Abs(u.x - p.x) + Math.Abs(u.z - p.z) > 0.01f;
             }
-            if (tunnel) continue;
-            int all = 0, gone = 0;
-            bool passage = false;
-            for (double i = Math.Floor((e0 - layer.minE) / c); i <= Math.Floor((e1 - layer.minE) / c) && !passage; i++)
-                for (double j = Math.Floor((n0 - layer.minN) / c); j <= Math.Floor((n1 - layer.minN) / c) && !passage; j++)
+            var whole = new List<(float x, float z)>();
+            int race = 0;
+            bool passage = false, sprint = input.passable != null && input.passable.sprint;
+            for (double j = Math.Floor((n0 - layer.minN) / c); j <= Math.Floor((n1 - layer.minN) / c) && !passage; j++)
+                for (double i = Math.Floor((e0 - layer.minE) / c); i <= Math.Floor((e1 - layer.minE) / c) && !passage; i++)
                 {
                     double e = layer.minE + (i + 0.5) * c, n = layer.minN + (j + 0.5) * c;
                     if (!mh.Holds(r, e, n)) continue;
-                    all++;
-                    long k = Key(e, n);
-                    if (open.Contains(k)) passage = true;
-                    else if (!cells.Contains(k)) gone++;
+                    var p = ((float)(e - input.centerE), (float)(n - input.centerN));
+                    if (open.Contains(Key(e, n)) || TownLineDist(p.Item1, p.Item2, 2) < 1.8f) { passage = InTunnel(p.Item1, p.Item2, 1.5f) == null; continue; }
+                    whole.Add(p);
+                    if (sprint && input.passable.NoHouse(e, n)) race++;
                 }
-            if (passage || gone > all * 0.15f && !loneCells.ContainsValue(r)) continue;
+            if (passage || race > whole.Count * 0.15f && !loneCells.ContainsValue(r)) continue;
+            if (whole.Count > 0) of[r] = whole;
             exact[r] = rings;
+            mapBuilt.Add(r);
         }
         // What keeps the walls of its cells: cut as one, as before
         foreach (var kv in of) if (!exact.ContainsKey(kv.Key)) rest.AddRange(kv.Value);
@@ -131,7 +130,7 @@ public partial class TvWorldBuilder
 
         // A row of homes the map draws one by one: one look for the row (RowHouses)
         int row = -1, rowFloors = 0;
-        if (exact.Count >= 3 && rest.Count == 0)
+        if (exact.Count >= 3 && rest.Count == 0 && landmark < 0)
         {
             Fit f = FitCells(pts);
             bool small = true;
@@ -146,31 +145,102 @@ public partial class TvWorldBuilder
         }
         foreach (var kv in exact)
         {
-            var mine = of[kv.Key];
-            int from = blockHouses.Count;
-            cutting = new List<HouseCut>();
-            try
+            foreach (var part in OffTunnels(kv.Value, of[kv.Key]))
             {
-                if (row >= 0)
+                var mine = part.pts;
+                int from = blockHouses.Count;
+                cutting = new List<HouseCut>();
+                try
                 {
-                    placingGroup = row;
-                    placingFloors = rowFloors;
-                    try { PlaceHouse(mine, TvCityShapes.Kind.TownHouse); }
-                    finally { placingGroup = -1; }
+                    if (row >= 0)
+                    {
+                        placingGroup = row;
+                        placingFloors = rowFloors;
+                        try { PlaceHouse(mine, TvCityShapes.Kind.TownHouse); }
+                        finally { placingGroup = -1; }
+                    }
+                    else if (kv.Key == landmark) PlaceHouse(mine, landmarkKind);
+                    else
+                    {
+                        // A house in a garden is one house whatever its shape, an L with one roof
+                        Fit f = FitCells(mine);
+                        // (and so is one standing alone in a forest, up to a barn)
+                        bool lone = suburbPass && !input.suburbs.Has(input.centerE + f.cx, input.centerN + f.cz);
+                        if (mine.Count * c * c < (lone ? 700f : 260f) && (lone || GardenNear(f))) PlaceHouse(mine, TvCityShapes.Kind.TownHouse, f);
+                        else SplitHouses(mine, 0);
+                    }
                 }
-                else
-                {
-                    // A house in a garden is one house whatever its shape, an L with one roof
-                    Fit f = FitCells(mine);
-                    // (and so is one standing alone in a forest, up to a barn)
-                    bool lone = suburbPass && !input.suburbs.Has(input.centerE + f.cx, input.centerN + f.cz);
-                    if (mine.Count * c * c < (lone ? 700f : 260f) && (lone || GardenNear(f))) PlaceHouse(mine, TvCityShapes.Kind.TownHouse, f);
-                    else SplitHouses(mine, 0);
-                }
+                finally { cutting = null; }
+                CutOutline(part.rings, from);
             }
-            finally { cutting = null; }
-            CutOutline(kv.Value, from);
         }
+    }
+
+    // The buildings built whole on the map's outline in this round (Buildings)
+    readonly HashSet<int> mapBuilt = new HashSet<int>();
+    // While a block with the town's church or town hall is built: which of the map's buildings it is
+    int landmark = -1;
+    TvCityShapes.Kind landmarkKind;
+
+    // A building with the tunnels' ways cut out of it: a passage through a house leaves a house on each side, and its walls
+    // stand right at the passage's (the house over it is Arches'). Each part with the cells in it.
+    List<(List<List<(float x, float z)>> rings, List<(float x, float z)> pts)> OffTunnels(List<List<(float x, float z)>> rings, List<(float x, float z)> pts)
+    {
+        var parts = new List<List<List<(float x, float z)>>> { rings };
+        PlanTunnels();
+        bool cutAny = false;
+        foreach (TunnelPlan p in tunnelPlans)
+        {
+            float edge = p.half + 0.35f;
+            double ox = -p.uz, oz = p.ux, at = p.ax * ox + p.az * oz;
+            HouseCut Side(float o, bool over) => new HouseCut { nx = ox, nz = oz, d = at + o, over = over };
+            // (a mouth at a slant: the line across it turned as the mouth is)
+            HouseCut End(float t, float skew, bool over)
+            {
+                double ex = p.ux - skew * ox, ez = p.uz - skew * oz, l = Math.Sqrt(ex * ex + ez * ez);
+                return new HouseCut { nx = ex / l, nz = ez / l, d = ((p.ax * ex + p.az * ez) + t) / l, over = over };
+            }
+            var next = new List<List<List<(float x, float z)>>>();
+            foreach (var part in parts)
+            {
+                // What the way takes out of it
+                List<List<(float x, float z)>> Clip(params HouseCut[] cuts)
+                {
+                    var q = part;
+                    foreach (HouseCut cut in cuts) { q = ClipRings(q, cut); if (q == null) return null; }
+                    return q;
+                }
+                HouseCut left = Side(edge, true), right = Side(-edge, false), inA = Side(edge, false), inB = Side(-edge, true);
+                HouseCut a0 = End(0.2f, p.skewA, false), a1 = End(0.2f, p.skewA, true), b0 = End(p.len - 0.2f, p.skewB, true), b1 = End(p.len - 0.2f, p.skewB, false);
+                var way = Clip(inA, inB, a1, b1);
+                if (way == null || Sum(way) < 0.3) { next.Add(part); continue; }
+                var bits = new[] { Clip(left), Clip(right), Clip(inA, inB, a0), Clip(inA, inB, b0) };
+                if (Array.Exists(bits, b => b == null)) { next.Add(part); continue; }
+                cutAny = true;
+                foreach (var b in bits) if (Sum(b) >= 1.0) next.Add(b);
+            }
+            parts = next;
+        }
+        var result = new List<(List<List<(float x, float z)>> rings, List<(float x, float z)> pts)>();
+        if (!cutAny) { result.Add((rings, pts)); return result; }
+        foreach (var part in parts)
+            foreach (var outer in part)
+            {
+                if (RingArea(outer) < 1f) continue;
+                var own = new List<List<(float x, float z)>> { outer };
+                foreach (var hole in part) if (RingArea(hole) < 0f && PointIn(outer, hole[0].x, hole[0].z)) own.Add(hole);
+                var mine = pts.FindAll(q => PointIn(outer, q.x, q.z));
+                if (mine.Count == 0)
+                {
+                    var q = outer[0];
+                    mine.Add(((float)(layer.minE + (Math.Floor((input.centerE + q.x - layer.minE) / layer.cell) + 0.5) * layer.cell - input.centerE),
+                              (float)(layer.minN + (Math.Floor((input.centerN + q.z - layer.minN) / layer.cell) + 0.5) * layer.cell - input.centerN)));
+                }
+                result.Add((own, mine));
+            }
+        return result;
+
+        double Sum(List<List<(float x, float z)>> q) { double a = 0; foreach (var l in q) a += RingArea(l); return a; }
     }
 
     // The outline cut as the houses from `from` on were; the pieces of the outline are those houses' walls

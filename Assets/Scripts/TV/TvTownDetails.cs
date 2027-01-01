@@ -643,7 +643,7 @@ public partial class TvWorldBuilder
     // What hangs on a house's walls and stands by its doors; the windows and doors are where Facade draws them (PlanOf)
     void HouseThings(HouseOutline o)
     {
-        if (o.kind == TvCityShapes.Kind.Hall || o.kind == TvCityShapes.Kind.School) return;
+        if (o.kind == TvCityShapes.Kind.Hall || o.kind == TvCityShapes.Kind.School || IsLandmark(o)) return;
         bool flats = o.kind == TvCityShapes.Kind.Apartments, villa = o.kind == TvCityShapes.Kind.Villa;
         int winter = input.snow ? 32 : 0;
         int flags = 0;
