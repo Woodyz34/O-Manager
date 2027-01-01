@@ -249,10 +249,11 @@ public partial class TvTown
     // The houses under an out-of-bounds area (2027-01-01, Anders had heard that houses were sometimes not drawn at all in 3D):
     // since RulesVersion 26 the purple area lies over all other ground, so the import made the cells of a house in it a
     // garden too, and no house was built there; the 3D town showed flat ground where the map has a building (Bergen: 14
-    // houses, the biggest 13 000 m2). The house's outline is kept (WorldAreaKind.House), so its cells are a house again.
+    // houses, the biggest 13 000 m2; on forest maps too, TvSuburbs.Find). The house's outline is kept (WorldAreaKind.House), so its cells are a house again.
     // The runner is kept out of the area as before (the 2D grid and the area's outline, RunTerrain).
-    static void HousesUnderOutOfBounds(WorldLayer layer)
+    internal static void HousesUnderOutOfBounds(WorldLayer layer)
     {
+        if (layer.cells == null || layer.areas == null) return;
         int C = layer.cols, R = layer.rows;
         double cell = layer.cell;
         var bounds = new List<WorldArea>();
