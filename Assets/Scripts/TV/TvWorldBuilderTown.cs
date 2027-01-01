@@ -398,7 +398,7 @@ public partial class TvWorldBuilder
         foreach (var l in townLines)
         {
             if (l.kind != 3) continue;
-            StairPlan plan = PlanStairs(l.xz, l.w);
+            StairPlan plan = PlanStairs(l.xz, l.w, (l.flags & TvBridges.Spiral) != 0);
             if (plan != null) { plan.spiral = (l.flags & TvBridges.Spiral) != 0; SolidLevels(plan, l.flags); plans.Add(plan); }
         }
         PlanTunnels();
@@ -438,6 +438,8 @@ public partial class TvWorldBuilder
             }
         }
         TunnelHeights();
+        // (a street eased to a bridge's roof close by took the top steps' ground with it)
+        if (input.town != null) foreach (StairPlan plan in plans) ApplyStairs(plan, true);
         if (input.town != null) FillHoles();
     }
 
@@ -2056,6 +2058,22 @@ public partial class TvWorldBuilder
             Quad(r0t, r1t, r1b, r0b, dz / l, 0f, -dx / l, side);
             if (i == 0) Quad(l0b, l0t, r0t, r0b, -dx / l, 0f, -dz / l, side);
             if (i + 2 == pts.Count) Quad(l1t, l1b, r1b, r1t, dx / l, 0f, dz / l, side);
+            if (i + 2 >= pts.Count) continue;
+            // Round a bend the two sides' outer faces run on till they meet: a sharp corner stood open, with the earth behind
+            // it showing as a strip of grass (2027-01-01, ML test at 3046,1615)
+            float[] p2 = pts[i + 2];
+            float ex = p2[0] - p1[0], ez = p2[1] - p1[1], el = (float)Math.Sqrt(ex * ex + ez * ez);
+            if (el < 1e-3f) continue;
+            float turn = (dx * ez - dz * ex) / (l * el), straight = (dx * ex + dz * ez) / (l * el);
+            if (Math.Abs(turn) < 0.1f || straight < -0.7f) continue;
+            float o = turn > 0f ? -half : half, n0x = -dz / l * o, n0z = dx / l * o, n1x = -ez / el * o, n1z = ex / el * o;
+            float mx = p1[0] + (n0x + n1x) / (1f + straight), mz = p1[1] + (n0z + n1z) / (1f + straight);
+            float[] At(float x, float y, float z) => new[] { x, y, z };
+            float[] at0 = At(p1[0] + n0x, p1[2], p1[1] + n0z), at1 = At(p1[0] + n1x, p1[2], p1[1] + n1z), tip = At(mx, p1[2], mz), mid = At(p1[0], p1[2], p1[1]);
+            float[] ab0 = At(at0[0], p1[3], at0[2]), ab1 = At(at1[0], p1[3], at1[2]), tipB = At(mx, p1[3], mz);
+            Quad(mid, at0, tip, at1, 0f, 1f, 0f, top);
+            Quad(ab0, tipB, tip, at0, n0x / half, 0f, n0z / half, side);
+            Quad(tipB, ab1, at1, tip, n1x / half, 0f, n1z / half, side);
         }
         // (a town's walls get the town atlas's picture; a forest map draws them plain)
         if (input.town != null) PaintFrom(m, first, tile);
@@ -2247,6 +2265,18 @@ public partial class TvWorldBuilder
         return last;
     }
 
+    // ... and never on over a flight of stairs beside the mouth: the ground at its top was cut along that line and stood up as
+    // a wall across the end of the stairs (2027-01-01, ML test at 3034,1625)
+    float ToStairs(TunnelPlan p, float tEnd, float side, float reach)
+    {
+        for (float a = p.half + 0.5f; a < reach; a += 0.5f)
+        {
+            float o = a * side, s = p.Slant ? tEnd < p.len / 2f ? p.SideFrom(o) + tEnd : p.SideTo(o) + tEnd - p.len : tEnd;
+            if (StairDist(p.ax + p.ux * s - p.uz * o, p.az + p.uz * s + p.ux * o) < 0.3f) return a - 0.5f;
+        }
+        return reach;
+    }
+
     float RaisedAt(TunnelPlan p, float x, float z)
     {
         RoadRaise rr = p.raise;
@@ -2345,6 +2375,10 @@ public partial class TvWorldBuilder
                     float out0 = t < 0f ? -t : t - p.len, run = p.viaduct ? Math.Max(4f, Math.Min(10f, (F[k] - floor) * 3f)) : 4f;
                     // (a closed mouth: the bank outside stays)
                     if (p.viaduct && (t < 0f ? p.closedA : p.closedB)) return;
+                    // (nor the ground up behind a wall beside the way out: dug down with it, it was a pit at the wall's foot;
+                    // 2027-01-01, ML test at 3049,1635)
+                    float side = Math.Max(0.4f - p.half, Math.Min(p.half - 0.4f, across)), mouth = t < 0f ? p.SideFrom(side) : p.SideTo(side);
+                    if (input.town != null && AcrossWall(p.ax + p.ux * mouth - p.uz * side, p.az + p.uz * mouth + p.ux * side, x, z)) return;
                     if (out0 < run) F[k] = Lerp(floor, F[k], Sm(0.3f, run, out0));
                     return;
                 }
@@ -2660,9 +2694,23 @@ public partial class TvWorldBuilder
                         float near = Math.Abs(Plain(px + nx * 1f, pz + nz * 1f) - Plain(px - nx * 1f, pz - nz * 1f)) / 2f;
                         float wide = Math.Abs(hP[s2] - hM[s2]) / (rp + rm);
                         sharp[s2] = wide > 1e-3f ? Sm(1.4f, 2.2f, near / wide) : 0f;
+                        // (a whole storey and more from the one side to the other is a drop, however the map's cells share it out: the
+                        // upper ground dipped in holes along the wall; 2027-01-01, ML test at 3047,1636)
+                        sharp[s2] = Math.Max(sharp[s2], Sm(3.5f, 5f, Math.Abs(hP[s2] - hM[s2])));
                         if (bridge) sharp[s2] = Math.Max(sharp[s2], Sm(1.5f, 2f, Math.Abs(hP[s2] - hM[s2])));
                     }
                 }
+                // By an end at another wall the heights' cells lie across that wall too: the high side goes on as it was 3 m in
+                // (a pit in the corner between two walls; 2027-01-01, ML test at 3049,1636)
+                void Corner(int at, int step)
+                {
+                    int inner = at + 3 * step;
+                    if (inner < 0 || inner > steps || float.IsNaN(hP[inner]) || float.IsNaN(hM[inner]) || Math.Abs(hP[inner] - hM[inner]) < 3.5f) return;
+                    float[] high = hP[inner] > hM[inner] ? hP : hM;
+                    for (int i = at; i != inner; i += step) if (!float.IsNaN(high[i]) && high[i] < high[inner] - 0.5f) high[i] = high[inner];
+                }
+                if (run[q / 2] < 0.3f && !freeStart) Corner(0, 1);
+                if (total - run[q / 2 + 1] < 0.3f && !freeEnd) Corner(steps, -1);
                 // Even along the wall: each metre's height the mean of it and its neighbours
                 float[] Even(float[] h)
                 {
@@ -2683,6 +2731,28 @@ public partial class TvWorldBuilder
                     if ((openA && along < -0.05f) || (openB && along > sl + 0.05f)) return;
                     float off = (x - qx) * nx + (z - qz) * nz;
                     int side = off >= 0f ? 1 : -1;
+                    // Beyond a corner of the wall: what lies along its next piece is that piece's, and the wedge between the two
+                    // is outside the corner, whichever side of this piece's own line it is (2027-01-01, ML test at 3046,1615: the
+                    // garden inside a corner stood up outside it as a block of paving)
+                    if (along < -0.05f && q > 0 || along > sl + 0.05f && q + 5 < c.Length)
+                    {
+                        bool start = along < 0f;
+                        float vx = start ? ax : bx, vz = start ? az : bz, wx = start ? c[q - 2] - ax : c[q + 4] - bx, wz = start ? c[q - 1] - az : c[q + 5] - bz;
+                        float wl = (float)Math.Sqrt(wx * wx + wz * wz);
+                        if (wl >= 0.3f)
+                        {
+                            wx /= wl; wz /= wl;
+                            // (the next piece's direction as this one runs; to its left is positive there too)
+                            float turn = ux * wz - uz * wx;
+                            float other = start ? (x - vx) * wz - (z - vz) * wx : -(x - vx) * wz + (z - vz) * wx;
+                            bool beside = (x - vx) * wx + (z - vz) * wz > 0.05f;
+                            if (Math.Abs(turn) > 0.3f)
+                            {
+                                if (beside) { if (other >= 0f != side > 0) return; }
+                                else side = turn > 0f ? -1 : 1;
+                            }
+                        }
+                    }
                     int s2 = Math.Max(0, Math.Min(steps, (int)Math.Round(Math.Max(0f, Math.Min(sl, along)) / sl * steps)));
                     float hThis = side > 0 ? hP[s2] : hM[s2], hOther = side > 0 ? hM[s2] : hP[s2];
                     float reach = side > 0 ? reachP[s2] : reachM[s2];
@@ -2842,6 +2912,8 @@ public partial class TvWorldBuilder
         public float reach;                             // how far beyond the top the land reaches the top's height
         public bool[] atLanding = new bool[2];          // its low and its high end on a landing with its own height (RunLandings)
         public bool fixedLevels;                        // down to the way under a deck (DeckLevels): not shared
+        // Its height so many metres along its line
+        public float LevelAt(float s) { float f = Math.Max(0f, Math.Min(1f, s / total)); return hLow + (hHigh - hLow) * (sign < 0 ? 1f - f : f); }
     }
 
     // The ground by a stairs' end: a short walled way there has its own height (LandingHeights)
@@ -2860,7 +2932,8 @@ public partial class TvWorldBuilder
         return float.NaN;
     }
 
-    StairPlan PlanStairs(float[] c, float width)
+    // tight: a spiral, whose ends' levels are right at them (a step further out is the deck it winds up to)
+    StairPlan PlanStairs(float[] c, float width, bool tight = false)
     {
         int n = c.Length / 2;
         if (n < 2) return null;
@@ -2874,7 +2947,8 @@ public partial class TvWorldBuilder
         float bdx = c[c.Length - 2] - c[c.Length - 4], bdz = c[c.Length - 1] - c[c.Length - 3], bl = Math.Max(0.01f, (float)Math.Sqrt(bdx * bdx + bdz * bdz));
         adx /= al; adz /= al; bdx /= bl; bdz /= bl;
         var p = new StairPlan { c = c, along = along, total = total, half = (width > 0.5f ? width : 2f) / 2f };
-        float hA = AtStairs(ax + adx * 2.5f, az + adz * 2.5f), hB = AtStairs(bx + bdx * 2.5f, bz + bdz * 2.5f);
+        float far = tight ? 0.1f : 2.5f, near = tight ? 0.1f : 1.5f;
+        float hA = AtStairs(ax + adx * far, az + adz * far), hB = AtStairs(bx + bdx * far, bz + bdz * far);
         float dh = hB - hA;
         float need = Math.Max(0.45f, Math.Min(total * StairGrade, 6f));
         if (Math.Abs(dh) >= 0.3f) p.sign = Math.Sign(dh);
@@ -2898,8 +2972,8 @@ public partial class TvWorldBuilder
         // level everywhere else). The flight starts on the ground there; when the land at the top is not high enough
         // for a real stair, the top is raised and carried on level beyond the stairs (ShapeStairEnds), and the land
         // round it is rounded off softly, rather than digging the street out below.
-        p.hLow = AtStairs(p.lx + p.lux * 1.5f, p.lz + p.luz * 1.5f);
-        p.atLanding[0] = !float.IsNaN(LandingAt(p.lx + p.lux * 1.5f, p.lz + p.luz * 1.5f));
+        p.hLow = AtStairs(p.lx + p.lux * near, p.lz + p.luz * near);
+        p.atLanding[0] = !float.IsNaN(LandingAt(p.lx + p.lux * near, p.lz + p.luz * near));
         p.atLanding[1] = !float.IsNaN(LandingAt(p.tx + p.tux, p.tz + p.tuz));
         p.dig = 0f;
         float hTop = AtStairs(p.tx + p.tux, p.tz + p.tuz);
@@ -2924,6 +2998,22 @@ public partial class TvWorldBuilder
         }
         float want = Math.Max(Math.Abs(dh) < 0.3f ? Math.Max(0.45f, Math.Min(total * 0.2f, 1f)) : 0.45f, Math.Min(need, ahead - p.hLow));
         p.hHigh = Math.Max(hTop, p.hLow + want);
+        // On paving the top is no higher than the paving round it lies, evened out as the ground is (FlattenAsphalt): a flight
+        // ended a metre up in the air on a block of earth (2027-01-01, ML test at 3034,1625)
+        if (!tight && input.town != null && Base(CellAt(p.tx + p.tux, p.tz + p.tuz)) == WorldCell.Paved)
+        {
+            float sum = 0f; int count = 0;
+            for (int i = -3; i <= 3; i++)
+                for (int j = 0; j <= 4; j++)
+                {
+                    float x = p.tx + p.tux * (0.5f + j) - p.tuz * i, z = p.tz + p.tuz * (0.5f + j) + p.tux * i;
+                    if (Base(CellAt(x, z)) != WorldCell.Paved || AcrossWall(p.tx + p.tux * 0.3f, p.tz + p.tuz * 0.3f, x, z)) continue;
+                    float y = AtStairs(x, z);
+                    if (Math.Abs(y - hTop) > 1.5f) continue;
+                    sum += y; count++;
+                }
+            if (count >= 8 && p.hHigh > sum / count + 0.2f && sum / count - p.hLow > 1.5f) p.hHigh = sum / count;
+        }
         return p;
     }
 
@@ -2976,8 +3066,10 @@ public partial class TvWorldBuilder
         {
             float x = k % N - R, z = k / N - R;
             float along = (x - tx) * ux + (z - tz) * uz;
-            if (along < -0.3f) return;
             float side = Math.Abs(-(x - tx) * uz + (z - tz) * ux);
+            // (back beside the flight's last steps it is rounded off as softly: cut off level with the top step it stood up as a
+            // wall of earth across the end of the stairs; 2027-01-01, ML test at 3034,1625)
+            if (along < -0.3f && side < p.half + 0.7f || along < -ease) return;
             if (Base(CellAt(x, z)) == WorldCell.Building) return;
             if (AcrossWall(tx + ux * 0.3f, tz + uz * 0.3f, x, z)) return;
             // Never over another flight (its own ground is set by ApplyStairs)
@@ -2988,14 +3080,15 @@ public partial class TvWorldBuilder
                 for (int q = 0; q + 3 < l.xz.Length; q += 2)
                     if (DistSeg(x, z, l.xz[q], l.xz[q + 1], l.xz[q + 2], l.xz[q + 3], out _, out _) < oh) return;
             }
-            float da = Math.Max(0f, along - len), ds = Math.Max(0f, side - wide);
+            float da = along < 0f ? -along : Math.Max(0f, along - len), ds = Math.Max(0f, side - wide);
             float w = 1f - Sm(0f, ease, (float)Math.Sqrt(da * da + ds * ds));
             if (w <= 0f) return;
             F[k] = Math.Max(F[k], Lerp(F[k], level, w));
         });
     }
 
-    void ApplyStairs(StairPlan p)
+    // again: only the steps' own ground once more, where something else has moved it a little
+    void ApplyStairs(StairPlan p, bool again = false)
     {
         if (p.spiral) return;
         float[] c = p.c;
@@ -3013,7 +3106,13 @@ public partial class TvWorldBuilder
                 float f = (p.along[seg] + t * segLen) / p.total;
                 if (p.sign < 0) f = 1f - f;
                 float y = p.hLow + rise * f;
-                F[k] = Lerp(y, F[k], Sm(p.half + 0.15f, p.half + 2f, d));
+                if (again)
+                {
+                    if (d <= p.half + 0.15f && Math.Abs(F[k] - y) < 1.5f && InTunnel(x, z, 0.3f) == null) F[k] = y;
+                    return;
+                }
+                // (a steep flight's own plane out past its cheeks: the metre's square across its edge drew the bank in over the steps)
+                F[k] = Lerp(y, F[k], Sm(p.half + (rise > 0.6f * p.total ? 0.7f : 0.15f), p.half + 2f, d));
                 // (steep stairs between two floors: where the ground shows between the steps it is paved, not the bed's grass)
                 if (rise > 0.7f * p.total && input.town != null && input.town.taggedBridges.Count > 0 && d <= p.half + 0.6f && Base(CellAt(x, z)) != WorldCell.Paved) AsphaltAt(k, 1f);
             });
@@ -3040,6 +3139,22 @@ public partial class TvWorldBuilder
                 best = Math.Max(best, p.hLow + (p.hHigh - p.hLow) * (p.sign < 0 ? 1f - f : f) - Math.Max(0f, d));
             }
         return best;
+    }
+
+    // The ground beyond a piece's edge as the next piece lays it by a flight of stairs going over the edge (ApplyStairs): a
+    // wall along the stairs went down and up again in a V there (2027-01-01, Gooners University at 1244,2136)
+    float BesideStairs(float x, float z, float land)
+    {
+        if (stairPlans == null) return land;
+        foreach (StairPlan p in stairPlans)
+            for (int q = 0; q + 3 < p.c.Length && !p.door && !p.spiral; q += 2)
+            {
+                float d = DistSeg(x, z, p.c[q], p.c[q + 1], p.c[q + 2], p.c[q + 3], out float qx, out float qz);
+                if (d >= p.half + 2f || d > p.half + 0.1f && AcrossWall(qx, qz, x, z)) continue;
+                float sx = qx - p.c[q], sz = qz - p.c[q + 1];
+                return Lerp(p.LevelAt(p.along[q / 2] + (float)Math.Sqrt(sx * sx + sz * sz)), land, Sm(p.half + (p.hHigh - p.hLow > 0.6f * p.total ? 0.7f : 0.15f), p.half + 2f, d));
+            }
+        return land;
     }
 
     void StairBanks(StairPlan p)
@@ -4747,9 +4862,20 @@ public partial class TvWorldBuilder
                     // cheek reaches down to the lowest ground under it, so a flight never hangs in the air where the
                     // ground beside it lies lower (2026-11-23, Anders: flying stairs)
                     float w = l.w > 0.5f ? l.w : 2f;
-                    int steps = Math.Max(1, (int)(len / 0.35f));
+                    // (steeper than a step of 19 cm for each 35 cm: shorter steps, and each so high that the ground's slope stays
+                    // under it; the paving stood up through the steps, 2027-01-01, ML test at 3034,1625)
+                    StairPlan flight = stairPlans?.Find(sp => sp.c == c);
+                    float climb = flight == null || flight.total < 0.1f ? 0f : Math.Abs(flight.hHigh - flight.hLow) * len / flight.total;
+                    int steps = Math.Max(1, Math.Max((int)(len / 0.35f), Math.Min((int)(len / 0.2f), (int)Math.Ceiling(climb / 0.19f))));
+                    float over = Math.Max(0.06f, climb / steps / 2f + 0.03f);
                     var tread = new float[steps];
-                    for (int p = 0; p < steps; p++) tread[p] = H(ax + dx * len * (p + 0.5f) / steps, az + dz * len * (p + 0.5f) / steps);
+                    // (past this piece's edge the ground is the map's own, without the flight: the plan's height there. Else a flight
+                    // across the edge went on up as a wall of steps half way; 2027-01-01, Gooners University at 1245,2139)
+                    for (int p = 0; p < steps; p++)
+                    {
+                        float sx = ax + dx * len * (p + 0.5f) / steps, sz = az + dz * len * (p + 0.5f) / steps;
+                        tread[p] = flight == null || flight.total < 0.1f || Inside(sx, sz, 0f) ? H(sx, sz) : flight.LevelAt(flight.along[q / 2] + len * (p + 0.5f) / steps);
+                    }
                     // A flight's end up against a wall read the ground on the wall's other side: its last step stood there
                     // as a block 5 m high (2026-12-23, ML test by 2311,2533). It lies level with the step before it instead
                     int ends = Math.Min(3, steps / 2);
@@ -4757,7 +4883,7 @@ public partial class TvWorldBuilder
                     for (int p = steps - ends; p < steps; p++) if (p > 0 && Math.Abs(tread[p] - tread[p - 1]) > 1.5f) tread[p] = tread[p - 1];
                     for (int p = 0; p < steps; p++)
                     {
-                        float t = (p + 0.5f) / steps, x = ax + dx * len * t, z = az + dz * len * t, y = tread[p] + 0.06f, sl = len / steps + 0.02f;
+                        float t = (p + 0.5f) / steps, x = ax + dx * len * t, z = az + dz * len * t, y = tread[p] + over, sl = len / steps + 0.02f;
                         float foot = 0f;
                         for (float o = 0f; o <= w / 2f + 0.3f; o += 0.5f)
                             for (float a = -0.5f; a <= 0.5f; a += 1f)
