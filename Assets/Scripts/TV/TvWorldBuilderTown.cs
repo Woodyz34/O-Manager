@@ -3660,7 +3660,9 @@ public partial class TvWorldBuilder
         }
         Fit grid = FitAt(pts, mx, mz, 0f);
         if (sxx + szz < 1e-3f) return grid;
-        Fit axis = FitAt(pts, mx, mz, 0.5f * (float)Math.Atan2(2f * sxz, sxx - szz));
+        // (a block as wide as it is long has no long axis: the angle came from the last digits, different in each piece)
+        if (Math.Abs(sxz) + Math.Abs(sxx - szz) < 1e-3f * (sxx + szz)) return grid;
+        Fit axis = FitAt(pts, mx, mz, (float)Math.Round(0.5 * Math.Atan2(2f * sxz, sxx - szz), 4));
         return axis.fill > grid.fill + 0.04f ? axis : grid;
     }
 
@@ -3676,7 +3678,11 @@ public partial class TvWorldBuilder
             u0 = Math.Min(u0, u - half); u1 = Math.Max(u1, u + half);
             v0 = Math.Min(v0, v - half); v1 = Math.Max(v1, v + half);
         }
-        float len = u1 - u0, wid = v1 - v0;
+        // To the millimetre: every piece that sees a block fits it in its own coordinates, and the last digits differ.
+        // A block 13.999998 m long in one piece and 14.000002 m in the next was cut in two by one of them only, and
+        // each left the half whose middle was in the other's piece to the other: half the house was never built
+        // (2027-01-01, Kjesberget 2189,6314; a square block turned a quarter in one piece only, 2701,5974).
+        float len = (float)Math.Round(u1 - u0, 3), wid = (float)Math.Round(v1 - v0, 3);
         if (wid > len)
         {
             // Keep x along the long side
@@ -3686,13 +3692,13 @@ public partial class TvWorldBuilder
             u0 = v0; u1 = v1; v0 = -a1; v1 = -a0;
             ux = (float)Math.Cos(angle); uz = (float)Math.Sin(angle);
         }
-        float fill = pts.Count * c * c / Math.Max(1f, len * wid);
+        float fill = (float)Math.Round(pts.Count * c * c / Math.Max(1f, len * wid), 4);
         if (fill < 0.92f && fill > 0.6f)
         {
             // Cells round a slanted outline stick out a little
             float shrink = (float)Math.Sqrt(fill);
             float cu = (u0 + u1) / 2f, cv = (v0 + v1) / 2f;
-            len = Math.Max(len - c, len * shrink); wid = Math.Max(wid - c, wid * shrink);
+            len = (float)Math.Round(Math.Max(len - c, len * shrink), 3); wid = (float)Math.Round(Math.Max(wid - c, wid * shrink), 3);
             u0 = cu - len / 2f; u1 = cu + len / 2f; v0 = cv - wid / 2f; v1 = cv + wid / 2f;
         }
         return new Fit
@@ -3741,7 +3747,7 @@ public partial class TvWorldBuilder
         {
             float dx = p.x - f.cx, dz = p.z - f.cz;
             float w = deep ? -dx * f.uz + dz * f.ux : dx * f.ux + dz * f.uz;
-            (w < cut ? a : b).Add(p);
+            (w < cut - 0.001f ? a : b).Add(p);   // (a cell right on the cut goes the same way in every piece)
         }
         if (a.Count == 0 || b.Count == 0)
         {
@@ -3863,7 +3869,7 @@ public partial class TvWorldBuilder
                 {
                     float dx = p.x - f.cx, dz = p.z - f.cz;
                     float w = axis == 0 ? dx * f.ux + dz * f.uz : -dx * f.uz + dz * f.ux;
-                    (w < cut ? a : b).Add(p);
+                    (w < cut - 0.001f ? a : b).Add(p);   // (a cell right on the cut goes the same way in every piece)
                 }
                 if (a.Count * c * c < 60f || b.Count * c * c < 60f) continue;
                 float fa = FitCells(a).fill, fb = FitCells(b).fill;
