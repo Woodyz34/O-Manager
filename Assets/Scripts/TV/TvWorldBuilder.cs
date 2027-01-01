@@ -2631,7 +2631,7 @@ public partial class TvWorldBuilder
         // Beyond a piece's edge: the map's own heights (a wire or a wall reaching over to the next piece)
         if (chunk && (x < -R || x > R || z < -R || z > R))
         {
-            if (input.town != null) return BaseHeight(x, z) - baseHeight;
+            if (input.town != null) return BesideStairs(x, z, BaseHeight(x, z) - baseHeight);
             // ... and what this piece's edge there is above or below them (a lake's shore, a knoll), less and less over 10 m:
             // a path along the edge by a lake stood up like a torn curtain where it went over (2026-12-23)
             float ex = Math.Max(-R, Math.Min(R, x)), ez = Math.Max(-R, Math.Min(R, z)), off = Math.Max(Math.Abs(x - ex), Math.Abs(z - ez));
@@ -3407,6 +3407,14 @@ public partial class TvWorldBuilder
                         // or down between each two on a slope, and twice the triangles)
                         var low = new List<float[]>();
                         float lastX = float.NaN, lastZ = 0f;
+                        // (a little past the piece's edge: the ground there as it is at the edge. The map's own heights there know
+                        // nothing of how the ground is laid by the wall, and its top went up in a spike; 2027-01-01)
+                        float ByEdge(float gx, float gz)
+                        {
+                            float ex = Math.Max(-R, Math.Min(R, gx)), ez = Math.Max(-R, Math.Min(R, gz));
+                            if (!chunk || ex == gx && ez == gz || Math.Abs(gx - ex) + Math.Abs(gz - ez) > 1.5f) return H(gx, gz);
+                            return BesideStairs(gx, gz, H(ex, ez));
+                        }
                         void EndLow() { CappedWall(low, 0.206f, 0.255f, TvTownAtlas.Rubble, TvTownAtlas.Granite); low = new List<float[]>(); }
                         Along(c, 1.2f, (x, z, yaw, len) =>
                         {
@@ -3414,7 +3422,7 @@ public partial class TvWorldBuilder
                             float[] At(float s)
                             {
                                 float px = x + wux * s, pz = z + wuz * s;
-                                float g0 = H(px + wnx * 0.6f, pz + wnz * 0.6f), g1 = H(px - wnx * 0.6f, pz - wnz * 0.6f);
+                                float g0 = ByEdge(px + wnx * 0.6f, pz + wnz * 0.6f), g1 = ByEdge(px - wnx * 0.6f, pz - wnz * 0.6f);
                                 return new[] { px, pz, Math.Max(g0, g1) + 0.6f, Math.Min(Math.Min(g0, g1), H(px, pz)) - 0.1f };
                             }
                             float[] from = At(-len / 2f);

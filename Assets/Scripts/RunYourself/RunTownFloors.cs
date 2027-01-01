@@ -58,7 +58,7 @@ public static class RunTownFloors
             // Gooners University. Ground floor: the streets and the garage. One up (4.2 m): the two footbridges, the deck
             // the southern one comes to, and the garden between the two long houses. Two up (7.6 m): the roofed landing at
             // the top of the deck's stairs, and the yard west of the row houses.
-            Key = 4,
+            Key = 5,
             Mark = new[] { 1219.0f, 2289.0f, 1201.7f, 2277.9f },
             Floors = new (string, float, float[])[]
             {
@@ -80,9 +80,9 @@ public static class RunTownFloors
                 new[] { 1196.9f,2271.7f,4.2f, 1190.2f,2267.7f,7.6f, 3.4f },
                 new[] { 1206f,2262.1f,4.2f, 1208.7f,2258.6f,0f, 3.4f },
                 // (two flights with a landing half way down, where the zigzag ramp comes by too)
-                new[] { 1253.4f,2324.3f,4.2f, 1258.2f,2327.4f,2.1f, 3f },
-                new[] { 1258.2f,2327.4f,2.1f, 1260.6f,2328.9f,2.1f, 3f },
-                new[] { 1260.6f,2328.9f,2.1f, 1263f,2330.5f,0f, 3f },
+                new[] { 1253.2f,2324.5f,4.2f, 1257.5f,2327.3f,1.8f, 3f },
+                new[] { 1257.5f,2327.3f,1.8f, 1259.9f,2328.8f,1.8f, 3f },
+                new[] { 1259.9f,2328.8f,1.8f, 1262.8f,2330.6f,0f, 3f },
             },
             Base = new[] { 1196f, 2267f },
             Ramps = new[]
@@ -111,6 +111,8 @@ public static class RunTownFloors
                 (new[] { 1187.6f,2271.3f, 1189.3f,2268.8f, 1194.1f,2272.2f, 1192.4f,2274.8f }, new[] { 1189f,2271f,4.2f, 1192f,2273f,4.2f }),
                 // Between the deck's slanted edge and the bridge's end
                 (new[] { 1198.2f,2275.7f, 1200.3f,2272.1f, 1201.2f,2274.6f, 1201f,2277.6f }, new[] { 1199.8f,2275f,4.2f, 1200.2f,2275f,4.2f }),
+                // The landing of the stairs at the garden's north-east corner
+                (new[] { 1257f,2328.2f, 1259.3f,2329.7f, 1260.5f,2328f, 1261.9f,2327.3f, 1264f,2324.4f, 1262.8f,2322.4f, 1259.4f,2322.4f, 1258.1f,2326.3f }, new[] { 1259f,2327f,1.75f, 1262f,2324f,1.75f }),
             },
             // The corner between the strip and the southern bridge, where the map's two walls run down beside the deck
             Edges = new[] { new[] { 1197.5f,2275.8f, 1201f,2277.9f } },
@@ -119,6 +121,10 @@ public static class RunTownFloors
                 new[] { 1218.8f,2290.9f,0f, 1228.3f,2297f,4.2f, 3.1f, 1f },
                 new[] { 1196.9f,2271.7f,4.2f, 1190.2f,2267.7f,7.6f, 2.9f, 0f },
                 new[] { 1208.7f,2258.6f,0.5f, 1206f,2262.1f,4.2f, 2.9f, 0f },
+                // (2027-01-01, Anders: "en trappa med grönt på ... väldigt, väldigt brant": its lower flight was the slope of the
+                // ground between the walls)
+                new[] { 1253.16f,2324.52f,4f, 1257.54f,2327.32f,1.75f, 2.5f, 0f },
+                new[] { 1259.9f,2328.82f,1.75f, 1262.77f,2330.65f,-0.1f, 1.9f, 0f },
             },
             Local = new (float[], float[])[]
             {
@@ -136,10 +142,10 @@ public static class RunTownFloors
                 (new[] { 1201.2f,2261.3f, 1200.7f,2262.6f, 1202.9f,2264.3f, 1204.9f,2261.2f, 1207.1f,2258f, 1209f,2255f, 1205.5f,2254.8f }, new[] { 1203f, 2261f, 0f, 1206f, 2256f, 0f }),
                 // The zigzag ramp at the garden's north-east corner, from the street to the landing half way up the stairs and on
                 (new[] { 1266.5f,2328f, 1262.8f,2329.3f, 1271.9f,2315.4f, 1275.3f,2314.5f, 1269f,2324.3f }, new[] { 1267f, 2325f, 0f, 1273.2f, 2316f, 1f }),
-                (new[] { 1264f,2324.4f, 1262.8f,2322.4f, 1269.9f,2311.5f, 1271.7f,2311.9f, 1275.3f,2314.5f, 1271.9f,2315.4f, 1270.7f,2314.6f }, new[] { 1270.8f, 2313.2f, 1f, 1263.8f, 2323.2f, 2.1f }),
-                (new[] { 1257.2f,2328.3f, 1259.8f,2329.8f, 1261.4f,2328.5f, 1264f,2324.4f, 1262.8f,2322.4f, 1259.4f,2322.4f, 1257.6f,2325.2f }, new[] { 1259f, 2327f, 2.1f, 1262f, 2324f, 2.1f }),
-                (new[] { 1262.8f,2322.4f, 1259.4f,2322.4f, 1265.5f,2312.7f, 1263.5f,2310.4f, 1264.9f,2308.2f, 1269.9f,2311.5f }, new[] { 1261.3f, 2321.5f, 2.1f, 1266.8f, 2312f, 2.65f }),
-                (new[] { 1261.2f,2319.5f, 1265.5f,2312.7f, 1263.5f,2310.4f, 1259f,2317.9f }, new[] { 1264.4f, 2311.8f, 2.65f, 1260.3f, 2318.2f, 3.15f }),
+                (new[] { 1264f,2324.4f, 1262.8f,2322.4f, 1269.9f,2311.5f, 1271.7f,2311.9f, 1275.3f,2314.5f, 1271.9f,2315.4f, 1270.7f,2314.6f }, new[] { 1270.8f, 2313.2f, 1f, 1263.8f, 2323.2f, 1.8f }),
+                (new[] { 1257.2f,2328.3f, 1259.8f,2329.8f, 1261.4f,2328.5f, 1264f,2324.4f, 1262.8f,2322.4f, 1259.4f,2322.4f, 1257.6f,2325.2f }, new[] { 1259f, 2327f, 1.8f, 1262f, 2324f, 1.8f }),
+                (new[] { 1262.8f,2322.4f, 1259.4f,2322.4f, 1265.5f,2312.7f, 1263.5f,2310.4f, 1264.9f,2308.2f, 1269.9f,2311.5f }, new[] { 1261.3f, 2321.5f, 1.8f, 1266.8f, 2312f, 2.55f }),
+                (new[] { 1261.2f,2319.5f, 1265.5f,2312.7f, 1263.5f,2310.4f, 1259f,2317.9f }, new[] { 1264.4f, 2311.8f, 2.55f, 1260.3f, 2318.2f, 3.15f }),
                 (new[] { 1258.2f,2317.5f, 1259f,2317.6f, 1264.4f,2309f, 1260.4f,2307f, 1260.4f,2310f, 1256.4f,2316.3f }, new[] { 1261.5f, 2309.5f, 3.7f, 1257.8f, 2316.6f, 3.15f }),
                 (new[] { 1253.9f,2314.6f, 1259.4f,2306.4f, 1260.4f,2307f, 1260.4f,2310f, 1256.4f,2316.3f }, new[] { 1254.6f, 2315.7f, 4.2f, 1259.7f, 2308f, 3.7f }),
             },
