@@ -100,6 +100,11 @@ public partial class TvTown
         catch (Exception) { }
         try { town.StitchCanopies(); }
         catch (Exception) { }
+        // Bridges drawn with triangles along their sides: two levels, a way under them
+        try { town.TaggedBridges(layer); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: tagged bridges: " + e.Message); }
+        try { RunTownFloors.AddWalls(layer); }
+        catch (Exception) { }
         // Covered passages whose mouths the map draws with tags (ISSprOM 512.2), before the side lines are paired
         try { town.MouthPairs(layer); }
         catch (Exception) { town.decks.Clear(); }
@@ -685,6 +690,136 @@ public partial class TvTown
                 break;
             }
         }
+    }
+
+    // ---- Bridges drawn with triangles along both sides (ISSprOM 512.1, 2027-01-01, Anders on Gooners University: the
+    // footbridges over the streets, and the street over the railway at 1176,2014, lay flat on the asphalt) ----
+    // The triangles point out from the bridge, to where the way under it opens: the same as two multi-level tag lines
+    // facing away from each other. They were read as the two sides of a plain bridge, which over dry land is only a deck
+    // on the ground. Here they become tag lines (their triangles on the left), so the way under them is made as on a
+    // multi-level map, in 3D (MultiLevel) and in 2D (Tunnels.TagTunnels) alike. A tagged bridge line on its own that
+    // starts where such a bridge ends is the open edge of the deck the bridge comes to, a tag line as well. The rest
+    // (a tunnel's mouth drawn with this symbol, a narrow footbridge up to a door) stays as it was.
+    public readonly List<float[]> taggedBridges = new List<float[]>();     // each one's middle line, from end to end
+    public readonly List<float> taggedBridgeWidths = new List<float>();
+    readonly List<float[]> taggedSides = new List<float[]>();
+
+    // Whether a point (map metres) lies just outside such a bridge's side, over the way under it: never the bridge's street
+    public bool BesideTaggedBridge(double e, double n)
+    {
+        foreach (float[] t in taggedSides)
+        {
+            float dx = t[t.Length - 2] - t[0], dz = t[t.Length - 1] - t[1], l = (float)Math.Sqrt(dx * dx + dz * dz);
+            float px = (float)(e - t[0]), pz = (float)(n - t[1]), along = (px * dx + pz * dz) / l, left = (-px * dz + pz * dx) / l;
+            if (left > 0.3f && left < 8f && along > -0.5f && along < l + 0.5f) return true;
+        }
+        return false;
+    }
+
+    void TaggedBridges(WorldLayer layer)
+    {
+        List<float[]> found = BridgeTags(layer, bridges, tunnels, taggedBridges, taggedBridgeWidths);
+        if (found.Count == 0) return;
+        tags.AddRange(found);
+        taggedSides.AddRange(found);
+        // (nothing of them in the 3D world itself, as MultiLevel has it with the other tag lines)
+        foreach (WorldLine l in layer.lines)
+            if (l.kind == WorldLineKind.Bridge && l.tags != 0 && l.xy != null && found.Exists(t => SameLine(t, l.xy) != 0)) l.kind = WorldLineKind.None;
+    }
+
+    // Whether the town made from this layer has such bridges (TaggedBridges has taken their lines)
+    public static bool HasTaggedBridges(WorldLayer layer) =>
+        layer?.lines != null && layer.lines.Exists(l => l.kind == WorldLineKind.None && l.tags != 0);
+
+    // 1: the same line, -1: the same one the other way round, 0: another one
+    static int SameLine(float[] a, float[] b)
+    {
+        int n = a.Length, m = b.Length;
+        if (Dist(a[0], a[1], b[0], b[1]) < 0.3f && Dist(a[n - 2], a[n - 1], b[m - 2], b[m - 1]) < 0.3f) return 1;
+        if (Dist(a[0], a[1], b[m - 2], b[m - 1]) < 0.3f && Dist(a[n - 2], a[n - 1], b[0], b[1]) < 0.3f) return -1;
+        return 0;
+    }
+
+    const float NarrowestOverpass = 2.5f, WidestOverpass = 16f, ShortestOverpass = 8f;
+
+    // The tagged lines among a map's bridge lines, taken out of the list: each turned so its triangles are on its left
+    internal static List<float[]> BridgeTags(WorldLayer layer, List<float[]> bridges, List<float[]> tunnels, List<float[]> middles = null, List<float> widths = null)
+    {
+        var found = new List<float[]>();
+        if (layer?.lines == null || bridges.Count == 0) return found;
+        var line = new List<float[]>();
+        var from = new List<int>();
+        for (int i = 0; i < bridges.Count; i++)
+        {
+            foreach (WorldLine l in layer.lines)
+            {
+                if ((l.kind != WorldLineKind.Bridge && l.kind != WorldLineKind.None) || l.tags == 0 || l.xy == null || l.xy.Length < 4) continue;
+                int same = SameLine(bridges[i], l.xy);
+                if (same == 0) continue;
+                line.Add(l.tags * same < 0 ? bridges[i] : Turned(bridges[i]));
+                from.Add(i);
+                break;
+            }
+        }
+        int n = line.Count;
+        var taken = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            if (taken[i]) continue;
+            float[] a = line[i];
+            float la = Dist(a[0], a[1], a[a.Length - 2], a[a.Length - 1]);
+            if (la < ShortestOverpass) continue;
+            float ux = (a[a.Length - 2] - a[0]) / la, uz = (a[a.Length - 1] - a[1]) / la;
+            int best = -1;
+            float bestApart = WidestOverpass;
+            for (int j = 0; j < n; j++)
+            {
+                if (j == i || taken[j]) continue;
+                float[] b = line[j];
+                float lb = Dist(b[0], b[1], b[b.Length - 2], b[b.Length - 1]);
+                if (lb < ShortestOverpass || Math.Min(la, lb) < 0.6f * Math.Max(la, lb)) continue;
+                // The other way round (each has its triangles on its own left), to the right of a, side by side
+                if (((b[b.Length - 2] - b[0]) * ux + (b[b.Length - 1] - b[1]) * uz) / lb > -0.9f) continue;
+                float dx = (b[0] + b[b.Length - 2] - a[0] - a[a.Length - 2]) / 2f, dz = (b[1] + b[b.Length - 1] - a[1] - a[a.Length - 1]) / 2f;
+                float apart = dx * uz - dz * ux, along = Math.Abs(dx * ux + dz * uz);
+                if (apart < NarrowestOverpass || apart >= bestApart || along > 0.4f * Math.Min(la, lb)) continue;
+                best = j;
+                bestApart = apart;
+            }
+            if (best < 0) continue;
+            float[] o = Turned(line[best]);
+            var mid = new[] { (a[0] + o[0]) / 2f, (a[1] + o[1]) / 2f, (a[a.Length - 2] + o[o.Length - 2]) / 2f, (a[a.Length - 1] + o[o.Length - 1]) / 2f };
+            // (a tunnel drawn there already, between its mouths: that one is the way)
+            if (tunnels.Exists(t => DistToSeg((t[0] + t[t.Length - 2]) / 2f, (t[1] + t[t.Length - 1]) / 2f, mid[0], mid[1], mid[2], mid[3]) < bestApart)) continue;
+            taken[i] = taken[best] = true;
+            middles?.Add(mid);
+            widths?.Add(bestApart);
+        }
+        if (!Array.Exists(taken, t => t)) return found;
+        for (int i = 0; i < n; i++)
+        {
+            if (taken[i]) continue;
+            float[] a = line[i];
+            for (int j = 0; j < n && !taken[i]; j++)
+                if (taken[j] && j != i)
+                    foreach (int p in new[] { 0, a.Length - 2 })
+                        foreach (int q in new[] { 0, line[j].Length - 2 })
+                            if (Dist(a[p], a[p + 1], line[j][q], line[j][q + 1]) < 2f) taken[i] = true;
+        }
+        for (int i = n - 1; i >= 0; i--)
+        {
+            if (!taken[i]) continue;
+            found.Add(line[i]);
+            bridges.RemoveAt(from[i]);
+        }
+        return found;
+    }
+
+    static float[] Turned(float[] c)
+    {
+        var r = new float[c.Length];
+        for (int i = 0; i + 1 < c.Length; i += 2) { r[i] = c[c.Length - 2 - i]; r[i + 1] = c[c.Length - 1 - i]; }
+        return r;
     }
 
     // ---- Bent tunnels and bridges (2026-12-12, Anders: "Tunnlarna ska inte behöva vara raka, de ska följa kartan så

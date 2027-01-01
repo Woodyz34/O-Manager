@@ -23,6 +23,7 @@ public class TwoLevels
         public float margin;
         public bool strict;         // closed at its ends by multi-level tags
         public bool under;          // a tunnel: the ground it shares its cells with lies over it (a bridge: under it)
+        public bool bridge;         // under a bridge drawn with triangles: the top is the bridge's deck, one storey up
         public float endZone;       // a strict way's ends: this far along (0..1) from its first and last own cell
         public Vector2 side;        // across it, one cell long
         public float half;          // how far its cells reach out to its sides from the middle line (cells)
@@ -220,9 +221,9 @@ public class TwoLevels
     // half a cell clear of them, never from beside the mouth (a corner cut from the road above into the tunnel)
     public void Add(Vector2 from, Vector2 to, List<Vector2Int> ownCells, List<Vector2Int> sharedCells, bool strict = false,
         List<Vector2Int> roofOpenCells = null, List<Vector2Int> roofShutCells = null, List<(Vector2Int, Vector2Int)> underOnlySteps = null,
-        List<(Vector2Int cell, Vector2 at, Vector2 inward)> roofEdgeLines = null, bool under = false)
+        List<(Vector2Int cell, Vector2 at, Vector2 inward)> roofEdgeLines = null, bool under = false, bool bridge = false)
     {
-        Way way = new Way { from = from, dir = to - from, under = under };
+        Way way = new Way { from = from, dir = to - from, under = under, bridge = bridge };
         way.lengthSq = Mathf.Max(0.01f, way.dir.sqrMagnitude);
         way.side = new Vector2(-way.dir.y, way.dir.x) / Mathf.Sqrt(way.lengthSq);
         foreach (Vector2Int c in ownCells) way.half = Mathf.Max(way.half, Mathf.Abs(Vector2.Dot(new Vector2(c.x + 0.5f, c.y + 0.5f) - from, way.side)));
@@ -468,6 +469,8 @@ public class TwoLevels
 
     bool FromMouthUp(Way w, int ax, int ay, int bx, int by)
     {
+        // (the deck's own heights, beside the street far below it at the edge: its sides are closed anyway)
+        if (w.bridge) return false;
         if (!w.NearEnd(ax, ay) && !w.NearEnd(bx, by)) return false;
         float floor = w.HighEnd(ax, ay) ? w.floorHi : w.floorLo;
         if (float.IsNaN(floor)) return false;

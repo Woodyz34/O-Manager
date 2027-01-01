@@ -2304,7 +2304,9 @@ public partial class TvWorldBuilder
                     // under the ML test bridge: "det ska vara en höjdskillnad här, inte platt ... de här ska mergas ihop")
                     if (under && a <= p.half + WallMid) F[k] = Math.Min(SmoothLand(x, z), p.RoofAt(t) - WideRoom);
                     if (!under && (t < 0f ? p.joinA : p.joinB)) return;
-                    if (!under && a <= p.half + 0.5f && !(t < 0f ? p.closedA : p.closedB))
+                    // (a bridge drawn with triangles: its sides run on a little past the opening, and the street's corner there
+                    // hung from the deck down to the land as a cone of asphalt; 2027-01-01, Gooners University)
+                    if (!under && a <= p.half + (input.town != null && input.town.taggedBridges.Count > 0 ? 2.2f : 0.5f) && !(t < 0f ? p.closedA : p.closedB))
                     {
                         // In front of it the ground runs level out from that floor, into the land as it stands 4 m out: the
                         // heights' cells there lie across the bridge's edge, half the deck's height and half the land's
