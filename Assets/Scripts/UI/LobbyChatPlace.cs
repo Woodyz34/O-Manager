@@ -37,6 +37,13 @@ public partial class LobbyChat
         return at.x >= right ? 0f : at.y + (open ? RaceSize.y : TabSize.y);
     }
 
+    // The top of the lobby's open chat window, 0 when it is closed (VoiceTalkers goes over it)
+    public static float LobbyWindowTop()
+    {
+        if (instance == null || instance.root == null || !instance.root.activeSelf || instance.placedForRace || !instance.window.activeSelf) return 0f;
+        return instance.windowAt.y + LobbySize.y;
+    }
+
     void KeepClear(bool race)
     {
         GameObject part = window.activeSelf ? window : tab;
