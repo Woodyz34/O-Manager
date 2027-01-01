@@ -78,6 +78,8 @@ public static class RunContours
                                            // 17 (2026-12-31): the next contour measured on the lines, not read off the grid (steep hillsides
                                            // were squeezed); hillsides read upside down turned; no walls where the map has none
                                            // 18 (2026-12-31): a contour cut at a stairway or a tunnel's edge goes on past it
+                                           // (2027-01-01, still 18 so the sprint maps keep theirs: no pair of contours is turned against its
+                                           // slope marks unless that saves a lot; the forest maps were baked again)
     const int BridgeVersion = 18;          // the same for a map that shows its bridges with triangles:
                                            // 13 (2026-12-12): contours that meet at a wall apart, and the ground by a bridge lies under its street
                                            // 14 (2026-12-18): no contour joined under a bridge across another contour

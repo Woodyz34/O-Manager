@@ -1779,6 +1779,7 @@ public static class RunContourField
     // off, nothing is moved. (Costs that only bend upwards, so moving the best group of contours one step up or down
     // (a minimum cut) until no group is better ends at the least cost there is.)
     const double StepCost = 4;
+    const double ReverseCost = 2;    // besides its steps off: a pair whose slope goes the other way than its marks say
     static void HoldSteps(List<Contour> contours, List<(int a, int b, int sa, int sb, double w)> edges, double[] diff, double[] weight, int[] forced,
                           double[] strong, bool[] known, double[] level, Action<string> log)
     {
@@ -1805,6 +1806,10 @@ public static class RunContourField
             {
                 double sure = Math.Max(Math.Abs(strong[ed.a]), Math.Abs(strong[ed.b])) >= 3 ? 3 : 1;   // a tick or a ring says so
                 c = sure * ed.w * Math.Abs(d - diff[e]) + ed.w * (Math.Max(0, Math.Abs(d) - 1) + StepCost * Math.Max(0, Math.Abs(d) - 2));
+                // A slope turned the other way makes a ditch or a ridge all along the two contours, where the map has
+                // none: far worse to see and to run than a flat bit or a steeper one (2027-01-01, Anders on Delsjön at
+                // 6238,8572 and 6315,7699: a 2 km long ditch along one contour, 5 m below the one under it)
+                if (diff[e] != 0 && d * Math.Sign(diff[e]) < 0) c += ReverseCost * sure * ed.w;
             }
             return (long)Math.Round(c * 1000);
         }
@@ -1836,7 +1841,12 @@ public static class RunContourField
         foreach (int e in use) if (forced[e] == 0 && Math.Abs(x[edges[e].b] - x[edges[e].a]) > 1) left++;
         for (int i = 1; i < n; i++)
             if (known[i] && x[i] != (int)Math.Round(level[i])) { level[i] = x[i]; moved++; }
-        log?.Invoke($"steps: {off} pairs more than one interval apart, now {left}; {moved} contours moved in {moves} moves");
+        int turned = 0;
+        double turnedLength = 0;
+        foreach (int e in use)
+            if (forced[e] == 0 && diff[e] != 0 && (x[edges[e].b] - x[edges[e].a]) * Math.Sign(diff[e]) < 0) { turned++; turnedLength += edges[e].w; }
+        log?.Invoke($"steps: {off} pairs more than one interval apart, now {left}; {moved} contours moved in {moves} moves; " +
+                    $"{turned} pairs turned the other way ({turnedLength * 10:F0} m of rays)");
     }
 
     // The group of nodes that gains most by being chosen: Own is what choosing a node costs, Pair what choosing a but

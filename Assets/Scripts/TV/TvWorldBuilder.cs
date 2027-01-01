@@ -2053,7 +2053,8 @@ public partial class TvWorldBuilder
         Field = TvColor.Hex("#b8a85a"), Field2 = TvColor.Hex("#a39a50"), Water = TvColor.Hex("#4c6a7c"), WaterDeep = TvColor.Hex("#3c5566"),
         Rock = TvColor.Hex("#a3a39f"), RockDark = TvColor.Hex("#8d8d89"), LichenRock = TvColor.Hex("#b9bba6"), SandColor = TvColor.Hex("#c2ad7c"),
         Paved = TvColor.Hex("#8a8782"), Plot = TvColor.Hex("#8f9a4e"), MarshColor = TvColor.Hex("#6f7440"), Wet = TvColor.Hex("#4a4a2e"),
-        Soil = TvColor.Hex("#6b563c");
+        Soil = TvColor.Hex("#6b563c"),
+        SteepEarth = TvColor.Hex("#5b5436");   // a steep bank with no rock on the map: earth, needles and moss
 
     // How far inside a tarmac road a ground corner is (metres, below 0 outside), for the road's smooth edge
     float[] asphaltLevel;
@@ -2548,7 +2549,17 @@ public partial class TvWorldBuilder
                     if (j == 0 || j == N - 1) sz = (j < N - 1 ? F[k + N] : Over(x, z + 1f)) - (j > 0 ? F[k - N] : Over(x, z - 1f));
                 }
                 float slope = (float)Math.Sqrt(sx * sx + sz * sz) / 2f;
-                if (kind != WorldCell.Water) c = c.Lerp(RockDark, Math.Max(rock[k] * 0.95f, Sm(0.75f, 1.3f, slope)));
+                if (kind != WorldCell.Water)
+                {
+                    // Steep ground shows bare rock only where the map has rock: a cliff beside it, bare rock, stony ground or
+                    // boulders (and in a town). Elsewhere a steep slope is a bank of earth and moss (2027-01-01, Anders on
+                    // Delsjön at 4999,4653: two contours 3 m apart by the lake looked like a long cliff the map does not have)
+                    float steepness = Sm(0.75f, 1.3f, slope);
+                    bool rocky = input.town != null || kind == WorldCell.BareRock || (cell & (WorldCell.Stony | WorldCell.Boulders)) != 0
+                                 || rock[k] > 0f || (byCliff != null && byCliff[k]);
+                    c = rocky ? c.Lerp(RockDark, Math.Max(rock[k] * 0.95f, steepness))
+                              : c.Lerp(RockDark, rock[k] * 0.95f).Lerp(SteepEarth, steepness * 0.7f);
+                }
                 // (a town's streets keep nearly one shade: the light and dark waves looked like stains, 2026-12-22)
                 c = c.Shade(input.town != null && pavedCorner != null && pavedCorner[k] ? 0.95f + f2 * 0.06f : 0.86f + f2 * 0.24f);
 
