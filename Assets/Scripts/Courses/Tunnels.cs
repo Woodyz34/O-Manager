@@ -37,6 +37,7 @@ public static class Tunnels
         public bool mouths;              // two tunnel point symbols (an older forest map): a way from one to the other
         public bool lone;                // one side line on a sprint map, nothing to pair it with (see LevelEdge)
         public bool deck;                // the passage under a deck between two tagged mouth lines: its sides are the deck's
+        public bool bridge;              // the way under a bridge drawn with triangles (BridgesWithTags): the bridge over it is open
     }
 
     struct Tag
@@ -44,6 +45,7 @@ public static class Tunnels
         public Vector2 from, to;         // the line; its triangles are on the left, pointing out of the covered part
         public Vector2[] points;         // the whole line (a long level edge bends)
         public bool mouth;               // closes the end of a tunnel
+        public bool bridge;              // one side of a bridge drawn with triangles (BridgesWithTags)
     }
 
     static readonly Dictionary<string, List<Tunnel>> cache = new Dictionary<string, List<Tunnel>>();
@@ -356,6 +358,7 @@ public static class Tunnels
         bool multiLevel = map.IsSprint && tags.Count > 0;
         int overhead = DropOverhead(map, tags);
         if (overhead > 0) Debug.Log($"Tunnels: {overhead} tag lines are the edges of a deck on pillars, open ground under it");
+        if (map.IsSprint && bridgeSides.Count >= 2) BridgesWithTags(map, bridgeSides, sides, tags);
         // A ring of dashed arcs round an underpass hall: no tunnels of their own (TwoLevels.AddHall)
         if (map.IsSprint && sides.Count >= 2) FindHalls(map, sides, sideLines, halls, tags);
         if (map.IsSprint) JoinPieces(sides);
@@ -367,6 +370,28 @@ public static class Tunnels
         if (tags.Count > 0) TagTunnels(tunnels, tags);
         if (halls.Count > 0) UnderHall(tunnels, halls);
         return tunnels;
+    }
+
+    // Bridges drawn with triangles along both sides (ISSprOM 512.1, 2027-01-01, Anders on Gooners University at 1178,1992:
+    // "man ska inte kunna ... svänga ner höger ut på vägen under"): their sides are level edges with the way under them
+    // going from the one to the other, as two tag lines facing away from each other are. The same rule as the 3D town
+    // (TvTown.BridgeTags).
+    static void BridgesWithTags(MapDefinition map, List<(Vector2 from, Vector2 to)> bridgeSides, List<(Vector2 from, Vector2 to)> tunnelSides, List<Tag> tags)
+    {
+        if (string.IsNullOrEmpty(map.linesPath) || !map.linesPath.EndsWith("lines")) return;
+        MapImport.WorldLayer layer = WallLines.LayerOf(map.linesPath.Substring(0, map.linesPath.Length - 5));
+        if (layer == null) return;
+        List<float[]> Flat(List<(Vector2 from, Vector2 to)> lines) => lines.ConvertAll(l => new[] { l.from.x, l.from.y, l.to.x, l.to.y });
+        List<float[]> bridges = Flat(bridgeSides);
+        List<float[]> found = TvTown.BridgeTags(layer, bridges, Flat(tunnelSides));
+        if (found.Count == 0) return;
+        foreach (float[] t in found)
+        {
+            Vector2 from = new Vector2(t[0], t[1]), to = new Vector2(t[2], t[3]);
+            tags.Add(new Tag { from = from, to = to, points = new[] { from, to }, bridge = true });
+        }
+        bridgeSides.Clear();
+        foreach (float[] b in bridges) bridgeSides.Add((new Vector2(b[0], b[1]), new Vector2(b[2], b[3])));
     }
 
     // A tunnel inside a hall's outline is under the hall's roof: the hall's floor is the way there, no way of its own
@@ -1120,8 +1145,25 @@ public static class Tunnels
             Vector2 b1 = other.from, b2 = other.to;
             if (Vector2.Distance(a.from, b1) > Vector2.Distance(a.from, b2)) { Vector2 s = b1; b1 = b2; b2 = s; }
             // The way runs from tag a to tag b: side line one from a.from to b1, side line two from a.to to b2
-            Vector2 dir = ((b1 + b2) - (a.from + a.to)).normalized * 1.5f;
-            tunnels.Add(new Tunnel { a1 = a.from - dir, a2 = b1 + dir, b1 = a.to - dir, b2 = b2 + dir, walls = true, tagged = true });
+            Vector2 a1 = a.from, a2 = a.to;
+            if (a.bridge && other.bridge)
+            {
+                // (under a bridge straight across it: its two sides seldom begin and end right across from each other)
+                float s0 = Mathf.Max(0f, Vector2.Dot(b1 - a.from, ua)), s1 = Mathf.Min(la, Vector2.Dot(b2 - a.from, ua));
+                if (s1 - s0 > 0.75f * la)
+                {
+                    Vector2 From(Vector2 p, Vector2 q, float s)
+                    {
+                        float ps = Vector2.Dot(p - a.from, ua), qs = Vector2.Dot(q - a.from, ua);
+                        return Vector2.LerpUnclamped(p, q, (s - ps) / (qs - ps));
+                    }
+                    a1 = a.from + ua * s0; a2 = a.from + ua * s1;
+                    Vector2 c1 = From(b1, b2, s0), c2 = From(b1, b2, s1);
+                    b1 = c1; b2 = c2;
+                }
+            }
+            Vector2 dir = ((b1 + b2) - (a1 + a2)).normalized * 1.5f;
+            tunnels.Add(new Tunnel { a1 = a1 - dir, a2 = b1 + dir, b1 = a2 - dir, b2 = b2 + dir, walls = true, tagged = true, bridge = a.bridge && other.bridge });
             a.mouth = true;
             other.mouth = true;
             tags[i] = a;
@@ -1636,10 +1678,12 @@ public static class Tunnels
         // The passage: every cell between the side lines, and on a diagonal step the cell beside it as well, so the
         // way is joined up without cutting corners
         HashSet<Vector2Int> passage = new HashSet<Vector2Int>();
+        bool narrow = t.bridge && length - 3f < 4f * metresPerCell;
         for (int k = 0; k <= acrossSteps; k++)
         {
             // (under a deck all of it, to its sides: the deck above has no room beside it to step down to the ground)
-            float across = acrossSteps <= 2 ? 0.5f : t.deck ? Mathf.Lerp(0.03f, 0.97f, k / (float)acrossSteps) : Mathf.Lerp(0.15f, 0.85f, k / (float)acrossSteps);
+            // (under a narrow bridge drawn with triangles too: its own tag lines close it from end to end)
+            float across = acrossSteps <= 2 ? 0.5f : narrow ? Mathf.LerpUnclamped(-1.5f / width, 1f + 1.5f / width, k / (float)acrossSteps) : t.deck ? Mathf.Lerp(0.03f, 0.97f, k / (float)acrossSteps) : Mathf.Lerp(0.15f, 0.85f, k / (float)acrossSteps);
             Vector2Int last = new Vector2Int(int.MinValue, 0);
             for (int i = 0; i <= alongSteps; i++)
             {
@@ -1705,8 +1749,22 @@ public static class Tunnels
                 }
                 return false;
             }
+            // The bridge itself, between its two sides, whatever lies beyond its ends (a house, a wall beside the stairs)
+            Vector2 edge = CellF(t.b1) - CellF(t.a1), over = new Vector2(-edge.y, edge.x).normalized;
+            if (Vector2.Dot(axis, over) < 0f) over = -over;
+            float reached = 1.5f / metresPerCell * Vector2.Dot(axis.normalized, over), far = Vector2.Dot(axis, over);
+            bool OnBridge(Vector2Int c)
+            {
+                float d = Vector2.Dot(new Vector2(c.x + 0.5f, c.y + 0.5f) - from, over);
+                return d > reached - 0.35f && d < far - reached + 0.35f;
+            }
             foreach (Vector2Int c in passage)
             {
+                if (t.bridge)
+                {
+                    if (tagShut.Contains(c) && OnBridge(c)) roofOpen.Add(c);
+                    continue;
+                }
                 bool onTop = !overWall.Contains(c) && OutTo(c, 1f) && OutTo(c, -1f);
                 bool ownCell = speed[c.y, c.x] <= 0.01f || overWall.Contains(c) || mouthCells.Contains(c);
                 if (ownCell) { if (onTop && tagShut.Contains(c)) roofOpen.Add(c); }
@@ -1765,7 +1823,7 @@ public static class Tunnels
                         }
                     }
         }
-        levels.Add(from, to, own, shared, t.tagged, roofOpen, roofShut, underOnly, roofEdges, t.walls);
+        levels.Add(from, to, own, shared, t.tagged, roofOpen, roofShut, underOnly, roofEdges, t.walls, t.bridge);
         return opened;
     }
 }

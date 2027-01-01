@@ -47,12 +47,24 @@ public static class RunTownGround
     // The whole work, from the ground the contours give
     public static TvHeights Make(TvHeights ground, WorldLayer layer, TvTown town, byte[] linesJson, float interval, Action<string> log = null)
     {
+        // (first of all: which floor each part of the town lies on, where that is written down)
+        float[] bridges = null;
+        try { ground = RunTownFloors.Apply(ground, layer, out bridges, log); }
+        catch (Exception e) { log?.Invoke("floors failed: " + e.Message); }
         TvHeights made = ground;
         try { made = RunTerraces.Apply(made, RunContourField.ReadLines(linesJson), layer, interval, log) ?? ground; }
         catch (Exception e) { log?.Invoke("terraces failed: " + e.Message); }
         TvHeights terraced = made;
         try { made = RunTownLevels.Apply(made, layer, town, RunContourField.ReadLines(linesJson), log) ?? terraced; }
         catch (Exception e) { log?.Invoke("town levels failed: " + e.Message); }
+        // Under the floors' bridges the land is the street below
+        if (bridges != null && made.land?.h != null)
+        {
+            TvHeights l = made.land;
+            var h = (float[])l.h.Clone();
+            for (int k = 0; k < h.Length; k++) h[k] -= bridges[k];
+            made.land = new TvHeights { cell = l.cell, minx = l.minx, miny = l.miny, rows = l.rows, cols = l.cols, h = h };
+        }
         return made;
     }
 
@@ -225,6 +237,9 @@ public static class RunTownGround
             if (linesJson != null) foreach (byte b in linesJson) if (b != 13) Add(b);
             // (2026-12-29: long tag lines no longer part the ground; only a map with tag lines is worked out again)
             if (linesJson != null && RunContourField.ReadTags(linesJson).Count > 0) Add(2);
+            // (2027-01-01: bridges with triangles along their sides, and the floors; only such maps are worked out again)
+            if (TvTown.HasTaggedBridges(layer)) Add(3);
+            if (RunTownFloors.Of(layer) is RunTownFloors.Town floors) { Add(4); Add(floors.Key); }
             return (int)k;
         }
     }

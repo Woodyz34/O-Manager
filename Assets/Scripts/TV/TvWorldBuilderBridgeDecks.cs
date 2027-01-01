@@ -313,6 +313,14 @@ public partial class TvWorldBuilder
                 open = Math.Max(open, Deck(bx[i], bz[i]) - TunnelRoof - Out(i, false));
             }
             bool bridge = open >= 2.5f;
+            // (a lone one under a bridge drawn with triangles, whose street lies a floor up already, RunTownFloors: that
+            // is its height; raised once more it stood over the ground it comes to)
+            if (!bridge && m.Count == 1 && half[m[0]] > 4f && heights.land != null && town.taggedBridges.Count > 0)
+            {
+                int i = m[0];
+                double ce = (ax[i] + bx[i]) / 2.0, cn = (az[i] + bz[i]) / 2.0;
+                bridge = Deck(ce, cn) - heights.land.At(ce, cn) >= TunnelRoof + 0.3f;
+            }
             // Not over open space: an underpass of several tunnels side by side under one street (2026-12-11, Anders:
             // "gör att vägen över och under ser platt o fin ut ... minst 3 meter ... den får vara väldigt hög"). Each
             // floor is fitted along the land as before (FitTunnelFloors: 1 in 8 at most); the street over them is one
@@ -732,6 +740,7 @@ public partial class TvWorldBuilder
             {
                 double e = input.centerE + (k % N - R), n = input.centerN + (k / N - R);
                 float s = d.S(e, n), across = d.Across(e, n);
+                if (input.town.BesideTaggedBridge(e, n)) continue;
                 if (!d.Edges(s, out float lo, out float hi))
                 {
                     // Past an end: the deck eases into the land along the street (over about 6 m for each metre)
