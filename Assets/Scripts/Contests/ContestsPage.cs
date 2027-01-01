@@ -455,6 +455,9 @@ public class ContestsPage : MonoBehaviour
         int n = shown.Count;
         info.text = (weekly ? "Monday 00:00 to Sunday 23:59" : "00:00 to 23:59") + " Swedish time.  Ends in <b>" + leftText + "</b>.  One try each, played alone."
                     + (n > 4 ? "  <b>" + n + " contests</b>: use the arrows to see them all." : "");
+        string update = ContestCloud.UpdateNeeded;
+        if (update != null)
+            info.text = "<color=#C4501A><b>Update the game to version " + update + " to play the contests</b> (close the game and start it again).</color>  " + info.text;
         cardWidth = n > 4 ? ScrollCardWidth : Mathf.Max(MinCardWidth, (CardsWidth - CardGap * (n - 1)) / n);
         cards.sizeDelta = new Vector2(Mathf.Max(CardsWidth, n * cardWidth + (n - 1) * CardGap), cards.sizeDelta.y);
         cards.anchoredPosition = Vector2.zero;
@@ -699,7 +702,9 @@ public class ContestsPage : MonoBehaviour
         }
         else if (!c.Started)
         {
-            Button run = CourseUI.Button("Run", card.transform, c.Guess ? "Play (one try)" : "Run (one try)", CourseUI.ButtonKind.Primary, () => AskStart(c), 26);
+            bool old = ContestCloud.UpdateNeeded != null;
+            Button run = CourseUI.Button("Run", card.transform, old ? "Update the game first" : c.Guess ? "Play (one try)" : "Run (one try)",
+                old ? CourseUI.ButtonKind.Secondary : CourseUI.ButtonKind.Primary, () => AskStart(c), 26);
             CourseUI.Size(run, 64);
         }
     }
@@ -759,6 +764,18 @@ public class ContestsPage : MonoBehaviour
 
     void AskStart(ContestInfo c)
     {
+        // Only the newest version of the game may run the contests (2027-01-01, the user); the cloud refuses the
+        // others too, without using the try
+        string update = ContestCloud.UpdateNeeded;
+        if (update != null)
+        {
+            Popup("Update the game first",
+                "The daily and weekly contests can only be played with the newest version of the game, so everyone runs with the same rules.\n\n"
+                + "You have version <b>" + Application.version + "</b>, the newest is <b>" + update + "</b>. Close the game and start it again to update, "
+                + "or download it from o-manager.se.",
+                "OK", () => { });
+            return;
+        }
         string name = nameField != null ? nameField.text.Trim() : PlayerName;
         if (string.IsNullOrEmpty(name))
         {

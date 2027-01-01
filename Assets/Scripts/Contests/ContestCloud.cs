@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -215,10 +216,31 @@ public static class ContestCloud
 
     public static Dictionary<string, ContestPrizeRules> PrizeRules = new Dictionary<string, ContestPrizeRules>();
 
+    // Only the newest version of the game may run the daily and weekly contests (2027-01-01, the user). The cloud
+    // asks GitHub for the latest release and refuses "start" from an older game; it tells the newest version in
+    // "status". The game's own updater may know of a newer one before the cloud does.
+    public static string LatestVersion;   // as the cloud said it last, or null
+    static bool cloudSaysUpdate;
+
+    // The version to update to before the contests can be run, or null when this game may run them
+    public static string UpdateNeeded
+    {
+        get
+        {
+            string newer = GameUpdater.NewerVersion;
+            if (!string.IsNullOrEmpty(newer)) return newer;
+            if (cloudSaysUpdate && !string.IsNullOrEmpty(LatestVersion)) return LatestVersion;
+            return null;
+        }
+    }
+
     public static async Task<List<ContestInfo>> StatusAsync()
     {
         // (guess: this game knows "Where did you start?"; older ones are not told about those contests)
-        JObject output = await Call("status", new { guess = true });
+        JObject output = await Call("status", new { guess = true, version = Application.version });
+        LatestVersion = (string)output["latest"];
+        cloudSaysUpdate = output["update"] != null && (bool)output["update"]
+                          && !string.IsNullOrEmpty(LatestVersion) && GameUpdater.IsNewer(LatestVersion, Application.version);
         if (output["prizes"] is JObject prizes)
         {
             foreach (var pair in prizes) PrizeRules[pair.Key] = pair.Value.ToObject<ContestPrizeRules>();
@@ -230,7 +252,7 @@ public static class ContestCloud
     // one stays); maps are the maps this game has, so a course on a missing map is refused before the try is used.
     public static async Task<string> StartAsync(string id, string name, string courseJson, IEnumerable<string> maps)
     {
-        JObject output = await Call("start", new { id, name, course = courseJson, maps = string.Join(",", maps) });
+        JObject output = await Call("start", new { id, name, course = courseJson, maps = string.Join(",", maps), version = Application.version });
         return (string)output["course"];
     }
 
@@ -435,6 +457,9 @@ public static class ContestCloud
         if (string.IsNullOrEmpty(body)) return null;
         // The script in Unity Cloud is older than this game
         if (body.IndexOf("Unknown action", StringComparison.Ordinal) >= 0) return "This is not open yet: the script in Unity Cloud must be updated first.";
+        // "Update the game to version 2.9.1 to play the contests ...": the newest version is in the text
+        Match update = Regex.Match(body, "Update the game to version ([0-9.]+)");
+        if (update.Success) return "Update the game to version " + update.Groups[1].Value.TrimEnd('.') + " to play the contests: close the game and start it again, or download it from o-manager.se.";
         foreach (string known in Known)
         {
             if (body.IndexOf(known, StringComparison.Ordinal) >= 0) return known + ".";

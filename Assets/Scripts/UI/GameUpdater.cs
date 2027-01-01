@@ -58,6 +58,9 @@ public class GameUpdater : MonoBehaviour
         (instance.state == State.Downloading || instance.state == State.Ready || instance.state == State.Installing);
 
     string newVersion;
+
+    // The newer version found on GitHub, or null (none, not asked yet, or in the Editor). The contests need it.
+    public static string NewerVersion => instance != null && !string.IsNullOrEmpty(instance.newVersion) ? instance.newVersion : null;
     string notes;
     string downloadUrl;
     long downloadSize;
