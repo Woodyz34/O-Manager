@@ -3216,7 +3216,12 @@ public partial class TvWorldBuilder
         bool isChurch = church >= 0 && group.Contains(church), isHall = !isChurch && hall >= 0 && group.Contains(hall);
         if (isChurch || isHall)
         {
-            if (arch.Count == 0) { PlaceHouse(pts, isChurch ? TvCityShapes.Kind.Church : TvCityShapes.Kind.TownHall); return; }
+            // On the map's own outline, with the tower on top (TvTownLandmarks); a map without outlines: a rectangle
+            TvMapHouses drawn = MapHouses();
+            int k = isChurch ? church : hall;
+            landmark = drawn != null ? HouseAt(drawn, input.centerE + cellX(k % cells), input.centerN + cellZ(k / cells)) : -1;
+            landmarkKind = isChurch ? TvCityShapes.Kind.Church : TvCityShapes.Kind.TownHall;
+            if (landmark < 0 && arch.Count == 0) { PlaceHouse(pts, landmarkKind); return; }
         }
         // After a passage is cut out, the parts on each side are houses of their own
         // The houses get the map's own outline (TvTownHouses): cut first, then built together so they meet exactly.
@@ -3243,11 +3248,11 @@ public partial class TvWorldBuilder
         groups = new List<HouseGroup>();
         try
         {
-            if (snapHouses != null && !Old) MapBuildings(pts, arch, mapHouses);
+            if (snapHouses != null) MapBuildings(pts, arch, mapHouses);
             else foreach (var part in Parts(pts)) SplitHouses(part, 0);
             BuildBlockHouses(blockHouses);
         }
-        finally { blockHouses = null; blockGroup = null; blockFloors = null; blockCuts = null; blockWalls = null; groups = null; snapHouses = null; }
+        finally { blockHouses = null; blockGroup = null; blockFloors = null; blockCuts = null; blockWalls = null; groups = null; snapHouses = null; landmark = -1; }
         Arches(arch, houseVerts);
     }
 

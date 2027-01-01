@@ -372,7 +372,8 @@ public partial class TvWorldBuilder
                 switch (o.kind)
                 {
                     case TvCityShapes.Kind.Apartments: o.floors = 3 + (int)(h2 * 3f); break;
-                    case TvCityShapes.Kind.Hall: o.floors = 1; break;
+                    case TvCityShapes.Kind.Hall: case TvCityShapes.Kind.Church: o.floors = 1; break;
+                    case TvCityShapes.Kind.TownHall: o.floors = 2; break;
                     case TvCityShapes.Kind.School: o.floors = 2; break;
                     case TvCityShapes.Kind.Villa: o.floors = 1 + (int)(h2 * 1.99f); break;
                     default: o.floors = Old ? 1 + (int)(h2 * (area > 110f ? 3.99f : 2.5f)) : 2 + (int)(h2 * 3f); break;
@@ -568,8 +569,8 @@ public partial class TvWorldBuilder
     int KeyN(float z) => (int)Math.Floor(MapN(z) * 0.5);
 
     // Storey heights: a hall is one high room, a school has high classrooms, a terraced home is low
-    float GroundFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.Hall ? 5.5f : o.kind == TvCityShapes.Kind.School ? 3.8f : o.row ? 2.9f : Old ? 3.2f : 3.6f;
-    float UpperFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.School ? 3.5f : o.row ? 2.7f : Old ? 2.9f : 3.1f;
+    float GroundFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.Church ? Math.Max(6f, Math.Min(10f, LandmarkFit(o).hw * 1.1f)) : o.kind == TvCityShapes.Kind.TownHall ? 4.3f : o.kind == TvCityShapes.Kind.Hall ? 5.5f : o.kind == TvCityShapes.Kind.School ? 3.8f : o.row ? 2.9f : Old ? 3.2f : 3.6f;
+    float UpperFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.TownHall ? 4.3f : o.kind == TvCityShapes.Kind.School ? 3.5f : o.row ? 2.7f : Old ? 2.9f : 3.1f;
 
     static float Area(List<HouseSeg> ring)
     {
