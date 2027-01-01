@@ -61,6 +61,7 @@ public class MainMenuUI : MonoBehaviour
         PrivateMaps.CleanCloud();       // private maps no longer go through the cloud (2026-12-18): the old files are taken out
         SharedMaps.CheckOnce();   // maps other players have shared, downloaded in the background
         MapUpdatePopup.AskOnce();   // maps built before the game's latest map rules: update them? (every game start)
+        RudeNamesPopup.AskOnce();   // own maps and courses with a name that is not allowed: change it (every game start)
         AddContestsButton();
         AccountButton.Add(homePanel != null ? homePanel.transform : null);   // create an account or log in, under the Monday relay
         OnlinePlayers.AddLabel(homePanel != null ? homePanel.transform : transform);   // "5 players online" on New Competition

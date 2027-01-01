@@ -209,6 +209,8 @@ public static class SharedMaps
                 taken++;
                 // Written by the other player's game: nothing is shown or used as it is
                 m.name = CourseData.SafeText(m.name, 40);
+                // Not for anyone until its owner has changed the name (RudeNames). A copy already here is deleted like one that is no longer shared
+                if (ChatFilter.RudeName(m.name)) continue;
                 if (m.name.Length == 0) m.name = m.id;
                 m.author = CourseData.SafeText(m.author, 40);
                 if (m.sharedAt > now) m.sharedAt = now;

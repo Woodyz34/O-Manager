@@ -832,6 +832,11 @@ public class MapEditPanel : MonoBehaviour
             SetStatus("Give the map a name.", true);
             return;
         }
+        if (ChatFilter.RudeName(name))
+        {
+            SetStatus(ChatFilter.NameProblem, true);
+            return;
+        }
         if (!isPrivate && !ContactGiven())
         {
             SetStatus("A public map is sent in: write your name, the club that owns the map and your e-mail or phone.", true);

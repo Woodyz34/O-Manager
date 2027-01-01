@@ -3630,6 +3630,11 @@ public class CourseBuilder : MonoBehaviour
             SetStatus("Give the course a name.", true);
             return;
         }
+        if (ChatFilter.RudeName(nameField.text))
+        {
+            SetStatus(ChatFilter.NameProblem, true);
+            return;
+        }
         if (map == null)
         {
             SetStatus("There is no map yet. Import one first.", true);
@@ -4183,6 +4188,11 @@ public class CourseBuilder : MonoBehaviour
         if (string.IsNullOrWhiteSpace(nameField.text))
         {
             saveError.text = "Give the course a name.";
+            return;
+        }
+        if (ChatFilter.RudeName(nameField.text))
+        {
+            saveError.text = ChatFilter.NameProblem;
             return;
         }
         if (string.IsNullOrWhiteSpace(authorField.text))
