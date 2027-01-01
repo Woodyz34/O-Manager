@@ -60,6 +60,8 @@ public class TvSuburbs
     public static TvSuburbs Find(WorldLayer layer, TerrainLook look)
     {
         if (layer == null || layer.cells == null) return null;
+        // (the houses under an out-of-bounds area are houses here too)
+        TvTown.HousesUnderOutOfBounds(layer);
         var s = new TvSuburbs { minE = layer.minE, minN = layer.minN };
         float c = layer.cell;
         int C = layer.cols, Rw = layer.rows;

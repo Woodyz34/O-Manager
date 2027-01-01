@@ -3727,8 +3727,10 @@ public partial class TvWorldBuilder
         }
         var isHouse = new bool[cells * cells];
         if (input.town != null) TownLines();
-        // A town: no house where the 2D race lets a runner through, except over a passage through a house (a tunnel)
-        bool Open(float x, float z) => input.passable != null && input.passable.NoHouse(input.centerE + x, input.centerN + z)
+        // A town: no house where the 2D race lets a runner through, except over a passage through a house (a tunnel).
+        // Only a sprint map's 2 m grid says that: a forest map's 10 m cells let a runner through most houses of its
+        // built-up areas, and those were left out (2027-01-01: on Delsjön 400 of 5500 houses were flat ground in 3D)
+        bool Open(float x, float z) => input.passable != null && input.passable.sprint && input.passable.NoHouse(input.centerE + x, input.centerN + z)
                                        && !(input.town != null && TownLineDist(x, z, 2) < 1.8f);
         float CellX(int i) => (float)(layer.minE + (e0 + i + 0.5) * layer.cell - input.centerE);
         float CellZ(int j) => (float)(layer.minN + (n0 + j + 0.5) * layer.cell - input.centerN);
@@ -3831,7 +3833,7 @@ public partial class TvWorldBuilder
             {
                 double e = layer.minE + (i + 0.5) * layer.cell, n = layer.minN + (j + 0.5) * layer.cell;
                 if ((layer.At(e, n) & WorldCell.BaseMask) != WorldCell.Building) continue;
-                if (input.passable != null && input.passable.NoHouse(e, n) && !NearTunnel(town, e, n, 1.8)) continue;
+                if (input.passable != null && input.passable.sprint && input.passable.NoHouse(e, n) && !NearTunnel(town, e, n, 1.8)) continue;
                 house[j * C + i] = true;
             }
         var boxes = new List<int[]>();
