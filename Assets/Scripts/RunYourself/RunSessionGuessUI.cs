@@ -144,7 +144,7 @@ public partial class RunSession
     static void CornerButton(Button b)
     {
         bool chat = LobbyChat.InCorner;
-        CourseUI.Place((RectTransform)b.transform, Vector2.zero, Vector2.zero, chat ? new Vector2(LobbyChat.CornerWidth, 20f) : new Vector2(28f, 28f), new Vector2(chat ? 468f - LobbyChat.CornerWidth : 300f, 64f));
+        CourseUI.Place((RectTransform)b.transform, Vector2.zero, Vector2.zero, chat ? new Vector2(LobbyChat.CornerWidth, 20f) : new Vector2(28f, 28f), new Vector2(300f, 64f));
     }
 
     static Image Chip(string name, Transform parent, Vector2 corner, Vector2 at, Vector2 size)

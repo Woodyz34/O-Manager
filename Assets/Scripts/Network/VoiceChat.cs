@@ -36,6 +36,7 @@ public class VoiceChat : MonoBehaviour
     bool busy;
     float nextLook;
     float retryAt;
+    float nextMutes;
 
     // ---- Where the voice chat is (2027-01-01) ----
 
@@ -126,6 +127,7 @@ public class VoiceChat : MonoBehaviour
     public struct Person
     {
         public string playerId;
+        public int player;      // the Fusion player (PlayerRef.PlayerId) it is in the lobby, or -1
         public string name;
         public bool me;
         public bool speaking;
@@ -144,10 +146,12 @@ public class VoiceChat : MonoBehaviour
             if (!VivoxService.Instance.ActiveChannels.TryGetValue(instance.channel, out var list)) return people;
             foreach (VivoxParticipant p in list)
             {
+                ReadName(p.DisplayName, out int player, out string name);
                 people.Add(new Person
                 {
                     playerId = p.PlayerId,
-                    name = ChatFilter.Clean(string.IsNullOrEmpty(p.DisplayName) ? "Player" : p.DisplayName),
+                    player = player,
+                    name = ChatFilter.Clean(name),
                     me = p.IsSelf,
                     speaking = p.IsSelf ? Sending && p.SpeechDetected : p.SpeechDetected && !IsMuted(p.PlayerId),
                     muted = !p.IsSelf && IsMuted(p.PlayerId),
@@ -157,6 +161,113 @@ public class VoiceChat : MonoBehaviour
         catch (Exception e) { Debug.LogWarning("VoiceChat: people " + e.Message); }
         people.Sort((a, b) => a.me != b.me ? (a.me ? -1 : 1) : string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
         return people;
+    }
+
+    // Who is talking now, by their Fusion player (the lobby's runners and player list, LobbyCrowd/LobbyPlayerListUI):
+    // looked up at most ten times a second
+    static readonly Dictionary<int, Person> byPlayer = new Dictionary<int, Person>();
+    static int byPlayerFrame = -100;
+    static float byPlayerTime = -1f;
+
+    public static bool Find(int player, out Person person)
+    {
+        if (Time.unscaledTime - byPlayerTime > 0.1f && byPlayerFrame != Time.frameCount)
+        {
+            byPlayerTime = Time.unscaledTime;
+            byPlayerFrame = Time.frameCount;
+            byPlayer.Clear();
+            foreach (Person p in People()) if (p.player >= 0) byPlayer[p.player] = p;
+        }
+        return byPlayer.TryGetValue(player, out person);
+    }
+
+    public static bool Talking(int player) => Find(player, out Person p) && p.speaking;
+
+    // The name in Vivox is "<Fusion player>|<name>", so that a voice can be put on the right runner in the lobby
+    static string VivoxName()
+    {
+        NetworkPlayer local = NetworkPlayer.Local;
+        int id = local != null && local.Object != null && local.Object.IsValid ? local.Object.StateAuthority.PlayerId : -1;
+        return id + "|" + MyName();
+    }
+
+    static void ReadName(string vivoxName, out int player, out string name)
+    {
+        player = -1;
+        name = string.IsNullOrEmpty(vivoxName) ? "Player" : vivoxName;
+        int bar = name.IndexOf('|');
+        if (bar <= 0) return;
+        if (int.TryParse(name.Substring(0, bar), out int id)) player = id;
+        name = name.Substring(bar + 1);
+        if (name.Length == 0) name = "Player";
+    }
+
+    // ---- How loud each one is, only for you (0..2, 1 = as they speak), kept by their player id ----
+
+    public static float PlayerVolume(string playerId) => string.IsNullOrEmpty(playerId) ? 1f : PlayerPrefs.GetFloat("Voice.Vol." + playerId, 1f);
+
+    public static void SetPlayerVolume(string playerId, float share)
+    {
+        if (string.IsNullOrEmpty(playerId)) return;
+        PlayerPrefs.SetFloat("Voice.Vol." + playerId, Mathf.Clamp(share, 0f, 2f));
+        PlayerPrefs.Save();
+        instance?.ApplyMutes();
+    }
+
+    // ---- The microphone to use (Settings > Sound, the Voice window) ----
+
+    const string MicKey = "Voice.Mic";
+
+    // Vivox lists these two first: whatever the computer's sound settings choose
+    const string SystemMic = "Default System Device", CallsMic = "Default Communication Device";
+
+    // The microphones of this computer, the computer's own choice first
+    public static List<string> Microphones()
+    {
+        var names = new List<string>();
+        if (Ready)
+        {
+            try
+            {
+                foreach (VivoxInputDevice d in VivoxService.Instance.AvailableInputDevices)
+                    if (d != null && !string.IsNullOrEmpty(d.DeviceName) && !names.Contains(d.DeviceName)) names.Add(d.DeviceName);
+            }
+            catch (Exception e) { Debug.LogWarning("VoiceChat: devices " + e.Message); }
+        }
+        names.Remove(SystemMic);
+        names.Insert(0, SystemMic);
+        return names;
+    }
+
+    public static string Microphone => PlayerPrefs.GetString(MicKey, SystemMic);
+
+    public static string MicrophoneName(string device) =>
+        string.IsNullOrEmpty(device) || device == SystemMic ? "As the computer is set" : device == CallsMic ? "The computer's one for calls" : device;
+
+    public static void SetMicrophone(string device)
+    {
+        PlayerPrefs.SetString(MicKey, string.IsNullOrEmpty(device) ? SystemMic : device);
+        PlayerPrefs.Save();
+        _ = ApplyMicrophone();
+        Changed?.Invoke();
+    }
+
+    static async Task ApplyMicrophone()
+    {
+        if (!Ready) return;
+        try
+        {
+            string want = Microphone;
+            foreach (VivoxInputDevice d in VivoxService.Instance.AvailableInputDevices)
+            {
+                if (d == null || d.DeviceName != want) continue;
+                if (VivoxService.Instance.ActiveInputDevice == null || VivoxService.Instance.ActiveInputDevice.DeviceName != d.DeviceName)
+                    await VivoxService.Instance.SetActiveInputDeviceAsync(d);
+                return;
+            }
+            // (gone, a headset that is not plugged in now: the computer's own choice until it is back)
+        }
+        catch (Exception e) { Debug.LogWarning("VoiceChat: microphone " + e.Message); }
     }
 
     public static bool IsMuted(string playerId)
@@ -194,8 +305,12 @@ public class VoiceChat : MonoBehaviour
             {
                 if (p.IsSelf) continue;
                 bool want = IsMuted(p.PlayerId);
-                if (p.IsMuted == want) continue;
-                if (want) p.MutePlayerLocally(); else p.UnmutePlayerLocally();
+                if (p.IsMuted != want)
+                {
+                    if (want) p.MutePlayerLocally(); else p.UnmutePlayerLocally();
+                }
+                int volume = VivoxLevel(PlayerVolume(p.PlayerId));
+                if (p.LocalVolume != volume) p.SetLocalVolume(volume);
             }
         }
         catch (Exception e) { Debug.LogWarning("VoiceChat: mute " + e.Message); }
@@ -251,7 +366,16 @@ public class VoiceChat : MonoBehaviour
 
     void Update()
     {
-        if (Ready) ApplyMic(false);
+        if (Ready)
+        {
+            ApplyMic(false);
+            // Someone new in the channel gets their mute and volume from here
+            if (Time.unscaledTime >= nextMutes)
+            {
+                nextMutes = Time.unscaledTime + 1f;
+                ApplyMutes();
+            }
+        }
         if (busy || Time.unscaledTime < nextLook) return;
         nextLook = Time.unscaledTime + 0.5f;
 
@@ -294,7 +418,7 @@ public class VoiceChat : MonoBehaviour
         string playerId = AuthenticationService.Instance.PlayerId;
         // Logged in as another player (a log in to an account since): start again as this one
         if (vivox.IsLoggedIn && vivox.SignedInPlayerId != playerId) await vivox.LogoutAsync();
-        if (!vivox.IsLoggedIn) await vivox.LoginAsync(new LoginOptions { DisplayName = MyName() });
+        if (!vivox.IsLoggedIn) await vivox.LoginAsync(new LoginOptions { DisplayName = VivoxName() });
         // (left or changed its mind while this waited)
         if (channel != want) return;
         await vivox.JoinGroupChannelAsync(want, ChatCapability.AudioOnly);
@@ -305,6 +429,7 @@ public class VoiceChat : MonoBehaviour
         ApplyVolumes();
         ApplyMutes();
         ApplyMic(true);
+        await ApplyMicrophone();
         Debug.Log("VoiceChat: in " + want);
     }
 
@@ -321,6 +446,8 @@ public class VoiceChat : MonoBehaviour
         try
         {
             if (vivox.ActiveChannels.ContainsKey(old)) await vivox.LeaveChannelAsync(old);
+            // Out of Vivox too: the next lobby logs in with its own player number in the name (VivoxName)
+            await vivox.LogoutAsync();
         }
         catch (Exception e) { Debug.LogWarning("VoiceChat: leave " + e.Message); }
     }
@@ -330,6 +457,7 @@ public class VoiceChat : MonoBehaviour
         NetworkPlayer local = NetworkPlayer.Local;
         string name = local != null ? local.nickName.ToString() : "";
         name = string.IsNullOrWhiteSpace(name) ? "Player" : name.Trim();
+        name = name.Replace("|", "/");
         return name.Length > 30 ? name.Substring(0, 30) : name;
     }
 

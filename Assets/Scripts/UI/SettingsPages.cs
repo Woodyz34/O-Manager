@@ -68,6 +68,14 @@ public partial class SettingsWindow
         SliderRow("Voices", "How loud you hear the others.", 0f, 2f, false, () => VoiceChat.Volume, v => VoiceChat.Volume = v, Percent,
             "100 % is as loud as they speak. Players can also be muted one by one with the Voice button.");
         SliderRow("Your microphone", "How loud the others hear you.", 0f, 2f, false, () => VoiceChat.MicVolume, v => VoiceChat.MicVolume = v, Percent);
+        RectTransform micRow = Row("Microphone", "The one the others hear you through.",
+            "\"As the computer is set\" follows the computer's sound settings. The others show when you are in a lobby's voice chat.");
+        Button pick = CourseUI.Button("Pick", micRow, "", CourseUI.ButtonKind.Light, VoicePanel.PickMicrophone, 20);
+        CourseUI.Size(pick, 52, 320);
+        TextMeshProUGUI pickText = pick.GetComponentInChildren<TextMeshProUGUI>();
+        pickText.textWrappingMode = TextWrappingModes.NoWrap;
+        pickText.overflowMode = TextOverflowModes.Ellipsis;
+        pick.gameObject.AddComponent<MicrophoneLabel>().label = pickText;
         Note(RunSounds.Credit);
     }
 

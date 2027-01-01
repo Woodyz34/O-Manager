@@ -12,12 +12,12 @@ public partial class LobbyChat
 {
     static readonly Vector2 RaceHome = new Vector2(0f, 24f), LobbyHome = new Vector2(484f, 48f);
     static readonly Vector2 RaceSize = new Vector2(460f, 340f), LobbySize = new Vector2(480f, 420f);
-    static readonly Vector2 TabSize = new Vector2(150f, 56f);
+    static readonly Vector2 TabSize = new Vector2(244f, 56f);   // (with the Mic button since 2027-01-01)
     const float LookEvery = 0.15f;
 
     // The chat's button is in the corner (or can be): pages that are made of code leave this much free to the left of their lowest buttons
     public static bool InCorner => InRace();
-    public const float CornerWidth = 170f;
+    public const float CornerWidth = 264f;
 
     static Selectable[] all = new Selectable[256];
     static readonly Vector3[] corners = new Vector3[4];
