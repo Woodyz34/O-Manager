@@ -19,6 +19,7 @@ public partial class TvTown
     // Lines as e0, n0, e1, n1, ... in the game's coordinates; width: metres across (0 = not given)
     public readonly List<float[]> bridges = new List<float[]>(), tunnels = new List<float[]>(), stairs = new List<float[]>();
     public readonly List<float> stairWidths = new List<float>();
+    public readonly List<int> stairFlags = new List<int>();      // TvBridges.Spiral; shorter than the list of stairs: 0
     // Metres between the two side lines of each bridge and tunnel (0 = drawn as one line)
     public readonly List<float> bridgeWidths = new List<float>(), tunnelWidths = new List<float>();
     // Per tunnel: TunnelSunk (the way under is dug down, the street over it keeps its height), else 0
@@ -37,6 +38,10 @@ public partial class TvTown
         public float cx, cz;                            // its middle
         public readonly List<float[]> walls = new List<float[]>();     // the map's arcs: its walls
         public readonly List<float[]> gaps = new List<float[]>();      // its entrances: middle x, z, width, out x, z
+        // Over 0: a floor under a raised part (RunTownFloors.Under), this far under its top, level with the ground outside its
+        // openings: nothing is dug, and no ramps
+        public float rise;
+        public float[][] street;                        // (its sides with the floor's level outside too)
     }
     public readonly List<Hall> halls = new List<Hall>();
     // Per bridge: TvBridges.Wood, Fenced, OverWater (0 for the map's own bridges: concrete with railings)
@@ -103,8 +108,6 @@ public partial class TvTown
         // Bridges drawn with triangles along their sides: two levels, a way under them
         try { town.TaggedBridges(layer); }
         catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: tagged bridges: " + e.Message); }
-        try { RunTownFloors.AddWalls(layer); }
-        catch (Exception) { }
         // Covered passages whose mouths the map draws with tags (ISSprOM 512.2), before the side lines are paired
         try { town.MouthPairs(layer); }
         catch (Exception) { town.decks.Clear(); }
@@ -112,6 +115,9 @@ public partial class TvTown
         List<(float[] xy, float w, int flags)> ringWays = null;
         try { ringWays = town.UnderpassRings(layer); }
         catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: underpass rings: " + e.Message); }
+        // The floors under a town's raised parts (a garage under a deck)
+        try { RunTownFloors.AddUnders(layer, town); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: floors under: " + e.Message); }
         try { JoinPieces(town.tunnels); }
         catch (Exception) { }
         var sides = new List<float[]>(town.tunnels);
@@ -1559,6 +1565,32 @@ public partial class TvTown
     // and a tunnel of its own at another height (a raised road's roof 3.5 m over the hall's) stacked a second roof in
     // the same place, and the runner jumped from one to the other (2026-12-10, ML test 2316,2556: two lines inside the
     // ring, from one entrance to another: a tunnel between the two tags facing each other there). The same rule as the 2D grid (Tunnels.UnderHall).
+    // (and a floor under a raised part of a town, RunTownFloors: its sides in order, the gaps between them its openings)
+    internal void AddFloorUnder(float[][] sides, float rise, float[][] street)
+    {
+        var hall = new Hall { rise = rise, street = street };
+        var ring = new List<float>();
+        foreach (float[] w in sides) { hall.walls.Add((float[])w.Clone()); ring.AddRange(w); }
+        ring.Add(ring[0]); ring.Add(ring[1]);
+        hall.ring = ring.ToArray();
+        double area = 0, sx = 0, sz = 0;
+        for (int q = 0; q + 3 < ring.Count; q += 2)
+        {
+            double x = ring[q] - ring[0], z = ring[q + 1] - ring[1], x2 = ring[q + 2] - ring[0], z2 = ring[q + 3] - ring[1], cr = x * z2 - x2 * z;
+            area += cr; sx += (x + x2) * cr; sz += (z + z2) * cr;
+        }
+        hall.cx = ring[0] + (float)(sx / (3 * area)); hall.cz = ring[1] + (float)(sz / (3 * area));
+        for (int w = 0; w < sides.Length; w++)
+        {
+            float[] a = sides[w], b = sides[(w + 1) % sides.Length];
+            float ax = a[a.Length - 2], az = a[a.Length - 1], dx = b[0] - ax, dz = b[1] - az, l = Math.Max(0.1f, (float)Math.Sqrt(dx * dx + dz * dz));
+            float ox = -dz / l, oz = dx / l, mx = ax + dx / 2f, mz = az + dz / 2f;
+            if (InPolygon(hall.ring, mx + ox * 0.5f, mz + oz * 0.5f)) { ox = -ox; oz = -oz; }
+            hall.gaps.Add(new[] { mx, mz, l, ox, oz });
+        }
+        halls.Add(hall);
+    }
+
     void DropUnderHalls()
     {
         if (halls.Count == 0) return;
