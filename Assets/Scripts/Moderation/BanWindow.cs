@@ -17,6 +17,16 @@ public class BanWindow : MonoBehaviour
     Button ban;
     TMP_InputField reason;
 
+    public static bool IsOpen => open != null;
+    public static bool Typing => open != null && open.reason != null && open.reason.isFocused;
+
+    public static bool CloseOnEscape()
+    {
+        if (open == null) return false;
+        open.Close();
+        return true;
+    }
+
     // done: after the player has been banned
     public static void Open(string player, string name, Action done = null)
     {
