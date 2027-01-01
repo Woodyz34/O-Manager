@@ -42,8 +42,13 @@ public partial class TvTown
         // openings: nothing is dug, and no ramps
         public float rise;
         public float[][] street;                        // (its sides with the floor's level outside too)
+        public float[][] free;                          // (its sides where one runs on over them on top)
     }
     public readonly List<Hall> halls = new List<Hall>();
+    // Even places with sharp edges (RunTownFloors.Plates): the outline, and a point in it whose landing (TvLanding) has the height
+    public readonly List<(float[] ring, float e, float n)> plates = new List<(float[] ring, float e, float n)>();
+    // A deck's edge with a railing of its own over a wall down to the street (RunTownFloors.Edges): e, n, e, n
+    public readonly List<float[]> deckEdges = new List<float[]>();
     // Per bridge: TvBridges.Wood, Fenced, OverWater (0 for the map's own bridges: concrete with railings)
     public readonly List<int> bridgeFlags = new List<int>();
     // Multi-level tag lines ("Ingresso multilivello", 2026-11-25): the edges of a lower level, triangles on the left
@@ -1566,9 +1571,9 @@ public partial class TvTown
     // the same place, and the runner jumped from one to the other (2026-12-10, ML test 2316,2556: two lines inside the
     // ring, from one entrance to another: a tunnel between the two tags facing each other there). The same rule as the 2D grid (Tunnels.UnderHall).
     // (and a floor under a raised part of a town, RunTownFloors: its sides in order, the gaps between them its openings)
-    internal void AddFloorUnder(float[][] sides, float rise, float[][] street)
+    internal void AddFloorUnder(float[][] sides, float rise, float[][] street, float[][] free)
     {
-        var hall = new Hall { rise = rise, street = street };
+        var hall = new Hall { rise = rise, street = street, free = free };
         var ring = new List<float>();
         foreach (float[] w in sides) { hall.walls.Add((float[])w.Clone()); ring.AddRange(w); }
         ring.Add(ring[0]); ring.Add(ring[1]);

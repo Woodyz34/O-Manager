@@ -625,7 +625,8 @@ namespace MapImport
                     UnityEngine.Vector2 spot = steps != null ? steps.Offset(c, r) : UnityEngine.Vector2.zero;
                     // (whole centimetres pack much smaller)
                     double e = minx + (c + spot.x) * cell, n = miny + (r + spot.y) * cell;
-                    global::TvLanding on = floors && !global::RunTownFloors.OnFlight(layer, e, n) ? town.landings.Find(l => l.At(e, n)) : null;
+                    global::TvLanding on = floors ? town.landings.Find(l => l.At(e, n)) : null;
+                    if (on != null && on.climb == null && global::RunTownFloors.OnFlight(layer, e, n)) on = null;
                     height[r * cols + c] = (float)Math.Round(on != null ? on.LevelAt(e, n) : town.At(e, n), 2);
                 }
             var copy = (byte[])grid.Clone();
