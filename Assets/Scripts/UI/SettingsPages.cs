@@ -60,7 +60,7 @@ public partial class SettingsWindow
         SoundRow(RunSettings.Sound.Beeps, "Beeps", "Start, controls and finish.", null);
         SoundRow(RunSettings.Sound.Menus, "Menus", "Button clicks and packs.", null);
         // Voice chat in multiplayer games (VoiceChat, 2027-01-01)
-        Heading("Voice chat");
+        voiceHeading = Heading("Voice chat");
         ChoiceRow("Voice chat", "Talk with the others in a multiplayer game.", OnOff,
             () => VoiceChat.Enabled ? 0 : 1, i => VoiceChat.Enabled = i == 0,
             "Off: you are not in the voice chat at all, and hear nobody. Your microphone always starts off in a new lobby; use the Talk key "
