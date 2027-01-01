@@ -438,7 +438,10 @@ Shader "O-Manager/TvVertexLit"
             // uneven, streaked where water runs down it, pale with lichen here, and moss on what faces up a little
             half stone = _Floor > 0.001 && _Lawn < 0.5 && _Paving < 0.5
                 ? saturate(1.5 - (max(IN.color.r, max(IN.color.g, IN.color.b)) - min(IN.color.r, min(IN.color.g, IN.color.b))) * 9.0) * saturate((0.88 - wn.y) * 7.0) : 0.0;
-            if (_Floor > 0.001 && _Lawn < 0.5 && _Paving < 0.5) stone = max(stone, steep);
+            // (only where the ground's own colour is grey, as the builder paints it by a cliff or on rock: a steep bank of
+            // earth and moss where the map has no rock stays earth, 2027-01-01, Anders on Delsjön)
+            if (_Floor > 0.001 && _Lawn < 0.5 && _Paving < 0.5)
+                stone = max(stone, steep * saturate(1.5 - (max(IN.color.r, max(IN.color.g, IN.color.b)) - min(IN.color.r, min(IN.color.g, IN.color.b))) * 9.0));
             UNITY_BRANCH
             if (stone > 0.01)
             {
