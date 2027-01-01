@@ -289,6 +289,20 @@ public partial class TvWorldBuilder
                 ring.RemoveAll(sg => Math.Abs(sg.bx - sg.ax) + Math.Abs(sg.bz - sg.az) < 0.01f);
                 if (ring.Count >= 3) o.rings.Add(ring);
             }
+            // A small house whose straightened outline folded up into a line (a shed of two cells at a slant, its walls
+            // pulled onto the map's outline and its corners onto the same cell corners): the house was left out
+            // (2027-01-01, Kjesberget: sheds of 2 by 3 m, a garage). Then its walls follow its own cells, unstraightened.
+            float cellsArea = 0f;
+            for (int q = 0; q < lab.Length; q++) if (lab[q] == h) cellsArea += f * f;
+            float got = 0f;
+            foreach (var ring in o.rings) got += Area(ring);
+            if (cellsArea > 0f && got < cellsArea * 0.5f)
+            {
+                var plain = CellRings(directed, startOf, starting, h, W, x0, z0, f);
+                float plainArea = 0f;
+                foreach (var ring in plain) plainArea += Area(ring);
+                if (plainArea > got) { o.rings.Clear(); o.rings.AddRange(plain); }
+            }
             if (o.rings.Count == 0) continue;
             // The outside ring first (the biggest area, turning left round the house)
             o.rings.Sort((p, q) => Math.Abs(Area(q)).CompareTo(Math.Abs(Area(p))));
@@ -421,6 +435,57 @@ public partial class TvWorldBuilder
     }
 
     static int K(int i, int j, int W) => j * (W + 1) + i;
+
+    // House h's borders on its cells as they are (each edge with h on its left), joined into rings and only the corners
+    // along straight runs left out: for a house whose straightened outline came to nothing
+    static List<List<HouseSeg>> CellRings(List<(int a, int b, int left, int right)> directed, int[] startOf, int[] starting, int h, int W, float x0, float z0, float f)
+    {
+        var rings = new List<List<HouseSeg>>();
+        var used = new bool[directed.Count];
+        (float x, float z) P(int key) => (x0 + key % (W + 1) * f, z0 + key / (W + 1) * f);
+        for (int k0 = 0; k0 < directed.Count; k0++)
+        {
+            if (used[k0] || directed[k0].left != h) continue;
+            var keys = new List<int> { directed[k0].a };
+            var others = new List<int>();
+            int k = k0, guard = 0;
+            while (guard++ < 100000)
+            {
+                used[k] = true;
+                others.Add(directed[k].right);
+                int at = directed[k].b;
+                keys.Add(at);
+                if (at == keys[0]) break;
+                int next = -1;
+                for (int s = startOf[at]; s < startOf[at + 1] && next < 0; s++)
+                {
+                    int q = starting[s];
+                    if (!used[q] && directed[q].left == h) next = q;
+                }
+                if (next < 0) break;
+                k = next;
+            }
+            if (keys.Count < 5 || keys[0] != keys[keys.Count - 1]) continue;
+            var ring = new List<HouseSeg>();
+            int start = 0;
+            for (int i = 1; i < keys.Count; i++)
+            {
+                // A corner stays where the border turns or the neighbour changes
+                bool last = i == keys.Count - 1;
+                if (!last)
+                {
+                    var a = P(keys[i - 1]); var b = P(keys[i]); var c = P(keys[i + 1]);
+                    float cross = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+                    if (Math.Abs(cross) < 1e-6f && others[i - 1] == others[i]) continue;
+                }
+                var p0 = P(keys[start]); var p1 = P(keys[i]);
+                ring.Add(new HouseSeg { ax = p0.x, az = p0.z, bx = p1.x, bz = p1.z, other = others[i - 1] });
+                start = i;
+            }
+            if (ring.Count >= 3) rings.Add(ring);
+        }
+        return rings;
+    }
 
     // A block's cells cut into half metres that follow the map's own building outlines, each with its house's number. A
     // 2 m cell is as wide as many alleys, courtyards and narrow parts of a house: laid on the outline from those, a wall

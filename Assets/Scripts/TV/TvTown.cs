@@ -254,6 +254,7 @@ public partial class TvTown
     internal static void HousesUnderOutOfBounds(WorldLayer layer)
     {
         if (layer.cells == null || layer.areas == null) return;
+        SmallHouses(layer);
         int C = layer.cols, R = layer.rows;
         double cell = layer.cell;
         var bounds = new List<WorldArea>();
@@ -285,6 +286,41 @@ public partial class TvTown
                     }
             }
             h = holesEnd - 1;
+        }
+    }
+
+    // A shed so small that no cell's middle lies in its outline (2 by 2 m at a slant on a 2 m grid): the import gave it no
+    // house cell, and no house was built (2027-01-01, Kjesberget). The cell its middle is in is a house cell; the house
+    // is then cut to its own outline (TvTownHouses.FineCells).
+    static void SmallHouses(WorldLayer layer)
+    {
+        int C = layer.cols, R = layer.rows;
+        double cell = layer.cell;
+        foreach (WorldArea house in layer.areas)
+        {
+            if (house == null || house.kind != WorldAreaKind.House || house.hole || house.xy == null || house.xy.Length < 6) continue;
+            if ((house.maxE - house.minE) * (house.maxN - house.minN) > 16 * cell * cell) continue;
+            int c0 = Math.Max(0, (int)Math.Floor((house.minE - layer.minE) / cell)), c1 = Math.Min(C - 1, (int)Math.Floor((house.maxE - layer.minE) / cell));
+            int r0 = Math.Max(0, (int)Math.Floor((house.minN - layer.minN) / cell)), r1 = Math.Min(R - 1, (int)Math.Floor((house.maxN - layer.minN) / cell));
+            bool has = false;
+            for (int r = r0; r <= r1 && !has; r++)
+                for (int c = c0; c <= c1 && !has; c++)
+                {
+                    double e = layer.minE + (c + 0.5) * cell, n = layer.minN + (r + 0.5) * cell;
+                    has = (layer.cells[r * C + c] & WorldCell.BaseMask) == WorldCell.Building && InsideRing(house.xy, e, n);
+                }
+            if (has) continue;
+            // The middle of its outline
+            double me = 0, mn = 0;
+            int m = house.xy.Length / 2;
+            for (int i = 0; i < m; i++) { me += house.xy[2 * i]; mn += house.xy[2 * i + 1]; }
+            me /= m; mn /= m;
+            int cc = (int)Math.Floor((me - layer.minE) / cell), rr = (int)Math.Floor((mn - layer.minN) / cell);
+            if (cc < 0 || rr < 0 || cc >= C || rr >= R) continue;
+            int k = rr * C + cc;
+            int b = layer.cells[k] & WorldCell.BaseMask;
+            if (b == WorldCell.Water || b == WorldCell.Paved || b == WorldCell.Building) continue;
+            layer.cells[k] = (byte)((layer.cells[k] & ~WorldCell.BaseMask) | WorldCell.Building);
         }
     }
 
