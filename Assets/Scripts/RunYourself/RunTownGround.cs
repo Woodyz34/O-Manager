@@ -45,10 +45,11 @@ public static class RunTownGround
     }
 
     // The whole work, from the ground the contours give
-    public static TvHeights Make(TvHeights ground, WorldLayer layer, TvTown town, byte[] linesJson, float interval, Action<string> log = null)
+    public static TvHeights Make(TvHeights contours, WorldLayer layer, TvTown town, byte[] linesJson, float interval, Action<string> log = null)
     {
         // (first of all: which floor each part of the town lies on, where that is written down)
         float[] bridges = null;
+        TvHeights ground = contours;
         try { ground = RunTownFloors.Apply(ground, layer, out bridges, log); }
         catch (Exception e) { log?.Invoke("floors failed: " + e.Message); }
         TvHeights made = ground;
@@ -57,6 +58,7 @@ public static class RunTownGround
         TvHeights terraced = made;
         try { made = RunTownLevels.Apply(made, layer, town, RunContourField.ReadLines(linesJson), log) ?? terraced; }
         catch (Exception e) { log?.Invoke("town levels failed: " + e.Message); }
+        if (made != null && !ReferenceEquals(made, ground) && !ReferenceEquals(made.h, ground.h)) RunTownFloors.HoldDecks(made, ground, layer);
         // Under the floors' bridges the land is the street below
         if (bridges != null && made.land?.h != null)
         {
@@ -65,6 +67,8 @@ public static class RunTownGround
             for (int k = 0; k < h.Length; k++) h[k] -= bridges[k];
             made.land = new TvHeights { cell = l.cell, minx = l.minx, miny = l.miny, rows = l.rows, cols = l.cols, h = h };
         }
+        try { RunTownFloors.AddRamps(made, contours, layer); }
+        catch (Exception e) { log?.Invoke("ramps failed: " + e.Message); }
         return made;
     }
 
@@ -163,6 +167,14 @@ public static class RunTownGround
                     for (int i = 0; i < l.inside.Length; i++) if (l.inside[i]) bits[i >> 3] |= (byte)(1 << (i & 7));
                     w.Write(bits);
                 }
+            // (the landings that slope, after all the rest: only a town with floors has any)
+            if (made.landings != null && made.landings.Exists(l => l.climb != null))
+                for (int k = 0; k < made.landings.Count; k++)
+                    if (made.landings[k].climb != null)
+                    {
+                        w.Write(k);
+                        foreach (float v in made.landings[k].climb) w.Write(v);
+                    }
         }
         return stream.ToArray();
     }
@@ -215,6 +227,14 @@ public static class RunTownGround
                     if (bits.Length != (l.inside.Length + 7) / 8) return null;
                     for (int i = 0; i < l.inside.Length; i++) l.inside[i] = (bits[i >> 3] & 1 << (i & 7)) != 0;
                     made.landings.Add(l);
+                }
+                while (r.BaseStream.Position + 28 <= r.BaseStream.Length)
+                {
+                    int k = r.ReadInt32();
+                    var climb = new float[6];
+                    for (int i = 0; i < 6; i++) climb[i] = r.ReadSingle();
+                    if (k < 0 || k >= count) return null;
+                    made.landings[k].climb = climb;
                 }
                 return made;
             }
