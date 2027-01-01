@@ -162,7 +162,9 @@ public partial class TvWorldBuilder
                 {
                     // A house in a garden is one house whatever its shape, an L with one roof
                     Fit f = FitCells(mine);
-                    if (mine.Count * c * c < 260f && GardenNear(f)) PlaceHouse(mine, TvCityShapes.Kind.TownHouse, f);
+                    // (and so is one standing alone in a forest, up to a barn)
+                    bool lone = suburbPass && !input.suburbs.Has(input.centerE + f.cx, input.centerN + f.cz);
+                    if (mine.Count * c * c < (lone ? 700f : 260f) && (lone || GardenNear(f))) PlaceHouse(mine, TvCityShapes.Kind.TownHouse, f);
                     else SplitHouses(mine, 0);
                 }
             }

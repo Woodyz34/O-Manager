@@ -3761,6 +3761,13 @@ public partial class TvWorldBuilder
                     int whose = mapHouses != null ? mapHouses.Label(input.centerE + CellX(i), input.centerN + CellZ(j), layer.cell * 0.75f) : -1;
                     if ((whose >= 0 ? TownBuilt(mapHouses, whose) : input.suburbs.Has(input.centerE + CellX(i), input.centerN + CellZ(j))) != suburbPass) building = false;
                 }
+                // A house there whose cells are something else: out of bounds or thick green drawn over it (Kjesberget, a hall
+                // of 400 m2). The cottages stand on the outline alone, and so must a house of its own shape
+                if (!building && suburbPass && mapHouses != null)
+                {
+                    int whose = mapHouses.At(input.centerE + CellX(i), input.centerN + CellZ(j));
+                    building = whose >= 0 && TownBuilt(mapHouses, whose);
+                }
                 // A tunnel through a house that the map draws over the house as its own area (2026-12-17, Anders on the
                 // ML test map: grey and white stripes over a tunnel, inside the house's outline, are still the house,
                 // with the tunnel under it; the street was on top, and runners ran over it): the house over the passage

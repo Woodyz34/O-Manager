@@ -53,6 +53,7 @@ public partial class TvWorldBuilder
         for (int go = 0; go < 10; go++)
         {
             var q = corners;
+            if (go > 0 && Math.Abs(o.area) > 600f) break;      // (a big one is as well flat)
             if (go >= 7)
             {
                 if (corners.Count < 5) break;
