@@ -53,7 +53,7 @@ public partial class TvWorldBuilder
         for (int go = 0; go < 10; go++)
         {
             var q = corners;
-            if (go > 0 && Math.Abs(o.area) > 600f) break;      // (a big one is as well flat)
+            if (go > 0 && Math.Abs(o.area) > 600f && !IsLandmark(o)) break;      // (a big one is as well flat)
             if (go >= 7)
             {
                 if (corners.Count < 5) break;
@@ -82,9 +82,14 @@ public partial class TvWorldBuilder
         float area = Math.Abs(o.area);
         shape.slope = Old ? 0.42f : o.kind == TvCityShapes.Kind.Villa ? 0.62f + 0.05f * (k0 % 5) : o.kind == TvCityShapes.Kind.Apartments ? 0.40f : 0.70f + 0.06f * (k0 % 4);
         float most = (Old ? 2.6f : o.row ? 2.8f : o.kind == TvCityShapes.Kind.Apartments ? 2.6f : 4.4f) / shape.slope;
+        if (IsLandmark(o))
+        {
+            shape.slope = Old ? 0.5f : o.kind == TvCityShapes.Kind.Church ? 1.1f : 0.6f;
+            most = (o.kind == TvCityShapes.Kind.Church ? 9f : 5f) / shape.slope;
+        }
         shape.over = 0.32f;
         // A villa and some town houses end in gables towards their short sides, the others in hips
-        bool gables = o.kind == TvCityShapes.Kind.Villa ? k0 % 4 != 0 : !Old && k0 % 3 == 0;
+        bool gables = o.kind == TvCityShapes.Kind.Church || o.kind != TvCityShapes.Kind.TownHall && (o.kind == TvCityShapes.Kind.Villa ? k0 % 4 != 0 : !Old && k0 % 3 == 0);
         for (int i = 0; i < n; i++)
         {
             var a = q[i]; var b = q[(i + 1) % n];
@@ -315,6 +320,7 @@ public partial class TvWorldBuilder
     (int tile, TvColor color) RoofLook(HouseOutline o)
     {
         int k = (o.look % 420 + 420) % 420;
+        if (IsLandmark(o) && !Old) return o.kind == TvCityShapes.Kind.Church ? (TvTownAtlas.Slate, TvColor.Hex("#565a5e")) : (TvTownAtlas.SeamMetal, Verdigris);
         if (Old) return (TvTownAtlas.BarrelTiles, o.colour.roof.Lerp(TvColor.Hex("#a9775c"), 0.7f));
         TvColor[] clay = { TvColor.Hex("#96604c"), TvColor.Hex("#a36c55"), TvColor.Hex("#82503f"), TvColor.Hex("#575350"), TvColor.Hex("#8c6251") };
         TvColor[] sheet = { TvColor.Hex("#76928a"), TvColor.Hex("#4b5054"), TvColor.Hex("#8a8f91"), TvColor.Hex("#704339"), TvColor.Hex("#3a3d40") };
@@ -380,7 +386,7 @@ public partial class TvWorldBuilder
             PaintOff();
         }
         if (detail == 0) return;
-        RoofThings(m, o, s, look.tile, look.color, detail);
+        if (!IsLandmark(o)) RoofThings(m, o, s, look.tile, look.color, detail);
     }
 
     // A half-round gutter hung along the eaves: its outside in three faces, its dark inside seen from above
