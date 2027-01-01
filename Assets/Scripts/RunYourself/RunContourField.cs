@@ -217,7 +217,7 @@ public static class RunContourField
             if (!sure && area < 0.25 * Length(r)) continue;
             if (!sure && !TickOn(r, allTicks))
             {
-                bool dry = NothingLow(r, ticks, water, lakeAt, out bool lakeInside);
+                bool dry = NothingLow(r, ticks, water, lakeAt, out double lakeShare), lakeInside = lakeShare > 0.1;
                 sure = dry;
                 for (int i = sureRings.Count - 1; i >= 0 && !sure && !lakeInside && sureRings[i].area >= HillFills * area; i--)
                 {
@@ -337,7 +337,10 @@ public static class RunContourField
         var seen = new Dictionary<long, double[]>();
         // Where each pair of contours comes closest along the rays (cell coordinates): ray start, hit, length
         var closest = questions != null ? new Dictionary<long, double[]>() : null;
+        // The same, but not where the two (almost) touch: there an answer could belong to the one or the other (AskRings)
+        var clear = questions != null ? new Dictionary<long, double[]>() : null;
         var wetVote = new double[contours.Count + 1];
+        var wetSide = new int[contours.Count + 1, 2];   // the rays out from each side (left, right) that meet water before the next contour
         int maxSteps = (int)(200 / res);
         // The contours' segments by the cells they go through (a chain for each cell)
         var segAt = new int[R * C];
@@ -415,8 +418,10 @@ public static class RunContourField
                             cnt[side > 0 ? 0 : 1] += crossed ? AcrossWall : 1;
                             if (closest != null && (!closest.TryGetValue(key, out double[] near) || hit < near[4]))
                                 closest[key] = new[] { px, py, px + rx * hit, py + ry * hit, hit };
+                            if (clear != null && hit * res >= AskApart && (!clear.TryGetValue(key, out double[] best) || hit < best[4]))
+                                clear[key] = new[] { px, py, px + rx * hit, py + ry * hit, hit };
                         }
-                        if (wetOnWay) wetVote[c.id] -= side * 0.5;
+                        if (wetOnWay) { wetVote[c.id] -= side * 0.5; wetSide[c.id, side > 0 ? 0 : 1]++; }
                     }
                 }
                 next = s - len;
@@ -535,7 +540,42 @@ public static class RunContourField
                 for (int i = 0; i < contours.Count; i++) contours[i].orientation = was.way[i];
             }
         }
+        // A closed contour without ticks is a hill also with water in it: a marsh or a lake lies on hills too. It is a hollow
+        // only when both the contours round it and the water show a basin: the slopes round it were found to go down to it,
+        // and the water lies in it, not as much round it (2027-01-01, Anders: "det känns lite läskigt med vattnet"; Mega
+        // 10001,10776, a rise with marsh on all sides, was a hollow for the stream across it)
+        bool Hollow(Contour c) => c.orientation != 0 && (MapGeometry.SignedArea(c.p) > 0) != (c.orientation > 0);
+        int WetRays(Contour c, bool inside) => wetSide[c.id, (MapGeometry.SignedArea(c.p) > 0) == inside ? 0 : 1];
+        // (the rings the map doesn't say for certain about; out and back along much the same line is no ring)
+        var unsure = new List<Contour>();
+        var lakeIn = new HashSet<int>();
+        foreach (var (c, area) in bySize)
+        {
+            if (sureHill[c.id] || directed[c.id] || area < 0.25 * Length(c.line.xy) || TickOn(c.line.xy, allTicks)) continue;
+            unsure.Add(c);
+            NothingLow(c.line.xy, ticks, null, lakeAt, out double lakeShare);
+            if (lakeShare > 0) lakeIn.Add(c.id);
+        }
+        var madeHill = new HashSet<int>();
+        for (int round = 0; round < 3; round++)
+        {
+            int before = madeHill.Count;
+            foreach (Contour c in unsure)
+            {
+                if (madeHill.Contains(c.id) || !Hollow(c)) continue;
+                if (lakeIn.Contains(c.id) || WetRays(c, true) > WetBasin * WetRays(c, false)) continue;
+                madeHill.Add(c.id);
+                ev[c.id] = strong[c.id] = MapGeometry.SignedArea(c.p) > 0 ? SureHill : -SureHill;
+            }
+            if (madeHill.Count == before) break;
+            OrientAll(byIndex);
+            SolveAll();
+        }
+        if (madeHill.Count > 0) log?.Invoke($"rings with water round them as much as in them, now hills: {madeHill.Count}");
         if (questions != null) AskPieces(contours, edges, forced, strong, topSide, pieceOf, closest, ox, oy, res, questions);
+        if (questions != null)
+            AskRings(contours, edges, adj, forced, diff, unsure, c => Hollow(c) || madeHill.Contains(c.id),
+                     c => lakeIn.Contains(c.id) || WetRays(c, true) > WetBasin * WetRays(c, false), clear, ox, oy, res, questions);
         int knownSlope = 0;
         foreach (Contour c in contours)
         {
@@ -1062,6 +1102,7 @@ public static class RunContourField
     const double JoinReach = 30;     // metres: the widest bridge a contour is joined across
     const double SmallRing = 400;    // metres round: a closed contour this short with no tick and no contour inside is a knoll
     const double SureHill = 100;     // a ring that must be a hill: no tick, no pair and no turned hillside outweighs it
+    const double WetBasin = 1.5;     // a basin has so many times more of its water inside its ring than round it
     const double WetShare = 0.1;     // metres of water inside a ring for each metre of its line, above which it can be a basin
     const double HillFills = 0.1;    // the share of a ring a sure hill inside it must fill for the ring to be one too
     const double TopVote = 2;        // the hilltop's side: more than the 10 m grid's hint, less than a tick or a ring
@@ -1175,6 +1216,7 @@ public static class RunContourField
 
     const int AnswerWeight = 4;      // an answer counts as four slope ticks on each of the two contours
     const double Forced = 10000;     // an answered pair's weight: above any pair the rays found (they sort first)
+    const double AskApart = 4;       // metres between the two contours of a ring's question where it is asked
     const double AskAbove = 25;      // metres: shorter uncertain pieces are not asked about
     const double MisfitBy = 0.75;    // intervals: a pair whose solved levels are this far from what the map says
     const double MisfitFacing = 2;   // rays (10 m each) the pair must face each other along to be asked about
@@ -1229,6 +1271,49 @@ public static class RunContourField
             HeightQuestion q = Question(contours, first ? ed.a : ed.b, first ? ed.b : ed.a, closest, ox, oy, res);
             if (q == null) continue;
             q.length = length[r];
+            found.Add(q);
+        }
+        found.Sort((x, y) => y.length.CompareTo(x.length));
+        questions.AddRange(found);
+    }
+
+    // Closed contours without ticks where the map leaves it open if they are a hill or a basin, asked about against the
+    // contour outside that faces them best (2027-01-01, Anders: "lägga till alla osäkerheter"): those found to be a
+    // hollow (the mapper left out the ticks, or it is a hill), those made a hill though the slopes round them point down to them,
+    // and hills that could be a basin: water in them, and the contours round them slope down towards them.
+    static void AskRings(List<Contour> contours, List<(int a, int b, int sa, int sb, double w)> edges, List<int>[] adj, int[] forced, double[] diff,
+                         List<Contour> unsure, Func<Contour, bool> doubtful, Func<Contour, bool> wetInside,
+                         Dictionary<long, double[]> closest, double ox, double oy, double res, List<HeightQuestion> questions)
+    {
+        var found = new List<HeightQuestion>();
+        foreach (Contour c in unsure)
+        {
+            if (c.orientation == 0 || TinyRing(c)) continue;
+            int inside = MapGeometry.SignedArea(c.p) > 0 ? 1 : -1;
+            double facing = 0, all = 0, bestW = 0;
+            HeightQuestion q = null;
+            bool answered = false;
+            foreach (int e in adj[c.id])
+            {
+                var ed = edges[e];
+                if ((ed.a == c.id ? ed.sa : ed.sb) == inside) continue;
+                if (forced[e] != 0) { answered = true; break; }
+                all += ed.w;
+                if (Math.Abs(diff[e]) < 0.5) facing += ed.w;
+                if (ed.w <= bestW || OnTop(contours[ed.a - 1], contours[ed.b - 1])) continue;
+                HeightQuestion at = Question(contours, c.id, ed.a == c.id ? ed.b : ed.a, closest, ox, oy, res);
+                if (at == null) continue;
+                bestW = ed.w;
+                q = at;
+            }
+            if (answered || q == null) continue;
+            if (!doubtful(c) && !(wetInside(c) && facing > 0.5 * all)) continue;
+            bool asked = false;
+            foreach (HeightQuestion was in questions)
+                if (MapGeometry.Dist(was.ax, was.ay, q.ax, q.ay) + MapGeometry.Dist(was.bx, was.by, q.bx, q.by) < 2
+                    || MapGeometry.Dist(was.ax, was.ay, q.bx, q.by) + MapGeometry.Dist(was.bx, was.by, q.ax, q.ay) < 2) { asked = true; break; }
+            if (asked) continue;
+            q.length = Length(c.line.xy);
             found.Add(q);
         }
         found.Sort((x, y) => y.length.CompareTo(x.length));
@@ -2423,9 +2508,9 @@ public static class RunContourField
     // Nothing inside a closed contour says that it could be a hollow: no real slope tick of a contour, no lake, and less
     // water than WetShare of the contour's own length (a stream along a valley floor, a marsh: Kjesberget 5333,7165 is a
     // real basin without ticks; a few metres of ditch or a small marsh lie on hills too)
-    static bool NothingLow(double[] r, List<double[]> ticks, List<double[]> water, Func<double, double, bool> lakeAt, out bool lakeInside)
+    static bool NothingLow(double[] r, List<double[]> ticks, List<double[]> water, Func<double, double, bool> lakeAt, out double lakeShare)
     {
-        lakeInside = false;
+        lakeShare = 0;
         double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
         for (int i = 0; i + 1 < r.Length; i += 2)
         {
@@ -2444,7 +2529,7 @@ public static class RunContourField
                     all++;
                     if (lakeAt(x, y)) lake++;
                 }
-            lakeInside = lake > 0.1 * all;
+            lakeShare = all > 0 ? (double)lake / all : 0;
             if (lake > 0) return false;
         }
         foreach (double[] t in ticks)
