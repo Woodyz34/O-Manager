@@ -39,6 +39,9 @@ public partial class SettingsWindow
             "Check the compass now and then to keep your direction. There is none on roads and paths. Always on online and in contests.");
 
         Heading("Other");
+        ChoiceRow("Rude words in the chat", "Hidden as stars, Swedish and English.", new[] { "Hide", "Show" },
+            () => ChatFilter.On ? 0 : 1, i => ChatFilter.On = i == 0,
+            "Sexual words, slurs and hard insults. Mild swearing is not hidden. Only for what you see.");
         ChoiceRow("Usage statistics", "Anonymous: how many play and what is played. No names.", OnOff,
             () => GameAnalytics.Enabled ? 0 : 1, i => GameAnalytics.SetEnabled(i == 0), "They help make the game better.");
     }
@@ -56,6 +59,15 @@ public partial class SettingsWindow
         SoundRow(RunSettings.Sound.Voice, "Voice", "Groans and landings when you fall or jump.", "Your own, in the 3D run.");
         SoundRow(RunSettings.Sound.Beeps, "Beeps", "Start, controls and finish.", null);
         SoundRow(RunSettings.Sound.Menus, "Menus", "Button clicks and packs.", null);
+        // Voice chat in multiplayer games (VoiceChat, 2027-01-01)
+        Heading("Voice chat");
+        ChoiceRow("Voice chat", "Talk with the others in a multiplayer game.", OnOff,
+            () => VoiceChat.Enabled ? 0 : 1, i => VoiceChat.Enabled = i == 0,
+            "Off: you are not in the voice chat at all, and hear nobody. Your microphone always starts off in a new lobby; hold "
+            + KeyBinds.Text(KeyBinds.Act.Talk) + " to talk, or turn it on with the Voice button.");
+        SliderRow("Voices", "How loud you hear the others.", 0f, 2f, false, () => VoiceChat.Volume, v => VoiceChat.Volume = v, Percent,
+            "100 % is as loud as they speak. Players can also be muted one by one with the Voice button.");
+        SliderRow("Your microphone", "How loud the others hear you.", 0f, 2f, false, () => VoiceChat.MicVolume, v => VoiceChat.MicVolume = v, Percent);
         Note(RunSounds.Credit);
     }
 
