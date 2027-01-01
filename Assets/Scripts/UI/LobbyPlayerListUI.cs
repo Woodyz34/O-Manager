@@ -175,7 +175,11 @@ public class LobbyPlayerListUI : MonoBehaviour
             if (!hasCourse) about.Add("getting the course...");
             tagText.text = string.Join(", ", about);
             Arrange(row, nameText, tagText, about.Count > 0);
-            dot.color = isLocal ? localDotColor : otherDotColor;
+            // Each player's own colour, round (2027-01-01, Anders: not orange for you, and a circle, not an oval); a green ring
+            // round it while the player talks in the voice chat
+            dot.color = LobbyCrowd.ColourOf(player);
+            VoiceLook.Round(dot);
+            VoiceLook.AddTalkRing(dot, player);
             // The host clicks another player's name to kick them (2026-12-08, Anders)
             LobbyKickRow kickRow = row.GetComponent<LobbyKickRow>();
             if (kickRow == null) kickRow = row.AddComponent<LobbyKickRow>();

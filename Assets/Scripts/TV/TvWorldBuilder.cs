@@ -83,6 +83,15 @@ public class TvHeights
         float r3 = Cubic(Cell(j + 2, i - 1), Cell(j + 2, i), Cell(j + 2, i + 1), Cell(j + 2, i + 2), fx, cell);
         return Cubic(r0, r1, r2, r3, fy, cell);
     }
+
+    // The ramp or deck drawn as a plane (RunTownFloors) that a point is on, or null; and the height there by it
+    public TvLanding Sloping(double e, double n)
+    {
+        if (landings == null) return null;
+        foreach (TvLanding l in landings) if (l.climb != null && l.At(e, n)) return l;
+        return null;
+    }
+    public float StreetAt(double e, double n) => Sloping(e, n) is TvLanding l ? l.LevelAt(e, n) : At(e, n);
 }
 
 public class TvWorldInput
@@ -210,11 +219,17 @@ public class TvWorld
     public readonly List<float> caps = new List<float>();
 
     // The height of a cliff's rock top here, if there is one
-    public bool CapAt(float x, float z, out float y)
+    public bool CapAt(float x, float z, out float y) => TopAt(caps, x, z, out y);
+
+    // Even places and straight stairs built exactly (RunTownFloors.Plates, Steps), as triangles too: their height is the
+    // ground's there, whatever the ground's squares across their edges have
+    public readonly List<float> plates = new List<float>();
+    public bool PlateAt(float x, float z, out float y) => TopAt(plates, x, z, out y);
+
+    static bool TopAt(List<float> t, float x, float z, out float y)
     {
         y = float.MinValue;
         bool found = false;
-        List<float> t = caps;
         for (int i = 0; i + 8 < t.Count; i += 9)
         {
             float ax = t[i], az = t[i + 2], bx = t[i + 3], bz = t[i + 5], cx = t[i + 6], cz = t[i + 8];
@@ -2053,7 +2068,8 @@ public partial class TvWorldBuilder
         Field = TvColor.Hex("#b8a85a"), Field2 = TvColor.Hex("#a39a50"), Water = TvColor.Hex("#4c6a7c"), WaterDeep = TvColor.Hex("#3c5566"),
         Rock = TvColor.Hex("#a3a39f"), RockDark = TvColor.Hex("#8d8d89"), LichenRock = TvColor.Hex("#b9bba6"), SandColor = TvColor.Hex("#c2ad7c"),
         Paved = TvColor.Hex("#8a8782"), Plot = TvColor.Hex("#8f9a4e"), MarshColor = TvColor.Hex("#6f7440"), Wet = TvColor.Hex("#4a4a2e"),
-        Soil = TvColor.Hex("#6b563c");
+        Soil = TvColor.Hex("#6b563c"),
+        SteepEarth = TvColor.Hex("#5b5436");   // a steep bank with no rock on the map: earth, needles and moss
 
     // How far inside a tarmac road a ground corner is (metres, below 0 outside), for the road's smooth edge
     float[] asphaltLevel;
@@ -2548,7 +2564,17 @@ public partial class TvWorldBuilder
                     if (j == 0 || j == N - 1) sz = (j < N - 1 ? F[k + N] : Over(x, z + 1f)) - (j > 0 ? F[k - N] : Over(x, z - 1f));
                 }
                 float slope = (float)Math.Sqrt(sx * sx + sz * sz) / 2f;
-                if (kind != WorldCell.Water) c = c.Lerp(RockDark, Math.Max(rock[k] * 0.95f, Sm(0.75f, 1.3f, slope)));
+                if (kind != WorldCell.Water)
+                {
+                    // Steep ground shows bare rock only where the map has rock: a cliff beside it, bare rock, stony ground or
+                    // boulders (and in a town). Elsewhere a steep slope is a bank of earth and moss (2027-01-01, Anders on
+                    // Delsjön at 4999,4653: two contours 3 m apart by the lake looked like a long cliff the map does not have)
+                    float steepness = Sm(0.75f, 1.3f, slope);
+                    bool rocky = input.town != null || kind == WorldCell.BareRock || (cell & (WorldCell.Stony | WorldCell.Boulders)) != 0
+                                 || rock[k] > 0f || (byCliff != null && byCliff[k]);
+                    c = rocky ? c.Lerp(RockDark, Math.Max(rock[k] * 0.95f, steepness))
+                              : c.Lerp(RockDark, rock[k] * 0.95f).Lerp(SteepEarth, steepness * 0.7f);
+                }
                 // (a town's streets keep nearly one shade: the light and dark waves looked like stains, 2026-12-22)
                 c = c.Shade(input.town != null && pavedCorner != null && pavedCorner[k] ? 0.95f + f2 * 0.06f : 0.86f + f2 * 0.24f);
 
@@ -2605,7 +2631,7 @@ public partial class TvWorldBuilder
         // Beyond a piece's edge: the map's own heights (a wire or a wall reaching over to the next piece)
         if (chunk && (x < -R || x > R || z < -R || z > R))
         {
-            if (input.town != null) return BaseHeight(x, z) - baseHeight;
+            if (input.town != null) return BesideStairs(x, z, BaseHeight(x, z) - baseHeight);
             // ... and what this piece's edge there is above or below them (a lake's shore, a knoll), less and less over 10 m:
             // a path along the edge by a lake stood up like a torn curtain where it went over (2026-12-23)
             float ex = Math.Max(-R, Math.Min(R, x)), ez = Math.Max(-R, Math.Min(R, z)), off = Math.Max(Math.Abs(x - ex), Math.Abs(z - ez));
@@ -3381,6 +3407,14 @@ public partial class TvWorldBuilder
                         // or down between each two on a slope, and twice the triangles)
                         var low = new List<float[]>();
                         float lastX = float.NaN, lastZ = 0f;
+                        // (a little past the piece's edge: the ground there as it is at the edge. The map's own heights there know
+                        // nothing of how the ground is laid by the wall, and its top went up in a spike; 2027-01-01)
+                        float ByEdge(float gx, float gz)
+                        {
+                            float ex = Math.Max(-R, Math.Min(R, gx)), ez = Math.Max(-R, Math.Min(R, gz));
+                            if (!chunk || ex == gx && ez == gz || Math.Abs(gx - ex) + Math.Abs(gz - ez) > 1.5f) return H(gx, gz);
+                            return BesideStairs(gx, gz, H(ex, ez));
+                        }
                         void EndLow() { CappedWall(low, 0.206f, 0.255f, TvTownAtlas.Rubble, TvTownAtlas.Granite); low = new List<float[]>(); }
                         Along(c, 1.2f, (x, z, yaw, len) =>
                         {
@@ -3388,7 +3422,7 @@ public partial class TvWorldBuilder
                             float[] At(float s)
                             {
                                 float px = x + wux * s, pz = z + wuz * s;
-                                float g0 = H(px + wnx * 0.6f, pz + wnz * 0.6f), g1 = H(px - wnx * 0.6f, pz - wnz * 0.6f);
+                                float g0 = ByEdge(px + wnx * 0.6f, pz + wnz * 0.6f), g1 = ByEdge(px - wnx * 0.6f, pz - wnz * 0.6f);
                                 return new[] { px, pz, Math.Max(g0, g1) + 0.6f, Math.Min(Math.Min(g0, g1), H(px, pz)) - 0.1f };
                             }
                             float[] from = At(-len / 2f);
@@ -3727,8 +3761,10 @@ public partial class TvWorldBuilder
         }
         var isHouse = new bool[cells * cells];
         if (input.town != null) TownLines();
-        // A town: no house where the 2D race lets a runner through, except over a passage through a house (a tunnel)
-        bool Open(float x, float z) => input.passable != null && input.passable.NoHouse(input.centerE + x, input.centerN + z)
+        // A town: no house where the 2D race lets a runner through, except over a passage through a house (a tunnel).
+        // Only a sprint map's 2 m grid says that: a forest map's 10 m cells let a runner through most houses of its
+        // built-up areas, and those were left out (2027-01-01: on Delsjön 400 of 5500 houses were flat ground in 3D)
+        bool Open(float x, float z) => input.passable != null && input.passable.sprint && input.passable.NoHouse(input.centerE + x, input.centerN + z)
                                        && !(input.town != null && TownLineDist(x, z, 2) < 1.8f);
         float CellX(int i) => (float)(layer.minE + (e0 + i + 0.5) * layer.cell - input.centerE);
         float CellZ(int j) => (float)(layer.minN + (n0 + j + 0.5) * layer.cell - input.centerN);
@@ -3743,7 +3779,18 @@ public partial class TvWorldBuilder
                 int k = j * cells + i;
                 bool building = Base(layer.At(input.centerE + CellX(i), input.centerN + CellZ(j))) == WorldCell.Building;
                 // A forest map's built-up areas get the towns' houses, in a round of their own (InSuburb)
-                if (building && input.suburbs != null && input.suburbs.Has(input.centerE + CellX(i), input.centerN + CellZ(j)) != suburbPass) building = false;
+                if (building && input.suburbs != null)
+                {
+                    int whose = mapHouses != null ? mapHouses.Label(input.centerE + CellX(i), input.centerN + CellZ(j), layer.cell * 0.75f) : -1;
+                    if ((whose >= 0 ? TownBuilt(mapHouses, whose) : input.suburbs.Has(input.centerE + CellX(i), input.centerN + CellZ(j))) != suburbPass) building = false;
+                }
+                // A house there whose cells are something else: out of bounds or thick green drawn over it (Kjesberget, a hall
+                // of 400 m2). The cottages stand on the outline alone, and so must a house of its own shape
+                if (!building && suburbPass && mapHouses != null)
+                {
+                    int whose = mapHouses.At(input.centerE + CellX(i), input.centerN + CellZ(j));
+                    building = whose >= 0 && TownBuilt(mapHouses, whose);
+                }
                 // A tunnel through a house that the map draws over the house as its own area (2026-12-17, Anders on the
                 // ML test map: grey and white stripes over a tunnel, inside the house's outline, are still the house,
                 // with the tunnel under it; the street was on top, and runners ran over it): the house over the passage
@@ -3769,6 +3816,9 @@ public partial class TvWorldBuilder
                 // cells build no second house inside it (two houses inside each other)
                 if (input.town == null && mapHouses.ForestBuilt(label[k], 25f)) isHouse[k] = false;
             }
+        loneCells.Clear();
+        mapBuilt.Clear();
+        if (input.town != null && mapHouses != null) LoneHouses(mapHouses, isHouse, label, cells, e0, n0);
         // Two cells of different houses join only where the houses meet (a terraced row), not across a lane
         bool Joins(int a, int b)
         {
@@ -3831,7 +3881,7 @@ public partial class TvWorldBuilder
             {
                 double e = layer.minE + (i + 0.5) * layer.cell, n = layer.minN + (j + 0.5) * layer.cell;
                 if ((layer.At(e, n) & WorldCell.BaseMask) != WorldCell.Building) continue;
-                if (input.passable != null && input.passable.NoHouse(e, n) && !NearTunnel(town, e, n, 1.8)) continue;
+                if (input.passable != null && input.passable.sprint && input.passable.NoHouse(e, n) && !NearTunnel(town, e, n, 1.8)) continue;
                 house[j * C + i] = true;
             }
         var boxes = new List<int[]>();
@@ -3913,6 +3963,15 @@ public partial class TvWorldBuilder
     // The buildings a forest map draws as areas (2026-11-26, Anders on Fossum: of two buildings beside each other
     // only the one drawn as a point stood in 3D): a house to the shape of each, the smallest rectangle round its
     // outline. Built by the piece its middle is in.
+    // (TvMapHouses.OwnShape for the area itself)
+    bool OwnShape(WorldArea a)
+    {
+        TvMapHouses mh = MapHouses();
+        if (mh == null) return false;
+        for (int r = 0; r < mh.Count; r++) if (ReferenceEquals(mh.Outline(r), a.xy)) return mh.OwnShape(r);
+        return false;
+    }
+
     void ForestHouses()
     {
         if (input.town != null || layer.areas == null) return;
@@ -3921,7 +3980,7 @@ public partial class TvWorldBuilder
             if (a.kind != WorldAreaKind.House || a.hole || a.xy == null || a.xy.Length < 6) continue;
             float cxE = (a.minE + a.maxE) * 0.5f, cxN = (a.minN + a.maxN) * 0.5f;
             if (Math.Abs(cxE - input.centerE) > R + 60f || Math.Abs(cxN - input.centerN) > R + 60f) continue;
-            if (input.suburbs != null && input.suburbs.Has(cxE, cxN)) continue;     // a town's house there (InSuburb)
+            if (input.suburbs != null && (input.suburbs.Has(cxE, cxN) || OwnShape(a))) continue;     // a town's house there (InSuburb)
             float[] xy = a.xy;
             int n = xy.Length / 2;
             // The smallest rectangle round the outline: one of its sides lies along a side of the outline
@@ -3947,7 +4006,7 @@ public partial class TvWorldBuilder
             float mu = (u0 + u1) * 0.5f, mv = (v0 + v1) * 0.5f;
             float x = (float)(cxE + mu * ux - mv * uz - input.centerE), z = (float)(cxN + mu * uz + mv * ux - input.centerN);
             if (!Inside(x, z, 0f)) continue;
-            float hl = Math.Max(1f, (u1 - u0) * 0.5f), hw = Math.Max(1f, (v1 - v0) * 0.5f);
+            float hl = Math.Max(0.7f, (u1 - u0) * 0.5f), hw = Math.Max(0.7f, (v1 - v0) * 0.5f);
             // The length along the longer side
             if (hw > hl) { float s = hl; hl = hw; hw = s; float ox2 = ux; ux = -uz; uz = ox2; }
             // Very big buildings stay as the map has them (blocked paving): a forest map's barns and halls are rare

@@ -36,11 +36,14 @@ public partial class TvWorldBuilder
                     }
                     continue;
                 }
-                Facade(m, o, new Wall { sg = sg, ux = ux, uz = uz, nx = uz, nz = -ux, len = len }, detail, look.tile, look.color);
+                var w = new Wall { sg = sg, ux = ux, uz = uz, nx = uz, nz = -ux, len = len };
+                if (IsLandmark(o)) LandmarkWall(m, o, w, detail);
+                else Facade(m, o, w, detail, look.tile, look.color);
             }
         }
         if (!o.flat) SlopedRoof(m, o, detail, all);
         else FlatRoof(m, o, detail, all);
+        if (IsLandmark(o)) LandmarkTower(m, o, detail);
     }
 
     static readonly TvColor[] Bricks = { TvColor.Hex("#a4533a"), TvColor.Hex("#b5694a"), TvColor.Hex("#c7a067"), TvColor.Hex("#8a4433"), TvColor.Hex("#d3b88a"), TvColor.Hex("#9c5b46") };
@@ -52,6 +55,7 @@ public partial class TvWorldBuilder
         int k = (o.look % 60 + 60) % 60;
         switch (o.kind)
         {
+            case TvCityShapes.Kind.Church: case TvCityShapes.Kind.TownHall: return LandmarkSkin(o);
             case TvCityShapes.Kind.Hall: return k % 3 == 0 ? (TvTownAtlas.Brick, brick) : (TvTownAtlas.Metal, wall);
             case TvCityShapes.Kind.School: return (TvTownAtlas.Brick, o.colour.wall);
             case TvCityShapes.Kind.Villa: return Old ? (k % 3 == 0 ? TvTownAtlas.Rubble : TvTownAtlas.Plaster, wall) : (k % 5 == 0 ? TvTownAtlas.Plaster : k % 5 < 3 ? TvTownAtlas.LapBoards : TvTownAtlas.Boards, wall);
@@ -111,6 +115,7 @@ public partial class TvWorldBuilder
         // (a short bit of front only now and then: a bay with a door in every side looked like a row of booths)
         if (doorHere && p.count == 1 && !o.row && o.rings[0].Count > 4 && TvRandom.Hash((int)(sg.bx + ox) + 31, (int)(sg.bz + oz) + 7) > 0.25f) doorHere = false;
         if (doorHere) p.door = (int)(TvRandom.Hash((int)(sg.ax + ox), (int)(sg.az + oz)) * p.count);
+        if (p.door >= 0 && DoorShut(sg.ax + w.ux * p.step * (p.door + 0.5f), sg.az + w.uz * p.step * (p.door + 0.5f), w.nx, w.nz, o.baseY + o.plinth)) p.door = -1;
         return p;
     }
 

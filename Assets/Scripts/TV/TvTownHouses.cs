@@ -289,6 +289,20 @@ public partial class TvWorldBuilder
                 ring.RemoveAll(sg => Math.Abs(sg.bx - sg.ax) + Math.Abs(sg.bz - sg.az) < 0.01f);
                 if (ring.Count >= 3) o.rings.Add(ring);
             }
+            // A small house whose straightened outline folded up into a line (a shed of two cells at a slant, its walls
+            // pulled onto the map's outline and its corners onto the same cell corners): the house was left out
+            // (2027-01-01, Kjesberget: sheds of 2 by 3 m, a garage). Then its walls follow its own cells, unstraightened.
+            float cellsArea = 0f;
+            for (int q = 0; q < lab.Length; q++) if (lab[q] == h) cellsArea += f * f;
+            float got = 0f;
+            foreach (var ring in o.rings) got += Area(ring);
+            if (cellsArea > 0f && got < cellsArea * 0.5f)
+            {
+                var plain = CellRings(directed, startOf, starting, h, W, x0, z0, f);
+                float plainArea = 0f;
+                foreach (var ring in plain) plainArea += Area(ring);
+                if (plainArea > got) { o.rings.Clear(); o.rings.AddRange(plain); }
+            }
             if (o.rings.Count == 0) continue;
             // The outside ring first (the biggest area, turning left round the house)
             o.rings.Sort((p, q) => Math.Abs(Area(q)).CompareTo(Math.Abs(Area(p))));
@@ -302,6 +316,9 @@ public partial class TvWorldBuilder
             if (blockGroup != null && h - 1 < blockGroup.Count) o.group = blockGroup[h - 1];
             outlines[h - 1] = o;
         }
+
+        // ---- 4b. The map's own outlines (TvTownMapWalls) ----
+        MapWalls(houses, outlines);
 
         // ---- 5. Heights and looks, from the place, so every piece agrees ----
         // The homes of one row and the wings of one house stand on one plinth when the ground lets them (3 m), so the
@@ -355,7 +372,8 @@ public partial class TvWorldBuilder
                 switch (o.kind)
                 {
                     case TvCityShapes.Kind.Apartments: o.floors = 3 + (int)(h2 * 3f); break;
-                    case TvCityShapes.Kind.Hall: o.floors = 1; break;
+                    case TvCityShapes.Kind.Hall: case TvCityShapes.Kind.Church: o.floors = 1; break;
+                    case TvCityShapes.Kind.TownHall: o.floors = 2; break;
                     case TvCityShapes.Kind.School: o.floors = 2; break;
                     case TvCityShapes.Kind.Villa: o.floors = 1 + (int)(h2 * 1.99f); break;
                     default: o.floors = Old ? 1 + (int)(h2 * (area > 110f ? 3.99f : 2.5f)) : 2 + (int)(h2 * 3f); break;
@@ -422,6 +440,57 @@ public partial class TvWorldBuilder
 
     static int K(int i, int j, int W) => j * (W + 1) + i;
 
+    // House h's borders on its cells as they are (each edge with h on its left), joined into rings and only the corners
+    // along straight runs left out: for a house whose straightened outline came to nothing
+    static List<List<HouseSeg>> CellRings(List<(int a, int b, int left, int right)> directed, int[] startOf, int[] starting, int h, int W, float x0, float z0, float f)
+    {
+        var rings = new List<List<HouseSeg>>();
+        var used = new bool[directed.Count];
+        (float x, float z) P(int key) => (x0 + key % (W + 1) * f, z0 + key / (W + 1) * f);
+        for (int k0 = 0; k0 < directed.Count; k0++)
+        {
+            if (used[k0] || directed[k0].left != h) continue;
+            var keys = new List<int> { directed[k0].a };
+            var others = new List<int>();
+            int k = k0, guard = 0;
+            while (guard++ < 100000)
+            {
+                used[k] = true;
+                others.Add(directed[k].right);
+                int at = directed[k].b;
+                keys.Add(at);
+                if (at == keys[0]) break;
+                int next = -1;
+                for (int s = startOf[at]; s < startOf[at + 1] && next < 0; s++)
+                {
+                    int q = starting[s];
+                    if (!used[q] && directed[q].left == h) next = q;
+                }
+                if (next < 0) break;
+                k = next;
+            }
+            if (keys.Count < 5 || keys[0] != keys[keys.Count - 1]) continue;
+            var ring = new List<HouseSeg>();
+            int start = 0;
+            for (int i = 1; i < keys.Count; i++)
+            {
+                // A corner stays where the border turns or the neighbour changes
+                bool last = i == keys.Count - 1;
+                if (!last)
+                {
+                    var a = P(keys[i - 1]); var b = P(keys[i]); var c = P(keys[i + 1]);
+                    float cross = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+                    if (Math.Abs(cross) < 1e-6f && others[i - 1] == others[i]) continue;
+                }
+                var p0 = P(keys[start]); var p1 = P(keys[i]);
+                ring.Add(new HouseSeg { ax = p0.x, az = p0.z, bx = p1.x, bz = p1.z, other = others[i - 1] });
+                start = i;
+            }
+            if (ring.Count >= 3) rings.Add(ring);
+        }
+        return rings;
+    }
+
     // A block's cells cut into half metres that follow the map's own building outlines, each with its house's number. A
     // 2 m cell is as wide as many alleys, courtyards and narrow parts of a house: laid on the outline from those, a wall
     // jumped to the one across the alley and closed it, or a narrow part of the house was left out (2026-12-28, Anders on
@@ -482,7 +551,7 @@ public partial class TvWorldBuilder
                 if (di == 0 && dj == 0 || i + di < 0 || j + dj < 0 || i + di >= w0 || j + dj >= h0) continue;
                 float cx = mx + di * c, cz = mz + dj * c;
                 int l = lab[(j + dj) * w0 + i + di];
-                if (l == 0 && (Base(CellAt(cx, cz)) != WorldCell.Building || input.passable != null && input.passable.NoHouse(input.centerE + cx, input.centerN + cz))) continue;
+                if (l == 0 && (Base(CellAt(cx, cz)) != WorldCell.Building || input.passable != null && input.passable.sprint && input.passable.NoHouse(input.centerE + cx, input.centerN + cz))) continue;
                 float d = (cx - x) * (cx - x) + (cz - z) * (cz - z);
                 if (d < best) { best = d; found = l; }
             }
@@ -500,8 +569,8 @@ public partial class TvWorldBuilder
     int KeyN(float z) => (int)Math.Floor(MapN(z) * 0.5);
 
     // Storey heights: a hall is one high room, a school has high classrooms, a terraced home is low
-    float GroundFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.Hall ? 5.5f : o.kind == TvCityShapes.Kind.School ? 3.8f : o.row ? 2.9f : Old ? 3.2f : 3.6f;
-    float UpperFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.School ? 3.5f : o.row ? 2.7f : Old ? 2.9f : 3.1f;
+    float GroundFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.Church ? Math.Max(6f, Math.Min(10f, LandmarkFit(o).hw * 1.1f)) : o.kind == TvCityShapes.Kind.TownHall ? 4.3f : o.kind == TvCityShapes.Kind.Hall ? 5.5f : o.kind == TvCityShapes.Kind.School ? 3.8f : o.row ? 2.9f : Old ? 3.2f : 3.6f;
+    float UpperFloor(HouseOutline o) => o.kind == TvCityShapes.Kind.TownHall ? 4.3f : o.kind == TvCityShapes.Kind.School ? 3.5f : o.row ? 2.7f : Old ? 2.9f : 3.1f;
 
     static float Area(List<HouseSeg> ring)
     {
@@ -1030,7 +1099,26 @@ public partial class TvWorldBuilder
                 cut = true;
                 break;
             }
-            if (!cut) break;
+            if (!cut)
+            {
+                // No clean ear: the outline crosses itself somewhere, most often a notch of a few centimetres at a
+                // corner where the map's outline and the cells meet. This stopped here and the rest of the roof was left
+                // out (2027-01-01: a block of flats on Delsjön had walls and no roof, 2 of its 700 m2). The corner with
+                // the smallest triangle goes instead, with its triangle where it turns the right way.
+                int worst = -1;
+                float least = float.MaxValue;
+                for (int k = 0; k < idx.Count; k++)
+                {
+                    var a = poly[idx[(k + idx.Count - 1) % idx.Count]]; var b = poly[idx[k]]; var c = poly[idx[(k + 1) % idx.Count]];
+                    float cross = Math.Abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x));
+                    if (cross < least) { least = cross; worst = k; }
+                }
+                {
+                    var a = poly[idx[(worst + idx.Count - 1) % idx.Count]]; var b = poly[idx[worst]]; var c = poly[idx[(worst + 1) % idx.Count]];
+                    if ((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x) > 1e-5f) result.Add((a, b, c));
+                }
+                idx.RemoveAt(worst);
+            }
         }
         if (idx.Count == 3) result.Add((poly[idx[0]], poly[idx[1]], poly[idx[2]]));
         return result;

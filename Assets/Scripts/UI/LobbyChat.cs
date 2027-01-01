@@ -40,7 +40,8 @@ public partial class LobbyChat : MonoBehaviour
     static bool unread;
 
     // True while the player writes in the chat: the game's keys (KeyBinds) and the 3D runner leave the keyboard alone
-    public static bool Typing => instance != null && instance.input != null && instance.root != null && instance.root.activeSelf
+    // (or the reason for a ban)
+    public static bool Typing => BanWindow.Typing || instance != null && instance.input != null && instance.root != null && instance.root.activeSelf
         && instance.window != null && instance.window.activeInHierarchy && instance.input.isFocused;
 
     // Also the frame a message is sent in: the Enter that sent it is not a key press for the game
@@ -203,6 +204,8 @@ public partial class LobbyChat : MonoBehaviour
         NetworkPlayer local = NetworkPlayer.Local;
         if (local == null || local.Object == null || !local.Object.IsValid) return false;
         if (!InLobby && !InRace()) return false;
+        // Not under the voice chat window (2027-01-01, Anders: the two over each other looked odd); back as it was after
+        if (VoicePanel.IsOpen) return false;
         if (LobbyVisit.Active || EscMenu.IsOpen) return false;
         // Nothing over the loading pages between the screens (2026-12-08, Anders)
         if (SceneLoader.Showing) return false;
@@ -297,6 +300,7 @@ public partial class LobbyChat : MonoBehaviour
     void Place(bool race)
     {
         window.GetComponent<RectTransform>().sizeDelta = race ? RaceSize : LobbySize;
+        if (keyHint != null) keyHint.gameObject.SetActive(!race);
         if (tuckButton != null) tuckButton.gameObject.SetActive(race);
         placed = false;     // (KeepClear puts it in its place; the newest messages right of the closed chat's tab, or in the lobby where the window opens)
     }
@@ -333,8 +337,19 @@ public partial class LobbyChat : MonoBehaviour
         CourseUI.Place((RectTransform)tuckButton.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-62, -10), new Vector2(44, 44));
         HoverTip.Add(tuckButton, "Tuck the chat into the edge of the screen. A red dot shows when someone writes.");
         tuckButton.gameObject.SetActive(false);
+        // The keys, in the lobby (in a race the tab says it)
         keyHint = CourseUI.Text("Keys", card.transform, "", 16, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Place(keyHint.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(92, -13), new Vector2(250, 40));
+        CourseUI.Place(keyHint.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(274, -13), new Vector2(144, 40));
+        keyHint.enableAutoSizing = true;
+        keyHint.fontSizeMin = 11;
+        keyHint.fontSizeMax = 16;
+        // The voice chat from here too (2027-01-01): the microphone on and off with one click, and the Voice window
+        Button mic = CourseUI.Button("Mic", card.transform, "Mic off", CourseUI.ButtonKind.Light, VoiceChat.ToggleMic, 18);
+        CourseUI.Place((RectTransform)mic.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(98, -10), new Vector2(86, 44));
+        VoiceButton.AttachMic(mic);
+        Button voice = CourseUI.Button("Voice", card.transform, "Voice", CourseUI.ButtonKind.Light, VoicePanel.Toggle, 18);
+        CourseUI.Place((RectTransform)voice.transform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(190, -10), new Vector2(78, 44));
+        HoverTip.Add(voice, "Voice chat: who is in it, mute and volume, and which microphone.");
 
         RectTransform content = CourseUI.ScrollList("Messages", card.transform, out scroll);
         viewport = (RectTransform)scroll.transform;
@@ -388,6 +403,10 @@ public partial class LobbyChat : MonoBehaviour
         CourseUI.PointIcon(open, true);
         CourseUI.Place((RectTransform)open.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-8, 0), new Vector2(40, 40));
         HoverTip.Add(open, "Show the chat.");
+        // The microphone on and off with one click, always there in a race (2027-01-01, Anders)
+        Button tabMic = CourseUI.Button("Mic", tab.transform, "Mic off", CourseUI.ButtonKind.Light, VoiceChat.ToggleMic, 18);
+        CourseUI.Place((RectTransform)tabMic.transform, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-56, 0), new Vector2(86, 40));
+        VoiceButton.AttachMic(tabMic);
         tabCard.gameObject.AddComponent<Button>().onClick.AddListener(() => SetTucked(false));
         tabDot = CourseUI.Panel("Unread", tab.transform, CourseUI.Danger);
         CourseUI.Place(tabDot.rectTransform, new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-6, -6), new Vector2(20, 20));
@@ -408,6 +427,8 @@ public partial class LobbyChat : MonoBehaviour
         previewText.overflowMode = TextOverflowModes.Ellipsis;
         CourseUI.Stretch(previewText.rectTransform, 14, 14, 8, 8);
         preview.SetActive(false);
+        ChatFilter.Changed -= Redraw;
+        ChatFilter.Changed += Redraw;
         KeyBinds.Changed -= ShowKeys;
         KeyBinds.Changed += ShowKeys;
         ShowKeys();
@@ -416,6 +437,13 @@ public partial class LobbyChat : MonoBehaviour
         placedForRace = false;
         placed = false;
         dirty = true;
+    }
+
+    // The filter for rude words was turned on or off: the messages again (ChatFilter)
+    void Redraw()
+    {
+        dirty = true;
+        freshChanged = true;
     }
 
     const float InputMinHeight = 52f;
@@ -484,7 +512,7 @@ public partial class LobbyChat : MonoBehaviour
         foreach (Fresh f in fresh)
         {
             if (sb.Length > 0) sb.Append('\n');
-            sb.Append("<b><color=#").Append(ColorUtility.ToHtmlStringRGB(Darker(f.line.color))).Append('>').Append(f.line.name).Append(":</color></b> ").Append(f.line.text);
+            sb.Append("<b><color=#").Append(ColorUtility.ToHtmlStringRGB(Darker(f.line.color))).Append('>').Append(f.line.name).Append(":</color></b> ").Append(ChatFilter.Clean(f.line.text));
         }
         previewText.text = sb.ToString();
         float height = previewText.GetPreferredValues(previewText.text, PreviewWidth - 28f, 0f).y + 18f;
@@ -599,7 +627,7 @@ public partial class LobbyChat : MonoBehaviour
         {
             if (sb.Length > 0) sb.Append('\n');
             sb.Append("<b><color=#").Append(ColorUtility.ToHtmlStringRGB(Darker(line.color))).Append('>')
-              .Append(line.name).Append(":</color></b> ").Append(line.text);
+              .Append(line.name).Append(":</color></b> ").Append(ChatFilter.Clean(line.text));
         }
         log.text = sb.ToString();
         Canvas.ForceUpdateCanvases();

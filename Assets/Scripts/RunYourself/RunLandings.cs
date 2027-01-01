@@ -10,6 +10,14 @@ public class TvLanding
     public int cols, rows;
     public bool[] inside;               // rows * cols, row 0 at the south
     public float level;
+    public float[] climb;               // a ramp (RunTownFloors.Ramps): e, n, height at the one end, the same at the other; null = level
+
+    public float LevelAt(double e, double n)
+    {
+        if (climb == null) return level;
+        double dx = climb[3] - climb[0], dz = climb[4] - climb[1], t = ((e - climb[0]) * dx + (n - climb[1]) * dz) / Math.Max(1e-6, dx * dx + dz * dz);
+        return climb[2] + (climb[5] - climb[2]) * (float)Math.Max(0.0, Math.Min(1.0, t));
+    }
 
     public bool At(double e, double n)
     {

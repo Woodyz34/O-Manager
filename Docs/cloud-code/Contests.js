@@ -40,7 +40,8 @@
 // contest is over: before that "status" tells only how long it is and how many controls it has. Prizes are worked out when a player asks for them after the contest is over ("claim").
 //
 // Set up once: Unity Cloud dashboard > Cloud Code > Scripts > Create script, name "Contests", type API, paste this
-// file and publish. The parameters below are read from the script itself.
+// file and publish. The web page does not read the parameters below from the script: add them by hand
+// under Script parameters, with the same names and types.
 //
 // Parameters: action (String, required) and payload (String, JSON, optional).
 // Actions:
@@ -75,6 +76,7 @@
 //   online                       (2026-12-16) I am playing: my heartbeat; answers how many players have sent one in
 //                                the last ONLINE_MS (the main menu shows "5 players online"). Kept in private custom
 //                                data "online", key "players": { <playerId>: last heartbeat ms }
+//   (status and start: payload { version: "2.9.0" }, the game's own version, 2027-01-01)
 //   relayStatus { id }           how many teams of that Monday Relay have finished, and when the last one did (the
 //                                main menu shows "Completed" when it is over)
 //
@@ -86,6 +88,7 @@
 //                                                (RANK_HIST_SHARDS parts), one entry per day, kept for years
 
 const { DataApi } = require("@unity-services/cloud-save-1.4");
+const axios = require("axios-0.21");
 
 const KINDS = {
   w: ["rc-forest", "rc-sprint", "race-forest", "race-sprint", "run-forest", "run-sprint", "guess-forest", "guess-sprint"],
@@ -159,7 +162,7 @@ module.exports = async ({ params, context, logger }) => {
 
   switch (action) {
     case "status": return await status(api, context, me, payload, now, logger);
-    case "start": return await start(api, context, me, payload, now, logger);
+    case "start": await refuseBanned(api, context, me, now, logger); return await start(api, context, me, payload, now, logger);
     case "submit": return await submit(api, context, me, payload, now, logger);
     case "dnf": return await dnf(api, context, me, payload, now);
     case "board": return await board(api, context, me, payload, now);
@@ -167,12 +170,12 @@ module.exports = async ({ params, context, logger }) => {
     case "claim": return await claim(api, context, me, now, logger);
     case "recent": return await recent(api, context, me, payload, now, logger);
     case "guessSpot": return await guessSpot(api, context, me, payload, now);
-    case "guessSubmit": return await guessSubmit(api, context, me, payload, now);
+    case "guessSubmit": await refuseBanned(api, context, me, now, logger); return await guessSubmit(api, context, me, payload, now);
     case "guessBoard": return await guessBoard(api, context, me, payload);
     case "guessResult": return await guessResult(api, context, payload);
     case "ranking": return await ranking(api, context, me, now, logger);
     case "rankHistory": return await rankHistory(api, context, payload);
-    case "relaySubmit": return await relaySubmit(api, context, me, payload, now);
+    case "relaySubmit": await refuseBanned(api, context, me, now, logger); return await relaySubmit(api, context, me, payload, now);
     case "relayStatus": return await relayStatus(api, context, payload);
     case "online": return await online(api, context, me, payload, now);
     default: throw new Error("Unknown action " + action);
@@ -183,6 +186,79 @@ module.exports.params = {
   action: { type: "String", required: true },
   payload: { type: "String", required: false }
 };
+
+// ---- Only the newest game may run the contests (2027-01-01, the user: "man inte kan köra daily eller weekly
+// competition om man inte har senaste versionen") ----
+// The newest version is the latest release on GitHub (the same the game's updater asks for). It is asked for at most
+// every VERSION_CHECK_MS and kept in private custom data "contests_meta", key "latest": { version, at }. When GitHub
+// can not be reached the last known version is used; with none known yet nobody is stopped.
+// "start" refuses a game that is older (or too old to say its version) before the try is used. Handing in a run that
+// was already started is never refused. "status" tells the game the newest version, so it can say so on the page.
+const RELEASES_URL = "https://api.github.com/repos/Woodyz34/O-Manager-Download/releases/latest";
+const VERSION_CHECK_MS = 10 * 60000;
+let latestCache = null;   // { version, at } while this copy of the script lives
+
+function versionParts(text) {
+  const m = String(text || "").trim().replace(/^v/i, "").replace(/^[. ]+/, "").match(/^[0-9.]+/);
+  if (!m) return null;
+  const parts = m[0].split(".").filter(x => x !== "").map(x => parseInt(x, 10));
+  if (parts.length === 0 || parts.some(x => isNaN(x))) return null;
+  while (parts.length < 4) parts.push(0);
+  return parts;
+}
+
+// True when version a is older than b (1.0 and 1.0.0 count as the same); false when either can not be read
+function olderVersion(a, b) {
+  const x = versionParts(a), y = versionParts(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d !== 0) return d < 0;
+  }
+  return false;
+}
+
+async function latestVersion(api, context, now, logger) {
+  if (latestCache && now - latestCache.at < VERSION_CHECK_MS) return latestCache.version;
+  let kept = null;
+  try {
+    const item = await getItem(api, context.projectId, "contests_meta", "latest");
+    if (item && item.value) kept = item.value;
+  } catch (err) { logger.warning("latestVersion: read " + err); }
+  if (kept && now - (kept.at || 0) < VERSION_CHECK_MS) { latestCache = kept; return kept.version || ""; }
+  let version = kept ? kept.version || "" : "";
+  try {
+    const answer = await axios.get(RELEASES_URL, {
+      timeout: 4000, headers: { "Accept": "application/vnd.github+json", "User-Agent": "O-Manager-Contests" }
+    });
+    const tag = answer && answer.data ? answer.data.tag_name : null;
+    if (tag && versionParts(tag) && !answer.data.draft && !answer.data.prerelease) version = String(tag).trim().replace(/^v/i, "").replace(/^[. ]+/, "");
+  } catch (err) { logger.warning("latestVersion: GitHub " + err); }
+  // Also when GitHub did not answer: then it is asked again only after VERSION_CHECK_MS
+  latestCache = { version, at: now };
+  try { await api.setPrivateCustomItem(context.projectId, "contests_meta", { key: "latest", value: latestCache }); }
+  catch (err) { logger.warning("latestVersion: save " + err); }
+  return version;
+}
+
+// The text starts with "The map of this contest is missing", which games before 2027-01-01 already show as it is
+function updateMessage(latest) {
+  return "The map of this contest is missing in this version of the game. Update the game to version " + latest +
+         " to play the contests: close the game and start it again, or download it from o-manager.se";
+}
+
+// ---- Banned players (2027-01-01, the user) ----
+// Anders bans from the whole game with the script "Moderation" (Moderation.js), which keeps the list. The game shows a
+// banned player a page instead of the game; here a changed game is stopped too. Something wrong with the list stops nobody.
+async function refuseBanned(api, context, me, now, logger) {
+  let ban = null;
+  try {
+    const item = await getItem(api, context.projectId, "moderation", "bans");
+    const value = item ? (typeof item.value === "string" ? JSON.parse(item.value) : item.value) : null;
+    ban = value && value.players ? value.players[me] : null;
+  } catch (err) { logger.warning("refuseBanned: " + err); }
+  if (ban && ban.until > now) throw new Error("You are banned from O-Manager");
+}
 
 // ---- Time: Swedish time (CET/CEST), worked out by hand so it never depends on the server's time zone data ----
 
@@ -449,7 +525,10 @@ async function status(api, context, me, payload, now, logger) {
     }
   }
   try { await cleanUp(api, context, now, logger); } catch (err) { logger.warning("cleanUp: " + err); }
-  return { now, contests, prizes: { w: PRIZES.w, d: PRIZES.d } };
+  let latest = "";
+  try { latest = await latestVersion(api, context, now, logger); } catch (err) { logger.warning("status: latest " + err); }
+  const update = !!latest && (!versionParts(payload.version) || olderVersion(payload.version, latest));
+  return { now, contests, prizes: { w: PRIZES.w, d: PRIZES.d }, latest, update };
 }
 
 // ---- Clean-up of contests that are over ----
@@ -571,6 +650,8 @@ async function start(api, context, me, payload, now, logger) {
   const id = checkId(payload.id);
   if (id[0] === "m") throw new Error("Bad contest id");   // the Monday Relay is not started here
   if (!isCurrent(id, now)) throw new Error("This contest is over");
+  const latest = await latestVersion(api, context, now, logger);
+  if (latest && (!versionParts(payload.version) || olderVersion(payload.version, latest))) throw new Error(updateMessage(latest));
   const name = String(payload.name || "Runner").replace(/[<>\n\r\t]/g, "").trim().substring(0, MAX_NAME) || "Runner";
   const maps = String(payload.maps || "").split(",").map(x => x.trim()).filter(x => x);
   let course = payload.course ? String(payload.course) : "";

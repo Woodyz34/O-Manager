@@ -197,6 +197,7 @@ public partial class TvWorldBuilder
                             // along under the bridge)
                             ra = Math.Min(ra, ToOpenDeck(mx, mz, p.uz, -p.ux, ra));
                             rb = Math.Min(rb, ToOpenDeck(mx, mz, -p.uz, p.ux, rb));
+                            ra = ToStairs(p, tEnd, -1f, ra); rb = ToStairs(p, tEnd, 1f, rb);
                             if (!p.Slant) { AddStep(mx + p.uz * ra, mz - p.ux * ra, mx - p.uz * rb, mz + p.ux * rb, id, true, 0); continue; }
                             // (along the mouth at its slant, out to where the two mouths' lines would meet and straight on)
                             float la = Math.Min(ra, p.skewReach), lb = Math.Min(rb, p.skewReach), inA = tEnd == 0.6f ? 0.6f : -0.6f;

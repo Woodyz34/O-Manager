@@ -43,26 +43,38 @@ public static class PlayerKick
         return list;
     }
 
-    // "Kick Anna?" with one button to do it
+    // Something to do with this player when one clicks the name: kick (the host) or ban (an admin, PlayerBan)
+    public static bool CanAct(NetworkPlayer target) => CanKick(target) || PlayerBan.CanBan(target);
+
+    // "Kick Anna?" with one button to do it, and one more for an admin: ban from the whole game
     public static void Ask(NetworkPlayer target)
     {
-        if (!CanKick(target)) return;
-        string name = BearMode.Name(target);
+        bool kick = CanKick(target), ban = PlayerBan.CanBan(target);
+        if (!kick && !ban) return;
+        string name = BearMode.Name(target), cloudId = ban ? target.cloudId : "";
         bool lobby = ActiveScene.Name == "Lobby";
-        ChoicePopup.Open("Kick " + name + "?", new[]
-        {
-            new ChoicePopup.Option
+        var options = new List<ChoicePopup.Option>();
+        if (kick)
+            options.Add(new ChoicePopup.Option
             {
                 id = "kick",
                 title = "Kick " + name,
                 description = lobby
                     ? "They leave the lobby and go back to the main menu."
                     : "They leave the game and go back to the main menu. The race goes on without them."
-            }
-        }, null, id =>
+            });
+        if (ban)
+            options.Add(new ChoicePopup.Option
+            {
+                id = "ban",
+                title = "Ban " + name + "...",
+                description = "From the whole game, for as many days as you pick next."
+            });
+        ChoicePopup.Open(kick ? "Kick " + name + "?" : "Ban " + name + "?", options.ToArray(), null, id =>
         {
             if (id == "kick") Kick(target);
-        }, "Only the host can do this, for example when someone is away from the keyboard.");
+            else if (id == "ban") BanWindow.Open(cloudId, name);
+        }, ban ? "Kicked players can come back at once, banned ones can't." : "Only the host can do this, for example when someone is away from the keyboard.");
     }
 
     // Every other player to choose from (the Esc menu's "Kick a player")
@@ -117,12 +129,13 @@ public class LobbyKickRow : MonoBehaviour, IPointerClickHandler
         else GetComponent<Graphic>().raycastTarget = true;
         if (tipAdded) return;
         tipAdded = true;
-        HoverTip.Add(this, () => PlayerKick.CanKick(player) ? "Click to kick this player from the lobby." : null);
+        HoverTip.Add(this, () => PlayerKick.CanKick(player) ? "Click to kick this player from the lobby."
+            : PlayerKick.CanAct(player) ? "Click to ban this player from the game." : null);
     }
 
     public void OnPointerClick(PointerEventData eventData)
     {
         if (eventData.button != PointerEventData.InputButton.Left && eventData.button != PointerEventData.InputButton.Right) return;
-        if (PlayerKick.CanKick(player)) PlayerKick.Ask(player);
+        if (PlayerKick.CanAct(player)) PlayerKick.Ask(player);
     }
 }

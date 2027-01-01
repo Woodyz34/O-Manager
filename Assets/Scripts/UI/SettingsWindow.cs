@@ -14,9 +14,9 @@ using UnityEngine.UI;
 // A NEW SETTING goes on one of the pages there.
 public partial class SettingsWindow : MonoBehaviour
 {
-    public enum Page { General, Sound, Graphics, Keys, Lobby, Account }
+    public enum Page { General, Sound, Graphics, Keys, Lobby, Account, Players }
 
-    static readonly string[] PageNames = { "General", "Sound", "3D graphics", "Key bindings", "Lobby", "Account" };
+    static readonly string[] PageNames = { "General", "Sound", "3D graphics", "Key bindings", "Lobby", "Account", "Players" };
 
     static SettingsWindow open;
     static Page lastPage;           // the page it was left on, until the game is closed
@@ -29,6 +29,7 @@ public partial class SettingsWindow : MonoBehaviour
 
     const float SideWidth = 350f, SliderWidth = 400f, ValueWidth = 100f;
     const float RefreshEvery = 0.25f;
+    const int ListBottom = 10;      // room under the last row
 
     Page page;
     Action closed;                  // back to the Esc menu, when it was opened from there
@@ -52,11 +53,18 @@ public partial class SettingsWindow : MonoBehaviour
     readonly List<Action> refreshers = new List<Action>();   // show what is set now: F11, F3 or the host may have changed it
     float nextRefresh;
 
+    RectTransform voiceHeading;     // "Voice chat" on the Sound page
+    RectTransform startAt;          // the heading the page opens at, and for how many frames more it is put there
+    int startFrames;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
     {
         open = null;
         lastPage = Page.General;
+        bans = null;
+        found = null;
+        lookedFor = "";
     }
 
     // closed: what happens when one is done (not when one clicks beside the window, which goes straight to the game)
@@ -76,6 +84,40 @@ public partial class SettingsWindow : MonoBehaviour
         open.Build();
         open.Show(page);
         Cursor.visible = true;
+    }
+
+    // The Sound page with the heading "Voice chat" at the top, from the Voice window (2027-01-01, Anders: it was at the
+    // bottom, and one had to scroll to see the settings one came for)
+    public static void OpenVoice()
+    {
+        Open(Page.Sound);
+        open.startAt = open.voiceHeading;
+        open.startFrames = 3;   // (the first frames: the texts may get their final height a frame late)
+    }
+
+    void LateUpdate()
+    {
+        if (startAt == null || open != this) return;
+        PutAtTop(startAt);
+        if (--startFrames <= 0) startAt = null;
+    }
+
+    // At once, without gliding. What comes after the heading may be lower than the window: then there is room left under it
+    void PutAtTop(RectTransform heading)
+    {
+        VerticalLayoutGroup column = list.GetComponent<VerticalLayoutGroup>();
+        RectOffset edge = column.padding;
+        column.padding = new RectOffset(edge.left, edge.right, edge.top, ListBottom);
+        LayoutRebuilder.ForceRebuildLayoutImmediate(list);
+        float top = Top(heading);
+        float missing = scroll.viewport.rect.height - (list.rect.height - top);
+        if (missing > 0f)
+        {
+            column.padding = new RectOffset(edge.left, edge.right, edge.top, ListBottom + Mathf.CeilToInt(missing));
+            LayoutRebuilder.ForceRebuildLayoutImmediate(list);
+        }
+        scroll.StopMovement();
+        list.anchoredPosition = new Vector2(list.anchoredPosition.x, Mathf.Clamp(top, 0f, Hidden));
     }
 
     public static void Close()
@@ -157,14 +199,17 @@ public partial class SettingsWindow : MonoBehaviour
         CourseUI.Stretch(content, SideWidth, 0, 0, 0);
     }
 
-    void Show(Page which)
+    // ask: the page of players asks the cloud for the newest list
+    void Show(Page which, bool ask = true)
     {
+        if (which == Page.Players && !PlayerBan.Admin) which = Page.General;
         rebinding = null;
         fields.Clear();
         page = lastPage = which;
         parts.Clear();
         keyRows.Clear();
         refreshers.Clear();
+        startAt = voiceHeading = null;
         chosenPart = shownPart = -1;
         nextRefresh = Time.unscaledTime + RefreshEvery;
         Clear(content);
@@ -177,8 +222,10 @@ public partial class SettingsWindow : MonoBehaviour
             case Page.Keys: BuildKeys(); break;
             case Page.Lobby: BuildLobby(); break;
             case Page.Account: BuildAccount(); break;
+            case Page.Players: BuildPlayers(); break;
         }
         BuildCategories();
+        if (which == Page.Players && ask) AskForBans();
     }
 
     static void Clear(Transform parent)
@@ -206,6 +253,7 @@ public partial class SettingsWindow : MonoBehaviour
         for (int i = 0; i < PageNames.Length; i++)
         {
             Page p = (Page)i;
+            if (p == Page.Players && !PlayerBan.Admin) continue;
             bool on = p == page;
             Button b = SideButton(PageNames[i], parts.Count > 6 ? 54 : 62, 24, 25, () => { if (page != p) Show(p); else GoTo(0); });
             Paint(b, on ? CourseUI.Accent : Side, on ? Color.white : CourseUI.Ink);
@@ -287,7 +335,7 @@ public partial class SettingsWindow : MonoBehaviour
 
         list = CourseUI.ScrollList("List", content, out scroll);
         CourseUI.Stretch((RectTransform)scroll.transform, 46, 70, 130, 30);
-        CourseUI.Column(list.gameObject, 10, new RectOffset(0, 0, 0, 10));
+        CourseUI.Column(list.gameObject, 10, new RectOffset(0, 0, 0, ListBottom));
         FastScroll.Add(scroll)?.OnLightCard();
         wheel = scroll.GetComponent<SmoothWheel>();
     }
@@ -310,11 +358,12 @@ public partial class SettingsWindow : MonoBehaviour
     }
 
     // A heading in the list. part: its name on the left (null = it is not there)
-    void Heading(string text, string part = null)
+    RectTransform Heading(string text, string part = null)
     {
         TextMeshProUGUI heading = CourseUI.Text(part ?? text, list, text, 26, CourseUI.Forest, FontStyles.Bold, TextAlignmentOptions.BottomLeft);
         CourseUI.Size(heading, list.childCount == 1 ? 36 : 48);
         if (part != null) parts.Add(new Part { heading = heading.rectTransform });
+        return heading.rectTransform;
     }
 
     void Note(string text)

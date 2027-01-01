@@ -39,6 +39,9 @@ public partial class SettingsWindow
             "Check the compass now and then to keep your direction. There is none on roads and paths. Always on online and in contests.");
 
         Heading("Other");
+        ChoiceRow("Rude words in the chat", "Hidden as stars, Swedish and English.", new[] { "Hide", "Show" },
+            () => ChatFilter.On ? 0 : 1, i => ChatFilter.On = i == 0,
+            "Sexual words, slurs and hard insults. Mild swearing is not hidden. Only for what you see.");
         ChoiceRow("Usage statistics", "Anonymous: how many play and what is played. No names.", OnOff,
             () => GameAnalytics.Enabled ? 0 : 1, i => GameAnalytics.SetEnabled(i == 0), "They help make the game better.");
     }
@@ -56,6 +59,27 @@ public partial class SettingsWindow
         SoundRow(RunSettings.Sound.Voice, "Voice", "Groans and landings when you fall or jump.", "Your own, in the 3D run.");
         SoundRow(RunSettings.Sound.Beeps, "Beeps", "Start, controls and finish.", null);
         SoundRow(RunSettings.Sound.Menus, "Menus", "Button clicks and packs.", null);
+        // Voice chat in multiplayer games (VoiceChat, 2027-01-01)
+        voiceHeading = Heading("Voice chat");
+        ChoiceRow("Voice chat", "Talk with the others in a multiplayer game.", OnOff,
+            () => VoiceChat.Enabled ? 0 : 1, i => VoiceChat.Enabled = i == 0,
+            "Off: you are not in the voice chat at all, and hear nobody. Your microphone always starts off in a new lobby; use the Talk key "
+            + "(" + KeyBinds.Text(KeyBinds.Act.Talk) + ") or the Mic button.");
+        ChoiceRow("Talk key", KeyBinds.Text(KeyBinds.Act.Talk) + ": change it under Key bindings.", new[] { "Hold", "On / off" },
+            () => VoiceChat.KeyToggles ? 1 : 0, i => VoiceChat.KeyToggles = i == 1,
+            "Hold: the others hear you while you hold the key. On / off: press it once and the microphone stays on, press it again and it is off (like the Mic button).");
+        SliderRow("Voices", "How loud you hear the others.", 0f, 2f, false, () => VoiceChat.Volume, v => VoiceChat.Volume = v, Percent,
+            "100 % is as loud as they speak. Players can also be muted one by one with the Voice button.");
+        SliderRow("Your microphone", "How loud the others hear you.", 0f, 2f, false, () => VoiceChat.MicVolume, v => VoiceChat.MicVolume = v, Percent);
+        RectTransform micRow = Row("Microphone", "The one the others hear you through.",
+            "Automatic: the one the computer's sound settings use. All microphones show when you are in a lobby's voice chat.");
+        Button pick = null;
+        pick = CourseUI.Button("Pick", micRow, "", CourseUI.ButtonKind.Light, () => VoicePanel.PickMicrophone((RectTransform)pick.transform), 20);
+        CourseUI.Size(pick, 52, 320);
+        TextMeshProUGUI pickText = pick.GetComponentInChildren<TextMeshProUGUI>();
+        pickText.textWrappingMode = TextWrappingModes.NoWrap;
+        pickText.overflowMode = TextOverflowModes.Ellipsis;
+        pick.gameObject.AddComponent<MicrophoneLabel>().label = pickText;
         Note(RunSounds.Credit);
     }
 

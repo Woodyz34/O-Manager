@@ -23,6 +23,7 @@ public class TwoLevels
         public float margin;
         public bool strict;         // closed at its ends by multi-level tags
         public bool under;          // a tunnel: the ground it shares its cells with lies over it (a bridge: under it)
+        public bool bridge;         // under a bridge drawn with triangles: the top is the bridge's deck, one storey up
         public float endZone;       // a strict way's ends: this far along (0..1) from its first and last own cell
         public Vector2 side;        // across it, one cell long
         public float half;          // how far its cells reach out to its sides from the middle line (cells)
@@ -105,6 +106,9 @@ public class TwoLevels
         // mouth (2026-12-10, Anders: one model for every covered way, the roof left wherever the ground is level with
         // it; the 3D world stops a runner where the mouth is cut down below the street)
         public bool tube;
+        public bool raised;     // a floor under a raised part (RunTownFloors.Under): on top the walls round it stand as they are
+        public List<Vector2[]> free;    // (the sides on top one runs on over: to stairs, a bridge, the yard beside; its walls and railings stop all others)
+        public float top = float.NaN;   // such a part's height, where the map has heights (SetGround)
 
         // Is the edge nearest p an entrance (else an arc)?
         public bool AtGap(Vector2 p)
@@ -125,6 +129,28 @@ public class TwoLevels
             return gap;
         }
 
+        // Does the step go over the edge at an entrance? A raised part's openings and stairs lie corner to corner, so there
+        // it is what the step really crosses (a step off the deck cut the corner of its stairs down into the garage's mouth)
+        public bool Through(Vector2 from, Vector2 to)
+        {
+            if (raised)
+            {
+                foreach (Vector2[] g in gaps) if (WallLines.Cross(from, to, g[0], g[1], out _)) return true;
+                foreach (Vector2[] a in arcs)
+                    for (int i = 0; i + 1 < a.Length; i++) if (WallLines.Cross(from, to, a[i], a[i + 1], out _)) return false;
+            }
+            return AtGap((from + to) / 2f);
+        }
+
+        // On top of a raised part: out over its edge only where it goes on
+        public bool OverFree(Vector2 from, Vector2 to)
+        {
+            if (!raised || free == null) return true;
+            foreach (Vector2[] s in free)
+                for (int i = 0; i + 1 < s.Length; i++) if (WallLines.Cross(from, to, s[i], s[i + 1], out _)) return true;
+            return false;
+        }
+
         static float DistSeg(Vector2 p, Vector2 a, Vector2 b)
         {
             Vector2 ab = b - a;
@@ -138,10 +164,10 @@ public class TwoLevels
 
     // arcs: the hall's arcs in order round it, each the way round (cell coordinates); the entrances are the gaps
     // between one arc's end and the next one's start
-    public void AddHall(List<Vector2[]> arcs)
+    public void AddHall(List<Vector2[]> arcs, bool raised = false, List<Vector2[]> free = null)
     {
         if (arcs == null || arcs.Count < 1) return;   // one wall round: a room with one entrance
-        var hall = new Hall();
+        var hall = new Hall { raised = raised, free = free };
         var ring = new List<Vector2>();
         for (int i = 0; i < arcs.Count; i++)
         {
@@ -152,7 +178,7 @@ public class TwoLevels
             hall.gaps.Add(new[] { a[a.Length - 1], next[0] });
         }
         hall.ring = ring.ToArray();
-        hall.tube = arcs.Count == 2;
+        hall.tube = arcs.Count == 2 && !raised;
         int number = halls.Count;
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
         foreach (Vector2 p in hall.ring) { x0 = Mathf.Min(x0, p.x); y0 = Mathf.Min(y0, p.y); x1 = Mathf.Max(x1, p.x); y1 = Mathf.Max(y1, p.y); }
@@ -191,6 +217,8 @@ public class TwoLevels
     readonly HashSet<int> floorOnly = new HashSet<int>();
     public void FloorOnly(int key) { if (hallOf.ContainsKey(key)) floorOnly.Add(key); }
     public bool IsFloorOnly(int x, int y) => floorOnly.Contains(y * cols + x);
+    // Inside such a floor's outline
+    public bool InRaised(int key) => hallOf.TryGetValue(key, out int h) && halls[h].raised;
     public bool InHall(int x, int y) => hallOf.ContainsKey(y * cols + x);
     bool Upper(int toKey, int next, bool ok) => ok && !(next == 0 && floorOnly.Contains(toKey));
 
@@ -220,9 +248,9 @@ public class TwoLevels
     // half a cell clear of them, never from beside the mouth (a corner cut from the road above into the tunnel)
     public void Add(Vector2 from, Vector2 to, List<Vector2Int> ownCells, List<Vector2Int> sharedCells, bool strict = false,
         List<Vector2Int> roofOpenCells = null, List<Vector2Int> roofShutCells = null, List<(Vector2Int, Vector2Int)> underOnlySteps = null,
-        List<(Vector2Int cell, Vector2 at, Vector2 inward)> roofEdgeLines = null, bool under = false)
+        List<(Vector2Int cell, Vector2 at, Vector2 inward)> roofEdgeLines = null, bool under = false, bool bridge = false)
     {
-        Way way = new Way { from = from, dir = to - from, under = under };
+        Way way = new Way { from = from, dir = to - from, under = under, bridge = bridge };
         way.lengthSq = Mathf.Max(0.01f, way.dir.sqrMagnitude);
         way.side = new Vector2(-way.dir.y, way.dir.x) / Mathf.Sqrt(way.lengthSq);
         foreach (Vector2Int c in ownCells) way.half = Mathf.Max(way.half, Mathf.Abs(Vector2.Dot(new Vector2(c.x + 0.5f, c.y + 0.5f) - from, way.side)));
@@ -395,6 +423,37 @@ public class TwoLevels
             else ways[l.Key / 2].floorLo = l.Value;
         }
         if (steps == null) return;
+        for (int q = 0; q < halls.Count; q++)
+        {
+            if (!halls[q].raised) continue;
+            var tops = new List<float>();
+            foreach (KeyValuePair<int, int> at in hallOf)
+                if (at.Value == q && !float.IsNaN(heights[at.Key / cols, at.Key % cols])) tops.Add(heights[at.Key / cols, at.Key % cols]);
+            tops.Sort();
+            if (tops.Count > 0) halls[q].top = tops[tops.Count / 2];
+        }
+        // Beside a raised part with a floor under it (RunTownFloors.Under): nobody steps off its stairs sideways, past the end
+        // of their wall, a floor down
+        // (those cells are left to this rule: the one below, for a bank beside a tunnel's mouth, would close the stairs)
+        var nearRaised = new HashSet<int>();
+        foreach (KeyValuePair<int, int> at in hallOf)
+        {
+            if (!halls[at.Value].raised) continue;
+            int cx = at.Key % cols, cy = at.Key / cols;
+            for (int y = Mathf.Max(1, cy - 2); y <= Mathf.Min(rows - 2, cy + 2); y++)
+                for (int x = Mathf.Max(1, cx - 2); x <= Mathf.Min(cols - 2, cx + 2); x++)
+                {
+                    nearRaised.Add(y * cols + x);
+                    if (hallOf.ContainsKey(y * cols + x) || wayOf.ContainsKey(y * cols + x)) continue;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int to = (y + dy) * cols + x + dx;
+                            if ((dx == 0 && dy == 0) || hallOf.ContainsKey(to) || wayOf.ContainsKey(to)) continue;
+                            if (Mathf.Abs(heights[y + dy, x + dx] - heights[y, x]) > (dx != 0 && dy != 0 ? 3.3f : 2.7f)) steps.Block(x, y, dx, dy);
+                        }
+                }
+        }
         // The bank or the wall right beside a mouth: nobody climbs it in one step from the ground before the mouth
         foreach (Way w in ways)
             foreach (bool high in new[] { false, true })
@@ -410,7 +469,7 @@ public class TwoLevels
                         float bank = Mathf.Abs(heights[y, x] - floor) <= Most(w) ? MostBank : 2f * MostBank;
                         for (int dy = -1; dy <= 1; dy++)
                             for (int dx = -1; dx <= 1; dx++)
-                                if ((dx != 0 || dy != 0) && !wayOf.ContainsKey((y + dy) * cols + x + dx)
+                                if ((dx != 0 || dy != 0) && !wayOf.ContainsKey((y + dy) * cols + x + dx) && !nearRaised.Contains(y * cols + x) && !nearRaised.Contains((y + dy) * cols + x + dx)
                                     && heights[y + dy, x + dx] - heights[y, x] > (dx != 0 && dy != 0 ? 1.15f : 1f) * bank)
                                     steps.Block(x, y, dx, dy);
                     }
@@ -468,12 +527,20 @@ public class TwoLevels
 
     bool FromMouthUp(Way w, int ax, int ay, int bx, int by)
     {
+        // (the deck's own heights, beside the street far below it at the edge: its sides are closed anyway)
+        if (w.bridge) return false;
         if (!w.NearEnd(ax, ay) && !w.NearEnd(bx, by)) return false;
         float floor = w.HighEnd(ax, ay) ? w.floorHi : w.floorLo;
         if (float.IsNaN(floor)) return false;
         float low = Mathf.Min(ground[ay, ax], ground[by, bx]), high = Mathf.Max(ground[ay, ax], ground[by, bx]);
         return low - floor <= Most(w) && high - low > MostStep;
     }
+
+    static Vector2 Mid(int x, int y) => new Vector2(x + 0.5f, y + 0.5f);
+
+    // A cell just outside an opening of a floor under a raised part, but up by its edge (the head of its stairs): not a way in
+    bool OnTop(Hall hall, int x, int y) =>
+        hall.raised && ground != null && !float.IsNaN(hall.top) && x >= 0 && y >= 0 && x < cols && y < rows && ground[y, x] > hall.top - 1.5f;
 
     bool StepByWay(int fx, int fy, int level, int tx, int ty, out int next)
     {
@@ -487,16 +554,16 @@ public class TwoLevels
             if (fromHall >= 0 || toHall >= 0)
             {
                 // Over the hall's edge: through an entrance or over an arc, whichever is nearer the step's middle
-                Vector2 mid = new Vector2((fx + tx) / 2f + 0.5f, (fy + ty) / 2f + 0.5f);
                 if (fromHall == toHall) { next = level; return Upper(toKey, next, true); }
                 if (fromHall < 0)
                 {
                     // In through an entrance onto the floor; over an arc onto the street above
-                    next = halls[toHall].AtGap(mid) ? 1 : 0;
+                    next = halls[toHall].Through(Mid(fx, fy), Mid(tx, ty)) ? 1 : 0;
+                    if (next == 1 ? OnTop(halls[toHall], fx, fy) : !halls[toHall].OverFree(Mid(fx, fy), Mid(tx, ty))) return false;
                     return Upper(toKey, next, true);
                 }
                 // Out of the hall: from the floor only through an entrance, from the street only over an arc
-                bool gap = halls[fromHall].AtGap(mid);
+                bool gap = halls[fromHall].Through(Mid(fx, fy), Mid(tx, ty));
                 next = 0;
                 if (toHall >= 0)
                 {
@@ -506,6 +573,8 @@ public class TwoLevels
                 }
                 // From the floor through an entrance straight into a tunnel that goes on from it: still below
                 if (level == 1 && gap && wayOf.ContainsKey(toKey)) next = 1;
+                if (level == 1 && gap && OnTop(halls[fromHall], tx, ty)) return false;
+                if (level == 0 && !halls[fromHall].OverFree(Mid(fx, fy), Mid(tx, ty))) return false;
                 if (level == 0 && halls[fromHall].tube) return true;
                 return (level == 1) == gap;
             }

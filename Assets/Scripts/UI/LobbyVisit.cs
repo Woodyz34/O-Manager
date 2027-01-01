@@ -87,10 +87,25 @@ public static class LobbyVisit
         HoverTip.Add(runners, "Look at the runner cards you own. You come straight back to the lobby when you leave.");
         HoverTip.Add(builder, "Build your own courses or import maps while you wait. You come straight back to the lobby when you leave.");
         // The lobby chat (2026-11-19): a fourth button like the others, with a red dot for unread messages
-        Button chat = CourseUI.Button("Chat", card.transform, "Chat", CourseUI.ButtonKind.Light, LobbyChat.ToggleWindow, 24);
-        CourseUI.Size(chat, 60);
+        // Voice chat beside it (2027-01-01): the two share one row, so the card keeps its height
+        RectTransform talkRow = CourseUI.Rect("Chat and voice", card.transform);
+        CourseUI.Size(talkRow, 60);
+        HorizontalLayoutGroup talkLayout = CourseUI.Row(talkRow.gameObject, 10, new RectOffset(0, 0, 0, 0));
+        talkLayout.childForceExpandWidth = true;
+        talkLayout.childControlWidth = true;
+        talkLayout.childForceExpandHeight = true;
+        talkLayout.childControlHeight = true;
+        Button chat = CourseUI.Button("Chat", talkRow, "Chat", CourseUI.ButtonKind.Light, LobbyChat.ToggleWindow, 24);
+        CourseUI.Size(chat, 60, -1, 1);
         LobbyChat.AttachButton(chat);
         HoverTip.Add(chat, "Chat with the others in the lobby.");
+        Button voice = CourseUI.Button("Voice", talkRow, "Voice", CourseUI.ButtonKind.Light, VoicePanel.Toggle, 24);
+        CourseUI.Size(voice, 60, -1, 1);
+        HoverTip.Add(voice, "Voice chat: who is in it, mute and volume for each, and which microphone.");
+        // The microphone on and off with one click (2027-01-01, Anders)
+        Button mic = CourseUI.Button("Mic", talkRow, "Mic off", CourseUI.ButtonKind.Light, VoiceChat.ToggleMic, 22);
+        CourseUI.Size(mic, 60, -1, 1);
+        VoiceButton.AttachMic(mic);
         // Give a private map to players in the lobby to keep (MapGifts, 2026-12-31): only there when there is one to give
         Button share = CourseUI.Button("Share map", card.transform, "Share a private map", CourseUI.ButtonKind.Light, () => MapSharePopup.Open(), 24);
         CourseUI.Size(share, 60);

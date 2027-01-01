@@ -17,7 +17,7 @@ public class EscMenu : MonoBehaviour
     static readonly string[] MenuScenes = { "MainMenu", "MultiPlayer", "SingelPlayer", "NewCompetition", "Lobby", CourseScenes.Builder };
 
     // The menu, or the settings that are opened from it
-    public static bool IsOpen => SettingsWindow.IsOpen || MenuShown;
+    public static bool IsOpen => SettingsWindow.IsOpen || BanWindow.IsOpen || MenuShown;
 
     static bool MenuShown => instance != null && instance.root != null && instance.root.activeSelf;
 
@@ -90,6 +90,11 @@ public class EscMenu : MonoBehaviour
         {
             return;
         }
+        // The window for banning a player lies over the settings
+        if (BanWindow.CloseOnEscape())
+        {
+            return;
+        }
         if (SettingsWindow.IsOpen)
         {
             SettingsWindow.OnEscape();
@@ -107,6 +112,11 @@ public class EscMenu : MonoBehaviour
         }
         // The guesses of "Where did you start?" and its leaderboard are closed first
         if (RunSession.CloseLookOnEscape() || GuessResultsView.CloseOnEscape() || GuessLeaderboard.CloseOnEscape())
+        {
+            return;
+        }
+        // The voice chat window closes first (VoicePanel)
+        if (VoicePanel.CloseOnEscape())
         {
             return;
         }

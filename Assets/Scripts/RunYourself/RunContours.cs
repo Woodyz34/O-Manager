@@ -63,7 +63,7 @@ public static class RunContours
     // here and keeps it in the map package as runheights.bytes, so a race only reads it. The file says which version of
     // this code made it and how long the lines and points it was made from were, so a stale one is never used.
 
-    public const int Version = 18;         // raise when the ground comes out differently (the old files are then remade)
+    public const int Version = 20;         // raise when the ground comes out differently (the old files are then remade)
                                            // 5 (2026-11-27): only real slope ticks, which way is up solved for the whole map at once
                                            // 6 (2026-11-27): index contours on one level over the whole map, lakes flat, half-index
                                            // contours joined, contour pieces with no known slope left out
@@ -78,10 +78,16 @@ public static class RunContours
                                            // 17 (2026-12-31): the next contour measured on the lines, not read off the grid (steep hillsides
                                            // were squeezed); hillsides read upside down turned; no walls where the map has none
                                            // 18 (2026-12-31): a contour cut at a stairway or a tunnel's edge goes on past it
-    const int BridgeVersion = 18;          // the same for a map that shows its bridges with triangles:
+                                           // (2027-01-01, still 18 so the sprint maps keep theirs: no pair of contours is turned against its
+                                           // slope marks unless that saves a lot; the forest maps were baked again)
+                                           // 19 (2027-01-01): a closed contour of any size with no slope tick and no water in it is a hill;
+                                           // a line that lies twice in the map is read once
+                                           // 20 (2027-01-01): and with water in it too, unless the slopes round it go down to it and the water lies
+                                           // in it and not as much round it
+    const int BridgeVersion = 20;          // the same for a map that shows its bridges with triangles:
                                            // 13 (2026-12-12): contours that meet at a wall apart, and the ground by a bridge lies under its street
                                            // 14 (2026-12-18): no contour joined under a bridge across another contour
-                                           // 15 (2026-12-28), 16 (2026-12-29), 17 (2026-12-31): as above
+                                           // 15 (2026-12-28), 16 (2026-12-29), 17 (2026-12-31), 19 and 20 (2027-01-01): as above
     public static int NewestVersion => Math.Max(Version, BridgeVersion);
     // The version that counts for a map with these lines (the others came out the same and need not be made again)
     public static int VersionOf(byte[] linesJson) => RunContourField.ReadTags(linesJson).Count > 0 ? BridgeVersion : Version;

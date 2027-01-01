@@ -259,6 +259,13 @@ public class NetworkPlayer : NetworkBehaviour, IPlayerLeft, IPackRunner
         SessionGuard.ShowOnNextPage(ActiveScene.Name == "Lobby" ? PlayerKick.KickedFromLobby : PlayerKick.KickedFromRace);
         SceneLoader.LeaveSession(Runner, "MainMenu", "Leaving");
     }
+    // An admin has just banned this player (PlayerBan): that game asks the cloud at once. The cloud decides, so sending
+    // this without a ban does nothing
+    [Rpc(RpcSources.StateAuthority, RpcTargets.All)]
+    public void RPC_CheckBan(PlayerRef who)
+    {
+        if (Runner != null && who == Runner.LocalPlayer) PlayerBan.CheckNow();
+    }
     // Relays: the host's race clock in game seconds while a leg is under way (RelayClock), so every team's clock
     // shows exactly the same time once its runner is off; negative = no leg under way
     [Networked] public float relayRaceClock { get; set; }

@@ -617,12 +617,17 @@ namespace MapImport
                 steps = global::GridSteps.Read(reader, rows, cols);
             }
             var height = new float[rows * cols];
+            // (on a town with floors its ramps too, which are narrower than the ground's cells)
+            bool floors = global::RunTownFloors.Of(layer) != null && town.landings != null;
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++)
                 {
                     UnityEngine.Vector2 spot = steps != null ? steps.Offset(c, r) : UnityEngine.Vector2.zero;
                     // (whole centimetres pack much smaller)
-                    height[r * cols + c] = (float)Math.Round(town.At(minx + (c + spot.x) * cell, miny + (r + spot.y) * cell), 2);
+                    double e = minx + (c + spot.x) * cell, n = miny + (r + spot.y) * cell;
+                    global::TvLanding on = floors ? town.landings.Find(l => l.At(e, n)) : null;
+                    if (on != null && on.climb == null && global::RunTownFloors.OnFlight(layer, e, n)) on = null;
+                    height[r * cols + c] = (float)Math.Round(on != null ? on.LevelAt(e, n) : town.At(e, n), 2);
                 }
             var copy = (byte[])grid.Clone();
             Buffer.BlockCopy(height, 0, copy, (int)heightsAt, height.Length * 4);

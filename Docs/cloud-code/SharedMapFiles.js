@@ -10,7 +10,8 @@
 //        Only the owner can write their own player data, so nobody can let themselves in.
 //
 // Set up once: Unity Cloud dashboard > Cloud Code > Scripts > SharedMapFiles, paste this file over the old one, and
-// publish it. The parameters below are read from the script itself.
+// publish it. The web page does not read the parameters below from the script: add them by hand
+// under Script parameters, with the same names and types.
 //
 // Parameters:
 //   ownerId  the player whose map it is

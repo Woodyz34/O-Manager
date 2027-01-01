@@ -392,6 +392,7 @@ public class RunTerrain
 
     // The map's own heights (without the small bumps the 3D pieces add); used before a piece is built
     public float MapHeight(double e, double n) => heights != null ? heights.At(e, n) : 0f;
+    public float StreetHeight(double e, double n) => heights != null ? heights.StreetAt(e, n) : 0f;
 
     public bool OnMap(double e, double n) => e > layer.minE + 1 && n > layer.minN + 1 && e < maxE - 1 && n < maxN - 1;
 

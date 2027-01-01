@@ -19,6 +19,7 @@ public partial class TvTown
     // Lines as e0, n0, e1, n1, ... in the game's coordinates; width: metres across (0 = not given)
     public readonly List<float[]> bridges = new List<float[]>(), tunnels = new List<float[]>(), stairs = new List<float[]>();
     public readonly List<float> stairWidths = new List<float>();
+    public readonly List<int> stairFlags = new List<int>();      // TvBridges.Spiral; shorter than the list of stairs: 0
     // Metres between the two side lines of each bridge and tunnel (0 = drawn as one line)
     public readonly List<float> bridgeWidths = new List<float>(), tunnelWidths = new List<float>();
     // Per tunnel: TunnelSunk (the way under is dug down, the street over it keeps its height), else 0
@@ -37,8 +38,17 @@ public partial class TvTown
         public float cx, cz;                            // its middle
         public readonly List<float[]> walls = new List<float[]>();     // the map's arcs: its walls
         public readonly List<float[]> gaps = new List<float[]>();      // its entrances: middle x, z, width, out x, z
+        // Over 0: a floor under a raised part (RunTownFloors.Under), this far under its top, level with the ground outside its
+        // openings: nothing is dug, and no ramps
+        public float rise;
+        public float[][] street;                        // (its sides with the floor's level outside too)
+        public float[][] free;                          // (its sides where one runs on over them on top)
     }
     public readonly List<Hall> halls = new List<Hall>();
+    // Even places with sharp edges (RunTownFloors.Plates): the outline, and a point in it whose landing (TvLanding) has the height
+    public readonly List<(float[] ring, float e, float n)> plates = new List<(float[] ring, float e, float n)>();
+    // A deck's edge with a railing of its own over a wall down to the street (RunTownFloors.Edges): e, n, e, n
+    public readonly List<float[]> deckEdges = new List<float[]>();
     // Per bridge: TvBridges.Wood, Fenced, OverWater (0 for the map's own bridges: concrete with railings)
     public readonly List<int> bridgeFlags = new List<int>();
     // Multi-level tag lines ("Ingresso multilivello", 2026-11-25): the edges of a lower level, triangles on the left
@@ -100,6 +110,9 @@ public partial class TvTown
         catch (Exception) { }
         try { town.StitchCanopies(); }
         catch (Exception) { }
+        // Bridges drawn with triangles along their sides: two levels, a way under them
+        try { town.TaggedBridges(layer); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: tagged bridges: " + e.Message); }
         // Covered passages whose mouths the map draws with tags (ISSprOM 512.2), before the side lines are paired
         try { town.MouthPairs(layer); }
         catch (Exception) { town.decks.Clear(); }
@@ -107,6 +120,9 @@ public partial class TvTown
         List<(float[] xy, float w, int flags)> ringWays = null;
         try { ringWays = town.UnderpassRings(layer); }
         catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: underpass rings: " + e.Message); }
+        // The floors under a town's raised parts (a garage under a deck)
+        try { RunTownFloors.AddUnders(layer, town); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: floors under: " + e.Message); }
         try { JoinPieces(town.tunnels); }
         catch (Exception) { }
         var sides = new List<float[]>(town.tunnels);
@@ -167,6 +183,7 @@ public partial class TvTown
         if (layer.cells == null || layer.areas == null) return;
         int C = layer.cols, R = layer.rows;
         double cell = layer.cell;
+        HousesUnderOutOfBounds(layer);
         var under = new HashSet<int>();
         foreach (WorldArea a in layer.areas)
         {
@@ -242,6 +259,84 @@ public partial class TvTown
             if (set.Count == 0) break;
             front.Clear();
             front.AddRange(next);
+        }
+    }
+
+    // The houses under an out-of-bounds area (2027-01-01, Anders had heard that houses were sometimes not drawn at all in 3D):
+    // since RulesVersion 26 the purple area lies over all other ground, so the import made the cells of a house in it a
+    // garden too, and no house was built there; the 3D town showed flat ground where the map has a building (Bergen: 14
+    // houses, the biggest 13 000 m2; on forest maps too, TvSuburbs.Find). The house's outline is kept (WorldAreaKind.House), so its cells are a house again.
+    // The runner is kept out of the area as before (the 2D grid and the area's outline, RunTerrain).
+    internal static void HousesUnderOutOfBounds(WorldLayer layer)
+    {
+        if (layer.cells == null || layer.areas == null) return;
+        SmallHouses(layer);
+        int C = layer.cols, R = layer.rows;
+        double cell = layer.cell;
+        var bounds = new List<WorldArea>();
+        foreach (WorldArea a in layer.areas)
+            if (a != null && a.kind == WorldAreaKind.OutOfBounds && !a.hole && a.xy != null && a.xy.Length >= 6) bounds.Add(a);
+        if (bounds.Count == 0) return;
+        for (int h = 0; h < layer.areas.Count; h++)
+        {
+            WorldArea house = layer.areas[h];
+            if (house == null || house.kind != WorldAreaKind.House || house.hole || house.xy == null || house.xy.Length < 6) continue;
+            // (its courtyards follow it in the list)
+            int holesEnd = h + 1;
+            while (holesEnd < layer.areas.Count && layer.areas[holesEnd] != null && layer.areas[holesEnd].kind == WorldAreaKind.House && layer.areas[holesEnd].hole) holesEnd++;
+            foreach (WorldArea a in bounds)
+            {
+                if (a.maxE < house.minE || a.minE > house.maxE || a.maxN < house.minN || a.minN > house.maxN) continue;
+                int c0 = Math.Max(0, (int)Math.Floor((house.minE - layer.minE) / cell)), c1 = Math.Min(C - 1, (int)Math.Floor((house.maxE - layer.minE) / cell));
+                int r0 = Math.Max(0, (int)Math.Floor((house.minN - layer.minN) / cell)), r1 = Math.Min(R - 1, (int)Math.Floor((house.maxN - layer.minN) / cell));
+                for (int r = r0; r <= r1; r++)
+                    for (int c = c0; c <= c1; c++)
+                    {
+                        int k = r * C + c;
+                        if ((layer.cells[k] & WorldCell.BaseMask) != WorldCell.Plot) continue;
+                        double e = layer.minE + (c + 0.5) * cell, n = layer.minN + (r + 0.5) * cell;
+                        if (!InsideRing(house.xy, e, n) || !InsideRing(a.xy, e, n)) continue;
+                        bool yard = false;
+                        for (int y = h + 1; y < holesEnd && !yard; y++) yard = layer.areas[y].xy != null && InsideRing(layer.areas[y].xy, e, n);
+                        if (!yard) layer.cells[k] = (byte)((layer.cells[k] & ~WorldCell.BaseMask) | WorldCell.Building);
+                    }
+            }
+            h = holesEnd - 1;
+        }
+    }
+
+    // A shed so small that no cell's middle lies in its outline (2 by 2 m at a slant on a 2 m grid): the import gave it no
+    // house cell, and no house was built (2027-01-01, Kjesberget). The cell its middle is in is a house cell; the house
+    // is then cut to its own outline (TvTownHouses.FineCells).
+    static void SmallHouses(WorldLayer layer)
+    {
+        int C = layer.cols, R = layer.rows;
+        double cell = layer.cell;
+        foreach (WorldArea house in layer.areas)
+        {
+            if (house == null || house.kind != WorldAreaKind.House || house.hole || house.xy == null || house.xy.Length < 6) continue;
+            if ((house.maxE - house.minE) * (house.maxN - house.minN) > 16 * cell * cell) continue;
+            int c0 = Math.Max(0, (int)Math.Floor((house.minE - layer.minE) / cell)), c1 = Math.Min(C - 1, (int)Math.Floor((house.maxE - layer.minE) / cell));
+            int r0 = Math.Max(0, (int)Math.Floor((house.minN - layer.minN) / cell)), r1 = Math.Min(R - 1, (int)Math.Floor((house.maxN - layer.minN) / cell));
+            bool has = false;
+            for (int r = r0; r <= r1 && !has; r++)
+                for (int c = c0; c <= c1 && !has; c++)
+                {
+                    double e = layer.minE + (c + 0.5) * cell, n = layer.minN + (r + 0.5) * cell;
+                    has = (layer.cells[r * C + c] & WorldCell.BaseMask) == WorldCell.Building && InsideRing(house.xy, e, n);
+                }
+            if (has) continue;
+            // The middle of its outline
+            double me = 0, mn = 0;
+            int m = house.xy.Length / 2;
+            for (int i = 0; i < m; i++) { me += house.xy[2 * i]; mn += house.xy[2 * i + 1]; }
+            me /= m; mn /= m;
+            int cc = (int)Math.Floor((me - layer.minE) / cell), rr = (int)Math.Floor((mn - layer.minN) / cell);
+            if (cc < 0 || rr < 0 || cc >= C || rr >= R) continue;
+            int k = rr * C + cc;
+            int b = layer.cells[k] & WorldCell.BaseMask;
+            if (b == WorldCell.Water || b == WorldCell.Paved || b == WorldCell.Building) continue;
+            layer.cells[k] = (byte)((layer.cells[k] & ~WorldCell.BaseMask) | WorldCell.Building);
         }
     }
 
@@ -606,6 +701,136 @@ public partial class TvTown
                 break;
             }
         }
+    }
+
+    // ---- Bridges drawn with triangles along both sides (ISSprOM 512.1, 2027-01-01, Anders on Gooners University: the
+    // footbridges over the streets, and the street over the railway at 1176,2014, lay flat on the asphalt) ----
+    // The triangles point out from the bridge, to where the way under it opens: the same as two multi-level tag lines
+    // facing away from each other. They were read as the two sides of a plain bridge, which over dry land is only a deck
+    // on the ground. Here they become tag lines (their triangles on the left), so the way under them is made as on a
+    // multi-level map, in 3D (MultiLevel) and in 2D (Tunnels.TagTunnels) alike. A tagged bridge line on its own that
+    // starts where such a bridge ends is the open edge of the deck the bridge comes to, a tag line as well. The rest
+    // (a tunnel's mouth drawn with this symbol, a narrow footbridge up to a door) stays as it was.
+    public readonly List<float[]> taggedBridges = new List<float[]>();     // each one's middle line, from end to end
+    public readonly List<float> taggedBridgeWidths = new List<float>();
+    readonly List<float[]> taggedSides = new List<float[]>();
+
+    // Whether a point (map metres) lies just outside such a bridge's side, over the way under it: never the bridge's street
+    public bool BesideTaggedBridge(double e, double n)
+    {
+        foreach (float[] t in taggedSides)
+        {
+            float dx = t[t.Length - 2] - t[0], dz = t[t.Length - 1] - t[1], l = (float)Math.Sqrt(dx * dx + dz * dz);
+            float px = (float)(e - t[0]), pz = (float)(n - t[1]), along = (px * dx + pz * dz) / l, left = (-px * dz + pz * dx) / l;
+            if (left > 0.3f && left < 8f && along > -0.5f && along < l + 0.5f) return true;
+        }
+        return false;
+    }
+
+    void TaggedBridges(WorldLayer layer)
+    {
+        List<float[]> found = BridgeTags(layer, bridges, tunnels, taggedBridges, taggedBridgeWidths);
+        if (found.Count == 0) return;
+        tags.AddRange(found);
+        taggedSides.AddRange(found);
+        // (nothing of them in the 3D world itself, as MultiLevel has it with the other tag lines)
+        foreach (WorldLine l in layer.lines)
+            if (l.kind == WorldLineKind.Bridge && l.tags != 0 && l.xy != null && found.Exists(t => SameLine(t, l.xy) != 0)) l.kind = WorldLineKind.None;
+    }
+
+    // Whether the town made from this layer has such bridges (TaggedBridges has taken their lines)
+    public static bool HasTaggedBridges(WorldLayer layer) =>
+        layer?.lines != null && layer.lines.Exists(l => l.kind == WorldLineKind.None && l.tags != 0);
+
+    // 1: the same line, -1: the same one the other way round, 0: another one
+    static int SameLine(float[] a, float[] b)
+    {
+        int n = a.Length, m = b.Length;
+        if (Dist(a[0], a[1], b[0], b[1]) < 0.3f && Dist(a[n - 2], a[n - 1], b[m - 2], b[m - 1]) < 0.3f) return 1;
+        if (Dist(a[0], a[1], b[m - 2], b[m - 1]) < 0.3f && Dist(a[n - 2], a[n - 1], b[0], b[1]) < 0.3f) return -1;
+        return 0;
+    }
+
+    const float NarrowestOverpass = 2.5f, WidestOverpass = 16f, ShortestOverpass = 8f;
+
+    // The tagged lines among a map's bridge lines, taken out of the list: each turned so its triangles are on its left
+    internal static List<float[]> BridgeTags(WorldLayer layer, List<float[]> bridges, List<float[]> tunnels, List<float[]> middles = null, List<float> widths = null)
+    {
+        var found = new List<float[]>();
+        if (layer?.lines == null || bridges.Count == 0) return found;
+        var line = new List<float[]>();
+        var from = new List<int>();
+        for (int i = 0; i < bridges.Count; i++)
+        {
+            foreach (WorldLine l in layer.lines)
+            {
+                if ((l.kind != WorldLineKind.Bridge && l.kind != WorldLineKind.None) || l.tags == 0 || l.xy == null || l.xy.Length < 4) continue;
+                int same = SameLine(bridges[i], l.xy);
+                if (same == 0) continue;
+                line.Add(l.tags * same < 0 ? bridges[i] : Turned(bridges[i]));
+                from.Add(i);
+                break;
+            }
+        }
+        int n = line.Count;
+        var taken = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            if (taken[i]) continue;
+            float[] a = line[i];
+            float la = Dist(a[0], a[1], a[a.Length - 2], a[a.Length - 1]);
+            if (la < ShortestOverpass) continue;
+            float ux = (a[a.Length - 2] - a[0]) / la, uz = (a[a.Length - 1] - a[1]) / la;
+            int best = -1;
+            float bestApart = WidestOverpass;
+            for (int j = 0; j < n; j++)
+            {
+                if (j == i || taken[j]) continue;
+                float[] b = line[j];
+                float lb = Dist(b[0], b[1], b[b.Length - 2], b[b.Length - 1]);
+                if (lb < ShortestOverpass || Math.Min(la, lb) < 0.6f * Math.Max(la, lb)) continue;
+                // The other way round (each has its triangles on its own left), to the right of a, side by side
+                if (((b[b.Length - 2] - b[0]) * ux + (b[b.Length - 1] - b[1]) * uz) / lb > -0.9f) continue;
+                float dx = (b[0] + b[b.Length - 2] - a[0] - a[a.Length - 2]) / 2f, dz = (b[1] + b[b.Length - 1] - a[1] - a[a.Length - 1]) / 2f;
+                float apart = dx * uz - dz * ux, along = Math.Abs(dx * ux + dz * uz);
+                if (apart < NarrowestOverpass || apart >= bestApart || along > 0.4f * Math.Min(la, lb)) continue;
+                best = j;
+                bestApart = apart;
+            }
+            if (best < 0) continue;
+            float[] o = Turned(line[best]);
+            var mid = new[] { (a[0] + o[0]) / 2f, (a[1] + o[1]) / 2f, (a[a.Length - 2] + o[o.Length - 2]) / 2f, (a[a.Length - 1] + o[o.Length - 1]) / 2f };
+            // (a tunnel drawn there already, between its mouths: that one is the way)
+            if (tunnels.Exists(t => DistToSeg((t[0] + t[t.Length - 2]) / 2f, (t[1] + t[t.Length - 1]) / 2f, mid[0], mid[1], mid[2], mid[3]) < bestApart)) continue;
+            taken[i] = taken[best] = true;
+            middles?.Add(mid);
+            widths?.Add(bestApart);
+        }
+        if (!Array.Exists(taken, t => t)) return found;
+        for (int i = 0; i < n; i++)
+        {
+            if (taken[i]) continue;
+            float[] a = line[i];
+            for (int j = 0; j < n && !taken[i]; j++)
+                if (taken[j] && j != i)
+                    foreach (int p in new[] { 0, a.Length - 2 })
+                        foreach (int q in new[] { 0, line[j].Length - 2 })
+                            if (Dist(a[p], a[p + 1], line[j][q], line[j][q + 1]) < 2f) taken[i] = true;
+        }
+        for (int i = n - 1; i >= 0; i--)
+        {
+            if (!taken[i]) continue;
+            found.Add(line[i]);
+            bridges.RemoveAt(from[i]);
+        }
+        return found;
+    }
+
+    static float[] Turned(float[] c)
+    {
+        var r = new float[c.Length];
+        for (int i = 0; i + 1 < c.Length; i += 2) { r[i] = c[c.Length - 2 - i]; r[i + 1] = c[c.Length - 1 - i]; }
+        return r;
     }
 
     // ---- Bent tunnels and bridges (2026-12-12, Anders: "Tunnlarna ska inte behöva vara raka, de ska följa kartan så
@@ -1345,6 +1570,32 @@ public partial class TvTown
     // and a tunnel of its own at another height (a raised road's roof 3.5 m over the hall's) stacked a second roof in
     // the same place, and the runner jumped from one to the other (2026-12-10, ML test 2316,2556: two lines inside the
     // ring, from one entrance to another: a tunnel between the two tags facing each other there). The same rule as the 2D grid (Tunnels.UnderHall).
+    // (and a floor under a raised part of a town, RunTownFloors: its sides in order, the gaps between them its openings)
+    internal void AddFloorUnder(float[][] sides, float rise, float[][] street, float[][] free)
+    {
+        var hall = new Hall { rise = rise, street = street, free = free };
+        var ring = new List<float>();
+        foreach (float[] w in sides) { hall.walls.Add((float[])w.Clone()); ring.AddRange(w); }
+        ring.Add(ring[0]); ring.Add(ring[1]);
+        hall.ring = ring.ToArray();
+        double area = 0, sx = 0, sz = 0;
+        for (int q = 0; q + 3 < ring.Count; q += 2)
+        {
+            double x = ring[q] - ring[0], z = ring[q + 1] - ring[1], x2 = ring[q + 2] - ring[0], z2 = ring[q + 3] - ring[1], cr = x * z2 - x2 * z;
+            area += cr; sx += (x + x2) * cr; sz += (z + z2) * cr;
+        }
+        hall.cx = ring[0] + (float)(sx / (3 * area)); hall.cz = ring[1] + (float)(sz / (3 * area));
+        for (int w = 0; w < sides.Length; w++)
+        {
+            float[] a = sides[w], b = sides[(w + 1) % sides.Length];
+            float ax = a[a.Length - 2], az = a[a.Length - 1], dx = b[0] - ax, dz = b[1] - az, l = Math.Max(0.1f, (float)Math.Sqrt(dx * dx + dz * dz));
+            float ox = -dz / l, oz = dx / l, mx = ax + dx / 2f, mz = az + dz / 2f;
+            if (InPolygon(hall.ring, mx + ox * 0.5f, mz + oz * 0.5f)) { ox = -ox; oz = -oz; }
+            hall.gaps.Add(new[] { mx, mz, l, ox, oz });
+        }
+        halls.Add(hall);
+    }
+
     void DropUnderHalls()
     {
         if (halls.Count == 0) return;

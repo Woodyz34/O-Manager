@@ -170,7 +170,8 @@ public partial class RunSession
         {
             case GuessPlaceGame.Stage.None:
                 if (lead.Round == 0) HostRound(1);
-                else if (KnockBought()) HostRound(lead.Round);
+                // (only elimination has anything between two rounds)
+                else if (!guessKnock || KnockBought()) HostRound(lead.Round);
                 break;
             case GuessPlaceGame.Stage.Load:
                 if (guessTeams) DealTeams();
@@ -194,7 +195,7 @@ public partial class RunSession
     {
         if (!CompetitionFlow.LocalIsHost() || lead.Stage != GuessPlaceGame.Stage.Result || !guessShown || Time.unscaledTime < guessNextFrom) return;
         if (GuessIsLast) SetStage(lead.Round, GuessPlaceGame.Stage.End);
-        else if (KnockBuys || KnockTippers()) SetStage(lead.Round + 1, GuessPlaceGame.Stage.None);     // (guesses are bought and tips made first)
+        else if (guessKnock && (KnockBuys || KnockTippers())) SetStage(lead.Round + 1, GuessPlaceGame.Stage.None);     // (guesses are bought and tips made first)
         else HostRound(lead.Round + 1);
     }
 

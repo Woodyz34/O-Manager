@@ -22,8 +22,12 @@ public partial class TvWorldBuilder
         // middle (the map's own heights, so every piece builds the same roof)
         public float[] tops;
         public float midTop;
+        public List<float[]> free = new List<float[]>();    // (its sides where one runs on over them on top)
+        public List<float[]> street;            // (of such a floor: its sides with the same level outside)
+        public float rise;                      // over 0: a floor under a raised part (TvTown.Hall.rise), nothing dug down
     }
     List<HallPlan> hallPlans;
+    List<HallPlan> platePlans;                  // (RunTownFloors.Plates: only the outline and its tops)
 
     float[] LocalXZ(float[] xy)
     {
@@ -42,9 +46,11 @@ public partial class TvWorldBuilder
         if (input.town == null) return;
         foreach (TvTown.Hall h in input.town.halls)
         {
-            var hp = new HallPlan { ring = LocalXZ(h.ring), walls = new List<float[]>(), gaps = new List<float[]>(), cx = (float)(h.cx - input.centerE), cz = (float)(h.cz - input.centerN) };
+            var hp = new HallPlan { ring = LocalXZ(h.ring), walls = new List<float[]>(), gaps = new List<float[]>(), cx = (float)(h.cx - input.centerE), cz = (float)(h.cz - input.centerN), rise = h.rise, street = new List<float[]>() };
+            if (h.street != null) foreach (float[] s in h.street) hp.street.Add(LocalXZ(s));
+            if (h.free != null) foreach (float[] s in h.free) hp.free.Add(LocalXZ(s));
             foreach (float[] w in h.walls) hp.walls.Add(LocalXZ(w));
-            foreach (float[] g in h.gaps) hp.gaps.Add(new[] { (float)(g[0] - input.centerE), (float)(g[1] - input.centerN), g[2] });
+            foreach (float[] g in h.gaps) hp.gaps.Add(new[] { (float)(g[0] - input.centerE), (float)(g[1] - input.centerN), g[2], g[3], g[4] });
             hp.minx = hp.minz = float.MaxValue; hp.maxx = hp.maxz = float.MinValue;
             for (int i = 0; i + 1 < hp.ring.Length; i += 2)
             {
@@ -77,6 +83,34 @@ public partial class TvWorldBuilder
         {
             int n = h.ring.Length / 2;
             h.tops = new float[n];
+            if (h.rise > 0f)
+            {
+                // Its top at each corner as it lies a little in from the edge, where the ground drops
+                h.midTop = AtStairs(h.cx, h.cz);
+                float lowest = h.midTop;
+                for (int i = 0; i < n; i++)
+                {
+                    float sum = 0f;
+                    int all = 0;
+                    for (int q = 0; q < 16; q++)
+                    {
+                        float x = h.ring[2 * i] + 1.1f * (float)Math.Cos(q * Math.PI / 8), z = h.ring[2 * i + 1] + 1.1f * (float)Math.Sin(q * Math.PI / 8);
+                        if (TvTown.InPolygon(h.ring, x, z) && TvTown.DistToRing(h.ring, x, z) > 0.45f) { sum += AtStairs(x, z); all++; }
+                    }
+                    h.tops[i] = all > 0 ? sum / all : h.midTop;
+                    // (a deck's plane, RunTownFloors.Decks: exactly as it lies)
+                    for (int q = 0; q < 16; q++)
+                    {
+                        float x = h.ring[2 * i] + 0.8f * (float)Math.Cos(q * Math.PI / 8), z = h.ring[2 * i + 1] + 0.8f * (float)Math.Sin(q * Math.PI / 8);
+                        if (!TvTown.InPolygon(h.ring, x, z) || !(LandingHere(x, z) is TvLanding on)) continue;
+                        h.tops[i] = on.LevelAt(input.centerE + h.ring[2 * i], input.centerN + h.ring[2 * i + 1]) - baseHeight;
+                        break;
+                    }
+                    lowest = Math.Min(lowest, h.tops[i]);
+                }
+                h.floor = lowest - h.rise;
+                continue;
+            }
             h.midTop = Plain(h.cx, h.cz);
             float low = h.midTop;
             for (int i = 0; i < n; i++)
@@ -100,7 +134,7 @@ public partial class TvWorldBuilder
     // MaxHallDepth under the street (2026-12-11, Anders: "tunnlarna får luta om det behövs, men hyfsat platt"; the ML
     // test's south hall lay 12 m under its uphill entrance, whose stairs could not reach down to it)
     const float MaxHallDepth = TunnelRoof + 1.5f;
-    float FloorAt(HallPlan h, float x, float z) => Math.Max(h.floor, HallTop(h, x, z) - MaxHallDepth);
+    float FloorAt(HallPlan h, float x, float z) => h.rise > 0f ? HallTop(h, x, z) - h.rise : Math.Max(h.floor, HallTop(h, x, z) - MaxHallDepth);
 
     // The roof's top at a point of the hall: smooth between the street's heights along its whole outline
     static float HallTop(HallPlan h, float x, float z) => RingTop(h.ring, h.tops, h.midTop, x, z);
@@ -151,6 +185,12 @@ public partial class TvWorldBuilder
     void HallHeights()
     {
         if (hallPlans == null) return;
+        HallGround();
+        PlateHeights();
+    }
+
+    void HallGround()
+    {
         foreach (HallPlan h in hallPlans)
         {
             int i0 = Math.Max(0, (int)Math.Floor(h.minx - 2f) + R), i1 = Math.Min(N - 1, (int)Math.Ceiling(h.maxx + 2f) + R);
@@ -167,6 +207,21 @@ public partial class TvWorldBuilder
                         if (Base(CellAt(x, z)) != WorldCell.Paved) AsphaltAt(k, 1f);
                         continue;
                     }
+                    if (h.rise > 0f)
+                    {
+                        // Out through an opening the ground runs on level; the rest keeps its own height
+                        foreach (float[] g in h.gaps)
+                        {
+                            float dx = x - g[0], dz = z - g[1], o = dx * g[3] + dz * g[4], a = Math.Abs(dx * g[4] - dz * g[3]);
+                            if (o >= -0.6f && o <= 2f && a <= g[2] / 2f + 0.4f) { F[k] = Math.Min(F[k], FloorAt(h, g[0], g[1]) + 0.1f * Math.Max(0f, o)); clear[k] = -1f; if (Base(CellAt(x, z)) != WorldCell.Paved) AsphaltAt(k, 1f); }
+                        }
+                        // ... and no cone of earth up to the raised part's corner outside its walls
+                        foreach (float[] s in h.street)
+                            for (int q = 0; q + 3 < s.Length; q += 2)
+                                if (DistSeg(x, z, s[q], s[q + 1], s[q + 2], s[q + 3], out float qx, out float qz) <= 2f && StairDist(x, z) > 1f)
+                                    F[k] = Math.Min(F[k], FloorAt(h, qx, qz) + 0.45f);
+                        continue;
+                    }
                     if (NearWall(h, x, z) > 1.4f) continue;
                     bool atGap = false;
                     foreach (float[] g in h.gaps)
@@ -177,6 +232,147 @@ public partial class TvWorldBuilder
                     clear[k] = -1f;
                 }
         }
+    }
+
+    // ---- Even places and straight stairs built exactly (RunTownFloors.Plates, Steps; 2027-01-01, Anders on Gooners University:
+    // heaps of asphalt by the walls, notches by the stairs) ----
+    // The ground's 1 m squares cannot follow ways 2 m wide between walls with a floor's drop beside them. So these places are
+    // drawn as slabs with the map's own corners, the ground lies just under them, cut along their edges, and a runner
+    // stands on them (TvWorld.plates).
+    const float PlateUnder = 0.06f;
+
+    TvLanding LandingHere(float x, float z) => input.heights?.landings?.Find(l => l.At(input.centerE + x, input.centerN + z));
+
+    bool PlateLanding(TvLanding l) => input.town != null && input.town.plates.Count > 0 && input.town.plates.Exists(p => l.At(p.e, p.n) && input.heights.landings.Find(o => o.At(p.e, p.n)) == l);
+
+    void PlatePlans()
+    {
+        platePlans = new List<HallPlan>();
+        foreach (var (ring, e, n) in input.town.plates)
+        {
+            TvLanding on = input.heights?.landings?.Find(l => l.At(e, n));
+            if (on == null) continue;
+            var closed = new List<float>(ring) { ring[0], ring[1] };
+            var p = new HallPlan { ring = LocalXZ(closed.ToArray()), minx = float.MaxValue, minz = float.MaxValue, maxx = float.MinValue, maxz = float.MinValue, rise = 1f };
+            p.tops = new float[closed.Count / 2];
+            for (int i = 0; i < p.tops.Length; i++)
+            {
+                p.tops[i] = on.LevelAt(closed[2 * i], closed[2 * i + 1]) - baseHeight;
+                p.minx = Math.Min(p.minx, p.ring[2 * i]); p.maxx = Math.Max(p.maxx, p.ring[2 * i]);
+                p.minz = Math.Min(p.minz, p.ring[2 * i + 1]); p.maxz = Math.Max(p.maxz, p.ring[2 * i + 1]);
+            }
+            p.midTop = on.LevelAt(e, n) - baseHeight;
+            if (p.maxx > -R - 3f && p.minx < R + 3f && p.maxz > -R - 3f && p.minz < R + 3f) platePlans.Add(p);
+        }
+    }
+
+    // Straight stairs of that kind: their ends' heights are the landing's they lie on
+    void SolidLevels(StairPlan p, int flags)
+    {
+        if ((flags & TvBridges.ExactStairs) == 0) return;
+        TvLanding on = LandingHere((p.lx + p.tx) / 2f, (p.lz + p.tz) / 2f);
+        if (on == null) return;
+        p.solid = true;
+        float a = on.LevelAt(input.centerE + p.c[0], input.centerN + p.c[1]) - baseHeight, b = on.LevelAt(input.centerE + p.c[p.c.Length - 2], input.centerN + p.c[p.c.Length - 1]) - baseHeight;
+        p.sign = b >= a ? 1 : -1;
+        p.hLow = Math.Min(a, b);
+        p.hHigh = Math.Max(a, b);
+        p.atLanding[0] = p.atLanding[1] = true;
+    }
+
+    static float[] SolidRing(StairPlan p)
+    {
+        float[] c = p.c;
+        float dx = c[2] - c[0], dz = c[3] - c[1], l = Math.Max(0.01f, (float)Math.Sqrt(dx * dx + dz * dz)), ox = -dz / l * p.half, oz = dx / l * p.half;
+        return new[] { c[0] + ox, c[1] + oz, c[2] + ox, c[3] + oz, c[2] - ox, c[3] - oz, c[0] - ox, c[1] - oz, c[0] + ox, c[1] + oz };
+    }
+
+    // On a narrow way between walls built so: no lamp or bench in it
+    bool OnPlate(float x, float z) => platePlans != null && platePlans.Exists(p => TvTown.InPolygon(p.ring, x, z));
+
+    bool OnSolidStairs(float x, float z, float pad) =>
+        stairPlans != null && stairPlans.Exists(s => s.solid && DistSeg(x, z, s.lx, s.lz, s.tx, s.tz, out _, out _) < s.half + pad);
+
+    void PlateHeights()
+    {
+        if (input.town == null || input.town.plates.Count == 0) return;
+        PlatePlans();
+        void Under(float[] ring, Func<float, float, float> y, float under = PlateUnder)
+        {
+            for (int j = 0; j < N; j++)
+                for (int i = 0; i < N; i++)
+                {
+                    float x = i - R, z = j - R;
+                    if (!TvTown.InPolygon(ring, x, z)) continue;
+                    F[j * N + i] = y(x, z) - under;
+                    clear[j * N + i] = -1f;
+                    if (Base(CellAt(x, z)) != WorldCell.Paved) AsphaltAt(j * N + i, 1f);
+                }
+        }
+        // (further under a ramp: at its foot the last of the ground's squares goes on up past the bend)
+        foreach (HallPlan p in platePlans) Under(p.ring, (x, z) => HallTop(p, x, z), Array.Exists(p.tops, t => Math.Abs(t - p.tops[0]) > 0.3f) ? 0.5f : PlateUnder);
+        if (stairPlans != null)
+            foreach (StairPlan s in stairPlans)
+                if (s.solid)
+                    Under(SolidRing(s), (x, z) =>
+                    {
+                        float t = ((x - s.lx) * (s.tx - s.lx) + (z - s.lz) * (s.tz - s.lz)) / Math.Max(0.01f, s.total * s.total);
+                        return s.hLow + (s.hHigh - s.hLow) * Math.Max(0f, Math.Min(1f, t));
+                    });
+    }
+
+    // The ground cut along their edges
+    void PlateSteps(ref int id)
+    {
+        if (platePlans == null) return;
+        var rings = new List<float[]>();
+        foreach (HallPlan p in platePlans) rings.Add(p.ring);
+        if (stairPlans != null) foreach (StairPlan s in stairPlans) if (s.solid) rings.Add(SolidRing(s));
+        foreach (float[] r in rings)
+        {
+            id++;
+            for (int q = 0; q + 3 < r.Length; q += 2) AddStep(r[q], r[q + 1], r[q + 2], r[q + 3], id, true, 0, true, true, true);
+        }
+    }
+
+    void PlateStructures(TvColor concrete)
+    {
+        if (platePlans == null) return;
+        foreach (HallPlan p in platePlans)
+        {
+            float[] r = p.ring;
+            var pts = new List<(float x, float z)>();
+            for (int q = 0; q + 3 < r.Length; q += 2) pts.Add((r[q], r[q + 1]));
+            foreach (var (a, b, c) in EarClip(pts))
+            {
+                RoofTop(p, a.x, a.z, b.x, b.z, c.x, c.z, concrete);
+                world.plates.AddRange(new[] { a.x, HallTop(p, a.x, a.z), a.z, b.x, HallTop(p, b.x, b.z), b.z, c.x, HallTop(p, c.x, c.z), c.z });
+            }
+            for (int q = 0; q + 3 < r.Length; q += 2)
+            {
+                float ax = r[q], az = r[q + 1], bx = r[q + 2], bz = r[q + 3], ex = bx - ax, ez = bz - az, el = (float)Math.Sqrt(ex * ex + ez * ez);
+                if (el < 1e-3f || !Inside((ax + bx) / 2f, (az + bz) / 2f, 0f)) continue;
+                float nx = ez / el, nz = -ex / el, ta = p.tops[q / 2], tb = p.tops[q / 2 + 1];
+                if (TvTown.InPolygon(r, (ax + bx) / 2f + nx * 0.05f, (az + bz) / 2f + nz * 0.05f)) { nx = -nx; nz = -nz; }
+                int v0 = townBuiltMesh.Vertex(ax, ta - 0.6f, az, nx, 0f, nz, concrete), v1 = townBuiltMesh.Vertex(bx, tb - 0.6f, bz, nx, 0f, nz, concrete);
+                int v2 = townBuiltMesh.Vertex(bx, tb, bz, nx, 0f, nz, concrete), v3 = townBuiltMesh.Vertex(ax, ta, az, nx, 0f, nz, concrete);
+                townBuiltMesh.triangles.AddRange(new[] { v0, v1, v2, v0, v2, v3, v0, v2, v1, v0, v3, v2 });
+            }
+        }
+    }
+
+    // A door in a house's wall with one of those places or stairs right before it, or one that the ground there stands high
+    // over: none (2027-01-01, Anders: the step of a door lay in the stairs, a door's roof in the ramp)
+    bool DoorShut(float x, float z, float nx, float nz, float foot)
+    {
+        if (input.town == null || input.town.plates.Count == 0) return false;
+        foreach (float d in new[] { 0.5f, 1.2f })
+            if (LandingHere(x + nx * d, z + nz * d) is TvLanding l)
+            {
+                if (Math.Abs(l.LevelAt(input.centerE + x + nx * d, input.centerN + z + nz * d) - baseHeight - foot) > 0.8f) return true;
+                if (stairPlans != null && stairPlans.Exists(s => s.solid && TvTown.InPolygon(SolidRing(s), x + nx * d, z + nz * d))) return true;
+            }
+        return false;
     }
 
     // How far a point is from the hall's walls (its arcs; not the entrances)
@@ -193,6 +389,7 @@ public partial class TvWorldBuilder
     void HallSteps(ref int id)
     {
         if (hallPlans == null) return;
+        PlateSteps(ref id);
         foreach (HallPlan h in hallPlans)
             foreach (float[] w in h.walls)
             {
@@ -249,7 +446,7 @@ public partial class TvWorldBuilder
                 if (TvTown.InPolygon(r, (ax + bx) / 2f + nx * 0.05f, (az + bz) / 2f + nz * 0.05f)) { nx = -nx; nz = -nz; }
                 // (a lip over the crack)
                 {
-                    int l0 = RoofLip(ax, ta, az), l1 = RoofLip(bx, tb, bz), l2 = RoofLip(bx + nx * 0.08f, tb, bz + nz * 0.08f), l3 = RoofLip(ax + nx * 0.08f, ta, az + nz * 0.08f);
+                    int l0 = RoofLip(ax, ta, az, h), l1 = RoofLip(bx, tb, bz, h), l2 = RoofLip(bx + nx * 0.08f, tb, bz + nz * 0.08f, h), l3 = RoofLip(ax + nx * 0.08f, ta, az + nz * 0.08f, h);
                     hallRoofMesh.triangles.AddRange(new[] { l0, l1, l2, l0, l2, l3, l0, l2, l1, l0, l3, l2 });
                 }
                 int v0 = townBuiltMesh.Vertex(ax, ta - 0.6f, az, nx, 0f, nz, concrete), v1 = townBuiltMesh.Vertex(bx, tb - 0.6f, bz, nx, 0f, nz, concrete);
@@ -257,6 +454,103 @@ public partial class TvWorldBuilder
                 townBuiltMesh.triangles.AddRange(new[] { v0, v1, v2, v0, v2, v3, v0, v2, v1, v0, v3, v2 });
                 world.AddBlock(ax, az, bx, bz, 0.05f, ta - 0.6f, tb - 0.6f, ta, tb);
             }
+            if (h.rise > 0f) OpeningRails(h, concrete);
+        }
+        PlateStructures(concrete);
+        DeckEdges();
+    }
+
+    // A railing on top along each opening with a drop under it (not where the top runs on level outside: the deck by stairs)
+    void OpeningRails(HallPlan h, TvColor concrete)
+    {
+        var rail = new TvColor(58, 60, 64);
+        foreach (float[] g in h.gaps)
+        {
+            float top = HallTop(h, g[0], g[1]), x = g[0] - g[3] * 0.15f, z = g[1] - g[4] * 0.15f, half = g[2] / 2f + 0.1f;
+            if (!Inside(x, z, 0f)) continue;
+            var b = new TvShapeBuilder(random);
+            b.Box(-half, 0f, -0.12f, half, 0.18f, 0.12f, concrete);
+            for (float o = -half + 0.06f; o <= half; o += Math.Max(0.5f, (2f * half - 0.12f) / Math.Max(1f, (float)Math.Round(2f * half / 1.5f)))) b.Box(o - 0.03f, 0.18f, -0.03f, o + 0.03f, 1.1f, 0.03f, rail);
+            b.Box(-half, 1.05f, -0.04f, half, 1.12f, 0.04f, rail);
+            b.Box(-half, 0.62f, -0.025f, half, 0.67f, 0.025f, rail);
+            // (along the opening: x across its way out)
+            float ax = g[4], az = -g[3];
+            townBuiltMesh.Add(b.Done(), x, top, z, 1f, 1f, 1f, (float)Math.Atan2(-az, ax));
+            world.AddBlock(x - ax * half, z - az * half, x + ax * half, z + az * half, 0.12f, top, top, top + 1.12f, top + 1.12f);
+        }
+        // ... and along its walls with the street below on the other side (2027-01-01, Anders: "saknas det räcke")
+        foreach (float[] w in h.walls)
+            for (int q = 0; q + 3 < w.Length; q += 2)
+            {
+                float ax = w[q], az = w[q + 1], bx = w[q + 2], bz = w[q + 3], mx = (ax + bx) / 2f, mz = (az + bz) / 2f, len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+                bool On(List<float[]> sides)
+                {
+                    foreach (float[] s in sides)
+                        for (int k = 0; k + 3 < s.Length; k += 2) if (DistSeg(mx, mz, s[k], s[k + 1], s[k + 2], s[k + 3], out _, out _) < 0.4f) return true;
+                    return false;
+                }
+                if (len < 0.5f || !On(h.street) || On(h.free) || !Inside(mx, mz, 0f)) continue;
+                float ux = (bx - ax) / len, uz = (bz - az) / len, ix = -uz, iz = ux;
+                if (!TvTown.InPolygon(h.ring, mx + ix * 0.3f, mz + iz * 0.3f)) { ix = -ix; iz = -iz; }
+                ax += ix * 0.15f; az += iz * 0.15f; bx += ix * 0.15f; bz += iz * 0.15f;
+                float ya = HallTop(h, ax, az), yb = HallTop(h, bx, bz);
+                DeckRail(ax, az, ya, bx, bz, yb, rail);
+            }
+    }
+
+    void DeckRail(float ax, float az, float ya, float bx, float bz, float yb, TvColor rail)
+    {
+        float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)), ux = (bx - ax) / len, uz = (bz - az) / len;
+        var b = new TvShapeBuilder(random);
+        int posts = Math.Max(1, (int)Math.Round(len / 1.5f));
+        for (int k = 0; k < posts; k++)
+        {
+            float s = len * k / posts, t = len * (k + 1) / posts, ys = (yb - ya) * k / posts, yt = (yb - ya) * (k + 1) / posts;
+            b.Limb(ux * s, ys, uz * s, ux * s, ys + 1.1f, uz * s, 0.03f, 0.03f, 5, rail);
+            if (k == posts - 1) b.Limb(ux * t, yt, uz * t, ux * t, yt + 1.1f, uz * t, 0.03f, 0.03f, 5, rail);
+            b.Limb(ux * s, ys + 1.1f, uz * s, ux * t, yt + 1.1f, uz * t, 0.035f, 0.035f, 5, rail);
+            b.Limb(ux * s, ys + 0.62f, uz * s, ux * t, yt + 0.62f, uz * t, 0.02f, 0.02f, 4, rail);
+        }
+        townBuiltMesh.Add(b.Done(), ax, ya, az, 1f, 1f, 1f, 0f);
+        world.AddBlock(ax, az, bx, bz, 0.1f, ya, yb, ya + 1.12f, yb + 1.12f);
+    }
+
+    // The edges of decks with a railing of their own (TvTown.deckEdges): the railing, a kerb under it and the wall down
+    void DeckEdges()
+    {
+        if (input.town == null) return;
+        foreach (float[] g in input.town.deckEdges)
+        {
+            float[] p = LocalXZ(g);
+            if (!Inside((p[0] + p[2]) / 2f, (p[1] + p[3]) / 2f, 0f) || input.heights == null) continue;
+            float len = (float)Math.Sqrt((p[2] - p[0]) * (p[2] - p[0]) + (p[3] - p[1]) * (p[3] - p[1]));
+            float ux = (p[2] - p[0]) / len, uz = (p[3] - p[1]) / len;
+            // (the deck's side: where its plane is)
+            float ix = -uz, iz = ux;
+            TvLanding On(float s) => input.heights.Sloping(input.centerE + (p[0] + p[2]) / 2f + ix * s, input.centerN + (p[1] + p[3]) / 2f + iz * s);
+            TvLanding deck = On(1f), other = On(-1f);
+            if (deck == null || other != null && other.LevelAt(g[0], g[1]) > deck.LevelAt(g[0], g[1])) { ix = -ix; iz = -iz; deck = other; }
+            if (deck == null) continue;
+            float ya = deck.LevelAt(g[0], g[1]) - baseHeight, yb = deck.LevelAt(g[2], g[3]) - baseHeight;
+            TvColor concrete = TvColor.Hex("#b9b6ae");
+            for (float s = 0f; s < len - 0.01f; s += 1f)
+            {
+                float e = Math.Min(len, s + 1f), y0 = Lerp(ya, yb, s / len), y1 = Lerp(ya, yb, e / len);
+                float x0 = p[0] + ux * s, z0 = p[1] + uz * s, x1 = p[0] + ux * e, z1 = p[1] + uz * e;
+                Box4(x0, z0, x1, z1, Math.Min(y0, y1) - 4.6f, y0 + 0.12f, y1 + 0.12f);
+            }
+            void Box4(float x0, float z0, float x1, float z1, float foot, float t0, float t1)
+            {
+                const float W = 0.17f;
+                float ax = x0 + ix * W, az = z0 + iz * W, bx = x1 + ix * W, bz = z1 + iz * W, cx = x1 - ix * W, cz = z1 - iz * W, dx = x0 - ix * W, dz = z0 - iz * W;
+                Face(townBuiltMesh, ax, t0, az, bx, t1, bz, cx, t1, cz, dx, t0, dz, 0f, 1f, 0f, concrete.Shade(1.05f));
+                Face(townBuiltMesh, ax, foot, az, bx, foot, bz, bx, t1, bz, ax, t0, az, ix, 0f, iz, concrete);
+                Face(townBuiltMesh, dx, foot, dz, cx, foot, cz, cx, t1, cz, dx, t0, dz, -ix, 0f, -iz, concrete);
+                Face(townBuiltMesh, ax, foot, az, dx, foot, dz, dx, t0, dz, ax, t0, az, -ux, 0f, -uz, concrete);
+                Face(townBuiltMesh, bx, foot, bz, cx, foot, cz, cx, t1, cz, bx, t1, bz, ux, 0f, uz, concrete);
+            }
+            world.AddBlock(p[0], p[1], p[2], p[3], 0.17f, ya - 4.6f, yb - 4.6f, ya + 0.12f, yb + 0.12f);
+            DeckRail(p[0], p[1], ya + 0.1f, p[2], p[3], yb + 0.1f, TvColor.Hex("#2a2b2d"));
         }
     }
 
@@ -267,7 +561,7 @@ public partial class TvWorldBuilder
 
     TvMesh HallRoofMesh() => hallRoofMesh ??= new TvMesh { name = "Ground paved", castShadows = false, group = TvMesh.Near };
 
-    int RoofLip(float x, float y, float z) => HallRoofMesh().Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z));
+    int RoofLip(float x, float y, float z, HallPlan h = null) => HallRoofMesh().Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z, h));
 
     void RoofTop(HallPlan h, float cx, float cz, float ax, float az, float bx, float bz, TvColor under)
     {
@@ -311,7 +605,7 @@ public partial class TvWorldBuilder
                 {
                     float x = poly[2 * v], z = poly[2 * v + 1];
                     float y = HallTop(h, x, z);
-                    ids[v] = hallRoofMesh.Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z));
+                    ids[v] = hallRoofMesh.Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z, h));
                     // The ceiling seen from the floor: lit concrete (it was nearly black, facing away from the light)
                     low[v] = townBuiltMesh.Vertex(x, y - 0.6f, z, 0f, 1f, 0f, under);
                 }
@@ -330,7 +624,8 @@ public partial class TvWorldBuilder
     static float Edge(int side, float x, float z, int i, int j) => side == 0 ? x - i : side == 1 ? i + 1 - x : side == 2 ? z - j : j + 1 - z;
 
     // The ground's colour at a point (its corners' colours mixed), as the street is drawn there
-    TvColor GroundColour(float x, float z)
+    // (on a raised part of a town, RunTownFloors: of its own paving only, not of the green bed below its edge)
+    TvColor GroundColour(float x, float z, HallPlan h = null)
     {
         float fx = Math.Max(0f, Math.Min(N - 1.001f, x + R)), fz = Math.Max(0f, Math.Min(N - 1.001f, z + R));
         int i = (int)fx, j = (int)fz;
@@ -340,10 +635,19 @@ public partial class TvWorldBuilder
         float r = 0f, g = 0f, b = 0f;
         int[] ks = { j * N + i, j * N + i + 1, (j + 1) * N + i, (j + 1) * N + i + 1 };
         float[] ws = { (1f - u) * (1f - v), u * (1f - v), (1f - u) * v, u * v };
+        if (h != null && h.rise > 0f)
+        {
+            float sum = 0f;
+            for (int q = 0; q < 4; q++) { if (!TvTown.InPolygon(h.ring, ks[q] % N - R, ks[q] / N - R)) ws[q] = 0f; sum += ws[q]; }
+            if (sum < 0.01f) return Asphalt;
+            for (int q = 0; q < 4; q++) ws[q] /= sum;
+        }
         for (int q = 0; q < 4; q++)
         {
             r += c[ks[q] * 3] * ws[q]; g += c[ks[q] * 3 + 1] * ws[q]; b += c[ks[q] * 3 + 2] * ws[q];
         }
+        // (the floor over a raised one is paved: no green from the beds beside it)
+        if (h != null && h.rise > 0f && g > r + 6f && g > b + 6f) return Asphalt;
         return new TvColor((byte)Math.Round(r), (byte)Math.Round(g), (byte)Math.Round(b));
     }
 
