@@ -16,6 +16,9 @@ namespace MapImport
         public const double BankShare = 0.2;
         const double Near = 0.25;            // mm on the paper: a line this close to the shore follows it
         const int MaxPixels = 24000000;      // the raster below, at most
+        // A body of water bigger than this is a lake, bank line or not (2027-01-01, Anders on Delsjön: one could swim
+        // across whole lakes in summer; that mapper draws no bank lines at all). Illern's pond in the marsh is ~450 m2.
+        public const double MaxWadedM2 = 1000;
 
         // Gives every area of uncrossable water with no black bank a copy of its symbol that is shallow water.
         // Returns how many areas were changed.
@@ -138,11 +141,14 @@ namespace MapImport
             // Each body's shore: water pixels with land beside them; how many of them a black line follows
             var shore = new Dictionary<int, int>();
             var banked = new Dictionary<int, int>();
+            var size = new Dictionary<int, int>();
             for (int r = 0; r < rows; r++)
                 for (int c = 0; c < cols; c++)
                 {
                     int a = filled[r * cols + c];
                     if (a < 0) continue;
+                    int whole = Find(a);
+                    size[whole] = size.TryGetValue(whole, out int z) ? z + 1 : 1;
                     bool edge = false;
                     for (int y = -1; y <= 1 && !edge; y++)
                         for (int x = -1; x <= 1 && !edge; x++)
@@ -167,10 +173,13 @@ namespace MapImport
                 MapObject o = water[w];
                 string name = (o.symbol.name ?? "").ToLowerInvariant();
                 if (SymbolRules.IsForbiddenArea(o.symbol) || GridBuilder.IsDecoration(o.symbol) || name.Contains("otillåten") || name.Contains("forbidden")) continue;
+                if (LakeName(name)) continue;
                 int body = Find(w);
                 int all = shore.TryGetValue(body, out int s) ? s : 0;
                 int black = banked.TryGetValue(body, out int b) ? b : 0;
                 if (all == 0 || black >= BankShare * all) continue;
+                double m = px * map.MetersPerMm;
+                if ((size.TryGetValue(body, out int pixels) ? pixels : 0) * m * m > MaxWadedM2) continue;
                 if (!copies.TryGetValue(o.symbol, out MapSymbol copy))
                 {
                     copy = o.symbol.Copy();
@@ -184,9 +193,13 @@ namespace MapImport
                 changed++;
                 bodies.Add(body);
             }
-            if (changed > 0) log?.Invoke($"Water with no black bank line, waded as shallow water: {changed} areas in {bodies.Count} places");
+            if (changed > 0) log?.Invoke($"Small water with no black bank line, waded as shallow water: {changed} areas in {bodies.Count} places");
             return changed;
         }
+
+        // Named as a big lake by the mapper: "Stor sjöyta", "Dominerande ... vattenyta 70%", "Dominant uncrossable body of water"
+        static bool LakeName(string name) =>
+            name.Contains("stor sjö") || name.Contains("dominer") || name.Contains("dominant") || name.Contains("large lake");
 
         static bool BlackColor(MapFile map, int c)
         {
