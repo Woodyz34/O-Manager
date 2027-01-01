@@ -153,6 +153,13 @@ public class ReadyUIHandler : NetworkBehaviour
             UIToast.Show(courseProblem);
             return false;
         }
+        // Everyone in the lobby sees the names (the Monday relay only picks courses with names that are allowed)
+        string nameProblem = MondayRelay.Active || standIn ? null : RudeNames.StartProblem(raceCourse);
+        if (nameProblem != null)
+        {
+            UIToast.Show(nameProblem, 7f);
+            return false;
+        }
         // (a relay in 3D keeps its courses: they were picked together)
         if (!standIn && !RunRelay.In(extraModes) && AICoursePanel.ShouldRemake(raceCourse))
         {

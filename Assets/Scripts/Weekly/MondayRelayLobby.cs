@@ -391,7 +391,7 @@ public class MondayRelayLobby : MonoBehaviour
             try
             {
                 foreach (CourseData course in CourseLibrary.Mine())
-                    if (course != null && course.IsRelay() && !all.Exists(c => c != null && c.id == course.id)) all.Add(course);
+                    if (course != null && course.IsRelay() && !ChatFilter.RudeName(course.name) && !all.Exists(c => c != null && c.id == course.id)) all.Add(course);
             }
             catch (Exception e) { Debug.LogWarning("Monday relay: could not read my own relays: " + e.Message); }
             foreach (CourseData course in all) if (course != null && !string.IsNullOrEmpty(course.id)) found[course.id] = course;

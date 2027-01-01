@@ -341,6 +341,7 @@ public static class PrivateMaps
                 source = reader.ReadBytes(n);
                 int p = reader.ReadInt32();
                 if (p > 0 && p <= data.Length) picture = reader.ReadBytes(p);
+                if (entry != null) entry.name = ChatFilter.SafeName(entry.name, "Map");   // (an older game can send any name)
                 return entry != null && !string.IsNullOrEmpty(entry.id) && source.Length == n;
             }
         }
