@@ -46,6 +46,7 @@ public static class GameAnalytics
                 // ParrelSync clones on the same computer would otherwise share one anonymous player (same idea as Money.Key)
                 options.SetProfile("editor" + (Animator.StringToHash(Application.dataPath) & 0x7fffffff));
             }
+            VoiceChat.AddCredentials(options);
             await UnityServices.InitializeAsync(options);
         }
     }

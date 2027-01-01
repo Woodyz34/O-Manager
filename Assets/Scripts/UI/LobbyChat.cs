@@ -334,7 +334,15 @@ public partial class LobbyChat : MonoBehaviour
         HoverTip.Add(tuckButton, "Tuck the chat into the edge of the screen. A red dot shows when someone writes.");
         tuckButton.gameObject.SetActive(false);
         keyHint = CourseUI.Text("Keys", card.transform, "", 16, CourseUI.InkMuted, FontStyles.Normal, TextAlignmentOptions.MidlineLeft);
-        CourseUI.Place(keyHint.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(92, -13), new Vector2(250, 40));
+        CourseUI.Place(keyHint.rectTransform, new Vector2(0, 1), new Vector2(0, 1), new Vector2(92, -13), new Vector2(176, 40));
+        keyHint.enableAutoSizing = true;
+        keyHint.fontSizeMin = 11;
+        keyHint.fontSizeMax = 16;
+        // The voice chat window from here too, so it can be reached in a race (2027-01-01); red while the mic sends
+        Button voice = CourseUI.Button("Voice", card.transform, "Voice", CourseUI.ButtonKind.Light, VoicePanel.Toggle, 18);
+        CourseUI.Place((RectTransform)voice.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(-112, -10), new Vector2(76, 44));
+        VoiceButton.Attach(voice);
+        HoverTip.Add(voice, "Voice chat: your microphone, and who you hear.");
 
         RectTransform content = CourseUI.ScrollList("Messages", card.transform, out scroll);
         viewport = (RectTransform)scroll.transform;
@@ -408,6 +416,8 @@ public partial class LobbyChat : MonoBehaviour
         previewText.overflowMode = TextOverflowModes.Ellipsis;
         CourseUI.Stretch(previewText.rectTransform, 14, 14, 8, 8);
         preview.SetActive(false);
+        ChatFilter.Changed -= Redraw;
+        ChatFilter.Changed += Redraw;
         KeyBinds.Changed -= ShowKeys;
         KeyBinds.Changed += ShowKeys;
         ShowKeys();
@@ -416,6 +426,13 @@ public partial class LobbyChat : MonoBehaviour
         placedForRace = false;
         placed = false;
         dirty = true;
+    }
+
+    // The filter for rude words was turned on or off: the messages again (ChatFilter)
+    void Redraw()
+    {
+        dirty = true;
+        freshChanged = true;
     }
 
     const float InputMinHeight = 52f;
@@ -484,7 +501,7 @@ public partial class LobbyChat : MonoBehaviour
         foreach (Fresh f in fresh)
         {
             if (sb.Length > 0) sb.Append('\n');
-            sb.Append("<b><color=#").Append(ColorUtility.ToHtmlStringRGB(Darker(f.line.color))).Append('>').Append(f.line.name).Append(":</color></b> ").Append(f.line.text);
+            sb.Append("<b><color=#").Append(ColorUtility.ToHtmlStringRGB(Darker(f.line.color))).Append('>').Append(f.line.name).Append(":</color></b> ").Append(ChatFilter.Clean(f.line.text));
         }
         previewText.text = sb.ToString();
         float height = previewText.GetPreferredValues(previewText.text, PreviewWidth - 28f, 0f).y + 18f;
@@ -599,7 +616,7 @@ public partial class LobbyChat : MonoBehaviour
         {
             if (sb.Length > 0) sb.Append('\n');
             sb.Append("<b><color=#").Append(ColorUtility.ToHtmlStringRGB(Darker(line.color))).Append('>')
-              .Append(line.name).Append(":</color></b> ").Append(line.text);
+              .Append(line.name).Append(":</color></b> ").Append(ChatFilter.Clean(line.text));
         }
         log.text = sb.ToString();
         Canvas.ForceUpdateCanvases();

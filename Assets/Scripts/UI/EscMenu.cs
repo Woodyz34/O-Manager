@@ -110,6 +110,11 @@ public class EscMenu : MonoBehaviour
         {
             return;
         }
+        // The voice chat window closes first (VoicePanel)
+        if (VoicePanel.CloseOnEscape())
+        {
+            return;
+        }
         // Escape while writing in the chat closes the chat
         if (LobbyChat.CloseOnEscape())
         {
