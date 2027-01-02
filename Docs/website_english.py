@@ -23,7 +23,7 @@ PAGES = {
         "Orienteering Route Choice Game – Free Training | O-Manager",
         "Train your orienteering route choices: guess which route is fastest, in sprint and forest. Try three legs in your browser and see how the computer thinks."),
     "spellagen.html": ("/spellagen", "/en/game-modes", "game-modes.html",
-        "Orienteering Game Modes: Imposter, Bears, Relay | O-Manager",
+        "Orienteering Games With Friends: All Modes | O-Manager",
         "Imposter, secret tasks, bears, moved controls, route analysis and relay. How the game modes work in the free orienteering game O-Manager."),
     "gissa-platsen.html": ("/gissa-platsen", "/en/where-did-you-start", "where-did-you-start.html",
         "Where Did You Start? Orienteering Map Guessing Game | O-Manager",

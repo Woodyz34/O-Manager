@@ -49,6 +49,25 @@ public partial class RunSession
         public float fall, sink, climb = -1f, pack, aim, throwT = -1f, struggle;
     }
 
+    // ---- Proximity voice (2027-01-02, VoiceChat): only for a runner who is out, from the countdown until the finish ----
+
+    public static bool NearVoice => Active != null && ExtraModes.NearVoice(ExtraModes.Active) && Active.Online && !Active.watchOnly
+        && Active.player != null && !Active.atResults && (Active.phase == Phase.Countdown || Active.phase == Phase.Running);
+
+    // Where this runner's head is and which way it looks, in metres from the map's corner: the same on every computer (the
+    // 3D world itself begins at the start, which is not the same place for every leg of a relay)
+    public static bool Head(out Vector3 at, out Vector3 ahead)
+    {
+        at = Vector3.zero;
+        ahead = Vector3.forward;
+        RunSession s = Active;
+        if (s == null || s.player == null || s.world == null || s.mapDef == null) return false;
+        at = new Vector3((float)(s.player.e - s.mapDef.minx), s.player.FeetY + s.world.baseHeight + 1.6f, (float)(s.player.n - s.mapDef.miny));
+        float yaw = s.player.yaw * Mathf.Deg2Rad;
+        ahead = new Vector3(Mathf.Sin(yaw), 0f, Mathf.Cos(yaw));
+        return true;
+    }
+
     readonly Dictionary<NetworkPlayer, Remote> remotes = new Dictionary<NetworkPlayer, Remote>();
     float waitingSince;
     float nextPlayerScan;

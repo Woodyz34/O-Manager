@@ -12,6 +12,10 @@ using UnityEngine;
 // - The microphone is OFF every time a session is joined: nobody is heard by mistake. The Mic button (VoicePanel) turns it
 //   on and off, and the Talk key (KeyBinds, V) talks while it is held.
 // - Others can be muted one by one (only for yourself), and stay muted next time (by their Unity player id).
+// - Proximity voice (2027-01-02, Anders; the host's choice, ExtraModes.NearVoice): while one runs in the 3D mass start or
+//   relay one is in another channel of the same session, a positional one, where Vivox itself lets you hear only those near
+//   (also from the left or right). Those who watch, wait for their leg or are in stay in the usual one together, so they
+//   can't help a runner with the GPS in front of them.
 // - Voice chat can be turned off in Settings > Sound: then this computer is not in the channel at all.
 // Needs Vivox set up once for the project in the Unity dashboard; until it is, Status tells what went wrong and the rest of
 // the game is as before.
@@ -31,6 +35,16 @@ public class VoiceChat : MonoBehaviour
     // The microphone sends right now (Mic on, or the Talk key held)
     public static bool Sending { get; private set; }
     public static event Action Changed;
+
+    // Proximity voice, in metres: as loud as they speak up to NearClear, then as in real life half as loud for every time the
+    // distance doubles (10 m 50 %, 20 m 25 %), and nothing from NearReach on
+    public const int NearReach = 50;
+    const int NearClear = 5;
+    const string NearEnd = "-near";
+    static bool IsNear(string name) => name != null && name.EndsWith(NearEnd, StringComparison.Ordinal);
+    // In the proximity channel now
+    public static bool Near => Ready && instance != null && IsNear(instance.channel);
+    float nextPlace;
 
     string channel;          // the channel this computer is in (or on its way into)
     bool busy;
@@ -379,7 +393,7 @@ public class VoiceChat : MonoBehaviour
         NetworkRunner runner = local.Runner;
         if (runner == null || !runner.IsRunning || runner.GameMode == GameMode.Single) return null;
         if (!runner.SessionInfo.IsValid || string.IsNullOrEmpty(runner.SessionInfo.Name)) return null;
-        return ChannelName(runner.SessionInfo.Name);
+        return ChannelName(runner.SessionInfo.Name) + (RunSession.NearVoice ? NearEnd : "");
     }
 
     // Vivox channel names take only some characters: the session's name as a short hash
@@ -402,10 +416,11 @@ public class VoiceChat : MonoBehaviour
             // Press once on, once off: as a click on the Mic button
             if (KeyToggles && !LobbyChat.Typing && KeyBinds.Down(KeyBinds.Act.Talk)) ToggleMic();
             ApplyMic(false);
-            // Someone new in the channel gets their mute and volume from here
+            TellPlace();
+            // Someone new in the channel gets their mute and volume from here (near: runners come and go all the time)
             if (Time.unscaledTime >= nextMutes)
             {
-                nextMutes = Time.unscaledTime + 1f;
+                nextMutes = Time.unscaledTime + (Near ? 0.2f : 1f);
                 ApplyMutes();
             }
         }
@@ -418,13 +433,28 @@ public class VoiceChat : MonoBehaviour
         Go(want);
     }
 
+    // Proximity voice: where this runner's head is and which way it looks, ten times a second
+    void TellPlace()
+    {
+        if (!Near || Time.unscaledTime < nextPlace) return;
+        nextPlace = Time.unscaledTime + 0.1f;
+        if (!RunSession.Head(out Vector3 at, out Vector3 ahead)) return;
+        try { VivoxService.Instance.Set3DPosition(at, at, ahead, Vector3.up, channel); }
+        catch (Exception e) { Debug.LogWarning("VoiceChat: place " + e.Message); nextPlace = Time.unscaledTime + 2f; }
+    }
+
+    // The same game's other channel: the microphone stays as it was
+    static bool SameGame(string a, string b) => a != null && b != null && Base(a) == Base(b);
+    static string Base(string name) => IsNear(name) ? name.Substring(0, name.Length - NearEnd.Length) : name;
+
     async void Go(string want)
     {
         busy = true;
         try
         {
-            if (channel != null && channel != want) await Leave();
-            if (want != null) await Join(want);
+            bool change = SameGame(channel, want) && channel != want;
+            if (channel != null && channel != want) await Leave(change);
+            if (want != null) await Join(want, change);
         }
         catch (Exception e)
         {
@@ -437,12 +467,12 @@ public class VoiceChat : MonoBehaviour
         finally { busy = false; }
     }
 
-    async Task Join(string want)
+    async Task Join(string want, bool keepMic)
     {
         channel = want;
         Now = State.Connecting;
         Problem = "";
-        MicOn = false;          // never heard by mistake: the mic starts off in every new session
+        if (!keepMic) MicOn = false;   // never heard by mistake: the mic starts off in every new session
         Changed?.Invoke();
 
         await CloudCourses.SignInAsync();   // Unity services + the same player id as the cloud save
@@ -454,31 +484,38 @@ public class VoiceChat : MonoBehaviour
         if (!vivox.IsLoggedIn) await vivox.LoginAsync(new LoginOptions { DisplayName = VivoxName() });
         // (left or changed its mind while this waited)
         if (channel != want) return;
-        await vivox.JoinGroupChannelAsync(want, ChatCapability.AudioOnly);
+        if (IsNear(want))
+            await vivox.JoinPositionalChannelAsync(want, ChatCapability.AudioOnly, new Channel3DProperties(NearReach, NearClear, 1f, AudioFadeModel.InverseByDistance));
+        else await vivox.JoinGroupChannelAsync(want, ChatCapability.AudioOnly);
         if (channel != want) { await vivox.LeaveChannelAsync(want); return; }
         Now = State.Connected;
         vivox.MuteInputDevice();
         Sending = false;
+        nextPlace = 0f;
+        TellPlace();            // before the microphone: not heard from the middle of nowhere
         ApplyVolumes();
         ApplyMutes();
         ApplyMic(true);
         await ApplyMicrophone();
+        if (IsNear(want)) UIToast.Show("Proximity voice: you hear the runners within " + NearReach + " m.", 4f);
         Debug.Log("VoiceChat: in " + want);
     }
 
-    async Task Leave()
+    // change: only to the same game's other channel
+    async Task Leave(bool change)
     {
         string old = channel;
         channel = null;
-        MicOn = false;
+        if (!change) MicOn = false;
         Sending = false;
-        Now = State.Off;
+        Now = change ? State.Connecting : State.Off;
         Changed?.Invoke();
         IVivoxService vivox = VivoxService.Instance;
         if (vivox == null || !vivox.IsLoggedIn) return;
         try
         {
             if (vivox.ActiveChannels.ContainsKey(old)) await vivox.LeaveChannelAsync(old);
+            if (change) return;
             // Out of Vivox too: the next lobby logs in with its own player number in the name (VivoxName)
             await vivox.LogoutAsync();
         }
