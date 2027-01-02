@@ -241,6 +241,16 @@ public partial class SettingsWindow
             HeaderButton("Defaults", CourseUI.ButtonKind.Light, () => HostSettings.Mine = HostSettings.Defaults, "All of these back to how they were from the start.");
         }
 
+        // (2027-01-02, Anders: here and not among the many buttons of "Run it yourself". Not in the Monday relay, which is in 2D)
+        if (lobbyRole != Role.Suggest)
+        {
+            Heading("Voice chat", "Voice chat");
+            ChoiceRow("Out running in 3D, you hear", "Only those near: within " + VoiceChat.NearReach + " m, louder the closer they are. Those who watch hear the runners they follow, "
+                + "but the runners don't hear them. For the mass start and the relay.",
+                new[] { "Everyone", "Only those near" }, () => Lobby.nearVoice ? 1 : 0,
+                i => { HostSettings.Values v = Lobby; v.nearVoice = i == 1; Change(v); }, null, lobbyRole != Role.Guest, 185f);
+        }
+
         Heading("Speed", "Speed");
         LobbySlider("Race speed on the map", "How fast the 2D runners run. 3D always has its own pace.",
             HostSettings.MinRaceSpeed, HostSettings.MaxRaceSpeed, v => v.raceSpeedTenths, (v, x) => { v.raceSpeedTenths = x; return v; }, Times);

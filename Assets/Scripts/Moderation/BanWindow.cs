@@ -3,17 +3,20 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// "Ban Anna from the game": how many days, and why. Only for an admin (PlayerBan)
+// "Ban Anna from the game": how long, and why. Only for an admin (PlayerBan)
 public class BanWindow : MonoBehaviour
 {
-    static readonly int[] Days = { 1, 3, 7, 14, 30 };
+    const int Day = 1440;
+    // Minutes. The shortest is a warning that shows one can be banned (2027-01-02, Anders)
+    static readonly int[] Lengths = { 15, Day, 3 * Day, 7 * Day, 14 * Day, 30 * Day };
+    static string Said(int minutes) => minutes < Day ? minutes + " min" : minutes == Day ? "1 day" : minutes / Day + " days";
     static BanWindow open;
 
     string player, playerName;
-    int days = 1;
+    int length = Lengths[0];
     bool working;
     Action done;
-    Button[] dayButtons;
+    Button[] lengthButtons;
     Button ban;
     TMP_InputField reason;
 
@@ -54,19 +57,19 @@ public class BanWindow : MonoBehaviour
         CourseUI.Column(card.gameObject, 16, new RectOffset(40, 40, 32, 32));
 
         CourseUI.Size(CourseUI.Text("Title", card.transform, "Ban " + playerName + "?", 38, CourseUI.Ink, FontStyles.Bold), 50);
-        CourseUI.Size(CourseUI.Text("Text", card.transform, "They can't play O-Manager at all until the days are over. You can let them in again under Settings > Players.", 21, CourseUI.InkMuted), 58);
+        CourseUI.Size(CourseUI.Text("Text", card.transform, "They can't play O-Manager at all until the time is over. You can let them in again under Settings > Players.", 21, CourseUI.InkMuted), 58);
 
-        RectTransform row = CourseUI.Rect("Days", card.transform);
+        RectTransform row = CourseUI.Rect("Lengths", card.transform);
         CourseUI.Row(row.gameObject, 10, new RectOffset(0, 0, 0, 0));
         CourseUI.Size(row, 62);
-        dayButtons = new Button[Days.Length];
-        for (int i = 0; i < Days.Length; i++)
+        lengthButtons = new Button[Lengths.Length];
+        for (int i = 0; i < Lengths.Length; i++)
         {
-            int n = Days[i];
-            dayButtons[i] = CourseUI.Button(n + " days", row, n == 1 ? "1 day" : n + " days", CourseUI.ButtonKind.Light, () => Pick(n), 23);
-            CourseUI.Size(dayButtons[i], 62, -1, 1);
+            int n = Lengths[i];
+            lengthButtons[i] = CourseUI.Button(Said(n), row, Said(n), CourseUI.ButtonKind.Light, () => Pick(n), 21);
+            CourseUI.Size(lengthButtons[i], 62, -1, 1);
         }
-        Pick(days);
+        Pick(length);
 
         reason = CourseUI.Input("Reason", card.transform, "Why? The player sees this (may be left empty)", 120, null);
         CourseUI.Size(reason, 60);
@@ -79,9 +82,9 @@ public class BanWindow : MonoBehaviour
     void Pick(int n)
     {
         if (working) return;
-        days = n;
-        for (int i = 0; i < Days.Length; i++)
-            CourseUI.SetButtonColor(dayButtons[i], Days[i] == n ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
+        length = n;
+        for (int i = 0; i < Lengths.Length; i++)
+            CourseUI.SetButtonColor(lengthButtons[i], Lengths[i] == n ? CourseUI.ButtonKind.Primary : CourseUI.ButtonKind.Light);
     }
 
     async void Ban()
@@ -90,9 +93,9 @@ public class BanWindow : MonoBehaviour
         working = true;
         CourseUI.SetButtonText(ban, "Wait...");
         string problem = null;
-        try { await PlayerBan.BanAsync(player, playerName, days, CourseData.SafeText(reason.text, 120)); }
+        try { await PlayerBan.BanAsync(player, playerName, length, CourseData.SafeText(reason.text, 120)); }
         catch (Exception e) { problem = e.Message; }
-        UIToast.Show(problem ?? playerName + " is banned for " + (days == 1 ? "1 day." : days + " days."), 5f, problem != null ? CourseUI.Danger : CourseUI.Forest);
+        UIToast.Show(problem ?? playerName + " is banned for " + Said(length) + ".", 5f, problem != null ? CourseUI.Danger : CourseUI.Forest);
         if (problem == null) done?.Invoke();
         if (this == null) return;     // closed meanwhile
         working = false;

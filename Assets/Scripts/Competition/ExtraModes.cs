@@ -77,11 +77,18 @@ public static class ExtraModes
 
     // Run it yourself: how quick the game runs (2026-12-31, Anders: Normal as before, and a slower one for beginners;
     // RunSettings.GameSpeed). In the two bits that are the level in "Where did you start?" (GuessPlaceGame.Setup keeps
-    // them as they are in a 3D relay), so it follows the host's modes to everyone. 0 = Normal, 1 = Beginner (2 and 3 free)
+    // them as they are in a 3D relay), so it follows the host's modes to everyone. The first bit: Beginner (the second is free)
     public const int PaceShift = GuessShift + 2;
     public const ExtraMode PaceBits = (ExtraMode)(3 << PaceShift);
-    public static bool Beginner(ExtraMode modes) => (modes & RunModes) != 0 && (modes & PaceBits) == (ExtraMode)(1 << PaceShift);
-    public static ExtraMode WithBeginner(ExtraMode modes, bool on) => (modes & ~PaceBits) | (on ? (ExtraMode)(1 << PaceShift) : ExtraMode.None);
+    public static bool Beginner(ExtraMode modes) => (modes & RunModes) != 0 && (modes & BeginnerBit) != 0;
+    public static ExtraMode WithBeginner(ExtraMode modes, bool on) => on ? modes | BeginnerBit : modes & ~BeginnerBit;
+    const ExtraMode BeginnerBit = (ExtraMode)(1 << PaceShift);
+
+    // Proximity voice (2027-01-02, Anders; the host's choice in Settings > Lobby, HostSettings.nearVoice): only where the
+    // runners are in the same world, the 3D mass start and the relay. Not in "Where did you start?": there everyone runs alone
+    public static bool NearVoice(ExtraMode modes) => (modes & ExtraMode.RunMass) != 0 && (modes & ExtraMode.Guess) == 0 && HostSettings.Current.nearVoice;
+    public const string NearVoiceTitle = "Proximity voice";
+    public static string NearVoiceDescription => "Out running you only hear those within " + VoiceChat.NearReach + " m, louder the closer they are.";
     public const string BeginnerTitle = "Beginner speed";
     public static string BeginnerDescription => "Slower: " + RunSettings.BeginnerSpeed.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " x real life instead of " + RunSettings.NormalSpeed.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " x. More time to read the map.";
 
@@ -229,6 +236,7 @@ public static class ExtraModes
         }
         if (RunsAsCard(modes)) lines.Add(CardTitle + ": " + CardDescription);
         if (Beginner(modes)) lines.Add(BeginnerTitle + ": " + BeginnerDescription);
+        if (NearVoice(modes)) lines.Add(NearVoiceTitle + ": " + NearVoiceDescription);
         lines.Add((modes & ExtraMode.Night) != 0 ? NightTitle + ": " + NightDescription + " " + LampText(modes) + " " + (HasReflectors(modes) ? ReflectorsOn : ReflectorsOff) : "Run by day.");
         if ((modes & ExtraMode.Snow) != 0) lines.Add(SnowTitle + ": " + SnowDescription);
         return string.Join("\n", lines);
