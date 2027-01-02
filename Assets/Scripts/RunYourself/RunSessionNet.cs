@@ -51,8 +51,12 @@ public partial class RunSession
 
     // ---- Proximity voice (2027-01-02, VoiceChat): only for a runner who is out, from the countdown until the finish ----
 
-    public static bool NearVoice => Active != null && ExtraModes.NearVoice(ExtraModes.Active) && Active.Online && !Active.watchOnly
-        && Active.player != null && !Active.atResults && (Active.phase == Phase.Countdown || Active.phase == Phase.Running);
+    static bool NearRace => Active != null && Active.Online && Active.player != null && !Active.atResults && ExtraModes.NearVoice(ExtraModes.Active);
+    public static bool NearVoice => NearRace && !Active.watchOnly && (Active.phase == Phase.Countdown || Active.phase == Phase.Running);
+
+    // Watches someone who is out: a ghost there, who hears what is said round them but is not heard (Anders). Head is then
+    // where the one watched is
+    public static bool NearGhost => NearRace && Active.phase == Phase.Finished && Active.Watching;
 
     // Where this runner's head is and which way it looks, in metres from the map's corner: the same on every computer (the
     // 3D world itself begins at the start, which is not the same place for every leg of a relay)

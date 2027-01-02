@@ -12,10 +12,11 @@ using UnityEngine;
 // - The microphone is OFF every time a session is joined: nobody is heard by mistake. The Mic button (VoicePanel) turns it
 //   on and off, and the Talk key (KeyBinds, V) talks while it is held.
 // - Others can be muted one by one (only for yourself), and stay muted next time (by their Unity player id).
-// - Proximity voice (2027-01-02, Anders; the host's choice, ExtraModes.NearVoice): while one runs in the 3D mass start or
+// - Proximity voice (2027-01-02, Anders; the host's choice in Settings > Lobby, ExtraModes.NearVoice): while one runs in the 3D mass start or
 //   relay one is in another channel of the same session, a positional one, where Vivox itself lets you hear only those near
 //   (also from the left or right). Those who watch, wait for their leg or are in stay in the usual one together, so they
-//   can't help a runner with the GPS in front of them.
+//   can't help a runner with the GPS in front of them. They are ghosts: they also listen in the near channel, from where the
+//   runner they follow is, but their microphone goes to the usual channel only (Listen).
 // - Voice chat can be turned off in Settings > Sound: then this computer is not in the channel at all.
 // Needs Vivox set up once for the project in the Unity dashboard; until it is, Status tells what went wrong and the rest of
 // the game is as before.
@@ -45,6 +46,16 @@ public class VoiceChat : MonoBehaviour
     // In the proximity channel now
     public static bool Near => Ready && instance != null && IsNear(instance.channel);
     float nextPlace;
+
+    // A ghost: in the usual channel, and also listening in this one, or null
+    string listen;
+    bool tied;               // the microphone goes to the usual channel only
+    float listenRetryAt;
+    bool toldGhost;
+    public static bool Ghost => Ready && instance != null && instance.listen != null;
+    // The voice of a ghost in the near channel would come from here: far from every runner, so that it is neither heard nor
+    // listed there, even if the microphone should ever be sent to it
+    static readonly Vector3 Nowhere = new Vector3(-100000f, -100000f, -100000f);
 
     string channel;          // the channel this computer is in (or on its way into)
     bool busy;
@@ -163,6 +174,7 @@ public class VoiceChat : MonoBehaviour
         public bool me;
         public bool speaking;
         public bool muted;
+        public bool runner;     // out running, and this player is a ghost there: hears them, is not heard
     }
 
     static readonly List<Person> people = new List<Person>();
@@ -174,24 +186,32 @@ public class VoiceChat : MonoBehaviour
         if (!Ready || instance == null || string.IsNullOrEmpty(instance.channel)) return people;
         try
         {
-            if (!VivoxService.Instance.ActiveChannels.TryGetValue(instance.channel, out var list)) return people;
-            foreach (VivoxParticipant p in list)
-            {
-                ReadName(p.DisplayName, out int player, out string name);
-                people.Add(new Person
-                {
-                    playerId = p.PlayerId,
-                    player = player,
-                    name = ChatFilter.Clean(name),
-                    me = p.IsSelf,
-                    speaking = p.IsSelf ? Sending && p.SpeechDetected : p.SpeechDetected && !IsMuted(p.PlayerId),
-                    muted = !p.IsSelf && IsMuted(p.PlayerId),
-                });
-            }
+            AddPeople(instance.channel, false);
+            if (instance.listen != null) AddPeople(instance.listen, true);
         }
         catch (Exception e) { Debug.LogWarning("VoiceChat: people " + e.Message); }
         people.Sort((a, b) => a.me != b.me ? (a.me ? -1 : 1) : string.Compare(a.name, b.name, StringComparison.OrdinalIgnoreCase));
         return people;
+    }
+
+    static void AddPeople(string of, bool runners)
+    {
+        if (!VivoxService.Instance.ActiveChannels.TryGetValue(of, out var list)) return;
+        foreach (VivoxParticipant p in list)
+        {
+            if (runners && (p.IsSelf || people.Exists(q => q.playerId == p.PlayerId))) continue;
+            ReadName(p.DisplayName, out int player, out string name);
+            people.Add(new Person
+            {
+                playerId = p.PlayerId,
+                player = player,
+                name = ChatFilter.Clean(name),
+                me = p.IsSelf,
+                speaking = p.IsSelf ? Sending && p.SpeechDetected : p.SpeechDetected && !IsMuted(p.PlayerId),
+                muted = !p.IsSelf && IsMuted(p.PlayerId),
+                runner = runners,
+            });
+        }
     }
 
     // Who is talking now, by their Fusion player (the lobby's runners and player list, LobbyCrowd/LobbyPlayerListUI):
@@ -342,10 +362,16 @@ public class VoiceChat : MonoBehaviour
 
     void ApplyMutes()
     {
-        if (!Ready || string.IsNullOrEmpty(channel)) return;
+        ApplyMutes(channel);
+        ApplyMutes(listen);
+    }
+
+    void ApplyMutes(string of)
+    {
+        if (!Ready || string.IsNullOrEmpty(of)) return;
         try
         {
-            if (!VivoxService.Instance.ActiveChannels.TryGetValue(channel, out var list)) return;
+            if (!VivoxService.Instance.ActiveChannels.TryGetValue(of, out var list)) return;
             foreach (VivoxParticipant p in list)
             {
                 if (p.IsSelf) continue;
@@ -420,7 +446,7 @@ public class VoiceChat : MonoBehaviour
             // Someone new in the channel gets their mute and volume from here (near: runners come and go all the time)
             if (Time.unscaledTime >= nextMutes)
             {
-                nextMutes = Time.unscaledTime + (Near ? 0.2f : 1f);
+                nextMutes = Time.unscaledTime + (Near || Ghost ? 0.2f : 1f);
                 ApplyMutes();
             }
         }
@@ -428,7 +454,12 @@ public class VoiceChat : MonoBehaviour
         nextLook = Time.unscaledTime + 0.5f;
 
         string want = Enabled ? WantedChannel() : null;
-        if (want == channel && (want == null || Now == State.Connected)) return;
+        if (want == channel && (want == null || Now == State.Connected))
+        {
+            string hear = want != null && !IsNear(want) && RunSession.NearGhost ? want + NearEnd : null;
+            if (hear != listen && (hear == null || Time.unscaledTime >= listenRetryAt)) Listen(hear);
+            return;
+        }
         if (want != null && Now == State.Failed && Time.unscaledTime < retryAt && want == channel) return;
         Go(want);
     }
@@ -436,10 +467,10 @@ public class VoiceChat : MonoBehaviour
     // Proximity voice: where this runner's head is and which way it looks, ten times a second
     void TellPlace()
     {
-        if (!Near || Time.unscaledTime < nextPlace) return;
+        if (!Near && !Ghost || Time.unscaledTime < nextPlace) return;
         nextPlace = Time.unscaledTime + 0.1f;
         if (!RunSession.Head(out Vector3 at, out Vector3 ahead)) return;
-        try { VivoxService.Instance.Set3DPosition(at, at, ahead, Vector3.up, channel); }
+        try { VivoxService.Instance.Set3DPosition(Near ? at : Nowhere, at, ahead, Vector3.up, Near ? channel : listen); }
         catch (Exception e) { Debug.LogWarning("VoiceChat: place " + e.Message); nextPlace = Time.unscaledTime + 2f; }
     }
 
@@ -447,11 +478,57 @@ public class VoiceChat : MonoBehaviour
     static bool SameGame(string a, string b) => a != null && b != null && Base(a) == Base(b);
     static string Base(string name) => IsNear(name) ? name.Substring(0, name.Length - NearEnd.Length) : name;
 
+    // Begins or stops listening as a ghost. First the microphone is tied to the usual channel, then the near one is joined
+    async void Listen(string want)
+    {
+        busy = true;
+        try
+        {
+            if (listen != null) await StopListening();
+            if (want == null) return;
+            IVivoxService vivox = VivoxService.Instance;
+            if (!vivox.ActiveChannels.ContainsKey(channel)) throw new InvalidOperationException("not in " + channel);
+            tied = true;
+            await vivox.SetChannelTransmissionModeAsync(TransmissionMode.Single, channel);
+            await vivox.JoinPositionalChannelAsync(want, ChatCapability.AudioOnly, NearSound());
+            listen = want;
+            nextPlace = nextMutes = 0f;
+            TellPlace();
+            if (!toldGhost) UIToast.Show("You hear the runners near the one you follow. Only the others who watch hear you.", 5f);
+            toldGhost = true;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("VoiceChat: listen " + e.Message);
+            listenRetryAt = Time.unscaledTime + 10f;
+        }
+        finally
+        {
+            busy = false;
+            Changed?.Invoke();
+        }
+    }
+
+    // Out of the near channel first, and only then may the microphone go to whatever channel comes next
+    async Task StopListening()
+    {
+        string old = listen;
+        listen = null;
+        tied = false;
+        IVivoxService vivox = VivoxService.Instance;
+        if (vivox == null || !vivox.IsLoggedIn) return;
+        if (old != null && vivox.ActiveChannels.ContainsKey(old)) await vivox.LeaveChannelAsync(old);
+        await vivox.SetChannelTransmissionModeAsync(TransmissionMode.All);
+    }
+
+    static Channel3DProperties NearSound() => new Channel3DProperties(NearReach, NearClear, 1f, AudioFadeModel.InverseByDistance);
+
     async void Go(string want)
     {
         busy = true;
         try
         {
+            if (listen != null || tied) await StopListening();
             bool change = SameGame(channel, want) && channel != want;
             if (channel != null && channel != want) await Leave(change);
             if (want != null) await Join(want, change);
@@ -485,7 +562,7 @@ public class VoiceChat : MonoBehaviour
         // (left or changed its mind while this waited)
         if (channel != want) return;
         if (IsNear(want))
-            await vivox.JoinPositionalChannelAsync(want, ChatCapability.AudioOnly, new Channel3DProperties(NearReach, NearClear, 1f, AudioFadeModel.InverseByDistance));
+            await vivox.JoinPositionalChannelAsync(want, ChatCapability.AudioOnly, NearSound());
         else await vivox.JoinGroupChannelAsync(want, ChatCapability.AudioOnly);
         if (channel != want) { await vivox.LeaveChannelAsync(want); return; }
         Now = State.Connected;
@@ -506,7 +583,7 @@ public class VoiceChat : MonoBehaviour
     {
         string old = channel;
         channel = null;
-        if (!change) MicOn = false;
+        if (!change) MicOn = toldGhost = false;
         Sending = false;
         Now = change ? State.Connecting : State.Off;
         Changed?.Invoke();

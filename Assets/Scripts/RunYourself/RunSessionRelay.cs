@@ -52,6 +52,7 @@ public partial class RunSession
     {
         toldFree = relay.Free;
         hintText.text = relay.Free ? !relay.teams.Exists(relay.Runs) ? "All teams are in." : "Your team is in. Click a team to watch it, or press " + KeyBinds.Text(KeyBinds.Act.GpsView) + " for the GPS map."
+            : ExtraModes.NearVoice(ExtraModes.Active) ? "You see and hear what your teammate does, but your voice only reaches the others who watch. The GPS map is off until your team is in."
             : "You see what your teammate sees. You may help with words, but the GPS map is off until your team is in.";
     }
 

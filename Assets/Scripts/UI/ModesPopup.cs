@@ -582,7 +582,6 @@ public class ModesPopup : MonoBehaviour
         if ((offered & ExtraMode.RunMass) != 0) text += "  ·  " + (RunRelay.In(modes) ? "Relay, " + RunRelay.LegsIn(modes) + " legs, " + RunRelay.TeamsIn(modes) + " teams" : (modes & ExtraMode.RunMass) != 0 ? "Mass start" : "Individual start");
         if (ExtraModes.RunsAsCard(modes)) text += "  ·  " + ExtraModes.CardTitle;
         if (ExtraModes.Beginner(modes)) text += "  ·  " + ExtraModes.BeginnerTitle;
-        if (ExtraModes.NearVoice(modes)) text += "  ·  " + ExtraModes.NearVoiceTitle;
         return text + (readOnly ? "" : "  (click Options to change)");
     }
 
@@ -639,12 +638,6 @@ public class ModesPopup : MonoBehaviour
                 OpenRunOptions();
             });
             if (now == 2) AddRelayTeams(card.transform);
-            // Only when the runners are in the same world (2027-01-02, Anders)
-            bool near = ExtraModes.NearVoice(modes);
-            if (now > 0)
-                AddChoiceRow(card.transform, "Voice chat", "Hear everyone", "Only those near", near,
-                    near ? ExtraModes.NearVoiceDescription : "Everyone in the game hears each other all the time.",
-                    on => modes = ExtraModes.WithNearVoice(modes, on));
         }
 
         Button done = CourseUI.Button("Done", card.transform, "Done", CourseUI.ButtonKind.Primary, CloseRunOptions, 24);
@@ -677,7 +670,7 @@ public class ModesPopup : MonoBehaviour
         int rows = MoreRunRows();
         if ((offered & ExtraMode.Night) != 0) rows++;
         if (LampRow) rows++;     // the reflectors
-        if ((offered & ExtraMode.RunMass) != 0) rows += (RunRelay.In(modes) ? 3 : 1) + ((modes & ExtraMode.RunMass) != 0 ? 1 : 0);   // (the last: the voice chat)
+        if ((offered & ExtraMode.RunMass) != 0) rows += RunRelay.In(modes) ? 3 : 1;
         return rows;
     }
 
