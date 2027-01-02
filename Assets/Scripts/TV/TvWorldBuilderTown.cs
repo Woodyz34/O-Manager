@@ -982,6 +982,11 @@ public partial class TvWorldBuilder
         float len = TvTown.Length(line);
         ya = Plain(line[0] - ux * 3f, line[1] - uz * 3f);
         yb = Plain(line[n - 2] + vx * 3f, line[n - 1] + vz * 3f);
+        // (the end of a branch: the floor of the way it opens into, not the street over that)
+        float E(float x, float z, float y) => input.town != null && input.town.BranchEnd((float)(x + input.centerE), (float)(z + input.centerN), out float ax, out float az, out float bx, out float bz, out float f)
+            ? Lerp(Plain((float)(ax - input.centerE), (float)(az - input.centerN)), Plain((float)(bx - input.centerE), (float)(bz - input.centerN)), f) : y;
+        ya = E(line[0], line[1], ya);
+        yb = E(line[n - 2], line[n - 1], yb);
         if (len < 20f || Math.Abs(yb - ya) > len * 0.125f) return false;
         var over = new List<float>();
         for (float s = len * 0.2f; s <= len * 0.8f; s += 1f)
@@ -996,7 +1001,19 @@ public partial class TvWorldBuilder
     }
 
     // The top of what lies over a tunnel through a hill: the land, or its roof where that stands higher
-    float HillTop(TunnelPlan p, float t, float x, float z) => Math.Max(p.RoofAt(t), BaseHeight(x, z) - baseHeight);
+    // (stairs up over it lie in that land as in any other: their own slope, not the land's bumps through the steps; 2027-01-02)
+    float HillTop(TunnelPlan p, float t, float x, float z) => Math.Max(p.RoofAt(t), BesideStairs(x, z, BaseHeight(x, z) - baseHeight));
+
+    // A flight that lies over a way under the street or the hill there, not in it: its steps stand on its own slope. The ground
+    // under it is that way's floor, and the steps lay down there out of sight (2027-01-02, ML test at 3093,3284)
+    bool FlightOver(StairPlan flight, float level, float x, float z)
+    {
+        if (flight == null || flight.solid || tunnelPlans == null) return false;
+        TunnelPlan p = InTunnel(x, z, 0.3f);
+        if (p == null || p.deck != null || p.hallGap) return false;
+        float dx = x - p.ax, dz = z - p.az, o = -dx * p.uz + dz * p.ux;
+        return level > p.RoofAt(p.Along(dx * p.ux + dz * p.uz, o)) - 1f;
+    }
 
     // The land over a tunnel through a hill, above a point (NaN: no such tunnel there)
     float HillOver(float x, float z)
@@ -1022,16 +1039,30 @@ public partial class TvWorldBuilder
     // walls, at the land's height and in its colour, with a face of earth down to the roof over each mouth
     void HillLid(TunnelPlan p)
     {
-        float edge = p.half + 1.85f;
+        // (out past the corners of the ground let down beside its walls, TunnelHeights: on land as it is)
+        float edge = p.half + 2.9f;
         float from = Math.Min(p.SideFrom(edge), p.SideFrom(-edge)), to = Math.Max(p.SideTo(edge), p.SideTo(-edge));
-        int along = Math.Max(1, (int)Math.Ceiling(to - from)), across = Math.Max(2, (int)Math.Ceiling(2f * edge));
+        int along = Math.Max(1, (int)Math.Ceiling((to - from) * 1.5f)), across = Math.Max(2, (int)Math.Ceiling(3f * edge));
         TvMesh m = townBuiltMesh;
         float[] At(int i, int k)
         {
             // (across: between the same two edges all the way, which turn with the way in a bend)
             float o = -edge + 2f * edge * k / across, s0 = p.SideFrom(o), s1 = p.SideTo(o), t = s0 + (s1 - s0) * i / along;
             float x = p.ax + p.ux * t - p.uz * o, z = p.az + p.uz * t + p.ux * o;
-            return new[] { x, HillTop(p, p.Along(t, o), x, z) + 0.05f, z };
+            // (up to a wall beside the tunnel, not out over the lower ground at its foot; 2027-01-02, Oslo 5293,4294)
+            float inner = Math.Sign(o) * Math.Min(Math.Abs(o), p.half);
+            if (AcrossWall(p.ax + p.ux * t - p.uz * inner, p.az + p.uz * t + p.ux * inner, x, z))
+                for (float w = Math.Abs(inner); w < Math.Abs(o); w += 0.1f)
+                {
+                    float q = Math.Sign(o) * (w + 0.1f);
+                    if (!AcrossWall(p.ax + p.ux * t - p.uz * inner, p.az + p.uz * t + p.ux * inner, p.ax + p.ux * t - p.uz * q, p.az + p.uz * t + p.ux * q)) continue;
+                    o = Math.Sign(o) * w;
+                    x = p.ax + p.ux * t - p.uz * o; z = p.az + p.uz * t + p.ux * o;
+                    return new[] { x, HillTop(p, p.Along(t, o), x, z) + 0.05f, z };
+                }
+            // (never under the ground beside the tunnel: its walls' edges stood up through the sheet as grey points; 2027-01-02)
+            float land = Math.Abs(o) > p.half + 1.85f ? BesideStairs(x, z, BaseHeight(x, z) - baseHeight) : HillTop(p, p.Along(t, o), x, z);
+            return new[] { x, Math.Max(land, H(x, z)) + 0.05f, z };
         }
         for (int i = 0; i < along; i++)
             for (int k = 0; k < across; k++)
@@ -1043,15 +1074,25 @@ public partial class TvWorldBuilder
                 float nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx, nl = Math.Max(1e-4f, (float)Math.Sqrt(nx * nx + ny * ny + nz * nz));
                 if (ny < 0f) nl = -nl;
                 nx /= nl; ny /= nl; nz /= nl;
-                // (its colour: the land's beside the tunnel on that side, as the ground under it is the tunnel's own floor)
-                bool left = k < across / 2;
+                // (its look: the ground's beside the tunnel on that side, as the map's cells here are the tunnel's own floor; paving
+                // or grass, with the grain the ground has, where it was one smooth colour; 2027-01-02)
+                float side = (k < across / 2 ? -1f : 1f) * (edge + 1.5f) + (cx - p.ax) * p.uz - (cz - p.az) * p.ux;
+                int kind = Base(SmoothCell(cx - p.uz * side, cz + p.ux * side));
+                bool paving = kind == WorldCell.Paved || kind == WorldCell.Building || kind == WorldCell.Water;
+                TvMesh lid = paving ? HallRoofMesh() : LidMesh();
                 int Put(float[] v)
                 {
-                    float o = (left ? -1f : 1f) * (edge + 1.5f), w = -(v[0] - p.ax) * p.uz + (v[2] - p.az) * p.ux;
-                    return m.Vertex(v[0], v[1], v[2], nx, ny, nz, GroundColour(v[0] - p.uz * (o - w), v[2] + p.ux * (o - w)));
+                    float gx = v[0] + ox, gz = v[2] + oz, f = TvRandom.Patches(gx * 0.12f, gz * 0.12f), f2 = TvRandom.Noise(gx * 0.9f, gz * 0.9f);
+                    TvColor col = paving ? TownPaved(gx, gz).Shade(0.95f + f2 * 0.08f).Shade(0.95f + f2 * 0.06f)
+                        : (kind == WorldCell.RoughOpen || kind == WorldCell.RoughOpenTrees ? Rough.Lerp(RoughGreen, f)
+                            : kind == WorldCell.Open || kind == WorldCell.OpenTrees ? TownGrass.Lerp(LawnLight, f)
+                            : kind == WorldCell.LightGreen || kind == WorldCell.Green || kind == WorldCell.DarkGreen ? MidGreen : Lawn.Lerp(LawnLight, f)).Shade(0.86f + f2 * 0.24f);
+                    return lid.Vertex(v[0], v[1], v[2], nx, ny, nz, col);
                 }
                 int ia = Put(a), ib = Put(b), ic = Put(c), id = Put(d);
-                m.triangles.AddRange(new[] { ia, ib, ic, ia, ic, id, ia, ic, ib, ia, id, ic });
+                // (seen from above, as the ground)
+                if (ez * fx - ex * fz > 0f) lid.triangles.AddRange(new[] { ia, ib, ic, ia, ic, id });
+                else lid.triangles.AddRange(new[] { ia, ic, ib, ia, id, ic });
             }
         // The earth over each mouth, and along the sides where the ground beside lies a little lower
         foreach (int end in new[] { 0, along })
@@ -2442,7 +2483,15 @@ public partial class TvWorldBuilder
                 if (p.hill)
                 {
                     // Behind its walls the land, up to the sheet of it over the tunnel (HillLid)
-                    if (overTunnel && a < p.half + 1.8f) F[k] = Math.Max(roof, F[k]);
+                    // (a little under the sheet, where the land is no terrace of its own there: the two cut through each other in teeth)
+                    if (overTunnel && a < p.half + 1.8f)
+                    {
+                        // (past a wall beside it: the lower ground at the wall's foot, as it is)
+                        float inner = Math.Sign(across) * p.half;
+                        if (a > p.half && AcrossWall(p.ax + p.ux * t - p.uz * inner, p.az + p.uz * t + p.ux * inner, x, z)) return;
+                        float sheet = HillTop(p, t, x, z);
+                        F[k] = Math.Max(roof, F[k]) > sheet + 0.3f ? F[k] : sheet - 0.3f;
+                    }
                     return;
                 }
                 if (overTunnel && a < p.half + 1.8f)
@@ -3108,7 +3157,9 @@ public partial class TvWorldBuilder
                 float y = p.hLow + rise * f;
                 if (again)
                 {
-                    if (d <= p.half + 0.15f && Math.Abs(F[k] - y) < 1.5f && InTunnel(x, z, 0.3f) == null) F[k] = y;
+                    // (however much it was moved, unless the flight goes down into what dug it there: the way out of a tunnel close
+                    // beside a flight dug it out in the middle, so it stood in three parts; 2027-01-02, Anders on Oslo at 4905,2766)
+                    if (d <= p.half + 0.15f && InTunnel(x, z, 0.3f) == null && (Math.Abs(F[k] - y) < 1.5f || !OnSunkWay(x, z, 0.3f) && HallAt(x, z, 0.3f) == null)) F[k] = y;
                     return;
                 }
                 // (a steep flight's own plane out past its cheeks: the metre's square across its edge drew the bank in over the steps)
@@ -4874,7 +4925,8 @@ public partial class TvWorldBuilder
                     for (int p = 0; p < steps; p++)
                     {
                         float sx = ax + dx * len * (p + 0.5f) / steps, sz = az + dz * len * (p + 0.5f) / steps;
-                        tread[p] = flight == null || flight.total < 0.1f || Inside(sx, sz, 0f) ? H(sx, sz) : flight.LevelAt(flight.along[q / 2] + len * (p + 0.5f) / steps);
+                        float own = flight == null || flight.total < 0.1f ? float.NaN : flight.LevelAt(flight.along[q / 2] + len * (p + 0.5f) / steps);
+                        tread[p] = float.IsNaN(own) || Inside(sx, sz, 0f) && !FlightOver(flight, own, sx, sz) ? H(sx, sz) : own;
                     }
                     // A flight's end up against a wall read the ground on the wall's other side: its last step stood there
                     // as a block 5 m high (2026-12-23, ML test by 2311,2533). It lies level with the step before it instead
@@ -4892,6 +4944,7 @@ public partial class TvWorldBuilder
                                 foot = Math.Min(foot, Math.Min(H(fx - dz * o, fz + dx * o), H(fx + dz * o, fz - dx * o)) - y);
                             }
                         float down = Math.Max(-8f, Math.Min(-0.5f, foot - 0.15f));
+                        if (FlightOver(flight, tread[p], x, z)) down = -0.6f;       // (not down through the way under it)
                         var b = new TvShapeBuilder(random);
                         b.Box(-sl / 2f, down, -w / 2f, sl / 2f, 0f, w / 2f, stepC.Shade(p % 2 == 0 ? 1f : 0.94f));
                         b.Box(-sl / 2f, down, -w / 2f - 0.25f, sl / 2f, 0.3f, -w / 2f, concrete);
@@ -5119,6 +5172,9 @@ public partial class TvWorldBuilder
                 float cx = (a[0] + c[0]) / 2f, cz = (a[2] + c[2]) / 2f;
                 if (!Inside(cx, cz, 0f)) continue;
                 if (top == null && !p.hill) Street(a, b, c, d);
+                // (the deck over a way dug down under the street: the street's own paving too, not a smooth plate; 2027-01-02)
+                else if (p.sunk && !p.overRail && input.town != null)
+                    foreach (float[] v in new[] { a, b, c, a, c, d }) roofTops.Add((v[0], v[1] + 0.03f, v[2]));
                 Quad(a, b, c, d, 0f, 0f, 1f, 0f, top ?? TownPaved(cx + ox, cz + oz));
                 Quad(a, b, c, d, 0.69f, 0f, -1f, 0f, dark);
                 if (k == 0) Face(a, b);
@@ -5335,11 +5391,29 @@ public partial class TvWorldBuilder
     void CanopyAreas()
     {
         if (input.passable == null || !input.passable.sprint) return;
-        var cells = new List<(int i, int j, double e, double n)>();
+        bool old = Old;
+        TvColor concrete = old ? TvColor.Hex("#d8cfbd") : TvColor.Hex("#b7b4ad"), post = old ? TvColor.Hex("#5b3a26") : TvColor.Hex("#3c3f42"),
+            roof = old ? TvColor.Hex("#b4663f") : TvColor.Hex("#6d7476");
         // Wider than the piece, so a passage reaching into the next piece is the same passage (look, height) in both
-        input.passable.CanopyCells(input.centerE - R - 40, input.centerN - R - 40, input.centerE + R + 40, input.centerN + R + 40, cells);
-        if (cells.Count == 0) return;
-        float size = (float)input.passable.CellSize, half = size / 2f + 0.03f;
+        foreach (List<(float x, float z)> straight in CanopyRings(input.passable, input.centerE, input.centerN, R + 40))
+        {
+            float mx = 0f, mz = 0f;
+            foreach (var pt in straight) { mx += pt.x; mz += pt.z; }
+            mx /= straight.Count; mz /= straight.Count;
+            if (!Inside(mx, mz, 0f) || InsideCanopy(mx, mz)) continue;
+            if (input.town != null && input.town.IsDeck(straight, input.centerE, input.centerN)) continue;
+            CanopyRoof(straight, roof, concrete, post, false);
+        }
+    }
+
+    // The outlines of the canopy cells' pieces within reach of a point, in metres from it
+    public static List<List<(float x, float z)>> CanopyRings(TvPassable passable, double atE, double atN, double reach)
+    {
+        var rings = new List<List<(float x, float z)>>();
+        var cells = new List<(int i, int j, double e, double n)>();
+        passable.CanopyCells(atE - reach, atN - reach, atE + reach, atN + reach, cells);
+        if (cells.Count == 0) return rings;
+        float size = (float)passable.CellSize;
         var at = new Dictionary<long, int>();
         long Key(int i, int j) => (long)i * 100000 + j;
         for (int k = 0; k < cells.Count; k++) at[Key(cells[k].i, cells[k].j)] = k;
@@ -5362,9 +5436,6 @@ public partial class TvWorldBuilder
         }
         // Each piece of canopy: its outline round the outside of its cells, straightened (2026-12-03, Anders: the roof
         // came out as rows of 2 m cells at different heights; a canopy has straight edges)
-        bool old = Old;
-        TvColor concrete = old ? TvColor.Hex("#d8cfbd") : TvColor.Hex("#b7b4ad"), post = old ? TvColor.Hex("#5b3a26") : TvColor.Hex("#3c3f42"),
-            roof = old ? TvColor.Hex("#b4663f") : TvColor.Hex("#6d7476");
         var members = new List<int>[comps];
         for (int k = 0; k < cells.Count; k++) (members[comp[k]] ?? (members[comp[k]] = new List<int>())).Add(k);
         for (int q = 0; q < comps; q++)
@@ -5396,7 +5467,7 @@ public partial class TvWorldBuilder
                 while (seen.Add(v) && guard++ < 20000)
                 {
                     int vi = (int)Math.Floor(v / 100003.0), vj = (int)(v - (long)vi * 100003);
-                    loop.Add(((float)(e0 + vi * size - input.centerE), (float)(n0 + vj * size - input.centerN)));
+                    loop.Add(((float)(e0 + vi * size - atE), (float)(n0 + vj * size - atN)));
                     if (!next.TryGetValue(v, out v)) break;
                 }
                 if (loop.Count < 4) continue;
@@ -5409,12 +5480,9 @@ public partial class TvWorldBuilder
             var straight = StraightenLoop(best, size * 0.9f);
             if (straight.Count < 4) continue;
             straight.RemoveAt(straight.Count - 1);
-            float mx = 0f, mz = 0f;
-            foreach (var pt in straight) { mx += pt.x; mz += pt.z; }
-            mx /= straight.Count; mz /= straight.Count;
-            if (!Inside(mx, mz, 0f) || InsideCanopy(mx, mz)) continue;
-            CanopyRoof(straight, roof, concrete, post, false);
+            rings.Add(straight);
         }
+        return rings;
     }
 
     // A canopy's roof on its outline (straight edges, as the map draws it): about 3 m over the ground under it, flat

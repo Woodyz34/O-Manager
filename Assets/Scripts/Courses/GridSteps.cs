@@ -434,6 +434,76 @@ public class GridSteps
     // ---- The section at the end of grid.bytes (MapImport.StepWalls.Write) ----
     const int Magic = 0x50455453;   // "STEP"
 
+    // The steps across the line from a to b between two open cells are all shut (and there are some): it is an edge, no way
+    public bool ShutAcross(Vector2 a, Vector2 b, float[,] speed)
+    {
+        bool any = false;
+        foreach (int cell in Round(a, b))
+        {
+            int x = cell % cols, y = cell / cols;
+            if (speed[y, x] <= 0.01f) continue;
+            for (int d = 0; d < 4; d++)
+            {
+                int nx = x + StepX[d], ny = y + StepY[d];
+                if (nx < 0 || ny < 0 || nx >= cols || ny >= rows || speed[ny, nx] <= 0.01f) continue;
+                if (!WallLines.Cross(SpotOf(cell), SpotOf(ny * cols + nx), a, b, out _)) continue;
+                if ((blocked[cell] & (1 << d)) == 0) return false;
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    // A grid.bytes with these steps (read from it, then more of them shut with BlockAcross) in the place of its own; at: where
+    // the section starts. Null when it can't be.
+    public byte[] Rewritten(byte[] grid, long at)
+    {
+        if (at + 12 > grid.Length || System.BitConverter.ToInt32(grid, (int)at) != Magic) return null;
+        int packedLength = System.BitConverter.ToInt32(grid, (int)at + 8);
+        if (at + 12 + packedLength > grid.Length) return null;
+        byte[] plain;
+        using (var zip = new System.IO.Compression.DeflateStream(new MemoryStream(grid, (int)at + 12, packedLength), System.IO.Compression.CompressionMode.Decompress))
+        using (var all = new MemoryStream())
+        {
+            zip.CopyTo(all);
+            plain = all.ToArray();
+        }
+        int n = rows * cols;
+        System.Buffer.BlockCopy(blocked, 0, plain, 4, n);
+        if (HasPieces)
+        {
+            // (past the spots, 6 bytes each, and the pieces' head; then each link's target, in the order they were read)
+            int p = 4 + n, link = 0;
+            p += 4 + System.BitConverter.ToInt32(plain, p) * 6 + 8;
+            int cellsCount = System.BitConverter.ToInt32(plain, p);
+            p += 8;
+            for (int i = 0; i < cellsCount; i++)
+            {
+                int count = plain[p + 13];
+                p += 14;
+                for (int k = 0; k < count; k++)
+                {
+                    int links = plain[p + 7];
+                    p += 8;
+                    for (int j = 0; j < links; j++, p += 4) System.Buffer.BlockCopy(System.BitConverter.GetBytes(linkTo[link++]), 0, plain, p, 4);
+                }
+            }
+        }
+        byte[] packed;
+        using (var made = new MemoryStream())
+        {
+            using (var zip = new System.IO.Compression.DeflateStream(made, System.IO.Compression.CompressionLevel.Optimal, true)) zip.Write(plain, 0, plain.Length);
+            packed = made.ToArray();
+        }
+        long rest = at + 12 + packedLength;
+        var result = new byte[at + 12 + packed.Length + grid.Length - rest];
+        System.Buffer.BlockCopy(grid, 0, result, 0, (int)at + 8);
+        System.Buffer.BlockCopy(System.BitConverter.GetBytes(packed.Length), 0, result, (int)at + 8, 4);
+        System.Buffer.BlockCopy(packed, 0, result, (int)at + 12, packed.Length);
+        System.Buffer.BlockCopy(grid, (int)rest, result, (int)at + 12 + packed.Length, grid.Length - (int)rest);
+        return result;
+    }
+
     // Reads the section if the reader stands at one; null otherwise
     public static GridSteps Read(BinaryReader reader, int rows, int cols)
     {

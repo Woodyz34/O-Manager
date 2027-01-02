@@ -147,7 +147,14 @@ public static class RunTownLevels
         // The multi-level tag lines are the edge of a lower level: the height parts there too, and a little past their ends,
         // so the way out of a mouth does not ramp up round a tag's end onto the street over it (2026-12-11, Anders at
         // 2931,1609: "jag ska inte kunna gå upp på ovansidan ... det ska vara platt ner")
-        foreach (float[] t in town.tags)
+        // (and a bridge line across a tunnel's mouth, TvTownLoneLines: the same edge drawn without triangles)
+        var levelEdges = new List<float[]>(town.tags);
+        levelEdges.AddRange(town.mouthLines);
+        // (by such an edge the contours' ground slopes down from the street to the lower road: no measure of what the
+        // street stands over; see isBridge)
+        var byMouthLine = new bool[n];
+        foreach (float[] t in town.mouthLines) Along(t, 10f, (k, tt, d) => byMouthLine[k] = true);
+        foreach (float[] t in levelEdges)
         {
             if (t == null || t.Length < 4) continue;
             float ax = t[0], az = t[1], bx = t[t.Length - 2], bz = t[t.Length - 1];
@@ -251,6 +258,8 @@ public static class RunTownLevels
             float[] xy = town.tunnels[s];
             int flags = s < town.tunnelFlags.Count ? town.tunnelFlags[s] : 0;
             if (xy == null || xy.Length < 4 || (flags & (TvTown.TunnelSunk | TvTown.TunnelHallGap)) != 0) continue;
+            // (a branch of another way under: its end is down in that one, not out on the street)
+            if (town.branches.Contains(xy)) continue;
             float ax = xy[0], az = xy[1], bx = xy[xy.Length - 2], bz = xy[xy.Length - 1];
             float len = (float)Math.Sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
             if (len < 2f || len > 80f) continue;
@@ -552,7 +561,7 @@ public static class RunTownLevels
                 {
                     int k = stack.Pop();
                     part.Add(k);
-                    most = Math.Max(most, sh[k] - g.h[k]);
+                    if (!byMouthLine[k]) most = Math.Max(most, sh[k] - g.h[k]);
                     foreach (int q in new[] { k - 1, k + 1, k - C, k + C })
                         if (q > 0 && q < n && isBridge[q] && !seen[q]) { seen[q] = true; stack.Push(q); }
                 }

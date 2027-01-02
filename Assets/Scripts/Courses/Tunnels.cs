@@ -36,6 +36,7 @@ public static class Tunnels
         public bool tagged;              // multi-level tags close its ends: open the way right through them
         public bool mouths;              // two tunnel point symbols (an older forest map): a way from one to the other
         public bool lone;                // one side line on a sprint map, nothing to pair it with (see LevelEdge)
+        public bool single;              // the same for a bridge: a way along it, unless the map's grid has it as an edge
         public bool deck;                // the passage under a deck between two tagged mouth lines: its sides are the deck's
         public bool bridge;              // the way under a bridge drawn with triangles (BridgesWithTags): the bridge over it is open
     }
@@ -95,6 +96,11 @@ public static class Tunnels
         List<Tag> tags = tagCache.TryGetValue(map.linesPath, out List<Tag> t) ? t : new List<Tag>();
         List<List<Vector2[]>> halls = hallCache.TryGetValue(map.linesPath, out List<List<Vector2[]>> h) ? h : new List<List<Vector2[]>>();
         if (tunnels.Count == 0 && tags.Count == 0 && halls.Count == 0 && !underCache.ContainsKey(map.linesPath)) return;
+        // A lone bridge line that is the edge of a street over another (TvTownLoneLines; shut in the map's grid) is no way
+        GridSteps drawnSteps = GridSteps.For(speed.GetLength(0), speed.GetLength(1));
+        if (drawnSteps != null)
+            tunnels = tunnels.FindAll(b => !b.single || !drawnSteps.ShutAcross(CellF(map, speed.GetLength(1), speed.GetLength(0), (b.a1 + b.b1) / 2f),
+                                                                               CellF(map, speed.GetLength(1), speed.GetLength(0), (b.a2 + b.b2) / 2f), speed));
         // The level edges first, so the tunnels through them are opened again as their own way below
         var tagShut = new HashSet<Vector2Int>();
         var tagLine = new Dictionary<Vector2Int, (Vector2, Vector2)>();
@@ -859,6 +865,7 @@ public static class Tunnels
                 // Only one line: a 3 m wide way along it
                 tunnel.across = false;
                 tunnel.lone = walls && !brackets;
+                tunnel.single = !walls;
                 Vector2 across = Vector2.Perpendicular((a2 - a1).normalized) * 1.5f;
                 tunnel.a1 = a1 + across; tunnel.a2 = a2 + across;
                 tunnel.b1 = a1 - across; tunnel.b2 = a2 - across;

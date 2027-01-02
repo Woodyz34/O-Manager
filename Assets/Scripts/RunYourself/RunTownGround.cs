@@ -259,6 +259,9 @@ public static class RunTownGround
             if (linesJson != null && RunContourField.ReadTags(linesJson).Count > 0) Add(2);
             // (2027-01-01: bridges with triangles along their sides, and the floors; only such maps are worked out again)
             if (TvTown.HasTaggedBridges(layer)) Add(3);
+            // (2027-01-02: bridge lines and dashed lines without another side; only such maps. RAISE THE NUMBER when TvTownLoneLines
+            // finds other things)
+            if (layer != null && layer.loneLines) Add(50);
             if (RunTownFloors.Of(layer) is RunTownFloors.Town floors) { Add(4); Add(floors.Key); }
             return (int)k;
         }
