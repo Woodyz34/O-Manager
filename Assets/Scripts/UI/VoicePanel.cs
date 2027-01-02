@@ -207,6 +207,7 @@ public class VoicePanel : MonoBehaviour
         switch (VoiceChat.Now)
         {
             case VoiceChat.State.Connecting: return "Connecting to the voice chat...";
+            case VoiceChat.State.Connected when VoiceChat.Near: return "Proximity voice: you hear the runners within " + VoiceChat.NearReach + " m, louder the closer they are. Only they are in the list.";
             case VoiceChat.State.Connected: return "Everyone in this game is in the same voice chat. Your microphone starts off in every new lobby.";
             case VoiceChat.State.Failed: return VoiceChat.Problem;
             default: return "Voice chat starts when you are in a multiplayer lobby.";
