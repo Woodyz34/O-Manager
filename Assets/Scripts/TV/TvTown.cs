@@ -43,6 +43,9 @@ public partial class TvTown
         public float rise;
         public float[][] street;                        // (its sides with the floor's level outside too)
         public float[][] free;                          // (its sides where one runs on over them on top)
+        // Under the end of a street, its entrance a bridge's edge with the lower road straight outside (DashedRooms): the
+        // street over it is measured in from that edge, where the ground drops
+        public bool underStreet;
     }
     public readonly List<Hall> halls = new List<Hall>();
     // Even places with sharp edges (RunTownFloors.Plates): the outline, and a point in it whose landing (TvLanding) has the height
@@ -120,12 +123,16 @@ public partial class TvTown
         List<(float[] xy, float w, int flags)> ringWays = null;
         try { ringWays = town.UnderpassRings(layer); }
         catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: underpass rings: " + e.Message); }
+        // The same drawn as one dashed line all the way round, with a bridge line along its open side (TvTownLoneLines)
+        try { ringWays = town.DashedRooms(layer, ringWays); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: dashed rooms: " + e.Message); }
         // The floors under a town's raised parts (a garage under a deck)
         try { RunTownFloors.AddUnders(layer, town); }
         catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: floors under: " + e.Message); }
         try { JoinPieces(town.tunnels); }
         catch (Exception) { }
         var sides = new List<float[]>(town.tunnels);
+        var bridgeSides = new List<float[]>(town.bridges);
         try
         {
             PairSides(town.bridges, town.bridgeWidths);
@@ -134,6 +141,11 @@ public partial class TvTown
         catch (Exception) { }
         try { town.MultiLevel(layer); }
         catch (Exception) { }
+        // Bridge lines and dashed lines left on their own: edges, mouths and abutments, not ways (TvTownLoneLines)
+        try { town.LoneLines(layer, bridgeSides, sides); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: lone lines: " + e.Message); }
+        try { town.DeckRoofs(layer, bridgeSides, sides); }
+        catch (Exception e) { UnityEngine.Debug.LogWarning("TvTown: roofs on decks: " + e.Message); }
         // (after MultiLevel: it makes a tunnel between two tags that face each other, and stretches tunnels through their mouths)
         try { town.DropUnderHalls(); }
         catch (Exception) { }

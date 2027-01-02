@@ -24,6 +24,7 @@ public partial class TvWorldBuilder
         public float midTop;
         public List<float[]> free = new List<float[]>();    // (its sides where one runs on over them on top)
         public List<float[]> street;            // (of such a floor: its sides with the same level outside)
+        public bool underStreet;                // (TvTown.Hall.underStreet)
         public float rise;                      // over 0: a floor under a raised part (TvTown.Hall.rise), nothing dug down
     }
     List<HallPlan> hallPlans;
@@ -46,7 +47,7 @@ public partial class TvWorldBuilder
         if (input.town == null) return;
         foreach (TvTown.Hall h in input.town.halls)
         {
-            var hp = new HallPlan { ring = LocalXZ(h.ring), walls = new List<float[]>(), gaps = new List<float[]>(), cx = (float)(h.cx - input.centerE), cz = (float)(h.cz - input.centerN), rise = h.rise, street = new List<float[]>() };
+            var hp = new HallPlan { ring = LocalXZ(h.ring), walls = new List<float[]>(), gaps = new List<float[]>(), cx = (float)(h.cx - input.centerE), cz = (float)(h.cz - input.centerN), rise = h.rise, underStreet = h.underStreet, street = new List<float[]>() };
             if (h.street != null) foreach (float[] s in h.street) hp.street.Add(LocalXZ(s));
             if (h.free != null) foreach (float[] s in h.free) hp.free.Add(LocalXZ(s));
             foreach (float[] w in h.walls) hp.walls.Add(LocalXZ(w));
@@ -115,10 +116,20 @@ public partial class TvWorldBuilder
             float low = h.midTop;
             for (int i = 0; i < n; i++)
             {
-                h.tops[i] = Plain(h.ring[2 * i], h.ring[2 * i + 1]);
+                float tx = h.ring[2 * i], tz = h.ring[2 * i + 1];
+                if (h.underStreet)
+                {
+                    // (a little in from the edge: outside it lies the lower road)
+                    float ix = h.cx - tx, iz = h.cz - tz, il = (float)Math.Sqrt(ix * ix + iz * iz);
+                    if (il > 6f) { tx += ix / il * 3.5f; tz += iz / il * 3.5f; }
+                }
+                h.tops[i] = Plain(tx, tz);
                 low = Math.Min(low, h.tops[i]);
             }
             h.floor = low - TunnelRoof;
+            // (its floor is the lower road's, which runs straight in)
+            if (h.underStreet)
+                foreach (float[] g in h.gaps) h.floor = Math.Min(h.floor, Plain(g[0] + g[3] * 4f, g[1] + g[4] * 4f));
         }
         foreach (TunnelPlan p in tunnelPlans)
         {
@@ -134,7 +145,7 @@ public partial class TvWorldBuilder
     // MaxHallDepth under the street (2026-12-11, Anders: "tunnlarna får luta om det behövs, men hyfsat platt"; the ML
     // test's south hall lay 12 m under its uphill entrance, whose stairs could not reach down to it)
     const float MaxHallDepth = TunnelRoof + 1.5f;
-    float FloorAt(HallPlan h, float x, float z) => h.rise > 0f ? HallTop(h, x, z) - h.rise : Math.Max(h.floor, HallTop(h, x, z) - MaxHallDepth);
+    float FloorAt(HallPlan h, float x, float z) => h.rise > 0f ? HallTop(h, x, z) - h.rise : h.underStreet ? h.floor : Math.Max(h.floor, HallTop(h, x, z) - MaxHallDepth);
 
     // The roof's top at a point of the hall: smooth between the street's heights along its whole outline
     static float HallTop(HallPlan h, float x, float z) => RingTop(h.ring, h.tops, h.midTop, x, z);
@@ -560,6 +571,10 @@ public partial class TvWorldBuilder
     TvMesh hallRoofMesh;
 
     TvMesh HallRoofMesh() => hallRoofMesh ??= new TvMesh { name = "Ground paved", castShadows = false, group = TvMesh.Near };
+
+    // The land over a tunnel through a hill (HillLid), drawn as the ground round it
+    TvMesh lidMesh;
+    TvMesh LidMesh() => lidMesh ??= new TvMesh { name = "Ground", castShadows = false, group = TvMesh.Near };
 
     int RoofLip(float x, float y, float z, HallPlan h = null) => HallRoofMesh().Vertex(x, y, z, 0f, 1f, 0f, GroundColour(x, z, h));
 

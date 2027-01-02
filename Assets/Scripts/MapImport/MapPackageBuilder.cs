@@ -607,7 +607,7 @@ namespace MapImport
             global::TvHeights ground = global::RunContours.Unpack(plain);
             WorldLayer layer = WorldLayer.FromBytes(Plain(world));
             if (ground == null || ground.h == null || layer == null) return null;
-            global::TvTown.Make(layer, linesJson, null);   // (it changes the layer, as when the town's ground was made)
+            global::TvTown drawn = global::TvTown.Make(layer, linesJson, null);   // (it changes the layer, as when the town's ground was made)
             global::TvHeights town = global::RunTownGround.FromPackage(plain, ground, layer, linesJson, interval);
             if (town == null || town.h == null) return null;
             global::GridSteps steps;
@@ -631,6 +631,15 @@ namespace MapImport
                 }
             var copy = (byte[])grid.Clone();
             Buffer.BlockCopy(height, 0, copy, (int)heightsAt, height.Length * 4);
+            // The edges of streets over other streets, which the 2D race read as ways (TvTownLoneLines.Shut)
+            if (steps != null && drawn != null && drawn.shutLines.Count > 0)
+            {
+                foreach (float[] line in drawn.shutLines)
+                    for (int i = 0; i + 3 < line.Length; i += 2)
+                        steps.BlockAcross(new UnityEngine.Vector2((line[i] - minx) / cell + 0.5f, (line[i + 1] - miny) / cell + 0.5f),
+                                          new UnityEngine.Vector2((line[i + 2] - minx) / cell + 0.5f, (line[i + 3] - miny) / cell + 0.5f));
+                copy = steps.Rewritten(copy, after) ?? copy;
+            }
             return copy;
         }
 

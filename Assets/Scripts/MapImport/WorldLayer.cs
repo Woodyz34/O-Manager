@@ -132,6 +132,8 @@ namespace MapImport
         // Not in world.bytes: a forest map's tunnel point symbols (e0, n0, e1, n1 ...), from the package's points.json
         // when the map is read (TvUnderpasses.ReadPoints)
         public float[] tunnelPoints;
+        // Not in world.bytes: TvTown.LoneLines found bridge or dashed lines here that are no ways of their own
+        public bool loneLines;
 
         // Whether a place is open water (a lake, a pond, a wide river), for the run-yourself ground (RunContours); null
         // without a layer

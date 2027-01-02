@@ -611,7 +611,7 @@ public static class RunContourField
         for (int e = 0; e < edges.Count; e++)
             if (baseWeight[e] > 0) known[edges[e].a] = known[edges[e].b] = true;
         if (questions == null) HoldSteps(contours, edges, diff, baseWeight, forced, strong, known, level, log);
-        int nested = NestLevels(contours, level, known, out bool[] certain, out bool[] hasInside);
+        int nested = NestLevels(contours, level, known, out bool[] certain, out bool[] hasInside, out int[] ringOf);
         if (questions != null)
         {
             AskMisfits(contours, edges, forced, diff, level, certain, topSide, closest, ox, oy, res, questions);
@@ -623,7 +623,7 @@ public static class RunContourField
         var isFixed = new bool[R * C];
         var sum = new double[R * C];
         var count = new int[R * C];
-        bool[] loose = LooseGroups(contours, edges, baseWeight, known, certain, out int looseCount, out int[] groupOf);
+        bool[] loose = LooseGroups(contours, edges, baseWeight, known, ringOf, out int looseCount, out int[] groupOf);
         var lakes = LakeLevels(lake, contours, level, ids, C, R, res, c => known[c] && !loose[c]);
         ids = null;
         foreach (Contour c in contours)
@@ -663,6 +663,22 @@ public static class RunContourField
                     for (int i = 0; i + 3 < c.p.Length; i += 2)
                         GridBuilder.Supercover(c.p[i], c.p[i + 1], c.p[i + 2], c.p[i + 3], C, R, (x, y) => { ground += z[y * C + x]; own += c.line.level; n++; });
                 double shift = n == 0 ? 0 : Math.Round((ground - own) / n / eq) * eq;
+                // (never under the water beside it: a headland's lowest contour is the first one over the sea)
+                if (lakes != null)
+                {
+                    double under = 0;
+                    int reach = (int)Math.Ceiling(40 / res), hop = Math.Max(1, reach / 6);
+                    foreach (Contour c in list)
+                        for (int i = 0; i + 1 < c.p.Length; i += 2)
+                            for (int dy = -reach; dy <= reach; dy += hop)
+                                for (int dx = -reach; dx <= reach; dx += hop)
+                                {
+                                    int x = (int)c.p[i] + dx, y = (int)c.p[i + 1] + dy;
+                                    if (x < 0 || y < 0 || x >= C || y >= R || double.IsNaN(lakes[y * C + x])) continue;
+                                    under = Math.Max(under, lakes[y * C + x] * eq - c.line.level - shift);
+                                }
+                    shift += Math.Ceiling(under / eq - 1e-6) * eq;
+                }
                 foreach (Contour c in list)
                 {
                     c.line.level += shift;
@@ -1112,9 +1128,11 @@ public static class RunContourField
     // The contours in groups that no pair of the rays ties to the main body of the map's contours (the biggest group by
     // length), however long: the solver sees only steps between neighbours, so such a group had no level from the map
     // at all and kept the solver's zero, 60 m on Bergen (Ängaryd skog: groups of 52-280 m 25-30 m off; Stöeryd 58 and
-    // 544 m, 30-35 m off). Not a group with a ring whose level the ring round it set (NestLevels).
+    // 544 m, 30-35 m off). A ring whose level the ring round it set (NestLevels) goes with that ring: it ties its group to
+    // the main body only where that ring is tied to it (2027-01-02, Oslo: a ring in a ring on Tjuvholmen, a headland of
+    // 700 m of contours with water all round, kept the whole of it at the solver's zero, 88 m over the harbour).
     static bool[] LooseGroups(List<Contour> contours, List<(int a, int b, int sa, int sb, double w)> edges, double[] weight, bool[] known,
-                              bool[] certain, out int looseCount, out int[] group)
+                              int[] ringOf, out int looseCount, out int[] group)
     {
         int n = contours.Count + 1;
         var parent = new int[n];
@@ -1122,13 +1140,11 @@ public static class RunContourField
         int Find(int i) { while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
         for (int e = 0; e < edges.Count; e++)
             if (weight[e] > 0) { int a = Find(edges[e].a), b = Find(edges[e].b); if (a != b) parent[a] = b; }
-        var length = new double[n];
-        var anchored = new bool[n];
         foreach (Contour c in contours)
-        {
+            if (ringOf[c.id] != 0) { int a = Find(c.id), b = Find(ringOf[c.id]); if (a != b) parent[a] = b; }
+        var length = new double[n];
+        foreach (Contour c in contours)
             if (known[c.id]) length[Find(c.id)] += Length(c.line.xy);
-            if (certain[c.id]) anchored[Find(c.id)] = true;
-        }
         int main = 0;
         for (int i = 1; i < n; i++) if (length[i] > length[main]) main = i;
         var loose = new bool[n];
@@ -1138,7 +1154,7 @@ public static class RunContourField
         {
             int g = Find(c.id);
             group[c.id] = g;
-            if (!known[c.id] || g == main || anchored[g]) continue;
+            if (!known[c.id] || g == main) continue;
             loose[c.id] = true;
             looseCount++;
         }
@@ -1556,6 +1572,11 @@ public static class RunContourField
     // going out from it (within 25 m), when at least four in five of those contours are at the same level. Else it is
     // a river running downhill, or the contours round it don't agree: left to the contours. Returns each cell's water
     // level (in intervals; NaN on land), or null.
+    const double SeaArea = 20000, SeaCore = 5000;  // square metres: the whole piece of water, and what of it is wide
+    const double SeaWide = 30;       // metres from the shore that counts as wide (a river of 60 m is none)
+    const int SeaAgree = 2;          // levels between the low and the middle contours round a sea
+    const int FewContours = 20;      // contour cells met round a piece of sea that say too little of its level
+    const double SeaInto = 150;      // metres the sea's level goes on up a canal or a river mouth
     static double[] LakeLevels(int[] label, List<Contour> contours, double[] level, int[] ids, int C, int R, double res, Func<int, bool> levelled)
     {
         if (label == null) return null;
@@ -1566,6 +1587,7 @@ public static class RunContourField
         var dist = new Dictionary<int, int>();
         var met = new List<double>();
         int next = 0;
+        var seas = new List<(List<int> cells, List<double> round, bool edgeOfMap)>();
         for (int start = 0; start < label.Length; start++)
         {
             if (label[start] != -1) continue;
@@ -1613,12 +1635,101 @@ public static class RunContourField
             met.Sort();
             // A few contours by an outlet, or one wrongly levelled, don't set the level of the whole lake
             double low = met[met.Count / 10], mid = met[met.Count / 2];
-            if (mid - low > 1.01) continue;
+            if (mid - low > 1.01) { Sea(); continue; }
             // The shore all round at one level: else the contours round it don't agree, and the lake is left to them
             int atMid = 0;
             foreach (double v in met) if (v == mid) atMid++;
-            if (atMid < 0.8 * met.Count) continue;
+            if (atMid < 0.8 * met.Count) { Sea(); continue; }
             foreach (int c in queue) result[c] = Math.Min(low, mid) - 0.2;
+
+            // The sea or a large lake is flat whatever the contours along its shore say (2027-01-02, Oslo: the contours by
+            // the harbour are cut at every quay and house and did not agree, and the fjord ran up to 88 m at a headland):
+            // where the water is wide, and from there on up its canals and river mouths for a bit, under the lowest of the
+            // contours round that wide part
+            void Sea()
+            {
+                if (size * res * res < SeaArea) return;
+                var off = new Dictionary<int, int>();
+                var edge = new List<int>();
+                foreach (int c in queue)
+                {
+                    int x = c % C, y = c / C;
+                    if (x > 0 && label[c - 1] != id || x < C - 1 && label[c + 1] != id || y > 0 && label[c - C] != id || y < R - 1 && label[c + C] != id) { off[c] = 1; edge.Add(c); }
+                }
+                void Out(List<int> line, Dictionary<int, int> seen, int far)
+                {
+                    for (int i = 0; i < line.Count; i++)
+                    {
+                        int c = line[i], d = seen[c], x = c % C, y = c / C;
+                        if (d >= far) continue;
+                        void To(int n) { if (label[n] == id && !seen.ContainsKey(n)) { seen[n] = d + 1; line.Add(n); } }
+                        if (x > 0) To(c - 1);
+                        if (x < C - 1) To(c + 1);
+                        if (y > 0) To(c - C);
+                        if (y < R - 1) To(c + C);
+                    }
+                }
+                Out(edge, off, (int)Math.Ceiling(SeaWide / res));
+                // (the cells the walk from the shore did not get to, and those it ended at, are the wide water)
+                var wide = new List<int>();
+                int rim = (int)Math.Ceiling(SeaWide / res);
+                foreach (int c in queue) if (!off.TryGetValue(c, out int d) || d >= rim) wide.Add(c);
+                // The wide parts with no more than a short strait between them are one sea; two lakes with a river between each their own
+                if (wide.Count == 0) return;
+                var grown = new List<int>(wide);
+                var from = new Dictionary<int, int>();
+                foreach (int c in wide) from[c] = 0;
+                Out(grown, from, (int)Math.Ceiling(SeaInto / res));
+                var left = new HashSet<int>(grown);
+                foreach (int first in wide)
+                {
+                    if (!left.Remove(first)) continue;
+                    var part = new List<int> { first };
+                    int core = 0;
+                    bool edgeOfMap = false;
+                    for (int i = 0; i < part.Count; i++)
+                    {
+                        int c = part[i], x = c % C, y = c / C;
+                        if (from[c] == 0) core++;
+                        if (x == 0 || y == 0 || x == C - 1 || y == R - 1) edgeOfMap = true;
+                        if (x > 0 && left.Remove(c - 1)) part.Add(c - 1);
+                        if (x < C - 1 && left.Remove(c + 1)) part.Add(c + 1);
+                        if (y > 0 && left.Remove(c - C)) part.Add(c - C);
+                        if (y < R - 1 && left.Remove(c + C)) part.Add(c + C);
+                    }
+                    if (core * res * res < SeaCore) continue;
+                    // The first contour each way from its wide parts
+                    var gone = new Dictionary<int, int>();
+                    var walk = new List<int>();
+                    var round = new List<double>();
+                    foreach (int c in part) if (from[c] == 0) { gone[c] = 0; walk.Add(c); }
+                    for (int i = 0; i < walk.Count; i++)
+                    {
+                        int c = walk[i], d = gone[c], v = ids[c], x = c % C, y = c / C;
+                        if (v != 0 && levelled(v)) { if (contours[v - 1].orientation != 0) round.Add(Math.Round(level[v])); continue; }
+                        if (d >= rim + reach) continue;
+                        void On(int n) { if (!gone.ContainsKey(n)) { gone[n] = d + 1; walk.Add(n); } }
+                        if (x > 0) On(c - 1);
+                        if (x < C - 1) On(c + 1);
+                        if (y > 0) On(c - C);
+                        if (y < R - 1) On(c + C);
+                    }
+                    round.Sort();
+                    seas.Add((part, round, edgeOfMap));
+                }
+            }
+        }
+        // (a bay cut off from the rest of the sea by the map's edge, with hardly a contour by it, lies as high as the rest)
+        List<double> most = null;
+        foreach (var sea in seas) if (sea.edgeOfMap && sea.round.Count >= FewContours && (most == null || sea.round.Count > most.Count)) most = sea.round;
+        foreach (var (cells, own, edgeOfMap) in seas)
+        {
+            List<double> round = edgeOfMap && own.Count < FewContours && most != null ? most : own;
+            if (round.Count < 3) continue;
+            // (contours round one sea that lie many levels apart say nothing of it: a low sea would leave the quays as cliffs)
+            if (round[round.Count / 2] - round[round.Count / 10] > SeaAgree) continue;
+            double at = round[round.Count / 10] - 0.2;
+            foreach (int c in cells) result[c] = at;
         }
         return result;
     }
@@ -2439,8 +2550,9 @@ public static class RunContourField
     // hollow (a hollow on a hilltop). That is certain from the map alone, so it is put above what the solver found
     // from its rays, which could put a small top ring below the ring round it and dig a hole in the top
     // (2026-11-22, Anders: wanted the heights 100% right). Rings the rays never reached get their level this way too.
-    static int NestLevels(List<Contour> contours, double[] level, bool[] known, out bool[] certain, out bool[] hasInside)
+    static int NestLevels(List<Contour> contours, double[] level, bool[] known, out bool[] certain, out bool[] hasInside, out int[] ringOf)
     {
+        ringOf = new int[contours.Count + 1];      // the ring round each contour that is sure to be one interval from it
         certain = new bool[contours.Count + 1];
         hasInside = new bool[contours.Count + 1];
         var rings = new List<(Contour c, double area, double minX, double minY, double maxX, double maxY)>();
@@ -2490,6 +2602,7 @@ public static class RunContourField
             bool outerHollow = contours[pid - 1].line.hollow, hollow = r.c.line.hollow;
             double want = level[pid] + (outerHollow == hollow ? (hollow ? -1 : 1) : 0);
             certain[r.c.id] = true;
+            ringOf[r.c.id] = pid;
             if (known[r.c.id] && level[r.c.id] == want) continue;
             level[r.c.id] = want;
             known[r.c.id] = true;

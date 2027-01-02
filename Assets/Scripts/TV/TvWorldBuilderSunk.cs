@@ -328,6 +328,18 @@ public partial class TvWorldBuilder
             if (!Inside(x, z, 0f)) continue;
             var b = new TvShapeBuilder(random);
             b.Box(-pl / 2f - 0.01f, -0.6f, -W, pl / 2f + 0.01f, 0f, W, concrete.Shade(0.92f));
+            // (the street's own paving on it, with its grain: it was a smooth plate in the street; 2027-01-02, Oslo at 4892,2781)
+            if (!p.overRail && input.town != null)
+            {
+                (float, float, float) On(float s, float o) => (p.ax + p.ux * s - p.uz * o, roof + 0.07f, p.az + p.uz * s + p.ux * o);
+                int across = Math.Max(1, (int)Math.Round(2f * W / 1.5f));
+                for (int k = 0; k < across; k++)
+                {
+                    float o0 = -W + 2f * W * k / across, o1 = -W + 2f * W * (k + 1) / across, s0 = t - pl / 2f, s1 = t + pl / 2f;
+                    roofTops.Add(On(s0, o0)); roofTops.Add(On(s1, o0)); roofTops.Add(On(s1, o1));
+                    roofTops.Add(On(s0, o0)); roofTops.Add(On(s1, o1)); roofTops.Add(On(s0, o1));
+                }
+            }
             b.Box(-pl / 2f - 0.01f, 0f, -W + 0.3f, pl / 2f + 0.01f, 0.05f, W - 0.3f, top);
             b.Box(-pl / 2f, -0.65f, -p.half, pl / 2f, -0.6f, p.half, dark);
             townBuiltMesh.Add(b.Done(), x, roof, z, 1f, 1f, 1f, yaw);
@@ -416,7 +428,8 @@ public partial class TvWorldBuilder
         // Over an underpass hall: on its roof, the street
         HallPlan hall = HallAt(x, z, 0f);
         if (hall != null) return HallTop(hall, x, z);
-        float y = H(x, z);
+        // (over a tunnel through a hill: on the land over it, not down on its floor; 2027-01-02, Oslo: the tracks ended at it)
+        float y = StandH(x, z);
         float deck = DeckTop(x, z, 0.6f);
         if (!float.IsNaN(deck)) return Math.Max(y, deck);
         float bd = BridgeDeckAt(x, z);

@@ -925,6 +925,7 @@ public partial class TvWorldBuilder
             HedgeEndsDone();
             if (yardMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { yardMesh }, "Town gardens", true, R, DrawTiles));
             if (hallRoofMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { hallRoofMesh }, "Ground paved", false, R, DrawTiles));
+            if (lidMesh != null) world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { lidMesh }, "Ground", false, R, DrawTiles));
         }
         else if (townBuiltMesh != null)
             world.meshes.AddRange(TvMesh.SplitIntoTiles(new List<TvMesh> { townBuiltMesh }, "Bridges", true, R, DrawTiles));
@@ -1061,6 +1062,7 @@ public partial class TvWorldBuilder
         if (pavedCorner != null) KeepTown();
         // The street on an underpass hall's roof (TvWorldBuilderHalls.RoofTop)
         Keep(hallRoofMesh);
+        Keep(lidMesh);
         LitWindows();
         CutGroundEdges();
         if (input.town == null && pavedCorner == null) KeepTown();
