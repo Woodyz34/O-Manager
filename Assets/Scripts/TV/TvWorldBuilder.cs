@@ -116,6 +116,7 @@ public class TvWorldInput
     public double anchorE, anchorN;     // where the noise patterns start
     public List<float> flags;           // the course's controls in this piece: x, z (metres from its centre) for each
     public List<bool> flagsOnRoof;      // for each of them: on the road over a tunnel, not down in it
+    public TvFlagSearch flagSearch;     // only to find where a control's flag is seen (TvWorldBuilderFlags), or null
     public List<TvSolid> baseSolids;    // chunkDetail: the stones and trunks the piece itself has (nothing grows in them)
     public float undergrowthShare = 1f; // chunkDetail: how much undergrowth (the player's 3D quality)
     public List<TvBridges.Span> courseBridges;     // the bridges the course setter drew (TvCourseBridges), or null
@@ -1083,6 +1084,7 @@ public partial class TvWorldBuilder
             world.tuftRecords = TvMesh.PooledFloats(true);
             Cover();
         }
+        if (input.flagSearch != null) FindFlag(input.flagSearch, treeSolids);
     }
 
     // A run-yourself sprint: the runner is kept to the 2D race's grid and lines (RunTerrain), so the trunks, walls and
@@ -3855,7 +3857,7 @@ public partial class TvWorldBuilder
             {
                 float mx = 0f, mz = 0f;
                 foreach (int k in group) { mx += CellX(k % cells); mz += CellZ(k / cells); }
-                if (!Inside(mx / group.Count, mz / group.Count, 0f)) continue;
+                if (!BuiltHere(mx / group.Count, mz / group.Count)) continue;
             }
             if (input.town != null) TownBlock(group, cells, CellX, CellZ, e0, n0);
             else House(group, cells, CellX, CellZ);
@@ -4005,7 +4007,7 @@ public partial class TvWorldBuilder
             if (best == float.MaxValue) continue;
             float mu = (u0 + u1) * 0.5f, mv = (v0 + v1) * 0.5f;
             float x = (float)(cxE + mu * ux - mv * uz - input.centerE), z = (float)(cxN + mu * uz + mv * ux - input.centerN);
-            if (!Inside(x, z, 0f)) continue;
+            if (!BuiltHere(x, z)) continue;
             float hl = Math.Max(0.7f, (u1 - u0) * 0.5f), hw = Math.Max(0.7f, (v1 - v0) * 0.5f);
             // The length along the longer side
             if (hw > hl) { float s = hl; hl = hw; hw = s; float ox2 = ux; ux = -uz; uz = ox2; }
@@ -4124,6 +4126,7 @@ public partial class TvWorldBuilder
                 fz = s.z + dz / d * need;
             }
         }
+        if (!input.start) SeenFlag(ref fx, ref fz);
         float y = H(fx, fz);
         world.flagX = fx;
         world.flagZ = fz;

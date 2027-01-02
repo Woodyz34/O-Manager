@@ -210,6 +210,48 @@ public partial class RunWorld : MonoBehaviour
         return world;
     }
 
+    // Moves the flags out of what is built where they stand, to where they are seen (TvWorldBuilderFlags): a small piece of
+    // the world is built round each, in the background, before any piece of the real one (SetPlayer). The same on every
+    // computer, whatever its 3D quality. controls: as the course has them; stands: where a runner can stand by each
+    public async Task PlaceFlags(List<CoursePoint> controls, List<CoursePoint> stands)
+    {
+        int next = -1;
+        void Work()
+        {
+            for (int i = System.Threading.Interlocked.Increment(ref next); i < flagPoints.Count; i = System.Threading.Interlocked.Increment(ref next))
+            {
+                try
+                {
+                    TvFlagSearch search = RunFlags.Search(terrain, controls[i], flagPoints[i], stands[i], flagOnRoof[i], out double ce, out double cn);
+                    TvWorldBuilder.Build(FlagInput(search, ce, cn));
+                    if (!search.found) continue;
+                    flagPoints[i] = new CoursePoint(ce + search.atX, cn + search.atZ);
+                    flagE[i] = flagPoints[i].e;
+                    flagN[i] = flagPoints[i].n;
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("RunWorld: could not look round control " + (i + 1) + ": " + e);
+                }
+            }
+        }
+        snowing = ExtraModes.Snow;
+        var all = new Task[Mathf.Clamp(SystemInfo.processorCount - 1, 1, 4)];
+        for (int k = 0; k < all.Length; k++) all[k] = Task.Run((Action)Work);
+        await Task.WhenAll(all);
+    }
+
+    bool snowing;       // (read before the background work)
+
+    const float FlagHalf = 16f;
+
+    TvWorldInput FlagInput(TvFlagSearch search, double ce, double cn) => new TvWorldInput
+    {
+        layer = data.layer, heights = data.heights, look = data.look, chunk = true, radius = FlagHalf, centerE = ce, centerN = cn,
+        anchorE = anchorE, anchorN = anchorN, baseHeight = baseHeight, seed = 1, town = data.town, courseBridges = courseBridges,
+        suburbs = data.suburbs, passable = passable, townRich = true, quality = 2, snow = snowing, treeRecords = true, flagSearch = search
+    };
+
     // ---- The course's out-of-bounds areas and barriers: taped fences (2026-11-20, Anders) ----
     // Red and white tape on thin posts round every out-of-bounds area and along every uncrossable boundary, as at a
     // real sprint race, so they are seen; the runner is kept out by the 2D race's grid (TvPassable, RunTerrain).
