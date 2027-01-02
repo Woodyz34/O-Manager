@@ -207,10 +207,18 @@ public partial class RunSession : MonoBehaviour
         flags.RemoveAt(0);
         // A control by a fence or a wall stands on the side the course setter chose (PunchSides), or else on the side the 2D
         // runners punch it from, and always where a runner gets to it (RunFlags)
-        for (int i = 0; i < flags.Count; i++) flags[i] = RunFlags.Spot(terrain, passable, course, flags[i]);
+        List<CoursePoint> controls = new List<CoursePoint>(flags), stands = new List<CoursePoint>(flags);
+        for (int i = 0; i < flags.Count; i++)
+        {
+            flags[i] = RunFlags.Spot(terrain, passable, course, controls[i], out CoursePoint stand);
+            stands[i] = stand;
+        }
         world = RunWorld.Create(data, terrain, points[0], flags, passable, course);
         world.transform.SetParent(transform, true);
         world.Loading = true;
+        // ... and where it is seen: never inside a wall, a stone, a cliff, a knoll or a house
+        await world.PlaceFlags(controls, stands);
+        if (this == null) return;
 
         CoursePoint startAt = RunFlags.Spot(terrain, passable, course, points[0]);
         double se = startAt.e, sn = startAt.n;

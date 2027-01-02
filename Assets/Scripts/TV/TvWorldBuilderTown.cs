@@ -3431,7 +3431,7 @@ public partial class TvWorldBuilder
             float sm = (s0 + s1) / 2f;
             mx = tp.ax + tp.ux * sm; mz = tp.az + tp.uz * sm;
             // Built by the piece the block's middle is in
-            if (!Inside(mx, mz, 0f)) continue;
+            if (!BuiltHere(mx, mz)) continue;
             float from = Math.Max(tp.RoofAt(s0), tp.RoofAt(s1));
             float y = Math.Max(H(tp.ax + tp.ux * s0, tp.az + tp.uz * s0), H(tp.ax + tp.ux * s1, tp.az + tp.uz * s1));
             // The house beside it: its walls' colour and the height of its eaves
@@ -4079,7 +4079,7 @@ public partial class TvWorldBuilder
             blockWalls.Add(null);
             return;
         }
-        if (!Inside(f.cx, f.cz, 0f)) return;
+        if (!BuiltHere(f.cx, f.cz)) return;
         float len = Math.Max(f.len, 4f), wid = Math.Max(f.wid, 3.5f), area = len * wid;
         int hx = KeyE(f.cx), hz = KeyN(f.cz);
         float h1 = TvRandom.Hash(hx, hz), h2 = TvRandom.Hash(hx + 101, hz - 37), h3 = TvRandom.Hash(hx - 59, hz + 211);

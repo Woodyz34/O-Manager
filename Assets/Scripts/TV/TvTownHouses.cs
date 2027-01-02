@@ -416,7 +416,7 @@ public partial class TvWorldBuilder
                 foreach (var ring in o.rings)
                     foreach (var sg in ring)
                         if (sg.other == 0) streetWalls.Add(sg);
-            if (!Inside(o.cx, o.cz, 0f)) continue;
+            if (!BuiltHere(o.cx, o.cz)) continue;
             random.Reseed(KeyE(o.cx), KeyN(o.cz), 4300);
             if (input.chunkDetail) BuildHouse(o, outlines, townMesh, 2);
             else
