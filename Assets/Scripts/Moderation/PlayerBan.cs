@@ -23,14 +23,14 @@ public class BanRow
 // Bans from the whole game for some days (2027-01-01, Anders). The Cloud Code script "Moderation"
 // (Docs/cloud-code/Moderation.js) keeps the list and decides who may ban; the game asks it at the start, on the main
 // menu, in a lobby now and then, and at once when somebody in the lobby is banned. A banned player gets a page over
-// everything that says how long and why. Without internet or without the script nobody is stopped, except a player this
+// everything that says why and counts down, and is let in by itself when the time is over. Without internet or without the script nobody is stopped, except a player this
 // computer already knows is banned.
 // The admin's side: a player's name in the lobby or the race's leaderboard (PlayerKick), and Settings > Players
 // (SettingsPlayers).
 public class PlayerBan : MonoBehaviour
 {
     const string ScriptName = "Moderation";
-    const float OnMenuEvery = 300f, InSessionEvery = 600f, AfterTrouble = 60f;
+    const float OnMenuEvery = 300f, InSessionEvery = 300f, WhileBanned = 60f, AfterTrouble = 60f;
 
     // True for those who may ban. Only for showing the buttons: the cloud checks it again
     public static bool Admin { get; private set; }
@@ -49,7 +49,7 @@ public class PlayerBan : MonoBehaviour
     static float checkedAt, nextTry;
 
     GameObject page;
-    TextMeshProUGUI said;
+    TextMeshProUGUI said, clock;
     Button again;
     bool inSession;
     float nextLook, nextMet;
@@ -116,9 +116,14 @@ public class PlayerBan : MonoBehaviour
         if (banned != (page != null))
         {
             if (banned) ShowPage();
-            else HidePage();
+            else
+            {
+                HidePage();
+                UIToast.Show("Your ban is over. Welcome back!", 6f, CourseUI.Forest);
+            }
         }
         if (!banned) return;
+        nextLook = now + 0.2f;      // (the seconds count down evenly)
         Say();
         // Out of the lobby or the race, so nobody waits for a player who can not play
         if (runner != null && ActiveScene.Name != "MainMenu")
@@ -140,6 +145,7 @@ public class PlayerBan : MonoBehaviour
         if (checking || noScript || now < nextTry) return false;
         if (checkedAs == null || CloudCourses.IsSignedIn && CloudCourses.PlayerId != checkedAs) return true;   // the start, or logged in as another
         float ago = now - checkedAt;
+        if (Banned) return ago > WhileBanned;      // maybe let in again before the time is over
         if (online) return !inSession && ago > 30f || ago > InSessionEvery;
         return ActiveScene.Name == "MainMenu" && Application.isFocused && ago > OnMenuEvery;
     }
@@ -199,9 +205,9 @@ public class PlayerBan : MonoBehaviour
 
     public static async Task<List<BanRow>> ListAsync() => Rows(await Call("list", null));
 
-    public static async Task<List<BanRow>> BanAsync(string player, string name, int days, string reason)
+    public static async Task<List<BanRow>> BanAsync(string player, string name, int minutes, string reason)
     {
-        List<BanRow> rows = Rows(await Call("ban", new { player, name, days, reason }));
+        List<BanRow> rows = Rows(await Call("ban", new { player, name, minutes, reason }));
         // In the same lobby or race: that game looks at once
         NetworkPlayer me = NetworkPlayer.Local;
         if (me != null && me.Object != null && me.Object.IsValid)
@@ -223,10 +229,18 @@ public class PlayerBan : MonoBehaviour
     public static string Left(long until)
     {
         double hours = Math.Max(0, until - Now) / 3600000.0;
-        if (hours < 1) return "less than an hour left";
+        if (hours < 1) return Math.Max(1, (int)Math.Ceiling(hours * 60)) + " min left";
         int whole = (int)Math.Ceiling(hours);
         if (whole < 48) return whole == 1 ? "1 hour left" : whole + " hours left";
         return Math.Ceiling(hours / 24.0) + " days left";
+    }
+
+    // "14:32", "5:14:32", "2 days 05:14:32"
+    public static string Countdown(long until)
+    {
+        TimeSpan left = TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, until - Now) / 1000.0));
+        if (left.Days > 0) return (left.Days == 1 ? "1 day " : left.Days + " days ") + left.ToString(@"hh\:mm\:ss");
+        return left.ToString(left.Hours > 0 ? @"h\:mm\:ss" : @"mm\:ss");
     }
 
     // The players an admin has been online with, newest first, so one who has already left can be banned
@@ -285,6 +299,7 @@ public class PlayerBan : MonoBehaviour
                     throw new Exception("The script \"Moderation\" is not in Unity Cloud yet.");
                 }
                 if (text.Contains("An admin can not be banned")) throw new Exception("An admin can't be banned.");
+                if (text.Contains("Bad number of days")) throw new Exception("The script \"Moderation\" in Unity Cloud is an older one: publish the new one first.");
                 if (text.Contains("Not allowed")) throw new Exception("This player id is not an admin.");
                 if (request.result == UnityWebRequest.Result.ConnectionError) throw new Exception("Could not reach Unity Cloud. Check the internet connection.");
                 throw new Exception("Unity Cloud said no (" + request.responseCode + "). Try again in a moment.");
@@ -308,12 +323,14 @@ public class PlayerBan : MonoBehaviour
         CourseUI.Stretch(back.rectTransform);
 
         Image card = CourseUI.CardPanel("Card", page.transform);
-        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860, 500));
+        CourseUI.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(860, 570));
         CourseUI.Column(card.gameObject, 20, new RectOffset(56, 56, 46, 46));
         TextMeshProUGUI title = CourseUI.Text("Title", card.transform, "You are banned from O-Manager", 42, CourseUI.Ink, FontStyles.Bold, TextAlignmentOptions.Center);
         CourseUI.Size(title, 60);
+        clock = CourseUI.Text("Time left", card.transform, "", 72, CourseUI.Accent, FontStyles.Bold, TextAlignmentOptions.Center);
+        CourseUI.Size(clock, 90);
         said = CourseUI.Text("Text", card.transform, "", 25, CourseUI.Ink, FontStyles.Normal, TextAlignmentOptions.Center);
-        CourseUI.Size(said, 170);
+        CourseUI.Size(said, 130);
         again = CourseUI.Button("Check again", card.transform, "Check again", CourseUI.ButtonKind.Light, CheckNow, 24);
         CourseUI.Size(again, 60);
         Button quit = CourseUI.Button("Quit", card.transform, "Quit game", CourseUI.ButtonKind.Secondary, Quit, 24);
@@ -322,7 +339,8 @@ public class PlayerBan : MonoBehaviour
 
     void Say()
     {
-        said.text = "You can play again <b>" + When(known.until) + "</b> (" + Left(known.until) + ")."
+        clock.text = Countdown(known.until);
+        said.text = "You can play again <b>" + When(known.until) + "</b>."
             + (string.IsNullOrEmpty(known.reason) ? "" : "\n\nReason: " + known.reason);
         CourseUI.SetButtonText(again, checking ? "Checking..." : "Check again");
     }

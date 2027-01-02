@@ -18,7 +18,8 @@
 //   check { was? }                     am I banned? was: the player id that was banned on this computer before, so a new
 //                                      nameless player on it is banned too. Answers { admin, now, until, reason, player }
 //   list                               (admins) every ban, the ones that are over too
-//   ban  { player, name, days, reason }  (admins) from now on; a new ban replaces the one before
+//   ban  { player, name, minutes, reason }  (admins) from now on; a new ban replaces the one before. At least 5
+//                                      minutes (2027-01-02, Anders: 15 minutes as a first warning). Game 3.0 sends days
 //   lift { player }                    (admins) lets the player in again
 
 const { DataApi } = require("@unity-services/cloud-save-1.4");
@@ -30,8 +31,8 @@ const ADMINS = [
   "3Kqr8zxeknQG7MYXq1R4bVIbeev4"    // the Unity Editor (not its clone, which can be banned to try it)
 ];
 const STORE = "moderation", KEY = "bans";
-const DAY = 86400000;
-const MAX_DAYS = 365;
+const MINUTE = 60000, DAY = 86400000;
+const MIN_MINUTES = 5, MAX_DAYS = 365;
 const KEEP_DAYS = 365;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -66,11 +67,11 @@ module.exports = async ({ params, context }) => {
   if (!ID.test(player)) throw new Error("Bad player");
   if (action === "ban") {
     if (ADMINS.indexOf(player) >= 0) throw new Error("An admin can not be banned");
-    const days = Math.round(Number(payload.days));
-    if (!(days >= 1 && days <= MAX_DAYS)) throw new Error("Bad number of days");
+    const minutes = Math.round(payload.minutes !== undefined ? Number(payload.minutes) : Number(payload.days) * 1440);
+    if (!(minutes >= MIN_MINUTES && minutes <= MAX_DAYS * 1440)) throw new Error("Bad number of days");
     return answer(await change(api, context, players => {
       const before = players[player];
-      players[player] = { n: clean(payload.name, 24) || "Player", at: now, until: now + days * DAY, r: clean(payload.reason, 120), c: ((before && before.c) || 0) + 1 };
+      players[player] = { n: clean(payload.name, 24) || "Player", at: now, until: now + minutes * MINUTE, r: clean(payload.reason, 120), c: ((before && before.c) || 0) + 1 };
     }, now), now);
   }
   return answer(await change(api, context, players => {
