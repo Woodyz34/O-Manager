@@ -178,7 +178,7 @@ public class VoicePanel : MonoBehaviour
         head.text = people.Count > 0 ? "In the voice chat  <color=#5B7563><size=80%>" + people.Count + "</size></color>" : "In the voice chat";
         head.richText = true;
         var sig = new StringBuilder();
-        foreach (VoiceChat.Person p in people) sig.Append(p.playerId).Append(p.muted ? '1' : '0').Append(p.player).Append(';');
+        foreach (VoiceChat.Person p in people) sig.Append(p.playerId).Append(p.muted ? '1' : '0').Append(p.runner ? 'r' : ' ').Append(p.player).Append(';');
         if (sig.ToString() != shown)
         {
             shown = sig.ToString();
@@ -197,6 +197,7 @@ public class VoicePanel : MonoBehaviour
     {
         if (p.muted) return "<color=#C0392B>Muted</color>";
         if (p.speaking) return "<color=#23A55A>Talking</color>";
+        if (p.runner) return "Out running, can't hear you";
         if (p.me) return VoiceChat.MicOn ? "You, mic on" : "You, mic off";
         return "";
     }
@@ -208,6 +209,8 @@ public class VoicePanel : MonoBehaviour
         {
             case VoiceChat.State.Connecting: return "Connecting to the voice chat...";
             case VoiceChat.State.Connected when VoiceChat.Near: return "Proximity voice: you hear the runners within " + VoiceChat.NearReach + " m, louder the closer they are. Only they are in the list.";
+            case VoiceChat.State.Connected when VoiceChat.Ghost: return "You talk with the others who watch. You also hear the runners near the one you follow, but they can't hear you.";
+            case VoiceChat.State.Connected when ExtraModes.NearVoice(LobbySettingsUI.Modes): return "Everyone in this game is in the same voice chat. Out running in 3D you only hear those within " + VoiceChat.NearReach + " m.";
             case VoiceChat.State.Connected: return "Everyone in this game is in the same voice chat. Your microphone starts off in every new lobby.";
             case VoiceChat.State.Failed: return VoiceChat.Problem;
             default: return "Voice chat starts when you are in a multiplayer lobby.";

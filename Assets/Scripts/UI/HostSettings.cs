@@ -20,6 +20,7 @@ public static class HostSettings
         public int raceSpeedTenths;     // how fast the race runs on the map (the "GPS"), in tenths of the normal pace
         public int bearsPerLeg;         // Bears mode: bears every player can hide on every leg
         public int movesPerLeg;         // Move a control mode: controls every player can move on every leg
+        public bool nearVoice;          // voice chat in the 3D mass start and relay: only those near are heard (ExtraModes.NearVoice)
     }
 
     // The defaults the user asked for: start and finish on every leg, the first five at the start and at the finish
@@ -153,7 +154,8 @@ public static class HostSettings
         sb.Append("tv").Append(v.tvSpeedTenths).Append(';');
         sb.Append("rs").Append(v.raceSpeedTenths).Append(';');
         sb.Append("b").Append(v.bearsPerLeg).Append(';');
-        sb.Append("m").Append(v.movesPerLeg);
+        sb.Append("m").Append(v.movesPerLeg).Append(';');
+        sb.Append("nv").Append(v.nearVoice ? 1 : 0);
         return sb.ToString();
     }
 
@@ -179,6 +181,7 @@ public static class HostSettings
                 case "rs": v.raceSpeedTenths = n; break;
                 case "b": v.bearsPerLeg = n; break;
                 case "m": v.movesPerLeg = n; break;
+                case "nv": v.nearVoice = n != 0; break;
             }
         }
         return Clean(v);
